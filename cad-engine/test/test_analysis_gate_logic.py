@@ -1,4 +1,3 @@
-"""AnalysisGate: bounded slots, honest load numbers, and a watchdog that ends a hung process (never in the test)."""
 import pytest
 from fastapi import HTTPException
 
@@ -40,7 +39,7 @@ def test_a_full_gate_answers_429_with_retry_after_and_frees_up_again():
     assert busy.value.status_code == 429 and busy.value.headers == {"Retry-After": "15"}
     held.close()
     again = g.slot()
-    next(again)  # a slot is free again
+    next(again)
     assert g.running() == 1
 
 
@@ -77,7 +76,6 @@ def test_a_limit_of_zero_turns_the_watchdog_off():
 
 
 def test_a_hung_request_really_ends_the_process_with_the_restart_exit_code():
-    """The one thing the injected clock cannot show: the default action ends a real process whose main thread is stuck."""
     import subprocess
     import sys
     from pathlib import Path
@@ -86,7 +84,7 @@ def test_a_hung_request_really_ends_the_process_with_the_restart_exit_code():
         "import time\n"
         "from shared.analysis_gate import AnalysisGate\n"
         "g = AnalysisGate(1, 1, 0.3)\n"
-        "request = g.slot(); next(request)\n"      # a request that never finishes
+        "request = g.slot(); next(request)\n"
         "g.start_watchdog(interval_seconds=0.1)\n"
         "time.sleep(30)\n"
     )

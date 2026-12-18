@@ -1,9 +1,3 @@
-/**
- * Presentation-only: maps the colour *names* returned by the nomination helpers
- * (getStatusColor, getRiskLevelColor, getRecommendationColor) to theme-token
- * classes. The old code built class names like `border-${color}-500` at runtime,
- * which Tailwind cannot generate, so those badges rendered unstyled.
- */
 export function toneClasses(color: string | undefined): string {
   switch (color) {
     case 'green':

@@ -1,5 +1,3 @@
-"""Real B-Rep tests for shared/feature_extent.py: expected values are the
-solids' own exact dimensions."""
 import math
 
 import pytest
@@ -20,7 +18,6 @@ def _box():
 
 def test_each_box_face_extent_is_its_longest_side():
     ext = sorted(round(faces_extent_mm([f]), 3) for f in _faces_by_ordinal(_box()))
-    # 2 faces 40x20, 2 faces 50x20, 2 faces 50x40.
     assert ext == pytest.approx([40, 40, 50, 50, 50, 50], abs=1e-3)
 
 
@@ -34,7 +31,6 @@ def test_extent_does_not_change_when_the_part_is_rotated():
 
 def test_several_faces_measure_together():
     faces = _faces_by_ordinal(_box())
-    # All six faces together span the box: longest side 50.
     assert faces_extent_mm(faces) == pytest.approx(50.0, abs=1e-3)
 
 
@@ -45,7 +41,6 @@ def test_cylindrical_hole_wall_extent_is_its_longer_dimension():
     from OCC.Core.GeomAbs import GeomAbs_Cylinder
     cyl = [f for f in _faces_by_ordinal(part) if BRepAdaptor_Surface(f).GetType() == GeomAbs_Cylinder]
     assert cyl
-    # 10 mm bore, 20 mm through the box: the wall spans 20 mm.
     assert faces_extent_mm(cyl) == pytest.approx(20.0, abs=0.05)
 
 
@@ -59,7 +54,6 @@ def test_annotate_adds_extent_only_where_faces_are_measurable():
 
 def test_planar_face_sides_are_its_length_and_width():
     sides = sorted((tuple(round(x, 2) for x in faces_extents_mm([f])) for f in _faces_by_ordinal(_box())))
-    # 40x20, 50x20, 50x40 faces (two each), third side ~0.
     assert sides[0][:2] == (40.0, 20.0) and sides[-1][:2] == (50.0, 40.0)
     assert all(s[2] == pytest.approx(0.0, abs=1e-3) for s in sides)
 
@@ -72,9 +66,7 @@ def test_a_face_named_by_several_occurrences_is_given_to_the_mesher_once(monkeyp
     monkeypatch.setattr(feature_extent, "_mesh", lambda shape: (asked.append(shape), mesh(shape))[1])
     feats = [{"occurrences": [{"face_ids": [0]}, {"face_ids": [0, 1]}, {"face_ids": [1]}, {"face_ids": [0]}, {"face_ids": [1, 0]}]}]
     annotate_occurrence_extents(_box(), feats)
-    # face 0, then face 1 with it: the occurrences after name only faces the mesher has had
     assert len(asked) == 2
-    # and every box is the one its faces give measured on their own
     alone = _faces_by_ordinal(_box())
     for occ in feats[0]["occurrences"]:
         assert occ["extents_mm"] == [round(x, 3) for x in faces_extents_mm([alone[i] for i in occ["face_ids"]])]

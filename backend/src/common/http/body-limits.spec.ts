@@ -22,7 +22,9 @@ class EchoController {
   @Post()
   echo(@Body() body: unknown) {
     seen.handler++;
-    return { items: Array.isArray(body) ? body.length : Object.keys(body as object).length };
+    return {
+      items: Array.isArray(body) ? body.length : Object.keys(body as object).length,
+    };
   }
 }
 
@@ -36,7 +38,7 @@ describe('configureBodyParsers', () => {
     }).compile();
     app = moduleRef.createNestApplication<NestExpressApplication>({ bodyParser: false });
     configureBodyParsers(app);
-    app.useGlobalFilters(new GlobalExceptionFilter()); // as main.ts does: a parser error must keep its 413
+    app.useGlobalFilters(new GlobalExceptionFilter());
     await app.init();
   });
   afterAll(() => app.close());
@@ -48,20 +50,29 @@ describe('configureBodyParsers', () => {
   const denseJson = (bytes: number) => `[${'{},'.repeat(Math.floor(bytes / 3))}{}]`;
 
   it('parses an ordinary JSON body', async () => {
-    const res = await request(app.getHttpServer()).post('/echo').set('Content-Type', 'application/json').send(denseJson(500 * 1024));
+    const res = await request(app.getHttpServer())
+      .post('/echo')
+      .set('Content-Type', 'application/json')
+      .send(denseJson(500 * 1024));
     expect(res.status).toBe(201);
     expect(seen.handler).toBe(1);
   });
 
   it('refuses a JSON body over 1 MB with 413 before any guard or handler runs', async () => {
-    const res = await request(app.getHttpServer()).post('/echo').set('Content-Type', 'application/json').send(denseJson(2 * 1024 * 1024));
+    const res = await request(app.getHttpServer())
+      .post('/echo')
+      .set('Content-Type', 'application/json')
+      .send(denseJson(2 * 1024 * 1024));
     expect(res.status).toBe(413);
     expect(res.body.error.message).toBe('Request body is too large.');
     expect(seen).toEqual({ guard: 0, handler: 0 });
   });
 
   it('answers malformed JSON with 400, not 500', async () => {
-    const res = await request(app.getHttpServer()).post('/echo').set('Content-Type', 'application/json').send('{"a":');
+    const res = await request(app.getHttpServer())
+      .post('/echo')
+      .set('Content-Type', 'application/json')
+      .send('{"a":');
     expect(res.status).toBe(400);
     expect(seen.handler).toBe(0);
   });
@@ -75,9 +86,13 @@ describe('configureBodyParsers', () => {
     expect(seen).toEqual({ guard: 0, handler: 0 });
   });
 
-  it('main.ts installs these parsers and turns Nest\'s own off', () => {
+  it("main.ts installs these parsers and turns Nest's own off", () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const source: string = require('node:fs').readFileSync(require('node:path').resolve(__dirname, '..', '..', 'main.ts'), 'utf8');
+    const source: string = require('node:fs').readFileSync(
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('node:path').resolve(__dirname, '..', '..', 'main.ts'),
+      'utf8',
+    );
     expect(source).toContain('bodyParser: false');
     expect(source).toContain('configureBodyParsers(app)');
     expect(source).not.toMatch(/express\.(json|urlencoded)\(/);

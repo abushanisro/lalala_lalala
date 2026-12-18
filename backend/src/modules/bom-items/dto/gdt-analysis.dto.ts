@@ -1,4 +1,8 @@
-import type { GdtSeverity, InspectionMethod, GdtReasonCode } from '../costing/shared/physics/gdt-severity';
+import type {
+  GdtSeverity,
+  InspectionMethod,
+  GdtReasonCode,
+} from '../costing/shared/physics/gdt-severity';
 
 export interface GdtFeatureDto {
   type: string;
@@ -16,7 +20,7 @@ export interface GdtFeatureDto {
 
 export interface GdtAnalysisDto {
   bomItemId: string;
-  source: "step_pmi" | "drawing_intelligence" | "no_data";
+  source: 'step_pmi' | 'drawing_intelligence' | 'no_data';
   features: GdtFeatureDto[];
   overallSeverity: GdtSeverity | null;
   maxCostImpactPercent: number;

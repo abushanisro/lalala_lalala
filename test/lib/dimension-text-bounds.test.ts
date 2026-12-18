@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { boundDimensionText, MAX_DIMENSION_TEXT_CHARS } from '@/lib/server/dimension-text-bounds';
+import {
+  boundDimensionText,
+  MAX_DIMENSION_TEXT_CHARS,
+} from '@/lib/server/dimension-text-bounds';
 
 describe('boundDimensionText', () => {
   it('keeps an ordinary callout as it is, trimmed', () => {

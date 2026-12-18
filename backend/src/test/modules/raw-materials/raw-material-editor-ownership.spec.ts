@@ -1,6 +1,9 @@
 import { ForbiddenException } from '@nestjs/common';
 
-import { assertCanEditMaterial, changedStockPrices } from '../../../modules/raw-materials/services/raw-material-editor.service';
+import {
+  assertCanEditMaterial,
+  changedStockPrices,
+} from '../../../modules/raw-materials/services/raw-material-editor.service';
 
 const ORG_A = '11111111-1111-4111-8111-111111111111';
 const ORG_B = '22222222-2222-4222-8222-222222222222';
@@ -15,7 +18,7 @@ describe('assertCanEditMaterial', () => {
     expect(() => assertCanEditMaterial(null, undefined)).toThrow(ForbiddenException);
   });
 
-  it('refuses another organization\'s material', () => {
+  it("refuses another organization's material", () => {
     expect(() => assertCanEditMaterial(ORG_B, ORG_A)).toThrow(ForbiddenException);
   });
 
@@ -31,13 +34,19 @@ describe('changedStockPrices', () => {
   ];
 
   it('is empty when the submitted prices are the stored ones', () => {
-    expect(changedStockPrices(stored, [{ stockForm: 'Sheet', location: 'USA', pricePerKg: 2.5 }])).toEqual([]);
+    expect(
+      changedStockPrices(stored, [
+        { stockForm: 'Sheet', location: 'USA', pricePerKg: 2.5 },
+      ]),
+    ).toEqual([]);
   });
 
   it('names a price that was changed or is new, so a shared price cannot be overwritten', () => {
-    expect(changedStockPrices(stored, [
-      { stockForm: 'Sheet', location: 'USA', pricePerKg: 9 },
-      { stockForm: 'Tube', location: 'USA', pricePerKg: 4 },
-    ])).toEqual(['Sheet @ USA', 'Tube @ USA']);
+    expect(
+      changedStockPrices(stored, [
+        { stockForm: 'Sheet', location: 'USA', pricePerKg: 9 },
+        { stockForm: 'Tube', location: 'USA', pricePerKg: 4 },
+      ]),
+    ).toEqual(['Sheet @ USA', 'Tube @ USA']);
   });
 });

@@ -178,20 +178,10 @@ import {
   DuoUsers,
 } from '@/components/ui/duotone-icons';
 
-/**
- * Platform icon set. Every decorative icon is a duotone: a brand-teal shape
- * behind a stroked glyph (or, for the common ones, a hand-drawn teal + navy
- * pair from duotone-icons.tsx). Components import icons from here instead of
- * 'lucide-react', with the same names and props, so sizes and colour classes
- * set at the call site keep working. Control glyphs (chevrons, check, close,
- * spinner, arrows, grips, menu dots) stay as plain strokes.
- */
-
 export type { LucideIcon, LucideProps };
 
-// A semantic colour class (destructive, success, …) tints the backing shape to
-// match instead of using brand teal.
-const TINTED = /(?:^|\s)(?:[\w-]+:)*text-(?:destructive|red|rose|green|emerald|success|amber|yellow|orange|warning|blue|sky|info)\b/;
+const TINTED =
+  /(?:^|\s)(?:[\w-]+:)*text-(?:destructive|red|rose|green|emerald|success|amber|yellow|orange|warning|blue|sky|info)\b/;
 
 function duo(Glyph: LucideIcon, displayName: string): LucideIcon {
   function DuoGlyph({ className, size = 24, strokeWidth, ...rest }: LucideProps) {
@@ -222,8 +212,11 @@ function duo(Glyph: LucideIcon, displayName: string): LucideIcon {
   return DuoGlyph as unknown as LucideIcon;
 }
 
-// Hand-drawn pair unless a semantic colour class asks for a tinted glyph.
-function hand(Drawn: (props: LucideProps) => React.JSX.Element, Fallback: LucideIcon, displayName: string): LucideIcon {
+function hand(
+  Drawn: (props: LucideProps) => React.JSX.Element,
+  Fallback: LucideIcon,
+  displayName: string,
+): LucideIcon {
   function HandDrawn(props: LucideProps) {
     if (TINTED.test(props.className ?? '')) return <Fallback {...props} />;
     return <Drawn {...props} />;
@@ -247,9 +240,17 @@ export const BarChart3: LucideIcon = duo(LucideBarChart3, 'BarChart3');
 export const Bell: LucideIcon = duo(LucideBell, 'Bell');
 export const Bot: LucideIcon = duo(LucideBot, 'Bot');
 export const Box: LucideIcon = duo(LucideBox, 'Box');
-export const Building2: LucideIcon = hand(DuoBuilding, duo(LucideBuilding2, 'Building2'), 'Building2');
+export const Building2: LucideIcon = hand(
+  DuoBuilding,
+  duo(LucideBuilding2, 'Building2'),
+  'Building2',
+);
 export const Cable: LucideIcon = duo(LucideCable, 'Cable');
-export const Calculator: LucideIcon = hand(DuoCalculator, duo(LucideCalculator, 'Calculator'), 'Calculator');
+export const Calculator: LucideIcon = hand(
+  DuoCalculator,
+  duo(LucideCalculator, 'Calculator'),
+  'Calculator',
+);
 export const Calendar: LucideIcon = duo(LucideCalendar, 'Calendar');
 export const CalendarDays: LucideIcon = duo(LucideCalendarDays, 'CalendarDays');
 export const Camera: LucideIcon = duo(LucideCamera, 'Camera');
@@ -275,7 +276,11 @@ export const Columns: LucideIcon = duo(LucideColumns, 'Columns');
 export const Copy: LucideIcon = duo(LucideCopy, 'Copy');
 export const Cpu: LucideIcon = duo(LucideCpu, 'Cpu');
 export const Crosshair: LucideIcon = duo(LucideCrosshair, 'Crosshair');
-export const Database: LucideIcon = hand(DuoDatabase, duo(LucideDatabase, 'Database'), 'Database');
+export const Database: LucideIcon = hand(
+  DuoDatabase,
+  duo(LucideDatabase, 'Database'),
+  'Database',
+);
 export const DollarSign: LucideIcon = duo(LucideDollarSign, 'DollarSign');
 export const Download: LucideIcon = duo(LucideDownload, 'Download');
 export const Edit: LucideIcon = duo(LucideEdit, 'Edit');
@@ -295,25 +300,45 @@ export const Flag: LucideIcon = duo(LucideFlag, 'Flag');
 export const Flame: LucideIcon = duo(LucideFlame, 'Flame');
 export const FlaskConical: LucideIcon = duo(LucideFlaskConical, 'FlaskConical');
 export const FlipHorizontal2: LucideIcon = duo(LucideFlipHorizontal2, 'FlipHorizontal2');
-export const FolderKanban: LucideIcon = hand(DuoProjects, duo(LucideFolderKanban, 'FolderKanban'), 'FolderKanban');
+export const FolderKanban: LucideIcon = hand(
+  DuoProjects,
+  duo(LucideFolderKanban, 'FolderKanban'),
+  'FolderKanban',
+);
 export const FolderOpen: LucideIcon = duo(LucideFolderOpen, 'FolderOpen');
 export const FolderTree: LucideIcon = duo(LucideFolderTree, 'FolderTree');
 export const FolderUp: LucideIcon = duo(LucideFolderUp, 'FolderUp');
 export const Gauge: LucideIcon = duo(LucideGauge, 'Gauge');
-export const GitCompare: LucideIcon = hand(DuoCompare, duo(LucideGitCompare, 'GitCompare'), 'GitCompare');
+export const GitCompare: LucideIcon = hand(
+  DuoCompare,
+  duo(LucideGitCompare, 'GitCompare'),
+  'GitCompare',
+);
 export const Globe: LucideIcon = duo(LucideGlobe, 'Globe');
 export const Grid3x3: LucideIcon = duo(LucideGrid3x3, 'Grid3x3');
 export const GripHorizontal: LucideIcon = LucideGripHorizontal;
 export const GripVertical: LucideIcon = LucideGripVertical;
-export const HelpCircle: LucideIcon = hand(DuoHelp, duo(LucideHelpCircle, 'HelpCircle'), 'HelpCircle');
+export const HelpCircle: LucideIcon = hand(
+  DuoHelp,
+  duo(LucideHelpCircle, 'HelpCircle'),
+  'HelpCircle',
+);
 export const Home: LucideIcon = duo(LucideHome, 'Home');
 export const Image: LucideIcon = duo(LucideImage, 'Image');
 export const Info: LucideIcon = hand(DuoInfo, duo(LucideInfo, 'Info'), 'Info');
 export const KeyRound: LucideIcon = duo(LucideKeyRound, 'KeyRound');
 export const Layers: LucideIcon = duo(LucideLayers, 'Layers');
 export const Layers3: LucideIcon = duo(LucideLayers3, 'Layers3');
-export const LayoutGrid: LucideIcon = hand(DuoGrid, duo(LucideLayoutGrid, 'LayoutGrid'), 'LayoutGrid');
-export const Lightbulb: LucideIcon = hand(DuoLightbulb, duo(LucideLightbulb, 'Lightbulb'), 'Lightbulb');
+export const LayoutGrid: LucideIcon = hand(
+  DuoGrid,
+  duo(LucideLayoutGrid, 'LayoutGrid'),
+  'LayoutGrid',
+);
+export const Lightbulb: LucideIcon = hand(
+  DuoLightbulb,
+  duo(LucideLightbulb, 'Lightbulb'),
+  'Lightbulb',
+);
 export const Loader2: LucideIcon = LucideLoader2;
 export const Lock: LucideIcon = duo(LucideLock, 'Lock');
 export const LogOut: LucideIcon = hand(DuoLogOut, duo(LucideLogOut, 'LogOut'), 'LogOut');
@@ -353,7 +378,11 @@ export const Save: LucideIcon = duo(LucideSave, 'Save');
 export const Scan: LucideIcon = duo(LucideScan, 'Scan');
 export const Search: LucideIcon = duo(LucideSearch, 'Search');
 export const Send: LucideIcon = duo(LucideSend, 'Send');
-export const Settings: LucideIcon = hand(DuoSettings, duo(LucideSettings, 'Settings'), 'Settings');
+export const Settings: LucideIcon = hand(
+  DuoSettings,
+  duo(LucideSettings, 'Settings'),
+  'Settings',
+);
 export const Shield: LucideIcon = duo(LucideShield, 'Shield');
 export const ShieldCheck: LucideIcon = duo(LucideShieldCheck, 'ShieldCheck');
 export const ShoppingCart: LucideIcon = duo(LucideShoppingCart, 'ShoppingCart');
@@ -390,6 +419,5 @@ export const Zap: LucideIcon = duo(LucideZap, 'Zap');
 export const ZoomIn: LucideIcon = duo(LucideZoomIn, 'ZoomIn');
 export const ZoomOut: LucideIcon = duo(LucideZoomOut, 'ZoomOut');
 export const Star: LucideIcon = duo(LucideStar, 'Star');
-/** The star toggle's glyph (a control: a plain stroke, filled when on), as Gmail's star on each message. */
 export const StarGlyph: LucideIcon = LucideStar;
 export const Smile: LucideIcon = duo(LucideSmile, 'Smile');

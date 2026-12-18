@@ -1,4 +1,8 @@
-interface User { id: string; email: string; [key: string]: any; }
+interface User {
+  id: string;
+  email: string;
+  [key: string]: any;
+}
 import { BelongsToModule } from '../../common/modules/optional-module';
 import {
   Controller,
@@ -22,7 +26,10 @@ import { RequestAuthGuard } from '@/common/guards/request-auth.guard';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { CurrentOrganization } from '@/common/decorators/current-organization.decorator';
 import { OrganizationContextGuard } from '@/common/guards/organization-context.guard';
-import { createResponse, ApiResponse as CustomApiResponse } from '@/common/dto/api-response.dto';
+import {
+  createResponse,
+  ApiResponse as CustomApiResponse,
+} from '@/common/dto/api-response.dto';
 import { QualityInspectionService } from './services/quality-inspection.service';
 import {
   CreateQualityInspectionDto,
@@ -44,11 +51,8 @@ import { OrgRole } from '../../common/authz/authz-policy';
 export class QualityControlController {
   private readonly logger = new Logger(QualityControlController.name);
 
-  constructor(
-    private readonly qualityInspectionService: QualityInspectionService,
-  ) {}
+  constructor(private readonly qualityInspectionService: QualityInspectionService) {}
 
-  // RequestAuthGuard puts the user on every request; a request without one is refused, never served as an anonymous user.
   private getUserId(user: User | undefined): string {
     if (!user?.id) throw new UnauthorizedException('Authentication required');
     return user.id;
@@ -58,12 +62,6 @@ export class QualityControlController {
     return user?.email || this.getUserId(user);
   }
 
-  // ============================================================================
-  // QUALITY INSPECTIONS ENDPOINTS
-  // ============================================================================
-
-  // A new inspection belongs to the request's organization; every other write acts on an existing row, whose organization
-  // row-level security (migration 936) already fixes.
   @Post()
   @UseGuards(OrganizationContextGuard)
   @ApiOperation({ summary: 'Create new quality inspection' })
@@ -82,7 +80,10 @@ export class QualityControlController {
       );
       return createResponse(result);
     } catch (error) {
-      this.logger.error(`Failed to create quality inspection: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to create quality inspection: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
@@ -102,11 +103,14 @@ export class QualityControlController {
       this.logger.log(`Fetching quality inspections for user ${this.getUserId(user)}`);
       const result = await this.qualityInspectionService.getInspections(
         this.getUserId(user),
-        { projectId, status, type, inspector }
+        { projectId, status, type, inspector },
       );
       return createResponse(result);
     } catch (error) {
-      this.logger.error(`Failed to fetch quality inspections: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to fetch quality inspections: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
@@ -127,7 +131,10 @@ export class QualityControlController {
       );
       return createResponse(result);
     } catch (error) {
-      this.logger.error(`Failed to fetch quality inspection ${id}: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to fetch quality inspection ${id}: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
@@ -149,7 +156,10 @@ export class QualityControlController {
       );
       return createResponse(result);
     } catch (error) {
-      this.logger.error(`Failed to update quality inspection ${id}: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to update quality inspection ${id}: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
@@ -164,28 +174,16 @@ export class QualityControlController {
   ): Promise<CustomApiResponse<void>> {
     try {
       this.logger.log(`Deleting quality inspection ${id}`);
-      await this.qualityInspectionService.deleteInspection(
-        id,
-        this.getUserId(user),
-      );
+      await this.qualityInspectionService.deleteInspection(id, this.getUserId(user));
       return createResponse(undefined);
     } catch (error) {
-      this.logger.error(`Failed to delete quality inspection ${id}: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to delete quality inspection ${id}: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
-
-  // ============================================================================
-  // INSPECTION RESULTS ENDPOINTS
-  // ============================================================================
-
-
-
-  // ============================================================================
-  // INSPECTION WORKFLOW ENDPOINTS
-  // ============================================================================
-
-
 
   @Post(':id/approve')
   @ApiOperation({ summary: 'Approve inspection' })
@@ -235,30 +233,13 @@ export class QualityControlController {
     return createResponse(result);
   }
 
-  // ============================================================================
-  // NON-CONFORMANCE ENDPOINTS
-  // ============================================================================
-
-
-
-  // ============================================================================
-  // QUALITY METRICS & REPORTING ENDPOINTS
-  // ============================================================================
-
-
-
-  // ============================================================================
-  // DASHBOARD ENDPOINTS
-  // ============================================================================
-
-
-  // ============================================================================
-  // DETAILED INSPECTION REPORTS ENDPOINTS
-  // ============================================================================
-
   @Post(':id/detailed-report')
   @ApiOperation({ summary: 'Save or update detailed inspection report' })
-  @ApiResponse({ status: 200, description: 'Report saved successfully', type: DetailedInspectionReportResponseDto })
+  @ApiResponse({
+    status: 200,
+    description: 'Report saved successfully',
+    type: DetailedInspectionReportResponseDto,
+  })
   async saveDetailedInspectionReport(
     @Param('id', ParseUUIDPipe) inspectionId: string,
     @Body() reportDto: CreateDetailedInspectionReportDto,
@@ -273,7 +254,10 @@ export class QualityControlController {
       );
       return createResponse(result);
     } catch (error) {
-      this.logger.error(`Failed to save detailed inspection report for ${inspectionId}: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to save detailed inspection report for ${inspectionId}: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
@@ -281,8 +265,15 @@ export class QualityControlController {
   @OrgRole('viewer')
   @Get(':id/detailed-report')
   @ApiOperation({ summary: 'Get detailed inspection report' })
-  @ApiResponse({ status: 200, description: 'Report retrieved successfully', type: DetailedInspectionReportResponseDto })
-  @ApiResponse({ status: 404, description: 'No detailed report created yet for this inspection' })
+  @ApiResponse({
+    status: 200,
+    description: 'Report retrieved successfully',
+    type: DetailedInspectionReportResponseDto,
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'No detailed report created yet for this inspection',
+  })
   async getDetailedInspectionReport(
     @Param('id', ParseUUIDPipe) inspectionId: string,
     @CurrentUser() user: User,
@@ -298,10 +289,12 @@ export class QualityControlController {
       return createResponse(result);
     } catch (error) {
       if (!(error instanceof NotFoundException)) {
-        this.logger.error(`Failed to fetch detailed inspection report for ${inspectionId}: ${error.message}`, error.stack);
+        this.logger.error(
+          `Failed to fetch detailed inspection report for ${inspectionId}: ${error.message}`,
+          error.stack,
+        );
       }
       throw error;
     }
   }
-
 }

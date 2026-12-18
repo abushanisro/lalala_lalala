@@ -1,18 +1,3 @@
-"""
-The centreline of a bar or tube: straights joined by bends, in order from one end to the other.
-
-A bent tube is bought straight and bent; what the bender does is read off its centreline: each bend's centreline radius (CLR) and angle, the
-straight between bends (the bender needs a minimum grip on it), and how far the tube turns about its own axis between bends (the clock angle,
-the plane rotation a CNC bender makes). The cut length bought is the developed length: the straights plus the bend arcs.
-
-A bend is an arc: a centre, the axis it turns about, a radius and an angle range [t0, t1] measured about the axis from `x` (with y = axis x x).
-Bends come from the solid (a torus face for a round section, coaxial partial cylinders for any other); the straights are what joins their ends:
-two arc ends face each other along a common line. The free ends run straight out to the end of the part.
-
-Every point of the part is located on the centreline (`locate`): the nearest segment, the distance along the developed length, and the section
-frame there (u, v across the stock, t along it), carried along the centreline from the first end, so the cross-section cut at one place maps
-every other place's points into the same 2D frame.
-"""
 from __future__ import annotations
 
 import math
@@ -29,7 +14,6 @@ def add(a: Vec, b: Vec) -> Vec:
 
 
 def rotate(v: Vec, axis: Vec, angle: float) -> Vec:
-    """Rodrigues: v turned by `angle` (radians) about the unit `axis`."""
     c, s = math.cos(angle), math.sin(angle)
     k = axis
     kxv = cross(k, v)
@@ -42,13 +26,13 @@ def rotate(v: Vec, axis: Vec, angle: float) -> Vec:
 @dataclass
 class Bend:
     centre: Vec
-    axis: Vec            # unit
-    x: Vec               # unit, normal to axis; angles are measured from it about the axis
-    radius: float        # the centreline radius (CLR), mm
-    t0: float            # radians, t0 < t1
+    axis: Vec
+    x: Vec
+    radius: float
+    t0: float
     t1: float
     face_ids: List[int] = field(default_factory=list)
-    section_radius: float = 0.0   # half the section's largest size, as the bend faces show it (to search along a free end)
+    section_radius: float = 0.0
     source: str = "torus"
 
     @property
@@ -63,7 +47,6 @@ class Bend:
         return add(self.centre, add(scale(self.x, self.radius * math.cos(t)), scale(self.y, self.radius * math.sin(t))))
 
     def tangent(self, t: float) -> Vec:
-        """The direction of increasing t."""
         return unit(add(scale(self.x, -math.sin(t)), scale(self.y, math.cos(t))))
 
     def closed(self) -> bool:
@@ -72,16 +55,13 @@ class Bend:
 
 @dataclass
 class Segment:
-    kind: str                 # "straight" | "bend"
-    start: float              # mm along the developed length
+    kind: str
+    start: float
     length: float
-    # straight
     origin: Vec = (0.0, 0.0, 0.0)
     direction: Vec = (1.0, 0.0, 0.0)
-    # bend
     bend: Optional[Bend] = None
-    forward: bool = True      # True: travelled with increasing t
-    # the section frame at the segment's start
+    forward: bool = True
     u: Vec = (0.0, 0.0, 0.0)
     v: Vec = (0.0, 0.0, 0.0)
 
@@ -105,7 +85,6 @@ class Segment:
         return t if self.forward else scale(t, -1.0)
 
     def frame(self, s: float) -> Tuple[Vec, Vec, Vec]:
-        """(u, v, t) at distance s into the segment."""
         if self.kind == "straight":
             return self.u, self.v, self.direction
         assert self.bend is not None
@@ -116,14 +95,14 @@ class Segment:
 @dataclass
 class Located:
     segment: int
-    s: float               # into the segment
-    station: float         # along the developed length
-    point: Vec             # on the centreline
+    s: float
+    station: float
+    point: Vec
     u: Vec
     v: Vec
     t: Vec
-    beyond: float          # how far past an end of the centreline the point lies along t (0 inside)
-    distance: float        # from the centreline point
+    beyond: float
+    distance: float
 
 
 @dataclass
@@ -156,7 +135,6 @@ class Centreline:
                 rel = sub(p, b.centre)
                 planar = sub(rel, scale(b.axis, dot(rel, b.axis)))
                 ang = math.atan2(dot(planar, b.y), dot(planar, b.x))
-                # Into [t0, t0 + 2 pi), then clamp to the arc (to whichever end is nearer when outside).
                 while ang < b.t0:
                     ang += TWO_PI
                 while ang >= b.t0 + TWO_PI:
@@ -174,14 +152,12 @@ class Centreline:
         return best
 
     def to_section(self, p: Vec) -> Tuple[Tuple[float, float], Located]:
-        """The point in the section's 2D frame at its place on the centreline."""
         loc = self.locate(p)
         rel = sub(p, loc.point)
         return (dot(rel, loc.u), dot(rel, loc.v)), loc
 
 
 def _initial_frame(t: Vec) -> Tuple[Vec, Vec]:
-    """A section frame across direction t: u normal to t (from the world axis least along t), v = t x u."""
     axes = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
     a = min(axes, key=lambda e: abs(dot(e, t)))
     u = unit(sub(a, scale(t, dot(a, t))))
@@ -195,10 +171,6 @@ def straight_centreline(origin: Vec, direction: Vec, length: float) -> Centrelin
 
 
 def chain_bends(bends: Sequence[Bend], vertices: Sequence[Vec], tol: float) -> Optional[Centreline]:
-    """
-    Join the bends into one centreline: two arc ends that face each other along a common line are joined by the straight between them; the free
-    ends run straight out as far as the part goes (the farthest vertex near the line). None when the bends do not form one chain.
-    """
     if not bends:
         return None
     if len(bends) == 1 and bends[0].closed():
@@ -207,7 +179,6 @@ def chain_bends(bends: Sequence[Bend], vertices: Sequence[Vec], tol: float) -> O
         u, v = _initial_frame(t)
         return Centreline([Segment("bend", 0.0, b.radius * b.sweep, bend=b, forward=True, u=u, v=v)], closed=True)
 
-    # Each arc end: (bend index, which end, point, outward direction).
     ends: List[Tuple[int, int, Vec, Vec]] = []
     for i, b in enumerate(bends):
         ends.append((i, 0, b.point(b.t0), scale(b.tangent(b.t0), -1.0)))
@@ -220,7 +191,7 @@ def chain_bends(bends: Sequence[Bend], vertices: Sequence[Vec], tol: float) -> O
             ic, _, pc, dc = ends[c]
             if ia == ic:
                 continue
-            if dot(da, dc) > -angle_tol:  # they must face each other
+            if dot(da, dc) > -angle_tol:
                 continue
             gap = sub(pc, pa)
             g = norm(gap)
@@ -242,7 +213,7 @@ def chain_bends(bends: Sequence[Bend], vertices: Sequence[Vec], tol: float) -> O
     elif len(free) == 2:
         start_end = free[0]
     else:
-        return None  # more than one chain
+        return None
 
     max_section = max(b.section_radius for b in bends)
     reach = 2.0 * max_section + tol
@@ -264,14 +235,13 @@ def chain_bends(bends: Sequence[Bend], vertices: Sequence[Vec], tol: float) -> O
     if not closed:
         _, _, p, d = ends[k]
         lead = run_out(p, d)
-        # The lead straight is travelled toward the first bend: it starts out at the part's end.
         segments.append(Segment("straight", 0.0, lead, origin=add(p, scale(d, lead)), direction=scale(d, -1.0)))
         station = lead
     visited = 0
     while True:
         bi, which, _, _ = ends[k]
         b = bends[bi]
-        forward = which == 0  # entering at t0 travels with increasing t
+        forward = which == 0
         segments.append(Segment("bend", station, b.radius * b.sweep, bend=b, forward=forward))
         station += b.radius * b.sweep
         visited += 1
@@ -294,7 +264,6 @@ def chain_bends(bends: Sequence[Bend], vertices: Sequence[Vec], tol: float) -> O
     if visited != len(bends):
         return None
 
-    # Carry the section frame from the first end along the centreline.
     t0 = segments[0].tangent(0.0)
     u, v = _initial_frame(t0)
     for seg in segments:
@@ -304,8 +273,6 @@ def chain_bends(bends: Sequence[Bend], vertices: Sequence[Vec], tol: float) -> O
 
 
 def clock_angles(centreline: Centreline) -> List[float]:
-    """Between each bend and the next, how far the tube turns about its own axis (degrees, 0 to 180): 0 bends on in the same plane and the same
-    way, 180 the same plane the other way."""
     bends = centreline.bends()
     out: List[float] = []
     for a, b in zip(bends, bends[1:]):
@@ -317,7 +284,6 @@ def clock_angles(centreline: Centreline) -> List[float]:
 
 
 def straights_between(centreline: Centreline) -> List[float]:
-    """The straight before each bend (the first is the lead from the part's end), and the tail after the last."""
     out: List[float] = []
     run = 0.0
     for seg in centreline.segments:

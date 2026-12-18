@@ -1,22 +1,3 @@
-"""
-Side actions: the parts of the mold that move sideways (slides, lifters, side cores) and what they form.
-
-READINGS. The staged variables define these concepts only by their notes ("accessible direction", "bundling", "pitch between holes or voids"), not by an algorithm.
-What is implemented is a reading of those notes, stated here and carried in each result's `reading` so no one takes it for the vendor's rule:
-
-* Void: a CAVITY the two main mold halves cannot form and that is not a round hole: at least two faces (a floor and a wall). A single undercut face (the
-  underside of a lip, a fragment of a fillet) is not a cavity; those are counted and measured in `isolated_undercut_faces`, never dropped silently and never
-  counted as features. Its faces are the faces covered along the pull direction (undercut) joined
-  through the concave walls that bridge two of them (the back and side walls of a pocket under an overhang). A void the halves CAN form (a pocket along the
-  pull) needs no tooling beyond As Molded and stays in the face features. Its accessible direction is the direction from which most of its surface is visible
-  (the way a core would be pulled), found by the same depth-buffer visibility as the pull direction.
-* ComboVoid: voids and obscured holes that share an accessible direction (within drawDirectionOrthogonalEpsilon) and lie within maxGCDPitch of each other: one
-  core makes the group, so the group replaces its members.
-* Slide / Lifter bundle: side actions that share an axis (within drawDirectionOrthogonalEpsilon), lie within maxGCDPitch (gap between their extents) and overlap
-  along that axis by at least minActionGcdsDepthOverlap, and whose axis is within drawDirectionOrthogonalEpsilonForSlides (lifters: ...ForLifters) of square to the
-  pull. A bundle's width is its extent across the parting plane (limit maxActionLength), its stroke its extent along its axis (limit maxCorePullStrokeLength);
-  its size class is its width against the staged thresholds. Slide or lifter when both fit is NOT decided here: it depends on the clearance beside the part.
-"""
 from __future__ import annotations
 
 import math
@@ -28,9 +9,9 @@ from .pull_direction import AXES, undercut_flags
 from .vec import Vec, angle_between_axes_deg, canonical, cross, dot, norm, sub, unit
 
 READING = "side_action_reading_v1"
-MIN_VOID_AREA_MM2 = 1.0  # below this a cluster is tessellation noise, not a feature (reported as ignored)
-MIN_VOID_FACES = 2  # a cavity has a floor and a wall; a lone undercut face is reported apart, not as a feature
-UNDERCUT_FACE_FRACTION = 0.5  # a face is an undercut face when at least this share of its area is covered along the pull
+MIN_VOID_AREA_MM2 = 1.0
+MIN_VOID_FACES = 2
+UNDERCUT_FACE_FRACTION = 0.5
 
 
 def _key(v: Vec) -> Tuple[int, int, int]:
@@ -53,7 +34,6 @@ class _DSU:
 
 
 def _face_edges(meshes: Sequence[FaceMesh]) -> Dict[Tuple, List[Tuple[int, Any]]]:
-    """Mesh edge (rounded vertex pair) -> the (face index, triangle) that carry it."""
     edges: Dict[Tuple, List[Tuple[int, Any]]] = defaultdict(list)
     for f in meshes:
         for t in f.triangles:
@@ -64,7 +44,6 @@ def _face_edges(meshes: Sequence[FaceMesh]) -> Dict[Tuple, List[Tuple[int, Any]]
 
 
 def _face_adjacency(edges: Dict[Tuple, List[Tuple[int, Any]]]) -> Dict[Tuple[int, int], bool]:
-    """(face a, face b) with a < b -> True when ANY shared edge is concave (the neighbour lies on the outer side of the face's plane)."""
     adj: Dict[Tuple[int, int], bool] = {}
     for tris in edges.values():
         for i in range(len(tris)):
@@ -94,7 +73,6 @@ def _perp_basis(d: Vec) -> Tuple[Vec, Vec]:
 
 
 def _bbox_gap(a: Tuple[Vec, Vec], b: Tuple[Vec, Vec]) -> float:
-    """Distance between two axis-aligned boxes (0 when they touch or overlap)."""
     d = [max(0.0, a[0][i] - b[1][i], b[0][i] - a[1][i]) for i in range(3)]
     return math.sqrt(sum(x * x for x in d))
 
@@ -121,11 +99,9 @@ def find_voids(meshes: Sequence[FaceMesh], pull: Vec, hole_face_ids: Set[int], u
     dsu = _DSU()
     for fid in undercut:
         dsu.find(fid)
-    # undercut faces that touch each other belong together
     for (a, b) in adj:
         if a in undercut and b in undercut:
             dsu.union(a, b)
-    # a wall that is concave to two undercut faces (the back or side of a pocket under an overhang) bridges them
     bridges: Dict[int, Set[int]] = defaultdict(set)
     for (a, b), concave in adj.items():
         if not concave:
@@ -163,7 +139,6 @@ def find_voids(meshes: Sequence[FaceMesh], pull: Vec, hole_face_ids: Set[int], u
     if not voids:
         return {"voids": [], "ignored_clusters": ignored, "isolated_undercut_faces": isolated}
 
-    # accessible direction: the signed axis from which most of the cluster's surface is visible
     flag_cache: Dict[Tuple[int, int, int], Dict[int, List[bool]]] = {}
 
     def covered_along(d: Vec) -> Dict[int, List[bool]]:
@@ -193,7 +168,6 @@ def find_voids(meshes: Sequence[FaceMesh], pull: Vec, hole_face_ids: Set[int], u
                     best = (seen, s)
         seen_area, s = best
         if s is None:
-            # no tested axis sees any of it: it is enclosed or covered every way. It has no direction a core could be pulled along, and says so.
             curved = sum(by_index[f].area for f in faces if by_index[f].surface != "plane")
             out.append({
                 "face_ids": faces, "area_mm2": round(v["area_mm2"], 2), "accessible_direction": None, "visible_area_mm2": 0.0, "opening_area_mm2": 0.0,
@@ -218,11 +192,10 @@ def find_voids(meshes: Sequence[FaceMesh], pull: Vec, hole_face_ids: Set[int], u
 
 
 def _action_items(voids: List[Dict[str, Any]], holes: List[Dict[str, Any]], by_index: Dict[int, FaceMesh], pull: Vec, along_pull_deg: float) -> List[Dict[str, Any]]:
-    """Everything that needs a side action: voids, and holes whose axis is not along the pull."""
     items: List[Dict[str, Any]] = []
     for v in voids:
         if v["_direction"] is None:
-            continue  # no direction to pull a core along: it cannot share an action
+            continue
         pts = v["_vertices"]
         items.append({"id": v["id"], "kind": "void", "direction": v["_direction"], "signed": True, "bbox": _bbox(pts), "points": pts, "face_ids": v["face_ids"]})
     for h in holes:
@@ -235,7 +208,6 @@ def _action_items(voids: List[Dict[str, Any]], holes: List[Dict[str, Any]], by_i
 
 
 def _compatible(a: Dict[str, Any], b: Dict[str, Any], eps_deg: float, pitch: float, min_overlap: float) -> bool:
-    """Same axis (within the bundling epsilon), within the pitch of each other, overlapping along the axis by the minimum."""
     da, db = a["direction"], b["direction"]
     if a["signed"] and b["signed"]:
         if math.degrees(math.acos(max(-1.0, min(1.0, dot(unit(da), unit(db)))))) > eps_deg:
@@ -280,7 +252,6 @@ def combine_and_bundle(
     by_index = {f.index: f for f in meshes}
     items = _action_items(voids, holes, by_index, pull, along_pull_deg)
 
-    # ComboVoid: a group that holds a void AND a hole is made by one core, so it replaces its members.
     combos: List[Dict[str, Any]] = []
     consumed: Set[str] = set()
     for g in _groups(items, rules):
@@ -295,7 +266,6 @@ def combine_and_bundle(
             consumed.update(it["id"] for it in g)
     remaining = [it for it in items if it["id"] not in consumed] + combos
 
-    # Bundles: only actions square enough to the pull for a slide (or a lifter) to serve them.
     bundles: List[Dict[str, Any]] = []
     unbundled: List[Dict[str, Any]] = []
     eligible: List[Dict[str, Any]] = []
@@ -316,7 +286,7 @@ def combine_and_bundle(
         size = "small" if width < thresholds[0] else "medium" if width < thresholds[1] else "large"
         bundles.append({
             "feature_type": "LifterBundle" if lifter_ok else "SlideBundle",
-            "slide_alternative": lifter_ok,  # a bundle a lifter can serve a slide can serve too: which is not decided here (clearance beside the part)
+            "slide_alternative": lifter_ok,
             "member_ids": sorted(it["id"] for it in g), "count": len(g), "direction": [round(c, 5) for c in d],
             "width_mm": round(width, 3), "stroke_mm": round(stroke, 3), "size_class": size, "worst_from_square_deg": round(worst, 2),
             "exceeds_max_action_length": width > rules["maxActionLength"], "exceeds_max_stroke": stroke > rules["maxCorePullStrokeLength"],

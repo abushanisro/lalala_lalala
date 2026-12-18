@@ -1,6 +1,4 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-// Telemetry OFF (no OTEL_EXPORTER_OTLP_ENDPOINT): proves the SDK is neither loaded nor initialised, the
-// @Traced wrapper is a pass-through, and log entries carry no trace fields.
 process.env.NODE_ENV = 'production';
 delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
 
@@ -31,27 +29,57 @@ class Service {
 async function main() {
   const service = new Service();
   const samePromise = service.returnsStoredPromise() === sentinel;
-  const rejection = await service.rejects().then(() => 'resolved', (e: Error) => e.message);
+  const rejection = await service.rejects().then(
+    () => 'resolved',
+    (e: Error) => e.message,
+  );
 
   const lines: string[] = [];
   const logger = new WinstonLogger();
   (logger as unknown as { logger: winston.Logger }).logger.add(
-    new winston.transports.Stream({ stream: new Writable({ write: (chunk, _e, done) => { lines.push(String(chunk)); done(); } }) }),
+    new winston.transports.Stream({
+      stream: new Writable({
+        write: (chunk, _e, done) => {
+          lines.push(String(chunk));
+          done();
+        },
+      }),
+    }),
   );
   logger.log('plain line', 'DisabledFixture');
 
   const stdout: string[] = [];
   const realWrite = process.stdout.write.bind(process.stdout);
-  (process.stdout as unknown as { write: (s: string) => boolean }).write = (s: string) => { stdout.push(String(s)); return true; };
-  new CorrelatedConsoleLogger({ logLevels: ['log'], colors: false }).log('console line', 'DisabledFixture');
+  (process.stdout as unknown as { write: (s: string) => boolean }).write = (
+    s: string,
+  ) => {
+    stdout.push(String(s));
+    return true;
+  };
+  new CorrelatedConsoleLogger({ logLevels: ['log'], colors: false }).log(
+    'console line',
+    'DisabledFixture',
+  );
   process.stdout.write = realWrite;
 
   const loaded = Object.keys(require.cache)
-    .filter((key) => /node_modules[\\/]@opentelemetry[\\/](sdk-|exporter-|instrumentation|resources|core|otlp|semantic|context-async)/.test(key))
+    .filter((key) =>
+      /node_modules[\\/]@opentelemetry[\\/](sdk-|exporter-|instrumentation|resources|core|otlp|semantic|context-async)/.test(
+        key,
+      ),
+    )
     .map((key) => key.replace(/.*node_modules[\\/]/, ''));
 
   // eslint-disable-next-line no-console
-  console.log(`RESULT:${JSON.stringify({ handleIsNull: handle === null, active: isTelemetryActive(), loaded, samePromise, rejection, winstonLines: lines, consoleLines: stdout })}`);
+  console.log(
+    `RESULT:${JSON.stringify({ handleIsNull: handle === null, active: isTelemetryActive(), loaded, samePromise, rejection, winstonLines: lines, consoleLines: stdout })}`,
+  );
 }
 
-main().then(() => finish(0), (error) => { console.error(error); void finish(1); });
+main().then(
+  () => finish(0),
+  (error) => {
+    console.error(error);
+    void finish(1);
+  },
+);

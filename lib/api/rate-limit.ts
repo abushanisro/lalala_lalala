@@ -1,17 +1,9 @@
-/**
- * Rate Limit Awareness and Management
- * - Respects Retry-After headers from server
- * - Implements client-side token bucket algorithm
- * - Provides backpressure signals
- * - Integrates with backend throttling hints
- */
-
 export interface RateLimitInfo {
-  limit?: number; // X-RateLimit-Limit
-  remaining?: number; // X-RateLimit-Remaining
-  reset?: number; // X-RateLimit-Reset (unix timestamp)
-  retryAfter?: number; // Retry-After (seconds)
-  retryAfterDate?: Date; // Parsed Retry-After date
+  limit?: number;
+  remaining?: number;
+  reset?: number;
+  retryAfter?: number;
+  retryAfterDate?: Date;
 }
 
 export interface RateLimitState {
@@ -25,14 +17,11 @@ export interface RateLimitState {
 }
 
 export interface TokenBucketConfig {
-  capacity: number; // Maximum tokens
-  refillRate: number; // Tokens per second
-  refillInterval: number; // Interval to refill (ms)
+  capacity: number;
+  refillRate: number;
+  refillInterval: number;
 }
 
-/**
- * Token Bucket implementation for client-side rate limiting
- */
 export class TokenBucket {
   private tokens: number;
   private lastRefill: number;
@@ -42,10 +31,6 @@ export class TokenBucket {
     this.lastRefill = Date.now();
   }
 
-  /**
-   * Try to consume tokens
-   * @returns true if tokens available, false if rate limited
-   */
   tryConsume(tokens: number = 1): boolean {
     this.refill();
 
@@ -57,48 +42,34 @@ export class TokenBucket {
     return false;
   }
 
-  /**
-   * Check if tokens are available without consuming
-   */
   hasTokens(tokens: number = 1): boolean {
     this.refill();
     return this.tokens >= tokens;
   }
 
-  /**
-   * Get current token count
-   */
   getTokens(): number {
     this.refill();
     return this.tokens;
   }
 
-  /**
-   * Refill tokens based on time elapsed
-   */
   private refill(): void {
     const now = Date.now();
     const elapsed = now - this.lastRefill;
 
     if (elapsed > this.config.refillInterval) {
       const tokensToAdd =
-        (elapsed / this.config.refillInterval) * (this.config.refillRate * this.config.refillInterval / 1000);
+        (elapsed / this.config.refillInterval) *
+        ((this.config.refillRate * this.config.refillInterval) / 1000);
       this.tokens = Math.min(this.config.capacity, this.tokens + tokensToAdd);
       this.lastRefill = now;
     }
   }
 
-  /**
-   * Force refill to capacity
-   */
   reset(): void {
     this.tokens = this.config.capacity;
     this.lastRefill = Date.now();
   }
 
-  /**
-   * Get time until next token available (ms)
-   */
   getTimeUntilToken(): number {
     if (this.hasTokens()) return 0;
 
@@ -108,9 +79,6 @@ export class TokenBucket {
   }
 }
 
-/**
- * Rate Limit Manager
- */
 export class RateLimitManager {
   private rateLimits = new Map<string, RateLimitState>();
   private tokenBuckets = new Map<string, TokenBucket>();
@@ -119,25 +87,20 @@ export class RateLimitManager {
   constructor(
     private defaultBucketConfig: TokenBucketConfig = {
       capacity: 100,
-      refillRate: 10, // 10 requests per second
-      refillInterval: 1000, // 1 second
+      refillRate: 10,
+      refillInterval: 1000,
     },
   ) {
-    // Global token bucket for all requests
     this.globalBucket = new TokenBucket({
       capacity: 1000,
-      refillRate: 100, // 100 requests per second globally
+      refillRate: 100,
       refillInterval: 1000,
     });
   }
 
-  /**
-   * Parse rate limit headers from response
-   */
   parseRateLimitHeaders(headers: Headers): RateLimitInfo {
     const info: RateLimitInfo = {};
 
-    // Standard rate limit headers
     const limit = headers.get('X-RateLimit-Limit');
     if (limit) info.limit = parseInt(limit, 10);
 
@@ -147,14 +110,12 @@ export class RateLimitManager {
     const reset = headers.get('X-RateLimit-Reset');
     if (reset) info.reset = parseInt(reset, 10);
 
-    // Retry-After header (seconds or HTTP date)
     const retryAfter = headers.get('Retry-After');
     if (retryAfter) {
       const retryAfterNum = parseInt(retryAfter, 10);
       if (!isNaN(retryAfterNum)) {
         info.retryAfter = retryAfterNum;
       } else {
-        // Try parsing as date
         const date = new Date(retryAfter);
         if (!isNaN(date.getTime())) {
           info.retryAfterDate = date;
@@ -166,13 +127,10 @@ export class RateLimitManager {
     return info;
   }
 
-  /**
-   * Update rate limit state from response headers
-   */
   updateFromHeaders(endpoint: string, headers: Headers): void {
     const info = this.parseRateLimitHeaders(headers);
     if (!info.limit && !info.remaining && !info.retryAfter) {
-      return; // No rate limit info
+      return;
     }
 
     const state: RateLimitState = {
@@ -187,39 +145,30 @@ export class RateLimitManager {
 
     this.rateLimits.set(endpoint, state);
 
-    // If we're being throttled, pause the token bucket
     if (state.throttled && state.retryAfter) {
       const bucket = this.getOrCreateBucket(endpoint);
-      // Drain the bucket
       bucket.tryConsume(this.defaultBucketConfig.capacity);
     }
   }
 
-  /**
-   * Check if endpoint is currently rate limited
-   */
   isRateLimited(endpoint: string): boolean {
     const state = this.rateLimits.get(endpoint);
     if (!state) return false;
 
-    // Check if we're in throttle period
     if (state.throttled && state.retryAfter) {
       const retryTime = state.lastUpdate + state.retryAfter * 1000;
       if (Date.now() < retryTime) {
         return true;
       } else {
-        // Throttle period ended
         state.throttled = false;
         state.retryAfter = null;
       }
     }
 
-    // Check if we've exhausted our limit
     if (state.remaining <= 0 && Date.now() < state.resetTime) {
       return true;
     }
 
-    // Check token bucket
     const bucket = this.getOrCreateBucket(endpoint);
     if (!bucket.hasTokens()) {
       return true;
@@ -228,20 +177,13 @@ export class RateLimitManager {
     return false;
   }
 
-  /**
-   * Try to acquire a token for making a request
-   * @returns true if allowed, false if rate limited
-   */
   tryAcquire(endpoint: string): boolean {
-    // Check global bucket first
     if (!this.globalBucket.tryConsume()) {
       return false;
     }
 
-    // Check endpoint-specific state
     const state = this.rateLimits.get(endpoint);
     if (state) {
-      // Check throttle
       if (state.throttled && state.retryAfter) {
         const retryTime = state.lastUpdate + state.retryAfter * 1000;
         if (Date.now() < retryTime) {
@@ -249,56 +191,41 @@ export class RateLimitManager {
         }
       }
 
-      // Check remaining quota
       if (state.remaining <= 0 && Date.now() < state.resetTime) {
         return false;
       }
     }
 
-    // Check endpoint-specific token bucket
     const bucket = this.getOrCreateBucket(endpoint);
     return bucket.tryConsume();
   }
 
-  /**
-   * Get time to wait before next request (ms)
-   */
   getWaitTime(endpoint: string): number {
     const state = this.rateLimits.get(endpoint);
 
-    // If throttled with Retry-After
     if (state?.throttled && state.retryAfter) {
       const retryTime = state.lastUpdate + state.retryAfter * 1000;
       const wait = retryTime - Date.now();
       if (wait > 0) return wait;
     }
 
-    // If quota exhausted
     if (state && state.remaining <= 0) {
       const wait = state.resetTime - Date.now();
       if (wait > 0) return wait;
     }
 
-    // Check token bucket
     const bucket = this.getOrCreateBucket(endpoint);
     const tokenWait = bucket.getTimeUntilToken();
     if (tokenWait > 0) return tokenWait;
 
-    // Check global bucket
     const globalWait = this.globalBucket.getTimeUntilToken();
     return globalWait;
   }
 
-  /**
-   * Get current rate limit state for endpoint
-   */
   getState(endpoint: string): RateLimitState | null {
     return this.rateLimits.get(endpoint) || null;
   }
 
-  /**
-   * Get or create token bucket for endpoint
-   */
   private getOrCreateBucket(endpoint: string): TokenBucket {
     let bucket = this.tokenBuckets.get(endpoint);
     if (!bucket) {
@@ -308,17 +235,11 @@ export class RateLimitManager {
     return bucket;
   }
 
-  /**
-   * Set custom token bucket config for endpoint
-   */
   setBucketConfig(endpoint: string, config: Partial<TokenBucketConfig>): void {
     const fullConfig = { ...this.defaultBucketConfig, ...config };
     this.tokenBuckets.set(endpoint, new TokenBucket(fullConfig));
   }
 
-  /**
-   * Reset rate limit state for endpoint
-   */
   reset(endpoint: string): void {
     this.rateLimits.delete(endpoint);
     const bucket = this.tokenBuckets.get(endpoint);
@@ -327,18 +248,12 @@ export class RateLimitManager {
     }
   }
 
-  /**
-   * Reset all rate limit state
-   */
   resetAll(): void {
     this.rateLimits.clear();
     this.tokenBuckets.clear();
     this.globalBucket.reset();
   }
 
-  /**
-   * Get statistics
-   */
   getStats(): {
     endpoints: number;
     throttledEndpoints: number;
@@ -367,55 +282,33 @@ export class RateLimitManager {
     };
   }
 
-  /**
-   * Handle 429 response with exponential backoff
-   */
   handle429(endpoint: string, headers: Headers, attemptNumber: number): number {
     this.updateFromHeaders(endpoint, headers);
 
     const state = this.rateLimits.get(endpoint);
     if (state?.retryAfter) {
-      // Use server's Retry-After
       return state.retryAfter * 1000;
     }
 
-    // Fallback to exponential backoff
     const baseDelay = 1000;
-    const maxDelay = 60000; // 60 seconds
+    const maxDelay = 60000;
     const delay = Math.min(baseDelay * Math.pow(2, attemptNumber - 1), maxDelay);
 
-    // Add jitter
     const jitter = Math.random() * 0.3 * delay;
     return delay + jitter;
   }
 }
 
-// Global instance
 export const rateLimitManager = new RateLimitManager();
 
-/**
- * Rate limit middleware for API client
- */
 export interface RateLimitMiddleware {
-  /**
-   * Before request: Check if rate limited and wait if necessary
-   */
   beforeRequest: (endpoint: string) => Promise<{ allowed: boolean; waitTime?: number }>;
 
-  /**
-   * After response: Update rate limit state from headers
-   */
   afterResponse: (endpoint: string, headers: Headers) => void;
 
-  /**
-   * Handle 429 response
-   */
   handle429: (endpoint: string, headers: Headers, attemptNumber: number) => number;
 }
 
-/**
- * Create rate limit middleware
- */
 export function createRateLimitMiddleware(
   manager: RateLimitManager = rateLimitManager,
 ): RateLimitMiddleware {
@@ -439,5 +332,3 @@ export function createRateLimitMiddleware(
     },
   };
 }
-
-

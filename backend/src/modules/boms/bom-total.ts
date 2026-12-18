@@ -1,12 +1,3 @@
-/**
- * Shared BOM/project total from the authoritative bom_item_costs snapshots.
- * `amount` is own_cost: all five cost categories, excluding children. Quantities
- * are applied through the tree exactly once. No partial source sums or entered
- * unit_cost fallback can replace a complete, current snapshot.
- * Freshness and completeness are required even for zero amounts. One FX snapshot
- * is supplied by the caller. Invalid graphs or missing/untrusted costs fail closed.
- */
-
 export interface BomTotalItem {
   id: string;
   parent_item_id: string | null;
@@ -15,22 +6,19 @@ export interface BomTotalItem {
 
 export interface BomCostRow {
   itemId: string;
-  /** Persisted own_cost, including material, process, tooling, packaging and procured parts. */
   amount: unknown;
   currency: string | null;
-  /** Whether the authoritative producer established this amount's denomination. */
   trusted: boolean;
   isStale: boolean | null;
 }
 
 export interface BomTotalResult {
-  /** null when any contributing amount could not be converted. */
   total: number | null;
-  /** Items whose cost could not be established, for explanation. */
   unresolvedItems: string[];
 }
 
-const isIsoCode = (v: unknown): v is string => typeof v === 'string' && /^[A-Z]{3}$/.test(v);
+const isIsoCode = (v: unknown): v is string =>
+  typeof v === 'string' && /^[A-Z]{3}$/.test(v);
 
 export function computeBomTotal(input: {
   items: readonly BomTotalItem[];
@@ -52,10 +40,12 @@ export function computeBomTotal(input: {
     rowsByItem.set(row.itemId, existing);
   }
   const numeric = (value: unknown): number =>
-    typeof value === 'number' || (typeof value === 'string' && value.trim() !== '') ? Number(value) : NaN;
+    typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')
+      ? Number(value)
+      : NaN;
   const quantities = new Map<string, number>();
   const subtotals = new Map<string, number>();
-  const childCounts = new Map(items.map(item => [item.id, 0]));
+  const childCounts = new Map(items.map((item) => [item.id, 0]));
 
   for (const item of items) {
     const quantity = numeric(item.quantity);
@@ -63,19 +53,34 @@ export function computeBomTotal(input: {
     quantities.set(item.id, quantity);
     if (item.parent_item_id) {
       if (!byId.has(item.parent_item_id)) unresolved.add(item.id);
-      else childCounts.set(item.parent_item_id, childCounts.get(item.parent_item_id)! + 1);
+      else
+        childCounts.set(item.parent_item_id, childCounts.get(item.parent_item_id)! + 1);
     }
 
     const snapshots = rowsByItem.get(item.id) ?? [];
     const row = snapshots[0];
-    if (snapshots.length !== 1 || !row.trusted || row.isStale !== false || !isIsoCode(row.currency)) {
+    if (
+      snapshots.length !== 1 ||
+      !row.trusted ||
+      row.isStale !== false ||
+      !isIsoCode(row.currency)
+    ) {
       unresolved.add(item.id);
       continue;
     }
     const amount = numeric(row.amount);
-    const rate = row.currency === reportingCurrency || amount === 0 ? 1 : rateToReporting(row.currency);
+    const rate =
+      row.currency === reportingCurrency || amount === 0
+        ? 1
+        : rateToReporting(row.currency);
     const converted = amount * (rate ?? NaN);
-    if (!Number.isFinite(amount) || amount < 0 || rate == null || rate <= 0 || !Number.isFinite(converted)) {
+    if (
+      !Number.isFinite(amount) ||
+      amount < 0 ||
+      rate == null ||
+      rate <= 0 ||
+      !Number.isFinite(converted)
+    ) {
       unresolved.add(item.id);
       continue;
     }
@@ -83,8 +88,9 @@ export function computeBomTotal(input: {
   }
   if (unresolved.size) return { total: null, unresolvedItems: [...unresolved] };
 
-  // Bottom-up traversal avoids recursive stack limits on deep, imported BOMs.
-  const ready = items.filter(item => childCounts.get(item.id) === 0).map(item => item.id);
+  const ready = items
+    .filter((item) => childCounts.get(item.id) === 0)
+    .map((item) => item.id);
   let total = 0;
   for (let index = 0; index < ready.length; index++) {
     const id = ready[index];
@@ -102,5 +108,7 @@ export function computeBomTotal(input: {
   }
   for (const item of items) if (childCounts.get(item.id)! > 0) unresolved.add(item.id);
   if (!Number.isFinite(total)) for (const item of items) unresolved.add(item.id);
-  return unresolved.size ? { total: null, unresolvedItems: [...unresolved] } : { total, unresolvedItems: [] };
+  return unresolved.size
+    ? { total: null, unresolvedItems: [...unresolved] }
+    : { total, unresolvedItems: [] };
 }

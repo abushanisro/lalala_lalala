@@ -1,26 +1,30 @@
 {
   "cam.drawing_cam": {
-    "code": "7acc459e84acae820f46",
-    "version": "cam-draw-4"
+    "code": "f30317b6f397063a07a2",
+    "version": "cam-draw-5"
   },
   "cam.generate": {
-    "code": "2adcbe032f0a5e23607b",
-    "version": "cam-gen-22"
+    "code": "a3eab9c606e69f7c2fd5",
+    "version": "cam-gen-23"
   },
   "cam.nc_time": {
-    "code": "a01b83e65276a4c60dce",
-    "version": "nc-time-5"
+    "code": "0e1b96c737e404b6ea5d",
+    "version": "nc-time-7"
   },
   "cam.setup_program": {
-    "code": "579153425cfe1744bb22",
-    "version": "cam-setup-2"
+    "code": "784c272db7cfe1750d2a",
+    "version": "cam-setup-3"
   },
   "cam.turning": {
     "code": "a2fbea8ecd679a925066",
     "version": "cam-turn-6"
   },
+  "cam.wire_edm": {
+    "code": "f09c93c905315bb00e62",
+    "version": "cam-wire-1"
+  },
   "machining": {
-    "code": "3982a5a5e2744cc03311",
-    "version": "mf_v5"
+    "code": "ed5239720f0840990f18",
+    "version": "mf_v7"
   }
 }

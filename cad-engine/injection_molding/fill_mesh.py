@@ -1,8 +1,3 @@
-"""The mesh a fill simulation runs on: the contract between STEP extraction and `fill_solver`, and the checks a mesh must pass first.
-
-No OpenCASCADE here: the solver and these checks work on arrays, so a mesh from any source (STEP, a mesh file, a test) can be simulated.
-One mesh is one skin of a thin-walled part (the dual-domain idea): triangles on the part surface, each carrying the local wall thickness.
-"""
 import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
@@ -11,22 +6,21 @@ import numpy as np
 
 
 class TookTooLong(ValueError):
-    """A run passed its time budget. It stops with this, well before the engine's own watchdog would end the whole process."""
+    pass
 
 
 def check_time(deadline: Optional[float], doing: str) -> None:
-    """`deadline` is a time.monotonic() value, or None for no limit."""
     if deadline is not None and time.monotonic() > deadline:
         raise TookTooLong(f"The simulation ran out of time while {doing}: this part needs more elements than one run is allowed.")
 
 
 @dataclass(frozen=True)
 class FillMesh:
-    nodes_mm: np.ndarray      # (N, 3) welded: triangles that meet share node ids
-    triangles: np.ndarray     # (M, 3) node ids, counter-clockwise seen from outside the material
-    thickness_mm: np.ndarray  # (M,) local wall thickness at each triangle
-    face_id: np.ndarray       # (M,) STEP face ordinal: the numbering the 3D viewer and every other detector use
-    centre_mm: np.ndarray = field(default_factory=lambda: np.zeros(3))  # bounding-box centre of the part; viewer points are measured from it
+    nodes_mm: np.ndarray
+    triangles: np.ndarray
+    thickness_mm: np.ndarray
+    face_id: np.ndarray
+    centre_mm: np.ndarray = field(default_factory=lambda: np.zeros(3))
 
     def corners(self) -> np.ndarray:
         return self.nodes_mm[self.triangles]
@@ -36,7 +30,6 @@ class FillMesh:
         return np.linalg.norm(np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]), axis=1) / 2
 
     def volume_mm3(self) -> float:
-        """What the solver fills: sum of triangle area x thickness."""
         return float((self.areas_mm2() * self.thickness_mm).sum())
 
     def triangle_centroids_mm(self) -> np.ndarray:
@@ -47,30 +40,24 @@ class FillMesh:
         return float(max(np.linalg.norm(c[:, i] - c[:, (i + 1) % 3], axis=1).max() for i in range(3)))
 
     def refined(self, target_edge_mm: float, max_triangles: int) -> "FillMesh":
-        """Longest-edge bisection (Rivara) with Delaunay edge flips, until no edge is longer than the target or `max_triangles` is reached.
-
-        A CAD tessellator leaves a flat face with a hole as needles fanning from the corners to the hole. Bisection alone keeps a needle's
-        small angle; cutting only edges that every triangle on them agrees is its longest keeps the mesh conforming, and flipping after each
-        pass turns the cut fan into well-shaped triangles.
-        """
         nodes, tri, thickness, face = self.nodes_mm, self.triangles, self.thickness_mm, self.face_id
         while len(tri) < max_triangles:
             corners = nodes[tri]
-            length = np.linalg.norm(corners[:, [1, 2, 0]] - corners, axis=2)             # edge k joins corners k and k+1
+            length = np.linalg.norm(corners[:, [1, 2, 0]] - corners, axis=2)
             edges, edge_of = np.unique(np.sort(np.stack([tri, tri[:, [1, 2, 0]]], axis=2), axis=2).reshape(-1, 2), axis=0, return_inverse=True)
             edge_of = edge_of.reshape(-1, 3)
             edge_length = np.zeros(len(edges))
             edge_length[edge_of.ravel()] = length.ravel()
             rank = np.empty(len(edges), int)
-            rank[np.lexsort((edges[:, 1], edges[:, 0], edge_length))] = np.arange(len(edges))   # one order all neighbours agree on
-            slot = rank[edge_of].argmax(axis=1)                                                  # each triangle's longest edge
+            rank[np.lexsort((edges[:, 1], edges[:, 0], edge_length))] = np.arange(len(edges))
+            slot = rank[edge_of].argmax(axis=1)
             longest = edge_of[np.arange(len(tri)), slot]
             votes = np.bincount(longest, minlength=len(edges))
             cut = (votes == np.bincount(edge_of.ravel(), minlength=len(edges))) & (edge_length > target_edge_mm)
             if not cut.any():
                 break
             room = max_triangles - len(tri)
-            if votes[cut].sum() > room:                                                          # keep the longest cuts that still fit
+            if votes[cut].sum() > room:
                 order = np.flatnonzero(cut)[np.argsort(-rank[cut])]
                 cut = np.zeros(len(edges), bool)
                 cut[order[np.cumsum(votes[order]) <= room]] = True
@@ -90,15 +77,6 @@ class FillMesh:
         return FillMesh(nodes, tri, thickness, face, self.centre_mm)
 
     def cleaned(self, min_edge_mm: float, passes: int = 40) -> "FillMesh":
-        """Every edge shorter than `min_edge_mm` collapsed to its midpoint, and the triangles that vanish with it removed.
-
-        Small CAD faces and fillets leave edges of a hundredth of a millimetre in the skin (a real back cover: 156 triangles with an edge under
-        0.1 mm, the worst a 0.00008 sliver). They carry no flow, and they made each pressure solve take five times the iterations. An edge far
-        shorter than the wall is below what the fill resolves, so merging its ends changes nothing that is read off the result.
-
-        The shape is kept: an end that lies on a crease or on a free edge of the skin stays where it is and the other end moves to it
-        (two such ends, or two plain ones, meet half way). Meeting half way everywhere rounded off the corner between a cup's base and its wall.
-        """
         nodes, tri, thickness, face = self.nodes_mm.copy(), self.triangles.copy(), self.thickness_mm, self.face_id
         for _ in range(passes):
             pair = np.unique(np.sort(np.stack([tri, tri[:, [1, 2, 0]]], axis=2), axis=2).reshape(-1, 2), axis=0)
@@ -106,13 +84,12 @@ class FillMesh:
             short = np.flatnonzero(length < min_edge_mm)
             if not short.size:
                 break
-            # edges that share a node cannot collapse in one pass: an edge goes when it is the shortest short edge at both its ends
             shortest = np.full(len(nodes), np.inf)
             np.minimum.at(shortest, pair[short].ravel(), np.repeat(length[short], 2))
             go = short[(shortest[pair[short, 0]] == length[short]) & (shortest[pair[short, 1]] == length[short])]
             claims = np.bincount(pair[go].ravel(), minlength=len(nodes))
             go = go[(claims[pair[go, 0]] == 1) & (claims[pair[go, 1]] == 1)]
-            if not go.size:                                                      # equal lengths at a shared node: take the one shortest edge
+            if not go.size:
                 go = short[[int(np.argmin(length[short]))]]
             keep_node, drop_node = pair[go, 0], pair[go, 1]
             fixed = _on_feature(nodes, tri)
@@ -124,12 +101,11 @@ class FillMesh:
             real = (tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 2] != tri[:, 0])
             tri, thickness, face = tri[real], thickness[real], face[real]
         _, inverse, count = np.unique(np.sort(tri, axis=1), axis=0, return_inverse=True, return_counts=True)
-        single = count[inverse.ravel()] == 1                                     # two triangles folded onto the same three nodes: neither is a wall
+        single = count[inverse.ravel()] == 1
         tri, thickness, face = tri[single], thickness[single], face[single]
         used, tri = np.unique(tri, return_inverse=True)
         return FillMesh(nodes[used], tri.reshape(-1, 3), thickness, face, self.centre_mm)
 
-    # Gate mapping: where the engineer clicked, or which face they chose, to the nodes the melt enters through.
     def nearest_node(self, point_mm) -> int:
         return int(np.argmin(np.linalg.norm(self.nodes_mm - np.asarray(point_mm, float), axis=1)))
 
@@ -141,11 +117,10 @@ class FillMesh:
         return np.unique(self.triangles[self.face_id == face_id])
 
 
-_CREASE = np.cos(np.radians(30))   # two triangles turning more than this across their shared edge make a crease
+_CREASE = np.cos(np.radians(30))
 
 
 def _on_feature(nodes: np.ndarray, tri: np.ndarray) -> np.ndarray:
-    """Nodes that carry the shape: those on a free edge of the skin (an edge of one triangle) and those on a crease."""
     c = nodes[tri]
     normal = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0])
     normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-300)
@@ -163,13 +138,10 @@ def _on_feature(nodes: np.ndarray, tri: np.ndarray) -> np.ndarray:
     return out
 
 
-_FLAT = np.cos(np.radians(0.5))   # an edge is flipped only between coplanar triangles of one CAD face: across a facet ridge a flip dents the surface
+_FLAT = np.cos(np.radians(0.5))
 
 
 def _delaunay_flips(nodes: np.ndarray, tri: np.ndarray, thickness: np.ndarray, face: np.ndarray, passes: int = 30):
-    """Flip every interior edge whose two opposite angles add up to more than 180 degrees, until none is left: of all triangulations of the
-    same points this one has the largest smallest angle. A flip stays inside one flat patch of one CAD face, so the surface itself never moves
-    (measured: flipping across the facets of a cylinder read a 3 mm wall as 2.3 mm); the two new triangles share the pair's mean thickness."""
     tri, thickness = tri.copy(), thickness.copy()
     for _ in range(passes):
         m = len(tri)
@@ -179,7 +151,7 @@ def _delaunay_flips(nodes: np.ndarray, tri: np.ndarray, thickness: np.ndarray, f
         ta, ka, tb, kb = order[twin] // 3, order[twin] % 3, order[twin + 1] // 3, order[twin + 1] % 3
         u, v, w1, w2 = tri[ta, ka], tri[ta, (ka + 1) % 3], tri[ta, (ka + 2) % 3], tri[tb, (kb + 2) % 3]
 
-        def cot(apex):   # cotangent of the angle at `apex` looking at edge u-v
+        def cot(apex):
             p, q = nodes[u] - nodes[apex], nodes[v] - nodes[apex]
             return (p * q).sum(axis=1) / np.maximum(np.linalg.norm(np.cross(p, q), axis=1), 1e-300)
 
@@ -189,20 +161,20 @@ def _delaunay_flips(nodes: np.ndarray, tri: np.ndarray, thickness: np.ndarray, f
         badness = -(cot(w1) + cot(w2))
         n = len(nodes)
         new_edge = np.minimum(w1, w2) * n + np.maximum(w1, w2)
-        exists = np.isin(new_edge, pair[:, 0] * n + pair[:, 1])                  # on a closed wall the other diagonal may already be an edge
+        exists = np.isin(new_edge, pair[:, 0] * n + pair[:, 1])
         can = (badness > 1e-9) & (face[ta] == face[tb]) & ((normal[ta] * normal[tb]).sum(axis=1) > _FLAT) & (tri[tb, kb] == v) & ~exists
         if not can.any():
             break
         ta, tb, u, v, w1, w2, badness = ta[can], tb[can], u[can], v[can], w1[can], w2[can], badness[can]
-        worst = np.zeros(m)                                                      # a triangle takes part in one flip per pass: its worst edge
+        worst = np.zeros(m)
         np.maximum.at(worst, ta, badness)
         np.maximum.at(worst, tb, badness)
         go = (worst[ta] == badness) & (worst[tb] == badness)
-        claimed = np.bincount(np.concatenate([ta[go], tb[go]]), minlength=m)     # equal badness on two edges of one triangle: take neither
+        claimed = np.bincount(np.concatenate([ta[go], tb[go]]), minlength=m)
         go &= (claimed[ta] == 1) & (claimed[tb] == 1)
         _, first, count = np.unique(new_edge[can][go], return_index=True, return_counts=True)
         once = np.zeros(int(go.sum()), bool)
-        once[first[count == 1]] = True                                           # two flips must not make the same new edge
+        once[first[count == 1]] = True
         go[np.flatnonzero(go)[~once]] = False
         if not go.any():
             break
@@ -214,21 +186,20 @@ def _delaunay_flips(nodes: np.ndarray, tri: np.ndarray, thickness: np.ndarray, f
 
 @dataclass(frozen=True)
 class Issue:
-    code: str                 # degenerate_triangle | invalid_thickness | disconnected | non_manifold | inconsistent_orientation | no_triangles
+    code: str
     message: str
-    triangles: List[int]      # the first few offenders, for highlighting
+    triangles: List[int]
 
     def as_dict(self) -> Dict[str, object]:
         return {"code": self.code, "message": self.message, "triangles": self.triangles}
 
 
-MIN_ALTITUDE_RATIO = 0.02   # shortest altitude / longest edge: below this the triangle is a sliver
-MAX_THICKNESS_OVER_SIZE = 0.5  # a wall thicker than half the part's largest extent is not a thin wall
+MIN_ALTITUDE_RATIO = 0.02
+MAX_THICKNESS_OVER_SIZE = 0.5
 _SHOW = 8
 
 
 def joined_at_nodes(triangles: np.ndarray) -> np.ndarray:
-    """Group label per triangle, triangles being in one group when they share a node (label propagation, no graph library)."""
     label = np.arange(len(triangles))
     node_label = np.full(triangles.max() + 1, len(triangles))
     while True:
@@ -241,9 +212,6 @@ def joined_at_nodes(triangles: np.ndarray) -> np.ndarray:
 
 
 def components(triangles: np.ndarray) -> np.ndarray:
-    """Piece label per triangle: two triangles are one piece when they share an EDGE. Touching at a single node does not count, because melt
-    cannot pass through a point: on a real part the sides of ribs touched the skin at single nodes, the last 1 % of the volume was forced
-    through those points, and the gate pressure read 800 MPa where the part needed 115."""
     label = np.arange(len(triangles))
     if len(triangles) == 0:
         return label
@@ -255,14 +223,13 @@ def components(triangles: np.ndarray) -> np.ndarray:
         new = label.copy()
         np.minimum.at(new, a, label[b])
         np.minimum.at(new, b, label[a])
-        new = new[new]                                           # follow each label to its own label: halves the passes needed
+        new = new[new]
         if (new == label).all():
             return label
         label = new
 
 
 def check(mesh: FillMesh) -> List[Issue]:
-    """Everything wrong with the mesh that would make a fill result wrong or meaningless; an empty list means it can be simulated."""
     m = len(mesh.triangles)
     if m == 0:
         return [Issue("no_triangles", "the mesh has no triangles", [])]

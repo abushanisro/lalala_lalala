@@ -6,11 +6,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { proxy } from '@/proxy';
 
-// Auth0's handler lets ordinary requests through and may roll the session cookie.
 let authResponse: () => NextResponse = () => NextResponse.next();
-vi.mock('@/lib/auth0', () => ({ getAuth0: () => ({ middleware: () => Promise.resolve(authResponse()) }) }));
+vi.mock('@/lib/auth0', () => ({
+  getAuth0: () => ({ middleware: () => Promise.resolve(authResponse()) }),
+}));
 
-const scriptSrc = (csp: string) => csp.split(';').map((d) => d.trim()).find((d) => d.startsWith('script-src')) ?? '';
+const scriptSrc = (csp: string) =>
+  csp
+    .split(';')
+    .map((d) => d.trim())
+    .find((d) => d.startsWith('script-src')) ?? '';
 
 beforeEach(() => {
   vi.stubEnv('NODE_ENV', 'production');
@@ -29,28 +34,37 @@ describe('production CSP', () => {
     const script = scriptSrc(csp);
     const nonce = /'nonce-([A-Za-z0-9+/=]+)'/.exec(script)?.[1];
     expect(nonce).toBeDefined();
-    expect(nonce?.length ?? 0).toBeGreaterThanOrEqual(22); // 128 bits, base64
+    expect(nonce?.length ?? 0).toBeGreaterThanOrEqual(22);
     expect(script).toContain("'strict-dynamic'");
     expect(script).not.toContain("'unsafe-inline'");
     expect(script).not.toContain("'unsafe-eval'");
 
-    // The renderer gets the same policy and nonce as request headers, so Next.js and the root layout can stamp scripts with it.
     expect(res.headers.get('x-middleware-request-content-security-policy')).toBe(csp);
     expect(res.headers.get('x-middleware-request-x-nonce')).toBe(nonce);
-    // The nonce itself is not echoed back as a separate response header.
     expect(res.headers.get('x-nonce')).toBeNull();
-    // What Auth0 set (the rolled session cookie) is kept.
     expect(res.headers.getSetCookie().join(';')).toContain('appSession=rolled');
   });
 
   it('announces no rate limit of its own: the made-up figures are gone, the real ones come from the API', async () => {
     const res = await proxy(new NextRequest('https://app.example.com/projects'));
-    expect([...res.headers.keys()].filter((name) => name.toLowerCase().startsWith('x-ratelimit'))).toEqual([]);
+    expect(
+      [...res.headers.keys()].filter((name) =>
+        name.toLowerCase().startsWith('x-ratelimit'),
+      ),
+    ).toEqual([]);
   });
 
-  const cspOf = async (path = '/projects') => (await proxy(new NextRequest(`https://app.example.com${path}`))).headers.get('content-security-policy') ?? '';
-  const directive = (csp: string, name: string) => csp.split(';').map((d) => d.trim()).find((d) => d.startsWith(`${name} `)) ?? '';
-  const outsideHosts = (csp: string) => [...csp.matchAll(/(?:https?|wss?):\/\/[^\s;]+/g)].map((m) => m[0]);
+  const cspOf = async (path = '/projects') =>
+    (await proxy(new NextRequest(`https://app.example.com${path}`))).headers.get(
+      'content-security-policy',
+    ) ?? '';
+  const directive = (csp: string, name: string) =>
+    csp
+      .split(';')
+      .map((d) => d.trim())
+      .find((d) => d.startsWith(`${name} `)) ?? '';
+  const outsideHosts = (csp: string) =>
+    [...csp.matchAll(/(?:https?|wss?):\/\/[^\s;]+/g)].map((m) => m[0]);
 
   it('cannot be shown inside a frame by another site, in production and in development', async () => {
     expect(directive(await cspOf(), 'frame-ancestors')).toBe("frame-ancestors 'self'");
@@ -62,8 +76,9 @@ describe('production CSP', () => {
     vi.stubEnv('TRUSTED_STORAGE_HOSTS', 'files.example.com');
     const csp = await cspOf();
     expect(outsideHosts(csp)).toEqual(['https://files.example.com']);
-    expect(directive(csp, 'connect-src')).toBe("connect-src 'self' https://files.example.com");
-    // images and media may still come from any https address (a person's Auth0 picture, map tiles)
+    expect(directive(csp, 'connect-src')).toBe(
+      "connect-src 'self' https://files.example.com",
+    );
     expect(directive(csp, 'img-src')).toBe("img-src 'self' data: blob: https:");
   });
 
@@ -71,7 +86,9 @@ describe('production CSP', () => {
     vi.stubEnv('NODE_ENV', 'development');
     vi.stubEnv('TRUSTED_STORAGE_HOSTS', '127.0.0.1');
     const csp = await cspOf();
-    expect(directive(csp, 'img-src')).toBe("img-src 'self' data: blob: https: http://127.0.0.1:* https://127.0.0.1");
+    expect(directive(csp, 'img-src')).toBe(
+      "img-src 'self' data: blob: https: http://127.0.0.1:* https://127.0.0.1",
+    );
     vi.stubEnv('TRUSTED_STORAGE_HOSTS', '');
     expect(directive(await cspOf(), 'img-src')).toBe("img-src 'self' data: blob: https:");
   });
@@ -80,8 +97,12 @@ describe('production CSP', () => {
     vi.stubEnv('NODE_ENV', 'development');
     vi.stubEnv('TRUSTED_STORAGE_HOSTS', '127.0.0.1:8333');
     const csp = await cspOf();
-    expect(directive(csp, 'img-src')).toBe("img-src 'self' data: blob: https: http://127.0.0.1:8333 https://127.0.0.1:8333");
-    expect(directive(csp, 'connect-src')).toContain('http://127.0.0.1:8333 https://127.0.0.1:8333');
+    expect(directive(csp, 'img-src')).toBe(
+      "img-src 'self' data: blob: https: http://127.0.0.1:8333 https://127.0.0.1:8333",
+    );
+    expect(directive(csp, 'connect-src')).toContain(
+      'http://127.0.0.1:8333 https://127.0.0.1:8333',
+    );
   });
 
   it('names no outside host at all where the file store has no host of its own', async () => {
@@ -105,7 +126,12 @@ describe('production CSP', () => {
   });
 
   it('uses a fresh nonce on every request', async () => {
-    const nonceOf = async () => /'nonce-([^']+)'/.exec((await proxy(new NextRequest('https://app.example.com/'))).headers.get('content-security-policy') ?? '')?.[1];
+    const nonceOf = async () =>
+      /'nonce-([^']+)'/.exec(
+        (await proxy(new NextRequest('https://app.example.com/'))).headers.get(
+          'content-security-policy',
+        ) ?? '',
+      )?.[1];
     expect(await nonceOf()).not.toBe(await nonceOf());
   });
 

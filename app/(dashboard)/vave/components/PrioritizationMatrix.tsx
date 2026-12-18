@@ -12,10 +12,15 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Wand2, ChevronDown, ArrowUpDown, ArrowUp, ArrowDown } from '@/components/ui/icons';
+import {
+  Wand2,
+  ChevronDown,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+} from '@/components/ui/icons';
 import { useVaveIdeas, useUpdateVaveIdea } from '@/lib/api/hooks/useVave';
 import type { VaveIdea } from '@/lib/api/vave';
-
 
 interface Props {
   projectId: string;
@@ -23,36 +28,90 @@ interface Props {
 
 type Quadrant = 'QuickWin' | 'Strategic' | 'FillIn' | 'Avoid';
 type ViewType = 'matrix' | 'scoring' | 'gantt';
-type SortField = 'rank' | 'title' | 'savings' | 'feasibility' | 'risk' | 'complexity' | 'score' | 'quadrant';
+type SortField =
+  | 'rank'
+  | 'title'
+  | 'savings'
+  | 'feasibility'
+  | 'risk'
+  | 'complexity'
+  | 'score'
+  | 'quadrant';
 type SortDir = 'asc' | 'desc';
 
-// ── Config ─────────────────────────────────────────────────────────────────────
-
-const QUADRANT_CONFIG: Record<Quadrant, {
-  label: string; subLabel: string;
-  bg: string; border: string; headerText: string; countText: string;
-  barColor: string;
-}> = {
-  QuickWin:  { label: 'Quick Wins',     subLabel: 'High savings · Low effort',  bg: 'bg-success/10', border: 'border-success/30', headerText: 'text-success', countText: 'text-success', barColor: 'bg-success/100' },
-  Strategic: { label: 'Strategic Bets', subLabel: 'High savings · High effort', bg: 'bg-primary/10', border: 'border-primary/30', headerText: 'text-primary', countText: 'text-primary', barColor: 'bg-brand-500' },
-  FillIn:    { label: 'Fill-ins',       subLabel: 'Low savings · Low effort',   bg: 'bg-warning/10',   border: 'border-warning/30',   headerText: 'text-warning',   countText: 'text-warning',  barColor: 'bg-warning/100' },
-  Avoid:     { label: 'Avoid',          subLabel: 'Low savings · High effort',  bg: 'bg-muted/40',       border: 'border-border',         headerText: 'text-muted-foreground', countText: 'text-muted-foreground', barColor: 'bg-muted-foreground' },
+const QUADRANT_CONFIG: Record<
+  Quadrant,
+  {
+    label: string;
+    subLabel: string;
+    bg: string;
+    border: string;
+    headerText: string;
+    countText: string;
+    barColor: string;
+  }
+> = {
+  QuickWin: {
+    label: 'Quick Wins',
+    subLabel: 'High savings · Low effort',
+    bg: 'bg-success/10',
+    border: 'border-success/30',
+    headerText: 'text-success',
+    countText: 'text-success',
+    barColor: 'bg-success/100',
+  },
+  Strategic: {
+    label: 'Strategic Bets',
+    subLabel: 'High savings · High effort',
+    bg: 'bg-primary/10',
+    border: 'border-primary/30',
+    headerText: 'text-primary',
+    countText: 'text-primary',
+    barColor: 'bg-brand-500',
+  },
+  FillIn: {
+    label: 'Fill-ins',
+    subLabel: 'Low savings · Low effort',
+    bg: 'bg-warning/10',
+    border: 'border-warning/30',
+    headerText: 'text-warning',
+    countText: 'text-warning',
+    barColor: 'bg-warning/100',
+  },
+  Avoid: {
+    label: 'Avoid',
+    subLabel: 'Low savings · High effort',
+    bg: 'bg-muted/40',
+    border: 'border-border',
+    headerText: 'text-muted-foreground',
+    countText: 'text-muted-foreground',
+    barColor: 'bg-muted-foreground',
+  },
 };
 
-
 const VIEW_OPTIONS: { value: ViewType; label: string; description: string }[] = [
-  { value: 'matrix',  label: '2×2 Matrix',     description: 'Drag ideas into impact/effort quadrants' },
-  { value: 'scoring', label: 'Impact Scoring',  description: 'Weighted score across 5 dimensions' },
-  { value: 'gantt',   label: 'Gantt Timeline',  description: 'Implementation timeline for assigned ideas' },
+  {
+    value: 'matrix',
+    label: '2×2 Matrix',
+    description: 'Drag ideas into impact/effort quadrants',
+  },
+  {
+    value: 'scoring',
+    label: 'Impact Scoring',
+    description: 'Weighted score across 5 dimensions',
+  },
+  {
+    value: 'gantt',
+    label: 'Gantt Timeline',
+    description: 'Implementation timeline for assigned ideas',
+  },
 ];
 
 const FEASIBILITY_DOTS: Record<string, string> = {
-  High:   'bg-success/100',
+  High: 'bg-success/100',
   Medium: 'bg-warning/100',
-  Low:    'bg-destructive/100',
+  Low: 'bg-destructive/100',
 };
-
-// ── Helpers ────────────────────────────────────────────────────────────────────
 
 function formatUSD(n: number) {
   if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
@@ -75,10 +134,10 @@ function complexityScore(c: string): number {
 function computeWeightedScore(idea: VaveIdea, maxSavings: number): number {
   const savingsRaw = maxSavings > 0 ? (idea.estSavingsUsd / maxSavings) * 10 : 0;
   return (
-    savingsRaw         * 0.40 +
+    savingsRaw * 0.4 +
     feasibilityScore(idea.feasibility) * 0.25 +
-    riskScore(idea.risk)               * 0.20 +
-    complexityScore(idea.complexity)   * 0.15
+    riskScore(idea.risk) * 0.2 +
+    complexityScore(idea.complexity) * 0.15
   );
 }
 
@@ -98,16 +157,23 @@ function truncate(s: string, n: number): string {
   return s.length > n ? s.slice(0, n - 1) + '…' : s;
 }
 
-// ── Sub-components ─────────────────────────────────────────────────────────────
-
-function SortIcon({ field, sortBy, sortDir }: { field: SortField; sortBy: SortField; sortDir: SortDir }) {
-  if (field !== sortBy) return <ArrowUpDown className="h-3 w-3 text-muted-foreground/40 ml-1 inline" />;
-  return sortDir === 'asc'
-    ? <ArrowUp className="h-3 w-3 text-primary ml-1 inline" />
-    : <ArrowDown className="h-3 w-3 text-primary ml-1 inline" />;
+function SortIcon({
+  field,
+  sortBy,
+  sortDir,
+}: {
+  field: SortField;
+  sortBy: SortField;
+  sortDir: SortDir;
+}) {
+  if (field !== sortBy)
+    return <ArrowUpDown className="h-3 w-3 text-muted-foreground/40 ml-1 inline" />;
+  return sortDir === 'asc' ? (
+    <ArrowUp className="h-3 w-3 text-primary ml-1 inline" />
+  ) : (
+    <ArrowDown className="h-3 w-3 text-primary ml-1 inline" />
+  );
 }
-
-// ── View 1: 2×2 Matrix ─────────────────────────────────────────────────────────
 
 function MatrixView({ projectId, ideas }: { projectId: string; ideas: VaveIdea[] }) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -136,18 +202,27 @@ function MatrixView({ projectId, ideas }: { projectId: string; ideas: VaveIdea[]
             <div
               key={quadrant}
               className={`rounded-xl border ${config.border} ${config.bg} min-h-[280px] flex flex-col`}
-              onDragOver={(e) => { e.preventDefault(); dragOverQuadrant.current = quadrant; }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                dragOverQuadrant.current = quadrant;
+              }}
               onDrop={() => handleDrop(quadrant)}
             >
               <div className={`px-4 pt-3 pb-2 border-b ${config.border}`}>
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className={`font-semibold text-sm ${config.headerText}`}>{config.label}</p>
+                    <p className={`font-semibold text-sm ${config.headerText}`}>
+                      {config.label}
+                    </p>
                     <p className="text-[10px] text-muted-foreground">{config.subLabel}</p>
                   </div>
                   <div className="text-right">
-                    <p className={`text-sm font-bold ${config.countText}`}>{qIdeas.length}</p>
-                    <p className="text-[10px] text-muted-foreground">{formatUSD(qSavings)}</p>
+                    <p className={`text-sm font-bold ${config.countText}`}>
+                      {qIdeas.length}
+                    </p>
+                    <p className="text-[10px] text-muted-foreground">
+                      {formatUSD(qSavings)}
+                    </p>
                   </div>
                 </div>
               </div>
@@ -166,13 +241,23 @@ function MatrixView({ projectId, ideas }: { projectId: string; ideas: VaveIdea[]
                       className="bg-card rounded-lg border border-border/60 px-3 py-2 cursor-grab active:cursor-grabbing hover:border-primary/30 hover:shadow-md transition-all"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <p className="text-xs font-medium line-clamp-2 flex-1">{idea.title}</p>
-                        <span className="text-xs font-bold text-success shrink-0">{formatUSD(idea.estSavingsUsd)}</span>
+                        <p className="text-xs font-medium line-clamp-2 flex-1">
+                          {idea.title}
+                        </p>
+                        <span className="text-xs font-bold text-success shrink-0">
+                          {formatUSD(idea.estSavingsUsd)}
+                        </span>
                       </div>
                       <div className="flex items-center gap-2 mt-1.5">
-                        <span className={`h-1.5 w-1.5 rounded-full ${FEASIBILITY_DOTS[idea.feasibility] ?? 'bg-muted-foreground'}`} />
-                        <Badge variant="secondary" className="text-[9px] h-4 px-1">{idea.framework}</Badge>
-                        <Badge variant="outline" className="text-[9px] h-4 px-1">{idea.complexity}</Badge>
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${FEASIBILITY_DOTS[idea.feasibility] ?? 'bg-muted-foreground'}`}
+                        />
+                        <Badge variant="secondary" className="text-[9px] h-4 px-1">
+                          {idea.framework}
+                        </Badge>
+                        <Badge variant="outline" className="text-[9px] h-4 px-1">
+                          {idea.complexity}
+                        </Badge>
                       </div>
                     </div>
                   ))
@@ -200,7 +285,8 @@ function MatrixView({ projectId, ideas }: { projectId: string; ideas: VaveIdea[]
                   onDragEnd={() => setDraggingId(null)}
                   className="bg-muted rounded-lg border border-border/60 px-3 py-1.5 cursor-grab text-xs font-medium hover:shadow-xs"
                 >
-                  {idea.title} · <span className="text-success">{formatUSD(idea.estSavingsUsd)}</span>
+                  {idea.title} ·{' '}
+                  <span className="text-success">{formatUSD(idea.estSavingsUsd)}</span>
                 </div>
               ))}
             </div>
@@ -211,8 +297,6 @@ function MatrixView({ projectId, ideas }: { projectId: string; ideas: VaveIdea[]
   );
 }
 
-// ── View 2: Impact Scoring ──────────────────────────────────────────────────────
-
 function ScoringView({ projectId, ideas }: { projectId: string; ideas: VaveIdea[] }) {
   const [sortBy, setSortBy] = useState<SortField>('rank');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
@@ -222,32 +306,49 @@ function ScoringView({ projectId, ideas }: { projectId: string; ideas: VaveIdea[
 
   const scored = ideas.map((idea, idx) => ({
     ...idea,
-    savingsScore:      maxSavings > 0 ? (idea.estSavingsUsd / maxSavings) * 10 : 0,
-    feasibilityScore:  feasibilityScore(idea.feasibility),
-    riskScore:         riskScore(idea.risk),
-    complexityScore:   complexityScore(idea.complexity),
-    weightedScore:     computeWeightedScore(idea, maxSavings),
+    savingsScore: maxSavings > 0 ? (idea.estSavingsUsd / maxSavings) * 10 : 0,
+    feasibilityScore: feasibilityScore(idea.feasibility),
+    riskScore: riskScore(idea.risk),
+    complexityScore: complexityScore(idea.complexity),
+    weightedScore: computeWeightedScore(idea, maxSavings),
     _origIdx: idx,
   }));
 
   const sorted = [...scored].sort((a, b) => {
     let diff = 0;
     switch (sortBy) {
-      case 'rank':        diff = a.weightedScore - b.weightedScore; break; // rank = desc score, handled by default dir
-      case 'title':       diff = a.title.localeCompare(b.title); break;
-      case 'savings':     diff = a.estSavingsUsd - b.estSavingsUsd; break;
-      case 'feasibility': diff = a.feasibilityScore - b.feasibilityScore; break;
-      case 'risk':        diff = a.riskScore - b.riskScore; break;
-      case 'complexity':  diff = a.complexityScore - b.complexityScore; break;
-      case 'score':       diff = a.weightedScore - b.weightedScore; break;
-      case 'quadrant':    diff = (a.quadrant ?? '').localeCompare(b.quadrant ?? ''); break;
+      case 'rank':
+        diff = a.weightedScore - b.weightedScore;
+        break;
+      case 'title':
+        diff = a.title.localeCompare(b.title);
+        break;
+      case 'savings':
+        diff = a.estSavingsUsd - b.estSavingsUsd;
+        break;
+      case 'feasibility':
+        diff = a.feasibilityScore - b.feasibilityScore;
+        break;
+      case 'risk':
+        diff = a.riskScore - b.riskScore;
+        break;
+      case 'complexity':
+        diff = a.complexityScore - b.complexityScore;
+        break;
+      case 'score':
+        diff = a.weightedScore - b.weightedScore;
+        break;
+      case 'quadrant':
+        diff = (a.quadrant ?? '').localeCompare(b.quadrant ?? '');
+        break;
     }
     return sortDir === 'asc' ? diff : -diff;
   });
 
-  // When sorted by rank (default asc), rank 1 = highest score
   const rankMap = new Map(
-    [...scored].sort((a, b) => b.weightedScore - a.weightedScore).map((s, i) => [s.id, i + 1])
+    [...scored]
+      .sort((a, b) => b.weightedScore - a.weightedScore)
+      .map((s, i) => [s.id, i + 1]),
   );
 
   const handleSort = (field: SortField) => {
@@ -264,7 +365,15 @@ function ScoringView({ projectId, ideas }: { projectId: string; ideas: VaveIdea[
     toast.success(`Moved to ${QUADRANT_CONFIG[quadrant].label}`);
   };
 
-  const Th = ({ field, children, className = '' }: { field: SortField; children: React.ReactNode; className?: string }) => (
+  const Th = ({
+    field,
+    children,
+    className = '',
+  }: {
+    field: SortField;
+    children: React.ReactNode;
+    className?: string;
+  }) => (
     <th
       className={`px-3 py-2.5 text-left text-[10px] font-semibold text-muted-foreground uppercase tracking-wider cursor-pointer hover:text-foreground select-none ${className}`}
       onClick={() => handleSort(field)}
@@ -280,7 +389,9 @@ function ScoringView({ projectId, ideas }: { projectId: string; ideas: VaveIdea[
         <table className="w-full text-sm">
           <thead className="bg-muted/40 border-b border-border">
             <tr>
-              <Th field="rank" className="w-14">Rank</Th>
+              <Th field="rank" className="w-14">
+                Rank
+              </Th>
               <Th field="title">Idea</Th>
               <Th field="savings">Savings</Th>
               <Th field="feasibility">Feasibility</Th>
@@ -288,13 +399,18 @@ function ScoringView({ projectId, ideas }: { projectId: string; ideas: VaveIdea[
               <Th field="complexity">Complexity</Th>
               <Th field="score">Score</Th>
               <Th field="quadrant">Quadrant</Th>
-              <th className="px-3 py-2.5 text-left text-[10px] font-semibold text-muted-foreground uppercase tracking-wider w-36">Actions</th>
+              <th className="px-3 py-2.5 text-left text-[10px] font-semibold text-muted-foreground uppercase tracking-wider w-36">
+                Actions
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border/50">
             {sorted.length === 0 ? (
               <tr>
-                <td colSpan={9} className="px-4 py-10 text-center text-sm text-muted-foreground">
+                <td
+                  colSpan={9}
+                  className="px-4 py-10 text-center text-sm text-muted-foreground"
+                >
                   No ideas to score. Add ideas in the Idea Repository.
                 </td>
               </tr>
@@ -303,26 +419,32 @@ function ScoringView({ projectId, ideas }: { projectId: string; ideas: VaveIdea[
                 const rank = rankMap.get(idea.id) ?? 0;
                 return (
                   <tr key={idea.id} className="hover:bg-muted/20 transition-colors">
-                    {/* Rank */}
                     <td className="px-3 py-2.5">
-                      <span className={`text-xs font-bold ${rank <= 3 ? 'text-primary' : 'text-muted-foreground'}`}>
+                      <span
+                        className={`text-xs font-bold ${rank <= 3 ? 'text-primary' : 'text-muted-foreground'}`}
+                      >
                         #{rank}
                       </span>
                     </td>
 
-                    {/* Title */}
                     <td className="px-3 py-2.5">
-                      <p className="text-xs font-medium max-w-[200px] truncate" title={idea.title}>
+                      <p
+                        className="text-xs font-medium max-w-[200px] truncate"
+                        title={idea.title}
+                      >
                         {idea.title}
                       </p>
                       <div className="flex gap-1 mt-0.5">
-                        <Badge variant="secondary" className="text-[9px] h-3.5 px-1">{idea.framework}</Badge>
+                        <Badge variant="secondary" className="text-[9px] h-3.5 px-1">
+                          {idea.framework}
+                        </Badge>
                       </div>
                     </td>
 
-                    {/* Savings */}
                     <td className="px-3 py-2.5">
-                      <span className="text-xs font-semibold text-success">{formatUSD(idea.estSavingsUsd)}</span>
+                      <span className="text-xs font-semibold text-success">
+                        {formatUSD(idea.estSavingsUsd)}
+                      </span>
                       <div className="w-16 h-1 bg-muted/60 rounded-full mt-1 overflow-hidden">
                         <div
                           className="h-full bg-success/100 rounded-full"
@@ -331,41 +453,51 @@ function ScoringView({ projectId, ideas }: { projectId: string; ideas: VaveIdea[
                       </div>
                     </td>
 
-                    {/* Feasibility */}
                     <td className="px-3 py-2.5">
                       <div className="flex items-center gap-1.5">
-                        <span className={`h-1.5 w-1.5 rounded-full ${FEASIBILITY_DOTS[idea.feasibility] ?? 'bg-muted'}`} />
-                        <span className="text-xs text-muted-foreground">{idea.feasibility}</span>
-                        <span className={`text-xs font-semibold ${scoreColor(idea.feasibilityScore)}`}>
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${FEASIBILITY_DOTS[idea.feasibility] ?? 'bg-muted'}`}
+                        />
+                        <span className="text-xs text-muted-foreground">
+                          {idea.feasibility}
+                        </span>
+                        <span
+                          className={`text-xs font-semibold ${scoreColor(idea.feasibilityScore)}`}
+                        >
                           {idea.feasibilityScore}
                         </span>
                       </div>
                     </td>
 
-                    {/* Risk */}
                     <td className="px-3 py-2.5">
                       <div className="flex items-center gap-1.5">
                         <span className="text-xs text-muted-foreground">{idea.risk}</span>
-                        <span className={`text-xs font-semibold ${scoreColor(idea.riskScore)}`}>
+                        <span
+                          className={`text-xs font-semibold ${scoreColor(idea.riskScore)}`}
+                        >
                           {idea.riskScore}
                         </span>
                       </div>
                     </td>
 
-                    {/* Complexity */}
                     <td className="px-3 py-2.5">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-xs text-muted-foreground">{idea.complexity}</span>
-                        <span className={`text-xs font-semibold ${scoreColor(idea.complexityScore)}`}>
+                        <span className="text-xs text-muted-foreground">
+                          {idea.complexity}
+                        </span>
+                        <span
+                          className={`text-xs font-semibold ${scoreColor(idea.complexityScore)}`}
+                        >
                           {idea.complexityScore}
                         </span>
                       </div>
                     </td>
 
-                    {/* Weighted Score */}
                     <td className="px-3 py-2.5">
                       <div className="flex items-center gap-2">
-                        <span className={`text-sm font-bold tabular-nums ${scoreColor(idea.weightedScore)}`}>
+                        <span
+                          className={`text-sm font-bold tabular-nums ${scoreColor(idea.weightedScore)}`}
+                        >
                           {idea.weightedScore.toFixed(1)}
                         </span>
                         <div className="w-14 h-1.5 bg-muted/60 rounded-full overflow-hidden">
@@ -377,33 +509,44 @@ function ScoringView({ projectId, ideas }: { projectId: string; ideas: VaveIdea[
                       </div>
                     </td>
 
-                    {/* Quadrant */}
                     <td className="px-3 py-2.5">
                       {idea.quadrant ? (
-                        <span className={`text-[10px] font-medium ${QUADRANT_CONFIG[idea.quadrant as Quadrant]?.headerText ?? 'text-muted-foreground'}`}>
-                          {QUADRANT_CONFIG[idea.quadrant as Quadrant]?.label ?? idea.quadrant}
+                        <span
+                          className={`text-[10px] font-medium ${QUADRANT_CONFIG[idea.quadrant as Quadrant]?.headerText ?? 'text-muted-foreground'}`}
+                        >
+                          {QUADRANT_CONFIG[idea.quadrant as Quadrant]?.label ??
+                            idea.quadrant}
                         </span>
                       ) : (
-                        <span className="text-[10px] text-muted-foreground/50">Unassigned</span>
+                        <span className="text-[10px] text-muted-foreground/50">
+                          Unassigned
+                        </span>
                       )}
                     </td>
 
-                    {/* Actions */}
                     <td className="px-3 py-2.5">
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="sm" className="h-6 px-2 text-[10px] gap-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-6 px-2 text-[10px] gap-1"
+                          >
                             Move to <ChevronDown className="h-3 w-3" />
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="min-w-[160px]">
-                          {(['QuickWin', 'Strategic', 'FillIn', 'Avoid'] as Quadrant[]).map((q) => (
+                          {(
+                            ['QuickWin', 'Strategic', 'FillIn', 'Avoid'] as Quadrant[]
+                          ).map((q) => (
                             <DropdownMenuItem
                               key={q}
                               onClick={() => handleMove(idea.id, q)}
                               className="text-xs gap-2"
                             >
-                              <span className={`h-2 w-2 rounded-full ${QUADRANT_CONFIG[q].barColor}`} />
+                              <span
+                                className={`h-2 w-2 rounded-full ${QUADRANT_CONFIG[q].barColor}`}
+                              />
                               {QUADRANT_CONFIG[q].label}
                             </DropdownMenuItem>
                           ))}
@@ -418,19 +561,24 @@ function ScoringView({ projectId, ideas }: { projectId: string; ideas: VaveIdea[
         </table>
       </div>
 
-      {/* Score legend */}
       <div className="px-4 py-2 bg-muted/20 border-t border-border flex items-center gap-4 text-[10px] text-muted-foreground">
         <span className="font-medium">Score Legend:</span>
-        <span><span className="text-success font-semibold">≥7.0</span> — High Priority</span>
-        <span><span className="text-warning font-semibold">4.0–6.9</span> — Medium Priority</span>
-        <span><span className="text-destructive font-semibold">&lt;4.0</span> — Low Priority</span>
-        <span className="ml-auto">Weights: Savings 40% · Feasibility 25% · Risk 20% · Complexity 15%</span>
+        <span>
+          <span className="text-success font-semibold">≥7.0</span> — High Priority
+        </span>
+        <span>
+          <span className="text-warning font-semibold">4.0–6.9</span> — Medium Priority
+        </span>
+        <span>
+          <span className="text-destructive font-semibold">&lt;4.0</span> — Low Priority
+        </span>
+        <span className="ml-auto">
+          Weights: Savings 40% · Feasibility 25% · Risk 20% · Complexity 15%
+        </span>
       </div>
     </div>
   );
 }
-
-// ── View 3: Gantt Timeline ──────────────────────────────────────────────────────
 
 function GanttView({ ideas }: { ideas: VaveIdea[] }) {
   const assignedIdeas = ideas.filter((i) => i.quadrant);
@@ -455,9 +603,10 @@ function GanttView({ ideas }: { ideas: VaveIdea[] }) {
 
   return (
     <div className="space-y-3">
-      {/* Summary */}
       <div className="flex items-center gap-3 text-xs text-muted-foreground px-1">
-        <span className="font-medium text-foreground">Total implementation span: {maxMonths} months</span>
+        <span className="font-medium text-foreground">
+          Total implementation span: {maxMonths} months
+        </span>
         <span>·</span>
         <span>{ideasWithMonths.length} ideas on timeline</span>
         {ideasWithMonths.some((i) => i.isDefault) && (
@@ -471,14 +620,15 @@ function GanttView({ ideas }: { ideas: VaveIdea[] }) {
         )}
       </div>
 
-      {/* Gantt chart */}
       <div className="rounded-xl border border-border overflow-hidden">
-        {/* Month header */}
         <div className="flex border-b border-border bg-muted/40">
           <div className="w-[220px] shrink-0 px-3 py-2 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
             Idea
           </div>
-          <div className="flex-1 grid" style={{ gridTemplateColumns: `repeat(${gridMonths}, minmax(0, 1fr))` }}>
+          <div
+            className="flex-1 grid"
+            style={{ gridTemplateColumns: `repeat(${gridMonths}, minmax(0, 1fr))` }}
+          >
             {monthCols.map((m) => (
               <div
                 key={m}
@@ -490,7 +640,6 @@ function GanttView({ ideas }: { ideas: VaveIdea[] }) {
           </div>
         </div>
 
-        {/* Rows */}
         <div className="divide-y divide-border/30">
           {ideasWithMonths.map((idea) => {
             const quadrant = idea.quadrant as Quadrant;
@@ -498,28 +647,34 @@ function GanttView({ ideas }: { ideas: VaveIdea[] }) {
             const widthPct = (idea.months / gridMonths) * 100;
 
             return (
-              <div key={idea.id} className="flex items-center group hover:bg-muted/10 transition-colors">
-                {/* Title */}
+              <div
+                key={idea.id}
+                className="flex items-center group hover:bg-muted/10 transition-colors"
+              >
                 <div className="w-[220px] shrink-0 px-3 py-3">
                   <p className="text-xs font-medium truncate" title={idea.title}>
                     {truncate(idea.title, 30)}
                   </p>
-                  <p className={`text-[9px] ${config.headerText} mt-0.5`}>{config.label}</p>
+                  <p className={`text-[9px] ${config.headerText} mt-0.5`}>
+                    {config.label}
+                  </p>
                 </div>
 
-                {/* Bar area */}
-                <div
-                  className="flex-1 relative py-2.5 pr-2"
-                  style={{ height: '48px' }}
-                >
-                  {/* Grid lines */}
-                  <div className="absolute inset-0 grid pointer-events-none" style={{ gridTemplateColumns: `repeat(${gridMonths}, minmax(0, 1fr))` }}>
+                <div className="flex-1 relative py-2.5 pr-2" style={{ height: '48px' }}>
+                  <div
+                    className="absolute inset-0 grid pointer-events-none"
+                    style={{
+                      gridTemplateColumns: `repeat(${gridMonths}, minmax(0, 1fr))`,
+                    }}
+                  >
                     {monthCols.map((m) => (
-                      <div key={m} className={`border-l border-border/20 ${m % 2 === 0 ? 'bg-muted/10' : ''}`} />
+                      <div
+                        key={m}
+                        className={`border-l border-border/20 ${m % 2 === 0 ? 'bg-muted/10' : ''}`}
+                      />
                     ))}
                   </div>
 
-                  {/* Bar */}
                   <div
                     className={`absolute top-1/2 -translate-y-1/2 h-5 rounded-md flex items-center px-2 ${
                       idea.isDefault
@@ -528,7 +683,9 @@ function GanttView({ ideas }: { ideas: VaveIdea[] }) {
                     }`}
                     style={{ left: 0, width: `${widthPct}%`, minWidth: '32px' }}
                   >
-                    <span className={`text-[9px] font-semibold truncate ${config.headerText}`}>
+                    <span
+                      className={`text-[9px] font-semibold truncate ${config.headerText}`}
+                    >
                       {idea.months}mo
                     </span>
                   </div>
@@ -539,15 +696,19 @@ function GanttView({ ideas }: { ideas: VaveIdea[] }) {
         </div>
       </div>
 
-      {/* Legend */}
       <div className="flex items-center gap-4 px-1 flex-wrap">
         {(['QuickWin', 'Strategic', 'FillIn', 'Avoid'] as Quadrant[]).map((q) => {
           const hasIdeas = ideasWithMonths.some((i) => i.quadrant === q);
           if (!hasIdeas) return null;
           const config = QUADRANT_CONFIG[q];
           return (
-            <div key={q} className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-              <span className={`h-3 w-5 rounded-sm ${config.bg} border ${config.border}`} />
+            <div
+              key={q}
+              className="flex items-center gap-1.5 text-[10px] text-muted-foreground"
+            >
+              <span
+                className={`h-3 w-5 rounded-sm ${config.bg} border ${config.border}`}
+              />
               {config.label}
             </div>
           );
@@ -556,8 +717,6 @@ function GanttView({ ideas }: { ideas: VaveIdea[] }) {
     </div>
   );
 }
-
-// ── Main Component ─────────────────────────────────────────────────────────────
 
 export function PrioritizationMatrix({ projectId }: Props) {
   const [currentView, setCurrentView] = useState<ViewType>('matrix');
@@ -580,7 +739,8 @@ export function PrioritizationMatrix({ projectId }: Props) {
 
     const promises = allIdeas.map((idea) => {
       const highSavings = idea.estSavingsUsd >= medianSavings;
-      const lowEffort = idea.complexity === 'L1' || (idea.complexity === 'L2' && idea.risk !== 'High');
+      const lowEffort =
+        idea.complexity === 'L1' || (idea.complexity === 'L2' && idea.risk !== 'High');
       let quadrant: Quadrant;
       if (highSavings && lowEffort) quadrant = 'QuickWin';
       else if (highSavings && !lowEffort) quadrant = 'Strategic';
@@ -596,12 +756,15 @@ export function PrioritizationMatrix({ projectId }: Props) {
 
   return (
     <div className="space-y-4">
-      {/* Header */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="gap-2 min-w-[200px] justify-between">
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-2 min-w-[200px] justify-between"
+              >
                 <span>{activeOption.label}</span>
                 <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
               </Button>
@@ -613,18 +776,29 @@ export function PrioritizationMatrix({ projectId }: Props) {
                   onClick={() => setCurrentView(opt.value)}
                   className={`flex flex-col items-start gap-0.5 py-2 ${currentView === opt.value ? 'bg-primary/10' : ''}`}
                 >
-                  <span className={`text-sm font-medium ${currentView === opt.value ? 'text-primary' : ''}`}>
+                  <span
+                    className={`text-sm font-medium ${currentView === opt.value ? 'text-primary' : ''}`}
+                  >
                     {opt.label}
                   </span>
-                  <span className="text-[10px] text-muted-foreground">{opt.description}</span>
+                  <span className="text-[10px] text-muted-foreground">
+                    {opt.description}
+                  </span>
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-          <p className="text-xs text-muted-foreground hidden sm:block">{activeOption.description}</p>
+          <p className="text-xs text-muted-foreground hidden sm:block">
+            {activeOption.description}
+          </p>
         </div>
 
-        <Button size="sm" variant="outline" onClick={handleAutoAssign} disabled={autoAssigning}>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={handleAutoAssign}
+          disabled={autoAssigning}
+        >
           {autoAssigning ? (
             <span className="animate-spin mr-1.5 text-base leading-none">⟳</span>
           ) : (
@@ -634,10 +808,11 @@ export function PrioritizationMatrix({ projectId }: Props) {
         </Button>
       </div>
 
-      {/* Views */}
-      {currentView === 'matrix'  && <MatrixView  projectId={projectId} ideas={allIdeas} />}
-      {currentView === 'scoring' && <ScoringView projectId={projectId} ideas={allIdeas} />}
-      {currentView === 'gantt'   && <GanttView   ideas={allIdeas} />}
+      {currentView === 'matrix' && <MatrixView projectId={projectId} ideas={allIdeas} />}
+      {currentView === 'scoring' && (
+        <ScoringView projectId={projectId} ideas={allIdeas} />
+      )}
+      {currentView === 'gantt' && <GanttView ideas={allIdeas} />}
     </div>
   );
 }

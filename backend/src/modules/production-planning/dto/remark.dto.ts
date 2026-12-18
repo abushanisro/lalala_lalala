@@ -1,4 +1,17 @@
-import { IsUUID, IsString, IsEnum, IsOptional, IsDateString, IsInt, IsArray, Min, Max, MaxLength, IsNotEmpty, ArrayMaxSize } from 'class-validator';
+import {
+  IsUUID,
+  IsString,
+  IsEnum,
+  IsOptional,
+  IsDateString,
+  IsInt,
+  IsArray,
+  Min,
+  Max,
+  MaxLength,
+  IsNotEmpty,
+  ArrayMaxSize,
+} from 'class-validator';
 import { Type, Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -34,20 +47,20 @@ export enum RemarkScope {
 }
 
 export class CreateRemarkDto {
-  @ApiProperty({ 
+  @ApiProperty({
     description: 'Production lot ID',
     format: 'uuid',
-    example: '123e4567-e89b-12d3-a456-426614174000'
+    example: '123e4567-e89b-12d3-a456-426614174000',
   })
   @IsNotEmpty({ message: 'Lot ID is required' })
   @IsUUID(4, { message: 'Lot ID must be a valid UUID' })
   lotId: string;
 
-  @ApiProperty({ 
+  @ApiProperty({
     description: 'Title of the remark',
     minLength: 1,
     maxLength: 255,
-    example: 'Material delivery delay'
+    example: 'Material delivery delay',
   })
   @IsNotEmpty({ message: 'Title is required' })
   @IsString({ message: 'Title must be a string' })
@@ -55,9 +68,10 @@ export class CreateRemarkDto {
   @Transform(({ value }) => value?.trim())
   title: string;
 
-  @ApiPropertyOptional({ 
+  @ApiPropertyOptional({
     description: 'Detailed description of the remark',
-    example: 'Steel plates delivery is delayed by 2 days due to supplier transport issues.'
+    example:
+      'Steel plates delivery is delayed by 2 days due to supplier transport issues.',
   })
   @IsOptional()
   @IsString({ message: 'Description must be a string' })
@@ -65,60 +79,60 @@ export class CreateRemarkDto {
   @Transform(({ value }) => value?.trim() || undefined)
   description?: string;
 
-  @ApiProperty({ 
+  @ApiProperty({
     enum: RemarkType,
     description: 'Type of remark',
-    example: RemarkType.DELAY
+    example: RemarkType.DELAY,
   })
   @IsNotEmpty({ message: 'Remark type is required' })
   @IsEnum(RemarkType, { message: 'Invalid remark type' })
   remarkType: RemarkType;
 
-  @ApiProperty({ 
+  @ApiProperty({
     enum: RemarkPriority,
     description: 'Priority level',
-    example: RemarkPriority.HIGH
+    example: RemarkPriority.HIGH,
   })
   @IsNotEmpty({ message: 'Priority is required' })
   @IsEnum(RemarkPriority, { message: 'Invalid priority level' })
   priority: RemarkPriority;
 
-  @ApiProperty({ 
+  @ApiProperty({
     enum: RemarkScope,
     description: 'Scope of the remark',
-    example: RemarkScope.LOT
+    example: RemarkScope.LOT,
   })
   @IsNotEmpty({ message: 'Applies to scope is required' })
   @IsEnum(RemarkScope, { message: 'Invalid scope' })
   appliesTo: RemarkScope;
 
-  @ApiPropertyOptional({ 
+  @ApiPropertyOptional({
     description: 'Process ID if scope is PROCESS or SUBTASK',
-    format: 'uuid'
+    format: 'uuid',
   })
   @IsOptional()
   @IsUUID(4, { message: 'Process ID must be a valid UUID' })
   processId?: string;
 
-  @ApiPropertyOptional({ 
+  @ApiPropertyOptional({
     description: 'Subtask ID if scope is SUBTASK',
-    format: 'uuid'
+    format: 'uuid',
   })
   @IsOptional()
   @IsUUID(4, { message: 'Subtask ID must be a valid UUID' })
   subtaskId?: string;
 
-  @ApiPropertyOptional({ 
+  @ApiPropertyOptional({
     description: 'BOM Part ID if scope is BOM_PART',
-    format: 'uuid'
+    format: 'uuid',
   })
   @IsOptional()
   @IsUUID(4, { message: 'BOM Part ID must be a valid UUID' })
   bomPartId?: string;
 
-  @ApiPropertyOptional({ 
+  @ApiPropertyOptional({
     description: 'Context reference',
-    maxLength: 255
+    maxLength: 255,
   })
   @IsOptional()
   @IsString({ message: 'Context reference must be a string' })
@@ -126,9 +140,9 @@ export class CreateRemarkDto {
   @Transform(({ value }) => value?.trim() || undefined)
   contextReference?: string;
 
-  @ApiPropertyOptional({ 
+  @ApiPropertyOptional({
     description: 'Assigned user name or identifier',
-    maxLength: 100
+    maxLength: 100,
   })
   @IsOptional()
   @IsString({ message: 'Assigned to must be a string' })
@@ -136,25 +150,25 @@ export class CreateRemarkDto {
   @Transform(({ value }) => value?.trim() || undefined)
   assignedTo?: string;
 
-  @ApiPropertyOptional({ 
+  @ApiPropertyOptional({
     description: 'Due date',
-    format: 'date-time'
+    format: 'date-time',
   })
   @IsOptional()
   @IsDateString({}, { message: 'Due date must be a valid date' })
   dueDate?: string;
 
-  @ApiPropertyOptional({ 
+  @ApiPropertyOptional({
     enum: RemarkPriority,
-    description: 'Impact level'
+    description: 'Impact level',
   })
   @IsOptional()
   @IsEnum(RemarkPriority, { message: 'Invalid impact level' })
   impactLevel?: RemarkPriority;
 
-  @ApiPropertyOptional({ 
+  @ApiPropertyOptional({
     description: 'Estimated delay in hours',
-    minimum: 0
+    minimum: 0,
   })
   @IsOptional()
   @Type(() => Number)
@@ -162,24 +176,28 @@ export class CreateRemarkDto {
   @Min(0, { message: 'Estimated delay hours cannot be negative' })
   estimatedDelayHours?: number;
 
-  @ApiPropertyOptional({ 
+  @ApiPropertyOptional({
     description: 'Tags for categorization',
     type: [String],
-    example: ['material', 'delivery', 'supplier']
+    example: ['material', 'delivery', 'supplier'],
   })
   @IsOptional()
   @IsArray({ message: 'Tags must be an array' })
   @IsString({ each: true, message: 'Each tag must be a string' })
   @ArrayMaxSize(50, { message: 'At most 50 tags' })
   @MaxLength(100, { each: true, message: 'Each tag must not exceed 100 characters' })
-  @Transform(({ value }) => Array.isArray(value) ? value.filter(tag => tag?.trim()).map(tag => tag.trim()) : [])
+  @Transform(({ value }) =>
+    Array.isArray(value)
+      ? value.filter((tag) => tag?.trim()).map((tag) => tag.trim())
+      : [],
+  )
   tags?: string[];
 }
 
 export class UpdateRemarkDto {
-  @ApiPropertyOptional({ 
+  @ApiPropertyOptional({
     description: 'Title of the remark',
-    maxLength: 255
+    maxLength: 255,
   })
   @IsOptional()
   @IsString({ message: 'Title must be a string' })
@@ -253,7 +271,11 @@ export class UpdateRemarkDto {
   @IsString({ each: true, message: 'Each tag must be a string' })
   @ArrayMaxSize(50, { message: 'At most 50 tags' })
   @MaxLength(100, { each: true, message: 'Each tag must not exceed 100 characters' })
-  @Transform(({ value }) => Array.isArray(value) ? value.filter(tag => tag?.trim()).map(tag => tag.trim()) : [])
+  @Transform(({ value }) =>
+    Array.isArray(value)
+      ? value.filter((tag) => tag?.trim()).map((tag) => tag.trim())
+      : [],
+  )
   tags?: string[];
 }
 
@@ -307,7 +329,12 @@ export class RemarkFilterDto {
   @Min(1, { message: 'Page must be at least 1' })
   page?: number = 1;
 
-  @ApiPropertyOptional({ description: 'Items per page', minimum: 1, maximum: 100, default: 20 })
+  @ApiPropertyOptional({
+    description: 'Items per page',
+    minimum: 1,
+    maximum: 100,
+    default: 20,
+  })
   @IsOptional()
   @Type(() => Number)
   @IsInt({ message: 'Limit must be an integer' })
@@ -335,7 +362,6 @@ export class CreateCommentDto {
   parentCommentId?: string;
 }
 
-// Response DTOs (interfaces for clean separation)
 export interface RemarkResponseDto {
   id: string;
   lotId: string;

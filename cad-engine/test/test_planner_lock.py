@@ -1,4 +1,3 @@
-"""The planners' versions are tied to their code (cam/planner_lock.py): a planner changed with no version step fails here."""
 import json
 
 import pytest
@@ -13,14 +12,13 @@ def test_every_planner_is_at_the_version_and_the_code_the_lock_records():
 def test_changed_code_under_an_unchanged_version_is_named_and_cannot_be_recorded(tmp_path, monkeypatch):
     lock = tmp_path / "planner.lock.json"
     now = planner_lock.current()
-    now["cam.generate"]["code"] = "0" * 20                      # the lock was written for other code, at the same VERSION
+    now["cam.generate"]["code"] = "0" * 20
     lock.write_text(json.dumps(now), encoding="utf-8")
     monkeypatch.setattr(planner_lock, "LOCK", lock)
     found = planner_lock.problems()
     assert len(found) == 1 and "cam.generate's code changed and its VERSION is still" in found[0], found
     with pytest.raises(SystemExit):
         planner_lock.write()
-    # With the version stepped the lock is only out of date, and can be written.
     stepped = planner_lock.current()
     stepped["cam.generate"] = {"version": "cam-gen-0", "code": "0" * 20}
     lock.write_text(json.dumps(stepped), encoding="utf-8")
@@ -45,14 +43,13 @@ def _lock_with_changed_code(tmp_path, monkeypatch, *modules):
     lock = tmp_path / "planner.lock.json"
     now = planner_lock.current()
     for module in modules:
-        now[module]["code"] = "0" * 20                          # the lock was written for other code, at the same VERSION
+        now[module]["code"] = "0" * 20
     lock.write_text(json.dumps(now), encoding="utf-8")
     monkeypatch.setattr(planner_lock, "LOCK", lock)
     return lock
 
 
 def test_changed_code_that_still_makes_the_same_programs_is_recorded_under_its_unchanged_version(tmp_path, monkeypatch):
-    """Code moved or split changes what the lock digests and nothing a planner makes: no stored program is to be made again."""
     _lock_with_changed_code(tmp_path, monkeypatch, "cam.generate", "cam.turning")
     assert planner_lock.changed_unstepped() == ["cam.generate", "cam.turning"]
     assert "--same-output" in planner_lock.problems()[0]
@@ -72,7 +69,6 @@ def test_it_is_not_recorded_when_a_part_comes_out_differently_or_nothing_is_reco
 
 
 def test_same_output_proves_nothing_for_a_module_whose_output_is_not_recorded(tmp_path, monkeypatch):
-    """The golden test records the planners' programs: not a program's timing, and not the features the analysis reads."""
     for module in ("machining", "cam.nc_time"):
         lock = _lock_with_changed_code(tmp_path, monkeypatch, module)
         before = lock.read_text(encoding="utf-8")
@@ -84,8 +80,6 @@ def test_same_output_proves_nothing_for_a_module_whose_output_is_not_recorded(tm
 
 
 def test_the_same_output_run_compares_and_never_records(monkeypatch):
-    """Asked while the record is being written (CAM_GOLDEN=write in the shell), the proof would record the changed output as the
-    one to compare with, and pass. The run is given no such switch."""
     seen = {}
 
     class Ran:

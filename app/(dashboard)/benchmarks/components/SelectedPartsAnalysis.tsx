@@ -1,6 +1,6 @@
-"use client";
+'use client';
 
-import { useMemo } from "react";
+import { useMemo } from 'react';
 import {
   AreaChart,
   Area,
@@ -15,20 +15,27 @@ import {
   Tooltip,
   XAxis,
   YAxis,
-} from "recharts";
+} from 'recharts';
 
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { ArrowLeft, Download, Info, TriangleAlert, Zap } from '@/components/ui/icons';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
+import { itemCost, itemWeight, safeNum, formatPrice } from '../utils';
 
-import { itemCost, itemWeight, safeNum, formatPrice } from "../utils";
+import type { BOMMetricEntry, EnrichedBOMItem, HighCostPart } from '../types';
 
-import type { BOMMetricEntry, EnrichedBOMItem, HighCostPart } from "../types";
-
-type ResolvedBOMMetricEntry = Omit<BOMMetricEntry, 'items'> & { items: EnrichedBOMItem[] };
+type ResolvedBOMMetricEntry = Omit<BOMMetricEntry, 'items'> & {
+  items: EnrichedBOMItem[];
+};
 
 interface Props {
   bomMetrics: BOMMetricEntry[];
@@ -37,18 +44,20 @@ interface Props {
 }
 
 export function SelectedPartsAnalysis({ bomMetrics, selectedParts, onBack }: Props) {
-  // Filter BOM metrics to only selected parts. Kept between renders so the weight pie below is not redrawn for nothing.
-  const filteredBomMetrics: ResolvedBOMMetricEntry[] = useMemo(() => bomMetrics.map((bd) => ({
-    ...bd,
-    items: (bd.items ?? []).filter((item) => {
-      const key = item.partNumber ?? item.name ?? `item-${item.id}`;
-      return selectedParts.has(key);
-    }),
-  })), [bomMetrics, selectedParts]);
+  const filteredBomMetrics: ResolvedBOMMetricEntry[] = useMemo(
+    () =>
+      bomMetrics.map((bd) => ({
+        ...bd,
+        items: (bd.items ?? []).filter((item) => {
+          const key = item.partNumber ?? item.name ?? `item-${item.id}`;
+          return selectedParts.has(key);
+        }),
+      })),
+    [bomMetrics, selectedParts],
+  );
 
   return (
     <div className="animate-fade-in space-y-6">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" onClick={onBack}>
@@ -69,7 +78,6 @@ export function SelectedPartsAnalysis({ bomMetrics, selectedParts, onBack }: Pro
         </Button>
       </div>
 
-      {/* Tabs */}
       <Tabs defaultValue="cost-weight" className="w-full">
         <TabsList className="grid w-full grid-cols-4">
           <TabsTrigger value="cost-weight">Cost & Weight Analysis</TabsTrigger>
@@ -78,22 +86,18 @@ export function SelectedPartsAnalysis({ bomMetrics, selectedParts, onBack }: Pro
           <TabsTrigger value="vave">VAVE Opportunities</TabsTrigger>
         </TabsList>
 
-        {/* ── Cost & Weight ── */}
         <TabsContent value="cost-weight" className="space-y-6 mt-4">
           <CostWeightContent filteredBomMetrics={filteredBomMetrics} />
         </TabsContent>
 
-        {/* ── Materials & Processes ── */}
         <TabsContent value="materials" className="space-y-6 mt-4">
           <MaterialsContent filteredBomMetrics={filteredBomMetrics} />
         </TabsContent>
 
-        {/* ── Assembly & Design ── */}
         <TabsContent value="assembly" className="space-y-6 mt-4">
           <AssemblyContent filteredBomMetrics={filteredBomMetrics} />
         </TabsContent>
 
-        {/* ── VAVE ── */}
         <TabsContent value="vave" className="space-y-6 mt-4">
           <VAVEContent filteredBomMetrics={filteredBomMetrics} />
         </TabsContent>
@@ -102,43 +106,48 @@ export function SelectedPartsAnalysis({ bomMetrics, selectedParts, onBack }: Pro
   );
 }
 
-// ─── Cost & Weight content ────────────────────────────────────────────────────
-
-function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedBOMMetricEntry[] }) {
-  // recharts 3 replays a pie's animation, hiding its labels meanwhile, every time the chart re-renders; recharts 2 kept them
-  // in place. The chart element is therefore reused until the selected parts change.
-  const weightPie = useMemo(() => (
-    <PieChart accessibilityLayer={false}>
-      <Pie
-        data={filteredBomMetrics.map((bd) => ({
-          name: bd.bom.name,
-          value: bd.items.reduce((s, i) => s + itemWeight(i), 0),
-        }))}
-        cx="50%"
-        cy="50%"
-        labelLine={false}
-        label={({ name, value }) => `${name}: ${value.toFixed(1)}kg`}
-        outerRadius={80}
-        dataKey="value"
-      >
-        {filteredBomMetrics.map((_, index) => (
-          <Cell key={index} fill={`hsl(${220 + index * 40}, 70%, ${45 + index * 10}%)`} />
-        ))}
-      </Pie>
-      {/* recharts 3 colours a pie's tooltip row like its slice; it was black before. */}
-      <Tooltip itemStyle={{ color: "#000" }} formatter={(v) => [`${Number(v).toFixed(2)}kg`, "Weight"]} />
-    </PieChart>
-  ), [filteredBomMetrics]);
+function CostWeightContent({
+  filteredBomMetrics,
+}: {
+  filteredBomMetrics: ResolvedBOMMetricEntry[];
+}) {
+  const weightPie = useMemo(
+    () => (
+      <PieChart accessibilityLayer={false}>
+        <Pie
+          data={filteredBomMetrics.map((bd) => ({
+            name: bd.bom.name,
+            value: bd.items.reduce((s, i) => s + itemWeight(i), 0),
+          }))}
+          cx="50%"
+          cy="50%"
+          labelLine={false}
+          label={({ name, value }) => `${name}: ${value.toFixed(1)}kg`}
+          outerRadius={80}
+          dataKey="value"
+        >
+          {filteredBomMetrics.map((_, index) => (
+            <Cell
+              key={index}
+              fill={`hsl(${220 + index * 40}, 70%, ${45 + index * 10}%)`}
+            />
+          ))}
+        </Pie>
+        <Tooltip
+          itemStyle={{ color: '#000' }}
+          formatter={(v) => [`${Number(v).toFixed(2)}kg`, 'Weight']}
+        />
+      </PieChart>
+    ),
+    [filteredBomMetrics],
+  );
 
   return (
     <>
-      {/* Cost analysis table */}
       <Card>
         <CardHeader>
           <CardTitle>Cost Analysis - Selected Parts</CardTitle>
-          <CardDescription>
-            Cost breakdown for selected parts across BOMs
-          </CardDescription>
+          <CardDescription>Cost breakdown for selected parts across BOMs</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="overflow-x-auto">
@@ -147,7 +156,10 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
                 <tr className="border-b">
                   <th className="text-left py-3 px-2 font-medium">Metric</th>
                   {filteredBomMetrics.map((bd) => (
-                    <th key={bd.bom.id} className="text-center py-3 px-2 font-medium min-w-[120px]">
+                    <th
+                      key={bd.bom.id}
+                      className="text-center py-3 px-2 font-medium min-w-[120px]"
+                    >
                       {bd.bom.name}
                     </th>
                   ))}
@@ -155,7 +167,6 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
                 </tr>
               </thead>
               <tbody>
-                {/* Total cost */}
                 <tr className="border-b hover:bg-muted/25">
                   <td className="py-3 px-2 font-medium">Total Selected Parts Cost</td>
                   {filteredBomMetrics.map((bd) => {
@@ -164,7 +175,7 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
                     return (
                       <td key={bd.bom.id} className="text-center py-3 px-2">
                         <div className="font-medium">
-                          {total > 0 ? formatPrice(total) : "No cost data"}
+                          {total > 0 ? formatPrice(total) : 'No cost data'}
                         </div>
                         <div className="text-xs text-muted-foreground">
                           {costed} of {bd.items.length} costed
@@ -177,13 +188,13 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
                       const costs = filteredBomMetrics
                         .map((bd) => bd.items.reduce((s, i) => s + itemCost(i), 0))
                         .filter((c) => c > 0);
-                      if (costs.length < 2) return "-";
+                      if (costs.length < 2) return '-';
                       const max = Math.max(...costs);
                       const min = Math.min(...costs);
                       const v = ((max - min) / min) * 100;
                       return (
                         <div className="space-y-1">
-                          <Badge variant={v > 20 ? "destructive" : "secondary"}>
+                          <Badge variant={v > 20 ? 'destructive' : 'secondary'}>
                             {v.toFixed(1)}%
                           </Badge>
                           <div className="text-xs text-muted-foreground">
@@ -195,7 +206,6 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
                   </td>
                 </tr>
 
-                {/* Average cost */}
                 <tr className="border-b hover:bg-muted/25">
                   <td className="py-3 px-2 font-medium">Average Cost per Part</td>
                   {filteredBomMetrics.map((bd) => {
@@ -205,7 +215,7 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
                     return (
                       <td key={bd.bom.id} className="text-center py-3 px-2">
                         <div className="font-medium">
-                          {avg > 0 ? formatPrice(avg) : "No cost data"}
+                          {avg > 0 ? formatPrice(avg) : 'No cost data'}
                         </div>
                         <div className="text-xs text-muted-foreground">
                           Avg of {costed.length} parts
@@ -218,7 +228,6 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
                   </td>
                 </tr>
 
-                {/* Weight */}
                 <tr className="border-b hover:bg-muted/25">
                   <td className="py-3 px-2 font-medium">Total Weight (kg)</td>
                   {filteredBomMetrics.map((bd) => (
@@ -231,11 +240,11 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
                       const ws = filteredBomMetrics
                         .map((bd) => bd.items.reduce((s, i) => s + itemWeight(i), 0))
                         .filter((w) => w > 0);
-                      if (ws.length < 2) return "-";
+                      if (ws.length < 2) return '-';
                       const v =
                         ((Math.max(...ws) - Math.min(...ws)) / Math.min(...ws)) * 100;
                       return (
-                        <Badge variant={v > 15 ? "destructive" : "secondary"}>
+                        <Badge variant={v > 15 ? 'destructive' : 'secondary'}>
                           {v.toFixed(1)}%
                         </Badge>
                       );
@@ -248,7 +257,6 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
         </CardContent>
       </Card>
 
-      {/* Cost data status */}
       <Card className="border-border bg-card">
         <CardHeader>
           <CardTitle className="text-foreground">Cost Data Status</CardTitle>
@@ -258,10 +266,13 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
         </CardHeader>
         <CardContent>
           {(() => {
-            const totalParts = filteredBomMetrics.reduce((s, bd) => s + bd.items.length, 0);
+            const totalParts = filteredBomMetrics.reduce(
+              (s, bd) => s + bd.items.length,
+              0,
+            );
             const costedParts = filteredBomMetrics.reduce(
               (s, bd) => s + bd.items.filter((i) => safeNum(i.unitCost) > 0).length,
-              0
+              0,
             );
             const missing = totalParts - costedParts;
             return (
@@ -284,7 +295,9 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
                   <div className="bg-warning/10 border border-warning/40 rounded p-4">
                     <div className="flex items-center gap-2 mb-2">
                       <TriangleAlert className="h-4 w-4 text-warning" />
-                      <span className="text-sm font-semibold text-warning">Cost Data Required</span>
+                      <span className="text-sm font-semibold text-warning">
+                        Cost Data Required
+                      </span>
                     </div>
                     <p className="text-xs text-muted-foreground">
                       {missing} parts are missing unit cost information.
@@ -295,7 +308,9 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
                   <div className="bg-primary/15 border border-primary/40 rounded p-4">
                     <div className="flex items-center gap-2 mb-2">
                       <Info className="h-4 w-4 text-primary" />
-                      <span className="text-sm font-semibold text-primary">Alternative Analysis</span>
+                      <span className="text-sm font-semibold text-primary">
+                        Alternative Analysis
+                      </span>
                     </div>
                     <p className="text-xs text-primary">
                       While cost analysis is unavailable, you can still analyze Materials,
@@ -309,7 +324,6 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
         </CardContent>
       </Card>
 
-      {/* Part details table */}
       <Card>
         <CardHeader>
           <CardTitle>Part Details</CardTitle>
@@ -320,7 +334,6 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
         </CardContent>
       </Card>
 
-      {/* Cost & weight charts */}
       <div>
         <h2 className="text-xl font-bold mb-2">Cost & Weight Charts</h2>
         <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6 mb-6">
@@ -335,11 +348,21 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
                 }))}
               >
                 <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="name" tick={{ fontSize: 10 }} angle={-45} textAnchor="end" height={70} />
+                <XAxis
+                  dataKey="name"
+                  tick={{ fontSize: 10 }}
+                  angle={-45}
+                  textAnchor="end"
+                  height={70}
+                />
                 <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip formatter={(v) => [`$${Number(v).toFixed(0)}`, "Total Cost"]} />
-                {/* recharts 3 draws the axes over the series; the bars cover the axis line again, as before. */}
-                <Bar dataKey="cost" fill="hsl(var(--chart-4))" radius={[4, 4, 0, 0]} zIndex={DefaultZIndexes.axis + 1} />
+                <Tooltip formatter={(v) => [`$${Number(v).toFixed(0)}`, 'Total Cost']} />
+                <Bar
+                  dataKey="cost"
+                  fill="hsl(var(--chart-4))"
+                  radius={[4, 4, 0, 0]}
+                  zIndex={DefaultZIndexes.axis + 1}
+                />
               </BarChart>
             </ResponsiveContainer>
           </Card>
@@ -366,16 +389,23 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
                 })}
               >
                 <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="name" tick={{ fontSize: 10 }} angle={-45} textAnchor="end" height={70} />
+                <XAxis
+                  dataKey="name"
+                  tick={{ fontSize: 10 }}
+                  angle={-45}
+                  textAnchor="end"
+                  height={70}
+                />
                 <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip formatter={(v) => [`$${Number(v).toFixed(0)}/kg`, "Cost per Kg"]} />
+                <Tooltip
+                  formatter={(v) => [`$${Number(v).toFixed(0)}/kg`, 'Cost per Kg']}
+                />
                 <Area
                   type="monotone"
                   dataKey="costPerKg"
                   stroke="hsl(160, 60%, 40%)"
                   fill="hsl(160, 60%, 40%)"
                   fillOpacity={0.6}
-                  // recharts 3 draws the axes and the hover line over the area; recharts 2 drew both behind it.
                   zIndex={DefaultZIndexes.cursorLine + 1}
                 />
               </AreaChart>
@@ -387,9 +417,11 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
   );
 }
 
-// ─── Part details table ───────────────────────────────────────────────────────
-
-function PartDetailsTable({ filteredBomMetrics }: { filteredBomMetrics: ResolvedBOMMetricEntry[] }) {
+function PartDetailsTable({
+  filteredBomMetrics,
+}: {
+  filteredBomMetrics: ResolvedBOMMetricEntry[];
+}) {
   const allParts = new Map<
     string,
     {
@@ -403,10 +435,10 @@ function PartDetailsTable({ filteredBomMetrics }: { filteredBomMetrics: Resolved
 
   filteredBomMetrics.forEach((bd, bomIdx) => {
     bd.items.forEach((item) => {
-      const key = item.partNumber ?? item.name ?? "";
+      const key = item.partNumber ?? item.name ?? '';
       if (!allParts.has(key)) {
         allParts.set(key, {
-          name: item.name ?? "",
+          name: item.name ?? '',
           partNumber: item.partNumber,
           material: item.material,
           makeBuy: item.makeBuy,
@@ -436,33 +468,37 @@ function PartDetailsTable({ filteredBomMetrics }: { filteredBomMetrics: Resolved
         </thead>
         <tbody>
           {Array.from(allParts.values()).map((part, idx) => {
-            const hasAnyCost = part.bomData.some((item) => item && safeNum(item.unitCost) > 0);
+            const hasAnyCost = part.bomData.some(
+              (item) => item && safeNum(item.unitCost) > 0,
+            );
             return (
               <tr
                 key={idx}
-                className={`border-b hover:bg-muted/25 ${!hasAnyCost ? "bg-destructive/10" : ""}`}
+                className={`border-b hover:bg-muted/25 ${!hasAnyCost ? 'bg-destructive/10' : ''}`}
               >
                 <td className="py-3 px-2 font-medium">{part.name}</td>
-                <td className="py-3 px-2 text-muted-foreground">{part.partNumber ?? "-"}</td>
+                <td className="py-3 px-2 text-muted-foreground">
+                  {part.partNumber ?? '-'}
+                </td>
                 <td className="py-3 px-2 text-center">
                   {part.material ? (
                     <Badge variant="outline" className="text-xs">
                       {part.material}
                     </Badge>
                   ) : (
-                    "-"
+                    '-'
                   )}
                 </td>
                 <td className="py-3 px-2 text-center">
                   {part.makeBuy ? (
                     <Badge
-                      variant={part.makeBuy === "make" ? "default" : "secondary"}
+                      variant={part.makeBuy === 'make' ? 'default' : 'secondary'}
                       className="text-xs"
                     >
                       {part.makeBuy}
                     </Badge>
                   ) : (
-                    "-"
+                    '-'
                   )}
                 </td>
                 {part.bomData.map((item, bIdx) => (
@@ -484,8 +520,11 @@ function PartDetailsTable({ filteredBomMetrics }: { filteredBomMetrics: Resolved
                   </td>
                 ))}
                 <td className="py-3 px-2 text-center">
-                  <Badge variant={hasAnyCost ? "default" : "destructive"} className="text-xs">
-                    {hasAnyCost ? "Has Cost" : "Missing Cost"}
+                  <Badge
+                    variant={hasAnyCost ? 'default' : 'destructive'}
+                    className="text-xs"
+                  >
+                    {hasAnyCost ? 'Has Cost' : 'Missing Cost'}
                   </Badge>
                 </td>
               </tr>
@@ -497,19 +536,22 @@ function PartDetailsTable({ filteredBomMetrics }: { filteredBomMetrics: Resolved
   );
 }
 
-// ─── Materials content ────────────────────────────────────────────────────────
-
-function MaterialsContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedBOMMetricEntry[] }) {
+function MaterialsContent({
+  filteredBomMetrics,
+}: {
+  filteredBomMetrics: ResolvedBOMMetricEntry[];
+}) {
   const inferProcess = (item: EnrichedBOMItem): string => {
-    if (item.makeBuy === "buy") return "Procurement";
-    const mat = (item.material ?? "").toLowerCase();
-    if (mat.includes("steel") || mat.includes("stainless")) return "Machining";
-    if (mat.includes("aluminum") || mat.includes("alloy")) return "Machining";
-    if (mat.includes("plastic") || mat.includes("polymer")) return "Plastic Molding";
-    if (mat.includes("rubber") || mat.includes("silicone")) return "Molding";
-    if (mat.includes("composite") || mat.includes("fiber")) return "Composite Fabrication";
-    if (mat.includes("cast") || mat.includes("iron")) return "Casting";
-    return "Manufacturing Required";
+    if (item.makeBuy === 'buy') return 'Procurement';
+    const mat = (item.material ?? '').toLowerCase();
+    if (mat.includes('steel') || mat.includes('stainless')) return 'Machining';
+    if (mat.includes('aluminum') || mat.includes('alloy')) return 'Machining';
+    if (mat.includes('plastic') || mat.includes('polymer')) return 'Plastic Molding';
+    if (mat.includes('rubber') || mat.includes('silicone')) return 'Molding';
+    if (mat.includes('composite') || mat.includes('fiber'))
+      return 'Composite Fabrication';
+    if (mat.includes('cast') || mat.includes('iron')) return 'Casting';
+    return 'Manufacturing Required';
   };
 
   return (
@@ -535,14 +577,13 @@ function MaterialsContent({ filteredBomMetrics }: { filteredBomMetrics: Resolved
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-                {/* Material distribution */}
                 <Card className="p-3">
                   <h5 className="text-sm font-semibold mb-3">Material Distribution</h5>
                   <div className="space-y-2">
                     {(() => {
                       const matMap = new Map<string, number>();
                       bd.items.forEach((item) => {
-                        const mat = item.material ?? item.materialGrade ?? "Unknown";
+                        const mat = item.material ?? item.materialGrade ?? 'Unknown';
                         matMap.set(mat, (matMap.get(mat) ?? 0) + 1);
                       });
                       const sorted = Array.from(matMap.entries())
@@ -555,7 +596,7 @@ function MaterialsContent({ filteredBomMetrics }: { filteredBomMetrics: Resolved
                               {mat}
                             </span>
                             <Badge variant="secondary" className="text-xs ml-2">
-                              {count} part{count !== 1 ? "s" : ""}
+                              {count} part{count !== 1 ? 's' : ''}
                             </Badge>
                           </div>
                         ))
@@ -568,7 +609,6 @@ function MaterialsContent({ filteredBomMetrics }: { filteredBomMetrics: Resolved
                   </div>
                 </Card>
 
-                {/* Process requirements */}
                 <Card className="p-3">
                   <h5 className="text-sm font-semibold mb-3">Process Requirements</h5>
                   <div className="space-y-2">
@@ -586,7 +626,7 @@ function MaterialsContent({ filteredBomMetrics }: { filteredBomMetrics: Resolved
                           <div key={proc} className="flex justify-between items-center">
                             <span className="text-sm flex-1 truncate">{proc}</span>
                             <Badge
-                              variant={proc === "Procurement" ? "secondary" : "default"}
+                              variant={proc === 'Procurement' ? 'secondary' : 'default'}
                               className="text-xs ml-2"
                             >
                               {count}
@@ -603,10 +643,11 @@ function MaterialsContent({ filteredBomMetrics }: { filteredBomMetrics: Resolved
                 </Card>
               </div>
 
-              {/* Part-wise list */}
               {bd.items.length > 0 && (
                 <Card className="p-3">
-                  <h5 className="text-sm font-semibold mb-3">Part-wise Material Analysis</h5>
+                  <h5 className="text-sm font-semibold mb-3">
+                    Part-wise Material Analysis
+                  </h5>
                   <div className="space-y-2 max-h-72 overflow-y-auto">
                     {bd.items.map((item, i) => (
                       <div
@@ -621,17 +662,17 @@ function MaterialsContent({ filteredBomMetrics }: { filteredBomMetrics: Resolved
                             </p>
                           </div>
                           <Badge
-                            variant={item.makeBuy === "make" ? "default" : "secondary"}
+                            variant={item.makeBuy === 'make' ? 'default' : 'secondary'}
                             className="text-xs"
                           >
-                            {item.makeBuy ?? "TBD"}
+                            {item.makeBuy ?? 'TBD'}
                           </Badge>
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-xs">
                           <div>
                             <span className="text-muted-foreground">Material: </span>
                             <span className="font-medium">
-                              {item.material ?? item.materialGrade ?? "Not specified"}
+                              {item.material ?? item.materialGrade ?? 'Not specified'}
                             </span>
                           </div>
                           <div>
@@ -654,9 +695,11 @@ function MaterialsContent({ filteredBomMetrics }: { filteredBomMetrics: Resolved
   );
 }
 
-// ─── Assembly content ─────────────────────────────────────────────────────────
-
-function AssemblyContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedBOMMetricEntry[] }) {
+function AssemblyContent({
+  filteredBomMetrics,
+}: {
+  filteredBomMetrics: ResolvedBOMMetricEntry[];
+}) {
   return (
     <Card>
       <CardHeader>
@@ -688,14 +731,25 @@ function AssemblyContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedB
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-                  {/* Part hierarchy */}
                   <Card className="p-3">
                     <h5 className="text-sm font-semibold mb-3">Part Hierarchy</h5>
                     <div className="space-y-2 text-sm">
                       {[
-                        { label: "Assembly", value: metrics.assemblyParts ?? 0, variant: "default" as const },
-                        { label: "Sub-Assembly", value: metrics.subAssemblyParts ?? 0, variant: "secondary" as const },
-                        { label: "Child Parts", value: metrics.childParts ?? 0, variant: "outline" as const },
+                        {
+                          label: 'Assembly',
+                          value: metrics.assemblyParts ?? 0,
+                          variant: 'default' as const,
+                        },
+                        {
+                          label: 'Sub-Assembly',
+                          value: metrics.subAssemblyParts ?? 0,
+                          variant: 'secondary' as const,
+                        },
+                        {
+                          label: 'Child Parts',
+                          value: metrics.childParts ?? 0,
+                          variant: 'outline' as const,
+                        },
                       ].map(({ label, value, variant }) => (
                         <div key={label} className="flex justify-between">
                           <span>{label}</span>
@@ -705,7 +759,6 @@ function AssemblyContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedB
                     </div>
                   </Card>
 
-                  {/* Make vs buy */}
                   <Card className="p-3">
                     <h5 className="text-sm font-semibold mb-3">Manufacturing Strategy</h5>
                     <div className="space-y-2 text-sm">
@@ -722,7 +775,10 @@ function AssemblyContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedB
                         <Badge variant="secondary">
                           {(
                             ((makeVsBuy?.make ?? 0) /
-                              Math.max((makeVsBuy?.make ?? 0) + (makeVsBuy?.buy ?? 0), 1)) *
+                              Math.max(
+                                (makeVsBuy?.make ?? 0) + (makeVsBuy?.buy ?? 0),
+                                1,
+                              )) *
                             100
                           ).toFixed(1)}
                           %
@@ -731,7 +787,6 @@ function AssemblyContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedB
                     </div>
                   </Card>
 
-                  {/* Complexity score */}
                   <Card className="p-3">
                     <h5 className="text-sm font-semibold mb-3">Design Complexity</h5>
                     <div className="space-y-2 text-sm">
@@ -740,10 +795,10 @@ function AssemblyContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedB
                         <Badge
                           variant={
                             complexityScore > 50
-                              ? "destructive"
+                              ? 'destructive'
                               : complexityScore > 20
-                              ? "secondary"
-                              : "outline"
+                                ? 'secondary'
+                                : 'outline'
                           }
                         >
                           {complexityScore}
@@ -753,7 +808,6 @@ function AssemblyContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedB
                   </Card>
                 </div>
 
-                {/* Part list */}
                 {bd.items.length > 0 && (
                   <Card className="p-3">
                     <h5 className="text-sm font-semibold mb-3">Part-wise Analysis</h5>
@@ -767,7 +821,8 @@ function AssemblyContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedB
                             <div>
                               <p className="text-sm font-medium">{item.name}</p>
                               <p className="text-xs text-muted-foreground">
-                                {item.material ?? "No material"} · Qty: {item.quantity ?? 1}
+                                {item.material ?? 'No material'} · Qty:{' '}
+                                {item.quantity ?? 1}
                               </p>
                             </div>
                             <div className="flex gap-1">
@@ -775,15 +830,17 @@ function AssemblyContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedB
                                 ${itemCost(item).toFixed(0)}
                               </Badge>
                               <Badge
-                                variant={item.makeBuy === "make" ? "default" : "secondary"}
+                                variant={
+                                  item.makeBuy === 'make' ? 'default' : 'secondary'
+                                }
                                 className="text-xs"
                               >
-                                {item.makeBuy ?? "TBD"}
+                                {item.makeBuy ?? 'TBD'}
                               </Badge>
                             </div>
                           </div>
                           <div className="text-xs text-muted-foreground capitalize">
-                            Type: {item.itemType?.replace("_", " ") ?? "Standard"}
+                            Type: {item.itemType?.replace('_', ' ') ?? 'Standard'}
                           </div>
                         </div>
                       ))}
@@ -799,24 +856,28 @@ function AssemblyContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedB
   );
 }
 
-// ─── VAVE content ─────────────────────────────────────────────────────────────
-
-function VAVEContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedBOMMetricEntry[] }) {
+function VAVEContent({
+  filteredBomMetrics,
+}: {
+  filteredBomMetrics: ResolvedBOMMetricEntry[];
+}) {
   const opportunities: React.ReactNode[] = [];
 
-  // High cost parts
   const highCostParts: HighCostPart[] = [];
   filteredBomMetrics.forEach((bd) =>
     bd.items.forEach((item) => {
       const total = itemCost(item);
-      if (total > 500) highCostParts.push({ ...item, totalCost: total, bomName: bd.bom.name });
-    })
+      if (total > 500)
+        highCostParts.push({ ...item, totalCost: total, bomName: bd.bom.name });
+    }),
   );
 
   if (highCostParts.length > 0) {
     opportunities.push(
       <Card key="high-cost" className="p-4 bg-destructive/10 border-destructive/40">
-        <h4 className="text-sm font-semibold mb-2 text-destructive">High Cost Parts Review</h4>
+        <h4 className="text-sm font-semibold mb-2 text-destructive">
+          High Cost Parts Review
+        </h4>
         <p className="text-xs text-muted-foreground mb-3">
           {highCostParts.length} parts with cost &gt; $500
         </p>
@@ -828,23 +889,27 @@ function VAVEContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedBOMMe
             </div>
           ))}
         </div>
-      </Card>
+      </Card>,
     );
   }
 
   const materialCount = new Set(
-    filteredBomMetrics.flatMap((bd) => bd.items.map((i) => i.material).filter(Boolean))
+    filteredBomMetrics.flatMap((bd) => bd.items.map((i) => i.material).filter(Boolean)),
   ).size;
 
   if (materialCount > 3) {
     opportunities.push(
       <Card key="materials" className="p-4 bg-primary/10 border-primary/40">
-        <h4 className="text-sm font-semibold mb-2 text-primary">Material Standardization</h4>
-        <p className="text-xs text-primary mb-3">{materialCount} different materials used</p>
+        <h4 className="text-sm font-semibold mb-2 text-primary">
+          Material Standardization
+        </h4>
+        <p className="text-xs text-primary mb-3">
+          {materialCount} different materials used
+        </p>
         <div className="text-xs text-primary">
           Consider standardizing on fewer material types for volume benefits
         </div>
-      </Card>
+      </Card>,
     );
   }
 
@@ -852,9 +917,9 @@ function VAVEContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedBOMMe
   let buyCount = 0;
   filteredBomMetrics.forEach((bd) =>
     bd.items.forEach((item) => {
-      if (item.makeBuy === "make") makeCount++;
-      else if (item.makeBuy === "buy") buyCount++;
-    })
+      if (item.makeBuy === 'make') makeCount++;
+      else if (item.makeBuy === 'buy') buyCount++;
+    }),
   );
 
   if (makeCount > buyCount * 2) {
@@ -867,7 +932,7 @@ function VAVEContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedBOMMe
         <div className="text-xs text-warning">
           Consider outsourcing some make parts for cost optimization
         </div>
-      </Card>
+      </Card>,
     );
   }
 
@@ -875,7 +940,9 @@ function VAVEContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedBOMMe
     <Card>
       <CardHeader>
         <CardTitle>VAVE Opportunities - Selected Parts</CardTitle>
-        <CardDescription>Value analysis and value engineering opportunities</CardDescription>
+        <CardDescription>
+          Value analysis and value engineering opportunities
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

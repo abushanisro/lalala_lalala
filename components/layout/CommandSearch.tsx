@@ -47,24 +47,27 @@ const ITEM_TYPE_LABEL: Record<BOMItem['itemType'], string> = {
   specification: 'Specification',
 };
 
-/** Trailing hint on a row: a count or part number, then a chevron for folders. */
-function RowEnd({ meta, mono, folder }: { meta?: string | undefined; mono?: boolean; folder?: boolean }) {
+function RowEnd({
+  meta,
+  mono,
+  folder,
+}: {
+  meta?: string | undefined;
+  mono?: boolean;
+  folder?: boolean;
+}) {
   return (
     <span className="ml-auto flex shrink-0 items-center gap-2 pl-3">
-      {meta && <span className={cn('text-xs text-muted-foreground', mono && 'font-mono')}>{meta}</span>}
+      {meta && (
+        <span className={cn('text-xs text-muted-foreground', mono && 'font-mono')}>
+          {meta}
+        </span>
+      )}
       {folder && <ChevronRight className="h-4! w-4! text-muted-foreground/70" />}
     </span>
   );
 }
 
-/**
- * Top-bar search (cmdk) that browses the workspace like folders:
- * project folders → their BOMs → their parts, with a breadcrumb to go back up
- * (Backspace in an empty box goes up one level). At the top level it also
- * searches folders, BOMs and parts by name / part number, and lists the
- * sidebar pages. Data comes from the existing list endpoints
- * (GET /projects, /boms, /bom-items).
- */
 export function CommandSearch() {
   const [open, setOpen] = useState(false);
   const [term, setTerm] = useState('');
@@ -80,7 +83,6 @@ export function CommandSearch() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      // Not every keydown names a key: the browser's own filling in of a field sends one that does not (lib/keyboard/shortcut.ts).
       if (isCommandShortcut(e, 'k')) {
         e.preventDefault();
         setOpen((o) => !o);
@@ -92,14 +94,12 @@ export function CommandSearch() {
     };
   }, []);
 
-  // Top level, empty box: the most recent folders.
   const recent = useQuery({
     queryKey: ['global-search', 'recent-projects'],
     queryFn: () => projectsApi.getAll({ limit: 8 }),
     enabled: useAuthEnabledWith(open && atRoot && !debouncedValue),
     staleTime: STALE,
   });
-  // Top level, typing: search everything.
   const searchOn = useAuthEnabledWith(open && searching);
   const projects = useQuery({
     queryKey: ['global-search', 'projects', debouncedValue],
@@ -122,7 +122,6 @@ export function CommandSearch() {
     enabled: searchOn,
     staleTime: STALE,
   });
-  // Inside a folder: its BOMs. Inside a BOM: its parts.
   const folderBoms = useQuery({
     queryKey: ['global-search', 'project-boms', project?.id],
     queryFn: () => bomApi.getAll({ projectId: project?.id ?? '', limit: 100 }),
@@ -145,15 +144,18 @@ export function CommandSearch() {
     setSelected('');
   }, []);
 
-  // A part row knows its BOM but not its project; the BOM tells us the project.
   const openPart = useCallback(
     async (item: BOMItem) => {
       const projectId =
         bom?.id === item.bomId
           ? bom.projectId
-          : (boms.data?.boms.find((b) => b.id === item.bomId) ?? (await bomApi.getById(item.bomId, false)))
-              .projectId;
-      go(`/projects/${projectId}/bom/${item.bomId}/items/${item.id}/manufacturing-intelligence`);
+          : (
+              boms.data?.boms.find((b) => b.id === item.bomId) ??
+              (await bomApi.getById(item.bomId, false))
+            ).projectId;
+      go(
+        `/projects/${projectId}/bom/${item.bomId}/items/${item.id}/manufacturing-intelligence`,
+      );
     },
     [bom, boms.data, go],
   );
@@ -163,7 +165,7 @@ export function CommandSearch() {
     !q || texts.some((t) => t?.toLowerCase().includes(q));
 
   const folderRows = atRoot
-    ? (searching ? projects.data?.projects : recent.data?.projects) ?? []
+    ? ((searching ? projects.data?.projects : recent.data?.projects) ?? [])
     : [];
   const bomRows = atRoot
     ? searching
@@ -177,7 +179,9 @@ export function CommandSearch() {
       ? (parts.data?.items ?? [])
       : []
     : bom
-      ? (bomItems.data?.items ?? []).filter((i) => has(i.name, i.partNumber, i.description))
+      ? (bomItems.data?.items ?? []).filter((i) =>
+          has(i.name, i.partNumber, i.description),
+        )
       : [];
   const pageGroups = atRoot
     ? navGroups
@@ -188,15 +192,21 @@ export function CommandSearch() {
         .filter((g) => g.items.length > 0)
     : [];
   const here = bom ?? project;
-  // "Open this folder / BOM" sits on top until you start filtering.
-  const openHere = here && !q
-    ? bom
-      ? { value: `open-bom-${bom.id}`, label: `Open ${bom.name}`, url: `/projects/${bom.projectId}/bom/${bom.id}` }
-      : { value: `open-project-${here.id}`, label: `Open ${here.name}`, url: `/projects/${here.id}` }
-    : undefined;
+  const openHere =
+    here && !q
+      ? bom
+        ? {
+            value: `open-bom-${bom.id}`,
+            label: `Open ${bom.name}`,
+            url: `/projects/${bom.projectId}/bom/${bom.id}`,
+          }
+        : {
+            value: `open-project-${here.id}`,
+            label: `Open ${here.name}`,
+            url: `/projects/${here.id}`,
+          }
+      : undefined;
 
-  // Rows in display order. The highlight falls back to the first row whenever
-  // the row it was on disappears (results swap in after each search).
   const rowValues = [
     ...(openHere ? [openHere.value] : []),
     ...folderRows.map((p) => `project-${p.id}`),
@@ -261,7 +271,6 @@ export function CommandSearch() {
           }}
         />
 
-        {/* Breadcrumb, like a file browser's address bar. */}
         <nav
           aria-label="Folder path"
           className="flex min-h-9 flex-wrap items-center gap-1 border-b bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground"
@@ -305,7 +314,8 @@ export function CommandSearch() {
         <CommandList className="max-h-[420px]">
           {loading && nothing ? (
             <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" /> {atRoot && !searching ? 'Loading…' : 'Searching…'}
+              <Loader2 className="h-4 w-4 animate-spin" />{' '}
+              {atRoot && !searching ? 'Loading…' : 'Searching…'}
             </div>
           ) : nothing ? (
             <div className="py-6 text-center text-sm text-muted-foreground">
@@ -360,7 +370,10 @@ export function CommandSearch() {
                   value={`bom-${b.id}`}
                   onSelect={() => {
                     if (project) {
-                      enter([project, { kind: 'bom', id: b.id, name: b.name, projectId: b.projectId }]);
+                      enter([
+                        project,
+                        { kind: 'bom', id: b.id, name: b.name, projectId: b.projectId },
+                      ]);
                     } else {
                       go(`/projects/${b.projectId}/bom/${b.id}`);
                     }

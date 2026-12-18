@@ -25,38 +25,45 @@ import { useVendors } from '@/lib/api/hooks/useVendors';
 export default function SupplierEvaluationPage() {
   const router = useRouter();
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'completed' | 'draft'>('all');
+  const [statusFilter, setStatusFilter] = useState<
+    'all' | 'active' | 'completed' | 'draft'
+  >('all');
 
-  // Fetch all evaluation groups across all projects
-  const { data: allEvaluationGroups = [], isLoading: isLoadingGroups } = useAllSupplierEvaluationGroups();
+  const { data: allEvaluationGroups = [], isLoading: isLoadingGroups } =
+    useAllSupplierEvaluationGroups();
 
-  // Fetch vendors for OEM active vendor network statistics
   const vendorsQuery = useMemo(() => ({ status: 'active' as const, limit: 1000 }), []);
   const { data: vendorsData } = useVendors(vendorsQuery);
 
   const activeVendors = vendorsData?.total || vendorsData?.vendors?.length || 0;
 
-  // Aggregate statistics across all projects
-  const totalEvaluations = Array.isArray(allEvaluationGroups) ? allEvaluationGroups.length : 0;
+  const totalEvaluations = Array.isArray(allEvaluationGroups)
+    ? allEvaluationGroups.length
+    : 0;
   const totalParts = useMemo(() => {
     if (!Array.isArray(allEvaluationGroups)) return 0;
-    return allEvaluationGroups.reduce((acc, group) => acc + (group.bomItemsCount || 0), 0);
+    return allEvaluationGroups.reduce(
+      (acc, group) => acc + (group.bomItemsCount || 0),
+      0,
+    );
   }, [allEvaluationGroups]);
 
   const totalProcesses = useMemo(() => {
     if (!Array.isArray(allEvaluationGroups)) return 0;
-    return allEvaluationGroups.reduce((acc, group) => acc + (group.processesCount || 0), 0);
+    return allEvaluationGroups.reduce(
+      (acc, group) => acc + (group.processesCount || 0),
+      0,
+    );
   }, [allEvaluationGroups]);
 
   const activeProgramsCount = useMemo(() => {
     if (!Array.isArray(allEvaluationGroups)) return 0;
-    return allEvaluationGroups.filter(g => (g.status || 'draft') === 'active').length;
+    return allEvaluationGroups.filter((g) => (g.status || 'draft') === 'active').length;
   }, [allEvaluationGroups]);
 
-  // Filter evaluation groups
   const filteredGroups = useMemo(() => {
     if (!Array.isArray(allEvaluationGroups)) return [];
-    return allEvaluationGroups.filter(group => {
+    return allEvaluationGroups.filter((group) => {
       const matchesSearch =
         group.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
         group.projectName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -72,7 +79,7 @@ export default function SupplierEvaluationPage() {
   };
 
   const handleSelectEvaluationGroup = (groupId: string) => {
-    const group = allEvaluationGroups.find(g => g.id === groupId);
+    const group = allEvaluationGroups.find((g) => g.id === groupId);
     if (group?.projectId) {
       router.push(`/projects/${group.projectId}/supplier-evaluation`);
     }
@@ -91,7 +98,12 @@ export default function SupplierEvaluationPage() {
       hint: activeProgramsCount > 0 ? `${activeProgramsCount} active` : undefined,
     },
     { label: 'BOM Parts Under Audit', icon: Package, value: totalParts, hint: 'parts' },
-    { label: 'OEM Vendor Network', icon: Factory, value: activeVendors, hint: 'qualified' },
+    {
+      label: 'OEM Vendor Network',
+      icon: Factory,
+      value: activeVendors,
+      hint: 'qualified',
+    },
     { label: 'Process Routes', icon: Wrench, value: totalProcesses, hint: 'mapped' },
   ];
 
@@ -107,7 +119,6 @@ export default function SupplierEvaluationPage() {
         </Button>
       </PageHeader>
 
-      {/* KPI strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {kpis.map(({ label, icon: Icon, value, hint }) => (
           <Card key={label}>
@@ -115,9 +126,13 @@ export default function SupplierEvaluationPage() {
               <div className="min-w-0">
                 <p className="text-xs font-medium text-muted-foreground">{label}</p>
                 <p className="mt-1 flex items-baseline gap-2">
-                  <span className="text-2xl font-semibold tabular-nums tracking-tight">{value}</span>
+                  <span className="text-2xl font-semibold tabular-nums tracking-tight">
+                    {value}
+                  </span>
                   {hint && (
-                    <span className={`text-xs ${label === 'Evaluation Programs' ? 'font-medium text-success' : 'text-muted-foreground'}`}>
+                    <span
+                      className={`text-xs ${label === 'Evaluation Programs' ? 'font-medium text-success' : 'text-muted-foreground'}`}
+                    >
                       {hint}
                     </span>
                   )}
@@ -131,27 +146,37 @@ export default function SupplierEvaluationPage() {
         ))}
       </div>
 
-      {/* Toolbar: search and status filter */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative w-full sm:max-w-sm">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Search
+            className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
           <Input
             aria-label="Search evaluation programs"
             placeholder="Search programs by name, project, or scope..."
             value={searchTerm}
-            onChange={(e) => { setSearchTerm(e.target.value); }}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+            }}
             className="h-9 pl-9"
           />
         </div>
 
-        <div role="group" aria-label="Filter by status" className="flex items-center gap-1 overflow-x-auto rounded-md border bg-muted/40 p-0.5">
+        <div
+          role="group"
+          aria-label="Filter by status"
+          className="flex items-center gap-1 overflow-x-auto rounded-md border bg-muted/40 p-0.5"
+        >
           {(['all', 'active', 'completed', 'draft'] as const).map((status) => {
             const isActive = statusFilter === status;
             return (
               <button
                 key={status}
                 type="button"
-                onClick={() => { setStatusFilter(status); }}
+                onClick={() => {
+                  setStatusFilter(status);
+                }}
                 aria-pressed={isActive}
                 className={`rounded px-3 py-1 text-xs font-medium capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   isActive
@@ -166,7 +191,6 @@ export default function SupplierEvaluationPage() {
         </div>
       </div>
 
-      {/* Program Evaluation Cards Grid */}
       {isLoadingGroups ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3].map((i) => (
@@ -188,7 +212,11 @@ export default function SupplierEvaluationPage() {
           <CardContent>
             <EmptyState
               icon={Award}
-              title={searchTerm || statusFilter !== 'all' ? 'No matching evaluation programs' : 'No supplier evaluation programs yet'}
+              title={
+                searchTerm || statusFilter !== 'all'
+                  ? 'No matching evaluation programs'
+                  : 'No supplier evaluation programs yet'
+              }
               description={
                 searchTerm || statusFilter !== 'all'
                   ? 'Try adjusting your search query or status filter.'
@@ -226,38 +254,45 @@ interface GlobalOEMEvaluationCardProps {
   onViewProject: (e: React.MouseEvent) => void;
 }
 
-function GlobalOEMEvaluationCard({ group, onSelectGroup, onViewProject }: GlobalOEMEvaluationCardProps) {
+function GlobalOEMEvaluationCard({
+  group,
+  onSelectGroup,
+  onViewProject,
+}: GlobalOEMEvaluationCardProps) {
   const partsCount = group.bomItemsCount || 0;
   const processesCount = group.processesCount || 0;
 
-  const status = (group.status || 'draft') as 'draft' | 'active' | 'completed' | 'archived';
+  const status = (group.status || 'draft') as
+    'draft' | 'active' | 'completed' | 'archived';
 
-  const statusBadgeConfigs: Record<'draft' | 'active' | 'completed' | 'archived', { label: string; className: string; dotColor: string }> = {
+  const statusBadgeConfigs: Record<
+    'draft' | 'active' | 'completed' | 'archived',
+    { label: string; className: string; dotColor: string }
+  > = {
     active: {
       label: 'Active Audit',
       className: 'bg-success/10 text-success border-success/20',
-      dotColor: 'bg-success'
+      dotColor: 'bg-success',
     },
     completed: {
       label: 'Qualified / Complete',
       className: 'bg-primary/10 text-primary border-primary/20',
-      dotColor: 'bg-primary'
+      dotColor: 'bg-primary',
     },
     draft: {
       label: 'Draft Program',
       className: 'bg-warning/10 text-warning border-warning/20',
-      dotColor: 'bg-warning'
+      dotColor: 'bg-warning',
     },
     archived: {
       label: 'Archived',
       className: 'bg-muted text-muted-foreground border-border',
-      dotColor: 'bg-muted-foreground/30'
-    }
+      dotColor: 'bg-muted-foreground/30',
+    },
   };
 
   const currentStatusConfig = statusBadgeConfigs[status];
 
-  // Qualification funnel stage
   const funnelStage = React.useMemo(() => {
     if (status === 'completed') return 4;
     if (processesCount > 0 && partsCount > 0) return 3;
@@ -271,13 +306,14 @@ function GlobalOEMEvaluationCard({ group, onSelectGroup, onViewProject }: Global
       className="group relative flex cursor-pointer flex-col overflow-hidden transition-colors hover:border-primary/50"
     >
       <CardContent className="flex flex-1 flex-col gap-5 p-5">
-        {/* Title, Project & Status */}
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${currentStatusConfig.className}`}
             >
-              <span className={`h-1.5 w-1.5 rounded-full ${currentStatusConfig.dotColor}`} />
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${currentStatusConfig.dotColor}`}
+              />
               {currentStatusConfig.label}
             </span>
 
@@ -309,28 +345,32 @@ function GlobalOEMEvaluationCard({ group, onSelectGroup, onViewProject }: Global
           </div>
         </div>
 
-        {/* Metrics */}
         <dl className="grid grid-cols-2 divide-x rounded-md border bg-muted/30">
           <div className="flex items-center gap-3 p-3">
             <Package className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
             <div>
-              <dd className="text-lg font-semibold leading-none tabular-nums text-foreground">{partsCount}</dd>
+              <dd className="text-lg font-semibold leading-none tabular-nums text-foreground">
+                {partsCount}
+              </dd>
               <dt className="mt-1 text-[11px] text-muted-foreground">BOM Parts</dt>
             </div>
           </div>
           <div className="flex items-center gap-3 p-3">
             <Wrench className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
             <div>
-              <dd className="text-lg font-semibold leading-none tabular-nums text-foreground">{processesCount}</dd>
+              <dd className="text-lg font-semibold leading-none tabular-nums text-foreground">
+                {processesCount}
+              </dd>
               <dt className="mt-1 text-[11px] text-muted-foreground">Processes</dt>
             </div>
           </div>
         </dl>
 
-        {/* OEM Qualification Funnel Progress */}
         <div className="space-y-2">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="font-medium text-muted-foreground">OEM Qualification Stage</span>
+            <span className="font-medium text-muted-foreground">
+              OEM Qualification Stage
+            </span>
             <span className="font-semibold text-foreground">
               {funnelStage === 1 && '1. Scope Defined'}
               {funnelStage === 2 && '2. Parts Selected'}
@@ -343,19 +383,21 @@ function GlobalOEMEvaluationCard({ group, onSelectGroup, onViewProject }: Global
               <div
                 key={step}
                 className={`h-1.5 rounded-full transition-colors ${
-                  step <= funnelStage
-                    ? 'bg-primary'
-                    : 'bg-muted'
+                  step <= funnelStage ? 'bg-primary' : 'bg-muted'
                 }`}
               />
             ))}
           </div>
         </div>
 
-        {/* Footer Actions & Metadata */}
         <div className="mt-auto flex items-center justify-between gap-2 border-t pt-3">
           <span className="text-[11px] text-muted-foreground">
-            Created {new Date(group.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+            Created{' '}
+            {new Date(group.createdAt).toLocaleDateString(undefined, {
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric',
+            })}
           </span>
 
           <Button

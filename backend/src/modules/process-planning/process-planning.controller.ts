@@ -1,7 +1,16 @@
 import { Controller, Get, Post, Body, Param, UseGuards, Request } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiParam } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiBearerAuth,
+  ApiParam,
+} from '@nestjs/swagger';
 import { ProcessPlanningService } from './process-planning.service';
-import { CreateProcessPlanningSpecDto, ProcessPlanningSpecResponseDto } from './dto/process-planning.dto';
+import {
+  CreateProcessPlanningSpecDto,
+  ProcessPlanningSpecResponseDto,
+} from './dto/process-planning.dto';
 import { RequestAuthGuard } from '../../common/guards/request-auth.guard';
 import { OrgRole } from '../../common/authz/authz-policy';
 
@@ -16,28 +25,33 @@ export class ProcessPlanningController {
   @OrgRole('viewer')
   @Get('bom-items/:bomItemId/process-specifications')
   @ApiOperation({ summary: 'Get process planning specifications for a BOM item' })
-  @ApiResponse({ status: 200, description: 'Process planning specifications retrieved successfully', type: ProcessPlanningSpecResponseDto })
+  @ApiResponse({
+    status: 200,
+    description: 'Process planning specifications retrieved successfully',
+    type: ProcessPlanningSpecResponseDto,
+  })
   @ApiResponse({ status: 404, description: 'Specifications not found' })
   @ApiParam({ name: 'bomItemId', description: 'BOM Item ID' })
   async getSpecificationsByBomItem(
     @Param('bomItemId') bomItemId: string,
-    @Request() req: any
+    @Request() req: any,
   ): Promise<ProcessPlanningSpecResponseDto | null> {
     const userId = req.user?.sub || req.user?.id;
     return this.processPlanningService.getSpecificationsByBomItem(bomItemId, userId);
   }
 
-
-
   @Post('process-specifications')
   @ApiOperation({ summary: 'Create or update process planning specifications (upsert)' })
-  @ApiResponse({ status: 200, description: 'Process planning specifications saved successfully', type: ProcessPlanningSpecResponseDto })
+  @ApiResponse({
+    status: 200,
+    description: 'Process planning specifications saved successfully',
+    type: ProcessPlanningSpecResponseDto,
+  })
   async upsertSpecifications(
     @Body() dto: CreateProcessPlanningSpecDto,
-    @Request() req: any
+    @Request() req: any,
   ): Promise<ProcessPlanningSpecResponseDto> {
     const userId = req.user?.sub || req.user?.id;
     return this.processPlanningService.upsertSpecifications(dto, userId);
   }
-
 }

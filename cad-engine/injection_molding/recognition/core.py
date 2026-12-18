@@ -1,4 +1,3 @@
-"""The recognition core: tessellate, census, pull direction, draft and undercut. Geometric facts only (see the package docstring)."""
 from __future__ import annotations
 
 import math
@@ -24,7 +23,6 @@ VERSION = "plastic_recognition_core_v1"
 
 
 def _centroid_lookup(meshes: Sequence[Any]):
-    """face ids -> the centre of those faces in part-centered coordinates (the mesh's own bounding-box centre is taken as the part centre)."""
     verts = [v for f in meshes for t in f.triangles for v in t.vertices]
     if not verts:
         return lambda ids: [0.0, 0.0, 0.0]
@@ -54,10 +52,6 @@ def recognize_core(
     legacy_rib_groups: Sequence[Dict[str, Any]] = (),
     legacy_rib_confidence: float = 0.0,
 ) -> Dict[str, Any]:
-    """
-    `undrafted_deg` and `max_draft_deg` are the caller's thresholds (the staged reference variables, once the backend sends them); this module holds none.
-    `pull_override` is the engineer's own mold-opening direction, used instead of the one found.
-    """
     diagonal = math.sqrt(sum(float(x) ** 2 for x in bbox_dims))
     meshes = tessellate_faces(shape, linear_deflection=max(0.1, diagonal * 0.001))
     pull = choose_pull_direction(meshes, undrafted_deg, pull_override)

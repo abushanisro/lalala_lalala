@@ -1,13 +1,15 @@
-/**
- * memory-reference-domains.json is the one list of memory/ reference folders.
- * These checks keep it true to the repo: every folder exists, versions are
- * unique and fit machining_reference_data.source_version (VARCHAR(20)), the
- * engines read the same versions, and migration 823 stages what it claims.
- */
 import * as fs from 'fs';
 import * as path from 'path';
-import { MEMORY_DOMAINS, REFERENCE_DOMAINS, REFERENCE_GROUP_DOMAIN, RESEARCHED_DOMAINS } from '../../../modules/processes/reference-domains';
-import { VACUUM_CASTING_DOMAIN, VACUUM_CASTING_SOURCE_VERSION } from '../../../modules/bom-items/costing/plastic-molding/vacuum-casting/vacuum-casting-reference';
+import {
+  MEMORY_DOMAINS,
+  REFERENCE_DOMAINS,
+  REFERENCE_GROUP_DOMAIN,
+  RESEARCHED_DOMAINS,
+} from '../../../modules/processes/reference-domains';
+import {
+  VACUUM_CASTING_DOMAIN,
+  VACUUM_CASTING_SOURCE_VERSION,
+} from '../../../modules/bom-items/costing/plastic-molding/vacuum-casting/vacuum-casting-reference';
 import { SECONDARY_SOURCE_VERSION } from '../../../modules/bom-items/costing/secondary/secondary-process-engine';
 import { SURFACE_TREATMENT_SOURCE_VERSION } from '../../../modules/bom-items/costing/surface/surface-treatment-source';
 
@@ -15,7 +17,8 @@ const REPO = path.resolve(__dirname, '../../../../..');
 
 describe('memory reference domains', () => {
   it('every folder exists under memory/', () => {
-    for (const d of MEMORY_DOMAINS) expect(fs.existsSync(path.join(REPO, 'memory', d.folder))).toBe(true);
+    for (const d of MEMORY_DOMAINS)
+      expect(fs.existsSync(path.join(REPO, 'memory', d.folder))).toBe(true);
   });
 
   it('source versions are unique and fit VARCHAR(20)', () => {
@@ -25,19 +28,38 @@ describe('memory reference domains', () => {
   });
 
   it('the engines read the manifest versions', () => {
-    expect(MEMORY_DOMAINS.find((d) => d.key === 'secondary_process')?.sourceVersion).toBe(SECONDARY_SOURCE_VERSION);
-    expect(MEMORY_DOMAINS.find((d) => d.key === 'surface_treatment')?.sourceVersion).toBe(SURFACE_TREATMENT_SOURCE_VERSION);
+    expect(MEMORY_DOMAINS.find((d) => d.key === 'secondary_process')?.sourceVersion).toBe(
+      SECONDARY_SOURCE_VERSION,
+    );
+    expect(MEMORY_DOMAINS.find((d) => d.key === 'surface_treatment')?.sourceVersion).toBe(
+      SURFACE_TREATMENT_SOURCE_VERSION,
+    );
   });
 
   it('Machining excludes every memory-folder version and every researched one, so their variables never leak into it', () => {
-    expect([...(REFERENCE_DOMAINS['machining']!.excludeVersions ?? [])].sort()).toEqual([...MEMORY_DOMAINS, ...RESEARCHED_DOMAINS].map((d) => d.sourceVersion).sort());
+    expect([...(REFERENCE_DOMAINS['machining']!.excludeVersions ?? [])].sort()).toEqual(
+      [...MEMORY_DOMAINS, ...RESEARCHED_DOMAINS].map((d) => d.sourceVersion).sort(),
+    );
   });
 
   it('vacuum casting, which is no memory folder, is a domain of its own under the version its engine reads', () => {
-    expect(RESEARCHED_DOMAINS).toEqual([{ key: VACUUM_CASTING_DOMAIN, label: 'Vacuum Casting', sourceVersion: VACUUM_CASTING_SOURCE_VERSION }]);
-    expect(REFERENCE_DOMAINS[VACUUM_CASTING_DOMAIN]).toEqual({ label: 'Vacuum Casting', table: 'machining_reference_data', versions: [VACUUM_CASTING_SOURCE_VERSION], excludeVersions: null });
+    expect(RESEARCHED_DOMAINS).toEqual([
+      {
+        key: VACUUM_CASTING_DOMAIN,
+        label: 'Vacuum Casting',
+        sourceVersion: VACUUM_CASTING_SOURCE_VERSION,
+      },
+    ]);
+    expect(REFERENCE_DOMAINS[VACUUM_CASTING_DOMAIN]).toEqual({
+      label: 'Vacuum Casting',
+      table: 'machining_reference_data',
+      versions: [VACUUM_CASTING_SOURCE_VERSION],
+      excludeVersions: null,
+    });
     expect(VACUUM_CASTING_SOURCE_VERSION.length).toBeLessThanOrEqual(20);
-    expect(MEMORY_DOMAINS.map((d) => d.sourceVersion)).not.toContain(VACUUM_CASTING_SOURCE_VERSION);
+    expect(MEMORY_DOMAINS.map((d) => d.sourceVersion)).not.toContain(
+      VACUUM_CASTING_SOURCE_VERSION,
+    );
   });
 
   it('each process group opens its own folder lookups', () => {
@@ -46,7 +68,6 @@ describe('memory reference domains', () => {
   });
 
   it('migration 823 stages every folder marked stagedBy 823', () => {
-    // Split into parts that fit the SQL editor (823_stage_memory_domains_partNofM.sql).
     const dir = path.join(REPO, 'backend/migrations');
     const parts = fs.readdirSync(dir).filter((f) => /^823_stage_memory_domains/.test(f));
     expect(parts.length).toBeGreaterThan(0);
@@ -75,7 +96,6 @@ describe('memory reference domains', () => {
     expect(staged.length).toBeGreaterThan(0);
     for (const d of staged) {
       expect(sql).toContain(`'USA', $str$${d.sourceVersion}$str$`);
-      // Migration 862 seeds the catalog group of the same name.
       expect(REFERENCE_GROUP_DOMAIN[d.processGroup!]).toBe(d.key);
     }
   });
@@ -83,16 +103,29 @@ describe('memory reference domains', () => {
   it('Plastic Molding lists the complete restage, including the tables the old key scheme lost', () => {
     expect(REFERENCE_DOMAINS['injection_molding']!.versions).toEqual(['2026-Plastic']);
     const dir = path.join(REPO, 'backend/migrations');
-    const sql = fs.readdirSync(dir).filter((f) => /^823_stage_memory_domains/.test(f))
-      .map((f) => fs.readFileSync(path.join(dir, f), 'utf-8')).join(' ');
-    // Each split export (X__records + X__fields/__columns) is ONE lookup table X.
-    const lookups = fs.readdirSync(path.join(REPO, 'memory/plastic modeling/lookup'))
-      .map((f) => f.replace(/__(records|rows|columns|fields)\.csv$/i, '').replace(/\.csv$/i, ''));
+    const sql = fs
+      .readdirSync(dir)
+      .filter((f) => /^823_stage_memory_domains/.test(f))
+      .map((f) => fs.readFileSync(path.join(dir, f), 'utf-8'))
+      .join(' ');
+    const lookups = fs
+      .readdirSync(path.join(REPO, 'memory/plastic modeling/lookup'))
+      .map((f) =>
+        f.replace(/__(records|rows|columns|fields)\.csv$/i, '').replace(/\.csv$/i, ''),
+      );
     for (const t of new Set(lookups)) {
-      expect(sql).toContain(`($str$lookup_table$str$, 'USA', $str$2026-Plastic$str$, $str$${t}$str$`);
+      expect(sql).toContain(
+        `($str$lookup_table$str$, 'USA', $str$2026-Plastic$str$, $str$${t}$str$`,
+      );
     }
-    for (const lost of ['tblHrsPerSqInchComplex', 'tblHrsPerSqInchSimple', 'tblCorePlateDepthBorder']) expect(lookups).toContain(lost);
-    // Wage grades (transcribed from memory/Plastic Modeling/wagegrade.png) stay on the Plastic list.
-    expect(sql).toContain(`($str$wage_grade$str$, 'USA', $str$2026-Plastic$str$, $str$Injection Molding$str$, $str$3 - Plastic$str$`);
+    for (const lost of [
+      'tblHrsPerSqInchComplex',
+      'tblHrsPerSqInchSimple',
+      'tblCorePlateDepthBorder',
+    ])
+      expect(lookups).toContain(lost);
+    expect(sql).toContain(
+      `($str$wage_grade$str$, 'USA', $str$2026-Plastic$str$, $str$Injection Molding$str$, $str$3 - Plastic$str$`,
+    );
   });
 });

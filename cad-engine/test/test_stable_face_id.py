@@ -1,13 +1,3 @@
-"""
-Tests for shared.stable_face_id — content-based face identity that survives
-a change in OCC's runtime face enumeration order.
-
-Real B-Rep throughout: the SAME box geometry is built two different ways
-(a single BRepPrimAPI_MakeBox call vs. two half-boxes fused with
-BRepAlgoAPI_Fuse) — a real, verified way to force OCC to enumerate faces in
-a different order for topologically-equivalent geometry, proving the stable
-id survives what a STEP re-export/re-tessellation would also do.
-"""
 import math
 
 import pytest
@@ -36,27 +26,15 @@ def _make_box_single_call():
 
 
 def _make_box_fused_halves():
-    """The SAME 100x80x2 box, built by fusing two 50x80x2 halves along x=50.
-    A real, different construction graph -- OCC's face enumeration order for
-    the fused result is not guaranteed (or expected) to match the single-call
-    box's order."""
     left = BRepPrimAPI_MakeBox(gp_Pnt(0.0, 0.0, 0.0), 50.0, 80.0, 2.0).Shape()
     right = BRepPrimAPI_MakeBox(gp_Pnt(50.0, 0.0, 0.0), 50.0, 80.0, 2.0).Shape()
     fused = BRepAlgoAPI_Fuse(left, right).Shape()
-    # A raw boolean fuse leaves the 4 side faces split into two coplanar
-    # patches at the internal x=50 seam (10 faces, not 6) -- a real, standard
-    # OCC cleanup step merges same-domain coplanar/co-cylindrical neighbors
-    # back into single faces, which is what a real CAD kernel's own face
-    # count for this shape would be.
     unify = ShapeUpgrade_UnifySameDomain(fused, True, True, True)
     unify.Build()
     return unify.Shape()
 
 
 def _face_signatures(shape):
-    """(area, centroid) per face, in enumeration order -- used only to match
-    corresponding faces between the two constructions for test assertions,
-    not part of the module under test."""
     sigs = []
     exp = TopExp_Explorer(shape, TopAbs_FACE)
     while exp.More():
@@ -70,10 +48,6 @@ def _face_signatures(shape):
 
 
 def test_same_geometry_built_two_different_ways_yields_matching_stable_ids():
-    """The real regression this module exists to prevent: the SAME physical
-    face must get the SAME stable id regardless of which OCC construction
-    graph produced it (a stand-in for a STEP re-export/re-tessellation
-    changing enumeration order)."""
     shape_a = _make_box_single_call()
     shape_b = _make_box_fused_halves()
 
@@ -85,10 +59,6 @@ def test_same_geometry_built_two_different_ways_yields_matching_stable_ids():
     assert len(ids_a) == 6, "a plain box has 6 faces"
     assert len(ids_b) == 6, "two fused halves of the same box must still present 6 outer faces"
 
-    # Match faces between the two shapes by their own real geometry (area +
-    # centroid), independent of enumeration order -- this is the ground
-    # truth the stable id is supposed to reproduce without needing this
-    # matching step itself.
     for idx_a, sig in enumerate(sigs_a):
         idx_b = sigs_b.index(sig)
         assert ids_a[idx_a] == ids_b[idx_b], (
@@ -111,9 +81,6 @@ def test_stable_id_is_deterministic_across_repeated_calls():
 
 
 def test_ordinal_index_is_not_required_to_match_for_the_test_to_be_meaningful():
-    """Proves the fused-halves construction actually DID reorder faces --
-    otherwise the positive test above would be trivially true and prove
-    nothing."""
     sigs_a = _face_signatures(_make_box_single_call())
     sigs_b = _face_signatures(_make_box_fused_halves())
     reordered = any(sigs_a[i] != sigs_b[i] for i in range(min(len(sigs_a), len(sigs_b))))

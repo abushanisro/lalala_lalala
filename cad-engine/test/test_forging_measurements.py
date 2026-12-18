@@ -1,4 +1,3 @@
-"""Forging measurements on solids built with OCC: every expected value is the solid's own exact dimension."""
 import math
 
 import pytest
@@ -27,7 +26,6 @@ def _cylinder(origin, direction, radius, height):
 
 
 def _stepped_shaft():
-    """Along X: 60 mm of diameter 40, then 40 mm of diameter 20."""
     return BRepAlgoAPI_Fuse(_cylinder((0, 0, 0), (1, 0, 0), 20.0, 60.0), _cylinder((60, 0, 0), (1, 0, 0), 10.0, 40.0)).Shape()
 
 
@@ -43,7 +41,6 @@ def _edges(shape):
 
 
 def _fillet(shape, radius, wanted):
-    """`shape` with the first edge `wanted(curve, midpoint)` accepts rounded to `radius`."""
     for edge in _edges(shape):
         curve = BRepAdaptor_Curve(edge)
         mid = curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2.0)
@@ -74,19 +71,17 @@ def test_section_profile_across_a_box_is_constant_whatever_the_axis_sign():
 
 def test_stepped_shaft_is_forged_across_its_axis_with_the_bar_along_it():
     out = ForgingFeatureExtractor().extract(_stepped_shaft(), [100.0, 40.0, 40.0])
-    # Along the axis nothing is covered either, but the side view is the larger outline: the dies close across the shaft.
     assert _angle_deg(out["die_direction"]["vector"], (1, 0, 0)) == pytest.approx(90.0, abs=0.5)
     assert out["die_direction"]["source"] == "auto"
     assert out["die_direction"]["undercut_area_mm2"] == pytest.approx(0.0, abs=1.0)
     assert out["projected_area_mm2"] == pytest.approx(60.0 * 40.0 + 40.0 * 20.0, rel=0.01)
-    assert out["parting_perimeter_mm"] == pytest.approx(2 * 100.0 + 2 * 40.0, rel=0.01)  # the outline of the two rectangles
+    assert out["parting_perimeter_mm"] == pytest.approx(2 * 100.0 + 2 * 40.0, rel=0.01)
     assert out["die_depth_mm"] == pytest.approx(40.0, rel=0.01)
     assert _angle_deg(out["plan"]["long_axis"], (1, 0, 0)) == pytest.approx(0.0, abs=0.5)
     assert out["plan"]["length_mm"] == pytest.approx(100.0, rel=0.005)
     assert out["plan"]["width_mm"] == pytest.approx(40.0, rel=0.01)
     assert out["section_profile"]["max_area_mm2"] == pytest.approx(math.pi * 400.0, rel=1e-3)
     assert out["trapped_volumes"]["count"] == 0
-    # No hole; every face is a feature the process tree lists and a click highlights: the two cylinders, their ends and the step.
     features = out["feature_graph_v2"]["features"]
     assert {f["feature_type"] for f in features} <= {"PlanarFace", "CurvedWall", "CurvedSurface", "SharpEdge", "Void"}
     covered = {fid for f in features if f["feature_type"] != "SharpEdge" for o in f["occurrences"] for fid in o["face_ids"]}
@@ -99,7 +94,7 @@ def test_flange_is_forged_along_its_bore_and_the_bore_is_a_hole_along_the_die_di
     out = ForgingFeatureExtractor().extract(flange, [100.0, 100.0, 20.0])
     assert _angle_deg(out["die_direction"]["vector"], (0, 0, 1)) == pytest.approx(0.0, abs=0.5)
     assert out["projected_area_mm2"] == pytest.approx(math.pi * (2500.0 - 225.0), rel=0.01)
-    assert out["parting_perimeter_mm"] == pytest.approx(2 * math.pi * 50.0, rel=0.01)  # the outer outline only: the bore is not flash length
+    assert out["parting_perimeter_mm"] == pytest.approx(2 * math.pi * 50.0, rel=0.01)
     assert out["die_depth_mm"] == pytest.approx(20.0, abs=0.01)
     assert len(out["holes"]) == 1
     hole = out["holes"][0]
@@ -107,10 +102,8 @@ def test_flange_is_forged_along_its_bore_and_the_bore_is_a_hole_along_the_die_di
     assert hole["diameter_mm"] == pytest.approx(30.0, abs=0.01)
     assert hole["depth_mm"] == pytest.approx(20.0, abs=0.05)
     assert hole["angle_to_die_deg"] == pytest.approx(0.0, abs=0.5)
-    # The bore is also a hole feature, read by the tolerances and the machining after forging as every other analysis's holes are.
     [feature] = [f for f in out["feature_graph_v2"]["features"] if f["feature_type"] in ("SimpleHole", "MultiStepHole")]
     assert (feature["feature_type"], feature["variant"]) == ("SimpleHole", "through")
-    # The bore's faces are the hole's alone: no face feature lists them again (an edge at its rim names the two faces it joins).
     others = {fid for f in out["feature_graph_v2"]["features"] if f is not feature and f["feature_type"] != "SharpEdge" for o in f["occurrences"] for fid in o["face_ids"]}
     assert not (set(hole["face_ids"]) & others)
     [occ] = feature["occurrences"]
@@ -125,11 +118,9 @@ def test_a_side_groove_is_an_undercut_when_the_engineer_fixes_the_die_direction_
     grooved = BRepAlgoAPI_Cut(block, BRepPrimAPI_MakeBox(gp_Pnt(-1, -1, 10), 11.0, 42.0, 10.0).Shape()).Shape()
     out = ForgingFeatureExtractor().extract(grooved, [60.0, 40.0, 30.0], die_direction_override=(0.0, 0.0, 1.0))
     assert out["die_direction"]["source"] == "override"
-    # The groove's floor and ceiling (10 x 40 each) are both covered along Z.
     assert out["die_direction"]["undercut_area_mm2"] == pytest.approx(800.0, rel=0.05)
     assert out["draft"]["undercut_area_mm2"] == pytest.approx(800.0, rel=0.05)
     assert sum(1 for f in out["draft"]["faces"] if f["undercut_fraction"] > 0.5) == 2
-    # Left to itself the analysis finds a direction that releases the groove.
     free = ForgingFeatureExtractor().extract(grooved, [60.0, 40.0, 30.0])
     assert free["die_direction"]["undercut_area_mm2"] == pytest.approx(0.0, abs=1.0)
 
@@ -141,9 +132,8 @@ def test_web_between_two_pockets_is_the_thinnest_section():
     h_section = BRepAlgoAPI_Cut(BRepAlgoAPI_Cut(block, upper).Shape(), lower).Shape()
     out = ForgingFeatureExtractor().extract(h_section, [60.0, 40.0, 20.0])
     assert _angle_deg(out["die_direction"]["vector"], (0, 0, 1)) == pytest.approx(0.0, abs=0.5)
-    assert out["section_thickness"]["min_mm"] == pytest.approx(4.0, abs=0.2)  # the web: 20 - 8 - 8
+    assert out["section_thickness"]["min_mm"] == pytest.approx(4.0, abs=0.2)
     assert out["section_thickness"]["max_mm"] <= 20.0 + 0.2
-    # The pocket walls stand along the die direction: no draft.
     assert any(f["draft_deg"] is not None and f["draft_deg"] < 0.3 for f in out["draft"]["faces"])
 
 
@@ -183,7 +173,6 @@ def test_family_hint_forged_runs_the_forging_measurements():
 
 
 def test_family_hint_powder_metal_measures_the_part_along_its_press_direction():
-    # A bushing pressed along its bore: the press direction, the pressed outline (the ring) and the height are the forging measurements.
     bushing = BRepAlgoAPI_Cut(_cylinder((0, 0, 0), (0, 0, 1), 15.0, 20.0), _cylinder((0, 0, -1), (0, 0, 1), 7.5, 22.0)).Shape()
     result = AdvancedCADMemoryOptimizer().analyze_and_optimize(bushing, family_hint="powder_metal")
     mi = result.geometry_features.manufacturing_features["manufacturing_intelligence"]
@@ -194,7 +183,6 @@ def test_family_hint_powder_metal_measures_the_part_along_its_press_direction():
 
 
 def test_each_measurement_names_its_faces_for_the_calculator_eye():
-    # A flange: the ring seen along its bore is the projected area; its outer cylinder is the parting line; its two flat ends its depth.
     disc = _cylinder((0, 0, 0), (0, 0, 1), 50.0, 20.0)
     flange = BRepAlgoAPI_Cut(disc, _cylinder((0, 0, -1), (0, 0, 1), 15.0, 22.0)).Shape()
     out = ForgingFeatureExtractor().extract(flange, [100.0, 100.0, 20.0])
@@ -202,10 +190,10 @@ def test_each_measurement_names_its_faces_for_the_calculator_eye():
     assert m["projected_area"]["value"] == pytest.approx(math.pi * (2500.0 - 225.0), rel=0.01)
     assert m["projected_area"]["reconciles"] is True
     top = m["projected_area"]["occurrences"][0]["face_ids"]
-    assert len(top) == 1  # the one end face seen along the die direction
-    assert len(m["die_depth"]["occurrences"][0]["face_ids"]) == 2  # both flat ends
+    assert len(top) == 1
+    assert len(m["die_depth"]["occurrences"][0]["face_ids"]) == 2
     outer = m["parting_perimeter"]["occurrences"][0]["face_ids"]
-    assert outer and not (set(outer) & set(out["holes"][0]["face_ids"]))  # the outer wall, never the bore
+    assert outer and not (set(outer) & set(out["holes"][0]["face_ids"]))
     assert m["part_volume"]["value"] == pytest.approx(math.pi * (2500.0 - 225.0) * 20.0, rel=1e-3)
 
 
@@ -215,7 +203,6 @@ def test_a_casting_records_the_same_measurement_faces_along_its_pull_axis():
     flange = BRepAlgoAPI_Cut(disc, _cylinder((0, 0, -1), (0, 0, 1), 15.0, 22.0)).Shape()
     out = DieCastingFeatureExtractor().extract(flange, [100.0, 100.0, 20.0])
     m = out["feature_graph_v2"]["measurements"]
-    # The casting's own pull axis and its own numbers: the faces are those behind the projected area and parting line it costs with.
     assert m["projected_area"]["value"] == pytest.approx(out["projected_area_mm2"], rel=1e-6)
     assert m["parting_perimeter"]["value"] == pytest.approx(out["parting_perimeter_mm"], rel=1e-6)
     assert m["projected_area"]["occurrences"][0]["face_ids"]

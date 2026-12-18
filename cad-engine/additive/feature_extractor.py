@@ -1,29 +1,3 @@
-"""
-What an additively manufactured part's cost rests on, measured from the solid.
-
-A part built layer by layer (metal powder bed DMLS/SLM, polymer powder bed SLS, material jetting, stereolithography) costs by how tall it is
-built, how much of the bed it takes, how much support it needs and where the supports touch. A STEP solid carries no build orientation, so
-it is chosen here:
-
-  build_direction    each of the six axis directions the part could be built along (the plate below, layers stacked along it). For each, at
-                     every self-supporting angle the reference data names (memory/Additive Manufacturing tblSelfSupportingAngles: 30 and 45
-                     degrees), the measures below. The direction quoted is the one with the least overhang area at the default angle, of
-                     equal ones the lowest build height (the fewest layers); an engineer's direction (pull_direction) overrides it. The
-                     backend re-picks from the candidates at the material's own angle.
-  build_height       the part's extent along the build direction (the layers).
-  footprint          its extent in the plate's two directions (the bed area one part takes, before the nesting allowance).
-  overhang           down-facing surface flatter than the self-supporting angle, not lying on the plate: it needs support. Its area, and the
-                     faces it lies on.
-  support_volume     each overhanging triangle's area seen from below times its height above the plate: the support columns, down to the
-                     plate (a column landing on the part below is not detected: an upper bound).
-  plate_contact      the part's faces on the plate plus the overhang seen from below: what is broken off the plate after the build.
-  features           holes (SimpleHole, MultiStepHole, RingedHole: a bore with a groove), voids (additive/voids.py: pockets, ring pockets,
-                     enclosed cavities and non-round holes, each with its volume and depth), planar faces, curved walls and surfaces (as built,
-                     the catalog's "As Sintered / As Printed / As Cured"), the support structure (the overhang faces) and the build direction
-                     (the plate faces). The holes and voids are what cleaning clears (memory/Rapid prototyping cleaning* variables).
-
-These are measurements only. Route, layers, nesting, cycle times and cost are decided in the backend from the staged additive reference data.
-"""
 from __future__ import annotations
 
 import logging
@@ -41,23 +15,17 @@ logger = logging.getLogger(__name__)
 
 VERSION = "additive-2"
 
-# The six directions a part can be built along: the plate is below, layers stack along the direction.
 AXES: Tuple[Tuple[str, Vec], ...] = (
     ("+z", (0.0, 0.0, 1.0)), ("-z", (0.0, 0.0, -1.0)),
     ("+x", (1.0, 0.0, 0.0)), ("-x", (-1.0, 0.0, 0.0)),
     ("+y", (0.0, 1.0, 0.0)), ("-y", (0.0, -1.0, 0.0)),
 )
-# The self-supporting angles of memory/Additive Manufacturing tblSelfSupportingAngles (degrees from the plate): a down-facing surface inclined
-# less than this from horizontal needs support. The default is the larger one (aluminium, maraging steel, nickel alloys; and the polymers,
-# which the table does not list).
 SELF_SUPPORTING_DEG: Tuple[float, ...] = (30.0, 45.0)
 DEFAULT_SELF_SUPPORTING_DEG = 45.0
-# Two overhang areas within this share of the larger are equal for the choice of direction (the mesh's own scatter).
 EQUAL_AREA_FRACTION = 0.02
 
 
 def _plates(axis: Vec) -> Tuple[Vec, Vec]:
-    """The plate's two directions for a build direction along `axis` (both axis-aligned)."""
     if abs(axis[2]) > 0.5:
         return (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)
     if abs(axis[0]) > 0.5:
@@ -71,10 +39,6 @@ def _extent(meshes: Sequence[FaceMesh], axis: Vec) -> Tuple[float, float]:
 
 
 def orientation(meshes: Sequence[FaceMesh], build: Vec, tol: float, angles: Sequence[float] = SELF_SUPPORTING_DEG) -> Dict[str, Any]:
-    """
-    One build direction: its height and footprint, and at each self-supporting angle the overhang (area, faces), the support volume and the
-    plate contact. A triangle on the plate (every vertex within tol of the bottom) is plate contact, never overhang.
-    """
     b = unit(build)
     lo, hi = _extent(meshes, b)
     p1, p2 = _plates(b)
@@ -82,10 +46,10 @@ def orientation(meshes: Sequence[FaceMesh], build: Vec, tol: float, angles: Sequ
     bottom_area = 0.0
     bottom_faces: Set[int] = set()
     per_angle: Dict[str, Dict[str, Any]] = {}
-    down: List[Tuple[int, float, float, float]] = []  # (face, area, cos to -build, height above plate) of down-facing, off-plate triangles
+    down: List[Tuple[int, float, float, float]] = []
     for f in meshes:
         for t in f.triangles:
-            c = -dot(t.normal, b)  # cos of the angle between the normal and straight down
+            c = -dot(t.normal, b)
             if c <= 1e-9:
                 continue
             if all(dot(v, b) <= lo + tol for v in t.vertices):
@@ -94,7 +58,6 @@ def orientation(meshes: Sequence[FaceMesh], build: Vec, tol: float, angles: Sequ
                 continue
             down.append((f.index, t.area, c, dot(t.centroid, b) - lo))
     for a in angles:
-        # Inclined less than `a` from horizontal: the angle between the normal and straight down is below `a`, so its cosine is above cos(a).
         threshold = math.cos(math.radians(a))
         over = [d for d in down if d[2] > threshold + 1e-9]
         faces = sorted({d[0] for d in over})
@@ -119,7 +82,6 @@ def orientation(meshes: Sequence[FaceMesh], build: Vec, tol: float, angles: Sequ
 
 
 def choose_direction(candidates: Dict[str, Dict[str, Any]], angle: float = DEFAULT_SELF_SUPPORTING_DEG) -> str:
-    """The direction with the least overhang area at `angle`; of overhang areas equal within EQUAL_AREA_FRACTION, the lowest build height."""
     key = str(int(angle))
     least = min(c["by_angle"][key]["overhang_area_mm2"] for c in candidates.values())
     margin = max(1e-6, least * EQUAL_AREA_FRACTION)
@@ -128,13 +90,11 @@ def choose_direction(candidates: Dict[str, Dict[str, Any]], angle: float = DEFAU
 
 
 def nearest_axis(vector: Sequence[float]) -> str:
-    """The axis direction (of AXES) closest to an engineer's direction."""
     v = unit((float(vector[0]), float(vector[1]), float(vector[2])))
     return max(AXES, key=lambda a: dot(v, a[1]))[0]
 
 
 def additive_measurements(meshes: Sequence[FaceMesh], chosen: Dict[str, Any], part_volume: Optional[float], tol: float) -> Dict[str, Any]:
-    """The faces behind each number the additive cost reads, as feature_graph_v2 measurements (the calculator dialog's eye highlights them)."""
     b = tuple(chosen["vector"])
     at = chosen["by_angle"][str(int(DEFAULT_SELF_SUPPORTING_DEG))]
     all_faces = sorted(f.index for f in meshes)
@@ -160,7 +120,6 @@ def additive_measurements(meshes: Sequence[FaceMesh], chosen: Dict[str, Any], pa
 
 
 def build_features(chosen: Dict[str, Any], stable: Dict[int, str]) -> List[Dict[str, Any]]:
-    """The support structure (the overhang faces) and the build direction (the plate faces) as feature_graph_v2 features."""
     def occ(ids: Sequence[int], **extra: Any) -> Dict[str, Any]:
         o: Dict[str, Any] = {"face_ids": sorted(ids), **extra}
         s = [stable.get(i) for i in o["face_ids"]]
@@ -179,16 +138,11 @@ def build_features(chosen: Dict[str, Any], stable: Dict[int, str]) -> List[Dict[
 
 
 def is_ringed(hole: Dict[str, Any]) -> bool:
-    """A bore with a groove inside it: along its axis, a wider cylinder step lies between two narrower ones (the catalog's RingedHole)."""
     radii = [float(s["diameter_mm"]) for s in sorted(hole.get("steps", []), key=lambda s: s.get("t_min", 0.0)) if s.get("kind") == "cylinder"]
     return any(radii[i] > radii[i - 1] and radii[i] > radii[i + 1] for i in range(1, len(radii) - 1))
 
 
 def void_features(voids: Sequence[Dict[str, Any]], stable: Dict[int, str]) -> List[Dict[str, Any]]:
-    """
-    Each void (additive/voids.py) as a feature_graph_v2 feature of its own, under the void's id (as each hole is under its own): Void (simple,
-    complex), Ring (a pocket around a boss), ComplexHole. The cleaning step names the features it times by these ids.
-    """
     out: List[Dict[str, Any]] = []
     for v in voids:
         occ: Dict[str, Any] = {"face_ids": list(v["face_ids"]), "centroid": v["centroid"], "volume_mm3": v["volume_mm3"], "depth_mm": v["depth_mm"]}
@@ -226,7 +180,7 @@ class AdditiveFeatureExtractor:
         stable: Dict[int, str] = {}
         try:
             stable = build_stable_face_id_map(shape)
-        except Exception as e:  # the ids only serve highlighting; a part that cannot be hashed is still measured
+        except Exception as e:
             logger.warning(f"[Additive] stable_face_id build failed: {e}")
         holes = recognize_holes(meshes, build)
         for h in holes["holes"]:
@@ -234,7 +188,7 @@ class AdditiveFeatureExtractor:
                 h["feature_type"] = "RingedHole"
         try:
             found = find_voids(shape, meshes, holes["holes"])
-        except Exception as e:  # cleaning then has no void to time; the build is still measured
+        except Exception as e:
             logger.warning(f"[Additive] void recognition failed: {e}")
             found = {"voids": [], "cell_mm": None, "skipped_columns": 0, "open_recesses": 0}
         claimed = [i for h in holes["holes"] for i in h["face_ids"]] + [i for v in found["voids"] for i in v["face_ids"]]
@@ -264,7 +218,6 @@ class AdditiveFeatureExtractor:
                  "face_ids": h["face_ids"]}
                 for h in holes["holes"]
             ],
-            # The pockets, ring pockets, enclosed cavities and non-round holes (additive/voids.py): what cleaning clears besides the holes.
             "voids": [{k: v[k] for k in ("id", "feature_type", "variant", "volume_mm3", "depth_mm", "open_axis", "equivalent_diameter_mm", "face_ids") if k in v}
                       for v in found["voids"]],
             "void_cell_mm": found["cell_mm"],

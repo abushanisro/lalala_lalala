@@ -1,7 +1,26 @@
-interface User { id: string; email: string; [key: string]: any; }
-import { BadRequestException, Body, Controller, Get, Patch, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
+interface User {
+  id: string;
+  email: string;
+  [key: string]: any;
+}
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Patch,
+  Post,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiTags, ApiBearerAuth, ApiConsumes, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiBearerAuth,
+  ApiConsumes,
+  ApiOperation,
+  ApiResponse,
+} from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
 import { Authenticated } from '../../common/authz/authz-policy';
 import { AVATAR_MAX_BYTES } from './avatar';
@@ -39,10 +58,17 @@ export class ProfileController {
   }
 
   @Post('avatar')
-  @ApiOperation({ summary: 'Upload a new profile photo (JPEG, PNG or WebP, at most 2 MB)' })
+  @ApiOperation({
+    summary: 'Upload a new profile photo (JPEG, PNG or WebP, at most 2 MB)',
+  })
   @ApiConsumes('multipart/form-data')
   @ApiResponse({ status: 201, type: ProfileResponseDto })
-  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: AVATAR_MAX_BYTES, files: 1 } }))
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: AVATAR_MAX_BYTES, files: 1 },
+    }),
+  )
   async uploadAvatar(
     @UploadedFile() file: Express.Multer.File | undefined,
     @CurrentUser() user: User,

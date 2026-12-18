@@ -18,22 +18,18 @@ import { ExchangeRateModule } from '../../common/exchange-rate/exchange-rate.mod
     ExchangeRateModule,
     MulterModule.register({
       limits: {
-        fileSize: 10 * 1024 * 1024, // 10MB limit
+        fileSize: 10 * 1024 * 1024,
       },
     }),
   ],
   controllers: [RawMaterialsController, RawMaterialCostController],
   providers: [
-    RawMaterialsService, 
+    RawMaterialsService,
     RawMaterialCostService,
     MaterialStockPricesService,
     RawMaterialEditorService,
     ProcessMaterialCompatService,
   ],
-  exports: [
-    RawMaterialsService, 
-    RawMaterialCostService,
-    ProcessMaterialCompatService,
-  ],
+  exports: [RawMaterialsService, RawMaterialCostService, ProcessMaterialCompatService],
 })
-export class RawMaterialsModule { }
+export class RawMaterialsModule {}

@@ -13,15 +13,42 @@ import { ProcuredPartsSection } from '@/components/features/process-planning/Pro
 import { RawMaterialsSection } from '@/components/features/process-planning/RawMaterialsSection';
 import { ProjectNav } from '@/components/features/projects/ProjectNav';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { ArrowLeft, DollarSign, Download, RefreshCw, Image as ImageIcon, FileText as FileTextIcon, FileSpreadsheet, Loader2, ChevronRight, Zap, Trophy, TrendingDown, CheckCircle2, Ruler } from '@/components/ui/icons';
+import {
+  ArrowLeft,
+  DollarSign,
+  Download,
+  RefreshCw,
+  Image as ImageIcon,
+  FileText as FileTextIcon,
+  FileSpreadsheet,
+  Loader2,
+  ChevronRight,
+  Zap,
+  Trophy,
+  TrendingDown,
+  CheckCircle2,
+  Ruler,
+} from '@/components/ui/icons';
 import { Mark } from '@/components/ui/status-mark';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Viewer2D } from '@/components/ui/viewer-2d';
 import { bomItemsApi } from '@/lib/api/bom-items';
@@ -34,7 +61,6 @@ import { useProcessPlanningSpecsByBomItem } from '@/lib/api/hooks/useProcessPlan
 import { ModelViewer } from '@/components/ui/model-viewer';
 import { PartDimensionViewer } from '@/components/ui/part-dimension-viewer';
 
-// Reset circuit breaker on page load if it's stuck
 if (typeof window !== 'undefined') {
   try {
     apiClient.resetCircuitBreaker();
@@ -52,25 +78,47 @@ import { generateEMithranImage } from '@/lib/utils/generate-emithran-image';
 import { generateEMithranPdf } from '@/lib/utils/generate-emithran-pdf';
 import { WorkflowNavigation } from '@/components/features/workflow/WorkflowNavigation';
 
-// ── Dimension Validation Dialog ───────────────────────────────────────────────
-// Shows the actual 3D CAD model with live-extracted measurements (eMithran-style).
-
-function DimMetricCard({ label, value, unit, accent }: { label: string; value: string; unit?: string; accent?: string }) {
+function DimMetricCard({
+  label,
+  value,
+  unit,
+  accent,
+}: {
+  label: string;
+  value: string;
+  unit?: string;
+  accent?: string;
+}) {
   return (
     <div className="flex flex-col gap-0.5 bg-muted rounded-lg p-2.5">
-      <span className="text-[9px] uppercase tracking-widest font-medium text-muted-foreground" style={accent ? { color: accent } : undefined}>{label}</span>
-      <span className="text-sm font-mono font-bold text-foreground leading-tight">{value}</span>
+      <span
+        className="text-[9px] uppercase tracking-widest font-medium text-muted-foreground"
+        style={accent ? { color: accent } : undefined}
+      >
+        {label}
+      </span>
+      <span className="text-sm font-mono font-bold text-foreground leading-tight">
+        {value}
+      </span>
       {unit && <span className="text-[9px] text-muted-foreground">{unit}</span>}
     </div>
   );
 }
 
-
 function DimensionValidationDialog({
-  open, onClose,
-  fileUrl, fileType, screenshot,
-  dims, volumeMm3, surfaceAreaMm2,
-  material, weight, tolerance, surfaceFinish, densityGcm3 = 7.85,
+  open,
+  onClose,
+  fileUrl,
+  fileType,
+  screenshot,
+  dims,
+  volumeMm3,
+  surfaceAreaMm2,
+  material,
+  weight,
+  tolerance,
+  surfaceFinish,
+  densityGcm3 = 7.85,
 }: {
   open: boolean;
   onClose: () => void;
@@ -89,18 +137,26 @@ function DimensionValidationDialog({
   const volMm3 = volumeMm3 ?? 0;
   const saMm2 = surfaceAreaMm2 ?? 0;
   const volCm3 = volMm3 / 1000;
-  const calcWeightKg = volCm3 * densityGcm3 / 1000;
+  const calcWeightKg = (volCm3 * densityGcm3) / 1000;
 
-  const displaySA  = saMm2 > 0    ? `${saMm2.toFixed(0)} mm²`    : '—';
-  const displayVol = volMm3 > 0   ? `${volCm3.toFixed(3)} cm³`   : '—';
-  const displayWt  = calcWeightKg > 0
-    ? `${calcWeightKg.toFixed(4)} kg`
-    : weight && parseFloat(weight) > 0 ? `${parseFloat(weight).toFixed(4)} kg` : '—';
+  const displaySA = saMm2 > 0 ? `${saMm2.toFixed(0)} mm²` : '—';
+  const displayVol = volMm3 > 0 ? `${volCm3.toFixed(3)} cm³` : '—';
+  const displayWt =
+    calcWeightKg > 0
+      ? `${calcWeightKg.toFixed(4)} kg`
+      : weight && parseFloat(weight) > 0
+        ? `${parseFloat(weight).toFixed(4)} kg`
+        : '—';
 
   const isStl = fileType?.toLowerCase() === 'stl';
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
+    <Dialog
+      open={open}
+      onOpenChange={(v) => {
+        if (!v) onClose();
+      }}
+    >
       <DialogContent className="max-w-[640px] p-0 overflow-hidden border border-border bg-card">
         <DialogHeader className="px-5 pt-4 pb-3 border-b border-border">
           <DialogTitle className="text-sm font-semibold text-foreground flex items-center gap-2">
@@ -112,30 +168,48 @@ function DimensionValidationDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-0 overflow-y-auto" style={{ maxHeight: '85vh' }}>
-
-          {/* ── Part Envelope: full-width PartDimensionViewer ── */}
-          <div className="relative bg-[#0d1520] border-b border-border flex justify-center overflow-hidden" style={{ height: 320 }}>
-
-            {/* Isometric thumbnail — top-right corner if screenshot available */}
+        <div
+          className="flex flex-col gap-0 overflow-y-auto"
+          style={{ maxHeight: '85vh' }}
+        >
+          <div
+            className="relative bg-[#0d1520] border-b border-border flex justify-center overflow-hidden"
+            style={{ height: 320 }}
+          >
             {screenshot && (
-              <div className="absolute top-2 right-2 z-10 rounded overflow-hidden border border-[#1a2540]" style={{ width: 80, height: 60 }}>
-                <img src={screenshot} alt="iso" style={{ width: 80, height: 60, objectFit: 'cover', background: '#0d1117' }} />
-                <span className="absolute bottom-0 left-0 right-0 text-center text-[7px] font-mono text-[#4a6080] bg-[#0b0f1a]/80 py-0.5">ISO</span>
+              <div
+                className="absolute top-2 right-2 z-10 rounded overflow-hidden border border-[#1a2540]"
+                style={{ width: 80, height: 60 }}
+              >
+                <img
+                  src={screenshot}
+                  alt="iso"
+                  style={{
+                    width: 80,
+                    height: 60,
+                    objectFit: 'cover',
+                    background: '#0d1117',
+                  }}
+                />
+                <span className="absolute bottom-0 left-0 right-0 text-center text-[7px] font-mono text-[#4a6080] bg-[#0b0f1a]/80 py-0.5">
+                  ISO
+                </span>
               </div>
             )}
 
-            {/* Depth badge — top-left */}
             {dims?.z != null && (
               <div className="absolute top-2 left-2 z-10 flex items-center gap-1 bg-[#0b0f1a]/90 border border-[#2a3f60] rounded px-2 py-1">
-                <span className="text-[8px] uppercase tracking-widest text-[#4a6080]">D</span>
-                <span className="text-[11px] font-mono font-bold text-[#f59e0b]">{dims.z.toFixed(2)}</span>
+                <span className="text-[8px] uppercase tracking-widest text-[#4a6080]">
+                  D
+                </span>
+                <span className="text-[11px] font-mono font-bold text-[#f59e0b]">
+                  {dims.z.toFixed(2)}
+                </span>
                 <span className="text-[8px] text-[#4a6080]">mm</span>
               </div>
             )}
 
             {isStl && fileUrl ? (
-              /* STL — full-width orthographic render with auto-fitted model + projected dim arrows */
               <PartDimensionViewer
                 fileUrl={fileUrl}
                 {...(dims?.x != null ? { maxLength: dims.x } : {})}
@@ -148,34 +222,60 @@ function DimensionValidationDialog({
               <img
                 src={screenshot}
                 alt="Part 3D"
-                style={{ display: 'block', width: '100%', height: 320, objectFit: 'contain', background: '#0d1520' }}
+                style={{
+                  display: 'block',
+                  width: '100%',
+                  height: 320,
+                  objectFit: 'contain',
+                  background: '#0d1520',
+                }}
               />
             ) : (
-              <div className="flex flex-col items-center justify-center gap-2 text-[#3a5070]" style={{ height: 320 }}>
+              <div
+                className="flex flex-col items-center justify-center gap-2 text-[#3a5070]"
+                style={{ height: 320 }}
+              >
                 <Ruler className="h-10 w-10 opacity-20" />
                 <p className="text-xs">Load a 3D model in the viewer first.</p>
               </div>
             )}
           </div>
 
-          {/* ── Metrics — 3 columns in one row ── */}
           <div className="px-5 py-4 grid grid-cols-3 gap-3 border-b border-border">
-            <DimMetricCard label="Width (X)"    value={dims?.x ? dims.x.toFixed(2) : '—'} unit="mm" accent="#60a5fa" />
-            <DimMetricCard label="Height (Y)"   value={dims?.y ? dims.y.toFixed(2) : '—'} unit="mm" accent="#34d399" />
-            <DimMetricCard label="Depth (Z)"    value={dims?.z ? dims.z.toFixed(2) : '—'} unit="mm" accent="#f59e0b" />
+            <DimMetricCard
+              label="Width (X)"
+              value={dims?.x ? dims.x.toFixed(2) : '—'}
+              unit="mm"
+              accent="#60a5fa"
+            />
+            <DimMetricCard
+              label="Height (Y)"
+              value={dims?.y ? dims.y.toFixed(2) : '—'}
+              unit="mm"
+              accent="#34d399"
+            />
+            <DimMetricCard
+              label="Depth (Z)"
+              value={dims?.z ? dims.z.toFixed(2) : '—'}
+              unit="mm"
+              accent="#f59e0b"
+            />
           </div>
 
           <div className="px-5 py-4 grid grid-cols-3 gap-3 border-b border-border">
-            <DimMetricCard label="Surface Area" value={displaySA}  accent="#f57a44" />
-            <DimMetricCard label="Volume"        value={displayVol} accent="#38bdf8" />
-            <DimMetricCard label="Calc. Weight"  value={displayWt}  accent="#34d399" />
+            <DimMetricCard label="Surface Area" value={displaySA} accent="#f57a44" />
+            <DimMetricCard label="Volume" value={displayVol} accent="#38bdf8" />
+            <DimMetricCard label="Calc. Weight" value={displayWt} accent="#34d399" />
           </div>
 
           <div className="px-5 py-4 grid grid-cols-4 gap-3">
-            <DimMetricCard label="Material"       value={material || '—'}                                              accent="#fb923c" />
-            <DimMetricCard label="Density"        value={densityGcm3 > 0 ? `${densityGcm3.toFixed(2)} g/cm³` : '—'}  />
-            <DimMetricCard label="Tolerance"      value={tolerance || '—'}                                             />
-            <DimMetricCard label="Surface Finish" value={surfaceFinish || '—'}                                         />
+            <DimMetricCard label="Material" value={material || '—'} accent="#fb923c" />
+            <DimMetricCard
+              label="Density"
+              value={densityGcm3 > 0 ? `${densityGcm3.toFixed(2)} g/cm³` : '—'}
+            />
+            <DimMetricCard label="Tolerance" value={tolerance || '—'} />
+            <DimMetricCard label="Surface Finish" value={surfaceFinish || '—'} />
           </div>
         </div>
       </DialogContent>
@@ -185,18 +285,32 @@ function DimensionValidationDialog({
 
 function getMaterialDensityGcm3(material: string): number {
   const m = material.toLowerCase();
-  if (m.includes('stainless') || m.includes('ss ') || /\b(304|316|202|410|430)\b/.test(m)) return 7.93;
-  if (m.includes('cast iron') || m.includes('grey iron') || m.includes('ductile iron') || /\bci\b/.test(m)) return 7.2;
-  if (m.includes('alumin') || /\b(6061|7075|2024|5052|6082)\b/.test(m)) return 2.70;
+  if (m.includes('stainless') || m.includes('ss ') || /\b(304|316|202|410|430)\b/.test(m))
+    return 7.93;
+  if (
+    m.includes('cast iron') ||
+    m.includes('grey iron') ||
+    m.includes('ductile iron') ||
+    /\bci\b/.test(m)
+  )
+    return 7.2;
+  if (m.includes('alumin') || /\b(6061|7075|2024|5052|6082)\b/.test(m)) return 2.7;
   if (m.includes('titanium') || m.includes('ti-6') || m.includes('grade 5')) return 4.51;
-  if (m.includes('brass')) return 8.50;
+  if (m.includes('brass')) return 8.5;
   if (m.includes('copper') || /\bcu\b/.test(m)) return 8.96;
-  if (m.includes('plastic') || m.includes('nylon') || m.includes('pom') || m.includes('abs') || m.includes('peek') || m.includes('ptfe') || m.includes('polymer')) return 1.20;
-  // steel (mild, EN8, EN24, EN31, alloy) — default
+  if (
+    m.includes('plastic') ||
+    m.includes('nylon') ||
+    m.includes('pom') ||
+    m.includes('abs') ||
+    m.includes('peek') ||
+    m.includes('ptfe') ||
+    m.includes('polymer')
+  )
+    return 1.2;
   return 7.85;
 }
 
-// ── Route badge chips ─────────────────────────────────────────────────────────
 function RouteBadge({ label, icon }: { label: string; icon: React.ReactNode }) {
   return (
     <span className="inline-flex items-center gap-1 rounded-full bg-card/15 px-2 py-0.5 text-[10px] font-semibold text-foreground/90">
@@ -206,7 +320,6 @@ function RouteBadge({ label, icon }: { label: string; icon: React.ReactNode }) {
   );
 }
 
-// ── Route card inside the dialog ──────────────────────────────────────────────
 function RouteCard({
   route,
   currencySymbol,
@@ -230,22 +343,32 @@ function RouteCard({
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="truncate font-semibold text-sm text-foreground">{route.routeLabel}</p>
+          <p className="truncate font-semibold text-sm text-foreground">
+            {route.routeLabel}
+          </p>
           <div className="mt-1 flex flex-wrap gap-1">
             {route.badges.lowestCost && (
-              <RouteBadge label="Lowest Cost" icon={<TrendingDown className="h-2.5 w-2.5" />} />
+              <RouteBadge
+                label="Lowest Cost"
+                icon={<TrendingDown className="h-2.5 w-2.5" />}
+              />
             )}
             {route.badges.fastest && (
               <RouteBadge label="Fastest" icon={<Zap className="h-2.5 w-2.5" />} />
             )}
             {route.badges.bestQuality && (
-              <RouteBadge label="Best Quality" icon={<Trophy className="h-2.5 w-2.5" />} />
+              <RouteBadge
+                label="Best Quality"
+                icon={<Trophy className="h-2.5 w-2.5" />}
+              />
             )}
           </div>
           <div className="mt-2 flex gap-4 text-xs text-muted-foreground">
             <span>
               <span className="font-medium text-foreground">
-                {infeasible ? '—' : `${currencySymbol}${route.totalCost?.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                {infeasible
+                  ? '—'
+                  : `${currencySymbol}${route.totalCost?.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
               </span>{' '}
               total/pc
             </span>
@@ -273,7 +396,11 @@ function RouteCard({
           onClick={() => onSelect(route.routeId)}
           className="h-8 shrink-0 gap-1 text-xs"
         >
-          {isApplying ? <Loader2 className="h-3 w-3 animate-spin" /> : <ChevronRight className="h-3 w-3" />}
+          {isApplying ? (
+            <Loader2 className="h-3 w-3 animate-spin" />
+          ) : (
+            <ChevronRight className="h-3 w-3" />
+          )}
           Select
         </Button>
       </div>
@@ -281,8 +408,13 @@ function RouteCard({
   );
 }
 
-// ── Route Selection Button + Dialog ──────────────────────────────────────────
-function RouteSelectionButton({ bomItemId, location }: { bomItemId: string | null; location: string }) {
+function RouteSelectionButton({
+  bomItemId,
+  location,
+}: {
+  bomItemId: string | null;
+  location: string;
+}) {
   const [open, setOpen] = useState(false);
   const [applyingRouteId, setApplyingRouteId] = useState<string | null>(null);
 
@@ -324,7 +456,8 @@ function RouteSelectionButton({ bomItemId, location }: { bomItemId: string | nul
           <DialogHeader>
             <DialogTitle>Select Manufacturing Route</DialogTitle>
             <DialogDescription>
-              Choose a route — operations and cycle times will be written to the Process Cost table.
+              Choose a route — operations and cycle times will be written to the Process
+              Cost table.
             </DialogDescription>
           </DialogHeader>
 
@@ -342,11 +475,14 @@ function RouteSelectionButton({ bomItemId, location }: { bomItemId: string | nul
               </p>
             )}
 
-            {routes.isSuccess && feasibleRoutes.length === 0 && infeasibleRoutes.length === 0 && (
-              <p className="py-6 text-center text-sm text-muted-foreground">
-                No routes available for this part family. Run Auto-Fill on the CAD file first.
-              </p>
-            )}
+            {routes.isSuccess &&
+              feasibleRoutes.length === 0 &&
+              infeasibleRoutes.length === 0 && (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  No routes available for this part family. Run Auto-Fill on the CAD file
+                  first.
+                </p>
+              )}
 
             {feasibleRoutes.length > 0 && (
               <div className="space-y-2">
@@ -404,12 +540,12 @@ function ProcessPlanningPageContent() {
   const [file3dUrl, setFile3dUrl] = useState<string | null>(null);
   const [file2dUrl, setFile2dUrl] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<string>(() => {
-    // Initialize tab from URL parameter, default to 'overview'
     const tabParam = searchParams.get('tab');
-    return (tabParam && ['overview', 'process', 'costing'].includes(tabParam)) ? tabParam : 'overview';
+    return tabParam && ['overview', 'process', 'costing'].includes(tabParam)
+      ? tabParam
+      : 'overview';
   });
 
-  // Edit mode states for part details
   const [isEditingPartDetails, setIsEditingPartDetails] = useState(false);
   const [editablePartData, setEditablePartData] = useState({
     partNumber: '',
@@ -435,14 +571,16 @@ function ProcessPlanningPageContent() {
   const modelViewerRef = useRef<HTMLDivElement>(null);
   const [cadVolumeMm3, setCadVolumeMm3] = useState<number | null>(null);
   const [cadSurfaceArea, setCadSurfaceArea] = useState<number | null>(null);
-  const [cadDimensions, setCadDimensions] = useState<{ x: number; y: number; z: number } | null>(null);
+  const [cadDimensions, setCadDimensions] = useState<{
+    x: number;
+    y: number;
+    z: number;
+  } | null>(null);
   const [localScreenshot, setLocalScreenshot] = useState<string | null>(null);
   const [manufacturingFeatures, setManufacturingFeatures] = useState<any[]>([]);
-  // Why the feature list is empty, shown under the viewer; null when there is nothing to say.
   const [cadFeatureNote, setCadFeatureNote] = useState<string | null>(null);
   const [selectedFeature, setSelectedFeature] = useState<any | null>(null);
 
-  // Feature highlight state — hover is temporary, locked persists until toggled
   const [highlightFeature, setHighlightFeature] = useState<any | null>(null);
   const [highlightGroup, setHighlightGroup] = useState<FeatureGroup | null>(null);
   const [lockedFeature, setLockedFeature] = useState<any | null>(null);
@@ -462,11 +600,12 @@ function ProcessPlanningPageContent() {
     }
   };
 
-  // Active viewer feature: hover takes priority over lock
   const activeRawFeature = highlightFeature ?? lockedFeature;
   const activeGroup = highlightGroup ?? lockedGroup;
   const activeViewerFeat = toViewerFeature(activeRawFeature);
-  const activeCameraPreset = activeGroup ? (FEATURE_GROUP_META[activeGroup]?.cameraPreset ?? null) : null;
+  const activeCameraPreset = activeGroup
+    ? (FEATURE_GROUP_META[activeGroup]?.cameraPreset ?? null)
+    : null;
 
   const handleModelMeasurements = (data: any) => {
     if (data?.volume && data.volume > 0) setCadVolumeMm3(data.volume);
@@ -474,22 +613,22 @@ function ProcessPlanningPageContent() {
     if (data?.dimensions) setCadDimensions(data.dimensions);
   };
 
-  // Fetch data with loading and error states - force fresh data with higher limit
-  const { data: bomsData, isLoading: bomsLoading, error: bomsError, refetch: refetchBOMs } = useBOMs({
+  const {
+    data: bomsData,
+    isLoading: bomsLoading,
+    error: bomsError,
+    refetch: refetchBOMs,
+  } = useBOMs({
     projectId,
-    limit: 50,  // Increase limit to ensure we get all BOMs
-    page: 1     // Ensure we start from page 1
+    limit: 50,
+    page: 1,
   });
   const boms = bomsData?.boms || [];
 
-
-  // Force refetch on mount to ensure fresh data
   useEffect(() => {
-    // Clear any cached queries and refetch
     refetchBOMs();
   }, [projectId, refetchBOMs]);
 
-  // Auto-select first BOM when BOMs are loaded and no BOM is selected
   useEffect(() => {
     const firstBom = boms[0];
     if (firstBom && !selectedBomId) {
@@ -497,21 +636,22 @@ function ProcessPlanningPageContent() {
     }
   }, [boms, selectedBomId]);
 
-  // Sync activeTab with URL parameter changes
   useEffect(() => {
     const tabParam = searchParams.get('tab');
-    if (tabParam && ['overview', 'process', 'costing'].includes(tabParam) && tabParam !== activeTab) {
+    if (
+      tabParam &&
+      ['overview', 'process', 'costing'].includes(tabParam) &&
+      tabParam !== activeTab
+    ) {
       setActiveTab(tabParam);
     }
   }, [searchParams, activeTab]);
 
-  // Handler for tab changes - updates both state and URL
   const handleTabChange = (newTab: string) => {
     setActiveTab(newTab);
-    // Update URL with new tab parameter
     const newSearchParams = new URLSearchParams(searchParams.toString());
     if (newTab === 'overview') {
-      newSearchParams.delete('tab'); // Remove tab param for default tab
+      newSearchParams.delete('tab');
     } else {
       newSearchParams.set('tab', newTab);
     }
@@ -519,86 +659,99 @@ function ProcessPlanningPageContent() {
     router.push(newUrl);
   };
 
-  const { data: bomItemsData, isLoading: bomItemsLoading, error: bomItemsError } = useBOMItems(selectedBomId);
+  const {
+    data: bomItemsData,
+    isLoading: bomItemsLoading,
+    error: bomItemsError,
+  } = useBOMItems(selectedBomId);
   const bomItems = bomItemsData?.items || [];
   const selectedItem = bomItems.find((item) => item.partNumber === selectedPartNumber);
   const { data: exportAnalysis } = useBomItemCostAnalysis(selectedItem?.id);
 
-  const handleScreenshotReady = useCallback(async (dataUrl: string) => {
-    // Keep a full-res copy locally for the Validation dialog overlay
-    setLocalScreenshot(dataUrl);
+  const handleScreenshotReady = useCallback(
+    async (dataUrl: string) => {
+      setLocalScreenshot(dataUrl);
 
-    const itemId = selectedItem?.id;
-    if (!itemId) return;
-    if (selectedItem?.thumbnailUrl && selectedItem.thumbnailUrl.length > 100) return;
+      const itemId = selectedItem?.id;
+      if (!itemId) return;
+      if (selectedItem?.thumbnailUrl && selectedItem.thumbnailUrl.length > 100) return;
 
-    try {
-      // Resize to 256×256 JPEG to keep the stored value compact
-      const img = new Image();
-      await new Promise<void>((resolve, reject) => {
-        img.onload = () => resolve();
-        img.onerror = reject;
-        img.src = dataUrl;
-      });
-      const thumb = document.createElement('canvas');
-      thumb.width = 256; thumb.height = 256;
-      const ctx = thumb.getContext('2d');
-      if (!ctx) return;
-      ctx.fillStyle = '#2d2d2d';
-      ctx.fillRect(0, 0, 256, 256);
-      const aspect = img.width / img.height;
-      const dw = aspect > 1 ? 256 : 256 * aspect;
-      const dh = aspect > 1 ? 256 / aspect : 256;
-      ctx.drawImage(img, (256 - dw) / 2, (256 - dh) / 2, dw, dh);
-      const jpegUrl = thumb.toDataURL('image/jpeg', 0.8);
+      try {
+        const img = new Image();
+        await new Promise<void>((resolve, reject) => {
+          img.onload = () => resolve();
+          img.onerror = reject;
+          img.src = dataUrl;
+        });
+        const thumb = document.createElement('canvas');
+        thumb.width = 256;
+        thumb.height = 256;
+        const ctx = thumb.getContext('2d');
+        if (!ctx) return;
+        ctx.fillStyle = '#2d2d2d';
+        ctx.fillRect(0, 0, 256, 256);
+        const aspect = img.width / img.height;
+        const dw = aspect > 1 ? 256 : 256 * aspect;
+        const dh = aspect > 1 ? 256 / aspect : 256;
+        ctx.drawImage(img, (256 - dw) / 2, (256 - dh) / 2, dw, dh);
+        const jpegUrl = thumb.toDataURL('image/jpeg', 0.8);
 
-      await apiClient.patch(`/bom-items/${itemId}/thumbnail`, { thumbnailUrl: jpegUrl });
-      queryClient.invalidateQueries({ queryKey: ['bom-items'], exact: false });
-    } catch {
-      // Non-fatal — thumbnail capture is best-effort
-    }
-  }, [selectedItem?.id, selectedItem?.thumbnailUrl, queryClient]);
-
-  const exportReport = useCallback(async (
-    _scope: 'part' | 'full',
-    format: 'pdf' | 'image' | 'excel',
-  ) => {
-    setExportMenuOpen(false);
-    if (isExporting) return;
-    setIsExporting(true);
-
-    const partInfo = {
-      partNumber:   selectedItem?.partNumber ?? undefined,
-      partName:     selectedItem?.partName   ?? selectedItem?.name ?? undefined,
-      material:     selectedItem?.material   ?? undefined,
-      thumbnailUrl: selectedItem?.thumbnailUrl ?? undefined,
-    };
-
-    try {
-      if (format === 'excel') {
-        if (!selectedItem?.id) { setIsExporting(false); return; }
-        await downloadBomItemExcel(
-          selectedItem.id,
-          `${selectedItem.partNumber ?? selectedItem.partName ?? 'cost-report'}-Cost-Report.xlsx`,
-        );
-        return;
+        await apiClient.patch(`/bom-items/${itemId}/thumbnail`, {
+          thumbnailUrl: jpegUrl,
+        });
+        queryClient.invalidateQueries({ queryKey: ['bom-items'], exact: false });
+      } catch {
+        // Non-fatal — thumbnail capture is best-effort
       }
+    },
+    [selectedItem?.id, selectedItem?.thumbnailUrl, queryClient],
+  );
 
-      if (!exportAnalysis) { setIsExporting(false); return; }
+  const exportReport = useCallback(
+    async (_scope: 'part' | 'full', format: 'pdf' | 'image' | 'excel') => {
+      setExportMenuOpen(false);
+      if (isExporting) return;
+      setIsExporting(true);
 
-      if (format === 'pdf') {
-        await generateEMithranPdf(exportAnalysis, partInfo);
-        return;
+      const partInfo = {
+        partNumber: selectedItem?.partNumber ?? undefined,
+        partName: selectedItem?.partName ?? selectedItem?.name ?? undefined,
+        material: selectedItem?.material ?? undefined,
+        thumbnailUrl: selectedItem?.thumbnailUrl ?? undefined,
+      };
+
+      try {
+        if (format === 'excel') {
+          if (!selectedItem?.id) {
+            setIsExporting(false);
+            return;
+          }
+          await downloadBomItemExcel(
+            selectedItem.id,
+            `${selectedItem.partNumber ?? selectedItem.partName ?? 'cost-report'}-Cost-Report.xlsx`,
+          );
+          return;
+        }
+
+        if (!exportAnalysis) {
+          setIsExporting(false);
+          return;
+        }
+
+        if (format === 'pdf') {
+          await generateEMithranPdf(exportAnalysis, partInfo);
+          return;
+        }
+
+        await generateEMithranImage(exportAnalysis, partInfo);
+      } catch (e) {
+        console.error('Export failed', e);
+      } finally {
+        setIsExporting(false);
       }
-
-      // Image: build a clean off-screen white HTML report, then capture it
-      await generateEMithranImage(exportAnalysis, partInfo);
-    } catch (e) {
-      console.error('Export failed', e);
-    } finally {
-      setIsExporting(false);
-    }
-  }, [isExporting, exportAnalysis, selectedItem]);
+    },
+    [isExporting, exportAnalysis, selectedItem],
+  );
 
   useEffect(() => {
     if (!selectedItem?.id || !selectedItem.file3dPath) {
@@ -608,35 +761,38 @@ function ProcessPlanningPageContent() {
       setCadVolumeMm3(null);
       return;
     }
-    // Only the features the stored CAD analysis found are shown; none are assumed.
     setManufacturingFeatures([]);
     setCadFeatureNote('Loading CAD analysis…');
     setSelectedFeature(null);
 
-    bomItemsApi.getCADAnalysis(selectedItem.id)
+    bomItemsApi
+      .getCADAnalysis(selectedItem.id)
       .then((result: any) => {
         const stored =
           result?.analysis?.geometryFeatures?.manufacturingFeatures ??
           result?.analysis?.features ??
-          result?.features ?? [];
+          result?.features ??
+          [];
         if (Array.isArray(stored) && stored.length > 0) {
           setManufacturingFeatures(stored);
           setCadFeatureNote(null);
         } else {
-          setCadFeatureNote((result as { analysis?: unknown } | null)?.analysis
-            ? 'No manufacturing features detected in the CAD analysis.'
-            : 'CAD analysis has not been run for this part.');
+          setCadFeatureNote(
+            (result as { analysis?: unknown } | null)?.analysis
+              ? 'No manufacturing features detected in the CAD analysis.'
+              : 'CAD analysis has not been run for this part.',
+          );
         }
       })
       .catch((error: unknown) => {
-        setCadFeatureNote(`CAD analysis could not be loaded: ${error instanceof Error ? error.message : String(error)}`);
+        setCadFeatureNote(
+          `CAD analysis could not be loaded: ${error instanceof Error ? error.message : String(error)}`,
+        );
       });
   }, [selectedItem?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Load process planning specifications for the selected BOM item
   const { data: processSpecs } = useProcessPlanningSpecsByBomItem(selectedItem?.id);
 
-  // Initialize editable data with BOM item data and process planning specifications
   useEffect(() => {
     if (selectedItem) {
       setEditablePartData({
@@ -653,15 +809,15 @@ function ProcessPlanningPageContent() {
         length: String(selectedItem.maxLength || selectedItem.length || ''),
         width: String(selectedItem.maxWidth || selectedItem.width || ''),
         height: String(selectedItem.maxHeight || selectedItem.height || ''),
-        // Use process planning specifications if available, otherwise fallback to defaults
         toleranceGrade: String(processSpecs?.toleranceGrade || 'IT8'),
         surfaceFinish: String(processSpecs?.surfaceFinish || 'Ra 3.2 μm'),
         heatTreatment: String(processSpecs?.heatTreatment || 'As Required'),
         hardness: String(processSpecs?.hardness || ''),
-        manufacturingFamilyOverride: String((selectedItem as any).manufacturingFamilyOverride || ''),
+        manufacturingFamilyOverride: String(
+          (selectedItem as any).manufacturingFamilyOverride || '',
+        ),
       });
     } else {
-      // Initialize with default values if no item is selected
       setEditablePartData({
         partNumber: '',
         name: '',
@@ -685,25 +841,32 @@ function ProcessPlanningPageContent() {
     }
   }, [selectedItem?.id, processSpecs]);
 
-  // CAD-derived weight from STL volume (mm³ → cm³ → g → kg)
-  const cadDerivedWeightKg = cadVolumeMm3 != null && editablePartData.material
-    ? (cadVolumeMm3 / 1_000_000) * getMaterialDensityGcm3(editablePartData.material)
-    : null;
+  const cadDerivedWeightKg =
+    cadVolumeMm3 != null && editablePartData.material
+      ? (cadVolumeMm3 / 1_000_000) * getMaterialDensityGcm3(editablePartData.material)
+      : null;
 
-  // Auto-fill unit weight from CAD when BOM has no weight set
   useEffect(() => {
     if (cadDerivedWeightKg == null) return;
     const w = parseFloat(editablePartData.unitWeight);
     if (!editablePartData.unitWeight || isNaN(w) || w <= 0) {
-      setEditablePartData(prev => ({ ...prev, unitWeight: cadDerivedWeightKg.toFixed(4) }));
+      setEditablePartData((prev) => ({
+        ...prev,
+        unitWeight: cadDerivedWeightKg.toFixed(4),
+      }));
     }
   }, [cadDerivedWeightKg]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Weight mismatch badge — warn when BOM weight differs from CAD estimate by >30%
   const bomWeightKg = parseFloat(editablePartData.unitWeight);
-  const cadWeightDiffPct = cadDerivedWeightKg != null && cadDerivedWeightKg > 0 && !isNaN(bomWeightKg) && bomWeightKg > 0
-    ? Math.round(Math.abs(bomWeightKg - cadDerivedWeightKg) / cadDerivedWeightKg * 100)
-    : null;
+  const cadWeightDiffPct =
+    cadDerivedWeightKg != null &&
+    cadDerivedWeightKg > 0 &&
+    !isNaN(bomWeightKg) &&
+    bomWeightKg > 0
+      ? Math.round(
+          (Math.abs(bomWeightKg - cadDerivedWeightKg) / cadDerivedWeightKg) * 100,
+        )
+      : null;
   const cadWeightMismatch = cadWeightDiffPct != null && cadWeightDiffPct > 30;
 
   const handleBomChange = (bomId: string) => {
@@ -714,9 +877,6 @@ function ProcessPlanningPageContent() {
     setTypeFilter('all');
   };
 
-  // Quick Action handlers
-
-  // Navigation handlers
   const tabs = ['overview', 'process', 'costing'];
   const currentTabIndex = tabs.indexOf(activeTab);
 
@@ -734,7 +894,6 @@ function ProcessPlanningPageContent() {
     }
   };
 
-  // Handlers for part details editing
   const handleEditPartDetails = () => {
     setIsEditingPartDetails(true);
   };
@@ -743,7 +902,6 @@ function ProcessPlanningPageContent() {
     if (!selectedItem || !projectId) return;
 
     try {
-      // Prepare manufacturing specifications for database update
       const manufacturingSpecs = {
         bomItemId: selectedItem.id,
         projectId: projectId,
@@ -753,22 +911,15 @@ function ProcessPlanningPageContent() {
         hardness: editablePartData.hardness,
       };
 
-      // Save manufacturing specifications to database via Process Planning API
       await apiClient.post('/process-specifications', manufacturingSpecs);
 
-      // manufacturingFamilyOverride lives on the BOM item itself (resolveEffectiveFamily,
-      // bom-items.service.ts), not the process-planning specs table above — saved via
-      // the real BOM item update endpoint. Sent as null (not '') when cleared, matching
-      // the DTO's manufacturingFamilyOverride?: string | null.
       await apiClient.put(`/bom-items/${selectedItem.id}`, {
         manufacturingFamilyOverride: editablePartData.manufacturingFamilyOverride || null,
       });
 
       setIsEditingPartDetails(false);
-      
-      // Show success message
+
       alert('Manufacturing specifications saved.');
-      
     } catch (error) {
       alert('Failed to save manufacturing specifications. Please try again.');
     }
@@ -790,18 +941,18 @@ function ProcessPlanningPageContent() {
         length: String(selectedItem.maxLength || selectedItem.length || ''),
         width: String(selectedItem.maxWidth || selectedItem.width || ''),
         height: String(selectedItem.maxHeight || selectedItem.height || ''),
-        // Revert to saved process planning specifications
         toleranceGrade: String(processSpecs?.toleranceGrade || 'IT8'),
         surfaceFinish: String(processSpecs?.surfaceFinish || 'Ra 3.2 μm'),
         heatTreatment: String(processSpecs?.heatTreatment || 'As Required'),
         hardness: String(processSpecs?.hardness || ''),
-        manufacturingFamilyOverride: String((selectedItem as any).manufacturingFamilyOverride || ''),
+        manufacturingFamilyOverride: String(
+          (selectedItem as any).manufacturingFamilyOverride || '',
+        ),
       });
     }
     setIsEditingPartDetails(false);
   };
 
-  // Load file URLs — depend on stable IDs, not the full object reference
   useEffect(() => {
     if (!selectedItem) {
       setFile3dUrl(null);
@@ -816,7 +967,9 @@ function ProcessPlanningPageContent() {
     const loadFile3dUrl = async () => {
       try {
         if (path3d) {
-          const response = await apiClient.get<{ url: string }>(`/bom-items/${itemId}/file-url/3d`);
+          const response = await apiClient.get<{ url: string }>(
+            `/bom-items/${itemId}/file-url/3d`,
+          );
           setFile3dUrl(response.url);
         } else {
           setFile3dUrl(null);
@@ -829,7 +982,9 @@ function ProcessPlanningPageContent() {
     const loadFile2dUrl = async () => {
       try {
         if (path2d) {
-          const response = await apiClient.get<{ url: string }>(`/bom-items/${itemId}/file-url/2d`);
+          const response = await apiClient.get<{ url: string }>(
+            `/bom-items/${itemId}/file-url/2d`,
+          );
           setFile2dUrl(response.url);
         } else {
           setFile2dUrl(null);
@@ -841,27 +996,29 @@ function ProcessPlanningPageContent() {
 
     loadFile3dUrl();
     loadFile2dUrl();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedItem?.id, selectedItem?.file3dPath, selectedItem?.file2dPath]);
 
-  // Transform BOM items to match BOMSelectionCard expected format
-  // Only transform the selected BOM with its items
-  const transformedBoms = boms.map(bom => ({
+  const transformedBoms = boms.map((bom) => ({
     ...bom,
-    // A specification (a document listed in an assembly) has no process to plan.
-    items: bom.id === selectedBomId ? bomItems.filter(item => item.itemType !== 'specification').map(item => ({
-      id: item.id,
-      partNumber: item.partNumber || item.id,
-      description: item.name || item.description || '',
-      itemType: (item.itemType || 'child_part') as 'assembly' | 'sub_assembly' | 'child_part',
-      status: 'pending' as const, // You can map this from your actual data if available
-    })) : [], // Empty array for non-selected BOMs
+    items:
+      bom.id === selectedBomId
+        ? bomItems
+            .filter((item) => item.itemType !== 'specification')
+            .map((item) => ({
+              id: item.id,
+              partNumber: item.partNumber || item.id,
+              description: item.name || item.description || '',
+              itemType: (item.itemType || 'child_part') as
+                'assembly' | 'sub_assembly' | 'child_part',
+              status: 'pending' as const,
+            }))
+        : [],
   }));
 
   return (
     <div className="animate-fade-in">
       <div className="space-y-6">
-        {/* PAGE HEADER */}
         <div className="flex items-start gap-3">
           <Button
             variant="outline"
@@ -889,10 +1046,8 @@ function ProcessPlanningPageContent() {
           </div>
         </div>
 
-        {/* Project sections: shared tab bar, Process Planning is the active tab */}
         <ProjectNav projectId={projectId} />
 
-        {/* TAB INTERFACE */}
         <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
           <div className="flex items-center justify-between">
             <TabsList className="grid grid-cols-3 h-10">
@@ -927,9 +1082,7 @@ function ProcessPlanningPageContent() {
             </div>
           </div>
 
-          {/* TAB 1: PROJECT OVERVIEW - For OEM Engineers */}
           <TabsContent value="overview" className="space-y-6">
-            {/* Project Stats Cards - Compact */}
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               <Card>
                 <CardContent className="p-3">
@@ -960,21 +1113,20 @@ function ProcessPlanningPageContent() {
               </Card>
             </div>
 
-            {/* Loading State */}
             {bomsLoading && (
               <div className="bg-card border border-border rounded-lg p-8 text-center">
                 <p className="text-muted-foreground">Loading BOMs...</p>
               </div>
             )}
 
-            {/* Error State */}
             {bomsError && (
               <div className="bg-destructive/10 border border-destructive rounded-lg p-4">
-                <p className="text-destructive">Error loading BOMs: {bomsError.message}</p>
+                <p className="text-destructive">
+                  Error loading BOMs: {bomsError.message}
+                </p>
               </div>
             )}
 
-            {/* BOM SELECTION CARD WITH FILTERS - HIGHLIGHTED */}
             {!bomsLoading && !bomsError && (
               <div className="border-2 border-primary/50 rounded-lg bg-primary/5 p-1">
                 <BOMSelectionCard
@@ -993,153 +1145,217 @@ function ProcessPlanningPageContent() {
               </div>
             )}
 
-            {/* BOM Items Loading State */}
             {selectedBomId && bomItemsLoading && (
               <div className="bg-card border border-border rounded-lg p-8 text-center">
                 <p className="text-muted-foreground">Loading BOM items...</p>
               </div>
             )}
 
-            {/* BOM Items Error State */}
             {selectedBomId && bomItemsError && (
               <div className="bg-destructive/10 border border-destructive rounded-lg p-4">
-                <p className="text-destructive">Error loading BOM items: {bomItemsError.message}</p>
+                <p className="text-destructive">
+                  Error loading BOM items: {bomItemsError.message}
+                </p>
               </div>
             )}
 
-            {/* DETAILED BOM INFORMATION SECTION */}
-            {selectedBomId && !bomItemsLoading && !bomItemsError && bomItems.length > 0 && (
-              <Card className="mt-6">
-                <CardHeader>
-                  <CardTitle className="text-lg">BOM Details - {boms.find(b => b.id === selectedBomId)?.name}</CardTitle>
-                  <p className="text-sm text-muted-foreground">
-                    Complete breakdown of all parts and components in this BOM
-                  </p>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-4">
-                    {bomItems.map((item, index) => (
-                      <div
-                        key={item.id}
-                        className={`rounded-lg border bg-card text-card-foreground shadow-xs border-l-4 ${item.itemType === 'assembly' ? 'border-l-success' :
-                          item.itemType === 'sub_assembly' ? 'border-l-primary' : 'border-l-warning'
+            {selectedBomId &&
+              !bomItemsLoading &&
+              !bomItemsError &&
+              bomItems.length > 0 && (
+                <Card className="mt-6">
+                  <CardHeader>
+                    <CardTitle className="text-lg">
+                      BOM Details - {boms.find((b) => b.id === selectedBomId)?.name}
+                    </CardTitle>
+                    <p className="text-sm text-muted-foreground">
+                      Complete breakdown of all parts and components in this BOM
+                    </p>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="space-y-4">
+                      {bomItems.map((item, index) => (
+                        <div
+                          key={item.id}
+                          className={`rounded-lg border bg-card text-card-foreground shadow-xs border-l-4 ${
+                            item.itemType === 'assembly'
+                              ? 'border-l-success'
+                              : item.itemType === 'sub_assembly'
+                                ? 'border-l-primary'
+                                : 'border-l-warning'
                           }`}
-                      >
-                        <div className="p-4">
-                          <div className="flex flex-col md:flex-row items-start justify-between gap-4">
-                            <div className="flex items-start gap-4 flex-1 w-full">
-                              <div className="flex-1 min-w-0">
-                                <div className="flex flex-wrap items-center gap-2 mb-2">
-                                  <span className="text-sm font-bold text-muted-foreground">#{index + 1}</span>
-                                  <h3 className="text-lg font-semibold text-foreground truncate">
-                                    {item.name || item.partNumber || `Item ${index + 1}`}
-                                  </h3>
-                                  <Badge
-                                    variant="outline"
-                                    className={`text-xs ${item.itemType === 'assembly' ? 'bg-success/10 text-success border-success/20' :
-                                      item.itemType === 'sub_assembly' ? 'bg-primary/10 text-primary border-primary/20' :
-                                        'bg-warning/10 text-warning border-warning/20'
+                        >
+                          <div className="p-4">
+                            <div className="flex flex-col md:flex-row items-start justify-between gap-4">
+                              <div className="flex items-start gap-4 flex-1 w-full">
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2 mb-2">
+                                    <span className="text-sm font-bold text-muted-foreground">
+                                      #{index + 1}
+                                    </span>
+                                    <h3 className="text-lg font-semibold text-foreground truncate">
+                                      {item.name ||
+                                        item.partNumber ||
+                                        `Item ${index + 1}`}
+                                    </h3>
+                                    <Badge
+                                      variant="outline"
+                                      className={`text-xs ${
+                                        item.itemType === 'assembly'
+                                          ? 'bg-success/10 text-success border-success/20'
+                                          : item.itemType === 'sub_assembly'
+                                            ? 'bg-primary/10 text-primary border-primary/20'
+                                            : 'bg-warning/10 text-warning border-warning/20'
                                       }`}
-                                  >
-                                    {item.itemType === 'assembly' ? 'Assembly' :
-                                      item.itemType === 'sub_assembly' ? 'Sub-Assembly' : 'Child Part'}
-                                  </Badge>
-                                </div>
-
-                                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mt-3">
-                                  <div className="text-sm">
-                                    <p className="text-muted-foreground text-xs mb-1">Part Number</p>
-                                    <p className="font-medium text-foreground">{item.partNumber || '—'}</p>
-                                  </div>
-                                  <div className="text-sm">
-                                    <p className="text-muted-foreground text-xs mb-1">Quantity</p>
-                                    <p className="font-medium text-foreground">{item.quantity} {item.unit}</p>
-                                  </div>
-                                  <div className="text-sm">
-                                    <p className="text-muted-foreground text-xs mb-1">Annual Volume</p>
-                                    <p className="font-medium text-foreground">{item.annualVolume?.toLocaleString() || '—'}</p>
-                                  </div>
-                                  <div className="text-sm">
-                                    <p className="text-muted-foreground text-xs mb-1">Material</p>
-                                    <p className="font-medium text-foreground" title={item.materialGrade || '—'}>
-                                      {item.materialGrade || item.material || '—'}
-                                    </p>
-                                  </div>
-                                  <div className="text-sm">
-                                    <p className="text-muted-foreground text-xs mb-1">Status</p>
-                                    <Badge variant="secondary" className="text-xs">
-                                      Pending
+                                    >
+                                      {item.itemType === 'assembly'
+                                        ? 'Assembly'
+                                        : item.itemType === 'sub_assembly'
+                                          ? 'Sub-Assembly'
+                                          : 'Child Part'}
                                     </Badge>
                                   </div>
-                                </div>
 
-                                {item.description && (
-                                  <div className="text-sm mt-3">
-                                    <p className="text-muted-foreground text-xs mb-1">Description</p>
-                                    <p className="font-medium text-foreground">{item.description}</p>
-                                  </div>
-                                )}
-
-                                {/* Additional Technical Details */}
-                                <div className="mt-3 pt-3 border-t border-border">
-                                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                                    <div>
-                                      <p className="text-muted-foreground mb-1">3D Model</p>
+                                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mt-3">
+                                    <div className="text-sm">
+                                      <p className="text-muted-foreground text-xs mb-1">
+                                        Part Number
+                                      </p>
                                       <p className="font-medium text-foreground">
-                                        {item.file3dPath ? <><Mark kind="ok" /> Available</> : '— Not Available'}
+                                        {item.partNumber || '—'}
                                       </p>
                                     </div>
-                                    <div>
-                                      <p className="text-muted-foreground mb-1">2D Drawing</p>
+                                    <div className="text-sm">
+                                      <p className="text-muted-foreground text-xs mb-1">
+                                        Quantity
+                                      </p>
                                       <p className="font-medium text-foreground">
-                                        {item.file2dPath ? <><Mark kind="ok" /> Available</> : '— Not Available'}
+                                        {item.quantity} {item.unit}
                                       </p>
                                     </div>
-                                    <div>
-                                      <p className="text-muted-foreground mb-1">Procurement</p>
+                                    <div className="text-sm">
+                                      <p className="text-muted-foreground text-xs mb-1">
+                                        Annual Volume
+                                      </p>
                                       <p className="font-medium text-foreground">
-                                        {item.itemType === 'child_part' ? 'Manufacturing' : 'Assembly'}
+                                        {item.annualVolume?.toLocaleString() || '—'}
                                       </p>
                                     </div>
-                                    <div>
-                                      <p className="text-muted-foreground mb-1">Priority</p>
-                                      <Badge variant="outline" className="text-xs">
-                                        {item.itemType === 'assembly' ? 'High' : 'Medium'}
+                                    <div className="text-sm">
+                                      <p className="text-muted-foreground text-xs mb-1">
+                                        Material
+                                      </p>
+                                      <p
+                                        className="font-medium text-foreground"
+                                        title={item.materialGrade || '—'}
+                                      >
+                                        {item.materialGrade || item.material || '—'}
+                                      </p>
+                                    </div>
+                                    <div className="text-sm">
+                                      <p className="text-muted-foreground text-xs mb-1">
+                                        Status
+                                      </p>
+                                      <Badge variant="secondary" className="text-xs">
+                                        Pending
                                       </Badge>
+                                    </div>
+                                  </div>
+
+                                  {item.description && (
+                                    <div className="text-sm mt-3">
+                                      <p className="text-muted-foreground text-xs mb-1">
+                                        Description
+                                      </p>
+                                      <p className="font-medium text-foreground">
+                                        {item.description}
+                                      </p>
+                                    </div>
+                                  )}
+
+                                  <div className="mt-3 pt-3 border-t border-border">
+                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                                      <div>
+                                        <p className="text-muted-foreground mb-1">
+                                          3D Model
+                                        </p>
+                                        <p className="font-medium text-foreground">
+                                          {item.file3dPath ? (
+                                            <>
+                                              <Mark kind="ok" /> Available
+                                            </>
+                                          ) : (
+                                            '— Not Available'
+                                          )}
+                                        </p>
+                                      </div>
+                                      <div>
+                                        <p className="text-muted-foreground mb-1">
+                                          2D Drawing
+                                        </p>
+                                        <p className="font-medium text-foreground">
+                                          {item.file2dPath ? (
+                                            <>
+                                              <Mark kind="ok" /> Available
+                                            </>
+                                          ) : (
+                                            '— Not Available'
+                                          )}
+                                        </p>
+                                      </div>
+                                      <div>
+                                        <p className="text-muted-foreground mb-1">
+                                          Procurement
+                                        </p>
+                                        <p className="font-medium text-foreground">
+                                          {item.itemType === 'child_part'
+                                            ? 'Manufacturing'
+                                            : 'Assembly'}
+                                        </p>
+                                      </div>
+                                      <div>
+                                        <p className="text-muted-foreground mb-1">
+                                          Priority
+                                        </p>
+                                        <Badge variant="outline" className="text-xs">
+                                          {item.itemType === 'assembly'
+                                            ? 'High'
+                                            : 'Medium'}
+                                        </Badge>
+                                      </div>
                                     </div>
                                   </div>
                                 </div>
                               </div>
-                            </div>
 
-                            <div className="flex items-center gap-2 w-full md:w-auto justify-end">
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                  setSelectedPartNumber(item.partNumber || item.id);
-                                  setActiveTab('process');
-                                }}
-                                className={`${selectedPartNumber === (item.partNumber || item.id) ? 'bg-primary text-primary-foreground' : ''}`}
-                              >
-                                {selectedPartNumber === (item.partNumber || item.id) ? 'Selected' : 'Select'}
-                              </Button>
+                              <div className="flex items-center gap-2 w-full md:w-auto justify-end">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => {
+                                    setSelectedPartNumber(item.partNumber || item.id);
+                                    setActiveTab('process');
+                                  }}
+                                  className={`${selectedPartNumber === (item.partNumber || item.id) ? 'bg-primary text-primary-foreground' : ''}`}
+                                >
+                                  {selectedPartNumber === (item.partNumber || item.id)
+                                    ? 'Selected'
+                                    : 'Select'}
+                                </Button>
+                              </div>
                             </div>
                           </div>
                         </div>
-                      </div>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
-            )}
+                      ))}
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
           </TabsContent>
 
-          {/* TAB 2: PROCESS PLANNING - For Process Engineers */}
           <TabsContent value="process" className="space-y-4">
             {selectedPartNumber && selectedItem ? (
               <>
-                {/* Selected Part Details Card - Compact & Editable */}
                 <Card className="overflow-hidden">
                   <CardHeader className="border-b bg-muted/40 py-2.5 px-3">
                     <div className="flex items-center justify-between">
@@ -1163,7 +1379,10 @@ function ProcessPlanningPageContent() {
                           <option value="Vietnam">Vietnam</option>
                           <option value="Mexico">Mexico</option>
                         </select>
-                        <RouteSelectionButton bomItemId={selectedItem?.id ?? null} location={location} />
+                        <RouteSelectionButton
+                          bomItemId={selectedItem?.id ?? null}
+                          location={location}
+                        />
                         {!isEditingPartDetails ? (
                           <Button
                             variant="ghost"
@@ -1197,41 +1416,66 @@ function ProcessPlanningPageContent() {
                     </div>
                   </CardHeader>
                   <CardContent className="p-3">
-
-                    {/* Basic Information */}
                     <div className="mb-3">
-                      <h4 className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wide">Basic Information</h4>
+                      <h4 className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wide">
+                        Basic Information
+                      </h4>
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
                         <div>
-                          <label className="text-xs text-muted-foreground">Part Number</label>
+                          <label className="text-xs text-muted-foreground">
+                            Part Number
+                          </label>
                           {isEditingPartDetails ? (
                             <Input
                               value={editablePartData.partNumber}
-                              onChange={(e) => setEditablePartData(prev => ({ ...prev, partNumber: e.target.value }))}
+                              onChange={(e) =>
+                                setEditablePartData((prev) => ({
+                                  ...prev,
+                                  partNumber: e.target.value,
+                                }))
+                              }
                               className="h-7 text-xs"
                             />
                           ) : (
-                            <p className="text-xs font-medium">{editablePartData.partNumber}</p>
+                            <p className="text-xs font-medium">
+                              {editablePartData.partNumber}
+                            </p>
                           )}
                         </div>
                         <div>
-                          <label className="text-xs text-muted-foreground">Part Name</label>
+                          <label className="text-xs text-muted-foreground">
+                            Part Name
+                          </label>
                           {isEditingPartDetails ? (
                             <Input
                               value={editablePartData.name}
-                              onChange={(e) => setEditablePartData(prev => ({ ...prev, name: e.target.value }))}
+                              onChange={(e) =>
+                                setEditablePartData((prev) => ({
+                                  ...prev,
+                                  name: e.target.value,
+                                }))
+                              }
                               className="h-7 text-xs"
                             />
                           ) : (
-                            <p className="text-xs font-medium">{editablePartData.name || '—'}</p>
+                            <p className="text-xs font-medium">
+                              {editablePartData.name || '—'}
+                            </p>
                           )}
                         </div>
                         <div>
-                          <label className="text-xs text-muted-foreground">Item Type</label>
+                          <label className="text-xs text-muted-foreground">
+                            Item Type
+                          </label>
                           {isEditingPartDetails ? (
                             <select
                               value={editablePartData.itemType}
-                              onChange={(e) => setEditablePartData(prev => ({ ...prev, itemType: e.target.value }))}
+                              onChange={(e) =>
+                                setEditablePartData((prev) => ({
+                                  ...prev,
+                                  itemType: e.target.value,
+                                }))
+                              }
                               className="h-7 w-full text-xs border rounded px-2"
                             >
                               <option value="child_part">Child Part</option>
@@ -1245,34 +1489,53 @@ function ProcessPlanningPageContent() {
                           )}
                         </div>
                         <div>
-                          <label className="text-xs text-muted-foreground">Material</label>
+                          <label className="text-xs text-muted-foreground">
+                            Material
+                          </label>
                           {isEditingPartDetails ? (
                             <Input
                               value={editablePartData.material}
-                              onChange={(e) => setEditablePartData(prev => ({ ...prev, material: e.target.value }))}
+                              onChange={(e) =>
+                                setEditablePartData((prev) => ({
+                                  ...prev,
+                                  material: e.target.value,
+                                }))
+                              }
                               className="h-7 text-xs"
                             />
                           ) : (
-                            <p className="text-xs font-medium">{editablePartData.material || '—'}</p>
+                            <p className="text-xs font-medium">
+                              {editablePartData.material || '—'}
+                            </p>
                           )}
                         </div>
                       </div>
                     </div>
 
-                    {/* Technical Specifications */}
                     <div className="mb-3">
-                      <h4 className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wide">Technical Specs</h4>
+                      <h4 className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wide">
+                        Technical Specs
+                      </h4>
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
                         <div>
-                          <label className="text-xs text-muted-foreground">Quantity</label>
+                          <label className="text-xs text-muted-foreground">
+                            Quantity
+                          </label>
                           {isEditingPartDetails ? (
                             <Input
                               value={editablePartData.quantity}
-                              onChange={(e) => setEditablePartData(prev => ({ ...prev, quantity: e.target.value }))}
+                              onChange={(e) =>
+                                setEditablePartData((prev) => ({
+                                  ...prev,
+                                  quantity: e.target.value,
+                                }))
+                              }
                               className="h-7 text-xs"
                             />
                           ) : (
-                            <p className="text-xs font-medium">{editablePartData.quantity || '—'}</p>
+                            <p className="text-xs font-medium">
+                              {editablePartData.quantity || '—'}
+                            </p>
                           )}
                         </div>
                         <div>
@@ -1280,40 +1543,72 @@ function ProcessPlanningPageContent() {
                           {isEditingPartDetails ? (
                             <Input
                               value={editablePartData.unit}
-                              onChange={(e) => setEditablePartData(prev => ({ ...prev, unit: e.target.value }))}
+                              onChange={(e) =>
+                                setEditablePartData((prev) => ({
+                                  ...prev,
+                                  unit: e.target.value,
+                                }))
+                              }
                               className="h-7 text-xs"
                             />
                           ) : (
-                            <p className="text-xs font-medium">{editablePartData.unit || '—'}</p>
+                            <p className="text-xs font-medium">
+                              {editablePartData.unit || '—'}
+                            </p>
                           )}
                         </div>
                         <div>
-                          <label className="text-xs text-muted-foreground">Annual Volume</label>
+                          <label className="text-xs text-muted-foreground">
+                            Annual Volume
+                          </label>
                           {isEditingPartDetails ? (
                             <Input
                               value={editablePartData.annualVolume}
-                              onChange={(e) => setEditablePartData(prev => ({ ...prev, annualVolume: e.target.value }))}
+                              onChange={(e) =>
+                                setEditablePartData((prev) => ({
+                                  ...prev,
+                                  annualVolume: e.target.value,
+                                }))
+                              }
                               className="h-7 text-xs"
                             />
                           ) : (
-                            <p className="text-xs font-medium">{editablePartData.annualVolume ? Number(editablePartData.annualVolume).toLocaleString() : '—'}</p>
+                            <p className="text-xs font-medium">
+                              {editablePartData.annualVolume
+                                ? Number(editablePartData.annualVolume).toLocaleString()
+                                : '—'}
+                            </p>
                           )}
                         </div>
                         <div>
-                          <label className="text-xs text-muted-foreground">Unit Weight (kg)</label>
+                          <label className="text-xs text-muted-foreground">
+                            Unit Weight (kg)
+                          </label>
                           {isEditingPartDetails ? (
                             <div className="space-y-1">
                               <Input
                                 value={editablePartData.unitWeight}
-                                onChange={(e) => setEditablePartData(prev => ({ ...prev, unitWeight: e.target.value }))}
+                                onChange={(e) =>
+                                  setEditablePartData((prev) => ({
+                                    ...prev,
+                                    unitWeight: e.target.value,
+                                  }))
+                                }
                                 className="h-7 text-xs"
                               />
                               {cadDerivedWeightKg != null && (
                                 <div className="flex items-center gap-1 flex-wrap">
-                                  <span className="text-xs text-warning">CAD est: {cadDerivedWeightKg.toFixed(4)} kg</span>
+                                  <span className="text-xs text-warning">
+                                    CAD est: {cadDerivedWeightKg.toFixed(4)} kg
+                                  </span>
                                   <button
                                     type="button"
-                                    onClick={() => setEditablePartData(prev => ({ ...prev, unitWeight: cadDerivedWeightKg.toFixed(4) }))}
+                                    onClick={() =>
+                                      setEditablePartData((prev) => ({
+                                        ...prev,
+                                        unitWeight: cadDerivedWeightKg.toFixed(4),
+                                      }))
+                                    }
                                     className="text-xs text-primary hover:underline"
                                   >
                                     Use CAD
@@ -1323,16 +1618,23 @@ function ProcessPlanningPageContent() {
                             </div>
                           ) : (
                             <div>
-                              <p className="text-xs font-medium">{editablePartData.unitWeight || '—'}</p>
+                              <p className="text-xs font-medium">
+                                {editablePartData.unitWeight || '—'}
+                              </p>
                               {cadWeightMismatch && cadDerivedWeightKg != null && (
                                 <div className="flex items-center gap-1 mt-0.5 flex-wrap">
                                   <span className="text-xs bg-warning/15 text-warning px-1 py-0.5 rounded">
-                                    <Mark kind="warn" /> CAD: {cadDerivedWeightKg.toFixed(4)} kg ({cadWeightDiffPct}% diff)
+                                    <Mark kind="warn" /> CAD:{' '}
+                                    {cadDerivedWeightKg.toFixed(4)} kg ({cadWeightDiffPct}
+                                    % diff)
                                   </span>
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      setEditablePartData(prev => ({ ...prev, unitWeight: cadDerivedWeightKg.toFixed(4) }));
+                                      setEditablePartData((prev) => ({
+                                        ...prev,
+                                        unitWeight: cadDerivedWeightKg.toFixed(4),
+                                      }));
                                       setIsEditingPartDetails(true);
                                     }}
                                     className="text-xs text-primary hover:underline"
@@ -1348,20 +1650,30 @@ function ProcessPlanningPageContent() {
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {/* Dimensions */}
                       <div>
-                        <h4 className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wide">Dimensions (mm)</h4>
+                        <h4 className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wide">
+                          Dimensions (mm)
+                        </h4>
                         <div className="grid grid-cols-2 gap-2">
                           <div>
-                            <label className="text-xs text-muted-foreground">Length</label>
+                            <label className="text-xs text-muted-foreground">
+                              Length
+                            </label>
                             {isEditingPartDetails ? (
                               <Input
                                 value={editablePartData.length}
-                                onChange={(e) => setEditablePartData(prev => ({ ...prev, length: e.target.value }))}
+                                onChange={(e) =>
+                                  setEditablePartData((prev) => ({
+                                    ...prev,
+                                    length: e.target.value,
+                                  }))
+                                }
                                 className="h-7 text-xs"
                               />
                             ) : (
-                              <p className="text-xs font-medium">{editablePartData.length || '—'}</p>
+                              <p className="text-xs font-medium">
+                                {editablePartData.length || '—'}
+                              </p>
                             )}
                           </div>
                           <div>
@@ -1369,94 +1681,160 @@ function ProcessPlanningPageContent() {
                             {isEditingPartDetails ? (
                               <Input
                                 value={editablePartData.width}
-                                onChange={(e) => setEditablePartData(prev => ({ ...prev, width: e.target.value }))}
+                                onChange={(e) =>
+                                  setEditablePartData((prev) => ({
+                                    ...prev,
+                                    width: e.target.value,
+                                  }))
+                                }
                                 className="h-7 text-xs"
                               />
                             ) : (
-                              <p className="text-xs font-medium">{editablePartData.width || '—'}</p>
+                              <p className="text-xs font-medium">
+                                {editablePartData.width || '—'}
+                              </p>
                             )}
                           </div>
                           <div>
-                            <label className="text-xs text-muted-foreground">Height</label>
+                            <label className="text-xs text-muted-foreground">
+                              Height
+                            </label>
                             {isEditingPartDetails ? (
                               <Input
                                 value={editablePartData.height}
-                                onChange={(e) => setEditablePartData(prev => ({ ...prev, height: e.target.value }))}
+                                onChange={(e) =>
+                                  setEditablePartData((prev) => ({
+                                    ...prev,
+                                    height: e.target.value,
+                                  }))
+                                }
                                 className="h-7 text-xs"
                               />
                             ) : (
-                              <p className="text-xs font-medium">{editablePartData.height || '—'}</p>
+                              <p className="text-xs font-medium">
+                                {editablePartData.height || '—'}
+                              </p>
                             )}
                           </div>
                           <div>
-                            <label className="text-xs text-muted-foreground">Tolerance</label>
+                            <label className="text-xs text-muted-foreground">
+                              Tolerance
+                            </label>
                             {isEditingPartDetails ? (
                               <Input
                                 value={editablePartData.toleranceGrade}
-                                onChange={(e) => setEditablePartData(prev => ({ ...prev, toleranceGrade: e.target.value }))}
+                                onChange={(e) =>
+                                  setEditablePartData((prev) => ({
+                                    ...prev,
+                                    toleranceGrade: e.target.value,
+                                  }))
+                                }
                                 className="h-7 text-xs"
                               />
                             ) : (
-                              <p className="text-xs font-medium">{editablePartData.toleranceGrade}</p>
+                              <p className="text-xs font-medium">
+                                {editablePartData.toleranceGrade}
+                              </p>
                             )}
                           </div>
                         </div>
                       </div>
 
-                      {/* Manufacturing */}
                       <div>
-                        <h4 className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wide">Manufacturing</h4>
+                        <h4 className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wide">
+                          Manufacturing
+                        </h4>
                         <div className="grid grid-cols-2 gap-2">
                           <div>
-                            <label className="text-xs text-muted-foreground">Surface Finish</label>
+                            <label className="text-xs text-muted-foreground">
+                              Surface Finish
+                            </label>
                             {isEditingPartDetails ? (
                               <Input
                                 value={editablePartData.surfaceFinish}
-                                onChange={(e) => setEditablePartData(prev => ({ ...prev, surfaceFinish: e.target.value }))}
+                                onChange={(e) =>
+                                  setEditablePartData((prev) => ({
+                                    ...prev,
+                                    surfaceFinish: e.target.value,
+                                  }))
+                                }
                                 className="h-7 text-xs"
                               />
                             ) : (
-                              <p className="text-xs font-medium">{editablePartData.surfaceFinish}</p>
+                              <p className="text-xs font-medium">
+                                {editablePartData.surfaceFinish}
+                              </p>
                             )}
                           </div>
                           <div>
-                            <label className="text-xs text-muted-foreground">Heat Treatment</label>
+                            <label className="text-xs text-muted-foreground">
+                              Heat Treatment
+                            </label>
                             {isEditingPartDetails ? (
                               <Input
                                 value={editablePartData.heatTreatment}
-                                onChange={(e) => setEditablePartData(prev => ({ ...prev, heatTreatment: e.target.value }))}
+                                onChange={(e) =>
+                                  setEditablePartData((prev) => ({
+                                    ...prev,
+                                    heatTreatment: e.target.value,
+                                  }))
+                                }
                                 className="h-7 text-xs"
                               />
                             ) : (
-                              <p className="text-xs font-medium">{editablePartData.heatTreatment}</p>
+                              <p className="text-xs font-medium">
+                                {editablePartData.heatTreatment}
+                              </p>
                             )}
                           </div>
                           <div>
-                            <label className="text-xs text-muted-foreground">Hardness (HRC)</label>
+                            <label className="text-xs text-muted-foreground">
+                              Hardness (HRC)
+                            </label>
                             {isEditingPartDetails ? (
                               <Input
                                 value={editablePartData.hardness}
-                                onChange={(e) => setEditablePartData(prev => ({ ...prev, hardness: e.target.value }))}
+                                onChange={(e) =>
+                                  setEditablePartData((prev) => ({
+                                    ...prev,
+                                    hardness: e.target.value,
+                                  }))
+                                }
                                 className="h-7 text-xs"
                               />
                             ) : (
-                              <p className="text-xs font-medium">{editablePartData.hardness || '—'}</p>
+                              <p className="text-xs font-medium">
+                                {editablePartData.hardness || '—'}
+                              </p>
                             )}
                           </div>
                           <div>
-                            <label className="text-xs text-muted-foreground">Manufacturing Family</label>
+                            <label className="text-xs text-muted-foreground">
+                              Manufacturing Family
+                            </label>
                             {isEditingPartDetails ? (
                               <Select
-                                value={editablePartData.manufacturingFamilyOverride || 'auto'}
-                                onValueChange={(v) => setEditablePartData(prev => ({ ...prev, manufacturingFamilyOverride: v === 'auto' ? '' : v }))}
+                                value={
+                                  editablePartData.manufacturingFamilyOverride || 'auto'
+                                }
+                                onValueChange={(v) =>
+                                  setEditablePartData((prev) => ({
+                                    ...prev,
+                                    manufacturingFamilyOverride: v === 'auto' ? '' : v,
+                                  }))
+                                }
                               >
                                 <SelectTrigger className="h-7 text-xs">
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                  <SelectItem value="auto">Auto-detect (material + geometry)</SelectItem>
+                                  <SelectItem value="auto">
+                                    Auto-detect (material + geometry)
+                                  </SelectItem>
                                   <SelectItem value="sheet_metal">Sheet Metal</SelectItem>
-                                  <SelectItem value="plastic_molded">Injection Molding</SelectItem>
+                                  <SelectItem value="plastic_molded">
+                                    Injection Molding
+                                  </SelectItem>
                                   <SelectItem value="milled">Milled</SelectItem>
                                   <SelectItem value="turned">Turned</SelectItem>
                                 </SelectContent>
@@ -1464,7 +1842,10 @@ function ProcessPlanningPageContent() {
                             ) : (
                               <p className="text-xs font-medium">
                                 {editablePartData.manufacturingFamilyOverride
-                                  ? editablePartData.manufacturingFamilyOverride.replace(/_/g, ' ')
+                                  ? editablePartData.manufacturingFamilyOverride.replace(
+                                      /_/g,
+                                      ' ',
+                                    )
                                   : 'Auto-detect'}
                               </p>
                             )}
@@ -1473,32 +1854,52 @@ function ProcessPlanningPageContent() {
                       </div>
                     </div>
 
-                    {/* Bottom Row - Cost, Files */}
                     <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
                       <div>
-                        <h4 className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wide">Cost</h4>
+                        <h4 className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wide">
+                          Cost
+                        </h4>
                         <div className="space-y-1">
                           <div>
-                            <label className="text-xs text-muted-foreground">Unit Cost ($)</label>
+                            <label className="text-xs text-muted-foreground">
+                              Unit Cost ($)
+                            </label>
                             {isEditingPartDetails ? (
                               <Input
                                 value={editablePartData.unitCost}
-                                onChange={(e) => setEditablePartData(prev => ({ ...prev, unitCost: e.target.value }))}
+                                onChange={(e) =>
+                                  setEditablePartData((prev) => ({
+                                    ...prev,
+                                    unitCost: e.target.value,
+                                  }))
+                                }
                                 className="h-7 text-xs"
                               />
                             ) : (
-                              <p className="text-xs font-medium">${editablePartData.unitCost || '—'}</p>
+                              <p className="text-xs font-medium">
+                                ${editablePartData.unitCost || '—'}
+                              </p>
                             )}
                           </div>
                         </div>
                       </div>
 
                       <div>
-                        <h4 className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wide">Files</h4>
+                        <h4 className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wide">
+                          Files
+                        </h4>
                         <div className="space-y-1">
                           <div className="flex items-center gap-1">
-                            <Badge variant={selectedItem?.file3dPath ? "default" : "secondary"} className="text-xs h-5">
-                              3D {selectedItem?.file3dPath ? <Mark kind="ok" inherit /> : <Mark kind="fail" inherit />}
+                            <Badge
+                              variant={selectedItem?.file3dPath ? 'default' : 'secondary'}
+                              className="text-xs h-5"
+                            >
+                              3D{' '}
+                              {selectedItem?.file3dPath ? (
+                                <Mark kind="ok" inherit />
+                              ) : (
+                                <Mark kind="fail" inherit />
+                              )}
                             </Badge>
                             {selectedItem?.file3dPath && (
                               <span className="text-xs text-muted-foreground">
@@ -1507,8 +1908,16 @@ function ProcessPlanningPageContent() {
                             )}
                           </div>
                           <div className="flex items-center gap-1">
-                            <Badge variant={selectedItem?.file2dPath ? "default" : "secondary"} className="text-xs h-5">
-                              2D {selectedItem?.file2dPath ? <Mark kind="ok" inherit /> : <Mark kind="fail" inherit />}
+                            <Badge
+                              variant={selectedItem?.file2dPath ? 'default' : 'secondary'}
+                              className="text-xs h-5"
+                            >
+                              2D{' '}
+                              {selectedItem?.file2dPath ? (
+                                <Mark kind="ok" inherit />
+                              ) : (
+                                <Mark kind="fail" inherit />
+                              )}
                             </Badge>
                             {selectedItem?.file2dPath && (
                               <span className="text-xs text-muted-foreground">
@@ -1520,14 +1929,20 @@ function ProcessPlanningPageContent() {
                       </div>
                     </div>
 
-                    {/* Description - Full Width */}
                     {(selectedItem?.description || isEditingPartDetails) && (
                       <div className="mt-3">
-                        <label className="text-xs font-medium text-muted-foreground">Description</label>
+                        <label className="text-xs font-medium text-muted-foreground">
+                          Description
+                        </label>
                         {isEditingPartDetails ? (
                           <Input
                             value={editablePartData.description}
-                            onChange={(e) => setEditablePartData(prev => ({ ...prev, description: e.target.value }))}
+                            onChange={(e) =>
+                              setEditablePartData((prev) => ({
+                                ...prev,
+                                description: e.target.value,
+                              }))
+                            }
                             className="h-7 text-xs mt-1"
                             placeholder="Enter part description"
                           />
@@ -1538,14 +1953,17 @@ function ProcessPlanningPageContent() {
                         )}
                       </div>
                     )}
-
                   </CardContent>
                 </Card>
 
-                {/* 3D MODEL VIEWER — full height with all tools */}
-                <div ref={modelViewerRef} className="border border-border rounded-lg overflow-hidden shadow-xs">
+                <div
+                  ref={modelViewerRef}
+                  className="border border-border rounded-lg overflow-hidden shadow-xs"
+                >
                   <div className="border-b bg-muted/40 p-3 flex items-center justify-between">
-                    <h2 className="text-sm font-semibold text-foreground">3D Model Viewer</h2>
+                    <h2 className="text-sm font-semibold text-foreground">
+                      3D Model Viewer
+                    </h2>
                     <div className="flex items-center gap-2">
                       {selectedItem.file3dPath && (
                         <span className="text-xs text-muted-foreground font-mono">
@@ -1565,7 +1983,11 @@ function ProcessPlanningPageContent() {
                     {selectedItem.file3dPath && file3dUrl ? (
                       <ModelViewer
                         fileUrl={file3dUrl}
-                        fileName={selectedItem.file3dPath.split('/').pop() || selectedItem.name || 'model'}
+                        fileName={
+                          selectedItem.file3dPath.split('/').pop() ||
+                          selectedItem.name ||
+                          'model'
+                        }
                         fileType={selectedItem.file3dPath.split('.').pop() || 'step'}
                         bomItemId={selectedItem.id}
                         onMeasurements={handleModelMeasurements}
@@ -1582,11 +2004,12 @@ function ProcessPlanningPageContent() {
                     )}
                   </div>
                   {selectedItem.file3dPath && cadFeatureNote && (
-                    <p className="px-4 py-2 text-xs text-muted-foreground border-t border-border">{cadFeatureNote}</p>
+                    <p className="px-4 py-2 text-xs text-muted-foreground border-t border-border">
+                      {cadFeatureNote}
+                    </p>
                   )}
                 </div>
 
-                {/* Dimension Validation Dialog — thumbnail + live measurements from the 3D viewer */}
                 <DimensionValidationDialog
                   open={validationDialogOpen}
                   onClose={() => setValidationDialogOpen(false)}
@@ -1603,7 +2026,6 @@ function ProcessPlanningPageContent() {
                   densityGcm3={getMaterialDensityGcm3(editablePartData.material)}
                 />
 
-                {/* 2D DRAWING VIEWER */}
                 {selectedItem.file2dPath && (
                   <div className="border border-border rounded-lg overflow-hidden shadow-xs">
                     <div className="border-b bg-muted/40 p-3">
@@ -1614,13 +2036,19 @@ function ProcessPlanningPageContent() {
                         {file2dUrl ? (
                           <Viewer2D
                             fileUrl={file2dUrl}
-                            fileName={selectedItem.file2dPath.split('/').pop() || selectedItem.name || 'drawing'}
+                            fileName={
+                              selectedItem.file2dPath.split('/').pop() ||
+                              selectedItem.name ||
+                              'drawing'
+                            }
                             fileType={
                               selectedItem.file2dPath.toLowerCase().endsWith('.pdf')
                                 ? 'pdf'
                                 : ['.png', '.jpg', '.jpeg', '.webp'].some((ext) =>
-                                  selectedItem.file2dPath?.toLowerCase().endsWith(ext)
-                                )
+                                      selectedItem.file2dPath
+                                        ?.toLowerCase()
+                                        .endsWith(ext),
+                                    )
                                   ? 'img'
                                   : 'other'
                             }
@@ -1635,10 +2063,12 @@ function ProcessPlanningPageContent() {
                   </div>
                 )}
 
-                {/* Raw Materials Section */}
-                <RawMaterialsSection bomItemId={selectedItem.id} bomItem={selectedItem} location={location} />
+                <RawMaterialsSection
+                  bomItemId={selectedItem.id}
+                  bomItem={selectedItem}
+                  location={location}
+                />
 
-                {/* Manufacturing Process Section */}
                 <ManufacturingProcessSection
                   bomItemId={selectedItem.id}
                   bomItem={selectedItem}
@@ -1647,18 +2077,17 @@ function ProcessPlanningPageContent() {
                   onFeatureFocus={handleFeatureFocus}
                 />
 
-                {/* Packaging & Logistics Section */}
                 <PackagingLogisticsSection bomItemId={selectedItem.id} />
 
-                {/* Procured Parts Section */}
                 <ProcuredPartsSection bomItemId={selectedItem.id} />
 
-                {/* Tooling & Fixtures Section - Moved to last */}
                 <ToolingSection bomItemId={selectedItem.id} bomItem={selectedItem} />
               </>
             ) : (
               <div className="text-center py-8 bg-card border-2 border-dashed border-border rounded-lg">
-                <p className="text-sm font-medium text-muted-foreground mb-1">No Part Selected</p>
+                <p className="text-sm font-medium text-muted-foreground mb-1">
+                  No Part Selected
+                </p>
                 <p className="text-xs text-muted-foreground">
                   Go to Project Overview tab to select a part for process planning
                 </p>
@@ -1666,46 +2095,72 @@ function ProcessPlanningPageContent() {
             )}
           </TabsContent>
 
-          {/* TAB 3: COST ANALYSIS - For Cost Engineers */}
           <TabsContent value="costing" className="space-y-6">
-
-            {/* ── Export button ── */}
             <div className="flex justify-end">
               <div className="relative">
                 <button
-                  onClick={() => setExportMenuOpen(v => !v)}
+                  onClick={() => setExportMenuOpen((v) => !v)}
                   disabled={isExporting}
                   className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium rounded-md border border-border bg-background hover:bg-muted transition-colors disabled:opacity-50"
                 >
-                  {isExporting
-                    ? <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    : <Download className="w-3.5 h-3.5" />}
+                  {isExporting ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
                   {isExporting ? 'Exporting…' : 'Export'}
                 </button>
 
                 {exportMenuOpen && (
                   <>
-                    <div className="fixed inset-0 z-40" onClick={() => setExportMenuOpen(false)} />
-                  <div className="absolute right-0 top-full mt-1 w-56 rounded-md border border-border bg-popover shadow-lg z-50 py-1">
-                    <p className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Selected Part</p>
-                    <button onClick={() => exportReport('part', 'pdf')}   className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted text-left">
-                      <FileTextIcon className="w-3.5 h-3.5 text-muted-foreground" /> Download PDF
-                    </button>
-                    <button onClick={() => exportReport('part', 'image')} className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted text-left">
-                      <ImageIcon className="w-3.5 h-3.5 text-muted-foreground" /> Download Image
-                    </button>
-                    <button onClick={() => exportReport('part', 'excel')} className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted text-left">
-                      <FileSpreadsheet className="w-3.5 h-3.5 text-muted-foreground" /> Download Excel
-                    </button>
-                    <div className="my-1 border-t border-border" />
-                    <p className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Full Report</p>
-                    <button onClick={() => exportReport('full', 'pdf')}   className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted text-left">
-                      <FileTextIcon className="w-3.5 h-3.5 text-muted-foreground" /> Download PDF
-                    </button>
-                    <button onClick={() => exportReport('full', 'image')} className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted text-left">
-                      <ImageIcon className="w-3.5 h-3.5 text-muted-foreground" /> Download Image
-                    </button>
-                  </div>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setExportMenuOpen(false)}
+                    />
+                    <div className="absolute right-0 top-full mt-1 w-56 rounded-md border border-border bg-popover shadow-lg z-50 py-1">
+                      <p className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Selected Part
+                      </p>
+                      <button
+                        onClick={() => exportReport('part', 'pdf')}
+                        className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted text-left"
+                      >
+                        <FileTextIcon className="w-3.5 h-3.5 text-muted-foreground" />{' '}
+                        Download PDF
+                      </button>
+                      <button
+                        onClick={() => exportReport('part', 'image')}
+                        className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted text-left"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5 text-muted-foreground" />{' '}
+                        Download Image
+                      </button>
+                      <button
+                        onClick={() => exportReport('part', 'excel')}
+                        className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted text-left"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5 text-muted-foreground" />{' '}
+                        Download Excel
+                      </button>
+                      <div className="my-1 border-t border-border" />
+                      <p className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Full Report
+                      </p>
+                      <button
+                        onClick={() => exportReport('full', 'pdf')}
+                        className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted text-left"
+                      >
+                        <FileTextIcon className="w-3.5 h-3.5 text-muted-foreground" />{' '}
+                        Download PDF
+                      </button>
+                      <button
+                        onClick={() => exportReport('full', 'image')}
+                        className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted text-left"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5 text-muted-foreground" />{' '}
+                        Download Image
+                      </button>
+                    </div>
                   </>
                 )}
               </div>
@@ -1713,37 +2168,58 @@ function ProcessPlanningPageContent() {
 
             {boms.length > 0 ? (
               <div className="space-y-6">
-                {/* Show cost analysis for all BOMs or the selected one */}
                 {boms.map((bom, index) => {
-                  // Only show selected BOM if one is selected, otherwise show first BOM
-                  const targetBom = selectedBomId ? (bom.id === selectedBomId ? bom : null) : (index === 0 ? bom : null);
+                  const targetBom = selectedBomId
+                    ? bom.id === selectedBomId
+                      ? bom
+                      : null
+                    : index === 0
+                      ? bom
+                      : null;
                   if (!targetBom) return null;
 
                   return (
-                    <div key={targetBom.id} id="cost-analysis-full-report" className="space-y-6">
-                      {/* Cost Analysis Engine - Cost Estimate Report */}
+                    <div
+                      key={targetBom.id}
+                      id="cost-analysis-full-report"
+                      className="space-y-6"
+                    >
                       <CostAnalysisEngine
                         bomId={targetBom.id}
-                        bomName={targetBom.name || "Assembly"}
+                        bomName={targetBom.name || 'Assembly'}
                         location={location}
                         {...(selectedItem?.id ? { bomItemId: selectedItem.id } : {})}
-                        {...(selectedItem?.thumbnailUrl ? { thumbnailUrl: selectedItem.thumbnailUrl } : {})}
-                        {...(selectedItem?.partNumber ? { partNumber: String(selectedItem.partNumber) } : {})}
-                        {...((selectedItem?.partName ?? selectedItem?.partNumber) ? { partName: String(selectedItem?.partName ?? selectedItem?.partNumber) } : {})}
-                        {...(selectedItem?.material ? { material: selectedItem.material } : {})}
+                        {...(selectedItem?.thumbnailUrl
+                          ? { thumbnailUrl: selectedItem.thumbnailUrl }
+                          : {})}
+                        {...(selectedItem?.partNumber
+                          ? { partNumber: String(selectedItem.partNumber) }
+                          : {})}
+                        {...((selectedItem?.partName ?? selectedItem?.partNumber)
+                          ? {
+                              partName: String(
+                                selectedItem?.partName ?? selectedItem?.partNumber,
+                              ),
+                            }
+                          : {})}
+                        {...(selectedItem?.material
+                          ? { material: selectedItem.material }
+                          : {})}
                       />
 
-                      {/* Detailed BOM Cost Report - Part-by-Part Breakdown */}
                       <div className="border-t border-border pt-6">
                         <div className="mb-4">
-                          <h3 className="text-lg font-semibold text-foreground">Detailed BOM Cost Breakdown</h3>
+                          <h3 className="text-lg font-semibold text-foreground">
+                            Detailed BOM Cost Breakdown
+                          </h3>
                           <p className="text-sm text-muted-foreground">
-                            Comprehensive part-by-part cost analysis with raw materials, processes, and margins
+                            Comprehensive part-by-part cost analysis with raw materials,
+                            processes, and margins
                           </p>
                         </div>
                         <BomCostReportWrapper
                           bomId={targetBom.id}
-                          bomName={targetBom.name || "Assembly"}
+                          bomName={targetBom.name || 'Assembly'}
                         />
                       </div>
                     </div>
@@ -1755,7 +2231,9 @@ function ProcessPlanningPageContent() {
                 <CardContent className="py-12">
                   <div className="text-center">
                     <DollarSign className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
-                    <h3 className="text-lg font-semibold text-foreground mb-2">No BOMs Available</h3>
+                    <h3 className="text-lg font-semibold text-foreground mb-2">
+                      No BOMs Available
+                    </h3>
                     <p className="text-sm text-muted-foreground">
                       Create a BOM in the Project Overview to begin cost analysis
                     </p>
@@ -1766,9 +2244,14 @@ function ProcessPlanningPageContent() {
           </TabsContent>
         </Tabs>
 
-        {/* WORKFLOW NAVIGATION */}
         <WorkflowNavigation
-          currentModuleId={activeTab === 'overview' ? 'process' : activeTab === 'process' ? 'process-planning' : 'costing'}
+          currentModuleId={
+            activeTab === 'overview'
+              ? 'process'
+              : activeTab === 'process'
+                ? 'process-planning'
+                : 'costing'
+          }
           projectId={projectId}
         />
       </div>
@@ -1776,7 +2259,6 @@ function ProcessPlanningPageContent() {
   );
 }
 
-// Wrapper component with CostDataProvider
 export default function ProcessPlanningPage() {
   return (
     <CostDataProvider>

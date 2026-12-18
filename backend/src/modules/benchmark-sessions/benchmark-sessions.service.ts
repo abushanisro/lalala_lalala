@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException, InternalServerErrorException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import { Logger } from '../../common/logger/logger.service';
 import { DatabaseService } from '../../common/database/database.service';
 import {
@@ -14,7 +18,10 @@ export class BenchmarkSessionsService {
     private readonly logger: Logger,
   ) {}
 
-  async findAll(userId: string, accessToken: string): Promise<BenchmarkSessionResponseDto[]> {
+  async findAll(
+    userId: string,
+    accessToken: string,
+  ): Promise<BenchmarkSessionResponseDto[]> {
     this.logger.log('Fetching benchmark sessions', 'BenchmarkSessionsService');
 
     const { data, error } = await this.databaseService
@@ -25,14 +32,23 @@ export class BenchmarkSessionsService {
       .order('updated_at', { ascending: false });
 
     if (error) {
-      this.logger.error(`Error fetching benchmark sessions: ${error.message}`, 'BenchmarkSessionsService');
-      throw new InternalServerErrorException(`Failed to fetch benchmark sessions: ${error.message}`);
+      this.logger.error(
+        `Error fetching benchmark sessions: ${error.message}`,
+        'BenchmarkSessionsService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to fetch benchmark sessions: ${error.message}`,
+      );
     }
 
-    return (data || []).map(row => BenchmarkSessionResponseDto.fromDatabase(row));
+    return (data || []).map((row) => BenchmarkSessionResponseDto.fromDatabase(row));
   }
 
-  async findOne(id: string, userId: string, accessToken: string): Promise<BenchmarkSessionResponseDto> {
+  async findOne(
+    id: string,
+    userId: string,
+    accessToken: string,
+  ): Promise<BenchmarkSessionResponseDto> {
     this.logger.log(`Fetching benchmark session ${id}`, 'BenchmarkSessionsService');
 
     const { data, error } = await this.databaseService
@@ -50,7 +66,11 @@ export class BenchmarkSessionsService {
     return BenchmarkSessionResponseDto.fromDatabase(data);
   }
 
-  async create(dto: CreateBenchmarkSessionDto, userId: string, accessToken: string): Promise<BenchmarkSessionResponseDto> {
+  async create(
+    dto: CreateBenchmarkSessionDto,
+    userId: string,
+    accessToken: string,
+  ): Promise<BenchmarkSessionResponseDto> {
     this.logger.log('Creating benchmark session', 'BenchmarkSessionsService');
 
     const { data, error } = await this.databaseService
@@ -65,22 +85,33 @@ export class BenchmarkSessionsService {
       .single();
 
     if (error) {
-      this.logger.error(`Error creating benchmark session: ${error.message}`, 'BenchmarkSessionsService');
-      throw new InternalServerErrorException(`Failed to create benchmark session: ${error.message}`);
+      this.logger.error(
+        `Error creating benchmark session: ${error.message}`,
+        'BenchmarkSessionsService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to create benchmark session: ${error.message}`,
+      );
     }
 
     return BenchmarkSessionResponseDto.fromDatabase(data);
   }
 
-  async update(id: string, dto: UpdateBenchmarkSessionDto, userId: string, accessToken: string): Promise<BenchmarkSessionResponseDto> {
+  async update(
+    id: string,
+    dto: UpdateBenchmarkSessionDto,
+    userId: string,
+    accessToken: string,
+  ): Promise<BenchmarkSessionResponseDto> {
     const updates: Record<string, any> = {};
-    if (dto.name !== undefined)             updates.name               = dto.name;
-    if (dto.description !== undefined)      updates.description        = dto.description;
-    if (dto.status !== undefined)           updates.status             = dto.status;
-    if (dto.selectedProjects !== undefined) updates.selected_projects  = dto.selectedProjects;
-    if (dto.selectedBoms !== undefined)     updates.selected_boms      = dto.selectedBoms;
-    if (dto.bomCount !== undefined)         updates.bom_count          = dto.bomCount;
-    if (dto.savedInsights !== undefined)    updates.saved_insights     = dto.savedInsights;
+    if (dto.name !== undefined) updates.name = dto.name;
+    if (dto.description !== undefined) updates.description = dto.description;
+    if (dto.status !== undefined) updates.status = dto.status;
+    if (dto.selectedProjects !== undefined)
+      updates.selected_projects = dto.selectedProjects;
+    if (dto.selectedBoms !== undefined) updates.selected_boms = dto.selectedBoms;
+    if (dto.bomCount !== undefined) updates.bom_count = dto.bomCount;
+    if (dto.savedInsights !== undefined) updates.saved_insights = dto.savedInsights;
 
     const { data, error } = await this.databaseService
       .getClient(accessToken)
@@ -107,7 +138,9 @@ export class BenchmarkSessionsService {
       .eq('owner_id', userId);
 
     if (error) {
-      throw new InternalServerErrorException(`Failed to delete benchmark session: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to delete benchmark session: ${error.message}`,
+      );
     }
   }
 }

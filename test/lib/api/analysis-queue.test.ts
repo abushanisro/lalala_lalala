@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { inAnalysisSlot, isServerBusy, MAX_PARALLEL_ANALYSES, startWhenFree } from '@/lib/api/analysis-queue';
+import {
+  inAnalysisSlot,
+  isServerBusy,
+  MAX_PARALLEL_ANALYSES,
+  startWhenFree,
+} from '@/lib/api/analysis-queue';
 
 const busy = (statusCode: number) => Object.assign(new Error('busy'), { statusCode });
 
@@ -28,7 +33,9 @@ describe('inAnalysisSlot', () => {
   });
 
   it('gives the slot back when the work fails', async () => {
-    await expect(inAnalysisSlot(() => Promise.reject(new Error('boom')))).rejects.toThrow('boom');
+    await expect(inAnalysisSlot(() => Promise.reject(new Error('boom')))).rejects.toThrow(
+      'boom',
+    );
     await expect(inAnalysisSlot(() => Promise.resolve('next'))).resolves.toBe('next');
   });
 });
@@ -37,22 +44,49 @@ describe('startWhenFree', () => {
   it('starts again after a busy answer and gives the result', async () => {
     let calls = 0;
     const waits: number[] = [];
-    const result = await startWhenFree(() => { calls += 1; return calls < 3 ? Promise.reject(busy(429)) : Promise.resolve('job'); }, (ms) => { waits.push(ms); return Promise.resolve(); });
+    const result = await startWhenFree(
+      () => {
+        calls += 1;
+        return calls < 3 ? Promise.reject(busy(429)) : Promise.resolve('job');
+      },
+      (ms) => {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+    );
     expect(result).toBe('job');
     expect(waits).toEqual([3000, 6000]);
   });
 
   it('does not retry other errors', async () => {
     let calls = 0;
-    await expect(startWhenFree(() => { calls += 1; return Promise.reject(busy(400)); }, () => Promise.resolve())).rejects.toThrow('busy');
+    await expect(
+      startWhenFree(
+        () => {
+          calls += 1;
+          return Promise.reject(busy(400));
+        },
+        () => Promise.resolve(),
+      ),
+    ).rejects.toThrow('busy');
     expect(calls).toBe(1);
   });
 
   it('gives up after the retry limit', async () => {
-    await expect(startWhenFree(() => Promise.reject(busy(503)), () => Promise.resolve())).rejects.toThrow('busy');
+    await expect(
+      startWhenFree(
+        () => Promise.reject(busy(503)),
+        () => Promise.resolve(),
+      ),
+    ).rejects.toThrow('busy');
   });
 
   it('knows which answers mean busy', () => {
-    expect([429, 503, 500, 400].map((c) => isServerBusy(busy(c)))).toEqual([true, true, false, false]);
+    expect([429, 503, 500, 400].map((c) => isServerBusy(busy(c)))).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
   });
 });

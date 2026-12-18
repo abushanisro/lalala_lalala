@@ -15,25 +15,49 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Upload, Trash2, Microscope, Search, ChevronDown, Filter, Sparkles, ChevronRight } from '@/components/ui/icons';
+import {
+  Upload,
+  Trash2,
+  Microscope,
+  Search,
+  ChevronDown,
+  Filter,
+  Sparkles,
+  ChevronRight,
+} from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useProjects, useBOMs, useBOMItems } from '@/lib/api/hooks';
 import { useProcesses } from '@/lib/api/hooks/useProcesses';
 import type { Process } from '@/lib/api/hooks/useProcesses';
-import { useVaveBom, useBulkImportVaveBom, useDeleteVaveBomItem } from '@/lib/api/hooks/useVave';
+import {
+  useVaveBom,
+  useBulkImportVaveBom,
+  useDeleteVaveBomItem,
+} from '@/lib/api/hooks/useVave';
 import type { VaveBomItem, DrawingAnalysisResult } from '@/lib/api/vave';
-
 
 interface Props {
   projectId: string;
@@ -43,22 +67,25 @@ interface Props {
 type BomView = 'flat' | 'hierarchy' | 'spend';
 
 const VIEW_OPTIONS: { value: BomView; label: string }[] = [
-  { value: 'flat',      label: 'Flat Table'     },
-  { value: 'hierarchy', label: 'Hierarchy Tree'  },
-  { value: 'spend',     label: 'Spend Analysis'  },
+  { value: 'flat', label: 'Flat Table' },
+  { value: 'hierarchy', label: 'Hierarchy Tree' },
+  { value: 'spend', label: 'Spend Analysis' },
 ];
 
 function formatUSD(n: number) {
-  return n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  return n.toLocaleString('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: 0,
+  });
 }
 
 function fmtShort(n: number) {
   if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000)     return `$${(n / 1_000).toFixed(0)}K`;
+  if (n >= 1_000) return `$${(n / 1_000).toFixed(0)}K`;
   return `$${n.toFixed(0)}`;
 }
 
-/** Dark-theme Pareto band colors */
 function getSpendColor(spend: number, items: VaveBomItem[]) {
   if (!items.length) return '';
   const sorted = [...items].sort((a, b) => b.annualSpend - a.annualSpend);
@@ -76,8 +103,6 @@ function getSpendColor(spend: number, items: VaveBomItem[]) {
   return '';
 }
 
-// ── Drawing analysis popover ──────────────────────────────────────────────────
-
 interface AnalysisPopoverProps {
   item: VaveBomItem;
   analysis: DrawingAnalysisResult | null;
@@ -85,7 +110,12 @@ interface AnalysisPopoverProps {
   onAnalyze: (item: VaveBomItem) => void;
 }
 
-function AnalysisPopover({ item, analysis, analyzingId, onAnalyze }: AnalysisPopoverProps) {
+function AnalysisPopover({
+  item,
+  analysis,
+  analyzingId,
+  onAnalyze,
+}: AnalysisPopoverProps) {
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -106,16 +136,34 @@ function AnalysisPopover({ item, analysis, analyzingId, onAnalyze }: AnalysisPop
         <PopoverContent className="w-72 text-xs">
           <p className="font-semibold mb-2">Drawing Analysis</p>
           <div className="space-y-1">
-            <p><span className="text-muted-foreground">Material:</span> {analysis.material}</p>
-            <p><span className="text-muted-foreground">Process:</span> {analysis.process}</p>
-            <p><span className="text-muted-foreground">Complexity:</span> {analysis.complexity}</p>
-            <p><span className="text-muted-foreground">Tightest tolerance:</span> ±{analysis.tightest_tolerance_mm}mm</p>
-            <p><span className="text-muted-foreground">Surface finish:</span> Ra {analysis.surface_finish_ra}µm</p>
+            <p>
+              <span className="text-muted-foreground">Material:</span> {analysis.material}
+            </p>
+            <p>
+              <span className="text-muted-foreground">Process:</span> {analysis.process}
+            </p>
+            <p>
+              <span className="text-muted-foreground">Complexity:</span>{' '}
+              {analysis.complexity}
+            </p>
+            <p>
+              <span className="text-muted-foreground">Tightest tolerance:</span> ±
+              {analysis.tightest_tolerance_mm}mm
+            </p>
+            <p>
+              <span className="text-muted-foreground">Surface finish:</span> Ra{' '}
+              {analysis.surface_finish_ra}µm
+            </p>
             {analysis.heat_treatment && analysis.heat_treatment !== 'None' && (
-              <p><span className="text-muted-foreground">Heat treatment:</span> {analysis.heat_treatment}</p>
+              <p>
+                <span className="text-muted-foreground">Heat treatment:</span>{' '}
+                {analysis.heat_treatment}
+              </p>
             )}
             {analysis.coating && analysis.coating !== 'None' && (
-              <p><span className="text-muted-foreground">Coating:</span> {analysis.coating}</p>
+              <p>
+                <span className="text-muted-foreground">Coating:</span> {analysis.coating}
+              </p>
             )}
           </div>
         </PopoverContent>
@@ -123,8 +171,6 @@ function AnalysisPopover({ item, analysis, analyzingId, onAnalyze }: AnalysisPop
     </Popover>
   );
 }
-
-// ── Flat table row ────────────────────────────────────────────────────────────
 
 interface FlatRowProps {
   item: VaveBomItem;
@@ -137,47 +183,79 @@ interface FlatRowProps {
   indentPx?: number;
 }
 
-function ProcessCell({ processValue, allProcesses }: { processValue: string | null | undefined; allProcesses: Process[] }) {
+function ProcessCell({
+  processValue,
+  allProcesses,
+}: {
+  processValue: string | null | undefined;
+  allProcesses: Process[];
+}) {
   if (!processValue) return <span className="text-muted-foreground">—</span>;
   const matched = allProcesses.find(
-    (p) => p.processName.toLowerCase() === processValue.toLowerCase()
+    (p) => p.processName.toLowerCase() === processValue.toLowerCase(),
   );
   return (
     <div className="flex flex-col gap-0.5">
       <Badge
         variant="outline"
-        className={`text-[10px] w-fit ${matched
-          ? 'bg-primary/10 border-primary/30 text-primary'
-          : 'bg-muted/40 border-border text-muted-foreground'
+        className={`text-[10px] w-fit ${
+          matched
+            ? 'bg-primary/10 border-primary/30 text-primary'
+            : 'bg-muted/40 border-border text-muted-foreground'
         }`}
       >
         {processValue}
       </Badge>
       {matched?.processCategory && (
-        <span className="text-[9px] text-muted-foreground/70">{matched.processCategory}</span>
+        <span className="text-[9px] text-muted-foreground/70">
+          {matched.processCategory}
+        </span>
       )}
     </div>
   );
 }
 
-function BomTableRow({ item, items, allProcesses, analysis, analyzingId, onAnalyze, onDelete, indentPx = 0 }: FlatRowProps) {
+function BomTableRow({
+  item,
+  items,
+  allProcesses,
+  analysis,
+  analyzingId,
+  onAnalyze,
+  onDelete,
+  indentPx = 0,
+}: FlatRowProps) {
   return (
     <tr className="border-b last:border-0 hover:bg-muted/20">
       <td className="px-3 py-2 text-muted-foreground">{item.level}</td>
-      <td className="px-3 py-2 font-mono text-xs font-medium" style={{ paddingLeft: `${12 + indentPx}px` }}>
+      <td
+        className="px-3 py-2 font-mono text-xs font-medium"
+        style={{ paddingLeft: `${12 + indentPx}px` }}
+      >
         {item.partNumber}
       </td>
-      <td className="px-3 py-2 max-w-[200px] truncate text-muted-foreground">{item.description}</td>
+      <td className="px-3 py-2 max-w-[200px] truncate text-muted-foreground">
+        {item.description}
+      </td>
       <td className="px-3 py-2 text-right">{formatUSD(item.unitCost)}</td>
-      <td className="px-3 py-2 text-right text-muted-foreground">{item.annualVolume.toLocaleString()}</td>
+      <td className="px-3 py-2 text-right text-muted-foreground">
+        {item.annualVolume.toLocaleString()}
+      </td>
       <td className="px-3 py-2 text-right">
-        <Badge variant="outline" className={`text-xs ${getSpendColor(item.annualSpend, items)}`}>
+        <Badge
+          variant="outline"
+          className={`text-xs ${getSpendColor(item.annualSpend, items)}`}
+        >
           {formatUSD(item.annualSpend)}
         </Badge>
       </td>
       <td className="px-3 py-2 text-muted-foreground text-xs">{item.material ?? '—'}</td>
-      <td className="px-3 py-2 text-xs"><ProcessCell processValue={item.process} allProcesses={allProcesses} /></td>
-      <td className="px-3 py-2 text-muted-foreground text-xs truncate max-w-[120px]">{item.supplierName ?? '—'}</td>
+      <td className="px-3 py-2 text-xs">
+        <ProcessCell processValue={item.process} allProcesses={allProcesses} />
+      </td>
+      <td className="px-3 py-2 text-muted-foreground text-xs truncate max-w-[120px]">
+        {item.supplierName ?? '—'}
+      </td>
       <td className="px-3 py-2">
         <div className="flex items-center gap-1 justify-end">
           {item.drawingUrl && (
@@ -202,28 +280,42 @@ function BomTableRow({ item, items, allProcesses, analysis, analyzingId, onAnaly
   );
 }
 
-// ── Table header ──────────────────────────────────────────────────────────────
-
 function BomTableHead() {
   return (
     <thead>
       <tr className="border-b bg-muted/40">
-        <th className="text-left px-3 py-2.5 font-medium text-xs text-muted-foreground w-8">Lvl</th>
-        <th className="text-left px-3 py-2.5 font-medium text-xs text-muted-foreground">Part No.</th>
-        <th className="text-left px-3 py-2.5 font-medium text-xs text-muted-foreground">Description</th>
-        <th className="text-right px-3 py-2.5 font-medium text-xs text-muted-foreground">Unit Cost</th>
-        <th className="text-right px-3 py-2.5 font-medium text-xs text-muted-foreground">Ann. Volume</th>
-        <th className="text-right px-3 py-2.5 font-medium text-xs text-muted-foreground">Ann. Spend</th>
-        <th className="text-left px-3 py-2.5 font-medium text-xs text-muted-foreground">Material</th>
-        <th className="text-left px-3 py-2.5 font-medium text-xs text-muted-foreground">Process</th>
-        <th className="text-left px-3 py-2.5 font-medium text-xs text-muted-foreground">Supplier</th>
+        <th className="text-left px-3 py-2.5 font-medium text-xs text-muted-foreground w-8">
+          Lvl
+        </th>
+        <th className="text-left px-3 py-2.5 font-medium text-xs text-muted-foreground">
+          Part No.
+        </th>
+        <th className="text-left px-3 py-2.5 font-medium text-xs text-muted-foreground">
+          Description
+        </th>
+        <th className="text-right px-3 py-2.5 font-medium text-xs text-muted-foreground">
+          Unit Cost
+        </th>
+        <th className="text-right px-3 py-2.5 font-medium text-xs text-muted-foreground">
+          Ann. Volume
+        </th>
+        <th className="text-right px-3 py-2.5 font-medium text-xs text-muted-foreground">
+          Ann. Spend
+        </th>
+        <th className="text-left px-3 py-2.5 font-medium text-xs text-muted-foreground">
+          Material
+        </th>
+        <th className="text-left px-3 py-2.5 font-medium text-xs text-muted-foreground">
+          Process
+        </th>
+        <th className="text-left px-3 py-2.5 font-medium text-xs text-muted-foreground">
+          Supplier
+        </th>
         <th className="px-3 py-2.5 w-20" />
       </tr>
     </thead>
   );
 }
-
-// ── Hierarchy tree view ───────────────────────────────────────────────────────
 
 interface HierarchyViewProps {
   items: VaveBomItem[];
@@ -234,14 +326,22 @@ interface HierarchyViewProps {
   onDelete: (id: string) => void;
 }
 
-function HierarchyView({ items, allProcesses, analysisResults, analyzingId, onAnalyze, onDelete }: HierarchyViewProps) {
+function HierarchyView({
+  items,
+  allProcesses,
+  analysisResults,
+  analyzingId,
+  onAnalyze,
+  onDelete,
+}: HierarchyViewProps) {
   const [expanded, setExpanded] = useState<Set<string>>(() => {
     const s = new Set<string>();
-    items.forEach((i) => { if (i.level === 1 || i.level === 2) s.add(i.partNumber); });
+    items.forEach((i) => {
+      if (i.level === 1 || i.level === 2) s.add(i.partNumber);
+    });
     return s;
   });
 
-  // Build tree: roots are level === 1, children matched by parentPn
   const roots = useMemo(() => items.filter((i) => i.level === 1), [items]);
   const childrenOf = useMemo(() => {
     const map = new Map<string, VaveBomItem[]>();
@@ -264,7 +364,6 @@ function HierarchyView({ items, allProcesses, analysisResults, analyzingId, onAn
     });
   };
 
-  // Recursively render item rows
   const renderRows = (item: VaveBomItem, depth: number): React.ReactNode => {
     const children = childrenOf.get(item.partNumber) ?? [];
     const hasChildren = children.length > 0;
@@ -276,17 +375,21 @@ function HierarchyView({ items, allProcesses, analysisResults, analyzingId, onAn
       <React.Fragment key={item.id}>
         <tr className="border-b last:border-0 hover:bg-muted/20">
           <td className="px-3 py-2 text-muted-foreground">{item.level}</td>
-          <td className="px-3 py-2 font-mono text-xs font-medium" style={{ paddingLeft: `${12 + indentPx}px` }}>
+          <td
+            className="px-3 py-2 font-mono text-xs font-medium"
+            style={{ paddingLeft: `${12 + indentPx}px` }}
+          >
             <div className="flex items-center gap-1">
               {hasChildren ? (
                 <button
                   onClick={() => toggleExpand(item.partNumber)}
                   className="text-muted-foreground hover:text-foreground transition-colors"
                 >
-                  {isExpanded
-                    ? <ChevronDown className="h-3 w-3" />
-                    : <ChevronRight className="h-3 w-3" />
-                  }
+                  {isExpanded ? (
+                    <ChevronDown className="h-3 w-3" />
+                  ) : (
+                    <ChevronRight className="h-3 w-3" />
+                  )}
                 </button>
               ) : (
                 <span className="w-3" />
@@ -294,17 +397,30 @@ function HierarchyView({ items, allProcesses, analysisResults, analyzingId, onAn
               {item.partNumber}
             </div>
           </td>
-          <td className="px-3 py-2 max-w-[200px] truncate text-muted-foreground">{item.description}</td>
+          <td className="px-3 py-2 max-w-[200px] truncate text-muted-foreground">
+            {item.description}
+          </td>
           <td className="px-3 py-2 text-right">{formatUSD(item.unitCost)}</td>
-          <td className="px-3 py-2 text-right text-muted-foreground">{item.annualVolume.toLocaleString()}</td>
+          <td className="px-3 py-2 text-right text-muted-foreground">
+            {item.annualVolume.toLocaleString()}
+          </td>
           <td className="px-3 py-2 text-right">
-            <Badge variant="outline" className={`text-xs ${getSpendColor(item.annualSpend, items)}`}>
+            <Badge
+              variant="outline"
+              className={`text-xs ${getSpendColor(item.annualSpend, items)}`}
+            >
               {formatUSD(item.annualSpend)}
             </Badge>
           </td>
-          <td className="px-3 py-2 text-muted-foreground text-xs">{item.material ?? '—'}</td>
-          <td className="px-3 py-2 text-xs"><ProcessCell processValue={item.process} allProcesses={allProcesses} /></td>
-          <td className="px-3 py-2 text-muted-foreground text-xs truncate max-w-[120px]">{item.supplierName ?? '—'}</td>
+          <td className="px-3 py-2 text-muted-foreground text-xs">
+            {item.material ?? '—'}
+          </td>
+          <td className="px-3 py-2 text-xs">
+            <ProcessCell processValue={item.process} allProcesses={allProcesses} />
+          </td>
+          <td className="px-3 py-2 text-muted-foreground text-xs truncate max-w-[120px]">
+            {item.supplierName ?? '—'}
+          </td>
           <td className="px-3 py-2">
             <div className="flex items-center gap-1 justify-end">
               {item.drawingUrl && (
@@ -326,16 +442,16 @@ function HierarchyView({ items, allProcesses, analysisResults, analyzingId, onAn
             </div>
           </td>
         </tr>
-        {hasChildren && isExpanded && children.map((child) => renderRows(child, depth + 1))}
+        {hasChildren &&
+          isExpanded &&
+          children.map((child) => renderRows(child, depth + 1))}
       </React.Fragment>
     );
   };
 
-  // Items without parentPn and level > 1 are rendered as children of roots
-  // Items that have no matching parent are rendered as orphan roots
   const orphans = useMemo(
     () => items.filter((i) => i.level !== 1 && !i.parentPn),
-    [items]
+    [items],
   );
 
   return (
@@ -365,8 +481,6 @@ function HierarchyView({ items, allProcesses, analysisResults, analyzingId, onAn
   );
 }
 
-// ── Spend Analysis view ───────────────────────────────────────────────────────
-
 const CHART_COLORS = [
   'hsl(175 84% 32%)',
   'hsl(173 66% 50%)',
@@ -377,7 +491,6 @@ const CHART_COLORS = [
   'hsl(30 90% 55%)',
   'hsl(350 70% 55%)',
 ];
-// The index is always inside the palette; recharts 3 no longer takes an undefined fill.
 const chartColor = (index: number) => CHART_COLORS[index % CHART_COLORS.length] ?? '';
 
 interface SpendAnalysisViewProps {
@@ -386,15 +499,15 @@ interface SpendAnalysisViewProps {
 
 function SpendAnalysisView({ items }: SpendAnalysisViewProps) {
   const total = items.reduce((s, i) => s + i.annualSpend, 0);
-  const avgUnitCost = items.length ? items.reduce((s, i) => s + i.unitCost, 0) / items.length : 0;
+  const avgUnitCost = items.length
+    ? items.reduce((s, i) => s + i.unitCost, 0) / items.length
+    : 0;
 
-  // Top 5 by spend
   const top5 = useMemo(
     () => [...items].sort((a, b) => b.annualSpend - a.annualSpend).slice(0, 5),
-    [items]
+    [items],
   );
 
-  // Top supplier
   const supplierMap = useMemo(() => {
     const map = new Map<string, number>();
     items.forEach((i) => {
@@ -406,7 +519,6 @@ function SpendAnalysisView({ items }: SpendAnalysisViewProps) {
 
   const topSupplierSpend = Math.max(0, ...supplierMap.values());
 
-  // Material group bar data
   const materialData = useMemo(() => {
     const map = new Map<string, number>();
     items.forEach((i) => {
@@ -419,14 +531,13 @@ function SpendAnalysisView({ items }: SpendAnalysisViewProps) {
       .slice(0, 8);
   }, [items]);
 
-  // Supplier bar data
   const supplierData = useMemo(
     () =>
       [...supplierMap.entries()]
         .map(([name, spend]) => ({ name, spend }))
         .sort((a, b) => b.spend - a.spend)
         .slice(0, 8),
-    [supplierMap]
+    [supplierMap],
   );
 
   const statCards = [
@@ -462,7 +573,6 @@ function SpendAnalysisView({ items }: SpendAnalysisViewProps) {
 
   return (
     <div className="space-y-6 p-1">
-      {/* Stat cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {statCards.map((card) => (
           <div
@@ -475,7 +585,6 @@ function SpendAnalysisView({ items }: SpendAnalysisViewProps) {
         ))}
       </div>
 
-      {/* Top 5 parts table */}
       <div>
         <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
           Top 5 Parts by Spend
@@ -485,18 +594,30 @@ function SpendAnalysisView({ items }: SpendAnalysisViewProps) {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b bg-muted/40">
-                  <th className="text-left px-3 py-2 text-xs font-medium text-muted-foreground">#</th>
-                  <th className="text-left px-3 py-2 text-xs font-medium text-muted-foreground">Part No.</th>
-                  <th className="text-left px-3 py-2 text-xs font-medium text-muted-foreground">Description</th>
-                  <th className="text-right px-3 py-2 text-xs font-medium text-muted-foreground">Spend</th>
-                  <th className="text-right px-3 py-2 text-xs font-medium text-muted-foreground">% of Total</th>
+                  <th className="text-left px-3 py-2 text-xs font-medium text-muted-foreground">
+                    #
+                  </th>
+                  <th className="text-left px-3 py-2 text-xs font-medium text-muted-foreground">
+                    Part No.
+                  </th>
+                  <th className="text-left px-3 py-2 text-xs font-medium text-muted-foreground">
+                    Description
+                  </th>
+                  <th className="text-right px-3 py-2 text-xs font-medium text-muted-foreground">
+                    Spend
+                  </th>
+                  <th className="text-right px-3 py-2 text-xs font-medium text-muted-foreground">
+                    % of Total
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {top5.map((item, idx) => (
                   <tr key={item.id} className="border-b last:border-0 hover:bg-muted/20">
                     <td className="px-3 py-2 text-muted-foreground text-xs">{idx + 1}</td>
-                    <td className="px-3 py-2 font-mono text-xs font-medium">{item.partNumber}</td>
+                    <td className="px-3 py-2 font-mono text-xs font-medium">
+                      {item.partNumber}
+                    </td>
                     <td className="px-3 py-2 text-muted-foreground text-xs truncate max-w-[200px]">
                       {item.description ?? '—'}
                     </td>
@@ -514,9 +635,7 @@ function SpendAnalysisView({ items }: SpendAnalysisViewProps) {
         </Card>
       </div>
 
-      {/* Charts row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Spend by material */}
         <div>
           <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
             Spend by Material Group
@@ -524,7 +643,12 @@ function SpendAnalysisView({ items }: SpendAnalysisViewProps) {
           <Card>
             <CardContent className="pt-4 pb-2 px-2">
               <ResponsiveContainer width="100%" height={220}>
-                <BarChart accessibilityLayer={false} data={materialData} layout="vertical" margin={{ left: 8, right: 16, top: 4, bottom: 4 }}>
+                <BarChart
+                  accessibilityLayer={false}
+                  data={materialData}
+                  layout="vertical"
+                  margin={{ left: 8, right: 16, top: 4, bottom: 4 }}
+                >
                   <XAxis
                     type="number"
                     tickFormatter={(v: number) => fmtShort(v)}
@@ -562,7 +686,6 @@ function SpendAnalysisView({ items }: SpendAnalysisViewProps) {
           </Card>
         </div>
 
-        {/* Spend by supplier */}
         <div>
           <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
             Spend by Supplier
@@ -570,7 +693,12 @@ function SpendAnalysisView({ items }: SpendAnalysisViewProps) {
           <Card>
             <CardContent className="pt-4 pb-2 px-2">
               <ResponsiveContainer width="100%" height={220}>
-                <BarChart accessibilityLayer={false} data={supplierData} layout="vertical" margin={{ left: 8, right: 16, top: 4, bottom: 4 }}>
+                <BarChart
+                  accessibilityLayer={false}
+                  data={supplierData}
+                  layout="vertical"
+                  margin={{ left: 8, right: 16, top: 4, bottom: 4 }}
+                >
                   <XAxis
                     type="number"
                     tickFormatter={(v: number) => fmtShort(v)}
@@ -612,8 +740,6 @@ function SpendAnalysisView({ items }: SpendAnalysisViewProps) {
   );
 }
 
-// ── Main component ────────────────────────────────────────────────────────────
-
 export function BOMExplorer({ projectId, sourceProjectId }: Props) {
   const [view, setView] = useState<BomView>('flat');
   const [importOpen, setImportOpen] = useState(false);
@@ -621,10 +747,14 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
   const [selectedBomId, setSelectedBomId] = useState('');
   const [search, setSearch] = useState('');
   const [analyzingId, setAnalyzingId] = useState<string | null>(null);
-  const [analysisResults, setAnalysisResults] = useState<Record<string, DrawingAnalysisResult>>({});
-  const [enrichProgress, setEnrichProgress] = useState<{ done: number; total: number } | null>(null);
+  const [analysisResults, setAnalysisResults] = useState<
+    Record<string, DrawingAnalysisResult>
+  >({});
+  const [enrichProgress, setEnrichProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
 
-  // Filter state
   const [filterOpen, setFilterOpen] = useState(false);
   const [filterLevel, setFilterLevel] = useState<string>('all');
   const [filterSupplier, setFilterSupplier] = useState<string>('all');
@@ -640,17 +770,21 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
   const { data: projectsData } = useProjects();
   const projects = (projectsData as any)?.projects ?? [];
 
-  const { data: bomsData } = useBOMs(selectedProjectId ? { projectId: selectedProjectId } : undefined);
+  const { data: bomsData } = useBOMs(
+    selectedProjectId ? { projectId: selectedProjectId } : undefined,
+  );
   const boms = (bomsData as any)?.boms ?? [];
 
-  // Auto-open import dialog when VAVE BOM is empty and we have a source project
   useEffect(() => {
-    if (!isLoading && (bomItems as VaveBomItem[] | undefined)?.length === 0 && sourceProjectId) {
+    if (
+      !isLoading &&
+      (bomItems as VaveBomItem[] | undefined)?.length === 0 &&
+      sourceProjectId
+    ) {
       setImportOpen(true);
     }
   }, [isLoading, bomItems, sourceProjectId]);
 
-  // Auto-select the first BOM once boms load in the dialog
   useEffect(() => {
     if (boms.length === 1 && !selectedBomId) {
       setSelectedBomId(boms[0].id);
@@ -662,17 +796,22 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
 
   const items = (bomItems as VaveBomItem[]) ?? [];
 
-  // Unique suppliers for filter dropdown
   const uniqueSuppliers = useMemo(() => {
     const set = new Set<string>();
-    items.forEach((i) => { if (i.supplierName) set.add(i.supplierName); });
+    items.forEach((i) => {
+      if (i.supplierName) set.add(i.supplierName);
+    });
     return [...set].sort();
   }, [items]);
 
   const filtered = useMemo(() => {
     return items.filter((item) => {
-      if (search && !item.partNumber.toLowerCase().includes(search.toLowerCase()) &&
-          !(item.description ?? '').toLowerCase().includes(search.toLowerCase())) return false;
+      if (
+        search &&
+        !item.partNumber.toLowerCase().includes(search.toLowerCase()) &&
+        !(item.description ?? '').toLowerCase().includes(search.toLowerCase())
+      )
+        return false;
       if (filterLevel !== 'all') {
         if (filterLevel === 'L1' && item.level !== 1) return false;
         if (filterLevel === 'L2' && item.level !== 2) return false;
@@ -680,7 +819,8 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
       }
       if (filterSupplier !== 'all' && item.supplierName !== filterSupplier) return false;
       if (filterSpend !== 'all') {
-        const threshold = filterSpend === '>$10K' ? 10_000 : filterSpend === '>$50K' ? 50_000 : 100_000;
+        const threshold =
+          filterSpend === '>$10K' ? 10_000 : filterSpend === '>$50K' ? 50_000 : 100_000;
         if (item.annualSpend <= threshold) return false;
       }
       if (filterProcess !== 'all') {
@@ -692,7 +832,10 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
     });
   }, [items, search, filterLevel, filterSupplier, filterSpend, filterProcess]);
 
-  const currentView = VIEW_OPTIONS.find((o) => o.value === view) ?? { value: 'flat' as BomView, label: 'Flat Table' };
+  const currentView = VIEW_OPTIONS.find((o) => o.value === view) ?? {
+    value: 'flat' as BomView,
+    label: 'Flat Table',
+  };
 
   const activeFilterCount =
     (filterLevel !== 'all' ? 1 : 0) +
@@ -745,7 +888,9 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
   };
 
   const handleEnrichAll = async () => {
-    const enrichable = items.filter((i) => i.drawingUrl && !analysisResults[i.id] && !i.drawingAnalysis);
+    const enrichable = items.filter(
+      (i) => i.drawingUrl && !analysisResults[i.id] && !i.drawingAnalysis,
+    );
     if (!enrichable.length) {
       toast.info('All drawings already analyzed');
       return;
@@ -757,7 +902,10 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
         const res = await fetch('/api/vave/drawing-analysis', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ imageUrl: item.drawingUrl, partNumber: item.partNumber }),
+          body: JSON.stringify({
+            imageUrl: item.drawingUrl,
+            partNumber: item.partNumber,
+          }),
         });
         if (res.ok) {
           const result: DrawingAnalysisResult = await res.json();
@@ -779,7 +927,6 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
 
   return (
     <div className="space-y-4">
-      {/* Toolbar */}
       <div className="flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 min-w-48">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
@@ -791,10 +938,13 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
           />
         </div>
 
-        {/* View selector */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="gap-2 min-w-[160px] justify-between">
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-2 min-w-[160px] justify-between"
+            >
               <span>{currentView.label}</span>
               <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
             </Button>
@@ -812,7 +962,6 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
           </DropdownMenuContent>
         </DropdownMenu>
 
-        {/* Filter toggle */}
         <Button
           variant="outline"
           size="sm"
@@ -828,7 +977,6 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
           )}
         </Button>
 
-        {/* Enrich with AI */}
         <Button
           variant="outline"
           size="sm"
@@ -855,10 +1003,8 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
         </Button>
       </div>
 
-      {/* Filter panel */}
       {filterOpen && (
         <div className="flex items-center gap-3 flex-wrap px-4 py-3 rounded-lg border bg-muted/20">
-          {/* Level badges */}
           <div className="flex items-center gap-1.5">
             <span className="text-xs text-muted-foreground mr-1">Level:</span>
             {(['all', 'L1', 'L2', 'L3+'] as const).map((lvl) => (
@@ -876,7 +1022,6 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
             ))}
           </div>
 
-          {/* Supplier filter */}
           <Select value={filterSupplier} onValueChange={setFilterSupplier}>
             <SelectTrigger className="h-7 w-44 text-xs">
               <SelectValue placeholder="Supplier" />
@@ -884,12 +1029,13 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
             <SelectContent>
               <SelectItem value="all">All suppliers</SelectItem>
               {uniqueSuppliers.map((s) => (
-                <SelectItem key={s} value={s}>{s}</SelectItem>
+                <SelectItem key={s} value={s}>
+                  {s}
+                </SelectItem>
               ))}
             </SelectContent>
           </Select>
 
-          {/* Spend threshold */}
           <Select value={filterSpend} onValueChange={setFilterSpend}>
             <SelectTrigger className="h-7 w-36 text-xs">
               <SelectValue placeholder="Spend" />
@@ -902,7 +1048,6 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
             </SelectContent>
           </Select>
 
-          {/* Process filter — populated from the Processes API */}
           <Select value={filterProcess} onValueChange={setFilterProcess}>
             <SelectTrigger className="h-7 w-48 text-xs">
               <SelectValue placeholder="Process" />
@@ -922,7 +1067,12 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
 
           {activeFilterCount > 0 && (
             <button
-              onClick={() => { setFilterLevel('all'); setFilterSupplier('all'); setFilterSpend('all'); setFilterProcess('all'); }}
+              onClick={() => {
+                setFilterLevel('all');
+                setFilterSupplier('all');
+                setFilterSpend('all');
+                setFilterProcess('all');
+              }}
               className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-2"
             >
               Clear all
@@ -931,16 +1081,19 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
         </div>
       )}
 
-      {/* Content area */}
       {view === 'spend' ? (
         <div>
           {isLoading ? (
             <div className="p-4 space-y-3">
-              {[1, 2, 3].map((i) => <Skeleton key={i} className="h-20 w-full" />)}
+              {[1, 2, 3].map((i) => (
+                <Skeleton key={i} className="h-20 w-full" />
+              ))}
             </div>
           ) : items.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-muted-foreground gap-3">
-              <p className="text-sm">No BOM items yet. Import from a EMITHRAN BOM to get started.</p>
+              <p className="text-sm">
+                No BOM items yet. Import from a EMITHRAN BOM to get started.
+              </p>
               <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
                 <Upload className="h-3.5 w-3.5 mr-1.5" />
                 Import BOM
@@ -955,11 +1108,15 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
           <CardContent className="p-0">
             {isLoading ? (
               <div className="p-4 space-y-3">
-                {[1, 2, 3].map((i) => <Skeleton key={i} className="h-10 w-full" />)}
+                {[1, 2, 3].map((i) => (
+                  <Skeleton key={i} className="h-10 w-full" />
+                ))}
               </div>
             ) : filtered.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-16 text-muted-foreground gap-3">
-                <p className="text-sm">No BOM items yet. Import from a EMITHRAN BOM to get started.</p>
+                <p className="text-sm">
+                  No BOM items yet. Import from a EMITHRAN BOM to get started.
+                </p>
                 <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
                   <Upload className="h-3.5 w-3.5 mr-1.5" />
                   Import BOM
@@ -1012,7 +1169,6 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
         </p>
       )}
 
-      {/* Import dialog */}
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -1023,14 +1179,19 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
               <Label>Select Project</Label>
               <Select
                 value={selectedProjectId}
-                onValueChange={(v) => { setSelectedProjectId(v); setSelectedBomId(''); }}
+                onValueChange={(v) => {
+                  setSelectedProjectId(v);
+                  setSelectedBomId('');
+                }}
               >
                 <SelectTrigger>
                   <SelectValue placeholder="Choose a project…" />
                 </SelectTrigger>
                 <SelectContent>
                   {projects.map((p: any) => (
-                    <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -1044,7 +1205,9 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
                   </SelectTrigger>
                   <SelectContent>
                     {boms.map((b: any) => (
-                      <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
+                      <SelectItem key={b.id} value={b.id}>
+                        {b.name}
+                      </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -1057,7 +1220,9 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
             )}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setImportOpen(false)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setImportOpen(false)}>
+              Cancel
+            </Button>
             <Button
               onClick={handleImport}
               disabled={!selectedBomId || !sourceBomItems.length || bulkImport.isPending}

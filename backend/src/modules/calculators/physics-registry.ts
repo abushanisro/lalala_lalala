@@ -1,37 +1,21 @@
 import {
-  computeTapPhysics, TAP_UNLOAD_SEC,
+  computeTapPhysics,
+  TAP_UNLOAD_SEC,
 } from '../bom-items/costing/shared/core/default-rates.constants';
-
-/**
- * Physics-backed calculator execution — see backend/migrations/056 and
- * calculators.service.ts's execute(). For a calculator whose `physics_key`
- * is set, execute() calls the matching function here instead of evaluating
- * the calculator's own calculator_fields.default_value formula strings. Each
- * function takes the SAME inputValues shape (keyed by field_name) the DB-
- * formula path already receives, and returns results keyed by the SAME
- * field names the calculator's own fields define, so the frontend needs no
- * changes at all — only the actual computation source changes, from a
- * duplicated DB formula to the one real function cost-engine.ts also uses.
- *
- * calculator_fields.default_value formula strings are left in the DB
- * unchanged for these calculators — they still drive the "Why: {formula}"
- * caption text, just not the actual computed value.
- */
 
 const num = (v: any): number => (typeof v === 'number' ? v : parseFloat(v)) || 0;
 
-// A missing rate input (dialog never passed a machine/labor rate) and a
-// genuine $0 rate look identical after num()'s `|| 0` coercion — Machine
-// Cost/Labour Cost silently compute as $0 either way, with nothing in the
-// returned result distinguishing "no rate provided" from "real $0 rate".
-// rateWarnings() flags the missing case so callers can disclose it (see
-// calculators.service.ts's execute(), which lifts `_warnings` into the
-// response's own `warnings` array) instead of a silent $0.
-function missingRateWarnings(inputValues: Record<string, any>, keys: string[], costLabels: Record<string, string>): string[] {
+function missingRateWarnings(
+  inputValues: Record<string, any>,
+  keys: string[],
+  costLabels: Record<string, string>,
+): string[] {
   const warnings: string[] = [];
   for (const key of keys) {
     if (inputValues[key] == null) {
-      warnings.push(`No "${key}" provided — ${costLabels[key]} computed as $0, not a real rate.`);
+      warnings.push(
+        `No "${key}" provided — ${costLabels[key]} computed as $0, not a real rate.`,
+      );
     }
   }
   return warnings;
@@ -50,12 +34,20 @@ function tapping(inputValues: Record<string, any>): Record<string, any> {
   const toolCost = num(inputValues['Tool Cost']);
   const toolLife = num(inputValues['Tool Life']);
   const _warnings = missingRateWarnings(inputValues, ['MHR per Hour', 'LHR per Hour'], {
-    'MHR per Hour': 'Machine Cost', 'LHR per Hour': 'Labour Cost',
+    'MHR per Hour': 'Machine Cost',
+    'LHR per Hour': 'Labour Cost',
   });
 
-  const physics = computeTapPhysics(diameterMm, noOfUses, feedPerRev, length, cuttingSpeed);
+  const physics = computeTapPhysics(
+    diameterMm,
+    noOfUses,
+    feedPerRev,
+    length,
+    cuttingSpeed,
+  );
 
-  const totalTime = physics.toolChangeSec + TAP_UNLOAD_SEC + noOfUses * physics.perHoleSec;
+  const totalTime =
+    physics.toolChangeSec + TAP_UNLOAD_SEC + noOfUses * physics.perHoleSec;
   const toolCostPerPart = toolLife > 0 ? toolCost / toolLife : 0;
   const machineCost = (mhrPerHour * totalTime) / 3600;
   const labourCost = (lhrPerHour * totalTime) / (3600 * (ole / 100));
@@ -83,12 +75,6 @@ function tapping(inputValues: Record<string, any>): Record<string, any> {
   };
 }
 
-// Deslag / deburr: the burr sits on the cut edge, so time = burr edge length
-// x the machine's own time per mm of edge (a Deslag machine's
-// perimeter_allowance_s_per_mm, or Manual Deburr's 1 / tblDeburring speed —
-// see DeburrRequirement in machine-selection/physics.ts). Both inputs are
-// required: a missing one leaves Total Time unresolved (a reported gap),
-// never a default rate.
 function deburring(inputValues: Record<string, any>): Record<string, any> {
   const edgeMm = inputValues['Burr Edge Length'];
   const secPerMm = inputValues['Deburr Time Per mm'];
@@ -96,17 +82,26 @@ function deburring(inputValues: Record<string, any>): Record<string, any> {
   const lhrPerHour = num(inputValues['LHR per Hour']);
   const ole = num(inputValues['OLE']) || 100;
   const _warnings = missingRateWarnings(inputValues, ['MHR per Hour', 'LHR per Hour'], {
-    'MHR per Hour': 'Machine Cost', 'LHR per Hour': 'Labour Cost',
+    'MHR per Hour': 'Machine Cost',
+    'LHR per Hour': 'Labour Cost',
   });
-  if (!(typeof edgeMm === 'number' && edgeMm > 0) || !(typeof secPerMm === 'number' && secPerMm > 0)) {
-    return { _warnings: [..._warnings, 'Burr Edge Length and Deburr Time Per mm are both required'] };
+  if (
+    !(typeof edgeMm === 'number' && edgeMm > 0) ||
+    !(typeof secPerMm === 'number' && secPerMm > 0)
+  ) {
+    return {
+      _warnings: [
+        ..._warnings,
+        'Burr Edge Length and Deburr Time Per mm are both required',
+      ],
+    };
   }
 
   const totalTime = edgeMm * secPerMm;
   const machineCost = (mhrPerHour * totalTime) / 3600;
   const labourCost = (lhrPerHour * totalTime) / (3600 * (ole / 100));
   const processCost = machineCost + labourCost;
-  const setupCost = 0; // matches cost-engine.ts's explicit setupTimeMin: 0 for Deburring
+  const setupCost = 0;
   return {
     'Total Time': totalTime,
     'Machine Cost': machineCost,
@@ -118,7 +113,10 @@ function deburring(inputValues: Record<string, any>): Record<string, any> {
   };
 }
 
-export const PHYSICS_REGISTRY: Record<string, (inputValues: Record<string, any>) => Record<string, any>> = {
+export const PHYSICS_REGISTRY: Record<
+  string,
+  (inputValues: Record<string, any>) => Record<string, any>
+> = {
   tapping,
   deburring,
 };

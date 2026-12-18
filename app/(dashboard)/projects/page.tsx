@@ -10,12 +10,33 @@ import { StatusBadge } from '@/components/common/status-badge';
 import { ProjectPicture } from '@/components/features/projects/project-visuals';
 import { ProjectCard } from '@/components/features/projects/ProjectCard';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { EmptyState } from '@/components/ui/empty-state';
 import {
   Plus,
@@ -32,15 +53,37 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { TableSkeleton } from '@/components/ui/loading-skeleton';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { serverFieldError } from '@/lib/api/field-errors';
 import { useProfile } from '@/lib/api/hooks/useProfile';
-import { useProjects, useCreateProject, useUpdateProject, useDeleteProject } from '@/lib/api/hooks/useProjects';
-import { formatProjectMoney, projectCostCurrency, projectSavings } from '@/lib/costing/project-costs';
+import {
+  useProjects,
+  useCreateProject,
+  useUpdateProject,
+  useDeleteProject,
+} from '@/lib/api/hooks/useProjects';
+import {
+  formatProjectMoney,
+  projectCostCurrency,
+  projectSavings,
+} from '@/lib/costing/project-costs';
 import { cn } from '@/lib/utils';
 
 const PROJECT_STATUSES = [
@@ -62,7 +105,9 @@ export default function Projects() {
   const [projectToEdit, setProjectToEdit] = useState<any>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [status, setStatus] = useState<'draft' | 'active' | 'completed' | 'on_hold' | 'cancelled'>('draft');
+  const [status, setStatus] = useState<
+    'draft' | 'active' | 'completed' | 'on_hold' | 'cancelled'
+  >('draft');
   const [industry, setIndustry] = useState('');
   const [estimatedAnnualVolume, setEstimatedAnnualVolume] = useState('');
   const [targetBomCost, setTargetBomCost] = useState('');
@@ -72,9 +117,7 @@ export default function Projects() {
   const [city, setCity] = useState('');
   const [countryCode, setCountryCode] = useState('');
   const [stateCode, setStateCode] = useState('');
-  
-  // Location options for the searchable comboboxes. All countries / all of a
-  // country's states / all of a state's cities -- sorted, never truncated.
+
   const countryOptions = useMemo<ComboboxOption[]>(
     () =>
       Country.getAllCountries()
@@ -102,13 +145,9 @@ export default function Projects() {
         : [],
     [countryCode, stateCode],
   );
-  // The country-state-city dataset has no states for some countries and no
-  // cities for some states. In those cases we fall back to a free-text input
-  // so the user is never stuck.
   const statesListed = !!countryCode && stateOptions.length > 0;
   const citiesListed = !!stateCode && cityOptions.length > 0;
 
-  // Open dialog if ?new=true in URL
   useEffect(() => {
     if (searchParams?.get('new') === 'true') {
       setCreateOpen(true);
@@ -123,11 +162,8 @@ export default function Projects() {
 
   const projects = projectsData?.projects || [];
 
-  // Handle country selection
-  // (Combobox passes '' when the user clicks the already-selected option,
-  // which clears the field and everything below it.)
   const handleCountryChange = (value: string) => {
-    const selectedCountry = countryOptions.find(c => c.value === value);
+    const selectedCountry = countryOptions.find((c) => c.value === value);
     setCountryCode(selectedCountry ? value : '');
     setCountry(selectedCountry ? selectedCountry.label : '');
     setStateCode('');
@@ -135,25 +171,23 @@ export default function Projects() {
     setCity('');
   };
 
-  // Handle state selection
   const handleStateChange = (value: string) => {
-    const selectedState = stateOptions.find(s => s.value === value);
+    const selectedState = stateOptions.find((s) => s.value === value);
     setStateCode(selectedState ? value : '');
     setState(selectedState ? selectedState.label : '');
     setCity('');
   };
 
-  // Handle city selection
   const handleCityChange = (value: string) => {
-    setCity(cityOptions.some(c => c.value === value) ? value : '');
+    setCity(cityOptions.some((c) => c.value === value) ? value : '');
   };
 
-  // Country / State / City fields, shared by the Create and Edit dialogs.
-  // idPrefix keeps the element ids unique ('' for create, 'edit-' for edit).
   const renderLocationFields = (idPrefix: string) => (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
       <div>
-        <Label htmlFor={`${idPrefix}country`} className="text-sm font-medium">Country</Label>
+        <Label htmlFor={`${idPrefix}country`} className="text-sm font-medium">
+          Country
+        </Label>
         <Combobox
           id={`${idPrefix}country`}
           modal
@@ -168,7 +202,9 @@ export default function Projects() {
       </div>
 
       <div>
-        <Label htmlFor={`${idPrefix}state`} className="text-sm font-medium">State/Province</Label>
+        <Label htmlFor={`${idPrefix}state`} className="text-sm font-medium">
+          State/Province
+        </Label>
         {countryCode && !statesListed ? (
           <Input
             id={`${idPrefix}state`}
@@ -194,7 +230,9 @@ export default function Projects() {
       </div>
 
       <div>
-        <Label htmlFor={`${idPrefix}city`} className="text-sm font-medium">City</Label>
+        <Label htmlFor={`${idPrefix}city`} className="text-sm font-medium">
+          City
+        </Label>
         {(stateCode && !citiesListed) || (countryCode && !statesListed) ? (
           <Input
             id={`${idPrefix}city`}
@@ -221,7 +259,6 @@ export default function Projects() {
     </div>
   );
 
-  // The server's rule for the name, if it refused the last save (QA BUG-07). Typing a new name clears it.
   const createNameError = serverFieldError(createMutation.error, 'name');
   const editNameError = serverFieldError(updateMutation.error, 'name');
 
@@ -233,7 +270,9 @@ export default function Projects() {
         targetBomCostCurrency,
         ...(description ? { description } : {}),
         ...(industry ? { industry } : {}),
-        ...(estimatedAnnualVolume ? { estimatedAnnualVolume: parseInt(estimatedAnnualVolume) } : {}),
+        ...(estimatedAnnualVolume
+          ? { estimatedAnnualVolume: parseInt(estimatedAnnualVolume) }
+          : {}),
         ...(targetBomCost ? { targetBomCost: parseFloat(targetBomCost) } : {}),
         ...(country ? { country } : {}),
         ...(state ? { state } : {}),
@@ -255,7 +294,7 @@ export default function Projects() {
           setStateCode('');
           router.push(`/projects/${data.id}`);
         },
-      }
+      },
     );
   };
 
@@ -276,31 +315,36 @@ export default function Projects() {
     setDescription(project.description || '');
     setStatus(project.status);
     setIndustry(project.industry || '');
-    setEstimatedAnnualVolume(project.estimatedAnnualVolume ? project.estimatedAnnualVolume.toString() : '');
+    setEstimatedAnnualVolume(
+      project.estimatedAnnualVolume ? project.estimatedAnnualVolume.toString() : '',
+    );
     setTargetBomCost(project.targetBomCost ? project.targetBomCost.toString() : '');
     setTargetBomCostCurrency(project.targetBomCostCurrency || '');
     setCountry(project.country || '');
     setState(project.state || '');
     setCity(project.city || '');
-    
-    // Set codes for dropdowns if data exists
+
     if (project.country) {
-      const selectedCountry = Country.getAllCountries().find(c => c.name === project.country);
+      const selectedCountry = Country.getAllCountries().find(
+        (c) => c.name === project.country,
+      );
       if (selectedCountry) {
         setCountryCode(selectedCountry.isoCode);
       }
     }
     if (project.state && project.country) {
-      const selectedCountry = Country.getAllCountries().find(c => c.name === project.country);
+      const selectedCountry = Country.getAllCountries().find(
+        (c) => c.name === project.country,
+      );
       if (selectedCountry) {
         const states = State.getStatesOfCountry(selectedCountry.isoCode);
-        const selectedState = states.find(s => s.name === project.state);
+        const selectedState = states.find((s) => s.name === project.state);
         if (selectedState) {
           setStateCode(selectedState.isoCode);
         }
       }
     }
-    
+
     setEditOpen(true);
   };
 
@@ -315,7 +359,9 @@ export default function Projects() {
           status,
           ...(description ? { description } : {}),
           ...(industry ? { industry } : {}),
-          ...(estimatedAnnualVolume ? { estimatedAnnualVolume: parseInt(estimatedAnnualVolume) } : {}),
+          ...(estimatedAnnualVolume
+            ? { estimatedAnnualVolume: parseInt(estimatedAnnualVolume) }
+            : {}),
           ...(targetBomCost ? { targetBomCost: parseFloat(targetBomCost) } : {}),
           ...(targetBomCostCurrency ? { targetBomCostCurrency } : {}),
           ...(country ? { country } : {}),
@@ -340,7 +386,7 @@ export default function Projects() {
           setCountryCode('');
           setStateCode('');
         },
-      }
+      },
     );
   };
 
@@ -351,8 +397,6 @@ export default function Projects() {
     completed: projects.filter((p) => p.status === 'completed').length,
   };
 
-
-  // Figures for the four summary cards, all read from the loaded project list.
   const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
   const now = Date.now();
   const withinWeek = (iso?: string) => !!iso && now - new Date(iso).getTime() <= WEEK_MS;
@@ -374,20 +418,34 @@ export default function Projects() {
     lastActive,
     draftsModifiedThisWeek: draftProjects.filter((p) => withinWeek(p.updatedAt)).length,
     draftsBomPending: draftProjects.filter((p) => (p.bomItemCount ?? 0) === 0).length,
-    draftsTargetMissing: draftProjects.filter((p) => !((p.targetBomCost ?? 0) > 0)).length,
+    draftsTargetMissing: draftProjects.filter((p) => !((p.targetBomCost ?? 0) > 0))
+      .length,
     onHold: byStatus('on_hold').length,
     cancelled: byStatus('cancelled').length,
   };
 
-  // Project status badge: label + icon, coloured by status. The shared StatusBadge has no entries for
-  // project statuses, so they get their own clear styling here; anything else falls back to it.
   const renderStatusBadge = (status: string) => {
     const styles: Record<string, { icon: React.ReactNode; className: string }> = {
-      draft: { icon: <Clock className="h-3 w-3" />, className: 'border-border bg-muted text-muted-foreground' },
-      active: { icon: <CheckCircle2 className="h-3 w-3" />, className: 'border-success/30 bg-success/10 text-success' },
-      completed: { icon: <CheckCircle2 className="h-3 w-3" />, className: 'border-primary/30 bg-primary/10 text-primary' },
-      on_hold: { icon: <Pause className="h-3 w-3" />, className: 'border-warning/30 bg-warning/10 text-warning' },
-      cancelled: { icon: <XCircle className="h-3 w-3" />, className: 'border-destructive/30 bg-destructive/10 text-destructive' },
+      draft: {
+        icon: <Clock className="h-3 w-3" />,
+        className: 'border-border bg-muted text-muted-foreground',
+      },
+      active: {
+        icon: <CheckCircle2 className="h-3 w-3" />,
+        className: 'border-success/30 bg-success/10 text-success',
+      },
+      completed: {
+        icon: <CheckCircle2 className="h-3 w-3" />,
+        className: 'border-primary/30 bg-primary/10 text-primary',
+      },
+      on_hold: {
+        icon: <Pause className="h-3 w-3" />,
+        className: 'border-warning/30 bg-warning/10 text-warning',
+      },
+      cancelled: {
+        icon: <XCircle className="h-3 w-3" />,
+        className: 'border-destructive/30 bg-destructive/10 text-destructive',
+      },
     };
     const style = styles[status];
     if (!style) return <StatusBadge status={status} />;
@@ -411,45 +469,62 @@ export default function Projects() {
         title="Projects"
         description="Manage manufacturing and costing projects"
       >
-        <Button onClick={() => setCreateOpen(true)} className="gap-2 bg-foreground text-background hover:bg-foreground/90">
+        <Button
+          onClick={() => setCreateOpen(true)}
+          className="gap-2 bg-foreground text-background hover:bg-foreground/90"
+        >
           <Plus className="h-4 w-4" />
           New Project
         </Button>
       </PageHeader>
 
-      {/* Summary cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {/* Total */}
         <Card className="rounded-xl shadow-sm">
           <CardContent className="flex h-full flex-col p-5">
             <div className="flex items-start justify-between gap-2">
               <p className="text-base font-semibold text-foreground">Total Projects</p>
-              <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">All time</span>
+              <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+                All time
+              </span>
             </div>
             <div className="mt-2 flex items-end justify-between gap-2">
-              <p className="text-4xl font-bold tabular-nums tracking-tight text-foreground">{stats.total}</p>
+              <p className="text-4xl font-bold tabular-nums tracking-tight text-foreground">
+                {stats.total}
+              </p>
               <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
                 +{cardStats.newThisWeek} this wk
               </span>
             </div>
             <div className="mt-3 flex items-center justify-between gap-3 text-sm text-muted-foreground">
-              <span>With BOMs: <span className="font-medium tabular-nums text-foreground">{cardStats.withBoms}</span></span>
+              <span>
+                With BOMs:{' '}
+                <span className="font-medium tabular-nums text-foreground">
+                  {cardStats.withBoms}
+                </span>
+              </span>
               <div className="h-1.5 w-24 shrink-0 rounded-full bg-secondary">
-                <div className="h-1.5 rounded-full bg-foreground/70" style={{ width: `${pct(cardStats.withBoms)}%` }} />
+                <div
+                  className="h-1.5 rounded-full bg-foreground/70"
+                  style={{ width: `${pct(cardStats.withBoms)}%` }}
+                />
               </div>
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
-              BOM items: <span className="font-medium tabular-nums text-foreground">{cardStats.totalItems}</span>
+              BOM items:{' '}
+              <span className="font-medium tabular-nums text-foreground">
+                {cardStats.totalItems}
+              </span>
             </p>
           </CardContent>
         </Card>
 
-        {/* Active */}
         <Card className="rounded-xl shadow-sm">
           <CardContent className="flex h-full flex-col p-5">
             <p className="text-base font-semibold text-foreground">Active Projects</p>
             <div className="mt-2 flex items-end justify-between gap-2">
-              <p className="text-4xl font-bold tabular-nums tracking-tight text-success">{stats.active}</p>
+              <p className="text-4xl font-bold tabular-nums tracking-tight text-success">
+                {stats.active}
+              </p>
               <span className="truncate rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
                 {cardStats.lastActive
                   ? `Last active ${formatDistanceToNow(new Date(cardStats.lastActive), { addSuffix: true })}`
@@ -457,64 +532,106 @@ export default function Projects() {
               </span>
             </div>
             <div className="mt-3 flex items-center justify-between gap-3 text-sm text-muted-foreground">
-              <span><span className="font-medium tabular-nums text-foreground">{stats.active}</span> of {stats.total} in progress</span>
+              <span>
+                <span className="font-medium tabular-nums text-foreground">
+                  {stats.active}
+                </span>{' '}
+                of {stats.total} in progress
+              </span>
               <div className="h-1.5 w-24 shrink-0 rounded-full bg-secondary">
-                <div className="h-1.5 rounded-full bg-success" style={{ width: `${pct(stats.active)}%` }} />
+                <div
+                  className="h-1.5 rounded-full bg-success"
+                  style={{ width: `${pct(stats.active)}%` }}
+                />
               </div>
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
-              With BOMs: <span className="font-medium tabular-nums text-foreground">{cardStats.activeWithBoms}</span>
-              {' • '}With target: <span className="font-medium tabular-nums text-foreground">{cardStats.activeWithTarget}</span>
+              With BOMs:{' '}
+              <span className="font-medium tabular-nums text-foreground">
+                {cardStats.activeWithBoms}
+              </span>
+              {' • '}With target:{' '}
+              <span className="font-medium tabular-nums text-foreground">
+                {cardStats.activeWithTarget}
+              </span>
             </p>
           </CardContent>
         </Card>
 
-        {/* Draft */}
         <Card className="rounded-xl shadow-sm">
           <CardContent className="flex h-full flex-col p-5">
             <p className="text-base font-semibold text-foreground">Draft Projects</p>
             <div className="mt-2 flex items-end justify-between gap-2">
-              <p className="text-4xl font-bold tabular-nums tracking-tight text-foreground">{stats.draft}</p>
+              <p className="text-4xl font-bold tabular-nums tracking-tight text-foreground">
+                {stats.draft}
+              </p>
               <span className="text-xs text-muted-foreground">
-                <span className="font-medium tabular-nums text-foreground">{cardStats.draftsModifiedThisWeek}</span> modified within 7 days
+                <span className="font-medium tabular-nums text-foreground">
+                  {cardStats.draftsModifiedThisWeek}
+                </span>{' '}
+                modified within 7 days
               </span>
             </div>
             <div className="mt-3 flex items-start justify-between gap-3 text-sm">
               <p className="text-muted-foreground">Needs setup</p>
               <ul className="w-36 shrink-0 divide-y text-xs">
                 <li className="flex items-center justify-between py-1">
-                  <span className="flex items-center gap-1.5 text-muted-foreground"><span className="h-1.5 w-1.5 rounded-full bg-warning" />BOM pending</span>
-                  <span className="font-medium tabular-nums text-foreground">{cardStats.draftsBomPending}</span>
+                  <span className="flex items-center gap-1.5 text-muted-foreground">
+                    <span className="h-1.5 w-1.5 rounded-full bg-warning" />
+                    BOM pending
+                  </span>
+                  <span className="font-medium tabular-nums text-foreground">
+                    {cardStats.draftsBomPending}
+                  </span>
                 </li>
                 <li className="flex items-center justify-between py-1">
-                  <span className="flex items-center gap-1.5 text-muted-foreground"><span className="h-1.5 w-1.5 rounded-full bg-destructive" />Target missing</span>
-                  <span className="font-medium tabular-nums text-foreground">{cardStats.draftsTargetMissing}</span>
+                  <span className="flex items-center gap-1.5 text-muted-foreground">
+                    <span className="h-1.5 w-1.5 rounded-full bg-destructive" />
+                    Target missing
+                  </span>
+                  <span className="font-medium tabular-nums text-foreground">
+                    {cardStats.draftsTargetMissing}
+                  </span>
                 </li>
               </ul>
             </div>
           </CardContent>
         </Card>
 
-        {/* Completed */}
         <Card className="rounded-xl shadow-sm">
           <CardContent className="flex h-full flex-col p-5">
             <p className="text-base font-semibold text-foreground">Completed Projects</p>
-            <p className="mt-2 text-4xl font-bold tabular-nums tracking-tight text-primary">{stats.completed}</p>
+            <p className="mt-2 text-4xl font-bold tabular-nums tracking-tight text-primary">
+              {stats.completed}
+            </p>
             <div className="mt-3 flex items-center justify-between gap-3 text-sm text-muted-foreground">
-              <span><span className="font-medium tabular-nums text-foreground">{stats.completed}</span> of {stats.total} finalized</span>
+              <span>
+                <span className="font-medium tabular-nums text-foreground">
+                  {stats.completed}
+                </span>{' '}
+                of {stats.total} finalized
+              </span>
               <div className="h-1.5 w-24 shrink-0 rounded-full bg-secondary">
-                <div className="h-1.5 rounded-full bg-primary" style={{ width: `${pct(stats.completed)}%` }} />
+                <div
+                  className="h-1.5 rounded-full bg-primary"
+                  style={{ width: `${pct(stats.completed)}%` }}
+                />
               </div>
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
-              On hold: <span className="font-medium tabular-nums text-foreground">{cardStats.onHold}</span>
-              {' • '}Cancelled: <span className="font-medium tabular-nums text-foreground">{cardStats.cancelled}</span>
+              On hold:{' '}
+              <span className="font-medium tabular-nums text-foreground">
+                {cardStats.onHold}
+              </span>
+              {' • '}Cancelled:{' '}
+              <span className="font-medium tabular-nums text-foreground">
+                {cardStats.cancelled}
+              </span>
             </p>
           </CardContent>
         </Card>
       </div>
 
-      {/* Projects: the table, as it was, or cards with a picture each */}
       <Card className="overflow-hidden rounded-xl shadow-sm">
         <Tabs defaultValue="table">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 border-b px-6 py-4">
@@ -526,19 +643,19 @@ export default function Projects() {
           </CardHeader>
           <CardContent className="p-0">
             {!isLoading && projects.length === 0 ? (
-            <div className="p-6">
-              <EmptyState
-                icon={FolderKanban}
-                title="No Projects Yet"
-                description="Create your first manufacturing project to start managing BOMs and costs"
-                className="rounded-lg border border-dashed bg-card"
-              >
-                <Button onClick={() => setCreateOpen(true)} size="lg" className="gap-2">
-                  <Plus className="h-5 w-5" />
-                  Create First Project
-                </Button>
-              </EmptyState>
-            </div>
+              <div className="p-6">
+                <EmptyState
+                  icon={FolderKanban}
+                  title="No Projects Yet"
+                  description="Create your first manufacturing project to start managing BOMs and costs"
+                  className="rounded-lg border border-dashed bg-card"
+                >
+                  <Button onClick={() => setCreateOpen(true)} size="lg" className="gap-2">
+                    <Plus className="h-5 w-5" />
+                    Create First Project
+                  </Button>
+                </EmptyState>
+              </div>
             ) : (
               <>
                 <TabsContent value="table" className="mt-0">
@@ -547,180 +664,227 @@ export default function Projects() {
                       <TableSkeleton rows={5} columns={5} label="Loading projects..." />
                     </div>
                   ) : (
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-muted/40 hover:bg-muted/40">
-                  <TableHead className="min-w-64 pl-6">Project</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead data-numeric>BOMs</TableHead>
-                  <TableHead data-numeric>Items</TableHead>
-                  <TableHead data-numeric>Annual Volume</TableHead>
-                  <TableHead data-numeric>Target BOM Cost</TableHead>
-                  <TableHead data-numeric>Actual Cost</TableHead>
-                  <TableHead data-numeric>Savings</TableHead>
-                  <TableHead>Created</TableHead>
-                  <TableHead className="w-16 pr-6 text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {projects.map((project) => {
-                  const location = [project.city, project.state, project.country].filter(Boolean).join(', ');
-                  const industryLabel = project.industry ? project.industry.replace('-', ' ') : '';
-                  const meta = [industryLabel, location].filter(Boolean).join(' · ');
-                  const saved = projectSavings(project);
-                  const target = project.targetBomCost ?? 0;
-                  return (
-                    <TableRow
-                      key={project.id}
-                      className="cursor-pointer"
-                      onClick={() => router.push(`/projects/${project.id}`)}
-                    >
-                      <TableCell className="max-w-96 py-3 pl-6">
-                        <div className="flex items-center gap-3">
-                          <Link
-                            href={`/projects/${project.id}`}
-                            aria-label={`Open ${project.name}`}
-                            tabIndex={-1}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                            }}
-                            className="flex h-12 w-16 shrink-0 items-center justify-center overflow-hidden rounded bg-gradient-to-br from-muted/70 to-muted/20"
-                          >
-                            <ProjectPicture thumbnailUrl={project.thumbnailUrl} compact />
-                          </Link>
-                          <div className="min-w-0">
-                        <Link
-                          href={`/projects/${project.id}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                          }}
-                          className="block truncate font-semibold text-foreground hover:text-primary hover:underline"
-                        >
-                          {project.name}
-                        </Link>
-                        {project.description && (
-                          <p className="line-clamp-1 text-sm text-muted-foreground">{project.description}</p>
-                        )}
-                        <p className="truncate text-xs capitalize text-muted-foreground" title={location}>
-                          {meta || '-'}
-                        </p>
-                      </div>
-                        </div>
-                      </TableCell>
-                      <TableCell>{renderStatusBadge(project.status)}</TableCell>
-                      <TableCell data-numeric>{project.bomCount ?? 0}</TableCell>
-                      <TableCell data-numeric>{project.bomItemCount ?? 0}</TableCell>
-                      <TableCell data-numeric>
-                        {project.estimatedAnnualVolume
-                          ? Number(project.estimatedAnnualVolume).toLocaleString()
-                          : '-'}
-                      </TableCell>
-                      <TableCell data-numeric>
-                        {project.targetBomCost && project.targetBomCostCurrency ? (
-                          <span className="font-medium">
-                            {`${project.targetBomCostCurrency} ${Number(project.targetBomCost).toLocaleString()}`}
-                          </span>
-                        ) : (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-7"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleEditOpen(project);
-                            }}
-                          >
-                            Set up
-                          </Button>
-                        )}
-                      </TableCell>
-                      <TableCell data-numeric>
-                        {formatProjectMoney(project.actualCost, projectCostCurrency(project))}
-                      </TableCell>
-                      <TableCell data-numeric className="text-success">
-                        {target > 0 && saved != null ? `${(saved / target * 100).toFixed(1)}%` : '—'}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-muted-foreground">
-                        {format(new Date(project.createdAt), 'MMM d, yyyy')}
-                      </TableCell>
-                      <TableCell
-                        className="pr-6 text-right"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                        }}
-                      >
-                        <DropdownMenu modal={false}>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="outline" size="icon" className="h-8 w-8 text-muted-foreground">
-                              <Settings className="h-4 w-4" />
-                              <span className="sr-only">Open menu for {project.name}</span>
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-40">
-                            <DropdownMenuItem
-                              onSelect={() => {
-                                router.push(`/projects/${project.id}`);
-                              }}
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="bg-muted/40 hover:bg-muted/40">
+                          <TableHead className="min-w-64 pl-6">Project</TableHead>
+                          <TableHead>Status</TableHead>
+                          <TableHead data-numeric>BOMs</TableHead>
+                          <TableHead data-numeric>Items</TableHead>
+                          <TableHead data-numeric>Annual Volume</TableHead>
+                          <TableHead data-numeric>Target BOM Cost</TableHead>
+                          <TableHead data-numeric>Actual Cost</TableHead>
+                          <TableHead data-numeric>Savings</TableHead>
+                          <TableHead>Created</TableHead>
+                          <TableHead className="w-16 pr-6 text-right">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {projects.map((project) => {
+                          const location = [project.city, project.state, project.country]
+                            .filter(Boolean)
+                            .join(', ');
+                          const industryLabel = project.industry
+                            ? project.industry.replace('-', ' ')
+                            : '';
+                          const meta = [industryLabel, location]
+                            .filter(Boolean)
+                            .join(' · ');
+                          const saved = projectSavings(project);
+                          const target = project.targetBomCost ?? 0;
+                          return (
+                            <TableRow
+                              key={project.id}
+                              className="cursor-pointer"
+                              onClick={() => router.push(`/projects/${project.id}`)}
                             >
-                              <ArrowRight className="mr-2 h-4 w-4 text-muted-foreground" />
-                              Open Project
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onSelect={() => {
-                                handleEditOpen(project);
-                              }}
-                            >
-                              <Pencil className="mr-2 h-4 w-4 text-muted-foreground" />
-                              Edit
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              className="text-destructive focus:bg-destructive/10 focus:text-destructive"
-                              onSelect={() => {
-                                setProjectToDelete(project);
-                                setDeleteOpen(true);
-                              }}
-                            >
-                              <Trash2 className="mr-2 h-4 w-4" />
-                              Delete
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
+                              <TableCell className="max-w-96 py-3 pl-6">
+                                <div className="flex items-center gap-3">
+                                  <Link
+                                    href={`/projects/${project.id}`}
+                                    aria-label={`Open ${project.name}`}
+                                    tabIndex={-1}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                    }}
+                                    className="flex h-12 w-16 shrink-0 items-center justify-center overflow-hidden rounded bg-gradient-to-br from-muted/70 to-muted/20"
+                                  >
+                                    <ProjectPicture
+                                      thumbnailUrl={project.thumbnailUrl}
+                                      compact
+                                    />
+                                  </Link>
+                                  <div className="min-w-0">
+                                    <Link
+                                      href={`/projects/${project.id}`}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                      }}
+                                      className="block truncate font-semibold text-foreground hover:text-primary hover:underline"
+                                    >
+                                      {project.name}
+                                    </Link>
+                                    {project.description && (
+                                      <p className="line-clamp-1 text-sm text-muted-foreground">
+                                        {project.description}
+                                      </p>
+                                    )}
+                                    <p
+                                      className="truncate text-xs capitalize text-muted-foreground"
+                                      title={location}
+                                    >
+                                      {meta || '-'}
+                                    </p>
+                                  </div>
+                                </div>
+                              </TableCell>
+                              <TableCell>{renderStatusBadge(project.status)}</TableCell>
+                              <TableCell data-numeric>{project.bomCount ?? 0}</TableCell>
+                              <TableCell data-numeric>
+                                {project.bomItemCount ?? 0}
+                              </TableCell>
+                              <TableCell data-numeric>
+                                {project.estimatedAnnualVolume
+                                  ? Number(project.estimatedAnnualVolume).toLocaleString()
+                                  : '-'}
+                              </TableCell>
+                              <TableCell data-numeric>
+                                {project.targetBomCost &&
+                                project.targetBomCostCurrency ? (
+                                  <span className="font-medium">
+                                    {`${project.targetBomCostCurrency} ${Number(project.targetBomCost).toLocaleString()}`}
+                                  </span>
+                                ) : (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleEditOpen(project);
+                                    }}
+                                  >
+                                    Set up
+                                  </Button>
+                                )}
+                              </TableCell>
+                              <TableCell data-numeric>
+                                {formatProjectMoney(
+                                  project.actualCost,
+                                  projectCostCurrency(project),
+                                )}
+                              </TableCell>
+                              <TableCell data-numeric className="text-success">
+                                {target > 0 && saved != null
+                                  ? `${((saved / target) * 100).toFixed(1)}%`
+                                  : '—'}
+                              </TableCell>
+                              <TableCell className="whitespace-nowrap text-muted-foreground">
+                                {format(new Date(project.createdAt), 'MMM d, yyyy')}
+                              </TableCell>
+                              <TableCell
+                                className="pr-6 text-right"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                }}
+                              >
+                                <DropdownMenu modal={false}>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button
+                                      variant="outline"
+                                      size="icon"
+                                      className="h-8 w-8 text-muted-foreground"
+                                    >
+                                      <Settings className="h-4 w-4" />
+                                      <span className="sr-only">
+                                        Open menu for {project.name}
+                                      </span>
+                                    </Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="end" className="w-40">
+                                    <DropdownMenuItem
+                                      onSelect={() => {
+                                        router.push(`/projects/${project.id}`);
+                                      }}
+                                    >
+                                      <ArrowRight className="mr-2 h-4 w-4 text-muted-foreground" />
+                                      Open Project
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      onSelect={() => {
+                                        handleEditOpen(project);
+                                      }}
+                                    >
+                                      <Pencil className="mr-2 h-4 w-4 text-muted-foreground" />
+                                      Edit
+                                    </DropdownMenuItem>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem
+                                      className="text-destructive focus:bg-destructive/10 focus:text-destructive"
+                                      onSelect={() => {
+                                        setProjectToDelete(project);
+                                        setDeleteOpen(true);
+                                      }}
+                                    >
+                                      <Trash2 className="mr-2 h-4 w-4" />
+                                      Delete
+                                    </DropdownMenuItem>
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
+                      </TableBody>
+                    </Table>
                   )}
                 </TabsContent>
                 <TabsContent value="cards" className="mt-0">
                   {isLoading ? (
-            <div className="grid gap-x-6 gap-y-8 p-6 sm:grid-cols-2 xl:grid-cols-3" role="status" aria-busy="true" aria-label="Loading projects...">
-              {Array.from({ length: 6 }, (_, i) => (
-                <div key={i} className="space-y-3">
-                  <Skeleton className="aspect-[16/10] w-full rounded-2xl" />
-                  <div className="flex items-center gap-3">
-                    <Skeleton className="h-9 w-9 rounded-full" />
-                    <div className="flex-1 space-y-2"><Skeleton className="h-4 w-2/3" /><Skeleton className="h-3 w-1/3" /></div>
-                  </div>
-                </div>
-              ))}
-            </div>
+                    <div
+                      className="grid gap-x-6 gap-y-8 p-6 sm:grid-cols-2 xl:grid-cols-3"
+                      role="status"
+                      aria-busy="true"
+                      aria-label="Loading projects..."
+                    >
+                      {Array.from({ length: 6 }, (_, i) => (
+                        <div key={i} className="space-y-3">
+                          <Skeleton className="aspect-[16/10] w-full rounded-2xl" />
+                          <div className="flex items-center gap-3">
+                            <Skeleton className="h-9 w-9 rounded-full" />
+                            <div className="flex-1 space-y-2">
+                              <Skeleton className="h-4 w-2/3" />
+                              <Skeleton className="h-3 w-1/3" />
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   ) : (
-            <div className="grid gap-x-6 gap-y-8 p-6 sm:grid-cols-2 xl:grid-cols-3">
-              {projects.map((project) => (
-                  <ProjectCard
-                    key={project.id}
-                    project={project}
-                    ownerAvatarUrl={project.ownerId && project.ownerId === profile?.userId ? (profile.avatarUrl ?? undefined) : undefined}
-                    statusBadge={renderStatusBadge(project.status)}
-                    onOpen={() => { router.push(`/projects/${project.id}`); }}
-                    onEdit={() => { handleEditOpen(project); }}
-                    onDelete={() => { setProjectToDelete(project); setDeleteOpen(true); }}
-                  />
-              ))}
-            </div>
+                    <div className="grid gap-x-6 gap-y-8 p-6 sm:grid-cols-2 xl:grid-cols-3">
+                      {projects.map((project) => (
+                        <ProjectCard
+                          key={project.id}
+                          project={project}
+                          ownerAvatarUrl={
+                            project.ownerId && project.ownerId === profile?.userId
+                              ? (profile.avatarUrl ?? undefined)
+                              : undefined
+                          }
+                          statusBadge={renderStatusBadge(project.status)}
+                          onOpen={() => {
+                            router.push(`/projects/${project.id}`);
+                          }}
+                          onEdit={() => {
+                            handleEditOpen(project);
+                          }}
+                          onDelete={() => {
+                            setProjectToDelete(project);
+                            setDeleteOpen(true);
+                          }}
+                        />
+                      ))}
+                    </div>
                   )}
                 </TabsContent>
               </>
@@ -729,28 +893,34 @@ export default function Projects() {
         </Tabs>
       </Card>
 
-      {/* Create Project Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-[800px] max-h-[85vh] p-0 pointer-events-auto">
           <DialogHeader className="px-6 pt-6 pb-4 border-b border-border">
-            <DialogTitle className="text-2xl font-bold tracking-tight">Create New Project</DialogTitle>
+            <DialogTitle className="text-2xl font-bold tracking-tight">
+              Create New Project
+            </DialogTitle>
             <DialogDescription className="text-[15px] text-muted-foreground">
               Set up a new manufacturing cost analysis project with all essential details
             </DialogDescription>
           </DialogHeader>
-          
+
           <div className="flex-1 overflow-y-auto max-h-[60vh]">
             <div className="divide-y divide-border">
-              {/* Project Basic Information */}
               <div className="space-y-5 px-6 py-6">
                 <div>
-                  <h3 className="text-lg font-semibold text-foreground">Project Information</h3>
-                  <p className="text-sm text-muted-foreground">Basic details about your project</p>
+                  <h3 className="text-lg font-semibold text-foreground">
+                    Project Information
+                  </h3>
+                  <p className="text-sm text-muted-foreground">
+                    Basic details about your project
+                  </p>
                 </div>
-                
+
                 <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
                   <div className="md:col-span-2">
-                    <Label htmlFor="name" className="text-sm font-medium">Project Name <span className="text-destructive">*</span></Label>
+                    <Label htmlFor="name" className="text-sm font-medium">
+                      Project Name <span className="text-destructive">*</span>
+                    </Label>
                     <Input
                       id="name"
                       value={name}
@@ -761,7 +931,11 @@ export default function Projects() {
                         }
                       }}
                       placeholder="e.g., Engine Block Manufacturing"
-                      className={cn('mt-2 h-11', createNameError && 'border-destructive focus-visible:ring-destructive')}
+                      className={cn(
+                        'mt-2 h-11',
+                        createNameError &&
+                          'border-destructive focus-visible:ring-destructive',
+                      )}
                       aria-invalid={createNameError ? true : undefined}
                       aria-describedby={createNameError ? 'name-error' : undefined}
                     />
@@ -771,9 +945,11 @@ export default function Projects() {
                       </p>
                     )}
                   </div>
-                  
+
                   <div className="md:col-span-2">
-                    <Label htmlFor="description" className="text-sm font-medium">Description</Label>
+                    <Label htmlFor="description" className="text-sm font-medium">
+                      Description
+                    </Label>
                     <Textarea
                       id="description"
                       value={description}
@@ -783,10 +959,15 @@ export default function Projects() {
                       className="mt-2"
                     />
                   </div>
-                  
+
                   <div>
-                    <Label htmlFor="status" className="text-sm font-medium">Status</Label>
-                    <Select value={status} onValueChange={(value: any) => setStatus(value)}>
+                    <Label htmlFor="status" className="text-sm font-medium">
+                      Status
+                    </Label>
+                    <Select
+                      value={status}
+                      onValueChange={(value: any) => setStatus(value)}
+                    >
                       <SelectTrigger id="status" className="mt-2 h-11">
                         <SelectValue />
                       </SelectTrigger>
@@ -799,9 +980,11 @@ export default function Projects() {
                       </SelectContent>
                     </Select>
                   </div>
-                  
+
                   <div>
-                    <Label htmlFor="industry" className="text-sm font-medium">Industry</Label>
+                    <Label htmlFor="industry" className="text-sm font-medium">
+                      Industry
+                    </Label>
                     <Select value={industry} onValueChange={setIndustry}>
                       <SelectTrigger id="industry" className="mt-2 h-11">
                         <SelectValue placeholder="Select industry" />
@@ -820,16 +1003,24 @@ export default function Projects() {
                   </div>
                 </div>
               </div>
-              {/* Project Metrics */}
               <div className="space-y-5 px-6 py-6">
                 <div>
-                  <h3 className="text-lg font-semibold text-foreground">Project Metrics</h3>
-                  <p className="text-sm text-muted-foreground">Production volume and cost targets</p>
+                  <h3 className="text-lg font-semibold text-foreground">
+                    Project Metrics
+                  </h3>
+                  <p className="text-sm text-muted-foreground">
+                    Production volume and cost targets
+                  </p>
                 </div>
-                
+
                 <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
                   <div>
-                    <Label htmlFor="estimatedAnnualVolume" className="text-sm font-medium">Estimated Annual Volume</Label>
+                    <Label
+                      htmlFor="estimatedAnnualVolume"
+                      className="text-sm font-medium"
+                    >
+                      Estimated Annual Volume
+                    </Label>
                     <Input
                       id="estimatedAnnualVolume"
                       type="number"
@@ -842,9 +1033,11 @@ export default function Projects() {
                     />
                     <p className="mt-2 text-sm text-muted-foreground">Units per year</p>
                   </div>
-                  
+
                   <div>
-                    <Label htmlFor="targetBomCost" className="text-sm font-medium">Target BOM Cost</Label>
+                    <Label htmlFor="targetBomCost" className="text-sm font-medium">
+                      Target BOM Cost
+                    </Label>
                     <div className="mt-2 flex overflow-hidden rounded-md border border-input bg-background focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background">
                       <Input
                         id="targetBomCost"
@@ -857,7 +1050,10 @@ export default function Projects() {
                         placeholder="0.00"
                         className="h-11 flex-1 rounded-none border-0 font-mono shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
                       />
-                      <Select value={targetBomCostCurrency} onValueChange={setTargetBomCostCurrency}>
+                      <Select
+                        value={targetBomCostCurrency}
+                        onValueChange={setTargetBomCostCurrency}
+                      >
                         <SelectTrigger className="h-11 w-24 rounded-none border-0 border-l border-input bg-muted/50 font-mono shadow-none focus:ring-0 focus:ring-offset-0">
                           <SelectValue placeholder="USD" />
                         </SelectTrigger>
@@ -869,23 +1065,26 @@ export default function Projects() {
                         </SelectContent>
                       </Select>
                     </div>
-                    <p className="mt-2 text-sm text-muted-foreground">Per unit cost target</p>
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      Per unit cost target
+                    </p>
                   </div>
                 </div>
               </div>
 
-              {/* Location Information */}
               <div className="space-y-5 px-6 py-6">
                 <div>
                   <h3 className="text-lg font-semibold text-foreground">Location</h3>
-                  <p className="text-sm text-muted-foreground">Manufacturing location details</p>
+                  <p className="text-sm text-muted-foreground">
+                    Manufacturing location details
+                  </p>
                 </div>
-                
+
                 {renderLocationFields('')}
               </div>
             </div>
           </div>
-          
+
           <div className="border-t border-border bg-muted/40 px-6 py-4">
             <div className="flex items-center justify-between">
               <div className="text-sm text-muted-foreground">
@@ -922,28 +1121,34 @@ export default function Projects() {
         </DialogContent>
       </Dialog>
 
-      {/* Edit Project Dialog */}
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent className="sm:max-w-[800px] max-h-[85vh] p-0 pointer-events-auto">
           <DialogHeader className="px-6 pt-6 pb-4 border-b border-border">
-            <DialogTitle className="text-2xl font-bold tracking-tight">Edit Project</DialogTitle>
+            <DialogTitle className="text-2xl font-bold tracking-tight">
+              Edit Project
+            </DialogTitle>
             <DialogDescription className="text-[15px] text-muted-foreground">
               Update project information and settings
             </DialogDescription>
           </DialogHeader>
-          
+
           <div className="flex-1 overflow-y-auto max-h-[60vh]">
             <div className="divide-y divide-border">
-              {/* Project Basic Information */}
               <div className="space-y-5 px-6 py-6">
                 <div>
-                  <h3 className="text-lg font-semibold text-foreground">Project Information</h3>
-                  <p className="text-sm text-muted-foreground">Update basic project details</p>
+                  <h3 className="text-lg font-semibold text-foreground">
+                    Project Information
+                  </h3>
+                  <p className="text-sm text-muted-foreground">
+                    Update basic project details
+                  </p>
                 </div>
-                
+
                 <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
                   <div className="md:col-span-2">
-                    <Label htmlFor="edit-name" className="text-sm font-medium">Project Name <span className="text-destructive">*</span></Label>
+                    <Label htmlFor="edit-name" className="text-sm font-medium">
+                      Project Name <span className="text-destructive">*</span>
+                    </Label>
                     <Input
                       id="edit-name"
                       value={name}
@@ -954,7 +1159,11 @@ export default function Projects() {
                         }
                       }}
                       placeholder="e.g., Engine Block Manufacturing"
-                      className={cn('mt-2 h-11', editNameError && 'border-destructive focus-visible:ring-destructive')}
+                      className={cn(
+                        'mt-2 h-11',
+                        editNameError &&
+                          'border-destructive focus-visible:ring-destructive',
+                      )}
                       aria-invalid={editNameError ? true : undefined}
                       aria-describedby={editNameError ? 'edit-name-error' : undefined}
                     />
@@ -964,9 +1173,11 @@ export default function Projects() {
                       </p>
                     )}
                   </div>
-                  
+
                   <div className="md:col-span-2">
-                    <Label htmlFor="edit-description" className="text-sm font-medium">Description</Label>
+                    <Label htmlFor="edit-description" className="text-sm font-medium">
+                      Description
+                    </Label>
                     <Textarea
                       id="edit-description"
                       value={description}
@@ -976,10 +1187,15 @@ export default function Projects() {
                       className="mt-2"
                     />
                   </div>
-                  
+
                   <div>
-                    <Label htmlFor="edit-status" className="text-sm font-medium">Status</Label>
-                    <Select value={status} onValueChange={(value: any) => setStatus(value)}>
+                    <Label htmlFor="edit-status" className="text-sm font-medium">
+                      Status
+                    </Label>
+                    <Select
+                      value={status}
+                      onValueChange={(value: any) => setStatus(value)}
+                    >
                       <SelectTrigger id="edit-status" className="mt-2 h-11">
                         <SelectValue />
                       </SelectTrigger>
@@ -992,9 +1208,11 @@ export default function Projects() {
                       </SelectContent>
                     </Select>
                   </div>
-                  
+
                   <div>
-                    <Label htmlFor="edit-industry" className="text-sm font-medium">Industry</Label>
+                    <Label htmlFor="edit-industry" className="text-sm font-medium">
+                      Industry
+                    </Label>
                     <Select value={industry} onValueChange={setIndustry}>
                       <SelectTrigger id="edit-industry" className="mt-2 h-11">
                         <SelectValue placeholder="Select industry" />
@@ -1013,17 +1231,25 @@ export default function Projects() {
                   </div>
                 </div>
               </div>
-              
-              {/* Project Metrics */}
+
               <div className="space-y-5 px-6 py-6">
                 <div>
-                  <h3 className="text-lg font-semibold text-foreground">Project Metrics</h3>
-                  <p className="text-sm text-muted-foreground">Production volume and cost targets</p>
+                  <h3 className="text-lg font-semibold text-foreground">
+                    Project Metrics
+                  </h3>
+                  <p className="text-sm text-muted-foreground">
+                    Production volume and cost targets
+                  </p>
                 </div>
-                
+
                 <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
                   <div>
-                    <Label htmlFor="edit-estimatedAnnualVolume" className="text-sm font-medium">Estimated Annual Volume</Label>
+                    <Label
+                      htmlFor="edit-estimatedAnnualVolume"
+                      className="text-sm font-medium"
+                    >
+                      Estimated Annual Volume
+                    </Label>
                     <Input
                       id="edit-estimatedAnnualVolume"
                       type="number"
@@ -1036,9 +1262,11 @@ export default function Projects() {
                     />
                     <p className="mt-2 text-sm text-muted-foreground">Units per year</p>
                   </div>
-                  
+
                   <div>
-                    <Label htmlFor="edit-targetBomCost" className="text-sm font-medium">Target BOM Cost</Label>
+                    <Label htmlFor="edit-targetBomCost" className="text-sm font-medium">
+                      Target BOM Cost
+                    </Label>
                     <div className="mt-2 flex overflow-hidden rounded-md border border-input bg-background focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background">
                       <Input
                         id="edit-targetBomCost"
@@ -1051,7 +1279,10 @@ export default function Projects() {
                         placeholder="0.00"
                         className="h-11 flex-1 rounded-none border-0 font-mono shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
                       />
-                      <Select value={targetBomCostCurrency} onValueChange={setTargetBomCostCurrency}>
+                      <Select
+                        value={targetBomCostCurrency}
+                        onValueChange={setTargetBomCostCurrency}
+                      >
                         <SelectTrigger className="h-11 w-24 rounded-none border-0 border-l border-input bg-muted/50 font-mono shadow-none focus:ring-0 focus:ring-offset-0">
                           <SelectValue placeholder="USD" />
                         </SelectTrigger>
@@ -1063,23 +1294,26 @@ export default function Projects() {
                         </SelectContent>
                       </Select>
                     </div>
-                    <p className="mt-2 text-sm text-muted-foreground">Per unit cost target</p>
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      Per unit cost target
+                    </p>
                   </div>
                 </div>
               </div>
 
-              {/* Location Information */}
               <div className="space-y-5 px-6 py-6">
                 <div>
                   <h3 className="text-lg font-semibold text-foreground">Location</h3>
-                  <p className="text-sm text-muted-foreground">Manufacturing location details</p>
+                  <p className="text-sm text-muted-foreground">
+                    Manufacturing location details
+                  </p>
                 </div>
-                
+
                 {renderLocationFields('edit-')}
               </div>
             </div>
           </div>
-          
+
           <div className="border-t border-border bg-muted/40 px-6 py-4">
             <div className="flex items-center justify-between">
               <div className="text-sm text-muted-foreground">
@@ -1131,14 +1365,13 @@ export default function Projects() {
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirmation Dialog */}
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Project</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete "{projectToDelete?.name}"? This action cannot be
-              undone and will remove all associated BOMs and data.
+              Are you sure you want to delete "{projectToDelete?.name}"? This action
+              cannot be undone and will remove all associated BOMs and data.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

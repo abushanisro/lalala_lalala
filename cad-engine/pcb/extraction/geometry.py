@@ -1,9 +1,3 @@
-"""Plane geometry for copper analysis: every drawn copper object reduced to a capsule or a polygon, in millimetres.
-
-A capsule is a segment swept by a disk (a round-aperture stroke; a circle when both ends meet). A polygon is a closed list
-of vertices (rectangles, rotated pads, regions, arc polygons with their arcs flattened). Pure Python, no array library: the
-engine stays dependency-light, and a spatial grid keeps neighbour queries local.
-"""
 from __future__ import annotations
 
 import math
@@ -16,17 +10,15 @@ EPS = 1e-9
 
 @dataclass
 class Shape:
-    kind: str  # "cap" | "poly"
+    kind: str
     layer: str = ""
-    # capsule
     x1: float = 0.0
     y1: float = 0.0
     x2: float = 0.0
     y2: float = 0.0
     r: float = 0.0
-    # polygon
     pts: list[tuple[float, float]] = field(default_factory=list)
-    flash: bool = False  # a flashed pad (as opposed to a drawn stroke or region)
+    flash: bool = False
     _bbox: tuple[float, float, float, float] | None = None
 
     def bbox(self) -> tuple[float, float, float, float]:
@@ -70,7 +62,6 @@ def rectangle(cx: float, cy: float, w: float, h: float, rotation_rad: float = 0.
     return polygon([(cx + x * c - y * s, cy + x * s + y * c) for x, y in corners], layer, flash)
 
 
-# ---------------------------------------------------------------------------------------------------- distances
 def _pt_seg(px: float, py: float, ax: float, ay: float, bx: float, by: float) -> float:
     dx, dy = bx - ax, by - ay
     length2 = dx * dx + dy * dy
@@ -84,7 +75,7 @@ def _orient(p, q, r) -> float:
 
 def seg_seg(a, b, c, d) -> float:
     o1, o2, o3, o4 = _orient(a, b, c), _orient(a, b, d), _orient(c, d, a), _orient(c, d, b)
-    if o1 * o2 < 0 and o3 * o4 < 0:  # proper crossing; touching and collinear cases fall to the distances below
+    if o1 * o2 < 0 and o3 * o4 < 0:
         return 0.0
     return min(_pt_seg(*a, *c, *d), _pt_seg(*b, *c, *d), _pt_seg(*c, *a, *b), _pt_seg(*d, *a, *b))
 
@@ -120,7 +111,6 @@ def contains_point(s: Shape, x: float, y: float) -> bool:
 
 
 def gap(s: Shape, t: Shape) -> float:
-    """Edge-to-edge distance between two shapes; zero or less means they touch or overlap."""
     if s.kind == "cap" and t.kind == "cap":
         return seg_seg((s.x1, s.y1), (s.x2, s.y2), (t.x1, t.y1), (t.x2, t.y2)) - s.r - t.r
     if s.kind == "poly" and t.kind == "poly":
@@ -134,7 +124,6 @@ def gap(s: Shape, t: Shape) -> float:
     return d - cap.r
 
 
-# ---------------------------------------------------------------------------------------------------- indexing
 class Grid:
     def __init__(self, shapes: list[Shape], cell: float = 2.0, pad: float = 0.0):
         self.cell = cell
@@ -173,7 +162,6 @@ class UnionFind:
 
 
 def connect(shapes: list[Shape], uf: UnionFind | None = None) -> UnionFind:
-    """Joins shapes on the same layer that touch. Layers are joined separately, through plated holes."""
     uf = uf or UnionFind(len(shapes))
     grid = Grid(shapes)
     for i, s in enumerate(shapes):
@@ -184,7 +172,6 @@ def connect(shapes: list[Shape], uf: UnionFind | None = None) -> UnionFind:
 
 
 def min_clearance(shapes: list[Shape], net_of: list[int], limit: float) -> tuple[float, int, int] | None:
-    """Smallest edge gap between shapes of different nets on the same layer, searched within `limit` mm."""
     grid = Grid(shapes, pad=limit)
     best: tuple[float, int, int] | None = None
     for i, s in enumerate(shapes):
@@ -197,7 +184,6 @@ def min_clearance(shapes: list[Shape], net_of: list[int], limit: float) -> tuple
     return best
 
 
-# ---------------------------------------------------------------------------------------------------- area
 def _row_interval(s: Shape, y: float) -> list[tuple[float, float]]:
     if s.kind == "cap":
         out: list[tuple[float, float]] = []
@@ -214,7 +200,7 @@ def _row_interval(s: Shape, y: float) -> list[tuple[float, float]]:
             out.extend(_poly_row(body, y))
         if not out:
             return []
-        return [(min(a for a, _ in out), max(b for _, b in out))]  # a capsule is convex: one interval
+        return [(min(a for a, _ in out), max(b for _, b in out))]
     return _poly_row(s.pts, y)
 
 
@@ -228,7 +214,6 @@ def _poly_row(pts: list[tuple[float, float]], y: float) -> list[tuple[float, flo
 
 
 def union_area(shapes: list[Shape], step: float = 0.05) -> float:
-    """Area covered by the union of the shapes (overlaps counted once), by horizontal scanlines `step` mm apart."""
     if not shapes:
         return 0.0
     rows: dict[int, list[int]] = defaultdict(list)

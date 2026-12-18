@@ -50,23 +50,20 @@ export interface CADAnalysisResult {
 }
 
 export const bomItemsApi = {
-  /**
-   * Get CAD analysis results for a BOM item
-   */
   getCADAnalysis: async (bomItemId: string): Promise<CADAnalysisResult> => {
     const response = await apiClient.get<CADAnalysisResult>(
-      `/bom-items/${bomItemId}/cad-analysis`
+      `/bom-items/${bomItemId}/cad-analysis`,
     );
     return response;
   },
 
-  /**
-   * Get file URL for a BOM item
-   */
-  getFileUrl: async (bomItemId: string, fileType: '3d' | '2d'): Promise<{ success: boolean; url: string }> => {
+  getFileUrl: async (
+    bomItemId: string,
+    fileType: '3d' | '2d',
+  ): Promise<{ success: boolean; url: string }> => {
     const response = await apiClient.get<{ success: boolean; url: string }>(
-      `/bom-items/${bomItemId}/file-url/${fileType}`
+      `/bom-items/${bomItemId}/file-url/${fileType}`,
     );
     return response;
-  }
+  },
 };

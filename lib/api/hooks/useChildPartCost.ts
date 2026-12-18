@@ -1,9 +1,3 @@
-/**
- * React hooks for Child Part Cost API
- *
- * Provides hooks for calculating and managing child part costs
- */
-
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../client';
 
@@ -11,18 +5,14 @@ export interface ChildPartCostInput {
   makeBuy: 'make' | 'buy';
   partNumber?: string;
   partName?: string;
-  // For purchased parts (buy)
   unitCost?: number;
   freight?: number;
   duty?: number;
   overhead?: number;
-  // For manufactured parts (make)
   rawMaterialCost?: number;
   processCost?: number;
-  // Quality parameters
   scrap?: number;
   defectRate?: number;
-  // Quantity
   quantity?: number;
   moq?: number;
   leadTimeDays?: number;
@@ -85,21 +75,18 @@ export interface ChildPartCostRecord extends ChildPartCostResult {
   updatedAt: string;
 }
 
-/**
- * Hook to calculate child part cost without saving (preview)
- */
 export function useCalculateChildPartCost() {
   return useMutation<ChildPartCostResult, Error, ChildPartCostInput>({
     mutationFn: async (input: ChildPartCostInput) => {
-      const result = await apiClient.post<ChildPartCostResult>('/child-part-costs/calculations', input);
+      const result = await apiClient.post<ChildPartCostResult>(
+        '/child-part-costs/calculations',
+        input,
+      );
       return result;
     },
   });
 }
 
-/**
- * Hook to create a child part cost record
- */
 export function useCreateChildPartCost() {
   const queryClient = useQueryClient();
 
@@ -115,15 +102,19 @@ export function useCreateChildPartCost() {
   });
 }
 
-/**
- * Hook to update a child part cost record
- */
 export function useUpdateChildPartCost() {
   const queryClient = useQueryClient();
 
-  return useMutation<ChildPartCostRecord, Error, { id: string; data: Partial<CreateChildPartCostDto> }>({
+  return useMutation<
+    ChildPartCostRecord,
+    Error,
+    { id: string; data: Partial<CreateChildPartCostDto> }
+  >({
     mutationFn: async ({ id, data }) => {
-      const result = await apiClient.put<ChildPartCostRecord>(`/child-part-costs/${id}`, data);
+      const result = await apiClient.put<ChildPartCostRecord>(
+        `/child-part-costs/${id}`,
+        data,
+      );
       return result;
     },
     onSuccess: () => {
@@ -133,15 +124,14 @@ export function useUpdateChildPartCost() {
   });
 }
 
-/**
- * Hook to delete a child part cost record
- */
 export function useDeleteChildPartCost() {
   const queryClient = useQueryClient();
 
   return useMutation<{ message: string }, Error, string>({
     mutationFn: async (id: string) => {
-      const result = await apiClient.delete<{ message: string }>(`/child-part-costs/${id}`);
+      const result = await apiClient.delete<{ message: string }>(
+        `/child-part-costs/${id}`,
+      );
       return result;
     },
     onSuccess: () => {
@@ -151,9 +141,6 @@ export function useDeleteChildPartCost() {
   });
 }
 
-/**
- * Hook to get all child part costs (paginated)
- */
 export function useChildPartCosts(params?: {
   bomItemId?: string;
   makeBuy?: 'make' | 'buy';
@@ -165,20 +152,22 @@ export function useChildPartCosts(params?: {
   return useQuery({
     queryKey: ['child-part-costs', params],
     queryFn: async () => {
-      // Use silent mode to prevent console errors for expected failures
-      const result = await apiClient.get<{ childPartCosts: ChildPartCostRecord[]; count: number; page: number; limit: number } | null>(
-        '/child-part-costs',
-        { ...(params !== undefined ? { params } : {}), silent: true }
-      );
+      const result = await apiClient.get<{
+        childPartCosts: ChildPartCostRecord[];
+        count: number;
+        page: number;
+        limit: number;
+      } | null>('/child-part-costs', {
+        ...(params !== undefined ? { params } : {}),
+        silent: true,
+      });
 
-      // If result is null (error occurred), return empty data
       if (!result) {
         return { childPartCosts: [], count: 0, page: 1, limit: 10 };
       }
 
-      // Ensure we always return a defined value matching the API structure
       return result || { childPartCosts: [], count: 0, page: 1, limit: 10 };
     },
-    enabled: !!params?.bomItemId, // Only run if bomItemId is provided
+    enabled: !!params?.bomItemId,
   });
 }

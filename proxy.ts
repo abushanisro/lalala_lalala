@@ -1,21 +1,14 @@
-import { NextResponse } from 'next/server'
+import { NextResponse } from 'next/server';
 
-import { getAuth0 } from '@/lib/auth0'
-import { disabledModuleOfPath } from '@/lib/features/modules'
+import { getAuth0 } from '@/lib/auth0';
+import { disabledModuleOfPath } from '@/lib/features/modules';
 
-import type { NextRequest } from 'next/server'
-
-/**
- * Production-ready proxy with security, performance, and auth protection
- * - Security headers optimization
- * - Request tracing and rate limiting headers
- */
+import type { NextRequest } from 'next/server';
 
 export async function proxy(request: NextRequest) {
-  const { pathname } = request.nextUrl
-  const startTime = Date.now()
+  const { pathname } = request.nextUrl;
+  const startTime = Date.now();
 
-  // Skip middleware for static assets and Next.js internals
   if (
     pathname.startsWith('/_next/') ||
     pathname.startsWith('/favicon') ||
@@ -23,179 +16,159 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith('/sitemap') ||
     pathname.match(/\.(js|css|png|jpg|jpeg|gif|svg|ico|woff|woff2)$/)
   ) {
-    return NextResponse.next()
+    return NextResponse.next();
   }
 
-  // A module this deployment does not offer looks absent: 404 for its pages and Next API routes (the backend does the same for its API).
-  if (disabledModuleOfPath(pathname)) return new NextResponse(null, { status: 404 })
+  if (disabledModuleOfPath(pathname)) return new NextResponse(null, { status: 404 });
 
-  // Logging out with no session: there is nothing to log out of here, and Auth0's standard logout would then ask "Are you sure you
-  // want to log out?" naming nobody (a second tab, an already-ended session). Straight to the sign-in page instead; both sign-in
-  // buttons make Auth0 ask again anyway (prompt=login). With a session, Auth0's logout carries the sign-in proof and never asks.
   if (pathname === '/auth/logout' && !(await getAuth0().getSession(request))) {
-    return NextResponse.redirect(new URL('/auth', process.env.APP_BASE_URL ?? request.url))
+    return NextResponse.redirect(
+      new URL('/auth', process.env.APP_BASE_URL ?? request.url),
+    );
   }
 
-  // Auth0's handler serves /auth/login, /auth/callback, /auth/logout and /auth/profile, and lets every other request through (the
-  // session is not rolled: lib/auth0.ts). Our headers are then added to whatever it returns.
-  const authResponse = await getAuth0().middleware(request)
-  if (pathname.startsWith('/auth/') && !pathname.startsWith('/auth/callback/')) return authResponse
+  const authResponse = await getAuth0().middleware(request);
+  if (pathname.startsWith('/auth/') && !pathname.startsWith('/auth/callback/'))
+    return authResponse;
 
-  const nonce = createNonce()
-  const csp = contentSecurityPolicy(nonce)
-  const response = withRenderHeaders(authResponse, request, nonce, csp)
-  addSecurityHeaders(response, request, csp)
-  addMonitoringHeaders(response, request, startTime)
-  return response
+  const nonce = createNonce();
+  const csp = contentSecurityPolicy(nonce);
+  const response = withRenderHeaders(authResponse, request, nonce, csp);
+  addSecurityHeaders(response, request, csp);
+  addMonitoringHeaders(response, request, startTime);
+  return response;
 }
 
-/** A fresh, unguessable nonce per request: 128 random bits, base64. */
 function createNonce(): string {
-  return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))))
+  return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
 }
 
-/**
- * Next.js reads the nonce from the Content-Security-Policy *request* header while rendering and puts it on its own scripts; the root
- * layout reads x-nonce for its inline script. When Auth0's handler lets the request through (x-middleware-next), the same response is
- * rebuilt with those request headers, keeping every header and cookie Auth0 set. Redirects and other answers are returned unchanged.
- */
-function withRenderHeaders(authResponse: NextResponse, request: NextRequest, nonce: string, csp: string): NextResponse {
-  if (authResponse.headers.get('x-middleware-next') !== '1') return authResponse
-  const requestHeaders = new Headers(request.headers)
-  requestHeaders.set('x-nonce', nonce)
-  requestHeaders.set('content-security-policy', csp)
-  const response = NextResponse.next({ request: { headers: requestHeaders } })
+function withRenderHeaders(
+  authResponse: NextResponse,
+  request: NextRequest,
+  nonce: string,
+  csp: string,
+): NextResponse {
+  if (authResponse.headers.get('x-middleware-next') !== '1') return authResponse;
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set('x-nonce', nonce);
+  requestHeaders.set('content-security-policy', csp);
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
   authResponse.headers.forEach((value, name) => {
-    if (name === 'set-cookie' || name === 'x-middleware-next' || name === 'x-middleware-override-headers' || name.startsWith('x-middleware-request-')) return
-    response.headers.set(name, value)
-  })
-  for (const cookie of authResponse.headers.getSetCookie()) response.headers.append('set-cookie', cookie)
-  return response
+    if (
+      name === 'set-cookie' ||
+      name === 'x-middleware-next' ||
+      name === 'x-middleware-override-headers' ||
+      name.startsWith('x-middleware-request-')
+    )
+      return;
+    response.headers.set(name, value);
+  });
+  for (const cookie of authResponse.headers.getSetCookie())
+    response.headers.append('set-cookie', cookie);
+  return response;
 }
 
-/**
- * Hosts of the file store, which the browser's 3D viewer downloads models from with signed links (TRUSTED_STORAGE_HOSTS, the same list
- * the file proxy accepts). HTTPS only in production; any port on those hosts in development.
- */
 function fileStoreSources(isProduction: boolean): string {
   return (process.env.TRUSTED_STORAGE_HOSTS ?? '')
     .split(',')
     .map((host) => host.trim())
     .filter(Boolean)
-    // An entry with its port ("127.0.0.1:8333") is allowed on that port; one without, on any port in development.
-    .map((host) => (isProduction ? `https://${host}` : /:\d+$/.test(host) ? `http://${host} https://${host}` : `http://${host}:* https://${host}`))
-    .join(' ')
+    .map((host) =>
+      isProduction
+        ? `https://${host}`
+        : /:\d+$/.test(host)
+          ? `http://${host} https://${host}`
+          : `http://${host}:* https://${host}`,
+    )
+    .join(' ');
 }
 
 function contentSecurityPolicy(nonce: string): string {
-  const isProduction = process.env.NODE_ENV === 'production'
+  const isProduction = process.env.NODE_ENV === 'production';
 
-  // CSP with QC module support for PDF viewing, iframes, and file uploads
-  // NOTE: PDFs are served from same-origin (/api/file-proxy), not from the file store directly.
-  // object-src / frame-src / child-src must include 'self' blob: data: for Chrome's
-  // built-in PDF plugin to work when the PDF is loaded through the proxy route.
-  const fileStore = fileStoreSources(isProduction)
-  // No other outside host is named: the fonts are built into the app (next/font), and nothing calls a map, routing or preview
-  // service. On a customer's own server the pages then talk to that server and its file store, and to nobody else.
+  const fileStore = fileStoreSources(isProduction);
   return isProduction
     ? [
-      "default-src 'self'",
-      // No 'unsafe-inline': only scripts carrying this request's nonce run, and 'strict-dynamic' trusts the scripts they load
-      // (Next.js chunks, analytics). Browsers that understand 'strict-dynamic' ignore 'self' and the hosts; older ones use them.
-      `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
-      "style-src 'self' 'unsafe-inline'",
-      "font-src 'self' 'unsafe-inline' data: blob:",
-      "img-src 'self' data: blob: https:",
-      `connect-src 'self' ${fileStore}`.trim(),
-      // 'self' covers /api/file-proxy; blob: covers Chrome PDF plugin internals
-      "object-src 'self' blob: data:",
-      // frame-src: only 'self' needed — PDF iframe src is now always localhost/api/file-proxy
-      "frame-src 'self' blob: data:",
-      "media-src 'self' data: blob: https:",
-      // child-src is the fallback for frame-src/worker-src in older Chrome
-      "child-src 'self' blob: data:",
-      "base-uri 'self'",
-      "form-action 'self'",
-      // No other site may show the app inside a frame (clickjacking). The app frames its own pages only (the PDF viewer).
-      "frame-ancestors 'self'",
-    ].join('; ')
+        "default-src 'self'",
+        `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
+        "style-src 'self' 'unsafe-inline'",
+        "font-src 'self' 'unsafe-inline' data: blob:",
+        "img-src 'self' data: blob: https:",
+        `connect-src 'self' ${fileStore}`.trim(),
+        "object-src 'self' blob: data:",
+        "frame-src 'self' blob: data:",
+        "media-src 'self' data: blob: https:",
+        "child-src 'self' blob: data:",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'self'",
+      ].join('; ')
     : [
-      "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
-      "style-src 'self' 'unsafe-inline'",
-      // A local file store is plain http (e.g. http://127.0.0.1:8333), which https: does not cover: the 3D viewer's poster images
-      // come from it with signed links, so its hosts are named here as in connect-src (QA ENV-05).
-      `img-src 'self' data: blob: https: ${fileStore}`.trim(),
-      `connect-src 'self' ws://localhost:* http://localhost:* http://localhost:4000 http://localhost:5055 ${fileStore}`.trim(),
-      "font-src 'self' 'unsafe-inline' data: blob:",
-      // 'self' covers /api/file-proxy; blob: covers Chrome PDF plugin internals
-      "object-src 'self' blob: data:",
-      // frame-src: 'self' is sufficient — iframe src is always localhost/api/file-proxy
-      "frame-src 'self' blob: data:",
-      "media-src 'self' data: blob: https:",
-      // child-src is the fallback for frame-src/worker-src in older Chrome
-      "child-src 'self' blob: data:",
-      "frame-ancestors 'self'",
-    ].join('; ')
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+        "style-src 'self' 'unsafe-inline'",
+        `img-src 'self' data: blob: https: ${fileStore}`.trim(),
+        `connect-src 'self' ws://localhost:* http://localhost:* http://localhost:4000 http://localhost:5055 ${fileStore}`.trim(),
+        "font-src 'self' 'unsafe-inline' data: blob:",
+        "object-src 'self' blob: data:",
+        "frame-src 'self' blob: data:",
+        "media-src 'self' data: blob: https:",
+        "child-src 'self' blob: data:",
+        "frame-ancestors 'self'",
+      ].join('; ');
 }
 
 function addSecurityHeaders(response: NextResponse, request: NextRequest, csp: string) {
-  const isProduction = process.env.NODE_ENV === 'production'
+  const isProduction = process.env.NODE_ENV === 'production';
 
-  response.headers.set('Content-Security-Policy', csp)
+  response.headers.set('Content-Security-Policy', csp);
 
-  // Core security headers
-  response.headers.set('X-Content-Type-Options', 'nosniff')
-  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
-  response.headers.set('X-DNS-Prefetch-Control', 'on')
+  response.headers.set('X-Content-Type-Options', 'nosniff');
+  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  response.headers.set('X-DNS-Prefetch-Control', 'on');
 
-  // Special permissions for QC module (PDF viewing, file uploads, etc.)
-  const isQCRoute = request.nextUrl.pathname.includes('/quality-control')
+  const isQCRoute = request.nextUrl.pathname.includes('/quality-control');
   const permissionsPolicy = isQCRoute
     ? 'camera=(), microphone=(), geolocation=(), fullscreen=(self), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=(), clipboard-read=(self), clipboard-write=(self)'
-    : 'camera=(), microphone=(), geolocation=(), fullscreen=(self), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=()'
+    : 'camera=(), microphone=(), geolocation=(), fullscreen=(self), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=()';
 
-  response.headers.set('Permissions-Policy', permissionsPolicy)
+  response.headers.set('Permissions-Policy', permissionsPolicy);
 
-  // Remove server fingerprinting
-  response.headers.delete('X-Powered-By')
-  response.headers.set('Server', '')
+  response.headers.delete('X-Powered-By');
+  response.headers.set('Server', '');
 
-  // NOTE: Cross-Origin-Embedder-Policy: credentialless was removed from QC routes.
-  // It prevented Chrome's PDF plugin from loading its internal sub-resources when
-  // rendering a proxied PDF (the plugin needs to make credentialed sub-requests).
-  // COOP is kept as it only affects pop-up/window relationships.
   if (isQCRoute) {
-    response.headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups')
+    response.headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   }
 
-  // HSTS in production only
   if (isProduction) {
-    response.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload')
+    response.headers.set(
+      'Strict-Transport-Security',
+      'max-age=63072000; includeSubDomains; preload',
+    );
   }
 
-  // Cache control for dynamic content
-  response.headers.set('Cache-Control', 'private, no-cache, no-store, must-revalidate')
+  response.headers.set('Cache-Control', 'private, no-cache, no-store, must-revalidate');
 }
 
-function addMonitoringHeaders(response: NextResponse, request: NextRequest, startTime: number) {
-  // Request tracing - Use standard Web API crypto.randomUUID()
-  const requestId = crypto.randomUUID()
-  response.headers.set('X-Request-ID', requestId)
+function addMonitoringHeaders(
+  response: NextResponse,
+  request: NextRequest,
+  startTime: number,
+) {
+  const requestId = crypto.randomUUID();
+  response.headers.set('X-Request-ID', requestId);
 
-  // Client IP (respecting proxy headers)
-  const clientIp = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+  const clientIp =
+    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
     request.headers.get('x-real-ip') ||
-    'unknown'
-  response.headers.set('X-Client-IP', clientIp)
+    'unknown';
+  response.headers.set('X-Client-IP', clientIp);
 
-  // Response timing
-  response.headers.set('X-Response-Time', (Date.now() - startTime).toString())
+  response.headers.set('X-Response-Time', (Date.now() - startTime).toString());
 }
 
-/**
- * Apply middleware to all routes except static assets
- */
 export const config = {
   matcher: [
     {
@@ -207,4 +180,4 @@ export const config = {
       ],
     },
   ],
-}
+};

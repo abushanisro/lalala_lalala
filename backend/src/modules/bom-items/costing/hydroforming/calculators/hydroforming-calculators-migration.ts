@@ -3,13 +3,14 @@ import { buildDomainCalculatorsMigrationSql } from '../../shared/calculators/dom
 
 export const HYDROFORMING_CALCULATORS_MIGRATION = 1110;
 
-/** The SQL of migrations/1110_hydroforming_calculators.sql, built from the spec. */
 export function buildHydroformingCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadHydroformingCalculatorSpec(), {
     number: HYDROFORMING_CALCULATORS_MIGRATION,
-    title: 'Sheet Metal - Hydroforming calculators -- the hydroform press, the offline blanking press and their helpers as real database calculators.',
+    title:
+      'Sheet Metal - Hydroforming calculators -- the hydroform press, the offline blanking press and their helpers as real database calculators.',
     generator: 'scripts/generate-hydroforming-calculators-migration.ts',
-    specPath: 'src/modules/bom-items/costing/hydroforming/calculators/hydroforming-calculators.json',
+    specPath:
+      'src/modules/bom-items/costing/hydroforming/calculators/hydroforming-calculators.json',
     rootCause: [
       'Sheet Metal - Hydroforming was staged (reference data 2026-Hydroform: 174 variables, 22 lookup tables; 56 HR Rates machines, rated by',
       'migration 1109) but its two catalog processes, Hydroform and Offline Blank, had no calculator, and a part whose Process is Sheet Metal -',

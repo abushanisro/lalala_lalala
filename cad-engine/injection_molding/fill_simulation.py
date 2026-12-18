@@ -1,8 +1,3 @@
-"""One fill simulation from a CAD shape: the mesh, the run when a gate is given, and the JSON the backend relays.
-
-Coordinates in and out are part-centred millimetres (CAD minus the bounding-box centre): the frame the 3D viewer already uses.
-Without a gate the answer is the mesh alone, so the engineer can see it and click where the gate goes.
-"""
 import logging
 import threading
 import time
@@ -20,8 +15,8 @@ from .fill_solver import CrossWLF, Newtonian, fill
 logger = logging.getLogger(__name__)
 
 VERSION = "fill_sim_v1"
-TIME_BUDGET_S = 150.0   # one run (meshing and filling) stops with a clear answer after this: the engine's watchdog ends the whole process at 900 s
-_CANNOT_RUN = {"no_triangles", "invalid_thickness", "not_thin_walled"}   # a mesh the solver cannot fill, or whose fill would not describe the part
+TIME_BUDGET_S = 150.0
+_CANNOT_RUN = {"no_triangles", "invalid_thickness", "not_thin_walled"}
 _CURVE_POINTS = 400
 
 
@@ -36,14 +31,14 @@ class CrossWLFConstants(BaseModel):
 
 
 class FillRequest(BaseModel):
-    gate_mm: Optional[Tuple[float, float, float]] = None       # part-centred; the nearest mesh node(s) become the gate
-    gate_radius_mm: float = Field(0.0, ge=0, le=50)             # 0 = a pin gate at one node
-    fill_time_s: Optional[float] = Field(None, gt=0, le=600)    # sets the flow rate: mesh volume / fill time
+    gate_mm: Optional[Tuple[float, float, float]] = None
+    gate_radius_mm: float = Field(0.0, ge=0, le=50)
+    fill_time_s: Optional[float] = Field(None, gt=0, le=600)
     melt_temp_c: Optional[float] = Field(None, gt=0, lt=500)
-    rheology: Optional[CrossWLFConstants] = None                # the grade's own constants, or:
-    flow_length_ratio: Optional[float] = Field(None, gt=0, le=2000)   # the grade's maximum flow length over wall thickness (see estimated_viscosity)
-    pull: Optional[Tuple[float, float, float]] = None           # mold opening direction, for the clamp force; chosen from the part when not given
-    max_injection_pressure_mpa: Optional[float] = Field(None, gt=0)   # pressure available at the gate
+    rheology: Optional[CrossWLFConstants] = None
+    flow_length_ratio: Optional[float] = Field(None, gt=0, le=2000)
+    pull: Optional[Tuple[float, float, float]] = None
+    max_injection_pressure_mpa: Optional[float] = Field(None, gt=0)
     target_edge_mm: Optional[float] = Field(None, gt=0)
     switchover: float = Field(0.99, ge=0.5, le=1.0)
 
@@ -66,24 +61,15 @@ class FillRequest(BaseModel):
 
 
 def estimated_viscosity(flow_length_ratio: float, pressure_mpa: float, fill_time_s: float) -> float:
-    """The one viscosity (Pa s) a grade's flow length ratio supports.
-
-    The reference data gives, per grade, the longest flow path a wall can be filled over (as a multiple R of the wall thickness) and the
-    injection pressure. A strip R walls long, filled at a constant rate in time t, needs P = 12 eta R^2 / t whatever its thickness
-    (P = 12 eta q L / h^3 with q = h L / t). So eta = P t / (12 R^2) is the viscosity at which a part at the grade's flow limit needs exactly
-    the pressure available, in this run's fill time. Pressures computed with it say how near a part is to that limit: an estimate, not rheometry.
-    """
     return pressure_mpa * 1e6 * fill_time_s / (12.0 * flow_length_ratio ** 2)
 
 
 def _numbers(values, digits: int) -> list:
-    """A JSON-safe list: rounded, with None where the value does not exist (NaN is not JSON)."""
     a = np.round(np.asarray(values, float), digits)
     return np.where(np.isnan(a), None, a.astype(object)).tolist()
 
 
 def _at_nodes(mesh: FillMesh, per_triangle: np.ndarray) -> np.ndarray:
-    """Area-weighted average of a per-triangle value at each node, for smooth shading."""
     area = mesh.areas_mm2()
     n = len(mesh.nodes_mm)
     weight = np.bincount(mesh.triangles.ravel(), np.repeat(area, 3), n)
@@ -102,19 +88,17 @@ def _pack_mesh(mesh: FillMesh) -> Dict[str, Any]:
 
 _MESHES: "OrderedDict[str, Tuple[FillMesh, Dict[str, Any]]]" = OrderedDict()
 _MESHES_KEPT = 4
-_MESHES_LOCK = threading.Lock()   # requests run on a thread pool
+_MESHES_LOCK = threading.Lock()
 
 
 def _mesh_for(load_shape: Callable[[], Any], file_key: str, target_edge_mm: Optional[float], deadline: float) -> Tuple[FillMesh, Dict[str, Any]]:
-    """The mesh of a file, kept for the next call: the engineer first asks for the mesh, clicks a gate, then runs, and extraction (seconds of
-    thickness rays) is the same both times. `load_shape` is only called when the file has not been meshed yet."""
     key = f"{file_key}:{target_edge_mm}"
     with _MESHES_LOCK:
         kept = _MESHES.get(key)
         if kept is not None:
             _MESHES.move_to_end(key)
             return kept
-    made = extract_fill_mesh(load_shape(), target_edge_mm=target_edge_mm, deadline=deadline)   # outside the lock: it takes seconds
+    made = extract_fill_mesh(load_shape(), target_edge_mm=target_edge_mm, deadline=deadline)
     with _MESHES_LOCK:
         _MESHES[key] = made
         while len(_MESHES) > _MESHES_KEPT:
@@ -123,7 +107,6 @@ def _mesh_for(load_shape: Callable[[], Any], file_key: str, target_edge_mm: Opti
 
 
 def simulate(load_shape: Callable[[], Any], file_key: str, request: FillRequest) -> Dict[str, Any]:
-    """`load_shape` gives the CAD shape; `file_key` identifies the file's content (its hash), so the mesh of a file already seen is reused."""
     started = time.monotonic()
     deadline = started + TIME_BUDGET_S
     mesh, report = _mesh_for(load_shape, file_key, request.target_edge_mm, deadline)
@@ -179,7 +162,6 @@ def simulate(load_shape: Callable[[], Any], file_key: str, request: FillRequest)
         ],
         **summarise(mesh, result, welds, ends, flow, request.switchover, pull, request.max_injection_pressure_mpa, report),
     }
-    # what is wrong with the mesh qualifies every number of the run, so it is listed with the run's own issues
     out["simulation"]["issues"] = [{"code": i["code"], "severity": "warning", "message": i["message"]} for i in report["issues"]] + out["simulation"]["issues"]
     logger.info("fill simulation: %d triangles, mesh %.1f s, fill %.1f s, issues %s", len(mesh.triangles), meshed - started, filled - meshed,
                 [i["code"] for i in out["simulation"]["issues"]])

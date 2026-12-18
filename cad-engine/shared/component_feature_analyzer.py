@@ -1,13 +1,3 @@
-"""
-Cross-domain CAD feature primitives — geometry decomposition and part-family
-classification applicable to ANY manufacturing domain, not owned by one.
-
-Split out of the former feature_extractors.py (2026-09-01 domain-boundary
-refactor) — detect_part_family() + ComponentFeatureAnalyzer, unchanged,
-verbatim. See each symbol's own docstring for why it belongs here rather
-than under a single domain (sheet_metal/injection_molding/machining).
-"""
-
 import logging
 import math
 from collections import defaultdict
@@ -17,32 +7,22 @@ from shared.part_family import MILLED, MILL_TURN, PLASTIC_MOLDED, SHEET_METAL, T
 
 logger = logging.getLogger(__name__)
 
-# The relations of a part that are returned: about nine types, each with its own data per feature.
 _MOST_RELATIONS = 300
 
 
 def _clusters_of_midpoints(face_edges: List[tuple], tolerance: float) -> List[List[tuple]]:
-    """
-    The (face, edge midpoint) pairs grouped by where the midpoint is: each joins the first cluster made whose first midpoint is within
-    `tolerance` of it, or starts a cluster.
-
-    The clusters are found by the cell their first midpoint is in, so a midpoint is measured against the clusters around it and not against
-    every cluster of the part. The cells are twice the tolerance wide and two points within the tolerance are at most one cell apart, so
-    the first cluster found is the first there is.
-    """
     clusters: List[List[tuple]] = []
     cell = 2.0 * tolerance
     clusters_in_cell: Dict[Tuple[int, int, int], List[int]] = {}
     for fi, mid in face_edges:
         at = (mid.X(), mid.Y(), mid.Z())
-        # A midpoint that is not a number is within the tolerance of nothing: it is a cluster of its own that nothing joins.
         home = tuple(math.floor(c / cell) for c in at) if all(math.isfinite(c) for c in at) else None
         first: Optional[int] = None
         if home is not None:
             for x in (home[0] - 1, home[0], home[0] + 1):
                 for y in (home[1] - 1, home[1], home[1] + 1):
                     for z in (home[2] - 1, home[2], home[2] + 1):
-                        for k in clusters_in_cell.get((x, y, z), ()):       # in the order the clusters were made
+                        for k in clusters_in_cell.get((x, y, z), ()):
                             if first is not None and k > first:
                                 break
                             if clusters[k][0][1].Distance(mid) < tolerance:
@@ -56,21 +36,11 @@ def _clusters_of_midpoints(face_edges: List[tuple], tolerance: float) -> List[Li
         clusters.append([(fi, mid)])
     return clusters
 
-# A part filling less of its bounding box than this is hollow enough to be formed from sheet (a box, a rolled or drawn shell); one filling
-# more is not. The milled -> sheet-metal cross-check (memory_optimizer.smf_override_verdict) and the round-bar evidence below share it.
 SHEET_SHELL_MAX_FILL = 0.15
 
 
-# A turned outer diameter less than half of what the part sweeps about its axis is a minor feature, not what the part is turned to. The
-# project's own choice (2026-12-04), not a published figure: a turned part with lugs or a flange keeps well over half (a 100 mm ring
-# with lugs to 130 mm: 0.77), and a block with one round boss falls well under.
 MINOR_TURNED_OD_RATIO = 0.5
 
-# The version of detect_part_family's rules, written into every analysis (classificationSignals.classification_version). Bump it with
-# every change to the rules: the backend treats an analysis made by an older version as out of date and analyses the part again when it
-# is opened (backend analysis-status.ts CLASSIFICATION_VERSION, kept equal by a test), so a fix reaches parts analysed before it.
-#   v6: the scored classifier (2026-09); v7: a turned diameter under MINOR_TURNED_OD_RATIO of the part's swing is milled (#1151,
-#   2026-12-04: a 1060 x 910 mm block with a 640 mm boss was kept mill-turn, bought as a 1000 mm round bar and turned).
 CLASSIFICATION_VERSION = "v7"
 
 
@@ -91,133 +61,27 @@ def detect_part_family(
     within_turned_od: Optional[bool] = None,
     turned_od_swing_ratio: Optional[float] = None,
 ) -> Tuple[str, float, List[str]]:
-    """
-    Heuristic family classification from bounding-box geometry + cylindrical face signals.
-
-    Returns (family, confidence, reasons) where:
-      family    — a shared/part_family.py value: sheet_metal | turned | milled | mill_turn | plastic_molded
-      confidence — 0–1 score
-      reasons   — human-readable list explaining which signals fired
-
-    secondary_features_count: cross holes (non-axial cylinders) + pocket count.
-      > 0 elevates turned → mill_turn.
-
-    cyl_axis_alignment: fraction of cyl faces sharing the dominant axis (0–1).
-      > 0.60 → rotationally symmetric (turned part regardless of elongation).
-
-    rotational_face_ratio: cylindrical face count / total face count (0–1).
-      > 0.30 → most surfaces are cylindrical → confirms turned, not milled housing.
-      Guards against mis-classifying round milled housings / pipe manifolds.
-
-    planar_face_fraction: planar face count / total face count (0–1).
-      > 0.70 → mostly planar surfaces → sheet metal or simple block.
-
-    total_face_count: total OCC face count used to compute hole density.
-
-    large_cyl_count: number of cylindrical faces with radius > 15% of max bbox dimension.
-      These represent external OD surfaces (turned diameters, large bores) — not sheet holes.
-      > 3 AND (hole_density < 0.20 OR large_cyl_count/hole_count >= 0.50) → hard veto on
-      sheet_metal gates. Two independent real failure modes, not one: a SPARSE part with a
-      few oversized holes among mostly-empty topology (hole_density low) is caught by the
-      first branch; a DENSE part whose "holes" are themselves mostly large-radius cylinders
-      (hole_density can be high, but almost none of those holes are actually small) is
-      caught by the second. A genuine perforated sheet's holes are small by definition —
-      being hole-dense is not sufficient if the holes themselves are large.
-
-    pocket_count: number of prismatic pocket floor faces detected.
-      > 2 → hard veto on sheet_metal gates (pockets require milling, not laser/punch).
-      Also doubles as an injection-molded proxy below: ribs and bosses read as pocket-detector
-      floor faces (the same false-positive mechanism already documented for milled blocks),
-      so an elevated pocket_count on an otherwise non-flat, non-rotational part is as much
-      evidence of "shell + ribs + bosses" as it is of "milled block with pockets".
-
-    thin_wall_ratio: fraction of antiparallel planar face-pairs (see
-      _extract_sheet_metal_geometry) that fall in a plausible thin-wall band but are spread
-      across MULTIPLE close bins rather than one dominant modal bin (0–1). Sheet metal
-      produces one sharp, overwhelming bin (one gauge everywhere); a molded shell + ribs +
-      bosses produces several close-but-distinct thin bins (nominal wall, rib walls, boss
-      walls — all thin, none identical). High thin_wall_ratio with no single dominant bin is
-      evidence for plastic_molded, not sheet_metal.
-
-    turned_od_count: the part's turned outer diameters (shared.machining_geometry.turned_diameter_count): convex cylindrical faces on
-      its dominant axis. A part a lathe turns has at least one. 0 rules out turned and mill_turn: the rotational signals below
-      (circularity is the bounding box's mid/max ratio, alignment and face ratio count hole walls too) also fire on a block whose holes
-      share one axis, the R_M-0230-032 lead nut housing. None = not measured: the rotational gates apply as before.
-
-    within_turned_od: the part lies wholly within its largest turned outer diameter (shared.machining_geometry.turned_envelope). Unless
-      it is hollow enough to be a sheet shell (it fills less than SHEET_SHELL_MAX_FILL of its box; volume_mm3 unknown counts as that), it
-      was cut from round bar of that diameter and turned: turned (mill_turn with secondary features) whatever the box's proportions. A
-      shaft two diameters long is neither a disc nor a rod to the bounding-box gates (Lead Screw side shaft, Ø14 x 32, was milled), and
-      a bar as thick as it is wide is not flat, however long. False or None = no such evidence: the other gates decide as before.
-
-    turned_od_swing_ratio: the part's largest turned outer diameter over the diameter it sweeps about the turning axis
-      (shared.machining_geometry.turned_envelope). Under MINOR_TURNED_OD_RATIO the round face is a minor feature of a part that
-      reaches far beyond it (a 640 mm boss on a 1060 x 910 mm block: 0.46): a lathe would swing the whole part to turn it, and such a
-      part is milled, as one with no turned outer diameter is. None = not measured: the other gates decide as before.
-
-    draft_face_ratio: fraction of "vertical" walls (relative to the shortest bbox axis, the
-      likely mold pull direction) sitting at a small non-zero angle (roughly 0.3°–5°) off
-      that axis, rather than exactly parallel/perpendicular to it (0–1). Sheet metal and
-      milled walls are (within tolerance) exactly parallel or perpendicular; molded parts are
-      deliberately drafted for ejection. 0.0 when not computed (caller doesn't support it yet).
-    """
     dims = sorted(d for d in bbox_dims if d > 0)
     if len(dims) < 3:
         return MILLED, 0.50, ["Insufficient bounding box data — defaulting to milled"]
 
-    flatness = dims[0] / dims[2]               # min / max  — low = flat
-    elongation = dims[2] / max(dims[1], 1.0)   # max / mid  — high = rod-like
-    circularity = dims[1] / max(dims[2], 1.0)  # mid / max  — high = circular cross-section
+    flatness = dims[0] / dims[2]
+    elongation = dims[2] / max(dims[1], 1.0)
+    circularity = dims[1] / max(dims[2], 1.0)
 
-    # ── Scored comparison, not sequential gate-and-stop ─────────────────────
-    #
-    # Root-caused 2026-09-10 (a real reported part: a 6mm-thick, 96.5x150mm
-    # injection-molded cover, flatness=0.04): the previous version of this
-    # function returned on the FIRST gate that fired, in a fixed order —
-    # flatness < 0.15 always won before any injection-molded signal (draft
-    # angle, wall-thickness uniformity) was even computed. A part that is
-    # both very flat AND carries strong, unambiguous IM evidence had no way
-    # to be classified correctly; sheet-metal's single flatness signal always
-    # pre-empted every other family's real evidence.
-    #
-    # Every real threshold/formula below is UNCHANGED from the original
-    # gates — each one still exists because of a specific cited real part
-    # (ZDR90 enclosure, a Motor Bracket regression, a 300x300x140mm sheet
-    # metal box; see the per-signal comments preserved throughout). What
-    # changed is control flow only: every family's score is computed
-    # independently over the SAME real signals, then the highest-scoring
-    # family wins — so flatness alone can no longer out-vote real IM
-    # evidence just because it happens to be checked first.
     candidates: List[Tuple[str, float, List[str]]] = []
 
     hole_density = hole_count / max(total_face_count, 1)
 
-    # A round bar part: it lies wholly within its largest turned outer diameter and is not hollow enough to be a rolled or drawn sheet
-    # shell. It was cut from round bar and turned (the gate after the rod gate below).
     round_bar = bool(within_turned_od) and volume_mm3 > 0 and volume_mm3 / (dims[0] * dims[1] * dims[2]) >= SHEET_SHELL_MAX_FILL
-    # One at least as long as its diameter has a box D x D x L: its min/max is the slenderness of a bar, not the flatness of a sheet (every
-    # shaft over 1.7 diameters long is "flat-ish" by it, and its diameters count as holes in hole_density). The sheet-metal gates that read
-    # flatness do not apply to it.
     bar_not_sheet = round_bar and dims[0] / dims[1] >= dims[1] / dims[2]
 
-    # Gate 0 — very flat cross-section is strong sheet-metal evidence on its
-    # own, but no longer an immediate return: a part this flat that ALSO
-    # carries strong injection-molded evidence (below) must be allowed to
-    # win on the stronger real signal instead of being pre-empted here.
     if flatness < 0.15 and not bar_not_sheet:
         confidence = min(0.95, 0.60 + (0.15 - flatness) * 2.0)
         candidates.append((SHEET_METAL, round(confidence, 3), [
             f"Very flat cross-section (flatness={flatness:.2f} < 0.15)",
         ]))
 
-    # Pre-veto gate: cylindrical-face-dominated topology with non-rotational alignment.
-    # Sheet metal enclosures (boxes, frames, channels) have many small cylindrical faces
-    # from bend radii. The pocket detector false-positives heavily on their enclosed
-    # cavities, so the normal pocket veto would incorrectly block classification.
-    # When > 40% of faces are cylindrical AND the part is not rotationally symmetric
-    # (cyl_axis_alignment < 0.50 — rules out turned discs/flanges with many holes)
-    # AND no large external-OD cylinders, the dominant signal is sheet metal.
-    # ZDR90 enclosure: hole_density=0.57, flatness=0.52, cyl_alignment=0.41 → fires here.
     if (hole_density > 0.40
             and flatness < 0.65
             and cyl_axis_alignment < 0.50
@@ -230,61 +94,11 @@ def detect_part_family(
             f"(cyl_alignment={cyl_axis_alignment:.2f}) — bend-rich or perforated sheet metal",
         ]))
 
-    # Hard veto: parts with multiple large-radius cylinders (external OD surfaces) cannot
-    # be sheet metal. A lens holder / flange / shaft has external diameters >> hole radii;
-    # a perforated sheet has only small holes. Threshold: > 3 large cylinders detected.
-    #
-    # BUT large_cyl_count only counts hole RADIUS — it cannot tell a big external turned
-    # diameter from a big clearance/lightening hole punched or laser-cut through a flat
-    # sheet (motor-mount brackets routinely have a Ø50+ shaft-clearance hole). Once the
-    # part is already hole-dense (hole_density ≥ 0.20 — the same bar gate 1b below uses
-    # to call a part "perforated sheet metal"), a couple of oversized holes among many
-    # small ones is normal sheet-metal geometry, not evidence of turning. Only veto on
-    # large cylinders when the part is NOT already hole-dense — i.e. a genuinely turned/
-    # milled part with a few big bores and otherwise sparse holes.
-    #
-    # Pocket veto: enclosed prismatic recesses require milling — not achievable on laser/punch.
-    # > 2 pockets distinguishes CNC milled blocks (e.g. Boom Clamp, bracket with bosses)
-    # from sheet metal — BUT the pocket detector false-positives on rectangular slot
-    # cutouts and bend-relief/corner-notch geometry in perforated sheet (e.g. ZDR90 basket:
-    # 505 holes + 271 pockets from body topology). When holes overwhelm pockets (≥ 5:1 and
-    # past the perforation threshold of 20), the part is hole-dominated sheet and the
-    # pocket veto must not apply.
-    #
-    # That ratio/count escape hatch doesn't scale down to smaller parts with proportionally
-    # fewer total features: Motor Bracket regression (bbox 135x165.5x70, 15 holes incl.
-    # Ø58x2 + Ø70x1 motor-shaft clearance, only 26 total faces) has just 9 "pockets" — almost
-    # certainly bend-relief/corner-notch artifacts on a 3.2mm sheet, which cannot physically
-    # have real machined pockets — but 15 holes never reaches the 5:1/20-hole escape tuned for
-    # ZDR90-scale parts. hole_density (58% of ALL faces are holes here) is a normalized signal
-    # that scales correctly regardless of part size: comfortably past gate 1b's own 0.20 bar,
-    # a majority-hole-faces topology is unambiguously perforated sheet, so it overrides the
-    # pocket veto independently of the ratio/count check. Without this fix the part fell
-    # through to the disc/flange rotational heuristic (which false-positives here because
-    # every hole through a flat sheet is perpendicular to it, i.e. axis-aligned, mimicking a
-    # turned part's shared spin axis) → misclassified as mill_turn at 75% confidence.
     pockets_dominate = (
         pocket_count > 2
         and hole_count < max(20, pocket_count * 5)
         and hole_density < 0.50
     )
-    # Root-caused 2026-09-17 (a real reported part: 17.6x17.6x3mm block,
-    # hole_count=81, large_cyl_count=80, hole_density=0.653, flatness=0.17,
-    # total_face_count=124 -- misclassified sheet_metal at 0.81 confidence).
-    # The `hole_density < 0.20` gate above only protects against a SPARSE
-    # part with a few oversized holes slipping past the veto (its own cited
-    # case: a motor-mount bracket with ONE Ø70 shaft-clearance hole among 15
-    # total holes -- large_cyl_count=1, hole_count=15, ratio ~7%). It has no
-    # defense against the opposite failure: a hole-DENSE part where the
-    # large-radius cylinders themselves ARE almost the entire hole count
-    # (here, 80 of 81 "holes" are large-radius cylindrical faces) — hole_density
-    # was 0.653, comfortably clearing the >= 0.20 bar meant to protect only
-    # "a couple of oversized holes among many small ones", when in reality
-    # there were no small ones at all. A genuine perforated sheet's holes are
-    # small BY DEFINITION; a part whose holes are overwhelmingly large-radius
-    # cylinders cannot be one, regardless of how dense they are. Vetoing on
-    # the RATIO of large_cyl_count to hole_count (not on hole_density) closes
-    # this without touching the motor-bracket case (ratio ~7%, far under 50%).
     large_cyl_fraction_of_holes = (large_cyl_count / hole_count) if hole_count > 0 else 0.0
     sheet_metal_veto = (
         (large_cyl_count > 3 and hole_density < 0.20)
@@ -293,11 +107,6 @@ def detect_part_family(
         or bar_not_sheet
     )
 
-    # Gate 1b-abs — absolute hole count + moderately flat bbox.
-    # Perforated brackets with flanges that inflate bbox height will have flatness 0.40–0.60
-    # (e.g., ZDR90 bracket: 94.6 / 182.2 = 0.52). A CNC-milled block with >20 drilled holes
-    # AND flatness < 0.60 is extremely rare; this combination is overwhelmingly sheet metal.
-    # NOT applied when external OD cylinders are detected (sheet_metal_veto).
     if not sheet_metal_veto and hole_count > 20 and flatness < 0.60:
         confidence = min(0.85, 0.70 + min(hole_count, 200) / 2000)
         candidates.append((SHEET_METAL, round(confidence, 3), [
@@ -305,7 +114,6 @@ def detect_part_family(
             f"(flatness={flatness:.2f}) — perforated sheet metal",
         ]))
 
-    # Gate 1b — hole density + moderately flat bbox (catches cases below 20-hole threshold).
     if not sheet_metal_veto and hole_density > 0.20 and flatness < 0.60:
         confidence = min(0.88, 0.68 + max(0, 0.60 - flatness) * 0.3)
         candidates.append((SHEET_METAL, round(confidence, 3), [
@@ -314,12 +122,6 @@ def detect_part_family(
             "Perforated sheet metal — hole-dominated topology",
         ]))
 
-    # Gate 1c — planar-dominant surface topology + moderately flat bbox.
-    # Sheet metal is almost entirely planar faces (top, bottom, flanges, webs).
-    # CNC milled and turned parts have more diverse surface types (fillets, bosses, pockets).
-    # Catches simple bent brackets and channel sections where hole count is low.
-    # Threshold relaxed to 0.48: a 300×300×140mm sheet metal box has flatness=0.47 but is
-    # clearly sheet metal — the original 0.35 cutoff was too tight for formed enclosures.
     if not sheet_metal_veto and planar_face_fraction > 0.70 and flatness < 0.48:
         confidence = min(0.82, 0.62 + (0.48 - flatness) * 0.4 + planar_face_fraction * 0.1)
         candidates.append((SHEET_METAL, round(confidence, 3), [
@@ -328,15 +130,6 @@ def detect_part_family(
             "Surface topology consistent with sheet metal",
         ]))
 
-    # Gate 1d — fill ratio gate (formed sheet metal bracket / enclosure).
-    # If the part occupies < 10% of its bounding box volume AND its faces are majority
-    # planar AND it is not rotationally symmetric, the part is almost certainly a bent
-    # sheet metal bracket or box — a solid machined block could never have this geometry.
-    # This gate is intentionally NOT blocked by sheet_metal_veto because the veto's
-    # pocket_count heuristic fires incorrectly on formed sheet metal: bends read as
-    # "pockets" to the planar-face detector (the concave inner corner of each bend has
-    # a planar floor face). A fill ratio < 10% is a stronger and more reliable signal
-    # than pocket count for distinguishing formed sheet from machined solid.
     if volume_mm3 > 0:
         _bbox_vol = dims[0] * dims[1] * dims[2]
         _fill_ratio = volume_mm3 / _bbox_vol if _bbox_vol > 0 else 1.0
@@ -351,10 +144,6 @@ def detect_part_family(
                 f"Majority planar faces ({planar_face_fraction:.0%}) confirm non-solid topology",
             ]))
 
-    # Disc / flange / ring (lens holders, pulleys, bearing races):
-    # rotational_face_ratio > 0.30 guards against round milled housings / pipe manifolds
-    # where a few through-holes make cyl_axis_alignment look high.
-    # A lathe turns a part about an outer diameter: none measured, none of the rotational gates below applies (turned_od_count).
     minor_turned_od = turned_od_swing_ratio is not None and turned_od_swing_ratio < MINOR_TURNED_OD_RATIO
     no_turned_od = turned_od_count == 0 or minor_turned_od
     if (circularity > 0.80
@@ -387,10 +176,6 @@ def detect_part_family(
         else:
             candidates.append((TURNED, 0.75, reasons))
 
-    # A round bar part (above) was cut from round bar and turned. This is measured from the surface itself, so it holds for the proportions
-    # the two bounding-box gates above leave out: a shaft between 1.25 and 2.5 diameters long is neither a disc (mid/max > 0.80) nor a rod
-    # (max/mid > 2.5), and one over 5 long fails the rod gate's flatness > 0.20. Scored as the rod gate and listed after it, so a part
-    # either gate already classed keeps its result and its reasons.
     if round_bar:
         reasons = ["The part lies within its largest turned outer diameter: cut from round bar and turned"]
         if secondary_features_count > 0:
@@ -401,41 +186,10 @@ def detect_part_family(
         else:
             candidates.append((TURNED, 0.75, reasons))
 
-    # Injection-molded shell: not flat enough for the sheet-metal gates above, not
-    # rotationally dominant enough for the disc/turned gates above — a thin shell
-    # with ribs/bosses/draft reads as a non-flat, non-rotational solid today and
-    # falls all the way to the milled catch-all below. Two independent signals
-    # distinguish it from a genuinely milled block: (1) a molded shell's wall pairs
-    # cluster into several close-but-distinct thin bins rather than one dominant
-    # gauge (thin_wall_ratio) or one solid mass, and (2) ribs/bosses inflate the
-    # pocket-detector floor-face count (see pocket_count docstring) on a part with
-    # too few real holes to be sheet metal but no rotational symmetry either.
-    # draft_face_ratio is the strongest single signal when available but starts at
-    # 0.0 until the caller computes it — thin_wall_ratio + pocket_count alone are
-    # enough to fire conservatively; confidence stays modest (0.65–0.72) until this
-    # is tuned against real parts, same as every other gate in this function was.
-    #
-    # NOTE: deliberately does NOT check sheet_metal_veto — that variable protects
-    # the SHEET-METAL gates above (1b-abs/1b/1c) from firing on parts with real
-    # pockets; it says nothing about whether THIS part is milled vs. molded, and
-    # reusing it here would block the gate on any part with pocket_count > 2 —
-    # exactly the parts ribs/bosses are expected to produce.
     if (thin_wall_ratio > 0.35
             and cyl_axis_alignment < 0.50
             and circularity < 0.80
             and (draft_face_ratio > 0.30 or pocket_count >= 3)):
-        # Confidence ceiling widened from the original gate's 0.72 cap
-        # (2026-09-10, scored-comparison rewrite): that cap was calibrated
-        # only against this function's own catch-all fallback (milled,
-        # 0.65) — the sole competitor whenever this gate fired under the old
-        # sequential design. In a scored comparison this same evidence must
-        # also be able to outweigh a genuinely flat part's sheet-metal score
-        # (gate 0 / 1b) when the IM evidence is real and strong — draft_face_
-        # ratio is weighted higher than thin_wall_ratio because a drafted
-        # wall is direct, unambiguous mold-pull evidence (sheet metal and
-        # milled walls are never intentionally drafted), while thin_wall_
-        # ratio is corroborating (multiple close gauge bins) rather than
-        # conclusive on its own.
         confidence = min(0.90, 0.58 + thin_wall_ratio * 0.20 + draft_face_ratio * 0.40)
         reasons = [
             f"Thin-wall shell with multiple close-but-distinct gauge bins "
@@ -464,28 +218,10 @@ def detect_part_family(
         milled_reasons.append("no turned outer diameter: no convex cylindrical face on the part's axis, so a lathe has nothing to turn")
     candidates.append((MILLED, 0.65, milled_reasons))
 
-    # ── Highest-scoring family wins ─────────────────────────────────────────
-    # milled's catch-all above always contributes a candidate, so this
-    # list is never empty. Ties resolve to whichever real signal was
-    # evaluated first (stable, deterministic — same part always classifies
-    # the same way), never to a fabricated tiebreaker.
     return max(candidates, key=lambda c: c[1])
 
 
 class ComponentFeatureAnalyzer:
-    """
-    eMithran-style geometry decomposition for any detected part family.
-
-    Produces:
-      blank            — largest planar face (sheet metal blank / datum face)
-      main_surfaces    — top-5 planar faces by area
-      setup_axes       — 6 orthogonal accessibility candidates (±X, ±Y, ±Z)
-      sides            — inside / outside classification of feature instances
-      gcd_relations    — spatial relations between feature instances
-
-    Uses only OCC APIs already imported elsewhere in this module.
-    All coordinates are Three.js-centered (origin at bbox centroid).
-    """
 
     _ORTHO_DIRS: List[Tuple[str, Tuple[float, float, float]]] = [
         ("+Z", (0.0, 0.0, 1.0)),
@@ -498,19 +234,6 @@ class ComponentFeatureAnalyzer:
 
     @staticmethod
     def _normalize_mfg_features(mfg_features: Dict[str, Any]) -> Dict[str, Any]:
-        """Flatten AdvancedCADMemoryOptimizer's nested layout for sub-method access.
-
-        The optimizer stores all family-specific features under:
-          manufacturing_features["manufacturing_intelligence"]["features"]
-
-        Every ComponentFeatureAnalyzer sub-method expects feature_graph_v2 and flat
-        metrics (cut_length_mm, pierce_count, flat_pattern_area_mm2, …) at the TOP
-        LEVEL of the dict it receives.
-
-        This method produces a shallow-merged copy so all sub-methods work without
-        knowing about the nesting.  The caller's dict is never mutated.
-        """
-        # Already flat (test path or future layout change) — return as-is
         if mfg_features.get("feature_graph_v2"):
             return mfg_features
 
@@ -519,8 +242,6 @@ class ComponentFeatureAnalyzer:
         if not isinstance(mi_feats, dict):
             return mfg_features
 
-        # Shallow-merge mi_feats into a copy; top-level keys take priority so we
-        # never clobber 'holes', 'pockets', 'thin_walls', etc.
         normalized = {**mi_feats, **mfg_features}
         return normalized
 
@@ -530,8 +251,6 @@ class ComponentFeatureAnalyzer:
         mfg_features: Dict[str, Any],
         bbox_data: Dict[str, Any],
     ) -> Dict[str, Any]:
-        """Return the full ComponentFeatureAnalysis dict."""
-        # Normalise once here — all sub-methods receive a flat dict
         mfg = self._normalize_mfg_features(mfg_features)
         face_data = self._collect_planar_faces(shape, bbox_data)
         blank = self._extract_blank(face_data, mfg)
@@ -546,8 +265,6 @@ class ComponentFeatureAnalyzer:
             "sides": sides,
             "gcd_relations": gcd_relations,
         }
-
-    # ── Face collection ────────────────────────────────────────────────────
 
     def _collect_planar_faces(
         self,
@@ -598,8 +315,6 @@ class ComponentFeatureAnalyzer:
 
         return sorted(faces, key=lambda f: f["area_mm2"], reverse=True)
 
-    # ── Blank ──────────────────────────────────────────────────────────────
-
     def _extract_blank(
         self,
         face_data: List[Dict[str, Any]],
@@ -629,8 +344,6 @@ class ComponentFeatureAnalyzer:
             "centroid": bf["centroid"],
         }
 
-    # ── Main surfaces ──────────────────────────────────────────────────────
-
     def _extract_main_surfaces(
         self,
         face_data: List[Dict[str, Any]],
@@ -646,8 +359,6 @@ class ComponentFeatureAnalyzer:
             }
             for i, f in enumerate(face_data[:5])
         ]
-
-    # ── Setup axis candidates ──────────────────────────────────────────────
 
     def _compute_setup_axes(
         self,
@@ -821,8 +532,6 @@ class ComponentFeatureAnalyzer:
             return {"start": ll, "end": ur, "ll": ll, "ur": ur}
         return {"start": None, "end": None, "ll": None, "ur": None}
 
-    # ── Sides ──────────────────────────────────────────────────────────────
-
     def _classify_sides(
         self,
         mfg_features: Dict[str, Any],
@@ -850,8 +559,6 @@ class ComponentFeatureAnalyzer:
                     outside.append(entry)
         return {"inside": inside, "outside": outside}
 
-    # ── GCD relations ──────────────────────────────────────────────────────
-
     def _compute_gcd_relations(
         self,
         shape: Any,
@@ -859,37 +566,17 @@ class ComponentFeatureAnalyzer:
         blank: Dict[str, Any],
         setup_axes: List[Dict[str, Any]],
     ) -> List[Dict[str, Any]]:
-        """
-        Compute all 9 eMithran GCD relation types between feature instances.
-
-        Relation taxonomy (matches eMithran Geometric Cost Drivers panel):
-          adjacent         — faces share a boundary edge (OCC topology)
-          ends_on          — bend fold-line terminates on blank boundary edge
-          intersects       — sphere volumes overlap, or blank contains a non-bend feature
-          is_accessible_from — feature reachable from a setup axis direction
-          is_orthogonal    — feature normals perpendicular (dot ≈ 0, within 5° of 90°)
-          lies_near        — within 2× effective radius without volume overlap
-          lies_on          — feature centroid lies within another feature's face bounds
-          lies_outside     — distant with no normal alignment
-          parallel         — feature normals co-directional (abs(dot) > 0.95)
-
-        All coordinates are Three.js-centred (bbox centroid = origin).
-        face_id values match the TopExp_Explorer(shape, TopAbs_FACE) walk order used
-        by both _collect_planar_faces and memory_optimizer._detect_holes_real.
-        """
         fg2 = mfg_features.get("feature_graph_v2") or {}
         features = fg2.get("features") if isinstance(fg2, dict) else []
         if not features:
             return []
 
-        # ── Build feature instance list ────────────────────────────────────
         instances: List[Dict[str, Any]] = []
         for feat in features:
             ftype = feat.get("feature_type", "")
             diam = feat.get("diameter_mm")
             radius = (float(diam) / 2.0) if diam else (feat.get("radius_mm") or 5.0)
             raw_n = feat.get("normal")
-            # Normalise the stored normal vector (list/tuple [x, y, z])
             normal: Optional[Tuple[float, float, float]] = None
             if isinstance(raw_n, (list, tuple)) and len(raw_n) >= 3:
                 nx, ny, nz = float(raw_n[0]), float(raw_n[1]), float(raw_n[2])
@@ -899,7 +586,6 @@ class ComponentFeatureAnalyzer:
             for i, occ in enumerate(feat.get("occurrences") or []):
                 c = occ.get("centroid", [0, 0, 0])
                 instances.append({
-                    # Unique per occurrence: the feature entry's own id + 1-based index.
                     "id": f"{feat.get('id', ftype)}_{i + 1}",
                     "ftype": ftype,
                     "cx": float(c[0]) if len(c) > 0 else 0.0,
@@ -913,7 +599,6 @@ class ComponentFeatureAnalyzer:
         if not instances:
             return []
 
-        # ── face_id → feature_id lookup ────────────────────────────────────
         face_to_feature: Dict[int, str] = {}
         feature_to_faces: Dict[str, List[int]] = {}
         for inst in instances:
@@ -923,16 +608,6 @@ class ComponentFeatureAnalyzer:
 
         blank_face_id: Optional[int] = blank.get("face_id")
 
-        # ── OCC face adjacency ─────────────────────────────────────────────
-        # Global edge-midpoint matching across ALL faces.
-        # Two faces sharing a geometrically coincident edge midpoint (within
-        # _EDGE_TOL) are adjacent — this is immune to pythonocc 7.7.x
-        # identity-comparison bugs (FindIndex/IsPartner/IsSame all fail for
-        # faces from different traversal paths in disconnected STEP compounds).
-        #
-        # Produces raw_adjacent_pairs (face-level, eMithran-style labelling)
-        # for GCD emission, plus blank_adjacent_features / feature_adjacent_pairs
-        # for the downstream ends_on / intersects / lies_near derivations.
         blank_adjacent_features: set = set()
         feature_adjacent_pairs: set = set()
         raw_adjacent_pairs: List[Dict[str, Any]] = []
@@ -944,7 +619,6 @@ class ComponentFeatureAnalyzer:
             from OCC.Core.BRepAdaptor import BRepAdaptor_Surface, BRepAdaptor_Curve  # type: ignore
             from OCC.Core.GeomAbs import GeomAbs_Plane, GeomAbs_Cylinder  # type: ignore
 
-            # Build face ordinal map — same walk order as memory_optimizer
             face_ordinal_map = TopTools_IndexedMapOfShape()
             _exp = TopExp_Explorer(shape, TopAbs_FACE)
             while _exp.More():
@@ -956,17 +630,10 @@ class ComponentFeatureAnalyzer:
                         f"blank_face_id={blank_face_id} "
                         f"(valid: {blank_face_id is not None and blank_face_id < total_faces})")
 
-            # eMithran merges co-planar OCC faces into a single "planarFace" entity before
-            # computing adjacency — so a blank plate represented as 8 separate OCC faces
-            # becomes 1 entity, and edges between those 8 faces disappear (same entity,
-            # not adjacent to itself).  Cylinders stay as individual entities.
-            # Entity label: "planarFace:N" (shared across co-planar faces) or "curvedWall:N".
             _plane_entity_counter: List[int] = [0]
             _plane_key_to_entity: Dict[tuple, str] = {}
             _face_entity_cache: Dict[int, str] = {}
-            # Representative face ordinal for each entity (for face_ids in output)
             _entity_repr_face: Dict[str, int] = {}
-            # Canonical (nx, ny, nz) stored per planarFace entity for fold-line detection
             _entity_normal: Dict[str, tuple] = {}
 
             def _face_entity(fi: int) -> str:
@@ -977,11 +644,6 @@ class ComponentFeatureAnalyzer:
                     s = BRepAdaptor_Surface(face_ordinal_map.FindKey(fi + 1), True)
                     t = s.GetType()
                     if t == GeomAbs_Cylinder:
-                        # eMithran groups all cylinder faces of the same feature into
-                        # one entity (one "simpleHole" or "straightBend" entity, not
-                        # one curvedWall per OCC face). This collapses 15 curvedWall
-                        # entities → 8 feature entities and reduces adjacent pairs
-                        # from ~55 to ~18, leaving budget for planarFace fold-lines.
                         feat_id = face_to_feature.get(fi)
                         if feat_id:
                             label = feat_id
@@ -994,10 +656,8 @@ class ComponentFeatureAnalyzer:
                         nx = pln.Axis().Direction().X()
                         ny = pln.Axis().Direction().Y()
                         nz = pln.Axis().Direction().Z()
-                        # Signed distance from world origin to the plane
                         loc = pln.Axis().Location()
                         d_raw = loc.X() * nx + loc.Y() * ny + loc.Z() * nz
-                        # Canonical normal: first non-zero component positive
                         if nx < -1e-6 or (abs(nx) < 1e-6 and ny < -1e-6) \
                                 or (abs(nx) < 1e-6 and abs(ny) < 1e-6 and nz < -1e-6):
                             nx, ny, nz, d_raw = -nx, -ny, -nz, -d_raw
@@ -1020,7 +680,6 @@ class ComponentFeatureAnalyzer:
                     _entity_repr_face[label] = fi
                 return label
 
-            # Build entity labels for all faces up-front
             for fi in range(total_faces):
                 _face_entity(fi)
 
@@ -1028,8 +687,7 @@ class ComponentFeatureAnalyzer:
             logger.info(f"[GCD-adj] entities after plane-merging: {num_entities} "
                         f"(from {total_faces} OCC faces)")
 
-            # Collect (face_ordinal, edge_midpoint) for every edge of every face
-            _EDGE_TOL = 0.1  # mm
+            _EDGE_TOL = 0.1
             all_face_edges: List[tuple] = []
             for fi in range(total_faces):
                 _ee = TopExp_Explorer(face_ordinal_map.FindKey(fi + 1), TopAbs_EDGE)
@@ -1044,23 +702,15 @@ class ComponentFeatureAnalyzer:
 
             edge_clusters = _clusters_of_midpoints(all_face_edges, _EDGE_TOL)
 
-            # Emit one entity-pair adjacency per unique cluster.
-            # Skip clusters where all faces belong to the same entity (internal
-            # edges within a merged planar entity — eMithran ignores these).
             seen_ent_pairs: set = set()
             for cluster in edge_clusters:
                 face_ords = list(dict.fromkeys(fi for fi, _ in cluster))
                 if len(face_ords) < 2:
                     continue
                 entities = [_face_entity(fi) for fi in face_ords]
-                # Unique entities at this edge location
                 uniq_ents = list(dict.fromkeys(entities))
                 if len(uniq_ents) < 2:
-                    continue  # all faces on same merged entity — skip
-                # Prefer feature/curvedWall → planarFace as the canonical pair.
-                # After cylinder-grouping, cylinder entities carry feat_id labels
-                # (simpleHole_N, straightBend_N) rather than curvedWall:N, so we
-                # check the inverse: not-planar source, planar target.
+                    continue
                 best_ea: str = ""
                 best_eb: str = ""
                 best_fia: int = face_ords[0]
@@ -1091,7 +741,6 @@ class ComponentFeatureAnalyzer:
                     "fi": best_fia, "fj": best_fib,
                     "li": best_ea, "lj": best_eb,
                 })
-                # Populate feature-level sets for ends_on / intersects derivation
                 for fi_c in face_ords:
                     if fi_c == blank_face_id:
                         for fj_c in face_ords:
@@ -1118,7 +767,6 @@ class ComponentFeatureAnalyzer:
 
         relations: List[Dict[str, Any]] = []
 
-        # ── 1. adjacent ────────────────────────────────────────────────────
         import math as _math
 
         blank_entity = _face_entity_cache.get(blank_face_id) if blank_face_id is not None else None
@@ -1138,19 +786,11 @@ class ComponentFeatureAnalyzer:
                 return None
 
         def _is_fold_line(ea: str, eb: str) -> bool:
-            """Both are planarFace with normals at ≥45° — structural fold / corner edges."""
             if not (_is_planar(ea) and _is_planar(eb)):
                 return False
             angle = _planar_angle_deg(ea, eb)
             return angle is not None and angle >= 45.0
 
-        # Degree-based significance filter for planarFace→planarFace pairs.
-        # On a sheet metal bracket nearly all adjacent planar faces are at 90°
-        # (flanges to base plate), so the angle threshold alone passes everything.
-        # Instead, count each entity's distinct adjacencies: major structural
-        # surfaces (base plate, large flanges) have high degree; minor faces
-        # (hole annuli, fillet strips, narrow edge bands) have degree 1–3.
-        # Only include planarFace→planarFace pairs where both are high-degree hubs.
         _entity_degree: Dict[str, int] = {}
         for p in raw_adjacent_pairs:
             ea, eb = p["li"], p["lj"]
@@ -1163,17 +803,11 @@ class ComponentFeatureAnalyzer:
             f"{[(e, d) for e, d in _sorted_ent[:15]]}"
         )
 
-        # Threshold: planarFace entities with fewer than _MIN_PLANAR_DEGREE
-        # neighbours are considered minor (hole annuli, edge strips) and are
-        # excluded from planarFace–planarFace adjacent pairs.
         _MIN_PLANAR_DEGREE = 4
 
         def _is_significant_planar(e: str) -> bool:
             return _is_planar(e) and _entity_degree.get(e, 0) >= _MIN_PLANAR_DEGREE
 
-        # Emit pairs:
-        #   a) feature/curvedWall → anything  (always)
-        #   b) planarFace → planarFace  only when both are significant hubs AND fold-line ≥45°
         _emit_pairs = [
             p for p in raw_adjacent_pairs
             if not (_is_planar(p["li"]) and _is_planar(p["lj"]))
@@ -1189,9 +823,6 @@ class ComponentFeatureAnalyzer:
             f"blank_entity={blank_entity})"
         )
         def _expand_fids(repr_face: int) -> List[int]:
-            """Return all OCC face ordinals for the feature that owns repr_face.
-            Falls back to [repr_face] when the face isn't part of a named feature
-            (e.g. blank, edge strips)."""
             feat_id = face_to_feature.get(repr_face)
             if feat_id:
                 return feature_to_faces.get(feat_id, [repr_face])
@@ -1201,8 +832,6 @@ class ComponentFeatureAnalyzer:
             angle = None
             if p["li"].startswith("planarFace") and p["lj"].startswith("planarFace"):
                 angle = _planar_angle_deg(p["li"], p["lj"])
-            # Expand to all faces of each entity's feature so the full feature
-            # geometry (e.g. both semicircles of a rounded slot) gets highlighted.
             all_fi = _expand_fids(p["fi"])
             all_fj = _expand_fids(p["fj"])
             face_ids = list(dict.fromkeys(all_fi + all_fj))
@@ -1217,8 +846,6 @@ class ComponentFeatureAnalyzer:
                 rel["angle_deg"] = angle
             relations.append(rel)
 
-        # ── 2. ends_on ─────────────────────────────────────────────────────
-        # Bends whose faces share an edge with the blank face (fold line = shared edge).
         seen_ends_on: set = set()
         for feat_id in blank_adjacent_features:
             inst_match = next((i for i in instances if i["id"] == feat_id), None)
@@ -1231,14 +858,6 @@ class ComponentFeatureAnalyzer:
                     "provenance": "occ_adjacency",
                 })
         if not seen_ends_on:
-            # Domain-rule fallback for when OCC adjacency didn't resolve any
-            # bend (face_ids absent or an unusual STEP topology variant):
-            # assume every bend ends on blank_1, which is topologically true
-            # for the common single-blank case but does NOT model real
-            # bend-to-bend/bend-to-flange chains (docs/ENGINEERING.md tracks that as a
-            # separate, in-progress capability). Tagged "domain_rule_fallback"
-            # so a consumer can tell this apart from a real OCC-measured
-            # relation instead of treating it as equally precise.
             for inst in instances:
                 if inst["ftype"] == "StraightBend":
                     seen_ends_on.add(inst["id"])
@@ -1249,8 +868,6 @@ class ComponentFeatureAnalyzer:
                         "provenance": "domain_rule_fallback",
                     })
 
-        # ── 3. intersects ──────────────────────────────────────────────────
-        # blank_1 contains every non-bend feature (holes, slots drill through blank plane)
         for inst in instances:
             if inst["ftype"] != "StraightBend":
                 relations.append({
@@ -1258,8 +875,6 @@ class ComponentFeatureAnalyzer:
                     "source_id": "blank_1",
                     "target_id": inst["id"],
                 })
-        # Feature-to-feature volume overlap (sphere proxy). Every pair gives one relation and only the first _MOST_RELATIONS relations
-        # are returned, so the pairs are gone through until that many are written: a part of thousands of features has millions of pairs.
         n = len(instances)
         for i in range(n):
             if len(relations) >= _MOST_RELATIONS:
@@ -1280,7 +895,6 @@ class ComponentFeatureAnalyzer:
                 has_normals = isinstance(an, tuple) and isinstance(bn, tuple)
 
                 if dist < sum_r:
-                    # ── 3. intersects (cont.) ──────────────────────────────
                     relations.append({
                         "type": "intersects",
                         "source_id": a["id"],
@@ -1289,7 +903,6 @@ class ComponentFeatureAnalyzer:
                     })
 
                 elif dist < 2 * max_r:
-                    # ── 6. lies_near ──────────────────────────────────────
                     relations.append({
                         "type": "lies_near",
                         "source_id": a["id"],
@@ -1298,12 +911,10 @@ class ComponentFeatureAnalyzer:
                     })
 
                 else:
-                    # Classify by normal relationship for distant features
                     if has_normals:
                         dot = an[0] * bn[0] + an[1] * bn[1] + an[2] * bn[2]
                         abs_dot = abs(dot)
                         if abs_dot > 0.95:
-                            # ── 9. parallel ───────────────────────────────
                             relations.append({
                                 "type": "parallel",
                                 "source_id": a["id"],
@@ -1314,8 +925,6 @@ class ComponentFeatureAnalyzer:
                                 ),
                             })
                         elif abs_dot < 0.087:
-                            # cos(85°) ≈ 0.087 — within 5° of perpendicular
-                            # ── 5. is_orthogonal ──────────────────────────
                             relations.append({
                                 "type": "is_orthogonal",
                                 "source_id": a["id"],
@@ -1326,7 +935,6 @@ class ComponentFeatureAnalyzer:
                                 ),
                             })
                         else:
-                            # ── 8. lies_outside ───────────────────────────
                             relations.append({
                                 "type": "lies_outside",
                                 "source_id": a["id"],
@@ -1341,9 +949,6 @@ class ComponentFeatureAnalyzer:
                             "distance_mm": round(dist, 2),
                         })
 
-        # ── 4. is_accessible_from ──────────────────────────────────────────
-        # Feature is reachable from a setup axis when its normal faces that direction
-        # (dot > 0.3) or, for features without normals, from any feasible axis.
         for inst in instances:
             for axis in setup_axes:
                 dv = axis.get("direction_vector") or {}
@@ -1362,11 +967,6 @@ class ComponentFeatureAnalyzer:
                         "area_mm2": round(axis.get("accessible_surface_area_mm2") or 0.0, 1),
                     })
 
-        # ── 7. lies_on ─────────────────────────────────────────────────────
-        # Feature centroid lies within the footprint of the blank face.
-        # Approximation: blank boundary radius ≈ sqrt(area / π); a feature
-        # lies_on the blank when its centroid distance from blank centroid < blank_r
-        # (i.e. it is inside the blank perimeter, as all sheet-metal features are).
         blank_cx = blank["centroid"]["x"]
         blank_cy = blank["centroid"]["y"]
         blank_r = math.sqrt(max(blank.get("area_mm2") or 1.0, 1.0) / math.pi)

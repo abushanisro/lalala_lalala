@@ -1,4 +1,3 @@
-"""Excellon drill file reading: every hole with its finished diameter and plating."""
 from __future__ import annotations
 
 from dataclasses import dataclass

@@ -1,24 +1,42 @@
-// Cost Summary of a forged part, from its route (forging-route.ts) in the location's currency. Pure. A route that could not be built is one named,
-// uncosted line saying what kept it from being built; never priced as another process.
 import type { BlankSpecDto } from '../../dto/blank-spec.dto';
 import type { CostSummaryDto, ProcessLineCost } from '../../dto/cost-breakdown.dto';
 import { runView } from '../casting/casting-calculator-seeds';
 import { computeSustainability } from '../shared/core/cost-engine';
-import { DIES, FORGING_PROCESS_GROUP, type ForgingRoute, type ForgingRouteGap } from './forging-route';
+import {
+  DIES,
+  FORGING_PROCESS_GROUP,
+  type ForgingRoute,
+  type ForgingRouteGap,
+} from './forging-route';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 function uncosted(reason: string): ProcessLineCost {
   return {
-    process: 'Forging', processGroup: FORGING_PROCESS_GROUP, processRoute: 'Forging', operation: 'Forging',
-    setupCost: 0, runCost: 0, totalCost: 0, cycleTimeMin: 0, hourlyRate: 0, rateSource: 'no_db_rate',
-    machineClass: 'forging', machineName: null, commodityCode: null, labourRate: null,
-    physicsGap: { gapType: 'unsupported_operation', process: 'Forging', machineClass: 'forging', reason },
+    process: 'Forging',
+    processGroup: FORGING_PROCESS_GROUP,
+    processRoute: 'Forging',
+    operation: 'Forging',
+    setupCost: 0,
+    runCost: 0,
+    totalCost: 0,
+    cycleTimeMin: 0,
+    hourlyRate: 0,
+    rateSource: 'no_db_rate',
+    machineClass: 'forging',
+    machineName: null,
+    commodityCode: null,
+    labourRate: null,
+    physicsGap: {
+      gapType: 'unsupported_operation',
+      process: 'Forging',
+      machineClass: 'forging',
+      reason,
+    },
   };
 }
 
-/** The calculator run names a route's runs are shown under (forging-route.ts ForgingRoute.material.runs keys). */
 const RUN_NAMES: Record<string, [string, string]> = {
   forgedVolume: ['Forging - Forged volume', 'Mult Volume'],
   stock: ['Forging - Bar stock', 'Material Cost'],
@@ -29,18 +47,20 @@ const RUN_NAMES: Record<string, [string, string]> = {
   ringPreform: ['Forging - Ring preform', 'Preform Wall'],
 };
 
-/**
- * The raw material of a forged part as the Cost Guide shows it: the mult sawn from bar for one forging (gross, what is bought), the finished
- * part (net), and what is lost between them (flash, scale, the punched slug, the machining stock and the holes drilled from solid). The
- * forging's raw material is the mult, never a bar the whole part is machined out of.
- */
-export function forgingBlankSpec(route: ForgingRoute, finishedKg: number | null): BlankSpecDto {
+export function forgingBlankSpec(
+  route: ForgingRoute,
+  finishedKg: number | null,
+): BlankSpecDto {
   const gross = route.material.boughtKg;
-  const net = Math.min(gross, finishedKg != null && finishedKg > 0 ? finishedKg : route.material.netKg);
+  const net = Math.min(
+    gross,
+    finishedKg != null && finishedKg > 0 ? finishedKg : route.material.netKg,
+  );
   const wasteKg = Math.max(0, gross - net);
-  // The forging as it leaves the forge: a closed-die forging with its flash trimmed off is the part with its machining stock and the holes it
-  // cannot pierce (the route's netKg); a rolled ring or an upset block has no flash, and is its forged mass.
-  const trimmedKg = Math.max(net, route.flash ? route.material.netKg : route.material.forgedKg);
+  const trimmedKg = Math.max(
+    net,
+    route.flash ? route.material.netKg : route.material.forgedKg,
+  );
   return {
     form: 'forging',
     sizeLabel: `${route.label}: ${r3(trimmedKg)} kg forging${route.flash && route.material.forgedKg > trimmedKg ? ` (${r3(route.material.forgedKg)} kg with its flash)` : ''}, from a Ø${route.barDiameterMm} mm bar × ${r2(route.multLengthMm)} mm mult`,
@@ -54,71 +74,148 @@ export function forgingBlankSpec(route: ForgingRoute, finishedKg: number | null)
 }
 
 export function buildForgingCostSummary(input: {
-  /** The quoted route and every route, in the location's currency (a route's total includes its dies per part). */
-  forging: { route: ForgingRoute | null; finishedKg?: number | null; routes: ForgingRoute[]; gaps: ForgingRouteGap[]; note: string | null; missing: string[]; warnings: string[] };
+  forging: {
+    route: ForgingRoute | null;
+    finishedKg?: number | null;
+    routes: ForgingRoute[];
+    gaps: ForgingRouteGap[];
+    note: string | null;
+    missing: string[];
+    warnings: string[];
+  };
   materialGrade: string | null;
   materialCostPerKg: number;
   materialSource: 'db' | 'default';
   batchSize: number;
   warnings: string[];
   ratesSource: string;
-  /** Machining after forging (secondary-machining-cost.ts): its lines run after the route's. */
   secondaryMachining?: { lines: ProcessLineCost[]; warnings: string[] } | null;
 }): CostSummaryDto {
   const { route } = input.forging;
-  const warnings = [...(input.forging.note ? [input.forging.note] : []), ...input.warnings, ...input.forging.warnings];
-  if (!route) warnings.push(`Forging cannot be costed: ${input.forging.missing.join('; ') || 'no forging route could be built'}`);
+  const warnings = [
+    ...(input.forging.note ? [input.forging.note] : []),
+    ...input.warnings,
+    ...input.forging.warnings,
+  ];
+  if (!route)
+    warnings.push(
+      `Forging cannot be costed: ${input.forging.missing.join('; ') || 'no forging route could be built'}`,
+    );
   const machining = input.secondaryMachining ?? null;
   if (machining) warnings.push(...machining.warnings);
   const processLines = [
-    ...(route ? route.lines : [uncosted(`Forging cannot be costed: ${input.forging.missing.join('; ') || 'no forging route could be built'}`)]),
+    ...(route
+      ? route.lines
+      : [
+          uncosted(
+            `Forging cannot be costed: ${input.forging.missing.join('; ') || 'no forging route could be built'}`,
+          ),
+        ]),
     ...(machining?.lines ?? []),
   ];
-  if (route && !route.complete) warnings.push('The forging route is incomplete: a step no machine can do is shown as a named gap, and the total excludes it.');
+  if (route && !route.complete)
+    warnings.push(
+      'The forging route is incomplete: a step no machine can do is shown as a named gap, and the total excludes it.',
+    );
   const materialCost = route?.material.costUsd ?? 0;
   const totalProcessCost = processLines.reduce((s, l) => s + l.totalCost, 0);
   const netKg = route?.material.netKg ?? 0;
   const grossKg = route?.material.boughtKg ?? 0;
-  const calculatorRuns = route ? Object.fromEntries([
-    ...Object.entries(route.material.runs).filter(([k]) => RUN_NAMES[k]).map(([k, r]) => [`Forging ${k}`, runView(RUN_NAMES[k]![0], RUN_NAMES[k]![1], r)]),
-    ...(route.tooling ? [['Forging dies', runView(DIES, 'Cost per Part', route.tooling.run)]] : []),
-  ]) : {};
+  const calculatorRuns = route
+    ? Object.fromEntries([
+        ...Object.entries(route.material.runs)
+          .filter(([k]) => RUN_NAMES[k])
+          .map(([k, r]) => [
+            `Forging ${k}`,
+            runView(RUN_NAMES[k]![0], RUN_NAMES[k]![1], r),
+          ]),
+        ...(route.tooling
+          ? [['Forging dies', runView(DIES, 'Cost per Part', route.tooling.run)]]
+          : []),
+      ])
+    : {};
   return {
-    ...(route ? { blankSpec: forgingBlankSpec(route, input.forging.finishedKg ?? null) } : {}),
+    ...(route
+      ? { blankSpec: forgingBlankSpec(route, input.forging.finishedKg ?? null) }
+      : {}),
     materialCost: r2(materialCost),
     materialGrade: input.materialGrade ?? 'Unknown',
     grossWeightKg: r3(grossKg),
-    // The price per kg the route charged (the forging bar, in the location's currency): the material record is written from it and the
-    // charged mass, so the two give the material cost above. The material resolution's own price is not in the location's currency.
     materialCostPerKg: route ? route.material.costPerKgUsd : input.materialCostPerKg,
     materialSource: input.materialSource,
     processLines,
     totalProcessCost: r2(totalProcessCost),
     totalCost: r2(materialCost + totalProcessCost),
-    cycleTimes: { laserMin: 0, pressBrakeMin: 0, tappingMin: 0, deburrMin: 0, totalMin: r3(processLines.reduce((s, l) => s + l.cycleTimeMin, 0)) },
+    cycleTimes: {
+      laserMin: 0,
+      pressBrakeMin: 0,
+      tappingMin: 0,
+      deburrMin: 0,
+      totalMin: r3(processLines.reduce((s, l) => s + l.cycleTimeMin, 0)),
+    },
     batchSize: input.batchSize,
     family: 'forged',
-    sustainability: computeSustainability(input.materialGrade, route ? route.material.costPerKgUsd : input.materialCostPerKg, netKg, grossKg, input.batchSize, processLines),
+    sustainability: computeSustainability(
+      input.materialGrade,
+      route ? route.material.costPerKgUsd : input.materialCostPerKg,
+      netKg,
+      grossKg,
+      input.batchSize,
+      processLines,
+    ),
     warnings: warnings.filter(Boolean),
     ratesSource: input.ratesSource,
     ...(Object.keys(calculatorRuns).length ? { calculatorRuns } : {}),
-    // The metal the part is charged with: the material record is written from this one figure (the bar bought, the forged part).
-    ...(route ? { castingMetal: { partKg: netKg, chargedKg: route.material.boughtKg } } : {}),
-    ...(route ? {
-      forging: {
-        route: route.key, routeLabel: route.label, complexity: route.complexity, barDiameterMm: route.barDiameterMm, multLengthMm: route.multLengthMm,
-        heating: route.heating, hits: route.hits, forming: route.forming, trimForceKn: route.trimForceKn, flash: route.flash, complete: route.complete,
-        options: [
-          ...input.forging.routes.map((r) => ({ route: r.key, label: r.label, complete: r.complete, totalCost: r.totalUsd, reason: r.complete ? null : `${r.lines.filter((l) => l.physicsGap).map((l) => l.process).join(', ')} not costed` })),
-          ...input.forging.gaps.map((g) => ({ route: g.key, label: g.label, complete: false, totalCost: null, reason: g.reason })),
-        ],
-      },
-    } : {}),
-    ...(route?.tooling ? {
-      forgingDies: {
-        sets: route.tooling.dieSets, costUsd: route.tooling.toolingCostUsd, perPartUsd: route.tooling.perPartUsd,
-        detail: `${route.tooling.dieSets} set(s): finishing die ${route.tooling.finishDieUsd} USD and trim die ${route.tooling.trimDieUsd} USD each`,
-      },
-    } : {}),
+    ...(route
+      ? { castingMetal: { partKg: netKg, chargedKg: route.material.boughtKg } }
+      : {}),
+    ...(route
+      ? {
+          forging: {
+            route: route.key,
+            routeLabel: route.label,
+            complexity: route.complexity,
+            barDiameterMm: route.barDiameterMm,
+            multLengthMm: route.multLengthMm,
+            heating: route.heating,
+            hits: route.hits,
+            forming: route.forming,
+            trimForceKn: route.trimForceKn,
+            flash: route.flash,
+            complete: route.complete,
+            options: [
+              ...input.forging.routes.map((r) => ({
+                route: r.key,
+                label: r.label,
+                complete: r.complete,
+                totalCost: r.totalUsd,
+                reason: r.complete
+                  ? null
+                  : `${r.lines
+                      .filter((l) => l.physicsGap)
+                      .map((l) => l.process)
+                      .join(', ')} not costed`,
+              })),
+              ...input.forging.gaps.map((g) => ({
+                route: g.key,
+                label: g.label,
+                complete: false,
+                totalCost: null,
+                reason: g.reason,
+              })),
+            ],
+          },
+        }
+      : {}),
+    ...(route?.tooling
+      ? {
+          forgingDies: {
+            sets: route.tooling.dieSets,
+            costUsd: route.tooling.toolingCostUsd,
+            perPartUsd: route.tooling.perPartUsd,
+            detail: `${route.tooling.dieSets} set(s): finishing die ${route.tooling.finishDieUsd} USD and trim die ${route.tooling.trimDieUsd} USD each`,
+          },
+        }
+      : {}),
   };
 }

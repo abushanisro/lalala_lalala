@@ -1,12 +1,3 @@
-"""
-Countersunk holes reach feature_graph_v2 as SimpleHole/countersunk.
-
-A real B-Rep plate (100 x 60 x 2 mm) with one 90-degree countersunk 6 mm hole and one
-plain 6 mm hole, run through the FULL production extract() pipeline. The
-countersink is the machining cone rule (a cone coaxial with a bore) already
-used by the sheet-metal extractor for its countersink_count; it must now also
-be a feature carrying the cone's own face ids, and the plain hole must not be.
-"""
 import pytest
 
 pytest.importorskip("OCC")
@@ -30,8 +21,6 @@ def _plate(countersunk: bool):
         hole = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x, 30.0, -1.0), up), HOLE_R, T + 2.0).Shape()
         shape = BRepAlgoAPI_Cut(shape, hole).Shape()
     if countersunk:
-        # 90-degree countersink on the hole at x=30: radius grows 1 mm per mm,
-        # from the hole wall at z=1 to 4.5 mm above the top face.
         cone = BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(30.0, 30.0, 1.0), up), HOLE_R, HOLE_R + 1.5, 1.5).Shape()
         shape = BRepAlgoAPI_Cut(shape, cone).Shape()
     return shape

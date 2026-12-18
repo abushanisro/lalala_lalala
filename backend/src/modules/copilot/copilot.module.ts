@@ -10,7 +10,14 @@ import { QuoteRatesModule } from '../../common/quote-rates/quote-rates.module';
 import { InspectionPlanModule } from '../inspection-plan/inspection-plan.module';
 
 @Module({
-  imports: [ConfigModule, BOMItemsModule, CostingModule, DatabaseModule, QuoteRatesModule, InspectionPlanModule],
+  imports: [
+    ConfigModule,
+    BOMItemsModule,
+    CostingModule,
+    DatabaseModule,
+    QuoteRatesModule,
+    InspectionPlanModule,
+  ],
   controllers: [CopilotController],
   providers: [CopilotService, CopilotMemoryService],
 })

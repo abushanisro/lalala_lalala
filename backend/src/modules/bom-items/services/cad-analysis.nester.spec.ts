@@ -6,7 +6,12 @@ import { cadEngineHttp } from '../../../common/resilience/engine-http';
 import { CADAnalysisService } from './cad-analysis.service';
 
 const request = {
-  outlinePointsMm: [[0, 0], [10, 0], [10, 10], [0, 10]],
+  outlinePointsMm: [
+    [0, 0],
+    [10, 0],
+    [10, 10],
+    [0, 10],
+  ],
   holesMm: [],
   sheetWidthMm: 100,
   sheetLengthMm: 100,
@@ -20,7 +25,10 @@ function fakeNester(script: string): void {
     const shFile = join(dir, 'nester.sh');
     const cmdFile = join(dir, 'nester.cmd');
     writeFileSync(shFile, `#!/bin/sh\n${script}\n`);
-    writeFileSync(cmdFile, `@"C:\\Program Files\\Git\\bin\\sh.exe" "${shFile.replace(/\\/g, '/')}"\r\n`);
+    writeFileSync(
+      cmdFile,
+      `@"C:\\Program Files\\Git\\bin\\sh.exe" "${shFile.replace(/\\/g, '/')}"\r\n`,
+    );
     process.env.NESTER_BIN = cmdFile;
   } else {
     const file = join(dir, 'nester');
@@ -31,7 +39,15 @@ function fakeNester(script: string): void {
 }
 
 const pythonAnswer = {
-  data: { sheet_width_mm: 100, sheet_length_mm: 100, parts_per_sheet: 3, placements: [], utilization_pct: 3, sheets_required: 2, capped: false },
+  data: {
+    sheet_width_mm: 100,
+    sheet_length_mm: 100,
+    parts_per_sheet: 3,
+    placements: [],
+    utilization_pct: 3,
+    sheets_required: 2,
+    capped: false,
+  },
 };
 
 describe('CADAnalysisService.computeTrueNest with NESTING_ENGINE=rust', () => {
@@ -46,7 +62,7 @@ describe('CADAnalysisService.computeTrueNest with NESTING_ENGINE=rust', () => {
     jest.restoreAllMocks();
   });
 
-  it('returns the Rust nester\'s answer in the camelCase shape costing reads, without calling the Python engine', async () => {
+  it("returns the Rust nester's answer in the camelCase shape costing reads, without calling the Python engine", async () => {
     const post = jest.spyOn(cadEngineHttp, 'post');
     fakeNester(
       `read input; case "$input" in *'"kerf_mm":1'*'"edge_margin_mm":2'*) ;; *) exit 9;; esac; ` +
@@ -58,7 +74,10 @@ describe('CADAnalysisService.computeTrueNest with NESTING_ENGINE=rust', () => {
       sheetWidthMm: 100,
       sheetLengthMm: 100,
       partsPerSheet: 2,
-      placements: [{ xMm: 2, yMm: 2, rotationDeg: 0 }, { xMm: 13, yMm: 2, rotationDeg: 90 }],
+      placements: [
+        { xMm: 2, yMm: 2, rotationDeg: 0 },
+        { xMm: 13, yMm: 2, rotationDeg: 90 },
+      ],
       utilizationPct: 2,
       sheetsRequired: 3,
       capped: false,
@@ -68,15 +87,21 @@ describe('CADAnalysisService.computeTrueNest with NESTING_ENGINE=rust', () => {
 
   it('passes a refusal about the part through with the same wording as the Python 422, and does not fall back', async () => {
     const post = jest.spyOn(cadEngineHttp, 'post');
-    fakeNester(`cat > /dev/null; printf '%s' '{"ok":false,"reason":"outline has only 2 point(s) -- need at least 3 to form a polygon"}'`);
+    fakeNester(
+      `cat > /dev/null; printf '%s' '{"ok":false,"reason":"outline has only 2 point(s) -- need at least 3 to form a polygon"}'`,
+    );
     const { result, reason } = await service.computeTrueNest(request);
     expect(result).toBeNull();
-    expect(reason).toBe('Could not compute a true nest: outline has only 2 point(s) -- need at least 3 to form a polygon');
+    expect(reason).toBe(
+      'Could not compute a true nest: outline has only 2 point(s) -- need at least 3 to form a polygon',
+    );
     expect(post).not.toHaveBeenCalled();
   });
 
   it('falls back to the Python engine when the nester is unavailable (here: it crashes)', async () => {
-    const post = jest.spyOn(cadEngineHttp, 'post').mockResolvedValue(pythonAnswer as never);
+    const post = jest
+      .spyOn(cadEngineHttp, 'post')
+      .mockResolvedValue(pythonAnswer as never);
     fakeNester('cat > /dev/null; exit 139');
     const { result } = await service.computeTrueNest(request);
     expect(post).toHaveBeenCalledTimes(1);
@@ -85,7 +110,9 @@ describe('CADAnalysisService.computeTrueNest with NESTING_ENGINE=rust', () => {
 
   it('uses only the Python engine when NESTING_ENGINE is not rust', async () => {
     delete process.env.NESTING_ENGINE;
-    const post = jest.spyOn(cadEngineHttp, 'post').mockResolvedValue(pythonAnswer as never);
+    const post = jest
+      .spyOn(cadEngineHttp, 'post')
+      .mockResolvedValue(pythonAnswer as never);
     process.env.NESTER_BIN = '/no/such/binary';
     await service.computeTrueNest(request);
     expect(post).toHaveBeenCalledTimes(1);

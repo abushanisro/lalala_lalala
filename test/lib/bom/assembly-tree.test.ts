@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { explodeOffsets } from '@/lib/bom/assembly-explode';
-import { ancestorChain, buildTree, groupedParts, modelIdsUnder, selectionFor, type TreeItem } from '@/lib/bom/assembly-tree';
+import {
+  ancestorChain,
+  buildTree,
+  groupedParts,
+  modelIdsUnder,
+  selectionFor,
+  type TreeItem,
+} from '@/lib/bom/assembly-tree';
 
 const treeOf = (rootId: string) => {
   const tree = buildTree(items, rootId);
@@ -9,10 +16,20 @@ const treeOf = (rootId: string) => {
   return tree;
 };
 
-const item = (id: string, parentItemId?: string, file3dPath?: string): TreeItem => ({ id, parentItemId, file3dPath });
+const item = (id: string, parentItemId?: string, file3dPath?: string): TreeItem => ({
+  id,
+  parentItemId,
+  file3dPath,
+});
 const items = [
-  item('asm'), item('sub1', 'asm'), item('sub2', 'asm'), item('loose', 'asm', 'loose.stl'),
-  item('a', 'sub1', 'a.stl'), item('b', 'sub1', 'b.stl'), item('c', 'sub2', 'c.stl'), item('other'),
+  item('asm'),
+  item('sub1', 'asm'),
+  item('sub2', 'asm'),
+  item('loose', 'asm', 'loose.stl'),
+  item('a', 'sub1', 'a.stl'),
+  item('b', 'sub1', 'b.stl'),
+  item('c', 'sub2', 'c.stl'),
+  item('other'),
 ];
 
 describe('buildTree', () => {
@@ -32,7 +49,12 @@ describe('groupedParts and modelIdsUnder', () => {
   const tree = treeOf('asm');
 
   it('groups every model by the root child it sits under: a sub-assembly, or the part itself', () => {
-    expect(groupedParts(tree).map((g) => [g.part.id, g.groupId])).toEqual([['a', 'sub1'], ['b', 'sub1'], ['c', 'sub2'], ['loose', 'loose']]);
+    expect(groupedParts(tree).map((g) => [g.part.id, g.groupId])).toEqual([
+      ['a', 'sub1'],
+      ['b', 'sub1'],
+      ['c', 'sub2'],
+      ['loose', 'loose'],
+    ]);
   });
 
   it('stands a selected sub-assembly for its models, and a part for itself', () => {
@@ -51,12 +73,13 @@ describe('explodeOffsets', () => {
   ];
 
   it('moves nothing when assembled', () => {
-    expect([...explodeOffsets(parts, 0).values()].every((o) => o.every((v) => v === 0))).toBe(true);
+    expect(
+      [...explodeOffsets(parts, 0).values()].every((o) => o.every((v) => v === 0)),
+    ).toBe(true);
   });
 
   it('moves a group away from the assembly centre and its parts apart within it', () => {
     const o = explodeOffsets(parts, 1);
-    // centre x = 0; g1 centre x = -20; a is 10 right of it, b 10 left
     expect(o.get('a')?.[0]).toBeCloseTo(-20 + 0.6 * 10);
     expect(o.get('b')?.[0]).toBeCloseTo(-20 - 0.6 * 10);
     expect(o.get('c')?.[0]).toBeCloseTo(40);

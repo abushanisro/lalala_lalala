@@ -1,23 +1,3 @@
-"""
-A Parasolid body as a solid of the app's own kernel (OpenCASCADE through pythonocc).
-
-The file is read by parasolid-kit's parser into a typed B-rep: the source's own surface, curve and topology definitions, nothing
-built. The solid is built here: one kernel surface per source surface, one shared vertex per source vertex, one shared edge per
-source edge, each face from its surface and its loops, the shell from the faces, then the kernel's own healing (curves in each
-face's parameter space, seams, tolerances). Nothing is taken on trust: convert.py measures the result (valid, closed, every source
-face present, tolerances) and re-reads the STEP it writes before the conversion is accepted.
-
-What a Parasolid file leaves to its reader, and this builder therefore works out:
-- An intersection curve is stored as a chart: a few points of it (as few as two for a curved one) that can run past the part of a
-  surface the file stores. Each stretch is filled in with points found on both of its surfaces (`filled`).
-- A rolling-ball blend (a fillet) is stored as its two supporting surfaces, its spine and its radius, with no surface of its own.
-  It is laid through the ball's arcs along the spine (`arcs`).
-- A tolerant edge has no curve: each of its two fins has one, in its own face's parameter space (`lifted`).
-- A curve runs as the product of the senses down its chain of trims says, and a trimmed curve's stored parameters are those of a
-  basis that may be parameterised by the negation (`runs_naturally`, `interval`).
-
-Lengths in the file are metres; the solid is built in millimetres.
-"""
 from __future__ import annotations
 
 import logging
@@ -47,9 +27,7 @@ from OCC.Core.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Dir, gp_Pnt, gp_Pnt2d, gp_Vec
 logger = logging.getLogger(__name__)
 
 MM = 1000.0
-#: The tolerance every vertex and edge starts with (mm): Parasolid's own precision is 1e-8 m, the kernel's healing grows it where needed.
 BASE_TOLERANCE = 1.0e-4
-#: A point is on a built surface or curve when it is within this of it (mm).
 ON = 1.0e-3
 
 
@@ -80,16 +58,14 @@ def _det3(m) -> float:
 
 
 class Unbuildable(Exception):
-    """A source entity this builder has no kernel form for; the message says which and why."""
+    pass
 
 
 @dataclass
 class BuiltSurface:
     surface: object
     kind: SurfaceKind
-    #: The kernel surface's own normal is the opposite of the source surface's own normal (before either sense is applied).
     flipped: bool = False
-    #: (scale of u, scale of v, u and v swapped): a source parameter-space curve as the kernel surface's.
     uv: tuple[float, float, bool] = (1.0, 1.0, False)
 
 
@@ -109,7 +85,6 @@ class Report:
 
 
 class SolidBuilder:
-    """Builds the faces named (one body's; all of the file's when none are named) into one kernel shape."""
 
     def __init__(self, brep, face_ids=None) -> None:
         self.brep = brep
@@ -132,10 +107,8 @@ class SolidBuilder:
         self._edge: dict[int, object] = {}
         self._piped: set[int] = set()
         self._dense: dict[int, list] = {}
-        #: Each source face's kernel face as first built, and the healing's record of what it replaced (to find the face afterwards).
         self.built_faces: dict[int, object] = {}
         self.context = None
-        #: Whether a NURBS surface's control grid is stored with v running fastest; found from the first surface whose face vertices tell.
         self.grid_v_fastest: bool | None = None
 
     def count(self, what: str, by: int = 1) -> None:
@@ -143,8 +116,6 @@ class SolidBuilder:
 
     def worst(self, what: str, value: float) -> None:
         self.stats[what] = max(self.stats.get(what, 0.0), value)
-
-    # ------------------------------------------------------------------ geometry: curves
 
     def nurbs_curve(self, d):
         dim, rational, count = d.vertex_dimension, d.rational, d.control_vertex_count
@@ -154,7 +125,6 @@ class SolidBuilder:
             w = cv[dim - 1] if rational else 1.0
             poles.SetValue(i, gp_Pnt(cv[0] / w * MM, cv[1] / w * MM, cv[2] / w * MM))
             weights.SetValue(i, w)
-        # A stored periodic B-spline carries a whole (unclamped) knot vector: built as written, then told to wrap where the kernel agrees.
         curve = Geom_BSplineCurve(poles, weights, reals(d.knots), integers(d.knot_multiplicities), d.degree, False)
         if d.periodic:
             try:
@@ -178,21 +148,15 @@ class SolidBuilder:
         return Geom2d_BSplineCurve(poles, weights, reals(d.knots), integers(d.knot_multiplicities), d.degree, False)
 
     def analysis(self, surface_id: int):
-        """The built surface with the kernel's tool that finds the point of it nearest a point."""
         if surface_id not in self._analysis:
             self._analysis[surface_id] = ShapeAnalysis_Surface(self.surface(surface_id).surface)
         return self._analysis[surface_id]
 
     def off(self, surface_id: int, point: gp_Pnt) -> float:
-        """How far a point is from a built surface (mm)."""
         analysis = self.analysis(surface_id)
         return analysis.Value(analysis.ValueOfUV(point, 1.0e-7)).Distance(point)
 
     def on_both(self, anchor: gp_Pnt, along: gp_Dir, first: int, second: int):
-        """
-        The point of two surfaces' intersection in the plane through `anchor` across `along`, found from the anchor: Newton steps on
-        the two tangent planes and that plane. None where the surfaces touch instead of crossing, or the steps do not settle.
-        """
         q = anchor
         for _ in range(16):
             feet = []
@@ -223,12 +187,6 @@ class SolidBuilder:
         return None
 
     def filled(self, points: list, surfaces) -> list:
-        """
-        A stretch of an intersection curve, given as points of it in their order, with the curve's own points between them: a chart
-        can hold as few as two points of a curved intersection. A stretch between two points is filled only when both are on both
-        built surfaces (a chart can run past the part of a surface the file stores, and a blend's boundary has no built form) and
-        the surfaces cross there; elsewhere the points stand as they are.
-        """
         if len(points) < 2:
             return points
         touching = self.contact(points, surfaces)
@@ -249,7 +207,6 @@ class SolidBuilder:
                 for j in range(1, between):
                     anchor = gp_Pnt(a.X() + chord.X() * j / between, a.Y() + chord.Y() * j / between, a.Z() + chord.Z() * j / between)
                     found = self.on_both(anchor, along, surfaces[0], surfaces[1])
-                    # A point far off its chord is another branch of the intersection, not this curve.
                     if found is None or found.Distance(anchor) > 0.5 * chord.Magnitude():
                         extra = []
                         break
@@ -261,7 +218,6 @@ class SolidBuilder:
 
     @staticmethod
     def spline(points: list, closed: bool = False):
-        """The curve through the points, in their order."""
         kept = []
         for q in points:
             if not kept or kept[-1].Distance(q) > 1.0e-7:
@@ -283,7 +239,6 @@ class SolidBuilder:
 
     @staticmethod
     def chart(d) -> list:
-        """An intersection's chart: points of the curve in its own order, without repeats."""
         kept = []
         for p in d.chart_points:
             q = pnt(p)
@@ -292,7 +247,6 @@ class SolidBuilder:
         return kept
 
     def curve(self, curve_id: int):
-        """The 3D curve of a source curve in its own (natural) extent and direction."""
         if curve_id in self._curve:
             return self._curve[curve_id]
         g = self.curves[curve_id]
@@ -318,14 +272,12 @@ class SolidBuilder:
         return built
 
     def dense(self, curve_id: int) -> list:
-        """An intersection curve as points of it in its own order: its chart, filled in between from its two surfaces."""
         if curve_id not in self._dense:
             d = self.curves[curve_id].definition
             self._dense[curve_id] = self.filled(self.chart(d), d.surfaces)
         return self._dense[curve_id]
 
     def runs_naturally(self, curve_id: int) -> bool:
-        """Whether a source curve runs as its built curve does: each curve has a sense, and a trimmed curve runs as its basis is sensed."""
         naturally = True
         seen = set()
         while curve_id is not None and curve_id not in seen:
@@ -337,14 +289,12 @@ class SolidBuilder:
         return naturally
 
     def base(self, curve_id: int):
-        """The curve under any trims."""
         g = self.curves[curve_id]
         while g.kind == CurveKind.TRIMMED:
             g = self.curves[g.definition.basis_curve]
         return g
 
     def lifted(self, curve_id: int):
-        """A parameter-space curve as a 3D curve: an edge is made from it on its surface and the kernel builds the edge's 3D curve."""
         d = self.curves[curve_id].definition
         on = self.surface(d.surface)
         flat = self.nurbs_curve_2d(self.curves[d.parameter_curve].definition, on.uv)
@@ -357,8 +307,6 @@ class SolidBuilder:
         if curve is None:
             raise Unbuildable("a parameter-space curve has no 3D form")
         return curve
-
-    # ------------------------------------------------------------------ geometry: surfaces
 
     def nurbs_surface(self, d, v_fastest: bool):
         nu, nv, dim, rational = d.u_control_vertex_count, d.v_control_vertex_count, d.vertex_dimension, d.rational
@@ -401,13 +349,11 @@ class SolidBuilder:
             built = BuiltSurface(self.nurbs_surface(d, self.grid_v_fastest if self.grid_v_fastest is not None else True), kind)
         elif kind == SurfaceKind.OFFSET:
             basis = self.surface(d.basis_surface)
-            # The source offsets along its basis surface's normal as the basis is sensed; the kernel along its own surface's normal.
             along = -1.0 if (self.surfaces[d.basis_surface].sense == Sense.NEGATIVE) != basis.flipped else 1.0
             built = BuiltSurface(Geom_OffsetSurface(basis.surface, d.offset * MM * along), kind, flipped=basis.flipped, uv=basis.uv)
         elif kind == SurfaceKind.SWEPT:
             built = BuiltSurface(Geom_SurfaceOfLinearExtrusion(self.bounded(d.section), direction(d.direction)), kind, uv=(1.0, MM, False))
         elif kind == SurfaceKind.SPUN:
-            # The source turns its profile by v; the kernel by u: the parameters are swapped, and with them the normal.
             built = BuiltSurface(Geom_SurfaceOfRevolution(self.bounded(d.profile), gp_Ax1(pnt(d.base), direction(d.axis))), kind, flipped=True, uv=(1.0, 1.0, True))
         elif kind == SurfaceKind.BLENDED_EDGE:
             built = BuiltSurface(self.pipe(d), kind)
@@ -417,29 +363,20 @@ class SolidBuilder:
         return built
 
     def bounded(self, curve_id: int):
-        """A curve to sweep, to turn or to roll a ball along: a trimmed one keeps its trim."""
         curve = self.curve(curve_id)
         span = self.interval(curve_id)
         if span is not None and abs(span[1] - span[0]) > 1.0e-9 and not curve.IsPeriodic():
             return Geom_TrimmedCurve(curve, min(span), max(span))
         return curve
 
-    #: Stations across a blend's arc, and how far past its two contacts the built surface runs (as a share of the arc).
     ARC_STATIONS = 13
     ARC_MARGIN = 0.1
 
     def foot(self, surface_id: int, point: gp_Pnt) -> gp_Pnt:
-        """The point of a built surface nearest a point."""
         analysis = self.analysis(surface_id)
         return analysis.Value(analysis.ValueOfUV(point, 1.0e-7))
 
     def pipe(self, d, as_pipe: bool = False):
-        """
-        A rolling-ball blend: where the ball touches as its centre runs along the spine. At each station of the spine the ball
-        touches each supporting surface at the foot of its centre, and the blend there is the arc of the ball between the two
-        feet. The surface is laid through those arcs (a little past the feet, so the blend's edges lie inside it). Where a support
-        has no built form, or a station's feet are not one radius from the centre, the kernel's own pipe around the spine stands in.
-        """
         radius = abs(d.ranges[0]) * MM
         if radius <= 0.0 or abs(abs(d.ranges[0]) - abs(d.ranges[1])) > 1.0e-9:
             raise Unbuildable("a blend whose two offsets differ (not a rolling ball of one radius)")
@@ -450,7 +387,6 @@ class SolidBuilder:
                 self.count("blends_from_their_supports")
                 return surface
             except Unbuildable as why:
-                # `why` is this builder's own sentence (never a library's text): which support or station could not serve.
                 self.report.note(f"a blend of radius {radius:.3f} mm as a pipe: {why.args[0] if why.args else 'no reason given'}")
         self.count("blends_as_pipes")
         pipe = GeomFill_Pipe(spine, radius)
@@ -461,7 +397,6 @@ class SolidBuilder:
         self.worst("worst_pipe_error_mm", pipe.ErrorOnSurf())
         return surface
 
-    #: Stations added past each end of a blend, so the blend's end edges lie inside the surface laid and not on its rim.
     END_STATIONS = 3
 
     def arcs(self, d, spine, radius: float):
@@ -478,15 +413,12 @@ class SolidBuilder:
         step = (last - first) / along
 
         def centre_and_tangent(i: int) -> tuple[gp_Pnt, gp_Vec]:
-            """The ball's centre at a station and the way the spine runs there; past an end of the spine, straight on."""
             at = first + step * min(max(i, 0), along)
             point, tangent = gp_Pnt(), gp_Vec()
             spine.D1(at, point, tangent)
             past = (i - min(max(i, 0), along)) * step
             return gp_Pnt(point.X() + tangent.X() * past, point.Y() + tangent.Y() * past, point.Z() + tangent.Z() * past), tangent.Normalized()
 
-        # A spine can run past where the ball touches both supports (a chart is longer than its edge): a station counts when both
-        # feet are one radius from its centre, and the blend is laid through the longest run of such stations.
         near = max(5.0e-3, 0.01 * radius)
         frames: list[tuple[gp_Pnt, gp_Vec, gp_Vec, float] | None] = []
         for i in range(along + 1):
@@ -512,8 +444,6 @@ class SolidBuilder:
         if best[1] - best[0] < 4:
             raise Unbuildable("the ball touches both supports at fewer than four stations of the spine")
         kept = frames[best[0]:best[1]]
-        # Past each end the same surface goes on: the ball's arc carried along the spine (or straight on past the spine's end), its
-        # two ends turned only as the spine turns.
         for side, index, outward in ((0, best[0], -1), (1, best[1] - 1, 1)):
             centre, e1, e2, angle = kept[0] if side == 0 else kept[-1]
             for n in range(1, self.END_STATIONS + 1):
@@ -544,11 +474,6 @@ class SolidBuilder:
         return laid.Surface()
 
     def contact(self, points: list, surfaces):
-        """
-        Where a blend touches one of its supports, between the points of the contact curve's chart: the feet, on that support, of
-        the ball's centre as it runs along the spine from the centre over one point to the centre over the next. None when the
-        curve is not such a contact, or the blend's spine or support has no built form.
-        """
         bound = next((self.surfaces[sid] for sid in surfaces if self.surfaces[sid].kind == SurfaceKind.BLEND_BOUNDARY), None)
         if bound is None:
             return None
@@ -579,24 +504,15 @@ class SolidBuilder:
             out.append(b)
         return out
 
-    # ------------------------------------------------------------------ topology
-
     @staticmethod
     def parameter(curve, point: gp_Pnt) -> float:
         projection = GeomAPI_ProjectPointOnCurve(point, curve)
         if projection.NbPoints() == 0:
-            # an end of a bounded curve can be nearest without being a foot of a perpendicular
             first, last = curve.FirstParameter(), curve.LastParameter()
             return first if curve.Value(first).Distance(point) <= curve.Value(last).Distance(point) else last
         return projection.LowerDistanceParameter()
 
     def interval(self, curve_id: int):
-        """
-        Where a trimmed source curve lies on its built basis curve: (from, to) in the built curve's own parameter, running as the
-        trimmed curve runs (from > to: against the built curve). None for a curve that is not trimmed. The stored parameters are
-        used when they give the stored end points (a basis sensed negative is parameterised by the negation); else the end points
-        are projected.
-        """
         g = self.curves[curve_id]
         if g.kind != CurveKind.TRIMMED:
             return None
@@ -635,7 +551,6 @@ class SolidBuilder:
 
     @staticmethod
     def wraps(curve) -> bool:
-        """Whether the curve comes back on itself: periodic, or closed within what an approximated curve closes to."""
         if curve.IsPeriodic():
             return True
         first, last = curve.FirstParameter(), curve.LastParameter()
@@ -645,7 +560,6 @@ class SolidBuilder:
 
     @staticmethod
     def within(curve, point: gp_Pnt, lo: float, hi: float) -> float:
-        """The parameter in [lo, hi] at which the curve is nearest the point: the feet of its perpendiculars there, and the two ends."""
         candidates = [(curve.Value(lo).Distance(point), lo), (curve.Value(hi).Distance(point), hi)]
         projection = GeomAPI_ProjectPointOnCurve(point, curve)
         period = (curve.LastParameter() - curve.FirstParameter()) if curve.IsPeriodic() else 0.0
@@ -671,10 +585,6 @@ class SolidBuilder:
         return pnt(self.points[self.vertices[vertex_id].point].position)
 
     def stretch(self, curve_id: int, first: gp_Pnt, last: gp_Pnt) -> list:
-        """
-        The points of an intersection curve from one point of it to another, in the curve's order, the two points first and last.
-        The curve's points are a polyline of it (filled in, so its stretches are short): each end is placed on its nearest stretch.
-        """
         chart = self.dense(curve_id)
         if len(chart) < 2:
             return [first, last]
@@ -701,13 +611,11 @@ class SolidBuilder:
         return [first] + [q for q in inner if q.Distance(first) > 1.0e-6 and q.Distance(last) > 1.0e-6] + [last]
 
     def edge(self, edge_id: int):
-        """The source edge as a kernel edge, oriented as the source edge runs (from its start vertex to its end vertex)."""
         if edge_id in self._edge:
             return self._edge[edge_id]
         e = self.edges[edge_id]
         curve_id, along = e.curve, True
         if curve_id is None:
-            # A tolerant edge has no curve of its own: each of its fins has one, running as the fin runs.
             fins = [self.fins[h] for h in e.half_edges if self.fins[h].curve is not None]
             if not fins:
                 raise Unbuildable(f"edge {edge_id} has no curve and no fin curve")
@@ -716,13 +624,11 @@ class SolidBuilder:
         base = self.base(curve_id)
         ring = e.start_vertex is None or e.end_vertex is None
         if base.kind == CurveKind.INTERSECTION and not ring and e.start_vertex != e.end_vertex:
-            # The edge's own stretch of the intersection, from one of its vertices to the other: they are points of the curve.
             start, end = (e.start_vertex, e.end_vertex) if along else (e.end_vertex, e.start_vertex)
             forward = self.runs_naturally(curve_id)
             first, last = (start, end) if forward else (end, start)
             points = self.stretch(base.id, self.point_of(first), self.point_of(last))
             if len(points) < 24:
-                # a stretch the curve's own points leave coarse (its chart ran past a surface's stored part) is filled from its two ends
                 points = self.filled(points, base.definition.surfaces)
             curve = self.spline(points)
             made = BRepBuilderAPI_MakeEdge(curve, self.vertex(first), self.vertex(last))
@@ -738,7 +644,6 @@ class SolidBuilder:
             return oriented
         curve = self.curve(curve_id)
         span = self.interval(curve_id)
-        #: Whether the source curve runs as the built curve does (for a trimmed curve: as its interval says).
         runs_with_curve = (span[0] < span[1]) if span is not None else self.runs_naturally(curve_id)
         if ring:
             made = BRepBuilderAPI_MakeEdge(curve)
@@ -749,7 +654,6 @@ class SolidBuilder:
             edge = made.Edge()
             oriented = edge if runs_with_curve else topods.Edge(edge.Reversed())
         else:
-            # `start` and `end` in the order the curve is run along (a fin sensed negative runs the edge backwards).
             start, end = (e.start_vertex, e.end_vertex) if along else (e.end_vertex, e.start_vertex)
             if span is not None:
                 lo, hi = min(span), max(span)
@@ -768,7 +672,6 @@ class SolidBuilder:
                     if not forward and a <= b + 1.0e-12:
                         a += period
                     if not curve.IsPeriodic():
-                        # a closed curve the kernel does not wrap: an edge cannot cross its seam
                         first, last = curve.FirstParameter(), curve.LastParameter()
                         a, b = min(max(a, first), last), min(max(b, first), last)
             low, high, v_low, v_high = (a, b, start, end) if forward else (b, a, end, start)
@@ -800,14 +703,12 @@ class SolidBuilder:
             raise Unbuildable(f"face {face_id} has no surface")
         on = self.surface(f.surface)
         if on.kind == SurfaceKind.BLENDED_EDGE and f.surface not in self._piped and self.fit(face_id) > 0.02:
-            # The blend laid from its supports is not where this face's vertices are: the pipe around the spine stands in.
             self._piped.add(f.surface)
             self.stats["blends_from_their_supports"] = self.stats.get("blends_from_their_supports", 1) - 1
             self._analysis.pop(f.surface, None)
             self._surface[f.surface] = on = BuiltSurface(self.pipe(self.surfaces[f.surface].definition, as_pipe=True), on.kind)
         face = TopoDS_Face()
         self.builder.MakeFace(face, on.surface, BASE_TOLERANCE)
-        # The source face's normal against the kernel surface's own normal.
         reverse = (f.sense == Sense.NEGATIVE) != (self.surfaces[f.surface].sense == Sense.NEGATIVE) != on.flipped
         for loop_id in f.loops:
             wire = TopoDS_Wire()
@@ -825,7 +726,6 @@ class SolidBuilder:
         return topods.Face(face.Reversed()) if reverse else face
 
     def fit(self, face_id: int) -> float:
-        """How far the face's vertices are from its built surface (mm): the check that a surface was built as the source means it."""
         f = self.faces[face_id]
         worst = 0.0
         for loop_id in f.loops:
@@ -836,7 +736,6 @@ class SolidBuilder:
         return worst
 
     def calibrate_grid(self) -> None:
-        """Finds, from the first NURBS face whose vertices tell, which way the control grid of a NURBS surface is stored."""
         for f in (self.faces[face_id] for face_id in self.face_ids):
             if f.surface is None or self.surfaces[f.surface].kind != SurfaceKind.NURBS:
                 continue
@@ -858,7 +757,6 @@ class SolidBuilder:
                 return
 
     def build(self):
-        """The faces as one kernel shape: a solid when their shell closes. `report` and `stats` say what was and was not built."""
         self.calibrate_grid()
         shell = TopoDS_Shell()
         self.builder.MakeShell(shell)
@@ -875,10 +773,8 @@ class SolidBuilder:
                 self.built_faces[f.id] = face
                 built += 1
             except Unbuildable as why:
-                # this builder's own sentence, written for the person whose file it is
                 self.report.problem(f"face {f.id}: {why.args[0] if why.args else 'could not be built'}")
             except Exception:  # noqa: BLE001 a kernel refusal is a finding, not a crash
-                # The kernel's own text can hold file content and internals: it goes to the log, and the caller is told which face.
                 kind = self.surfaces[f.surface].kind.value if f.surface is not None else "no surface"
                 logger.warning("the kernel refused face %s (%s)", f.id, kind, exc_info=True)
                 self.report.problem(f"face {f.id} ({kind}) was refused by the kernel")
@@ -895,10 +791,6 @@ class SolidBuilder:
             return healed
 
     def edges_stray(self, stations: int = 8) -> float:
-        """
-        How far the built edges stray from the surfaces of the faces they join (mm), sampled along each: the direct measure of
-        how well the faces meet. A source's tolerant edges stray by what the source itself allows them.
-        """
         worst = 0.0
         for edge_id, edge in self._edge.items():
             curve, first, last = BRep_Tool.Curve(edge)

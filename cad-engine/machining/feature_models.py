@@ -1,20 +1,3 @@
-"""
-Machining feature data model.
-
-Every MachiningFeature.type is a canonical reference feature type -- the exact
-"//Feature" vocabulary of the machining operation catalog
-(memory/machining/operations_full__operations.csv, generated into
-shared/reference_features.json by scripts/build_reference_features.py). It is
-validated at construction, so an invented or misspelled type fails loudly.
-
-The catalog's feature types are GEOMETRY classes; what is done to them is the
-operation ("Drilling//SimpleHole", "Tapping//SimpleHole",
-"Multistep Holemaking//MultiStepHole:Counterboring//SimpleHole"). Distinctions
-the costing layer needs that are geometric facts about the feature -- through
-vs. blind, threaded, counterbored, chamfered -- are carried in `variant`, a
-closed per-type set below. The operation itself is chosen downstream by the
-backend's operation resolver, never baked in here.
-"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -22,10 +5,6 @@ from typing import Dict, FrozenSet, List, Literal, Mapping
 
 from shared.feature_vocabulary import require_feature_type
 
-# The reference feature types this recognizer currently detects. A strict
-# subset of shared/reference_features.json's machining vocabulary (validated
-# at import below) -- the rest of the catalog (AxiGroove, Polygon, ComboVoid,
-# RingedHole, StockTrim, ...) has no detector yet and is simply not emitted.
 MachiningFeatureType = Literal[
     "SimpleHole",
     "MultiStepHole",
@@ -42,35 +21,11 @@ MachiningFeatureType = Literal[
     "Flat",
 ]
 
-# Geometric sub-classification per type. Each value is a real geometric fact
-# a detector establishes, not an operation name.
 VARIANTS: Mapping[str, FrozenSet[str]] = {
-    # through / blind: bore spans / does not span the part along its axis.
-    # threaded: diameter falls in a real tap-drill band (geometry heuristic).
-    # cross: bore axis perpendicular to a turned part's rotation axis.
-    # pcd_pattern: an equal-radius, equal-angle group of holes (children = members).
     "SimpleHole": frozenset({"through", "blind", "threaded", "cross", "pcd_pattern"}),
-    # counterbore: 2 coaxial bores, large+shallow over small+deep.
-    # stepped: 3+ coaxial bores of strictly decreasing diameter.
     "MultiStepHole": frozenset({"counterbore", "stepped"}),
-    # countersink: concave cone at the mouth of a bore (it touches the bore's
-    # wall and is wider than it); chamfer: any other cone (a convex cone is the
-    # chamfer of the diameter it is cut on); round: a toroidal blend or a
-    # cylindrical arc, params.concave saying which side the material is on: a
-    # rounded edge (convex) or an inside fillet (concave; a toroidal one on the
-    # turning line all the way round is a turned shoulder fillet,
-    # turned_shoulder) -- see toroid_features.py.
     "Edge": frozenset({"countersink", "chamfer", "round"}),
-    # outer_diameter: external turned cylinder step; groove: a round-bottomed
-    # groove (concave torus, profile >= 135 degrees) on the turning line all
-    # the way round a turned part (Plunging//Ring).
     "Ring": frozenset({"outer_diameter", "groove"}),
-    # straight: elongated milled slot; radial: a slot on a turned part that runs
-    # across the turning axis (milled into a turned diameter or a bore, or across
-    # an end face or a shoulder);
-    # groove: any other round-bottomed toroidal groove (Groove Milling//Slot);
-    # dovetail: an undercut groove, its walls leaning in over its floor (Finish
-    # Dovetail Milling//Slot) -- see undercut_groove.py.
     "Slot": frozenset({"straight", "radial", "groove", "dovetail"}),
     "Keyway": frozenset({"default"}),
     "PocketV2": frozenset({"default"}),
@@ -78,11 +33,7 @@ VARIANTS: Mapping[str, FrozenSet[str]] = {
     "PlanarFace": frozenset({"default"}),
     "CurvedWall": frozenset({"default"}),
     "CurvedSurface": frozenset({"default"}),
-    # Teeth repeated around a turned part's axis (gear / spline): see axigroove.py.
     "AxiGroove": frozenset({"default"}),
-    # A flat milled on a turned diameter (a wrench flat, a D flat, a tang): the
-    # catalog's Flat ("Rough Milling//Flat", "Surface Finishing//Flat"), which
-    # has no variants of its own.
     "Flat": frozenset({"default"}),
 }
 
@@ -94,11 +45,11 @@ for _t in VARIANTS:
 class MachiningFeature:
     id: str
     type: MachiningFeatureType
-    params: Dict           # geometry params -- type-specific
-    confidence: float      # 0.0-1.0
+    params: Dict
+    confidence: float
     variant: str = "default"
-    children: List[str] = field(default_factory=list)  # child feature IDs
-    face_ids: List[int] = field(default_factory=list)  # OCC face ordinals -> STL triangle lookup via face_map
+    children: List[str] = field(default_factory=list)
+    face_ids: List[int] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         require_feature_type("machining", self.type)
@@ -112,16 +63,12 @@ class MachiningFeature:
 
 @dataclass
 class MachiningFeatureTree:
-    family: str            # shared/part_family.py machining family: turned | mill_turn | milled
+    family: str
     features: List[MachiningFeature]
     extraction_version: str = "2.0"
     warnings: List[str] = field(default_factory=list)
-    debug: Dict = field(default_factory=dict)  # face counts + recognizer used
-    # face_coverage.account_face_coverage() result: which B-Rep faces the
-    # features explain. Empty when coverage could not be computed.
+    debug: Dict = field(default_factory=dict)
     coverage: Dict = field(default_factory=dict)
-    # face_classification.detect_polygon_rings() rings (kind, across flats,
-    # depth). Candidates only: a drawing polygon callout makes one a polygon.
     polygon_candidates: List[Dict] = field(default_factory=list)
 
     def to_dict(self) -> dict:

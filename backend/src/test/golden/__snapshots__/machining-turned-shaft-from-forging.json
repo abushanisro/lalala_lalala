@@ -3226,12 +3226,12 @@
     {
       "process": "Deburring",
       "setupCost": 0.06,
-      "runCost": 5.72695035460993,
-      "totalCost": 5.78695035460993,
-      "machineCostPerPart": 5.72695035460993,
+      "runCost": 5.414893617021276,
+      "totalCost": 5.474893617021276,
+      "machineCostPerPart": 5.414893617021276,
       "laborCostPerPart": 0,
       "operators": null,
-      "cycleTimeMin": 1.14539,
+      "cycleTimeMin": 1.0829783333333334,
       "hourlyRate": 300,
       "rateSource": "mhr_database",
       "machineClass": "deburring",
@@ -3242,12 +3242,12 @@
       "setupTimeSource": "machine",
       "calculationTrace": [
         {
-          "fieldName": "Sharp Edge Length",
-          "displayLabel": "Sharp Edge Length (mm)",
+          "fieldName": "Burr Edge Length",
+          "displayLabel": "Burr Edge Length (mm)",
           "kind": "input",
-          "value": 1292,
+          "value": 1033.6,
           "unit": "mm",
-          "source": "CAD: total length of sharp B-Rep edges (seams and tangent edges excluded)"
+          "source": "CAD: outside edges whose faces meet at up to 150° (variables: deburrEdgeAngleCutOff); 193.8 mm of inside corners and 64.6 mm of edges blunter than 150° carry no burr"
         },
         {
           "fieldName": "Edge Speed",
@@ -3266,12 +3266,60 @@
           }
         },
         {
+          "fieldName": "Passes",
+          "displayLabel": "Passes",
+          "kind": "input",
+          "value": 1,
+          "unit": null,
+          "source": "variables: defaultNumDeburrPassesEdge",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "variable",
+            "domain": "machining",
+            "name": "defaultNumDeburrPassesEdge"
+          }
+        },
+        {
+          "fieldName": "Handling Time",
+          "displayLabel": "Handling Time (s)",
+          "kind": "input",
+          "value": 10,
+          "unit": "s",
+          "source": "componentLoadTime: by hand, up to 5 kg and 915 mm (part 0.93 kg, 120 mm)",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "componentLoadTime",
+            "column": "load_time_s",
+            "row": {
+              "equipment": "None",
+              "weight_kg": 5,
+              "part_max_dimension_mm": 915
+            }
+          }
+        },
+        {
+          "fieldName": "Deburr Setups",
+          "displayLabel": "Deburr Setups",
+          "kind": "input",
+          "value": 1,
+          "unit": null,
+          "source": "variables: defaultNumberDeburrSetups",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "variable",
+            "domain": "machining",
+            "name": "defaultNumberDeburrSetups"
+          }
+        },
+        {
           "fieldName": "Cycle Time",
           "displayLabel": "Cycle Time (s)",
           "kind": "calculated",
-          "value": 68.7234,
+          "value": 64.9787,
           "unit": "s",
-          "formula": "{Sharp Edge Length} / {Edge Speed}",
+          "formula": "{Burr Edge Length} * {Passes} / {Edge Speed} + {Deburr Setups} * {Handling Time}",
           "stepType": "physics"
         },
         {
@@ -3331,10 +3379,32 @@
       "confidence": "verified",
       "calculatorId": "Machining - Deburring",
       "calculatorVersion": 1,
+      "lookupMatches": {
+        "Passes": {
+          "table": "variables",
+          "row": {
+            "key": "defaultNumDeburrPassesEdge"
+          }
+        },
+        "Handling Time": {
+          "table": "componentLoadTime",
+          "row": {
+            "equipment": "None",
+            "weight_kg": 5,
+            "part_max_dimension_mm": 915
+          }
+        },
+        "Deburr Setups": {
+          "table": "variables",
+          "row": {
+            "key": "defaultNumberDeburrSetups"
+          }
+        }
+      },
       "featureBreakdown": [
         {
-          "name": "Sharp edges (1292 mm)",
-          "timeSec": 68.72340425531915,
+          "name": "Burr edges (1034 mm)",
+          "timeSec": 64.9787234042553,
           "featureType": "deburring",
           "count": 1
         }
@@ -3608,6 +3678,108 @@
       "setupTimeSource": "machine",
       "calculationTrace": [
         {
+          "fieldName": "Dimensions on the Drawing",
+          "displayLabel": "Dimensions on the Drawing",
+          "kind": "input",
+          "value": 0,
+          "unit": null,
+          "source": "The drawing's dimensions are not counted, and the part states no tolerance: nothing is measured on the first part of a batch",
+          "ref": {
+            "kind": "calculation",
+            "name": "Dimensions measured on the first part of a batch",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Dimensions the drawing shows",
+                "displayLabel": "Dimensions the drawing shows",
+                "kind": "input",
+                "value": "not counted",
+                "unit": null,
+                "source": "No drawing reading with a dimension count"
+              },
+              {
+                "fieldName": "Toleranced characteristics",
+                "displayLabel": "Toleranced characteristics",
+                "kind": "input",
+                "value": 0,
+                "unit": null,
+                "source": "The part states no tolerance"
+              },
+              {
+                "fieldName": "Dimensions measured",
+                "displayLabel": "Dimensions measured",
+                "kind": "calculated",
+                "value": 0,
+                "unit": null,
+                "formula": "the toleranced characteristics",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Toleranced Characteristics",
+          "displayLabel": "Toleranced Characteristics",
+          "kind": "input",
+          "value": 0,
+          "unit": null,
+          "source": "The part states no tolerance",
+          "ref": {
+            "kind": "calculation",
+            "name": "Toleranced characteristics",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Toleranced characteristics",
+                "displayLabel": "Toleranced characteristics",
+                "kind": "input",
+                "value": 0,
+                "unit": null,
+                "source": "The part states no tolerance"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "General Check Time",
+          "displayLabel": "General Check Time (s)",
+          "kind": "input",
+          "value": 0,
+          "unit": "s",
+          "source": "No check time on file for a dimension with no tolerance of its own",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "inspection_check_times",
+            "column": "Seconds Per Check",
+            "row": null
+          }
+        },
+        {
+          "fieldName": "Toleranced Check Time",
+          "displayLabel": "Toleranced Check Time (s)",
+          "kind": "input",
+          "value": 0,
+          "unit": "s",
+          "source": "No toleranced check has a time",
+          "ref": {
+            "kind": "calculation",
+            "name": "The toleranced checks of one part",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Toleranced Check Time",
+                "displayLabel": "Toleranced Check Time (s)",
+                "kind": "calculated",
+                "value": 0,
+                "unit": "s",
+                "formula": "no toleranced check has a time",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
           "fieldName": "Batch Inspection Time",
           "displayLabel": "Batch Inspection Time (s)",
           "kind": "input",
@@ -3769,7 +3941,16 @@
           "kind": "calculated",
           "value": 12,
           "unit": "s",
-          "formula": "{Batch Inspection Time} / {Sample Quantity}",
+          "formula": "IF({Toleranced Check Time} > 0, {Toleranced Check Time}, {Batch Inspection Time} / {Sample Quantity})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "First Article Time",
+          "displayLabel": "First Article Time (s)",
+          "kind": "calculated",
+          "value": 12,
+          "unit": "s",
+          "formula": "max({Dimensions on the Drawing} - {Toleranced Characteristics}, 0) * {General Check Time} + {Time per Sampled Part}",
           "stepType": "physics"
         },
         {
@@ -3787,7 +3968,7 @@
           "kind": "calculated",
           "value": 1.2,
           "unit": "s",
-          "formula": "{Sampled Parts} * {Time per Sampled Part} / {Batch Size}",
+          "formula": "({First Article Time} + max({Sampled Parts} - 1, 0) * {Time per Sampled Part}) / {Batch Size}",
           "stepType": "physics"
         },
         {
@@ -3863,14 +4044,14 @@
       }
     }
   ],
-  "totalProcessCost": 51.09695035460992,
-  "totalCost": 180.58195035460992,
+  "totalProcessCost": 50.78489361702127,
+  "totalCost": 180.26989361702124,
   "cycleTimes": {
     "laserMin": 1.48,
     "pressBrakeMin": 0.09,
     "tappingMin": 0.05,
-    "deburrMin": 1.15,
-    "totalMin": 4.03
+    "deburrMin": 1.08,
+    "totalMin": 3.97
   },
   "batchSize": 500,
   "family": "turned",

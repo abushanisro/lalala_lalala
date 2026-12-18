@@ -1,12 +1,3 @@
-"""
-AxiGroove (gear / spline teeth) recognition on real OCC solids.
-
-The splined disc: a Ø10 × 3 mm cylinder with 12 Ø2 mm cylindrical teeth fused
-round its rim (tooth axes on the Ø10 circle), deliberately placed away from
-the global origin so nothing depends on the part sitting at 0,0,0.
-Expected from the construction: 12 teeth, tip Ø12 (5 + 1 mm radius), root
-Ø10 (the teeth meet the disc on the Ø10 circle), face width 3 mm.
-"""
 import math
 
 import pytest
@@ -61,8 +52,6 @@ def test_splined_disc_is_an_axigroove_with_its_real_tooth_geometry():
 def test_tooth_faces_are_never_reported_as_turned_diameters():
     tree = _features(_splined_disc(12))
     rings = [f for f in tree["features"] if f["type"] == "Ring" and f["variant"] == "outer_diameter"]
-    # Only the coaxial Ø10 disc remnant may be a turned diameter; the 12 Ø2
-    # tooth faces sit off the axis and a lathe cannot turn them.
     assert all(f["params"]["diameter_mm"] == pytest.approx(10.0, abs=0.01) for f in rings)
 
 

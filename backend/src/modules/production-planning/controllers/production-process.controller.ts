@@ -1,11 +1,10 @@
-interface User { id: string; email: string; [key: string]: any; }
+interface User {
+  id: string;
+  email: string;
+  [key: string]: any;
+}
 import { BelongsToModule } from '../../../common/modules/optional-module';
-import {
-  Controller,
-  Get,
-  Param,
-  UseGuards,
-} from '@nestjs/common';
+import { Controller, Get, Param, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { RequestAuthGuard } from '@/common/guards/request-auth.guard';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
@@ -19,9 +18,7 @@ import { OrgRole } from '../../../common/authz/authz-policy';
 @Controller('production-processes')
 @UseGuards(RequestAuthGuard)
 export class ProductionProcessController {
-  constructor(private readonly productionProcessService: ProductionProcessService) { }
-
-
+  constructor(private readonly productionProcessService: ProductionProcessService) {}
 
   @OrgRole('viewer')
   @Get('/lot/:lotId')
@@ -29,9 +26,8 @@ export class ProductionProcessController {
   @ApiResponse({ type: [ProductionProcessResponseDto] })
   async getProcessesByLot(
     @Param('lotId') lotId: string,
-    @CurrentUser() user: User
+    @CurrentUser() user: User,
   ): Promise<ProductionProcessResponseDto[]> {
     return this.productionProcessService.getProcessesByLot(lotId, user.id);
   }
-
 }

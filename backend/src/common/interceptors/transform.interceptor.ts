@@ -20,13 +20,8 @@ export interface Response<T> {
 }
 
 @Injectable()
-export class TransformInterceptor<T>
-  implements NestInterceptor<T, Response<T>>
-{
-  intercept(
-    context: ExecutionContext,
-    next: CallHandler,
-  ): Observable<Response<T>> {
+export class TransformInterceptor<T> implements NestInterceptor<T, Response<T>> {
+  intercept(context: ExecutionContext, next: CallHandler): Observable<Response<T>> {
     const http = context.switchToHttp();
     const request = http.getRequest();
     const requestId = request.headers['x-request-id'];
@@ -34,7 +29,11 @@ export class TransformInterceptor<T>
     return next.handle().pipe(
       map((data) => {
         const body = this.transformKeys(data);
-        const location = createdLocation(context.getHandler(), String(request.originalUrl ?? request.url ?? ''), body);
+        const location = createdLocation(
+          context.getHandler(),
+          String(request.originalUrl ?? request.url ?? ''),
+          body,
+        );
         if (location) http.getResponse().setHeader('Location', location);
         applyCacheHeaders(request.method, http.getResponse(), body);
         return {
@@ -49,9 +48,6 @@ export class TransformInterceptor<T>
     );
   }
 
-  /**
-   * Recursively transform all snake_case keys to camelCase
-   */
   private transformKeys(obj: any): any {
     if (obj === null || obj === undefined) {
       return obj;
@@ -65,7 +61,6 @@ export class TransformInterceptor<T>
       const transformed: any = {};
       for (const key of Object.keys(obj)) {
         const camelKey = this.snakeToCamel(key);
-        // A stored key named __proto__ would set the prototype instead of a property.
         if (camelKey === '__proto__') continue;
         transformed[camelKey] = this.transformKeys(obj[key]);
       }
@@ -75,9 +70,6 @@ export class TransformInterceptor<T>
     return obj;
   }
 
-  /**
-   * Convert snake_case to camelCase
-   */
   private snakeToCamel(str: string): string {
     return str.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
   }

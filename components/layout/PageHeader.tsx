@@ -11,9 +11,17 @@ interface PageHeaderProps {
 
 export function PageHeader({ title, description, children, className }: PageHeaderProps) {
   return (
-    <div className={cn('flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6', className)}>
+    <div
+      className={cn(
+        'flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6',
+        className,
+      )}
+    >
       <div className="min-w-0 space-y-1">
-        <h1 className="truncate text-2xl font-bold tracking-tight text-foreground sm:text-[28px] sm:leading-9" title={title}>
+        <h1
+          className="truncate text-2xl font-bold tracking-tight text-foreground sm:text-[28px] sm:leading-9"
+          title={title}
+        >
           {title}
         </h1>
         {description && (

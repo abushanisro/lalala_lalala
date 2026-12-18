@@ -1,4 +1,3 @@
-"""The engine's route for building a part's body from its read and interpreted sheet: POST /drawing/build."""
 from __future__ import annotations
 
 import base64
@@ -14,10 +13,9 @@ router = APIRouter()
 
 
 class BuildRequest(BaseModel):
-    sheet: dict[str, Any]            # POST /drawing/sheet's answer (sheet_v3)
-    interpretation: dict[str, Any]   # the backend's checked interpretation of that sheet (d3i_1)
+    sheet: dict[str, Any]
+    interpretation: dict[str, Any]
     name: str = "part"
-    # The part material's density (g/cm3), when known: a mass printed on the sheet must then be the solid's.
     densityGCm3: Optional[float] = Field(default=None, gt=0, lt=30)
 
 
@@ -27,7 +25,6 @@ def drawing_build(body: BuildRequest) -> dict[str, Any]:
     verification against the sheet (stage 4). `status` is the verifier's: `verified` only when every line of the views
     and every printed size checks out on the solid. 422 with the engine's own sentence when the drawing gives no body
     that can be built."""
-    # A plain def: building is CPU work and must not hold the event loop.
     try:
         built = build(body.sheet, body.interpretation)
         step = write_step(built.shape, body.name)

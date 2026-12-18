@@ -1,35 +1,9 @@
-"""
-Face-coverage accounting for machining feature recognition.
-
-Recognition is only as accurate as the part of the model it explains. This
-module states that part exactly: every B-Rep face of the shape is either owned
-by at least one recognized feature or listed as unclaimed, with its real
-surface type and area. Faces owned by more than one feature are listed too --
-each face should have exactly one owner, and a double claim means two
-detectors disagree about the same geometry.
-
-Face ids are TopExp_Explorer(shape, TopAbs_FACE) ordinals starting at 0, the
-same convention every detector's `face_ids` and the STL face_map use.
-
-Coverage is split in two. A face owned only by a generic surface region
-(PlanarFace / CurvedWall / CurvedSurface -- face_classification.py's
-catch-all for whatever no discrete detector claimed) is classified by surface
-type, not recognized as a manufacturing feature; counting it as "explained"
-would let the catch-all report 100% on any part. `discrete_*` counts only
-faces owned by at least one discrete feature (hole, pocket, slot, groove, ...).
-
-Nothing here decides what a face is; it only reports what the detectors did.
-"""
 from __future__ import annotations
 
 from typing import Dict, Iterable, List, Sequence
 
-# face_classification.py's catch-all surface regions: every face no discrete
-# detector claimed lands in one of these by surface type alone.
 GENERIC_REGION_TYPES = frozenset({"PlanarFace", "CurvedWall", "CurvedSurface"})
 
-# GeomAbs_SurfaceType enum names, keyed by value, resolved lazily so importing
-# this module does not require OCC.
 _SURFACE_NAMES = (
     "Plane", "Cylinder", "Cone", "Sphere", "Torus", "BezierSurface",
     "BSplineSurface", "SurfaceOfRevolution", "SurfaceOfExtrusion",
@@ -45,7 +19,6 @@ def _surface_name(geomabs_type) -> str:
 
 
 def enumerate_faces(shape) -> List[Dict]:
-    """One entry per B-Rep face, in TopExp_Explorer order: id, surface type, area (mm^2)."""
     from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
     from OCC.Core.BRepGProp import brepgprop  # type: ignore
     from OCC.Core.GProp import GProp_GProps  # type: ignore
@@ -74,11 +47,6 @@ def account_face_coverage(
     faces: Sequence[Dict],
     features: Iterable,
 ) -> Dict:
-    """
-    Coverage of `faces` (from enumerate_faces) by `features` (objects with
-    .id and .face_ids). Face ids outside the shape's range are ignored rather
-    than counted, so a detector bug cannot inflate coverage.
-    """
     valid = {f["face_id"] for f in faces}
     owners: Dict[int, List[str]] = {}
     discrete: set = set()
@@ -105,7 +73,6 @@ def account_face_coverage(
         "claimed_face_count": len(owners),
         "unclaimed_face_count": len(unclaimed),
         "claimed_area_fraction": frac(claimed_area),
-        # Faces a discrete manufacturing feature owns (not the surface catch-all).
         "discrete_face_count": len(discrete),
         "discrete_area_fraction": frac(discrete_area),
         "unclaimed_faces": unclaimed,

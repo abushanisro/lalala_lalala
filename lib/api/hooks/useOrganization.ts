@@ -3,16 +3,15 @@ import { organizationApi, type CreateOrgData, type UpdateOrgData } from '../orga
 import { toast } from 'sonner';
 
 const orgKeys = {
-  org:        ['organization']                    as const,
-  members:    (id: string) => ['org-members', id] as const,
-  workspaces: (id: string) => ['workspaces', id]  as const,
+  org: ['organization'] as const,
+  members: (id: string) => ['org-members', id] as const,
+  workspaces: (id: string) => ['workspaces', id] as const,
 };
 
-// ─── Organization ─────────────────────────────────────────────
 export function useMyOrganization() {
   return useQuery({
     queryKey: orgKeys.org,
-    queryFn:  () => organizationApi.getMyOrganization(),
+    queryFn: () => organizationApi.getMyOrganization(),
     staleTime: 1000 * 60 * 5,
   });
 }
@@ -54,11 +53,10 @@ export function useDeleteOrganization() {
   });
 }
 
-// ─── Members ──────────────────────────────────────────────────
 export function useOrgMembers(orgId: string | undefined) {
   return useQuery({
     queryKey: orgKeys.members(orgId ?? ''),
-    queryFn:  () => organizationApi.getMembers(orgId!),
+    queryFn: () => organizationApi.getMembers(orgId!),
     enabled: !!orgId,
     staleTime: 1000 * 60 * 2,
   });
@@ -67,8 +65,13 @@ export function useOrgMembers(orgId: string | undefined) {
 export function useInviteMember(orgId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ email, role }: { email: string; role: 'admin' | 'member' | 'viewer' }) =>
-      organizationApi.inviteMember(orgId, email, role),
+    mutationFn: ({
+      email,
+      role,
+    }: {
+      email: string;
+      role: 'admin' | 'member' | 'viewer';
+    }) => organizationApi.inviteMember(orgId, email, role),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: orgKeys.members(orgId) });
       toast.success('Invitation sent');
@@ -89,11 +92,10 @@ export function useRemoveMember(orgId: string) {
   });
 }
 
-// ─── Workspaces ───────────────────────────────────────────────
 export function useWorkspaces(orgId: string | undefined) {
   return useQuery({
     queryKey: orgKeys.workspaces(orgId ?? ''),
-    queryFn:  () => organizationApi.getWorkspaces(orgId!),
+    queryFn: () => organizationApi.getWorkspaces(orgId!),
     enabled: !!orgId,
     staleTime: 1000 * 60 * 5,
   });

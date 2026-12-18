@@ -1,43 +1,41 @@
-import {
-  resolveYieldPct,
-} from '../../shared/core/default-rates.constants';
+import { resolveYieldPct } from '../../shared/core/default-rates.constants';
 import type { MHRRateInput } from '../../shared/core/cost-engine';
-import type { ConfidenceLevel, PhysicsGap, ProcessLineCost } from '../../../dto/cost-breakdown.dto';
-import type { CuttingProcessContext, CuttingProcessResult, TurretPunchMachineParams } from '../../shared/core/manufacturing-process.types';
-import { r2, noRateFallback, eMithranTerms, resolveSetupMinutes } from '../../shared/core/engine-kernel';
-import { BaseCuttingEngine, buildCuttingProcessLine } from '../../shared/core/engine-orchestrator';
+import type {
+  ConfidenceLevel,
+  PhysicsGap,
+  ProcessLineCost,
+} from '../../../dto/cost-breakdown.dto';
+import type {
+  CuttingProcessContext,
+  CuttingProcessResult,
+  TurretPunchMachineParams,
+} from '../../shared/core/manufacturing-process.types';
+import {
+  r2,
+  noRateFallback,
+  eMithranTerms,
+  resolveSetupMinutes,
+} from '../../shared/core/engine-kernel';
+import {
+  BaseCuttingEngine,
+  buildCuttingProcessLine,
+} from '../../shared/core/engine-orchestrator';
 
 export interface TurretPunchInput {
   sheetThicknessMm: number;
-  pierceCount: number;   // total punched holes
-  cutLengthMm: number;   // contour length to nibble
+  pierceCount: number;
+  cutLengthMm: number;
   batchSize: number;
   turretRate?: MHRRateInput;
-  // Real process_calculator_mappings identity for the resolved machine class,
-  // resolved by the caller (BomItemsService.resolveProcessIdentities()) — never
-  // hardcoded here. Absent means the caller couldn't resolve one; consumers must
-  // not fabricate processGroup/processRoute/operation in that case.
   processIdentity?: { processGroup: string; processRoute: string; operation: string };
-  // Cycle time comes from the "Sheet Metal - TPP Manufacturing" DB calculator
-  // ONLY (punching + tool changes + nibbling, see migration 904), resolved by the
-  // caller's resolvePhysicsQuantity, so the quote and the interactive Cycle Time
-  // calculator can never disagree. Undefined when it could not resolve one;
-  // `physicsGap` then carries the reason.
   cuttingSecFromCalculator?: number;
   calculatorId?: string | null;
   calculatorVersion?: number | null;
   physicsGap?: PhysicsGap | null;
   confidence?: ConfidenceLevel;
-  // Per-batch setup time (min) — resolved by the caller from
-  // sm_lookup_op_setup_time (migration 416) via getOpSetupTime('turret_punch').
   setupMin?: number;
-  // Real part weight (kg) and handling-allowance rate — see
-  // manufacturing-process-engine.ts's CuttingProcessContext for sourcing.
   partWeightKg?: number;
-  /** `usdToLocal`: the allowance is on file in USD and the engine's lines are in the factory's currency; absent, the factory's currency is USD. */
   handlingAllowance?: { allowanceUsd: number; dataFound: boolean; usdToLocal?: number };
-  // eMithranTerms() inputs — see CuttingProcessContext's own doc comment for
-  // sourcing.
   dlrPerHr?: number;
   qairPerHr?: number;
   inspTimeMin?: number;
@@ -54,23 +52,17 @@ interface TurretPunchResult {
   warnings: string[];
 }
 
-/**
- * Tool changes of a turret part: one per distinct punched hole diameter (holes of one diameter
- * share a tool). Diameters are compared to 0.01 mm, the resolution of the CAD feature ids.
- * Null when the analysis recorded no hole diameters.
- */
-export function distinctHoleDiameterCount(diametersMm: readonly number[] | null | undefined): number | null {
+export function distinctHoleDiameterCount(
+  diametersMm: readonly number[] | null | undefined,
+): number | null {
   const valid = (diametersMm ?? []).filter((d) => Number.isFinite(d) && d > 0);
   return valid.length === 0 ? null : new Set(valid.map((d) => d.toFixed(2))).size;
 }
 
-/**
- * Why the TPP calculator cannot be seeded for this machine, or null when every
- * machine input is on file. With no machine there is nothing to read a rate from:
- * that is a selection result (no turret meets the part's force or size need), not
- * missing reference data.
- */
-export function turretMissingInputs(machineName: string | null | undefined, mp: TurretPunchMachineParams | null | undefined): string | null {
+export function turretMissingInputs(
+  machineName: string | null | undefined,
+  mp: TurretPunchMachineParams | null | undefined,
+): string | null {
   if (!machineName) {
     return 'no turret machine could be selected for this part, so there is no machine rate to read; see the capability warning for the force and size that ruled every machine out';
   }
@@ -86,35 +78,40 @@ export function turretMissingInputs(machineName: string | null | undefined, mp: 
 export function computeTurretPunchCost(input: TurretPunchInput): TurretPunchResult {
   const warnings: string[] = [];
   const thk = input.sheetThicknessMm;
-  if (thk > 6) warnings.push(`Turret: ${thk}mm exceeds typical turret punch range (≤6 mm)`);
+  if (thk > 6)
+    warnings.push(`Turret: ${thk}mm exceeds typical turret punch range (≤6 mm)`);
 
-  const rate = input.turretRate ?? noRateFallback("turret_punch");
+  const rate = input.turretRate ?? noRateFallback('turret_punch');
   const hasWork = input.pierceCount > 0 || input.cutLengthMm > 0;
 
-  // Punched holes, tool changes and contour nibbling are one calculator run. When it
-  // could not resolve, that work is missing data, not a $0 operation: the route would
-  // otherwise look cheapest for the work it leaves unpriced. A gap makes it incomplete
-  // (findRouteDataGaps), so it can be shown and applied by choice but never
-  // auto-recommended. Where there is genuinely nothing to punch or nibble, no gap.
   let cuttingSec = 0;
   let physicsGap: PhysicsGap | undefined;
-  if (typeof input.cuttingSecFromCalculator === 'number' && Number.isFinite(input.cuttingSecFromCalculator)) {
+  if (
+    typeof input.cuttingSecFromCalculator === 'number' &&
+    Number.isFinite(input.cuttingSecFromCalculator)
+  ) {
     cuttingSec = input.cuttingSecFromCalculator;
-    if (input.pierceCount > 0) warnings.push("Turret: one hit per punched hole; a hole larger than the largest tool would need nibbling or a special tool, not modelled");
-    if (input.cutLengthMm > 0) warnings.push("Turret: contour assumed nibbled — actual method depends on tooling setup");
+    if (input.pierceCount > 0)
+      warnings.push(
+        'Turret: one hit per punched hole; a hole larger than the largest tool would need nibbling or a special tool, not modelled',
+      );
+    if (input.cutLengthMm > 0)
+      warnings.push(
+        'Turret: contour assumed nibbled — actual method depends on tooling setup',
+      );
   } else if (hasWork) {
     physicsGap = input.physicsGap ?? {
-      gapType: 'unsupported_operation', process: 'Turret Punching', machineClass: 'turret_punch',
-      reason: 'Not priced: the Sheet Metal - TPP Manufacturing calculator returned no cycle time and reported no gap (unexpected; check resolvePhysicsQuantity).',
+      gapType: 'unsupported_operation',
+      process: 'Turret Punching',
+      machineClass: 'turret_punch',
+      reason:
+        'Not priced: the Sheet Metal - TPP Manufacturing calculator returned no cycle time and reported no gap (unexpected; check resolvePhysicsQuantity).',
     };
   }
 
   const cuttingMin = cuttingSec / 60;
-  // Real setup time, most-specific real source first: this machine's own
-  // mhr_records.setup_time_hr, then the per-operation sm_lookup_op_setup_time
-  // row, then the cited class constant. See resolveSetupMinutes().
   const setup = resolveSetupMinutes({
-    process: "Turret Punching",
+    process: 'Turret Punching',
     machineSetupTimeHr: rate.setupTimeHr,
     operationSetupMin: input.setupMin,
     machineName: rate.machineName,
@@ -140,7 +137,7 @@ export function computeTurretPunchCost(input: TurretPunchInput): TurretPunchResu
 
   const processLines: ProcessLineCost[] = [
     buildCuttingProcessLine({
-      process: "Turret Punching",
+      process: 'Turret Punching',
       processIdentity: input.processIdentity,
       setupTimeMin: setup.setupMin,
       setupTimeSource: setup.source,
@@ -152,35 +149,39 @@ export function computeTurretPunchCost(input: TurretPunchInput): TurretPunchResu
       extra: {
         labourRate: rate.labourRate ?? null,
         ...(input.calculatorId ? { calculatorId: input.calculatorId } : {}),
-        ...(input.calculatorVersion != null ? { calculatorVersion: input.calculatorVersion } : {}),
+        ...(input.calculatorVersion != null
+          ? { calculatorVersion: input.calculatorVersion }
+          : {}),
         ...(physicsGap ? { physicsGap } : {}),
         ...(input.confidence ? { confidence: input.confidence } : {}),
       },
     }),
   ];
 
-  // Real material-handling allowance by part weight — see migration 530
-  // (closeout Plan Phase 2a). A distinct, visible line item rather than
-  // folded into runCost/setupCost — never charged when no rate is seeded
-  // for this machine class (never guessed) or when part weight is unknown.
-  if (input.handlingAllowance?.dataFound && input.partWeightKg != null && input.partWeightKg >= 0) {
-    // In the factory's currency, like every other line: the allowance was added in USD as it is on file, so a part made in India
-    // was charged a dollar figure as rupees.
-    const handlingCost = r2(input.handlingAllowance.allowanceUsd * (input.handlingAllowance.usdToLocal ?? 1));
+  if (
+    input.handlingAllowance?.dataFound &&
+    input.partWeightKg != null &&
+    input.partWeightKg >= 0
+  ) {
+    const handlingCost = r2(
+      input.handlingAllowance.allowanceUsd * (input.handlingAllowance.usdToLocal ?? 1),
+    );
     processLines.push({
-      process: "Material Handling",
+      process: 'Material Handling',
       setupCost: 0,
       runCost: handlingCost,
       totalCost: handlingCost,
       cycleTimeMin: 0,
       hourlyRate: 0,
-      rateSource: "consumable_allowance",
+      rateSource: 'consumable_allowance',
       machineClass: rate.machineClass,
       machineName: null,
       commodityCode: null,
     });
   } else if (input.partWeightKg != null) {
-    warnings.push("Turret: no material-handling-allowance rate seeded for this machine class — handling cost excluded from quote");
+    warnings.push(
+      'Turret: no material-handling-allowance rate seeded for this machine class — handling cost excluded from quote',
+    );
   }
 
   return {
@@ -190,8 +191,6 @@ export function computeTurretPunchCost(input: TurretPunchInput): TurretPunchResu
   };
 }
 
-// Thin ManufacturingProcessEngine wrapper around the real formula above —
-// registered in manufacturing-process-registry.ts.
 export class TurretPunchEngine extends BaseCuttingEngine {
   readonly machineClass = 'turret_punch';
   readonly processFamily = 'sheet_metal_cutting';

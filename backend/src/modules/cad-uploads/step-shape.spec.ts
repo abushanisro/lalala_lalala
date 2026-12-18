@@ -6,8 +6,6 @@ import { stepHoldsNoShape } from './step-shape';
 const FIXTURES = join(__dirname, '../../../test/fixtures/cad');
 const fixture = (name: string) => readFileSync(join(FIXTURES, name), 'utf8');
 
-// The part file the import used to write for a product listed by name only: its shape representation is a placement and nothing else
-// (as NX writes a specification item, and as the kernel writes a product with an empty shape).
 const NAME_ONLY = `ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION(('Open CASCADE Model'),'2;1');
@@ -28,14 +26,34 @@ describe('stepHoldsNoShape', () => {
   });
 
   it('is false for every real part: a solid, a part written as bodies, an assembly holding one', () => {
-    for (const name of ['plate.step', 'pin.step', 'nested-assembly.step', 'frame-as-bodies.step', 'assembly-with-spec.step']) {
+    for (const name of [
+      'plate.step',
+      'pin.step',
+      'nested-assembly.step',
+      'frame-as-bodies.step',
+      'assembly-with-spec.step',
+    ]) {
       expect([name, stepHoldsNoShape(fixture(name))]).toEqual([name, false]);
     }
   });
 
   it('counts a shape written inside a complex instance, or as a mesh', () => {
-    expect(stepHoldsNoShape(NAME_ONLY.replace('ENDSEC;\nEND', '#9 = ( GEOMETRIC_REPRESENTATION_ITEM() MANIFOLD_SOLID_BREP(\'\',#10) REPRESENTATION_ITEM(\'\') );\nENDSEC;\nEND'))).toBe(false);
-    expect(stepHoldsNoShape(NAME_ONLY.replace('ENDSEC;\nEND', "#9 = TRIANGULATED_FACE('',#10,3,(),$,(),());\nENDSEC;\nEND"))).toBe(false);
+    expect(
+      stepHoldsNoShape(
+        NAME_ONLY.replace(
+          'ENDSEC;\nEND',
+          "#9 = ( GEOMETRIC_REPRESENTATION_ITEM() MANIFOLD_SOLID_BREP('',#10) REPRESENTATION_ITEM('') );\nENDSEC;\nEND",
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      stepHoldsNoShape(
+        NAME_ONLY.replace(
+          'ENDSEC;\nEND',
+          "#9 = TRIANGULATED_FACE('',#10,3,(),$,(),());\nENDSEC;\nEND",
+        ),
+      ),
+    ).toBe(false);
   });
 
   it('says nothing about a file that is not STEP text (an STL, a broken upload): never taken for a specification', () => {

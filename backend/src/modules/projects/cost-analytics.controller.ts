@@ -9,7 +9,6 @@ import { OrganizationContextGuard } from '../../common/guards/organization-conte
 
 import type { CostAnalytics } from './cost-analytics';
 
-/** The organization's should-cost in figures the dashboard charts. Read-only: it totals saved cost records and recalculates nothing. */
 @ApiTags('Cost analytics')
 @ApiBearerAuth()
 @OrgRole('viewer')
@@ -19,8 +18,14 @@ export class CostAnalyticsController {
 
   @Get()
   @UseGuards(OrganizationContextGuard)
-  @ApiOperation({ summary: "The organization's should-cost: coverage, cost elements and drivers, annual spend, parts, processes, machines, materials, BOMs, and the gap to each part's ask price." })
-  async summary(@CurrentOrganization() organizationId: string, @AccessToken() token: string): Promise<CostAnalytics> {
+  @ApiOperation({
+    summary:
+      "The organization's should-cost: coverage, cost elements and drivers, annual spend, parts, processes, machines, materials, BOMs, and the gap to each part's ask price.",
+  })
+  async summary(
+    @CurrentOrganization() organizationId: string,
+    @AccessToken() token: string,
+  ): Promise<CostAnalytics> {
     return this.analytics.summary(organizationId, token);
   }
 }

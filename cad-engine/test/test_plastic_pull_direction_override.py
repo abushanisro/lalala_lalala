@@ -1,9 +1,3 @@
-"""
-The engineer's mold-opening axis reaches the analysis: validated at the endpoint, part of the cache key (another axis is another analysis), and
-carried through to the plastic recognition.
-
-Run: docker compose -f docker-compose.dev.yml --profile test run --rm tests pytest test/test_plastic_pull_direction_override.py
-"""
 import pytest
 from fastapi import HTTPException
 from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox
@@ -31,4 +25,4 @@ def test_another_axis_is_another_cache_entry():
     h = lambda pull: opt._calculate_geometry_hash(shape, None, "abc", "", pull)
     auto, x, z = h(None), h((1.0, 0.0, 0.0)), h((0.0, 0.0, 1.0))
     assert len({auto, x, z}) == 3
-    assert h((0.0, 0.0, 1.0)) == z  # stable
+    assert h((0.0, 0.0, 1.0)) == z

@@ -1,4 +1,3 @@
-"""Thread callouts in the drawing analyzer (text only): whether a thread is external or internal, its stated length; and knurl callouts."""
 from shared.drawing_analyzer import _extract_knurls, _extract_threads
 
 
@@ -24,10 +23,8 @@ def test_a_two_part_class():
 
 
 def test_an_all_capitals_callout_says_nothing_by_the_letter_case_except_e_and_f():
-    # "M10X1.5-6G" could be a 6g printed in capitals or a 6G internal: the class is kept, the kind is not guessed.
     t = one("M10X1.5-6G")
     assert (t["toleranceClass"], t["threadKind"]) == ("6G", None)
-    # Only external threads take e and f.
     assert one("M10X1.5-6E")["threadKind"] == "external"
 
 
@@ -57,7 +54,6 @@ def test_words_name_the_kind_when_no_class_does():
     assert one("M6x1.0 TAPPED THRU")["threadKind"] == "internal"
     assert one("M20x1.5 EXTERNAL")["threadKind"] == "external"
     assert one("EXT THREAD M20x1.5")["threadKind"] == "external"
-    # The word belongs to the callout it follows, not to the next one.
     first, second = _extract_threads("M3  DETAIL B: M5 TAPPED")
     assert (first["size"], first["threadKind"], second["size"], second["threadKind"]) == ("M3", None, "M5", "internal")
 
@@ -97,7 +93,6 @@ def test_a_graded_knurl():
 def test_a_din_82_knurl():
     k = knurl("KNURL RGE 1.0 DIN 82")
     assert (k["pattern"], k["pitchMm"]) == ("diamond", 1.0)
-    # The code alone, beside its standard.
     alone = knurl("RAA 0.8 DIN 82")
     assert (alone["pattern"], alone["pitchMm"]) == ("straight", 0.8)
 
@@ -109,7 +104,6 @@ def test_a_knurl_with_its_diameter_and_length():
 
 def test_no_knurl():
     assert _extract_knurls("M12x1.75-6g  Ø20 h7  RA 1.6") == []
-    # A stray code that is not beside DIN 82 is not a knurl.
     assert _extract_knurls("REV RGE 1") == []
 
 

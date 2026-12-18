@@ -1,16 +1,3 @@
-/**
- * Process Cost Controller
- *
- * Production-grade REST API controller for process costs
- * - RESTful endpoints with proper HTTP methods
- * - Authentication by the global RequestAuthGuard
- * - Request validation with DTOs
- * - Swagger API documentation
- *
- * @class ProcessCostController
- * @version 2.0.0
- */
-
 import {
   Controller,
   Get,
@@ -52,9 +39,6 @@ export class ProcessCostController {
 
   constructor(private readonly processCostService: ProcessCostService) {}
 
-  /**
-   * Get all process cost records with pagination and filtering
-   */
   @OrgRole('viewer')
   @Get()
   @ApiOperation({ summary: 'Get all process cost records' })
@@ -68,11 +52,9 @@ export class ProcessCostController {
     @CurrentUser('id') userId: string,
     @AccessToken() accessToken: string,
   ): Promise<ProcessCostListResponseDto> {
-    // Handle multiple bomItemId query parameters
-    // When multiple ?bomItemId=uuid1&bomItemId=uuid2 are sent, they are automatically parsed as array
     if (query.bomItemId && Array.isArray(query.bomItemId)) {
       query.bomItemIds = query.bomItemId;
-      delete query.bomItemId; // Remove single bomItemId to avoid conflicts
+      delete query.bomItemId;
     } else if (query.bomItemId && typeof query.bomItemId === 'string') {
       // If only one bomItemId is provided, keep it in the single field
       // No changes needed
@@ -87,9 +69,6 @@ export class ProcessCostController {
     }
   }
 
-  /**
-   * Create new process cost
-   */
   @Post()
   @UseGuards(OrganizationContextGuard)
   @ApiOperation({ summary: 'Create new process cost' })
@@ -107,16 +86,18 @@ export class ProcessCostController {
   ): Promise<ProcessCostResponseDto> {
     try {
       this.logger.log(`Creating process cost for user ${userId}`);
-      return await this.processCostService.create(dto, userId, accessToken, organizationId);
+      return await this.processCostService.create(
+        dto,
+        userId,
+        accessToken,
+        organizationId,
+      );
     } catch (error) {
       this.logger.error(`Failed to create process cost: ${error.message}`, error.stack);
       throw error;
     }
   }
 
-  /**
-   * Update existing process cost
-   */
   @Put(':id')
   @ApiOperation({ summary: 'Update process cost' })
   @ApiResponse({
@@ -135,14 +116,14 @@ export class ProcessCostController {
       this.logger.log(`Updating process cost ${id} for user ${userId}`);
       return await this.processCostService.update(id, dto, userId, accessToken);
     } catch (error) {
-      this.logger.error(`Failed to update process cost ${id}: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to update process cost ${id}: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
 
-  /**
-   * Delete process cost
-   */
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete process cost' })
@@ -157,14 +138,14 @@ export class ProcessCostController {
       this.logger.log(`Deleting process cost ${id} for user ${userId}`);
       await this.processCostService.remove(id, userId, accessToken);
     } catch (error) {
-      this.logger.error(`Failed to delete process cost ${id}: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to delete process cost ${id}: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
 
-  /**
-   * Calculate process cost without saving (preview/what-if analysis)
-   */
   @Post('calculations')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Calculate process cost without saving' })
@@ -178,9 +159,11 @@ export class ProcessCostController {
       this.logger.log('Calculating process cost without saving');
       return await this.processCostService.calculateOnly(input);
     } catch (error) {
-      this.logger.error(`Failed to calculate process cost: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to calculate process cost: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
-
 }

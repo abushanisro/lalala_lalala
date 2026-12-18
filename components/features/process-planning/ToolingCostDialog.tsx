@@ -5,12 +5,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Calculator as CalculatorIcon, Eye, Loader2, Play } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -21,12 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import type { BOMItem } from '@/lib/api/hooks/useBOMItems';
 import {
   useCalculators,
@@ -34,10 +24,21 @@ import {
   useExecuteCalculator,
 } from '@/lib/api/hooks/useCalculators';
 import { useProcessCalculatorMappings } from '@/lib/api/hooks/useProcessCalculatorMappings';
-import { useToolingCatalog, useToolingCatalogDomains } from '@/lib/api/hooks/useToolingCatalogs';
+import {
+  useToolingCatalog,
+  useToolingCatalogDomains,
+} from '@/lib/api/hooks/useToolingCatalogs';
 import type { ToolingCatalogItem } from '@/lib/api/tooling-catalogs';
 import {
-  CUSTOM_ITEM, ROUTE_ITEM, catalogItemFields, catalogSourceLine, defaultAmortization, domainForProcessGroup, processLabel, savedItemChoice, toolingTypeLabel,
+  CUSTOM_ITEM,
+  ROUTE_ITEM,
+  catalogItemFields,
+  catalogSourceLine,
+  defaultAmortization,
+  domainForProcessGroup,
+  processLabel,
+  savedItemChoice,
+  toolingTypeLabel,
   toolingTypeOptions,
 } from '@/lib/costing/tooling-catalog';
 
@@ -51,17 +52,19 @@ interface ToolingCostDialogProps {
   bomItem?: any;
   selectedProcess?: string | null;
   selectedSubProcess?: string | null;
-  /** The part's process group: a new item opens on the matching tooling catalog, so its items are listed straight away. */
   partProcessGroup?: string | null;
 }
 
-/** A Machining operation (process_calculator_mappings): the only sub-processes with real data. */
 interface SubProcessDefinition {
   label: string;
 }
 
-/** What the dialog reads of the record it edits, beside the form's own fields. */
-interface SavedOrigin { isCustom?: boolean; catalogSource?: string | null; fromAppliedRoute?: boolean; manufacturingProcess?: string | null }
+interface SavedOrigin {
+  isCustom?: boolean;
+  catalogSource?: string | null;
+  fromAppliedRoute?: boolean;
+  manufacturingProcess?: string | null;
+}
 
 export function ToolingCostDialog({
   open,
@@ -89,18 +92,19 @@ export function ToolingCostDialog({
     notes: '',
   });
 
-  // The item picked: a catalog row's id, CUSTOM_ITEM for an item not in the catalog, ROUTE_ITEM for the tool the applied route's
-  // engine worked out (no catalog row holds a mold or a die), '' for none yet.
   const [catalogItemId, setCatalogItemId] = useState<string>('');
   const saved = (initialData ?? null) as SavedOrigin | null;
-  const amortizationDefault = defaultAmortization((bomItem as Partial<BOMItem> | undefined)?.resolvedCostingInputs);
+  const amortizationDefault = defaultAmortization(
+    (bomItem as Partial<BOMItem> | undefined)?.resolvedCostingInputs,
+  );
 
-  // Calculator state
   const [calculatorOpen, setCalculatorOpen] = useState<boolean>(false);
   const [calculatorTarget, setCalculatorTarget] = useState<string | null>(null);
   const [selectedCalculatorId, setSelectedCalculatorId] = useState<string>('');
   const [calculatorInputs, setCalculatorInputs] = useState<Record<string, any>>({});
-  const [calculatorResults, setCalculatorResults] = useState<Record<string, any> | null>(null);
+  const [calculatorResults, setCalculatorResults] = useState<Record<string, any> | null>(
+    null,
+  );
   const [lookupTableOpen, setLookupTableOpen] = useState<boolean>(false);
   const [selectedLookupField, setSelectedLookupField] = useState<any>(null);
 
@@ -121,11 +125,9 @@ export function ToolingCostDialog({
         leadTime: initialData.leadTime?.toString() || '',
         notes: initialData.notes || '',
       });
-      // A saved record opens on what it is: its catalog row, the route's own tool, or a custom item.
       setCatalogItemId(savedItemChoice(initialData as SavedOrigin));
     } else {
       setCatalogItemId('');
-      // Reset form for new tooling
       setFormData({
         manufacturingProcess: selectedProcess || '',
         subProcess: selectedSubProcess || '',
@@ -145,7 +147,6 @@ export function ToolingCostDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset on open; the default is read from the part as it is then
   }, [initialData, open, selectedProcess, selectedSubProcess]);
 
-  // Calculate total cost per part
   const calculateTotalCost = () => {
     const unitCost = parseFloat(formData.unitCost) || 0;
     const quantity = parseFloat(formData.quantity) || 1;
@@ -163,18 +164,10 @@ export function ToolingCostDialog({
 
   const { totalToolingCost, costPerPart } = calculateTotalCost();
 
-  // Calculator API hooks
   const { data: calculatorsData } = useCalculators();
   const { data: selectedCalculator } = useCalculator(selectedCalculatorId);
   const executeCalculator = useExecuteCalculator();
 
-  // Real Machining operations (process_calculator_mappings, processGroup=
-  // 'Machining') — replaces the hardcoded turning/milling/drilling/grinding/
-  // boring/threading sub-process list. Fetched with both active and
-  // inactive rows (same convention as the Process Catalog page): every one
-  // of Machining's 43 real categories has no calculator wired yet
-  // (is_active=false), so filtering to active-only would show nothing.
-  // Only fetched while this dialog is open.
   const { data: machiningMappingsData } = useProcessCalculatorMappings(
     { processGroup: 'Machining', limit: 1000 },
     { enabled: open },
@@ -191,47 +184,51 @@ export function ToolingCostDialog({
     return ops.sort((a, b) => a[0].localeCompare(b[0]));
   }, [machiningMappingsData]);
 
-  // Processes with a tooling catalog, and the items of the one chosen (staged memory/ reference data).
   const { data: catalogDomains = [] } = useToolingCatalogDomains(open);
-  const { data: catalog, isLoading: catalogLoading } = useToolingCatalog(open && formData.manufacturingProcess ? formData.manufacturingProcess : undefined);
+  const { data: catalog, isLoading: catalogLoading } = useToolingCatalog(
+    open && formData.manufacturingProcess ? formData.manufacturingProcess : undefined,
+  );
   const catalogItemsByKind = useMemo(() => {
     const groups = new Map<string, ToolingCatalogItem[]>();
-    for (const item of catalog?.items ?? []) groups.set(item.kind, [...(groups.get(item.kind) ?? []), item]);
+    for (const item of catalog?.items ?? [])
+      groups.set(item.kind, [...(groups.get(item.kind) ?? []), item]);
     return [...groups.entries()];
   }, [catalog]);
   const pickedItem = catalog?.items.find((i) => i.id === catalogItemId) ?? null;
 
-  // A new item opens on the part's own process (its tooling catalog), once the catalogs are known; the user can still pick another.
-  // So does a tool the applied route wrote before its process was stored with it: it is the part's own process's tool.
   const partDomain = domainForProcessGroup(partProcessGroup, catalogDomains);
-  const routeToolWithoutProcess = saved?.fromAppliedRoute === true && !saved.manufacturingProcess;
+  const routeToolWithoutProcess =
+    saved?.fromAppliedRoute === true && !saved.manufacturingProcess;
   useEffect(() => {
     if (!open || selectedProcess || !partDomain) return;
     if (initialData && !routeToolWithoutProcess) return;
-    setFormData((prev) => (prev.manufacturingProcess ? prev : { ...prev, manufacturingProcess: partDomain }));
+    setFormData((prev) =>
+      prev.manufacturingProcess ? prev : { ...prev, manufacturingProcess: partDomain },
+    );
   }, [open, initialData, selectedProcess, partDomain, routeToolWithoutProcess]);
   const isCustom = catalogItemId === CUSTOM_ITEM;
   const isRouteItem = catalogItemId === ROUTE_ITEM;
-  // A catalog row's and a route tool's facts come from the database: they are shown, not typed. A custom item's are typed.
   const fromDatabase = !isCustom && catalogItemId !== '';
-  // A record saved before the catalog has nothing chosen: its fields stay typed, as they were.
   const typed = isCustom || (catalogItemId === '' && !!initialData);
   const showDetails = fromDatabase || typed;
-  // The saved record's catalog row, when the catalog (as loaded) no longer lists it: kept as a choice so the record still shows what it is.
-  const savedSourceGone = !!catalog && !!saved?.catalogSource && !catalog.items.some((i) => i.id === saved.catalogSource) ? saved.catalogSource : null;
+  const savedSourceGone =
+    !!catalog &&
+    !!saved?.catalogSource &&
+    !catalog.items.some((i) => i.id === saved.catalogSource)
+      ? saved.catalogSource
+      : null;
   const typeOptions = toolingTypeOptions(catalog?.items, formData.toolingType);
 
   const pickCatalogItem = (id: string) => {
     setCatalogItemId(id);
     const item = catalog?.items.find((i) => i.id === id);
-    if (item) setFormData((prev) => ({ ...prev, ...catalogItemFields(item), isCustom: false }));
+    if (item)
+      setFormData((prev) => ({ ...prev, ...catalogItemFields(item), isCustom: false }));
     else if (id === CUSTOM_ITEM) setFormData((prev) => ({ ...prev, isCustom: true }));
   };
 
-  // Lookup table state (matching raw material pattern)
   const [lookupTableData, setLookupTableData] = useState<any>(null);
 
-  // Reset calculator when dialog closes
   useEffect(() => {
     if (!open) {
       setCalculatorOpen(false);
@@ -244,24 +241,24 @@ export function ToolingCostDialog({
     }
   }, [open]);
 
-  // Auto-populate calculator inputs from BOM data
   const autoPopulateFromBOM = () => {
     if (!bomItem || !selectedCalculator) return;
 
     const bomFieldMapping: Record<string, any> = {
-      'weight': bomItem.weight || bomItem.unitWeight || bomItem.netWeight || bomItem.grossWeight,
-      'length': bomItem.length || bomItem.maxLength || bomItem.overallLength,
-      'width': bomItem.width || bomItem.maxWidth || bomItem.overallWidth,
-      'height': bomItem.height || bomItem.maxHeight || bomItem.overallHeight,
-      'diameter': bomItem.diameter || bomItem.maxDiameter || bomItem.outerDiameter,
-      'thickness': bomItem.thickness || bomItem.wallThickness,
-      'quantity': bomItem.quantity || 1,
-      'volume': bomItem.volume || bomItem.totalVolume,
-      'surface_area': bomItem.surfaceArea || bomItem.totalSurfaceArea,
-      'material_grade': bomItem.materialGrade || bomItem.material,
-      'hardness': bomItem.hardness,
-      'tolerance': bomItem.tolerance || bomItem.surfaceFinish,
-      'batch_size': bomItem.batchSize || bomItem.quantity,
+      weight:
+        bomItem.weight || bomItem.unitWeight || bomItem.netWeight || bomItem.grossWeight,
+      length: bomItem.length || bomItem.maxLength || bomItem.overallLength,
+      width: bomItem.width || bomItem.maxWidth || bomItem.overallWidth,
+      height: bomItem.height || bomItem.maxHeight || bomItem.overallHeight,
+      diameter: bomItem.diameter || bomItem.maxDiameter || bomItem.outerDiameter,
+      thickness: bomItem.thickness || bomItem.wallThickness,
+      quantity: bomItem.quantity || 1,
+      volume: bomItem.volume || bomItem.totalVolume,
+      surface_area: bomItem.surfaceArea || bomItem.totalSurfaceArea,
+      material_grade: bomItem.materialGrade || bomItem.material,
+      hardness: bomItem.hardness,
+      tolerance: bomItem.tolerance || bomItem.surfaceFinish,
+      batch_size: bomItem.batchSize || bomItem.quantity,
     };
 
     const newInputs: Record<string, any> = {};
@@ -295,24 +292,22 @@ export function ToolingCostDialog({
   const handleUseCalculatorValue = (value: number, targetField?: string) => {
     const fieldToUpdate = targetField || calculatorTarget;
     if (fieldToUpdate) {
-      setFormData(prev => ({
+      setFormData((prev) => ({
         ...prev,
-        [fieldToUpdate]: value.toString()
+        [fieldToUpdate]: value.toString(),
       }));
       setCalculatorOpen(false);
       setCalculatorTarget(null);
     }
   };
 
-  // Handle viewing lookup table (matching raw material pattern)
   const handleViewLookupTable = async (field: any) => {
     setSelectedLookupField(field);
     setLookupTableOpen(true);
-    
+
     try {
       const { processesApi } = await import('@/lib/api/processes');
-      
-      // Case 1: sourceField is set — fetch by table ID directly
+
       if (field.sourceField) {
         let tableId = field.sourceField;
         if (field.sourceField.startsWith('from_')) {
@@ -320,9 +315,8 @@ export function ToolingCostDialog({
         }
         const table = await processesApi.getReferenceTable(tableId);
         if (table) {
-          const processedRows = table.rows?.map((row: any) =>
-            row.rowData ? row.rowData : row
-          ) || [];
+          const processedRows =
+            table.rows?.map((row: any) => (row.rowData ? row.rowData : row)) || [];
           const tableData = {
             fieldName: field.fieldName,
             fieldLabel: field.displayLabel || field.fieldName,
@@ -335,43 +329,44 @@ export function ToolingCostDialog({
           return;
         }
       }
-      
-      // Case 2: Find reference table by matching field label
+
       const processId: string | undefined =
         (selectedCalculator as any)?.associatedProcessId ||
         (selectedCalculator as any)?.processId;
-        
+
       if (processId) {
         const tables = await processesApi.getReferenceTables(processId);
         const fieldLabel = (field.displayLabel || field.fieldName || '').toLowerCase();
         const fieldName = (field.fieldName || '').toLowerCase();
-        
+
         let matched = tables.find((t: any) => {
           const tableName = (t.tableName || '').toLowerCase();
-          
-          // Direct matches
-          if (tableName.includes(fieldLabel) || fieldLabel.includes(tableName)) return true;
+
+          if (tableName.includes(fieldLabel) || fieldLabel.includes(tableName))
+            return true;
           if (tableName.includes(fieldName) || fieldName.includes(tableName)) return true;
-          
-          // Special cases for common field types
-          if (fieldName.includes('viscosity') && tableName.includes('viscosity')) return true;
-          if (fieldName.includes('temperature') && tableName.includes('temp')) return true;
-          if (fieldName.includes('pressure') && tableName.includes('pressure')) return true;
+
+          if (fieldName.includes('viscosity') && tableName.includes('viscosity'))
+            return true;
+          if (fieldName.includes('temperature') && tableName.includes('temp'))
+            return true;
+          if (fieldName.includes('pressure') && tableName.includes('pressure'))
+            return true;
           if (fieldName.includes('speed') && tableName.includes('speed')) return true;
           if (fieldName.includes('feed') && tableName.includes('feed')) return true;
           if (fieldName.includes('cutting') && tableName.includes('cutting')) return true;
           if (fieldName.includes('tooling') && tableName.includes('tool')) return true;
           if (fieldName.includes('cavities') && tableName.includes('cavit')) return true;
           if (fieldName.includes('cavity') && tableName.includes('cavit')) return true;
-          if (fieldName.includes('recommendation') && tableName.includes('recommend')) return true;
-          
+          if (fieldName.includes('recommendation') && tableName.includes('recommend'))
+            return true;
+
           return false;
         });
 
         if (matched) {
-          const processedRows = matched.rows?.map((row: any) =>
-            row.rowData ? row.rowData : row
-          ) || [];
+          const processedRows =
+            matched.rows?.map((row: any) => (row.rowData ? row.rowData : row)) || [];
           const tableData = {
             fieldName: field.fieldName,
             fieldLabel: field.displayLabel || field.fieldName,
@@ -393,10 +388,8 @@ export function ToolingCostDialog({
     e.preventDefault();
 
     const submitData = {
-      // Blank is "none" (the columns refuse blank text).
       manufacturingProcess: formData.manufacturingProcess || null,
       subProcess: formData.subProcess || null,
-      // The catalog row the price came from: the item picked; a custom item and a tool the route worked out itself have none.
       catalogSource: fromDatabase && !isRouteItem ? catalogItemId : null,
       toolingType: formData.toolingType,
       description: formData.description,
@@ -405,25 +398,33 @@ export function ToolingCostDialog({
       quantity: parseInt(formData.quantity) || 1,
       amortizationParts: parseInt(formData.amortizationParts) || 1,
       usagePercentage: parseFloat(formData.usagePercentage) || 100,
-      // An item with a catalog row is never custom (the database refuses it); the route's own tool keeps the flag the apply gave it.
-      isCustom: fromDatabase && !isRouteItem ? false : isCustom || isRouteItem || formData.isCustom,
+      isCustom:
+        fromDatabase && !isRouteItem
+          ? false
+          : isCustom || isRouteItem || formData.isCustom,
       supplier: formData.supplier,
       leadTime: parseInt(formData.leadTime) || 0,
       notes: formData.notes,
-      totalCost: costPerPart, // Cost per part
-      totalToolingInvestment: totalToolingCost, // Total investment
+      totalCost: costPerPart,
+      totalToolingInvestment: totalToolingCost,
     };
 
     onSubmit(submitData);
   };
 
   const isMachiningSelected = formData.manufacturingProcess === 'machining';
-  // Only Machining has real sub-processes (its operations); the other processes have none on file, so none are offered.
   const availableSubProcesses = isMachiningSelected ? machiningOperations : [];
-  // A record saved before the catalog may name a process without one: it stays selectable so editing keeps it.
-  const processOptions = formData.manufacturingProcess && !catalogDomains.some((d) => d.key === formData.manufacturingProcess)
-    ? [...catalogDomains, { key: formData.manufacturingProcess, label: processLabel(formData.manufacturingProcess, catalogDomains) }]
-    : catalogDomains;
+  const processOptions =
+    formData.manufacturingProcess &&
+    !catalogDomains.some((d) => d.key === formData.manufacturingProcess)
+      ? [
+          ...catalogDomains,
+          {
+            key: formData.manufacturingProcess,
+            label: processLabel(formData.manufacturingProcess, catalogDomains),
+          },
+        ]
+      : catalogDomains;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -438,7 +439,8 @@ export function ToolingCostDialog({
                 </Badge>
                 <span className="text-xs text-muted-foreground">→</span>
                 <Badge variant="outline" className="text-xs">
-                  {machiningOperations.find(([key]) => key === selectedSubProcess)?.[1]?.label ?? selectedSubProcess}
+                  {machiningOperations.find(([key]) => key === selectedSubProcess)?.[1]
+                    ?.label ?? selectedSubProcess}
                 </Badge>
               </div>
             )}
@@ -446,15 +448,24 @@ export function ToolingCostDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Where the tool belongs: its process, its operation (Machining) and the item. All three are lists read from the database. */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 bg-secondary/20 rounded-lg">
-            <div className={availableSubProcesses.length > 0 || formData.subProcess ? 'space-y-2' : 'space-y-2 md:col-span-2'}>
+            <div
+              className={
+                availableSubProcesses.length > 0 || formData.subProcess
+                  ? 'space-y-2'
+                  : 'space-y-2 md:col-span-2'
+              }
+            >
               <Label htmlFor="manufacturingProcess">Manufacturing Process</Label>
               <Select
                 value={formData.manufacturingProcess}
                 onValueChange={(value) => {
                   setCatalogItemId('');
-                  setFormData(prev => ({ ...prev, manufacturingProcess: value, subProcess: '' }));
+                  setFormData((prev) => ({
+                    ...prev,
+                    manufacturingProcess: value,
+                    subProcess: '',
+                  }));
                 }}
               >
                 <SelectTrigger id="manufacturingProcess">
@@ -470,22 +481,27 @@ export function ToolingCostDialog({
               </Select>
             </div>
 
-            {/* Only Machining has operations on file: a process with none shows no empty list. */}
             {(availableSubProcesses.length > 0 || formData.subProcess) && (
               <div className="space-y-2">
                 <Label htmlFor="subProcess">Sub-Process</Label>
                 <Select
                   value={formData.subProcess}
-                  onValueChange={(value) => setFormData(prev => ({ ...prev, subProcess: value }))}
+                  onValueChange={(value) =>
+                    setFormData((prev) => ({ ...prev, subProcess: value }))
+                  }
                 >
                   <SelectTrigger id="subProcess">
                     <SelectValue placeholder="Any operation" />
                   </SelectTrigger>
                   <SelectContent>
-                    {/* A saved operation the list no longer holds stays selectable, so editing keeps it. */}
-                    {formData.subProcess && !availableSubProcesses.some(([key]) => key === formData.subProcess) && (
-                      <SelectItem value={formData.subProcess}>{formData.subProcess}</SelectItem>
-                    )}
+                    {formData.subProcess &&
+                      !availableSubProcesses.some(
+                        ([key]) => key === formData.subProcess,
+                      ) && (
+                        <SelectItem value={formData.subProcess}>
+                          {formData.subProcess}
+                        </SelectItem>
+                      )}
                     {availableSubProcesses.map(([key, subProcess]) => (
                       <SelectItem key={key} value={key}>
                         {subProcess.label}
@@ -496,62 +512,86 @@ export function ToolingCostDialog({
               </div>
             )}
 
-            {/* The item: picking one fills its type, description, details and unit cost from the reference data. */}
             <div className="space-y-2 md:col-span-2">
               <Label htmlFor="catalogItem">Tooling Item *</Label>
-              <Select value={catalogItemId} onValueChange={pickCatalogItem} disabled={!formData.manufacturingProcess} required={!initialData}>
+              <Select
+                value={catalogItemId}
+                onValueChange={pickCatalogItem}
+                disabled={!formData.manufacturingProcess}
+                required={!initialData}
+              >
                 <SelectTrigger id="catalogItem">
-                  <SelectValue placeholder={
-                    !formData.manufacturingProcess
-                      ? 'Select process first'
-                      : catalogLoading ? 'Loading catalog…' : 'Select an item'
-                  } />
+                  <SelectValue
+                    placeholder={
+                      !formData.manufacturingProcess
+                        ? 'Select process first'
+                        : catalogLoading
+                          ? 'Loading catalog…'
+                          : 'Select an item'
+                    }
+                  />
                 </SelectTrigger>
                 <SelectContent>
                   {isRouteItem && (
-                    <SelectItem value={ROUTE_ITEM}>{formData.description || 'Tool of the applied route'} · costed by the applied route</SelectItem>
+                    <SelectItem value={ROUTE_ITEM}>
+                      {formData.description || 'Tool of the applied route'} · costed by
+                      the applied route
+                    </SelectItem>
                   )}
                   {savedSourceGone && (
-                    <SelectItem value={savedSourceGone}>{formData.description || 'Saved item'} · no longer in the catalog</SelectItem>
+                    <SelectItem value={savedSourceGone}>
+                      {formData.description || 'Saved item'} · no longer in the catalog
+                    </SelectItem>
                   )}
                   {catalogItemsByKind.map(([kind, items]) => (
                     <div key={kind}>
-                      <div className="px-2 py-1 text-xs font-semibold text-muted-foreground uppercase">{kind}</div>
+                      <div className="px-2 py-1 text-xs font-semibold text-muted-foreground uppercase">
+                        {kind}
+                      </div>
                       {items.map((item) => (
                         <SelectItem key={item.id} value={item.id}>
-                          {item.name}{item.details ? ` · ${item.details}` : ''}
+                          {item.name}
+                          {item.details ? ` · ${item.details}` : ''}
                         </SelectItem>
                       ))}
                     </div>
                   ))}
-                  {/* A tool the route wrote is the route's: a custom tool is added as an item of its own. */}
                   {!saved?.fromAppliedRoute && (
                     <>
                       <div className="border-t" />
-                      <SelectItem value={CUSTOM_ITEM}>Custom item (not in the catalog)</SelectItem>
+                      <SelectItem value={CUSTOM_ITEM}>
+                        Custom item (not in the catalog)
+                      </SelectItem>
                     </>
                   )}
                 </SelectContent>
               </Select>
               {pickedItem && (
-                <p className="text-xs text-muted-foreground">Why: {catalogSourceLine(pickedItem)}</p>
+                <p className="text-xs text-muted-foreground">
+                  Why: {catalogSourceLine(pickedItem)}
+                </p>
               )}
               {isRouteItem && (
-                <p className="text-xs text-muted-foreground">Costed by the applied route: its cost is worked out again at every Apply.</p>
+                <p className="text-xs text-muted-foreground">
+                  Costed by the applied route: its cost is worked out again at every
+                  Apply.
+                </p>
               )}
               {catalog && catalog.unpriced.length > 0 && (
                 <p className="text-xs text-muted-foreground">
-                  Not offered, no price on file: {catalog.unpriced.map((u) => u.name).join(', ')}
+                  Not offered, no price on file:{' '}
+                  {catalog.unpriced.map((u) => u.name).join(', ')}
                 </p>
               )}
             </div>
           </div>
 
-          {/* What the item is. From the database it is shown, not typed. */}
           {fromDatabase && (
             <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 rounded-lg border bg-muted/20 p-4 text-sm">
               <dt className="text-muted-foreground">Tooling type</dt>
-              <dd className="font-medium">{toolingTypeLabel(formData.toolingType) || '—'}</dd>
+              <dd className="font-medium">
+                {toolingTypeLabel(formData.toolingType) || '—'}
+              </dd>
               <dt className="text-muted-foreground">Description</dt>
               <dd className="font-medium">{formData.description || '—'}</dd>
               {formData.specifications && (
@@ -562,25 +602,36 @@ export function ToolingCostDialog({
               )}
               <dt className="text-muted-foreground">Unit cost</dt>
               <dd className="font-medium tabular-nums">
-                ${(parseFloat(formData.unitCost) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}
+                $
+                {(parseFloat(formData.unitCost) || 0).toLocaleString('en-US', {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 4,
+                })}
               </dd>
             </dl>
           )}
 
-          {/* A custom item (or a record saved before the catalog): its facts are typed. */}
           {typed && (
             <>
               {isCustom && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <Label htmlFor="toolingType">Tooling Type *</Label>
-                    <Select value={formData.toolingType} onValueChange={(value) => { setFormData(prev => ({ ...prev, toolingType: value })); }} required>
+                    <Select
+                      value={formData.toolingType}
+                      onValueChange={(value) => {
+                        setFormData((prev) => ({ ...prev, toolingType: value }));
+                      }}
+                      required
+                    >
                       <SelectTrigger id="toolingType">
                         <SelectValue placeholder="Select tooling type" />
                       </SelectTrigger>
                       <SelectContent>
                         {typeOptions.map((type) => (
-                          <SelectItem key={type} value={type}>{toolingTypeLabel(type)}</SelectItem>
+                          <SelectItem key={type} value={type}>
+                            {toolingTypeLabel(type)}
+                          </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
@@ -590,7 +641,9 @@ export function ToolingCostDialog({
                     <Input
                       id="customReason"
                       value={formData.notes}
-                      onChange={(e) => { setFormData(prev => ({ ...prev, notes: e.target.value })); }}
+                      onChange={(e) => {
+                        setFormData((prev) => ({ ...prev, notes: e.target.value }));
+                      }}
                       placeholder="e.g. Supplier quote Q-1042"
                       minLength={3}
                       required
@@ -605,7 +658,9 @@ export function ToolingCostDialog({
                   <Input
                     id="description"
                     value={formData.description}
-                    onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
+                    onChange={(e) =>
+                      setFormData((prev) => ({ ...prev, description: e.target.value }))
+                    }
                     placeholder="Tool description (e.g., 10mm End Mill)"
                     required
                   />
@@ -615,7 +670,9 @@ export function ToolingCostDialog({
                   <Input
                     id="specifications"
                     value={formData.specifications}
-                    onChange={(e) => setFormData(prev => ({ ...prev, specifications: e.target.value }))}
+                    onChange={(e) =>
+                      setFormData((prev) => ({ ...prev, specifications: e.target.value }))
+                    }
                     placeholder="HSS, TiN Coated, 4-Flute"
                   />
                 </div>
@@ -630,7 +687,9 @@ export function ToolingCostDialog({
                     step="0.01"
                     min="0"
                     value={formData.unitCost}
-                    onChange={(e) => setFormData(prev => ({ ...prev, unitCost: e.target.value }))}
+                    onChange={(e) =>
+                      setFormData((prev) => ({ ...prev, unitCost: e.target.value }))
+                    }
                     placeholder="0.00"
                     required
                   />
@@ -652,7 +711,6 @@ export function ToolingCostDialog({
             </>
           )}
 
-          {/* How much of it this part carries: these are the part's own, whatever the item. */}
           {showDetails && (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="space-y-2">
@@ -662,7 +720,9 @@ export function ToolingCostDialog({
                   type="number"
                   min="1"
                   value={formData.quantity}
-                  onChange={(e) => setFormData(prev => ({ ...prev, quantity: e.target.value }))}
+                  onChange={(e) =>
+                    setFormData((prev) => ({ ...prev, quantity: e.target.value }))
+                  }
                   placeholder="1"
                 />
               </div>
@@ -675,7 +735,9 @@ export function ToolingCostDialog({
                   max="100"
                   step="0.1"
                   value={formData.usagePercentage}
-                  onChange={(e) => setFormData(prev => ({ ...prev, usagePercentage: e.target.value }))}
+                  onChange={(e) =>
+                    setFormData((prev) => ({ ...prev, usagePercentage: e.target.value }))
+                  }
                   placeholder="100"
                 />
               </div>
@@ -686,27 +748,35 @@ export function ToolingCostDialog({
                   type="number"
                   min="1"
                   value={formData.amortizationParts}
-                  onChange={(e) => setFormData(prev => ({ ...prev, amortizationParts: e.target.value }))}
+                  onChange={(e) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      amortizationParts: e.target.value,
+                    }))
+                  }
                   placeholder="e.g. 10000"
                   required
                 />
               </div>
-              {amortizationDefault && formData.amortizationParts === String(amortizationDefault.parts) && (
-                <p className="text-xs text-muted-foreground md:col-span-3 -mt-2">
-                  Spread over the part&apos;s lifetime volume: {amortizationDefault.why}
-                </p>
-              )}
+              {amortizationDefault &&
+                formData.amortizationParts === String(amortizationDefault.parts) && (
+                  <p className="text-xs text-muted-foreground md:col-span-3 -mt-2">
+                    Spread over the part&apos;s lifetime volume: {amortizationDefault.why}
+                  </p>
+                )}
             </div>
           )}
 
-          {/* Cost Calculation Summary */}
           {showDetails && formData.unitCost && formData.amortizationParts && (
             <div className="bg-muted/30 p-4 rounded-lg border">
               <div className="grid grid-cols-2 gap-4 text-sm">
                 <div>
                   <span className="text-muted-foreground">Total Tooling Investment</span>
                   <div className="font-semibold tabular-nums">
-                    ${totalToolingCost.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    $
+                    {totalToolingCost.toLocaleString('en-US', {
+                      minimumFractionDigits: 2,
+                    })}
                   </div>
                 </div>
                 <div>
@@ -719,13 +789,8 @@ export function ToolingCostDialog({
             </div>
           )}
 
-          {/* Form Actions */}
           <div className="flex justify-end space-x-2 pt-4 border-t">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit">
@@ -734,42 +799,42 @@ export function ToolingCostDialog({
           </div>
         </form>
 
-        {/* Calculator Sheet */}
-        <Sheet open={calculatorOpen} onOpenChange={(open) => {
-          if (!open && lookupTableOpen) {
-            return;
-          }
-          if (!open) {
-            setLookupTableOpen(false);
-            setSelectedLookupField(null);
-            setLookupTableData(null);
-          }
-          setCalculatorOpen(open);
-        }} modal={false}>
-          <SheetContent 
-            side="right" 
-            className="w-[600px] sm:w-[700px] overflow-y-auto overflow-x-hidden" 
-            style={{ 
+        <Sheet
+          open={calculatorOpen}
+          onOpenChange={(open) => {
+            if (!open && lookupTableOpen) {
+              return;
+            }
+            if (!open) {
+              setLookupTableOpen(false);
+              setSelectedLookupField(null);
+              setLookupTableData(null);
+            }
+            setCalculatorOpen(open);
+          }}
+          modal={false}
+        >
+          <SheetContent
+            side="right"
+            className="w-[600px] sm:w-[700px] overflow-y-auto overflow-x-hidden"
+            style={{
               overflowY: 'auto',
               overflowX: 'hidden',
               pointerEvents: 'auto',
-              touchAction: 'pan-y'
+              touchAction: 'pan-y',
             }}
           >
             <SheetHeader>
-              <SheetTitle>
-                Calculator - Unit Cost
-              </SheetTitle>
+              <SheetTitle>Calculator - Unit Cost</SheetTitle>
             </SheetHeader>
 
-            <div 
-              className="mt-6 space-y-6 pb-20" 
-              style={{ 
+            <div
+              className="mt-6 space-y-6 pb-20"
+              style={{
                 minHeight: '100%',
-                pointerEvents: 'auto'
+                pointerEvents: 'auto',
               }}
             >
-              {/* Calculator Selection */}
               <div className="space-y-2">
                 <Label>Select Calculator</Label>
                 <Select
@@ -793,12 +858,11 @@ export function ToolingCostDialog({
                 </Select>
               </div>
 
-              {/* Auto-populate from BOM button */}
               {bomItem && (
                 <div className="space-y-2">
                   <Button
                     type="button"
-                    variant="outline" 
+                    variant="outline"
                     onClick={autoPopulateFromBOM}
                     className="w-full"
                     disabled={!selectedCalculator}
@@ -813,7 +877,6 @@ export function ToolingCostDialog({
                 </div>
               )}
 
-              {/* Calculator Inputs */}
               {selectedCalculator && (
                 <>
                   <Card>
@@ -824,7 +887,7 @@ export function ToolingCostDialog({
                       {selectedCalculator.fields
                         ?.filter((field: any) => field.fieldType !== 'calculated')
                         .map((field: any) => {
-                          const isLookupTableField = 
+                          const isLookupTableField =
                             (field.fieldType === 'database_lookup' && field.dataSource) ||
                             (field.sourceField && field.sourceField.startsWith('from_'));
 
@@ -832,7 +895,11 @@ export function ToolingCostDialog({
                             <div key={field.id} className="space-y-2">
                               <Label htmlFor={field.fieldName}>
                                 {field.displayLabel || field.fieldName}
-                                {field.unit && <span className="text-muted-foreground ml-1">({field.unit})</span>}
+                                {field.unit && (
+                                  <span className="text-muted-foreground ml-1">
+                                    ({field.unit})
+                                  </span>
+                                )}
                               </Label>
 
                               {isLookupTableField ? (
@@ -845,7 +912,8 @@ export function ToolingCostDialog({
                                     onChange={(e) =>
                                       setCalculatorInputs({
                                         ...calculatorInputs,
-                                        [field.fieldName]: parseFloat(e.target.value) || 0,
+                                        [field.fieldName]:
+                                          parseFloat(e.target.value) || 0,
                                       })
                                     }
                                     placeholder={`Enter ${field.displayLabel || field.fieldName}`}
@@ -869,20 +937,23 @@ export function ToolingCostDialog({
                                   step={field.dataType === 'number' ? '0.01' : undefined}
                                   value={calculatorInputs[field.fieldName] || ''}
                                   onChange={(e) => {
-                                    const value = field.dataType === 'number' 
-                                      ? parseFloat(e.target.value) || 0
-                                      : e.target.value;
-                                    setCalculatorInputs(prev => ({
+                                    const value =
+                                      field.dataType === 'number'
+                                        ? parseFloat(e.target.value) || 0
+                                        : e.target.value;
+                                    setCalculatorInputs((prev) => ({
                                       ...prev,
-                                      [field.fieldName]: value
+                                      [field.fieldName]: value,
                                     }));
                                   }}
                                   placeholder={`Enter ${field.displayLabel || field.fieldName}`}
                                 />
                               )}
-                              
+
                               {field.description && (
-                                <p className="text-xs text-muted-foreground">{field.description}</p>
+                                <p className="text-xs text-muted-foreground">
+                                  {field.description}
+                                </p>
                               )}
                             </div>
                           );
@@ -890,7 +961,7 @@ export function ToolingCostDialog({
                     </CardContent>
                   </Card>
 
-                  <Button 
+                  <Button
                     onClick={handleExecuteCalculator}
                     disabled={executeCalculator.isPending}
                     className="w-full"
@@ -908,7 +979,6 @@ export function ToolingCostDialog({
                     )}
                   </Button>
 
-                  {/* Calculator Results */}
                   {calculatorResults && (
                     <Card>
                       <CardHeader>
@@ -921,21 +991,39 @@ export function ToolingCostDialog({
                             .map((field: any) => {
                               const value = calculatorResults[field.fieldName];
                               return (
-                                <div key={field.id} className="flex items-center justify-between p-3 bg-muted rounded">
+                                <div
+                                  key={field.id}
+                                  className="flex items-center justify-between p-3 bg-muted rounded"
+                                >
                                   <div>
-                                    <p className="font-medium">{field.displayLabel || field.fieldName}</p>
+                                    <p className="font-medium">
+                                      {field.displayLabel || field.fieldName}
+                                    </p>
                                     {field.description && (
-                                      <p className="text-sm text-muted-foreground">{field.description}</p>
+                                      <p className="text-sm text-muted-foreground">
+                                        {field.description}
+                                      </p>
                                     )}
                                   </div>
                                   <div className="flex items-center gap-2">
                                     <span className="font-bold text-lg">
-                                      {typeof value === 'number' ? value.toFixed(2) : value}
-                                      {field.unit && <span className="text-sm text-muted-foreground ml-1">{field.unit}</span>}
+                                      {typeof value === 'number'
+                                        ? value.toFixed(2)
+                                        : value}
+                                      {field.unit && (
+                                        <span className="text-sm text-muted-foreground ml-1">
+                                          {field.unit}
+                                        </span>
+                                      )}
                                     </span>
                                     <Button
                                       size="sm"
-                                      onClick={() => handleUseCalculatorValue(value, calculatorTarget ?? undefined)}
+                                      onClick={() =>
+                                        handleUseCalculatorValue(
+                                          value,
+                                          calculatorTarget ?? undefined,
+                                        )
+                                      }
                                       disabled={typeof value !== 'number'}
                                     >
                                       Use Value
@@ -954,30 +1042,42 @@ export function ToolingCostDialog({
           </SheetContent>
         </Sheet>
 
-        {/* Lookup Table Sheet */}
         <Sheet open={lookupTableOpen} onOpenChange={setLookupTableOpen} modal={false}>
-          <SheetContent side="left" className="w-[800px] sm:w-[900px]" style={{ overflowY: 'auto' }}>
+          <SheetContent
+            side="left"
+            className="w-[800px] sm:w-[900px]"
+            style={{ overflowY: 'auto' }}
+          >
             <SheetHeader>
               <SheetTitle>
-                Reference Table - {selectedLookupField?.displayLabel || selectedLookupField?.fieldName}
+                Reference Table -{' '}
+                {selectedLookupField?.displayLabel || selectedLookupField?.fieldName}
               </SheetTitle>
             </SheetHeader>
-            
+
             <div className="mt-6 flex flex-col h-[calc(100vh-200px)]">
               {lookupTableData && (
                 <ReferenceTable
                   columns={lookupTableData.column_definitions}
                   rows={lookupTableData.rows}
-                  fieldLabel={selectedLookupField?.displayLabel || selectedLookupField?.fieldName || 'this input'}
+                  fieldLabel={
+                    selectedLookupField?.displayLabel ||
+                    selectedLookupField?.fieldName ||
+                    'this input'
+                  }
                   onPick={(value) => {
-                    if (selectedLookupField) setCalculatorInputs((prev: Record<string, any>) => ({ ...prev, [selectedLookupField.fieldName]: value }));
+                    if (selectedLookupField)
+                      setCalculatorInputs((prev: Record<string, any>) => ({
+                        ...prev,
+                        [selectedLookupField.fieldName]: value,
+                      }));
                     setLookupTableOpen(false);
                     setSelectedLookupField(null);
                     setLookupTableData(null);
                   }}
                 />
               )}
-              
+
               {!lookupTableData && selectedLookupField && (
                 <div className="flex-1 flex items-center justify-center">
                   <div className="text-center text-muted-foreground">

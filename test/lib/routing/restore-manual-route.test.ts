@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import { restoredManualRouteId } from '@/lib/routing/restore-manual-route';
 
-const lines = [{ notes: 'auto_fill_from_route:turret_punch' }, { notes: 'auto_fill_from_route:turret_punch' }];
+const lines = [
+  { notes: 'auto_fill_from_route:turret_punch' },
+  { notes: 'auto_fill_from_route:turret_punch' },
+];
 const offered = ['fiber_laser', 'turret_punch', 'waterjet'];
 
 describe('restoredManualRouteId', () => {
@@ -17,7 +20,13 @@ describe('restoredManualRouteId', () => {
     expect(restoredManualRouteId(lines, 'manual', ['fiber_laser'])).toBeNull();
   });
   it('custom-route lines are not handled here', () => {
-    expect(restoredManualRouteId([{ notes: 'auto_fill_from_custom_route:abc' }], 'manual', offered)).toBeNull();
+    expect(
+      restoredManualRouteId(
+        [{ notes: 'auto_fill_from_custom_route:abc' }],
+        'manual',
+        offered,
+      ),
+    ).toBeNull();
   });
   it('no saved lines -> nothing to restore', () => {
     expect(restoredManualRouteId([], 'manual', offered)).toBeNull();

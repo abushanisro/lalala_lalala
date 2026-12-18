@@ -1,8 +1,3 @@
-// Proves the "canonical cost-result" claim in cost-result.ts: a real Sheet
-// Metal line, a real CNC line, and a real Injection Molding line all satisfy
-// the SAME re-exported ProcessLineCost/CostSummaryDto shape with no `as any`
-// — i.e. this is genuinely already a shared cross-domain contract, not
-// something Phase 1 invented.
 import type { ProcessLineCost, CostSummaryDto } from '../../domain/cost-result';
 
 describe('canonical cost-result domain contract', () => {
@@ -52,7 +47,11 @@ describe('canonical cost-result domain contract', () => {
   };
 
   it('accepts a real Sheet Metal, CNC, and Injection Molding line under the same type', () => {
-    const lines: ProcessLineCost[] = [sheetMetalLaserLine, cncMilledLine, injectionMoldedLine];
+    const lines: ProcessLineCost[] = [
+      sheetMetalLaserLine,
+      cncMilledLine,
+      injectionMoldedLine,
+    ];
     expect(lines).toHaveLength(3);
   });
 
@@ -64,9 +63,22 @@ describe('canonical cost-result domain contract', () => {
       materialCostPerKg: 3.5,
       materialSource: 'db',
       processLines: [sheetMetalLaserLine, cncMilledLine, injectionMoldedLine],
-      totalProcessCost: sheetMetalLaserLine.totalCost + cncMilledLine.totalCost + injectionMoldedLine.totalCost,
-      totalCost: 100 + sheetMetalLaserLine.totalCost + cncMilledLine.totalCost + injectionMoldedLine.totalCost,
-      cycleTimes: { laserMin: 3.4, pressBrakeMin: 0, tappingMin: 0, deburrMin: 0, totalMin: 3.4 },
+      totalProcessCost:
+        sheetMetalLaserLine.totalCost +
+        cncMilledLine.totalCost +
+        injectionMoldedLine.totalCost,
+      totalCost:
+        100 +
+        sheetMetalLaserLine.totalCost +
+        cncMilledLine.totalCost +
+        injectionMoldedLine.totalCost,
+      cycleTimes: {
+        laserMin: 3.4,
+        pressBrakeMin: 0,
+        tappingMin: 0,
+        deburrMin: 0,
+        totalMin: 3.4,
+      },
       batchSize: 100,
       family: 'sheet_metal',
       warnings: [],
@@ -87,7 +99,12 @@ describe('canonical cost-result domain contract', () => {
         co2Contributors: [],
         recyclabilityPct: 90,
         sustainabilityScore: 72,
-        scoreBreakdown: { materialEfficiency: 24, carbonIntensity: 20, recyclability: 18, processEnergy: 10 },
+        scoreBreakdown: {
+          materialEfficiency: 24,
+          carbonIntensity: 20,
+          recyclability: 18,
+          processEnergy: 10,
+        },
         opportunities: [],
         factorsSource: 'default',
       },

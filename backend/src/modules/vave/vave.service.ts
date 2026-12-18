@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException, InternalServerErrorException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import { Logger } from '../../common/logger/logger.service';
 import { DatabaseService } from '../../common/database/database.service';
 import {
@@ -23,9 +27,10 @@ export class VaveService {
     private readonly logger: Logger,
   ) {}
 
-  // ─── Projects ─────────────────────────────────────────────────────────────
-
-  async findAllProjects(userId: string, accessToken: string): Promise<VaveProjectResponseDto[]> {
+  async findAllProjects(
+    userId: string,
+    accessToken: string,
+  ): Promise<VaveProjectResponseDto[]> {
     this.logger.log('Fetching VAVE projects', 'VaveService');
 
     const { data, error } = await this.databaseService
@@ -37,23 +42,41 @@ export class VaveService {
 
     if (error) {
       this.logger.error(`Error fetching VAVE projects: ${error.message}`, 'VaveService');
-      throw new InternalServerErrorException(`Failed to fetch VAVE projects: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to fetch VAVE projects: ${error.message}`,
+      );
     }
 
-    return (data || []).map(row => VaveProjectResponseDto.fromDatabase(row));
+    return (data || []).map((row) => VaveProjectResponseDto.fromDatabase(row));
   }
 
-  async findOneProject(id: string, userId: string, accessToken: string): Promise<VaveProjectDetailResponseDto> {
+  async findOneProject(
+    id: string,
+    userId: string,
+    accessToken: string,
+  ): Promise<VaveProjectDetailResponseDto> {
     this.logger.log(`Fetching VAVE project ${id}`, 'VaveService');
 
     const client = this.databaseService.getClient(accessToken);
 
-    const [projectResult, bomCountResult, ideaCountResult, savingsResult] = await Promise.all([
-      client.from('vave_projects').select('*').eq('id', id).eq('owner_id', userId).single(),
-      client.from('vave_bom').select('id', { count: 'exact', head: true }).eq('project_id', id),
-      client.from('vave_ideas').select('id', { count: 'exact', head: true }).eq('project_id', id),
-      client.from('vave_ideas').select('est_savings_usd').eq('project_id', id),
-    ]);
+    const [projectResult, bomCountResult, ideaCountResult, savingsResult] =
+      await Promise.all([
+        client
+          .from('vave_projects')
+          .select('*')
+          .eq('id', id)
+          .eq('owner_id', userId)
+          .single(),
+        client
+          .from('vave_bom')
+          .select('id', { count: 'exact', head: true })
+          .eq('project_id', id),
+        client
+          .from('vave_ideas')
+          .select('id', { count: 'exact', head: true })
+          .eq('project_id', id),
+        client.from('vave_ideas').select('est_savings_usd').eq('project_id', id),
+      ]);
 
     if (projectResult.error || !projectResult.data) {
       throw new NotFoundException(`VAVE project ${id} not found`);
@@ -72,7 +95,11 @@ export class VaveService {
     );
   }
 
-  async createProject(dto: CreateVaveProjectDto, userId: string, accessToken: string): Promise<VaveProjectResponseDto> {
+  async createProject(
+    dto: CreateVaveProjectDto,
+    userId: string,
+    accessToken: string,
+  ): Promise<VaveProjectResponseDto> {
     this.logger.log('Creating VAVE project', 'VaveService');
 
     const { data, error } = await this.databaseService
@@ -89,13 +116,20 @@ export class VaveService {
 
     if (error) {
       this.logger.error(`Error creating VAVE project: ${error.message}`, 'VaveService');
-      throw new InternalServerErrorException(`Failed to create VAVE project: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to create VAVE project: ${error.message}`,
+      );
     }
 
     return VaveProjectResponseDto.fromDatabase(data);
   }
 
-  async updateProject(id: string, dto: UpdateVaveProjectDto, userId: string, accessToken: string): Promise<VaveProjectResponseDto> {
+  async updateProject(
+    id: string,
+    dto: UpdateVaveProjectDto,
+    userId: string,
+    accessToken: string,
+  ): Promise<VaveProjectResponseDto> {
     const updates: Record<string, any> = {};
     if (dto.name !== undefined) updates.name = dto.name;
     if (dto.productFamily !== undefined) updates.product_family = dto.productFamily;
@@ -127,13 +161,16 @@ export class VaveService {
       .eq('owner_id', userId);
 
     if (error) {
-      throw new InternalServerErrorException(`Failed to delete VAVE project: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to delete VAVE project: ${error.message}`,
+      );
     }
   }
 
-  // ─── BOM Items ────────────────────────────────────────────────────────────
-
-  async findBomItems(projectId: string, accessToken: string): Promise<VaveBomItemResponseDto[]> {
+  async findBomItems(
+    projectId: string,
+    accessToken: string,
+  ): Promise<VaveBomItemResponseDto[]> {
     const { data, error } = await this.databaseService
       .getClient(accessToken)
       .from('vave_bom')
@@ -143,16 +180,22 @@ export class VaveService {
       .order('annual_spend', { ascending: false });
 
     if (error) {
-      throw new InternalServerErrorException(`Failed to fetch BOM items: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to fetch BOM items: ${error.message}`,
+      );
     }
 
-    return (data || []).map(row => VaveBomItemResponseDto.fromDatabase(row));
+    return (data || []).map((row) => VaveBomItemResponseDto.fromDatabase(row));
   }
 
-  async bulkImportBom(projectId: string, dto: BulkImportVaveBomDto, accessToken: string): Promise<VaveBomItemResponseDto[]> {
+  async bulkImportBom(
+    projectId: string,
+    dto: BulkImportVaveBomDto,
+    accessToken: string,
+  ): Promise<VaveBomItemResponseDto[]> {
     if (!dto.items?.length) return [];
 
-    const rows = dto.items.map(item => ({
+    const rows = dto.items.map((item) => ({
       project_id: projectId,
       part_number: item.partNumber,
       description: item.description ?? null,
@@ -176,13 +219,19 @@ export class VaveService {
       .select();
 
     if (error) {
-      throw new InternalServerErrorException(`Failed to bulk import BOM: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to bulk import BOM: ${error.message}`,
+      );
     }
 
-    return (data || []).map(row => VaveBomItemResponseDto.fromDatabase(row));
+    return (data || []).map((row) => VaveBomItemResponseDto.fromDatabase(row));
   }
 
-  async deleteBomItem(projectId: string, itemId: string, accessToken: string): Promise<void> {
+  async deleteBomItem(
+    projectId: string,
+    itemId: string,
+    accessToken: string,
+  ): Promise<void> {
     const { error } = await this.databaseService
       .getClient(accessToken)
       .from('vave_bom')
@@ -191,13 +240,16 @@ export class VaveService {
       .eq('project_id', projectId);
 
     if (error) {
-      throw new InternalServerErrorException(`Failed to delete BOM item: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to delete BOM item: ${error.message}`,
+      );
     }
   }
 
-  // ─── Ideas ────────────────────────────────────────────────────────────────
-
-  async findIdeas(projectId: string, accessToken: string): Promise<VaveIdeaResponseDto[]> {
+  async findIdeas(
+    projectId: string,
+    accessToken: string,
+  ): Promise<VaveIdeaResponseDto[]> {
     const { data, error } = await this.databaseService
       .getClient(accessToken)
       .from('vave_ideas')
@@ -206,16 +258,22 @@ export class VaveService {
       .order('est_savings_usd', { ascending: false });
 
     if (error) {
-      throw new InternalServerErrorException(`Failed to fetch VAVE ideas: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to fetch VAVE ideas: ${error.message}`,
+      );
     }
 
-    return (data || []).map(row => VaveIdeaResponseDto.fromDatabase(row));
+    return (data || []).map((row) => VaveIdeaResponseDto.fromDatabase(row));
   }
 
-  async bulkCreateIdeas(projectId: string, dto: BulkCreateVaveIdeasDto, accessToken: string): Promise<VaveIdeaResponseDto[]> {
+  async bulkCreateIdeas(
+    projectId: string,
+    dto: BulkCreateVaveIdeasDto,
+    accessToken: string,
+  ): Promise<VaveIdeaResponseDto[]> {
     if (!dto.ideas?.length) return [];
 
-    const rows = dto.ideas.map(idea => this.ideaDtoToRow(projectId, idea));
+    const rows = dto.ideas.map((idea) => this.ideaDtoToRow(projectId, idea));
 
     const { data, error } = await this.databaseService
       .getClient(accessToken)
@@ -224,13 +282,20 @@ export class VaveService {
       .select();
 
     if (error) {
-      throw new InternalServerErrorException(`Failed to bulk create ideas: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to bulk create ideas: ${error.message}`,
+      );
     }
 
-    return (data || []).map(row => VaveIdeaResponseDto.fromDatabase(row));
+    return (data || []).map((row) => VaveIdeaResponseDto.fromDatabase(row));
   }
 
-  async updateIdea(projectId: string, ideaId: string, dto: UpdateVaveIdeaDto, accessToken: string): Promise<VaveIdeaResponseDto> {
+  async updateIdea(
+    projectId: string,
+    ideaId: string,
+    dto: UpdateVaveIdeaDto,
+    accessToken: string,
+  ): Promise<VaveIdeaResponseDto> {
     const updates: Record<string, any> = {};
     if (dto.title !== undefined) updates.title = dto.title;
     if (dto.description !== undefined) updates.description = dto.description;
@@ -238,13 +303,15 @@ export class VaveService {
     if (dto.scamperType !== undefined) updates.scamper_type = dto.scamperType;
     if (dto.affectedParts !== undefined) updates.affected_parts = dto.affectedParts;
     if (dto.estSavingsUsd !== undefined) updates.est_savings_usd = dto.estSavingsUsd;
-    if (dto.estInvestmentUsd !== undefined) updates.est_investment_usd = dto.estInvestmentUsd;
+    if (dto.estInvestmentUsd !== undefined)
+      updates.est_investment_usd = dto.estInvestmentUsd;
     if (dto.feasibility !== undefined) updates.feasibility = dto.feasibility;
     if (dto.complexity !== undefined) updates.complexity = dto.complexity;
     if (dto.risk !== undefined) updates.risk = dto.risk;
     if (dto.quadrant !== undefined) updates.quadrant = dto.quadrant;
     if (dto.status !== undefined) updates.status = dto.status;
-    if (dto.timeToImplementMonths !== undefined) updates.time_to_implement_months = dto.timeToImplementMonths;
+    if (dto.timeToImplementMonths !== undefined)
+      updates.time_to_implement_months = dto.timeToImplementMonths;
 
     const { data, error } = await this.databaseService
       .getClient(accessToken)
@@ -262,7 +329,11 @@ export class VaveService {
     return VaveIdeaResponseDto.fromDatabase(data);
   }
 
-  async deleteIdea(projectId: string, ideaId: string, accessToken: string): Promise<void> {
+  async deleteIdea(
+    projectId: string,
+    ideaId: string,
+    accessToken: string,
+  ): Promise<void> {
     const { error } = await this.databaseService
       .getClient(accessToken)
       .from('vave_ideas')
@@ -271,13 +342,16 @@ export class VaveService {
       .eq('project_id', projectId);
 
     if (error) {
-      throw new InternalServerErrorException(`Failed to delete VAVE idea: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to delete VAVE idea: ${error.message}`,
+      );
     }
   }
 
-  // ─── Should Costs ─────────────────────────────────────────────────────────
-
-  async findShouldCosts(projectId: string, accessToken: string): Promise<VaveShouldCostResponseDto[]> {
+  async findShouldCosts(
+    projectId: string,
+    accessToken: string,
+  ): Promise<VaveShouldCostResponseDto[]> {
     const { data, error } = await this.databaseService
       .getClient(accessToken)
       .from('vave_should_costs')
@@ -286,16 +360,23 @@ export class VaveService {
       .order('delta', { ascending: false });
 
     if (error) {
-      throw new InternalServerErrorException(`Failed to fetch should costs: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to fetch should costs: ${error.message}`,
+      );
     }
 
-    return (data || []).map(row => VaveShouldCostResponseDto.fromDatabase(row));
+    return (data || []).map((row) => VaveShouldCostResponseDto.fromDatabase(row));
   }
 
-  async upsertShouldCost(projectId: string, dto: CreateVaveShouldCostDto, accessToken: string): Promise<VaveShouldCostResponseDto> {
-    const deltaPct = dto.actualCost > 0
-      ? ((dto.actualCost - dto.shouldCost) / dto.actualCost) * 100
-      : null;
+  async upsertShouldCost(
+    projectId: string,
+    dto: CreateVaveShouldCostDto,
+    accessToken: string,
+  ): Promise<VaveShouldCostResponseDto> {
+    const deltaPct =
+      dto.actualCost > 0
+        ? ((dto.actualCost - dto.shouldCost) / dto.actualCost) * 100
+        : null;
 
     const { data, error } = await this.databaseService
       .getClient(accessToken)
@@ -320,13 +401,13 @@ export class VaveService {
       .single();
 
     if (error) {
-      throw new InternalServerErrorException(`Failed to upsert should cost: ${error.message}`);
+      throw new InternalServerErrorException(
+        `Failed to upsert should cost: ${error.message}`,
+      );
     }
 
     return VaveShouldCostResponseDto.fromDatabase(data);
   }
-
-  // ─── Private helpers ──────────────────────────────────────────────────────
 
   private ideaDtoToRow(projectId: string, dto: CreateVaveIdeaDto) {
     return {

@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
-import { MAX_REQUEST_BODY_BYTES, PROXY_CLIENT_MAX_BODY_BYTES } from '@/lib/server/body-limits';
+import {
+  MAX_REQUEST_BODY_BYTES,
+  PROXY_CLIENT_MAX_BODY_BYTES,
+} from '@/lib/server/body-limits';
 import { readBodyBytes, readFormDataBody, readJsonBody } from '@/lib/server/read-body';
 
 const post = (body: BodyInit | null, headers: Record<string, string> = {}) =>
-  new Request('http://localhost/api/x', { method: 'POST', body, headers, duplex: 'half' } as RequestInit & { duplex: 'half' });
+  new Request('http://localhost/api/x', {
+    method: 'POST',
+    body,
+    headers,
+    duplex: 'half',
+  } as RequestInit & { duplex: 'half' });
 
-/** A body with no Content-Length that yields `chunks` chunks of `size` bytes, counting how many were pulled. */
 function chunked(chunks: number, size: number) {
   const pulled = { count: 0 };
   const stream = new ReadableStream<Uint8Array>({
@@ -41,7 +48,10 @@ describe('readBodyBytes', () => {
   });
 
   it('never allows more than the global ceiling, whatever the caller asks', async () => {
-    const result = await readBodyBytes(post('x', { 'content-length': String(MAX_REQUEST_BODY_BYTES + 1) }), Number.MAX_SAFE_INTEGER);
+    const result = await readBodyBytes(
+      post('x', { 'content-length': String(MAX_REQUEST_BODY_BYTES + 1) }),
+      Number.MAX_SAFE_INTEGER,
+    );
     expect(!result.ok && result.response.status).toBe(413);
   });
 

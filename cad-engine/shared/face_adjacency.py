@@ -1,15 +1,3 @@
-"""
-Shared, cross-domain face-adjacency primitive — extracted from
-sheet_metal/bend_relationships.py's _build_edge_face_adjacency (2026-10 Die
-Casting Phase 1 prerequisite refactor), the same real OCC technique
-memory_optimizer.py's own hole-rim adjacency pass already uses
-(TopExp.MapShapesAndAncestors, EDGE -> FACE), generalized to the whole shape.
-
-Real, standard OCC adjacency: for every face, which OTHER faces share an edge
-with it. Pure topology, no domain-specific assumption — a second domain
-(Die Casting's combo_void.py, grouping undercut-candidate faces into real
-connected components) reuses this exact function rather than duplicating it.
-"""
 from __future__ import annotations
 
 from typing import Any, Dict, List, Tuple
@@ -25,9 +13,6 @@ from OCC.Core.TopTools import (  # type: ignore
 
 
 def build_edge_face_adjacency(shape: Any) -> Tuple[List[Any], Dict[int, set]]:
-    """Returns (faces, adjacency) where faces[i] is the i-th face in standard
-    TopExp_Explorer order, and adjacency[i] is the set of face indices
-    sharing a real edge with face i."""
     faces: List[Any] = []
     exp = TopExp_Explorer(shape, TopAbs_FACE)
     while exp.More():

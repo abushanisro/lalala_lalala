@@ -1,31 +1,30 @@
 import { resolveYieldPct } from '../../shared/core/default-rates.constants';
 import type { MHRRateInput } from '../../shared/core/cost-engine';
 import type { ProcessLineCost } from '../../../dto/cost-breakdown.dto';
-import type { CuttingProcessContext, CuttingProcessResult } from '../../shared/core/manufacturing-process.types';
-import { noRateFallback, eMithranTerms, resolveSetupMinutes } from '../../shared/core/engine-kernel';
-import { BaseCuttingEngine, buildCuttingProcessLine } from '../../shared/core/engine-orchestrator';
+import type {
+  CuttingProcessContext,
+  CuttingProcessResult,
+} from '../../shared/core/manufacturing-process.types';
+import {
+  noRateFallback,
+  eMithranTerms,
+  resolveSetupMinutes,
+} from '../../shared/core/engine-kernel';
+import {
+  BaseCuttingEngine,
+  buildCuttingProcessLine,
+} from '../../shared/core/engine-orchestrator';
 
 interface LaserPunchInput {
-  pierceCount: number;   // total punched holes
-  holeCount: number;     // unique hole diameters -> one tool change each
-  cutLengthMm: number;   // contour length to nibble
+  pierceCount: number;
+  holeCount: number;
+  cutLengthMm: number;
   batchSize: number;
   laserPunchRate?: MHRRateInput;
   processIdentity?: { processGroup: string; processRoute: string; operation: string };
-  // Real, per-SELECTED-MACHINE punch/nibble physics from sm_reference_data's
-  // 'laserPunchMachine:*' rows (migration 2026-09-01), resolved by the
-  // caller via SheetMetalLookupService.getLaserPunchMachineParams(). See
-  // manufacturing-process-engine.ts's LaserPunchParams doc comment for the
-  // nibbleMmPerMin derivation. Missing real data means an honest $0/0-min
-  // punch+nibble line, never a guess.
   punchRateCyclesPerMin?: number;
   nibbleMmPerMin?: number;
   toolChangeSec?: number;
-  // Per-batch setup time (min) — resolved by the caller from
-  // sm_lookup_op_setup_time via SheetMetalLookupService.getOpSetupTime
-  // ('laser_punch'). The selected machine's
-  // real per-machine setup_time_hr wins; with neither, setup is not costed
-  // (resolveSetupMinutes returns source 'none' with a warning).
   setupMin?: number;
   dlrPerHr?: number;
   qairPerHr?: number;
@@ -40,40 +39,40 @@ interface LaserPunchInput {
 interface LaserPunchResult {
   processLines: ProcessLineCost[];
   cuttingMin: number;
-  // Always 0 — laser punching has no abrasive consumable. Kept only so this
-  // result shape satisfies the shared CuttingProcessResult contract.
   abrasiveCost: number;
   warnings: string[];
 }
 
 export function computeLaserPunchCost(input: LaserPunchInput): LaserPunchResult {
   const warnings: string[] = [];
-  const rate = input.laserPunchRate ?? noRateFallback("laser_punch");
+  const rate = input.laserPunchRate ?? noRateFallback('laser_punch');
 
-  const hasRealParams = input.punchRateCyclesPerMin != null && input.nibbleMmPerMin != null && input.toolChangeSec != null;
+  const hasRealParams =
+    input.punchRateCyclesPerMin != null &&
+    input.nibbleMmPerMin != null &&
+    input.toolChangeSec != null;
   if (!hasRealParams && (input.pierceCount > 0 || input.cutLengthMm > 0)) {
     warnings.push(
-      `Laser Punch: no real punch/nibble-rate data on file for ${rate.machineName ?? "the selected machine"} (sm_reference_data 'laserPunchMachine:*') — punch/nibble time is $0 until real data is added for it, not an estimate`,
+      `Laser Punch: no real punch/nibble-rate data on file for ${rate.machineName ?? 'the selected machine'} (sm_reference_data 'laserPunchMachine:*') — punch/nibble time is $0 until real data is added for it, not an estimate`,
     );
   }
 
-  const punchingSec = hasRealParams && input.pierceCount > 0
-    ? (input.pierceCount / input.punchRateCyclesPerMin!) * 60
-    : 0;
+  const punchingSec =
+    hasRealParams && input.pierceCount > 0
+      ? (input.pierceCount / input.punchRateCyclesPerMin!) * 60
+      : 0;
   const toolChangeSec = hasRealParams
     ? (input.holeCount * input.toolChangeSec!) / Math.max(input.batchSize, 1)
     : 0;
-  const nibblingSec = hasRealParams && input.cutLengthMm > 0
-    ? (input.cutLengthMm / input.nibbleMmPerMin!) * 60
-    : 0;
+  const nibblingSec =
+    hasRealParams && input.cutLengthMm > 0
+      ? (input.cutLengthMm / input.nibbleMmPerMin!) * 60
+      : 0;
 
   const cuttingMin = (punchingSec + toolChangeSec + nibblingSec) / 60;
 
-  // Real setup time, most-specific real source first: this machine's own
-  // mhr_records.setup_time_hr, then the per-operation sm_lookup_op_setup_time
-  // row, then the cited class constant. See resolveSetupMinutes().
   const setup = resolveSetupMinutes({
-    process: "Laser Punch",
+    process: 'Laser Punch',
     machineSetupTimeHr: rate.setupTimeHr,
     operationSetupMin: input.setupMin,
     machineName: rate.machineName,
@@ -99,7 +98,7 @@ export function computeLaserPunchCost(input: LaserPunchInput): LaserPunchResult 
 
   const processLines: ProcessLineCost[] = [
     buildCuttingProcessLine({
-      process: "Laser Punch",
+      process: 'Laser Punch',
       processIdentity: input.processIdentity,
       setupTimeMin: setup.setupMin,
       setupTimeSource: setup.source,
@@ -115,11 +114,6 @@ export function computeLaserPunchCost(input: LaserPunchInput): LaserPunchResult 
   return { processLines, cuttingMin, abrasiveCost: 0, warnings };
 }
 
-// Thin ManufacturingProcessEngine wrapper around the real formula above —
-// registered in manufacturing-process-registry.ts. machine_class
-// 'laser_punch' is wired to the 26 real machines in machine_library.json's
-// "Laser Punch / Punch Press" category (2026-09-01) — a genuinely distinct
-// combo laser+punch machine pool from turret_punch (no name overlap).
 export class LaserPunchEngine extends BaseCuttingEngine {
   readonly machineClass = 'laser_punch';
   readonly processFamily = 'sheet_metal_cutting';
@@ -142,11 +136,13 @@ export class LaserPunchEngine extends BaseCuttingEngine {
       netMatCost: context.netMatCost,
       netWeightKg: context.netWeightKg,
       scrapPricePerKg: context.scrapPricePerKg,
-      ...(context.laserPunchParams?.dataFound ? {
-        punchRateCyclesPerMin: context.laserPunchParams.punchRateCyclesPerMin,
-        nibbleMmPerMin: context.laserPunchParams.nibbleMmPerMin,
-        toolChangeSec: context.laserPunchParams.toolChangeSec,
-      } : {}),
+      ...(context.laserPunchParams?.dataFound
+        ? {
+            punchRateCyclesPerMin: context.laserPunchParams.punchRateCyclesPerMin,
+            nibbleMmPerMin: context.laserPunchParams.nibbleMmPerMin,
+            toolChangeSec: context.laserPunchParams.toolChangeSec,
+          }
+        : {}),
     });
   }
 }

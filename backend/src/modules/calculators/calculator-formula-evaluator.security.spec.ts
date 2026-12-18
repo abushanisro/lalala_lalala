@@ -4,7 +4,12 @@ describe('evaluateFormula (restricted mathjs)', () => {
   it('still evaluates ordinary formulas with scope values', () => {
     expect(evaluateFormula('sqrt(a^2 + b^2) * 2', { a: 3, b: 4 })).toBe(10);
     expect(evaluateFormula('ceil(2.1) + max(1, 5)', {})).toBe(8);
-    expect(evaluateFormula('IF(x > 1, 10, 20)', { x: 2, IF: (c: boolean, t: number, f: number) => (c ? t : f) })).toBe(10);
+    expect(
+      evaluateFormula('IF(x > 1, 10, 20)', {
+        x: 2,
+        IF: (c: boolean, t: number, f: number) => (c ? t : f),
+      }),
+    ).toBe(10);
   });
 
   it.each([
@@ -25,6 +30,8 @@ describe('evaluateFormula (restricted mathjs)', () => {
   });
 
   it('refuses a formula over the length limit', () => {
-    expect(() => evaluateFormula('1+'.repeat(MAX_FORMULA_LENGTH) + '1', {})).toThrow(/at most/);
+    expect(() => evaluateFormula('1+'.repeat(MAX_FORMULA_LENGTH) + '1', {})).toThrow(
+      /at most/,
+    );
   });
 });

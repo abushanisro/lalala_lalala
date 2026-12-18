@@ -12,6 +12,11 @@ import { DrawingReadingsModule } from '../drawing-readings/drawing-readings.modu
 @Module({
   imports: [DatabaseModule, BOMItemsModule, DrawingReadingsModule],
   controllers: [CadUploadsController],
-  providers: [CadUploadsService, CadUploadRunner, PackDrawingsService, PackDrawingReadingsService],
+  providers: [
+    CadUploadsService,
+    CadUploadRunner,
+    PackDrawingsService,
+    PackDrawingReadingsService,
+  ],
 })
 export class CadUploadsModule {}

@@ -1,4 +1,12 @@
-import { Controller, Get, Injectable, Post, type CanActivate, type ExecutionContext, type INestApplication } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Injectable,
+  Post,
+  type CanActivate,
+  type ExecutionContext,
+  type INestApplication,
+} from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
@@ -44,13 +52,21 @@ describe('ClientIpThrottlerGuard behind a Cloudflare tunnel', () => {
 
   it('limits each real client separately, so one abusive address does not lock everyone out', async () => {
     await boot('true');
-    expect([await ping('203.0.113.1'), await ping('203.0.113.1'), await ping('203.0.113.1')]).toEqual([200, 200, 429]);
-    expect(await ping('203.0.113.2')).toBe(200); // a different user is unaffected
+    expect([
+      await ping('203.0.113.1'),
+      await ping('203.0.113.1'),
+      await ping('203.0.113.1'),
+    ]).toEqual([200, 200, 429]);
+    expect(await ping('203.0.113.2')).toBe(200);
   });
 
   it('without the trust flag every request shares the peer address, and a forged header buys nothing', async () => {
     await boot('false');
-    expect([await ping('203.0.113.1'), await ping('203.0.113.2'), await ping('203.0.113.3')]).toEqual([200, 200, 429]);
+    expect([
+      await ping('203.0.113.1'),
+      await ping('203.0.113.2'),
+      await ping('203.0.113.3'),
+    ]).toEqual([200, 200, 429]);
   });
 });
 
@@ -63,17 +79,22 @@ describe('ClientIpThrottlerGuard for signed-in users', () => {
   const probe = Object.create(Probe.prototype) as Probe;
 
   it('counts a signed-in person by user id, whatever address the request comes from', async () => {
-    await expect(probe.track({ user: { id: 'u-1' }, headers: {}, ip: '10.0.0.1' })).resolves.toBe('user:u-1');
-    await expect(probe.track({ user: { id: 'u-1' }, headers: {}, ip: '10.0.0.9' })).resolves.toBe('user:u-1');
+    await expect(
+      probe.track({ user: { id: 'u-1' }, headers: {}, ip: '10.0.0.1' }),
+    ).resolves.toBe('user:u-1');
+    await expect(
+      probe.track({ user: { id: 'u-1' }, headers: {}, ip: '10.0.0.9' }),
+    ).resolves.toBe('user:u-1');
   });
 
   it('counts an anonymous caller by address', async () => {
-    await expect(probe.track({ user: {}, headers: {}, ip: '10.0.0.1' })).resolves.toBe('10.0.0.1');
+    await expect(probe.track({ user: {}, headers: {}, ip: '10.0.0.1' })).resolves.toBe(
+      '10.0.0.1',
+    );
   });
 });
 
 describe('Rate limits behind the BFF (every request from one address)', () => {
-  /** Stands in for RequestAuthGuard, which runs first and sets request.user from the verified token. */
   @Injectable()
   class FakeAuthGuard implements CanActivate {
     canActivate(context: ExecutionContext): boolean {
@@ -106,9 +127,17 @@ describe('Rate limits behind the BFF (every request from one address)', () => {
 
   let app: INestApplication;
   beforeAll(async () => {
-    const limits: Record<string, number> = { THROTTLE_TTL: 60_000, THROTTLE_LIMIT: 3, AI_LIMIT_PER_MINUTE: 2 };
+    const limits: Record<string, number> = {
+      THROTTLE_TTL: 60_000,
+      THROTTLE_LIMIT: 3,
+      AI_LIMIT_PER_MINUTE: 2,
+    };
     const moduleRef = await Test.createTestingModule({
-      imports: [ThrottlerModule.forRoot(throttlerOptions((name, fallback) => limits[name] ?? fallback))],
+      imports: [
+        ThrottlerModule.forRoot(
+          throttlerOptions((name, fallback) => limits[name] ?? fallback),
+        ),
+      ],
       controllers: [WorkController],
       providers: [
         { provide: APP_GUARD, useClass: FakeAuthGuard },
@@ -133,19 +162,26 @@ describe('Rate limits behind the BFF (every request from one address)', () => {
   });
 
   it('caps AI endpoints per user, with one budget shared by every AI endpoint', async () => {
-    expect([await call('post', '/work/chat', 'c'), await call('post', '/work/generate', 'c'), await call('post', '/work/chat', 'c')]).toEqual([201, 201, 429]);
+    expect([
+      await call('post', '/work/chat', 'c'),
+      await call('post', '/work/generate', 'c'),
+      await call('post', '/work/chat', 'c'),
+    ]).toEqual([201, 201, 429]);
     expect(await call('post', '/work/generate', 'c')).toBe(429);
-    expect(await call('post', '/work/chat', 'd')).toBe(201); // another user has their own budget
-    expect(await call('get', '/work/list', 'c')).toBe(200); // the AI cap does not touch other endpoints
+    expect(await call('post', '/work/chat', 'd')).toBe(201);
+    expect(await call('get', '/work/list', 'c')).toBe(200);
   });
 });
 
 describe('Per-organization limit, next to the per-user one', () => {
-  /** Stands in for RequestAuthGuard and OrganizationContextGuard: user from x-test-user, organization from x-test-org. */
   @Injectable()
   class FakeAuthAndOrgGuard implements CanActivate {
     canActivate(context: ExecutionContext): boolean {
-      const req = context.switchToHttp().getRequest<{ headers: Record<string, string | undefined>; user?: { id?: string }; organizationId?: string }>();
+      const req = context.switchToHttp().getRequest<{
+        headers: Record<string, string | undefined>;
+        user?: { id?: string };
+        organizationId?: string;
+      }>();
       req.user = { id: req.headers['x-test-user'] };
       const org = req.headers['x-test-org'];
       if (typeof org === 'string') req.organizationId = org;
@@ -168,11 +204,17 @@ describe('Per-organization limit, next to the per-user one', () => {
 
   let app: INestApplication;
   beforeAll(async () => {
-    const limits: Record<string, number> = { THROTTLE_TTL: 60_000, THROTTLE_LIMIT: 100, ORG_THROTTLE_LIMIT: 3 };
+    const limits: Record<string, number> = {
+      THROTTLE_TTL: 60_000,
+      THROTTLE_LIMIT: 100,
+      ORG_THROTTLE_LIMIT: 3,
+    };
     const moduleRef = await Test.createTestingModule({
       imports: [
         ConfigModule.forRoot({ ignoreEnvFile: true, load: [() => limits] }),
-        ThrottlerModule.forRoot(throttlerOptions((name, fallback) => limits[name] ?? fallback)),
+        ThrottlerModule.forRoot(
+          throttlerOptions((name, fallback) => limits[name] ?? fallback),
+        ),
       ],
       controllers: [OrgController],
       providers: [
@@ -188,7 +230,7 @@ describe('Per-organization limit, next to the per-user one', () => {
 
   const call = (path: string, user: string, org?: string) => {
     const req = request(app.getHttpServer()).get(path).set('x-test-user', user);
-    return (org ? req.set('x-test-org', org) : req);
+    return org ? req.set('x-test-org', org) : req;
   };
 
   it('caps one organization across all its users and routes, and tells it when to retry', async () => {
@@ -211,7 +253,12 @@ describe('Per-organization limit, next to the per-user one', () => {
 
 describe('AI endpoints carry the AI cap', () => {
   it.each([
-    ['copilot chat', () => require('../../modules/copilot/copilot.controller').CopilotController.prototype.chat],
+    [
+      'copilot chat',
+      () =>
+        require('../../modules/copilot/copilot.controller').CopilotController.prototype
+          .chat,
+    ],
   ])('%s is marked @SpendsAi', (_name, handler) => {
     expect(Reflect.getMetadata('emithran:spends-ai', handler())).toBe(true);
   });

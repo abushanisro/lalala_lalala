@@ -1,18 +1,3 @@
-"""
-A part's NC programs planned from its 2D drawing alone, to estimate its machining time when there is no 3D model. The drawing gives the
-part's form (a block's length, width and height, or a turned part's diameters and lengths) and its machined features (pockets, slots,
-steps, holes, threads, each with its sizes, how many and which face it is on). No solid is built: each face is planned as flat regions
-at depths, and the same planner, cutting data and G-code writer as a program generated from a 3D model (cam/generate.py,
-cam/turning.py) cut them, so the same reader and motion model time them on each machine.
-
-What the drawing does not give, and is assumed (each said in `assumptions`):
-  positions    where each feature sits on its face. The features are laid out in rows on the face, a wall apart; only the rapid moves
-               between them depend on where they really are, not the cutting.
-  corners      a pocket's inside corner radius when the drawing gives none: the finishing cutter's radius.
-  stock        as for a model: the part's box plus the side and top allowances (a turned part: a bar over its largest diameter).
-
-So the result is an estimate of the cycle time, never a program to run: it carries no model frame, and says so on every program.
-"""
 from __future__ import annotations
 
 import math
@@ -23,43 +8,37 @@ import numpy as np
 
 from cam.generate import (AP_MAX_MM, ASSUMED_SPINDLE_KW, CLEARANCE_MM, CUTTING, END_MILLS, FINISH_FZ, LEAVE_XY_MM, LEAVE_Z_MM,
                           MAX_LEVELS, RIGID_TAP_MAX_RPM, SPINDLE_EFFICIENCY, STOCK_SIDE_MM, STOCK_TOP_MM, UNIT_POWER_KW_MIN_CM3,
-                          Hole, Op, Planner, Thread, Tool, _by_diameter, _corner_paths, _cut_paths, _emit, _facing, _near, _rest,
+                          Hole, Op, Planner, Thread, Tool, _by_diameter, limit_sources, _corner_paths, _cut_paths, _emit, _facing, _near, _rest,
                           _retract, _rings, _rough_cutter, _shapely, _stated, _tap_depth)
 from cam.catalog import CENTER_DRILLING, CORNER_PICKING, DRILLING, GENERAL_MILL_FINISHING, PECKING, REAMING, ROUGH_MILLING, TAPPING
+from cam.cutting_data import with_reference
 
-VERSION = "cam-draw-4"            # 4: each operation states which catalog operation it is (cam/catalog.py). 3: a pocket or slot drawn many times is planned once and copied to each place (a pattern), and a
-#                                    face's features no longer overlap in the plan; 2: a slot and a round pocket (a bore) are cut
+VERSION = "cam-draw-5"
 DRAWING_BANNER = "(ESTIMATED FROM THE 2D DRAWING - FEATURE POSITIONS ASSUMED - NOT FOR A MACHINE)"
 
 FACES = ("top", "bottom", "front", "back", "left", "right")
-# The side each face's setup is cut from, in the drawing's box (length along X, width along Y, height along Z): generate.py _approach.
 FACE_AXIS = {"top": [0.0, 0.0, 1.0], "bottom": [0.0, 0.0, -1.0], "front": [0.0, -1.0, 0.0], "back": [0.0, 1.0, 0.0],
              "left": [-1.0, 0.0, 0.0], "right": [1.0, 0.0, 0.0]}
-WALL_MM = 3.0                   # the wall left between two features laid out on a face, and to the face's edge
-ROUND_CHORD_MM = 0.05           # how far a rounded corner's chords may lie from the true arc
-BREAKTHROUGH_MM = 1.0           # a through hole's drill goes this far past the far face
-REAM_SPEED = 2.0 / 3.0          # reaming at two thirds of the drill's speed and twice its feed a revolution (Machinery's Handbook)
+WALL_MM = 3.0
+ROUND_CHORD_MM = 0.05
+BREAKTHROUGH_MM = 1.0
+REAM_SPEED = 2.0 / 3.0
 REAM_FEED = 2.0
-# instances: every feature instance of the part. A pocket or slot drawn several times is planned once and copied (PATTERN_MIN), so the
-# plan's work grows with the distinct features, not with how many times each is drawn: a lattice plate's 285 pockets are one plan.
 LIMITS = {"features": 60, "instances": 5000, "segments": 60}
-PATTERN_MIN = 2                 # a pocket or slot drawn this many times or more is a pattern: planned once, copied to each place
+PATTERN_MIN = 2
 
 
 def _ream_allowance(d: float) -> float:
-    """What a reamer takes off the diameter (tool makers' guide: 0.2 mm to D6, 0.3 mm to D20, 0.5 mm over)."""
     return 0.2 if d <= 6.0 else 0.3 if d <= 20.0 else 0.5
 
 
-# --------------------------------------------------------------------------------------------------------------------------- the request
-
 @dataclass
 class Feature:
-    kind: str                   # pocket | slot | step | hole
+    kind: str
     face: str
-    length: float               # pocket, slot, step: along the face's first direction; a hole: 0
+    length: float
     width: float
-    depth: Optional[float]      # None: through the part
+    depth: Optional[float]
     corner_radius: Optional[float]
     diameter: float = 0.0
     thread: Optional[Thread] = None
@@ -81,7 +60,6 @@ def _opt(v: Any, name: str, lo: float, hi: float) -> Optional[float]:
 
 
 def read_request(form: Dict[str, Any], features: List[Dict[str, Any]]) -> Tuple[Dict[str, Any], List[Feature]]:
-    """The drawing's form and features, checked. Raises ValueError saying what is wrong."""
     if not isinstance(form, dict):
         raise ValueError("form must be an object")
     kind = form.get("kind")
@@ -140,23 +118,16 @@ def read_request(form: Dict[str, Any], features: List[Dict[str, Any]]) -> Tuple[
     return f, out
 
 
-# --------------------------------------------------------------------------------------------------------------------------- layout
-
 @dataclass
 class Placed:
     feature: Feature
-    region: Any                 # shapely polygon on the face, in the face's planning coordinates
-    depth: float                # how deep from the face (a through feature: the part's thickness there)
+    region: Any
+    depth: float
     through: bool
     centre: Tuple[float, float] = (0.0, 0.0)
 
 
 def _rounded_rect(x0: float, y0: float, a: float, b: float, rc: float) -> Any:
-    """
-    The a x b rectangle at (x0, y0) with its corners rounded to rc: what stays inside the corners, grown by rc. A radius of half a side is
-    a full round: a slot's ends, a round bore. (Shrinking the rectangle by nearly half its side and growing it back gave nothing at all,
-    so a slot and a round pocket were not cut: cam-draw-1.)
-    """
     shapely = _shapely()
     rc = max(0.0, min(rc, a / 2.0, b / 2.0))
     if rc <= 1e-3:
@@ -168,17 +139,12 @@ def _rounded_rect(x0: float, y0: float, a: float, b: float, rc: float) -> Any:
         core = shapely.LineString([(x0 + rc, y0 + rc), (x0 + a - rc, y0 + b - rc)])
     else:
         core = shapely.box(x0 + rc, y0 + rc, x0 + a - rc, y0 + b - rc)
-    # Enough chords a quarter turn that the arc is within ROUND_CHORD_MM of the true round, whatever its radius.
     quad = int(min(64, max(8, math.ceil(math.pi / (4.0 * math.acos(max(0.0, 1.0 - ROUND_CHORD_MM / rc)))))))
     return core.buffer(rc, quad_segs=quad)
 
 
 def _layout(feats: List[Feature], x0: float, y0: float, a: float, b: float, thickness: float, default_rc: float,
             warnings: List[str]) -> List[Placed]:
-    """
-    The face's features placed on it: steps along its edges (front, back, left, right in turn), then the rest in rows from the front-left
-    corner, a wall apart, largest first, each turned to fit the row. What does not fit is laid over the start again, and said.
-    """
     shapely = _shapely()
     out: List[Placed] = []
     edges = ["front", "back", "left", "right"]
@@ -239,28 +205,21 @@ def _layout(feats: List[Feature], x0: float, y0: float, a: float, b: float, thic
     return out
 
 
-# --------------------------------------------------------------------------------------------------------------------------- a face
-
 @dataclass
 class FacePlan:
     name: str
     x0: float
     y0: float
-    a: float                    # the face's size in its planning X and Y
+    a: float
     b: float
-    thickness: float            # the part's size along the face's normal (through features go this deep)
-    stock: Any                  # where the tool may meet material: the stock's box on the top setup, the features elsewhere
+    thickness: float
+    stock: Any
     outline: Any
     facing: bool
 
 
 def _plan_face(fp: FacePlan, feats: List[Feature], planner: Planner, cut: Dict[str, Any], default_rc: Optional[float],
                profile_depth: float, warnings: List[str], notes: List[str]) -> Tuple[List[Op], Dict[str, Any]]:
-    """
-    One setup's ops: facing (top and bottom), Z-level roughing, rest roughing, finishing walls and floors and corners of what the
-    face's features (and on the top setup, the part's outside) open, then the holes. As cam/generate.py does on a model's shadows: here
-    the shadow at a level is the face's outline less every feature whose floor lies below the level.
-    """
     shapely = _shapely()
     safe = STOCK_TOP_MM + CLEARANCE_MM
     ops: List[Op] = []
@@ -271,8 +230,6 @@ def _plan_face(fp: FacePlan, feats: List[Feature], planner: Planner, cut: Dict[s
     def layout(rc: float) -> List[Placed]:
         return _layout(feats, fp.x0, fp.y0, fp.a, fp.b, fp.thickness, rc, [])
 
-    # The roughing cutter is chosen on sharp corners where the drawing gives none; the corners are then laid out at the finishing
-    # cutter's radius.
     first = layout(default_rc if default_rc is not None else 0.0)
     holes = [p for p in first if p.feature.kind == "hole"]
     height = max([profile_depth] + [p.depth for p in first])
@@ -282,7 +239,6 @@ def _plan_face(fp: FacePlan, feats: List[Feature], planner: Planner, cut: Dict[s
 
     def shadow_from(placed: List[Placed], drop_holes_upto: Optional[float]):
         def at(z: float) -> Any:
-            # Just above the level, as cam/generate.py looks a level up: a floor at the level is open at the level.
             k = z + 0.005
             gone = [p.region for p in placed if -p.depth - (0.01 if p.through else 0.0) < k
                     and not (p.feature.kind == "hole" and drop_holes_upto is not None and _drill_of(p.feature) <= drop_holes_upto + 1.0)]
@@ -294,7 +250,6 @@ def _plan_face(fp: FacePlan, feats: List[Feature], planner: Planner, cut: Dict[s
         return shapely.union_all(hit) if hit else shapely.Polygon()
 
     if profile_depth <= 0 and all(p.feature.kind == "hole" and _drill_of(p.feature) <= END_MILLS[0] + 1.0 for p in first):
-        # Only holes a drill makes: no end mill on this face.
         ops += _drill_ops(holes, planner, safe, info)
         return ops, info
     base = shadow_from(first, None)
@@ -419,7 +374,6 @@ def _drill_of(f: Feature) -> float:
 
 
 def _levels(height: float, ap: float, floors: List[float]) -> List[float]:
-    """Roughing levels from the face down: every depth of cut, and each feature's floor (so floors are reached exactly)."""
     zs = set(np.round(np.arange(-ap, -height - 1e-6, -ap), 3).tolist())
     zs.add(round(-height, 3))
     for f in floors:
@@ -429,7 +383,6 @@ def _levels(height: float, ap: float, floors: List[float]) -> List[float]:
 
 
 def _drill_ops(placed: List[Placed], planner: Planner, safe: float, info: Dict[str, Any]) -> List[Op]:
-    """Spot, drill by size (peck past 3 x D), ream, tap: as cam/generate.py drills a model's holes, from the face (z 0)."""
     if not placed:
         return []
     order = _nearest(placed)
@@ -446,7 +399,6 @@ def _drill_ops(placed: List[Placed], planner: Planner, safe: float, info: Dict[s
             depth = p.depth + (BREAKTHROUGH_MM if p.through else 0.0)
             pecked.append(depth > 3.0 * size)
             op.moves.append(("drill", p.centre[0], p.centre[1], 0.0, -depth, round(size, 3) if depth > 3.0 * size else 0.0, safe))
-        # Every hole of it deeper than 3 x the drill: the operation is the catalog's peck drilling (as the model's planner states it).
         if pecked and all(pecked):
             op.operation = PECKING
         ops.append(op)
@@ -455,7 +407,7 @@ def _drill_ops(placed: List[Placed], planner: Planner, safe: float, info: Dict[s
     for d in sorted({p.feature.diameter for p in reamed}):
         drill = planner.rates("drill", d)
         rpm = round(drill.rpm * REAM_SPEED)
-        per_rev = drill.feed / max(drill.rpm, 1.0) * REAM_FEED          # the drill's feed a revolution, doubled
+        per_rev = drill.feed / max(drill.rpm, 1.0) * REAM_FEED
         feed = round(min(planner.max_feed, rpm * per_rev))
         tool = Tool(len(planner.tools) + 1, "drill", d, 6, f"REAMER D{d:g}", rpm, feed, feed, vc=round(rpm * math.pi * d / 1000.0, 1),
                     fz=round(per_rev / 6.0, 3))
@@ -488,15 +440,9 @@ def _nearest(placed: List[Placed]) -> List[Placed]:
     return out
 
 
-# --------------------------------------------------------------------------------------------------------------------------- the part
-
 def generate_from_drawing(form: Dict[str, Any], features: List[Dict[str, Any]], material: str = "steel", max_rpm: float = 12000.0,
-                          max_feed_mm_min: float = 10000.0, spindle_kw: Optional[float] = None) -> Dict[str, Any]:
-    """
-    The part's NC programs from its drawing: a block's milling setups, or a turned part's two lathe ops. The result has the same shape as
-    cam/generate.py's (and cam/turning.py's for a turned part), with `source` "drawing" and every assumption the drawing could not
-    settle. Raises ValueError on a request that does not describe a part.
-    """
+                          max_feed_mm_min: float = 10000.0, spindle_kw: Optional[float] = None,
+                          reference: Optional[Dict[str, Any]] = None, material_assumed: bool = False) -> Dict[str, Any]:
     shape, feats = read_request(form, features)
     if shape["kind"] == "turned":
         return _turned(shape, feats, material, max_rpm, max_feed_mm_min)
@@ -505,8 +451,11 @@ def generate_from_drawing(form: Dict[str, Any], features: List[Dict[str, Any]], 
     assumptions: List[str] = []
     group = material if material in CUTTING else "steel"
     if group != material:
-        assumptions.append(f"material group '{material}' is not known: cut as steel")
-    cut = CUTTING[group]
+        warnings.append(f"material group '{material}' is not known: cut as steel, which is an assumption")
+    elif material_assumed:
+        warnings.append(f"the part's material is not recognised: cut as {group.replace('_', ' ')}, which is an assumption. "
+                        "Set the material to cut it with its own data.")
+    cut, cutting_sources = with_reference(CUTTING[group], reference, group)
     assumptions.append(
         f"cutting data for {group}, tool makers' metric tables (Haas Tooling, mid values), as for a part with a 3D model: carbide end "
         f"mills {cut['vc']:g} m/min, {_by_diameter(cut['fz'], 10):.3f} mm a tooth at D10, roughing depth {cut['ap']:g} x D (at most "
@@ -525,6 +474,7 @@ def generate_from_drawing(form: Dict[str, Any], features: List[Dict[str, Any]], 
     assumptions.append(f"roughing removes at most {max_mrr:,.0f} cm3/min: {kw:g} kW spindle"
                        f"{'' if spindle_kw and spindle_kw > 0 else ' (assumed: the machine states none)'}")
     planner = Planner(cut, max_rpm, max_feed_mm_min, max_mrr)
+    cutting_sources.extend(limit_sources(max_mrr, kw, bool(spindle_kw and spindle_kw > 0), group))
 
     by_face: Dict[str, List[Feature]] = {f: [x for x in feats if x.face == f] for f in FACES}
     no_rc = [f for f in feats if f.kind == "pocket" and f.corner_radius is None]
@@ -533,7 +483,6 @@ def generate_from_drawing(form: Dict[str, Any], features: List[Dict[str, Any]], 
     notes: List[str] = []
     programs = []
     totals = {"milled_mm3": 0.0, "drilled": 0, "tapped": 0, "reamed": 0, "milled_holes": 0}
-    # Each face in its own planning frame: X and Y on the face, Z out of it, zero on the finished face.
     faces = {
         "top": (L, W, H), "bottom": (L, W, H), "front": (L, H, W), "back": (L, H, W), "left": (W, H, L), "right": (W, H, L),
     }
@@ -546,12 +495,10 @@ def generate_from_drawing(form: Dict[str, Any], features: List[Dict[str, Any]], 
             continue
         outline = shapely.box(s, s, s + a, s + b) if name in ("top", "bottom") else shapely.box(0.0, 0.0, a, b)
         x0, y0 = (s, s) if name in ("top", "bottom") else (0.0, 0.0)
-        # Every instance laid out once, on the whole face: where each pattern copy goes, and whether the face holds them all.
         all_warn: List[str] = []
         laid = _layout(fs, x0, y0, a, b, thick, 0.0, all_warn)
         patterns = _patterns(fs)
         singles = [f for f in fs if id(f) not in patterns]
-        # The features planned together (not the patterns) are what an overlap in the layout would undercount.
         lay_warn: List[str] = []
         _layout(singles, x0, y0, a, b, thick, 0.0, lay_warn)
         warnings += lay_warn
@@ -561,7 +508,6 @@ def generate_from_drawing(form: Dict[str, Any], features: List[Dict[str, Any]], 
         if top:
             stock = shapely.box(0.0, 0.0, sx, sy)
         else:
-            # Where material is cleared off this face: its features (a drilled hole's disc stays in the shadow, so no end mill enters it).
             stock = shapely.union_all([p.region for p in _layout(singles, x0, y0, a, b, thick, 0.0, [])]) if singles else shapely.Polygon()
         fp = FacePlan(name, x0, y0, a, b, thick, stock, outline, facing=name in ("top", "bottom"))
         ops, info = _plan_face(fp, singles, planner, cut, None, H if top else 0.0, warnings, notes)
@@ -596,11 +542,10 @@ def generate_from_drawing(form: Dict[str, Any], features: List[Dict[str, Any]], 
     warnings.append("chamfers, deburring, engraving and inspection are not in the cycle time")
     return _result(planner_tools(planner), programs, group, [round(sx, 3), round(sy, 3), round(H + 2 * STOCK_TOP_MM, 3)], stock_mm3,
                    max(part, 0.0), {"drilled": totals["drilled"], "found": sum(1 for f in feats if f.kind == "hole"),
-                                    "tapped": totals["tapped"]}, assumptions, warnings, "mill")
+                                    "tapped": totals["tapped"]}, assumptions, warnings, "mill", cutting_sources=cutting_sources)
 
 
 def _patterns(fs: List[Feature]) -> Dict[int, Tuple[Feature, int]]:
-    """The face's pockets and slots drawn PATTERN_MIN times or more (read_request repeats one Feature object `count` times), by object."""
     counts: Dict[int, Tuple[Feature, int]] = {}
     for f in fs:
         if f.kind in ("pocket", "slot"):
@@ -610,12 +555,6 @@ def _patterns(fs: List[Feature]) -> Dict[int, Tuple[Feature, int]]:
 
 def _pattern_ops(face: str, f: Feature, places: List[Placed], thick: float, planner: Planner, cut: Dict[str, Any],
                  warnings: List[str], notes: List[str]) -> Tuple[List[Op], Dict[str, Any]]:
-    """
-    A pattern's ops: one instance planned on its own (a face just the feature and a wall round it), then each op's moves copied to every
-    place the face's layout gave the instances, nearest first, turned a quarter where the layout turned the feature to fit its row. Each
-    op cuts every copy before the next tool, as a CAM system runs a pattern; each copy is cut in full, so what is removed is the drawing's
-    count times one feature, whatever room the layout found for them.
-    """
     shapely = _shapely()
     u, v = f.length, f.width
     a, b = u + 2 * WALL_MM, v + 2 * WALL_MM
@@ -660,11 +599,13 @@ def planner_tools(planner: Planner) -> List[Dict[str, Any]]:
 
 
 def _result(tools: List[Dict[str, Any]], programs: List[Dict[str, Any]], group: str, stock_dims: List[float], stock_mm3: float,
-            part_mm3: float, holes: Dict[str, int], assumptions: List[str], warnings: List[str], kind: str) -> Dict[str, Any]:
+            part_mm3: float, holes: Dict[str, int], assumptions: List[str], warnings: List[str], kind: str,
+            cutting_sources: Optional[List[Dict[str, str]]] = None) -> Dict[str, Any]:
     return {
         "version": VERSION,
         "source": "drawing",
         "material_group": group,
+        **({"cutting_sources": cutting_sources} if cutting_sources is not None else {}),
         "tools": tools,
         "programs": programs,
         "stock_mm": stock_dims,
@@ -678,7 +619,6 @@ def _result(tools: List[Dict[str, Any]], programs: List[Dict[str, Any]], group: 
 
 
 def _turned(shape: Dict[str, Any], feats: List[Feature], material: str, max_rpm: float, max_feed: float) -> Dict[str, Any]:
-    """A turned part's two lathe ops from its diameters and lengths (front first), as cam/turning.py turns a model's profile."""
     from cam.turning import BAR_OVER_MM, FACE_STOCK_MM, LEAVE_MM, TURNING, _Emitter, _op, cutting_data, lathe_tools
 
     warnings: List[str] = []
@@ -697,8 +637,8 @@ def _turned(shape: Dict[str, Any], feats: List[Feature], material: str, max_rpm:
     segs = shape["segments"]
     length = sum(ln for _, ln in segs)
     n = int(min(400, max(40, length / 0.25)))
-    zs = np.linspace(0.0, length, n)                  # z 0 the back end, length the front (+z), as cam/turning.py's probe frame
-    edges = np.cumsum([0.0] + [ln for _, ln in segs])  # from the front
+    zs = np.linspace(0.0, length, n)
+    edges = np.cumsum([0.0] + [ln for _, ln in segs])
     r_out = np.empty(n)
     for i, z in enumerate(zs):
         from_front = length - z

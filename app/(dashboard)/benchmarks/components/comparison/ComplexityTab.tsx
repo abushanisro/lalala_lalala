@@ -1,50 +1,72 @@
-"use client";
+'use client';
 
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar, Text, DefaultZIndexes, type BaseTickContentProps } from "recharts";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  RadarChart,
+  PolarGrid,
+  PolarAngleAxis,
+  PolarRadiusAxis,
+  Radar,
+  Text,
+  DefaultZIndexes,
+  type BaseTickContentProps,
+} from 'recharts';
 
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
+import { Badge } from '@/components/ui/badge';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Progress } from '@/components/ui/progress';
 
+import { safeNum } from '../../utils';
 
-import { safeNum } from "../../utils";
-
-import type { BOMMetricEntry } from "../../types";
+import type { BOMMetricEntry } from '../../types';
 
 interface Props {
   bomMetrics: BOMMetricEntry[];
 }
 
-// recharts 3 sorts tooltip rows by name; a constant key keeps them in the order the series are declared.
 const keepSeriesOrder = () => 0;
 
-// recharts 3 centres the side labels of the angle axis on their ticks; recharts 2 set every label on its baseline.
 const renderAngleTick = (props: BaseTickContentProps) => (
-  <Text {...props} verticalAnchor="end" className="recharts-polar-angle-axis-tick-value">{props.payload.value}</Text>
+  <Text {...props} verticalAnchor="end" className="recharts-polar-angle-axis-tick-value">
+    {props.payload.value}
+  </Text>
 );
 
 export function ComplexityTab({ bomMetrics }: Props) {
-  // Assembly complexity analysis
   const assemblyData = bomMetrics.map((bd) => {
-    const fastenerCount = (bd.items ?? []).filter((item) => {
-      const n = item.name?.toLowerCase() ?? "";
-      return (
-        n.includes("screw") ||
-        n.includes("bolt") ||
-        n.includes("washer") ||
-        n.includes("nut") ||
-        n.includes("rivet")
-      );
-    }).reduce((s, i) => s + safeNum(i.quantity), 0);
+    const fastenerCount = (bd.items ?? [])
+      .filter((item) => {
+        const n = item.name?.toLowerCase() ?? '';
+        return (
+          n.includes('screw') ||
+          n.includes('bolt') ||
+          n.includes('washer') ||
+          n.includes('nut') ||
+          n.includes('rivet')
+        );
+      })
+      .reduce((s, i) => s + safeNum(i.quantity), 0);
 
-    const assemblySteps = bd.metrics.complexityMetrics.assemblyParts * 2 + 
-                         bd.metrics.complexityMetrics.subAssemblyParts;
+    const assemblySteps =
+      bd.metrics.complexityMetrics.assemblyParts * 2 +
+      bd.metrics.complexityMetrics.subAssemblyParts;
 
-    const assemblyTime = (
+    const assemblyTime =
       bd.metrics.complexityMetrics.assemblyParts * 2 +
       bd.metrics.complexityMetrics.subAssemblyParts * 1.5 +
-      bd.metrics.complexityMetrics.childParts * 0.5
-    );
+      bd.metrics.complexityMetrics.childParts * 0.5;
 
     return {
       name: bd.bom.name,
@@ -57,21 +79,20 @@ export function ComplexityTab({ bomMetrics }: Props) {
     };
   });
 
-  // Design complexity analysis
   const designData = bomMetrics.map((bd) => {
     const machinedParts = (bd.items ?? []).filter((item) => {
       if (
-        item.manufacturingProcess?.toLowerCase().includes("machining") ||
-        item.manufacturingProcess?.toLowerCase().includes("cnc")
+        item.manufacturingProcess?.toLowerCase().includes('machining') ||
+        item.manufacturingProcess?.toLowerCase().includes('cnc')
       )
         return true;
-      if (item.makeBuy === "make") {
-        const mat = item.material?.toLowerCase() ?? "";
+      if (item.makeBuy === 'make') {
+        const mat = item.material?.toLowerCase() ?? '';
         return (
-          mat.includes("steel") ||
-          mat.includes("aluminum") ||
-          mat.includes("titanium") ||
-          mat.includes("brass")
+          mat.includes('steel') ||
+          mat.includes('aluminum') ||
+          mat.includes('titanium') ||
+          mat.includes('brass')
         );
       }
       return false;
@@ -79,30 +100,28 @@ export function ComplexityTab({ bomMetrics }: Props) {
 
     const toleranceCritical = (bd.items ?? []).filter((item) => {
       if (item.toleranceGrade || item.surfaceFinish) return true;
-      const n = item.name?.toLowerCase() ?? "";
+      const n = item.name?.toLowerCase() ?? '';
       return (
-        n.includes("bearing") ||
-        n.includes("shaft") ||
-        n.includes("pin") ||
-        n.includes("housing") ||
-        n.includes("fitting")
+        n.includes('bearing') ||
+        n.includes('shaft') ||
+        n.includes('pin') ||
+        n.includes('housing') ||
+        n.includes('fitting')
       );
     }).length;
 
     const complexGeometry = (bd.items ?? []).filter((item) => {
       if (
-        item.manufacturingProcess?.toLowerCase().includes("5-axis") ||
-        item.manufacturingProcess?.toLowerCase().includes("multi-axis")
+        item.manufacturingProcess?.toLowerCase().includes('5-axis') ||
+        item.manufacturingProcess?.toLowerCase().includes('multi-axis')
       )
         return true;
-      if (item.heatTreatment && item.makeBuy === "make") return true;
-      const n = item.name?.toLowerCase() ?? "";
-      return n.includes("impeller") || n.includes("turbine") || n.includes("contour");
+      if (item.heatTreatment && item.makeBuy === 'make') return true;
+      const n = item.name?.toLowerCase() ?? '';
+      return n.includes('impeller') || n.includes('turbine') || n.includes('contour');
     }).length;
 
-    const customParts = (bd.items ?? []).filter((item) => 
-      item.makeBuy === "make"
-    ).length;
+    const customParts = (bd.items ?? []).filter((item) => item.makeBuy === 'make').length;
 
     return {
       name: bd.bom.name,
@@ -114,12 +133,20 @@ export function ComplexityTab({ bomMetrics }: Props) {
     };
   });
 
-  // Radar chart data for complexity comparison
   const radarData = bomMetrics.map((bd) => {
-    const assemblyComplexity = Math.min(100, (bd.metrics.complexityMetrics.assemblyParts / 20) * 100);
+    const assemblyComplexity = Math.min(
+      100,
+      (bd.metrics.complexityMetrics.assemblyParts / 20) * 100,
+    );
     const partComplexity = Math.min(100, (bd.metrics.totalParts / 100) * 100);
-    const makeComplexity = Math.min(100, (bd.metrics.makeVsBuy.make / bd.metrics.totalParts) * 100);
-    const materialComplexity = Math.min(100, (new Set((bd.items ?? []).map(i => i.material)).size / 10) * 100);
+    const makeComplexity = Math.min(
+      100,
+      (bd.metrics.makeVsBuy.make / bd.metrics.totalParts) * 100,
+    );
+    const materialComplexity = Math.min(
+      100,
+      (new Set((bd.items ?? []).map((i) => i.material)).size / 10) * 100,
+    );
     const costComplexity = Math.min(100, (bd.metrics.totalCost / 10000) * 100);
 
     return {
@@ -132,41 +159,45 @@ export function ComplexityTab({ bomMetrics }: Props) {
     };
   });
 
-  // Manufacturing process complexity
   const processComplexity = bomMetrics.map((bd) => {
     const processes = new Set<string>();
     (bd.items ?? []).forEach((item) => {
       if (item.manufacturingProcess) {
         processes.add(item.manufacturingProcess);
-      } else if (item.material && item.makeBuy === "make") {
-        // Infer process from material
+      } else if (item.material && item.makeBuy === 'make') {
         const mat = item.material.toLowerCase();
-        if (mat.includes("steel") || mat.includes("aluminum")) processes.add("CNC Machining");
-        if (mat.includes("plastic")) processes.add("Plastic Molding");
-        if (mat.includes("sheet")) processes.add("Sheet Metal");
-        if (mat.includes("cast")) processes.add("Casting");
+        if (mat.includes('steel') || mat.includes('aluminum'))
+          processes.add('CNC Machining');
+        if (mat.includes('plastic')) processes.add('Plastic Molding');
+        if (mat.includes('sheet')) processes.add('Sheet Metal');
+        if (mat.includes('cast')) processes.add('Casting');
       }
     });
 
-    const heatTreatmentParts = (bd.items ?? []).filter(item => item.heatTreatment).length;
-    const surfaceFinishParts = (bd.items ?? []).filter(item => item.surfaceFinish).length;
+    const heatTreatmentParts = (bd.items ?? []).filter(
+      (item) => item.heatTreatment,
+    ).length;
+    const surfaceFinishParts = (bd.items ?? []).filter(
+      (item) => item.surfaceFinish,
+    ).length;
 
     return {
       name: bd.bom.name,
       processCount: processes.size,
       heatTreatmentParts,
       surfaceFinishParts,
-      uniqueProcesses: Array.from(processes).slice(0, 3).join(", "),
+      uniqueProcesses: Array.from(processes).slice(0, 3).join(', '),
     };
   });
 
   return (
     <div className="space-y-6 mt-4">
-      {/* Assembly Complexity Overview */}
       <Card>
         <CardHeader>
           <CardTitle>Assembly Complexity Analysis</CardTitle>
-          <CardDescription>Assembly structure and estimated effort across BOMs</CardDescription>
+          <CardDescription>
+            Assembly structure and estimated effort across BOMs
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="h-80 w-full">
@@ -176,21 +207,39 @@ export function ComplexityTab({ bomMetrics }: Props) {
                 <XAxis dataKey="name" />
                 <YAxis />
                 <Tooltip itemSorter={keepSeriesOrder} />
-                {/* recharts 3 draws the axes over the series; the bars cover the axis line again, as before. */}
-                <Bar dataKey="assemblyParts" stackId="a" fill="hsl(var(--chart-4))" name="Assembly Parts" zIndex={DefaultZIndexes.axis + 1} />
-                <Bar dataKey="subAssemblyParts" stackId="a" fill="hsl(var(--chart-3))" name="Sub-Assembly Parts" zIndex={DefaultZIndexes.axis + 1} />
-                <Bar dataKey="childParts" stackId="a" fill="hsl(var(--chart-1))" name="Child Parts" zIndex={DefaultZIndexes.axis + 1} />
+                <Bar
+                  dataKey="assemblyParts"
+                  stackId="a"
+                  fill="hsl(var(--chart-4))"
+                  name="Assembly Parts"
+                  zIndex={DefaultZIndexes.axis + 1}
+                />
+                <Bar
+                  dataKey="subAssemblyParts"
+                  stackId="a"
+                  fill="hsl(var(--chart-3))"
+                  name="Sub-Assembly Parts"
+                  zIndex={DefaultZIndexes.axis + 1}
+                />
+                <Bar
+                  dataKey="childParts"
+                  stackId="a"
+                  fill="hsl(var(--chart-1))"
+                  name="Child Parts"
+                  zIndex={DefaultZIndexes.axis + 1}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </CardContent>
       </Card>
 
-      {/* Design Complexity Radar */}
       <Card>
         <CardHeader>
           <CardTitle>Multi-Dimensional Complexity Comparison</CardTitle>
-          <CardDescription>Radar view of complexity across different dimensions</CardDescription>
+          <CardDescription>
+            Radar view of complexity across different dimensions
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="h-96 w-full">
@@ -198,7 +247,6 @@ export function ComplexityTab({ bomMetrics }: Props) {
               <RadarChart accessibilityLayer={false} data={radarData}>
                 <PolarGrid />
                 <PolarAngleAxis dataKey="bom" tick={renderAngleTick} />
-                {/* recharts 3 draws no radius axis or grid for a fixed domain unless a series has values or data may overflow it. */}
                 <PolarRadiusAxis angle={90} domain={[0, 100]} allowDataOverflow />
                 {bomMetrics.map((bd, idx) => (
                   <Radar
@@ -218,7 +266,6 @@ export function ComplexityTab({ bomMetrics }: Props) {
         </CardContent>
       </Card>
 
-      {/* Assembly Metrics Table */}
       <Card>
         <CardHeader>
           <CardTitle>Assembly Metrics Comparison</CardTitle>
@@ -238,20 +285,36 @@ export function ComplexityTab({ bomMetrics }: Props) {
               </thead>
               <tbody>
                 {assemblyData.map((data) => {
-                  const complexityScore = data.assemblyParts * 3 + data.subAssemblyParts * 2 + data.childParts;
-                  const maxScore = Math.max(...assemblyData.map(d => d.assemblyParts * 3 + d.subAssemblyParts * 2 + d.childParts));
-                  const scorePercentage = maxScore > 0 ? (complexityScore / maxScore) * 100 : 0;
-                  
+                  const complexityScore =
+                    data.assemblyParts * 3 + data.subAssemblyParts * 2 + data.childParts;
+                  const maxScore = Math.max(
+                    ...assemblyData.map(
+                      (d) => d.assemblyParts * 3 + d.subAssemblyParts * 2 + d.childParts,
+                    ),
+                  );
+                  const scorePercentage =
+                    maxScore > 0 ? (complexityScore / maxScore) * 100 : 0;
+
                   return (
                     <tr key={data.name} className="border-b hover:bg-muted/25">
                       <td className="py-3 px-2 font-medium">{data.name}</td>
                       <td className="text-center py-3 px-2">{data.assemblySteps}</td>
                       <td className="text-center py-3 px-2">{data.fastenerCount}</td>
-                      <td className="text-center py-3 px-2">{data.assemblyTime.toFixed(1)}</td>
+                      <td className="text-center py-3 px-2">
+                        {data.assemblyTime.toFixed(1)}
+                      </td>
                       <td className="text-center py-3 px-2">
                         <div className="flex items-center gap-2">
                           <Progress value={scorePercentage} className="flex-1 max-w-20" />
-                          <Badge variant={scorePercentage > 75 ? "destructive" : scorePercentage > 50 ? "secondary" : "default"}>
+                          <Badge
+                            variant={
+                              scorePercentage > 75
+                                ? 'destructive'
+                                : scorePercentage > 50
+                                  ? 'secondary'
+                                  : 'default'
+                            }
+                          >
                             {complexityScore}
                           </Badge>
                         </div>
@@ -265,7 +328,6 @@ export function ComplexityTab({ bomMetrics }: Props) {
         </CardContent>
       </Card>
 
-      {/* Design Complexity and Manufacturing Process side by side */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader>
@@ -280,29 +342,52 @@ export function ComplexityTab({ bomMetrics }: Props) {
                   <div className="grid grid-cols-2 gap-4 text-sm">
                     <div>
                       <div className="text-muted-foreground">Machined Parts</div>
-                      <div className="text-lg font-semibold text-warning">{data.machinedParts}</div>
+                      <div className="text-lg font-semibold text-warning">
+                        {data.machinedParts}
+                      </div>
                     </div>
                     <div>
                       <div className="text-muted-foreground">Tolerance Critical</div>
-                      <div className="text-lg font-semibold text-destructive">{data.toleranceCritical}</div>
+                      <div className="text-lg font-semibold text-destructive">
+                        {data.toleranceCritical}
+                      </div>
                     </div>
                     <div>
                       <div className="text-muted-foreground">Complex Geometry</div>
-                      <div className="text-lg font-semibold text-primary">{data.complexGeometry}</div>
+                      <div className="text-lg font-semibold text-primary">
+                        {data.complexGeometry}
+                      </div>
                     </div>
                     <div>
                       <div className="text-muted-foreground">Custom Parts</div>
-                      <div className="text-lg font-semibold text-primary">{data.customParts}</div>
+                      <div className="text-lg font-semibold text-primary">
+                        {data.customParts}
+                      </div>
                     </div>
                   </div>
                   <div className="mt-3">
                     <div className="flex justify-between items-center text-xs">
                       <span>Design Complexity</span>
-                      <span>{((data.machinedParts + data.toleranceCritical + data.complexGeometry) / data.totalParts * 100).toFixed(1)}%</span>
+                      <span>
+                        {(
+                          ((data.machinedParts +
+                            data.toleranceCritical +
+                            data.complexGeometry) /
+                            data.totalParts) *
+                          100
+                        ).toFixed(1)}
+                        %
+                      </span>
                     </div>
-                    <Progress 
-                      value={(data.machinedParts + data.toleranceCritical + data.complexGeometry) / data.totalParts * 100} 
-                      className="mt-1" 
+                    <Progress
+                      value={
+                        ((data.machinedParts +
+                          data.toleranceCritical +
+                          data.complexGeometry) /
+                          data.totalParts) *
+                        100
+                      }
+                      className="mt-1"
                     />
                   </div>
                 </div>
@@ -323,20 +408,26 @@ export function ComplexityTab({ bomMetrics }: Props) {
                   <h4 className="font-medium mb-3">{data.name}</h4>
                   <div className="space-y-3">
                     <div className="flex justify-between items-center">
-                      <span className="text-sm text-muted-foreground">Unique Processes</span>
+                      <span className="text-sm text-muted-foreground">
+                        Unique Processes
+                      </span>
                       <Badge variant="outline">{data.processCount}</Badge>
                     </div>
                     <div className="text-xs text-muted-foreground">
-                      {data.uniqueProcesses || "Standard processes"}
+                      {data.uniqueProcesses || 'Standard processes'}
                     </div>
                     <div className="grid grid-cols-2 gap-4 text-sm">
                       <div>
                         <div className="text-muted-foreground">Heat Treatment</div>
-                        <div className="font-semibold">{data.heatTreatmentParts} parts</div>
+                        <div className="font-semibold">
+                          {data.heatTreatmentParts} parts
+                        </div>
                       </div>
                       <div>
                         <div className="text-muted-foreground">Surface Finish</div>
-                        <div className="font-semibold">{data.surfaceFinishParts} parts</div>
+                        <div className="font-semibold">
+                          {data.surfaceFinishParts} parts
+                        </div>
                       </div>
                     </div>
                     <div>
@@ -344,7 +435,10 @@ export function ComplexityTab({ bomMetrics }: Props) {
                         <span>Process Complexity</span>
                         <span>{Math.min(100, data.processCount * 20).toFixed(0)}%</span>
                       </div>
-                      <Progress value={Math.min(100, data.processCount * 20)} className="mt-1" />
+                      <Progress
+                        value={Math.min(100, data.processCount * 20)}
+                        className="mt-1"
+                      />
                     </div>
                   </div>
                 </div>
@@ -354,7 +448,6 @@ export function ComplexityTab({ bomMetrics }: Props) {
         </Card>
       </div>
 
-      {/* Complexity Summary */}
       <Card>
         <CardHeader>
           <CardTitle>Complexity Impact Analysis</CardTitle>
@@ -363,19 +456,28 @@ export function ComplexityTab({ bomMetrics }: Props) {
         <CardContent>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {bomMetrics.map((bd) => {
-              const assemblyComplexity = bd.metrics.complexityMetrics.assemblyParts * 3 + 
-                                        bd.metrics.complexityMetrics.subAssemblyParts * 2 + 
-                                        bd.metrics.complexityMetrics.childParts;
-              const makeRatio = bd.metrics.totalParts > 0 ? bd.metrics.makeVsBuy.make / bd.metrics.totalParts : 0;
-              const costPerPart = bd.metrics.totalParts > 0 ? bd.metrics.totalCost / bd.metrics.totalParts : 0;
-              
+              const assemblyComplexity =
+                bd.metrics.complexityMetrics.assemblyParts * 3 +
+                bd.metrics.complexityMetrics.subAssemblyParts * 2 +
+                bd.metrics.complexityMetrics.childParts;
+              const makeRatio =
+                bd.metrics.totalParts > 0
+                  ? bd.metrics.makeVsBuy.make / bd.metrics.totalParts
+                  : 0;
+              const costPerPart =
+                bd.metrics.totalParts > 0
+                  ? bd.metrics.totalCost / bd.metrics.totalParts
+                  : 0;
+
               return (
                 <Card key={bd.bom.id} className="p-4">
                   <h4 className="font-medium mb-3">{bd.bom.name}</h4>
                   <div className="space-y-2 text-sm">
                     <div className="flex justify-between">
                       <span>Assembly Score:</span>
-                      <Badge variant={assemblyComplexity > 100 ? "destructive" : "secondary"}>
+                      <Badge
+                        variant={assemblyComplexity > 100 ? 'destructive' : 'secondary'}
+                      >
                         {assemblyComplexity}
                       </Badge>
                     </div>
@@ -388,10 +490,12 @@ export function ComplexityTab({ bomMetrics }: Props) {
                       <span className="font-medium">${costPerPart.toFixed(2)}</span>
                     </div>
                     <div className="pt-2">
-                      <div className="text-xs text-muted-foreground mb-1">Overall Complexity</div>
-                      <Progress 
-                        value={Math.min(100, (assemblyComplexity + makeRatio * 50) / 1.5)} 
-                        className="h-2" 
+                      <div className="text-xs text-muted-foreground mb-1">
+                        Overall Complexity
+                      </div>
+                      <Progress
+                        value={Math.min(100, (assemblyComplexity + makeRatio * 50) / 1.5)}
+                        className="h-2"
                       />
                     </div>
                   </div>

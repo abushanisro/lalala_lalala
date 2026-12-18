@@ -4,13 +4,6 @@ import { cn } from '@/lib/utils';
 
 import type { ReactNode } from 'react';
 
-/**
- * Presentation-only loading placeholders built from <Skeleton>. They replace
- * the old centred spinners: same place in the tree, same loading condition,
- * but a content-shaped placeholder instead. Each announces itself to
- * assistive tech through role="status" and a visually hidden label.
- */
-
 interface LoadingRegionProps {
   label: string;
   className?: string;
@@ -33,8 +26,12 @@ interface TableSkeletonProps {
   className?: string;
 }
 
-/** Header row plus body rows, for tables and data grids. */
-export function TableSkeleton({ rows = 5, columns = 4, label = 'Loading…', className }: TableSkeletonProps) {
+export function TableSkeleton({
+  rows = 5,
+  columns = 4,
+  label = 'Loading…',
+  className,
+}: TableSkeletonProps) {
   return (
     <LoadingRegion label={label} className={cn('w-full space-y-3 p-4', className)}>
       <div className="flex gap-4">
@@ -61,8 +58,11 @@ interface ListSkeletonProps {
   className?: string;
 }
 
-/** Stacked rows with a leading marker, for lists, comments and cards. */
-export function ListSkeleton({ rows = 3, label = 'Loading…', className }: ListSkeletonProps) {
+export function ListSkeleton({
+  rows = 3,
+  label = 'Loading…',
+  className,
+}: ListSkeletonProps) {
   return (
     <LoadingRegion label={label} className={cn('w-full space-y-3 py-2', className)}>
       {Array.from({ length: rows }, (_, r) => (
@@ -83,7 +83,6 @@ interface PageSkeletonProps {
   className?: string;
 }
 
-/** A whole page: header block, a row of stat cards and a table. */
 export function PageSkeleton({ label = 'Loading…', className }: PageSkeletonProps) {
   return (
     <LoadingRegion label={label} className={cn('w-full space-y-6', className)}>

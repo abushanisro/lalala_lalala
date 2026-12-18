@@ -1,9 +1,3 @@
-/**
- * Writes migration 1130 (the sourced PCB fabrication reference: consumables, process times and yields) from memory/PCBA:
- *   node scripts/generate-pcb-reference-migration.js
- * Each file is staged whole as a lookup table of source version 2026-PCB, beside the stack-up tables migration 823 staged, so the PCB
- * engine reads it with the rest of the reference. Every row keeps its source (source_url, source_date, source_note).
- */
 const { writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
@@ -13,21 +7,44 @@ const OUT = join(__dirname, '../migrations/1130_pcb_sourced_reference.sql');
 const SOURCE_VERSION = '2026-PCB';
 
 const TABLES = [
-  { name: 'consumables', file: 'PCBA/consumables.csv', what: 'consumables and tooling: prepreg, solder mask, dry film, plating metals and their densities, drill and router bits and their life, entry and backup boards, test fixtures, the stamping die' },
-  { name: 'process_times', file: 'PCBA/process_times.csv', what: 'process times and thicknesses: etch-resist tin, ENIG nickel and gold, HASL dwell, the dryer\'s heated length, the working panel, the solder mask solids' },
-  { name: 'yield', file: 'PCBA/yield.csv', what: 'first-pass fabrication yield by layer count' },
+  {
+    name: 'consumables',
+    file: 'PCBA/consumables.csv',
+    what: 'consumables and tooling: prepreg, solder mask, dry film, plating metals and their densities, drill and router bits and their life, entry and backup boards, test fixtures, the stamping die',
+  },
+  {
+    name: 'process_times',
+    file: 'PCBA/process_times.csv',
+    what: "process times and thicknesses: etch-resist tin, ENIG nickel and gold, HASL dwell, the dryer's heated length, the working panel, the solder mask solids",
+  },
+  {
+    name: 'yield',
+    file: 'PCBA/yield.csv',
+    what: 'first-pass fabrication yield by layer count',
+  },
 ];
 
 const q = (s) => `$str$${s}$str$`;
 const staged = TABLES.map((t) => {
   const { columns, rows } = readCsv(join(MEMORY, t.file));
-  for (const c of ['item_key', 'source_url', 'source_date']) if (!columns.includes(c)) throw new Error(`${t.file}: no ${c} column`);
+  for (const c of ['item_key', 'source_url', 'source_date'])
+    if (!columns.includes(c)) throw new Error(`${t.file}: no ${c} column`);
   for (const r of rows) {
-    if (!/^https?:\/\//.test(String(r.source_url ?? ''))) throw new Error(`${t.file}: a row without a source_url (${JSON.stringify(r).slice(0, 120)})`);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(r.source_date ?? ''))) throw new Error(`${t.file}: a row without an ISO source_date`);
+    if (!/^https?:\/\//.test(String(r.source_url ?? '')))
+      throw new Error(
+        `${t.file}: a row without a source_url (${JSON.stringify(r).slice(0, 120)})`,
+      );
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(r.source_date ?? '')))
+      throw new Error(`${t.file}: a row without an ISO source_date`);
   }
   const keyed = rows.filter((r) => r.item_key).length;
-  const raw = { table_name: t.name, source_files: [t.file], status: 'COMPLETE', columns, rows };
+  const raw = {
+    table_name: t.name,
+    source_files: [t.file],
+    status: 'COMPLETE',
+    columns,
+    rows,
+  };
   return { ...t, rows: rows.length, keyed, raw };
 });
 

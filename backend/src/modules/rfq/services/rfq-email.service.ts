@@ -7,12 +7,9 @@ import * as path from 'path';
 import { RfqRecord } from '../dto/rfq-response.dto';
 import { CAD_BUCKET } from '../../cad-uploads/cad-upload.types';
 
-// Most mail servers refuse messages over ~25 MB.
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
-/** All files of one RFQ together: the same set is held in memory and sent to every vendor. */
 export const MAX_TOTAL_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 
-/** Text made safe for HTML element content and quoted attributes. */
 export function escapeHtml(value: unknown): string {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -67,7 +64,6 @@ export class RfqEmailService {
     private readonly fileAccess: BomFileAccess,
     @Inject(OBJECT_STORE) private readonly objects: ObjectStore,
   ) {
-    // Only initialize if SMTP credentials are provided
     if (process.env.SMTP_USER && process.env.SMTP_PASS) {
       this.initializeTransporter();
     } else {
@@ -77,21 +73,18 @@ export class RfqEmailService {
 
   private initializeTransporter() {
     try {
-      // Configure based on your email service (Gmail, SendGrid, AWS SES, etc.)
       this.transporter = createTransport({
         host: process.env.SMTP_HOST || 'smtp.gmail.com',
         port: parseInt(process.env.SMTP_PORT || '587'),
-        secure: false, // true for 465, false for other ports
+        secure: false,
         auth: {
           user: process.env.SMTP_USER,
           pass: process.env.SMTP_PASS,
         },
-        // Attachments are always in-memory bytes (prepareFileAttachments). Never
-        // let a stored value make nodemailer read a server file or fetch a URL.
         disableFileAccess: true,
         disableUrlAccess: true,
       });
-      
+
       this.logger.log('Email transporter initialized successfully');
     } catch (error) {
       this.logger.error('Failed to initialize email transporter:', error);
@@ -100,29 +93,30 @@ export class RfqEmailService {
 
   async sendRfqEmails(rfq: RfqRecord, accessToken?: string): Promise<void> {
     if (!this.transporter) {
-      this.logger.warn(`Skipping RFQ email send for ${rfq.rfqNumber} - Email not configured`);
+      this.logger.warn(
+        `Skipping RFQ email send for ${rfq.rfqNumber} - Email not configured`,
+      );
       return;
     }
 
     try {
       this.logger.log(`Starting RFQ email send process for RFQ ${rfq.rfqNumber}`);
 
-      // Fetch detailed BOM items
       const bomItems = await this.fetchBomItemDetails(rfq.bomItemIds, accessToken);
 
-      // Fetch vendor details with email contacts
       const vendors = await this.fetchVendorDetails(rfq.vendorIds, accessToken);
-      
-      // The same files go to every vendor: read them from storage once.
+
       const attachments = await this.prepareFileAttachments(bomItems, accessToken);
 
-      // Send individual emails to each vendor
-      const emailPromises = vendors.map(vendor => this.sendIndividualRfqEmail(rfq, bomItems, vendor, attachments));
-      
+      const emailPromises = vendors.map((vendor) =>
+        this.sendIndividualRfqEmail(rfq, bomItems, vendor, attachments),
+      );
+
       await Promise.all(emailPromises);
-      
-      this.logger.log(`Successfully sent RFQ emails to ${vendors.length} vendors for RFQ ${rfq.rfqNumber}`);
-      
+
+      this.logger.log(
+        `Successfully sent RFQ emails to ${vendors.length} vendors for RFQ ${rfq.rfqNumber}`,
+      );
     } catch (error) {
       this.logger.error(`Failed to send RFQ emails for RFQ ${rfq.rfqNumber}:`, error);
       throw new BadRequestException(`Failed to send RFQ emails: ${error.message}`);
@@ -130,55 +124,65 @@ export class RfqEmailService {
   }
 
   private async sendIndividualRfqEmail(
-    rfq: RfqRecord, 
-    bomItems: BomItemDetails[], 
+    rfq: RfqRecord,
+    bomItems: BomItemDetails[],
     vendor: VendorDetails,
-    attachments: SendMailOptions['attachments']
+    attachments: SendMailOptions['attachments'],
   ): Promise<void> {
     try {
-      // Get primary email for vendor
       const vendorEmail = this.getVendorEmail(vendor);
       if (!vendorEmail) {
         this.logger.warn(`No email found for vendor ${vendor.name}, skipping`);
         return;
       }
 
-      // Generate email content
       const emailTemplate = await this.generateEmailTemplate(rfq, bomItems, vendor);
-      
-      // Send email
+
       const mailOptions: SendMailOptions = {
         from: {
           name: process.env.COMPANY_NAME || 'EMITHRAN',
-          address: process.env.SMTP_USER || 'noreply@mithran.com'
+          address: process.env.SMTP_USER || 'noreply@mithran.com',
         },
         to: vendorEmail,
-        // Structured, not "Name <address>": a buyer name containing addresses or commas cannot add recipients.
-        cc: rfq.buyerName ? { name: rfq.buyerName, address: process.env.BUYER_EMAIL || process.env.SMTP_USER || '' } : undefined,
+        cc: rfq.buyerName
+          ? {
+              name: rfq.buyerName,
+              address: process.env.BUYER_EMAIL || process.env.SMTP_USER || '',
+            }
+          : undefined,
         subject: emailTemplate.subject,
         html: emailTemplate.html,
         text: emailTemplate.text,
-        attachments: attachments
+        attachments: attachments,
       };
 
       await this.transporter.sendMail(mailOptions);
-      
+
       this.logger.log(`RFQ email sent successfully to ${vendor.name} (${vendorEmail})`);
-      
-      // Log email activity to database
+
       await this.logEmailActivity(rfq.id, vendor.id, vendorEmail, 'sent');
-      
     } catch (error) {
       this.logger.error(`Failed to send RFQ email to vendor ${vendor.name}:`, error);
-      await this.logEmailActivity(rfq.id, vendor.id, this.getVendorEmail(vendor), 'failed', error.message);
+      await this.logEmailActivity(
+        rfq.id,
+        vendor.id,
+        this.getVendorEmail(vendor),
+        'failed',
+        error.message,
+      );
       throw error;
     }
   }
 
-  private async fetchBomItemDetails(bomItemIds: string[], accessToken?: string): Promise<BomItemDetails[]> {
-    const { data, error } = await this.databaseService.getUserClient(accessToken)
+  private async fetchBomItemDetails(
+    bomItemIds: string[],
+    accessToken?: string,
+  ): Promise<BomItemDetails[]> {
+    const { data, error } = await this.databaseService
+      .getUserClient(accessToken)
       .from('bom_items')
-      .select(`
+      .select(
+        `
         id,
         name,
         part_number,
@@ -188,14 +192,14 @@ export class RfqEmailService {
         material,
         file_2d_path,
         file_3d_path
-      `)
+      `,
+      )
       .in('id', bomItemIds);
 
     if (error) {
       throw new BadRequestException(`Failed to fetch BOM items: ${error.message}`);
     }
 
-    // Fetch process information for each BOM item
     const itemsWithProcesses = await Promise.all(
       (data || []).map(async (item) => {
         const processes = await this.getBomItemProcesses(item.item_type);
@@ -209,18 +213,23 @@ export class RfqEmailService {
           material: item.material,
           file2dPath: item.file_2d_path,
           file3dPath: item.file_3d_path,
-          processes: processes
+          processes: processes,
         };
-      })
+      }),
     );
 
     return itemsWithProcesses;
   }
 
-  private async fetchVendorDetails(vendorIds: string[], accessToken?: string): Promise<VendorDetails[]> {
-    const { data, error } = await this.databaseService.getUserClient(accessToken)
+  private async fetchVendorDetails(
+    vendorIds: string[],
+    accessToken?: string,
+  ): Promise<VendorDetails[]> {
+    const { data, error } = await this.databaseService
+      .getUserClient(accessToken)
       .from('vendors')
-      .select(`
+      .select(
+        `
         id,
         name,
         company_email,
@@ -228,7 +237,8 @@ export class RfqEmailService {
         city,
         state,
         primary_contacts
-      `)
+      `,
+      )
       .in('id', vendorIds)
       .eq('status', 'active');
 
@@ -236,45 +246,52 @@ export class RfqEmailService {
       throw new BadRequestException(`Failed to fetch vendors: ${error.message}`);
     }
 
-    return (data || []).map(vendor => ({
+    return (data || []).map((vendor) => ({
       id: vendor.id,
       name: vendor.name,
       companyEmail: vendor.company_email,
       primaryContacts: vendor.primary_contacts,
       process: vendor.process,
-      location: vendor.city && vendor.state ? `${vendor.city}, ${vendor.state}` : vendor.city || vendor.state,
+      location:
+        vendor.city && vendor.state
+          ? `${vendor.city}, ${vendor.state}`
+          : vendor.city || vendor.state,
       city: vendor.city,
-      state: vendor.state
+      state: vendor.state,
     }));
   }
 
   private async getBomItemProcesses(itemType: string): Promise<string[]> {
-    // Map item types to processes based on your business logic
     const processMapping: Record<string, string[]> = {
-      'assembly': ['Assembly', 'Welding', 'Fastening'],
-      'sub_assembly': ['Machining', 'CNC Machining', 'CNC Turning', 'CNC Milling'],
-      'child_part': ['Casting', 'Investment Casting', 'Sand Casting', 'Die Casting', 'Forging']
+      assembly: ['Assembly', 'Welding', 'Fastening'],
+      sub_assembly: ['Machining', 'CNC Machining', 'CNC Turning', 'CNC Milling'],
+      child_part: [
+        'Casting',
+        'Investment Casting',
+        'Sand Casting',
+        'Die Casting',
+        'Forging',
+      ],
     };
 
     return processMapping[itemType] || ['General Manufacturing'];
   }
 
   private getVendorEmail(vendor: VendorDetails): string | null {
-    // Priority: primary contact email > company email
     if (vendor.primaryContacts && vendor.primaryContacts.length > 0) {
-      const primaryContact = vendor.primaryContacts.find(contact => contact.email);
+      const primaryContact = vendor.primaryContacts.find((contact) => contact.email);
       if (primaryContact?.email) {
         return primaryContact.email;
       }
     }
-    
+
     return vendor.companyEmail || null;
   }
 
   private async generateEmailTemplate(
-    rfq: RfqRecord, 
-    bomItems: BomItemDetails[], 
-    vendor: VendorDetails
+    rfq: RfqRecord,
+    bomItems: BomItemDetails[],
+    vendor: VendorDetails,
   ): Promise<EmailTemplate> {
     const templateData = {
       rfqNumber: rfq.rfqNumber,
@@ -283,29 +300,32 @@ export class RfqEmailService {
       vendorLocation: vendor.location,
       buyerName: rfq.buyerName || 'Procurement Team',
       companyName: process.env.COMPANY_NAME || 'EMITHRAN',
-      quoteDeadline: rfq.quoteDeadline ? new Date(rfq.quoteDeadline).toLocaleDateString() : 'Please contact us',
+      quoteDeadline: rfq.quoteDeadline
+        ? new Date(rfq.quoteDeadline).toLocaleDateString()
+        : 'Please contact us',
       selectionType: rfq.selectionType,
-      bomItems: bomItems.map(item => ({
+      bomItems: bomItems.map((item) => ({
         ...item,
         hasFiles: !!(item.file2dPath || item.file3dPath),
-        processesText: item.processes ? item.processes.join(', ') : 'General Manufacturing'
+        processesText: item.processes
+          ? item.processes.join(', ')
+          : 'General Manufacturing',
       })),
       totalItems: bomItems.length,
       totalQuantity: bomItems.reduce((sum, item) => sum + item.quantity, 0),
       customMessage: rfq.emailBody || '',
       contactEmail: process.env.BUYER_EMAIL || process.env.SMTP_USER,
       contactPhone: process.env.COMPANY_PHONE || '+91-XXXXXXXXXX',
-      currentDate: new Date().toLocaleDateString('en-IN', { 
-        year: 'numeric', 
-        month: 'long', 
-        day: 'numeric' 
-      })
+      currentDate: new Date().toLocaleDateString('en-IN', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      }),
     };
 
-    const subject = rfq.emailSubject || `RFQ ${rfq.rfqNumber}: Request for Quotation - ${rfq.rfqName}`;
-    
-    // Every value below is user or vendor data (RFQ name, subject, message, buyer, vendor, BOM fields): escaped for HTML, and the
-    // reply links are built as URLs first, so no field can add markup, links or attributes to the email.
+    const subject =
+      rfq.emailSubject || `RFQ ${rfq.rfqNumber}: Request for Quotation - ${rfq.rfqName}`;
+
     const e = escapeHtml;
     const mailto = `mailto:${encodeURIComponent(templateData.contactEmail ?? '').replace(/%40/g, '@')}`;
     const replyHref = `${mailto}?subject=${encodeURIComponent(`Re: ${templateData.rfqNumber}`)}`;
@@ -383,21 +403,29 @@ export class RfqEmailService {
                     </tr>
                 </thead>
                 <tbody>
-                    ${templateData.bomItems.map(item => `
+                    ${templateData.bomItems
+                      .map(
+                        (item) => `
                     <tr>
                         <td><strong>${e(item.partNumber || item.name)}</strong></td>
                         <td>${e(item.description || item.name)}</td>
-                        <td>${e(String(item.itemType ?? '').replace('_', ' ').toUpperCase())}</td>
+                        <td>${e(
+                          String(item.itemType ?? '')
+                            .replace('_', ' ')
+                            .toUpperCase(),
+                        )}</td>
                         <td>${e(item.quantity)} pcs</td>
                         <td>${e(item.material || 'TBD')}</td>
                         <td>
                             <div class="process-tags">
-                                ${item.processes ? item.processes.map(p => `<span class="process-tag">${e(p)}</span>`).join('') : '<span class="process-tag">General</span>'}
+                                ${item.processes ? item.processes.map((p) => `<span class="process-tag">${e(p)}</span>`).join('') : '<span class="process-tag">General</span>'}
                             </div>
                         </td>
                         <td>${item.hasFiles ? '<span class="file-indicator">✓ Files Attached</span>' : 'Contact for files'}</td>
                     </tr>
-                    `).join('')}
+                    `,
+                      )
+                      .join('')}
                 </tbody>
             </table>
             
@@ -464,9 +492,12 @@ RFQ Details:
 ${templateData.customMessage ? `Additional Information:\n${templateData.customMessage}\n\n` : ''}
 
 Bill of Materials:
-${templateData.bomItems.map(item => 
-  `- ${item.partNumber || item.name}: ${item.quantity} pcs, Type: ${item.itemType}, Processes: ${item.processesText}`
-).join('\n')}
+${templateData.bomItems
+  .map(
+    (item) =>
+      `- ${item.partNumber || item.name}: ${item.quantity} pcs, Type: ${item.itemType}, Processes: ${item.processesText}`,
+  )
+  .join('\n')}
 
 Please provide your detailed quotation including unit prices, lead times, and terms.
 
@@ -481,21 +512,24 @@ ${templateData.companyName}
     return { subject, html, text };
   }
 
-  /**
-   * The parts' drawings and models as in-memory attachments. Each stored path is a key in the BOM files bucket, read with the
-   * service role only after BomFileAccess confirms the caller may read it (their own folder, a project they own): a path pointing at
-   * another tenant's object, a server file or a URL is never attached.
-   */
-  private async prepareFileAttachments(bomItems: BomItemDetails[], accessToken?: string): Promise<NonNullable<SendMailOptions['attachments']>> {
+  private async prepareFileAttachments(
+    bomItems: BomItemDetails[],
+    accessToken?: string,
+  ): Promise<NonNullable<SendMailOptions['attachments']>> {
     const attachments: NonNullable<SendMailOptions['attachments']> = [];
     let totalBytes = 0;
 
     for (const item of bomItems) {
-      for (const [storagePath, type] of [[item.file2dPath, '2D'], [item.file3dPath, '3D']] as const) {
+      for (const [storagePath, type] of [
+        [item.file2dPath, '2D'],
+        [item.file3dPath, '3D'],
+      ] as const) {
         if (!storagePath) continue;
         try {
           if (!(await this.fileAccess.canRead(storagePath, accessToken))) {
-            this.logger.warn(`Skipped ${type} file of item ${item.id}: not readable by the sender`);
+            this.logger.warn(
+              `Skipped ${type} file of item ${item.id}: not readable by the sender`,
+            );
             continue;
           }
           const content = await this.objects.get(CAD_BUCKET, storagePath);
@@ -504,21 +538,31 @@ ${templateData.companyName}
             continue;
           }
           if (content.length > MAX_ATTACHMENT_BYTES) {
-            this.logger.warn(`Skipped ${type} file of item ${item.id}: ${content.length} bytes exceeds the attachment limit`);
+            this.logger.warn(
+              `Skipped ${type} file of item ${item.id}: ${content.length} bytes exceeds the attachment limit`,
+            );
             continue;
           }
           if (totalBytes + content.length > MAX_TOTAL_ATTACHMENT_BYTES) {
-            this.logger.warn(`Skipped ${type} file of item ${item.id}: the attachments of this RFQ would exceed the total limit`);
+            this.logger.warn(
+              `Skipped ${type} file of item ${item.id}: the attachments of this RFQ would exceed the total limit`,
+            );
             continue;
           }
           totalBytes += content.length;
           attachments.push({
-            filename: this.extractFileName(storagePath, item.partNumber || item.name, type),
+            filename: this.extractFileName(
+              storagePath,
+              item.partNumber || item.name,
+              type,
+            ),
             content,
             contentType: 'application/octet-stream',
           });
         } catch (error) {
-          this.logger.warn(`Failed to attach ${type} file of item ${item.id}: ${error instanceof Error ? error.message : error}`);
+          this.logger.warn(
+            `Failed to attach ${type} file of item ${item.id}: ${error instanceof Error ? error.message : error}`,
+          );
         }
       }
     }
@@ -531,29 +575,26 @@ ${templateData.companyName}
     const originalFileName = path.basename(filePath);
     const extension = path.extname(originalFileName);
 
-    // Create descriptive filename
     const cleanPartNumber = partNumber.replace(/[^a-zA-Z0-9.-]/g, '_');
     return `${cleanPartNumber}_${type}${extension}`;
   }
 
   private async logEmailActivity(
-    rfqId: string, 
-    vendorId: string, 
-    email: string | null, 
-    status: 'sent' | 'failed', 
-    errorMessage?: string
+    rfqId: string,
+    vendorId: string,
+    email: string | null,
+    status: 'sent' | 'failed',
+    errorMessage?: string,
   ): Promise<void> {
     try {
-      await this.databaseService.getUserClient()
-        .from('rfq_email_logs')
-        .insert({
-          rfq_id: rfqId,
-          vendor_id: vendorId,
-          email: email,
-          status: status,
-          error_message: errorMessage,
-          sent_at: new Date().toISOString()
-        });
+      await this.databaseService.getUserClient().from('rfq_email_logs').insert({
+        rfq_id: rfqId,
+        vendor_id: vendorId,
+        email: email,
+        status: status,
+        error_message: errorMessage,
+        sent_at: new Date().toISOString(),
+      });
     } catch (error) {
       this.logger.error('Failed to log email activity:', error);
     }

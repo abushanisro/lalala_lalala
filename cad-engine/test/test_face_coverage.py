@@ -1,10 +1,3 @@
-"""
-Face-coverage accounting (machining/face_coverage.py).
-
-The accounting logic is checked on plain data; the enumeration and the
-recognizer wiring are checked on real OCC solids, where the expected face
-count is the solid's own real face count.
-"""
 from dataclasses import dataclass, field
 from typing import List
 
@@ -86,7 +79,6 @@ def test_recognizer_reports_coverage_over_every_real_face():
     cov = tree.coverage
     assert cov["face_count"] == len(faces)
     assert cov["claimed_face_count"] + cov["unclaimed_face_count"] == len(faces)
-    # The bore wall is owned by the hole feature.
     hole = next(f for f in tree.features if f.type == "SimpleHole")
     cyl_ids = {f["face_id"] for f in faces if f["surface_type"] == "Cylinder"}
     assert cyl_ids <= set(hole.face_ids)

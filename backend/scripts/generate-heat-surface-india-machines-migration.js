@@ -1,78 +1,136 @@
-/**
- * Writes migration 1191 (the heat treatment and surface treatment machines at India rates) from memory/Countries data/India_XML_Data_.csv:
- *   node scripts/generate-heat-surface-india-machines-migration.js
- * Each India row is its USA twin (migrations 826 and 820, same machine class and exact name) with the India direct and indirect overhead
- * rates of the export and the India rate of its process's wage grade (memory/Heat treatment/wage_grade_associations.csv,
- * memory/SurfaceTreatment/surface_treatment_wage_grades.csv). The method of migrations 1049 (forging) and 1063 (composites).
- */
 const { writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
 
 const MEMORY = join(__dirname, '../../memory');
-const OUT = join(__dirname, '../migrations/1191_heat_and_surface_treatment_india_machines.sql');
+const OUT = join(
+  __dirname,
+  '../migrations/1191_heat_and_surface_treatment_india_machines.sql',
+);
 
-// The machine class migrations 826 and 820 gave each process.
 const HEAT_CLASS = {
-  'Additional Temper': 'heat_treat_additional_temper', Age: 'heat_treat_age', 'Atmosphere Oil Harden': 'heat_treat_atmosphere_oil_harden',
-  Carbonitride: 'heat_treat_carbonitride', Carburize: 'heat_treat_carburize', Certification: 'heat_treat_certification',
-  'Cryogenic Freeze': 'heat_treat_cryogenic_freeze', 'High Speed Steel Harden': 'heat_treat_high_speed_steel_harden',
-  'High Temp Vacuum Anneal': 'heat_treat_high_temp_vacuum_anneal', 'Hot Isostatic Pressing': 'heat_treat_hot_isostatic_pressing',
-  'Low Temp Vacuum Anneal': 'heat_treat_low_temp_vacuum_anneal', Solution: 'heat_treat_solution', 'Spring Steel Harden': 'heat_treat_spring_steel_harden',
-  'Standard Anneal': 'heat_treat_standard_anneal', 'Standard Temper': 'heat_treat_standard_temper', Straighten: 'heat_treat_straighten',
-  'Vacuum Air Harden': 'heat_treat_vacuum_air_harden', 'Vacuum Temper': 'heat_treat_vacuum_temper',
+  'Additional Temper': 'heat_treat_additional_temper',
+  Age: 'heat_treat_age',
+  'Atmosphere Oil Harden': 'heat_treat_atmosphere_oil_harden',
+  Carbonitride: 'heat_treat_carbonitride',
+  Carburize: 'heat_treat_carburize',
+  Certification: 'heat_treat_certification',
+  'Cryogenic Freeze': 'heat_treat_cryogenic_freeze',
+  'High Speed Steel Harden': 'heat_treat_high_speed_steel_harden',
+  'High Temp Vacuum Anneal': 'heat_treat_high_temp_vacuum_anneal',
+  'Hot Isostatic Pressing': 'heat_treat_hot_isostatic_pressing',
+  'Low Temp Vacuum Anneal': 'heat_treat_low_temp_vacuum_anneal',
+  Solution: 'heat_treat_solution',
+  'Spring Steel Harden': 'heat_treat_spring_steel_harden',
+  'Standard Anneal': 'heat_treat_standard_anneal',
+  'Standard Temper': 'heat_treat_standard_temper',
+  Straighten: 'heat_treat_straighten',
+  'Vacuum Air Harden': 'heat_treat_vacuum_air_harden',
+  'Vacuum Temper': 'heat_treat_vacuum_temper',
 };
-// Processes of the export with no machine row of their own in the USA either: the heat treatment engine prices each through another
-// process's machine (heat-treatment-engine.ts), so there is no USA row to clone and none is needed.
-const HEAT_PRICED_THROUGH_ANOTHER = ['Induction Harden', 'Stainless Steel Harden', 'Stress Relief', 'Vacuum Air Harden with High Temper'];
-// The India export writes this one name with a capital first letter; the USA row (migration 826) has it in lower case.
+const HEAT_PRICED_THROUGH_ANOTHER = [
+  'Induction Harden',
+  'Stainless Steel Harden',
+  'Stress Relief',
+  'Vacuum Air Harden with High Temper',
+];
 const USA_NAME = { DefaultAtmosphericOilHarden: 'defaultAtmosphericOilHarden' };
 
 const SURFACE_CLASS = {
-  Anodize: 'surface_anodize', 'Bead Blast': 'surface_bead_blast', 'Black Oxide': 'surface_black_oxide', 'Cadmium Plating': 'surface_cadmium_plating',
-  'Conveyor Abrasive Finishing': 'surface_conveyor_abrasive_finishing', 'Conveyor Conversion Coating': 'surface_conveyor_conversion_coating',
-  'Conveyor Dry': 'surface_conveyor_dry', 'Conveyor Oven Cure': 'surface_conveyor_oven_cure', 'Conveyor Part Loading': 'surface_conveyor_part_loading',
-  'Conveyor Part Unloading': 'surface_conveyor_part_unloading', 'Conveyor Powder Coating': 'surface_conveyor_powder_coating',
-  'Conveyor Shot Blast': 'surface_conveyor_shot_blast', 'Decorative Chrome Plating': 'surface_decorative_chrome_plating', Degrease: 'surface_degrease',
-  'Dot Peen': 'surface_dot_peen', 'Hard Chrome Plating': 'surface_hard_chrome_plating', 'Laser Engraving': 'surface_laser_engraving',
-  'Manual Paint': 'surface_manual_paint', 'Mask-Bench': 'surface_mask_bench', 'Mask-Spray': 'surface_mask_spray', 'Nickel Plating': 'surface_nickel_plating',
-  'Oven Cure': 'surface_oven_cure', Paint: 'surface_painting', Passivation: 'surface_passivation', 'Powder Coat Cart': 'surface_powder_coat_cart',
-  'Sand Blast': 'surface_sand_blast', 'Screen Printing': 'surface_screen_printing', 'Shot Blast': 'surface_shot_blast', 'Shot Peen': 'surface_shot_peen',
-  'Vibratory Finishing': 'surface_vibratory_finishing', 'Wet Coat Line': 'surface_wet_coat_line', 'Zinc Nickel Plating': 'surface_zinc_nickel_plating',
+  Anodize: 'surface_anodize',
+  'Bead Blast': 'surface_bead_blast',
+  'Black Oxide': 'surface_black_oxide',
+  'Cadmium Plating': 'surface_cadmium_plating',
+  'Conveyor Abrasive Finishing': 'surface_conveyor_abrasive_finishing',
+  'Conveyor Conversion Coating': 'surface_conveyor_conversion_coating',
+  'Conveyor Dry': 'surface_conveyor_dry',
+  'Conveyor Oven Cure': 'surface_conveyor_oven_cure',
+  'Conveyor Part Loading': 'surface_conveyor_part_loading',
+  'Conveyor Part Unloading': 'surface_conveyor_part_unloading',
+  'Conveyor Powder Coating': 'surface_conveyor_powder_coating',
+  'Conveyor Shot Blast': 'surface_conveyor_shot_blast',
+  'Decorative Chrome Plating': 'surface_decorative_chrome_plating',
+  Degrease: 'surface_degrease',
+  'Dot Peen': 'surface_dot_peen',
+  'Hard Chrome Plating': 'surface_hard_chrome_plating',
+  'Laser Engraving': 'surface_laser_engraving',
+  'Manual Paint': 'surface_manual_paint',
+  'Mask-Bench': 'surface_mask_bench',
+  'Mask-Spray': 'surface_mask_spray',
+  'Nickel Plating': 'surface_nickel_plating',
+  'Oven Cure': 'surface_oven_cure',
+  Paint: 'surface_painting',
+  Passivation: 'surface_passivation',
+  'Powder Coat Cart': 'surface_powder_coat_cart',
+  'Sand Blast': 'surface_sand_blast',
+  'Screen Printing': 'surface_screen_printing',
+  'Shot Blast': 'surface_shot_blast',
+  'Shot Peen': 'surface_shot_peen',
+  'Vibratory Finishing': 'surface_vibratory_finishing',
+  'Wet Coat Line': 'surface_wet_coat_line',
+  'Zinc Nickel Plating': 'surface_zinc_nickel_plating',
   'Zinc Plating': 'surface_zinc_plating',
 };
 
-// The India labour rate of each wage grade (USD/hr): the value every India row of that grade already carries in HR Rates
-// (SELECT wage_grade, usd_labor_rate_per_hr FROM mhr_records WHERE location = 'India'), as migrations 1049 and 1063 used.
 const INDIA_GRADE_RATE = { '2 - Metal': 1.65, '4 - Metal': 2.3, '5 - Metal': 2.75 };
 
 const india = readCsv(join(MEMORY, 'Countries data/India_XML_Data_.csv')).rows;
-const num = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0; };
+const num = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+};
 const q = (s) => `$str$${s}$str$`;
 
 function family({ commodity, classOf, gradesFile, skip = [] }) {
-  const grades = Object.fromEntries(readCsv(join(MEMORY, gradesFile)).rows.map((r) => [r['Process Name'], r['Wage Grade Name']]));
-  const rows = india.filter((r) => r['Commodity'] === commodity && !skip.includes(r['Machine Type'])).map((r) => {
-    const process = r['Machine Type'];
-    const cls = classOf[process];
-    // The export calls the painting line "Paint"; the wage grade file calls the same process "Painting".
-    const grade = grades[process] ?? grades[{ Paint: 'Painting' }[process]];
-    const labour = INDIA_GRADE_RATE[grade];
-    if (!cls) throw new Error(`no machine class for ${commodity} process ${process}`);
-    if (labour == null) throw new Error(`no India rate for wage grade ${grade} (${process})`);
-    return { cls, name: USA_NAME[r['name']] ?? r['name'], labour, direct: num(r['customWorkCenterDirectOverheadRate']), indirect: num(r['customWorkCenterIndirectOverheadRate']), process };
-  }).sort((a, b) => (a.cls + a.name).localeCompare(b.cls + b.name));
+  const grades = Object.fromEntries(
+    readCsv(join(MEMORY, gradesFile)).rows.map((r) => [
+      r['Process Name'],
+      r['Wage Grade Name'],
+    ]),
+  );
+  const rows = india
+    .filter((r) => r['Commodity'] === commodity && !skip.includes(r['Machine Type']))
+    .map((r) => {
+      const process = r['Machine Type'];
+      const cls = classOf[process];
+      const grade = grades[process] ?? grades[{ Paint: 'Painting' }[process]];
+      const labour = INDIA_GRADE_RATE[grade];
+      if (!cls) throw new Error(`no machine class for ${commodity} process ${process}`);
+      if (labour == null)
+        throw new Error(`no India rate for wage grade ${grade} (${process})`);
+      return {
+        cls,
+        name: USA_NAME[r['name']] ?? r['name'],
+        labour,
+        direct: num(r['customWorkCenterDirectOverheadRate']),
+        indirect: num(r['customWorkCenterIndirectOverheadRate']),
+        process,
+      };
+    })
+    .sort((a, b) => (a.cls + a.name).localeCompare(b.cls + b.name));
   const byProcess = {};
   for (const r of rows) byProcess[r.process] = (byProcess[r.process] ?? 0) + 1;
   return { commodity, rows, byProcess };
 }
 
-const heat = family({ commodity: 'Heat Treatment', classOf: HEAT_CLASS, gradesFile: 'Heat treatment/wage_grade_associations.csv', skip: HEAT_PRICED_THROUGH_ANOTHER });
-const surface = family({ commodity: 'Surface Treatment', classOf: SURFACE_CLASS, gradesFile: 'SurfaceTreatment/surface_treatment_wage_grades.csv' });
+const heat = family({
+  commodity: 'Heat Treatment',
+  classOf: HEAT_CLASS,
+  gradesFile: 'Heat treatment/wage_grade_associations.csv',
+  skip: HEAT_PRICED_THROUGH_ANOTHER,
+});
+const surface = family({
+  commodity: 'Surface Treatment',
+  classOf: SURFACE_CLASS,
+  gradesFile: 'SurfaceTreatment/surface_treatment_wage_grades.csv',
+});
 
-const counts = (f) => Object.entries(f.byProcess).sort().map(([p, n]) => `--   ${p.padEnd(30)}${n} machine(s)`).join('\n');
+const counts = (f) =>
+  Object.entries(f.byProcess)
+    .sort()
+    .map(([p, n]) => `--   ${p.padEnd(30)}${n} machine(s)`)
+    .join('\n');
 
-/** One DO block: every row of the family cloned from its USA twin, at the India rates. */
 const block = (f, tag) => `DO $${tag}$
 DECLARE
   cols text; sel text; r record; usa_id uuid; n integer := 0; missing text[] := '{}';
@@ -168,9 +226,10 @@ ${block(heat, 'india_heat_treatment')}
 ${block(surface, 'india_surface_treatment')}
 NOTIFY pgrst, 'reload schema';
 `;
-// Run as a script it writes the migration; required, it only gives its maps (generate-heat-surface-india-cost-values-migration.js).
 if (require.main === module) {
   writeFileSync(OUT, sql);
-  console.log(`wrote ${OUT} (${heat.rows.length} heat treatment + ${surface.rows.length} surface treatment machines)`);
+  console.log(
+    `wrote ${OUT} (${heat.rows.length} heat treatment + ${surface.rows.length} surface treatment machines)`,
+  );
 }
 module.exports = { HEAT_CLASS, SURFACE_CLASS, HEAT_PRICED_THROUGH_ANOTHER, USA_NAME };

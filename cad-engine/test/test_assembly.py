@@ -1,4 +1,3 @@
-"""STEP assembly structure: definitions vs instances, collapsed quantities, one shape per distinct part."""
 import pytest
 from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox
 
@@ -20,7 +19,6 @@ def test_repeated_instances_collapse_into_quantities(nested_assembly):
 
 
 def test_each_instance_keeps_where_it_sits_in_its_parent(nested_assembly):
-    """The fixture places Sub at x = 0 and 500, and Cyl once at x = 900, in the top's frame; Sub's Boxes at 0 and 50."""
     (top,) = read_assembly(nested_assembly).roots
     by_name = {c.name: c for c in top.children}
     assert len(by_name["Sub"].placements) == by_name["Sub"].quantity == 2
@@ -28,7 +26,6 @@ def test_each_instance_keeps_where_it_sits_in_its_parent(nested_assembly):
     assert [p[9] for p in by_name["Cyl"].placements] == [900.0]
     box = next(c for c in by_name["Sub"].children if c.name == "Box")
     assert sorted(p[9] for p in box.placements) == [0.0, 50.0]
-    # Not rotated: the identity, row by row.
     assert by_name["Cyl"].placements[0][:9] == [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
 
 
@@ -36,7 +33,7 @@ def test_total_quantities_multiply_down_the_tree(nested_assembly):
     assembly = read_assembly(nested_assembly)
     names = {n.definition: n.name for n in _leaves(assembly.roots)}
     totals = {names[d]: q for d, q in part_totals(assembly.roots).items()}
-    assert totals == {"Box": 4, "Cyl": 3}  # Box: 2 Sub x 2;  Cyl: 2 Sub x 1 + 1 in Top
+    assert totals == {"Box": 4, "Cyl": 3}
 
 
 def test_each_distinct_part_definition_is_returned_once(nested_assembly):
@@ -63,7 +60,6 @@ def test_a_written_part_reads_back_with_the_same_volume(tmp_path):
 
 
 def _rounded_block():
-    """A block with every edge rounded: nearly all of its faces are curved, as a moulded cover's are."""
     from OCC.Core.BRepFilletAPI import BRepFilletAPI_MakeFillet
     from OCC.Core.TopAbs import TopAbs_EDGE
     from OCC.Core.TopExp import TopExp_Explorer
@@ -79,8 +75,6 @@ def _rounded_block():
 
 
 def test_a_written_part_carries_no_second_copy_of_its_edges(tmp_path):
-    # The kernel's writer writes every edge again as a 2D curve on each surface beside it unless told not to. That copy made one part
-    # of a 23 MB assembly a 50 MB file of its own, over the limit, and the import of the whole assembly was refused for it.
     from OCC.Core.Interface import Interface_Static
     from OCC.Core.STEPControl import STEPControl_AsIs, STEPControl_Writer
 
@@ -89,7 +83,6 @@ def test_a_written_part_carries_no_second_copy_of_its_edges(tmp_path):
     write_step(part, str(lean))
     text = lean.read_text()
     assert "PCURVE" not in text and "SURFACE_CURVE" not in text and "SEAM_CURVE" not in text
-    # the same part written the kernel's own way, to compare with: it is a good deal larger and holds nothing more
     Interface_Static.SetIVal("write.surfacecurve.mode", 1)
     try:
         writer = STEPControl_Writer()
@@ -106,7 +99,6 @@ def test_a_written_part_carries_no_second_copy_of_its_edges(tmp_path):
 
 
 def test_a_part_is_written_lean_whatever_was_written_before(tmp_path):
-    # the setting is the kernel's for the whole process: a writer elsewhere that changed it must not change what is written here
     from OCC.Core.Interface import Interface_Static
 
     Interface_Static.SetIVal("write.surfacecurve.mode", 1)
@@ -131,7 +123,6 @@ def test_missing_and_garbage_files_raise_step_read_error(tmp_path):
 
 
 def _labels(path):
-    """How the kernel itself hands a file back: (name, is an assembly, the names of its components) of each free shape."""
     from OCC.Core.STEPCAFControl import STEPCAFControl_Reader
     from OCC.Core.TDF import TDF_Label, TDF_LabelSequence
     from OCC.Core.TDocStd import TDocStd_Document
@@ -166,21 +157,18 @@ def _count(shape, kind):
 
 
 def test_a_product_written_as_a_solid_and_loose_surfaces_is_one_part_made_of_its_solid(solid_with_surfaces):
-    """A sheet-metal part exported with its solid and, beside it, a set of loose surfaces: the kernel hands the two bodies back
-    as the components of an assembly, named after their kind. It is one part, named as its product, and its model is the solid."""
     from OCC.Core.TopAbs import TopAbs_FACE, TopAbs_SOLID
-    # The file is what the reader is given in the field: the kernel sees an assembly of a "SOLID" and a "COMPOUND".
     assert _labels(solid_with_surfaces) == [("FRAME", True, ["SOLID", "COMPOUND"])]
 
     assembly = read_assembly(solid_with_surfaces)
     (root,) = assembly.roots
     assert (root.name, root.kind, root.quantity, root.children) == ("FRAME", "part", 1, [])
-    assert list(assembly.shapes) == [root.definition]                    # one part: no "SOLID", no "COMPOUND" beside it
+    assert list(assembly.shapes) == [root.definition]
     shape = assembly.shapes[root.definition]
-    assert (_count(shape, TopAbs_SOLID), _count(shape, TopAbs_FACE)) == (1, 6)   # the box alone: the three loose surfaces are left out
+    assert (_count(shape, TopAbs_SOLID), _count(shape, TopAbs_FACE)) == (1, 6)
     measured = measure_solid(shape)
     assert round(measured["volume"]) == BOX_VOLUME
-    assert round(measured["surface_area"]) == 2 * (10 * 20 + 20 * 30 + 10 * 30)   # the area of the box, not of the surfaces too
+    assert round(measured["surface_area"]) == 2 * (10 * 20 + 20 * 30 + 10 * 30)
     assert part_totals(assembly.roots) == {root.definition: 1}
 
 
@@ -212,8 +200,6 @@ def test_bodies_with_surfaces_and_no_solid_are_a_part_of_those_surfaces_and_poin
 
 
 def test_an_assembly_whose_parts_carry_no_name_stays_an_assembly(tmp_path):
-    """A kernel that writes an unnamed part names its product "SOLID". Those are products placed in an assembly, not the
-    bodies of one part: they stay components, with their quantities."""
     from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeCylinder
     from OCC.Core.STEPCAFControl import STEPCAFControl_Writer
     from OCC.Core.TDocStd import TDocStd_Document
@@ -232,7 +218,7 @@ def test_an_assembly_whose_parts_carry_no_name_stays_an_assembly(tmp_path):
     writer = STEPCAFControl_Writer()
     writer.Transfer(doc)
     writer.Write(path)
-    assert [names for _, _, names in _labels(path)] == [["SOLID", "SOLID", "SOLID"]]      # named as the bodies of a part would be
+    assert [names for _, _, names in _labels(path)] == [["SOLID", "SOLID", "SOLID"]]
     assembly = read_assembly(path)
     (root,) = assembly.roots
     assert root.kind == "assembly"
@@ -256,12 +242,10 @@ def test_nodes_say_whether_they_are_parts_or_assemblies(nested_assembly):
 
 def test_definition_ids_are_label_entries_not_bare_tags(nested_assembly):
     ids = {n.definition for n in _leaves(read_assembly(nested_assembly).roots)}
-    assert all(":" in i for i in ids)  # e.g. "0:1:1:3", unique within the document
+    assert all(":" in i for i in ids)
 
 
 def test_a_file_whose_only_sub_assembly_is_empty_still_reads_without_error(tmp_path):
-    """The STEP writer cannot express an empty sub-assembly (it flattens the parent), so none can be produced here;
-    the empty_assembly kind is exercised on a hand-built tree in test_assembly_report.py."""
     from OCC.Core.STEPCAFControl import STEPCAFControl_Writer
     from OCC.Core.TDataStd import TDataStd_Name
     from OCC.Core.TDocStd import TDocStd_Document
@@ -278,7 +262,6 @@ def test_a_file_whose_only_sub_assembly_is_empty_still_reads_without_error(tmp_p
     writer = STEPCAFControl_Writer()
     writer.Transfer(doc)
     writer.Write(path)
-    # The writer drops the box too: the file holds Top as a placement and nothing else, so Top is a product with no shape.
     (root,) = read_assembly(path).roots
     assert root.name == "Top" and root.kind == "specification"
 
@@ -319,8 +302,6 @@ def _all(nodes):
 
 
 def test_a_product_with_no_shape_is_a_specification_line_with_no_shape_of_its_own(assembly_with_specification):
-    """NX lists specification and requirement items (an anodizing spec, a coating requirement) in an assembly as a placement
-    and nothing else. Such a product is a line of the bill of materials, not a part: nothing to make, measure or draw."""
     assembly = read_assembly(assembly_with_specification)
     (top,) = assembly.roots
     assert top.kind == "assembly"
@@ -331,8 +312,6 @@ def test_a_product_with_no_shape_is_a_specification_line_with_no_shape_of_its_ow
 
 
 def test_a_mirrored_or_scaled_placement_keeps_its_scale_once():
-    """The kernel's matrix already carries a placement's scale factor: a mirrored instance stays mirrored (its factor is -1, and
-    multiplying it in again made it a plain copy), and a scaled one is not scaled twice."""
     from OCC.Core.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
     from shared.assembly import placement_numbers

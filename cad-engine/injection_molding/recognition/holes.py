@@ -1,21 +1,3 @@
-"""
-Holes, bosses and arcs, from the cylindrical and conical faces of the part.
-
-The old extractor counted every cylindrical FACE above a fixed radius as a hole or boss. A real hole is one feature however many faces carry it (the
-wall is often split in two or four), and most cylindrical faces of a molded part are not holes at all but partial arcs: the rounded corner of a boss,
-the end of a rib, a fillet. So here:
-
-  * cylinder faces on the same axis line and radius are one cylinder;
-  * its angular sweep is measured from the mesh (the face's own parameter range is not trusted on trimmed faces): a cylinder that wraps at least
-    FULL_SWEEP_DEG is a hole (its wall faces the axis) or a boss/pin (its wall faces away); anything less is an arc;
-  * holes on one axis line that touch end to end form one stack: a cylinder and a counterbore, or a cylinder and a countersink cone, is one hole with steps;
-  * a stack is blind when a face closes one end (a flat bottom, a drill point, a round bottom), through when neither end is closed; a stack closed at
-    both ends is an enclosed cavity, not a hole.
-
-The geometry is measured here; whether a hole needs no core, a side core, a lifter or an unscrewing mandrel is decided in the backend from the staged
-variables and the operation catalog, so this module holds no thresholds of that kind. FULL_SWEEP_DEG and the tolerances are geometric: how much of a
-circle makes a hole, and how closely two cylinders must agree to be one.
-"""
 from __future__ import annotations
 
 import math
@@ -28,25 +10,25 @@ from .mesh import FaceMesh
 from .vec import Vec, angle_between_axes_deg, canonical, cross, dot, line_distance, scale, sub, unit
 
 FULL_SWEEP_DEG = 300.0
-RADIUS_TOL_MM = 0.02        # two faces of one cylinder agree on radius to this
-LINE_TOL_MM = 0.05          # ... and on the axis line to this
+RADIUS_TOL_MM = 0.02
+LINE_TOL_MM = 0.05
 PARALLEL_TOL_DEG = 0.5
-TOUCH_TOL_MM = 0.2          # two bores touch end to end within this
-CLOSE_TOL_MM = 0.1          # a face closes a bore end when it lies within this of the end plane
+TOUCH_TOL_MM = 0.2
+CLOSE_TOL_MM = 0.1
 
 
 @dataclass(frozen=True)
 class Cylinder:
     face_ids: Tuple[int, ...]
-    kind: str              # 'cylinder' | 'cone'
-    radius_mm: float       # cylinder radius; for a cone the larger radius
-    small_radius_mm: float  # equals radius_mm for a cylinder
-    axis: Vec              # canonical unit
+    kind: str
+    radius_mm: float
+    small_radius_mm: float
+    axis: Vec
     axis_point: Vec
     sweep_deg: float
-    t_min: float           # axial extent along `axis`, measured from the world origin (comparable between cylinders on one line)
+    t_min: float
     t_max: float
-    concave: bool          # the wall faces the axis (a hole) rather than away from it (a boss)
+    concave: bool
 
 
 def _basis(axis: Vec) -> Tuple[Vec, Vec]:
@@ -56,7 +38,6 @@ def _basis(axis: Vec) -> Tuple[Vec, Vec]:
 
 
 def _sweep_deg(angles: List[float]) -> float:
-    """360 degrees minus the empty arc: the largest gap between neighbouring vertex angles, less the usual gap (a full wrap has gaps of the mesh size)."""
     if len(angles) < 3:
         return 0.0
     a = sorted(angles)
@@ -82,7 +63,7 @@ def _measure(face_ids: Sequence[int], kind: str, meshes_by_id: Dict[int, FaceMes
                 rel = sub(v, point)
                 radial = sub(rel, scale(axis, dot(rel, axis)))
                 r = math.sqrt(dot(radial, radial))
-                ts.append(dot(v, axis))  # along the axis from the world origin, so bores on one line can be compared
+                ts.append(dot(v, axis))
                 radii.append(r)
                 if r > 1e-9:
                     angles.append(math.degrees(math.atan2(dot(radial, e2), dot(radial, e1))))
@@ -107,7 +88,6 @@ def _same_line(a: Any, b: Any) -> bool:
 
 
 def cylinders(meshes: Sequence[FaceMesh]) -> List[Cylinder]:
-    """Cylinder faces merged by axis line and radius into cylinders; cone faces merged by axis line and half angle into cones."""
     by_id = {f.index: f for f in meshes}
     revolved = [f for f in meshes if f.revolved is not None and f.surface in ("cylinder", "cone")]
     groups: List[List[FaceMesh]] = []
@@ -116,8 +96,6 @@ def cylinders(meshes: Sequence[FaceMesh]) -> List[Cylinder]:
             h = g[0]
             if h.surface != f.surface:
                 continue
-            # The radius (or half angle) first: it is one subtraction, and most groups are of another size. Whether the two share an
-            # axis line is worked out only for the few that are left.
             if f.surface == "cylinder" and abs(h.revolved.radius - f.revolved.radius) > RADIUS_TOL_MM:
                 continue
             if f.surface == "cone" and abs(abs(h.revolved.half_angle) - abs(f.revolved.half_angle)) > math.radians(0.5):
@@ -135,10 +113,6 @@ def cylinders(meshes: Sequence[FaceMesh]) -> List[Cylinder]:
 
 
 def _axial_components(group: Sequence[FaceMesh]) -> List[List[int]]:
-    """
-    Faces of one cylinder line and radius that are separate along the axis are separate cylinders: two holes in line on opposite sides of a part share
-    a line and a radius. Faces whose axial extents overlap or touch (the two halves of one wall, or a wall split along its length) belong together.
-    """
     axis = canonical(group[0].revolved.axis)
     spans = []
     for f in group:
@@ -158,7 +132,6 @@ def _axial_components(group: Sequence[FaceMesh]) -> List[List[int]]:
 
 
 def _closing_face(meshes: Sequence[FaceMesh], members: Sequence[Cylinder], axis: Vec, point: Vec, t_end: float, radius: float, outward: float) -> bool:
-    """Whether a face other than the bore's own walls lies across the bore at its end `t_end` (outward = +1 for the high end, -1 for the low end)."""
     own = {fid for c in members for fid in c.face_ids}
     for f in meshes:
         if f.index in own or not f.triangles:
@@ -173,7 +146,7 @@ def _closing_face(meshes: Sequence[FaceMesh], members: Sequence[Cylinder], axis:
                 if math.sqrt(dot(radial, radial)) > radius + 0.08:
                     inside = False
                     break
-                d = (t - t_end) * outward  # beyond the end plane is positive
+                d = (t - t_end) * outward
                 if d < -CLOSE_TOL_MM or d > radius + CLOSE_TOL_MM:
                     inside = False
                     break
@@ -193,7 +166,6 @@ def recognize_holes(meshes: Sequence[FaceMesh], pull: Vec) -> Dict[str, Any]:
     bosses = [c for c in cyls if not c.concave and c.kind == "cylinder" and c.sweep_deg >= FULL_SWEEP_DEG]
     arcs = [c for c in cyls if c.sweep_deg < FULL_SWEEP_DEG]
 
-    # Stacks: bores on one axis line that touch end to end.
     stacks: List[List[Cylinder]] = []
     for c in sorted(holes_raw, key=lambda c: c.t_min):
         for s in stacks:
@@ -208,7 +180,7 @@ def recognize_holes(meshes: Sequence[FaceMesh], pull: Vec) -> Dict[str, Any]:
     cone_only = 0
     for s in stacks:
         if not any(c.kind == "cylinder" for c in s):
-            cone_only += 1  # a countersink or dimple with no bore of its own is not a hole
+            cone_only += 1
             continue
         axis, point = s[0].axis, s[0].axis_point
         s = sorted(s, key=lambda c: c.t_min)
@@ -240,7 +212,6 @@ def recognize_holes(meshes: Sequence[FaceMesh], pull: Vec) -> Dict[str, Any]:
             "depth_to_diameter": round((hi - lo) / (2 * smallest), 2),
             "steps": steps,
             "axis": [round(x, 5) for x in axis],
-            # Where the bore lies: a point on its axis; each step's t_min/t_max are measured along `axis` from the world origin.
             "axis_point": [round(x, 4) for x in point],
             "angle_to_pull_deg": round(angle_between_axes_deg(axis, pull), 2),
             "face_ids": sorted({fid for c in s for fid in c.face_ids}),

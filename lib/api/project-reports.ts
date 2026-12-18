@@ -97,47 +97,59 @@ class ProjectReportsApi {
   }
 
   async getBalloonDiagrams(projectId: string): Promise<BalloonDiagram[]> {
-    const response = await this.client.get(`/project-reports/projects/${projectId}/balloon-diagrams`);
+    const response = await this.client.get(
+      `/project-reports/projects/${projectId}/balloon-diagrams`,
+    );
     return response.data;
   }
 
-  async addAnnotation(diagramId: string, data: DiagramAnnotationRequest): Promise<BalloonDiagramAnnotation> {
-    const response = await this.client.post(`/balloon-diagrams/${diagramId}/annotations`, data);
+  async addAnnotation(
+    diagramId: string,
+    data: DiagramAnnotationRequest,
+  ): Promise<BalloonDiagramAnnotation> {
+    const response = await this.client.post(
+      `/balloon-diagrams/${diagramId}/annotations`,
+      data,
+    );
     return response.data;
   }
 
   async updateAnnotation(
     diagramId: string,
     annotationId: string,
-    data: DiagramAnnotationRequest
+    data: DiagramAnnotationRequest,
   ): Promise<BalloonDiagramAnnotation> {
     const response = await this.client.put(
       `/balloon-diagrams/${diagramId}/annotations/${annotationId}`,
-      data
+      data,
     );
     return response.data;
   }
 
   async deleteAnnotation(diagramId: string, annotationId: string): Promise<void> {
-    await this.client.delete(`/balloon-diagrams/${diagramId}/annotations/${annotationId}`);
+    await this.client.delete(
+      `/balloon-diagrams/${diagramId}/annotations/${annotationId}`,
+    );
   }
 
   async generateInspectionReport(
     projectId: string,
-    options?: { partName?: string; drawingNumber?: string }
+    options?: { partName?: string; drawingNumber?: string },
   ): Promise<InspectionReport> {
     const params = new URLSearchParams();
     if (options?.partName) params.append('partName', options.partName);
     if (options?.drawingNumber) params.append('drawingNumber', options.drawingNumber);
-    
+
     const response = await this.client.get(
-      `/project-reports/projects/${projectId}/inspection-report?${params.toString()}`
+      `/project-reports/projects/${projectId}/inspection-report?${params.toString()}`,
     );
     return response.data;
   }
 
   async generateCompleteReport(projectId: string): Promise<CompleteProjectReport> {
-    const response = await this.client.get(`/project-reports/projects/${projectId}/full-report`);
+    const response = await this.client.get(
+      `/project-reports/projects/${projectId}/full-report`,
+    );
     return response.data;
   }
 }

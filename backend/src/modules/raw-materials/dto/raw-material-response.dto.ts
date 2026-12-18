@@ -8,7 +8,6 @@ export class RawMaterialResponseDto {
   @ApiProperty()
   materialGroup: string;
 
-  /** Ferrous | Non-Ferrous | Plastic & Rubber, from material_type (migration 897); null = unclassified. */
   @ApiProperty({ nullable: true })
   materialClass: string | null;
 
@@ -19,7 +18,10 @@ export class RawMaterialResponseDto {
   materialGrade?: string;
   description?: string;
 
-  @ApiProperty({ required: false, description: 'List only: how many stock forms have a price in the USA' })
+  @ApiProperty({
+    required: false,
+    description: 'List only: how many stock forms have a price in the USA',
+  })
   stockFormsPriced?: number;
 
   @ApiProperty({ required: false })
@@ -40,7 +42,6 @@ export class RawMaterialResponseDto {
   @ApiProperty({ required: false })
   currency?: string;
 
-  // Regional costs
   @ApiProperty({ required: false })
   costFrance?: number;
 
@@ -56,19 +57,56 @@ export class RawMaterialResponseDto {
   @ApiProperty({ required: false })
   costIndia?: number;
 
-  @ApiProperty({ required: false, nullable: true, enum: ['market_benchmark', 'estimated_regional', 'supplier_quote', 'customer_approved'], description: 'What kind of price costIndia is. estimated_regional: a researched Indian price moved by public price indices. Null: entered by hand, nothing recorded.' })
-  costIndiaKind?: 'market_benchmark' | 'estimated_regional' | 'supplier_quote' | 'customer_approved' | null;
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    enum: [
+      'market_benchmark',
+      'estimated_regional',
+      'supplier_quote',
+      'customer_approved',
+    ],
+    description:
+      'What kind of price costIndia is. estimated_regional: a researched Indian price moved by public price indices. Null: entered by hand, nothing recorded.',
+  })
+  costIndiaKind?:
+    | 'market_benchmark'
+    | 'estimated_regional'
+    | 'supplier_quote'
+    | 'customer_approved'
+    | null;
 
-  @ApiProperty({ required: false, nullable: true, enum: ['listed', 'derived', 'estimate'], description: 'How the researched price behind costIndia was found: listed (a dated Indian price list or listing), derived (from metal content or a foreign price), estimate (no price found).' })
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    enum: ['listed', 'derived', 'estimate'],
+    description:
+      'How the researched price behind costIndia was found: listed (a dated Indian price list or listing), derived (from metal content or a foreign price), estimate (no price found).',
+  })
   costIndiaConfidence?: 'listed' | 'derived' | 'estimate' | null;
 
-  @ApiProperty({ required: false, nullable: true, description: 'The month of the oldest index value in costIndia (YYYY-MM-DD), or the research date when no index moves it.' })
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    description:
+      'The month of the oldest index value in costIndia (YYYY-MM-DD), or the research date when no index moves it.',
+  })
   costIndiaAsOf?: string | null;
 
-  @ApiProperty({ required: false, nullable: true, description: 'Where costIndia comes from, in words: the research date and the indices that moved it.' })
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    description:
+      'Where costIndia comes from, in words: the research date and the indices that moved it.',
+  })
   costIndiaSource?: string | null;
 
-  @ApiProperty({ required: false, nullable: true, description: 'Set (YYYY-MM-DD) when an index behind costIndia stopped being published on time, or a hand-refreshed price is over a year old: the price is the last known one.' })
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    description:
+      'Set (YYYY-MM-DD) when an index behind costIndia stopped being published on time, or a hand-refreshed price is over a year old: the price is the last known one.',
+  })
   costIndiaStaleSince?: string | null;
 
   @ApiProperty({ required: false })
@@ -80,7 +118,6 @@ export class RawMaterialResponseDto {
   @ApiProperty({ required: false })
   costMexico?: number;
 
-  // Material properties
   @ApiProperty({ required: false, description: 'Material density in g/cm³' })
   density?: number;
 
@@ -95,18 +132,23 @@ export class RawMaterialResponseDto {
 
   @ApiProperty({
     required: false,
-    description: 'Search results only: how strongly this row matched the search term '
-      + '(exact, alias, designation, standard, partial, descriptive, substring).',
+    description:
+      'Search results only: how strongly this row matched the search term ' +
+      '(exact, alias, designation, standard, partial, descriptive, substring).',
   })
   matchTier?: string;
 
-  @ApiProperty({ required: false, description: 'Search results only: the evidence behind matchTier.' })
+  @ApiProperty({
+    required: false,
+    description: 'Search results only: the evidence behind matchTier.',
+  })
   matchReason?: string;
 
   @ApiProperty({
     required: false,
-    description: 'Search results only: true on the single unambiguous best match; false on every row '
-      + 'when the search term cannot tell materially different materials apart (e.g. a bare family name).',
+    description:
+      'Search results only: true on the single unambiguous best match; false on every row ' +
+      'when the search term cannot tell materially different materials apart (e.g. a bare family name).',
   })
   matchIsBest?: boolean;
 
@@ -149,16 +191,28 @@ export class RawMaterialResponseDto {
   @ApiProperty({ required: false })
   poissonRatio?: number;
 
-  @ApiProperty({ required: false, description: 'Strength coefficient K (MPa) in sigma = K * epsilon^n' })
+  @ApiProperty({
+    required: false,
+    description: 'Strength coefficient K (MPa) in sigma = K * epsilon^n',
+  })
   strengthCoeffKMpa?: number;
 
-  @ApiProperty({ required: false, description: 'Strain-hardening exponent n in sigma = K * epsilon^n' })
+  @ApiProperty({
+    required: false,
+    description: 'Strain-hardening exponent n in sigma = K * epsilon^n',
+  })
   strainHardeningExponentN?: number;
 
-  @ApiProperty({ required: false, description: 'Lankford (normal anisotropy) coefficient R' })
+  @ApiProperty({
+    required: false,
+    description: 'Lankford (normal anisotropy) coefficient R',
+  })
   lankfordCoefficientR?: number;
 
-  @ApiProperty({ required: false, description: 'Recommended milling cutting speed (m/min), where sourced' })
+  @ApiProperty({
+    required: false,
+    description: 'Recommended milling cutting speed (m/min), where sourced',
+  })
   millingSpeedMMin?: number;
 
   @ApiProperty({ required: false, description: 'Scrap/yield-loss fraction (0-1)' })
@@ -172,8 +226,6 @@ export class RawMaterialResponseDto {
 
   @ApiProperty({ required: false })
   thermalConductivityWMk?: number;
-
-  // Plastic-specific properties
 
   @ApiProperty({ required: false })
   regrinding?: string;
@@ -210,12 +262,8 @@ export class RawMaterialResponseDto {
 
   static fromDatabase(row: any): RawMaterialResponseDto {
     const costValue = row.cost_india ?? (row.cost ? parseFloat(row.cost) : undefined);
-    // `cost` and every location price (cost_india, ...) are USD per kg
-    // (material-location-price.ts; migration 069's "per unit in INR" comment
-    // is not what the columns hold). row.currency wins where a row records
-    // one. Leave undefined (not a guessed default) when there's no cost value
-    // to label at all.
-    const currency = row.currency || (costValue !== undefined ? RAW_MATERIAL_PRICE_CURRENCY : undefined);
+    const currency =
+      row.currency || (costValue !== undefined ? RAW_MATERIAL_PRICE_CURRENCY : undefined);
 
     return {
       id: row.id,
@@ -230,7 +278,6 @@ export class RawMaterialResponseDto {
       cost: costValue ? parseFloat(String(costValue)) : undefined,
       unitCost: costValue ? parseFloat(String(costValue)) : undefined,
       currency,
-      // Regional costs
       costFrance: row.cost_france ? parseFloat(row.cost_france) : undefined,
       costGermany: row.cost_germany ? parseFloat(row.cost_germany) : undefined,
       costWEurope: row.cost_w_europe ? parseFloat(row.cost_w_europe) : undefined,
@@ -244,11 +291,16 @@ export class RawMaterialResponseDto {
       costEEurope: row.cost_e_europe ? parseFloat(row.cost_e_europe) : undefined,
       costChina: row.cost_china ? parseFloat(row.cost_china) : undefined,
       costMexico: row.cost_mexico ? parseFloat(row.cost_mexico) : undefined,
-      // Material properties
       density: row.density ? parseFloat(row.density) : undefined,
-      ultimateTensileStrength: row.ultimate_tensile_strength ? parseFloat(row.ultimate_tensile_strength) : undefined,
-      yieldTensileStrength: row.yield_tensile_strength ? parseFloat(row.yield_tensile_strength) : undefined,
-      shearingStrength: row.shearing_strength ? parseFloat(row.shearing_strength) : undefined,
+      ultimateTensileStrength: row.ultimate_tensile_strength
+        ? parseFloat(row.ultimate_tensile_strength)
+        : undefined,
+      yieldTensileStrength: row.yield_tensile_strength
+        ? parseFloat(row.yield_tensile_strength)
+        : undefined,
+      shearingStrength: row.shearing_strength
+        ? parseFloat(row.shearing_strength)
+        : undefined,
       astmStandard: row.astm_standard,
       dinStandard: row.din_standard,
       enStandard: row.en_standard,
@@ -260,25 +312,48 @@ export class RawMaterialResponseDto {
       hardness: row.hardness ? parseFloat(row.hardness) : undefined,
       hardnessSystem: row.hardness_system,
       cutCode: row.cut_code ? parseFloat(row.cut_code) : undefined,
-      elasticModulusGpa: row.elastic_modulus_gpa ? parseFloat(row.elastic_modulus_gpa) : undefined,
+      elasticModulusGpa: row.elastic_modulus_gpa
+        ? parseFloat(row.elastic_modulus_gpa)
+        : undefined,
       poissonRatio: row.poisson_ratio ? parseFloat(row.poisson_ratio) : undefined,
-      strengthCoeffKMpa: row.strength_coeff_k_mpa ? parseFloat(row.strength_coeff_k_mpa) : undefined,
-      strainHardeningExponentN: row.strain_hardening_exponent_n ? parseFloat(row.strain_hardening_exponent_n) : undefined,
-      lankfordCoefficientR: row.lankford_coefficient_r ? parseFloat(row.lankford_coefficient_r) : undefined,
-      millingSpeedMMin: row.milling_speed_m_min ? parseFloat(row.milling_speed_m_min) : undefined,
+      strengthCoeffKMpa: row.strength_coeff_k_mpa
+        ? parseFloat(row.strength_coeff_k_mpa)
+        : undefined,
+      strainHardeningExponentN: row.strain_hardening_exponent_n
+        ? parseFloat(row.strain_hardening_exponent_n)
+        : undefined,
+      lankfordCoefficientR: row.lankford_coefficient_r
+        ? parseFloat(row.lankford_coefficient_r)
+        : undefined,
+      millingSpeedMMin: row.milling_speed_m_min
+        ? parseFloat(row.milling_speed_m_min)
+        : undefined,
       scrapFactor: row.scrap_factor ? parseFloat(row.scrap_factor) : undefined,
       elongationPct: row.elongation_pct ? parseFloat(row.elongation_pct) : undefined,
-      electricalConductivityIacsPct: row.electrical_conductivity_iacs_pct ? parseFloat(row.electrical_conductivity_iacs_pct) : undefined,
-      thermalConductivityWMk: row.thermal_conductivity_w_mk ? parseFloat(row.thermal_conductivity_w_mk) : undefined,
-      // Plastic-specific properties
+      electricalConductivityIacsPct: row.electrical_conductivity_iacs_pct
+        ? parseFloat(row.electrical_conductivity_iacs_pct)
+        : undefined,
+      thermalConductivityWMk: row.thermal_conductivity_w_mk
+        ? parseFloat(row.thermal_conductivity_w_mk)
+        : undefined,
       regrinding: row.regrinding,
-      regrindingPercentage: row.regrinding_percentage ? parseFloat(row.regrinding_percentage) : undefined,
-      clampingPressureMpa: row.clamping_pressure_mpa ? parseFloat(row.clamping_pressure_mpa) : undefined,
-      ejectDeflectionTempC: row.eject_deflection_temp_c ? parseFloat(row.eject_deflection_temp_c) : undefined,
+      regrindingPercentage: row.regrinding_percentage
+        ? parseFloat(row.regrinding_percentage)
+        : undefined,
+      clampingPressureMpa: row.clamping_pressure_mpa
+        ? parseFloat(row.clamping_pressure_mpa)
+        : undefined,
+      ejectDeflectionTempC: row.eject_deflection_temp_c
+        ? parseFloat(row.eject_deflection_temp_c)
+        : undefined,
       meltingTempC: row.melting_temp_c ? parseFloat(row.melting_temp_c) : undefined,
       moldTempC: row.mold_temp_c ? parseFloat(row.mold_temp_c) : undefined,
-      specificHeatMelt: row.specific_heat_melt ? parseFloat(row.specific_heat_melt) : undefined,
-      thermalConductivityMelt: row.thermal_conductivity_melt ? parseFloat(row.thermal_conductivity_melt) : undefined,
+      specificHeatMelt: row.specific_heat_melt
+        ? parseFloat(row.specific_heat_melt)
+        : undefined,
+      thermalConductivityMelt: row.thermal_conductivity_melt
+        ? parseFloat(row.thermal_conductivity_melt)
+        : undefined,
       userId: row.user_id,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -293,9 +368,6 @@ export class RawMaterialListResponseDto {
   @ApiProperty()
   total: number;
 
-  // Set when the list was asked for one process group: the material groups it
-  // was limited to. Empty when that process group has no material group linked
-  // (the list is then the whole database, and the UI says so).
   @ApiPropertyOptional({ type: [String] })
   processMaterialGroups?: string[];
 }

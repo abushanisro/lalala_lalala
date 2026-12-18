@@ -1,8 +1,19 @@
-interface User { id: string; email: string; [key: string]: any; }
+interface User {
+  id: string;
+  email: string;
+  [key: string]: any;
+}
 import { BelongsToModule } from '../../common/modules/optional-module';
 import {
-  Controller, Get, Post, Put, Delete,
-  Body, Param, HttpCode, HttpStatus,
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Body,
+  Param,
+  HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { BenchmarkSessionsService } from './benchmark-sessions.service';
@@ -26,10 +37,7 @@ export class BenchmarkSessionsController {
   @Get()
   @ApiOperation({ summary: 'List all benchmark sessions for the current user' })
   @ApiResponse({ status: 200 })
-  async findAll(
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ) {
+  async findAll(@CurrentUser() user: User, @AccessToken() token: string) {
     return this.benchmarkSessionsService.findAll(user.id, token);
   }
 

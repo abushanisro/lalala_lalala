@@ -1,4 +1,3 @@
-"""Tessellate a shape into oriented triangles per face: one representation for planes, cylinders, cones and free-form (B-spline) surfaces alike."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -10,27 +9,26 @@ Vec = Tuple[float, float, float]
 @dataclass(frozen=True)
 class Triangle:
     centroid: Vec
-    normal: Vec  # unit, pointing out of the material
+    normal: Vec
     area: float
     vertices: Tuple[Vec, Vec, Vec]
 
 
 @dataclass(frozen=True)
 class Revolved:
-    """The analytic parameters of a cylinder or cone face: where its axis is and how wide it is (the face's own extent is measured from its mesh)."""
     axis_point: Vec
-    axis: Vec          # unit
-    radius: float      # cylinder radius; for a cone, the radius at its reference plane
-    half_angle: float  # radians; 0 for a cylinder
+    axis: Vec
+    radius: float
+    half_angle: float
 
 
 @dataclass(frozen=True)
 class FaceMesh:
-    index: int      # ordinal of the face in TopExp_Explorer order, the numbering every other detector and the 3D viewer use
-    surface: str    # plane | cylinder | cone | sphere | torus | bspline | bezier | revolution | extrusion | offset | other
+    index: int
+    surface: str
     area: float
     triangles: List[Triangle]
-    revolved: "Revolved | None" = None  # set for cylinders and cones
+    revolved: "Revolved | None" = None
 
 
 def _surface_name(adaptor_type: Any) -> str:
@@ -44,10 +42,6 @@ def _surface_name(adaptor_type: Any) -> str:
 
 
 def tessellate_faces(shape: Any, linear_deflection: float, angular_deflection: float = 0.5) -> List[FaceMesh]:
-    """
-    Every face of `shape` as oriented triangles. A triangle's normal points out of the material: the face's own orientation is applied, so a hole's wall
-    has its normal toward the hole's axis, as it should for draft and undercut. A face that could not be meshed has no triangles (area still measured).
-    """
     from OCC.Core.BRep import BRep_Tool  # type: ignore
     from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
     from OCC.Core.BRepGProp import brepgprop  # type: ignore

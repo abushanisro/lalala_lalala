@@ -8,35 +8,54 @@ import {
 } from '../../../modules/raw-materials/material-search-ranking';
 import { escapeLikePattern } from '../../../common/db/postgrest-filter';
 
-// Pure functions over real raw_materials rows -- no database, no mocks.
-//
-// The two 6061 rows below are the REAL rows confirmed live on 2026-09-19
-// (material / grade / group / density), which is exactly the pair that made a
-// loose "6061" grade resolve nondeterministically before this ranker existed.
 const AL_6061: RankableMaterial = {
-  id: 'r-6061', material: 'Generic Aluminum, ANSI 6061', materialGrade: 'Aluminum, ANSI 6061',
-  materialGroup: 'Ferrous & Non-Ferrous', densityKgM3: 2700, hasCost: true,
+  id: 'r-6061',
+  material: 'Generic Aluminum, ANSI 6061',
+  materialGrade: 'Aluminum, ANSI 6061',
+  materialGroup: 'Ferrous & Non-Ferrous',
+  densityKgM3: 2700,
+  hasCost: true,
   enStandard: 'EN AW-6061',
 };
 const AL_6061_LD30: RankableMaterial = {
-  id: 'r-6061-ld30', material: 'Generic Aluminum, ANSI 6061 (LD30)', materialGrade: null,
-  materialGroup: 'Ferrous & Non-Ferrous', densityKgM3: 2770, hasCost: true,
+  id: 'r-6061-ld30',
+  material: 'Generic Aluminum, ANSI 6061 (LD30)',
+  materialGrade: null,
+  materialGroup: 'Ferrous & Non-Ferrous',
+  densityKgM3: 2770,
+  hasCost: true,
 };
 const AL_7003: RankableMaterial = {
-  id: 'r-7003', material: 'Generic Aluminum, AA 7003', materialGrade: 'Aluminum, AA 7003',
-  materialGroup: 'Machining', densityKgM3: 2900, hasCost: true,
+  id: 'r-7003',
+  material: 'Generic Aluminum, AA 7003',
+  materialGrade: 'Aluminum, AA 7003',
+  materialGroup: 'Machining',
+  densityKgM3: 2900,
+  hasCost: true,
 };
 const AL_5083: RankableMaterial = {
-  id: 'r-5083', material: 'Generic Aluminum, ANSI 5083', materialGrade: 'Aluminum, ANSI 5083',
-  materialGroup: 'Machining', densityKgM3: 2640, hasCost: true,
+  id: 'r-5083',
+  material: 'Generic Aluminum, ANSI 5083',
+  materialGrade: 'Aluminum, ANSI 5083',
+  materialGroup: 'Machining',
+  densityKgM3: 2640,
+  hasCost: true,
 };
 const SS_304: RankableMaterial = {
-  id: 'r-304', material: 'Generic Stainless Steel, AISI 304', materialGrade: 'Stainless Steel, AISI 304',
-  materialGroup: 'Machining', densityKgM3: 8073, hasCost: true,
+  id: 'r-304',
+  material: 'Generic Stainless Steel, AISI 304',
+  materialGrade: 'Stainless Steel, AISI 304',
+  materialGroup: 'Machining',
+  densityKgM3: 8073,
+  hasCost: true,
 };
 const SS_304L: RankableMaterial = {
-  id: 'r-304l', material: 'Generic Stainless Steel, AISI 304L', materialGrade: 'Stainless Steel, AISI 304L',
-  materialGroup: 'Machining', densityKgM3: 7800, hasCost: true,
+  id: 'r-304l',
+  material: 'Generic Stainless Steel, AISI 304L',
+  materialGrade: 'Stainless Steel, AISI 304L',
+  materialGroup: 'Machining',
+  densityKgM3: 7800,
+  hasCost: true,
 };
 const CORPUS = [AL_6061, AL_6061_LD30, AL_7003, AL_5083, SS_304, SS_304L];
 
@@ -45,9 +64,14 @@ const ids = (r: { row: RankableMaterial }[]) => r.map((x) => x.row.id);
 describe('designationTokens', () => {
   it('splits punctuation and letter/digit boundaries consistently', () => {
     expect(designationTokens('AA6061-T6')).toEqual(['aa', '6061', 't', '6']);
-    expect(designationTokens('Generic Aluminum, ANSI 6061 (LD30)')).toEqual(
-      ['generic', 'aluminum', 'ansi', '6061', 'ld', '30'],
-    );
+    expect(designationTokens('Generic Aluminum, ANSI 6061 (LD30)')).toEqual([
+      'generic',
+      'aluminum',
+      'ansi',
+      '6061',
+      'ld',
+      '30',
+    ]);
     expect(designationTokens(null)).toEqual([]);
   });
 });
@@ -59,14 +83,15 @@ describe('rankMaterialMatches — the reported loose-grade bug', () => {
     const pick = pickUnambiguousBest(ranked);
     expect(pick.best?.row.id).toBe('r-6061');
     expect(pick.best?.row.densityKgM3).toBe(2700);
-    // 2770 vs 2700 differ >1% -> must be surfaced, never silently dropped.
     expect(ids(pick.divergentAlternatives)).toEqual(['r-6061-ld30']);
   });
 
   it('is independent of input row order (deterministic)', () => {
     const forward = ids(rankMaterialMatches('6061', CORPUS));
     const reversed = ids(rankMaterialMatches('6061', [...CORPUS].reverse()));
-    const rotated = ids(rankMaterialMatches('6061', [...CORPUS.slice(3), ...CORPUS.slice(0, 3)]));
+    const rotated = ids(
+      rankMaterialMatches('6061', [...CORPUS.slice(3), ...CORPUS.slice(0, 3)]),
+    );
     expect(reversed).toEqual(forward);
     expect(rotated).toEqual(forward);
   });
@@ -80,10 +105,20 @@ describe('rankMaterialMatches — the reported loose-grade bug', () => {
   });
 
   it('a family word whose candidates share one density is NOT ambiguous', () => {
-    const copperA = { id: 'c1', material: 'Generic Copper, UNS C11000', densityKgM3: 8930, hasCost: true };
-    const copperB = { id: 'c2', material: 'Generic Copper, UNS C27200', densityKgM3: 8930, hasCost: true };
+    const copperA = {
+      id: 'c1',
+      material: 'Generic Copper, UNS C11000',
+      densityKgM3: 8930,
+      hasCost: true,
+    };
+    const copperB = {
+      id: 'c2',
+      material: 'Generic Copper, UNS C27200',
+      densityKgM3: 8930,
+      hasCost: true,
+    };
     const pick = pickUnambiguousBest(rankMaterialMatches('copper', [copperB, copperA]));
-    expect(pick.best?.row.id).toBe('c1'); // stable name order, same physics either way
+    expect(pick.best?.row.id).toBe('c1');
   });
 });
 
@@ -95,7 +130,11 @@ describe('rankMaterialMatches — tiers and specificity', () => {
   });
 
   it('matches whole designations only, never inside a longer number', () => {
-    const decoy: RankableMaterial = { id: 'x', material: 'Aluminum 16061', densityKgM3: 2700 };
+    const decoy: RankableMaterial = {
+      id: 'x',
+      material: 'Aluminum 16061',
+      densityKgM3: 2700,
+    };
     expect(ids(rankMaterialMatches('6061', [decoy]))).toEqual([]);
   });
 
@@ -105,11 +144,9 @@ describe('rankMaterialMatches — tiers and specificity', () => {
   });
 
   it('spells aluminium/aluminum interchangeably', () => {
-    // Identical to the real grade once spelling/punctuation are normalised.
     const exact = rankMaterialMatches('aluminium ansi 6061', CORPUS);
     expect(exact[0].row.id).toBe('r-6061');
     expect(exact[0].tier).toBe('exact');
-    // A partial name in the British spelling is still a designation match.
     const partial = rankMaterialMatches('aluminium 6061', CORPUS);
     expect(partial[0].row.id).toBe('r-6061');
     expect(partial[0].tier).toBe('designation');
@@ -123,15 +160,32 @@ describe('rankMaterialMatches — tiers and specificity', () => {
   });
 
   it('a registered alias outranks textual matches', () => {
-    const ranked = rankMaterialMatches('6061', CORPUS, { aliasRowIds: new Set(['r-6061-ld30']) });
+    const ranked = rankMaterialMatches('6061', CORPUS, {
+      aliasRowIds: new Set(['r-6061-ld30']),
+    });
     expect(ranked[0].row.id).toBe('r-6061-ld30');
     expect(ranked[0].tier).toBe('alias');
   });
 
   it('a compound drawing string ranks rows by how much of it they cover', () => {
-    const a: RankableMaterial = { id: 'a', material: 'Mild Steel IS2062', densityKgM3: 7850, hasCost: true };
-    const b: RankableMaterial = { id: 'b', material: 'CRCA Steel', densityKgM3: 7850, hasCost: true };
-    const c: RankableMaterial = { id: 'c', material: 'Copper C11000', densityKgM3: 8930, hasCost: true };
+    const a: RankableMaterial = {
+      id: 'a',
+      material: 'Mild Steel IS2062',
+      densityKgM3: 7850,
+      hasCost: true,
+    };
+    const b: RankableMaterial = {
+      id: 'b',
+      material: 'CRCA Steel',
+      densityKgM3: 7850,
+      hasCost: true,
+    };
+    const c: RankableMaterial = {
+      id: 'c',
+      material: 'Copper C11000',
+      densityKgM3: 8930,
+      hasCost: true,
+    };
     const ranked = rankMaterialMatches('IS2062 E250 CRCA', [c, b, a]);
     expect(ids(ranked)).not.toContain('c');
     expect(ids(ranked).sort()).toEqual(['a', 'b']);
@@ -144,35 +198,101 @@ describe('rankMaterialMatches — tiers and specificity', () => {
 
 describe('rankMaterialMatches — tie-breaks', () => {
   it('prefers the stock form suited to the part family when designation ties', () => {
-    const sheet: RankableMaterial = { id: 's', material: 'Aluminum 6061 Sheet', shape: 'sheets', densityKgM3: 2700, hasCost: true };
-    const bar: RankableMaterial = { id: 'b', material: 'Aluminum 6061 Bar', shape: 'bars', densityKgM3: 2700, hasCost: true };
-    expect(rankMaterialMatches('6061', [sheet, bar], { family: 'milled' })[0].row.id).toBe('b');
-    expect(rankMaterialMatches('6061', [sheet, bar], { family: 'sheet_metal' })[0].row.id).toBe('s');
+    const sheet: RankableMaterial = {
+      id: 's',
+      material: 'Aluminum 6061 Sheet',
+      shape: 'sheets',
+      densityKgM3: 2700,
+      hasCost: true,
+    };
+    const bar: RankableMaterial = {
+      id: 'b',
+      material: 'Aluminum 6061 Bar',
+      shape: 'bars',
+      densityKgM3: 2700,
+      hasCost: true,
+    };
+    expect(
+      rankMaterialMatches('6061', [sheet, bar], { family: 'milled' })[0].row.id,
+    ).toBe('b');
+    expect(
+      rankMaterialMatches('6061', [sheet, bar], { family: 'sheet_metal' })[0].row.id,
+    ).toBe('s');
   });
 
   it('prefers a row with real cost over an otherwise identical row without', () => {
-    const noCost: RankableMaterial = { id: 'n', material: 'Aluminum 6061 A', densityKgM3: 2700, hasCost: false };
-    const withCost: RankableMaterial = { id: 'w', material: 'Aluminum 6061 B', densityKgM3: 2700, hasCost: true };
+    const noCost: RankableMaterial = {
+      id: 'n',
+      material: 'Aluminum 6061 A',
+      densityKgM3: 2700,
+      hasCost: false,
+    };
+    const withCost: RankableMaterial = {
+      id: 'w',
+      material: 'Aluminum 6061 B',
+      densityKgM3: 2700,
+      hasCost: true,
+    };
     expect(rankMaterialMatches('6061', [noCost, withCost])[0].row.id).toBe('w');
   });
 
   it('two equally specific grades with different densities are ambiguous', () => {
-    const ansi: RankableMaterial = { id: 'ansi', material: 'Aluminum, ANSI 6061', densityKgM3: 2700, hasCost: true };
-    const aa: RankableMaterial = { id: 'aa', material: 'Aluminum, AA 6061', densityKgM3: 2770, hasCost: true };
+    const ansi: RankableMaterial = {
+      id: 'ansi',
+      material: 'Aluminum, ANSI 6061',
+      densityKgM3: 2700,
+      hasCost: true,
+    };
+    const aa: RankableMaterial = {
+      id: 'aa',
+      material: 'Aluminum, AA 6061',
+      densityKgM3: 2770,
+      hasCost: true,
+    };
     const pick = pickUnambiguousBest(rankMaterialMatches('6061', [ansi, aa]));
     expect(pick.best).toBeNull();
     expect(ids(pick.ambiguous).sort()).toEqual(['aa', 'ansi']);
   });
 });
 
-// Rows of the local reference data that name plastics in words; drawings name them by their ISO 1043-1 symbol.
 describe('rankMaterialMatches — a plastic named by its ISO 1043-1 symbol', () => {
-  const nylon66: RankableMaterial = { id: 'pa66', material: 'Generic Nylon, Type 66', materialGrade: 'Generic Nylon, Type 66', densityKgM3: 1346, hasCost: true };
-  const nylon66Glass: RankableMaterial = { id: 'pa66-gf', material: 'Generic Nylon, Type 66 30% Glass', densityKgM3: 1400, hasCost: true };
-  const nylon6: RankableMaterial = { id: 'pa6', material: 'Generic Nylon, Type 6', densityKgM3: 1130, hasCost: true };
-  const acetal: RankableMaterial = { id: 'pom', material: 'Generic Acetal, Copolymer', densityKgM3: 1410, hasCost: true };
-  const pc: RankableMaterial = { id: 'pc', material: 'Generic Polycarbonate', densityKgM3: 1200, hasCost: true };
-  const pcAbs: RankableMaterial = { id: 'pc-abs', material: 'Generic ABS, PC-ABS', densityKgM3: 1070, hasCost: true };
+  const nylon66: RankableMaterial = {
+    id: 'pa66',
+    material: 'Generic Nylon, Type 66',
+    materialGrade: 'Generic Nylon, Type 66',
+    densityKgM3: 1346,
+    hasCost: true,
+  };
+  const nylon66Glass: RankableMaterial = {
+    id: 'pa66-gf',
+    material: 'Generic Nylon, Type 66 30% Glass',
+    densityKgM3: 1400,
+    hasCost: true,
+  };
+  const nylon6: RankableMaterial = {
+    id: 'pa6',
+    material: 'Generic Nylon, Type 6',
+    densityKgM3: 1130,
+    hasCost: true,
+  };
+  const acetal: RankableMaterial = {
+    id: 'pom',
+    material: 'Generic Acetal, Copolymer',
+    densityKgM3: 1410,
+    hasCost: true,
+  };
+  const pc: RankableMaterial = {
+    id: 'pc',
+    material: 'Generic Polycarbonate',
+    densityKgM3: 1200,
+    hasCost: true,
+  };
+  const pcAbs: RankableMaterial = {
+    id: 'pc-abs',
+    material: 'Generic ABS, PC-ABS',
+    densityKgM3: 1070,
+    hasCost: true,
+  };
   const plastics = [nylon66, nylon66Glass, nylon6, acetal, pc, pcAbs];
 
   it('PA66 is nylon 66 by its exact name, before its glass-filled grade; nylon 6 only after both, on two of three words', () => {
@@ -204,10 +324,11 @@ describe('orderByRelevance — reorders, never drops', () => {
       AL_7003,
       AL_6061,
     ];
-    // "ium" is a raw substring of "Aluminum"/"Titanium" but no whole-word designation.
     const ordered = orderByRelevance('ium', rows, (r) => r);
     expect(ordered).toHaveLength(rows.length);
-    expect(new Set(ordered.map((o) => o.item.id))).toEqual(new Set(rows.map((r) => r.id)));
+    expect(new Set(ordered.map((o) => o.item.id))).toEqual(
+      new Set(rows.map((r) => r.id)),
+    );
   });
 
   it('puts the best grade first and explains why', () => {
@@ -234,9 +355,15 @@ describe('orderByRelevance — isBest flags one unambiguous pick', () => {
 describe('rankableFromDbRow', () => {
   it('maps a snake_case raw_materials row, deriving density and cost presence', () => {
     const r = rankableFromDbRow({
-      id: 'x', material: 'Generic Aluminum, ANSI 6061', material_grade: 'Aluminum, ANSI 6061',
-      material_group: 'Ferrous & Non-Ferrous', density_kg_m3: '2700.00', cost: null, cost_india: '250.5',
-      en_standard: 'EN AW-6061', shape: 'plates',
+      id: 'x',
+      material: 'Generic Aluminum, ANSI 6061',
+      material_grade: 'Aluminum, ANSI 6061',
+      material_group: 'Ferrous & Non-Ferrous',
+      density_kg_m3: '2700.00',
+      cost: null,
+      cost_india: '250.5',
+      en_standard: 'EN AW-6061',
+      shape: 'plates',
     });
     expect(r.densityKgM3).toBe(2700);
     expect(r.hasCost).toBe(true);
@@ -244,7 +371,14 @@ describe('rankableFromDbRow', () => {
   });
 
   it('falls back to g/cm3 density and reports no cost when none is on file', () => {
-    const r = rankableFromDbRow({ id: 'y', material: 'M', density: 2.7, cost: 0, cost_india: null, cost_usa: null });
+    const r = rankableFromDbRow({
+      id: 'y',
+      material: 'M',
+      density: 2.7,
+      cost: 0,
+      cost_india: null,
+      cost_usa: null,
+    });
     expect(r.densityKgM3).toBeCloseTo(2700, 6);
     expect(r.hasCost).toBe(false);
   });

@@ -14,10 +14,6 @@ import {
 import { Type } from 'class-transformer';
 import { IsOptionalBoolean } from '../../../common/decorators/validation.decorators';
 
-// ============================================================================
-// ENUMS
-// ============================================================================
-
 enum CalculatorType {
   SINGLE = 'single',
   MULTI_STEP = 'multi_step',
@@ -51,7 +47,7 @@ enum DataSource {
   PROCESSES = 'processes',
   MANUAL = 'manual',
   SHEET_METAL_LOOKUP = 'sheet_metal_lookup',
-  ENGINEERING_BRIEF = 'engineering_brief', // part geometry: volume_mm3, length_mm, width_mm, height_mm, hole_count, surface_area_mm2
+  ENGINEERING_BRIEF = 'engineering_brief',
 }
 
 enum FormulaType {
@@ -65,10 +61,6 @@ enum DisplayFormat {
   CURRENCY = 'currency',
   PERCENTAGE = 'percentage',
 }
-
-// ============================================================================
-// NESTED DTOs (Fields and Formulas)
-// ============================================================================
 
 export class CreateFieldDto {
   @ApiProperty()
@@ -150,7 +142,7 @@ export class CreateFieldDto {
   fieldGroup?: string;
 }
 
-export class UpdateFieldDto extends CreateFieldDto { }
+export class UpdateFieldDto extends CreateFieldDto {}
 
 export class CreateFormulaDto {
   @ApiProperty()
@@ -229,14 +221,6 @@ export class CreateFormulaDto {
   resultGroup?: string;
 }
 
-// ============================================================================
-// MAIN CALCULATOR DTOS
-// ============================================================================
-
-/**
- * DTO for creating a calculator with all its fields and formulas atomically
- * This is the ONLY way to create a calculator - no partial saves allowed
- */
 export class CreateCalculatorDto {
   @ApiProperty()
   @IsString()
@@ -281,7 +265,6 @@ export class CreateCalculatorDto {
   @IsOptional()
   associatedProcessId?: string;
 
-  // ATOMIC: Fields are created WITH the calculator
   @ApiPropertyOptional({ type: [CreateFieldDto] })
   @IsArray()
   @ValidateNested({ each: true })
@@ -289,7 +272,6 @@ export class CreateCalculatorDto {
   @IsOptional()
   fields?: CreateFieldDto[];
 
-  // ATOMIC: Formulas are created WITH the calculator
   @ApiPropertyOptional({ type: [CreateFormulaDto] })
   @IsArray()
   @ValidateNested({ each: true })
@@ -298,11 +280,6 @@ export class CreateCalculatorDto {
   formulas?: CreateFormulaDto[];
 }
 
-/**
- * DTO for updating a calculator
- * ALL fields and formulas are replaced atomically (not merged)
- * This prevents partial update bugs
- */
 export class UpdateCalculatorDto {
   @ApiPropertyOptional()
   @IsString()
@@ -349,7 +326,6 @@ export class UpdateCalculatorDto {
   @IsOptional()
   associatedProcessId?: string;
 
-  // ATOMIC: If provided, ALL fields are replaced (not merged)
   @ApiPropertyOptional({ type: [CreateFieldDto] })
   @IsArray()
   @ValidateNested({ each: true })
@@ -357,7 +333,6 @@ export class UpdateCalculatorDto {
   @IsOptional()
   fields?: CreateFieldDto[];
 
-  // ATOMIC: If provided, ALL formulas are replaced (not merged)
   @ApiPropertyOptional({ type: [CreateFormulaDto] })
   @IsArray()
   @ValidateNested({ each: true })
@@ -366,9 +341,6 @@ export class UpdateCalculatorDto {
   formulas?: CreateFormulaDto[];
 }
 
-/**
- * DTO for querying calculators with filters
- */
 export class QueryCalculatorDto {
   @ApiPropertyOptional()
   @IsString()
@@ -408,27 +380,30 @@ export class QueryCalculatorDto {
   @Type(() => Number)
   limit?: number;
 
-  @ApiPropertyOptional({ description: 'Calculators only, without their fields and formulas (a list to pick from, a fraction of the size)' })
+  @ApiPropertyOptional({
+    description:
+      'Calculators only, without their fields and formulas (a list to pick from, a fraction of the size)',
+  })
   @IsOptionalBoolean()
   summary?: boolean;
 }
 
-/**
- * DTO for sheet metal parameterized lookup table queries
- */
 export class SheetMetalLookupDto {
-  @ApiProperty({ description: 'Table name: stroke_rate | handling_time | tool_setup | manual_stroke | laser_cut | waterjet_cut | sampling_plan' })
+  @ApiProperty({
+    description:
+      'Table name: stroke_rate | handling_time | tool_setup | manual_stroke | laser_cut | waterjet_cut | sampling_plan',
+  })
   @IsString()
   tableName: string;
 
-  @ApiProperty({ description: 'Key-value params used to match rows (e.g. { tonnage: 100, complexity: "simple" })' })
+  @ApiProperty({
+    description:
+      'Key-value params used to match rows (e.g. { tonnage: 100, complexity: "simple" })',
+  })
   @IsObject()
   params: Record<string, any>;
 }
 
-/**
- * DTO for executing calculator (running calculations)
- */
 export class ExecuteCalculatorDto {
   @ApiProperty()
   @IsObject()
@@ -439,13 +414,8 @@ export class ExecuteCalculatorDto {
   @IsOptional()
   databaseReferences?: Record<string, any>;
 
-  // Only consumed by the sheet-metal net/gross-usage physics_keys -- the
-  // BOM item this Calculate is bound to, needed for Gross Usage to read the
-  // item's stored CAD outline/cache (a polygon isn't a value a calculator
-  // form can hold as a scalar input). Every other calculator ignores it.
   @ApiPropertyOptional()
   @IsString()
   @IsOptional()
   itemId?: string;
 }
-

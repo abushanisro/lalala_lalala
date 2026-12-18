@@ -1,27 +1,3 @@
-"""Is a solid built from a drawing the same solid as the part's own CAD model?
-
-The benchmark's judge (drawing3d/bench.py): a model the pipeline calls `verified` must be the reference solid, or the
-benchmark fails. Both are CAD solids of one part, placed anywhere: the built one in the drawing's frame, the reference
-where its designer put it. So they are placed on each other first:
-
-  1. each is moved to its centroid and turned onto its principal axes of inertia;
-  2. the 24 turns that map those axes onto each other are tried (the principal axes are known only up to sign and, for
-     equal moments, order); when two moments are equal (a turned part) the turn about the third axis is searched
-     instead, with that axis kept or reversed;
-  3. the turn that puts the most points of each surface on the other is kept (points on both surfaces, matched to
-     their nearest: a search, not the verdict).
-
-Then three exact measures decide, none of them a Boolean (the kernel's Boolean common of two solids whose faces
-coincide exactly, the very case of two equal solids, can come back nearly empty):
-
-  volume        equal within MEASURE_SHARE (the kernel's adaptive integration)
-  area          equal within MEASURE_SHARE
-  max_distance  the farthest any sampled point of either surface is from the other solid's true surface, both ways;
-                points are each face's mesh nodes, so every corner, edge and small feature has points on it
-
-Same when the volume and area are equal and the farthest point is within `tolerance_mm`: two closed surfaces that lie
-on each other bound the same solid. Nothing here knows how either solid was made.
-"""
 from __future__ import annotations
 
 import itertools
@@ -31,13 +7,9 @@ from typing import Any, Optional
 
 import numpy as np
 
-# Two moments of inertia closer than MOMENT_EQUAL (relative) are equal: the part turns freely about the third axis.
 MOMENT_EQUAL = 1.0e-4
-# Volume and area are equal when they differ by at most this share (the integration's own precision is 1e-7).
 MEASURE_SHARE = 1.0e-6
-# The surface samples' mesh: fine enough that a 0.5 mm hole or step has nodes on it.
 SAMPLE_DEFLECTION_MM = 0.05
-# Points checked exactly, each way, and points used to find the placement.
 SAMPLE_LIMIT = 3000
 SEARCH_POINTS = 1500
 DEFAULT_TOLERANCE_MM = 1.0e-3
@@ -88,7 +60,6 @@ def _extents(shape: Any) -> list[float]:
 
 
 def _frame(props: Any) -> tuple[Any, list[Any], list[float]]:
-    """Centroid, principal axes (gp_Dir, right-handed) and their moments, smallest moment first."""
     from OCC.Core.gp import gp_Dir  # type: ignore
 
     principal = props.PrincipalProperties()
@@ -110,11 +81,10 @@ def _moved(shape: Any, trsf: Any) -> Any:
 
 
 def _to_frame(shape: Any, centre: Any, axes: list[Any]) -> Any:
-    """The shape moved so its centroid is the origin and its principal axes are x, y, z."""
     from OCC.Core.gp import gp_Ax3, gp_Trsf  # type: ignore
 
     trsf = gp_Trsf()
-    trsf.SetTransformation(gp_Ax3(centre, axes[2], axes[0]))  # z = third axis, x = first
+    trsf.SetTransformation(gp_Ax3(centre, axes[2], axes[0]))
     return _moved(shape, trsf)
 
 
@@ -127,7 +97,6 @@ def _rotation_trsf(r: np.ndarray) -> Any:
 
 
 def _axis_turns() -> list[np.ndarray]:
-    """The 24 proper turns that map the x, y, z axes onto themselves (signs and order)."""
     out = []
     for perm in itertools.permutations(range(3)):
         for signs in itertools.product((1.0, -1.0), repeat=3):
@@ -149,7 +118,6 @@ def _spin(axis_index: int, degrees: float) -> np.ndarray:
 
 
 def _samples(shape: Any) -> np.ndarray:
-    """Points on the shape's own surfaces: every face's mesh nodes, mapped through the face's placement."""
     from OCC.Core.BRep import BRep_Tool  # type: ignore
     from OCC.Core.BRepMesh import BRepMesh_IncrementalMesh  # type: ignore
     from OCC.Core.TopAbs import TopAbs_FACE  # type: ignore
@@ -180,7 +148,6 @@ def _thin(points: np.ndarray, limit: int) -> np.ndarray:
 
 
 def _nearest(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """For each point of a, the distance to the nearest point of b."""
     out = np.empty(len(a))
     for start in range(0, len(a), 256):
         chunk = a[start:start + 256]
@@ -190,7 +157,6 @@ def _nearest(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 
 def _farthest(points: np.ndarray, shape: Any) -> float:
-    """The farthest of the points from the shape's true surface (the kernel's exact distance, point by point)."""
     from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeVertex  # type: ignore
     from OCC.Core.BRepExtrema import BRepExtrema_DistShapeShape  # type: ignore
     from OCC.Core.gp import gp_Pnt  # type: ignore
@@ -205,7 +171,6 @@ def _farthest(points: np.ndarray, shape: Any) -> float:
 
 
 def _best_turn(pa: np.ndarray, pb: np.ndarray, free_axis: Optional[int]) -> np.ndarray:
-    """The turn of a's points that lays them best on b's (least mean distance, both ways)."""
     sa, sb = _thin(pa, SEARCH_POINTS), _thin(pb, SEARCH_POINTS)
 
     def score(r: np.ndarray) -> float:
@@ -235,7 +200,6 @@ def _best_turn(pa: np.ndarray, pb: np.ndarray, free_axis: Optional[int]) -> np.n
 
 
 def compare(built: Any, reference: Any, tolerance_mm: float = DEFAULT_TOLERANCE_MM) -> Comparison:
-    """Whether `built` is the solid `reference` is, wherever each is placed (see the module's text)."""
     pb, pr = _props(built), _props(reference)
     vb, vr = pb.Mass(), pr.Mass()
     result = Comparison(False, "", vb, vr, _area(built), _area(reference))
@@ -247,7 +211,6 @@ def compare(built: Any, reference: Any, tolerance_mm: float = DEFAULT_TOLERANCE_
     cr, axes_r, moments = _frame(pr)
     a = _to_frame(built, cb, axes_b)
     b = _to_frame(reference, cr, axes_r)
-    # Sizes along the principal axes: the same solid has the same box there, wherever it was placed.
     result.extents_built, result.extents_reference = _extents(a), _extents(b)
     if any(abs(x - y) > 2 * tolerance_mm for x, y in zip(result.extents_built, result.extents_reference)):
         result.reason = "overall size differs"

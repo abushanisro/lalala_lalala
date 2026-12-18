@@ -1,4 +1,3 @@
-"""bar_tube: section, centreline, bends, holes, ends and end forms on OCC-built parts, against values worked out by hand."""
 import math
 
 import pytest
@@ -12,7 +11,7 @@ from bar_tube.section import classify_section  # noqa: E402
 import bar_tube_parts as P  # noqa: E402
 
 OD, WALL = 25.4, 1.5
-TUBE_AREA = math.pi / 4 * (OD ** 2 - (OD - 2 * WALL) ** 2)  # 112.626 mm2
+TUBE_AREA = math.pi / 4 * (OD ** 2 - (OD - 2 * WALL) ** 2)
 SQUARE = P.polygon_face([(-20, -20), (20, -20), (20, 20), (-20, 20)], holes=[[(-17, -17), (17, -17), (17, 17), (-17, 17)]])
 
 
@@ -37,24 +36,20 @@ def test_a_straight_round_tube():
 
 
 def test_a_tube_bent_twice_in_one_plane():
-    # 100 straight, 90 deg left on CLR 50, 80 straight, 45 deg right on CLR 50, 120 straight.
     out = extract(P.bent_tube(OD, WALL, [100, 80, 120], [(50, 90), (50, -45)]), [250, 250, OD])
     assert out["stock_form"] == "ROUND_TUBE" and out["axis_source"] == "bends"
-    assert out["developed_length_mm"] == pytest.approx(300 + 50 * math.pi / 2 + 50 * math.pi / 4, abs=0.05)  # 417.81
+    assert out["developed_length_mm"] == pytest.approx(300 + 50 * math.pi / 2 + 50 * math.pi / 4, abs=0.05)
     b = out["bends"]
     assert [x["clr_mm"] for x in b] == pytest.approx([50.0, 50.0])
     assert [x["angle_deg"] for x in b] == pytest.approx([90.0, 45.0], abs=0.01)
     assert [x["straight_before_mm"] for x in b] == pytest.approx([100.0, 80.0], abs=0.05)
-    # The second bend turns the other way in the same plane: the tube is turned half a revolution between them.
     assert b[1]["clock_angle_deg"] == pytest.approx(180.0, abs=0.1)
     assert out["unique_bend_count"] == 2 and out["unique_clr_count"] == 1
     assert out["section"]["area_mm2"] == pytest.approx(TUBE_AREA, rel=2e-3)
 
 
 def test_bends_out_of_plane_turn_the_tube_a_quarter():
-    # Two 90 deg bends of CLR 50: the first about +z, the second (after a 100 mm straight) about the x axis, at right angles to it.
     b1 = Bend(centre=(0.0, 50.0, 0.0), axis=(0.0, 0.0, 1.0), x=(0.0, -1.0, 0.0), radius=50.0, t0=0.0, t1=math.pi / 2, section_radius=12.7)
-    # b1 ends at (50, 50, 0) heading +y; 100 mm on to (50, 150, 0); b2 turns from +y toward +z about +x, centred at (50, 150, 50).
     b2 = Bend(centre=(50.0, 150.0, 50.0), axis=(1.0, 0.0, 0.0), x=(0.0, 0.0, -1.0), radius=50.0, t0=0.0, t1=math.pi / 2, section_radius=12.7)
     cl = chain_bends([b1, b2], [(-30.0, 0.0, 0.0), (50.0, 200.0, 130.0)], 0.05)
     assert cl is not None
@@ -75,7 +70,6 @@ def test_a_square_tube_and_a_slot_through_its_wall():
     assert out["stock_form"] == "SQUARE_TUBE"
     assert out["section"]["width_mm"] == pytest.approx(40.0) and out["section"]["wall_mm"] == pytest.approx(3.0)
     assert out["section"]["area_mm2"] == pytest.approx(40 ** 2 - 34 ** 2)
-    # The 40 x 16 slot is closed within the top wall: a complex hole, its outline 2 x (40 + 16).
     assert len(out["complex_holes"]) == 1 and out["cutouts"] == []
     assert out["complex_holes"][0]["perimeter_mm"] == pytest.approx(112.0, abs=0.01)
 
@@ -127,7 +121,6 @@ def test_end_cuts():
     e = ends(mitred)
     assert (e["start"]["variant"], e["end"]["variant"]) == ("square", "angled")
     assert e["end"]["cut_angle_deg"] == pytest.approx(30.0, abs=0.01)
-    # Cut to the tip of the mitre: 380 + the radius x tan 30.
     assert mitred["developed_length_mm"] == pytest.approx(380 + OD / 2 * math.tan(math.radians(30)), abs=0.05)
     notched = extract(P.cut_box(P.straight_tube(OD, WALL, 400), (390, -20, 5), (20, 40, 20)), [400, OD, OD])
     assert ends(notched)["end"]["variant"] == "notch" and notched["forms"] == []

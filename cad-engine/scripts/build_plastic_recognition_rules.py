@@ -1,10 +1,3 @@
-"""
-Generate the plastic recognition rules (the staged variables the side-action recognition reads) from the reference variables file.
-Source of truth: memory/Plastic Modeling/variables/digital_factory_variables.csv. The engine never hard-codes these values: it reads
-shared/plastic_recognition_rules.json, which this script writes (and a test compares to the source when the licensed data is present).
-
-Run from anywhere:  python cad-engine/scripts/build_plastic_recognition_rules.py
-"""
 from __future__ import annotations
 
 import csv
@@ -16,7 +9,6 @@ REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "memory" / "Plastic Modeling" / "variables" / "digital_factory_variables.csv"
 OUT = REPO / "cad-engine" / "shared" / "plastic_recognition_rules.json"
 
-# name -> why the engine needs it
 KEYS = {
     "drawDirectionOrthogonalEpsilon": "angular difference of setup axes of features sharing a bundle (deg)",
     "drawDirectionOrthogonalEpsilonForLifters": "how far from square to the pull an axis may be and still be served by a lifter (deg)",

@@ -1,51 +1,3 @@
-"""
-Toroidal faces (GeomAbs_Torus) of a machined part: what each one is, and the facts a costing needs to time it.
-
-A torus face is swept by a circle of the minor radius r (the cross-section) round a circle of the major radius R. On a
-B-Rep face, the parameter u runs along the major circle and v round the cross-section, so the face's UV bounds
-(BRepTools.UVBounds) say how much of each it covers:
-
-  sweep_deg    the u range: the arc of the major circle the face runs along (360 = all the way round).
-  profile_deg  the v range: how much of the cross-section circle the face is. A fillet that blends two faces square to
-               each other is a quarter of it (90); a half-round groove cut into the material is half of it (180).
-  path_length_mm
-               R x sweep (radians): the length of the major-circle arc. It is the path the centre of a ball of radius r
-               travels to cut the face, as the tube's centre circle is the major circle: the tool a concave fillet is
-               finished with (a ball-nose end mill of the fillet radius) follows it exactly. It is not the arc of the
-               face's own edges (R - r or R + r), which neither the tool nor the drawing's fillet length goes by.
-
-Concave or convex is read from the face itself: the material lies outside the tube (concave: an inside fillet, a groove)
-when the face's outward normal points towards the tube's centre circle, inside it (convex: a rounded edge) when it points
-away. On a torus placed on a right-handed axis the surface's own normal points away from the tube, so this agrees with
-the old read (a REVERSED face is concave); on a left-handed axis the surface's normal points into the tube, and the
-orientation alone would call every face the opposite of what it is.
-
-Patches of one torus: an exporter can split one fillet or groove into several faces (a full-turn groove into two
-halves, a fillet into the pieces either side of a hole that breaks into it). Faces on one torus surface -- the same
-centre, axis line, R and r, the same side of the tube and the same profile (v interval) -- are one feature when their
-sweeps add up to at most one turn: their sweeps and path lengths sum, their faces are the feature's faces. This is the
-rule the cylinder patches of one bore are merged by (_deduplicate_cylinders: arc patches whose sweeps sum to at most a
-turn). Faces on one torus with different profiles (a groove split along its cross-section) stay separate.
-
-Classification (classify_toroid):
-
-  groove   concave, and the profile is at least GROOVE_MIN_PROFILE_DEG (135): a round-bottomed recess cut into the
-           material. A fillet in a corner is at most a quarter turn of the cross-section for faces square to each
-           other, more only in an acute corner (a 45 degree corner gives 135); a half-round groove is 180. 135 is
-           midway between the quarter-round fillet and the half-round groove. Its depth is r(1 - cos(theta/2)) and
-           its width the chord 2r sin(theta/2) (theta, the profile, capped at a half turn for the width: past it
-           the groove is undercut and its mouth is narrower than the ball that cuts it).
-  fillet   concave with a smaller profile: an inside blend between two faces, emitted as the catalog's Edge:round (the
-           same feature a concave cylindrical arc already is) with concave=True. It is cut by a ball-nose end mill of
-           its radius along path_length_mm.
-  round    convex: a rounded edge, Edge:round with concave=False.
-
-On a turned or mill-turn part a concave torus on the turning line that goes all the way round (sweep at least
-FULL_TURN_MIN_SWEEP_DEG, 355: a split full turn sums to 360 less export noise) is cut on the lathe: a groove profile is
-the plunged Ring:groove; a fillet profile is the fillet at a shoulder that the finish-turning pass forms, Edge:round with
-turned_shoulder=True (the costing does not cut it a second time). Any other concave torus on a turned part is milled
-(Slot:groove or a concave Edge:round), as on a milled part.
-"""
 from __future__ import annotations
 
 import math
@@ -53,15 +5,10 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from shared.machining_geometry import COAXIAL_TOLERANCE_MM, PARALLEL_AXIS_TOLERANCE_DEG, point_to_axis_distance
 
-# A concave torus whose cross-section covers at least this much of its circle is a groove; less, a fillet (see the module doc).
 GROOVE_MIN_PROFILE_DEG = 135.0
-# A torus that sweeps at least this far round its axis goes all the way round (a full turn split into patches sums to 360 less export noise).
 FULL_TURN_MIN_SWEEP_DEG = 355.0
-# Two tori are one surface when their radii agree to this (mm) and their centres to COAXIAL_TOLERANCE_MM.
 _SAME_RADIUS_MM = 0.01
-# Two patches have one profile when their v intervals agree to this (degrees).
 _SAME_PROFILE_DEG = 0.5
-# Patches of one torus are one feature when their sweeps sum to at most a turn, plus this (degrees) for export noise.
 _ONE_TURN_SLACK_DEG = 1.0
 
 Vec = Tuple[float, float, float]
@@ -77,22 +24,18 @@ def _dot(a: Sequence[float], b: Sequence[float]) -> float:
 
 
 def _one_way(axis: Vec) -> Tuple[Vec, float]:
-    """The axis with one sign (its first component that is not zero is positive), and the sign it was multiplied by."""
     sign = next((1.0 if c > 0 else -1.0 for c in (round(c, 9) for c in axis) if c != 0.0), 1.0)
     return (axis[0] * sign + 0.0, axis[1] * sign + 0.0, axis[2] * sign + 0.0), sign
 
 
 def _profile_interval(v0: float, v1: float, sign: float) -> Tuple[float, float]:
-    """The face's v interval in degrees on the one-way axis, its start in [0, 360). Flipping a torus's axis turns v into -v."""
     a, b = (v0, v1) if sign > 0 else (-v1, -v0)
     a_deg = math.degrees(a)
-    # A start a hair below a turn (-0.0000001 degrees) is that turn, not the end of the one before.
     shift = math.floor((a_deg + _SAME_PROFILE_DEG) / 360.0) * 360.0
     return a_deg - shift, math.degrees(b) - shift
 
 
 def torus_face_facts(face, face_idx: int) -> Optional[Dict]:
-    """One toroidal face's geometry: radii, sweep, profile, axis, centre, side of the tube, centroid and area. None when it is not a torus."""
     from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
     from OCC.Core.BRepGProp import brepgprop  # type: ignore
     from OCC.Core.BRepTools import breptools  # type: ignore
@@ -114,7 +57,6 @@ def torus_face_facts(face, face_idx: int) -> Optional[Dict]:
     sweep = min(max(u1 - u0, 0.0), 2.0 * math.pi)
     profile = min(max(v1 - v0, 0.0), 2.0 * math.pi)
 
-    # Concave or convex, from the face's outward normal at its middle (see the module doc).
     p, du, dv = gp_Pnt(), gp_Vec(), gp_Vec()
     surf.D1((u0 + u1) / 2.0, (v0 + v1) / 2.0, p, du, dv)
     n = du.Crossed(dv)
@@ -126,7 +68,7 @@ def torus_face_facts(face, face_idx: int) -> Optional[Dict]:
     away = (p.X() - tube_centre[0], p.Y() - tube_centre[1], p.Z() - tube_centre[2])
     if n.Magnitude() > 1e-9 and math.sqrt(_dot(radial, radial)) > 1e-9:
         is_concave = _dot((n.X(), n.Y(), n.Z()), away) < 0.0
-    else:  # a degenerate point (the pole of a spindle torus): the orientation of a right-handed torus is the read
+    else:
         is_concave = face.Orientation() == TopAbs_REVERSED
 
     props = GProp_GProps()
@@ -162,7 +104,6 @@ def _same_torus(a: Dict, b: Dict) -> bool:
 
 
 def merge_torus_patches(patches: List[Dict]) -> List[Dict]:
-    """Faces of one torus surface with one profile, whose sweeps sum to at most a turn, as one toroid (see the module doc)."""
     parent = list(range(len(patches)))
 
     def find(i: int) -> int:
@@ -206,7 +147,6 @@ def _combined(group: List[Dict]) -> Dict:
 
 
 def toroid_params(tor: Dict) -> Dict:
-    """The measured facts every toroid feature carries: the existing fields plus its sweep, profile, path and axis."""
     sweep_deg = math.degrees(tor["sweep_rad"])
     return {
         "major_diameter_mm": round(tor["major_radius"] * 2.0, 3),
@@ -225,14 +165,12 @@ def is_groove_profile(tor: Dict) -> bool:
 
 
 def groove_section(minor_radius: float, profile_rad: float) -> Tuple[float, float]:
-    """(depth, width) of a round-bottomed groove of radius r whose cross-section covers theta of its circle (see the module doc)."""
     depth = minor_radius * (1.0 - math.cos(profile_rad / 2.0))
     width = 2.0 * minor_radius * math.sin(min(profile_rad, math.pi) / 2.0)
     return depth, width
 
 
 def on_turning_line(tor: Dict, turning_axis: Optional[Sequence[float]], on_axis: Optional[Sequence[float]]) -> bool:
-    """The torus's axis is the turning line: parallel to the turning direction and its centre on the line through on_axis."""
     if turning_axis is None or on_axis is None:
         return False
     direction = _unit(turning_axis)
@@ -249,7 +187,6 @@ def classify_toroid(
     turning_axis: Optional[Sequence[float]] = None,
     on_axis: Optional[Sequence[float]] = None,
 ) -> Tuple[str, str, Dict]:
-    """(feature type, variant, params) for one toroid (see the module doc for the rules)."""
     params = toroid_params(tor)
     if not tor["is_concave"]:
         return "Edge", "round", params

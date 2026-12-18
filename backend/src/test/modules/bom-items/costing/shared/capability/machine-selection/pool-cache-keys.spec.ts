@@ -1,4 +1,8 @@
-import { getCachedMachinePool, invalidateMachinePools, setCachedMachinePool } from '../../../../../../../modules/bom-items/costing/shared/capability/machine-selection/pool-cache';
+import {
+  getCachedMachinePool,
+  invalidateMachinePools,
+  setCachedMachinePool,
+} from '../../../../../../../modules/bom-items/costing/shared/capability/machine-selection/pool-cache';
 
 const machine = (id: string) => ({ machineId: id }) as never;
 
@@ -18,7 +22,9 @@ describe('machine pool cache keys', () => {
 
   it('holds at most 32 pools', () => {
     for (let i = 0; i < 100; i++) setCachedMachinePool(`loc-${i}`, [machine(String(i))]);
-    const kept = Array.from({ length: 100 }, (_, i) => getCachedMachinePool(`loc-${i}`)).filter(Boolean);
+    const kept = Array.from({ length: 100 }, (_, i) =>
+      getCachedMachinePool(`loc-${i}`),
+    ).filter(Boolean);
     expect(kept.length).toBeLessThanOrEqual(32);
     expect(getCachedMachinePool('loc-99')).not.toBeNull();
   });

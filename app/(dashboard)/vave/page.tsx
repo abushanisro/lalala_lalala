@@ -6,10 +6,29 @@ import { useState, useEffect } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Lightbulb, Plus, TrendingDown, Layers, Zap, ChevronRight } from '@/components/ui/icons';
+import {
+  Lightbulb,
+  Plus,
+  TrendingDown,
+  Layers,
+  Zap,
+  ChevronRight,
+} from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -52,7 +71,6 @@ export default function VavePage() {
   const { data: projects, isLoading } = useVaveProjects();
   const createProject = useCreateVaveProject();
 
-  // Auto-open VAVE project if projectId query param matches a known VAVE project
   useEffect(() => {
     const pid = searchParams?.get('projectId');
     if (pid && projects) {
@@ -93,14 +111,27 @@ export default function VavePage() {
       <VaveProjectDetail
         projectId={selectedProjectId}
         sourceProjectId={sourceProjectId}
-        onBack={() => { setStep('list'); setSelectedProjectId(null); }}
+        onBack={() => {
+          setStep('list');
+          setSelectedProjectId(null);
+        }}
       />
     );
   }
 
   const kpis = [
-    { label: 'Active Projects', icon: Layers, value: String(projectList.length), tone: '' },
-    { label: 'Total Savings Identified', icon: TrendingDown, value: formatUSD(totalSavings), tone: 'text-success' },
+    {
+      label: 'Active Projects',
+      icon: Layers,
+      value: String(projectList.length),
+      tone: '',
+    },
+    {
+      label: 'Total Savings Identified',
+      icon: TrendingDown,
+      value: formatUSD(totalSavings),
+      tone: 'text-success',
+    },
     { label: 'Total Ideas', icon: Zap, value: String(totalIdeas), tone: '' },
   ];
 
@@ -116,16 +147,21 @@ export default function VavePage() {
         </Button>
       </PageHeader>
 
-      {/* Stats */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         {kpis.map(({ label, icon: Icon, value, tone }) => (
           <Card key={label}>
             <CardContent className="flex items-center justify-between gap-3 p-4">
               <div className="min-w-0">
                 <p className="text-xs font-medium text-muted-foreground">{label}</p>
-                <p className={`mt-1 text-2xl font-semibold tabular-nums tracking-tight ${tone}`}>{value}</p>
+                <p
+                  className={`mt-1 text-2xl font-semibold tabular-nums tracking-tight ${tone}`}
+                >
+                  {value}
+                </p>
               </div>
-              <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${tone ? 'bg-success/10 text-success' : 'bg-primary/10 text-primary'}`}>
+              <div
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${tone ? 'bg-success/10 text-success' : 'bg-primary/10 text-primary'}`}
+              >
                 <Icon className="h-4 w-4" aria-hidden="true" />
               </div>
             </CardContent>
@@ -133,7 +169,6 @@ export default function VavePage() {
         ))}
       </div>
 
-      {/* Project cards */}
       {isLoading ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3].map((i) => (
@@ -161,14 +196,21 @@ export default function VavePage() {
             <Card
               key={project.id}
               className="group cursor-pointer transition-colors hover:border-primary/50"
-              onClick={() => { setSelectedProjectId(project.id); setStep('detail'); }}
+              onClick={() => {
+                setSelectedProjectId(project.id);
+                setStep('detail');
+              }}
             >
               <CardHeader className="pb-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <CardTitle className="truncate text-base group-hover:text-primary">{project.name}</CardTitle>
+                    <CardTitle className="truncate text-base group-hover:text-primary">
+                      {project.name}
+                    </CardTitle>
                     {project.productFamily && (
-                      <CardDescription className="mt-0.5">{project.productFamily}</CardDescription>
+                      <CardDescription className="mt-0.5">
+                        {project.productFamily}
+                      </CardDescription>
                     )}
                   </div>
                   <Badge
@@ -187,11 +229,15 @@ export default function VavePage() {
                 )}
                 <dl className="mb-3 grid grid-cols-3 divide-x rounded-md border bg-muted/30 text-center">
                   <div className="py-2">
-                    <dd className="text-lg font-semibold tabular-nums">{project.bomCount ?? 0}</dd>
+                    <dd className="text-lg font-semibold tabular-nums">
+                      {project.bomCount ?? 0}
+                    </dd>
                     <dt className="text-[11px] text-muted-foreground">Parts</dt>
                   </div>
                   <div className="py-2">
-                    <dd className="text-lg font-semibold tabular-nums">{project.ideaCount ?? 0}</dd>
+                    <dd className="text-lg font-semibold tabular-nums">
+                      {project.ideaCount ?? 0}
+                    </dd>
                     <dt className="text-[11px] text-muted-foreground">Ideas</dt>
                   </div>
                   <div className="py-2">
@@ -206,7 +252,11 @@ export default function VavePage() {
                     variant="outline"
                     size="sm"
                     className="h-8 gap-1 text-xs"
-                    onClick={(e) => { e.stopPropagation(); setSelectedProjectId(project.id); setStep('detail'); }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedProjectId(project.id);
+                      setStep('detail');
+                    }}
                   >
                     Open Project
                     <ChevronRight className="h-3.5 w-3.5" />
@@ -218,7 +268,6 @@ export default function VavePage() {
         </div>
       )}
 
-      {/* Create dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -232,7 +281,9 @@ export default function VavePage() {
                 placeholder="e.g. Motor Assembly VAVE 2026"
                 value={form.name}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                onKeyDown={(e) => { if (e.key === 'Enter') handleCreate(); }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleCreate();
+                }}
               />
             </div>
             <div className="space-y-1.5">
@@ -241,7 +292,9 @@ export default function VavePage() {
                 id="vave-family"
                 placeholder="e.g. Drive Systems"
                 value={form.productFamily}
-                onChange={(e) => setForm((f) => ({ ...f, productFamily: e.target.value }))}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, productFamily: e.target.value }))
+                }
               />
             </div>
             <div className="space-y-1.5">
@@ -256,7 +309,9 @@ export default function VavePage() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setCreateOpen(false)}>
+              Cancel
+            </Button>
             <Button onClick={handleCreate} disabled={!form.name.trim() || formLoading}>
               {formLoading ? 'Creating…' : 'Create Project'}
             </Button>

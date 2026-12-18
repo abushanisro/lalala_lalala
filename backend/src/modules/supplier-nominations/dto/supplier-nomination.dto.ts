@@ -1,11 +1,21 @@
-import { IsString, IsUUID, IsOptional, IsEnum, IsNumber, IsArray, ValidateNested, Min, Max } from 'class-validator';
+import {
+  IsString,
+  IsUUID,
+  IsOptional,
+  IsEnum,
+  IsNumber,
+  IsArray,
+  ValidateNested,
+  Min,
+  Max,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export enum NominationType {
   OEM = 'oem',
   MANUFACTURER = 'manufacturer',
-  HYBRID = 'hybrid'
+  HYBRID = 'hybrid',
 }
 
 export enum NominationStatus {
@@ -13,27 +23,27 @@ export enum NominationStatus {
   IN_PROGRESS = 'in_progress',
   COMPLETED = 'completed',
   APPROVED = 'approved',
-  REJECTED = 'rejected'
+  REJECTED = 'rejected',
 }
 
 export enum VendorType {
   OEM = 'oem',
   MANUFACTURER = 'manufacturer',
-  HYBRID = 'hybrid'
+  HYBRID = 'hybrid',
 }
 
 export enum Recommendation {
   APPROVED = 'approved',
   CONDITIONAL = 'conditional',
   REJECTED = 'rejected',
-  PENDING = 'pending'
+  PENDING = 'pending',
 }
 
 export enum RiskLevel {
   LOW = 'low',
   MEDIUM = 'medium',
   HIGH = 'high',
-  CRITICAL = 'critical'
+  CRITICAL = 'critical',
 }
 
 export class BomPartDto {
@@ -189,7 +199,6 @@ export class CreateEvaluationScoreDto {
   assessorNotes?: string;
 }
 
-// Response DTOs
 export class NominationCriteriaDto {
   @ApiProperty()
   id: string;

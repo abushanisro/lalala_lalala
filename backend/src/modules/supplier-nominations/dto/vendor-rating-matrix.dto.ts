@@ -1,32 +1,42 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsUUID, IsString, IsNumber, IsOptional, IsArray, ValidateNested, Min, Max, IsInt } from 'class-validator';
+import {
+  IsUUID,
+  IsString,
+  IsNumber,
+  IsOptional,
+  IsArray,
+  ValidateNested,
+  Min,
+  Max,
+  IsInt,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class VendorRatingMatrixDto {
   @ApiProperty({
     description: 'Unique identifier for the rating record',
-    example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479'
+    example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479',
   })
   @IsUUID()
   id: string;
 
   @ApiProperty({
     description: 'Supplier nomination evaluation ID',
-    example: 'e47ac10b-58cc-4372-a567-0e02b2c3d479'
+    example: 'e47ac10b-58cc-4372-a567-0e02b2c3d479',
   })
   @IsUUID()
   nomination_evaluation_id: string;
 
   @ApiProperty({
     description: 'Vendor ID',
-    example: 'd47ac10b-58cc-4372-a567-0e02b2c3d479'
+    example: 'd47ac10b-58cc-4372-a567-0e02b2c3d479',
   })
   @IsUUID()
   vendor_id: string;
 
   @ApiProperty({
     description: 'Serial number for display order',
-    example: 1
+    example: 1,
   })
   @IsInt()
   @Min(1)
@@ -34,21 +44,21 @@ export class VendorRatingMatrixDto {
 
   @ApiProperty({
     description: 'Rating category',
-    example: 'Quality'
+    example: 'Quality',
   })
   @IsString()
   category: string;
 
   @ApiProperty({
     description: 'Assessment aspects description',
-    example: 'Manufacturing Capability'
+    example: 'Manufacturing Capability',
   })
   @IsString()
   assessment_aspects: string;
 
   @ApiProperty({
     description: 'Section wise capability percentage (0-100)',
-    example: 75.38
+    example: 75.38,
   })
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
@@ -57,7 +67,7 @@ export class VendorRatingMatrixDto {
 
   @ApiProperty({
     description: 'Risk mitigation percentage (0-100)',
-    example: 68.00
+    example: 68.0,
   })
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
@@ -66,7 +76,7 @@ export class VendorRatingMatrixDto {
 
   @ApiProperty({
     description: 'Number of minor non-conformities',
-    example: 2
+    example: 2,
   })
   @IsInt()
   @Min(0)
@@ -74,7 +84,7 @@ export class VendorRatingMatrixDto {
 
   @ApiProperty({
     description: 'Number of major non-conformities',
-    example: 0
+    example: 0,
   })
   @IsInt()
   @Min(0)
@@ -82,20 +92,20 @@ export class VendorRatingMatrixDto {
 
   @ApiProperty({
     description: 'Sort order for display',
-    example: 1
+    example: 1,
   })
   @IsInt()
   sort_order: number;
 
   @ApiProperty({
     description: 'Creation timestamp',
-    example: '2024-01-01T00:00:00.000Z'
+    example: '2024-01-01T00:00:00.000Z',
   })
   created_at: string;
 
   @ApiProperty({
     description: 'Last update timestamp',
-    example: '2024-01-01T00:00:00.000Z'
+    example: '2024-01-01T00:00:00.000Z',
   })
   updated_at: string;
 }
@@ -104,7 +114,7 @@ export class UpdateVendorRatingDto {
   @ApiProperty({
     description: 'Assessment aspects description',
     example: 'Manufacturing Capability',
-    required: false
+    required: false,
   })
   @IsOptional()
   @IsString()
@@ -113,7 +123,7 @@ export class UpdateVendorRatingDto {
   @ApiProperty({
     description: 'Section wise capability percentage',
     example: 75.38,
-    required: false
+    required: false,
   })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -123,8 +133,8 @@ export class UpdateVendorRatingDto {
 
   @ApiProperty({
     description: 'Risk mitigation percentage',
-    example: 68.00,
-    required: false
+    example: 68.0,
+    required: false,
   })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -135,7 +145,7 @@ export class UpdateVendorRatingDto {
   @ApiProperty({
     description: 'Minor non-conformities count',
     example: 2,
-    required: false
+    required: false,
   })
   @IsOptional()
   @IsInt()
@@ -145,7 +155,7 @@ export class UpdateVendorRatingDto {
   @ApiProperty({
     description: 'Major non-conformities count',
     example: 0,
-    required: false
+    required: false,
   })
   @IsOptional()
   @IsInt()
@@ -156,7 +166,7 @@ export class UpdateVendorRatingDto {
 export class BatchVendorRatingUpdateItemDto {
   @ApiProperty({
     description: 'Rating ID to update',
-    example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479'
+    example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479',
   })
   @IsUUID()
   id: string;
@@ -164,7 +174,7 @@ export class BatchVendorRatingUpdateItemDto {
   @ApiProperty({
     description: 'Assessment aspects description',
     example: 'Manufacturing Capability',
-    required: false
+    required: false,
   })
   @IsOptional()
   @IsString()
@@ -173,7 +183,7 @@ export class BatchVendorRatingUpdateItemDto {
   @ApiProperty({
     description: 'Section wise capability percentage',
     example: 75.38,
-    required: false
+    required: false,
   })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -183,8 +193,8 @@ export class BatchVendorRatingUpdateItemDto {
 
   @ApiProperty({
     description: 'Risk mitigation percentage',
-    example: 68.00,
-    required: false
+    example: 68.0,
+    required: false,
   })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -195,7 +205,7 @@ export class BatchVendorRatingUpdateItemDto {
   @ApiProperty({
     description: 'Minor non-conformities count',
     example: 2,
-    required: false
+    required: false,
   })
   @IsOptional()
   @IsInt()
@@ -205,7 +215,7 @@ export class BatchVendorRatingUpdateItemDto {
   @ApiProperty({
     description: 'Major non-conformities count',
     example: 0,
-    required: false
+    required: false,
   })
   @IsOptional()
   @IsInt()
@@ -216,7 +226,7 @@ export class BatchVendorRatingUpdateItemDto {
 export class BatchVendorRatingUpdateDto {
   @ApiProperty({
     description: 'Array of rating updates',
-    type: [BatchVendorRatingUpdateItemDto]
+    type: [BatchVendorRatingUpdateItemDto],
   })
   @IsArray()
   @ValidateNested({ each: true })
@@ -227,35 +237,35 @@ export class BatchVendorRatingUpdateDto {
 export class VendorRatingOverallScoresDto {
   @ApiProperty({
     description: 'Average section wise capability percentage',
-    example: 68.7
+    example: 68.7,
   })
   @IsNumber()
   sectionWiseCapability: number;
 
   @ApiProperty({
     description: 'Average risk mitigation percentage',
-    example: 65.5
+    example: 65.5,
   })
   @IsNumber()
   riskMitigation: number;
 
   @ApiProperty({
     description: 'Total minor non-conformities',
-    example: 95
+    example: 95,
   })
   @IsInt()
   totalMinorNC: number;
 
   @ApiProperty({
     description: 'Total major non-conformities',
-    example: 10
+    example: 10,
   })
   @IsInt()
   totalMajorNC: number;
 
   @ApiProperty({
     description: 'Total number of records',
-    example: 13
+    example: 13,
   })
   @IsInt()
   totalRecords: number;

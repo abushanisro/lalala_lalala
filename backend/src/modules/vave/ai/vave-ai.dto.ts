@@ -1,7 +1,14 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsNumber, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsNumber,
+  IsOptional,
+  IsString,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator';
 
-/** At most this many BOM items go into one benchmark VAVE analysis. */
 export const MAX_VAVE_ANALYSIS_ITEMS = 50;
 const TEXT = 200;
 
@@ -26,10 +33,6 @@ export class VaveMakeVsBuyDto {
   @IsOptional() @IsNumber() buy?: number;
 }
 
-/**
- * Structured metrics of one benchmark BOM. Unknown fields are stripped by the global ValidationPipe (whitelist), every string is
- * bounded, and the server builds the prompt from what is left: the endpoint is not a general-purpose proxy to the model.
- */
 export class VaveBomAnalysisDto {
   @IsOptional() @IsString() @MaxLength(TEXT) bomName?: string;
   @IsOptional() @IsNumber() totalParts?: number;

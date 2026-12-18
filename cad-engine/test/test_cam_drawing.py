@@ -1,14 +1,3 @@
-"""
-NC programs planned from a part's 2D drawing alone (cam/drawing_cam.py): the sizes and features a drawing gives, no solid.
-
-What must hold:
-  - the same reader and motion model read every program completely and time it;
-  - on a made-up part that also has a 3D model (the block and the shaft of test_cam_generate / test_cam_turning), the time from the
-    drawing comes close to the time from the model: the same planner, cutting data and cutters cut the same material;
-  - every feature is cut: holes drilled (and tapped, reamed) from their face, pockets, slots and steps milled to their depth;
-  - the programs carry no model frame and say they are an estimate from the drawing; positions are said to be assumed;
-  - a request that does not describe a part is refused, saying why.
-"""
 from __future__ import annotations
 
 import math
@@ -28,7 +17,6 @@ MILL = MachineLimits(rapid_mm_min=30000, max_feed_mm_min=10000, accel_mm_s2=2000
 LATHE = MachineLimits(rapid_mm_min=20000, max_feed_mm_min=10000, accel_mm_s2=2000, jerk_mm_s3=None, junction_deviation_mm=0.01,
                       tool_change_s=1.5, block_rate_per_s=None)
 
-# test_cam_generate's block, as its drawing gives it.
 BLOCK = {"kind": "block", "length_mm": 100, "width_mm": 80, "height_mm": 30}
 BLOCK_FEATURES = [
     {"kind": "pocket", "face": "top", "length_mm": 40, "width_mm": 30, "depth_mm": 10, "corner_radius_mm": 0},
@@ -36,7 +24,6 @@ BLOCK_FEATURES = [
     {"kind": "hole", "face": "right", "diameter_mm": 6, "depth_mm": 15},
     {"kind": "pocket", "face": "bottom", "length_mm": 20, "width_mm": 20, "depth_mm": 5, "corner_radius_mm": 0},
 ]
-# test_cam_turning's shaft: D40 x 30 with a D12 bore 25 deep from its end, D25 x 40, D30 x 20.
 SHAFT = {"kind": "turned", "segments": [{"diameter_mm": 40, "length_mm": 30}, {"diameter_mm": 25, "length_mm": 40},
                                         {"diameter_mm": 30, "length_mm": 20}], "bore_diameter_mm": 12, "bore_depth_mm": 25}
 
@@ -73,7 +60,6 @@ def test_no_model_frame_and_said_to_be_an_estimate(block):
 
 
 def test_close_to_the_time_from_the_model():
-    """The block of test_cam_generate: its time from the drawing within 20% of its time from the model."""
     pytest.importorskip("OCC.Core.BRepPrimAPI")
     from test_cam_generate import _block  # noqa: E402
     from cam.generate import generate
@@ -102,14 +88,13 @@ def test_threads_are_tapped_and_fits_reamed():
         {"kind": "hole", "face": "front", "diameter_mm": 8, "depth_mm": None, "count": 2, "ream": True},
     ], "steel", 8000)
     labels = [o["label"].split(" - ")[0] for r in _times(out, MILL, "mill") for o in r["operations"]]
-    assert "DRILL D8.5" in labels and "TAP M10x1.5" in labels           # the tap drill, then the tap
-    assert "DRILL D7.7" in labels and "REAM D8" in labels               # drilled undersize, then reamed
+    assert "DRILL D8.5" in labels and "TAP M10x1.5" in labels
+    assert "DRILL D7.7" in labels and "REAM D8" in labels
     assert out["holes"]["tapped"] == 3 and out["holes"]["drilled"] == 5
     assert any("G84" in p["gcode"] for p in out["programs"]) and any("G85" in p["gcode"] for p in out["programs"])
 
 
 def test_a_taller_part_and_more_features_take_longer():
-    """(A deeper pocket alone need not: like the model's plan, roughing goes in steps of up to 25 mm with each floor a level.)"""
     base = sum(r["total_s"] for r in _times(generate_from_drawing(BLOCK, BLOCK_FEATURES, "steel", 8000), MILL, "mill"))
     taller = dict(BLOCK, height_mm=60)
     more = BLOCK_FEATURES + [{"kind": "slot", "face": "top", "length_mm": 50, "width_mm": 10, "depth_mm": 6},
@@ -120,10 +105,6 @@ def test_a_taller_part_and_more_features_take_longer():
 
 
 def test_a_round_pocket_and_a_slot_are_cut():
-    """
-    A bore is a pocket whose corner radius is half its diameter, and a slot's ends are rounded to half its width: each is cut, its whole
-    volume taken out, and the part takes longer for it. (cam-draw-1 laid both out as nothing: a chamber's main bore was not machined.)
-    """
     plain = generate_from_drawing(BLOCK, [], "aluminium", 12000, 10000)
     bore = {"kind": "pocket", "face": "top", "length_mm": 50, "width_mm": 50, "depth_mm": 20, "corner_radius_mm": 25}
     slot = {"kind": "slot", "face": "front", "length_mm": 40, "width_mm": 12, "depth_mm": 8}
@@ -150,10 +131,6 @@ def test_features_that_do_not_fit_are_said():
 
 
 def test_a_pocket_drawn_many_times_is_one_plan_copied_to_each_place():
-    """
-    A pattern: the pocket is planned once and each op is copied to every place, nearest first, all copies before the next tool. What is
-    removed is the count times one pocket, and the time is close to the count times one pocket's milling (the moves between copies aside).
-    """
     one = {"kind": "pocket", "face": "top", "length_mm": 20, "width_mm": 15, "depth_mm": 6, "corner_radius_mm": 3}
     plain = generate_from_drawing(BLOCK, [], "aluminium", 12000, 10000)
     single = generate_from_drawing(BLOCK, [one], "aluminium", 12000, 10000)
@@ -163,7 +140,6 @@ def test_a_pocket_drawn_many_times_is_one_plan_copied_to_each_place():
     top = _times(six, MILL, "mill")[0]
     assert any("PATTERN x6" in o["label"] for o in top["operations"])
     assert any("pattern" in a for a in six["assumptions"])
-    # Each copy adds the same cutting (the tools are changed once for all of them): the time grows by one step a copy.
     time = lambda out: sum(r["total_s"] for r in _times(out, MILL, "mill"))  # noqa: E731
     t2, t4, t6 = (time(generate_from_drawing(BLOCK, [dict(one, count=k)], "aluminium", 12000, 10000)) for k in (2, 4, 6))
     assert t4 - t2 > 0
@@ -171,10 +147,6 @@ def test_a_pocket_drawn_many_times_is_one_plan_copied_to_each_place():
 
 
 def test_a_lattice_plate_plans_every_pocket():
-    """
-    A 1060 x 910 x 241 mm plate with a lattice of 285 pockets on its bottom (a customer's drawing listed 404 instances in all): the plan
-    was refused at 400 instances, and the face's rows held about 121 of the pockets, so the rest were laid over them and not counted.
-    """
     plate = {"kind": "block", "length_mm": 1060, "width_mm": 910, "height_mm": 241}
     lattice = {"kind": "pocket", "face": "bottom", "length_mm": 87.2, "width_mm": 75.5, "depth_mm": 25, "count": 285}
     holes = {"kind": "hole", "face": "top", "diameter_mm": 6.2, "depth_mm": 20, "count": 110}
@@ -212,7 +184,6 @@ def test_a_request_that_is_not_a_part_is_refused(form, features, message):
 
 
 class TestRoute:
-    """POST /cam/generate-from-drawing: the key, the body, programs out."""
 
     @pytest.fixture(scope="class")
     @classmethod
@@ -243,6 +214,14 @@ def test_a_drawings_programs_state_the_catalog_operation_of_every_operation_too(
     for p in block["programs"]:
         timed = nc_program_time(p["gcode"], MILL, "mill")["operations"]
         assert len(p["operations"]) == len(timed), (p["name"], len(p["operations"]), len(timed))
-    # A drawing has no model: its operations state no faces.
     assert all(o["faces"] == [] for o in stated)
 
+
+
+def test_a_fibre_composite_is_cut_with_its_own_cutting_data_not_as_steel():
+    composite = generate_from_drawing(BLOCK, BLOCK_FEATURES, "composite", 24000, 10000)
+    steel = generate_from_drawing(BLOCK, BLOCK_FEATURES, "steel", 24000, 10000)
+    assert not any("is not known" in w for w in composite.get("warnings", []))
+    own = sum(r["total_s"] for r in _times(composite, MILL, "mill"))
+    as_steel = sum(r["total_s"] for r in _times(steel, MILL, "mill"))
+    assert own > 0 and own != pytest.approx(as_steel, rel=1e-3)

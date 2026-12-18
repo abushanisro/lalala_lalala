@@ -1,23 +1,3 @@
-"""Stage 3c of the drawing-to-solid reconstruction: the features a turned part carries off its axis, built where the
-view along the axis draws them.
-
-In: the turned body (section_profile.py) and the view along the axis. That view draws every hole as a circle of its
-printed diameter and every square boss as a square of its printed size, so which places are taken is read from it.
-WHERE each place is comes from printed values, not from the drawing:
-
-  - a pitch: a dimension printed along one direction of the view (or of a detail of it) that every drawn place of the
-    feature is a whole number of from the part's centre, alone or with half of another printed dimension either side
-    (two rows dimensioned across a centre line);
-  - an arrowed dimension of the view from the centre, or between two places.
-
-A place none of them reaches is put where it is drawn and marked `fromScale`: the solid then stays at review. A printed
-count that differs from the number drawn is listed; the solid has what is drawn.
-
-A square boss is as high as the section shows it (the face it stands on and the level it reaches, section_profile's
-`levels`); drawn with a smaller square inside it of a printed size, it tapers to that size at its top.
-
-Pure geometry from the given data: no PDF is read and no AI is called here.
-"""
 from __future__ import annotations
 
 import math
@@ -29,27 +9,21 @@ from drawing3d.build import NotBuilt, _usable
 from drawing3d.section_profile import CENTRE_PT, SNAP_PT, Turned, tokens_of_view
 from drawing3d.solve import TIP_PT, Axis
 
-# A pitch must be this many times the reading tolerance: a smaller one would fit any drawing.
 PITCH_TOLERANCES = 8.0
-# A pattern is a pitch only when it repeats: this many different steps of it at least.
 PITCH_STEPS = 3
-# The share of a boss's drawn squares that must hold the smaller square for the boss to taper to it.
 TAPER_SHARE = 0.9
-# A square drawn this share off the printed side is still one of the feature's when the printed count has room for it:
-# a sheet drawn by hand at the screen has a few of a pattern's symbols copied at another size.
 LOOSE_SHARE = 0.15
 COUNT = re.compile(r"^\s*(\d+)\s*[-xX×]")
 
 
 @dataclass
 class _Group:
-    """One feature's drawn places, in sheet points from the part's centre (u right, v up)."""
     feature: dict[str, Any]
-    kind: str                              # "hole" or "boss"
-    size: float                            # the printed diameter, or the printed side of the square
+    kind: str
+    size: float
     token: str
     places: list[tuple[float, float]]
-    top: Optional[float] = None            # a boss that tapers: the printed side of its top
+    top: Optional[float] = None
     top_token: Optional[str] = None
     mm: list[tuple[float, float]] = field(default_factory=list)
 
@@ -69,7 +43,6 @@ def _printed_count(feature: dict[str, Any], tokens: dict[str, dict[str, Any]]) -
 
 def _holes(turned: Turned, sheet: dict[str, Any], interpretation: dict[str, Any], tokens: dict[str, dict[str, Any]],
            flags: list[str]) -> list[_Group]:
-    """The through holes off the axis: each drawn circle goes to the feature whose printed diameter is nearest its size."""
     mm = turned.plan["scale"]["mmPerPt"]
     cx, cy = turned.centre
     wanted = []
@@ -99,8 +72,6 @@ def _holes(turned: Turned, sheet: dict[str, Any], interpretation: dict[str, Any]
 
 
 def _squares(lines: list[dict[str, Any]], side_pt: float, within: float = SNAP_PT) -> list[tuple[float, float]]:
-    """The centres of the squares of one size (give or take `within`) drawn with their sides along the sheet (four
-    lines each)."""
     flat = sorted((l for l in lines if abs(l["y0"] - l["y1"]) <= 0.1 and abs(abs(l["x1"] - l["x0"]) - side_pt) <= within),
                   key=lambda l: l["y0"])
     upright: dict[int, list[tuple[float, float, float]]] = {}
@@ -118,7 +89,6 @@ def _squares(lines: list[dict[str, Any]], side_pt: float, within: float = SNAP_P
         for low in flat[i + 1:]:
             if low["y0"] - top["y0"] > side_pt + within:
                 break
-            # A square: as high as it is wide.
             if abs(low["y0"] - top["y0"] - (x1 - x0)) > SNAP_PT:
                 continue
             if abs(min(low["x0"], low["x1"]) - x0) > SNAP_PT or abs(max(low["x0"], low["x1"]) - x1) > SNAP_PT:
@@ -132,8 +102,6 @@ def _squares(lines: list[dict[str, Any]], side_pt: float, within: float = SNAP_P
 
 def _bosses(turned: Turned, sheet: dict[str, Any], interpretation: dict[str, Any], tokens: dict[str, dict[str, Any]],
             taken: set[int], flags: list[str]) -> list[_Group]:
-    """Square bosses: a feature off the axis one of whose printed sizes is the side of squares drawn in the view along
-    the axis."""
     mm = turned.plan["scale"]["mmPerPt"]
     cx, cy = turned.centre
     lines = [s for s in sheet["segments"] if s.get("view") == turned.plan["id"] and s["kind"] == "line"]
@@ -149,7 +117,6 @@ def _bosses(turned: Turned, sheet: dict[str, Any], interpretation: dict[str, Any
             squares = _squares(lines, t["value"] / mm)
             if len(squares) < 2:
                 continue
-            # Squares drawn at another size, while the printed count has more of them than are drawn at the printed one.
             printed = _printed_count(f, tokens)
             if printed is not None and len(squares) < printed:
                 loose = [c for c in _squares(lines, t["value"] / mm, max(SNAP_PT, LOOSE_SHARE * t["value"] / mm))
@@ -170,7 +137,6 @@ def _bosses(turned: Turned, sheet: dict[str, Any], interpretation: dict[str, Any
 
 
 def _pitch(axis: Axis, nodes: list[int], along: list[dict[str, Any]], mm: float) -> bool:
-    """One direction of a feature's places tied to a printed pitch from the centre. True when a pitch was found."""
     tol = SNAP_PT * mm
     drawn = {n: axis.lines[n] * mm for n in nodes}
     values: dict[float, str] = {}
@@ -209,8 +175,6 @@ def _pitch(axis: Axis, nodes: list[int], along: list[dict[str, Any]], mm: float)
 
 
 def add_patterns(turned: Turned, sheet: dict[str, Any], interpretation: dict[str, Any], tokens: dict[str, dict[str, Any]]) -> Any:
-    """The turned body with its off-axis holes cut and its square bosses standing on it. Adds to `turned.flags` and
-    `turned.coordinates`."""
     flags = turned.flags
     plan = turned.plan
     mm = plan["scale"]["mmPerPt"]
@@ -229,7 +193,6 @@ def add_patterns(turned: Turned, sheet: dict[str, Any], interpretation: dict[str
     u = Axis([p[0] for g in groups for p in g.places], mm, origin_pt=0.0)
     v = Axis([p[1] for g in groups for p in g.places], mm, origin_pt=0.0)
 
-    # Pitches: the dimensions printed along each direction in this view and in the details of it.
     details = {w.get("view") for w in interpretation.get("views", []) if w.get("role") == "detail"}
     views = [plan] + [w for w in sheet["views"] if w["id"] in details]
     named = {t["id"] for w in views for t in tokens_of_view(sheet, w)}
@@ -248,8 +211,6 @@ def add_patterns(turned: Turned, sheet: dict[str, Any], interpretation: dict[str
             if len(nodes) >= PITCH_STEPS:
                 _pitch(axis, nodes, along, mm)
 
-    # The view's own arrowed dimensions: from the centre, or between two places (halved about the centre when it is
-    # their middle).
     for d in sheet.get("dimensions", []):
         t = tokens.get(d["token"])
         if d.get("view") != plan["id"] or t is None or not _usable(t) or t["kind"] != "linear":
@@ -313,8 +274,6 @@ def _build(turned: Turned, groups: list[_Group], flags: list[str]) -> Any:
         level = turned.levels[0]
         if level["fromScale"]:
             flags.append("The height of the square bosses is placed by the drawing's scale: no printed dimension reaches it")
-    # The view along the axis shows the face its bosses stand on, so it looks from their tips toward the body: its
-    # right is the model's z and its up the model's y when that is along +x, and its right is -z when along -x.
     side = 1.0 if level is None or level["tip"] < level["base"] else -1.0
     if level is None and any(not any(math.dist((-pu, pv), q) <= 1e-6 for q in g.mm) for g in holes for pu, pv in g.mm):
         flags.append("Which face the view along the axis shows is not known, and the holes are not the same seen from either: the solid may be the mirror image")

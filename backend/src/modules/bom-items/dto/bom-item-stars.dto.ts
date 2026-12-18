@@ -8,7 +8,10 @@ export class BomItemStarsQueryDto {
 }
 
 export class BomItemStarsDto {
-  @ApiProperty({ type: [String], description: "The items of the BOM the caller starred (the caller's own stars only)." })
+  @ApiProperty({
+    type: [String],
+    description: "The items of the BOM the caller starred (the caller's own stars only).",
+  })
   bomItemIds!: string[];
 }
 

@@ -1,12 +1,3 @@
-"""Exception text never goes into data the engine returns.
-
-A handler that catches an exception and puts its text (str(e), repr(e), an f-string with e) into a list, a dict, a returned value or an attribute hands
-that text to the API caller: file paths, library internals, the customer's own content (CodeQL py/stack-trace-exposure). The way to report a failure is
-shared.error_reporting.report_failure (an id in the response, the traceback in the log). Raising (the engine's own validation messages) and logging
-are not responses and are not checked here.
-
-This reads every engine source file, so it needs no CAD kernel.
-"""
 import ast
 import pathlib
 
@@ -34,14 +25,13 @@ def _is_log_call(node: ast.AST) -> bool:
 
 
 def _reaches_response_data(use: ast.Name, handler: ast.ExceptHandler, parents: dict) -> bool:
-    """Whether this use of the exception ends up in a returned value, a container or an attribute, rather than a log line, a raise or a type check."""
     node: ast.AST = use
     while node is not handler:
         parent = parents[node]
         if isinstance(parent, (ast.Raise, ast.Delete)) or _is_log_call(parent):
             return False
         if isinstance(parent, ast.Call) and isinstance(parent.func, ast.Name) and parent.func.id in {"type", "isinstance"}:
-            return False  # the class, not the message
+            return False
         if isinstance(parent, ast.Attribute) and parent.attr in {"__name__", "__class__"}:
             return False
         if isinstance(parent, ast.Call) and isinstance(parent.func, ast.Attribute) and parent.func.attr in {"append", "extend", "add", "insert", "update"}:

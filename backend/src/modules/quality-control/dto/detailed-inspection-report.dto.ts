@@ -1,4 +1,16 @@
-import { IsString, IsNumber, IsOptional, IsEnum, IsArray, ValidateNested, Min, Max, IsUUID, IsDateString, ValidateBy } from 'class-validator';
+import {
+  IsString,
+  IsNumber,
+  IsOptional,
+  IsEnum,
+  IsArray,
+  ValidateNested,
+  Min,
+  Max,
+  IsUUID,
+  IsDateString,
+  ValidateBy,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 
@@ -99,18 +111,29 @@ class MeasurementDto {
   @IsString()
   specification: string;
 
-  // A value nobody entered is null, never 0: a stored 0 would read as a real measurement.
-  @ApiProperty({ description: 'Nominal value; null when not entered', nullable: true, type: Number })
+  @ApiProperty({
+    description: 'Nominal value; null when not entered',
+    nullable: true,
+    type: Number,
+  })
   @IsOptional()
   @IsNumber()
   nominal: number | null;
 
-  @ApiProperty({ description: 'Plus tolerance; null when not entered', nullable: true, type: Number })
+  @ApiProperty({
+    description: 'Plus tolerance; null when not entered',
+    nullable: true,
+    type: Number,
+  })
   @IsOptional()
   @IsNumber()
   plusTolerance: number | null;
 
-  @ApiProperty({ description: 'Minus tolerance; null when not entered', nullable: true, type: Number })
+  @ApiProperty({
+    description: 'Minus tolerance; null when not entered',
+    nullable: true,
+    type: Number,
+  })
   @IsOptional()
   @IsNumber()
   minusTolerance: number | null;
@@ -119,13 +142,17 @@ class MeasurementDto {
   @IsString()
   method: string;
 
-  @ApiProperty({ description: 'Sample values (1-5); null for a sample not measured', type: [Number] })
+  @ApiProperty({
+    description: 'Sample values (1-5); null for a sample not measured',
+    type: [Number],
+  })
   @IsArray()
   @ValidateBy({
     name: 'isNumberOrNullEach',
     validator: {
       validate: (values: unknown) =>
-        Array.isArray(values) && values.every((v) => v === null || (typeof v === 'number' && Number.isFinite(v))),
+        Array.isArray(values) &&
+        values.every((v) => v === null || (typeof v === 'number' && Number.isFinite(v))),
       defaultMessage: () => 'each sample value must be a number or null',
     },
   })
@@ -161,7 +188,10 @@ export class CreateDetailedInspectionReportDto {
   @Type(() => BalloonDrawingDto)
   balloonDrawing: BalloonDrawingDto;
 
-  @ApiProperty({ description: 'Final inspection report data', type: FinalInspectionReportDto })
+  @ApiProperty({
+    description: 'Final inspection report data',
+    type: FinalInspectionReportDto,
+  })
   @ValidateNested()
   @Type(() => FinalInspectionReportDto)
   finalInspectionReport: FinalInspectionReportDto;

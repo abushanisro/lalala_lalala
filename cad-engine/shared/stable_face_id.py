@@ -1,45 +1,3 @@
-"""
-Stable, content-based face identity — independent of OCC's runtime face
-enumeration order.
-
-WHY THIS EXISTS
-
-Every face_idx in this codebase (raw_cylinders_full's 9th tuple element,
-feature_graph_v2's occurrence face_ids, the face_map metadata) is a
-TopExp_Explorer enumeration-order ordinal for ONE specific in-memory shape
-object — feature_extractor.extract()'s own docstring says so outright:
-"face_index is a runtime OCC face ordinal — NOT stable across STEP
-regeneration." Re-importing or re-tessellating "the same" part can silently
-renumber every face, so a stored face_idx from one extraction run cannot be
-trusted to mean the same physical face in a later run.
-
-THE FIX, AND WHY IT IS REAL, NOT A GUESS
-
-A face's own real geometry — its surface type, area, and centroid — does
-NOT depend on OCC's traversal order. Two extractions of geometrically
-identical faces (same part, re-exported/re-tessellated) produce the SAME
-hash; two genuinely DIFFERENT real faces would have to coincide in surface
-type, area (to 0.001mm^2) AND centroid (to 0.001mm) to collide — which, for
-real distinct faces, does not happen (that degree of coincidence would mean
-they are the same face).
-
-WHAT THIS DELIBERATELY DOES NOT DO
-
-It does not replace face_idx anywhere — every existing consumer (bend/hole/
-formed-feature/lance detection, feature_graph_v2's occurrence face_ids, the
-3D highlight face_map) keeps using the fast, session-local ordinal exactly as
-before. This is purely additive: a stable_face_ids map from that SAME
-ordinal to a persistent content hash, so a consumer that needs cross-run
-identity (DFM history, "what changed since last extraction") can look one up
-without every existing call site needing to change.
-
-It does not attempt edge identity, only face identity — the concrete need
-(feature_graph_v2's face_ids are all faces, no edges) does not require it,
-and an edge has no comparably simple geometric invariant (a real edge's own
-midpoint/length collides far more easily across unrelated features than a
-face's area+centroid does).
-"""
-
 import hashlib
 from typing import Any, Dict
 
@@ -70,12 +28,6 @@ _SURFACE_TYPE_NAMES = {
 
 
 def compute_stable_face_id(face: Any) -> str:
-    """
-    A content-based identity for one face: a SHA256 hash (first 16 hex
-    chars) of its surface type, real area, and real centroid, all rounded to
-    a manufacturing-relevant tolerance. See module docstring for why this is
-    sound and what it deliberately does not attempt.
-    """
     try:
         adaptor = BRepAdaptor_Surface(face)
         surface_type = _SURFACE_TYPE_NAMES.get(adaptor.GetType(), f"other_{int(adaptor.GetType())}")
@@ -92,14 +44,6 @@ def compute_stable_face_id(face: Any) -> str:
 
 
 def build_stable_face_id_map(shape: Any) -> Dict[int, str]:
-    """
-    One stable id per face, keyed by the SAME TopExp_Explorer enumeration-
-    order ordinal every other face_idx in this codebase already uses (bend/
-    hole/formed-feature/lance detection, feature_graph_v2's face_map) —
-    explorer traversal order for a given in-memory shape is deterministic, so
-    this ordinal matches theirs as long as nothing filters/reorders the
-    faces first, which nothing here does.
-    """
     ids: Dict[int, str] = {}
     exp = TopExp_Explorer(shape, TopAbs_FACE)
     idx = 0

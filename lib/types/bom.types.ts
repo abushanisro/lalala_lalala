@@ -1,13 +1,7 @@
-/**
- * Shared BOM types and enums
- * Single source of truth for BOM-related type definitions
- */
-
 export enum BOMItemType {
   ASSEMBLY = 'assembly',
   SUB_ASSEMBLY = 'sub_assembly',
   CHILD_PART = 'child_part',
-  /** A line listed in an assembly with no 3D body (an anodizing spec, a coating requirement): not a part, never modelled or costed. */
   SPECIFICATION = 'specification',
 }
 

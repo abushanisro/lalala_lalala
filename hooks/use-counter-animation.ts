@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 export function useCounterAnimation(
   targetValue: number,
   duration: number = 1500,
-  enabled: boolean = true
+  enabled: boolean = true,
 ) {
   const [count, setCount] = useState(enabled ? 0 : targetValue);
 
@@ -21,7 +21,6 @@ export function useCounterAnimation(
       const elapsed = currentTime - startTime;
       const progress = Math.min(elapsed / duration, 1);
 
-      // Easing function (ease-out cubic)
       const easeOutCubic = 1 - Math.pow(1 - progress, 3);
 
       setCount(Math.floor(easeOutCubic * targetValue));

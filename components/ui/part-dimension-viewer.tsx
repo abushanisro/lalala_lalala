@@ -5,15 +5,12 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import * as THREE from 'three';
 
-// Screen-space bounding box (pixel coordinates relative to the Canvas top-left)
 interface ScreenBBox {
   minX: number;
   maxX: number;
   minY: number;
   maxY: number;
 }
-
-// ── Inner scene (runs inside <Canvas>) ────────────────────────────────────────
 
 function ModelScene({
   geometry,
@@ -24,7 +21,6 @@ function ModelScene({
 }) {
   const meshRef = useRef<THREE.Mesh>(null!);
   const { camera, size } = useThree();
-  // phase: 'fit' → set zoom; 'project' → compute screen bbox; 'done' → stop
   const phase = useRef<'fit' | 'project' | 'done'>('fit');
 
   useFrame(() => {
@@ -37,9 +33,8 @@ function ModelScene({
       bbox.getSize(s3);
 
       if (camera instanceof THREE.OrthographicCamera) {
-        // Correct aspect-aware zoom: scale so the larger axis fills 80% of its canvas dimension
-        const zoomX = s3.x > 0 ? (size.width  * 0.80) / s3.x : Infinity;
-        const zoomY = s3.y > 0 ? (size.height * 0.80) / s3.y : Infinity;
+        const zoomX = s3.x > 0 ? (size.width * 0.8) / s3.x : Infinity;
+        const zoomY = s3.y > 0 ? (size.height * 0.8) / s3.y : Infinity;
         camera.zoom = Math.min(zoomX, zoomY);
         camera.updateProjectionMatrix();
       }
@@ -51,7 +46,6 @@ function ModelScene({
       geometry.computeBoundingBox();
       const bbox = geometry.boundingBox!;
 
-      // 8 corners of the bounding box
       const corners = [
         [bbox.min.x, bbox.min.y, bbox.min.z],
         [bbox.max.x, bbox.min.y, bbox.min.z],
@@ -63,8 +57,10 @@ function ModelScene({
         [bbox.max.x, bbox.max.y, bbox.max.z],
       ].map(([x, y, z]) => new THREE.Vector3(x, y, z));
 
-      let minX = Infinity, maxX = -Infinity;
-      let minY = Infinity, maxY = -Infinity;
+      let minX = Infinity,
+        maxX = -Infinity;
+      let minY = Infinity,
+        maxY = -Infinity;
 
       for (const c of corners) {
         const world = c.clone().applyMatrix4(meshRef.current.matrixWorld);
@@ -84,19 +80,15 @@ function ModelScene({
 
   return (
     <group>
-      {/* Main solid — steel blue with metallic shading */}
       <mesh ref={meshRef} geometry={geometry}>
         <meshStandardMaterial color="#2e6db4" roughness={0.3} metalness={0.55} />
       </mesh>
-      {/* Wire-frame overlay for crisp engineering outline */}
       <mesh geometry={geometry}>
         <meshBasicMaterial color="#7ab8f5" wireframe transparent opacity={0.08} />
       </mesh>
     </group>
   );
 }
-
-// ── SVG dimension overlay ──────────────────────────────────────────────────────
 
 function DimOverlay({
   bbox,
@@ -130,33 +122,72 @@ function DimOverlay({
     <svg
       width={svgW}
       height={svgH}
-      style={{ position: 'absolute', top: 0, left: 0, pointerEvents: 'none', overflow: 'visible' }}
+      style={{
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        pointerEvents: 'none',
+        overflow: 'visible',
+      }}
     >
       <defs>
-        <marker id="pdv-e" markerWidth="6" markerHeight="5" refX="5" refY="2.5" orient="auto">
+        <marker
+          id="pdv-e"
+          markerWidth="6"
+          markerHeight="5"
+          refX="5"
+          refY="2.5"
+          orient="auto"
+        >
           <polygon points="0,0 6,2.5 0,5" fill="#6b7280" />
         </marker>
-        <marker id="pdv-s" markerWidth="6" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+        <marker
+          id="pdv-s"
+          markerWidth="6"
+          markerHeight="5"
+          refX="1"
+          refY="2.5"
+          orient="auto-start-reverse"
+        >
           <polygon points="0,0 6,2.5 0,5" fill="#6b7280" />
         </marker>
       </defs>
 
-      {/* Extension lines — left & right edges of bbox to horizontal arrow */}
-      <line x1={bbox.minX} y1={bbox.maxY + extGap} x2={bbox.minX} y2={arrowY + 5} stroke="#374151" strokeWidth="0.6" />
-      <line x1={bbox.maxX} y1={bbox.maxY + extGap} x2={bbox.maxX} y2={arrowY + 5} stroke="#374151" strokeWidth="0.6" />
+      <line
+        x1={bbox.minX}
+        y1={bbox.maxY + extGap}
+        x2={bbox.minX}
+        y2={arrowY + 5}
+        stroke="#374151"
+        strokeWidth="0.6"
+      />
+      <line
+        x1={bbox.maxX}
+        y1={bbox.maxY + extGap}
+        x2={bbox.maxX}
+        y2={arrowY + 5}
+        stroke="#374151"
+        strokeWidth="0.6"
+      />
 
-      {/* Width arrow (horizontal below model) */}
       {L > 0 && (
         <>
           <line
-            x1={bbox.minX} y1={arrowY}
-            x2={bbox.maxX} y2={arrowY}
-            stroke="#6b7280" strokeWidth="0.9"
-            markerStart="url(#pdv-s)" markerEnd="url(#pdv-e)"
+            x1={bbox.minX}
+            y1={arrowY}
+            x2={bbox.maxX}
+            y2={arrowY}
+            stroke="#6b7280"
+            strokeWidth="0.9"
+            markerStart="url(#pdv-s)"
+            markerEnd="url(#pdv-e)"
           />
           <text
-            x={(bbox.minX + bbox.maxX) / 2} y={arrowY + 13}
-            textAnchor="middle" fontSize="9.5" fill="#e5e7eb"
+            x={(bbox.minX + bbox.maxX) / 2}
+            y={arrowY + 13}
+            textAnchor="middle"
+            fontSize="9.5"
+            fill="#e5e7eb"
             fontFamily="ui-monospace, monospace"
           >
             {L.toFixed(2)} mm
@@ -164,23 +195,42 @@ function DimOverlay({
         </>
       )}
 
-      {/* Extension lines — top & bottom edges of bbox to vertical arrow */}
-      <line x1={bbox.maxX + extGap} y1={bbox.minY} x2={arrowX + 5} y2={bbox.minY} stroke="#374151" strokeWidth="0.6" />
-      <line x1={bbox.maxX + extGap} y1={bbox.maxY} x2={arrowX + 5} y2={bbox.maxY} stroke="#374151" strokeWidth="0.6" />
+      <line
+        x1={bbox.maxX + extGap}
+        y1={bbox.minY}
+        x2={arrowX + 5}
+        y2={bbox.minY}
+        stroke="#374151"
+        strokeWidth="0.6"
+      />
+      <line
+        x1={bbox.maxX + extGap}
+        y1={bbox.maxY}
+        x2={arrowX + 5}
+        y2={bbox.maxY}
+        stroke="#374151"
+        strokeWidth="0.6"
+      />
 
-      {/* Height arrow (vertical right of model) */}
       {W > 0 && (
         <>
           <line
-            x1={arrowX} y1={bbox.minY}
-            x2={arrowX} y2={bbox.maxY}
-            stroke="#6b7280" strokeWidth="0.9"
-            markerStart="url(#pdv-s)" markerEnd="url(#pdv-e)"
+            x1={arrowX}
+            y1={bbox.minY}
+            x2={arrowX}
+            y2={bbox.maxY}
+            stroke="#6b7280"
+            strokeWidth="0.9"
+            markerStart="url(#pdv-s)"
+            markerEnd="url(#pdv-e)"
           />
           <text
-            x={arrowX + 7} y={(bbox.minY + bbox.maxY) / 2}
-            textAnchor="start" dominantBaseline="middle"
-            fontSize="9.5" fill="#e5e7eb"
+            x={arrowX + 7}
+            y={(bbox.minY + bbox.maxY) / 2}
+            textAnchor="start"
+            dominantBaseline="middle"
+            fontSize="9.5"
+            fill="#e5e7eb"
             fontFamily="ui-monospace, monospace"
           >
             {W.toFixed(2)} mm
@@ -188,11 +238,13 @@ function DimOverlay({
         </>
       )}
 
-      {/* Depth label — above top-right corner of bbox */}
       {D > 0 && (
         <text
-          x={bbox.maxX} y={bbox.minY - 5}
-          textAnchor="end" fontSize="8" fill="#6b7280"
+          x={bbox.maxX}
+          y={bbox.minY - 5}
+          textAnchor="end"
+          fontSize="8"
+          fill="#6b7280"
           fontFamily="ui-monospace, monospace"
         >
           D: {D.toFixed(2)} mm
@@ -202,8 +254,6 @@ function DimOverlay({
   );
 }
 
-// ── Public component ───────────────────────────────────────────────────────────
-
 interface PartDimensionViewerProps {
   fileUrl: string;
   maxLength?: number | null;
@@ -211,7 +261,6 @@ interface PartDimensionViewerProps {
   maxHeight?: number | null;
   canvasWidth?: number;
   canvasHeight?: number;
-  /** Called when the model could not be fetched (a signed URL that has expired is the usual cause): the owner of the URL can ask for a new one. Called once per failure run, never in a loop. */
   onLoadError?: () => void;
 }
 
@@ -219,10 +268,14 @@ const DEFAULT_W = 210;
 const DEFAULT_H = 158;
 
 export function PartDimensionViewer({
-  fileUrl, maxLength, maxWidth, maxHeight,
-  canvasWidth = DEFAULT_W, canvasHeight = DEFAULT_H, onLoadError,
+  fileUrl,
+  maxLength,
+  maxWidth,
+  maxHeight,
+  canvasWidth = DEFAULT_W,
+  canvasHeight = DEFAULT_H,
+  onLoadError,
 }: PartDimensionViewerProps) {
-  // A new URL is asked for once after a failure; if that one fails too the file itself is the problem and the message stays (no retry loop).
   const refreshes = useRef(0);
   const [geometry, setGeometry] = useState<THREE.BufferGeometry | null>(null);
   const [screenBBox, setScreenBBox] = useState<ScreenBBox | null>(null);
@@ -234,16 +287,14 @@ export function PartDimensionViewer({
     setLoadError(false);
 
     const loader = new STLLoader();
-    loader.loadAsync(fileUrl)
+    loader
+      .loadAsync(fileUrl)
       .then((geo) => {
-        // Centre the geometry at origin
         geo.computeBoundingBox();
         const center = new THREE.Vector3();
         geo.boundingBox!.getCenter(center);
         geo.translate(-center.x, -center.y, -center.z);
 
-        // Find the thin dimension (thickness/depth direction) and orient so it faces
-        // along Z — the camera at [0,0,5000] will then see the largest face naturally.
         geo.computeBoundingBox();
         const s3 = new THREE.Vector3();
         geo.boundingBox!.getSize(s3);
@@ -259,10 +310,15 @@ export function PartDimensionViewer({
       })
       .catch(() => {
         setLoadError(true);
-        if (onLoadError && refreshes.current < 1) { refreshes.current += 1; onLoadError(); }
+        if (onLoadError && refreshes.current < 1) {
+          refreshes.current += 1;
+          onLoadError();
+        }
       });
 
-    return () => { /* STLLoader has no abort; stale responses ignored via state check */ };
+    return () => {
+      /* STLLoader has no abort; stale responses ignored via state check */
+    };
   }, [fileUrl]);
 
   const handleBBox = useCallback((b: ScreenBBox) => setScreenBBox(b), []);
@@ -310,7 +366,7 @@ export function PartDimensionViewer({
           canvasW={canvasWidth}
           canvasH={canvasHeight}
           {...(maxLength != null ? { maxLength } : {})}
-          {...(maxWidth  != null ? { maxWidth  } : {})}
+          {...(maxWidth != null ? { maxWidth } : {})}
           {...(maxHeight != null ? { maxHeight } : {})}
         />
       )}

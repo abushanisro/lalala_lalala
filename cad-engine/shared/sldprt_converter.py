@@ -1,21 +1,3 @@
-"""
-SolidWorks SLDPRT → STEP converter.
-
-Conversion is attempted in priority order:
-
-  1. SolidWorks COM automation (Windows + SolidWorks installed)
-     — uses the running SolidWorks instance or starts one silently.
-     — Requires `pywin32` (auto-installed on Windows via requirements.txt).
-
-  2. FreeCAD headless (any OS if FreeCAD is on PATH)
-     — Install from https://www.freecad.org/
-
-  3. RuntimeError with user-friendly instructions.
-
-Only the first successful method is used; failures in earlier methods
-fall through silently so the chain always reaches the clearest error.
-"""
-
 import os
 import subprocess
 import sys
@@ -26,16 +8,7 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# Method 1 — SolidWorks COM automation (Windows only)
-# ---------------------------------------------------------------------------
-
 def _convert_via_solidworks(sldprt_path: str, step_path: str) -> bool:
-    """
-    Convert using SolidWorks COM automation.
-    Returns True on success, False if SolidWorks / pywin32 is unavailable.
-    Exceptions from the COM layer are caught and logged, not re-raised.
-    """
     if sys.platform != "win32":
         return False
 
@@ -52,16 +25,11 @@ def _convert_via_solidworks(sldprt_path: str, step_path: str) -> bool:
             sw = win32com.client.Dispatch("SldWorks.Application")
             sw.Visible = False
 
-            # OpenDoc6: (filename, docType=swDocPART=1, options=swOpenDocOptions_Silent=1,
-            #             configuration="", errors, warnings)
-            # Pass 0 for errors/warnings — Python win32com handles out-params transparently
             doc = sw.OpenDoc6(sldprt_path, 1, 1, "", 0, 0)
             if doc is None:
                 logger.warning("SolidWorks COM: OpenDoc6 returned None — file may be corrupt or locked")
                 return False
 
-            # SaveAs3: (filename, version=0 → auto-detect by extension, options=0)
-            # SolidWorks maps .step → STEP AP214 automatically
             doc.SaveAs3(step_path, 0, 0)
             sw.CloseDoc(sldprt_path)
 
@@ -79,10 +47,6 @@ def _convert_via_solidworks(sldprt_path: str, step_path: str) -> bool:
         logger.warning(f"SolidWorks COM conversion failed: {exc}")
         return False
 
-
-# ---------------------------------------------------------------------------
-# Method 2 — FreeCAD headless (cross-platform)
-# ---------------------------------------------------------------------------
 
 _FREECAD_COMMANDS = ["FreeCADCmd", "freecadcmd", "freecad-python3", "FreeCAD"]
 
@@ -127,10 +91,6 @@ def _find_freecad() -> Optional[str]:
 
 
 def _convert_via_freecad(sldprt_path: str, step_path: str, temp_dir: str) -> bool:
-    """
-    Convert using FreeCAD in headless mode.
-    Returns True on success, False if FreeCAD is not on PATH.
-    """
     freecad_cmd = _find_freecad()
     if not freecad_cmd:
         return False
@@ -173,38 +133,16 @@ def _convert_via_freecad(sldprt_path: str, step_path: str, temp_dir: str) -> boo
                 pass
 
 
-# ---------------------------------------------------------------------------
-# Public API
-# ---------------------------------------------------------------------------
-
 def convert(sldprt_path: str, temp_dir: str) -> str:
-    """
-    Convert a SolidWorks .sldprt file to STEP format.
-
-    Tries SolidWorks COM automation first (Windows), then FreeCAD.
-
-    Args:
-        sldprt_path: Absolute path to the source .sldprt file.
-        temp_dir:    Directory where the output .step file is written.
-
-    Returns:
-        Absolute path to the generated .step file.
-
-    Raises:
-        RuntimeError: No conversion method is available.
-    """
     stem      = Path(sldprt_path).stem
     step_path = os.path.join(temp_dir, f"{stem}_from_sldprt.step")
 
-    # --- Method 1: SolidWorks COM (Windows + SolidWorks installed) ----------
     if _convert_via_solidworks(sldprt_path, step_path):
         return step_path
 
-    # --- Method 2: FreeCAD headless -----------------------------------------
     if _convert_via_freecad(sldprt_path, step_path, temp_dir):
         return step_path
 
-    # --- No converter available — give clear, actionable instructions --------
     on_windows = sys.platform == "win32"
     if on_windows:
         raise RuntimeError(

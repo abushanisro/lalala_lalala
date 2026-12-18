@@ -1,4 +1,7 @@
-import { ProcessCostCalculationEngine, ProcessCostInput } from '../../../../modules/processes/engines/process-cost-calculation.engine';
+import {
+  ProcessCostCalculationEngine,
+  ProcessCostInput,
+} from '../../../../modules/processes/engines/process-cost-calculation.engine';
 
 describe('ProcessCostCalculationEngine', () => {
   const engine = new ProcessCostCalculationEngine();
@@ -15,16 +18,6 @@ describe('ProcessCostCalculationEngine', () => {
     scrap: 0,
   };
 
-  // Regression coverage for a bug where setupManning/heads/scrap were validated
-  // as inputs but never actually applied in the cost formula — changing them
-  // had zero effect on totalCostPerPart.
-
-  // Regression coverage for a fabricated validation floor. CYCLE_TIME.MIN was 1
-  // second, which rejected the routing engines' own output: roll bending derives
-  // cycleSec as rollFeedLengthMm / rollingSpeedMmPerSec + prebendTimeSec, a
-  // continuous quantity that is routinely sub-second, and a real live 3 Roll
-  // Bending line persisted at 0.6 s. Every cost preview for it threw, and the UI
-  // rendered the failure as a confident "$0.00".
   describe('sub-second cycle times', () => {
     it('costs a real 0.6s cycle instead of rejecting it', () => {
       const result = engine.calculate({ ...baseInput, cycleTime: 0.6 });
@@ -37,10 +30,15 @@ describe('ProcessCostCalculationEngine', () => {
       expect(slow.totalCycleCostPerPart).toBeGreaterThan(fast.totalCycleCostPerPart);
     });
 
-    // The cycle was costed from its hours rounded to 4 places (0.36 s steps): a sand-casting melt of 0.0041 s cost exactly $0, and every
-    // cycle was off by up to 0.18 s. The cost is the rate times the time as given; rounding is for the time shown, never the time costed.
     it('costs a cycle far below the display precision (0.0041 s melt) at rate x time, not zero', () => {
-      const r = engine.calculate({ ...baseInput, directRate: 48.05, machineRate: 5.73, setupTime: 0, batchSize: 2500, cycleTime: 0.0041 });
+      const r = engine.calculate({
+        ...baseInput,
+        directRate: 48.05,
+        machineRate: 5.73,
+        setupTime: 0,
+        batchSize: 2500,
+        cycleTime: 0.0041,
+      });
       expect(r.totalCostPerPart).toBeCloseTo(((48.05 + 5.73) / 3600) * 0.0041, 6);
       expect(r.totalCostPerPart).toBeGreaterThan(0);
     });
@@ -51,12 +49,18 @@ describe('ProcessCostCalculationEngine', () => {
     });
 
     it('still refuses a zero or negative cycle time, which is not a quantity', () => {
-      expect(() => engine.calculate({ ...baseInput, cycleTime: 0 })).toThrow(/Cycle Time must be greater than/);
-      expect(() => engine.calculate({ ...baseInput, cycleTime: -1 })).toThrow(/Cycle Time must be greater than/);
+      expect(() => engine.calculate({ ...baseInput, cycleTime: 0 })).toThrow(
+        /Cycle Time must be greater than/,
+      );
+      expect(() => engine.calculate({ ...baseInput, cycleTime: -1 })).toThrow(
+        /Cycle Time must be greater than/,
+      );
     });
 
     it('still refuses a cycle time past the real upper bound', () => {
-      expect(() => engine.calculate({ ...baseInput, cycleTime: 1000001 })).toThrow(/Cycle Time must be greater than/);
+      expect(() => engine.calculate({ ...baseInput, cycleTime: 1000001 })).toThrow(
+        /Cycle Time must be greater than/,
+      );
     });
   });
 
@@ -70,7 +74,9 @@ describe('ProcessCostCalculationEngine', () => {
   it('increasing heads increases the total (previously had zero effect)', () => {
     const base = engine.calculate(baseInput);
     const withMoreHeads = engine.calculate({ ...baseInput, heads: 3 });
-    expect(withMoreHeads.cycleLaborCostPerPart).toBeGreaterThan(base.cycleLaborCostPerPart);
+    expect(withMoreHeads.cycleLaborCostPerPart).toBeGreaterThan(
+      base.cycleLaborCostPerPart,
+    );
     expect(withMoreHeads.totalCostPerPart).toBeGreaterThan(base.totalCostPerPart);
   });
 
@@ -85,7 +91,7 @@ describe('ProcessCostCalculationEngine', () => {
     const result = engine.calculate(baseInput);
     const machineRate = baseInput.machineRate as number;
     const setupTimeMinPerPart = baseInput.setupTime / baseInput.batchSize;
-    const cycleTimeMinPerPart = (baseInput.cycleTime / 60) / baseInput.partsPerCycle;
+    const cycleTimeMinPerPart = baseInput.cycleTime / 60 / baseInput.partsPerCycle;
     const mhrMin = machineRate / 60;
     const dlrMin = baseInput.directRate / 60;
     const expectedSetupCost = (mhrMin + dlrMin) * setupTimeMinPerPart;
@@ -100,7 +106,7 @@ describe('ProcessCostCalculationEngine', () => {
     const result = engine.calculate(baseInput);
     const machineRate = baseInput.machineRate as number;
     const setupTimeHours = baseInput.setupTime / 60;
-    const cycleTimePerPartHours = (baseInput.cycleTime / 3600) / baseInput.partsPerCycle;
+    const cycleTimePerPartHours = baseInput.cycleTime / 3600 / baseInput.partsPerCycle;
     const legacySetupCostPerPart =
       (setupTimeHours * (machineRate + baseInput.directRate)) / baseInput.batchSize;
     const legacyCycleCostPerPart =

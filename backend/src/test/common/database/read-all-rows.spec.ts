@@ -1,9 +1,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { readAllRows, readAllRowsConcurrent, POSTGREST_MAX_ROWS, type RowPage } from '../../../common/database/read-all-rows';
+import {
+  readAllRows,
+  readAllRowsConcurrent,
+  POSTGREST_MAX_ROWS,
+  type RowPage,
+} from '../../../common/database/read-all-rows';
 
-// A table read the way PostgREST serves it: `.range(from, to)` honoured, but
-// never more than POSTGREST_MAX_ROWS rows in one response.
 function cappedTable(size: number) {
   const rows = Array.from({ length: size }, (_, i) => ({ id: i }));
   let requests = 0;
@@ -32,21 +35,26 @@ describe('readAllRows', () => {
 
   it('reads only the requested window', async () => {
     const { data } = await readAllRows(cappedTable(3402).page, { from: 1500, to: 2599 });
-    expect(data.map((r) => r.id)).toEqual(Array.from({ length: 1100 }, (_, i) => 1500 + i));
+    expect(data.map((r) => r.id)).toEqual(
+      Array.from({ length: 1100 }, (_, i) => 1500 + i),
+    );
   });
 
   it('stops and reports the first failing page', async () => {
     const { data, error } = await readAllRows(async (from) =>
       from === 0
-        ? { data: Array.from({ length: POSTGREST_MAX_ROWS }, (_, i) => ({ id: i })), error: null }
-        : { data: null, error: { message: 'permission denied' } });
+        ? {
+            data: Array.from({ length: POSTGREST_MAX_ROWS }, (_, i) => ({ id: i })),
+            error: null,
+          }
+        : { data: null, error: { message: 'permission denied' } },
+    );
     expect(error?.message).toBe('permission denied');
     expect(data).toHaveLength(POSTGREST_MAX_ROWS);
   });
 });
 
 describe('readAllRowsConcurrent', () => {
-  // Counts how many page requests are in flight at once, with a short delay so overlap is observable.
   function slowTable(size: number, withCount = true) {
     const rows = Array.from({ length: size }, (_, i) => ({ id: i }));
     let inflight = 0;
@@ -59,7 +67,11 @@ describe('readAllRowsConcurrent', () => {
       await new Promise((r) => setTimeout(r, 15));
       inflight -= 1;
       const end = Math.min(to, from + POSTGREST_MAX_ROWS - 1);
-      return { data: rows.slice(from, end + 1), error: null, ...(withCount && from === 0 ? { count: size } : {}) };
+      return {
+        data: rows.slice(from, end + 1),
+        error: null,
+        ...(withCount && from === 0 ? { count: size } : {}),
+      };
     };
     return { page, peak: () => peak, requests: () => requests };
   }
@@ -70,7 +82,7 @@ describe('readAllRowsConcurrent', () => {
     expect(data.map((r) => r.id)).toEqual(Array.from({ length: 2180 }, (_, i) => i));
     expect(count).toBe(2180);
     expect(table.requests()).toBe(3);
-    expect(table.peak()).toBe(2); // pages 2 and 3 overlap
+    expect(table.peak()).toBe(2);
   });
 
   it('reads no more than `concurrency` pages at once', async () => {
@@ -96,23 +108,26 @@ describe('readAllRowsConcurrent', () => {
   it('reports the failing page', async () => {
     const { error } = await readAllRowsConcurrent(async (from) =>
       from === 0
-        ? { data: Array.from({ length: POSTGREST_MAX_ROWS }, (_, i) => ({ id: i })), error: null, count: 2500 }
-        : { data: null, error: { message: 'permission denied' } });
+        ? {
+            data: Array.from({ length: POSTGREST_MAX_ROWS }, (_, i) => ({ id: i })),
+            error: null,
+            count: 2500,
+          }
+        : { data: null, error: { message: 'permission denied' } },
+    );
     expect(error?.message).toBe('permission denied');
   });
 });
 
-// No read may ask the server for more rows than one response can carry: the
-// server silently truncates, so such a read loses data without an error. Read
-// through readAllRows instead.
 describe('no single read above the PostgREST row cap', () => {
   const srcRoot = path.resolve(__dirname, '../../..');
   const files: string[] = [];
   const walk = (dir: string) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, entry.name);
-      if (entry.isDirectory()) { if (entry.name !== 'test') walk(p); }
-      else if (entry.name.endsWith('.ts')) files.push(p);
+      if (entry.isDirectory()) {
+        if (entry.name !== 'test') walk(p);
+      } else if (entry.name.endsWith('.ts')) files.push(p);
     }
   };
   walk(srcRoot);
@@ -122,10 +137,12 @@ describe('no single read above the PostgREST row cap', () => {
     for (const f of files) {
       const text = fs.readFileSync(f, 'utf8');
       for (const m of text.matchAll(/\.limit\((\d+)\)/g)) {
-        if (Number(m[1]) > POSTGREST_MAX_ROWS) offenders.push(`${path.relative(srcRoot, f)}: ${m[0]}`);
+        if (Number(m[1]) > POSTGREST_MAX_ROWS)
+          offenders.push(`${path.relative(srcRoot, f)}: ${m[0]}`);
       }
       for (const m of text.matchAll(/\.range\((\d+),\s*(\d+)\)/g)) {
-        if (Number(m[2]) - Number(m[1]) + 1 > POSTGREST_MAX_ROWS) offenders.push(`${path.relative(srcRoot, f)}: ${m[0]}`);
+        if (Number(m[2]) - Number(m[1]) + 1 > POSTGREST_MAX_ROWS)
+          offenders.push(`${path.relative(srcRoot, f)}: ${m[0]}`);
       }
     }
     expect(offenders).toEqual([]);

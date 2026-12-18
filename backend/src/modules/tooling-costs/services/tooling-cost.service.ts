@@ -1,14 +1,9 @@
-/**
- * Tooling Cost Service
- *
- * Business logic for tooling cost calculations
- * Production-grade service with error handling and calculation engine
- *
- * @class ToolingCostService
- * @version 1.0.0
- */
-
-import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  Logger,
+} from '@nestjs/common';
 import { DatabaseService } from '../../../common/database/database.service';
 import { catalogSourceProblem } from '../catalog/tooling-catalog';
 import { ToolingCatalogService } from './tooling-catalog.service';
@@ -31,27 +26,28 @@ export class ToolingCostService {
     private readonly catalogs: ToolingCatalogService,
   ) {}
 
-  /** A catalog source must name an item of the row's own process catalog (and a custom item has none): checked before saving. */
-  private async checkCatalogSource(row: { process: string | null; source: string | null; isCustom: boolean }, accessToken: string): Promise<void> {
-    const catalog = row.source && row.process && !row.isCustom ? await this.catalogs.catalog(row.process, accessToken) : null;
+  private async checkCatalogSource(
+    row: { process: string | null; source: string | null; isCustom: boolean },
+    accessToken: string,
+  ): Promise<void> {
+    const catalog =
+      row.source && row.process && !row.isCustom
+        ? await this.catalogs.catalog(row.process, accessToken)
+        : null;
     const problem = catalogSourceProblem(row, catalog);
     if (problem) throw new BadRequestException(problem);
   }
 
-  /**
-   * Calculate tooling cost per part
-   */
   private calculateToolingCosts(
     unitCost: number,
     quantity: number,
     amortizationParts: number,
     usagePercentage: number,
   ) {
-    // Total tooling investment
     const totalToolingInvestment = unitCost * quantity;
 
-    // Cost per part based on amortization and usage percentage
-    const costPerPart = (totalToolingInvestment * (usagePercentage / 100)) / amortizationParts;
+    const costPerPart =
+      (totalToolingInvestment * (usagePercentage / 100)) / amortizationParts;
 
     return {
       totalCost: costPerPart,
@@ -59,9 +55,6 @@ export class ToolingCostService {
     };
   }
 
-  /**
-   * Get all tooling costs with pagination and filtering
-   */
   async findAll(
     query: QueryToolingCostsDto,
     userId: string,
@@ -81,14 +74,12 @@ export class ToolingCostService {
       const offset = (page - 1) * limit;
       const client = this.databaseService.getClient(accessToken);
 
-      // Build query
       let queryBuilder = client
         .from('tooling_cost_records')
         .select('*', { count: 'exact' })
         .range(offset, offset + limit - 1)
         .order('created_at', { ascending: false });
 
-      // Apply filters
       if (bomItemId) {
         queryBuilder = queryBuilder.eq('bom_item_id', bomItemId);
       }
@@ -103,7 +94,7 @@ export class ToolingCostService {
       }
       if (search) {
         queryBuilder = queryBuilder.or(
-          orIlikeContains(['description', 'supplier', 'specifications'], search)
+          orIlikeContains(['description', 'supplier', 'specifications'], search),
         );
       }
 
@@ -130,9 +121,6 @@ export class ToolingCostService {
     }
   }
 
-  /**
-   * Get single tooling cost by ID
-   */
   async findOne(
     id: string,
     userId: string,
@@ -158,14 +146,6 @@ export class ToolingCostService {
     }
   }
 
-  /**
-   * Create new tooling cost
-   */
-  /**
-   * `declared` is the currency `unitCost` is in, when the caller is one that knows it: the cost engines, which price a route's tool
-   * in a named currency (ToolingCostSnapshotService). A tool typed in on the Cost Guide comes with no currency (the form has no
-   * such field), so the request body cannot state one: only a caller inside the server can.
-   */
   async create(
     dto: CreateToolingCostDto,
     userId: string,
@@ -175,9 +155,15 @@ export class ToolingCostService {
   ): Promise<ToolingCostResponseDto> {
     try {
       const client = this.databaseService.getClient(accessToken);
-      await this.checkCatalogSource({ process: dto.manufacturingProcess ?? null, source: dto.catalogSource ?? null, isCustom: dto.isCustom === true }, accessToken);
+      await this.checkCatalogSource(
+        {
+          process: dto.manufacturingProcess ?? null,
+          source: dto.catalogSource ?? null,
+          isCustom: dto.isCustom === true,
+        },
+        accessToken,
+      );
 
-      // Calculate costs
       const calculatedCosts = this.calculateToolingCosts(
         dto.unitCost,
         dto.quantity,
@@ -207,16 +193,10 @@ export class ToolingCostService {
         catalog_source: dto.catalogSource ?? null,
         is_active: dto.isActive ?? true,
 
-        // Currency provenance (migration 708, P1b-i). A tool typed in by a person
-        // comes with no currency (the form has no such field): the stored value
-        // stays 'USD' so nothing existing changes, but the row is marked
-        // unverified, because that literal was demonstrably not describing the
-        // data (all three live hand-typed rows held INR while it asserted USD).
-        // A tool the cost engines priced is different: its currency is known,
-        // and the caller declares it. Left undeclared, every part with a mold or
-        // a die had a tooling row nothing could add up, and its total in the BOM
-        // was never written.
-        ...declareCostRecordCurrency({ declaredCurrency: declared?.currency ?? null, storedCurrencyFallback: 'USD' }),
+        ...declareCostRecordCurrency({
+          declaredCurrency: declared?.currency ?? null,
+          storedCurrencyFallback: 'USD',
+        }),
       };
 
       const { data, error } = await client
@@ -237,9 +217,6 @@ export class ToolingCostService {
     }
   }
 
-  /**
-   * Update existing tooling cost
-   */
   async update(
     id: string,
     dto: UpdateToolingCostDto,
@@ -249,7 +226,6 @@ export class ToolingCostService {
     try {
       const client = this.databaseService.getClient(accessToken);
 
-      // First, get the existing record to calculate costs properly
       const { data: existing, error: fetchError } = await client
         .from('tooling_cost_records')
         .select('*')
@@ -260,20 +236,27 @@ export class ToolingCostService {
         throw new NotFoundException('Tooling cost record not found');
       }
 
-      // The row as it will be: a changed process, source or custom flag is checked against the catalog.
-      await this.checkCatalogSource({
-        process: dto.manufacturingProcess !== undefined ? dto.manufacturingProcess : (existing.manufacturing_process ?? null),
-        source: dto.catalogSource !== undefined ? dto.catalogSource : (existing.catalog_source ?? null),
-        isCustom: dto.isCustom !== undefined ? dto.isCustom : existing.is_custom === true,
-      }, accessToken);
+      await this.checkCatalogSource(
+        {
+          process:
+            dto.manufacturingProcess !== undefined
+              ? dto.manufacturingProcess
+              : (existing.manufacturing_process ?? null),
+          source:
+            dto.catalogSource !== undefined
+              ? dto.catalogSource
+              : (existing.catalog_source ?? null),
+          isCustom:
+            dto.isCustom !== undefined ? dto.isCustom : existing.is_custom === true,
+        },
+        accessToken,
+      );
 
-      // Merge with existing data for calculation
       const unitCost = dto.unitCost ?? existing.unit_cost;
       const quantity = dto.quantity ?? existing.quantity;
       const amortizationParts = dto.amortizationParts ?? existing.amortization_parts;
       const usagePercentage = dto.usagePercentage ?? existing.usage_percentage;
 
-      // Recalculate costs if any cost-affecting fields changed
       let calculatedCosts = {
         totalCost: existing.total_cost,
         totalToolingInvestment: existing.total_tooling_investment,
@@ -296,22 +279,25 @@ export class ToolingCostService {
       const updateData: any = {};
       if (dto.toolingType !== undefined) updateData.tooling_type = dto.toolingType;
       if (dto.description !== undefined) updateData.description = dto.description;
-      if (dto.specifications !== undefined) updateData.specifications = dto.specifications;
+      if (dto.specifications !== undefined)
+        updateData.specifications = dto.specifications;
       if (dto.unitCost !== undefined) updateData.unit_cost = dto.unitCost;
       if (dto.quantity !== undefined) updateData.quantity = dto.quantity;
-      if (dto.amortizationParts !== undefined) updateData.amortization_parts = dto.amortizationParts;
-      if (dto.usagePercentage !== undefined) updateData.usage_percentage = dto.usagePercentage;
+      if (dto.amortizationParts !== undefined)
+        updateData.amortization_parts = dto.amortizationParts;
+      if (dto.usagePercentage !== undefined)
+        updateData.usage_percentage = dto.usagePercentage;
       if (dto.isCustom !== undefined) updateData.is_custom = dto.isCustom;
       if (dto.supplier !== undefined) updateData.supplier = dto.supplier;
       if (dto.leadTime !== undefined) updateData.lead_time = dto.leadTime;
       if (dto.notes !== undefined) updateData.notes = dto.notes;
-      if (dto.manufacturingProcess !== undefined) updateData.manufacturing_process = dto.manufacturingProcess;
+      if (dto.manufacturingProcess !== undefined)
+        updateData.manufacturing_process = dto.manufacturingProcess;
       if (dto.subProcess !== undefined) updateData.sub_process = dto.subProcess;
       if (dto.catalogSource !== undefined) updateData.catalog_source = dto.catalogSource;
       if (dto.isActive !== undefined) updateData.is_active = dto.isActive;
       if (dto.bomItemId !== undefined) updateData.bom_item_id = dto.bomItemId;
 
-      // Always update calculated costs
       updateData.total_cost = calculatedCosts.totalCost;
       updateData.total_tooling_investment = calculatedCosts.totalToolingInvestment;
       updateData.updated_at = new Date().toISOString();
@@ -335,21 +321,11 @@ export class ToolingCostService {
     }
   }
 
-  /**
-   * Delete tooling cost
-   */
-  async remove(
-    id: string,
-    userId: string,
-    accessToken: string,
-  ): Promise<void> {
+  async remove(id: string, userId: string, accessToken: string): Promise<void> {
     try {
       const client = this.databaseService.getClient(accessToken);
 
-      const { error } = await client
-        .from('tooling_cost_records')
-        .delete()
-        .eq('id', id);
+      const { error } = await client.from('tooling_cost_records').delete().eq('id', id);
 
       if (error) {
         this.logger.error('Error deleting tooling cost:', error);

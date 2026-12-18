@@ -1,4 +1,12 @@
-import { IsUUID, IsNumber, IsOptional, IsString, IsDateString, IsEnum, Min } from 'class-validator';
+import {
+  IsUUID,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsDateString,
+  IsEnum,
+  Min,
+} from 'class-validator';
 
 export enum DeliveryStatus {
   PENDING = 'pending',
@@ -6,7 +14,7 @@ export enum DeliveryStatus {
   CONFIRMED = 'confirmed',
   SHIPPED = 'shipped',
   DELIVERED = 'delivered',
-  DELAYED = 'delayed'
+  DELAYED = 'delayed',
 }
 
 export enum QualityStatus {
@@ -14,7 +22,7 @@ export enum QualityStatus {
   INSPECTED = 'inspected',
   APPROVED = 'approved',
   REJECTED = 'rejected',
-  REWORK_REQUIRED = 'rework_required'
+  REWORK_REQUIRED = 'rework_required',
 }
 
 export class CreateLotVendorAssignmentDto {

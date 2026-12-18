@@ -1,10 +1,3 @@
-"""Parasolid transmit files are converted to STEP: parasolid/convert.py (the checks) and parasolid/solid_builder.py (the solid).
-
-The builder is exercised on B-reps written here in the form the parser gives (the same fields, the parser's own enums), with
-Parasolid's own conventions: lengths in metres, a face's normal out of the solid, a loop running anticlockwise seen from that
-normal, a fin sensed positive where it runs as its edge does. No customer file is in the repository: to run the conversion on real
-files, point PARASOLID_SAMPLES at a directory of .x_t / .x_b files (the last test).
-"""
 import math
 import os
 from types import SimpleNamespace as NS
@@ -32,7 +25,6 @@ def v3(x, y, z):
 
 
 class Maker:
-    """Writes a B-rep as the parser gives one: ids are positions in each list."""
 
     def __init__(self):
         self.points, self.vertices, self.edges, self.fins, self.loops, self.faces, self.surfaces, self.curves = [], [], [], [], [], [], [], []
@@ -52,7 +44,6 @@ class Maker:
         return len(self.surfaces) - 1
 
     def line(self, a, b):
-        """The straight edge between two vertices, made once: it runs from the vertex first named."""
         key = (min(a, b), max(a, b))
         if key not in self._edge_of:
             pa, pb = self.points[self.vertices[key[0]].point].position, self.points[self.vertices[key[1]].point].position
@@ -63,7 +54,6 @@ class Maker:
         return self._edge_of[key]
 
     def ring(self, centre, normal, x_axis, radius):
-        """A whole circle as an edge with no vertex."""
         curve = self.curve(CurveKind.CIRCLE, NS(center=centre, normal=normal, x_axis=x_axis, radius=radius))
         self.edges.append(NS(id=len(self.edges), half_edges=(), start_vertex=None, end_vertex=None, curve=curve, tolerance=None))
         return len(self.edges) - 1
@@ -74,7 +64,6 @@ class Maker:
         return len(self.fins) - 1
 
     def face(self, surface, loops, sense=P):
-        """`loops`: each a list of fins, in the order the loop runs."""
         face_id = len(self.faces)
         loop_ids = []
         for fins in loops:
@@ -86,7 +75,6 @@ class Maker:
         return face_id
 
     def polygon(self, corners, normal, x_axis):
-        """A flat face through the vertices named, running anticlockwise seen from its normal."""
         origin = self.points[self.vertices[corners[0]].point].position
         surface = self.surface(SurfaceKind.PLANE, NS(point=origin, normal=normal, x_axis=x_axis))
         fins = [self.fin(self.line(a, b), P if a < b else N, head=b) for a, b in zip(corners, corners[1:] + corners[:1])]
@@ -103,16 +91,15 @@ class Maker:
 
 
 def block(a=0.010, b=0.020, c=0.030, hole=None):
-    """A block a x b x c (metres) with a corner at the origin; `hole`: the radius of a round hole through it along z, at its middle."""
     m = Maker()
     corner = {(i, j, k): m.vertex(a * i, b * j, c * k) for k in (0, 1) for j in (0, 1) for i in (0, 1)}
     sides = [
-        ([(0, 0, 0), (0, 1, 0), (1, 1, 0), (1, 0, 0)], v3(0, 0, -1), v3(1, 0, 0)),  # bottom
-        ([(0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)], v3(0, 0, 1), v3(1, 0, 0)),   # top
-        ([(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)], v3(0, -1, 0), v3(1, 0, 0)),  # front
-        ([(0, 1, 0), (0, 1, 1), (1, 1, 1), (1, 1, 0)], v3(0, 1, 0), v3(1, 0, 0)),   # back
-        ([(0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 1, 0)], v3(-1, 0, 0), v3(0, 1, 0)),  # left
-        ([(1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1)], v3(1, 0, 0), v3(0, 1, 0)),   # right
+        ([(0, 0, 0), (0, 1, 0), (1, 1, 0), (1, 0, 0)], v3(0, 0, -1), v3(1, 0, 0)),
+        ([(0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)], v3(0, 0, 1), v3(1, 0, 0)),
+        ([(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)], v3(0, -1, 0), v3(1, 0, 0)),
+        ([(0, 1, 0), (0, 1, 1), (1, 1, 1), (1, 1, 0)], v3(0, 1, 0), v3(1, 0, 0)),
+        ([(0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 1, 0)], v3(-1, 0, 0), v3(0, 1, 0)),
+        ([(1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1)], v3(1, 0, 0), v3(0, 1, 0)),
     ]
     built = [m.polygon([corner[key] for key in corners], normal, x_axis) for corners, normal, x_axis in sides]
     inner = {0: [], 1: []}
@@ -120,21 +107,17 @@ def block(a=0.010, b=0.020, c=0.030, hole=None):
         axis, x_axis = v3(0, 0, 1), v3(1, 0, 0)
         low = m.ring(v3(a / 2, b / 2, 0), axis, x_axis, hole)
         high = m.ring(v3(a / 2, b / 2, c), axis, x_axis, hole)
-        # Each circle runs anticlockwise seen from +z. The hole in the top face runs clockwise seen from the top face's normal,
-        # the hole in the bottom face clockwise seen from below (so as its circle runs); the hole's own wall uses each the other way.
         inner[1] = [m.fin(high, N)]
         inner[0] = [m.fin(low, P)]
         wall = m.surface(SurfaceKind.CYLINDER, NS(point=v3(a / 2, b / 2, 0), axis=axis, radius=hole, x_axis=x_axis))
     for index, (surface, fins) in enumerate(built):
         m.face(surface, [fins] + ([inner[index]] if index in inner and inner[index] else []))
     if hole:
-        # The wall's normal points into the hole, away from the material: against the cylinder's own (outward) normal.
         m.face(wall, [[m.fin(high, P)], [m.fin(low, N)]], sense=N)
     return m.brep()
 
 
 def cylinder(radius=0.004, height=0.010):
-    """A round bar along z: two flat ends and one wall, bounded by two whole circles and no vertex."""
     m = Maker()
     axis, x_axis = v3(0, 0, 1), v3(1, 0, 0)
     low = m.ring(v3(0, 0, 0), axis, x_axis, radius)
@@ -198,7 +181,6 @@ class TestTheSolidBuilt:
     def test_a_body_is_built_from_its_own_faces_only(self):
         brep = block()
         assert body_faces(brep, brep.bodies[0]) == [0, 1, 2, 3, 4, 5]
-        # a second body sharing nothing: its faces are not the first one's
         other = block(0.005, 0.005, 0.005)
         assert body_faces(other, other.bodies[0]) == [0, 1, 2, 3, 4, 5]
 
@@ -226,7 +208,6 @@ class TestWhatIsRefused:
 
     def test_a_face_on_a_surface_its_vertices_are_not_on_is_refused(self):
         brep = block()
-        # the top face's plane moved 1 mm up: its vertices are no longer on it
         brep.surfaces[1].definition.point = v3(0, 0, 0.031)
         with pytest.raises(ParasolidRefused) as refused:
             build_solids(brep)

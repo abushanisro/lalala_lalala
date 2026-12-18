@@ -1,22 +1,9 @@
-/**
- * Application Configuration
- *
- * Enterprise-grade configuration management with:
- * - Environment validation
- * - Type safety
- * - Runtime checks
- * - Production best practices
- */
-
 import { envValidator } from './config/env-validator';
 import { settingWithDevDefault } from './utils/required-setting';
 
-// Validate environment on module load
 if (typeof window !== 'undefined') {
-  // Client-side validation
   envValidator.validate();
   if (process.env.NODE_ENV === 'development') {
-    // Log results asynchronously (don't block module loading)
     envValidator.logResults().catch(() => {
       // Environment validation logging failed
     });
@@ -24,130 +11,120 @@ if (typeof window !== 'undefined') {
 }
 
 export const config = {
-  // API Configuration
   api: {
-    // Use server-side URL when running on server (Docker network), client-side URL in browser.
-    // Resolved on access: the localhost default is for development only, and a
-    // missing setting in production throws naming the variable.
     get baseUrl(): string {
       return typeof window === 'undefined'
-        ? settingWithDevDefault(process.env.API_URL, 'API_URL', 'http://localhost:4000/api/v1')
-        : settingWithDevDefault(process.env.NEXT_PUBLIC_API_URL, 'NEXT_PUBLIC_API_URL', 'http://localhost:4000/api/v1');
+        ? settingWithDevDefault(
+            process.env.API_URL,
+            'API_URL',
+            'http://localhost:4000/api/v1',
+          )
+        : settingWithDevDefault(
+            process.env.NEXT_PUBLIC_API_URL,
+            'NEXT_PUBLIC_API_URL',
+            'http://localhost:4000/api/v1',
+          );
     },
 
-    // Timeout Configuration - 2026 Best Practice: Balance between fast fail and database operations
     timeout: process.env.NODE_ENV === 'development' ? 15000 : 30000,
 
-    // Adaptive timeout settings
     adaptiveTimeouts: {
       enabled: true,
-      minTimeout: 5000, // Minimum timeout (5s)
-      maxTimeout: 60000, // Maximum timeout (60s)
-      useHistoricalData: true, // Use metrics to adjust timeouts
+      minTimeout: 5000,
+      maxTimeout: 60000,
+      useHistoricalData: true,
     },
 
-    // Endpoint-specific timeout overrides (in milliseconds)
     endpointTimeouts: {
-      // Edit Process Cost reference lists (~1 MB each). They share the backend with the
-      // cost summary and route comparison the page starts at the same time, which has
-      // pushed them past 15 s in development.
       '/mhr/picker': 45000,
       '/processes/calculator-mappings': 45000,
     } as Record<string, number>,
 
-    // Retry Configuration
     retryAttempts: process.env.NODE_ENV === 'development' ? 1 : 3,
     retryDelay: process.env.NODE_ENV === 'development' ? 500 : 1000,
-    maxRetryDelay: 10000, // Maximum backoff delay (10s)
-    retryTimeoutErrors: false, // Fail fast on timeouts - don't cascade errors
+    maxRetryDelay: 10000,
+    retryTimeoutErrors: false,
 
-    // Circuit Breaker Configuration
     circuitBreaker: {
       enabled: true,
-      failureThreshold: process.env.NODE_ENV === 'development' ? 10 : 5, // More tolerant in dev
-      successThreshold: 2, // Close circuit after 2 successes in HALF_OPEN
-      timeout: process.env.NODE_ENV === 'development' ? 10000 : 30000, // Faster retry in dev
-      rollingWindowSize: process.env.NODE_ENV === 'development' ? 20 : 10, // Larger window in dev
+      failureThreshold: process.env.NODE_ENV === 'development' ? 10 : 5,
+      successThreshold: 2,
+      timeout: process.env.NODE_ENV === 'development' ? 10000 : 30000,
+      rollingWindowSize: process.env.NODE_ENV === 'development' ? 20 : 10,
     },
 
-    // Distributed Tracing Configuration
     tracing: {
       enabled: true,
       exportToConsole: process.env.NODE_ENV === 'development',
-      exportEndpoint: process.env.NEXT_PUBLIC_TRACING_ENDPOINT, // Optional: Jaeger, Zipkin, etc.
-      sampleRate: 1.0, // 100% sampling (adjust for production)
+      exportEndpoint: process.env.NEXT_PUBLIC_TRACING_ENDPOINT,
+      sampleRate: 1.0,
     },
 
-    // Idempotency Configuration
     idempotency: {
       enabled: true,
-      defaultTTL: 24 * 60 * 60 * 1000, // 24 hours
-      autoGenerate: true, // Auto-generate keys for POST/PUT/PATCH
-      persistToStorage: false, // Persist to localStorage (optional)
+      defaultTTL: 24 * 60 * 60 * 1000,
+      autoGenerate: true,
+      persistToStorage: false,
     },
 
-    // Rate Limiting Configuration
     rateLimit: {
       enabled: true,
-      respectRetryAfter: true, // Respect server's Retry-After header
-      clientSideThrottling: true, // Use token bucket algorithm
+      respectRetryAfter: true,
+      clientSideThrottling: true,
 
-      // Global rate limit (token bucket)
       globalLimit: {
         capacity: 1000,
-        refillRate: 100, // 100 requests/second
+        refillRate: 100,
       },
 
-      // Per-endpoint rate limit (token bucket)
       endpointLimit: {
         capacity: 100,
-        refillRate: 10, // 10 requests/second per endpoint
+        refillRate: 10,
       },
     },
   },
 
-  // CAD Engine Configuration
   cadEngine: {
     get baseUrl(): string {
-      return settingWithDevDefault(process.env.NEXT_PUBLIC_CAD_ENGINE_URL, 'NEXT_PUBLIC_CAD_ENGINE_URL', 'http://localhost:5055');
+      return settingWithDevDefault(
+        process.env.NEXT_PUBLIC_CAD_ENGINE_URL,
+        'NEXT_PUBLIC_CAD_ENGINE_URL',
+        'http://localhost:5055',
+      );
     },
-    maxFileSize: 50 * 1024 * 1024, // 50MB
+    maxFileSize: 50 * 1024 * 1024,
     supportedFormats: ['.step', '.stp', '.iges', '.igs'],
     rateLimit: {
       requests: 10,
-      window: 60 * 1000, // 1 minute
+      window: 60 * 1000,
     },
   },
 
-  // Authentication Configuration
   auth: {
     tokenKey: 'accessToken',
     refreshTokenKey: 'refreshToken',
-    tokenRefreshThreshold: 5 * 60 * 1000, // 5 minutes before expiry
+    tokenRefreshThreshold: 5 * 60 * 1000,
   },
 
-  // Feature Flags
   features: {
     enableAnalytics: process.env.NEXT_PUBLIC_ENABLE_ANALYTICS === 'true',
     enableDebugMode: process.env.NODE_ENV === 'development',
   },
 
-  // Logging Configuration
   logging: {
-    // Production: INFO+ only, Development: DEBUG+, Test: NONE
-    level: process.env.NODE_ENV === 'production' ? 'INFO' : 
-           process.env.NODE_ENV === 'test' ? 'NONE' : 'DEBUG',
-    
-    // Disable verbose API logging in production
+    level:
+      process.env.NODE_ENV === 'production'
+        ? 'INFO'
+        : process.env.NODE_ENV === 'test'
+          ? 'NONE'
+          : 'DEBUG',
+
     enableApiLogging: process.env.NODE_ENV === 'development',
-    
-    // Skip health check and polling endpoint logs
+
     skipEndpoints: ['/health', '/status', '/tracking'],
-    
-    // Enable performance tracking
+
     trackPerformance: true,
-    
-    // External logging services (production)
+
     external: {
       enabled: process.env.NODE_ENV === 'production',
       endpoint: process.env.NEXT_PUBLIC_LOGGING_ENDPOINT,
@@ -155,16 +132,14 @@ export const config = {
     },
   },
 
-  // React Query Configuration
   reactQuery: {
-    defaultStaleTime: 5 * 60 * 1000, // 5 minutes
-    defaultCacheTime: 10 * 60 * 1000, // 10 minutes
+    defaultStaleTime: 5 * 60 * 1000,
+    defaultCacheTime: 10 * 60 * 1000,
     retryCount: 3,
     refetchOnWindowFocus: false,
     refetchOnReconnect: true,
   },
 
-  // App Configuration
   app: {
     name: 'mithran',
     version: process.env.NEXT_PUBLIC_APP_VERSION || '0.1.0',

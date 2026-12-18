@@ -5,7 +5,9 @@ import { statusToneClasses } from '@/components/common/status-badge';
 describe('StatusBadge tones', () => {
   it('builds every tone from theme tokens, never raw palette colours', () => {
     for (const classes of Object.values(statusToneClasses)) {
-      expect(classes).not.toMatch(/\b(text|bg|border)-(red|green|amber|emerald|yellow|orange|gray)-\d/);
+      expect(classes).not.toMatch(
+        /\b(text|bg|border)-(red|green|amber|emerald|yellow|orange|gray)-\d/,
+      );
     }
   });
 

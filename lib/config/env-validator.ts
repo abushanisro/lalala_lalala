@@ -1,9 +1,3 @@
-/**
- * Environment Configuration Validator
- * Production-grade validation | 2026 Best Practices
- * Clean, Fast, Reliable
- */
-
 interface ValidationResult {
   isValid: boolean;
   errors: string[];
@@ -39,7 +33,6 @@ class EnvironmentValidator {
     const errors: string[] = [];
     const warnings: string[] = [];
 
-    // API Configuration - Critical
     const apiUrl = this.getApiUrl();
     if (!apiUrl) {
       errors.push('API_URL is required');
@@ -47,8 +40,6 @@ class EnvironmentValidator {
       errors.push('Invalid API_URL format');
     }
 
-
-    // Production-specific validations
     if (process.env.NODE_ENV === 'production') {
       if (apiUrl?.includes('localhost')) {
         errors.push('Production cannot use localhost API');
@@ -57,7 +48,6 @@ class EnvironmentValidator {
 
     this.validationResult = { isValid: errors.length === 0, errors, warnings };
 
-    // Store config
     this.config = {
       api: {
         baseUrl: apiUrl || '',
@@ -95,10 +85,13 @@ class EnvironmentValidator {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 2000);
 
-      const response = await fetch(`${apiUrl.replace('/v1/api', '').replace('/api/v1', '')}/ping`, {
-        method: 'GET',
-        signal: controller.signal,
-      });
+      const response = await fetch(
+        `${apiUrl.replace('/v1/api', '').replace('/api/v1', '')}/ping`,
+        {
+          method: 'GET',
+          signal: controller.signal,
+        },
+      );
 
       clearTimeout(timeoutId);
       const isReachable = response.ok;
@@ -112,25 +105,22 @@ class EnvironmentValidator {
 
   async logResults(): Promise<void> {
     if (typeof window === 'undefined') return;
-    if (process.env.NODE_ENV === 'production') return; // No logging in production
+    if (process.env.NODE_ENV === 'production') return;
 
-    // Validation completed - results available through getValidationResult()
     await this.checkApiReachability();
   }
 
   private getApiUrl(): string {
-    // Server-side: prioritize server-only API_URL for security
-    // Client-side: use public API_URL
     return typeof window === 'undefined'
       ? process.env.API_URL || process.env.NEXT_PUBLIC_API_URL || ''
       : process.env.NEXT_PUBLIC_API_URL || '';
   }
 
   private getEnvVar(key: string): string {
-    // Try multiple sources for environment variables
-    const value = process.env[key] || 
-                  (typeof window !== 'undefined' ? (window as any)?.ENV?.[key] : '') || 
-                  '';
+    const value =
+      process.env[key] ||
+      (typeof window !== 'undefined' ? (window as any)?.ENV?.[key] : '') ||
+      '';
     return value;
   }
 

@@ -1,31 +1,39 @@
-"use client";
+'use client';
 
-
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from '@/components/ui/badge';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { Package } from '@/components/ui/icons';
-import { useMaterialClasses } from "@/lib/api/hooks/useRawMaterials";
+import { useMaterialClasses } from '@/lib/api/hooks/useRawMaterials';
 
-import { itemCost, itemWeight, safeNum, formatPrice } from "../../utils";
+import { itemCost, itemWeight, safeNum, formatPrice } from '../../utils';
 
-import type { BOMMetricEntry, EnrichedBOMItem, MaterialCategory } from "../../types";
+import type { BOMMetricEntry, EnrichedBOMItem, MaterialCategory } from '../../types';
 
 interface Props {
   bomMetrics: BOMMetricEntry[];
 }
 
-const materialOf = (i: EnrichedBOMItem): string | undefined => i.material ?? i.materialGrade ?? undefined;
+const materialOf = (i: EnrichedBOMItem): string | undefined =>
+  i.material ?? i.materialGrade ?? undefined;
 
 export function MaterialsTab({ bomMetrics }: Props) {
-  // Each material's stored class (raw_materials.material_class), not a keyword guess.
-  const names = bomMetrics.flatMap((bd) => (bd.items ?? []).map(materialOf).filter((m): m is string => !!m));
+  const names = bomMetrics.flatMap((bd) =>
+    (bd.items ?? []).map(materialOf).filter((m): m is string => !!m),
+  );
   const { data: classes } = useMaterialClasses(names);
   const classOf = (m?: string): MaterialCategory => {
     const c = m ? classes?.[m] : null;
-    return c === "Ferrous" || c === "Non-Ferrous" || c === "Plastic & Rubber" ? c : "Unclassified";
+    return c === 'Ferrous' || c === 'Non-Ferrous' || c === 'Plastic & Rubber'
+      ? c
+      : 'Unclassified';
   };
 
-  // Build full material analysis map
   const materialAnalysis = new Map<
     string,
     {
@@ -55,14 +63,20 @@ export function MaterialsTab({ bomMetrics }: Props) {
       a.quantities[bomIdx] = (a.quantities[bomIdx] ?? 0) + safeNum(item.quantity);
       a.costs[bomIdx] = (a.costs[bomIdx] ?? 0) + itemCost(item);
       a.partCount[bomIdx] = (a.partCount[bomIdx] ?? 0) + 1;
-    })
+    }),
   );
 
-  type CatEntry = { material: string; bomPresence: boolean[]; quantities: number[]; costs: number[]; partCount: number[] };
+  type CatEntry = {
+    material: string;
+    bomPresence: boolean[];
+    quantities: number[];
+    costs: number[];
+    partCount: number[];
+  };
   const categorized: Record<MaterialCategory, CatEntry[]> = {
     Ferrous: [],
-    "Non-Ferrous": [],
-    "Plastic & Rubber": [],
+    'Non-Ferrous': [],
+    'Plastic & Rubber': [],
     Unclassified: [],
   };
   materialAnalysis.forEach((analysis) => {
@@ -71,11 +85,12 @@ export function MaterialsTab({ bomMetrics }: Props) {
 
   return (
     <div className="space-y-6 mt-4">
-      {/* Summary benchmarking table */}
       <Card>
         <CardHeader>
           <CardTitle>Material Benchmarking</CardTitle>
-          <CardDescription>Comprehensive material usage and cost analysis</CardDescription>
+          <CardDescription>
+            Comprehensive material usage and cost analysis
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="overflow-x-auto">
@@ -84,7 +99,10 @@ export function MaterialsTab({ bomMetrics }: Props) {
                 <tr className="border-b">
                   <th className="text-left py-3 px-2 font-medium">Material Type</th>
                   {bomMetrics.map((bd) => (
-                    <th key={bd.bom.id} className="text-center py-3 px-2 font-medium min-w-[120px]">
+                    <th
+                      key={bd.bom.id}
+                      className="text-center py-3 px-2 font-medium min-w-[120px]"
+                    >
                       {bd.bom.name}
                     </th>
                   ))}
@@ -93,18 +111,36 @@ export function MaterialsTab({ bomMetrics }: Props) {
               <tbody>
                 {(
                   [
-                    { label: "Ferrous Materials (kg)", cls: "Ferrous" as const, aggregate: "weight" as const },
-                    { label: "Non-Ferrous Materials (kg)", cls: "Non-Ferrous" as const, aggregate: "weight" as const },
-                    { label: "Plastic & Rubber Components", cls: "Plastic & Rubber" as const, aggregate: "count" as const },
-                    { label: "Unclassified Components", cls: "Unclassified" as const, aggregate: "count" as const },
+                    {
+                      label: 'Ferrous Materials (kg)',
+                      cls: 'Ferrous' as const,
+                      aggregate: 'weight' as const,
+                    },
+                    {
+                      label: 'Non-Ferrous Materials (kg)',
+                      cls: 'Non-Ferrous' as const,
+                      aggregate: 'weight' as const,
+                    },
+                    {
+                      label: 'Plastic & Rubber Components',
+                      cls: 'Plastic & Rubber' as const,
+                      aggregate: 'count' as const,
+                    },
+                    {
+                      label: 'Unclassified Components',
+                      cls: 'Unclassified' as const,
+                      aggregate: 'count' as const,
+                    },
                   ] as const
                 ).map(({ label, cls, aggregate }) => (
                   <tr key={label} className="border-b hover:bg-muted/25">
                     <td className="py-3 px-2 font-medium">{label}</td>
                     {bomMetrics.map((bd) => {
-                      const matching = (bd.items ?? []).filter((i) => materialOf(i) != null && classOf(materialOf(i)) === cls);
+                      const matching = (bd.items ?? []).filter(
+                        (i) => materialOf(i) != null && classOf(materialOf(i)) === cls,
+                      );
                       const val =
-                        aggregate === "weight"
+                        aggregate === 'weight'
                           ? matching.reduce((s, i) => s + itemWeight(i), 0).toFixed(2)
                           : matching.length.toString();
                       return (
@@ -121,7 +157,6 @@ export function MaterialsTab({ bomMetrics }: Props) {
         </CardContent>
       </Card>
 
-      {/* Materials by category */}
       <Card>
         <CardHeader>
           <CardTitle>Materials by Category</CardTitle>
@@ -130,7 +165,6 @@ export function MaterialsTab({ bomMetrics }: Props) {
         <CardContent>
           {materialAnalysis.size > 0 ? (
             <div className="space-y-8">
-              {/* Category summary */}
               <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
                 {(Object.entries(categorized) as [MaterialCategory, CatEntry[]][])
                   .filter(([, items]) => items.length > 0)
@@ -143,7 +177,6 @@ export function MaterialsTab({ bomMetrics }: Props) {
                   ))}
               </div>
 
-              {/* Detailed table */}
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
@@ -151,7 +184,10 @@ export function MaterialsTab({ bomMetrics }: Props) {
                       <th className="text-left py-3 px-2 font-medium">Material</th>
                       <th className="text-left py-3 px-2 font-medium">Category</th>
                       {bomMetrics.map((bd) => (
-                        <th key={bd.bom.id} className="text-center py-3 px-2 font-medium min-w-[120px]">
+                        <th
+                          key={bd.bom.id}
+                          className="text-center py-3 px-2 font-medium min-w-[120px]"
+                        >
                           {bd.bom.name}
                         </th>
                       ))}
@@ -172,7 +208,9 @@ export function MaterialsTab({ bomMetrics }: Props) {
                             <td key={bIdx} className="text-center py-3 px-2">
                               {present ? (
                                 <div className="space-y-1">
-                                  <div className="text-sm font-medium">{a.partCount[bIdx]} parts</div>
+                                  <div className="text-sm font-medium">
+                                    {a.partCount[bIdx]} parts
+                                  </div>
                                   <div className="text-xs text-muted-foreground">
                                     Qty: {a.quantities[bIdx]}
                                   </div>
@@ -183,7 +221,9 @@ export function MaterialsTab({ bomMetrics }: Props) {
                                   )}
                                 </div>
                               ) : (
-                                <span className="text-muted-foreground text-xs">Not used</span>
+                                <span className="text-muted-foreground text-xs">
+                                  Not used
+                                </span>
                               )}
                             </td>
                           ))}

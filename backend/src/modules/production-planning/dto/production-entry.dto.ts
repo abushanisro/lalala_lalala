@@ -3,7 +3,7 @@ import { ApiProperty } from '@nestjs/swagger';
 enum ProductionShift {
   MORNING = 'MORNING',
   AFTERNOON = 'AFTERNOON',
-  NIGHT = 'NIGHT'
+  NIGHT = 'NIGHT',
 }
 
 export class ProductionEntryResponseDto {

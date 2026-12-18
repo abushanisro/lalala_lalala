@@ -1,16 +1,3 @@
-"""
-Typed values from the text of a decoded PMI callout.
-
-Only formats this parser fully understands are accepted; anything else (a '?' glyph, a symbol it does
-not know, stacked limits, fits such as H7, angles) is returned as unsupported with the reason, never
-partly read. The text carries no unit: it is in the file's length unit, which the graphics reader has
-already required to be millimetres.
-
-  dimension   [N x] [R|Ø|M] nominal [± tolerance]       e.g.  "R45.75 ±0.15", "4 x 5.50±0.15", "15.00 ±0.25"
-  frame       zone [datum refs]                          e.g.  "0.15 A-B-C", ".05 A-B-C", "0.25 A", "0.015"
-  datum       arrow + letter                             e.g.  "▼A"
-Decimal point or decimal comma are both read (a comma only if the decoder produced one).
-"""
 from __future__ import annotations
 
 import re
@@ -32,7 +19,6 @@ def _decimals(text: str) -> int:
 
 
 def parse_dimension_text(text: str) -> Dict[str, Any]:
-    """{'ok': True, 'count', 'prefix', 'nominal', 'tolerance', 'decimals'} or {'ok': False, 'reason'}."""
     if "?" in text:
         return {"ok": False, "reason": "contains a glyph that was not recognised"}
     m = _DIMENSION.match(text.strip())
@@ -49,7 +35,6 @@ def parse_dimension_text(text: str) -> Dict[str, Any]:
 
 
 def parse_frame_text(text: str) -> Dict[str, Any]:
-    """{'ok': True, 'zone', 'datum_refs': ['A','B','C']} or {'ok': False, 'reason'}."""
     if "?" in text:
         return {"ok": False, "reason": "contains a glyph that was not recognised"}
     m = _FRAME.match(text.strip())
@@ -59,7 +44,6 @@ def parse_frame_text(text: str) -> Dict[str, Any]:
 
 
 def parse_datum_text(text: str) -> Optional[str]:
-    """The datum letter of an arrow-and-letter datum symbol (either glyph order), or None."""
     if "?" in text:
         return None
     cleaned = text.strip()

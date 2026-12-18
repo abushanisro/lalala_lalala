@@ -2,7 +2,10 @@ import { Controller, Get, Param, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { CostAggregationService, BomItemCostDto } from './cost-aggregation.service';
-import { LocationComparisonService, LocationComparisonDto } from './location-comparison.service';
+import {
+  LocationComparisonService,
+  LocationComparisonDto,
+} from './location-comparison.service';
 import { ExcelReportService } from './excel-report.service';
 import { AccessToken } from '../../common/decorators/access-token.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -22,8 +25,14 @@ export class CostAnalysisController {
 
   @OrgRole('viewer')
   @Get('bom-item/:bomItemId')
-  @ApiOperation({ summary: 'Get authoritative aggregated cost breakdown for a BOM item. Computes from raw source fields — never reads stale stored totals.' })
-  @ApiResponse({ status: 200, description: 'BOM item cost breakdown computed successfully' })
+  @ApiOperation({
+    summary:
+      'Get authoritative aggregated cost breakdown for a BOM item. Computes from raw source fields — never reads stale stored totals.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'BOM item cost breakdown computed successfully',
+  })
   async getBomItemCost(
     @Param('bomItemId') bomItemId: string,
     @AccessToken() token: string,
@@ -33,7 +42,10 @@ export class CostAnalysisController {
 
   @OrgRole('viewer')
   @Get('bom-item/:bomItemId/excel')
-  @ApiOperation({ summary: 'Download a formula-driven Part Cost Report workbook (.xlsx) for a BOM item — editable process/material cost formulas plus a live CAD-calculation-trace verification sheet, all sourced from the same data as the on-screen cost analysis.' })
+  @ApiOperation({
+    summary:
+      'Download a formula-driven Part Cost Report workbook (.xlsx) for a BOM item — editable process/material cost formulas plus a live CAD-calculation-trace verification sheet, all sourced from the same data as the on-screen cost analysis.',
+  })
   @ApiResponse({ status: 200, description: 'XLSX file stream' })
   async downloadBomItemExcel(
     @Param('bomItemId') bomItemId: string,
@@ -52,16 +64,28 @@ export class CostAnalysisController {
       location || undefined,
       organizationId,
     );
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`);
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${encodeURIComponent(filename)}"`,
+    );
     res.setHeader('Content-Length', buffer.length);
     res.send(buffer);
   }
 
   @OrgRole('viewer')
   @Get('bom-item/:bomItemId/location-comparison')
-  @ApiOperation({ summary: 'Re-cost the same route across all 10 digital factory locations using their actual MHR+LHR rates, sorted cheapest to most expensive.' })
-  @ApiResponse({ status: 200, description: 'Location comparison matrix returned successfully' })
+  @ApiOperation({
+    summary:
+      'Re-cost the same route across all 10 digital factory locations using their actual MHR+LHR rates, sorted cheapest to most expensive.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Location comparison matrix returned successfully',
+  })
   async getLocationComparison(
     @Param('bomItemId') bomItemId: string,
     @AccessToken() token: string,

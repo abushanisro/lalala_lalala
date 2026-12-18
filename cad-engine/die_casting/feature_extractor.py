@@ -1,13 +1,3 @@
-"""
-Die Casting feature extraction — orchestration only.
-
-Mirrors SheetMetalFeatureExtractor.extract()'s shape: call each detector in
-dependency order (base properties first -- everything else needs the primary
-pull axis), build feature_graph_v2 through die_casting_feature()'s
-validating builder (never an unvalidated type/variant pair), stamp stable
-face ids, and report every face no detector claimed as NotSupported --
-disclosed, never silently dropped.
-"""
 from __future__ import annotations
 
 import logging
@@ -40,11 +30,6 @@ class DieCastingFeatureExtractor:
         face_map_tri_total: int = 0,
         domain: Domain = "die_casting",
     ) -> Dict[str, Any]:
-        """Casting features for one casting process. `domain` is that
-        process's own reference catalog (die_casting / sand_casting /
-        investment_casting): a detected type its catalog does not define is
-        not emitted -- e.g. sand casting cores undercuts, so it has no
-        SlideBundle -- and is listed in omitted_feature_types instead."""
         supported = feature_types(domain)
         omitted: set = set()
 
@@ -57,8 +42,6 @@ class DieCastingFeatureExtractor:
         base = analyze_base_properties(shape, bbox_dims)
         primary_axis = base["primary_setup_axis"]
 
-        # Casting-process inputs measured from the solid: silhouette on the
-        # parting plane (clamp force) and local wall thickness (solidification).
         projected_area = None
         parting_footprint = None
         pull_extent = None
@@ -81,8 +64,6 @@ class DieCastingFeatureExtractor:
                      "wall_thickness_max_mm": None, "wall_thickness_sample_count": 0,
                      "wall_thickness_method": "inward_ray"}
 
-        # Regions no die half reaches by a straight pull: the cores (sand
-        # cores in gravity die casting, slides / pins in a pressure die).
         cores = {"core_count": None, "cores": [], "cell_mm": None, "columns": 0, "skipped_columns": 0}
         if primary_axis is not None:
             try:
@@ -101,10 +82,6 @@ class DieCastingFeatureExtractor:
         surfaces = classify_surfaces(shape, claimed_face_ids=claimed)
         claimed |= surfaces.get("all_claimed_face_ids", set())
 
-        # NotSupported: every real face no detector claimed. Computed from the
-        # actual face count (every face is enumerated by TopExp_Explorer in
-        # classify_surfaces/surfaces.py already, including claimed ones it
-        # skips) -- re-derive the total face count honestly rather than guess.
         total_face_count = self._count_faces(shape)
         not_supported_face_ids = sorted(set(range(total_face_count)) - claimed)
 
@@ -199,11 +176,8 @@ class DieCastingFeatureExtractor:
                 occ["source_face_stable_ids"] = [
                     stable_face_ids.get(fid) for fid in occ.get("face_ids", []) or []
                 ]
-        # Nominal size for ISO 286 grading of tolerances on non-hole features.
         annotate_occurrence_extents(shape, v2_features)
 
-        # The faces behind the projected area, the parting line, the depth along the pull axis and the volume, for the calculator dialog's
-        # eye (the same measurements a forging records along its die direction).
         measurements: Dict[str, Any] = {}
         if silhouette is not None and primary_axis is not None:
             try:
@@ -226,9 +200,6 @@ class DieCastingFeatureExtractor:
             "conditions": [],
         }
 
-        # Same observability convention as [SheetMetal]/[machining_features]
-        # -- a visible confirmation this extractor actually ran and what it
-        # found, not just silent success/failure.
         logger.info(
             f"[DieCasting] axis={primary_axis} projected_area={projected_area}mm2 "
             f"wall_nominal={walls['wall_thickness_nominal_mm']} wall_max={walls['wall_thickness_max_mm']} "

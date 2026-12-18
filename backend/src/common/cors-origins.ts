@@ -1,9 +1,3 @@
-// Which browser origins may call the API with credentials.
-//
-// The local frontend (localhost / 127.0.0.1 on port 3000) is allowed only outside production: in production a page served from
-// a visitor's own machine must not be able to make credentialed requests. CORS_ORIGIN and the hosted frontends are allowed
-// everywhere. Matching is exact; a prefix match would also let "http://localhost:3000.attacker.example".
-
 export interface CorsSettings {
   nodeEnv?: string;
   corsOrigin?: string;
@@ -11,8 +5,10 @@ export interface CorsSettings {
 
 const LOCAL_FRONTENDS = ['http://localhost:3000', 'http://127.0.0.1:3000'];
 
-export function isAllowedCorsOrigin(requestOrigin: string | undefined, settings: CorsSettings): boolean {
-  // No Origin header: not a cross-origin browser request (server-to-server, curl, same-origin navigation).
+export function isAllowedCorsOrigin(
+  requestOrigin: string | undefined,
+  settings: CorsSettings,
+): boolean {
   if (!requestOrigin) return true;
 
   const allowed = [

@@ -1,46 +1,24 @@
-"""
-Cylinders hidden in non-analytic faces.
-
-Some CAD exports write every face as a B-spline surface, holes and bores
-included. The recognizers look for analytic cylinders (GeomAbs_Cylinder), so
-such a part got no holes, no diameters and one catch-all "curved surface".
-pythonocc 7.7 has no GeomConvert_SurfToAnalytic, so a face is recognised here
-from its own geometry instead.
-
-A face is a cylinder when, over a grid of its surface:
-  - one principal curvature is ~0 and the other is a constant 1/r;
-  - the zero-curvature direction (the axis) is the same everywhere;
-  - every sample is at distance r from one line.
-All three are checked (curvature alone also passes for a cone sample patch).
-Nothing is assumed from the surface type name, and a face that does not pass
-is simply not a cylinder here.
-
-Concave or convex comes from the solid: the face's outward normal (surface
-normal flipped by the face orientation) against the radial direction. That is
-the information `Orientation() != FORWARD` carries for an analytic cylinder, and
-it cannot be used for a B-spline whose own normal may point either way.
-"""
 import math
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
 Vec = Tuple[float, float, float]
 
-GRID = 7                      # samples per direction for the curvature fit
-ANGLE_SAMPLES = 24            # samples along the angular direction for the extent
-RADIUS_REL_TOL = 0.01         # curvature, and distance from the axis, within 1 % of r
-FLAT_REL_TOL = 0.02           # the "zero" principal curvature, relative to the other
-AXIS_PARALLEL_DOT = 0.9995    # ~1.8 deg between sampled axis directions
+GRID = 7
+ANGLE_SAMPLES = 24
+RADIUS_REL_TOL = 0.01
+FLAT_REL_TOL = 0.02
+AXIS_PARALLEL_DOT = 0.9995
 MIN_RADIUS_MM = 1e-3
 
 
 @dataclass(frozen=True)
 class FittedCylinder:
     radius: float
-    axis: Vec             # unit
-    location: Vec         # a point on the axis (nearest the face centre)
-    u_range: float        # angular extent of the face, radians (2*pi = full cylinder)
-    internal: bool        # True: material is outside the cylinder (a bore)
+    axis: Vec
+    location: Vec
+    u_range: float
+    internal: bool
 
 
 def _dot(a: Vec, b: Vec) -> float:
@@ -61,7 +39,6 @@ def _unit(a: Vec) -> Vec:
 
 
 def fit_cylinder(face) -> Optional[FittedCylinder]:
-    """The cylinder this face is, or None when it is not one (or cannot be told)."""
     from OCC.Core.BRep import BRep_Tool  # type: ignore
     from OCC.Core.BRepTools import breptools  # type: ignore
     from OCC.Core.GeomLProp import GeomLProp_SLProps  # type: ignore
@@ -76,7 +53,7 @@ def fit_cylinder(face) -> Optional[FittedCylinder]:
         return None
     flip = -1.0 if face.Orientation() != TopAbs_FORWARD else 1.0
 
-    samples = []  # (point, outward normal, signed curvature, axis direction)
+    samples = []
     for i in range(GRID):
         u = u1 + (u2 - u1) * (0.1 + 0.8 * i / (GRID - 1))
         for j in range(GRID):
@@ -87,7 +64,7 @@ def fit_cylinder(face) -> Optional[FittedCylinder]:
             k_max, k_min = props.MaxCurvature(), props.MinCurvature()
             big, small = (k_max, k_min) if abs(k_max) >= abs(k_min) else (k_min, k_max)
             if abs(big) < 1e-9 or abs(small) > FLAT_REL_TOL * abs(big):
-                return None  # flat, or curved both ways: not a cylinder
+                return None
             d_max, d_min = gp_Dir(), gp_Dir()
             props.CurvatureDirections(d_max, d_min)
             axis_d = d_min if abs(k_max) >= abs(k_min) else d_max
@@ -112,12 +89,10 @@ def fit_cylinder(face) -> Optional[FittedCylinder]:
                   sum(math.copysign(1.0, _dot(s[3], ref)) * s[3][1] for s in samples),
                   sum(math.copysign(1.0, _dot(s[3], ref)) * s[3][2] for s in samples)))
 
-    # A point on the axis: each sample's centre of curvature, P + N / k (surface normal, signed k).
     centres = [(s[0][0] + s[4][0] / s[2], s[0][1] + s[4][1] / s[2], s[0][2] + s[4][2] / s[2]) for s in samples]
     centre = (sum(c[0] for c in centres) / len(centres),
               sum(c[1] for c in centres) / len(centres),
               sum(c[2] for c in centres) / len(centres))
-    # Every sample must really sit at `radius` from the axis line through `centre`.
     for s in samples:
         rel = _sub(s[0], centre)
         along = _dot(rel, axis)
@@ -125,11 +100,9 @@ def fit_cylinder(face) -> Optional[FittedCylinder]:
         if abs(_norm(radial) - radius) > RADIUS_REL_TOL * radius:
             return None
 
-    # Bore (material outside) when the outward normal points at the axis.
     inward = sum(1 for s in samples if _dot(s[1], _sub(s[0], centre)) < 0)
     internal = inward > len(samples) / 2
 
-    # Angular extent: unwrap the angle around the axis along the face's u direction.
     mid_v = (v1 + v2) / 2
     base = _unit(_sub(samples[0][0], centre))
     base = _unit((base[0] - _dot(base, axis) * axis[0], base[1] - _dot(base, axis) * axis[1], base[2] - _dot(base, axis) * axis[2]))
@@ -149,7 +122,6 @@ def fit_cylinder(face) -> Optional[FittedCylinder]:
         last = angle
     u_range = min(abs(total), 2 * math.pi)
 
-    # The axis point nearest the face centre, so `location` sits at the face rather than far along the axis.
     mid = surface.Value((u1 + u2) / 2, (v1 + v2) / 2)
     rel = _sub((mid.X(), mid.Y(), mid.Z()), centre)
     t = _dot(rel, axis)
@@ -158,12 +130,6 @@ def fit_cylinder(face) -> Optional[FittedCylinder]:
 
 
 def face_is_internal(face, location: Vec, axis: Vec) -> bool:
-    """True when the solid's material is OUTSIDE this cylindrical face (a bore, a concave round).
-
-    The face's outward normal (surface normal flipped by the face orientation) against the radial
-    direction at the face centre. `Orientation() != FORWARD` alone is wrong for a cylinder built
-    with a left-handed axis, whose own normal points inward.
-    """
     from OCC.Core.BRep import BRep_Tool  # type: ignore
     from OCC.Core.BRepTools import breptools  # type: ignore
     from OCC.Core.GeomLProp import GeomLProp_SLProps  # type: ignore

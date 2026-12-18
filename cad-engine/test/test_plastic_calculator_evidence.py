@@ -1,9 +1,3 @@
-"""The faces behind the CAD quantities a molding calculator takes as inputs (feature_graph_v2.measurements).
-
-A tray with a 2.5 mm wall and three 1.5 mm ribs, whose answers are known without running the engine:
-  - the nominal wall is 2.5 mm and is measured on the outer and inner faces of the walls and the floor, never on the rim top or the rib faces;
-  - the body volume is 100x60x15 - 95x55x12.5 + 3 ribs of 95x1.5x10 = 28,962.5 mm3, and the whole body is every face.
-"""
 import pytest
 
 pytest.importorskip("OCC")
@@ -68,7 +62,6 @@ def test_the_wall_is_measured_on_the_pairs_that_voted_for_it(evidence):
     assert out["wall_thickness_nominal_mm"] == pytest.approx(2.5)
     assert wall["value"] == pytest.approx(2.5) and wall["unit"] == "mm"
     assert wall["reconciles"] is True
-    # every pair is two faces whose separation is the wall
     assert wall["occurrences"] and all(len(o["face_ids"]) == 2 for o in wall["occurrences"])
     assert all(o["length_mm"] == pytest.approx(2.5, abs=1e-3) for o in wall["occurrences"])
 
@@ -77,7 +70,7 @@ def test_the_rim_top_and_the_rib_faces_are_not_wall_evidence(evidence):
     out, faces = evidence
     on_wall = {f for o in out["feature_graph_v2"]["measurements"]["wall_thickness"]["occurrences"] for f in o["face_ids"]}
     rim = [i for i, f in enumerate(faces) if abs(f["z"] - 15.0) < 1e-6]
-    ribs = [i for i, f in enumerate(faces) if abs(abs(f["y"]) - 15.0) < 1.0 and abs(f["area"] - 950.0) < 1.0]  # the long rib faces
+    ribs = [i for i, f in enumerate(faces) if abs(abs(f["y"]) - 15.0) < 1.0 and abs(f["area"] - 950.0) < 1.0]
     assert rim and ribs
     assert not (set(rim) & on_wall), "the rim top (15 mm from the floor underside) is not a wall"
     assert not (set(ribs) & on_wall), "a 1.5 mm rib face is not the 2.5 mm wall"
@@ -111,13 +104,10 @@ def test_sheet_metal_output_is_unchanged_unless_the_pairs_are_asked_for():
     asked = SheetMetalFeatureExtractor()._extract_sheet_metal_geometry(shape, _dims(shape), collect_modal_pairs=True)[3]
     assert "modal_pairs" not in default and "modal_pair_face_ids" not in default
     assert asked["modal_pair_count"] > 0 and asked["modal_pair_face_ids"]
-    # asking for them changes nothing else
     assert {k: v for k, v in asked.items() if not k.startswith("modal_pair")} == default
 
 
 def test_the_analysis_path_records_the_wall_faces_too():
-    """The optimizer scans the wall once and hands that result to the molding extractor; the pairs must be collected in that scan (found on a real part:
-    the part volume was recorded, the wall was not)."""
     from shared.memory_optimizer import AdvancedCADMemoryOptimizer
 
     shape = _ribbed_tray()

@@ -1,11 +1,8 @@
-// The two tables behind the TPP calculator's lookup eyes, read from the real database
-// (migration 902 staged both). Real ProcessesService, read-only, no mocks.
 import type { TestingModule } from '@nestjs/testing';
 import { createE2eModule } from './support/create-e2e-app';
 import { ProcessesService } from '../src/modules/processes/processes.service';
 
 jest.setTimeout(120_000);
-
 
 describe('[e2e] Turret Press reference tables', () => {
   let moduleRef: TestingModule;
@@ -32,14 +29,20 @@ describe('[e2e] Turret Press reference tables', () => {
   it('serves Lookup Table 1 with the 17 tonnage rows', async () => {
     const table = await service.getStrokeRateFactorTable();
     expect(table.rows).toHaveLength(17);
-    expect(table.rows.find((r) => r.tonnage_t === 30)).toMatchObject({ simple: 0.78, intermediate: 0.62, complex: 0.55 });
+    expect(table.rows.find((r) => r.tonnage_t === 30)).toMatchObject({
+      simple: 0.78,
+      intermediate: 0.62,
+      complex: 0.55,
+    });
   });
 
   it('lists the waterjet machines with their nozzle delay', async () => {
     const table = await service.getWaterjetMachinesTable();
-    expect(table.rows.length).toBe(new Set(table.rows.map((r) => r.machine_name)).size); // no duplicate machines
+    expect(table.rows.length).toBe(new Set(table.rows.map((r) => r.machine_name)).size);
     expect(table.rows.length).toBeGreaterThanOrEqual(27);
     expect(table.rows.every((r) => r.nozzle_delay_s != null)).toBe(true);
-    expect(table.rows.find((r) => r.machine_name === 'Flow Mach 2 1313b')).toMatchObject({ nozzle_delay_s: 4 });
+    expect(table.rows.find((r) => r.machine_name === 'Flow Mach 2 1313b')).toMatchObject({
+      nozzle_delay_s: 4,
+    });
   });
 });

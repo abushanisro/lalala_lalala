@@ -9,7 +9,11 @@ import { LoggerModule } from '../../common/logger/logger.module';
 @Module({
   imports: [DatabaseModule, LoggerModule],
   controllers: [SupplierNominationsController],
-  providers: [SupplierNominationsService, FieldMappingService, PartWiseCostAnalysisService],
-  exports: [SupplierNominationsService, FieldMappingService, PartWiseCostAnalysisService]
+  providers: [
+    SupplierNominationsService,
+    FieldMappingService,
+    PartWiseCostAnalysisService,
+  ],
+  exports: [SupplierNominationsService, FieldMappingService, PartWiseCostAnalysisService],
 })
 export class SupplierNominationsModule {}

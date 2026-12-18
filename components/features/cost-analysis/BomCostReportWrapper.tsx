@@ -39,23 +39,27 @@ const formatPercentage = (value: number | undefined | null) => {
   return `${value.toFixed(1)}%`;
 };
 
-export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({ 
-  bomId, 
-  bomName = "Assembly" 
+export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
+  bomId,
+  bomName = 'Assembly',
 }) => {
-  // Use the cost data provider to get aggregated cost data
-  const { getCostData, getAggregatedData, getError, calculateBomCosts, isCalculating } = useCostData();
+  const { getCostData, getAggregatedData, getError, calculateBomCosts, isCalculating } =
+    useCostData();
   const [bomItems, setBomItems] = useState<BOMItem[]>([]);
-  
+
   const costData = getCostData(bomId);
   const aggregated = getAggregatedData(bomId);
   const costError = getError(bomId);
 
-  // Fetch BOM items for detailed part information
   useEffect(() => {
     const fetchBomItems = async () => {
       try {
-        const response = await apiClient.get<{ items?: BOMItem[]; data?: BOMItem[] } | null>(`/bom-items?bomId=${encodeURIComponent(bomId)}&limit=${BOM_ITEMS_PAGE_MAX}`);
+        const response = await apiClient.get<{
+          items?: BOMItem[];
+          data?: BOMItem[];
+        } | null>(
+          `/bom-items?bomId=${encodeURIComponent(bomId)}&limit=${BOM_ITEMS_PAGE_MAX}`,
+        );
         const items: BOMItem[] = response?.items ?? response?.data ?? [];
         setBomItems(items);
       } catch (error) {
@@ -69,15 +73,12 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
     }
   }, [bomId]);
 
-  // Trigger calculation once when the BOM is first loaded. After a failure the
-  // error is shown with a retry button instead of retrying in a loop.
   useEffect(() => {
     if (bomId && !costData && !costError && !isCalculating) {
       calculateBomCosts(bomId);
     }
   }, [bomId, costData, costError, isCalculating, calculateBomCosts]);
 
-  // Loading state
   if (isCalculating) {
     return (
       <Card>
@@ -96,7 +97,9 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
       <Card>
         <CardContent className="py-8">
           <div className="text-center">
-            <p className="text-destructive font-medium mb-1">Cost report could not be loaded.</p>
+            <p className="text-destructive font-medium mb-1">
+              Cost report could not be loaded.
+            </p>
             <p className="text-xs text-muted-foreground mb-3">{costError}</p>
             <Button variant="outline" size="sm" onClick={() => calculateBomCosts(bomId)}>
               <RefreshCw className="w-4 h-4 mr-2" />
@@ -108,13 +111,14 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
     );
   }
 
-  // No data state
   if (!aggregated || !costData) {
     return (
       <Card>
         <CardContent className="py-8">
           <div className="text-center">
-            <p className="text-muted-foreground mb-3">No cost data available for this BOM.</p>
+            <p className="text-muted-foreground mb-3">
+              No cost data available for this BOM.
+            </p>
             <Button variant="outline" size="sm" onClick={() => calculateBomCosts(bomId)}>
               <RefreshCw className="w-4 h-4 mr-2" />
               Calculate Costs
@@ -138,7 +142,7 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
           bomName,
           aggregated,
           costData,
-          'Manufacturing Project'
+          'Manufacturing Project',
         );
         await exportService.exportCostAnalysis(exportData, format);
       }
@@ -149,7 +153,6 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
 
   return (
     <div className="card border-l-4 border-l-primary shadow-md rounded-lg overflow-hidden">
-      {/* Header */}
       <div className="bg-primary py-3 px-4">
         <div className="flex items-center justify-between">
           <h6 className="m-0 font-semibold text-primary-foreground">
@@ -157,7 +160,8 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
           </h6>
           <div className="flex items-center gap-2">
             <Badge variant="secondary" className="text-xs">
-              {costData.filter(isCosted).length}/{bomItems.length > 0 ? bomItems.length : costData.length} Costed
+              {costData.filter(isCosted).length}/
+              {bomItems.length > 0 ? bomItems.length : costData.length} Costed
             </Badge>
             <Button
               variant="secondary"
@@ -173,20 +177,23 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
       </div>
 
       <div className="bg-card p-6 space-y-6">
-        {/* Summary Cards */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-7 gap-3">
           <div className="bg-background p-3 rounded border border-border">
             <div className="mb-1">
-              <span className="text-xs font-medium text-muted-foreground">Raw Materials</span>
+              <span className="text-xs font-medium text-muted-foreground">
+                Raw Materials
+              </span>
             </div>
             <div className="text-lg font-mono font-semibold">
               {formatCurrency(aggregated.totalRawMaterials)}
             </div>
           </div>
-          
+
           <div className="bg-background p-3 rounded border border-border">
             <div className="mb-1">
-              <span className="text-xs font-medium text-muted-foreground">Process Costs</span>
+              <span className="text-xs font-medium text-muted-foreground">
+                Process Costs
+              </span>
             </div>
             <div className="text-lg font-mono font-semibold">
               {formatCurrency(aggregated.totalProcessCosts)}
@@ -195,43 +202,53 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
 
           <div className="bg-background p-3 rounded border border-border">
             <div className="mb-1">
-              <span className="text-xs font-medium text-muted-foreground">Tooling & Fixtures</span>
+              <span className="text-xs font-medium text-muted-foreground">
+                Tooling & Fixtures
+              </span>
             </div>
             <div className="text-lg font-mono font-semibold">
               {formatCurrency(aggregated.totalToolingCosts)}
             </div>
           </div>
-          
+
           <div className="bg-background p-3 rounded border border-border">
             <div className="mb-1">
-              <span className="text-xs font-medium text-muted-foreground">Packaging & Logistics</span>
+              <span className="text-xs font-medium text-muted-foreground">
+                Packaging & Logistics
+              </span>
             </div>
             <div className="text-lg font-mono font-semibold">
               {formatCurrency(aggregated.totalPackagingLogistics)}
             </div>
           </div>
-          
+
           <div className="bg-background p-3 rounded border border-border">
             <div className="mb-1">
-              <span className="text-xs font-medium text-muted-foreground">Procured Parts</span>
+              <span className="text-xs font-medium text-muted-foreground">
+                Procured Parts
+              </span>
             </div>
             <div className="text-lg font-mono font-semibold">
               {formatCurrency(aggregated.totalProcuredParts)}
             </div>
           </div>
-          
+
           <div className="bg-background p-3 rounded border-2 border-foreground">
             <div className="mb-1">
-              <span className="text-xs font-medium text-muted-foreground">Total Cost</span>
+              <span className="text-xs font-medium text-muted-foreground">
+                Total Cost
+              </span>
             </div>
             <div className="text-lg font-mono font-bold">
               {formatCurrency(aggregated.totalCost)}
             </div>
           </div>
-          
+
           <div className="bg-background p-3 rounded border-2 border-foreground">
             <div className="mb-1">
-              <span className="text-xs font-medium text-muted-foreground">Selling Price</span>
+              <span className="text-xs font-medium text-muted-foreground">
+                Selling Price
+              </span>
             </div>
             <div className="text-lg font-mono font-bold">
               {formatCurrency(aggregated.totalSellingPrice)}
@@ -239,161 +256,199 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
           </div>
         </div>
 
-        {/* Detailed Part-wise Cost Breakdown Table */}
         <div>
-          <h3 className="text-sm font-semibold mb-3">Detailed Part-wise Cost Breakdown</h3>
+          <h3 className="text-sm font-semibold mb-3">
+            Detailed Part-wise Cost Breakdown
+          </h3>
           <div className="overflow-x-auto">
             <table className="w-full border-collapse">
               <thead>
                 <tr className="bg-muted">
-                  <th className="p-2 text-left text-xs font-semibold border-r border-border">Part Details</th>
-                  <th className="p-2 text-right text-xs font-semibold border-r border-border">Qty</th>
-                  <th className="p-2 text-right text-xs font-semibold border-r border-border">Raw Materials</th>
-                  <th className="p-2 text-right text-xs font-semibold border-r border-border">Process</th>
-                  <th className="p-2 text-right text-xs font-semibold border-r border-border">Tooling</th>
-                  <th className="p-2 text-right text-xs font-semibold border-r border-border">Packaging & Logistics</th>
-                  <th className="p-2 text-right text-xs font-semibold border-r border-border">Procured Parts</th>
-                  <th className="p-2 text-right text-xs font-semibold border-r border-border">SGA</th>
-                  <th className="p-2 text-right text-xs font-semibold border-r border-border">Profit</th>
+                  <th className="p-2 text-left text-xs font-semibold border-r border-border">
+                    Part Details
+                  </th>
+                  <th className="p-2 text-right text-xs font-semibold border-r border-border">
+                    Qty
+                  </th>
+                  <th className="p-2 text-right text-xs font-semibold border-r border-border">
+                    Raw Materials
+                  </th>
+                  <th className="p-2 text-right text-xs font-semibold border-r border-border">
+                    Process
+                  </th>
+                  <th className="p-2 text-right text-xs font-semibold border-r border-border">
+                    Tooling
+                  </th>
+                  <th className="p-2 text-right text-xs font-semibold border-r border-border">
+                    Packaging & Logistics
+                  </th>
+                  <th className="p-2 text-right text-xs font-semibold border-r border-border">
+                    Procured Parts
+                  </th>
+                  <th className="p-2 text-right text-xs font-semibold border-r border-border">
+                    SGA
+                  </th>
+                  <th className="p-2 text-right text-xs font-semibold border-r border-border">
+                    Profit
+                  </th>
                   <th className="p-2 text-right text-xs font-semibold">Total Cost</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {/* Show all BOM items, even if cost data is missing */}
-                {bomItems.length > 0 ? bomItems.map((bomItem, index) => {
-                  // Find corresponding cost data for this BOM item
-                  const costItem = costData.find(ci => ci.itemId === bomItem.id);
-                  const breakdown = costItem?.breakdown ?? UNKNOWN_COST_BREAKDOWN;
-                  
-                  const getItemTypeColor = (type: string) => {
-                    switch (type) {
-                      case 'assembly': return 'bg-primary/10 text-primary';
-                      case 'sub_assembly': return 'bg-primary/10 text-primary';
-                      case 'child_part': return 'bg-green-100 text-green-800';
-                      default: return 'bg-muted text-foreground';
-                    }
-                  };
-                  
-                  return (
-                    <tr key={index} className="hover:bg-muted/30">
-                      <td className="p-2 text-sm border-r border-border">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2">
-                            <Badge className={`text-xs ${getItemTypeColor(bomItem.itemType || 'unknown')}`}>
-                              {bomItem.itemType?.replace('_', ' ').toUpperCase() || 'UNKNOWN'}
-                            </Badge>
-                            <span className="font-medium">#{index + 1}</span>
-                          </div>
-                          {bomItem.partNumber && (
-                            <div className="text-xs font-mono text-foreground">
-                              PN: {bomItem.partNumber}
+                {bomItems.length > 0
+                  ? bomItems.map((bomItem, index) => {
+                      const costItem = costData.find((ci) => ci.itemId === bomItem.id);
+                      const breakdown = costItem?.breakdown ?? UNKNOWN_COST_BREAKDOWN;
+
+                      const getItemTypeColor = (type: string) => {
+                        switch (type) {
+                          case 'assembly':
+                            return 'bg-primary/10 text-primary';
+                          case 'sub_assembly':
+                            return 'bg-primary/10 text-primary';
+                          case 'child_part':
+                            return 'bg-green-100 text-green-800';
+                          default:
+                            return 'bg-muted text-foreground';
+                        }
+                      };
+
+                      return (
+                        <tr key={index} className="hover:bg-muted/30">
+                          <td className="p-2 text-sm border-r border-border">
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2">
+                                <Badge
+                                  className={`text-xs ${getItemTypeColor(bomItem.itemType || 'unknown')}`}
+                                >
+                                  {bomItem.itemType?.replace('_', ' ').toUpperCase() ||
+                                    'UNKNOWN'}
+                                </Badge>
+                                <span className="font-medium">#{index + 1}</span>
+                              </div>
+                              {bomItem.partNumber && (
+                                <div className="text-xs font-mono text-foreground">
+                                  PN: {bomItem.partNumber}
+                                </div>
+                              )}
+                              <div className="text-xs font-medium text-foreground">
+                                {bomItem.name || `Item ${index + 1}`}
+                              </div>
+                              {bomItem.description && (
+                                <div
+                                  className="text-xs text-muted-foreground max-w-xs truncate"
+                                  title={bomItem.description}
+                                >
+                                  {bomItem.description}
+                                </div>
+                              )}
+                              {bomItem.material && (
+                                <div className="text-xs text-primary font-mono">
+                                  Material: {bomItem.material}
+                                </div>
+                              )}
+                              {bomItem.makeBuy && (
+                                <Badge
+                                  variant="outline"
+                                  className={`text-xs ${bomItem.makeBuy === 'make' ? 'bg-orange-50 text-orange-700' : 'bg-primary/10 text-primary'}`}
+                                >
+                                  {bomItem.makeBuy.toUpperCase()}
+                                </Badge>
+                              )}
                             </div>
-                          )}
-                          <div className="text-xs font-medium text-foreground">
-                            {bomItem.name || `Item ${index + 1}`}
-                          </div>
-                          {bomItem.description && (
-                            <div className="text-xs text-muted-foreground max-w-xs truncate" title={bomItem.description}>
-                              {bomItem.description}
+                          </td>
+                          <td className="p-2 text-sm text-right font-mono border-r border-border">
+                            {bomItem.quantity || 1} {bomItem.unit ? bomItem.unit : 'pcs'}
+                          </td>
+                          <td className="p-2 text-sm text-right font-mono border-r border-border">
+                            {formatCurrency(breakdown.rawMaterialCost)}
+                          </td>
+                          <td className="p-2 text-sm text-right font-mono border-r border-border">
+                            {formatCurrency(breakdown.processCost)}
+                          </td>
+                          <td className="p-2 text-sm text-right font-mono border-r border-border">
+                            {formatCurrency(breakdown.toolingCost)}
+                          </td>
+                          <td className="p-2 text-sm text-right font-mono border-r border-border">
+                            {formatCurrency(breakdown.packagingLogisticsCost)}
+                          </td>
+                          <td className="p-2 text-sm text-right font-mono border-r border-border">
+                            {formatCurrency(breakdown.procuredPartsCost)}
+                          </td>
+                          <td className="p-2 text-sm text-right font-mono border-r border-border">
+                            {formatCurrency(breakdown.sgaCost)}
+                          </td>
+                          <td className="p-2 text-sm text-right font-mono border-r border-border">
+                            {formatCurrency(breakdown.profitAmount)}
+                          </td>
+                          <td className="p-2 text-sm text-right font-mono font-semibold">
+                            {formatCurrency(breakdown.totalCost)}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  : costData.map((item, index) => {
+                      const breakdown = item.breakdown;
+
+                      return (
+                        <tr key={index} className="hover:bg-muted/30">
+                          <td className="p-2 text-sm border-r border-border">
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2">
+                                <Badge className="text-xs bg-muted text-foreground">
+                                  UNKNOWN
+                                </Badge>
+                                <span className="font-medium">#{index + 1}</span>
+                              </div>
+                              <div className="text-xs font-medium text-foreground">
+                                Item {index + 1}
+                              </div>
+                              <div className="text-xs text-muted-foreground">
+                                ID: {item.itemId}
+                              </div>
                             </div>
-                          )}
-                          {bomItem.material && (
-                            <div className="text-xs text-primary font-mono">
-                              Material: {bomItem.material}
-                            </div>
-                          )}
-                          {bomItem.makeBuy && (
-                            <Badge variant="outline" className={`text-xs ${bomItem.makeBuy === 'make' ? 'bg-orange-50 text-orange-700' : 'bg-primary/10 text-primary'}`}>
-                              {bomItem.makeBuy.toUpperCase()}
-                            </Badge>
-                          )}
-                        </div>
-                      </td>
-                      <td className="p-2 text-sm text-right font-mono border-r border-border">
-                        {bomItem.quantity || 1} {bomItem.unit ? bomItem.unit : 'pcs'}
-                      </td>
-                      <td className="p-2 text-sm text-right font-mono border-r border-border">
-                        {formatCurrency(breakdown.rawMaterialCost)}
-                      </td>
-                      <td className="p-2 text-sm text-right font-mono border-r border-border">
-                        {formatCurrency(breakdown.processCost)}
-                      </td>
-                      <td className="p-2 text-sm text-right font-mono border-r border-border">
-                        {formatCurrency(breakdown.toolingCost)}
-                      </td>
-                      <td className="p-2 text-sm text-right font-mono border-r border-border">
-                        {formatCurrency(breakdown.packagingLogisticsCost)}
-                      </td>
-                      <td className="p-2 text-sm text-right font-mono border-r border-border">
-                        {formatCurrency(breakdown.procuredPartsCost)}
-                      </td>
-                      <td className="p-2 text-sm text-right font-mono border-r border-border">
-                        {formatCurrency(breakdown.sgaCost)}
-                      </td>
-                      <td className="p-2 text-sm text-right font-mono border-r border-border">
-                        {formatCurrency(breakdown.profitAmount)}
-                      </td>
-                      <td className="p-2 text-sm text-right font-mono font-semibold">
-                        {formatCurrency(breakdown.totalCost)}
-                      </td>
-                    </tr>
-                  );
-                }) : 
-                // Fallback: show cost data items if BOM items are not loaded yet
-                costData.map((item, index) => {
-                  const breakdown = item.breakdown;
-                  
-                  return (
-                    <tr key={index} className="hover:bg-muted/30">
-                      <td className="p-2 text-sm border-r border-border">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2">
-                            <Badge className="text-xs bg-muted text-foreground">
-                              UNKNOWN
-                            </Badge>
-                            <span className="font-medium">#{index + 1}</span>
-                          </div>
-                          <div className="text-xs font-medium text-foreground">
-                            Item {index + 1}
-                          </div>
-                          <div className="text-xs text-muted-foreground">
-                            ID: {item.itemId}
-                          </div>
-                        </div>
-                      </td>
-                      <td className="p-2 text-sm text-right font-mono border-r border-border">1 pcs</td>
-                      <td className="p-2 text-sm text-right font-mono border-r border-border">
-                        {formatCurrency(breakdown.rawMaterialCost)}
-                      </td>
-                      <td className="p-2 text-sm text-right font-mono border-r border-border">
-                        {formatCurrency(breakdown.processCost)}
-                      </td>
-                      <td className="p-2 text-sm text-right font-mono border-r border-border">
-                        {formatCurrency(breakdown.toolingCost)}
-                      </td>
-                      <td className="p-2 text-sm text-right font-mono border-r border-border">
-                        {formatCurrency(breakdown.packagingLogisticsCost)}
-                      </td>
-                      <td className="p-2 text-sm text-right font-mono border-r border-border">
-                        {formatCurrency(breakdown.procuredPartsCost)}
-                      </td>
-                      <td className="p-2 text-sm text-right font-mono border-r border-border">
-                        {formatCurrency(breakdown.sgaCost)}
-                      </td>
-                      <td className="p-2 text-sm text-right font-mono border-r border-border">
-                        {formatCurrency(breakdown.profitAmount)}
-                      </td>
-                      <td className="p-2 text-sm text-right font-mono font-semibold">
-                        {formatCurrency(breakdown.totalCost)}
-                      </td>
-                    </tr>
-                  );
-                })}
+                          </td>
+                          <td className="p-2 text-sm text-right font-mono border-r border-border">
+                            1 pcs
+                          </td>
+                          <td className="p-2 text-sm text-right font-mono border-r border-border">
+                            {formatCurrency(breakdown.rawMaterialCost)}
+                          </td>
+                          <td className="p-2 text-sm text-right font-mono border-r border-border">
+                            {formatCurrency(breakdown.processCost)}
+                          </td>
+                          <td className="p-2 text-sm text-right font-mono border-r border-border">
+                            {formatCurrency(breakdown.toolingCost)}
+                          </td>
+                          <td className="p-2 text-sm text-right font-mono border-r border-border">
+                            {formatCurrency(breakdown.packagingLogisticsCost)}
+                          </td>
+                          <td className="p-2 text-sm text-right font-mono border-r border-border">
+                            {formatCurrency(breakdown.procuredPartsCost)}
+                          </td>
+                          <td className="p-2 text-sm text-right font-mono border-r border-border">
+                            {formatCurrency(breakdown.sgaCost)}
+                          </td>
+                          <td className="p-2 text-sm text-right font-mono border-r border-border">
+                            {formatCurrency(breakdown.profitAmount)}
+                          </td>
+                          <td className="p-2 text-sm text-right font-mono font-semibold">
+                            {formatCurrency(breakdown.totalCost)}
+                          </td>
+                        </tr>
+                      );
+                    })}
               </tbody>
-              
+
               <tfoot>
                 <tr className="bg-muted font-bold border-t-2 border-foreground">
-                  <td className="p-2 text-sm text-right border-r border-border" colSpan={2}>Total ({bomItems.length > 0 ? bomItems.length : costData.length} parts):</td>
+                  <td
+                    className="p-2 text-sm text-right border-r border-border"
+                    colSpan={2}
+                  >
+                    Total ({bomItems.length > 0 ? bomItems.length : costData.length}{' '}
+                    parts):
+                  </td>
                   <td className="p-2 text-sm text-right font-mono border-r border-border">
                     {formatCurrency(aggregated.totalRawMaterials)}
                   </td>
@@ -424,23 +479,26 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
           </div>
         </div>
 
-        {/* Hierarchical Cost Summary by Item Type */}
         <div>
-          <h3 className="text-sm font-semibold mb-3">Hierarchical Cost Summary by Item Type</h3>
+          <h3 className="text-sm font-semibold mb-3">
+            Hierarchical Cost Summary by Item Type
+          </h3>
           <div className="space-y-4">
-            {/* Calculate costs by item type */}
             {(() => {
-              // Group BOM items and their costs by type
-              const assemblies = bomItems.filter(item => item.itemType === 'assembly');
-              const subAssemblies = bomItems.filter(item => item.itemType === 'sub_assembly');
-              const childParts = bomItems.filter(item => item.itemType === 'child_part');
+              const assemblies = bomItems.filter((item) => item.itemType === 'assembly');
+              const subAssemblies = bomItems.filter(
+                (item) => item.itemType === 'sub_assembly',
+              );
+              const childParts = bomItems.filter(
+                (item) => item.itemType === 'child_part',
+              );
 
-              // Calculate totals for each type
               const calculateTypeTotal = (items: typeof bomItems) => {
-                // null when any item's cost is unknown: a total with a missing term is not a total.
                 let total = 0;
                 for (const item of items) {
-                  const cost = costData.find(ci => ci.itemId === item.id)?.breakdown.totalCost ?? null;
+                  const cost =
+                    costData.find((ci) => ci.itemId === item.id)?.breakdown.totalCost ??
+                    null;
                   if (cost === null) return null;
                   total += cost;
                 }
@@ -451,15 +509,18 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
               const subAssemblyCost = calculateTypeTotal(subAssemblies);
               const childPartCost = calculateTypeTotal(childParts);
               const grandTotal =
-                assemblyCost === null || subAssemblyCost === null || childPartCost === null
+                assemblyCost === null ||
+                subAssemblyCost === null ||
+                childPartCost === null
                   ? null
                   : assemblyCost + subAssemblyCost + childPartCost;
               const shareOf = (v: number | null) =>
-                v === null || grandTotal === null || grandTotal === 0 ? null : (v / grandTotal) * 100;
+                v === null || grandTotal === null || grandTotal === 0
+                  ? null
+                  : (v / grandTotal) * 100;
 
               return (
                 <div className="space-y-3">
-                  {/* Assemblies */}
                   {assemblies.length > 0 && (
                     <div className="border border-primary/30 rounded-lg p-4 bg-primary/5">
                       <div className="flex items-center justify-between mb-3">
@@ -477,10 +538,13 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
                       </div>
                       <div className="space-y-2">
                         {assemblies.map((item, index) => {
-                          const costItem = costData.find(ci => ci.itemId === item.id);
+                          const costItem = costData.find((ci) => ci.itemId === item.id);
                           const itemCost = costItem?.breakdown.totalCost ?? null;
                           return (
-                            <div key={index} className="flex items-center justify-between p-2 bg-background/50 rounded border border-border/50">
+                            <div
+                              key={index}
+                              className="flex items-center justify-between p-2 bg-background/50 rounded border border-border/50"
+                            >
                               <div className="flex flex-col">
                                 <span className="text-sm font-medium">{item.name}</span>
                                 <span className="text-xs text-muted-foreground">
@@ -499,7 +563,6 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
                     </div>
                   )}
 
-                  {/* Sub-Assemblies */}
                   {subAssemblies.length > 0 && (
                     <div className="border border-secondary/30 rounded-lg p-4 bg-secondary/5">
                       <div className="flex items-center justify-between mb-3">
@@ -517,10 +580,13 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
                       </div>
                       <div className="space-y-2">
                         {subAssemblies.map((item, index) => {
-                          const costItem = costData.find(ci => ci.itemId === item.id);
+                          const costItem = costData.find((ci) => ci.itemId === item.id);
                           const itemCost = costItem?.breakdown.totalCost ?? null;
                           return (
-                            <div key={index} className="flex items-center justify-between p-2 bg-background/50 rounded border border-border/50">
+                            <div
+                              key={index}
+                              className="flex items-center justify-between p-2 bg-background/50 rounded border border-border/50"
+                            >
                               <div className="flex flex-col">
                                 <span className="text-sm font-medium">{item.name}</span>
                                 <span className="text-xs text-muted-foreground">
@@ -539,7 +605,6 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
                     </div>
                   )}
 
-                  {/* Child Parts */}
                   {childParts.length > 0 && (
                     <div className="border border-primary/30 rounded-lg p-4 bg-primary/5">
                       <div className="flex items-center justify-between mb-3">
@@ -557,12 +622,17 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
                       </div>
                       <div className="space-y-2">
                         {childParts.map((item, index) => {
-                          const costItem = costData.find(ci => ci.itemId === item.id);
+                          const costItem = costData.find((ci) => ci.itemId === item.id);
                           const itemCost = costItem?.breakdown.totalCost ?? null;
                           return (
-                            <div key={index} className="flex items-center justify-between p-2 bg-primary/10 rounded border border-primary/20">
+                            <div
+                              key={index}
+                              className="flex items-center justify-between p-2 bg-primary/10 rounded border border-primary/20"
+                            >
                               <div className="flex flex-col">
-                                <span className="text-sm font-medium text-primary">{item.name}</span>
+                                <span className="text-sm font-medium text-primary">
+                                  {item.name}
+                                </span>
                                 <span className="text-xs text-primary/70">
                                   {item.partNumber && `PN: ${item.partNumber} • `}
                                   {item.material && `Material: ${item.material} • `}
@@ -579,13 +649,14 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
                     </div>
                   )}
 
-                  {/* Total Summary */}
                   <div className="border-2 border-foreground rounded-lg p-4 bg-muted">
                     <div className="flex items-center justify-between">
                       <div className="flex flex-col">
                         <span className="text-lg font-bold">Total BOM Cost</span>
                         <span className="text-sm text-muted-foreground">
-                          {assemblies.length} Assembly + {subAssemblies.length} Sub-Assembly + {childParts.length} Child Parts = {bomItems.length} Total Items
+                          {assemblies.length} Assembly + {subAssemblies.length}{' '}
+                          Sub-Assembly + {childParts.length} Child Parts ={' '}
+                          {bomItems.length} Total Items
                         </span>
                       </div>
                       <div className="text-right">
@@ -593,37 +664,55 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
                           {formatCurrency(grandTotal)}
                         </div>
                         <div className="text-sm text-muted-foreground">
-                          {grandTotal === null || aggregated.totalCost === null
-                            ? 'Total unknown: some items have no cost'
-                            : grandTotal === aggregated.totalCost
-                              ? <><Mark kind="ok" /> Matches aggregated total</>
-                              : <><Mark kind="warn" /> Difference: {formatCurrency(Math.abs(grandTotal - aggregated.totalCost))}</>}
+                          {grandTotal === null || aggregated.totalCost === null ? (
+                            'Total unknown: some items have no cost'
+                          ) : grandTotal === aggregated.totalCost ? (
+                            <>
+                              <Mark kind="ok" /> Matches aggregated total
+                            </>
+                          ) : (
+                            <>
+                              <Mark kind="warn" /> Difference:{' '}
+                              {formatCurrency(
+                                Math.abs(grandTotal - aggregated.totalCost),
+                              )}
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>
 
-                    {/* Breakdown by type percentages */}
                     <div className="mt-4 grid grid-cols-3 gap-4 text-center">
                       <div className="p-3 bg-primary/15 border border-primary/30 rounded-lg">
                         <div className="text-sm font-medium text-primary">Assembly</div>
                         <div className="text-lg font-bold text-primary">
                           {formatPercentage(shareOf(assemblyCost))}
                         </div>
-                        <div className="text-xs text-primary/90">{formatCurrency(assemblyCost)}</div>
+                        <div className="text-xs text-primary/90">
+                          {formatCurrency(assemblyCost)}
+                        </div>
                       </div>
                       <div className="p-3 bg-primary/15 border border-primary/30 rounded-lg">
-                        <div className="text-sm font-medium text-primary">Sub-Assembly</div>
+                        <div className="text-sm font-medium text-primary">
+                          Sub-Assembly
+                        </div>
                         <div className="text-lg font-bold text-primary">
                           {formatPercentage(shareOf(subAssemblyCost))}
                         </div>
-                        <div className="text-xs text-primary/90">{formatCurrency(subAssemblyCost)}</div>
+                        <div className="text-xs text-primary/90">
+                          {formatCurrency(subAssemblyCost)}
+                        </div>
                       </div>
                       <div className="p-3 bg-primary/15 border border-primary/30 rounded-lg">
-                        <div className="text-sm font-medium text-primary">Child Parts</div>
+                        <div className="text-sm font-medium text-primary">
+                          Child Parts
+                        </div>
                         <div className="text-lg font-bold text-primary">
                           {formatPercentage(shareOf(childPartCost))}
                         </div>
-                        <div className="text-xs text-primary/90">{formatCurrency(childPartCost)}</div>
+                        <div className="text-xs text-primary/90">
+                          {formatCurrency(childPartCost)}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -633,7 +722,6 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
           </div>
         </div>
 
-        {/* Margins Section - Real API Data */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 border border-border rounded">
           <div className="text-center">
             <div className="text-xs text-muted-foreground mb-1">Average SGA</div>
@@ -655,13 +743,14 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
           </div>
         </div>
 
-        {/* Top-Level Assemblies - Real API Data */}
         <div>
           <h3 className="text-sm font-semibold mb-3">Top-Level Assemblies</h3>
           <div className="space-y-2">
             <div className="flex items-center justify-between p-3 border border-border rounded hover:bg-muted/30">
               <div className="flex items-center gap-3">
-                <Badge variant="outline" className="text-xs">assembly</Badge>
+                <Badge variant="outline" className="text-xs">
+                  assembly
+                </Badge>
                 <span className="font-medium text-sm">{bomName}</span>
               </div>
               <div className="flex items-center gap-4">

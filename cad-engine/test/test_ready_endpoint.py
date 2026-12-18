@@ -1,4 +1,3 @@
-"""GET /ready: readiness with reason codes only (the route is unauthenticated, so it never reveals paths or messages)."""
 import json
 import os
 import subprocess
@@ -19,7 +18,6 @@ def _ready(temp_dir: str, api_key: str | None = "test-key") -> tuple[int, dict]:
     )
     env = {**os.environ, "NODE_ENV": "development", "TEMP_DIR": temp_dir, "LOG_LEVEL": "WARNING"}
     env.pop("OTEL_EXPORTER_OTLP_ENDPOINT", None)
-    # Empty rather than absent, so load_dotenv cannot fill it in from a developer's .env.
     env["CAD_ENGINE_API_KEY"] = api_key or ""
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=CWD, env=env, timeout=120)
     assert out.returncode == 0, out.stderr[-2000:]
@@ -36,7 +34,7 @@ def test_not_ready_with_a_reason_code_when_the_temp_directory_is_missing():
     status, body = _ready(missing)
     assert status == 503
     assert body == {"ready": False, "problems": ["temp_dir_not_writable"]}
-    assert missing not in json.dumps(body)  # a code, never the path
+    assert missing not in json.dumps(body)
 
 
 def test_not_ready_without_an_api_key_even_outside_production():

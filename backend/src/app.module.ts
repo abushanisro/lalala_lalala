@@ -67,14 +67,15 @@ import { OptionalModuleGuard } from './common/modules/optional-module';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: ['../.env', '.env'], // the repo-root file when run from backend/; a missing file is fine (containers)
+      envFilePath: ['../.env', '.env'],
       validate,
     }),
 
     ThrottlerModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => throttlerOptions((name, fallback) => config.get<number>(name, fallback)),
+      useFactory: (config: ConfigService) =>
+        throttlerOptions((name, fallback) => config.get<number>(name, fallback)),
     }),
 
     HttpModule.register({
@@ -135,7 +136,6 @@ import { OptionalModuleGuard } from './common/modules/optional-module';
   controllers: [AppController],
   providers: [
     DatabaseService,
-    // First, so a module switched off by DISABLED_MODULES is 404 to everyone before any other check.
     {
       provide: APP_GUARD,
       useClass: OptionalModuleGuard,
@@ -144,20 +144,14 @@ import { OptionalModuleGuard } from './common/modules/optional-module';
       provide: APP_GUARD,
       useClass: RequestAuthGuard,
     },
-    // Default deny: every route declares who may call it (common/authz/authz-policy.ts), checked once the caller is known.
     {
       provide: APP_GUARD,
       useClass: AuthzGuard,
     },
-    // Global so rate limiting can never be missed by a controller that forgot to opt in.
-    // The one controller that previously applied @UseGuards(ThrottlerGuard) locally
-    // (CalculatorsController) had that removed in the same change — running the same
-    // ThrottlerGuard singleton twice per request would double-count against its limit.
     {
       provide: APP_GUARD,
       useClass: ClientIpThrottlerGuard,
     },
-    // The looser per-organization limit, applied once a route has resolved its organization (after every guard).
     {
       provide: APP_INTERCEPTOR,
       useClass: OrgThrottleInterceptor,
@@ -165,8 +159,9 @@ import { OptionalModuleGuard } from './common/modules/optional-module';
   ],
 })
 export class AppModule implements BeforeApplicationShutdown {
-  /** A stop leaves a line in the log, so a clean stop can be told from a crash or a kill. The requests in flight are finished next. */
   beforeApplicationShutdown(signal?: string): void {
-    new Logger('Shutdown').log(`${signal ?? 'Stop'} received: finishing requests in flight, then stopping`);
+    new Logger('Shutdown').log(
+      `${signal ?? 'Stop'} received: finishing requests in flight, then stopping`,
+    );
   }
 }

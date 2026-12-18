@@ -1,36 +1,30 @@
 import { resolveYieldPct } from '../../shared/core/default-rates.constants';
 import type { MHRRateInput } from '../../shared/core/cost-engine';
 import type { ProcessLineCost } from '../../../dto/cost-breakdown.dto';
-import type { CuttingProcessContext, CuttingProcessResult } from '../../shared/core/manufacturing-process.types';
-import { noRateFallback, eMithranTerms, resolveSetupMinutes } from '../../shared/core/engine-kernel';
-import { BaseCuttingEngine, buildCuttingProcessLine } from '../../shared/core/engine-orchestrator';
+import type {
+  CuttingProcessContext,
+  CuttingProcessResult,
+} from '../../shared/core/manufacturing-process.types';
+import {
+  noRateFallback,
+  eMithranTerms,
+  resolveSetupMinutes,
+} from '../../shared/core/engine-kernel';
+import {
+  BaseCuttingEngine,
+  buildCuttingProcessLine,
+} from '../../shared/core/engine-orchestrator';
 
 export interface PlasmaCutInput {
   sheetThicknessMm: number;
   cutLengthMm: number;
-  pierceCount: number; // contour/hole starts
+  pierceCount: number;
   batchSize: number;
   plasmaCutRate?: MHRRateInput;
   processIdentity?: { processGroup: string; processRoute: string; operation: string };
-  // Real, material+thickness+POWER-specific feed rate/pierce time from
-  // sm_reference_data's 'nestingCutRate:*:PlasmaCut:*' rows, resolved by the
-  // caller via SheetMetalLookupService.getPlasmaCutParams() — which itself
-  // first resolves the SELECTED machine's own real power_watts (real power
-  // varies 100W-100,000W across the 13 real machines, unlike OxyFuel's
-  // uniform 200W). Only the large-feature (profile) feed rate is used — see
-  // PlasmaCutParams' own doc comment for why the source's small-feature
-  // rate is deliberately not applied here yet. Missing real data means an
-  // honest $0/0-min cutting line, never a guess.
   feedRateLargeFeaturesMmPerMin?: number;
   pierceTimeSec?: number;
-  // Per-batch setup time — resolved by the caller from
-  // sm_lookup_op_setup_time via SheetMetalLookupService.getOpSetupTime
-  // ('plasma_cut'). The selected machine's
-  // real per-machine setup_time_hr wins; with neither, setup is not costed
-  // (resolveSetupMinutes returns source 'none' with a warning).
   setupMin?: number;
-  // eMithranTerms() inputs — see CuttingProcessContext's own doc comment for
-  // sourcing.
   dlrPerHr?: number;
   qairPerHr?: number;
   inspTimeMin?: number;
@@ -44,12 +38,6 @@ export interface PlasmaCutInput {
 interface PlasmaCutResult {
   processLines: ProcessLineCost[];
   cuttingMin: number;
-  // Always 0 — plasma cutting's real consumable is the nozzle/electrode
-  // (nozzle_cost_usd/nozzle_life_cycles exist per-machine in
-  // machine_library.json), not an abrasive like waterjet's garnet. No
-  // nozzle-wear rate like the waterjet's is on file for plasma yet — a
-  // disclosed scoping gap, not modeled here, kept only so this result shape
-  // satisfies the shared CuttingProcessResult contract.
   abrasiveCost: number;
   warnings: string[];
 }
@@ -61,7 +49,10 @@ export function computePlasmaCutCost(input: PlasmaCutInput): PlasmaCutResult {
   let cuttingSec = 0;
   let pierceSec = 0;
   if (input.feedRateLargeFeaturesMmPerMin != null && input.pierceTimeSec != null) {
-    cuttingSec = input.cutLengthMm > 0 ? (input.cutLengthMm / input.feedRateLargeFeaturesMmPerMin) * 60 : 0;
+    cuttingSec =
+      input.cutLengthMm > 0
+        ? (input.cutLengthMm / input.feedRateLargeFeaturesMmPerMin) * 60
+        : 0;
     pierceSec = input.pierceCount * input.pierceTimeSec;
   } else if (input.cutLengthMm > 0 || input.pierceCount > 0) {
     warnings.push(
@@ -70,9 +61,6 @@ export function computePlasmaCutCost(input: PlasmaCutInput): PlasmaCutResult {
   }
   const cuttingMin = (cuttingSec + pierceSec) / 60;
 
-  // Real setup time, most-specific real source first: this machine's own
-  // mhr_records.setup_time_hr, then the per-operation sm_lookup_op_setup_time
-  // row, then the cited class constant. See resolveSetupMinutes().
   const setup = resolveSetupMinutes({
     process: 'Plasma Cut',
     machineSetupTimeHr: rate.setupTimeHr,
@@ -116,11 +104,6 @@ export function computePlasmaCutCost(input: PlasmaCutInput): PlasmaCutResult {
   return { processLines, cuttingMin, abrasiveCost: 0, warnings };
 }
 
-// Thin ManufacturingProcessEngine wrapper around the real formula above —
-// registered in manufacturing-process-registry.ts. machine_class
-// 'plasma_cut' is wired to the 13 real machines in machine_library.json's
-// "Plasma Cutting Machine" category (2026-09-01), previously carrying a
-// phantom machine_class='plasma' on all 65 live mhr_records rows.
 export class PlasmaCuttingEngine extends BaseCuttingEngine {
   readonly machineClass = 'plasma_cut';
   readonly processFamily = 'sheet_metal_cutting';
@@ -143,13 +126,17 @@ export class PlasmaCuttingEngine extends BaseCuttingEngine {
       netMatCost: context.netMatCost,
       netWeightKg: context.netWeightKg,
       scrapPricePerKg: context.scrapPricePerKg,
-      ...(context.plasmaCutParams?.dataFound ? {
-        feedRateLargeFeaturesMmPerMin: context.plasmaCutParams.feedRateLargeFeaturesMmPerMin,
-        pierceTimeSec: context.plasmaCutParams.pierceTimeSec,
-      } : {}),
+      ...(context.plasmaCutParams?.dataFound
+        ? {
+            feedRateLargeFeaturesMmPerMin:
+              context.plasmaCutParams.feedRateLargeFeaturesMmPerMin,
+            pierceTimeSec: context.plasmaCutParams.pierceTimeSec,
+          }
+        : {}),
     });
-    // A feed read elsewhere than the plasma cut data (the machining workbook's curve for a non-ferrous plate) is said on the line.
-    const source = context.plasmaCutParams?.dataFound ? context.plasmaCutParams.source : undefined;
+    const source = context.plasmaCutParams?.dataFound
+      ? context.plasmaCutParams.source
+      : undefined;
     return source ? { ...result, warnings: [...result.warnings, source] } : result;
   }
 }

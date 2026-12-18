@@ -1,27 +1,3 @@
-"""
-What a bar, tube or profile part's cost rests on, measured from the solid.
-
-A bar and tube part is bought as stock of one cross-section, cut to length, then bent, end formed, holed and notched. So it is measured as a
-section swept along a centreline:
-
-  centreline       the straights and bends, in order (bar_tube.centreline): each bend's centreline radius (CLR), angle, the straight before it and
-                   the clock angle (how far the tube turns between bends); the developed length (the cut length bought). Bends are torus faces
-                   (a round section) or coaxial partial cylinders (any other section). A part with no bends is straight: its axis is the
-                   principal axis that makes the most of its surface lie on one swept section (or the engineer's axis).
-  section          the cross-section cut normal to the centreline, classified (bar_tube.section): stock form (round, square, rectangular tube or
-                   bar, hex bar, angle, channel, tee, I-beam, generic extrusion), size, wall, area, perimeter, circumscribing circle.
-  stock surface    a face whose every point lies on the section outline at its place along the centreline: the stock as supplied (bent or
-                   not). Every other face is a feature, and adjacent feature faces are one feature:
-  ends             a feature at either end of the centreline: a square or angled cut, a notch (cope, fishmouth) or slot, or an end form: flare
-                   (a cone opening out), reduction (a smaller coaxial diameter or cone closing in), expansion (a larger diameter), flange (a
-                   flat ring standing out), flattening (flats on a round section).
-  holes, cutouts   features along the length: a round hole (one coaxial cylinder) or stepped hole, a non-round opening closed in a wall (complex
-                   hole), or a cutout open to an edge.
-  plate            a flat part that is no section swept along a line (cut from plate or sheet): thickness, cut outline, pierces, blank size.
-
-These are measurements only. Stock, routes (saw or tube laser), bending method, cycle times and cost are decided in the backend from the staged
-bar and tube reference data.
-"""
 from __future__ import annotations
 
 import logging
@@ -41,21 +17,11 @@ logger = logging.getLogger(__name__)
 
 VERSION = "bar-tube-1"
 TWO_PI = 2.0 * math.pi
-# A stock part has nearly all its surface on the swept section: holes, cutouts and end caps take little (a formed end, 5 to 12 %; the caps of a
-# piece as short as its section is wide, about 13 %). A stepped turned shaft, a machined part, has a third of its surface off any one section:
-# below this share the part is not bar or tube stock.
 STOCK_FRACTION = 0.8
-# Coaxial partial cylinders are a bend (not the corner radii of a straight) when their length along the axis is within this many times their
-# largest radius: a bend is as long as the section is wide, a corner radius runs the length of the straight.
 BEND_AXIAL_RATIO = 2.5
 SAMPLES_PER_FACE = 8
-# The section outline is sampled to this chord error (mm): a 1.5 mm tube wall is read to well under 1 %.
 SECTION_DEFLECTION = 0.002
 
-
-# ---------------------------------------------------------------------------------------------------------------------------------------
-# Faces
-# ---------------------------------------------------------------------------------------------------------------------------------------
 
 def _vec(p: Any) -> Vec:
     return (float(p.X()), float(p.Y()), float(p.Z()))
@@ -69,7 +35,6 @@ def _canonical_sign(axis: Vec) -> float:
 
 
 def surface_info(faces: Sequence[Any]) -> List[Dict[str, Any]]:
-    """Each face's analytic surface: type and parameters (plane normal; cylinder, cone and torus axis, radii and angle range)."""
     from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
     from OCC.Core.BRepTools import breptools  # type: ignore
     from OCC.Core.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Torus  # type: ignore
@@ -103,7 +68,7 @@ def surface_info(faces: Sequence[Any]) -> List[Dict[str, Any]]:
                 pos = t.Position()
                 info.update(type="torus", origin=_vec(pos.Location()), axis=_vec(pos.Direction()), x=_vec(pos.XDirection()),
                             major=float(t.MajorRadius()), minor=float(t.MinorRadius()), u=(u1, u2), v=(v1, v2))
-        except Exception as e:  # an unreadable surface is "other"; it can still be a feature
+        except Exception as e:
             logger.debug(f"[BarTube] surface {i}: {e}")
         out.append(info)
     return out
@@ -114,7 +79,6 @@ def _angle_in(x0: Vec, y0: Vec, d: Vec) -> float:
 
 
 def _union_arc(intervals: Sequence[Tuple[float, float]]) -> Optional[Tuple[float, float]]:
-    """The union of angle intervals (radians) as one interval [t0, t1] with t1 - t0 <= 2 pi, or None when they do not join into one."""
     if not intervals:
         return None
     norm_iv = []
@@ -125,7 +89,6 @@ def _union_arc(intervals: Sequence[Tuple[float, float]]) -> Optional[Tuple[float
         a = a % TWO_PI
         norm_iv.append((a, a + w))
     norm_iv.sort()
-    # Try each interval as the start; join the rest going round.
     for k in range(len(norm_iv)):
         start, end = norm_iv[k]
         changed = True
@@ -161,11 +124,8 @@ def _axial_range(mesh: FaceMesh, origin: Vec, axis: Vec) -> Tuple[float, float]:
 
 
 def find_bends(info: Sequence[Dict[str, Any]], meshes: Dict[int, FaceMesh], tol: float) -> List[Bend]:
-    """The bends of the part: torus faces round one centre and axis with one major radius (a round section), and coaxial partial cylinders of
-    two or more radii as long as the section is wide (any other section)."""
     bends: List[Bend] = []
 
-    # Torus bends.
     groups: List[List[Dict[str, Any]]] = []
     for f in info:
         if f["type"] != "torus" or f["major"] <= f["minor"]:
@@ -184,7 +144,6 @@ def find_bends(info: Sequence[Dict[str, Any]], meshes: Dict[int, FaceMesh], tol:
             bend.section_radius = max(f["minor"] for f in g)
             bends.append(bend)
 
-    # Coaxial partial cylinders: first each radius's faces round one axis line (a full circle split in faces is not partial).
     lines: List[List[Dict[str, Any]]] = []
     for f in info:
         if f["type"] != "cylinder":
@@ -232,7 +191,6 @@ def find_bends(info: Sequence[Dict[str, Any]], meshes: Dict[int, FaceMesh], tol:
 
 
 def _arc_from_group(group: Sequence[Dict[str, Any]], source: str, tol: float) -> Optional[Bend]:
-    """One arc from faces sharing an axis: their u ranges (angles about the axis) joined in the first face's frame."""
     h = group[0]
     sign = _canonical_sign(h["axis"])
     axis = scale(h["axis"], sign)
@@ -243,7 +201,6 @@ def _arc_from_group(group: Sequence[Dict[str, Any]], source: str, tol: float) ->
         fx = f["x"]
         s = 1.0 if dot(f["axis"], axis) > 0 else -1.0
         u1, u2 = f["u"]
-        # The face's angles are about its own axis from its own x: about our axis they run the other way when its axis is reversed.
         off = _angle_in(x0, y0, fx)
         a, b = (off + u1, off + u2) if s > 0 else (off - u2, off - u1)
         intervals.append((a, b))
@@ -252,10 +209,6 @@ def _arc_from_group(group: Sequence[Dict[str, Any]], source: str, tol: float) ->
         return None
     return Bend(centre=h["origin"], axis=axis, x=x0, radius=0.0, t0=arc[0], t1=arc[1], face_ids=sorted(f["index"] for f in group), source=source)
 
-
-# ---------------------------------------------------------------------------------------------------------------------------------------
-# Section
-# ---------------------------------------------------------------------------------------------------------------------------------------
 
 def _wire_points(wire: Any, face: Any, deflection: float) -> List[Vec]:
     from OCC.Core.BRepAdaptor import BRepAdaptor_Curve  # type: ignore
@@ -282,7 +235,6 @@ def _wire_points(wire: Any, face: Any, deflection: float) -> List[Vec]:
 
 
 def cut_section(shape: Any, centre: Vec, u: Vec, v: Vec, t: Vec, reach: float, deflection: float) -> Optional[Dict[str, Any]]:
-    """The cross-section at `centre` normal to t, as 2D outlines in the (u, v) frame: the face of the cut nearest the centreline point."""
     from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Common  # type: ignore
     from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex  # type: ignore
     from OCC.Core.BRepExtrema import BRepExtrema_DistShapeShape  # type: ignore
@@ -329,12 +281,7 @@ def cut_section(shape: Any, centre: Vec, u: Vec, v: Vec, t: Vec, reach: float, d
     return {"outer": outer2d, "inners": inners}
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------
-# Stock surface and features
-# ---------------------------------------------------------------------------------------------------------------------------------------
-
 def surface_samples(face: Any, n: int = SAMPLES_PER_FACE) -> List[Vec]:
-    """Points exactly on the face (not on a mesh chord): a grid over its parameter range, kept where it falls inside the face's outline."""
     from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
     from OCC.Core.BRepTools import breptools  # type: ignore
     from OCC.Core.BRepTopAdaptor import BRepTopAdaptor_FClass2d  # type: ignore
@@ -361,8 +308,6 @@ def surface_samples(face: Any, n: int = SAMPLES_PER_FACE) -> List[Vec]:
 
 
 def _vertices(mesh: FaceMesh, n: int = 0) -> List[Vec]:
-    """The face's distinct mesh nodes (every one: a stride over the mesh's own order can land all on one boundary loop and miss its length).
-    With n, at most n of them, spread over the face by sorting before striding."""
     vs = sorted({(round(v[0], 6), round(v[1], 6), round(v[2], 6)) for t in mesh.triangles for v in t.vertices})
     if n and len(vs) > n:
         step = len(vs) / n
@@ -372,7 +317,6 @@ def _vertices(mesh: FaceMesh, n: int = 0) -> List[Vec]:
 
 def classify_faces(cl: Centreline, outlines: Sequence[Sequence[Tuple[float, float]]], meshes: Sequence[FaceMesh], faces: Sequence[Any],
                    on_tol: float) -> Dict[int, Dict[str, Any]]:
-    """Per face: on the stock surface or not, and its station range along the developed length."""
     out: Dict[int, Dict[str, Any]] = {}
     for m in meshes:
         on = True
@@ -380,7 +324,6 @@ def classify_faces(cl: Centreline, outlines: Sequence[Sequence[Tuple[float, floa
             samples = surface_samples(faces[m.index])
         except Exception:
             samples = [t.centroid for t in m.triangles[:SAMPLES_PER_FACE]]
-        # The mesh's nodes lie on the face too, and reach its outline: a flat face wider than the section somewhere is caught at its corners.
         samples = samples + _vertices(m, 30)
         for p in samples:
             xy, loc = cl.to_section(p)
@@ -414,7 +357,6 @@ def _adjacency(shape: Any, faces: Sequence[Any]) -> Dict[int, set]:
 
 
 def _shapes(shape_list: Any) -> List[Any]:
-    """A TopTools_ListOfShape as a Python list."""
     from OCC.Core.TopTools import TopTools_ListIteratorOfListOfShape  # type: ignore
     out = []
     it = TopTools_ListIteratorOfListOfShape(shape_list)
@@ -433,7 +375,7 @@ def _face_index(faces: Sequence[Any]):
         for i, g in buckets.get(hash(f), []):
             if g.IsSame(f):
                 return i
-        for i, g in enumerate(faces):  # a hash that differs by orientation
+        for i, g in enumerate(faces):
             if g.IsSame(f):
                 return i
         return None
@@ -457,7 +399,6 @@ def _groups(ids: Sequence[int], adj: Dict[int, set]) -> List[List[int]]:
 
 
 def _edge_length_between(shape: Any, faces: Sequence[Any], group: Sequence[int], others: Sequence[int]) -> float:
-    """The length of the edges the group's faces share with `others` (its outline on the stock)."""
     from OCC.Core.BRepGProp import brepgprop  # type: ignore
     from OCC.Core.GProp import GProp_GProps  # type: ignore
     from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_FACE  # type: ignore
@@ -479,7 +420,6 @@ def _edge_length_between(shape: Any, faces: Sequence[Any], group: Sequence[int],
 
 
 def _inner_wire_edges_touch(shape: Any, faces: Sequence[Any], stock: Sequence[int], group: Sequence[int]) -> bool:
-    """Whether the group meets a stock face along one of that face's inner outlines (an opening closed within the wall)."""
     from OCC.Core.BRepTools import breptools  # type: ignore
     from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_WIRE  # type: ignore
     from OCC.Core.TopExp import TopExp_Explorer, topexp  # type: ignore
@@ -508,7 +448,6 @@ def _inner_wire_edges_touch(shape: Any, faces: Sequence[Any], stock: Sequence[in
 
 
 def _hole(group: Sequence[int], info: Sequence[Dict[str, Any]], meshes: Dict[int, FaceMesh], tol: float) -> Optional[Dict[str, Any]]:
-    """A round hole: cylinders round one axis line (one radius: a simple hole; several, with flat steps between: a stepped hole)."""
     cyl = [info[i] for i in group if info[i]["type"] == "cylinder"]
     rest = [info[i] for i in group if info[i]["type"] != "cylinder"]
     if not cyl:
@@ -552,8 +491,6 @@ def _hole(group: Sequence[int], info: Sequence[Dict[str, Any]], meshes: Dict[int
 
 def _end_kind(group: Sequence[int], info: Sequence[Dict[str, Any]], t: Vec, section: Dict[str, Any], tol: float,
               reach: Optional[Dict[int, float]] = None, span: Optional[Dict[int, float]] = None) -> Tuple[str, str, Optional[float]]:
-    """(feature type, variant, cut angle) of the faces at one end. `reach`: each face's farthest point from the centreline; `span`: its length
-    along the centreline."""
     reach = reach or {}
     span = span or {}
     faces = [info[i] for i in group]
@@ -569,8 +506,6 @@ def _end_kind(group: Sequence[int], info: Sequence[Dict[str, Any]], t: Vec, sect
     cyls = [f for f in faces if f["type"] == "cylinder" and coaxial(f)]
     cones = [f for f in faces if f["type"] == "cone" and coaxial(f)]
     if cyls and round_section:
-        # A formed length of another diameter (reached through a short cone): larger is an expansion, smaller a reduction. A larger diameter
-        # that stands out farther than it is long is the rim of a flange.
         big = max(cyls, key=lambda f: f["radius"])
         r = big["radius"]
         if r > outer_r + tol:
@@ -581,17 +516,14 @@ def _end_kind(group: Sequence[int], info: Sequence[Dict[str, Any]], t: Vec, sect
         if not any(abs(f["radius"] - outer_r) <= tol for f in cyls):
             return "Form", "reduction", None
     if cones and round_section:
-        # A cone that opens toward the end (t points out of the part) is a flare; one that closes is a reduction (taper).
         c = cones[0]
         opens = (dot(unit(c["axis"]), t) > 0) == (c["half_angle"] > 0)
         return "Form", "flare" if opens else "reduction", None
     planes = [f for f in faces if f["type"] == "plane"]
     flats = [f for f in planes if abs(dot(f["normal"], t)) < 1e-3]
     if round_section and any(dot(a["normal"], b["normal"]) < -1 + 1e-3 for a in flats for b in flats):
-        # Flattened: the round squeezed between two flats facing opposite ways (one flat alone is a notch cut into the side).
         return "Form", "flattening", None
     if round_section and any(abs(abs(dot(f["normal"], t)) - 1) < 1e-4 and reach.get(f["index"], 0.0) > outer_r + tol for f in planes):
-        # A flat ring standing out past the tube's outside: a flange.
         return "Form", "flange", None
     slot_walls = [f for f in planes if abs(dot(f["normal"], t)) < 1e-3]
     if len(slot_walls) >= 2 and any(f["type"] == "cylinder" and abs(dot(unit(f["axis"]), t)) < 1e-3 for f in faces):
@@ -600,7 +532,6 @@ def _end_kind(group: Sequence[int], info: Sequence[Dict[str, Any]], t: Vec, sect
 
 
 def plate_measurements(shape: Any, faces: Sequence[Any], info: Sequence[Dict[str, Any]], meshes: Sequence[FaceMesh], deflection: float) -> Optional[Dict[str, Any]]:
-    """A flat part cut from plate: two largest parallel planar faces, the thickness between them, the cut outline, pierces and blank size."""
     from OCC.Core.BRepGProp import brepgprop  # type: ignore
     from OCC.Core.BRepTools import breptools  # type: ignore
     from OCC.Core.GProp import GProp_GProps  # type: ignore
@@ -654,10 +585,6 @@ def plate_measurements(shape: Any, faces: Sequence[Any], info: Sequence[Dict[str
     }
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------
-# The extractor
-# ---------------------------------------------------------------------------------------------------------------------------------------
-
 class BarTubeFeatureExtractor:
     def extract(
         self,
@@ -669,7 +596,7 @@ class BarTubeFeatureExtractor:
     ) -> Dict[str, Any]:
         diagonal = math.sqrt(sum(float(x) ** 2 for x in bbox_dims)) or 1.0
         deflection = max(0.02, diagonal * 0.0005)
-        tol = 0.05  # the model's own geometric tolerance (mm): faces are compared exactly, not through the mesh
+        tol = 0.05
         meshes = tessellate_faces(shape, linear_deflection=deflection)
         by_index = {m.index: m for m in meshes}
         faces = _faces(shape)
@@ -681,7 +608,7 @@ class BarTubeFeatureExtractor:
         stable: Dict[int, str] = {}
         try:
             stable = build_stable_face_id_map(shape)
-        except Exception as e:  # the ids only serve highlighting
+        except Exception as e:
             logger.warning(f"[BarTube] stable_face_id build failed: {e}")
 
         bends = find_bends(info, by_index, tol)
@@ -702,7 +629,7 @@ class BarTubeFeatureExtractor:
                     dirs.append((unit(biggest["axis"]), "cylinder"))
                 dirs += [(a, "principal") for a in axes]
             for d, why in dirs:
-                d = scale(d, _canonical_sign(d))  # one way along the axis, so "start" is the same end every time
+                d = scale(d, _canonical_sign(d))
                 origin = centre
                 if why == "cylinder":
                     big = max((f for f in info if f["type"] == "cylinder"), key=lambda f: f["radius"])
@@ -721,7 +648,6 @@ class BarTubeFeatureExtractor:
             result["axis_source"] = why
             sec = result["section"]
             if why != "bends" and result["developed_length_mm"] < 0.5 * max(sec["width_mm"], sec["height_mm"]) and sec["stock_form"] in ("GENERIC_EXTRUSION", "RECTANGULAR_BAR"):
-                # Thinner along this axis than half its section: a slab cut from plate, not a length of stock.
                 continue
             if best is None or result["stock_fraction"] > best["stock_fraction"] + 0.02 or (
                     abs(result["stock_fraction"] - best["stock_fraction"]) <= 0.02 and result["developed_length_mm"] > best["developed_length_mm"]):
@@ -774,7 +700,6 @@ class BarTubeFeatureExtractor:
 
     def _measure(self, shape: Any, faces: Sequence[Any], info: Sequence[Dict[str, Any]], meshes: Sequence[FaceMesh], cl: Centreline,
                  deflection: float, tol: float, diagonal: float) -> Optional[Dict[str, Any]]:
-        # The section: cut across the longest straight (at three places, keeping the largest: a cut through a hole is smaller), else the first bend.
         straights = [s for s in cl.segments if s.kind == "straight" and s.length > 4 * tol]
         bend_segs = cl.bends()
         section_radius = max((s.bend.section_radius for s in bend_segs if s.bend), default=0.0)
@@ -800,7 +725,6 @@ class BarTubeFeatureExtractor:
         cut, section = best_cut
         size = max(section["width_mm"], section["height_mm"], 1.0)
         thin = min(x for x in (section["height_mm"], section.get("wall_mm"), section.get("thickness_mm"), size) if x)
-        # Points are exact on the faces and the outline is cut exactly: the tolerance is the model's own, never a share of a thin wall.
         on_tol = max(tol, min(0.005 * size, 0.05 * thin))
         outlines = [cut["outer"]] + cut["inners"]
         face_class = classify_faces(cl, outlines, meshes, faces, on_tol)
@@ -827,7 +751,6 @@ class BarTubeFeatureExtractor:
             if at_start or at_end:
                 which = "start" if at_start and not at_end else "end" if at_end and not at_start else ("start" if lo <= length - hi else "end")
                 seg = cl.segments[0] if which == "start" else cl.segments[-1]
-                # Out of the part at this end.
                 t = scale(seg.tangent(0.0), -1.0) if which == "start" else seg.tangent(seg.length)
                 ref = seg.point(0.0) if which == "start" else seg.point(seg.length)
                 reach, span = {}, {}
@@ -843,7 +766,6 @@ class BarTubeFeatureExtractor:
                          "cut_perimeter_mm": section["outer_perimeter_mm"]}
                 (forms if ftype == "Form" else ends).append(entry)
                 if ftype == "Form":
-                    # A formed end is also cut: its cut is the end of the formed length.
                     ends.append({"end": which, "feature_type": "End", "variant": "square", "face_ids": group, "cut_angle_deg": 0.0,
                                  "cut_perimeter_mm": section["outer_perimeter_mm"], "formed": variant})
                 continue
@@ -860,7 +782,6 @@ class BarTubeFeatureExtractor:
                 cutouts.append(entry)
         for which in ("start", "end"):
             if not cl.closed and not any(e["end"] == which for e in ends):
-                # An end with no face of its own (a free end whose cap is flush with the section) is a square cut.
                 ends.append({"end": which, "feature_type": "End", "variant": "square", "face_ids": [], "cut_angle_deg": 0.0,
                              "cut_perimeter_mm": section["outer_perimeter_mm"]})
         ends.sort(key=lambda e: 0 if e["end"] == "start" else 1)

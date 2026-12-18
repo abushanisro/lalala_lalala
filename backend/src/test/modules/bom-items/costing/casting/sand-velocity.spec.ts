@@ -1,14 +1,23 @@
-import { PUBLISHED_INGATE_VELOCITY_LIMITS, RISER_EFFICIENCY_NOTE, ingateVelocityNote } from '../../../../../modules/bom-items/costing/casting/sand/sand-velocity';
+import {
+  PUBLISHED_INGATE_VELOCITY_LIMITS,
+  RISER_EFFICIENCY_NOTE,
+  ingateVelocityNote,
+} from '../../../../../modules/bom-items/costing/casting/sand/sand-velocity';
 
 describe('ingateVelocityNote: a limit is applied only where a published one is held', () => {
-  it('holds exactly one limit, aluminium\'s 0.5 m/s, with its source', () => {
+  it("holds exactly one limit, aluminium's 0.5 m/s, with its source", () => {
     expect(PUBLISHED_INGATE_VELOCITY_LIMITS).toHaveLength(1);
-    expect(PUBLISHED_INGATE_VELOCITY_LIMITS[0]).toMatchObject({ materialType: 'Aluminum', limitMetresPerSecond: 0.5 });
+    expect(PUBLISHED_INGATE_VELOCITY_LIMITS[0]).toMatchObject({
+      materialType: 'Aluminum',
+      limitMetresPerSecond: 0.5,
+    });
     expect(PUBLISHED_INGATE_VELOCITY_LIMITS[0]!.source).toMatch(/Campbell.*Baghani/);
   });
 
   it('aluminium over 0.5 m/s is flagged with the cause and the source; at or under, it is within', () => {
-    expect(ingateVelocityNote('Aluminum', 0.8, 1.6)).toMatch(/0\.80 m\/s through the ingates \(1\.60 m\/s at the choke\)\. That is above 0\.5 m\/s .*Campbell.*oxide film.*larger ingates would slow it/);
+    expect(ingateVelocityNote('Aluminum', 0.8, 1.6)).toMatch(
+      /0\.80 m\/s through the ingates \(1\.60 m\/s at the choke\)\. That is above 0\.5 m\/s .*Campbell.*oxide film.*larger ingates would slow it/,
+    );
     expect(ingateVelocityNote('Aluminum', 0.5, 1)).toMatch(/Within 0\.5 m\/s/);
     expect(ingateVelocityNote('Aluminum', 0.3, 1)).toMatch(/Within 0\.5 m\/s/);
   });
@@ -23,7 +32,9 @@ describe('ingateVelocityNote: a limit is applied only where a published one is h
   });
 
   it('the riser note says which feeding efficiency the sizing assumes and where each rule comes from', () => {
-    expect(RISER_EFFICIENCY_NOTE).toMatch(/natural \(unsleeved\) feeders that are not live, which feed 10 %/);
+    expect(RISER_EFFICIENCY_NOTE).toMatch(
+      /natural \(unsleeved\) feeders that are not live, which feed 10 %/,
+    );
     expect(RISER_EFFICIENCY_NOTE).toMatch(/Foseco/);
     expect(RISER_EFFICIENCY_NOTE).toMatch(/1\.2/);
   });

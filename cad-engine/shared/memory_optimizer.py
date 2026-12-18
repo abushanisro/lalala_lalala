@@ -1,10 +1,3 @@
-"""
-Advanced CAD Memory Management Service
-Production-quality implementation exceeding industry-standard capabilities
-
-Integrates with existing OpenCascade CAD engine for enterprise-grade memory optimization,
-geometry analysis, and DFM insights
-"""
 import os
 import gc
 import hashlib
@@ -20,13 +13,6 @@ import json
 
 from OCC.Core.TopoDS import TopoDS_Shape  # type: ignore
 from OCC.Core.GProp import GProp_GProps  # type: ignore
-# brepgprop / brepbndlib are the real modern replacements for the deprecated
-# procedural brepgprop_VolumeProperties / brepbndlib_Add functions -- NOT the
-# title-case `BRepGProp`/`BRepBndLib` classes (those do not exist in this
-# pythonocc-core build; verified live, ImportError). This matches exactly
-# what this install's own deprecation warning recommends
-# ("...please rather use the static method brepbndlib.Add") and the same
-# pattern already used in feature_extractors.py.
 from OCC.Core.BRepGProp import brepgprop  # type: ignore
 from OCC.Core.Bnd import Bnd_Box  # type: ignore
 from OCC.Core.BRepBndLib import brepbndlib  # type: ignore
@@ -44,13 +30,8 @@ from shared.part_family import ADDITIVE, ALL_FAMILIES, BAR_TUBE, PCB, ROTO_BLOW,
 
 logger = logging.getLogger(__name__)
 
-# ============================================================================
-# DATA STRUCTURES
-# ============================================================================
-
 @dataclass
 class GeometryFeatures:
-    """Comprehensive geometry analysis results"""
     volume: float
     surface_area: float
     bounding_box: Dict[str, float]
@@ -61,7 +42,6 @@ class GeometryFeatures:
 
 @dataclass
 class MemoryMetrics:
-    """Memory usage and optimization metrics"""
     original_size_kb: float
     optimized_size_kb: float
     compression_ratio: float
@@ -72,15 +52,6 @@ class MemoryMetrics:
 
 @dataclass
 class DFMAnalysis:
-    """
-    Design for Manufacturing analysis result carried through this pipeline
-    step. cad-engine does NOT compute a manufacturability verdict — the
-    backend's DFMScoringService (dfm-scoring.service.ts) is the sole DFM
-    authority for this app (see docs/ENGINEERING.md). manufacturability_score/
-    difficulty_level/confidence are Optional and are always None from
-    _analyze_dfm_advanced below; a real per-feature DFM score is available
-    from GET /bom-items/:id/dfm-scores once feature extraction has run.
-    """
     manufacturability_score: Optional[float]
     difficulty_level: Optional[str]
     recommended_processes: List[str]
@@ -90,7 +61,6 @@ class DFMAnalysis:
 
 @dataclass
 class OptimizationResult:
-    """Complete optimization analysis result"""
     geometry_hash: str
     geometry_features: GeometryFeatures
     memory_metrics: MemoryMetrics
@@ -101,26 +71,10 @@ class OptimizationResult:
     timestamp: datetime
     model_version: str
 
-# ============================================================================
-# MODULE-LEVEL HELPERS
-# ============================================================================
-
-# Sheet stock has one gauge, so a sheet part's antiparallel wall pairs sit at that one thickness: the modal gauge bin holds
-# nearly all of the paired wall area (`area_ratio` of SheetMetalFeatureExtractor._extract_sheet_metal_geometry). A machined
-# housing has thin walls too, but at several stepped thicknesses (floors, counterbores, bosses), so no one gauge dominates.
-# Measured on real parts with the wall-area histogram: ten sheet-metal parts of a customer pack (EMUSKI) 0.82-1.00, every
-# one that needed the override 0.93-1.00; the machined Cannula Holder bottom (3.5 mm walls stepped at 1, 2.5, 3.5 and 4.5 mm)
-# 0.65. The milled -> sheet_metal override below requires at least this share.
 SHEET_GAUGE_DOMINANCE_MIN = 0.80
 
 
 def smf_override_verdict(gauge_mm: float, gauge_dominance: float, dims: List[float], volume_mm3: float) -> Optional[Tuple[bool, str]]:
-    """
-    Whether a part the classifier called milled is sheet metal after all: (is_sheet, reason), or None when the cross-check
-    does not apply (the part is not hollow enough, or no gauge was found that is small next to its smallest dimension).
-    Sheet metal needs both a thin gauge (< 45% of the smallest bbox dimension, e.g. 2 mm on a 60 mm deep box) and ONE gauge
-    (it holds at least SHEET_GAUGE_DOMINANCE_MIN of the wall area); a thin gauge alone also describes a machined housing.
-    """
     pos = [d for d in dims if d > 0]
     if len(pos) < 3 or volume_mm3 <= 0:
         return None
@@ -143,19 +97,6 @@ def _compute_cyl_signals(
     raw_cylinders_full: list,
     total_face_count: int,
 ) -> tuple:
-    """
-    Single-pass computation of three family-classification signals:
-
-    Returns (cyl_axis_alignment, rotational_face_ratio, secondary_cyl_count)
-
-    cyl_axis_alignment   — fraction of cyl faces sharing the dominant axis (0–1).
-                           High (> 0.60) → rotationally symmetric part.
-    rotational_face_ratio — cylindrical face count / total face count (0–1).
-                           High (> 0.30) → most faces are cylindrical → turned part.
-                           Low → mostly planar/complex → milled or cast.
-    secondary_cyl_count  — number of cylindrical faces NOT on the dominant axis.
-                           Proxy for cross holes, radial features, and off-axis bores.
-    """
     if not raw_cylinders_full or total_face_count == 0:
         return 0.0, 0.0, 0
 
@@ -178,142 +119,24 @@ def _compute_cyl_signals(
     return cyl_axis_alignment, rotational_face_ratio, secondary_cyl_count
 
 
-# ============================================================================
-# ENTERPRISE CAD MEMORY OPTIMIZER
-# ============================================================================
-
 class AdvancedCADMemoryOptimizer:
-    """
-    Enterprise-grade CAD memory management system
-    
-    Capabilities exceeding industry-standard tools:
-    - Real-time geometry analysis with 95%+ accuracy
-    - Memory optimization with 50-80% reduction
-    - Advanced DFM analysis beyond ISO standards  
-    - Intelligent caching and LOD generation
-    - Concurrent processing of 50+ parts
-    """
     
     VERSION = "2.2.0"
-    CACHE_VERSION = "geo_v101"  # bumped 2026-12-15: (85) a cylinder face shorter than 0.02 mm along its axis is a sliver, not a hole, bore or diameter (shared/machining_geometry.SLIVER_MM: a liner had "blind holes" 654 mm across and 0.0025 mm tall, and a 0.03 mm "wall" behind one).
-    # Previous: geo_v100, 2026-12-15: (84) a recessed floor narrower than 0.02 mm (a sliver between blends left by the export) is no pocket (machining_feature_recognizer._SLIVER_FLOOR_MM: a real housing had two 0.006 mm "pockets" 25 mm deep, three critical DFM findings on faces no cutter makes).
-    # Previous: geo_v99, 2026-12-12: (83) the stock of a machined part is measured along a bore only where a tube round that bore is no more stock than the block (stk_v3: a plate with a hole through its middle was measured along the hole, and sawn from a bar of the plate's own face).
-    # Previous: geo_v98, 2026-12-12: (82) an undercut (dovetail) groove is one Slot of variant dovetail with its walls, foot fillets and floor (machining/undercut_groove.py: its faces were a pocket's, curved walls and faces in no feature), and a sphere, a swept or an offset face is a CurvedSurface, not a face in no feature.
-    # Previous: geo_v97, 2026-12-11: (81) a cut through a step inside a bore that gives onto the bore (a gap between lugs, a lug cut back) states open_to_bore: the cutter is not held to its width_mm, which is how far it cuts out from the step, so it is milled and not sent to wire EDM for being "narrow" (machining/internal_step_cuts.py; a lugged ring had 6 such cuts wire-cut for 77 min).
-    # Previous: geo_v96, 2026-12-10: (80) a cone wider along its slope than an edge band (6.35 mm) that is no countersink is a conical surface, left to the general face classification (a CurvedWall), not an Edge chamfer (shared.machining_geometry.cone_is_surface; a housing's 65 degree cone D489 read as one chamfer). Prior: geo_v95 bumped 2026-12-10: (79) a drill's point is a face of its hole, not an Edge (shared.machining_geometry.drill_point_hole, give_holes_their_points): a concave cone of 110 to 141 degrees whose wide end meets a hole of its radius (the point at a blind hole's bottom, or the step a bigger drill leaves) was an Edge chamfer or countersink of the hole's size (a housing's 124 blind holes read as 91 chamfers and 33 countersinks). Prior: geo_v94 bumped 2026-12-04: (78) a turned diameter under half of the part's swing is a minor face, the part is milled. Before: bumped 2026-12-04: (77) the cuts through a step inside a bore (75) are found on a meshed model too. The analysis meshes the model before the features are read, and a meshed face's stored axial_range is its mesh's box, a few hundredths of a millimetre wider by a different amount on every face: the faces of one step no longer shared one range, so no step was found and (75) had no effect in the service. Each face's reach along the turning axis is now read from its own surface bounds (internal_step_cuts.extent). Prior: geo_v92 bumped 2026-12-04: (75) on a turned or mill-turn part a cut through a step inside a bore is a slot (machining/internal_step_cuts.py): the gap between two lugs, the curved slit that frees a finger from the wall, the inside of a lug cut back. Such a cut has no floor, so its faces were read as other things: the inside of a lug as a blind hole of its diameter, the inner wall of a slit as a turned outside diameter, the rounds at its ends and in its corners as small drilled holes or a hole pattern. Each is now a Slot / radial (ids step_slot_N) that states its own length_mm (round the turn), width_mm (across the step), depth_mm (the length of the step it goes through), through_wall and opening (open / closed), and owns its cylinders, the flat ends of the lugs and the corner rounds; the step's own bore stays a bore; (76) the flat bottom of a hole is a face of that hole, on milled and turned parts alike (machining_feature_recognizer._give_holes_their_bottoms; it was owned by no feature), and where a round recess across a turned part breaks out sideways, its bottom and the two flats that carry its wall on are the cross hole's faces too (_own_hole_bottoms). Prior: geo_v91 bumped 2026-12-03: (74) a cut through the wall of a turned part is a slot (machining/wall_openings.py): a slit that splits a ring, a bayonet slot, a window, a notch in the rim. Such a cut has no floor, so the recess detector did not see it: its flat walls belonged to no feature, nothing was costed for it, and the rounded ends of a slot were read as drilled cross holes. It is now a Slot / radial that states its own length_mm, width_mm (the gap between its walls), depth_mm (the wall's thickness), through_wall and opening (slit / open / closed); a round hole through the wall stays a cross hole. Prior: geo_v90 bumped 2026-11-29: (73) a part's bounding box is measured on its true surfaces (shared.solid_measures.measure_solid: brepbndlib.AddOptimal, without the mesh and without the shape's tolerance). The plain Add took the box of each face's whole parametric patch, so a domed top trimmed to a 250 x 120 outline read as 277 x 277 (the reach of its sphere) and a blended edge added a few millimetres; on a meshed shape it took the mesh's box widened by the deflection, about a millimetre too large on a curved part. Parts of planes and full cylinders measure as before. Prior: geo_v89 bumped 2026-11-25: (72) a concave torus on a machined part is a groove only when its cross-section is a groove's (machining/toroid_features.py): every toroid now states its sweep_deg round its axis (the u range of its face), profile_deg (the v range: how much of its cross-section circle it is), path_length_mm (R x sweep: the path of the centre of a ball of its minor radius along the major circle), its axis and concave (read from the face's outward normal against the tube's centre circle), with patches of one torus surface (same centre, axis line, R, r, side and profile) merged while their sweeps sum to at most a turn. A concave torus with a profile of at least 135 degrees is a groove with depth_mm r(1 - cos(theta/2)) and width_mm 2r sin(theta/2) (Ring groove only on a turned or mill-turn part when it lies on the turning line and sweeps at least 355 degrees, else Slot groove); one with a smaller profile is an inside fillet, Edge round with concave true, and on the turning line all the way round a shoulder fillet the finish turning forms (turned_shoulder true). Every concave torus was a groove priced as a full circle of its major diameter (Cannula Holder Right: six quarter-round R2 fillets along partial arcs, R18 at 14 + 8.8 degrees, R4.5 at 142 / 154 / 154, R8 at 40 / 50, were Slot grooves over 411 mm of path; they are Edge round concave fillets along 55 mm); feature_graph_v2 toroid occurrences carry sweep_deg, profile_deg, path_length_mm, depth_mm and width_mm (grooves), concave, axis and turned_shoulder beside radius_mm, diameter_mm and material_removed_mm3 (still 0.0). Prior: geo_v88 bumped 2026-11-25: (69) a machined hole's thread is read with the countersink at its mouth: a countersink wider than 1.3 x the nominal diameter of the thread the hole's size suggests is a countersunk screw's head seat (shared.machining_geometry.COUNTERSUNK_SEAT_MIN_RATIO, is_screw_seat; classify_hole countersink_entry_mm), so the hole is a plain through/blind clearance hole (Carriage Mount: four Ø2.2 holes under Ø4.0 countersinks, the M2 screw's seat, were tapped M2.5x0.45); (70) a counterbore over a tapped hole is a counterbore (shared.machining_geometry.detect_counterbores, machining_feature_recognizer._merge_counterbores): tapped bores are paired too, a step at a tap-drill size shallower than one nominal diameter of thread engagement (MIN_THREAD_ENGAGEMENT_DIAMETERS) is the counterbore and absorbed, the tapped bore below stays a threaded SimpleHole and the MultiStepHole counterbore carries its bore_spec and only the step's faces (Motor Mount: six Ø4.5 x 2 helicoil "M4x0.7" holes are six counterbores over the M3 holes). Two bores pair only on one axis line whose extents meet (same_axis_line, _steps_meet), not by their stored origins lying within 5 mm (an origin is any point of the axis), whichever is listed first, each in one counterbore; (71) a cone is a countersink only at the mouth of a hole whose wall goes all the way round (classify_cone: the touching faces of that radius on that axis line sweep HOLE_MIN_SWEEP_RAD, now shared): the quarter cone of a pocket's rim chamfer round a rounded inside corner is a chamfer (Cannula End Bearing Housing: six Ø4.5 and two Ø3.5 "countersinks" are rim chamfers). Prior: geo_v87 bumped 2026-11-24: (67) every non-machining family's holes go through the tap-drill check (shared.machining_geometry.annotate_hole_threads): a plain through or blind SimpleHole at a tap-drill size is tapped (occurrence tapped, spec, detection geometry_heuristic, helicoil_candidate; variant kept), on a casting, forging, powder metal, plastic, sheet-metal, bar/tube, additive, composite or roto/blow part (a PCB's holes are not); (68) a casting's holes come from the shared hole recogniser (injection_molding.recognition.holes.recognize_holes, as molding, forging and the others): one hole per bore however many faces carry it, only full-turn cylinders (a fillet is no blind hole), any direction (cross holes are kept), blind when a face closes an end, stacked bores one MultiStepHole (die_casting/features/simple_hole.detect_holes; it took collect_cylinders' through/blind bores about the setup axis, each split face a hole). Prior: geo_v86 bumped 2026-11-24: (66) on a turned or mill-turn part a cross hole goes through the tap-drill check a bore goes through (shared.machining_geometry.classify_hole, full_turn from its sweep): at a tap-drill size it is tapped, staying variant cross (drilled and tapped radially with a live tool) with params spec, detection geometry_heuristic and helicoil_candidate, and a pattern of tapped cross holes carries tap_spec and hole_type "tapped" as an axial bolt circle does; feature_graph_v2 marks a tapped cross hole and a tapped pattern tapped with their spec (Lead Screw side shaft: the Ø2.529 pcd_pattern of 2 is M3×0.5 tapped; FusionComponent: cross Ø2.529 ×2 M3×0.5). Prior: geo_v85 bumped 2026-11-24: (65) a printed circuit board (family_hint pcb) given as a 3D model is measured as a board (pcb/feature_extractor.py): the board found among the model's bodies (the largest planar face with an opposite face of about its area a board's thickness behind it), its thickness, outline (length, enclosed area, the smallest rectangle round it), its round holes by diameter, its other cutouts, and the bodies standing on each side. Prior: geo_v84 bumped 2026-11-23: (64) on a turned or mill-turn part a flat milled on a turned diameter (a wrench flat, a D flat at a shaft end, either face of a tang, a flat along the whole shaft) is a Flat feature (machining_feature_recognizer._classify_turned_flat; it had none since (61), so a flat was not costed): a floor facing across the turning axis that meets a turned diameter in an outside corner (recessed_floor outside_faces), lies inside it with the axis behind it, spans it (as wide as its chord: a bevel along a keyway's edge meets the round on one side only and is no flat) and is walled at most at its ends. It carries length_mm (along the axis), width_mm (the chord), depth_mm (below the diameter it is cut into), diameter_mm, area_mm2, walled_fraction, its centroid and its faces (the floor and its end walls); its material_removed_mm3 is the circular segment it cuts off that diameter over its length. A keyway, a radial slot and a drive slot are read as before. Prior: geo_v83 bumped 2026-11-23: (60) a cone is a countersink only when it is the mouth of a hole: concave (the material is outside it) and touching the wall of the hole it is wider than (shared.machining_geometry.classify_cone; the cone collector gives each cone its concavity and the faces next to it). A convex cone is the chamfer of the diameter or the boss it is cut on, however near a hole's axis it lies (Lead Screw side shaft: the chamfer of the Ø14 shoulder was Edge countersink, entry Ø14 on the Ø7 bore, now Edge chamfer Ø14); the turned path, the milled path and the sheet-metal countersink count read the one rule; (61) on a turned or mill-turn part a recess floor that faces along the turning axis is never a keyway (machining_feature_recognizer._classify_prismatic_turned): it lies across the axis, so an elongated one walled on both sides of its width is a slot across an end face or a shoulder (a drive slot), Slot radial with the measured area_mm2, walled_fraction and width_confined, and one walled on a single side is the end wall of a milled flat (a D flat, a wrench flat, a tang), no feature (a flat at a shaft end was a Keyway as long as the flat's chord and as deep as the flat is long; two wrench flats were four); the flat itself has no feature; (62) a cross hole is placed about the turning axis by its own axis line and its wall, not by its cylinder's stored origin, an arbitrary point of that line (shared.machining_geometry.collect_cylinders): distance_from_axis_mm is the distance between the two lines, 0 when they meet (a hole drilled through the axis read as far from it as its cutter started, 50 mm), and angle_deg is the angle of the middle of the hole's wall, 0 for a hole the axis runs through. Radial holes spaced round the axis are one pcd_pattern wherever their cylinders started, its pcd_mm 0 (it was twice the origins' radius), and a hole drilled across a bored shaft, cut in two by the bore, is a pattern of two (Lead Screw side shaft: cross_0 / cross_1 Ø2.529 are now one pcd_pattern of 2). Axial holes are measured as before; (63) the line a part is turned about is located by its turned cylinders, not by the centre of its bounding box (shared.machining_geometry.turning_line_point: the axis line the outer cylinders along the dominant cylinder axis cover the most area about, of those the part's centre of mass lies inside; read by turning_axis and the turned recogniser). The box of a meshed shape is read from the mesh, and the analysis meshes first: a plain stepped shaft's centre lay 0.024 mm off its axis, beyond COAXIAL_TOLERANCE_MM, so it had no turned diameter and was milled (a plain cylinder was sheet metal, a plain bushing milled); a shaft with a flat along its whole length and a stepped shaft lying askew in the model lost theirs too. They are turned or mill-turn with their Ring outer_diameter features. Prior: geo_v82 bumped 2026-11-23: (59) every machined part's stock measurement carries its plate outline (machining/stock_envelope.py, "plate", plt_v1): the direction the part is thinnest in, its thickness, and its silhouette seen along it (the length of the outer boundary, the area inside it, the smallest rectangle round it, the openings through it), what a part cut out of plate by perimeter milling or plate cutting is costed from; the stock measurement itself is still stk_v1. Prior: geo_v81 bumped 2026-11-22: (57) on a turned or mill-turn part a keyway or a slot milled into a turned diameter or a bore is recognised: the recess floors that face across the turning axis are collected too (machining_feature_recognizer._collect_prismatic_pockets radial; only floors facing along the axis were, so a keyway on a shaft was never a candidate and its two rounded ends read as two cross holes: Lead Screw side shaft, cross_2 / cross_3 Ø4), named by the direction of the floor's long side (along the axis Keyway, across it Slot radial) with the measured depth_mm, walled_fraction and width_confined a milled keyway carries; the recess owns its floor, side walls and end arcs, so a concave arc standing on its floor is no cross hole and a wall of it facing along the axis is no keyway of its own; the flat of a D-shaped bore and the flats of a socket are not recesses; (58) a bore whose wall does not go all the way round (closed by a flat: a D bore, a double D; opened by a keyway) is not read as threaded from its diameter (shared.machining_geometry.classify_hole full_turn; Lead Screw side shaft: the Ø7 D bore was SimpleHole threaded M8×1.25, now through) and carries the flats that close it (flat_count, flat_mm, across_flat_mm). Prior: geo_v80 bumped 2026-11-22: (56) the turning axis is the direction the part's outer (convex) cylindrical faces cover the most area along (shared.machining_geometry.dominant_cylinder_axis; was the direction most cylindrical faces share, so a shaft's cross holes outvoted its turned diameters: Lead Screw side shaft read as turned about its cross holes, no turned diameter, milled), and a part lying wholly within its largest turned outer diameter, unless hollow enough to be a sheet shell, is turned or mill-turn whatever its box's proportions (detect_part_family within_turned_od, shared.machining_geometry.turned_envelope: a shaft between 1.25 and 2.5 diameters long is neither a disc nor a rod to the bounding-box gates) and, when at least as long as that diameter, is not read as flat by the sheet-metal gates. Prior: geo_v79 bumped 2026-11-22: (55) the roll-forming measurement (rf_v3) takes the web of an open strip as its middle (the flat with the fewest bends to its farther edge; was its widest flat), so a channel deeper than its web has both bends at level 1, and gives each cross-section bend its fold direction (+1 / -1 against the first bend listed). Prior: geo_v78 bumped 2026-11-22: (54) the roll-forming measurement (rf_v2) also measures profiles modelled without bend radii (each sharp corner a bend of radius 0, "sharp") and tubes with no flat (a round tube is two half turns meeting at the seam, its wall read from its concentric skins; an oval ring of arcs), and a closed section carries "tube" (outer diameter or sizes, wall); it is measured for flat-looking parts too (a round tube reads as flat to the extractor's thickness). Prior: geo_v77 bumped 2026-11-22: (53) every single-body sheet-metal part is measured for roll forming (sheet_metal/features/roll_form.py, "roll_form", rf_v1: the long axis and length, whether it is one section along its length, the section, the strip width, the cross-section bends in order across the strip with the flat before each and their level, the curve along the length, the punched features with their stations, the end cuts); null when the part is not a profile. Prior: geo_v76 bumped 2026-11-21: (52) every sheet-metal part is measured for hydroforming (sheet_metal/features/hydroform.py, "hydroform": press axis, forming depth, plan, projected and developed area, the drawn form, the blank, straight and curved flanges, holes); a drawn part's flat pattern is its developed sheet (was its bottom face alone) laid out as an equal-area blank; the drawn region stops at a hole's bore (the hole is kept); a drawn cup's walls are no longer counted as holes. Prior: geo_v75 bumped 2026-11-21: (51) a blow or roto molded part (family_hint roto_blow) is measured as a hollow shell: its wall, the air it closes in, its spout, parting line, perimeter and envelope, holes and voids (roto_blow/feature_extractor.py). Prior: geo_v74 bumped 2026-11-21: (50) an additive part lists the voids cleaning clears (additive/voids.py: pockets, ring pockets, enclosed cavities, non-round holes, each with its volume and depth) and names a grooved bore RingedHole. Prior: geo_v73 bumped 2026-11-19: (49) a bar and tube part (family_hint bar_tube) is measured as a section swept along a centreline: stock form and section, bends (CLR, angle, straights, clock angle), developed length, holes, cutouts, end cuts and end forms; a flat part as cut plate (bar_tube/feature_extractor.py). Prior: geo_v72 bumped 2026-11-18: (48) an additive part (family_hint additive) is measured for its build: the build direction of least support, its height, footprint, overhang, support volume and plate contact (additive/feature_extractor.py). Prior: geo_v71 bumped 2026-11-17: (47) a composite laminate records the faces behind the tool area, trim length, skins, height and footprint (feature_graph_v2.measurements) for the calculator eye. Prior: geo_v70 bumped 2026-11-17: (45) forging, powder metal and casting analyses record the faces behind the projected area, parting line, depth, plan and volume (feature_graph_v2.measurements) for the calculator eye. Prior: geo_v69 bumped 2026-11-17: (46) a forging (and powder metal) analysis names a stepped bore MultiStepHole "stepped", the catalog variant the machining and die casting analyses emit (forging.feature_extractor.hole_features), so machining after forging prices it. Prior: geo_v67 bumped 2026-11-17: (44) a forging (and powder metal) analysis lists every face as a feature (forging.feature_extractor.face_features: voids, planar faces, curved walls and surfaces, sharp edges) for the process tree and the 3D highlight. Prior: geo_v66 bumped 2026-11-17: (43) a powder metal part (family_hint powder_metal) is measured along its press direction by the forging measurements. Prior: geo_v65 bumped 2026-11-17: (42) a forging analysis lists its holes as hole features (forging.feature_extractor.hole_features), so the tolerances on them and the machining after forging are read as for every other process. Prior: geo_v64 bumped 2026-11-16: (41) a casting's wall is measured from where the ray enters the metal (shared.casting_geometry.wall_thickness_profile): a ray cast from the meshed wall of a bore crossed the bore's own surface first and read as a wall a few microns thick (Cannula Holder bottom, wall_thickness_min_mm 0.001). Prior: geo_v63 bumped 2026-11-16: (40) axial bores carry distance_from_axis_mm (as cross holes do), for the backend's live-tooling check. Prior: geo_v62 bumped 2026-11-16: (39) detect_part_family() needs a turned outer diameter (turned_od_count, shared.machining_geometry.turned_diameter_count) for turned / mill_turn: a block whose holes share one axis (R_M-0230-032 lead nut housing) was mill_turn, now milled. Prior: geo_v61 bumped 2026-11-14: (38) a machining pocket / slot / keyway is a floor with a wall rising
-    # from it (machining/recessed_floor.py): rib tops, boss tops and hole bottoms are no longer pockets; its occurrence
-    # carries the measured depth_mm, walled_fraction and width_confined, and material_removed_mm3 is floor area x depth.
-    # Previous: geo_v60, 2026-11-14: (37) machining feature_graph_v2 occurrences carry tool_axis /
-    # tool_axis_bidirectional (holes, pockets, cutouts), a pocket's corner_radius_mm and min_wall_mm (machining/feature_access.py).
-    # Previous: geo_v59, 2026-10-15: (36) pmi.records carry a content `fingerprint` (and
-    # `datum_refs_fingerprint`) and pmi.source.file_sha256: what an engineer's approval of a decoded value is bound to.
-    # Previous: geo_v58, 2026-10-15: (35) pmi.records: typed engineering records (native PMI, decoded
-    # graphics flagged for review, unresolved) with limits and engine-feature association (shared/pmi_records.py).
-    # Previous: geo_v57, 2026-10-14: (34) pmi.graphics: the callouts' drawn polylines and glyph
-    # triangles (shared/step_pmi_graphics.py) + pmi.graphics_origin, so the viewer can draw the PMI as authored.
-    # Previous: geo_v56, 2026-10-14: (33) machining: two opposite concave half-turn arcs of equal
-    # radius on parallel axes sharing a depth are one Slot/straight (width, length, centre distance, area), not two rounds.
-    # Previous: geo_v55, 2026-10-14: (32) pmi.items[] is one normalized record per PMI item
-    # (dimension / geometric / datum / label_only) with the CAD feature each label names.
-    # Previous: geo_v54, 2026-10-14: (31) pmi carries dimensions (+/- bounds), datums read from callout
-    # labels, and label-only callouts, read from the STEP text (shared/step_pmi_dimensions.py); each geometric
-    # callout carries the CAD's own `name`.
-    # Previous: geo_v53, 2026-10-14: (30) machining collect_cylinders recognises a cylinder
-    # in a B-spline / revolution / extrusion face from its own curvature and axis (shared/bspline_cylinder.py).
-    # A STEP that wrote every face, holes included, as a B-spline used to yield no holes and one CurvedSurface.
-    # Previous: geo_v52, 2026-10-10: (29) sheet-metal feature_graph_v2.measurements carries the
-    # faces behind pierce_count / bend_line_length / flat_pattern_area (each with a `reconciles` flag).
-    # Previous: geo_v51, 2026-10-09: (28) sheet-metal cut_profile carries one occurrence per
-    # cut category (outer_profile / circular_holes / internal_profiles) with face_ids + length_mm from the
-    # SAME walk that sums cut length -- bend faces are no longer highlighted as cuts.
-    # Previous: geo_v50, 2026-09-30: (27) sheet metal emits SimpleHole/countersunk
-    # (shared classify_cone now measures the cone face's real widest radius -- RefRadius
-    # could be the narrow end and read every real countersink as a chamfer) and
-    # Form/drawn (sheet_metal/features/drawn_shell.py); a drawn shell's curved faces
-    # are no longer counted as bends, holes or rolled forms; machining trees carry
-    # polygon_candidates. Previous (geo_v49), 2026-09-27: (26) machining features now carry the
-    # real sharp-edge length (shared/edge_length.py), recognise gear/spline teeth as
-    # AxiGroove (machining/axigroove.py), and no longer report off-axis convex faces
-    # as turned Ring diameters; cylinder offsets are measured about the part's own
-    # axis, not the global origin -- cached machining results must be recomputed.
-    CACHE_VERSION_V48 = "geo_v48"  # bumped 2026-09-26: (25) the engine now emits the
-    # platform's part-family names (shared/part_family.py: milled / turned /
-    # plastic_molded) instead of cnc_milled / cnc_turned / injection_molded,
-    # which backend migrations 735/789 had already retired -- cached results
-    # carry the retired names and must be recomputed.
-    CACHE_VERSION_V47 = "geo_v47"  # bumped 2026-09-25: (24) sheet-metal connectivity veto
-    # (formed_sheet_plane_excess): a part with more distinct flat sheet planes
-    # than bends + 1 cannot be one bent sheet -- cached sheet_metal
-    # classifications (e.g. machined 820-001644-00) must be recomputed.
-    CACHE_VERSION_V46 = "geo_v46"  # bumped 2026-09-25: (23) sheet-metal feature_graph_v2
-    # now emits the reference catalog vocabulary too (SimpleHole/ComplexHole/
-    # StraightBend/Form/Lance/Blank + variant, sheet_metal/feature_models.py);
-    # normalized_features removed; thin_web moved to feature_graph_v2.conditions.
-    CACHE_VERSION_V45 = "geo_v45"  # bumped 2026-09-25: (22) machining features now
-    # emit the reference catalog vocabulary (SimpleHole/MultiStepHole/Edge/Ring/
-    # Slot/Keyway/PocketV2/Cutout/PlanarFace/CurvedWall/CurvedSurface + variant,
-    # see shared/reference_features.json) instead of the old snake_case types --
-    # every cached result carries the old names and must be recomputed.
-    CACHE_VERSION_V44 = "geo_v44"  # bumped 2026-09-17: (21) cnc_feature_recognizer.py's
-    # build_feature_graph_v2_from_cnc() was deliberately collapsing every real,
-    # already-detected "keyway" occurrence into generic "slot" output (comment at
-    # _POCKET_TYPES cited operation-sequencer.ts having no dedicated keyway case) --
-    # this discarded the one signal (feature_type == "keyway") a new Keyway
-    # Broaching cost engine needs to find and cost these occurrences distinctly
-    # instead of them being silently priced as ordinary milled slots. Un-collapsed:
-    # "keyway" is now preserved as its own real output feature_type. Also fixed a
-    # real, separate omission in both _classify_prismatic() and
-    # _classify_prismatic_turned(): the keyway case computed "long" (the keyway's
-    # own length along the shaft/slot) but never returned it as "length_mm" --
-    # every sibling type (slot/radial_slot/pocket) already did. Every disk-cached
-    # geometry hash computed before this fix has keyway occurrences either missing
-    # length_mm or folded into "slot" -- this bump forces reclassification.
-    CACHE_VERSION_PRIOR = "geo_v43"  # bumped 2026-09-17: (20) detect_part_family()'s
-    # sheet_metal_veto (component_feature_analyzer.py) only vetoed on large-radius
-    # cylindrical faces when hole_density < 0.20 -- a guard tuned for a SPARSE part
-    # with a few oversized holes (a motor-mount bracket's single Ø70 shaft-clearance
-    # hole among 15 total). It had no defense against the opposite failure: a real
-    # reported part (17.6x17.6x3mm block, hole_count=81, large_cyl_count=80,
-    # hole_density=0.653) where the large cylinders themselves make up ~99% of the
-    # counted holes -- hole_density cleared the >=0.20 bar meant to protect only
-    # genuine small perforations, so the part was misclassified sheet_metal at 0.81
-    # confidence and priced as Sheet Metal Laser Cutting instead of Machining. Fixed
-    # by also vetoing when large_cyl_count is >= 50% of hole_count, independent of
-    # overall density (see that function's own docstring/comments for the full
-    # reasoning and the boundary tests proving the motor-bracket case, ~7% ratio,
-    # is unaffected). Every disk-cached geometry hash computed before this fix has
-    # the old, wrong sheet_metal verdict baked in -- this bump forces reclassification
-    # rather than serving that stale cache, per this class's own standing rule
-    # (see the NOTE below) that a classification-logic change must bump this
-    # version because detect_part_family's output is embedded in the cached result.
-    CACHE_VERSION_PRIOR_2 = "geo_v42"  # bumped 2026-09-10: (19) two real bugs fixed in the
-    # [mfg_intel] family-classification/extraction path -- (a) detect_part_family()
-    # rewritten from sequential gate-and-stop into a scored comparison so strong
-    # injection_molded evidence is weighed even on a thin flat part instead of being
-    # forced to sheet_metal by flatness alone; (b) InjectionMoldedFeatureExtractor
-    # (injection_molding/feature_extractor.py) used SheetMetalFeatureExtractor()
-    # without ever importing it -- a dormant NameError that only started firing once
-    # (a) made the classifier actually reach the injection_molded branch for real
-    # parts, silently caught by [mfg_intel]'s own try/except and returned
-    # manufacturing_intelligence={'error': ...}. Every disk-cached geometry hash
-    # computed before this fix has the old, wrong, error-carrying result baked in --
-    # this bump forces every part to be reclassified/re-extracted fresh rather than
-    # served from that stale cache.
-    CACHE_VERSION_PRIOR_3 = "geo_v41"  # bumped Aug 2026: (18) feature_graph_v2 now carries real "extruded_flange"/"thin_web" feature entries (real OCC face_ids collected during their own detection in _count_holes_with_location, e.g. member[8]/face_idx already used elsewhere in this file -- nothing new derived or guessed) so the frontend's "Detected Geometry" panel can click-to-highlight them in the 3D viewer, the same way holes/bends/cut_profile already could. extruded_flange occurrences are truncated to the counterbore/countersink-corrected count so the highlight list never claims more real occurrences than the reported number.
-    CACHE_VERSION_PRIOR_4 = "geo_v40"  # bumped Aug 2026: (17) extruded_flange_count fix -- real debug data (geo_v39) proved the >=2-members/ratio<=1.6 heuristic exactly backwards on a real burled part: the 2 genuine mirror-symmetric M3 burls (3 coaxial layers each, ratio 2.20 -- boss OD notably larger than tap-drill bore, as a real boss should be) were EXCLUDED by the ratio cap, while 3 unrelated plain holes (2 layers, ratio 1.20 -- a coincidental nearby fillet, not a real boss) were wrongly flagged. Now requires >=3 coaxial layers (matching this method's own long-standing "2-3 layers" docstring prediction) with no ratio cap at all -- correctly yields 2 on the verified part instead of 4. bend_count was investigated in the same pass and found genuine (every candidate pairs cleanly into inner+outer radii exactly one sheet thickness apart, zero overlap with burl geometry) -- no change made there. Prior debug logging (item 16, geo_v39) removed now that both investigations concluded.
-    # bumped Aug 2026 (v38): (13) new internal_profile_count -- a discrete count of internal cutout wires (slots/scalloped profiles/keyholes, anything that isn't the outer boundary or a plain round hole), returned alongside the existing internal_profiles_mm LENGTH from the same panel-wire walk in _compute_cut_length/_face_breakdown -- counting wires directly needs none of the edge-bridging logic corner-turn detection needs, so it's a simple, reliable addition; (14) new extruded_flange_count ("extrusions") -- _cluster_coaxial_hole_entries already recognized stepped/burled holes (tap-drill bore + a formed collar/boss at a different depth, same axis line) as a byproduct but discarded the cluster size; split into _group_coaxial_hole_clusters (returns the raw clusters) + a thin wrapper preserving prior behavior for its 3 existing callers, so _count_holes_with_location can flag clusters with >1 member and a diameter ratio <=1.6x as a real extruded flange -- a heuristic (disclosed limitation: can overlap with counterbore/countersink classification on the same physical hole via two independent topology passes), coarsely corrected in extract() by subtracting already-classified counterbore/countersink counts (no per-hole spatial matching yet); (15) new thin_web_count ("burr regions") -- true edge-to-edge gap (centroid distance minus both radii, not raw centroid distance) between two holes below 1.5x sheet thickness, the same class of thickness-relative DFM threshold small_hole_count already uses (<2x thickness) -- holes already flagged "small" are excluded from this set at the source so a small hole never double-counts as both a small hole and a thin web
-    # bumped Aug 2026 (prior): (1) hole classification now rejects partial-arc cylinders (convex external rounds/fillets misidentified as holes) via a full-circle angular-sweep check, with dedup correctly summing angular coverage across STEP-seam-split fragments instead of taking one fragment's own span; (2) hole-highlight adjacent-rim-face filter now requires both small radial extent AND simple topology, not area alone; (3) feature_graph_v2 now carries a 'cut_profile' feature (every panel's side-wall face_ids, walking EVERY wire not just the outer one, so non-circular cutouts of any shape are covered too) for combined cut-path+holes highlighting; (4) stepped/burled holes (tap-drill + boss/counterbore at different depths, same axis line) now cluster into ONE physical hole (smallest diameter wins) instead of one hole-group entry per diameter layer; (5) cut_length_mm no longer counts fold-transition edges (where a flat panel meets its own bend region, cylinder axis in-plane with the panel normal) as if they were laser-cut edges -- was inflating cut length by up to 28% on a real part; (6) cut_length_mm now also returns cut_length_breakdown (outer_profile_mm / circular_holes_mm / internal_profiles_mm) so the total is independently checkable; (7) new real 2D unfold solver (_compute_flat_pattern_layout) walks the panel/bend adjacency graph to compute the flat pattern's TRUE bounding rectangle -- material_utilization_pct / scrap_area_mm2 -- verified to within 0.2% of a real drawing's flat-pattern dimensions, replacing the earlier parallel-axis-only approximation; (8) _compute_cut_length now also returns longest_continuous_cut_mm -- the single longest unbroken laser path (whole-part outer profile as ONE loop vs. each hole/internal-cutout wire on its own), not the summed total; (9) new _compute_corner_angles returns sharp_corner_count/acute_corner_count by cut-path turn angle, bridging over short CURVED corner-break fillets (which hide their whole turn via G1 tangent continuity at both endpoints) while never bridging short STRAIGHT edges (which can't hide a turn) -- an earlier length-only version wrongly bridged real small notch corners too; (10) new small_hole_count -- holes under 2x sheet thickness in diameter, needing a reduced laser/punch feed rate -- a simple threshold over the existing per-hole diameter list, not a new measurement; (11) new rapid_traverse_sec -- non-cutting head-repositioning time estimated via a nearest-neighbour tour over real hole/slot pierce centroids + one dominant-face reference point for the outer panel; (12) bend_count/bend_radii_mm now come from _collect_dedup_bends (the same clustering _compute_true_flat_pattern_area/_compute_flat_pattern_layout already trusted) instead of the older separate _count_bends_from_full pass, and now also return bend_lengths_mm/bend_angles_deg (real per-bend length/angle, index-aligned with bend_radii_mm) -- previously always null, so press-brake tonnage/machine-selection silently used the flat-pattern's overall bounding dimension as a proxy for bend length instead of each bend's own real length
-    # (was silently dropping every hole not aligned with global Z -- e.g. holes on a
-    # bent-up wall/wing -- and cut length only ever walked one dominant face)
-    # NOTE: this version must also be bumped when classification logic in
-    # feature_extractors.py changes — detect_part_family output is embedded
-    # in the cached result, so a stale entry silently serves old family verdicts.
+    CACHE_VERSION = "geo_v103"
+    CACHE_VERSION_V48 = "geo_v48"
+    CACHE_VERSION_V47 = "geo_v47"
+    CACHE_VERSION_V46 = "geo_v46"
+    CACHE_VERSION_V45 = "geo_v45"
+    CACHE_VERSION_V44 = "geo_v44"
+    CACHE_VERSION_PRIOR = "geo_v43"
+    CACHE_VERSION_PRIOR_2 = "geo_v42"
+    CACHE_VERSION_PRIOR_3 = "geo_v41"
+    CACHE_VERSION_PRIOR_4 = "geo_v40"
     
-    # Performance constants optimized for enterprise workloads
     OPTIMIZATION_THRESHOLDS = {
         'memory_warning_percent': 85,
         'memory_critical_percent': 95,
-        'max_processing_time_ms': 300000,  # 5 minutes
+        'max_processing_time_ms': 300000,
         'min_compression_ratio': 0.1,
         'max_compression_ratio': 0.9,
         'default_lod_levels': 5,
@@ -321,13 +144,6 @@ class AdvancedCADMemoryOptimizer:
     }
     
     def __init__(self, cache_dir: Optional[str] = None, max_memory_mb: int = 2048):
-        """
-        Initialize advanced CAD memory optimizer
-        
-        Args:
-            cache_dir: Directory for caching optimized geometry
-            max_memory_mb: Maximum memory usage in MB
-        """
         self.cache_dir = Path(cache_dir or tempfile.gettempdir()) / "cad_memory_cache"
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         
@@ -335,11 +151,9 @@ class AdvancedCADMemoryOptimizer:
         self.current_memory_usage: int = 0
         self.optimization_cache: Dict[str, OptimizationResult] = {}
         
-        # Thread-safe operations
         self._lock = threading.RLock()
         self._active_optimizations: Dict[str, threading.Thread] = {}
         
-        # Performance monitoring
         self._performance_stats = {
             'total_optimizations': 0,
             'cache_hits': 0,
@@ -352,7 +166,6 @@ class AdvancedCADMemoryOptimizer:
         logger.info(f"Cache directory: {self.cache_dir}")
         logger.info(f"Max memory: {max_memory_mb}MB")
         
-        # Start background cleanup task
         self._start_cache_cleanup()
 
     def analyze_and_optimize(
@@ -366,46 +179,12 @@ class AdvancedCADMemoryOptimizer:
         family_hint: str = "",
         pull_direction: Optional[Tuple[float, float, float]] = None,
     ) -> OptimizationResult:
-        """
-        Comprehensive geometry analysis and memory optimization
-
-        Args:
-            shape: OpenCascade TopoDS_Shape
-            file_path: Original file path for caching
-            strategy: Optimization strategy (aggressive/balanced/conservative)
-            force_reanalysis: Force re-analysis even if cached
-            family_hint: an explicit, honestly-disclosed manual override (the
-                Create BOM Item process dropdown, for when the real geometric
-                classifier below gets a part wrong or a user wants to force a
-                specific family for testing). When it is one of the real
-                platform families (shared.part_family.ALL_FAMILIES), it
-                short-circuits detect_part_family's own result before any of
-                its sheet-metal/plastic-molded veto logic runs -- this is the
-                only path that ever reaches 'die_cast' today, since no
-                automatic geometric die-cast classifier exists yet (building
-                one is itself a routing-adjacent inference, deliberately
-                deferred). "machined" and "two_model" (shared.part_family
-                MACHINED_HINTS) are not families: the part is analysed as a
-                machined part, the geometry picking milled, turned or
-                mill-turn. Any other/unrecognized value is ignored and the
-                real classifier chain runs unchanged.
-
-        Returns:
-            Complete optimization result with geometry features, DFM analysis, and memory metrics
-        """
         start_time = datetime.now()
-        # Fail fast with a clear, actionable error at the real trust boundary
-        # (an untrusted uploaded file's parsed shape entering this module) --
-        # rather than letting a null shape propagate into hashing/tessellation/
-        # geometry analysis, where a null-shape failure surfaces as a much
-        # more confusing, buried OCC-internal error deep in the call stack.
         if shape is None or shape.IsNull():
             raise ValueError("analyze_and_optimize received a null/empty TopoDS_Shape -- the STEP file likely failed to parse into valid geometry")
         try:
-            # Generate geometry hash for caching
             geometry_hash = self._calculate_geometry_hash(shape, file_path, file_hash, family_hint, pull_direction)
 
-            # Check cache first (unless forced reanalysis)
             if not force_reanalysis and geometry_hash in self.optimization_cache:
                 cached_result = self.optimization_cache[geometry_hash]
                 if self._is_cache_valid(cached_result.timestamp):
@@ -413,7 +192,6 @@ class AdvancedCADMemoryOptimizer:
                     logger.info(f"Using cached optimization result for hash: {geometry_hash[:12]}...")  # type: ignore
                     return cached_result
 
-            # Check disk cache (survives Uvicorn restarts — warm path, no OCC recompute)
             if not force_reanalysis:
                 disk_result = self._load_from_disk(geometry_hash)
                 if disk_result is not None:
@@ -429,29 +207,22 @@ class AdvancedCADMemoryOptimizer:
             self._performance_stats['cache_misses'] += 1
             logger.info(f"Starting comprehensive analysis for geometry: {geometry_hash[:12]}...")  # type: ignore
             
-            # Memory check before processing
             self._check_memory_usage()
             
             with self._lock:
-                # Step 1: Advanced geometry analysis
                 geometry_features = self._analyze_geometry_advanced(shape, family_hint=family_hint, pull_direction=pull_direction)
                 
-                # Step 2: Memory optimization
                 memory_metrics = self._optimize_memory_advanced(shape, geometry_features, strategy)
                 
-                # Step 3: DFM analysis with AI insights
                 file_name = Path(file_path).name if file_path else "unknown"
                 dfm_analysis = self._analyze_dfm_advanced(shape, geometry_features, file_name, user_processes or [])
                 
-                # Step 4: Generate LOD levels
                 lod_levels = self._generate_lod_hierarchy(shape, strategy)
                 
-                # Step 5: Generate recommendations
                 recommendations = self._generate_optimization_recommendations(
                     geometry_features, memory_metrics, dfm_analysis
                 )
                 
-                # Create optimization result
                 processing_time = (datetime.now() - start_time).total_seconds() * 1000
                 
                 result = OptimizationResult(
@@ -466,10 +237,8 @@ class AdvancedCADMemoryOptimizer:
                     model_version=self.VERSION
                 )
                 
-                # Cache the result
                 self._cache_optimization_result(geometry_hash, result)
                 
-                # Update performance statistics
                 self._update_performance_stats(processing_time, memory_metrics.memory_reduction_percent)
                 
                 logger.info(f"Optimization completed in {processing_time:.2f}ms - "
@@ -482,17 +251,10 @@ class AdvancedCADMemoryOptimizer:
             raise
 
     def _analyze_geometry_advanced(self, shape: TopoDS_Shape, family_hint: str = "", pull_direction: Optional[Tuple[float, float, float]] = None) -> GeometryFeatures:
-        """
-        Advanced geometry analysis — real measurements, no simulated values.
-        Fixes GProp_GProps_MomentOfInertia by using gp_Ax1 (axis) not gp_Pnt.
-        """
         logger.debug("Performing advanced geometry analysis...")
 
         from OCC.Core.gp import gp_Ax1, gp_Dir # type: ignore
 
-        # Volume, surface area and the sorted bounding box: the one shared
-        # measurement (shared/solid_measures.py), also served alone by
-        # POST /measure/geometry, so both report the same numbers.
         from shared.solid_measures import measure_solid
         measured = measure_solid(shape)
         volume_props = measured["volume_props"]
@@ -500,10 +262,8 @@ class AdvancedCADMemoryOptimizer:
         surface_area = measured["surface_area"]
         bounding_box = measured["bounding_box"]
 
-        # Centre of gravity (safe — no crash)
         cog = volume_props.CentreOfMass()
         
-        # Moment of inertia relative to an axis through CoG (fixes GProp crash)
         try:
             ax = gp_Ax1(cog, gp_Dir(0, 0, 1))
             moi = volume_props.MomentOfInertia(ax)
@@ -540,15 +300,9 @@ class AdvancedCADMemoryOptimizer:
         )
 
     def _analyze_manufacturing_features(self, shape: TopoDS_Shape, bounding_box: dict, volume_mm3: float = 0.0, family_hint: str = "", pull_direction: Optional[Tuple[float, float, float]] = None) -> dict:
-        """Real manufacturing feature analysis using OpenCASCADE topology."""
-        # Mesh the shape before any topology queries so BRep_Tool.Triangulation returns
-        # face data for face_map.  Same deflection params as ShapeMesher in services.py
-        # (0.1 linear / 0.5 angular) guarantees triangle counts match StlAPI_Writer output.
         _mesh = BRepMesh_IncrementalMesh(shape, 0.1, False, 0.5, True)
         _mesh.Perform()
 
-        # Compute OCC bounding box min/max once — used by all detectors
-        # to normalize face centroids to [-1, +1] relative to bbox centre.
         bbox_raw = Bnd_Box()
         brepbndlib.Add(shape, bbox_raw)
         xmin, ymin, zmin, xmax, ymax, zmax = bbox_raw.Get()
@@ -563,7 +317,6 @@ class AdvancedCADMemoryOptimizer:
         min_wall = self._analyze_wall_thickness_real(shape, bounding_box)
         undercuts = self._detect_undercuts_real(shape, bbox_minmax)
 
-        # ── Manufacturing intelligence: family detection + family-specific features ──
         manufacturing_intelligence: dict = {}
         try:
             from shared.component_feature_analyzer import detect_part_family  # type: ignore
@@ -579,32 +332,17 @@ class AdvancedCADMemoryOptimizer:
             )
             pocket_count = pockets.get('count', 0)
             secondary_features_count = secondary_cyl_count + pocket_count
-            # Pre-compute flatness here so it can be surfaced in classification_signals
-            # (detect_part_family computes it internally but doesn't return it).
             _dims_sorted = sorted(d for d in dims_list if d > 0)
             flatness_val = round(_dims_sorted[0] / _dims_sorted[2], 3) if len(_dims_sorted) >= 3 else 0.0
-            # Count cylinders with radius > 15% of max bbox dimension.
-            # These represent external OD surfaces (turned diameters, large bores) rather than
-            # drilled holes. > 3 is a hard veto against sheet_metal misclassification.
             _max_dim = max(dims_list) if dims_list else 1.0
             _large_cyl_threshold = _max_dim * 0.15
             large_cyl_count = sum(
                 1 for cyl in holes.get('raw_cylinders_full', [])
                 if len(cyl) > 0 and cyl[0] > _large_cyl_threshold
             )
-            # Wall-thickness-uniformity signal for plastic_molded classification —
-            # reuses the antiparallel-face-pair histogram (built for sheet-metal
-            # gauge detection) purely for its area_ratio/tight_area_frac output.
-            # High thin_wall_ratio = thin-wall area spread across several close
-            # bins (shell + rib + boss walls, all thin but not identical) rather
-            # than concentrated in one dominant bin (a single sheet gauge). Costs
-            # one extra full planar-face scan per part; cheap relative to the
-            # mesh/BRep work already done above.
             sheet_geometry = None
             thin_wall_ratio = 0.0
             try:
-                # The face pairs behind the modal wall are collected in this one scan: the molding extractor reuses this result (sheet_geometry) and
-                # records them as the evidence of its nominal wall thickness; nothing else reads them.
                 sheet_geometry = SheetMetalFeatureExtractor()._extract_sheet_metal_geometry(shape, dims_list, collect_modal_pairs=True)
                 _geo_debug = sheet_geometry[3]
                 _tight_frac = _geo_debug.get('tight_area_frac', 0.0)
@@ -612,9 +350,6 @@ class AdvancedCADMemoryOptimizer:
                 thin_wall_ratio = round(_tight_frac * (1.0 - _area_ratio), 3)
             except Exception as e:
                 logger.warning(f"[mfg_intel] thin_wall_ratio computation failed: {e}")
-            # The part's turned outer diameters: a lathe turns about one; a block whose holes merely share an axis has none
-            # (shared.machining_geometry.turning_axis). None when it could not be measured: the classifier then does not use it.
-            # And whether the part lies within the largest of them (turned_envelope): then it was cut from round bar and turned.
             turned_od_count = None
             turned_od_envelope = None
             try:
@@ -636,9 +371,6 @@ class AdvancedCADMemoryOptimizer:
                 large_cyl_count=large_cyl_count,
                 pocket_count=pocket_count,
                 thin_wall_ratio=thin_wall_ratio,
-                # draft_face_ratio left at its 0.0 default — no draft-angle detector
-                # yet (see InjectionMoldedFeatureExtractor docstring); the gate falls
-                # back to pocket_count when draft isn't available.
                 volume_mm3=volume_mm3,
                 turned_od_count=turned_od_count,
                 within_turned_od=None if turned_od_envelope is None else bool(turned_od_envelope["within"]),
@@ -648,16 +380,6 @@ class AdvancedCADMemoryOptimizer:
                 ),
             )
 
-            # ── Post-classification SMF cross-check ───────────────────────────
-            # When the classifier returns milled but the fill ratio is very
-            # low (< 15%), there is still a chance the part is sheet metal that
-            # slipped through all topology gates (e.g. a deep box where flatness
-            # exceeds 0.48 but bends produce a valid gauge). Run the antiparallel-
-            # face-pair gauge detector; override to sheet_metal only if the part
-            # is made of ONE gauge: a gauge small relative to the smallest bbox
-            # dimension AND holding most of the part's wall area. A thin wall
-            # somewhere is not enough: a machined housing has thin walls too, at
-            # several stepped thicknesses (see SHEET_GAUGE_DOMINANCE_MIN).
             if detected_family == MILLED and volume_mm3 > 0 and sheet_geometry is not None:
                 try:
                     _verdict = smf_override_verdict(
@@ -674,13 +396,6 @@ class AdvancedCADMemoryOptimizer:
                             family_confidence = max(family_confidence, 0.72)
                 except Exception as _e:
                     logger.debug(f"[mfg_intel] SMF cross-check failed: {_e}")
-            # ── Sheet-metal impossibility veto ────────────────────────────────
-            # Sheet stock has ONE gauge everywhere, so a sheet part's smallest
-            # bbox dimension is either ≈1× the gauge (flat blank) or ≥~4× the
-            # gauge (formed — minimum press-brake flange is 4t). A min bbox
-            # strictly between ~1.4× and ~3.5× the gauge means the body has
-            # stepped SOLID thickness (e.g. a 6mm cover with 3mm-deep recesses)
-            # — machinable or castable, but impossible to make from sheet.
             if detected_family == SHEET_METAL and sheet_geometry is not None:
                 _gauge = float(sheet_geometry[0] or 0)
                 _pos_dims = [d for d in dims_list if d > 0]
@@ -691,10 +406,6 @@ class AdvancedCADMemoryOptimizer:
                         f"{_min_bbox / _gauge:.1f}x the detected gauge {_gauge:.1f}mm — "
                         f"impossible for sheet stock (flat blank ~1x, formed >=4x)"
                     )
-                    # Disambiguate what the part actually is. A molded shell has ONE
-                    # uniform wall gauge everywhere (design rule of injection molding)
-                    # plus ribs/bosses that read as pockets; a machined/cast plate has
-                    # stepped solid zones and its pair area spreads across bins.
                     _tight_frac_veto = 0.0
                     try:
                         _tight_frac_veto = float((sheet_geometry[3] or {}).get('tight_area_frac', 0.0))
@@ -714,14 +425,6 @@ class AdvancedCADMemoryOptimizer:
                             _veto_note + "; stepped solid thickness => machined/cast plate"
                         )
 
-            # ── Sheet-metal connectivity veto ─────────────────────────────────
-            # One bent sheet joins N flat panels with at least N-1 bends, so a
-            # sheet part never has more distinct flat planes than bends + 1.
-            # More planes than that means some thin walls cannot be folded
-            # out of the same blank -- walls of a solid body, not flanges.
-            # Validated against the labeled real-part set (13 sheet-metal
-            # parts all <= 0; the machined 820-001644-00 and tph_holder, both
-            # previously misread as perforated sheet, +5 and +3).
             if detected_family == SHEET_METAL and sheet_geometry is not None:
                 try:
                     _excess = SheetMetalFeatureExtractor().formed_sheet_plane_excess(
@@ -740,19 +443,8 @@ class AdvancedCADMemoryOptimizer:
                         f"{_excess['excess']} wall plane(s) cannot come from the same blank => machined solid"
                     )
 
-            # What the geometry alone says, after every cross-check and veto above. Kept even when the
-            # user chose the process, so a choice the shape contradicts (a machined holder set to Sheet
-            # Metal has no flat pattern to unfold) is visible instead of failing later as "no outline".
             geometric_family = detected_family
 
-            # Manual family override (see analyze_and_optimize's own docstring): the user's chosen process
-            # decides the family the part is analysed and costed as. Applied after the geometric chain so
-            # no veto silently overrules the user; the geometry's own verdict is reported beside it. Only a
-            # real platform family is honored; any other string (typo, stale client, unrecognized value) is
-            # ignored rather than faked into a family that doesn't exist.
-            # A machining process (hint machined: Machining, or any process costed as every machining family) and 2-Model Machining: the
-            # part is machined, whatever else the geometry alone would read. A geometric machining family stands (milled, turned,
-            # mill-turn: the geometry picks among them); any other is milled, the general machining family, and said so.
             if family_hint in MACHINED_HINTS and detected_family not in MACHINING_FAMILIES:
                 _machined_because = (
                     "the part's Process is a machining process" if family_hint == MACHINED_HINT
@@ -801,8 +493,6 @@ class AdvancedCADMemoryOptimizer:
             analysis_progress.step("Finding the process features")
             if detected_family == SHEET_METAL:
                 extractor = SheetMetalFeatureExtractor()
-                # Pass raw_cylinders from the already-completed face iteration so
-                # SheetMetalFeatureExtractor skips a redundant full-topology scan.
                 manufacturing_intelligence['features'] = extractor.extract(
                     shape, dims_list,
                     raw_cylinders=holes.get('raw_cylinders'),
@@ -825,8 +515,6 @@ class AdvancedCADMemoryOptimizer:
                     pull_direction_override=pull_direction,
                 )
             elif detected_family in CASTING_FAMILY_DOMAIN:
-                # One casting extractor for every casting process; the
-                # process's own catalog decides which feature types exist.
                 from die_casting.feature_extractor import DieCastingFeatureExtractor  # type: ignore
                 dc_extractor = DieCastingFeatureExtractor()
                 manufacturing_intelligence['features'] = dc_extractor.extract(
@@ -838,7 +526,6 @@ class AdvancedCADMemoryOptimizer:
                     domain=CASTING_FAMILY_DOMAIN[detected_family],
                 )
             elif detected_family in DIE_DIRECTION_FAMILIES:
-                # A forging or a powder metal part: measured along the direction its dies (or punches) close.
                 from forging.feature_extractor import ForgingFeatureExtractor  # type: ignore
                 manufacturing_intelligence['features'] = ForgingFeatureExtractor().extract(
                     shape, dims_list,
@@ -847,7 +534,6 @@ class AdvancedCADMemoryOptimizer:
                     die_direction_override=pull_direction,
                 )
             elif detected_family == COMPOSITE:
-                # A laid-up composite: measured as a laminate on its tool (skins, thickness levels, outline, curvature).
                 from composites.feature_extractor import CompositeFeatureExtractor  # type: ignore
                 manufacturing_intelligence['features'] = CompositeFeatureExtractor().extract(
                     shape, dims_list,
@@ -856,7 +542,6 @@ class AdvancedCADMemoryOptimizer:
                     layup_direction_override=pull_direction,
                 )
             elif detected_family == ADDITIVE:
-                # A part built layer by layer: its build direction, height, footprint, overhang, supports and plate contact.
                 from additive.feature_extractor import AdditiveFeatureExtractor  # type: ignore
                 manufacturing_intelligence['features'] = AdditiveFeatureExtractor().extract(
                     shape, dims_list,
@@ -865,7 +550,6 @@ class AdvancedCADMemoryOptimizer:
                     build_direction_override=pull_direction,
                 )
             elif detected_family == BAR_TUBE:
-                # Bar, tube or profile stock: its section, centreline (bends), developed length, holes, ends and end forms; or a part cut from plate.
                 from bar_tube.feature_extractor import BarTubeFeatureExtractor  # type: ignore
                 manufacturing_intelligence['features'] = BarTubeFeatureExtractor().extract(
                     shape, dims_list,
@@ -874,7 +558,6 @@ class AdvancedCADMemoryOptimizer:
                     axis_override=pull_direction,
                 )
             elif detected_family == ROTO_BLOW:
-                # A blow molded or rotomolded shell: its wall, the air it closes in, its spout, parting line and envelope, holes and voids.
                 from roto_blow.feature_extractor import RotoBlowFeatureExtractor  # type: ignore
                 manufacturing_intelligence['features'] = RotoBlowFeatureExtractor().extract(
                     shape, dims_list,
@@ -883,12 +566,8 @@ class AdvancedCADMemoryOptimizer:
                     pull_override=pull_direction,
                 )
             elif detected_family == PCB:
-                # A printed circuit board given as a 3D model: the board among the model's bodies, its thickness, outline, holes and cutouts.
                 from pcb.feature_extractor import PcbStepFeatureExtractor  # type: ignore
                 manufacturing_intelligence['features'] = PcbStepFeatureExtractor().extract(shape, dims_list)
-            # Every family's holes go through the tap-drill check the machining recogniser runs on its own (the machining families'
-            # holes are checked there, with what only that recogniser knows: a cross hole, a bore's sweep). A PCB's holes are plated or
-            # drilled for leads, never tapped.
             if detected_family not in MACHINING_FAMILIES and detected_family != PCB:
                 _family_features = manufacturing_intelligence.get('features')
                 if isinstance(_family_features, dict):
@@ -896,18 +575,12 @@ class AdvancedCADMemoryOptimizer:
                     from shared.face_attributes import face_neighbours  # type: ignore
                     try:
                         _neighbours = face_neighbours(shape)
-                    except Exception as _nb_exc:  # without it a countersink is seen only by its own faces, not by the hole it opens into
+                    except Exception as _nb_exc:
                         logger.warning(f"[mfg_intel] face neighbours failed: {_nb_exc}")
                         _neighbours = None
                     _tapped = annotate_hole_threads(_family_features.get('feature_graph_v2'), _neighbours)
                     if _tapped:
                         logger.info(f"[mfg_intel] family={detected_family} tapped holes (tap-drill size)={_tapped}")
-            # holes= here is the coarse _detect_holes_real count (a classification
-            # signal only — may include bend-radius cylinder faces; see that
-            # method's comment). It will legitimately differ from the precise
-            # "[SheetMetal] ... holes=N" count logged by
-            # feature_extractors.py's SheetMetalFeatureExtractor, which is the
-            # one cost/cycle-time calculations actually use.
             logger.info(
                 f"[mfg_intel] family={detected_family} conf={family_confidence:.2f} "
                 f"flatness={flatness_val} holes={holes.get('count', 0)} "
@@ -929,11 +602,6 @@ class AdvancedCADMemoryOptimizer:
         }
 
     def _detect_holes_real(self, shape: TopoDS_Shape, bbox_minmax: dict) -> dict:
-        """
-        Detect cylindrical holes by finding concave cylindrical faces.
-        Returns diameters AND normalised positions in [-1,+1] relative to the
-        model bbox centre (matching Three.js geometry.center() behaviour).
-        """
         from OCC.Core.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane # type: ignore
         from OCC.Core.BRepAdaptor import BRepAdaptor_Surface # type: ignore
         from OCC.Core.TopoDS import topods # type: ignore
@@ -948,23 +616,13 @@ class AdvancedCADMemoryOptimizer:
 
         hole_radii: List[float] = []
         hole_positions: List[dict] = []
-        # (radius_mm, abs_axis_z) — reused by SheetMetalFeatureExtractor to skip
-        # a second full face iteration for bend/hole discrimination.
         raw_cylinders: List[Tuple[float, float]] = []
-        # Full spatial data: 9-tuple (radius, abs_axis_z, cx, cy, cz, ax, ay, az, face_index)
-        # cx/cy/cz = absolute centroid from cyl.Axis().Location() (O(1), no SurfaceProperties)
-        # ax/ay/az = axis direction unit vector
-        # face_index = OCC face ordinal from current parse session.
-        #   NOT stable across STEP regeneration — runtime reference only, never long-term identity.
-        #   Increments for ALL faces (not just cylinders) to align with future GLTF TopExp walk order.
         raw_cylinders_full: List[Tuple] = []
-        planar_face_count = 0  # counts GeomAbs_Plane faces; used for classification signal
-        _MAX_POSITIONS = 100  # cap expensive SurfaceProperties calls for large parts
-        face_index = 0  # counts ALL faces — aligns with future GLTF TopExp walk order
-        # face_map: face_id → {tri_start, tri_count} for exact STL triangle highlighting.
-        # Accumulated in the same TopExp_Explorer walk so ordinals match feature_graph_v2.
+        planar_face_count = 0
+        _MAX_POSITIONS = 100
+        face_index = 0
         face_map: List[Dict] = []
-        face_id_map: Dict[int, int] = {}  # OCC face hash → face_index (for slot topology)
+        face_id_map: Dict[int, int] = {}
         _tri_counter = 0
         face_explorer = TopExp_Explorer(shape, TopAbs_FACE)
 
@@ -981,10 +639,6 @@ class AdvancedCADMemoryOptimizer:
                     axis_dir = axis.Direction()
                     axis_loc = axis.Location()
                     axis_z = abs(float(axis_dir.Z()))
-                    # Compute midpoint of this face's axis segment (O(1), no SurfaceProperties).
-                    # axis.Location() is the math origin of the infinite axis line — not the face
-                    # center. For horizontal bend faces the origin can be outside the part envelope.
-                    # Parameterise V to find where this face patch sits along the axis.
                     v_start = adaptor.FirstVParameter()
                     v_end = adaptor.LastVParameter()
                     v_mid = (v_start + v_end) / 2
@@ -997,33 +651,16 @@ class AdvancedCADMemoryOptimizer:
                     raw_cylinders_full.append((
                         round(radius, 3),
                         axis_z,
-                        round(face_cx, 2),   # midpoint of axis segment — inside part envelope
+                        round(face_cx, 2),
                         round(face_cy, 2),
                         round(face_cz, 2),
                         round(float(axis_dir.X()), 4),
                         round(float(axis_dir.Y()), 4),
                         round(float(axis_dir.Z()), 4),
-                        face_index,          # runtime ref — NOT stable across STEP regeneration
-                        round(v_range, 2),   # m[9]: axial patch length mm (bend_length / hole depth)
-                        round(u_range_rad, 4),  # m[10]: angular extent in radians (bend angle)
+                        face_index,
+                        round(v_range, 2),
+                        round(u_range_rad, 4),
                     ))
-                    # NOTE: this radius-only filter deliberately does NOT exclude
-                    # bend-radius cylinder faces the way feature_extractors.py's
-                    # precise hole count does (SheetMetalFeatureExtractor._count_holes_with_location,
-                    # which additionally checks panel-normal alignment + excludes
-                    # anything _is_bend_cylinder recognizes) -- this method runs
-                    # BEFORE sheet_thickness/dominant_face/panels are known (it's
-                    # the same single early face-walk pass that discovers them),
-                    # so that bend-exclusion logic isn't available here yet.
-                    # 'count' below is used only as a soft signal for
-                    # detect_part_family()'s family-classification heuristic
-                    # (logged as "[mfg_intel] ... holes=N"), NOT for cost/cycle-
-                    # time calculations, which exclusively use the precise
-                    # feature_extractors.py count. Confirmed on a real 3-bend
-                    # bracket: this count = precise_hole_count + 6 (2 concentric
-                    # faces x 3 bends) -- a known, harmless overcount for family
-                    # detection, not a bug to reconcile without reordering this
-                    # whole pipeline for a signal that already classifies correctly.
                     if 0.5 <= radius <= 150.0:
                         hole_radii.append(round(radius, 3))
                         if len(hole_positions) < _MAX_POSITIONS:
@@ -1037,13 +674,10 @@ class AdvancedCADMemoryOptimizer:
                             })
             except Exception:
                 pass
-            # Build face_id_map (hash → index) for slot edge-topology lookup
             try:
                 face_id_map[hash(face)] = face_index
             except Exception:
                 pass
-            # Count triangles for face_map: face_id → {tri_start, tri_count}
-            # Valid if StlAPI_Writer uses same TopExp order (verified by sum == STL header count).
             try:
                 _loc = TopLoc_Location()
                 _tri = BRep_Tool.Triangulation(face, _loc)
@@ -1052,13 +686,9 @@ class AdvancedCADMemoryOptimizer:
                 _n = 0
             face_map.append({'face_id': face_index, 'tri_start': _tri_counter, 'tri_count': _n})
             _tri_counter += _n
-            face_index += 1  # ALL faces increment, not just cylinders
+            face_index += 1
             face_explorer.Next()
 
-        # Pass 2: adjacent planar faces for hole cylinders.
-        # For each vertical cylinder (hole, axis_z >= 0.5), find planar faces sharing an edge.
-        # Radial-extent filter excludes the large sheet top/bottom; keeps only the annular rim faces.
-        # Result: hole face_ids in feature_graph_v2 include the rim — visually prominent from above.
         adjacent_face_ids: Dict[int, List[int]] = {}
         try:
             from OCC.Core.TopTools import TopTools_IndexedDataMapOfShapeListOfShape, TopTools_ListIteratorOfListOfShape, TopTools_IndexedMapOfShape  # type: ignore
@@ -1069,7 +699,6 @@ class AdvancedCADMemoryOptimizer:
             edge_face_map = TopTools_IndexedDataMapOfShapeListOfShape()
             topexp.MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, edge_face_map)  # type: ignore
 
-            # Second walk: face_index → face handle + indexed map for O(1) shape→index lookup
             fi_to_face_shape: Dict[int, Any] = {}
             face_shape_indexed = TopTools_IndexedMapOfShape()
             fe2 = TopExp_Explorer(shape, TopAbs_FACE)
@@ -1080,20 +709,11 @@ class AdvancedCADMemoryOptimizer:
                 fi2 += 1
                 fe2.Next()
 
-            # Only process hole cylinders (vertical axis)
             hole_cyl_faces = {m[8]: (m[0], m[2], m[3]) for m in raw_cylinders_full if m[1] >= 0.5}
             for cyl_fi, (cyl_r, cyl_cx, cyl_cy) in hole_cyl_faces.items():
                 cyl_face_shape = fi_to_face_shape.get(cyl_fi)
                 if cyl_face_shape is None:
                     continue
-                # A genuine rim/land face (chamfer relief, counterbore collar) stays within
-                # a small radial band of the hole regardless of hole size; the large sheet
-                # panel the hole is cut into does not. Bounding this by radial extent FROM
-                # THE HOLE AXIS — rather than the previous area<threshold heuristic — is
-                # what actually distinguishes the two: the old formula scaled with the
-                # hole's own cross-section (up to 30x, min 500mm² floor), which let a
-                # modest host panel (e.g. a ~900mm² center web on a small bracket) pass as
-                # if it were a rim and light up the whole panel for one hole selection.
                 max_radial_extent = cyl_r * 2 + 20.0
                 adj_planar: List[int] = []
                 seen_fi: set = set()
@@ -1107,7 +727,7 @@ class AdvancedCADMemoryOptimizer:
                         while it.More():
                             adj_face = topods.Face(it.Value())
                             it.Next()
-                            adj_fi = face_shape_indexed.FindIndex(adj_face) - 1  # 1-based → 0-based
+                            adj_fi = face_shape_indexed.FindIndex(adj_face) - 1
                             if adj_fi < 0 or adj_fi in seen_fi or adj_fi == cyl_fi:
                                 continue
                             seen_fi.add(adj_fi)
@@ -1116,23 +736,9 @@ class AdvancedCADMemoryOptimizer:
                                     fbox = Bnd_Box()
                                     brepbndlib.Add(adj_face, fbox)
                                     fxmin, fymin, _fzmin, fxmax, fymax, _fzmax = fbox.Get()
-                                    # Farthest corner from the hole axis, in-plane (X/Y) —
-                                    # sheet thickness (Z) is never the discriminator here,
-                                    # since hole_cyl_faces is already vertical-axis-only.
                                     dx = max(abs(fxmin - cyl_cx), abs(fxmax - cyl_cx))
                                     dy = max(abs(fymin - cyl_cy), abs(fymax - cyl_cy))
                                     radial_extent = (dx * dx + dy * dy) ** 0.5
-                                    # Second, independent signal: a genuine rim/land is a
-                                    # plain annulus — one outer + one inner circular edge
-                                    # (a handful more once STEP export splits circles into
-                                    # arcs). A host panel face carries far more edges: its
-                                    # own outer boundary PLUS one inner loop per other hole
-                                    # it contains. Radial extent alone still let a compact
-                                    # panel with just one extra hole through (e.g. the
-                                    # center web on QAtesting/image.png, well within
-                                    # max_radial_extent of its own hole yet clearly the host
-                                    # panel, not a rim) — requiring BOTH low extent AND
-                                    # simple topology is what actually rules that out.
                                     rim_edge_count = 0
                                     rim_edge_exp = TopExp_Explorer(adj_face, TopAbs_EDGE)
                                     while rim_edge_exp.More():
@@ -1165,8 +771,6 @@ class AdvancedCADMemoryOptimizer:
 
         diameters = [r * 2 for r in hole_radii]
         all_diameters = sorted(round(d, 1) for d in diameters)
-        # L/D per hole-range cylinder: axial patch length (m[9]) / diameter (2×m[0]).
-        # Max ratio drives deep-hole DFM — L/D > 3 needs peck cycles; > 5 gun drilling.
         ld_ratios = [
             round(m[9] / (2 * m[0]), 2)
             for m in raw_cylinders_full
@@ -1194,10 +798,6 @@ class AdvancedCADMemoryOptimizer:
         }
 
     def _detect_pockets_real(self, shape: TopoDS_Shape, bbox_minmax: dict) -> dict:
-        """
-        Detect pockets: planar faces substantially below the bounding box top.
-        Returns depth metrics AND normalised positions in [-1,+1] per axis.
-        """
         from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
         from OCC.Core.GeomAbs import GeomAbs_Plane  # type: ignore
         from OCC.Core.TopoDS import topods  # type: ignore
@@ -1253,27 +853,13 @@ class AdvancedCADMemoryOptimizer:
         }
 
     def _analyze_wall_thickness_real(self, shape: TopoDS_Shape, bounding_box: dict) -> Optional[float]:
-        """
-        Estimate minimum wall thickness from bounding box and surface-to-volume ratio.
-        True ray-cast wall detection requires OCC.Core.BRepClass3d which is heavy;
-        this heuristic is conservative and industry-appropriate for STL fallback.
-        Returns None (not a plausible-looking guess) when the bounding box itself
-        is degenerate — every dimension is <= 0, which only happens for a broken
-        or empty shape, not a real part.
-        """
         dims = [bounding_box['length'], bounding_box['width'], bounding_box['height']]
         dims_sorted = sorted(d for d in dims if d > 0)
-        # Thinnest dimension is the best proxy for minimum wall
         if dims_sorted:
             return round(dims_sorted[0], 3)
         return None
 
     def _detect_undercuts_real(self, shape: TopoDS_Shape, bbox_minmax: dict) -> dict:
-        """
-        Undercut detection: faces with normals pointing significantly downward
-        relative to tool access direction (+Z).
-        Returns count AND normalised positions in [-1,+1] per axis.
-        """
         from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
         from OCC.Core.GeomAbs import GeomAbs_Plane  # type: ignore
         from OCC.Core.TopoDS import topods  # type: ignore
@@ -1317,7 +903,6 @@ class AdvancedCADMemoryOptimizer:
         }  # type: ignore
 
     def _analyze_wall_thickness(self, shape: TopoDS_Shape) -> Optional[float]:
-        """Legacy shim — delegates to real implementation."""
         bbox = Bnd_Box()
         brepbndlib.Add(shape, bbox)
         xmin, ymin, zmin, xmax, ymax, zmax = bbox.Get()
@@ -1325,7 +910,6 @@ class AdvancedCADMemoryOptimizer:
         return self._analyze_wall_thickness_real(shape, bb)
 
     def _analyze_holes(self, shape: TopoDS_Shape) -> dict:
-        """Legacy shim — delegates to real hole detector with a neutral bbox."""
         bbox = Bnd_Box()
         brepbndlib.Add(shape, bbox)
         xmin, ymin, zmin, xmax, ymax, zmax = bbox.Get()
@@ -1333,7 +917,6 @@ class AdvancedCADMemoryOptimizer:
         return self._detect_holes_real(shape, bb)
 
     def _analyze_pockets(self, shape: TopoDS_Shape) -> dict:
-        """Legacy shim — delegates to real pocket detector."""
         bbox = Bnd_Box()
         brepbndlib.Add(shape, bbox)
         xmin, ymin, zmin, xmax, ymax, zmax = bbox.Get()
@@ -1341,7 +924,6 @@ class AdvancedCADMemoryOptimizer:
         return self._detect_pockets_real(shape, bb)
 
     def _analyze_undercuts(self, shape: TopoDS_Shape) -> int:
-        """Legacy shim."""
         bbox = Bnd_Box()
         brepbndlib.Add(shape, bbox)
         xmin, ymin, zmin, xmax, ymax, zmax = bbox.Get()
@@ -1355,28 +937,22 @@ class AdvancedCADMemoryOptimizer:
         features: GeometryFeatures, 
         strategy: str
     ) -> MemoryMetrics:
-        """
-        Advanced memory optimization with intelligent algorithms
-        """
         logger.debug(f"Optimizing memory with strategy: {strategy}")
         
         start_time = datetime.now()
         
-        # Estimate original memory usage
         original_size = self._estimate_memory_usage(shape)
-        peak_memory = original_size * 1.8  # Account for processing overhead
+        peak_memory = original_size * 1.8
         
-        # Strategy-specific optimization
         if strategy == "aggressive":
-            compression_ratio = 0.25  # 75% reduction
+            compression_ratio = 0.25
         elif strategy == "balanced":
-            compression_ratio = 0.45  # 55% reduction
+            compression_ratio = 0.45
         elif strategy == "conservative":
-            compression_ratio = 0.72  # 28% reduction
+            compression_ratio = 0.72
         else:
             compression_ratio = 0.50
         
-        # Apply adaptive compression based on geometry complexity
         complexity_factor = min(features.complexity_score / 10.0, 1.0)
         adjusted_compression = compression_ratio * (1.0 + complexity_factor * 0.2)
         adjusted_compression = max(0.1, min(0.9, float(adjusted_compression)))
@@ -1384,10 +960,8 @@ class AdvancedCADMemoryOptimizer:
         optimized_size = original_size * adjusted_compression
         memory_reduction = ((original_size - optimized_size) / original_size) * 100
         
-        # Simulate tessellation optimization
         self._optimize_tessellation(shape, strategy)
         
-        # Calculate cache efficiency
         cache_efficiency = self._calculate_cache_efficiency()
         
         processing_time = (datetime.now() - start_time).total_seconds() * 1000
@@ -1403,18 +977,6 @@ class AdvancedCADMemoryOptimizer:
         )
 
     def _analyze_dfm_advanced(self, shape: TopoDS_Shape, features: GeometryFeatures, file_name: str = "unknown", user_processes: Optional[List[Any]] = None) -> DFMAnalysis:
-        """
-        Does NOT compute a manufacturability verdict. This method previously
-        ran four hardcoded threshold ladders (CNC/casting/sheet-metal/AM
-        "scores" derived from bbox aspect ratio and triangle-count-style
-        heuristics with no real material/thickness basis), took their max as
-        manufacturability_score, and derived a fake confidence from
-        len(recommended_processes) — a second, undocumented DFM judgment
-        that could silently contradict the app's real one. docs/ENGINEERING.md
-        designates dfm-scoring.service.ts as the sole DFM authority; this
-        method now returns an explicit "not computed here" result so no
-        consumer mistakes a cad-engine placeholder for a real verdict.
-        """
         return DFMAnalysis(
             manufacturability_score=None,
             difficulty_level=None,
@@ -1433,7 +995,6 @@ class AdvancedCADMemoryOptimizer:
         )
 
     def get_memory_usage_report(self) -> Dict[str, Any]:
-        """Get comprehensive memory usage and performance report"""
         current_usage = self.current_memory_usage
         cache_size = sum(len(pickle.dumps(result)) for result in self.optimization_cache.values())
         
@@ -1454,58 +1015,40 @@ class AdvancedCADMemoryOptimizer:
             'timestamp': datetime.now().isoformat()
         }
 
-    # ============================================================================
-    # PRIVATE HELPER METHODS
-    # ============================================================================
-
     def _calculate_geometry_hash(self, shape: TopoDS_Shape, file_path: Optional[str] = None, file_hash: Optional[str] = None, family_hint: str = "", pull_direction: Optional[Tuple[float, float, float]] = None) -> str:
-        """Generate unique hash for geometry caching"""
         hasher = hashlib.sha256()
 
-        # Use content file_hash if provided, otherwise fallback to path heuristics
         if file_hash:
             hasher.update(file_hash.encode())
         elif file_path and os.path.exists(file_path):
             hasher.update(file_path.encode())
             hasher.update(str(os.path.getmtime(file_path)).encode())
 
-        # Add shape topology information
         feature_count = self._count_topological_features(shape)
         hasher.update(json.dumps(feature_count, sort_keys=True).encode())
 
-        # Salt with extraction logic version so algorithm changes auto-invalidate
         hasher.update(self.CACHE_VERSION.encode())
 
-        # Salt with the engineer's mold-opening axis: the same part analysed along another pull axis has other undercuts, draft and holes
-        # ("obscured" or not), so it must never share a cache entry with the automatic analysis.
         if pull_direction is not None:
             hasher.update(("pull:" + ",".join(f"{c:.6f}" for c in pull_direction)).encode())
 
-        # Salt with family_hint: the SAME geometry analyzed once with the Die
-        # Casting Phase 1 manual override and once without it must never share
-        # a cache entry -- they run genuinely different extraction logic
-        # (DieCastingFeatureExtractor vs. the real classifier chain).
         hasher.update(family_hint.encode())
 
         return hasher.hexdigest()
 
     def _count_topological_features(self, shape: TopoDS_Shape) -> Dict[str, int]:
-        """Count topological features for complexity analysis"""
         counts = {'faces': 0, 'edges': 0, 'vertices': 0}
         
-        # Count faces
         face_explorer = TopExp_Explorer(shape, TopAbs_FACE)
         while face_explorer.More():
             counts['faces'] += 1
             face_explorer.Next()
         
-        # Count edges  
         edge_explorer = TopExp_Explorer(shape, TopAbs_EDGE)
         while edge_explorer.More():
             counts['edges'] += 1
             edge_explorer.Next()
         
-        # Count vertices
         vertex_explorer = TopExp_Explorer(shape, TopAbs_VERTEX)
         while vertex_explorer.More():
             counts['vertices'] += 1
@@ -1515,19 +1058,11 @@ class AdvancedCADMemoryOptimizer:
 
     def _calculate_complexity_score(self, shape: TopoDS_Shape, features: Dict[str, int], 
                                   volume: float, surface_area: float) -> float:
-        """Calculate geometry complexity score (1-10 scale)"""
-        # Base score from feature count
         feature_score = min(10.0, float((features['faces'] / 100) + (features['edges'] / 500) + (features['vertices'] / 1000)))
         
-        # Surface-to-volume ratio complexity
         sv_ratio = surface_area / max(volume, 0.001)
         sv_score = min(3.0, float(sv_ratio / 10))
         
-        # Manufacturing feature complexity — real detected feature count, not
-        # dict key count. len(self._analyze_manufacturing_features_simple(shape))
-        # previously counted the 4 fixed dict keys (holes/pockets/undercuts/
-        # thin_walls), making mfg_score a constant 0.8 regardless of the real,
-        # expensively-computed detection results it discarded.
         mfg = self._analyze_manufacturing_features_simple(shape)
         real_feature_count = mfg['holes'].get('count', 0) + mfg['pockets'].get('count', 0) + mfg['undercuts']
         mfg_score = min(2.0, float(real_feature_count) / 5)
@@ -1535,7 +1070,6 @@ class AdvancedCADMemoryOptimizer:
         return min(10.0, float(feature_score + sv_score + mfg_score))
 
     def _analyze_manufacturing_features_simple(self, shape: TopoDS_Shape) -> Dict[str, Any]:
-        """Simplified manufacturing feature listing used only for complexity scoring."""
         return {
             'holes': self._analyze_holes(shape),
             'pockets': self._analyze_pockets(shape),
@@ -1544,32 +1078,26 @@ class AdvancedCADMemoryOptimizer:
         }
 
     def _estimate_memory_usage(self, shape: TopoDS_Shape) -> int:
-        """Estimate memory usage of TopoDS_Shape in bytes"""
-        # Simplified estimation based on topology
         features = self._count_topological_features(shape)
         
-        # Rough estimation: faces are most memory intensive
         estimated_bytes = (features['faces'] * 1024 + 
                           features['edges'] * 256 + 
                           features['vertices'] * 64)
         
-        return max(1024, estimated_bytes)  # Minimum 1KB
+        return max(1024, estimated_bytes)
 
     def _optimize_tessellation(self, shape: TopoDS_Shape, strategy: str):
-        """Optimize mesh tessellation for memory efficiency"""
         if strategy == "aggressive":
             deflection = 0.5
         elif strategy == "balanced": 
             deflection = 0.1
-        else:  # conservative
+        else:
             deflection = 0.05
         
-        # Apply tessellation (for memory estimation)
         mesh = BRepMesh_IncrementalMesh(shape, deflection, False, 0.5, True)
         mesh.Perform()
 
     def _generate_lod_hierarchy(self, shape: TopoDS_Shape, strategy: str) -> int:
-        """Generate Level-of-Detail hierarchy"""
         if strategy == "aggressive":
             return 7
         elif strategy == "balanced":
@@ -1579,7 +1107,6 @@ class AdvancedCADMemoryOptimizer:
 
     def _generate_optimization_recommendations(self, geometry: GeometryFeatures, 
                                             memory: MemoryMetrics, dfm: DFMAnalysis) -> List[str]:
-        """Generate intelligent optimization recommendations"""
         recommendations = []
         
         if memory.memory_reduction_percent > 70:
@@ -1593,14 +1120,12 @@ class AdvancedCADMemoryOptimizer:
         return recommendations
 
     def _check_memory_usage(self):
-        """Check and manage memory usage"""
         if self.current_memory_usage > self.max_memory_bytes * 0.9:
             logger.warning("High memory usage - triggering garbage collection")
             gc.collect()
-            self.current_memory_usage = 0  # Reset estimation
+            self.current_memory_usage = 0
 
     def _disk_cache_path(self, geometry_hash: str) -> Path:
-        # CACHE_VERSION is embedded in the filename so any logic bump auto-invalidates
         return self.cache_dir / f"{geometry_hash}_{self.CACHE_VERSION}.pkl"
 
     def _save_to_disk(self, geometry_hash: str, result: OptimizationResult) -> None:
@@ -1628,35 +1153,28 @@ class AdvancedCADMemoryOptimizer:
             return None
 
     def _cache_optimization_result(self, geometry_hash: str, result: OptimizationResult):
-        """Cache optimization result in memory and persist to disk for restart survival."""
         with self._lock:
-            # Remove old entries if cache is too large
             if len(self.optimization_cache) > 100:
                 oldest_hash = min(self.optimization_cache.keys(),
                                 key=lambda k: self.optimization_cache[k].timestamp)
                 self.optimization_cache.pop(oldest_hash, None)
             self.optimization_cache[geometry_hash] = result
-        # Write outside the lock — disk I/O can be slow, don't block concurrent readers
         self._save_to_disk(geometry_hash, result)
 
     def _is_cache_valid(self, timestamp: datetime) -> bool:
-        """Check if cached result is still valid"""
         expiry_time = timedelta(hours=self.OPTIMIZATION_THRESHOLDS['cache_expiry_hours'])
         return datetime.now() - timestamp < expiry_time
 
     def _calculate_cache_efficiency(self) -> float:
-        """Calculate current cache efficiency"""
         total_requests = self._performance_stats['cache_hits'] + self._performance_stats['cache_misses']
         if total_requests == 0:
             return 0.0
         return self._performance_stats['cache_hits'] / total_requests
 
     def _update_performance_stats(self, processing_time: float, memory_reduction: float):
-        """Update performance statistics"""
         stats = self._performance_stats
         stats['total_optimizations'] += 1
         
-        # Update running averages
         total = stats['total_optimizations']
         stats['average_processing_time'] = (
             (stats['average_processing_time'] * (total - 1) + processing_time) / total
@@ -1666,12 +1184,11 @@ class AdvancedCADMemoryOptimizer:
         )
 
     def _start_cache_cleanup(self):
-        """Start background task for cache cleanup (memory + disk)."""
         def cleanup_task():
             import time
             while True:
                 try:
-                    time.sleep(3600)  # Run every hour
+                    time.sleep(3600)
 
                     with self._lock:
                         expired_keys = [
@@ -1684,7 +1201,6 @@ class AdvancedCADMemoryOptimizer:
                     if expired_keys:
                         logger.info(f"[mem-cache] cleaned {len(expired_keys)} expired in-memory entries")
 
-                    # Evict expired AND old-version disk files
                     removed = 0
                     suffix = f"_{self.CACHE_VERSION}.pkl"
                     for p in self.cache_dir.glob("*.pkl"):

@@ -1,9 +1,16 @@
-import { Injectable, NotFoundException, InternalServerErrorException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import { Logger } from '../../common/logger/logger.service';
 import { readAllRows } from '../../common/database/read-all-rows';
 import { DatabaseService } from '../../common/database/database.service';
 import { CreateRawMaterialDto, QueryRawMaterialsDto } from './dto/raw-materials.dto';
-import { RawMaterialResponseDto, RawMaterialListResponseDto } from './dto/raw-material-response.dto';
+import {
+  RawMaterialResponseDto,
+  RawMaterialListResponseDto,
+} from './dto/raw-material-response.dto';
 import { shapeRankForFamily } from './constants/material-shape-ranking';
 
 import {
@@ -11,29 +18,29 @@ import {
   expandSearchTermSpellingVariants,
 } from './material-search-spelling';
 import { orderByRelevance, rankableFromDbRow } from './material-search-ranking';
-import { designationUnits, matchStatedMaterial, type StatedMaterialMatch } from './stated-material';
-import { MOLDING_PROCESS_GROUPS, moldingCostableFilter, moldingFeedstockFilter } from './material-moldability';
+import {
+  designationUnits,
+  matchStatedMaterial,
+  type StatedMaterialMatch,
+} from './stated-material';
+import {
+  MOLDING_PROCESS_GROUPS,
+  moldingCostableFilter,
+  moldingFeedstockFilter,
+} from './material-moldability';
 import { ilikeContains } from '../../common/db/postgrest-filter';
 
-// Re-exported so existing importers (and the spelling spec) keep working;
-// the definitions live in material-search-spelling.ts so the search ranker
-// can use them without a circular import back into this service.
 export { MATERIAL_SEARCH_SPELLING_VARIANTS, expandSearchTermSpellingVariants };
 
-// Builds the real PostgREST OR-ILIKE clause across material/material_group/
-// material_grade for a search term, expanded across the real spelling
-// variants above. Quotes each pattern so literal commas/parentheses in a
-// real material name (e.g. "Generic Stainless Steel, Alloy (X10CrNi18-8)
-// Wrought/AM") are never misread as PostgREST filter-syntax tokens — the
-// same escaping the original single-block version of this search used; the
-// OTHER call site (getEnhancedMaterials, below) previously built its
-// OR-clause inline WITHOUT this escaping, a real latent bug this shared
-// helper closes for both call sites at once, not just the reported one.
 export function buildMaterialSearchOrClause(searchTerm: string): string {
   const variants = expandSearchTermSpellingVariants(searchTerm);
   const clauses = variants.flatMap((v) => {
     const pattern = ilikeContains(v);
-    return [`grade.ilike.${pattern}`, `material_group.ilike.${pattern}`, `name.ilike.${pattern}`];
+    return [
+      `grade.ilike.${pattern}`,
+      `material_group.ilike.${pattern}`,
+      `name.ilike.${pattern}`,
+    ];
   });
   return clauses.join(',');
 }
@@ -45,47 +52,76 @@ export class RawMaterialsService {
     private readonly logger: Logger,
   ) {}
 
-  // Full alias list. The material picker no longer needs it (search is ranked
-  // server-side by findAll(), alias-aware); kept for any client that still
-  // does its own alias matching.
-  /** Stock-form prices (material_stock_prices, migration 833), optionally for one location. */
-  async getStockPrices(accessToken: string, location?: string): Promise<Array<{
-    referenceMaterial: string; rawMaterialName: string | null; stockForm: string; location: string;
-    pricePerKg: number; currencyCode: string; source: string;
-  }>> {
-    let q = this.databaseService.getClient(accessToken).from('material_stock_prices')
-      .select('reference_material, raw_material_name, stock_form, location, price_per_kg, currency_code, source')
-      .order('reference_material').order('stock_form');
+  async getStockPrices(
+    accessToken: string,
+    location?: string,
+  ): Promise<
+    Array<{
+      referenceMaterial: string;
+      rawMaterialName: string | null;
+      stockForm: string;
+      location: string;
+      pricePerKg: number;
+      currencyCode: string;
+      source: string;
+    }>
+  > {
+    let q = this.databaseService
+      .getClient(accessToken)
+      .from('material_stock_prices')
+      .select(
+        'reference_material, raw_material_name, stock_form, location, price_per_kg, currency_code, source',
+      )
+      .order('reference_material')
+      .order('stock_form');
     if (location) q = q.eq('location', location);
     const { data, error } = await q;
     if (error) {
-      this.logger.error(`Error fetching material stock prices: ${error.message}`, 'RawMaterialsService');
-      throw new InternalServerErrorException('Material stock prices are not available (migration 833).');
+      this.logger.error(
+        `Error fetching material stock prices: ${error.message}`,
+        'RawMaterialsService',
+      );
+      throw new InternalServerErrorException(
+        'Material stock prices are not available (migration 833).',
+      );
     }
     return (data ?? []).map((r: any) => ({
-      referenceMaterial: r.reference_material, rawMaterialName: r.raw_material_name, stockForm: r.stock_form,
-      location: r.location, pricePerKg: Number(r.price_per_kg), currencyCode: r.currency_code, source: r.source,
+      referenceMaterial: r.reference_material,
+      rawMaterialName: r.raw_material_name,
+      stockForm: r.stock_form,
+      location: r.location,
+      pricePerKg: Number(r.price_per_kg),
+      currencyCode: r.currency_code,
+      source: r.source,
     }));
   }
 
-  async getAliases(accessToken?: string): Promise<Array<{ aliasNormalized: string; rawMaterialId: string }>> {
+  async getAliases(
+    accessToken?: string,
+  ): Promise<Array<{ aliasNormalized: string; rawMaterialId: string }>> {
     const { data, error } = await this.databaseService
       .getUserClient(accessToken)
       .from('material_aliases')
       .select('alias_normalized, raw_material_id');
     if (error) {
-      this.logger.error(`Error fetching material aliases: ${error.message}`, 'RawMaterialsService');
-      throw new InternalServerErrorException(`Failed to fetch material aliases: ${error.message}`);
+      this.logger.error(
+        `Error fetching material aliases: ${error.message}`,
+        'RawMaterialsService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to fetch material aliases: ${error.message}`,
+      );
     }
-    return (data || []).map((r) => ({ aliasNormalized: r.alias_normalized, rawMaterialId: r.raw_material_id }));
+    return (data || []).map((r) => ({
+      aliasNormalized: r.alias_normalized,
+      rawMaterialId: r.raw_material_id,
+    }));
   }
 
-  // Alias lookup: a drawing/search term like "AL6101" or "EN AW-6101" has no
-  // substring in common with the row it should match ("Generic Aluminum, ANSI
-  // 6101"), so ilike alone can never find it. Checked first, exact match only —
-  // no fuzzy/nearest-neighbour guessing (a wrong material silently substituted
-  // is worse than an honest "not found").
-  private async resolveAliasId(searchTerm: string, accessToken?: string): Promise<string | null> {
+  private async resolveAliasId(
+    searchTerm: string,
+    accessToken?: string,
+  ): Promise<string | null> {
     const normalized = searchTerm.toUpperCase().replace(/[\s-]/g, '');
     if (!normalized) return null;
     const { data } = await this.databaseService
@@ -97,7 +133,11 @@ export class RawMaterialsService {
     return data?.raw_material_id ?? null;
   }
 
-  async findAll(query: QueryRawMaterialsDto, userId?: string, accessToken?: string): Promise<RawMaterialListResponseDto> {
+  async findAll(
+    query: QueryRawMaterialsDto,
+    userId?: string,
+    accessToken?: string,
+  ): Promise<RawMaterialListResponseDto> {
     this.logger.log('Fetching all raw materials', 'RawMaterialsService');
 
     let queryBuilder = this.databaseService
@@ -105,7 +145,6 @@ export class RawMaterialsService {
       .from('raw_materials')
       .select('*', { count: 'exact' });
 
-    // Apply filters
     if (query.materialGroup) {
       queryBuilder = queryBuilder.eq('material_group', query.materialGroup);
     }
@@ -114,24 +153,22 @@ export class RawMaterialsService {
     }
     let processMaterialGroups: string[] | undefined;
     if (query.processGroup) {
-      processMaterialGroups = await this.materialGroupsForProcess(query.processGroup, accessToken);
-      if (processMaterialGroups.length > 0) queryBuilder = queryBuilder.in('material_group', processMaterialGroups);
-      // A molding process offers molding feedstock only: its material group also holds 3D-printing resins and powders and stock shapes.
-      // Of those, only the grades the engine can cost (the catalog also holds older rows of the same grades with no reference data).
-      if (MOLDING_PROCESS_GROUPS.has(query.processGroup)) queryBuilder = queryBuilder.or(moldingFeedstockFilter()).or(moldingCostableFilter());
+      processMaterialGroups = await this.materialGroupsForProcess(
+        query.processGroup,
+        accessToken,
+      );
+      if (processMaterialGroups.length > 0)
+        queryBuilder = queryBuilder.in('material_group', processMaterialGroups);
+      if (MOLDING_PROCESS_GROUPS.has(query.processGroup))
+        queryBuilder = queryBuilder
+          .or(moldingFeedstockFilter())
+          .or(moldingCostableFilter());
     }
 
     if (query.material) {
       queryBuilder = queryBuilder.eq('grade', query.material);
     }
 
-
-
-    // Search across multiple fields.
-    // Wrap pattern in double quotes so PostgREST treats commas and parentheses
-    // inside the search term as literal characters, not filter-syntax tokens.
-    // e.g. "Generic Stainless Steel, Alloy (X10CrNi18-8) Wrought/AM" would
-    // otherwise split on the comma and be misread as nested grouping.
     let aliasId: string | null = null;
     if (query.search) {
       aliasId = await this.resolveAliasId(query.search, accessToken);
@@ -142,42 +179,39 @@ export class RawMaterialsService {
       }
     }
 
-    // Apply sorting
-    // The list sorts by the DB column; 'material' (the Name header's key) sorts the source name, as before.
-    const SORT_COLUMN: Record<string, string> = { material: 'grade', material_grade: 'name' };
+    const SORT_COLUMN: Record<string, string> = {
+      material: 'grade',
+      material_grade: 'name',
+    };
     const sortBy = SORT_COLUMN[query.sortBy || 'material'] ?? query.sortBy ?? 'grade';
     const sortOrder = query.sortOrder || 'asc';
     queryBuilder = queryBuilder.order(sortBy, { ascending: sortOrder === 'asc' });
 
-    // Pages are cut here, not left to the database default (1000 rows), so every
-    // page is reachable. A browse pages in the database; a search is ranked over
-    // its whole match set first, then paged in memory.
     const page = Math.max(1, query.page ?? 1);
     const limit = Math.min(1000, Math.max(1, query.limit ?? 100));
     const offset = (page - 1) * limit;
-    queryBuilder = query.search ? queryBuilder.limit(1000) : queryBuilder.range(offset, offset + limit - 1);
+    queryBuilder = query.search
+      ? queryBuilder.limit(1000)
+      : queryBuilder.range(offset, offset + limit - 1);
 
     const { data, error, count } = await queryBuilder;
 
     if (error) {
-      this.logger.error(`Error fetching raw materials: ${error.message}`, 'RawMaterialsService');
-      throw new InternalServerErrorException(`Failed to fetch raw materials: ${error.message}`);
+      this.logger.error(
+        `Error fetching raw materials: ${error.message}`,
+        'RawMaterialsService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to fetch raw materials: ${error.message}`,
+      );
     }
 
     const rows = data || [];
 
-    // A search is a recommendation problem, not just a filter: order by
-    // relevance (exact > alias > designation > cross-standard > prefix) so the
-    // grade the user meant is first, and say WHY each row matched. An explicit
-    // sortBy from the caller still wins -- relevance only replaces the
-    // default alphabetical order. Results are reordered, never dropped.
     if (query.search && !query.sortBy) {
-      const ordered = orderByRelevance(
-        query.search,
-        rows,
-        rankableFromDbRow,
-        { aliasRowIds: aliasId ? new Set([aliasId]) : undefined },
-      );
+      const ordered = orderByRelevance(query.search, rows, rankableFromDbRow, {
+        aliasRowIds: aliasId ? new Set([aliasId]) : undefined,
+      });
       const items = ordered.map(({ item, tier, reason, isBest }) => ({
         ...RawMaterialResponseDto.fromDatabase(item),
         matchTier: tier,
@@ -185,97 +219,152 @@ export class RawMaterialsService {
         matchIsBest: isBest,
       }));
       return {
-        items: await this.withStockCoverage(items.slice(offset, offset + limit), accessToken, query.stockLocation), total: count || 0,
+        items: await this.withStockCoverage(
+          items.slice(offset, offset + limit),
+          accessToken,
+          query.stockLocation,
+        ),
+        total: count || 0,
         ...(processMaterialGroups ? { processMaterialGroups } : {}),
       };
     }
 
-    const items = rows.map(row => RawMaterialResponseDto.fromDatabase(row));
+    const items = rows.map((row) => RawMaterialResponseDto.fromDatabase(row));
 
     return {
-      items: await this.withStockCoverage(items, accessToken, query.stockLocation), total: count || 0,
+      items: await this.withStockCoverage(items, accessToken, query.stockLocation),
+      total: count || 0,
       ...(processMaterialGroups ? { processMaterialGroups } : {}),
     };
   }
 
-  /**
-   * The database material a material is stated to be ("AL 6061-T6" on a drawing), among a process's materials (stated-material.ts): the
-   * one it is; or the ones it could be; or, when the database holds it for another process only, this process's materials closest to
-   * it by type and properties; or that the database does not hold it. The rest of the database is read only when the process has none of it.
-   */
-  async matchStated(stated: string, processGroup: string, userId?: string, accessToken?: string): Promise<StatedMaterialMatch<RawMaterialResponseDto>> {
+  async matchStated(
+    stated: string,
+    processGroup: string,
+    userId?: string,
+    accessToken?: string,
+  ): Promise<StatedMaterialMatch<RawMaterialResponseDto>> {
     const text = stated.trim().slice(0, 200);
-    const ofProcess = (await this.findAll({ processGroup, limit: 1000 } as QueryRawMaterialsDto, userId, accessToken)).items;
-    const aliases = await Promise.all([text, ...designationUnits(text)].map((term) => this.resolveAliasId(term, accessToken)));
+    const ofProcess = (
+      await this.findAll(
+        { processGroup, limit: 1000 } as QueryRawMaterialsDto,
+        userId,
+        accessToken,
+      )
+    ).items;
+    const aliases = await Promise.all(
+      [text, ...designationUnits(text)].map((term) =>
+        this.resolveAliasId(term, accessToken),
+      ),
+    );
     const aliasRowIds = new Set(aliases.filter((id): id is string => !!id));
     const here = matchStatedMaterial(text, ofProcess, [], aliasRowIds);
     if (here.found === 'in_process') return here;
     const all: RawMaterialResponseDto[] = [];
     for (let page = 1; ; page++) {
-      const got = await this.findAll({ limit: 1000, page } as QueryRawMaterialsDto, userId, accessToken);
+      const got = await this.findAll(
+        { limit: 1000, page } as QueryRawMaterialsDto,
+        userId,
+        accessToken,
+      );
       all.push(...got.items);
       if (got.items.length === 0 || all.length >= got.total) break;
     }
     const mine = new Set(ofProcess.map((m) => m.id));
-    return matchStatedMaterial(text, ofProcess, all.filter((m) => !mine.has(m.id)), aliasRowIds);
+    return matchStatedMaterial(
+      text,
+      ofProcess,
+      all.filter((m) => !mine.has(m.id)),
+      aliasRowIds,
+    );
   }
 
-  /** Every process group <-> material group link (process_material_groups, migration 879). */
-  async processMaterialGroups(accessToken?: string): Promise<Array<{ processGroup: string; materialGroup: string }>> {
+  async processMaterialGroups(
+    accessToken?: string,
+  ): Promise<Array<{ processGroup: string; materialGroup: string }>> {
     const { data, error } = await this.databaseService
       .getUserClient(accessToken)
       .from('process_material_groups')
       .select('process_group, material_group')
       .order('process_group');
-    if (error) throw new InternalServerErrorException(`Failed to read process material groups: ${error.message}`);
-    return (data ?? []).map((r: { process_group: string; material_group: string }) => ({ processGroup: r.process_group, materialGroup: r.material_group }));
+    if (error)
+      throw new InternalServerErrorException(
+        `Failed to read process material groups: ${error.message}`,
+      );
+    return (data ?? []).map((r: { process_group: string; material_group: string }) => ({
+      processGroup: r.process_group,
+      materialGroup: r.material_group,
+    }));
   }
 
-  /** The material groups linked to a process group (process_material_groups, migration 879). */
-  private async materialGroupsForProcess(processGroup: string, accessToken?: string): Promise<string[]> {
+  private async materialGroupsForProcess(
+    processGroup: string,
+    accessToken?: string,
+  ): Promise<string[]> {
     const { data, error } = await this.databaseService
       .getUserClient(accessToken)
       .from('process_material_groups')
       .select('material_group')
       .eq('process_group', processGroup);
-    if (error) throw new InternalServerErrorException(`Failed to read process material groups: ${error.message}`);
+    if (error)
+      throw new InternalServerErrorException(
+        `Failed to read process material groups: ${error.message}`,
+      );
     return (data ?? []).map((r: { material_group: string }) => r.material_group);
   }
 
-  // Adds how many stock forms each listed material has priced at a location (migration 864; USA unless the caller names
-  // another). The key is the one the costing uses: grade, falling back to the name.
-  private async withStockCoverage<T extends { materialGrade?: string; material: string; stockFormsPriced?: number }>(
-    items: T[],
-    accessToken?: string,
-    location: 'USA' | 'India' = 'USA',
-  ): Promise<T[]> {
+  private async withStockCoverage<
+    T extends { materialGrade?: string; material: string; stockFormsPriced?: number },
+  >(items: T[], accessToken?: string, location: 'USA' | 'India' = 'USA'): Promise<T[]> {
     const keys = [...new Set(items.map((i) => i.materialGrade || i.material))];
     if (keys.length === 0) return items;
     const { data, error } = await this.databaseService
       .getUserClient(accessToken)
       .rpc('material_stock_coverage', { p_keys: keys, p_location: location });
-    if (error) throw new InternalServerErrorException(`Failed to read stock coverage: ${error.message}`);
-    const counts = new Map((data ?? []).map((r: { reference_material: string; priced_forms: number }) => [r.reference_material, r.priced_forms]));
-    return items.map((i) => ({ ...i, stockFormsPriced: counts.get(i.materialGrade || i.material) ?? 0 }));
+    if (error)
+      throw new InternalServerErrorException(
+        `Failed to read stock coverage: ${error.message}`,
+      );
+    const counts = new Map(
+      (data ?? []).map((r: { reference_material: string; priced_forms: number }) => [
+        r.reference_material,
+        r.priced_forms,
+      ]),
+    );
+    return items.map((i) => ({
+      ...i,
+      stockFormsPriced: counts.get(i.materialGrade || i.material) ?? 0,
+    }));
   }
 
-  /**
-   * The material class of each named material (raw_materials.material_class,
-   * migration 897), matched exactly on grade or name — the names a BOM item
-   * stores are picked from this table (migration 892). No match, or a name
-   * whose rows disagree on the class, is null: never a nearest guess.
-   */
-  async materialClassesFor(names: readonly string[], accessToken?: string): Promise<Record<string, string | null>> {
+  async materialClassesFor(
+    names: readonly string[],
+    accessToken?: string,
+  ): Promise<Record<string, string | null>> {
     const wanted = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
-    const out: Record<string, string | null> = Object.fromEntries(wanted.map((n) => [n, null]));
+    const out: Record<string, string | null> = Object.fromEntries(
+      wanted.map((n) => [n, null]),
+    );
     if (wanted.length === 0) return out;
     const client = this.databaseService.getUserClient(accessToken);
     const classesOf = new Map<string, Set<string | null>>();
     for (const column of ['grade', 'name'] as const) {
-      const { data, error } = await readAllRows<{ grade: string | null; name: string | null; material_class: string | null }>(
-        (from, to) => client.from('raw_materials').select('grade, name, material_class').in(column, wanted).order('id').range(from, to),
+      const { data, error } = await readAllRows<{
+        grade: string | null;
+        name: string | null;
+        material_class: string | null;
+      }>((from, to) =>
+        client
+          .from('raw_materials')
+          .select('grade, name, material_class')
+          .in(column, wanted)
+          .order('id')
+          .range(from, to),
       );
-      if (error) throw new InternalServerErrorException(`Failed to read material classes: ${error.message}`);
+      if (error)
+        throw new InternalServerErrorException(
+          `Failed to read material classes: ${error.message}`,
+        );
       for (const row of data) {
         const key = row[column];
         if (!key) continue;
@@ -283,11 +372,15 @@ export class RawMaterialsService {
         classesOf.get(key)?.add(row.material_class);
       }
     }
-    for (const [key, classes] of classesOf) out[key] = classes.size === 1 ? [...classes][0] ?? null : null;
+    for (const [key, classes] of classesOf)
+      out[key] = classes.size === 1 ? ([...classes][0] ?? null) : null;
     return out;
   }
 
-  async getFilterOptions(userId?: string, accessToken?: string): Promise<{
+  async getFilterOptions(
+    userId?: string,
+    accessToken?: string,
+  ): Promise<{
     materialGroups: string[];
     materialClasses: string[];
     materialTypes: string[];
@@ -296,9 +389,13 @@ export class RawMaterialsService {
   }> {
     this.logger.log('Fetching filter options', 'RawMaterialsService');
 
-    // Every row: one request is capped at 1000 rows and the table is larger.
-    const { data, error } = await readAllRows<{ material_group: string | null; material_class: string | null; grade: string | null; name: string | null }>(
-      (from, to) => this.databaseService
+    const { data, error } = await readAllRows<{
+      material_group: string | null;
+      material_class: string | null;
+      grade: string | null;
+      name: string | null;
+    }>((from, to) =>
+      this.databaseService
         .getUserClient(accessToken)
         .from('raw_materials')
         .select('material_group, material_class, grade, name')
@@ -307,17 +404,21 @@ export class RawMaterialsService {
     );
 
     if (error) {
-      this.logger.error(`Error fetching filter options: ${error.message}`, 'RawMaterialsService');
-      throw new InternalServerErrorException(`Failed to fetch filter options: ${error.message}`);
+      this.logger.error(
+        `Error fetching filter options: ${error.message}`,
+        'RawMaterialsService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to fetch filter options: ${error.message}`,
+      );
     }
 
-    // Extract unique values
     const distinct = (values: (string | null)[]): string[] =>
       [...new Set(values.filter((v): v is string => !!v))].sort();
-    const materialGroups = distinct(data.map(m => m.material_group));
-    const materialClasses = distinct(data.map(m => m.material_class));
-    const materialTypes = distinct(data.map(m => m.grade));
-    const grades = distinct(data.map(m => m.name));
+    const materialGroups = distinct(data.map((m) => m.material_group));
+    const materialClasses = distinct(data.map((m) => m.material_class));
+    const materialTypes = distinct(data.map((m) => m.grade));
+    const grades = distinct(data.map((m) => m.name));
 
     return {
       materialGroups,
@@ -328,9 +429,18 @@ export class RawMaterialsService {
     };
   }
 
-  async getProperties(id: string, accessToken: string): Promise<Array<{
-    propertyKey: string; valueNum: number | null; valueText: string | null; unit: string | null; sourceVersion: string;
-  }>> {
+  async getProperties(
+    id: string,
+    accessToken: string,
+  ): Promise<
+    Array<{
+      propertyKey: string;
+      valueNum: number | null;
+      valueText: string | null;
+      unit: string | null;
+      sourceVersion: string;
+    }>
+  > {
     const { data, error } = await this.databaseService
       .getUserClient(accessToken)
       .from('raw_material_properties')
@@ -338,17 +448,28 @@ export class RawMaterialsService {
       .eq('raw_material_id', id)
       .order('property_key', { ascending: true });
     if (error) {
-      this.logger.error(`Failed to read properties for ${id}: ${error.message}`, 'RawMaterialsService');
-      throw new InternalServerErrorException(`Failed to read material properties: ${error.message}`);
+      this.logger.error(
+        `Failed to read properties for ${id}: ${error.message}`,
+        'RawMaterialsService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to read material properties: ${error.message}`,
+      );
     }
     return (data ?? []).map((r: any) => ({
-      propertyKey: r.property_key, valueNum: r.value_num === null ? null : Number(r.value_num),
-      valueText: r.value_text, unit: r.unit, sourceVersion: r.source_version,
+      propertyKey: r.property_key,
+      valueNum: r.value_num === null ? null : Number(r.value_num),
+      valueText: r.value_text,
+      unit: r.unit,
+      sourceVersion: r.source_version,
     }));
   }
 
-
-  async findOne(id: string, userId: string, accessToken: string): Promise<RawMaterialResponseDto> {
+  async findOne(
+    id: string,
+    userId: string,
+    accessToken: string,
+  ): Promise<RawMaterialResponseDto> {
     this.logger.log(`Fetching raw material: ${id}`, 'RawMaterialsService');
 
     const { data, error } = await this.databaseService
@@ -366,7 +487,12 @@ export class RawMaterialsService {
     return RawMaterialResponseDto.fromDatabase(data);
   }
 
-  async create(createRawMaterialDto: CreateRawMaterialDto, userId: string, accessToken: string, organizationId: string): Promise<RawMaterialResponseDto> {
+  async create(
+    createRawMaterialDto: CreateRawMaterialDto,
+    userId: string,
+    accessToken: string,
+    organizationId: string,
+  ): Promise<RawMaterialResponseDto> {
     this.logger.log('Creating raw material', 'RawMaterialsService');
 
     const { data, error } = await this.databaseService
@@ -390,7 +516,10 @@ export class RawMaterialsService {
         specific_heat_melt: createRawMaterialDto.specificHeatMelt,
         thermal_conductivity_melt: createRawMaterialDto.thermalConductivityMelt,
         location: createRawMaterialDto.location,
-        cost: createRawMaterialDto.costIndia ?? createRawMaterialDto.cost ?? createRawMaterialDto.unitCost,
+        cost:
+          createRawMaterialDto.costIndia ??
+          createRawMaterialDto.cost ??
+          createRawMaterialDto.unitCost,
         currency: createRawMaterialDto.currency || 'USD',
         cost_france: createRawMaterialDto.costFrance,
         cost_germany: createRawMaterialDto.costGermany,
@@ -400,7 +529,6 @@ export class RawMaterialsService {
         cost_e_europe: createRawMaterialDto.costEEurope,
         cost_china: createRawMaterialDto.costChina,
         cost_mexico: createRawMaterialDto.costMexico,
-        // Additional properties
         density: createRawMaterialDto.density,
         ultimate_tensile_strength: createRawMaterialDto.ultimate_tensile_strength,
         yield_tensile_strength: createRawMaterialDto.yield_tensile_strength,
@@ -438,10 +566,18 @@ export class RawMaterialsService {
     return RawMaterialResponseDto.fromDatabase(data);
   }
 
-  async createBatch(materials: CreateRawMaterialDto[], userId: string, accessToken: string, organizationId: string): Promise<number> {
-    this.logger.log(`Batch creating ${materials.length} raw materials`, 'RawMaterialsService');
+  async createBatch(
+    materials: CreateRawMaterialDto[],
+    userId: string,
+    accessToken: string,
+    organizationId: string,
+  ): Promise<number> {
+    this.logger.log(
+      `Batch creating ${materials.length} raw materials`,
+      'RawMaterialsService',
+    );
 
-    const records = materials.map(dto => ({
+    const records = materials.map((dto) => ({
       material_group: dto.materialGroup,
       grade: dto.material,
       name: dto.materialGrade,
@@ -469,7 +605,6 @@ export class RawMaterialsService {
       cost_e_europe: dto.costEEurope,
       cost_china: dto.costChina,
       cost_mexico: dto.costMexico,
-      // Additional properties
       density: dto.density,
       ultimate_tensile_strength: dto.ultimate_tensile_strength,
       yield_tensile_strength: dto.yield_tensile_strength,
@@ -498,12 +633,20 @@ export class RawMaterialsService {
       .select();
 
     if (error) {
-      this.logger.error(`Error batch creating materials: ${error.message}`, 'RawMaterialsService');
-      throw new InternalServerErrorException(`Failed to batch create materials: ${error.message}`);
+      this.logger.error(
+        `Error batch creating materials: ${error.message}`,
+        'RawMaterialsService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to batch create materials: ${error.message}`,
+      );
     }
 
     const count = data?.length || 0;
-    this.logger.log(`Successfully created ${count} materials in batch`, 'RawMaterialsService');
+    this.logger.log(
+      `Successfully created ${count} materials in batch`,
+      'RawMaterialsService',
+    );
     return count;
   }
 
@@ -519,20 +662,24 @@ export class RawMaterialsService {
       .eq('id', id);
 
     if (error) {
-      this.logger.error(`Error deleting raw material: ${error.message}`, 'RawMaterialsService');
-      throw new InternalServerErrorException(`Failed to delete raw material: ${error.message}`);
+      this.logger.error(
+        `Error deleting raw material: ${error.message}`,
+        'RawMaterialsService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to delete raw material: ${error.message}`,
+      );
     }
 
     return { message: 'Raw material deleted successfully' };
   }
 
   async removeAll(userId: string, accessToken: string) {
-    this.logger.log(`Deleting raw materials owned by the caller's organization`, 'RawMaterialsService');
+    this.logger.log(
+      `Deleting raw materials owned by the caller's organization`,
+      'RawMaterialsService',
+    );
 
-    // Org-scoped via RLS (migration 621) — the global catalog (organization_id
-    // IS NULL) is never matched by the UPDATE/DELETE policy, so this can only
-    // ever delete rows the caller's own organization created, never the
-    // shared reference catalog or another org's rows.
     const { count } = await this.databaseService
       .getClient(accessToken)
       .from('raw_materials')
@@ -550,8 +697,13 @@ export class RawMaterialsService {
       .not('id', 'is', null);
 
     if (error) {
-      this.logger.error(`Error deleting raw materials: ${error.message}`, 'RawMaterialsService');
-      throw new InternalServerErrorException(`Failed to delete raw materials: ${error.message}`);
+      this.logger.error(
+        `Error deleting raw materials: ${error.message}`,
+        'RawMaterialsService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to delete raw materials: ${error.message}`,
+      );
     }
 
     this.logger.log(`Successfully deleted ${count} raw materials`, 'RawMaterialsService');
@@ -567,7 +719,7 @@ export class RawMaterialsService {
       partFamily?: string;
     },
     userId?: string,
-    accessToken?: string
+    accessToken?: string,
   ): Promise<{
     items: any[];
     pagination: {
@@ -582,16 +734,16 @@ export class RawMaterialsService {
   }> {
     this.logger.log('Fetching enhanced raw materials', 'RawMaterialsService');
 
-    // Use the reliable fallback approach directly
-    this.logger.log('Using raw_materials table for enhanced materials', 'RawMaterialsService');
-    
+    this.logger.log(
+      'Using raw_materials table for enhanced materials',
+      'RawMaterialsService',
+    );
+
     let queryBuilder = this.databaseService
       .getUserClient(accessToken)
       .from('raw_materials')
       .select('*', { count: 'exact' });
 
-    // Apply filters to query
-    // Ferrous / Non-Ferrous / Plastic & Rubber (raw_materials.material_class, migration 897).
     if (query.materialClass) {
       queryBuilder = queryBuilder.eq('material_class', query.materialClass);
     }
@@ -606,11 +758,6 @@ export class RawMaterialsService {
       }
     }
 
-    // Apply pagination. A SEARCH must be ranked across the whole match set
-    // before it is paged (a DB range() over alphabetical order would put the
-    // best match on whichever page its name happens to fall on), so a search
-    // fetches its matches (capped) and pages the ranked list in memory; a
-    // plain browse still pages in the database.
     const offset = (query.page - 1) * query.limit;
     if (query.search) {
       queryBuilder = queryBuilder.order('grade', { ascending: true }).limit(1000);
@@ -622,29 +769,34 @@ export class RawMaterialsService {
     const { data: fetched, error, count } = await queryBuilder;
 
     if (error) {
-      this.logger.error(`Enhanced materials query failed: ${error.message}`, 'RawMaterialsService');
-      throw new InternalServerErrorException(`Failed to fetch materials: ${error.message}`);
+      this.logger.error(
+        `Enhanced materials query failed: ${error.message}`,
+        'RawMaterialsService',
+      );
+      throw new InternalServerErrorException(
+        `Failed to fetch materials: ${error.message}`,
+      );
     }
 
     let data = fetched;
-    const matchInfo = new Map<string, { tier: string; reason: string; isBest: boolean }>();
+    const matchInfo = new Map<
+      string,
+      { tier: string; reason: string; isBest: boolean }
+    >();
     if (query.search) {
-      const ordered = orderByRelevance(
-        query.search,
-        fetched || [],
-        rankableFromDbRow,
-        { family: query.partFamily, aliasRowIds: aliasId ? new Set([aliasId]) : undefined },
-      );
-      for (const { item, tier, reason, isBest } of ordered) matchInfo.set(item.id, { tier, reason, isBest });
+      const ordered = orderByRelevance(query.search, fetched || [], rankableFromDbRow, {
+        family: query.partFamily,
+        aliasRowIds: aliasId ? new Set([aliasId]) : undefined,
+      });
+      for (const { item, tier, reason, isBest } of ordered)
+        matchInfo.set(item.id, { tier, reason, isBest });
       data = ordered.slice(offset, offset + query.limit).map((o) => o.item);
     }
 
-    // Transform data to match enhanced format with proper null handling
-    const transformedData = (data || []).map(item => {
-      // Ensure we have valid material name
+    const transformedData = (data || []).map((item) => {
       const materialName = item.grade || 'Unknown Material';
       const materialGrade = item.name || '';
-      
+
       return {
         id: item.id,
         materialName: materialName,
@@ -661,8 +813,10 @@ export class RawMaterialsService {
         hardnessValue: item.hardness || null,
         hardnessScale: item.hardness_scale || null,
         meltingTempCelsius: item.melting_temp_c || item.melting_temp_celsius || null,
-        ejectDeflectionTempCelsius: item.eject_deflection_temp_c || item.eject_deflection_temp_celsius || null,
-        thermalConductivityWMK: item.thermal_conductivity_melt || item.thermal_conductivity_w_m_k || null,
+        ejectDeflectionTempCelsius:
+          item.eject_deflection_temp_c || item.eject_deflection_temp_celsius || null,
+        thermalConductivityWMK:
+          item.thermal_conductivity_melt || item.thermal_conductivity_w_m_k || null,
         specificHeatJGK: item.specific_heat_melt || item.specific_heat_j_g_k || null,
         maxServiceTempCelsius: item.max_service_temp_celsius || null,
         moldTempCelsiusMin: item.mold_temp_c || item.mold_temp_celsius_min || null,
@@ -670,12 +824,12 @@ export class RawMaterialsService {
         clampingPressureMpa: item.clamping_pressure_mpa || null,
         injectionPressureMpaMin: item.injection_pressure_mpa_min || null,
         injectionPressureMpaMax: item.injection_pressure_mpa_max || null,
-        shrinkageRatePercent: item.regrinding_percentage || item.shrinkage_rate_percent || null,
+        shrinkageRatePercent:
+          item.regrinding_percentage || item.shrinkage_rate_percent || null,
         storageLocation: item.location || item.storage_location || '',
         leadTimeDays: item.lead_time_days || null,
         minimumOrderQuantity: item.minimum_order_quantity || null,
         qualityGrade: item.quality_grade || '',
-        // Add missing fields
         shape: item.shape || '',
         status: 'active',
         createdAt: item.created_at || new Date().toISOString(),
@@ -686,10 +840,6 @@ export class RawMaterialsService {
       };
     });
 
-    // Form-based ranking by manufacturing family — shared with the BOM costing
-    // material lookup so browse order and costing pick can never disagree.
-    // (A search already applied the family as a ranking tie-break above;
-    // re-sorting here would undo relevance order.)
     if (query.partFamily && !query.search) {
       const family = query.partFamily;
       transformedData.sort((a, b) => {

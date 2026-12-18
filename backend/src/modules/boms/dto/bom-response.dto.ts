@@ -1,9 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
 
-/**
- * BOM Response DTO
- * Defines the API contract for BOM responses
- */
 export class BOMResponseDto {
   @ApiProperty({ example: 'uuid' })
   id: string;
@@ -26,7 +22,12 @@ export class BOMResponseDto {
   @ApiProperty({ example: 0, required: false })
   totalCost?: number;
 
-  @ApiProperty({ example: 'INR', required: false, description: "The currency totalCost is in: its parts' factory currency, USD where they differ." })
+  @ApiProperty({
+    example: 'INR',
+    required: false,
+    description:
+      "The currency totalCost is in: its parts' factory currency, USD where they differ.",
+  })
   totalCostCurrency?: string;
 
   @ApiProperty({ example: 'uuid' })
@@ -44,10 +45,6 @@ export class BOMResponseDto {
   @ApiProperty({ example: '2025-01-20T14:45:00Z' })
   updatedAt: string;
 
-  /**
-   * Transform database row to DTO
-   * Validates all required fields exist
-   */
   static fromDatabase(row: any): BOMResponseDto {
     if (!row.id || !row.name || !row.project_id || !row.created_at || !row.updated_at) {
       throw new Error('Invalid BOM data from database: missing required fields');

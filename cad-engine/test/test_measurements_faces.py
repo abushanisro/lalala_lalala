@@ -1,12 +1,3 @@
-"""
-feature_graph_v2.measurements: the faces behind pierce_count, bend_line_length
-and flat_pattern_area, from the full production extract() pipeline on real B-Rep.
-
-  - plate with one hole: pierces = the hole wall + the initial pierce on the
-    outer profile, accounting for pierce_count exactly
-  - two-bend U-channel: bend_line_length is the sum of the bends' own lengths
-    on the bend faces; the flat-pattern faces include every panel + the bends
-"""
 import pytest
 
 pytest.importorskip("OCC")
@@ -35,7 +26,6 @@ def test_plate_with_hole_pierces_reconcile():
     assert sorted(kinds) == ["hole", "initial_pierce"]
     faces = _faces(shape)
     hole_occ = next(o for o in m["occurrences"] if o["kind"] == "hole")
-    # the hole's cut wall only, not the plate faces beside it
     assert [BRepAdaptor_Surface(faces[i]).GetType() for i in hole_occ["face_ids"]] == [GeomAbs_Cylinder]
 
 
@@ -69,29 +59,24 @@ def _plate_with_holes_and_cutout():
 
 
 def test_measured_numbers_are_accounted_for_by_their_faces():
-    """The popup shows the faces behind a number; they must add up to that number."""
     shape = _plate_with_holes_and_cutout()
     result, _ = _extract(shape)
     fg = result["feature_graph_v2"]
     n_faces = len(_faces(shape))
 
-    # cut length: the per-category lengths on the highlight add up to the reported total
     blank = next(f for f in fg["features"] if f["feature_type"] == "Blank")
     assert sum(o["length_mm"] for o in blank["occurrences"]) == pytest.approx(result["cut_length_mm"], abs=0.3)
 
-    # pierces: one occurrence per pierce, so the faces account for the count exactly
     pierce = fg["measurements"]["pierce_count"]
     assert pierce["reconciles"] is True
     assert len(pierce["occurrences"]) == pierce["value"] == result["pierce_count"]
     assert sorted({o["kind"] for o in pierce["occurrences"]}) == ["hole", "initial_pierce"] or "slot" in {o["kind"] for o in pierce["occurrences"]}
 
-    # every face id the UI will highlight exists on this part
     every_id = [f for o in pierce["occurrences"] for f in o["face_ids"]] + [f for o in blank["occurrences"] for f in o["face_ids"]]
     assert every_id and all(0 <= f < n_faces for f in every_id)
 
 
 def test_bend_lengths_reported_are_the_lengths_the_highlight_shows():
-    """The longest bend the calculator uses is the longest bend the popup highlights."""
     shape = make_bent_sheet(seg_lens=[30.0, 20.0, 30.0], angles_deg=[90.0, 90.0])
     result, _ = _extract(shape)
     occ = result["feature_graph_v2"]["measurements"]["bend_line_length"]["occurrences"]

@@ -7,11 +7,6 @@ import { CurrentOrganization } from '../../../common/decorators/current-organiza
 import { OrganizationContextGuard } from '../../../common/guards/organization-context.guard';
 import { ToolingCatalogService } from '../services/tooling-catalog.service';
 
-/**
- * The tooling items a domain's staged reference data prices (mold components, die components, coreboxes, tool steel,
- * cutting tools), for the Add Tooling dialog: picking one fills its name and unit cost, with the source table and row.
- * Reference data only, the same for every organization.
- */
 @ApiTags('Tooling Costs')
 @ApiBearerAuth()
 @OrgRole('viewer')
@@ -26,11 +21,16 @@ export class ToolingCatalogController {
     return this.catalogs.domains();
   }
 
-  /** The organization is resolved for the prices a table states in another currency: they are converted with its budget rates. */
   @Get(':domain')
   @UseGuards(OrganizationContextGuard)
-  @ApiOperation({ summary: 'The priced tooling items of one domain, from its staged reference data' })
-  findOne(@Param('domain') domain: string, @AccessToken() accessToken: string, @CurrentOrganization() organizationId: string) {
+  @ApiOperation({
+    summary: 'The priced tooling items of one domain, from its staged reference data',
+  })
+  findOne(
+    @Param('domain') domain: string,
+    @AccessToken() accessToken: string,
+    @CurrentOrganization() organizationId: string,
+  ) {
     return this.catalogs.catalog(domain, accessToken, organizationId ?? null);
   }
 }

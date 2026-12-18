@@ -34,11 +34,14 @@ COPY --from=sourcemaps-build /maps /
 
 # The runtime stage stays last, so a plain `docker build` produces it.
 
-FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS runtime
+# The OS layer that ships, built on its own so the Trivy job scans it (--target runtime-base).
+FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS runtime-base
 # A runtime image runs `node` and nothing else: no npm or corepack (a package manager is attack surface, and ships its own
 # vulnerable copies of libraries). Patched OS packages are applied at build time.
 RUN apk upgrade --no-cache && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 RUN apk add --no-cache dumb-init
+
+FROM runtime-base AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=nester /src/target/release/nester /usr/local/bin/nester

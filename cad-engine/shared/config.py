@@ -1,9 +1,3 @@
-"""
-CAD Engine Configuration Management
-
-Centralized configuration with environment variable validation
-"""
-
 import os
 from dataclasses import dataclass
 from typing import List
@@ -11,59 +5,44 @@ from typing import List
 
 @dataclass
 class AppConfig:
-    """Application configuration loaded from environment variables"""
     
-    # Server
     port: int
     host: str
     environment: str
     
-    # Security
     cors_origins: List[str]
     max_file_size_bytes: int
     rate_limit_per_minute: int
-    # Files in one board set (Gerber layers, drill file and report, Pick Place, BOM workbook) sent to /extract/board
     max_board_files: int
 
-    # Heavy OCC requests running at once, and how long one waits for a slot before a 503
     max_concurrent_analyses: int
     queue_wait_seconds: int
-    analysis_hard_limit_seconds: int  # a request running longer ends the process so it restarts; 0 = off
-    # POST /simulate/fill (injection fill simulation): seconds of CPU per request. Off on a server too small to spare them.
+    analysis_hard_limit_seconds: int
     fill_simulation_enabled: bool
     
-    # Conversion settings
     linear_deflection: float
     angular_deflection: float
     
-    # Face graph (per-face attributes + edge convexity) is skipped above this many faces
     face_graph_max_faces: int
 
-    # Storage
     temp_dir: str
-    kept_analyses: int        # finished analyses kept on disk (the oldest go first); a part's analysis is 1 to 3 MB of JSON
-    kept_analysis_days: int   # and for how long
+    kept_analyses: int
+    kept_analysis_days: int
 
-    # Logging
     log_level: str
     
     @classmethod
     def from_env(cls) -> 'AppConfig':
-        """Load configuration from environment variables with validation"""
         
-        # Parse CORS origins
         cors_origins_str = os.getenv("CORS_ORIGINS", "http://localhost:3000")
         cors_origins = [origin.strip() for origin in cors_origins_str.split(",")]
         
-        # Parse file size (convert MB to bytes)
-        max_file_size_mb = int(os.getenv("MAX_FILE_SIZE_MB", os.getenv("MAX_UPLOAD_MB", "50")))  # MAX_UPLOAD_MB is the one shared upload limit
+        max_file_size_mb = int(os.getenv("MAX_FILE_SIZE_MB", os.getenv("MAX_UPLOAD_MB", "50")))
         max_file_size_bytes = max_file_size_mb * 1024 * 1024
         
-        # Parse conversion settings
         linear_deflection = float(os.getenv("LINEAR_DEFLECTION", "0.1"))
         angular_deflection = float(os.getenv("ANGULAR_DEFLECTION", "0.5"))
         
-        # Validate deflection values
         if not (0.001 <= linear_deflection <= 1.0):
             raise ValueError(f"LINEAR_DEFLECTION must be between 0.001 and 1.0, got {linear_deflection}")
         
@@ -71,7 +50,7 @@ class AppConfig:
             raise ValueError(f"ANGULAR_DEFLECTION must be between 0.1 and 1.0, got {angular_deflection}")
         
         return cls(
-            port=int(os.getenv("CAD_ENGINE_PORT", os.getenv("PORT", "5055"))),  # CAD_ENGINE_PORT in the shared local .env; PORT in containers
+            port=int(os.getenv("CAD_ENGINE_PORT", os.getenv("PORT", "5055"))),
             host=os.getenv("HOST", "0.0.0.0"),
             environment=os.getenv("NODE_ENV", "development"),
             cors_origins=cors_origins,
@@ -92,15 +71,13 @@ class AppConfig:
         )
     
     def is_production(self) -> bool:
-        """Check if running in production mode"""
         return self.environment.lower() == "production"
     
     def validate(self) -> None:
-        """Validate configuration values"""
         if self.port < 1 or self.port > 65535:
             raise ValueError(f"Invalid port: {self.port}")
         
-        if self.max_file_size_bytes < 1024 * 1024:  # Minimum 1MB
+        if self.max_file_size_bytes < 1024 * 1024:
             raise ValueError("MAX_FILE_SIZE_MB must be at least 1")
         
         if self.rate_limit_per_minute < 1:

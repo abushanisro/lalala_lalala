@@ -1,22 +1,17 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../client';
 
-// Types
-// Real cross-domain taxonomy data (process_taxonomy, migration 609/610) —
-// feature-type-granular operations, aliases, and default machine/tool-shop
-// for the real-world process this mapping's operation resolves to.
-// operations/aliases are empty arrays (not absent) when a linked row
-// genuinely has neither — an honest "no further detail", never fabricated.
 export interface ProcessTaxonomyHint {
-  // The canonical process name this row's mapping links to. Lets the UI tell a
-  // row that IS its own process from an inactive duplicate that shares the
-  // canonical row (see lib/processCatalog/operation-detail.ts).
   processName: string;
   defaultMachineName: string | null;
   defaultToolShopName: string | null;
   roadmapStatus: string;
   aliases: string[];
-  operations: { operationCategory: string | null; featureType: string | null; raw: string }[];
+  operations: {
+    operationCategory: string | null;
+    featureType: string | null;
+    raw: string;
+  }[];
 }
 
 export interface ProcessCalculatorMapping {
@@ -26,9 +21,6 @@ export interface ProcessCalculatorMapping {
   operation: string;
   machineClass?: string;
   lhrProcessGroup?: string;
-  /** Real HR-Rates-style machine category (migration 732), verified per
-   *  machine_class, not derived — undefined when not yet verified for this
-   *  row's class. Distinct from taxonomy.operations[].operationCategory. */
   machineCategory?: string;
   calculatorId?: string;
   calculatorName?: string;
@@ -63,23 +55,26 @@ export interface CreateProcessCalculatorMappingDto {
 
 export interface UpdateProcessCalculatorMappingDto extends Partial<CreateProcessCalculatorMappingDto> {}
 
-// Query Keys
 const QUERY_KEYS = {
-  mappings: (params?: QueryProcessCalculatorMappingsParams) => ['process-calculator-mappings', params],
+  mappings: (params?: QueryProcessCalculatorMappingsParams) => [
+    'process-calculator-mappings',
+    params,
+  ],
   mapping: (id: string) => ['process-calculator-mapping', id],
 };
 
-// API Functions
 const processCalculatorMappingsApi = {
-  // The backend caps a page at 1000 rows (and orders by display_order), so a
-  // catalog past 1000 rows silently lost its highest-display_order rows -- the
-  // newest seeded group's last process (Die Casting's Visual Inspection,
-  // display_order 2011) never reached the Process page. A caller that names no
-  // page means "all of them": keep fetching pages until `count` is reached.
   getAll: async (params?: QueryProcessCalculatorMappingsParams) => {
-    type Page = { mappings: ProcessCalculatorMapping[]; count: number; page: number; limit: number };
+    type Page = {
+      mappings: ProcessCalculatorMapping[];
+      count: number;
+      page: number;
+      limit: number;
+    };
     const fetchPage = (p?: QueryProcessCalculatorMappingsParams) =>
-      apiClient.get<Page>('/processes/calculator-mappings', { ...(p !== undefined ? { params: p } : {}) });
+      apiClient.get<Page>('/processes/calculator-mappings', {
+        ...(p !== undefined ? { params: p } : {}),
+      });
     const first = await fetchPage(params);
     if (params?.page !== undefined || !first?.mappings) return first;
     const mappings = [...first.mappings];
@@ -92,11 +87,17 @@ const processCalculatorMappingsApi = {
   },
 
   create: async (data: CreateProcessCalculatorMappingDto) => {
-    return apiClient.post<ProcessCalculatorMapping>('/processes/calculator-mappings', data);
+    return apiClient.post<ProcessCalculatorMapping>(
+      '/processes/calculator-mappings',
+      data,
+    );
   },
 
   update: async (id: string, data: UpdateProcessCalculatorMappingDto) => {
-    return apiClient.put<ProcessCalculatorMapping>(`/processes/calculator-mappings/${id}`, data);
+    return apiClient.put<ProcessCalculatorMapping>(
+      `/processes/calculator-mappings/${id}`,
+      data,
+    );
   },
 
   delete: async (id: string) => {
@@ -114,35 +115,22 @@ const processCalculatorMappingsApi = {
   },
 
   clearAll: async () => {
-    return apiClient.delete<{ deleted: number }>('/processes/calculator-mappings?confirm=delete-all');
+    return apiClient.delete<{ deleted: number }>(
+      '/processes/calculator-mappings?confirm=delete-all',
+    );
   },
 };
 
-// Hooks
 export function useProcessCalculatorMappings(
   params?: QueryProcessCalculatorMappingsParams | string,
-  options?: { enabled?: boolean }
+  options?: { enabled?: boolean },
 ) {
-  // Support both old signature (operationId as string) and new signature (params object)
   const queryParams = typeof params === 'string' ? { operation: params } : params;
 
   return useQuery({
     queryKey: QUERY_KEYS.mappings(queryParams),
     queryFn: () => processCalculatorMappingsApi.getAll(queryParams),
     enabled: options?.enabled !== false,
-    // Same fix as useLHRBenchmark/useMHRBenchmark for the exact same bug:
-    // whichever result this exact params shape got BEFORE a transient
-    // backend outage (confirmed live — the API server can crash mid-session
-    // and stay down) permanently caches that empty/partial result for the
-    // rest of the browser tab's life otherwise. Confirmed live: this exact
-    // failure mode made MHRFormDialog's Process Route dropdown show only 1
-    // of 13 real Sheet Metal routes after the backend had restarted —
-    // nothing forced a re-fetch of the already-cached key.
-    //
-    // Bounded by staleTime instead of refetching on EVERY mount: this is a ~1 MB
-    // list, and every open of a dialog that reads it re-requested all of it. A
-    // cached partial result now lives at most staleTime, every mapping mutation
-    // invalidates this key, and a failed fetch is not cached as data.
     staleTime: 1000 * 60 * 10,
     refetchOnMount: true,
     throwOnError: false,
@@ -153,7 +141,8 @@ export function useCreateProcessCalculatorMapping() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: CreateProcessCalculatorMappingDto) => processCalculatorMappingsApi.create(data),
+    mutationFn: (data: CreateProcessCalculatorMappingDto) =>
+      processCalculatorMappingsApi.create(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['process-calculator-mappings'] });
     },

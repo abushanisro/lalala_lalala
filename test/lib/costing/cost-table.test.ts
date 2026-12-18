@@ -1,98 +1,200 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from 'vitest';
 
-import { cellChange, cellChangeReason, columnGroups, columnsFor, formatCell, notModelled, readCellInput, visibleRows, type CellEdit, type CostColumn, type CostRow, type CostTable } from "@/lib/costing/cost-table";
+import {
+  cellChange,
+  cellChangeReason,
+  columnGroups,
+  columnsFor,
+  formatCell,
+  notModelled,
+  readCellInput,
+  visibleRows,
+  type CellEdit,
+  type CostColumn,
+  type CostRow,
+  type CostTable,
+} from '@/lib/costing/cost-table';
 
-const col = (key: string, group: string, over: Partial<CostColumn> = {}): CostColumn => ({ key, label: key, group, unit: "usd", modelled: true, basic: false, ...over });
-const row = (id: string, parentId: string | null, over: Partial<CostRow> = {}): CostRow => ({ id, parentId, kind: "process", name: id, status: "ok", values: {}, ...over });
-const display = { symbol: "$", fromUsd: 1 };
+const col = (key: string, group: string, over: Partial<CostColumn> = {}): CostColumn => ({
+  key,
+  label: key,
+  group,
+  unit: 'usd',
+  modelled: true,
+  basic: false,
+  ...over,
+});
+const row = (
+  id: string,
+  parentId: string | null,
+  over: Partial<CostRow> = {},
+): CostRow => ({
+  id,
+  parentId,
+  kind: 'process',
+  name: id,
+  status: 'ok',
+  values: {},
+  ...over,
+});
+const display = { symbol: '$', fromUsd: 1 };
 
-describe("columnsFor / columnGroups", () => {
+describe('columnsFor / columnGroups', () => {
   const table: CostTable = {
-    currency: "USD", rows: [],
-    columns: [col("a", "Variable Costs", { basic: true }), col("b", "Variable Costs"), col("c", "Period Costs", { modelled: false, note: "Not modelled: no SG&A rate is on file." }), col("d", "Variable Costs", { basic: true })],
+    currency: 'USD',
+    rows: [],
+    columns: [
+      col('a', 'Variable Costs', { basic: true }),
+      col('b', 'Variable Costs'),
+      col('c', 'Period Costs', {
+        modelled: false,
+        note: 'Not modelled: no SG&A rate is on file.',
+      }),
+      col('d', 'Variable Costs', { basic: true }),
+    ],
   };
 
-  it("the compact table has the basic columns, the dialog every one", () => {
-    expect(columnsFor(table, "basic").map((c) => c.key)).toEqual(["a", "d"]);
-    expect(columnsFor(table, "all").map((c) => c.key)).toEqual(["a", "b", "c", "d"]);
+  it('the compact table has the basic columns, the dialog every one', () => {
+    expect(columnsFor(table, 'basic').map((c) => c.key)).toEqual(['a', 'd']);
+    expect(columnsFor(table, 'all').map((c) => c.key)).toEqual(['a', 'b', 'c', 'd']);
   });
 
-  it("neighbouring columns of one group share a header cell", () => {
-    expect(columnGroups(table.columns)).toEqual([{ group: "Variable Costs", span: 2 }, { group: "Period Costs", span: 1 }, { group: "Variable Costs", span: 1 }]);
-  });
-
-  it("lists the columns it cannot fill, with the reason", () => {
-    expect(notModelled(table)).toEqual([{ label: "c", note: "Not modelled: no SG&A rate is on file." }]);
-  });
-});
-
-describe("visibleRows", () => {
-  const rows = [row("part", null, { kind: "part" }), row("m", "part"), row("g", "part", { kind: "group" }), row("p1", "g"), row("p2", "g")];
-
-  it("walks the tree in order with its depth", () => {
-    expect(visibleRows(rows, new Set()).map((r) => [r.id, r.depth, r.hasChildren])).toEqual([
-      ["part", 0, true], ["m", 1, false], ["g", 1, true], ["p1", 2, false], ["p2", 2, false],
+  it('neighbouring columns of one group share a header cell', () => {
+    expect(columnGroups(table.columns)).toEqual([
+      { group: 'Variable Costs', span: 2 },
+      { group: 'Period Costs', span: 1 },
+      { group: 'Variable Costs', span: 1 },
     ]);
   });
 
-  it("hides what is under a collapsed row, and keeps the row itself", () => {
-    expect(visibleRows(rows, new Set(["g"])).map((r) => r.id)).toEqual(["part", "m", "g"]);
-    expect(visibleRows(rows, new Set(["part"])).map((r) => r.id)).toEqual(["part"]);
+  it('lists the columns it cannot fill, with the reason', () => {
+    expect(notModelled(table)).toEqual([
+      { label: 'c', note: 'Not modelled: no SG&A rate is on file.' },
+    ]);
   });
 });
 
-describe("formatCell — rates and setup time", () => {
-  it("shows an hourly rate with cents and a setup time in minutes", () => {
-    expect(formatCell(38.69, col("r", "Process Source", { unit: "usd_per_hr" }), display)).toBe("$38.69");
-    expect(formatCell(4.8, col("s", "Process Source", { unit: "minutes" }), display)).toBe("4.80");
+describe('visibleRows', () => {
+  const rows = [
+    row('part', null, { kind: 'part' }),
+    row('m', 'part'),
+    row('g', 'part', { kind: 'group' }),
+    row('p1', 'g'),
+    row('p2', 'g'),
+  ];
+
+  it('walks the tree in order with its depth', () => {
+    expect(
+      visibleRows(rows, new Set()).map((r) => [r.id, r.depth, r.hasChildren]),
+    ).toEqual([
+      ['part', 0, true],
+      ['m', 1, false],
+      ['g', 1, true],
+      ['p1', 2, false],
+      ['p2', 2, false],
+    ]);
+  });
+
+  it('hides what is under a collapsed row, and keeps the row itself', () => {
+    expect(visibleRows(rows, new Set(['g'])).map((r) => r.id)).toEqual([
+      'part',
+      'm',
+      'g',
+    ]);
+    expect(visibleRows(rows, new Set(['part'])).map((r) => r.id)).toEqual(['part']);
   });
 });
 
-describe("formatCell", () => {
-  it("shows money in the display currency with three decimals, and an empty cell as a dash", () => {
-    expect(formatCell(0.101168, col("m"), display)).toBe("$0.101");
-    expect(formatCell(2, col("m"), { symbol: "₹", fromUsd: 83.5 })).toBe("₹167.000");
-    expect(formatCell(null, col("m"), display)).toBe("—");
-    expect(formatCell(undefined, col("m"), display)).toBe("—");
-    expect(formatCell("", col("m"), display)).toBe("—");
-  });
-
-  it("formats each unit", () => {
-    expect(formatCell(15.3, col("t", "x", { unit: "seconds" }), display)).toBe("15.3");
-    expect(formatCell(0.038, col("k", "x", { unit: "kg" }), display)).toBe("0.038");
-    expect(formatCell(46.34, col("u", "x", { unit: "percent" }), display)).toBe("46.34");
-    expect(formatCell(1000, col("v", "x", { unit: "count" }), display)).toBe("1,000");
-    expect(formatCell("SECC", col("s", "x", { unit: "text" }), display)).toBe("SECC");
-    expect(formatCell(1.175, col("p", "x", { unit: "usd_per_kg" }), display)).toBe("$1.175");
-  });
-
-  it("never shows a zero for a number that is not one", () => {
-    expect(formatCell("abc", col("m"), display)).toBe("—");
+describe('formatCell — rates and setup time', () => {
+  it('shows an hourly rate with cents and a setup time in minutes', () => {
+    expect(
+      formatCell(38.69, col('r', 'Process Source', { unit: 'usd_per_hr' }), display),
+    ).toBe('$38.69');
+    expect(
+      formatCell(4.8, col('s', 'Process Source', { unit: 'minutes' }), display),
+    ).toBe('4.80');
   });
 });
 
-describe("setting a cell", () => {
-  const volume: CellEdit = { kind: "scenario", field: "annualVolume" };
-  const fill: CellEdit = { kind: "calculator", calculator: "Injection Molding - Cycle Time", field: "Fill Time", secondsPerUnit: 1 };
-  const cooling: CellEdit = { kind: "calculator", calculator: "Injection Molding - Cycle Time", field: "Cooling Time", secondsPerUnit: 60 };
+describe('formatCell', () => {
+  it('shows money in the display currency with three decimals, and an empty cell as a dash', () => {
+    expect(formatCell(0.101168, col('m'), display)).toBe('$0.101');
+    expect(formatCell(2, col('m'), { symbol: '₹', fromUsd: 83.5 })).toBe('₹167.000');
+    expect(formatCell(null, col('m'), display)).toBe('—');
+    expect(formatCell(undefined, col('m'), display)).toBe('—');
+    expect(formatCell('', col('m'), display)).toBe('—');
+  });
 
-  it("reads a number above zero, with thousands separators; a volume or a batch must be whole", () => {
-    expect(readCellInput("12,000", volume)).toEqual({ ok: true, value: 12000 });
-    expect(readCellInput("2.5", fill)).toEqual({ ok: true, value: 2.5 });
-    expect(readCellInput("2.5", volume)).toEqual({ ok: false, error: "Enter a whole number." });
-    expect(readCellInput("0", fill)).toEqual({ ok: false, error: "Enter a number above zero." });
-    expect(readCellInput("abc", fill)).toEqual({ ok: false, error: "Enter a number." });
-    expect(readCellInput(" ", fill)).toEqual({ ok: false, error: "Enter a number." });
+  it('formats each unit', () => {
+    expect(formatCell(15.3, col('t', 'x', { unit: 'seconds' }), display)).toBe('15.3');
+    expect(formatCell(0.038, col('k', 'x', { unit: 'kg' }), display)).toBe('0.038');
+    expect(formatCell(46.34, col('u', 'x', { unit: 'percent' }), display)).toBe('46.34');
+    expect(formatCell(1000, col('v', 'x', { unit: 'count' }), display)).toBe('1,000');
+    expect(formatCell('SECC', col('s', 'x', { unit: 'text' }), display)).toBe('SECC');
+    expect(formatCell(1.175, col('p', 'x', { unit: 'usd_per_kg' }), display)).toBe(
+      '$1.175',
+    );
+  });
+
+  it('never shows a zero for a number that is not one', () => {
+    expect(formatCell('abc', col('m'), display)).toBe('—');
+  });
+});
+
+describe('setting a cell', () => {
+  const volume: CellEdit = { kind: 'scenario', field: 'annualVolume' };
+  const fill: CellEdit = {
+    kind: 'calculator',
+    calculator: 'Injection Molding - Cycle Time',
+    field: 'Fill Time',
+    secondsPerUnit: 1,
+  };
+  const cooling: CellEdit = {
+    kind: 'calculator',
+    calculator: 'Injection Molding - Cycle Time',
+    field: 'Cooling Time',
+    secondsPerUnit: 60,
+  };
+
+  it('reads a number above zero, with thousands separators; a volume or a batch must be whole', () => {
+    expect(readCellInput('12,000', volume)).toEqual({ ok: true, value: 12000 });
+    expect(readCellInput('2.5', fill)).toEqual({ ok: true, value: 2.5 });
+    expect(readCellInput('2.5', volume)).toEqual({
+      ok: false,
+      error: 'Enter a whole number.',
+    });
+    expect(readCellInput('0', fill)).toEqual({
+      ok: false,
+      error: 'Enter a number above zero.',
+    });
+    expect(readCellInput('abc', fill)).toEqual({ ok: false, error: 'Enter a number.' });
+    expect(readCellInput(' ', fill)).toEqual({ ok: false, error: 'Enter a number.' });
   });
 
   it("a scenario cell sets the part's input; a calculator cell sets its field in the field's own unit", () => {
     expect(cellChange(volume, 12000)).toEqual({ scenario: { annualVolume: 12000 } });
-    expect(cellChange({ kind: "scenario", field: "batchSize" }, 500)).toEqual({ scenario: { batchSize: 500 } });
-    expect(cellChange(fill, 1.5)).toEqual({ calculatorInputs: [{ calculator: "Injection Molding - Cycle Time", field: "Fill Time", value: 1.5 }] });
-    expect(cellChange(cooling, 90)).toEqual({ calculatorInputs: [{ calculator: "Injection Molding - Cycle Time", field: "Cooling Time", value: 1.5 }] });
+    expect(cellChange({ kind: 'scenario', field: 'batchSize' }, 500)).toEqual({
+      scenario: { batchSize: 500 },
+    });
+    expect(cellChange(fill, 1.5)).toEqual({
+      calculatorInputs: [
+        { calculator: 'Injection Molding - Cycle Time', field: 'Fill Time', value: 1.5 },
+      ],
+    });
+    expect(cellChange(cooling, 90)).toEqual({
+      calculatorInputs: [
+        {
+          calculator: 'Injection Molding - Cycle Time',
+          field: 'Cooling Time',
+          value: 1.5,
+        },
+      ],
+    });
   });
 
-  it("says why, with the row, the column and the value", () => {
-    expect(cellChangeReason({ name: "Fill Time" }, { label: "Labor Time (s)" }, " 1.5 ")).toBe("Set Labor Time (s) of Fill Time to 1.5 in the Excel view");
+  it('says why, with the row, the column and the value', () => {
+    expect(
+      cellChangeReason({ name: 'Fill Time' }, { label: 'Labor Time (s)' }, ' 1.5 '),
+    ).toBe('Set Labor Time (s) of Fill Time to 1.5 in the Excel view');
   });
 });

@@ -9,15 +9,17 @@ const Progress = React.forwardRef<
   React.ComponentRef<typeof ProgressPrimitive.Root>,
   React.ComponentPropsWithoutRef<typeof ProgressPrimitive.Root>
 >(({ className, value, ...props }, ref) => {
-  const shown = Math.min(100, Math.max(0, typeof value === 'number' && Number.isFinite(value) ? value : 0));
+  const shown = Math.min(
+    100,
+    Math.max(0, typeof value === 'number' && Number.isFinite(value) ? value : 0),
+  );
   return (
     <ProgressPrimitive.Root
       ref={ref}
-      // The value goes to the root as well, so a screen reader is told it (aria-valuenow), not only shown the bar.
       value={shown}
       className={cn(
         'relative h-2 w-full overflow-hidden rounded-full bg-primary/20',
-        className
+        className,
       )}
       {...props}
     >

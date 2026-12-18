@@ -1,15 +1,3 @@
-"""
-The mold-opening (pull) direction, found from every surface of the part, or supplied by the engineer.
-
-A pull direction is an axis (it has no sign: the mold opens both ways). For a candidate axis d, a surface facing +d must be reachable from the +d half of
-the mold, so nothing may lie above it along d; a surface facing -d must be reachable from the -d half. A surface that is covered is an undercut: it
-needs a side core, a lifter or a slide. The direction chosen is the candidate with the least undercut area (the most releasable part); of equal
-candidates, the one with the larger projected area (the large open face is the parting side). The old analysis snapped the axis to X, Y or Z from the
-planar-face area; this one considers axes and the part's own dominant face directions, and counts free-form surfaces too.
-
-Visibility is a depth buffer over the plane perpendicular to d, filled from points sampled on every triangle (so a large flat lid, which is two
-triangles, still covers what lies under it).
-"""
 from __future__ import annotations
 
 import math
@@ -30,7 +18,6 @@ _dot, _cross = dot, cross
 
 
 def candidate_directions(meshes: Sequence[FaceMesh], max_clusters: int = 6, dedupe_deg: float = 2.0) -> List[Vec]:
-    """The three axes plus the directions most of the surface area faces (normals bucketed by direction, heaviest first)."""
     buckets: Dict[Tuple[int, int, int], List[float]] = {}
     for f in meshes:
         for t in f.triangles:
@@ -62,10 +49,6 @@ def _basis(d: Vec) -> Tuple[Vec, Vec]:
 def _depth_buffer(
     triangles: Sequence[Triangle], d: Vec, e1: Vec, e2: Vec, u_min: float, v_min: float, cell: float,
 ) -> Tuple[Dict[Tuple[int, int], float], Dict[Tuple[int, int], float]]:
-    """
-    The highest and the lowest point along d over every cell of the plane (e1, e2): from points spread over every triangle about one cell apart
-    (triangle_samples.py) and from every triangle's centroid, the point it is judged at.
-    """
     top: Dict[Tuple[int, int], float] = {}
     bottom: Dict[Tuple[int, int], float] = {}
 
@@ -76,7 +59,6 @@ def _depth_buffer(
         h = (x * d[0] + y * d[1] + z * d[2]).ravel()
         ku = np.floor((u - u_min) / cell).astype(np.int64).ravel()
         kv = np.floor((v - v_min) / cell).astype(np.int64).ravel()
-        # the cells these points fall in, as one small table: its highest and lowest point per cell, then into the buffer
         ku0, kv0 = int(ku.min()), int(kv.min())
         width = int(kv.max()) - kv0 + 1
         at = (ku - ku0) * width + (kv - kv0)
@@ -101,10 +83,6 @@ def _depth_buffer(
 
 
 def undercut_flags(meshes: Sequence[FaceMesh], d: Vec, undrafted_deg: float, grid: int = GRID) -> Dict[int, List[bool]]:
-    """
-    For each face index, one flag per triangle: True when that triangle is an undercut along axis d (covered from the side it faces).
-    A triangle whose normal is within `undrafted_deg` of perpendicular to d is a side wall, never an undercut.
-    """
     d = unit(d)
     e1, e2 = _basis(d)
     tris: List[Tuple[int, Triangle]] = [(f.index, t) for f in meshes for t in f.triangles]
@@ -127,7 +105,6 @@ def undercut_flags(meshes: Sequence[FaceMesh], d: Vec, undrafted_deg: float, gri
         if abs(dot) > eps:
             h = _dot(t.centroid, d)
             k = key(u, v)
-            # A sloped surface changes height across its own cell: only cover beyond that (plus two cells of slack) is an undercut.
             slope = cell * math.sqrt(max(0.0, 1.0 - dot * dot)) / abs(dot)
             tol = 2.0 * cell + 1.5 * slope
             covered = (h < top[k] - tol) if dot > 0 else (h > bottom[k] + tol)
@@ -158,7 +135,7 @@ def score_direction(meshes: Sequence[FaceMesh], d: Vec, undrafted_deg: float) ->
 @dataclass(frozen=True)
 class PullDirection:
     vector: Vec
-    source: str  # 'auto' | 'override'
+    source: str
     undercut_area_mm2: float
     projected_area_mm2: float
     alternatives: List[DirectionScore]
@@ -174,13 +151,11 @@ class PullDirection:
 def choose_pull_direction(
     meshes: Sequence[FaceMesh], undrafted_deg: float, override: Optional[Vec] = None, tie_area_mm2: float = 1.0,
 ) -> PullDirection:
-    """The override when the engineer gave one (it is still measured, so the cost view can show what it implies); else the best candidate."""
     scores = [score_direction(meshes, d, undrafted_deg) for d in candidate_directions(meshes)]
     if override is not None:
         chosen = score_direction(meshes, override, undrafted_deg)
         return PullDirection(chosen.direction, "override", chosen.undercut_area_mm2, chosen.projected_area_mm2, scores)
     best = min(scores, key=lambda s: s.undercut_area_mm2)
-    # Of the candidates within a square millimetre of the least undercut, the one with the larger projected area.
     near = [s for s in scores if s.undercut_area_mm2 <= best.undercut_area_mm2 + tie_area_mm2]
     chosen = max(near, key=lambda s: s.projected_area_mm2)
     others = [s for s in scores if s is not chosen]

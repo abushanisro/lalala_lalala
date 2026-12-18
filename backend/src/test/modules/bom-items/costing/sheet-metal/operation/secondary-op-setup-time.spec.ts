@@ -7,14 +7,6 @@ import { computeReamingCost } from '../../../../../../modules/bom-items/costing/
 import { computeDeburringCost } from '../../../../../../modules/bom-items/costing/sheet-metal/operation/deburring-engine';
 import type { MHRRateInput } from '../../../../../../modules/bom-items/costing/shared/core/cost-engine';
 
-// Every secondary-op engine used to take ONE pre-collapsed `fallbackSetupMin`
-// (`opSetupMinByOp?.x ??` a per-class constant) and never report the setup it charged.
-// Two consequences, both fixed 2026-09-05 and pinned here:
-//   - the selected machine's own real mhr_records.setup_time_hr was never
-//     consulted, so two machines of a class always cost identical setup;
-//   - the line carried no setupTimeMin, so apply-route persisted a literal
-//     15 min for every one of these operations regardless of what was charged.
-
 function rate(overrides: Partial<MHRRateInput> = {}): MHRRateInput {
   return {
     rate: 40,
@@ -27,38 +19,72 @@ function rate(overrides: Partial<MHRRateInput> = {}): MHRRateInput {
   };
 }
 
-// One entry per registered secondary-op engine, each invoked with the real
-// feature count that gates it on. `setupTimeHr` 0.5 => 30 real minutes.
 const ENGINES = [
   {
     name: 'Tapping',
     run: (r: MHRRateInput, extra: Record<string, unknown>) =>
-      computeTappingCost({ tapCount: 4, batchSize: 10, rate: r, cycleTimeSecFromCalculator: 12, ...extra } as never),
+      computeTappingCost({
+        tapCount: 4,
+        batchSize: 10,
+        rate: r,
+        cycleTimeSecFromCalculator: 12,
+        ...extra,
+      } as never),
   },
   {
     name: 'PEM Insertion',
     run: (r: MHRRateInput, extra: Record<string, unknown>) =>
-      computePemInsertionCost({ pemCount: 3, batchSize: 10, rate: r, cycleTimeSecFromCalculator: 12, ...extra } as never),
+      computePemInsertionCost({
+        pemCount: 3,
+        batchSize: 10,
+        rate: r,
+        cycleTimeSecFromCalculator: 12,
+        ...extra,
+      } as never),
   },
   {
     name: 'Hole Extrusion (Burring)',
     run: (r: MHRRateInput, extra: Record<string, unknown>) =>
-      computeHoleExtrusionCost({ extrudedFlangeCount: 2, batchSize: 10, rate: r, cycleTimeSecFromCalculator: 12, ...extra } as never),
+      computeHoleExtrusionCost({
+        extrudedFlangeCount: 2,
+        batchSize: 10,
+        rate: r,
+        cycleTimeSecFromCalculator: 12,
+        ...extra,
+      } as never),
   },
   {
     name: 'Counterboring',
     run: (r: MHRRateInput, extra: Record<string, unknown>) =>
-      computeCounterboringCost({ counterboreCount: 2, batchSize: 10, rate: r, cycleTimeSecFromCalculator: 12, ...extra } as never),
+      computeCounterboringCost({
+        counterboreCount: 2,
+        batchSize: 10,
+        rate: r,
+        cycleTimeSecFromCalculator: 12,
+        ...extra,
+      } as never),
   },
   {
     name: 'Countersinking',
     run: (r: MHRRateInput, extra: Record<string, unknown>) =>
-      computeCountersinkingCost({ countersinkCount: 2, batchSize: 10, rate: r, cycleTimeSecFromCalculator: 12, ...extra } as never),
+      computeCountersinkingCost({
+        countersinkCount: 2,
+        batchSize: 10,
+        rate: r,
+        cycleTimeSecFromCalculator: 12,
+        ...extra,
+      } as never),
   },
   {
     name: 'Reaming',
     run: (r: MHRRateInput, extra: Record<string, unknown>) =>
-      computeReamingCost({ reamCount: 2, batchSize: 10, rate: r, cycleTimeSecFromCalculator: 12, ...extra } as never),
+      computeReamingCost({
+        reamCount: 2,
+        batchSize: 10,
+        rate: r,
+        cycleTimeSecFromCalculator: 12,
+        ...extra,
+      } as never),
   },
 ] as const;
 
@@ -66,13 +92,15 @@ describe.each(ENGINES.map((e) => [e.name, e] as const))(
   'secondary-op setup time — %s',
   (_name, engine) => {
     it('uses the selected machine own real setup_time_hr, and says so', () => {
-      const line = engine.run(rate({ setupTimeHr: 0.5 }), { operationSetupMin: 12 }).processLines[0]!;
+      const line = engine.run(rate({ setupTimeHr: 0.5 }), { operationSetupMin: 12 })
+        .processLines[0]!;
       expect(line.setupTimeMin).toBeCloseTo(30, 5);
       expect(line.setupTimeSource).toBe('machine');
     });
 
     it('falls to the real per-operation lookup when the machine has none', () => {
-      const line = engine.run(rate({ setupTimeHr: null }), { operationSetupMin: 12 }).processLines[0]!;
+      const line = engine.run(rate({ setupTimeHr: null }), { operationSetupMin: 12 })
+        .processLines[0]!;
       expect(line.setupTimeMin).toBeCloseTo(12, 5);
       expect(line.setupTimeSource).toBe('operation_lookup');
     });
@@ -86,13 +114,11 @@ describe.each(ENGINES.map((e) => [e.name, e] as const))(
     });
 
     it('reports the UN-amortised batch setup while charging the amortised cost', () => {
-      // The line's setupTimeMin is what apply-route persists, so it has to be
-      // the real batch setup — not the per-part slice used to price it.
       const batchSize = 10;
       const r = rate({ setupTimeHr: 0.5, labourRate: 20 });
       const line = engine.run(r, { operationSetupMin: null, batchSize }).processLines[0]!;
       expect(line.setupTimeMin).toBeCloseTo(30, 5);
-      const expectedCost = (40 / 60 + 20 / 60 * 1) * (30 / batchSize);
+      const expectedCost = (40 / 60 + (20 / 60) * 1) * (30 / batchSize);
       expect(line.setupCost).toBeCloseTo(Math.round(expectedCost * 100) / 100, 5);
     });
 
@@ -105,7 +131,8 @@ describe.each(ENGINES.map((e) => [e.name, e] as const))(
     });
 
     it('ignores a zero machine setup time, which means "never populated"', () => {
-      const line = engine.run(rate({ setupTimeHr: 0 }), { operationSetupMin: 12 }).processLines[0]!;
+      const line = engine.run(rate({ setupTimeHr: 0 }), { operationSetupMin: 12 })
+        .processLines[0]!;
       expect(line.setupTimeMin).toBeCloseTo(12, 5);
       expect(line.setupTimeSource).toBe('operation_lookup');
     });
@@ -114,13 +141,13 @@ describe.each(ENGINES.map((e) => [e.name, e] as const))(
 
 describe('secondary-op setup time — Deburring', () => {
   it('reports the zero setup it genuinely charges, instead of leaving the field absent', () => {
-    // Deburring has no batchSize input and no per-class setup constant: it
-    // passes setupTimeMin 0 into eMithranTerms and emits setupCost 0. Before
-    // this reported 0, apply-route persisted a literal 15 min for the line —
-    // a saved record claiming a setup the engine never charged.
     const line = computeDeburringCost({
       cutLengthMm: 500,
-      rate: rate({ machineClass: 'deburring', machineName: 'Default Deslag', setupTimeHr: 0 }),
+      rate: rate({
+        machineClass: 'deburring',
+        machineName: 'Default Deslag',
+        setupTimeHr: 0,
+      }),
       cycleTimeSecFromCalculator: 20,
     }).processLines[0]!;
     expect(line.setupTimeMin).toBe(0);

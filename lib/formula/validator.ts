@@ -1,8 +1,3 @@
-/**
- * Formula Validator
- * Validates formula syntax and provides real-time feedback
- */
-
 import { getFunction, getFunctionNames } from './functions';
 
 export type ValidationResult = {
@@ -24,9 +19,6 @@ export type ValidationWarning = {
   message: string;
 };
 
-/**
- * Extract field references from formula
- */
 export function extractFields(formula: string): string[] {
   const fieldPattern = /\{([^}]+)\}/g;
   const matches = formula.matchAll(fieldPattern);
@@ -41,9 +33,6 @@ export function extractFields(formula: string): string[] {
   return Array.from(fields);
 }
 
-/**
- * Extract function calls from formula
- */
 export function extractFunctions(formula: string): string[] {
   const functionPattern = /([A-Z_]+)\s*\(/g;
   const matches = formula.matchAll(functionPattern);
@@ -58,13 +47,7 @@ export function extractFunctions(formula: string): string[] {
   return Array.from(functions);
 }
 
-/**
- * Validate field references
- */
-function validateFields(
-  formula: string,
-  availableFields: string[]
-): ValidationError[] {
+function validateFields(formula: string, availableFields: string[]): ValidationError[] {
   const errors: ValidationError[] = [];
   const usedFields = extractFields(formula);
 
@@ -80,9 +63,6 @@ function validateFields(
   return errors;
 }
 
-/**
- * Validate function calls
- */
 function validateFunctions(formula: string): ValidationError[] {
   const errors: ValidationError[] = [];
   const usedFunctions = extractFunctions(formula);
@@ -102,9 +82,6 @@ function validateFunctions(formula: string): ValidationError[] {
   return errors;
 }
 
-/**
- * Validate parentheses matching
- */
 function validateParentheses(formula: string): ValidationError[] {
   const errors: ValidationError[] = [];
   let openCount = 0;
@@ -133,16 +110,15 @@ function validateParentheses(formula: string): ValidationError[] {
     errors.push({
       type: 'syntax',
       message: `${openCount} unclosed parenthesis${openCount > 1 ? 'es' : ''}`,
-      ...(openPositions[openPositions.length - 1] !== undefined ? { position: openPositions[openPositions.length - 1] } : {}),
+      ...(openPositions[openPositions.length - 1] !== undefined
+        ? { position: openPositions[openPositions.length - 1] }
+        : {}),
     });
   }
 
   return errors;
 }
 
-/**
- * Validate braces (field references) matching
- */
 function validateBraces(formula: string): ValidationError[] {
   const errors: ValidationError[] = [];
   let openCount = 0;
@@ -171,20 +147,18 @@ function validateBraces(formula: string): ValidationError[] {
     errors.push({
       type: 'syntax',
       message: `${openCount} unclosed brace${openCount > 1 ? 's' : ''}`,
-      ...(openPositions[openPositions.length - 1] !== undefined ? { position: openPositions[openPositions.length - 1] } : {}),
+      ...(openPositions[openPositions.length - 1] !== undefined
+        ? { position: openPositions[openPositions.length - 1] }
+        : {}),
     });
   }
 
   return errors;
 }
 
-/**
- * Check for common syntax errors
- */
 function validateSyntax(formula: string): ValidationError[] {
   const errors: ValidationError[] = [];
 
-  // Check for consecutive operators
   const consecutiveOps = /[+\-*/]{2,}/g;
   const matches = formula.matchAll(consecutiveOps);
   for (const match of matches) {
@@ -197,7 +171,6 @@ function validateSyntax(formula: string): ValidationError[] {
     }
   }
 
-  // Check for empty parentheses
   if (formula.includes('()')) {
     errors.push({
       type: 'syntax',
@@ -205,7 +178,6 @@ function validateSyntax(formula: string): ValidationError[] {
     });
   }
 
-  // Check for empty braces
   if (formula.includes('{}')) {
     errors.push({
       type: 'syntax',
@@ -216,21 +188,17 @@ function validateSyntax(formula: string): ValidationError[] {
   return errors;
 }
 
-/**
- * Generate warnings for best practices
- */
 function generateWarnings(formula: string): ValidationWarning[] {
   const warnings: ValidationWarning[] = [];
 
-  // Warn about very long formulas
   if (formula.length > 500) {
     warnings.push({
       type: 'performance',
-      message: 'Formula is very long. Consider breaking it into multiple fields for better readability.',
+      message:
+        'Formula is very long. Consider breaking it into multiple fields for better readability.',
     });
   }
 
-  // Warn about deeply nested functions
   const maxNesting = getMaxNestingLevel(formula);
   if (maxNesting > 5) {
     warnings.push({
@@ -242,9 +210,6 @@ function generateWarnings(formula: string): ValidationWarning[] {
   return warnings;
 }
 
-/**
- * Get maximum nesting level of parentheses
- */
 function getMaxNestingLevel(formula: string): number {
   let maxLevel = 0;
   let currentLevel = 0;
@@ -261,12 +226,9 @@ function getMaxNestingLevel(formula: string): number {
   return maxLevel;
 }
 
-/**
- * Main validation function
- */
 export function validateFormula(
   formula: string,
-  availableFields: string[] = []
+  availableFields: string[] = [],
 ): ValidationResult {
   if (!formula || formula.trim() === '') {
     return {
@@ -299,26 +261,23 @@ export function validateFormula(
   };
 }
 
-
-/**
- * Get autocomplete suggestions at cursor position
- */
 export function getAutocompleteSuggestions(
   formula: string,
   cursorPosition: number,
-  availableFields: string[]
+  availableFields: string[],
 ): Array<{ type: 'field' | 'function'; value: string; description?: string }> {
-  const suggestions: Array<{ type: 'field' | 'function'; value: string; description?: string }> = [];
+  const suggestions: Array<{
+    type: 'field' | 'function';
+    value: string;
+    description?: string;
+  }> = [];
 
-  // Get text before cursor
   const beforeCursor = formula.substring(0, cursorPosition);
 
-  // Check if we're inside a field reference
   const lastOpenBrace = beforeCursor.lastIndexOf('{');
   const lastCloseBrace = beforeCursor.lastIndexOf('}');
 
   if (lastOpenBrace > lastCloseBrace) {
-    // We're inside a field reference, suggest fields
     const partial = beforeCursor.substring(lastOpenBrace + 1).toLowerCase();
 
     for (const field of availableFields) {
@@ -330,7 +289,6 @@ export function getAutocompleteSuggestions(
       }
     }
   } else {
-    // Check if we're typing a function name
     const wordMatch = beforeCursor.match(/([A-Z_]+)$/);
 
     if (wordMatch) {
@@ -342,25 +300,26 @@ export function getAutocompleteSuggestions(
           suggestions.push({
             type: 'function',
             value: func,
-            ...(funcDef?.description !== undefined ? { description: funcDef.description } : {}),
+            ...(funcDef?.description !== undefined
+              ? { description: funcDef.description }
+              : {}),
           });
         }
       }
     }
 
-    // If no partial match, suggest all functions and fields
     if (suggestions.length === 0) {
-      // Suggest functions
       for (const func of getFunctionNames()) {
         const funcDef = getFunction(func);
         suggestions.push({
           type: 'function',
           value: func,
-          ...(funcDef?.description !== undefined ? { description: funcDef.description } : {}),
+          ...(funcDef?.description !== undefined
+            ? { description: funcDef.description }
+            : {}),
         });
       }
 
-      // Suggest fields
       for (const field of availableFields) {
         suggestions.push({
           type: 'field',
@@ -370,5 +329,5 @@ export function getAutocompleteSuggestions(
     }
   }
 
-  return suggestions.slice(0, 10); // Limit to 10 suggestions
+  return suggestions.slice(0, 10);
 }

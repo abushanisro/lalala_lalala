@@ -1,11 +1,3 @@
-/**
- * Writes migration 1129 (the PCB fabrication machines at India rates, and the machine classes of the PCB catalog rows) from memory:
- *   node scripts/generate-pcb-machines-migration.js
- * Each India row is its USA twin (migration 797, same machine class and exact name) with the India direct and indirect overhead rates of the
- * export (memory/Countries data/India_XML_Data_.csv, commodity PCB) and the India rate of its process's wage grade
- * (memory/PCBA/wage_grade_associations (4).csv). The catalog rows of process_taxonomy and process_calculator_mappings (migration 790) get the
- * machine class migration 797 gave each process, so the PCB calculators can activate them.
- */
 const { writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
@@ -13,7 +5,6 @@ const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
 const MEMORY = join(__dirname, '../../memory');
 const OUT = join(__dirname, '../migrations/1129_pcb_machines_india_and_classes.sql');
 
-// The machine class migration 797 gave each PCB process (memory/PCBA/processes.csv). No Cost Feature and User-Defined Process have no machine.
 const CLASS = {
   'Apply Photo Resist': 'apply_photo_resist',
   'Automated Optical Inspection': 'automated_optical_inspection',
@@ -48,44 +39,67 @@ const CLASS = {
   'Tack Dry Solder Mask': 'tack_dry_solder_mask',
   'Wet Film Solder Mask': 'wet_film_solder_mask',
 };
-// Machine types the India export still carries from an older split of the plating lines. memory/PCBA/processes.csv has no such process and the
-// USA seed has no such class: their lines are the same machines as Copper Plate and Tin Coat / Desmear and Plate Through Holes, which are copied.
-const LEGACY_TYPES = new Set(['Copper Plate', 'Tin Coat', 'Desmear', 'Plate Through Holes']);
-// The India export spells one machine differently from the USA seed (memory/PCBA/Machine): the India row is the USA machine of this name.
+const LEGACY_TYPES = new Set([
+  'Copper Plate',
+  'Tin Coat',
+  'Desmear',
+  'Plate Through Holes',
+]);
 const USA_NAME = { 'Tamprinter PCB Drying Oven': 'Tampprinter PCB Drying Oven' };
-// India labour by wage grade (USD/hr): the rates the India rows of each grade carry in HR Rates
-// (SELECT DISTINCT wage_grade, usd_labor_rate_per_hr FROM mhr_records WHERE location = 'India' AND wage_grade LIKE '% - Metal'):
-// 3 - Metal 1.73, 4 - Metal 2.30 (also memory/database/Combined_All_Countries_Database.json, India). Material Stock (0 - Metal) carries none.
 const INDIA_LABOUR = { '0 - Metal': 0, '3 - Metal': 1.73, '4 - Metal': 2.3 };
 
-const grades = Object.fromEntries(readCsv(join(MEMORY, 'PCBA/wage_grade_associations (4).csv')).rows
-  .filter((g) => CLASS[g['Process Name']]).map((g) => [g['Process Name'], g['Wage Grade Name']]));
+const grades = Object.fromEntries(
+  readCsv(join(MEMORY, 'PCBA/wage_grade_associations (4).csv'))
+    .rows.filter((g) => CLASS[g['Process Name']])
+    .map((g) => [g['Process Name'], g['Wage Grade Name']]),
+);
 for (const process of Object.keys(CLASS)) {
-  if (!grades[process]) throw new Error(`${process}: no wage grade in memory/PCBA/wage_grade_associations (4).csv`);
-  if (INDIA_LABOUR[grades[process]] == null) throw new Error(`${process}: no India rate for ${grades[process]}`);
+  if (!grades[process])
+    throw new Error(
+      `${process}: no wage grade in memory/PCBA/wage_grade_associations (4).csv`,
+    );
+  if (INDIA_LABOUR[grades[process]] == null)
+    throw new Error(`${process}: no India rate for ${grades[process]}`);
 }
 
-const num = (v) => { const n = Number(String(v).replace(/[$,\s]/g, '')); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0; };
+const num = (v) => {
+  const n = Number(String(v).replace(/[$,\s]/g, ''));
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+};
 const q = (s) => `$str$${s}$str$`;
 const seen = new Set();
 const skipped = {};
 const india = [];
-for (const r of readCsv(join(MEMORY, 'Countries data/India_XML_Data_.csv')).rows.filter((x) => x['Commodity'] === 'PCB')) {
+for (const r of readCsv(join(MEMORY, 'Countries data/India_XML_Data_.csv')).rows.filter(
+  (x) => x['Commodity'] === 'PCB',
+)) {
   const process = r['Machine Type'];
-  if (LEGACY_TYPES.has(process)) { skipped[process] = (skipped[process] ?? 0) + 1; continue; }
+  if (LEGACY_TYPES.has(process)) {
+    skipped[process] = (skipped[process] ?? 0) + 1;
+    continue;
+  }
   const cls = CLASS[process];
   if (!cls) throw new Error(`no machine class for the India PCB machine type ${process}`);
   const name = USA_NAME[r['name']] ?? r['name'];
   const key = `${cls}|${name}`;
   if (seen.has(key)) continue;
   seen.add(key);
-  india.push({ cls, name, process, grade: grades[process], labour: INDIA_LABOUR[grades[process]], direct: num(r['customWorkCenterDirectOverheadRate']), indirect: num(r['customWorkCenterIndirectOverheadRate']) });
+  india.push({
+    cls,
+    name,
+    process,
+    grade: grades[process],
+    labour: INDIA_LABOUR[grades[process]],
+    direct: num(r['customWorkCenterDirectOverheadRate']),
+    indirect: num(r['customWorkCenterIndirectOverheadRate']),
+  });
 }
 india.sort((a, b) => (a.cls + a.name).localeCompare(b.cls + b.name));
 const byProcess = {};
 for (const r of india) byProcess[r.process] = (byProcess[r.process] ?? 0) + 1;
 const missingIndia = Object.keys(CLASS).filter((p) => !byProcess[p]);
-if (missingIndia.length) throw new Error(`no India machine for: ${missingIndia.join(', ')}`);
+if (missingIndia.length)
+  throw new Error(`no India machine for: ${missingIndia.join(', ')}`);
 
 const sql = `-- ============================================================================
 -- Migration 1129: PCB fabrication machines at India rates; the PCB catalog rows get their machine classes
@@ -101,8 +115,14 @@ const sql = `-- ================================================================
 --      3 - Metal  1.73 USD/hr  and  4 - Metal  2.30 USD/hr: the rates the India rows of those grades carry in HR Rates
 --      0 - Metal  0 (Material Stock, a virtual machine with no labour, as in the USA)
 --    ${india.length} machines, each matched by machine class and exact name to its USA row:
-${Object.entries(byProcess).sort().map(([p, n]) => `--      ${p.padEnd(36)}${n} machine(s)`).join('\n')}
---    Not copied: ${Object.entries(skipped).sort().map(([p, n]) => `${p} (${n})`).join(', ')}. The export still carries these types from an older
+${Object.entries(byProcess)
+  .sort()
+  .map(([p, n]) => `--      ${p.padEnd(36)}${n} machine(s)`)
+  .join('\n')}
+--    Not copied: ${Object.entries(skipped)
+  .sort()
+  .map(([p, n]) => `${p} (${n})`)
+  .join(', ')}. The export still carries these types from an older
 --    split of the plating lines; memory/PCBA/processes.csv has no such process and the USA seed no such class.
 --    The export's "Tamprinter PCB Drying Oven" is the USA seed's "Tampprinter PCB Drying Oven" (same dryer, spelled differently).
 -- 2. Machine classes: each PCB process's rows in process_taxonomy and process_calculator_mappings get the class migration 797 gave it.
@@ -173,7 +193,9 @@ END $pcb_machines$;
 
 -- (process, machine class)
 WITH v(process, machine_class) AS (VALUES
-${Object.entries(CLASS).map(([p, c]) => `  (${q(p)}, ${q(c)})`).join(',\n')}
+${Object.entries(CLASS)
+  .map(([p, c]) => `  (${q(p)}, ${q(c)})`)
+  .join(',\n')}
 )
 UPDATE public.process_taxonomy t
 SET machine_class = v.machine_class
@@ -181,7 +203,9 @@ FROM v
 WHERE t.process_group = 'PCB' AND t.process_name = v.process AND t.machine_class IS NULL;
 
 WITH v(process, machine_class) AS (VALUES
-${Object.entries(CLASS).map(([p, c]) => `  (${q(p)}, ${q(c)})`).join(',\n')}
+${Object.entries(CLASS)
+  .map(([p, c]) => `  (${q(p)}, ${q(c)})`)
+  .join(',\n')}
 )
 UPDATE public.process_calculator_mappings m
 SET machine_class = v.machine_class, updated_at = now()
@@ -191,4 +215,6 @@ WHERE m.process_group = 'PCB' AND m.process_route = v.process AND m.operation = 
 NOTIFY pgrst, 'reload schema';
 `;
 writeFileSync(OUT, sql);
-console.log(`wrote ${OUT} (${india.length} India twins, ${Object.keys(CLASS).length} classes)`);
+console.log(
+  `wrote ${OUT} (${india.length} India twins, ${Object.keys(CLASS).length} classes)`,
+);

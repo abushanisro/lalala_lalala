@@ -1,24 +1,18 @@
-/**
- * Procured Parts Cost DTOs
- *
- * Production-grade Data Transfer Objects
- * - Input validation with class-validator
- * - API documentation with Swagger decorators
- * - Type safety with TypeScript
- *
- * @module ProcuredPartsCostDTO
- * @version 1.0.0
- */
-
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsNumber, IsOptional, IsBoolean, IsUUID, Min, Max, IsObject, IsInt } from 'class-validator';
+import {
+  IsString,
+  IsNumber,
+  IsOptional,
+  IsBoolean,
+  IsUUID,
+  Min,
+  Max,
+  IsObject,
+  IsInt,
+} from 'class-validator';
 import { PAGE_LIMIT_PICKER_MAX } from '../../../common/dto/page-query';
 import { Type } from 'class-transformer';
 import { IsOptionalBoolean } from '../../../common/decorators/validation.decorators';
-
-// ============================================================================
-// CREATE DTO
-// ============================================================================
 
 export class CreateProcuredPartsCostDto {
   @ApiProperty({ description: 'BOM item ID (UUID)' })
@@ -54,21 +48,36 @@ export class CreateProcuredPartsCostDto {
   @Min(0.0001)
   quantity: number;
 
-  @ApiPropertyOptional({ description: 'Scrap percentage (0-100)', minimum: 0, maximum: 100, default: 0 })
+  @ApiPropertyOptional({
+    description: 'Scrap percentage (0-100)',
+    minimum: 0,
+    maximum: 100,
+    default: 0,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(100)
   scrapPercentage?: number;
 
-  @ApiPropertyOptional({ description: 'Defect rate percentage (0-100)', minimum: 0, maximum: 100, default: 0 })
+  @ApiPropertyOptional({
+    description: 'Defect rate percentage (0-100)',
+    minimum: 0,
+    maximum: 100,
+    default: 0,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(100)
   defectRatePercentage?: number;
 
-  @ApiPropertyOptional({ description: 'Overhead percentage (0-1000)', minimum: 0, maximum: 1000, default: 0 })
+  @ApiPropertyOptional({
+    description: 'Overhead percentage (0-1000)',
+    minimum: 0,
+    maximum: 1000,
+    default: 0,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
@@ -104,7 +113,11 @@ export class CreateProcuredPartsCostDto {
   @IsString()
   currency?: string;
 
-  @ApiPropertyOptional({ description: 'Cost breakdown details', type: 'object', additionalProperties: true })
+  @ApiPropertyOptional({
+    description: 'Cost breakdown details',
+    type: 'object',
+    additionalProperties: true,
+  })
   @IsOptional()
   @IsObject()
   costBreakdown?: Record<string, any>;
@@ -119,10 +132,6 @@ export class CreateProcuredPartsCostDto {
   @IsBoolean()
   isActive?: boolean;
 }
-
-// ============================================================================
-// UPDATE DTO
-// ============================================================================
 
 export class UpdateProcuredPartsCostDto {
   @ApiPropertyOptional({ description: 'Part name' })
@@ -164,7 +173,11 @@ export class UpdateProcuredPartsCostDto {
   @Max(100)
   scrapPercentage?: number;
 
-  @ApiPropertyOptional({ description: 'Defect rate percentage', minimum: 0, maximum: 100 })
+  @ApiPropertyOptional({
+    description: 'Defect rate percentage',
+    minimum: 0,
+    maximum: 100,
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
@@ -207,7 +220,11 @@ export class UpdateProcuredPartsCostDto {
   @IsString()
   currency?: string;
 
-  @ApiPropertyOptional({ description: 'Cost breakdown', type: 'object', additionalProperties: true })
+  @ApiPropertyOptional({
+    description: 'Cost breakdown',
+    type: 'object',
+    additionalProperties: true,
+  })
   @IsOptional()
   @IsObject()
   costBreakdown?: Record<string, any>;
@@ -222,10 +239,6 @@ export class UpdateProcuredPartsCostDto {
   @IsBoolean()
   isActive?: boolean;
 }
-
-// ============================================================================
-// QUERY DTO
-// ============================================================================
 
 export class QueryProcuredPartsCostsDto {
   @ApiPropertyOptional({ description: 'Filter by BOM item ID' })
@@ -254,7 +267,12 @@ export class QueryProcuredPartsCostsDto {
   @Min(1)
   page?: number;
 
-  @ApiPropertyOptional({ description: 'Items per page', minimum: 1, maximum: 100, default: 10 })
+  @ApiPropertyOptional({
+    description: 'Items per page',
+    minimum: 1,
+    maximum: 100,
+    default: 10,
+  })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
@@ -262,10 +280,6 @@ export class QueryProcuredPartsCostsDto {
   @Max(PAGE_LIMIT_PICKER_MAX)
   limit?: number;
 }
-
-// ============================================================================
-// RESPONSE DTOs
-// ============================================================================
 
 export class ProcuredPartsCostResponseDto {
   @ApiProperty() id: string;

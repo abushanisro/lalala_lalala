@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import InspectionReportTable from '@/components/features/project-reports/InspectionReportTable';
 import type { InspectionReport } from '@/lib/api/project-reports';
 
-// A report as the API now sends it for a project with no completed inspection: nothing recorded is filled in.
 const emptyReport = {
   company_name: '',
   part_name: 'Pump housing',
@@ -22,7 +21,8 @@ const emptyReport = {
   approved_by: '',
 } as unknown as InspectionReport;
 
-const render = (report: InspectionReport) => renderToStaticMarkup(createElement(InspectionReportTable, { report }));
+const render = (report: InspectionReport) =>
+  renderToStaticMarkup(createElement(InspectionReportTable, { report }));
 
 describe('InspectionReportTable', () => {
   it('says there are no measurements instead of drawing an empty table', () => {
@@ -46,7 +46,16 @@ describe('InspectionReportTable', () => {
       ...emptyReport,
       approved_by: 'S. Rao',
       inspection_details: [
-        { s_no: 1, description: 'Bore', specification: '10 ±0.1', gt: 0.1, lt: -0.1, uom: 'mm', measurements: [10.02], remarks: 'OK' },
+        {
+          s_no: 1,
+          description: 'Bore',
+          specification: '10 ±0.1',
+          gt: 0.1,
+          lt: -0.1,
+          uom: 'mm',
+          measurements: [10.02],
+          remarks: 'OK',
+        },
       ],
     });
     expect(html).toContain('<table');

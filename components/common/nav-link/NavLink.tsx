@@ -1,9 +1,9 @@
-'use client'
+'use client';
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { forwardRef } from "react";
-import { cn } from "@/lib/utils";
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { forwardRef } from 'react';
+import { cn } from '@/lib/utils';
 
 interface NavLinkProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {
   href?: string;
@@ -15,7 +15,20 @@ interface NavLinkProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {
 }
 
 const NavLink = forwardRef<HTMLAnchorElement, NavLinkProps>(
-  ({ className, activeClassName, to, href, end = false, onClick, onMouseEnter, onTouchStart, ...props }, ref) => {
+  (
+    {
+      className,
+      activeClassName,
+      to,
+      href,
+      end = false,
+      onClick,
+      onMouseEnter,
+      onTouchStart,
+      ...props
+    },
+    ref,
+  ) => {
     const pathname = usePathname();
     const linkHref = (to || href) as string;
 
@@ -39,6 +52,6 @@ const NavLink = forwardRef<HTMLAnchorElement, NavLinkProps>(
   },
 );
 
-NavLink.displayName = "NavLink";
+NavLink.displayName = 'NavLink';
 
 export { NavLink };

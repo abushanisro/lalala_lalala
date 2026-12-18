@@ -1,7 +1,3 @@
-/**
- * API functions for remarks and issues system
- */
-
 import { apiClient } from './client';
 
 export interface Remark {
@@ -9,7 +5,8 @@ export interface Remark {
   lotId: string;
   title: string;
   description?: string;
-  remarkType: 'DELAY' | 'QUALITY' | 'SUGGESTION' | 'SAFETY' | 'PROCESS' | 'MATERIAL' | 'OTHER';
+  remarkType:
+    'DELAY' | 'QUALITY' | 'SUGGESTION' | 'SAFETY' | 'PROCESS' | 'MATERIAL' | 'OTHER';
   priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
   status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED';
   appliesTo: 'LOT' | 'PROCESS' | 'SUBTASK' | 'BOM_PART';
@@ -62,31 +59,19 @@ export interface RemarkResponseDto {
 }
 
 export const RemarksApi = {
-  /**
-   * Get remarks for a production lot
-   */
   getRemarksByLot: async (lotId: string): Promise<Remark[]> => {
     return apiClient.get(`/remarks/lot/${lotId}`);
   },
 
-  /**
-   * Create a new remark
-   */
   createRemark: async (data: CreateRemarkRequest): Promise<Remark> => {
     return apiClient.post('/remarks', data);
   },
 
-  /**
-   * Update a remark
-   */
   updateRemark: async (remarkId: string, data: UpdateRemarkRequest): Promise<Remark> => {
     return apiClient.put(`/remarks/${remarkId}`, data);
   },
 
-  /**
-   * Delete a remark
-   */
   deleteRemark: async (remarkId: string): Promise<void> => {
     return apiClient.delete(`/remarks/${remarkId}`);
-  }
+  },
 };

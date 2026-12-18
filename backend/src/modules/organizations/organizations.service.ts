@@ -1,16 +1,39 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import type { PostgrestError } from '@supabase/postgrest-js';
 
 import { DatabaseService } from '../../common/database/database.service';
 import { UserDirectory } from '../../common/database/user-directory';
 
-import type { CreateOrganizationDto, InviteMemberDto, UpdateOrganizationDto, WorkspaceDto } from './dto/organization.dto';
+import type {
+  CreateOrganizationDto,
+  InviteMemberDto,
+  UpdateOrganizationDto,
+  WorkspaceDto,
+} from './dto/organization.dto';
 
-/** Rows go back as stored; the global TransformInterceptor turns snake_case columns into the camelCase the client reads. */
-export type OrganizationRow = { id: string; name: string; owner_id: string } & Record<string, unknown>;
-export type WorkspaceRow = { id: string; organization_id: string } & Record<string, unknown>;
-type MemberRow = { id: string; user_id: string | null; invited_email: string | null } & Record<string, unknown>;
-export type MemberView = MemberRow & { email: string | null; display_name: string | null };
+export type OrganizationRow = { id: string; name: string; owner_id: string } & Record<
+  string,
+  unknown
+>;
+export type WorkspaceRow = { id: string; organization_id: string } & Record<
+  string,
+  unknown
+>;
+type MemberRow = {
+  id: string;
+  user_id: string | null;
+  invited_email: string | null;
+} & Record<string, unknown>;
+export type MemberView = MemberRow & {
+  email: string | null;
+  display_name: string | null;
+};
 
 const ORGANIZATION_COLUMNS = {
   name: 'name',
@@ -39,9 +62,9 @@ function columnsOf(dto: UpdateOrganizationDto): Record<string, unknown> {
   return row;
 }
 
-/** Postgres refusals keep their meaning at the edge: an RLS denial is 403, a duplicate is 409, anything else is a server error. */
 function fail(error: PostgrestError): never {
-  if (error.code === '42501') throw new ForbiddenException('Not allowed for this organization');
+  if (error.code === '42501')
+    throw new ForbiddenException('Not allowed for this organization');
   if (error.code === '23505') throw new ConflictException(error.message);
   if (error.code === 'P0002') throw new NotFoundException(error.message);
   if (error.code === '22023') throw new BadRequestException(error.message);
@@ -54,13 +77,8 @@ function exactlyOne<T>(rows: T[] | null, what: string): T {
   return row;
 }
 
-/**
- * Organizations, members and workspaces for the signed-in user. Every query runs with the caller's own token, so the RLS policies of
- * migration 125 decide what each person may read or change; this service adds no privileged access.
- */
 @Injectable()
 export class OrganizationsService {
-  /** Set on an installation for one customer: there the organization is given, so none can be created and it cannot be deleted. */
   constructor(
     private readonly database: DatabaseService,
     private readonly directory: UserDirectory,
@@ -77,11 +95,11 @@ export class OrganizationsService {
     return data;
   }
 
-  /**
-   * Organization, owner membership, then default workspace. PostgREST cannot wrap the three in one transaction, so each step stops on
-   * error and the owner can still reach (and delete) an organization whose later steps failed; the Kysely port makes it atomic.
-   */
-  async create(userId: string, dto: CreateOrganizationDto, token: string): Promise<OrganizationRow> {
+  async create(
+    userId: string,
+    dto: CreateOrganizationDto,
+    token: string,
+  ): Promise<OrganizationRow> {
     const client = this.database.getClient(token);
     const { data, error } = await client
       .from('organizations')
@@ -91,8 +109,9 @@ export class OrganizationsService {
     if (error) fail(error);
     const organization = exactlyOne(data, 'Organization');
 
-    // Membership writes go through functions that check the caller (migration 942); 921 closed the table to signed-in users.
-    const member = await client.rpc('add_organization_owner_membership', { p_organization_id: organization.id });
+    const member = await client.rpc('add_organization_owner_membership', {
+      p_organization_id: organization.id,
+    });
     if (member.error) fail(member.error);
 
     const workspace = await client.from('workspaces').insert({
@@ -107,7 +126,11 @@ export class OrganizationsService {
     return organization;
   }
 
-  async update(id: string, dto: UpdateOrganizationDto, token: string): Promise<OrganizationRow> {
+  async update(
+    id: string,
+    dto: UpdateOrganizationDto,
+    token: string,
+  ): Promise<OrganizationRow> {
     const { data, error } = await this.database
       .getClient(token)
       .from('organizations')
@@ -120,7 +143,12 @@ export class OrganizationsService {
   }
 
   async remove(id: string, token: string): Promise<void> {
-    const { data, error } = await this.database.getClient(token).from('organizations').delete().eq('id', id).select('id');
+    const { data, error } = await this.database
+      .getClient(token)
+      .from('organizations')
+      .delete()
+      .eq('id', id)
+      .select('id');
     if (error) fail(error);
     exactlyOne(data, 'Organization');
   }
@@ -137,7 +165,10 @@ export class OrganizationsService {
     const rows = data;
 
     const userIds = rows.flatMap((row) => (row.user_id ? [row.user_id] : []));
-    const [people, profiles] = await Promise.all([this.directory.findByIds(userIds), this.displayNames(client, userIds)]);
+    const [people, profiles] = await Promise.all([
+      this.directory.findByIds(userIds),
+      this.displayNames(client, userIds),
+    ]);
 
     return rows.map((row) => ({
       ...row,
@@ -146,22 +177,32 @@ export class OrganizationsService {
     }));
   }
 
-  async invite(organizationId: string, dto: InviteMemberDto, token: string): Promise<void> {
-    // invite_organization_member (migration 942) refuses a caller who is not an owner or admin of the organization and records
-    // the caller as invited_by.
-    const { error } = await this.database.getClient(token).rpc('invite_organization_member', {
-      p_organization_id: organizationId,
-      p_email: dto.email.trim().toLowerCase(),
-      p_role: dto.role,
-    });
+  async invite(
+    organizationId: string,
+    dto: InviteMemberDto,
+    token: string,
+  ): Promise<void> {
+    const { error } = await this.database
+      .getClient(token)
+      .rpc('invite_organization_member', {
+        p_organization_id: organizationId,
+        p_email: dto.email.trim().toLowerCase(),
+        p_role: dto.role,
+      });
     if (error) fail(error);
   }
 
-  async removeMember(organizationId: string, memberId: string, token: string): Promise<void> {
-    // remove_organization_member (migration 942): owner/admin only, never the owner row, 404 for a row of another organization.
+  async removeMember(
+    organizationId: string,
+    memberId: string,
+    token: string,
+  ): Promise<void> {
     const { error } = await this.database
       .getClient(token)
-      .rpc('remove_organization_member', { p_organization_id: organizationId, p_member_id: memberId });
+      .rpc('remove_organization_member', {
+        p_organization_id: organizationId,
+        p_member_id: memberId,
+      });
     if (error) fail(error);
   }
 
@@ -178,18 +219,34 @@ export class OrganizationsService {
     return data;
   }
 
-  async createWorkspace(organizationId: string, createdBy: string, dto: WorkspaceDto, token: string): Promise<WorkspaceRow> {
+  async createWorkspace(
+    organizationId: string,
+    createdBy: string,
+    dto: WorkspaceDto,
+    token: string,
+  ): Promise<WorkspaceRow> {
     const { data, error } = await this.database
       .getClient(token)
       .from('workspaces')
-      .insert({ organization_id: organizationId, name: dto.name, description: dto.description ?? null, is_default: false, created_by: createdBy })
+      .insert({
+        organization_id: organizationId,
+        name: dto.name,
+        description: dto.description ?? null,
+        is_default: false,
+        created_by: createdBy,
+      })
       .select('*')
       .overrideTypes<WorkspaceRow[], { merge: false }>();
     if (error) fail(error);
     return exactlyOne(data, 'Workspace');
   }
 
-  async updateWorkspace(organizationId: string, workspaceId: string, dto: WorkspaceDto, token: string): Promise<WorkspaceRow> {
+  async updateWorkspace(
+    organizationId: string,
+    workspaceId: string,
+    dto: WorkspaceDto,
+    token: string,
+  ): Promise<WorkspaceRow> {
     const { data, error } = await this.database
       .getClient(token)
       .from('workspaces')
@@ -202,7 +259,11 @@ export class OrganizationsService {
     return exactlyOne(data, 'Workspace');
   }
 
-  async removeWorkspace(organizationId: string, workspaceId: string, token: string): Promise<void> {
+  async removeWorkspace(
+    organizationId: string,
+    workspaceId: string,
+    token: string,
+  ): Promise<void> {
     const { data, error } = await this.database
       .getClient(token)
       .from('workspaces')
@@ -214,14 +275,22 @@ export class OrganizationsService {
     exactlyOne(data, 'Workspace');
   }
 
-  private async displayNames(client: ReturnType<DatabaseService['getClient']>, userIds: string[]): Promise<Map<string, string>> {
+  private async displayNames(
+    client: ReturnType<DatabaseService['getClient']>,
+    userIds: string[],
+  ): Promise<Map<string, string>> {
     if (userIds.length === 0) return new Map();
     const { data, error } = await client
       .from('user_profiles')
       .select('user_id, display_name')
       .in('user_id', userIds)
-      .overrideTypes<{ user_id: string; display_name: string | null }[], { merge: false }>();
+      .overrideTypes<
+        { user_id: string; display_name: string | null }[],
+        { merge: false }
+      >();
     if (error) fail(error);
-    return new Map(data.flatMap((p) => (p.display_name ? [[p.user_id, p.display_name] as const] : [])));
+    return new Map(
+      data.flatMap((p) => (p.display_name ? [[p.user_id, p.display_name] as const] : [])),
+    );
   }
 }

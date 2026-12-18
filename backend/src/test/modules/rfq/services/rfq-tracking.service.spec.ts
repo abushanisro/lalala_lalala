@@ -1,7 +1,3 @@
-// Org-scoped tenancy Phase 3 (the internal plan):
-// proves createTracking() writes organization_id on all 3 inserted rows
-// (rfq_tracking + its vendor/part junction rows) instead of leaving it
-// unset, mirroring the pattern already proven for boms/mhr_records.
 import { RfqTrackingService } from '../../../../modules/rfq/services/rfq-tracking.service';
 import { type DatabaseService } from '../../../../common/database/database.service';
 
@@ -21,7 +17,12 @@ describe('RfqTrackingService.createTracking', () => {
     const vendorsInsert = makeChain({ data: null, error: null });
     const partsInsert = makeChain({ data: null, error: null });
     const summarySelect = makeChain({
-      data: { id: 'tracking-1', rfq_id: 'rfq-1', user_id: 'user-456', sent_at: new Date().toISOString() },
+      data: {
+        id: 'tracking-1',
+        rfq_id: 'rfq-1',
+        user_id: 'user-456',
+        sent_at: new Date().toISOString(),
+      },
       error: null,
     });
 
@@ -45,7 +46,9 @@ describe('RfqTrackingService.createTracking', () => {
       rfqName: 'Test RFQ',
       rfqNumber: 'RFQ-202608-001',
       vendors: [{ id: 'vendor-1', name: 'Vendor A' }],
-      parts: [{ id: 'item-1', partNumber: 'P-1', description: 'desc', process: 'Machining' }],
+      parts: [
+        { id: 'item-1', partNumber: 'P-1', description: 'desc', process: 'Machining' },
+      ],
     });
 
     expect(trackingInsert.insert).toHaveBeenCalledWith(

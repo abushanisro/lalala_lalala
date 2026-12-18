@@ -1,4 +1,3 @@
-"""Engine telemetry: continues the caller's trace, records bounded stages, leaks nothing, never hurts a request."""
 import io
 import json
 import logging
@@ -22,7 +21,7 @@ MODULE, CWD = "shared.telemetry", Path(telemetry.__file__).resolve().parent.pare
 UPSTREAM_TRACE = "0af7651916cd43dd8448eb211c80319c"
 UPSTREAM_SPAN = "b7ad6b7169203331"
 TRACEPARENT = f"00-{UPSTREAM_TRACE}-{UPSTREAM_SPAN}-01"
-ON = {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:9", "OTEL_TRACES_SAMPLER_ARG": "1"}  # endpoint only switches telemetry on; in-memory exporters replace it
+ON = {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:9", "OTEL_TRACES_SAMPLER_ARG": "1"}
 
 
 def make_app() -> FastAPI:
@@ -54,7 +53,6 @@ def make_app() -> FastAPI:
 
 @pytest.fixture
 def started():
-    """(app, spans, metrics): telemetry on with in-memory exporters. Torn down after the test."""
     app, spans, metrics = make_app(), InMemorySpanExporter(), InMemoryMetricReader()
     assert telemetry.setup(app, service_name="engine-under-test", environment="test", env=ON, span_exporter=spans, metric_reader=metrics)
     yield app, spans, metrics
@@ -84,8 +82,6 @@ def test_off_by_default_and_imports_nothing_from_opentelemetry():
         "app = FastAPI()\n"
         "on = t.setup(app, service_name='x', environment='test', env={})\n"
         "with t.stage('extract_board'):\n    pass\n"
-        # FastAPI itself imports the OpenTelemetry *API* (an inert, no-op interface) when it is installed. What "off" must
-        # guarantee is that nothing that does work is loaded: no SDK, no exporter, no instrumentation.
         "print(json.dumps({'on': on, 'active': t.is_active(), 'otel': [m for m in sys.modules if m.startswith(('opentelemetry.sdk', 'opentelemetry.exporter', 'opentelemetry.instrumentation'))], "
         "'stage_is_null': type(t.stage('extract_board')) is contextlib.nullcontext}))\n"
     ).replace("print(json", "import json; print(json")
@@ -140,9 +136,9 @@ def test_continues_the_callers_trace_and_nests_the_stage_in_it(started):
     assert format(server.parent.span_id, "016x") == UPSTREAM_SPAN
     assert stage.context.trace_id == server.context.trace_id
     assert stage.parent.span_id == server.context.span_id
-    assert server.name == "GET /work/{item}"  # the route pattern, never the URL
+    assert server.name == "GET /work/{item}"
     assert dict(stage.attributes) == {"emithran.stage": "extract_board", "emithran.outcome": "ok"}
-    assert len([s for s in done if s.kind.name == "SERVER"]) == 1  # no receive/send child spans, no duplicates
+    assert len([s for s in done if s.kind.name == "SERVER"]) == 1
 
 
 def test_a_request_without_traceparent_starts_its_own_trace(started):
@@ -222,7 +218,7 @@ def test_logs_gain_the_trace_id_inside_a_trace_and_are_untouched_outside():
     stream = io.StringIO()
     handler = logging.StreamHandler(stream)
     handler.setFormatter(logging.Formatter("%(message)s"))
-    logging.getLogger().addHandler(handler)  # present before setup, as basicConfig's handler is in the engines
+    logging.getLogger().addHandler(handler)
     app, spans = make_app(), InMemorySpanExporter()
     try:
         assert telemetry.setup(app, service_name="x", environment="test", env=ON, span_exporter=spans, metric_reader=InMemoryMetricReader())
@@ -236,7 +232,6 @@ def test_logs_gain_the_trace_id_inside_a_trace_and_are_untouched_outside():
     inside = next(line for line in lines if line.startswith("working"))
     assert f"trace_id={UPSTREAM_TRACE}" in inside and "span_id=" in inside
     assert next(line for line in lines if "outside any trace" in line) == "outside any trace"
-    # and after shutdown the filter is gone
     assert not [f for f in handler.filters if isinstance(f, telemetry._TraceCorrelationFilter)]
 
 
@@ -277,10 +272,9 @@ def test_exporter_diagnostics_are_one_short_line_per_interval():
     again, kept = record()
     assert kept and "+20 similar" in again.getMessage()
     info = logging.LogRecord("opentelemetry.sdk", logging.INFO, __file__, 1, "fine", None, None)
-    assert flt.filter(info)  # below WARNING is never held back
+    assert flt.filter(info)
 
 
-# --- fail open: the collector is dead or hanging ---------------------------------------------------------------------
 def _hanging_collector():
     server = socket.socket()
     server.bind(("127.0.0.1", 0))
@@ -292,7 +286,7 @@ def _hanging_collector():
         server.settimeout(0.2)
         while not stop.is_set():
             try:
-                held.append(server.accept()[0])  # accept, never answer
+                held.append(server.accept()[0])
             except OSError:
                 pass
 
@@ -303,7 +297,7 @@ def _hanging_collector():
 @pytest.mark.parametrize("mode", ["dead", "hanging"])
 def test_a_dead_or_hanging_collector_costs_requests_nothing_and_shutdown_is_bounded(mode):
     close = lambda: None  # noqa: E731
-    port = 1  # reserved: connection refused
+    port = 1
     if mode == "hanging":
         port, close = _hanging_collector()
     app = make_app()
@@ -321,10 +315,10 @@ def test_a_dead_or_hanging_collector_costs_requests_nothing_and_shutdown_is_boun
         tracer = telemetry._state.tracer
         heap_before = _rss_mb()
         start = time.perf_counter()
-        for _ in range(50_000):  # far past the 2048-span queue
+        for _ in range(50_000):
             tracer.start_span("flood").end()
         flood_s = time.perf_counter() - start
-        time.sleep(0.5)  # let exports reach the collector (and hang there)
+        time.sleep(0.5)
         stuck = []
         for _ in range(60):
             t = time.perf_counter()
@@ -341,18 +335,17 @@ def test_a_dead_or_hanging_collector_costs_requests_nothing_and_shutdown_is_boun
 
     assert max(stuck) < 0.5, f"requests were delayed while exports were failing: {max(stuck):.3f}s"
     assert flood_s < 30
-    if heap_before is not None:  # no `resource` module on Windows; this part runs on Linux (CI, Docker)
-        assert _rss_mb() - heap_before < 200  # the flood did not pile up in memory
+    if heap_before is not None:
+        assert _rss_mb() - heap_before < 200
     assert shutdown_s < 3.7, f"shutdown was not bounded: {shutdown_s:.2f}s"
     assert unraisable == [], unraisable
 
 
 def _rss_mb():
     try:
-        import resource  # POSIX only
+        import resource
     except ImportError:
         return None
-    # ru_maxrss is bytes on macOS, kilobytes on Linux
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024 if sys.platform == "darwin" else 1024)
 
 
@@ -367,7 +360,6 @@ def test_a_failure_to_start_is_reported_and_the_engine_runs_without_telemetry(mo
 
 
 def test_the_real_app_starts_with_telemetry_on_a_dead_collector_and_still_answers():
-    """main.py's own wiring (setup call, lifespan shutdown, stage calls), not a stand-in app."""
     import os
     import tempfile
 
@@ -384,7 +376,7 @@ def test_the_real_app_starts_with_telemetry_on_a_dead_collector_and_still_answer
     )
     env = {
         **os.environ,
-        "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:1",  # connection refused
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:1",
         "OTEL_TRACES_SAMPLER_ARG": "1",
         "CAD_ENGINE_API_KEY": "test-key",
         "NODE_ENV": "development",
@@ -396,7 +388,7 @@ def test_the_real_app_starts_with_telemetry_on_a_dead_collector_and_still_answer
     assert out.returncode == 0, out.stderr[-2000:]
     result = json.loads(out.stdout.strip().splitlines()[-1])
     assert result == {"health": 200, "ready": 200, "active": True, "after_shutdown": False}
-    assert time.perf_counter() - began < 100  # the lifespan shutdown did not wait on the dead collector
+    assert time.perf_counter() - began < 100
 
 
 def test_the_dockerfile_ships_the_telemetry_module():

@@ -1,6 +1,3 @@
-// Logging policy (2026-10-27): only error messages are persisted, to a daily
-// file kept 15 days -- never to the database. Both loggers (the winston Logger
-// service and Nest's ConsoleLogger behind `new Logger(Name)`) feed that file.
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -30,7 +27,6 @@ describe('error log file', () => {
   afterEach(() => {
     resetErrorLogFileForTests();
     process.env = { ...env };
-    // winston may still hold the file for a moment (Windows refuses to delete it then): retry instead of failing the test
     try {
       fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     } catch {
@@ -38,11 +34,18 @@ describe('error log file', () => {
     }
   });
 
-  /** Entries written so far, once winston has flushed the file. */
   async function entries(): Promise<Array<Record<string, string>>> {
     await new Promise((r) => setTimeout(r, 200));
-    const files = fs.readdirSync(dir).filter((f) => /^error-\d{4}-\d{2}-\d{2}\.log$/.test(f));
-    return files.flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)));
+    const files = fs
+      .readdirSync(dir)
+      .filter((f) => /^error-\d{4}-\d{2}-\d{2}\.log$/.test(f));
+    return files.flatMap((f) =>
+      fs
+        .readFileSync(path.join(dir, f), 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l)),
+    );
   }
 
   it('keeps 15 days', () => {
@@ -52,7 +55,12 @@ describe('error log file', () => {
   it('writes an error with its context and stack', async () => {
     writeErrorToFile('Apply failed', 'BOMItemsController', 'Error: boom\n    at x');
     const [e] = await entries();
-    expect(e).toMatchObject({ level: 'error', message: 'Apply failed', context: 'BOMItemsController', stack: 'Error: boom\n    at x' });
+    expect(e).toMatchObject({
+      level: 'error',
+      message: 'Apply failed',
+      context: 'BOMItemsController',
+      stack: 'Error: boom\n    at x',
+    });
     expect(e.timestamp).toBeDefined();
   });
 
@@ -63,13 +71,19 @@ describe('error log file', () => {
     logger.error('lookup failed', 'trace-line', 'SheetMetalLookupService');
     const all = await entries();
     expect(all).toHaveLength(1);
-    expect(all[0]).toMatchObject({ message: 'lookup failed', context: 'SheetMetalLookupService', stack: 'trace-line' });
+    expect(all[0]).toMatchObject({
+      message: 'lookup failed',
+      context: 'SheetMetalLookupService',
+      stack: 'trace-line',
+    });
   });
 
   it('the winston Logger service writes only its errors to the file', async () => {
     const logger = new Logger();
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
-    (logger as any).logger.transports.forEach((t: any) => { t.silent = true; });
+    (logger as any).logger.transports.forEach((t: any) => {
+      t.silent = true;
+    });
     logger.log('info line', 'X');
     logger.warn('warn line', 'X');
     logger.error('error line', undefined, 'X');
@@ -96,8 +110,14 @@ describe('error log file', () => {
     touch('error-2026-10-11.log', 16);
     touch('error-2026-10-20.log', 7);
     touch('.error-log-audit.json', 30);
-    expect(pruneOldLogFiles(dir, 15, now).sort()).toEqual(['application-2026-10-01.log', 'error-2026-10-11.log']);
-    expect(fs.readdirSync(dir).sort()).toEqual(['.error-log-audit.json', 'error-2026-10-20.log']);
+    expect(pruneOldLogFiles(dir, 15, now).sort()).toEqual([
+      'application-2026-10-01.log',
+      'error-2026-10-11.log',
+    ]);
+    expect(fs.readdirSync(dir).sort()).toEqual([
+      '.error-log-audit.json',
+      'error-2026-10-20.log',
+    ]);
   });
 
   it('cleanup runs at start-up without any error being written, then daily', () => {

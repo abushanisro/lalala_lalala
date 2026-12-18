@@ -19,7 +19,13 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -59,10 +65,14 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
-import { useBOMs, useCreateBOM, useUpdateBOM, useDeleteBOM } from '@/lib/api/hooks/useBOM';
+import {
+  useBOMs,
+  useCreateBOM,
+  useUpdateBOM,
+  useDeleteBOM,
+} from '@/lib/api/hooks/useBOM';
 import { useProjects } from '@/lib/api/hooks/useProjects';
 import { bomsTotalLabel, bomTotalCurrency, moneyOf } from '@/lib/bom/item-cost';
-
 
 function BOMManagementContent() {
   const router = useRouter();
@@ -85,9 +95,8 @@ function BOMManagementContent() {
   });
   const { data: projectsData } = useProjects();
 
-  // Fix: Use explicit find with null guard instead of short-circuit assignment
   const currentProject = projectId
-    ? projectsData?.projects?.find((p) => p.id === projectId) ?? null
+    ? (projectsData?.projects?.find((p) => p.id === projectId) ?? null)
     : null;
 
   const createBOMMutation = useCreateBOM();
@@ -184,15 +193,13 @@ function BOMManagementContent() {
   const boms = data?.boms || [];
 
   const filteredBoms = searchQuery
-    ? boms.filter(
-        (bom) =>
-          bom.name.toLowerCase().includes(searchQuery.toLowerCase())
-      )
+    ? boms.filter((bom) => bom.name.toLowerCase().includes(searchQuery.toLowerCase()))
     : boms;
 
   const stats = {
     totalBoms: boms.length,
-    activeBoms: boms.filter((b) => b.status === 'approved' || b.status === 'released').length,
+    activeBoms: boms.filter((b) => b.status === 'approved' || b.status === 'released')
+      .length,
     draftBoms: boms.filter((b) => b.status === 'draft').length,
     totalValue: bomsTotalLabel(boms),
   };
@@ -229,7 +236,6 @@ function BOMManagementContent() {
         </PageHeader>
       </div>
 
-      {/* Stats Cards */}
       <div className="grid gap-4 md:grid-cols-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -278,7 +284,6 @@ function BOMManagementContent() {
         </Card>
       </div>
 
-      {/* Create BOM Action */}
       <div className="flex justify-center">
         <Button onClick={() => setIsCreateDialogOpen(true)} className="gap-2" size="lg">
           <Plus className="h-4 w-4" />
@@ -286,7 +291,6 @@ function BOMManagementContent() {
         </Button>
       </div>
 
-      {/* BOM List */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
@@ -342,7 +346,9 @@ function BOMManagementContent() {
                     <TableRow
                       key={bom.id}
                       className="cursor-pointer hover:bg-muted/50"
-                      onClick={() => router.push(`/projects/${bom.projectId}/bom/${bom.id}`)}
+                      onClick={() =>
+                        router.push(`/projects/${bom.projectId}/bom/${bom.id}`)
+                      }
                     >
                       <TableCell>
                         <p className="font-medium">{bom.name}</p>
@@ -366,7 +372,9 @@ function BOMManagementContent() {
                       </TableCell>
                       <TableCell className="text-right">{bom.totalItems}</TableCell>
                       <TableCell className="text-right">
-                        {bom.totalCost == null ? '—' : moneyOf(bom.totalCost, bomTotalCurrency(bom))}
+                        {bom.totalCost == null
+                          ? '—'
+                          : moneyOf(bom.totalCost, bomTotalCurrency(bom))}
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -417,7 +425,6 @@ function BOMManagementContent() {
         </CardContent>
       </Card>
 
-      {/* Create BOM Dialog */}
       <Dialog
         open={isCreateDialogOpen}
         onOpenChange={(open) => {
@@ -439,7 +446,9 @@ function BOMManagementContent() {
                 <Input
                   id="name"
                   value={bomFormData.name}
-                  onChange={(e) => setBomFormData((prev) => ({ ...prev, name: e.target.value }))}
+                  onChange={(e) =>
+                    setBomFormData((prev) => ({ ...prev, name: e.target.value }))
+                  }
                   placeholder="Enter BOM name"
                   required
                 />
@@ -448,9 +457,9 @@ function BOMManagementContent() {
                 <Label htmlFor="status">Status</Label>
                 <Select
                   value={bomFormData.status}
-                  onValueChange={(value: 'draft' | 'approved' | 'released' | 'obsolete') =>
-                    setBomFormData((prev) => ({ ...prev, status: value }))
-                  }
+                  onValueChange={(
+                    value: 'draft' | 'approved' | 'released' | 'obsolete',
+                  ) => setBomFormData((prev) => ({ ...prev, status: value }))}
                 >
                   <SelectTrigger>
                     <SelectValue placeholder="Select status" />
@@ -491,7 +500,6 @@ function BOMManagementContent() {
         </DialogContent>
       </Dialog>
 
-      {/* Edit BOM Dialog */}
       <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
         <DialogContent className="sm:max-w-[425px]">
           <form onSubmit={handleUpdateBOM}>
@@ -507,7 +515,9 @@ function BOMManagementContent() {
                 <Input
                   id="edit-name"
                   value={bomFormData.name}
-                  onChange={(e) => setBomFormData((prev) => ({ ...prev, name: e.target.value }))}
+                  onChange={(e) =>
+                    setBomFormData((prev) => ({ ...prev, name: e.target.value }))
+                  }
                   placeholder="Enter BOM name"
                   required
                 />
@@ -516,9 +526,9 @@ function BOMManagementContent() {
                 <Label htmlFor="edit-status">Status</Label>
                 <Select
                   value={bomFormData.status}
-                  onValueChange={(value: 'draft' | 'approved' | 'released' | 'obsolete') =>
-                    setBomFormData((prev) => ({ ...prev, status: value }))
-                  }
+                  onValueChange={(
+                    value: 'draft' | 'approved' | 'released' | 'obsolete',
+                  ) => setBomFormData((prev) => ({ ...prev, status: value }))}
                 >
                   <SelectTrigger>
                     <SelectValue placeholder="Select status" />
@@ -563,14 +573,13 @@ function BOMManagementContent() {
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirmation Dialog */}
       <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete BOM</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete &quot;{selectedBOM?.name}&quot;? This action cannot
-              be undone and will permanently remove the BOM and all its items.
+              Are you sure you want to delete &quot;{selectedBOM?.name}&quot;? This action
+              cannot be undone and will permanently remove the BOM and all its items.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -586,19 +595,14 @@ function BOMManagementContent() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Workflow Navigation - Bottom */}
-      {projectId && (
-        <WorkflowNavigation currentModuleId="bom" projectId={projectId} />
-      )}
+      {projectId && <WorkflowNavigation currentModuleId="bom" projectId={projectId} />}
     </div>
   );
 }
 
 export default function BOMManagementPage() {
   return (
-    <Suspense fallback={
-      <PageSkeleton label="Loading BOM management…" />
-    }>
+    <Suspense fallback={<PageSkeleton label="Loading BOM management…" />}>
       <BOMManagementContent />
     </Suspense>
   );

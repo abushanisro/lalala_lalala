@@ -1,9 +1,3 @@
-/**
- * React hooks for Tooling Cost API
- *
- * Provides hooks for managing tooling cost records linked to BOM items
- */
-
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../client';
 import { toast } from 'sonner';
@@ -21,11 +15,8 @@ export interface ToolingCostInput {
   leadTime?: number;
   notes?: string;
   isActive?: boolean;
-  /** The tooling catalog domain (GET /tooling-catalogs) the item belongs to. */
   manufacturingProcess?: string | null;
-  /** A Machining operation, when the item is for one. */
   subProcess?: string | null;
-  /** The catalog item the price came from (dataset:table:row); null for a custom item. The backend checks it is an item of the process catalog. */
   catalogSource?: string | null;
 }
 
@@ -33,7 +24,7 @@ export interface CreateToolingCostDto extends ToolingCostInput {
   bomItemId: string;
 }
 
-export interface UpdateToolingCostDto extends Partial<ToolingCostInput> { }
+export interface UpdateToolingCostDto extends Partial<ToolingCostInput> {}
 
 export interface ToolingCostRecord {
   id: string;
@@ -53,11 +44,9 @@ export interface ToolingCostRecord {
   leadTime?: number;
   notes?: string;
   isActive: boolean;
-  /** Null for rows saved before migration 1015 (the process was not stored then). */
   manufacturingProcess: string | null;
   subProcess: string | null;
   catalogSource: string | null;
-  /** True for a tool an applied route's cost engine priced and wrote: its notes are the engine's own marker, never shown as a reason. */
   fromAppliedRoute?: boolean;
   createdAt: string;
   updatedAt: string;
@@ -79,9 +68,6 @@ export interface UseToolingCostsOptions {
   enabled?: boolean;
 }
 
-/**
- * Hook to fetch tooling costs
- */
 export function useToolingCosts(options: UseToolingCostsOptions = {}) {
   const { bomItemId, isActive = true, page = 1, limit = 100, enabled = true } = options;
 
@@ -95,7 +81,7 @@ export function useToolingCosts(options: UseToolingCostsOptions = {}) {
       params.append('limit', String(limit));
 
       const data = await apiClient.get<ToolingCostListResponse>(
-        `/tooling-costs?${params.toString()}`
+        `/tooling-costs?${params.toString()}`,
       );
       return data;
     },
@@ -103,9 +89,6 @@ export function useToolingCosts(options: UseToolingCostsOptions = {}) {
   });
 }
 
-/**
- * Hook to create tooling cost
- */
 export function useCreateToolingCost() {
   const queryClient = useQueryClient();
 
@@ -115,12 +98,10 @@ export function useCreateToolingCost() {
       return result;
     },
     onSuccess: () => {
-      // Invalidate all tooling-costs queries
       queryClient.invalidateQueries({
         queryKey: ['tooling-costs'],
         exact: false,
       });
-      // Invalidate BOM cost queries to trigger recalculation
       queryClient.invalidateQueries({ queryKey: ['bom-item-cost'] });
       queryClient.invalidateQueries({ queryKey: ['bom-cost-report'] });
       queryClient.invalidateQueries({ queryKey: ['bom-cost-summary'] });
@@ -145,9 +126,6 @@ export function useCreateToolingCost() {
   });
 }
 
-/**
- * Hook to update tooling cost
- */
 export function useUpdateToolingCost() {
   const queryClient = useQueryClient();
 
@@ -157,13 +135,11 @@ export function useUpdateToolingCost() {
       return result;
     },
     onSuccess: (data) => {
-      // Invalidate all tooling-costs queries
       queryClient.invalidateQueries({
         queryKey: ['tooling-costs'],
         exact: false,
       });
       queryClient.invalidateQueries({ queryKey: ['tooling-cost', data.id] });
-      // Invalidate BOM cost queries to trigger recalculation
       queryClient.invalidateQueries({ queryKey: ['bom-item-cost'] });
       queryClient.invalidateQueries({ queryKey: ['bom-cost-report'] });
       queryClient.invalidateQueries({ queryKey: ['bom-cost-summary'] });
@@ -174,23 +150,26 @@ export function useUpdateToolingCost() {
       if (status === 400) {
         toast.error('Please check that all tooling cost information is valid.');
       } else if (status === 404) {
-        toast.error('This tooling cost record no longer exists. It may have been deleted.');
+        toast.error(
+          'This tooling cost record no longer exists. It may have been deleted.',
+        );
       } else if (status === 409) {
-        toast.error('Another user is editing this tooling cost. Please refresh and try again.');
+        toast.error(
+          'Another user is editing this tooling cost. Please refresh and try again.',
+        );
       } else if (status === 403) {
         toast.error('You do not have permission to edit this tooling cost.');
       } else if (status === 422) {
         toast.error('Please ensure unit cost and quantities are valid numbers.');
       } else {
-        toast.error('Unable to update tooling cost. Please try again or contact support.');
+        toast.error(
+          'Unable to update tooling cost. Please try again or contact support.',
+        );
       }
     },
   });
 }
 
-/**
- * Hook to delete tooling cost
- */
 export function useDeleteToolingCost() {
   const queryClient = useQueryClient();
 
@@ -200,12 +179,10 @@ export function useDeleteToolingCost() {
       return { id, bomItemId };
     },
     onSuccess: () => {
-      // Invalidate all tooling-costs queries
       queryClient.invalidateQueries({
         queryKey: ['tooling-costs'],
         exact: false,
       });
-      // Invalidate BOM cost queries to trigger recalculation
       queryClient.invalidateQueries({ queryKey: ['bom-item-cost'] });
       queryClient.invalidateQueries({ queryKey: ['bom-cost-report'] });
       queryClient.invalidateQueries({ queryKey: ['bom-cost-summary'] });
@@ -216,11 +193,15 @@ export function useDeleteToolingCost() {
       if (status === 404) {
         toast.error('This tooling cost record has already been deleted.');
       } else if (status === 409) {
-        toast.error('Cannot delete tooling cost because it is being used in calculations.');
+        toast.error(
+          'Cannot delete tooling cost because it is being used in calculations.',
+        );
       } else if (status === 403) {
         toast.error('You do not have permission to delete this tooling cost.');
       } else {
-        toast.error('Unable to delete tooling cost. Please try again or contact support.');
+        toast.error(
+          'Unable to delete tooling cost. Please try again or contact support.',
+        );
       }
     },
   });

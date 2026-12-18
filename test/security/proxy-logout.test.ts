@@ -3,12 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { proxy } from '@/proxy';
 
-// Auth0's standard (OIDC) logout asks "Are you sure you want to log out?" (naming nobody) when the request carries no session.
-// With no session there is nothing to log out of here, so /auth/logout goes straight to the sign-in page; with one, Auth0's handler runs
-// (its logout carries the sign-in proof, so Auth0 never asks).
 let session: object | null = null;
-const middleware = vi.fn(() => Promise.resolve(NextResponse.redirect('https://auth.example.com/oidc/logout?id_token_hint=x')));
-vi.mock('@/lib/auth0', () => ({ getAuth0: () => ({ getSession: () => Promise.resolve(session), middleware }) }));
+const middleware = vi.fn(() =>
+  Promise.resolve(
+    NextResponse.redirect('https://auth.example.com/oidc/logout?id_token_hint=x'),
+  ),
+);
+vi.mock('@/lib/auth0', () => ({
+  getAuth0: () => ({ getSession: () => Promise.resolve(session), middleware }),
+}));
 
 beforeEach(() => {
   vi.stubEnv('APP_BASE_URL', 'https://app.example.com');

@@ -5,50 +5,79 @@ import dynamic from 'next/dynamic';
 import { useState } from 'react';
 
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { ExternalLink, FileText, Loader2, RefreshCw, Trash2 } from '@/components/ui/icons';
+import {
+  ExternalLink,
+  FileText,
+  Loader2,
+  RefreshCw,
+  Trash2,
+} from '@/components/ui/icons';
 import { deleteBOMItem, useBOMItems, type BOMItem } from '@/lib/api/hooks/useBOMItems';
 import { formatProjectMoney } from '@/lib/costing/project-costs';
 import { bomPath } from '@/lib/intake/run';
 
-const BOMItemThumbnail = dynamic(() => import('@/components/features/bom/BOMItemThumbnail').then(m => m.BOMItemThumbnail), { ssr: false });
+const BOMItemThumbnail = dynamic(
+  () =>
+    import('@/components/features/bom/BOMItemThumbnail').then((m) => m.BOMItemThumbnail),
+  { ssr: false },
+);
 
-/** The tiles shown at once; the others are behind "Show all" and in the list under them. */
 const TILES_AT_ONCE = 8;
 
-/** Whether a part has a cost of its own. */
-const isCosted = (item: Pick<BOMItem, 'computedCost'>): boolean => typeof item.computedCost === 'number' && item.computedCost > 0;
+const isCosted = (item: Pick<BOMItem, 'computedCost'>): boolean =>
+  typeof item.computedCost === 'number' && item.computedCost > 0;
 
-/** The files a part holds, as a few letters: "2D", "3D", "2D + 3D", or "No file". */
-export function filesOf(item: Pick<BOMItem, 'file2dPath' | 'file3dPath' | 'fileStepPath'>): string {
-  const held = [item.file2dPath ? '2D' : null, item.file3dPath ?? item.fileStepPath ? '3D' : null].filter(Boolean);
+export function filesOf(
+  item: Pick<BOMItem, 'file2dPath' | 'file3dPath' | 'fileStepPath'>,
+): string {
+  const held = [
+    item.file2dPath ? '2D' : null,
+    (item.file3dPath ?? item.fileStepPath) ? '3D' : null,
+  ].filter(Boolean);
   return held.length > 0 ? held.join(' + ') : 'No file';
 }
 
-/** Where a part stands, in a few words: its cost once it has one, else what is being done with it. */
-export function standing(item: Pick<BOMItem, 'computedCost' | 'computedCostCurrency' | 'file3dPath' | 'file2dPath'>, working: boolean): { text: string; busy: boolean } {
-  if (typeof item.computedCost === 'number' && item.computedCost > 0) return { text: formatProjectMoney(item.computedCost, item.computedCostCurrency ?? 'USD'), busy: false };
-  // A part with only its 2D drawing is costed from the drawing: it has something to be costed from.
-  if (!item.file3dPath && !item.file2dPath) return { text: working ? 'Importing' : 'No 3D model', busy: working };
+export function standing(
+  item: Pick<
+    BOMItem,
+    'computedCost' | 'computedCostCurrency' | 'file3dPath' | 'file2dPath'
+  >,
+  working: boolean,
+): { text: string; busy: boolean } {
+  if (typeof item.computedCost === 'number' && item.computedCost > 0)
+    return {
+      text: formatProjectMoney(item.computedCost, item.computedCostCurrency ?? 'USD'),
+      busy: false,
+    };
+  if (!item.file3dPath && !item.file2dPath)
+    return { text: working ? 'Importing' : 'No 3D model', busy: working };
   return { text: working ? 'Costing' : 'Not costed', busy: working };
 }
 
-/**
- * A build's parts in the chat, as they arrive (a CAD file's, or the parts costed from their 2D drawings): a small box per part with its 3D model's picture (the BOM page's own thumbnail),
- * a drawing badge when a 2D drawing is attached, its whole name, and its cost once the cost engines have one, then the list of every
- * part with its quantity and cost. Read from the BOM's rows, which the page reads again while the work goes on. A part opens beside the
- * chat (`onOpen`); its own page opens in a new tab. Every part that has no cost can be costed again (`onCostAgain`), one by one or all at
- * once, once the chat is not busy: one that failed, or one a reload or a stop left uncosted.
- *
- * The parts are the person's to choose among: each is ticked in the list, and the ticked ones are costed (those of them that have no
- * cost) or removed from the BOM (a bought part that came in with an assembly, a part that is not wanted). A removal is asked about
- * first: it deletes the part with its files and its cost. `onRemoved` tells the page which parts are gone.
- */
-export function ImportedPartsCard({ projectId, bomId, working, onOpen, onCostAgain, onRemoved }: {
-  projectId: string; bomId: string; working: boolean; onOpen: (itemId: string) => void; onCostAgain?: (parts: readonly { id: string; name: string }[]) => void;
+export function ImportedPartsCard({
+  projectId,
+  bomId,
+  working,
+  onOpen,
+  onCostAgain,
+  onRemoved,
+}: {
+  projectId: string;
+  bomId: string;
+  working: boolean;
+  onOpen: (itemId: string) => void;
+  onCostAgain?: (parts: readonly { id: string; name: string }[]) => void;
   onRemoved?: (itemIds: string[]) => void;
 }) {
   const { data, isLoading } = useBOMItems(bomId);
@@ -58,39 +87,74 @@ export function ImportedPartsCard({ projectId, bomId, working, onOpen, onCostAga
   const [asking, setAsking] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [notRemoved, setNotRemoved] = useState<string | null>(null);
-  const parts = (data?.items ?? []).filter(item => item.itemType === 'child_part').sort((a, b) => a.sortOrder - b.sortOrder);
+  const parts = (data?.items ?? [])
+    .filter((item) => item.itemType === 'child_part')
+    .sort((a, b) => a.sortOrder - b.sortOrder);
   if (parts.length === 0) {
-    return (isLoading || working) ? (
-      <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> The parts appear here as they are created.</p>
+    return isLoading || working ? (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin" /> The parts appear here as they are
+        created.
+      </p>
     ) : null;
   }
   const costed = parts.filter(isCosted).length;
-  const notCosted = parts.filter(item => !isCosted(item)).map(item => ({ id: item.id, name: item.name }));
+  const notCosted = parts
+    .filter((item) => !isCosted(item))
+    .map((item) => ({ id: item.id, name: item.name }));
   const again = !working && onCostAgain ? onCostAgain : null;
   const shown = all ? parts : parts.slice(0, TILES_AT_ONCE);
-  const page = (item: BOMItem) => `${bomPath({ projectId, bomId })}/items/${item.id}/manufacturing-intelligence`;
-  // What is ticked, of the parts that are in the BOM now (a part removed, or costed elsewhere, drops out by itself).
-  const chosen = parts.filter(item => ticked.has(item.id));
-  const chosenToCost = chosen.filter(item => !isCosted(item)).map(item => ({ id: item.id, name: item.name }));
+  const page = (item: BOMItem) =>
+    `${bomPath({ projectId, bomId })}/items/${item.id}/manufacturing-intelligence`;
+  const chosen = parts.filter((item) => ticked.has(item.id));
+  const chosenToCost = chosen
+    .filter((item) => !isCosted(item))
+    .map((item) => ({ id: item.id, name: item.name }));
   const tick = (ids: readonly string[], on: boolean) => {
-    setTicked(was => { const now = new Set(was); for (const id of ids) { if (on) now.add(id); else now.delete(id); } return now; });
+    setTicked((was) => {
+      const now = new Set(was);
+      for (const id of ids) {
+        if (on) now.add(id);
+        else now.delete(id);
+      }
+      return now;
+    });
   };
   const remove = async () => {
     setRemoving(true);
     setNotRemoved(null);
-    const gone: string[] = [], left: { name: string; why: string }[] = [];
-    // One after the other: the BOM's order and totals are worked out again after each. The server's own reason is kept (a part
-    // that is in a production lot of another member is not removed).
+    const gone: string[] = [],
+      left: { name: string; why: string }[] = [];
     for (const item of chosen) {
-      await deleteBOMItem(item.id).then(() => { gone.push(item.id); },
-        (error: unknown) => { left.push({ name: item.name, why: error instanceof Error && error.message ? error.message : 'The server did not answer.' }); });
+      await deleteBOMItem(item.id).then(
+        () => {
+          gone.push(item.id);
+        },
+        (error: unknown) => {
+          left.push({
+            name: item.name,
+            why:
+              error instanceof Error && error.message
+                ? error.message
+                : 'The server did not answer.',
+          });
+        },
+      );
     }
     tick(gone, false);
-    await Promise.all([queryClient.invalidateQueries({ queryKey: ['bom-items'] }), queryClient.invalidateQueries({ queryKey: ['bom'] })]);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['bom-items'] }),
+      queryClient.invalidateQueries({ queryKey: ['bom'] }),
+    ]);
     setRemoving(false);
     setAsking(false);
     const first = left[0];
-    if (first) setNotRemoved(left.length === 1 ? `${first.name} was not removed: ${first.why}` : `${left.length} parts were not removed. The first, ${first.name}: ${first.why}`);
+    if (first)
+      setNotRemoved(
+        left.length === 1
+          ? `${first.name} was not removed: ${first.why}`
+          : `${left.length} parts were not removed. The first, ${first.name}: ${first.why}`,
+      );
     if (gone.length > 0) onRemoved?.(gone);
   };
   const busy = working || removing;
@@ -98,87 +162,224 @@ export function ImportedPartsCard({ projectId, bomId, working, onOpen, onCostAga
     <section aria-label="Parts of the file" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
-          {parts.length} {parts.length === 1 ? 'part' : 'parts'} · {costed} costed{working && costed < parts.length ? ' so far' : ''}
+          {parts.length} {parts.length === 1 ? 'part' : 'parts'} · {costed} costed
+          {working && costed < parts.length ? ' so far' : ''}
           {!working && notCosted.length > 0 ? ` · ${notCosted.length} not costed` : ''}
         </p>
         {again && notCosted.length > 0 && (
-          <Button type="button" variant="outline" size="sm" className="h-7 gap-1.5 px-2.5 text-xs" onClick={() => { again(notCosted); }}
-            title="Cost every part that has no cost: the chat says why each has none, asks what is missing, then costs them">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1.5 px-2.5 text-xs"
+            onClick={() => {
+              again(notCosted);
+            }}
+            title="Cost every part that has no cost: the chat says why each has none, asks what is missing, then costs them"
+          >
             <RefreshCw className="h-3.5 w-3.5" /> Cost all {notCosted.length} not costed
           </Button>
         )}
       </div>
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2" aria-label="Parts">
-        {shown.map(item => {
+      <ul
+        className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2"
+        aria-label="Parts"
+      >
+        {shown.map((item) => {
           const now = standing(item, working);
           return (
             <li key={item.id} className="min-w-0">
               <div className="relative overflow-hidden rounded-xl border border-border bg-muted/40">
-                <BOMItemThumbnail item={item} onClick={() => { onOpen(item.id); }} />
+                <BOMItemThumbnail
+                  item={item}
+                  onClick={() => {
+                    onOpen(item.id);
+                  }}
+                />
                 {item.file2dPath && (
-                  <span className="absolute right-1 top-1 inline-flex items-center gap-0.5 rounded-md bg-background/90 px-1 py-0.5 text-[10px] font-medium text-foreground" title="A 2D drawing is attached">
+                  <span
+                    className="absolute right-1 top-1 inline-flex items-center gap-0.5 rounded-md bg-background/90 px-1 py-0.5 text-[10px] font-medium text-foreground"
+                    title="A 2D drawing is attached"
+                  >
                     <FileText className="h-3 w-3" /> 2D
                   </span>
                 )}
               </div>
-              <button type="button" onClick={() => { onOpen(item.id); }} className="mt-1 block w-full break-words text-left text-xs font-medium text-foreground hover:underline">{item.name}</button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpen(item.id);
+                }}
+                className="mt-1 block w-full break-words text-left text-xs font-medium text-foreground hover:underline"
+              >
+                {item.name}
+              </button>
               <p className="flex items-center gap-1 text-xs tabular-nums text-muted-foreground">
-                {now.busy && <Loader2 className="h-3 w-3 animate-spin" />}{now.text}
+                {now.busy && <Loader2 className="h-3 w-3 animate-spin" />}
+                {now.text}
               </p>
             </li>
           );
         })}
       </ul>
       {parts.length > TILES_AT_ONCE && (
-        <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => { setAll(was => !was); }}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-7 px-2 text-xs"
+          onClick={() => {
+            setAll((was) => !was);
+          }}
+        >
           {all ? 'Show fewer' : `Show all ${parts.length}`}
         </Button>
       )}
       <div className="rounded-xl border border-border bg-card">
         <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-1.5">
-          <Checkbox aria-label="Select every part" disabled={busy} checked={chosen.length === parts.length ? true : chosen.length > 0 ? 'indeterminate' : false}
-            onCheckedChange={on => { tick(parts.map(item => item.id), on === true); }} />
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Assets</p>
+          <Checkbox
+            aria-label="Select every part"
+            disabled={busy}
+            checked={
+              chosen.length === parts.length
+                ? true
+                : chosen.length > 0
+                  ? 'indeterminate'
+                  : false
+            }
+            onCheckedChange={(on) => {
+              tick(
+                parts.map((item) => item.id),
+                on === true,
+              );
+            }}
+          />
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Assets
+          </p>
           {chosen.length > 0 ? (
             <div className="ml-auto flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">{chosen.length} selected</span>
+              <span className="text-xs text-muted-foreground">
+                {chosen.length} selected
+              </span>
               {again && (
-                <Button type="button" variant="outline" size="sm" className="h-7 gap-1.5 px-2.5 text-xs" disabled={chosenToCost.length === 0}
-                  onClick={() => { again(chosenToCost); }}
-                  title={chosenToCost.length === 0 ? 'Every selected part has a cost already' : 'Cost the selected parts that have no cost: the chat asks what is missing, then costs each one by itself'}>
-                  <RefreshCw className="h-3.5 w-3.5" /> Cost selected{chosenToCost.length > 0 && chosenToCost.length !== chosen.length ? ` (${chosenToCost.length})` : ''}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 gap-1.5 px-2.5 text-xs"
+                  disabled={chosenToCost.length === 0}
+                  onClick={() => {
+                    again(chosenToCost);
+                  }}
+                  title={
+                    chosenToCost.length === 0
+                      ? 'Every selected part has a cost already'
+                      : 'Cost the selected parts that have no cost: the chat asks what is missing, then costs each one by itself'
+                  }
+                >
+                  <RefreshCw className="h-3.5 w-3.5" /> Cost selected
+                  {chosenToCost.length > 0 && chosenToCost.length !== chosen.length
+                    ? ` (${chosenToCost.length})`
+                    : ''}
                 </Button>
               )}
-              <Button type="button" variant="outline" size="sm" className="h-7 gap-1.5 px-2.5 text-xs text-destructive hover:text-destructive" disabled={busy}
-                onClick={() => { setAsking(true); }} title="Remove the selected parts from the BOM">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1.5 px-2.5 text-xs text-destructive hover:text-destructive"
+                disabled={busy}
+                onClick={() => {
+                  setAsking(true);
+                }}
+                title="Remove the selected parts from the BOM"
+              >
                 <Trash2 className="h-3.5 w-3.5" /> Remove
               </Button>
             </div>
           ) : notCosted.length > 0 && !busy ? (
-            <Button type="button" variant="ghost" size="sm" className="ml-auto h-7 px-2 text-xs" onClick={() => { tick(notCosted.map(item => item.id), true); }}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="ml-auto h-7 px-2 text-xs"
+              onClick={() => {
+                tick(
+                  notCosted.map((item) => item.id),
+                  true,
+                );
+              }}
+            >
               Select the {notCosted.length} not costed
             </Button>
           ) : null}
         </div>
-        {notRemoved && <p className="border-b border-border px-3 py-2 text-xs text-destructive" role="alert">{notRemoved}</p>}
+        {notRemoved && (
+          <p
+            className="border-b border-border px-3 py-2 text-xs text-destructive"
+            role="alert"
+          >
+            {notRemoved}
+          </p>
+        )}
         <ul className="divide-y divide-border" aria-label="Every part">
-          {parts.map(item => {
+          {parts.map((item) => {
             const now = standing(item, working);
             return (
               <li key={item.id} className="flex items-center gap-3 px-3 py-2 text-sm">
-                <Checkbox aria-label={`Select ${item.name}`} disabled={busy} checked={ticked.has(item.id)} onCheckedChange={on => { tick([item.id], on === true); }} />
-                <button type="button" onClick={() => { onOpen(item.id); }} className="min-w-0 flex-1 break-words text-left font-medium text-foreground hover:underline">{item.name}</button>
-                <span className="shrink-0 text-xs text-muted-foreground" title="The files the part holds">{filesOf(item)}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">×{item.quantity}</span>
-                <span className="w-24 shrink-0 text-right text-xs tabular-nums text-foreground">{now.text}</span>
+                <Checkbox
+                  aria-label={`Select ${item.name}`}
+                  disabled={busy}
+                  checked={ticked.has(item.id)}
+                  onCheckedChange={(on) => {
+                    tick([item.id], on === true);
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpen(item.id);
+                  }}
+                  className="min-w-0 flex-1 break-words text-left font-medium text-foreground hover:underline"
+                >
+                  {item.name}
+                </button>
+                <span
+                  className="shrink-0 text-xs text-muted-foreground"
+                  title="The files the part holds"
+                >
+                  {filesOf(item)}
+                </span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  ×{item.quantity}
+                </span>
+                <span className="w-24 shrink-0 text-right text-xs tabular-nums text-foreground">
+                  {now.text}
+                </span>
                 {again && !isCosted(item) && (
-                  <Button type="button" variant="ghost" size="sm" className="h-6 shrink-0 gap-1 px-1.5 text-xs" onClick={() => { again([{ id: item.id, name: item.name }]); }}
-                    aria-label={`Cost ${item.name} again`} title="Cost this part again: the chat says why it has no cost, asks what is missing, then costs it">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 shrink-0 gap-1 px-1.5 text-xs"
+                    onClick={() => {
+                      again([{ id: item.id, name: item.name }]);
+                    }}
+                    aria-label={`Cost ${item.name} again`}
+                    title="Cost this part again: the chat says why it has no cost, asks what is missing, then costs it"
+                  >
                     <RefreshCw className="h-3 w-3" /> Cost again
                   </Button>
                 )}
-                <a href={page(item)} target="_blank" rel="noopener noreferrer" title="Open its Manufacturing Intelligence page in a new tab" aria-label={`Open ${item.name} in a new tab`}
-                  className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground">
+                <a
+                  href={page(item)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Open its Manufacturing Intelligence page in a new tab"
+                  aria-label={`Open ${item.name} in a new tab`}
+                  className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                >
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
               </li>
@@ -186,17 +387,34 @@ export function ImportedPartsCard({ projectId, bomId, working, onOpen, onCostAga
           })}
         </ul>
       </div>
-      <AlertDialog open={asking} onOpenChange={open => { if (!removing) setAsking(open); }}>
+      <AlertDialog
+        open={asking}
+        onOpenChange={(open) => {
+          if (!removing) setAsking(open);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{chosen.length === 1 ? `Remove ${chosen[0]?.name ?? 'this part'} from the BOM?` : `Remove ${chosen.length} parts from the BOM?`}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {chosen.length === 1
+                ? `Remove ${chosen[0]?.name ?? 'this part'} from the BOM?`
+                : `Remove ${chosen.length} parts from the BOM?`}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              {chosen.length === 1 ? 'It is' : 'They are'} deleted from the BOM with {chosen.length === 1 ? 'its' : 'their'} files and cost. This cannot be undone.
+              {chosen.length === 1 ? 'It is' : 'They are'} deleted from the BOM with{' '}
+              {chosen.length === 1 ? 'its' : 'their'} files and cost. This cannot be
+              undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={removing}>Keep</AlertDialogCancel>
-            <AlertDialogAction disabled={removing} onClick={event => { event.preventDefault(); void remove(); }}>
+            <AlertDialogAction
+              disabled={removing}
+              onClick={(event) => {
+                event.preventDefault();
+                void remove();
+              }}
+            >
               {removing && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}Remove
             </AlertDialogAction>
           </AlertDialogFooter>

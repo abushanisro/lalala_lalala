@@ -1,4 +1,3 @@
-"""Component placements from a Pick Place table, grouped by side and footprint."""
 from __future__ import annotations
 
 from collections import Counter
@@ -7,7 +6,6 @@ from dataclasses import dataclass
 from pcb.parsers.tabular import Table
 
 REQUIRED_COLUMNS = ("Designator", "Layer", "Footprint")
-# Altium Pick Place export: where each part sits. Needed to show parts on the board, not to count them.
 POSITION_COLUMNS = ("Center-X(mm)", "Center-Y(mm)", "Rotation")
 
 
@@ -34,7 +32,6 @@ class PlacementError(ValueError):
 
 
 def read_components(table: Table, layer_sides: dict[str, str]) -> list[Component]:
-    """Every placed part with its position, exactly as the Pick Place file states it."""
     missing = [c for c in (*REQUIRED_COLUMNS, *POSITION_COLUMNS) if c not in table.headers]
     if missing:
         raise PlacementError(f"Pick Place table lacks column(s): {', '.join(missing)}")
@@ -52,7 +49,6 @@ def read_components(table: Table, layer_sides: dict[str, str]) -> list[Component
 
 
 def group_placements(table: Table, layer_sides: dict[str, str]) -> tuple[list[PlacementGroup], list[str]]:
-    """Returns the groups and the designators that were duplicated. `layer_sides` maps a lower-case layer name to a side."""
     missing = [c for c in REQUIRED_COLUMNS if c not in table.headers]
     if missing:
         raise PlacementError(f"Pick Place table lacks column(s): {', '.join(missing)}")

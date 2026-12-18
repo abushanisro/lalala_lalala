@@ -16,13 +16,19 @@ export class CreateProcessPlanningSpecDto {
   @MaxLength(50)
   toleranceGrade?: string;
 
-  @ApiPropertyOptional({ description: 'Surface finish requirement', example: 'Ra 3.2 μm' })
+  @ApiPropertyOptional({
+    description: 'Surface finish requirement',
+    example: 'Ra 3.2 μm',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(100)
   surfaceFinish?: string;
 
-  @ApiPropertyOptional({ description: 'Heat treatment specification', example: 'As Required' })
+  @ApiPropertyOptional({
+    description: 'Heat treatment specification',
+    example: 'As Required',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(100)
@@ -50,7 +56,10 @@ export class CreateProcessPlanningSpecDto {
   @IsString()
   specialInstructions?: string;
 
-  @ApiPropertyOptional({ description: 'Coating specification', example: 'Black Anodize Type II' })
+  @ApiPropertyOptional({
+    description: 'Coating specification',
+    example: 'Black Anodize Type II',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(100)
@@ -103,7 +112,6 @@ export class ProcessPlanningSpecResponseDto {
   @ApiPropertyOptional()
   updatedBy?: string;
 
-  // BOM Item details (from view)
   @ApiPropertyOptional()
   bomItemName?: string;
 

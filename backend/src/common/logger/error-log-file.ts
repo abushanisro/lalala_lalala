@@ -1,15 +1,3 @@
-// The one place logs are persisted: error messages only, to a daily file,
-// never to the database. Both loggers write here — the winston Logger service
-// and Nest's ConsoleLogger behind every `new Logger(Name)` (main.ts) — so an
-// error is kept wherever it was raised. Info / warn / debug go to the console
-// only.
-//
-// Retention: ERROR_LOG_RETENTION_DAYS (15). Rotation deletes files past it, and
-// at start-up and then daily (startErrorLogCleanup, main.ts) any older *.log in
-// the directory (including the retired application-*.log files) is removed too.
-//
-// ERROR_LOG_DIR (default "logs"); ERROR_LOG_FILE=false turns the file off.
-// Off under Jest so tests never write files.
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as winston from 'winston';
@@ -30,8 +18,11 @@ export function errorLogDir(): string {
   return process.env.ERROR_LOG_DIR || 'logs';
 }
 
-/** Deletes *.log files in `dir` last modified more than `days` ago. Returns the names removed. */
-export function pruneOldLogFiles(dir: string, days = ERROR_LOG_RETENTION_DAYS, now = Date.now()): string[] {
+export function pruneOldLogFiles(
+  dir: string,
+  days = ERROR_LOG_RETENTION_DAYS,
+  now = Date.now(),
+): string[] {
   const removed: string[] = [];
   let names: string[];
   try {
@@ -54,10 +45,6 @@ export function pruneOldLogFiles(dir: string, days = ERROR_LOG_RETENTION_DAYS, n
   return removed;
 }
 
-/**
- * Removes expired log files now and then once a day, so retention holds even
- * when no error is written (the file sink itself is created on the first error).
- */
 export function startErrorLogCleanup(): NodeJS.Timeout | null {
   if (!enabled()) return null;
   pruneOldLogFiles(errorLogDir());
@@ -89,12 +76,20 @@ function errorSink(): winston.Logger | null {
   return sink;
 }
 
-/** Appends one error entry to today's error file. Never throws. */
-export function writeErrorToFile(message: unknown, context?: string, stack?: string): void {
+export function writeErrorToFile(
+  message: unknown,
+  context?: string,
+  stack?: string,
+): void {
   try {
     const target = errorSink();
     if (!target) return;
-    const text = message instanceof Error ? message.message : typeof message === 'string' ? message : JSON.stringify(message);
+    const text =
+      message instanceof Error
+        ? message.message
+        : typeof message === 'string'
+          ? message
+          : JSON.stringify(message);
     const trace = stack ?? (message instanceof Error ? message.stack : undefined);
     target.error(text, { ...(context && { context }), ...(trace && { stack: trace }) });
   } catch {
@@ -102,7 +97,6 @@ export function writeErrorToFile(message: unknown, context?: string, stack?: str
   }
 }
 
-/** Test hook: forget the sink so the next write re-reads the environment. */
 export function resetErrorLogFileForTests(): void {
   sink?.close();
   sink = undefined;

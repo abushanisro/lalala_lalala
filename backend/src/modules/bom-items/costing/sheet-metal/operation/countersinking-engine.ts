@@ -1,26 +1,25 @@
 import { resolveYieldPct } from '../../shared/core/default-rates.constants';
 import type { MHRRateInput } from '../../shared/core/cost-engine';
-import type { ProcessLineCost, PhysicsGap, ConfidenceLevel } from '../../../dto/cost-breakdown.dto';
-import type { CapabilityCheck, PartGeometryForCapability } from '../../shared/capability/machine-capability';
+import type {
+  ProcessLineCost,
+  PhysicsGap,
+  ConfidenceLevel,
+} from '../../../dto/cost-breakdown.dto';
+import type {
+  CapabilityCheck,
+  PartGeometryForCapability,
+} from '../../shared/capability/machine-capability';
 import { checkMachineCapability } from '../../shared/capability/machine-capability';
 import type { MachineCapability } from '../../shared/capability/machine-selection/seed-registry';
 import type { ManufacturingProcessEngine } from '../../shared/core/manufacturing-process.types';
 import { eMithranTerms, resolveSetupMinutes } from '../../shared/core/engine-kernel';
 
-// Extracted verbatim from cost-engine.ts's inline Countersinking block
-// (Platform Architecture Remediation Phase 1 — engine registry unification,
-// Rule 8). Shares 'drill_press' machineClass with counterboring-engine.ts and
-// reaming-engine.ts — three genuinely distinct operations performed on the
-// same real machine type, not three engines competing for one operation.
-// Consumers must key on `process`, never assume machineClass alone selects
-// one engine within this family.
 interface CountersinkingInput {
   countersinkCount: number;
   batchSize: number;
   rate: MHRRateInput;
   processIdentity?: { processGroup: string; processRoute: string; operation: string };
   cycleTimeSecFromCalculator?: number;
-  /** Real sm_lookup_op_setup_time minutes for this operation, when a row exists. */
   operationSetupMin?: number | null;
   calculatorId?: string | null;
   calculatorVersion?: number | null;
@@ -42,25 +41,31 @@ interface CountersinkingResult {
   warnings: string[];
 }
 
-export function computeCountersinkingCost(input: CountersinkingInput): CountersinkingResult {
+export function computeCountersinkingCost(
+  input: CountersinkingInput,
+): CountersinkingResult {
   const warnings: string[] = [];
   if (input.countersinkCount <= 0) return { processLines: [], cycleTimeMin: 0, warnings };
 
   let cycleTimeMin = 0;
-  if (typeof input.cycleTimeSecFromCalculator === 'number' && Number.isFinite(input.cycleTimeSecFromCalculator)) {
+  if (
+    typeof input.cycleTimeSecFromCalculator === 'number' &&
+    Number.isFinite(input.cycleTimeSecFromCalculator)
+  ) {
     cycleTimeMin = input.cycleTimeSecFromCalculator / 60;
   } else if (input.physicsGap) {
     const gap = input.physicsGap;
-    warnings.push(gap.gapType === 'missing_lookup'
-      ? `Countersinking cycle time unavailable — ${gap.requiredAction}`
-      : `Countersinking cycle time unavailable — ${gap.reason}`);
+    warnings.push(
+      gap.gapType === 'missing_lookup'
+        ? `Countersinking cycle time unavailable — ${gap.requiredAction}`
+        : `Countersinking cycle time unavailable — ${gap.reason}`,
+    );
   } else {
-    warnings.push('Countersinking cycle time unavailable — no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).');
+    warnings.push(
+      'Countersinking cycle time unavailable — no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).',
+    );
   }
 
-  // Real setup time, most-specific real source first — this machine own
-  // mhr_records.setup_time_hr, then the per-operation lookup, then the
-  // cited class constant. See resolveSetupMinutes().
   const setup = resolveSetupMinutes({
     process: 'Countersinking',
     machineSetupTimeHr: input.rate.setupTimeHr,
@@ -87,35 +92,43 @@ export function computeCountersinkingCost(input: CountersinkingInput): Countersi
   });
 
   if (input.rate.source === 'no_db_rate') {
-    warnings.push('No drill press MHR rate in DB — countersinking process cost is $0; add a row to mhr_records');
+    warnings.push(
+      'No drill press MHR rate in DB — countersinking process cost is $0; add a row to mhr_records',
+    );
   }
 
   return {
-    processLines: [{
-      process: 'Countersinking',
-      ...(input.processIdentity ? {
-        processGroup: input.processIdentity.processGroup,
-        processRoute: input.processIdentity.processRoute,
-        operation: input.processIdentity.operation,
-      } : {}),
-      setupTimeMin: setup.setupMin,
-      setupTimeSource: setup.source,
-      setupCost: Math.round(t.setupCost * 100) / 100,
-      runCost: Math.round((t.machineCost + t.laborCost) * 100) / 100,
-      totalCost: Math.round(t.total * 100) / 100,
-      cycleTimeMin: Math.round(cycleTimeMin * 1000) / 1000,
-      hourlyRate: input.rate.rate,
-      rateSource: input.rate.source,
-      machineClass: input.rate.machineClass,
-      machineName: input.rate.machineName,
-      commodityCode: input.rate.commodityCode,
-      labourRate: input.rate.labourRate ?? null,
-      labourRateSource: input.rate.labourRateSource ?? null,
-      ...(input.calculatorId ? { calculatorId: input.calculatorId } : {}),
-      ...(input.calculatorVersion != null ? { calculatorVersion: input.calculatorVersion } : {}),
-      ...(input.physicsGap ? { physicsGap: input.physicsGap } : {}),
-      ...(input.confidence ? { confidence: input.confidence } : {}),
-    }],
+    processLines: [
+      {
+        process: 'Countersinking',
+        ...(input.processIdentity
+          ? {
+              processGroup: input.processIdentity.processGroup,
+              processRoute: input.processIdentity.processRoute,
+              operation: input.processIdentity.operation,
+            }
+          : {}),
+        setupTimeMin: setup.setupMin,
+        setupTimeSource: setup.source,
+        setupCost: Math.round(t.setupCost * 100) / 100,
+        runCost: Math.round((t.machineCost + t.laborCost) * 100) / 100,
+        totalCost: Math.round(t.total * 100) / 100,
+        cycleTimeMin: Math.round(cycleTimeMin * 1000) / 1000,
+        hourlyRate: input.rate.rate,
+        rateSource: input.rate.source,
+        machineClass: input.rate.machineClass,
+        machineName: input.rate.machineName,
+        commodityCode: input.rate.commodityCode,
+        labourRate: input.rate.labourRate ?? null,
+        labourRateSource: input.rate.labourRateSource ?? null,
+        ...(input.calculatorId ? { calculatorId: input.calculatorId } : {}),
+        ...(input.calculatorVersion != null
+          ? { calculatorVersion: input.calculatorVersion }
+          : {}),
+        ...(input.physicsGap ? { physicsGap: input.physicsGap } : {}),
+        ...(input.confidence ? { confidence: input.confidence } : {}),
+      },
+    ],
     cycleTimeMin,
     warnings,
   };
@@ -123,7 +136,10 @@ export function computeCountersinkingCost(input: CountersinkingInput): Countersi
 
 interface CountersinkingContext extends CountersinkingInput {}
 
-export class CountersinkingEngine implements ManufacturingProcessEngine<CountersinkingContext, CountersinkingResult> {
+export class CountersinkingEngine implements ManufacturingProcessEngine<
+  CountersinkingContext,
+  CountersinkingResult
+> {
   readonly machineClass = 'drill_press' as const;
   readonly processFamily = 'sheet_metal_secondary_ops';
 
@@ -133,7 +149,13 @@ export class CountersinkingEngine implements ManufacturingProcessEngine<Counters
     realCapability?: MachineCapability | null,
     capabilitySource?: 'imported' | 'seed' | 'default_class',
   ): CapabilityCheck {
-    return checkMachineCapability(this.machineClass, commodityCode, geometry, realCapability, capabilitySource);
+    return checkMachineCapability(
+      this.machineClass,
+      commodityCode,
+      geometry,
+      realCapability,
+      capabilitySource,
+    );
   }
 
   computeCost(context: CountersinkingContext): CountersinkingResult {

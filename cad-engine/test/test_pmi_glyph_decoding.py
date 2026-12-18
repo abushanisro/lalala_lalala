@@ -1,11 +1,3 @@
-"""
-Decoding the text of RMP-00015's PMI graphics (shared/pmi_glyphs.py + the verified template library).
-
-The graphics are the real filled glyph sets of its 20 callouts (test/fixtures/pmi/rmp15_graphics.json). The
-templates were built from callouts whose text was verified by eye (scripts/pmi_glyph_manifest.json), so
-the honest accuracy figures are the leave-one-out ones: each callout decoded with templates built WITHOUT it.
-The safety property under test: a glyph is either read correctly or left '?', never read as the wrong character.
-"""
 import json
 import math
 import os
@@ -34,7 +26,7 @@ def test_the_library_reads_every_verified_callout_exactly():
     for name, truth in MANIFEST["callouts"].items():
         d = _decode(name)
         want = truth["text"].replace(" ", "")
-        if truth.get("order") == "vertical":  # a datum symbol: arrow above letter, no reading order
+        if truth.get("order") == "vertical":
             assert sorted(_text(d)) == sorted(want), name
         else:
             assert _text(d) == want, name
@@ -59,25 +51,23 @@ def test_leave_one_out_never_reads_a_wrong_character():
                 wrong += 1
     total = correct + unresolved + wrong
     assert wrong == 0
-    assert correct / total >= 0.95  # measured 131 / 133
+    assert correct / total >= 0.95
 
 
 def test_a_reading_that_differs_when_turned_upside_down_is_never_resolved_to_the_wrong_one():
-    """'6.00' turned 180 degrees reads '00.9': without a 6 template the decoder must not accept either as certain."""
     for name in ("DistanceBetween2@Plane13(6)", "DistanceBetween1@Cylinder13(6)"):
         d = _decode(name, build_templates(GRAPHICS, MANIFEST, exclude=[name, "DistanceBetween1@Cylinder13(6)", "DistanceBetween2@Plane13(6)"]))
         assert not (d["resolved"] and _text(d) == "00.9")
 
 
 def test_held_out_frames_with_a_leader_dot_are_read_and_the_dot_is_set_aside():
-    flat = _decode("Flatness2@Plane10")        # never used to build a template
+    flat = _decode("Flatness2@Plane10")
     perp = _decode("Perpendicularity1@Plane11")
     assert (_text(flat), flat["resolved"], flat["ignored_glyphs"]) == ("0.25", True, 1)
     assert (_text(perp), perp["resolved"], perp["ignored_glyphs"]) == ("0.25A", True, 1)
 
 
 def test_a_character_the_library_has_never_seen_is_unresolved_not_guessed():
-    # the 'x' of "4 x R4.75" exists only in these two callouts
     templates = build_templates(GRAPHICS, MANIFEST, exclude=["Radius8@Cylinder Pattern1(4.75)", "Diameter4@Hole Pattern2(5.5)"])
     d = _decode("Radius8@Cylinder Pattern1(4.75)", templates)
     assert d["resolved"] is False
@@ -91,7 +81,6 @@ def test_without_templates_nothing_is_decoded():
 
 def test_a_blob_that_is_no_character_is_not_accepted():
     g = json.loads(json.dumps(BY_NAME["Width2@Width1(15)"]))
-    # replace the third glyph (the decimal point) with a large flat blob
     counts = g["glyph_triangle_counts"]
     start = sum(counts[:2]) * 9
     xs = [g["triangles"][start + k] for k in range(0, 9, 3)]
@@ -106,15 +95,14 @@ def test_a_blob_that_is_no_character_is_not_accepted():
 
 
 def _transform(graphic, rotate_deg=0.0, tilt_deg=0.0, shift=(0.0, 0.0, 0.0), mirror=False):
-    """The same drawn callout rotated in its plane, tilted out of it, moved, or seen from behind."""
     a, b = math.radians(rotate_deg), math.radians(tilt_deg)
     ca, sa, cb, sb = math.cos(a), math.sin(a), math.cos(b), math.sin(b)
     out = []
     t = graphic["triangles"]
     for i in range(0, len(t), 3):
         x, y, z = t[i], t[i + 1], t[i + 2]
-        x, y = x * ca - y * sa, x * sa + y * ca          # about the (z) plane normal of this fixture
-        y, z = y * cb - z * sb, y * sb + z * cb          # tilt the plane
+        x, y = x * ca - y * sa, x * sa + y * ca
+        y, z = y * cb - z * sb, y * sb + z * cb
         if mirror:
             z = -z
         out += [x + shift[0], y + shift[1], z + shift[2]]

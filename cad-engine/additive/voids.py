@@ -1,24 +1,3 @@
-"""
-The voids of an additively built part: the pockets, ring pockets, enclosed cavities and non-round holes its loose powder or uncured resin is
-left in, which cleaning has to clear (memory/Rapid prototyping cleaning* variables: a time per void scaled by its volume and depth, per hole
-by its diameter and depth).
-
-Method (voxels in the part's axis frame, the same column model as shared/core_geometry.py):
-  1. solid       lines along z through a regular grid cast against the solid: voxel centres between an entry and an exit crossing are solid.
-                 A line that grazes an edge reports an odd number of crossings; it is cast again a fraction of a cell aside, and skipped
-                 (left as air, never guessed solid) when that fails too.
-  2. trapped     an air voxel with solid on both sides of it along an axis (x, y or z) is enclosed along that axis. Air enclosed along at least
-                 one axis, not inside a recognised round hole, is void air; connected void voxels (face neighbours) are one void.
-  3. openings    a void is open towards a direction when one of its voxels has no solid beyond it that way.
-                   none                  an enclosed cavity: a complex void, its depth the largest extent.
-                   one                   a pocket: depth along the opening; a Ring when the solid stands up inside its outline (a pocket around
-                                         a boss), else a simple void when its floor is flat (every column of it about as deep as the deepest),
-                                         else a complex void.
-                   both ends of one axis a passage through the part: a ComplexHole (a round one is a recognised hole, excluded in 2), its size
-                                         the equivalent diameter 4 x area / perimeter of its section, its depth the passage length.
-                   more                  an open recess (a slot, a step, a channel open on top): cleared with the part, not a void.
-Volumes and depths are counted in voxels: a void smaller than a few voxels is not seen; the cell size is reported.
-"""
 from __future__ import annotations
 
 import math
@@ -27,13 +6,9 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from injection_molding.recognition.mesh import FaceMesh
 
-# The voxels in the part's box (the die casting reference's voxelCount is 100000; a finer grid sees the small pockets a printed part has).
 VOXEL_COUNT = 150_000
-# A void of fewer voxels is the staircase left around a hole or a sloped wall, not a pocket.
 MIN_VOXELS = 3
-# A pocket is flat-floored (a simple void) when this share of its columns is within one voxel of its deepest.
 FLAT_FLOOR_SHARE = 0.8
-# Air within this many cells beyond a recognised hole's wall is the hole's (the voxel staircase around its round wall).
 HOLE_MARGIN_CELLS = 1.0
 _SAME_HIT_MM = 1e-6
 _AXES = ("x", "y", "z")
@@ -52,7 +27,6 @@ def _crossings(intersector: Any, origin: Tuple[float, float, float], length: flo
 
 
 class _Grid:
-    """The part's box in voxels, padded by one air cell on every side so outside air surrounds the part."""
 
     def __init__(self, lo: Sequence[float], hi: Sequence[float], voxel_count: int):
         span = [max(hi[i] - lo[i], 1e-6) for i in range(3)]
@@ -106,7 +80,6 @@ def _solid(shape: Any, g: _Grid) -> Tuple[bytearray, int]:
 
 
 def _lines(g: _Grid, axis: int):
-    """Every line of voxels along `axis`: the voxel indices in order."""
     others = [a for a in range(3) if a != axis]
     for p in range(g.n[others[0]]):
         for q in range(g.n[others[1]]):
@@ -119,7 +92,6 @@ def _lines(g: _Grid, axis: int):
 
 
 def _in_holes(g: _Grid, holes: Sequence[Dict[str, Any]]) -> bytearray:
-    """The voxels inside a recognised round hole's bore (each step's cylinder, a voxel's margin wider)."""
     mark = bytearray(g.size)
     margin = HOLE_MARGIN_CELLS * g.cell
     for h in holes:
@@ -132,7 +104,6 @@ def _in_holes(g: _Grid, holes: Sequence[Dict[str, Any]]) -> bytearray:
                 continue
             r = float(st["radius_mm"]) + margin
             t0, t1 = float(st["t_min"]) - margin, float(st["t_max"]) + margin
-            # The step's bounding box, then the exact test per voxel centre.
             ends = [[point[a] + axis[a] * (t - sum(point[b] * axis[b] for b in range(3))) for a in range(3)] for t in (t0, t1)]
             lo = [min(ends[0][a], ends[1][a]) - r for a in range(3)]
             hi = [max(ends[0][a], ends[1][a]) + r for a in range(3)]
@@ -153,7 +124,6 @@ def _in_holes(g: _Grid, holes: Sequence[Dict[str, Any]]) -> bytearray:
 
 
 def _footprint(cells: Set[Tuple[int, int]]) -> Tuple[bool, int]:
-    """Whether the outline has solid standing inside it (cells not in it that the outside cannot reach), and its boundary edge count."""
     ps = [c[0] for c in cells]
     qs = [c[1] for c in cells]
     p0, p1, q0, q1 = min(ps) - 1, max(ps) + 1, min(qs) - 1, max(qs) + 1
@@ -182,7 +152,6 @@ def find_voids(shape: Any, meshes: Sequence[FaceMesh], holes: Sequence[Dict[str,
     solid, skipped = _solid(shape, g)
     hole = _in_holes(g, holes)
 
-    # Air enclosed along an axis; and per voxel, per axis, whether solid lies beyond it on the low side and on the high side.
     trapped = bytearray(g.size)
     below = [bytearray(g.size) for _ in range(3)]
     above = [bytearray(g.size) for _ in range(3)]
@@ -204,7 +173,6 @@ def find_voids(shape: Any, meshes: Sequence[FaceMesh], holes: Sequence[Dict[str,
         if trapped[v] and not solid[v] and not hole[v]:
             void[v] = 1
 
-    # Connected voids.
     comps: List[List[int]] = []
     seen = bytearray(g.size)
     for v in range(g.size):
@@ -227,7 +195,6 @@ def find_voids(shape: Any, meshes: Sequence[FaceMesh], holes: Sequence[Dict[str,
         if len(comp) >= MIN_VOXELS:
             comps.append(comp)
 
-    # Which voxel each mesh face looks into: a point just off each triangle, along its normal (out of the material).
     face_cells: Dict[int, Set[int]] = {}
     for f in meshes:
         cells: Set[int] = set()
@@ -280,7 +247,6 @@ def find_voids(shape: Any, meshes: Sequence[FaceMesh], holes: Sequence[Dict[str,
     voids.sort(key=lambda v: (-v["volume_mm3"], v["centroid"]))
     for n, v in enumerate(voids, 1):
         v["id"] = f"void-{n}"
-    # Which void a point lies in (None: solid, outside air, a hole's bore or an open recess), for a caller that asks where an opening leads.
     owner: Dict[int, str] = {}
     for v in voids:
         for cell in v.pop("_cells"):

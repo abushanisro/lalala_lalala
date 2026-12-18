@@ -1,4 +1,3 @@
-"""The list-card thumbnail composed from already-drawn layers (hand-written layer strings, not a sample board)."""
 from __future__ import annotations
 
 from pcb.extraction.render import THUMBNAIL_MAX_CHARS, build_thumbnail
@@ -13,7 +12,7 @@ def layer(role: str, svg: str = LAYER) -> dict:
 def test_layers_are_stacked_in_order_on_one_frame_with_rounded_coordinates():
     svg = build_thumbnail([layer("copper_top"), layer("board_outline"), layer("copper_bottom"), layer("paste_top")], 10, 5)
     assert svg.startswith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 5"')
-    assert svg.count("<g opacity") == 3  # outline, bottom copper, top copper; paste is not part of the thumbnail
+    assert svg.count("<g opacity") == 3
     assert "0.123456" not in svg and "M 0.12 0 L 9.88 4" in svg
 
 

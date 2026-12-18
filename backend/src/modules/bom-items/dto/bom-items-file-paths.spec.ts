@@ -2,8 +2,19 @@ import { withoutClientFilePaths, SERVER_ONLY_FILE_PATH_FIELDS } from './bom-item
 
 describe('withoutClientFilePaths', () => {
   it('drops every storage path a client sends and keeps the other fields', () => {
-    const sent = { name: 'Bracket', quantity: 2, file3dPath: 'other-org/x.stl', fileStepPath: 'a', file2dPath: 'b', fileDxfPath: 'c', fileBoardPath: 'd' };
-    expect(withoutClientFilePaths(sent as never)).toEqual({ name: 'Bracket', quantity: 2 });
+    const sent = {
+      name: 'Bracket',
+      quantity: 2,
+      file3dPath: 'other-org/x.stl',
+      fileStepPath: 'a',
+      file2dPath: 'b',
+      fileDxfPath: 'c',
+      fileBoardPath: 'd',
+    };
+    expect(withoutClientFilePaths(sent as never)).toEqual({
+      name: 'Bracket',
+      quantity: 2,
+    });
   });
 
   it('does not change the object it was given', () => {

@@ -1,17 +1,3 @@
-"""
-Real, end-to-end verification of the sheet-metal feature_graph_v2 contract:
-
-  - every feature_type is a reference sheet-metal catalog type with a valid
-    variant (shared/reference_features.json, sheet_metal/feature_models.py)
-  - stable_face_ids (shared/stable_face_id.py) -- content-based face identity,
-    carried per occurrence as source_face_stable_ids
-  - bend_flange_relationships (sheet_metal/bend_relationships.py)
-
-Runs the FULL, PRODUCTION SheetMetalFeatureExtractor.extract() pipeline
-against a real, two-bend U-channel (the same real-geometry construction
-convention test_bend_relationships.py already established), the same way
-memory_optimizer.py drives it in production -- not a synthetic/mocked call.
-"""
 import math
 
 import pytest
@@ -31,9 +17,6 @@ from test_bend_relationships import make_bent_sheet  # noqa: E402
 
 
 def _scan_cylinders_and_bbox(shape):
-    """Same real-OCC face walk test_perforation.py's own end-to-end test
-    uses -- reproduced here (not imported, to keep this file independently
-    runnable) rather than re-deriving a different shape."""
     raw_cylinders_full = []
     face_index = 0
     exp = TopExp_Explorer(shape, TopAbs_FACE)
@@ -71,9 +54,6 @@ def _scan_cylinders_and_bbox(shape):
 
 
 def test_real_u_channel_end_to_end_feature_graph_contract():
-    """A real two-bend U-channel: flat-bend90-flat(20mm)-bend90-flat, swept
-    from a real rectangular profile (BRepOffsetAPI_MakePipe) -- run through
-    the FULL production extract() pipeline."""
     shape = make_bent_sheet(seg_lens=[30.0, 20.0, 30.0], angles_deg=[90.0, 90.0])
 
     raw_cylinders_full, bbox_minmax = _scan_cylinders_and_bbox(shape)
@@ -91,7 +71,6 @@ def test_real_u_channel_end_to_end_feature_graph_contract():
 
     assert result["bend_count"] >= 2
 
-    # ── stable_face_ids ──────────────────────────────────────────────────
     fg = result["feature_graph_v2"]
     assert fg is not None
     stable_ids = fg["metadata"]["stable_face_ids"]
@@ -104,7 +83,6 @@ def test_real_u_channel_end_to_end_feature_graph_contract():
     assert len(set(stable_ids.values())) >= 1
     assert all(isinstance(v, str) and len(v) == 16 for v in stable_ids.values())
 
-    # ── reference vocabulary ────────────────────────────────────────────
     from shared.feature_vocabulary import feature_types
     from sheet_metal.feature_models import VARIANTS
     assert "normalized_features" not in fg
@@ -116,13 +94,10 @@ def test_real_u_channel_end_to_end_feature_graph_contract():
     for entry in bends:
         for occ in entry["occurrences"]:
             assert occ["face_ids"], "a bend occurrence must carry its real face ids"
-            # Every face id must resolve to its real stable id -- proves the
-            # per-occurrence stable ids are neither fabricated nor misaligned.
             assert occ["source_face_stable_ids"] == [stable_ids.get(fid) for fid in occ["face_ids"]]
             assert all(sid is not None for sid in occ["source_face_stable_ids"])
             assert "centroid" in occ
 
-    # ── bend_flange_relationships ────────────────────────────────────────
     relationships = result["bend_flange_relationships"]
     assert len(relationships) >= 1, "the U-channel's two bends must share a real flange"
     rel = relationships[0]
@@ -130,12 +105,6 @@ def test_real_u_channel_end_to_end_feature_graph_contract():
     if rel["recognition_status"] == "recognized":
         assert rel["fold_relative_orientation"] is not None
         assert -1.0 <= rel["fold_relative_orientation"] <= 1.0
-        # Two 90deg turns in the SAME rotational sense compound to a net
-        # 180deg relative rotation between the two far-side walls (this
-        # shape folds like a Z/hook, not an open U with parallel walls --
-        # that needs opposite-signed turns) -- anti-parallel, -1.0. Real,
-        # computed value, verified against bend_relationships.py's own
-        # documented convention, not assumed.
         assert rel["fold_relative_orientation"] == pytest.approx(-1.0, abs=0.05)
     assert rel["flange_width_mm"] is not None
     assert rel["flange_width_mm"] > 0

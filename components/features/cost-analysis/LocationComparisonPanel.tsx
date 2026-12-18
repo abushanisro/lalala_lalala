@@ -4,22 +4,23 @@ import React, { useState, useMemo } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Globe, ChevronDown, ChevronRight, AlertCircle, RefreshCw } from '@/components/ui/icons';
+import {
+  Globe,
+  ChevronDown,
+  ChevronRight,
+  AlertCircle,
+  RefreshCw,
+} from '@/components/ui/icons';
 import { LocationMark } from '@/components/ui/location-mark';
-import { useLocationComparison, type LocationCostEntry } from '@/lib/api/hooks/useLocationComparison';
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
+import {
+  useLocationComparison,
+  type LocationCostEntry,
+} from '@/lib/api/hooks/useLocationComparison';
 
 const fmtUsd = (v: number) =>
   `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-// .toFixed(2), matching fmtUsd above and every other real rate display in
-// this codebase — .toFixed(0) rounds any rate under $1/hr to "$0/hr",
-// indistinguishable from a genuine no-rate-on-file zero.
-const fmtRate = (v: number) =>
-  `$${v.toFixed(2)}/hr`;
-
-// ── BOM view: aggregate multiple bomItemIds ────────────────────────────────────
+const fmtRate = (v: number) => `$${v.toFixed(2)}/hr`;
 
 interface BomLocationRow {
   location: string;
@@ -29,22 +30,27 @@ interface BomLocationRow {
   vsLowestPct: number;
 }
 
-// Client-aggregates results from multiple location-comparison calls.
-// We call the hook for a single bomItemId in the Part view.
-// For BOM view, the parent collects all results and passes them in.
 const BomAggregateView: React.FC<{ rows: BomLocationRow[] }> = ({ rows }) => {
   const sorted = [...rows].sort((a, b) => a.totalMfgCostUsd - b.totalMfgCostUsd);
-  const max    = sorted[sorted.length - 1]?.totalMfgCostUsd ?? 1;
+  const max = sorted[sorted.length - 1]?.totalMfgCostUsd ?? 1;
 
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-xs">
         <thead>
           <tr className="border-b border-border bg-muted/40">
-            <th className="text-left py-2 px-4 font-medium text-muted-foreground">Location</th>
-            <th className="text-right py-2 px-2 font-medium text-muted-foreground">Total Mfg Cost</th>
-            <th className="text-right py-2 px-2 font-medium text-muted-foreground">Selling Price</th>
-            <th className="text-right py-2 px-2 font-medium text-muted-foreground">vs Cheapest</th>
+            <th className="text-left py-2 px-4 font-medium text-muted-foreground">
+              Location
+            </th>
+            <th className="text-right py-2 px-2 font-medium text-muted-foreground">
+              Total Mfg Cost
+            </th>
+            <th className="text-right py-2 px-2 font-medium text-muted-foreground">
+              Selling Price
+            </th>
+            <th className="text-right py-2 px-2 font-medium text-muted-foreground">
+              vs Cheapest
+            </th>
             <th className="py-2 px-4 font-medium text-muted-foreground">Cost Bar</th>
           </tr>
         </thead>
@@ -53,9 +59,14 @@ const BomAggregateView: React.FC<{ rows: BomLocationRow[] }> = ({ rows }) => {
             <tr key={row.location} className="hover:bg-muted/20">
               <td className="py-2 px-4">
                 <LocationMark location={row.location} />
-                <span className={i === 0 ? 'font-semibold text-primary' : ''}>{row.location}</span>
+                <span className={i === 0 ? 'font-semibold text-primary' : ''}>
+                  {row.location}
+                </span>
                 {i === 0 && (
-                  <Badge variant="secondary" className="ml-2 text-[9px] py-0 px-1 bg-green-500/15 text-green-600 border-green-500/30">
+                  <Badge
+                    variant="secondary"
+                    className="ml-2 text-[9px] py-0 px-1 bg-green-500/15 text-green-600 border-green-500/30"
+                  >
                     Cheapest
                   </Badge>
                 )}
@@ -89,8 +100,6 @@ const BomAggregateView: React.FC<{ rows: BomLocationRow[] }> = ({ rows }) => {
   );
 };
 
-// ── Per-op accordion row ──────────────────────────────────────────────────────
-
 const LocationRow: React.FC<{
   entry: LocationCostEntry;
   rank: number;
@@ -103,28 +112,34 @@ const LocationRow: React.FC<{
 
   return (
     <>
-      {/* Summary row */}
       <tr
         onClick={onToggle}
         className="hover:bg-muted/20 cursor-pointer select-none group"
       >
         <td className="py-2 px-4">
           <div className="flex items-center gap-1.5">
-            {isExpanded
-              ? <ChevronDown className="w-3 h-3 text-muted-foreground shrink-0" />
-              : <ChevronRight className="w-3 h-3 text-muted-foreground shrink-0" />
-            }
+            {isExpanded ? (
+              <ChevronDown className="w-3 h-3 text-muted-foreground shrink-0" />
+            ) : (
+              <ChevronRight className="w-3 h-3 text-muted-foreground shrink-0" />
+            )}
             <LocationMark location={entry.location} />
             <span className={isCheapest ? 'font-semibold text-primary' : ''}>
               {entry.location}
             </span>
             {isCheapest && (
-              <Badge variant="secondary" className="ml-1.5 text-[9px] py-0 px-1 bg-green-500/15 text-green-600 border-green-500/30">
+              <Badge
+                variant="secondary"
+                className="ml-1.5 text-[9px] py-0 px-1 bg-green-500/15 text-green-600 border-green-500/30"
+              >
                 Cheapest
               </Badge>
             )}
             {entry.ratesSource === 'default' && (
-              <Badge variant="outline" className="ml-1 text-[9px] py-0 px-1 text-muted-foreground border-dashed">
+              <Badge
+                variant="outline"
+                className="ml-1 text-[9px] py-0 px-1 text-muted-foreground border-dashed"
+              >
                 est.
               </Badge>
             )}
@@ -161,41 +176,46 @@ const LocationRow: React.FC<{
         </td>
       </tr>
 
-      {/* Expanded: per-operation rows */}
-      {isExpanded && entry.processLines.map((pl, i) => (
-        <tr key={i} className="bg-muted/30 text-[10px] text-muted-foreground">
-          <td className="py-1.5 pl-11 pr-2">
-            <span className="font-medium text-foreground">{pl.operation || '—'}</span>
-            <span className="ml-2 text-[9px] opacity-70">{pl.processGroup}</span>
-          </td>
-          <td className="py-1.5 px-2 text-right tabular-nums font-mono">
-            {fmtRate(pl.mhrUsd)}
-          </td>
-          <td className="py-1.5 px-2 text-right tabular-nums font-mono">
-            {fmtRate(pl.lhrUsd)}
-          </td>
-          <td className="py-1.5 px-2 text-right tabular-nums font-mono">
-            {fmtUsd(pl.cycleCostUsd)}
-          </td>
-          <td className="py-1.5 px-2 text-right tabular-nums font-mono font-medium">
-            {fmtUsd(pl.totalCostUsd)}
-          </td>
-          <td className="py-1.5 px-2" />
-          <td className="py-1.5 px-4" />
-        </tr>
-      ))}
+      {isExpanded &&
+        entry.processLines.map((pl, i) => (
+          <tr key={i} className="bg-muted/30 text-[10px] text-muted-foreground">
+            <td className="py-1.5 pl-11 pr-2">
+              <span className="font-medium text-foreground">{pl.operation || '—'}</span>
+              <span className="ml-2 text-[9px] opacity-70">{pl.processGroup}</span>
+            </td>
+            <td className="py-1.5 px-2 text-right tabular-nums font-mono">
+              {fmtRate(pl.mhrUsd)}
+            </td>
+            <td className="py-1.5 px-2 text-right tabular-nums font-mono">
+              {fmtRate(pl.lhrUsd)}
+            </td>
+            <td className="py-1.5 px-2 text-right tabular-nums font-mono">
+              {fmtUsd(pl.cycleCostUsd)}
+            </td>
+            <td className="py-1.5 px-2 text-right tabular-nums font-mono font-medium">
+              {fmtUsd(pl.totalCostUsd)}
+            </td>
+            <td className="py-1.5 px-2" />
+            <td className="py-1.5 px-4" />
+          </tr>
+        ))}
     </>
   );
 };
-
-// ── Main panel ────────────────────────────────────────────────────────────────
 
 interface Props {
   bomItemId: string;
   bomId?: string;
   location?: string;
-  // BOM view: parallel results from sibling items (keyed by bomItemId)
-  bomLocationData?: Map<string, { location: string; totalMfgCostUsd: number; sellingPriceUsd: number; currencySymbol: string }[]>;
+  bomLocationData?: Map<
+    string,
+    {
+      location: string;
+      totalMfgCostUsd: number;
+      sellingPriceUsd: number;
+      currencySymbol: string;
+    }[]
+  >;
 }
 
 export const LocationComparisonPanel: React.FC<Props> = ({
@@ -203,27 +223,35 @@ export const LocationComparisonPanel: React.FC<Props> = ({
   bomId,
   bomLocationData,
 }) => {
-  const [view, setView]         = useState<'part' | 'bom'>('part');
+  const [view, setView] = useState<'part' | 'bom'>('part');
   const [expandedLoc, setExpandedLoc] = useState<string | null>(null);
 
   const { data, isLoading, error, refetch } = useLocationComparison(bomItemId);
 
   const handleToggle = (loc: string) =>
-    setExpandedLoc(prev => (prev === loc ? null : loc));
+    setExpandedLoc((prev) => (prev === loc ? null : loc));
 
-  // BOM aggregate: merge all bomLocationData across bomItemIds
   const bomRows = useMemo<BomLocationRow[]>(() => {
     if (!bomLocationData || bomLocationData.size === 0) return [];
-    const totals = new Map<string, { totalMfgCostUsd: number; sellingPriceUsd: number; currencySymbol: string }>();
+    const totals = new Map<
+      string,
+      { totalMfgCostUsd: number; sellingPriceUsd: number; currencySymbol: string }
+    >();
     for (const rows of bomLocationData.values()) {
       for (const row of rows) {
-        const existing = totals.get(row.location) ?? { totalMfgCostUsd: 0, sellingPriceUsd: 0, currencySymbol: row.currencySymbol };
+        const existing = totals.get(row.location) ?? {
+          totalMfgCostUsd: 0,
+          sellingPriceUsd: 0,
+          currencySymbol: row.currencySymbol,
+        };
         existing.totalMfgCostUsd += row.totalMfgCostUsd;
         existing.sellingPriceUsd += row.sellingPriceUsd;
         totals.set(row.location, existing);
       }
     }
-    const sorted = [...totals.entries()].sort((a, b) => a[1].totalMfgCostUsd - b[1].totalMfgCostUsd);
+    const sorted = [...totals.entries()].sort(
+      (a, b) => a[1].totalMfgCostUsd - b[1].totalMfgCostUsd,
+    );
     const baseUsd = sorted[0]?.[1].totalMfgCostUsd ?? 1;
     return sorted.map(([loc, val]) => ({
       location: loc,
@@ -235,7 +263,7 @@ export const LocationComparisonPanel: React.FC<Props> = ({
   }, [bomLocationData]);
 
   const hasBomView = bomId && bomLocationData && bomLocationData.size > 0;
-  const maxCost    = data ? Math.max(...data.locations.map(l => l.totalMfgCostUsd)) : 0;
+  const maxCost = data ? Math.max(...data.locations.map((l) => l.totalMfgCostUsd)) : 0;
 
   return (
     <Card>
@@ -245,8 +273,12 @@ export const LocationComparisonPanel: React.FC<Props> = ({
             <Globe className="w-3.5 h-3.5 text-primary" />
             Digital Factory — Location Cost Comparison
             {data?.cheapestLocation && (
-              <Badge variant="secondary" className="ml-2 text-[10px] py-0 px-1.5 bg-green-500/15 text-green-600 border-green-500/30">
-                Best: <LocationMark location={data.cheapestLocation} />{data.cheapestLocation}
+              <Badge
+                variant="secondary"
+                className="ml-2 text-[10px] py-0 px-1.5 bg-green-500/15 text-green-600 border-green-500/30"
+              >
+                Best: <LocationMark location={data.cheapestLocation} />
+                {data.cheapestLocation}
               </Badge>
             )}
           </CardTitle>
@@ -271,16 +303,15 @@ export const LocationComparisonPanel: React.FC<Props> = ({
       </CardHeader>
 
       <CardContent className="px-0 pb-0">
-
-        {/* ── Loading ── */}
         {isLoading && view === 'part' && (
           <div className="py-8 text-center">
             <RefreshCw className="w-6 h-6 mx-auto text-primary animate-spin mb-2" />
-            <p className="text-xs text-muted-foreground">Computing location comparison…</p>
+            <p className="text-xs text-muted-foreground">
+              Computing location comparison…
+            </p>
           </div>
         )}
 
-        {/* ── Error ── */}
         {error && view === 'part' && (
           <div className="py-8 text-center">
             <AlertCircle className="w-6 h-6 mx-auto text-muted-foreground mb-2" />
@@ -289,25 +320,41 @@ export const LocationComparisonPanel: React.FC<Props> = ({
                 ? 'Apply a process route first to enable location comparison.'
                 : 'Could not load location data.'}
             </p>
-            <button onClick={() => refetch()} className="text-xs text-primary underline underline-offset-2">
+            <button
+              onClick={() => refetch()}
+              className="text-xs text-primary underline underline-offset-2"
+            >
               Retry
             </button>
           </div>
         )}
 
-        {/* ── Part view ── */}
         {!isLoading && !error && data && view === 'part' && (
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-border bg-muted/40">
-                  <th className="text-left py-2 px-4 font-medium text-muted-foreground">Location</th>
-                  <th className="text-right py-2 px-2 font-medium text-muted-foreground">Avg MHR</th>
-                  <th className="text-right py-2 px-2 font-medium text-muted-foreground">Avg LHR</th>
-                  <th className="text-right py-2 px-2 font-medium text-muted-foreground">Process Cost</th>
-                  <th className="text-right py-2 px-2 font-medium text-muted-foreground">Total Mfg</th>
-                  <th className="text-right py-2 px-2 font-medium text-muted-foreground">vs Cheapest</th>
-                  <th className="py-2 px-4 font-medium text-muted-foreground min-w-[120px]">Cost Bar</th>
+                  <th className="text-left py-2 px-4 font-medium text-muted-foreground">
+                    Location
+                  </th>
+                  <th className="text-right py-2 px-2 font-medium text-muted-foreground">
+                    Avg MHR
+                  </th>
+                  <th className="text-right py-2 px-2 font-medium text-muted-foreground">
+                    Avg LHR
+                  </th>
+                  <th className="text-right py-2 px-2 font-medium text-muted-foreground">
+                    Process Cost
+                  </th>
+                  <th className="text-right py-2 px-2 font-medium text-muted-foreground">
+                    Total Mfg
+                  </th>
+                  <th className="text-right py-2 px-2 font-medium text-muted-foreground">
+                    vs Cheapest
+                  </th>
+                  <th className="py-2 px-4 font-medium text-muted-foreground min-w-[120px]">
+                    Cost Bar
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
@@ -326,8 +373,15 @@ export const LocationComparisonPanel: React.FC<Props> = ({
                 <tr className="border-t border-border bg-muted/20">
                   <td colSpan={7} className="py-2 px-4 text-[10px] text-muted-foreground">
                     Click any row to drill into per-operation rates at that location.
-                    {data.locations.some(l => l.ratesSource === 'default') && (
-                      <> · <span className="border border-dashed border-muted-foreground/50 rounded px-1">est.</span> = fallback industry rates (add MHR records for live data)</>
+                    {data.locations.some((l) => l.ratesSource === 'default') && (
+                      <>
+                        {' '}
+                        ·{' '}
+                        <span className="border border-dashed border-muted-foreground/50 rounded px-1">
+                          est.
+                        </span>{' '}
+                        = fallback industry rates (add MHR records for live data)
+                      </>
                     )}
                   </td>
                 </tr>
@@ -336,17 +390,17 @@ export const LocationComparisonPanel: React.FC<Props> = ({
           </div>
         )}
 
-        {/* ── BOM view ── */}
         {view === 'bom' && hasBomView && bomRows.length > 0 && (
           <BomAggregateView rows={bomRows} />
         )}
 
         {view === 'bom' && hasBomView && bomRows.length === 0 && (
           <div className="py-8 text-center">
-            <p className="text-xs text-muted-foreground">Select costed BOM items to see BOM-level comparison.</p>
+            <p className="text-xs text-muted-foreground">
+              Select costed BOM items to see BOM-level comparison.
+            </p>
           </div>
         )}
-
       </CardContent>
     </Card>
   );

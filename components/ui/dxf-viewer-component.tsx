@@ -61,14 +61,18 @@ export function DXFViewerComponent({ fileUrl, fileName }: DXFViewerComponentProp
     return () => {
       destroyed = true;
       if (viewerRef.current) {
-        try { viewerRef.current.Destroy?.(); } catch {}
+        try {
+          viewerRef.current.Destroy?.();
+        } catch {}
         viewerRef.current = null;
       }
     };
   }, [fileUrl]);
 
   const handleFit = () => {
-    try { viewerRef.current?.FitView?.(); } catch {}
+    try {
+      viewerRef.current?.FitView?.();
+    } catch {}
   };
 
   const handleZoomIn = () => {
@@ -95,26 +99,50 @@ export function DXFViewerComponent({ fileUrl, fileName }: DXFViewerComponentProp
 
   return (
     <div className="h-full flex flex-col bg-[#1e1e1e]">
-      {/* Toolbar */}
       <div className="shrink-0 flex items-center gap-2 px-3 py-1.5 bg-[#2d2d2d] border-b border-[#444]">
-        <span className="text-xs text-gray-300 font-mono truncate max-w-[300px]">{fileName}</span>
+        <span className="text-xs text-gray-300 font-mono truncate max-w-[300px]">
+          {fileName}
+        </span>
         <div className="ml-auto flex items-center gap-1">
-          <Button variant="ghost" size="sm" onClick={handleFit} className="text-white hover:bg-[#505050] gap-1.5 text-xs" title="Fit to view">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleFit}
+            className="text-white hover:bg-[#505050] gap-1.5 text-xs"
+            title="Fit to view"
+          >
             <Maximize2 className="h-3.5 w-3.5" /> Fit
           </Button>
-          <Button variant="ghost" size="sm" onClick={handleZoomIn} className="text-white hover:bg-[#505050]" title="Zoom in">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleZoomIn}
+            className="text-white hover:bg-[#505050]"
+            title="Zoom in"
+          >
             <ZoomIn className="h-4 w-4" />
           </Button>
-          <Button variant="ghost" size="sm" onClick={handleZoomOut} className="text-white hover:bg-[#505050]" title="Zoom out">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleZoomOut}
+            className="text-white hover:bg-[#505050]"
+            title="Zoom out"
+          >
             <ZoomOut className="h-4 w-4" />
           </Button>
-          <Button variant="ghost" size="sm" onClick={handleFit} className="text-white hover:bg-[#505050]" title="Reset view">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleFit}
+            className="text-white hover:bg-[#505050]"
+            title="Reset view"
+          >
             <RotateCcw className="h-4 w-4" />
           </Button>
         </div>
       </div>
 
-      {/* Canvas container */}
       <div className="flex-1 relative">
         <div ref={containerRef} className="absolute inset-0" />
 
@@ -122,7 +150,9 @@ export function DXFViewerComponent({ fileUrl, fileName }: DXFViewerComponentProp
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#1e1e1e] z-10">
             <Loader2 className="h-10 w-10 animate-spin text-primary mb-3" />
             <p className="text-sm text-gray-300">Loading DXF drawing…</p>
-            <p className="text-xs text-gray-500 mt-1">Large files may take a few seconds</p>
+            <p className="text-xs text-gray-500 mt-1">
+              Large files may take a few seconds
+            </p>
           </div>
         )}
 

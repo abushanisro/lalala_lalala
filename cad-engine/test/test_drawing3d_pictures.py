@@ -1,8 +1,3 @@
-"""drawing3d/pictures.py: a sheet as pictures a reader takes whole, an overview and tiles at the sheet's own sharpness.
-
-The plan is checked as arithmetic on paper sizes. The pictures are checked by writing a page by hand, rendering it and
-reading the PNG back with the standard library: a thick line drawn at a known place must be dark at that place.
-"""
 from __future__ import annotations
 
 import base64
@@ -21,13 +16,11 @@ from drawing3d.sheet import MM_PER_POINT  # noqa: E402
 from test_drawing3d_document import BIG, TITLE, _pages  # noqa: E402
 from test_drawing3d_sheet import H, W, _stroke  # noqa: E402
 
-# What a vision reader takes: 2576 pixels on the longest edge, 4784 patches of 28 x 28 pixels.
 LIMITS = dict(max_edge_px=2576, max_pixels=4784 * 28 * 28, max_tiles=12)
 A4, A3, A0 = (297.0, 210.0), (420.0, 297.0), (1189.0, 841.0)
 
 
 def _read_png(data: bytes) -> np.ndarray:
-    """A grey PNG written with the Up filter, read back to its pixels."""
     assert data[:8] == b"\x89PNG\r\n\x1a\n"
     at, chunks = 8, {}
     while at < len(data):
@@ -40,10 +33,8 @@ def _read_png(data: bytes) -> np.ndarray:
     assert (depth, colour) == (8, 0)
     rows = np.frombuffer(zlib.decompress(chunks[b"IDAT"]), np.uint8).reshape(height, width + 1)
     assert set(rows[:, 0].tolist()) == {2}
-    return np.cumsum(rows[:, 1:].astype(np.uint64), axis=0).astype(np.uint8)   # each row is the row above plus its difference
+    return np.cumsum(rows[:, 1:].astype(np.uint64), axis=0).astype(np.uint8)
 
-
-# ── the plan ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_an_a3_scan_at_12_pixels_per_mm_is_six_tiles_at_that_sharpness_and_an_overview_at_about_five():
     made = plan(*A3, 11.8, **LIMITS)
@@ -64,13 +55,13 @@ def test_every_tile_is_inside_the_limits_and_the_tiles_cover_the_sheet_with_the_
         assert max(b[2] for b in boxes) == pytest.approx(size[0], abs=0.01) and max(b[3] for b in boxes) == pytest.approx(size[1], abs=0.01)
         first_row = sorted((b for b in boxes if b[1] == 0), key=lambda b: b[0])
         for left, right in zip(first_row, first_row[1:]):
-            assert left[2] - right[0] == pytest.approx(OVERLAP_MM, abs=0.01)   # a callout cut by one edge is whole in the next tile
+            assert left[2] - right[0] == pytest.approx(OVERLAP_MM, abs=0.01)
 
 
 def test_a_sheet_that_one_picture_shows_at_its_own_sharpness_has_no_tiles():
     made = plan(*A4, 5.0, **LIMITS)
     assert made["tiles"] == [] and (made["cols"], made["rows"]) == (1, 1)
-    assert made["overviewPxPerMm"] == made["tilePxPerMm"] == 5.0   # never sharper than the sheet
+    assert made["overviewPxPerMm"] == made["tilePxPerMm"] == 5.0
 
 
 def test_a_sheet_too_large_for_the_tiles_allowed_is_rendered_less_sharp_and_says_at_what_sharpness():
@@ -97,14 +88,12 @@ def test_the_plan_is_the_same_every_time():
     assert plan(*A3, 11.8, **LIMITS) == plan(*A3, 11.8, **LIMITS)
 
 
-# ── the PNG ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
 def test_a_grey_picture_written_as_png_reads_back_pixel_for_pixel():
     rng = np.random.default_rng(7)
     grey = rng.integers(0, 256, size=(37, 53), dtype=np.uint8)
     assert np.array_equal(_read_png(png(grey)), grey)
     flat = np.full((400, 600), 255, np.uint8)
-    assert len(png(flat)) < 2_000   # a blank sheet is a small file
+    assert len(png(flat)) < 2_000
 
 
 def test_what_is_not_a_grey_picture_is_refused():
@@ -114,9 +103,6 @@ def test_what_is_not_a_grey_picture_is_refused():
         png(np.zeros((0, 4), np.uint8))
 
 
-# ── a page as pictures ──────────────────────────────────────────────────────────────────────────────────────────────────
-
-# A thick line across the page a third of the way down, from 100 to 700 points.
 LINE = _stroke([(100, 200), (700, 200)], 6)
 
 
@@ -128,9 +114,9 @@ def test_a_page_of_drawn_lines_is_rendered_at_print_sharpness_with_the_line_wher
     overview = _read_png(base64.b64decode(made["overview"]["png"]))
     assert overview.shape == (made["overview"]["heightPx"], made["overview"]["widthPx"])
     scale = made["overviewPxPerMm"] * MM_PER_POINT
-    assert overview[round(200 * scale), round(400 * scale)] < 80      # on the line
-    assert overview[round(100 * scale), round(400 * scale)] > 240     # above it: paper
-    assert overview[round(200 * scale), round(50 * scale)] > 240      # left of where it starts
+    assert overview[round(200 * scale), round(400 * scale)] < 80
+    assert overview[round(100 * scale), round(400 * scale)] > 240
+    assert overview[round(200 * scale), round(50 * scale)] > 240
 
 
 def test_each_tile_is_its_own_box_of_the_page():
@@ -142,7 +128,6 @@ def test_each_tile_is_its_own_box_of_the_page():
         pixels = _read_png(base64.b64decode(tile["png"]))
         assert pixels.shape == (tile["heightPx"], tile["widthPx"])
         assert tile["widthPx"] == pytest.approx((x1 - x0) * res, abs=2) and tile["heightPx"] == pytest.approx((y1 - y0) * res, abs=2)
-        # The line is at 200 points down, from 100 to 700 points across: dark in the tile exactly where the tile's box holds it.
         line_y, mid_x = 200 * MM_PER_POINT, (max(x0, 100 * MM_PER_POINT) + min(x1, 700 * MM_PER_POINT)) / 2
         if y0 < line_y < y1 and x0 < mid_x < x1:
             assert pixels[round((line_y - y0) * res), round((mid_x - x0) * res)] < 80
@@ -151,7 +136,7 @@ def test_each_tile_is_its_own_box_of_the_page():
 def test_a_scan_is_rendered_at_the_sharpness_of_its_picture_and_no_sharper():
     made = sheet_pictures(_pages(TITLE + BIG), 1, **LIMITS)
     assert made["class"] == "bitmap"
-    assert made["sheetPxPerMm"] == pytest.approx(80 / (400 * MM_PER_POINT), abs=0.01)   # 80 pixels drawn across 400 points
+    assert made["sheetPxPerMm"] == pytest.approx(80 / (400 * MM_PER_POINT), abs=0.01)
     assert made["tiles"] == [] and made["tilePxPerMm"] == made["overviewPxPerMm"] == pytest.approx(made["sheetPxPerMm"], abs=0.001)
 
 

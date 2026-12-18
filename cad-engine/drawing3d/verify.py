@@ -1,31 +1,3 @@
-"""Stage 4 of the drawing-to-solid reconstruction: the built solid measured against the sheet it was built from.
-
-A solid is `verified` only when the sheet itself confirms it, checked independently of how it was built (nothing here
-imports the builder or its solver):
-
-  solid       one valid closed solid.
-  lines       each orthographic view of the sheet is the solid's projection: the solid is projected with OCCT's hidden
-              line removal along that view's direction, laid on the view at the view's own scale, and every visible
-              and hidden line of the view must lie on a projected edge, and every sharp edge the solid shows from
-              that side must be drawn. The view directions come from the sheet's layout (a view beside or above
-              another is the solid turned a quarter), starting from the one turn of the solid that fits the sheet best.
-  sizes       every printed dimension measures on the solid: between the projected edges its arrows stop on, across
-              the circle its leader points at, the count of holes it names. Exactly: to EXACT_MM.
-  sections    a section view is the solid cut where the sheet's cutting line runs (laid on the view it cuts) and seen
-              along its arrows: the part beyond the cut, projected, checked line for line as an orthographic view is.
-              A cutting line on the sheet whose section view is not checked keeps the solid at review.
-  threads     a thread callout's leader points at a hole of the solid along the view, from the thread's minor to its
-              major diameter (ISO 68-1 basic profile: a model draws a tapped hole at its drill), through when printed
-              THRU, at least as long as a printed thread length, as many such holes as the callout counts.
-  evidence    no coordinate of the solid was placed by the drawing's scale (the builder's own evidence).
-
-Anything that cannot be checked (a detail view, a section with no cutting line read, an angle, a depth, a thread with no pitch printed, a size not
-tied to any line, a view not in line with another) is listed and keeps the solid at `needs_review`: unchecked is never
-taken as right.
-
-Coordinates: sheet points (origin top left, y down) on the sheet side; millimetres on the solid side, each view in its
-own (right, up) frame.
-"""
 from __future__ import annotations
 
 import logging
@@ -40,50 +12,27 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 VERIFY_VERSION = "d3v_2"
-# A drawn line and a projected edge are the same line when every point of one lies this close to the other (sheet
-# points: 1 pt = 0.35 mm on paper, about one pen width). Positions are not sizes: every size is checked to EXACT_MM.
 LINE_TOL_PT = 1.0
-# A printed size measures on the solid when the two agree to this (mm).
 EXACT_MM = 1e-4
-# Sheet lines and solid edges are compared as points this far apart along them (share of the line tolerance).
 SAMPLE_SHARE = 0.4
-# A projected edge whose points all lie at one coordinate (to this, mm) is an edge across that axis, whatever its curve
-# (the projector writes a circle seen edge on as a B-spline on one line).
 FLAT_MM = 1e-6
-# Edges shorter than this (sheet points) are below what a drawing shows: not required to be drawn.
 SHORT_PT = 1.5
-# Drafting conventions that draw lines no solid has. A cosmetic thread draws the thread's major diameter around the
-# modelled tap drill: as a partial circle (about three quarters) in the end view and as dashed lines along the hole's
-# walls in the side view; its major diameter is at most this many times the drill's (coarse threads: about 1.25).
 THREAD_RATIO = 1.3
 THREAD_ARC_DEG = (200.0, 330.0)
-# A centre mark drawn with even dashes reads as a dashed line: one through a drawn circle's centre, at least this share
-# of its diameter long, is taken as the circle's centre line.
 CENTRE_MARK_SHARE = 0.8
-# A view is laid on the solid from at most this many circles of the solid as large as the view's largest circle.
 START_CIRCLES = 8
-# Views the solid is checked against; the others are skipped (isometric, not a view) or keep it at review.
 ORTHOGRAPHIC = ("front", "top", "bottom", "left", "right", "rear")
 PICTORIAL = ("isometric",)
 SECTION = "section"
-# A section's name as its label prints it ("SECTION A-A"): the same letters at both ends of the cutting line.
 _SECTION_NAME = re.compile(r"(?<![A-Z])([A-Z]{1,2})\s*[-\u2013]\s*([A-Z]{1,2})(?![A-Z])")
-# A cutting line square to one of the solid's axes to this (cosine): a line at another angle is not checked.
 SECTION_AXIS = 0.9999
 SKIPPED = ("not_a_view",)
-# A pictorial view's scale is fitted (a CAD program may draw it at any scale): its width and height must give the
-# same scale to this share.
 PICTORIAL_SCALE_SHARE = 0.03
-# The solid's mass from its volume and the material's density must agree with the mass printed on the sheet to this
-# share (published densities of one alloy differ by about 0.4 %).
 MASS_SHARE = 0.005
-# Tokens that size nothing: words, and geometric tolerances (a feature control frame's value). Every other kind is a
-# size of the part: measured when the verifier can, else it keeps the solid at review (a depth, a thread, ...).
 NOT_SIZES = ("note", "geometric")
 
 
 def _sizes_part(token: Optional[dict[str, Any]]) -> bool:
-    """Whether a token is a size of the part: a printed value, or a thread (printed as "M6x1", with no value)."""
     return token is not None and token.get("kind") not in NOT_SIZES and (token.get("value") is not None or bool(token.get("thread")))
 
 Vec = tuple[int, int, int]
@@ -104,7 +53,6 @@ def _dot(a: Iterable[float], b: Iterable[float]) -> float:
 
 @dataclass(frozen=True)
 class Frame:
-    """A view's frame on the solid: the solid's directions that point right and up on the sheet, and toward the viewer."""
     r: Vec
     u: Vec
 
@@ -113,33 +61,27 @@ class Frame:
         return _cross(self.r, self.u)
 
     def beside(self, where: str, angle: str) -> "Frame":
-        """The frame of the view drawn `where` (right, left, above, below) of this one, in first or third angle."""
         if angle == "first":
             where = {"right": "left", "left": "right", "above": "below", "below": "above"}[where]
         d, r, u = self.d, self.r, self.u
         if where == "right":
-            return Frame(_neg(d), u)          # the viewer moves to the right: looks along -r
+            return Frame(_neg(d), u)
         if where == "left":
             return Frame(d, u)
         if where == "above":
-            return Frame(r, _neg(d))          # the viewer moves up: looks along -u
-        return Frame(r, d)                    # below
+            return Frame(r, _neg(d))
+        return Frame(r, d)
 
 
 FRAMES = tuple(Frame(r, u) for r, u in product(AXES, AXES) if _dot(r, u) == 0)
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The solid projected
-# ---------------------------------------------------------------------------------------------------------------------
-
 @dataclass
 class _Projection:
-    """The solid seen along one direction, in a reference frame on the view plane (mm)."""
-    visible: list[np.ndarray]                 # each sharp edge and outline seen, as points (n, 2)
+    visible: list[np.ndarray]
     hidden: list[np.ndarray]
-    smooth: list[np.ndarray] = field(default_factory=list)   # tangent edges seen: may be drawn, never required
-    circles: list[tuple[np.ndarray, float, bool]] = field(default_factory=list)          # exact circles: centre, radius, visible
+    smooth: list[np.ndarray] = field(default_factory=list)
+    circles: list[tuple[np.ndarray, float, bool]] = field(default_factory=list)
 
 
 def _project(shape: Any, d: Iterable[float], r: Iterable[float], step_mm: float) -> _Projection:
@@ -187,15 +129,9 @@ def _project(shape: Any, d: Iterable[float], r: Iterable[float], step_mm: float)
 
 
 def _turned(points: np.ndarray, ref: Frame, frame: Frame) -> np.ndarray:
-    """Points from the reference frame on a view plane into another frame with the same viewing direction. The
-    projector writes a view's points as (along right, along toward x right), which is (right, up) of the frame."""
     m = np.array([[_dot(frame.r, ref.r), _dot(frame.r, ref.u)], [_dot(frame.u, ref.r), _dot(frame.u, ref.u)]], dtype=float)
     return points @ m.T
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Points within a distance (a uniform grid: no scipy in the engine)
-# ---------------------------------------------------------------------------------------------------------------------
 
 class _Near:
     def __init__(self, points: np.ndarray, within: float):
@@ -218,12 +154,7 @@ class _Near:
         return False
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The sheet's lines
-# ---------------------------------------------------------------------------------------------------------------------
-
 def _whole(seg: dict[str, Any]) -> bool:
-    """A circle, or an arc written from a point all the way round back to it (sheet.py writes some circles so)."""
     if seg["kind"] == "circle":
         return True
     sweep = abs(seg["a1"] - seg["a0"])
@@ -231,7 +162,6 @@ def _whole(seg: dict[str, Any]) -> bool:
 
 
 def _sample(seg: dict[str, Any], step_pt: float) -> np.ndarray:
-    """A sheet segment as points (sheet points)."""
     if seg["kind"] == "line":
         length = math.hypot(seg["x1"] - seg["x0"], seg["y1"] - seg["y0"])
         n = max(2, int(math.ceil(length / step_pt)) + 1)
@@ -245,7 +175,6 @@ def _sample(seg: dict[str, Any], step_pt: float) -> np.ndarray:
 
 
 def _to_view_mm(points_pt: np.ndarray, mm: float) -> np.ndarray:
-    """Sheet points into the view's (right, up) millimetres, before the view is laid on the solid."""
     return np.stack([points_pt[:, 0] * mm, -points_pt[:, 1] * mm], axis=1)
 
 
@@ -253,14 +182,13 @@ def _to_view_mm(points_pt: np.ndarray, mm: float) -> np.ndarray:
 class _ViewLines:
     view: dict[str, Any]
     mm: float
-    visible: list[tuple[str, np.ndarray]]     # segment id, points in view mm
+    visible: list[tuple[str, np.ndarray]]
     hidden: list[tuple[str, np.ndarray]]
-    not_edges: list[str] = field(default_factory=list)   # dashed lines that run past the view's outline
+    not_edges: list[str] = field(default_factory=list)
     segments: dict[str, dict[str, Any]] = field(default_factory=dict)
-    cache: dict[str, Any] = field(default_factory=dict)  # lookups of the sheet's own points, the same for every frame tried
+    cache: dict[str, Any] = field(default_factory=dict)
 
     def circles(self) -> list[tuple[np.ndarray, float]]:
-        """The view's visible whole circles (view mm), largest first."""
         out = [(np.array([s["cx"] * self.mm, -s["cy"] * self.mm]), s["r"] * self.mm) for s in self.segments.values()
                if s.get("style") == "visible" and s["kind"] in ("circle", "arc") and _whole(s)]
         return sorted(out, key=lambda c: -c[1])
@@ -274,8 +202,6 @@ def _view_lines(sheet: dict[str, Any], view: dict[str, Any], step_pt: float) -> 
             continue
         pts = _to_view_mm(_sample(s, step_pt), mm)
         (visible if s["style"] == "visible" else hidden).append((s["id"], pts))
-    # A hidden edge of the part never runs past the part's outline in its view: a dashed line that does is a centre or
-    # extension line drawn with even dashes, not an edge (the sheet tells the two apart by their dashes alone).
     not_edges: list[str] = []
     if visible:
         seen = np.concatenate([p for _, p in visible])
@@ -291,24 +217,20 @@ def _view_lines(sheet: dict[str, Any], view: dict[str, Any], step_pt: float) -> 
     return _ViewLines(view, mm, visible, hidden, not_edges, own)
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# One view against the solid
-# ---------------------------------------------------------------------------------------------------------------------
-
 @dataclass
 class _Fit:
     frame: Optional[Frame]
-    shift: np.ndarray                         # solid view mm + shift = sheet view mm
+    shift: np.ndarray
     score: float
     sheet_lines: int = 0
     explained: int = 0
     unexplained: list[str] = field(default_factory=list)
     model_edges: int = 0
     drawn: int = 0
-    undrawn: list[list[float]] = field(default_factory=list)   # [x0, y0, x1, y1] sheet points of each undrawn edge
-    seen_pts: Optional[np.ndarray] = None     # the solid's edges laid on the view: seen (and tangent), and all
+    undrawn: list[list[float]] = field(default_factory=list)
+    seen_pts: Optional[np.ndarray] = None
     all_pts: Optional[np.ndarray] = None
-    conventions: dict[str, str] = field(default_factory=dict)   # lines taken as a drafting convention: why
+    conventions: dict[str, str] = field(default_factory=dict)
 
 
 def _fit(lines: _ViewLines, proj: _Projection, ref: Frame, frame: Frame) -> _Fit:
@@ -319,8 +241,6 @@ def _fit(lines: _ViewLines, proj: _Projection, ref: Frame, frame: Frame) -> _Fit
 
 def _compare(lines: _ViewLines, vis: list[np.ndarray], hid: list[np.ndarray], smooth: list[np.ndarray], frame: Optional[Frame],
              circles: Optional[list[tuple[np.ndarray, float]]] = None) -> _Fit:
-    """The view's lines against the solid's projected edges (view mm, not yet laid on the view): laid where most of the
-    solid lies on the view's lines, every sheet line must lie on an edge and every sharp edge seen must be drawn."""
     tol = LINE_TOL_PT * lines.mm
     if "vis" not in lines.cache:
         sheet_vis = np.concatenate([p for _, p in lines.visible]) if lines.visible else np.zeros((0, 2))
@@ -329,10 +249,6 @@ def _compare(lines: _ViewLines, vis: list[np.ndarray], hid: list[np.ndarray], sm
     model_vis = np.concatenate(vis) if vis else np.zeros((0, 2))
     if not len(sheet_vis) or not len(model_vis):
         return _Fit(frame, np.zeros(2), 0.0)
-    # Laid on the view from a start, then moved by the median gap of near points (twice). The starts: the middles of
-    # what each shows, and the centre of the view's largest circle on each circle of the solid that size (dimension
-    # lines drawn in the outline's pen move a view's middle; on a regular grid of holes a start that far off settles
-    # on the wrong row). The start that lays the most of the solid's points on the sheet's lines is taken.
     sample = model_vis[:: max(1, len(model_vis) // 600)]
     starts = [(sheet_vis.min(0) + sheet_vis.max(0)) / 2 - (model_vis.min(0) + model_vis.max(0)) / 2]
     drawn_circles = lines.circles()
@@ -379,7 +295,6 @@ def _compare(lines: _ViewLines, vis: list[np.ndarray], hid: list[np.ndarray], sm
         else:
             fit.unexplained.append(sid)
     if fit.unexplained and fit.sheet_lines and len(fit.unexplained) <= max(3, 0.2 * fit.sheet_lines):
-        # Only on a view that already fits: a convention explains a few lines of a right view, never a wrong one.
         straight = [p + shift for p in vis + hid if len(p) >= 2]
         laid_circles = [(c + shift, r) for c, r in (circles or [])]
         for sid in list(fit.unexplained):
@@ -404,12 +319,10 @@ def _compare(lines: _ViewLines, vis: list[np.ndarray], hid: list[np.ndarray], sm
 
 def _convention(seg: Optional[dict[str, Any]], lines: _ViewLines, circles: list[tuple[np.ndarray, float]],
                 edges: list[np.ndarray], tol: float) -> Optional[str]:
-    """Why a sheet line that is on no edge of the solid is a drafting convention, or None when it is not one."""
     if seg is None:
         return None
     mm = lines.mm
     def thread_round(centre: np.ndarray, radius: float) -> Optional[tuple[float, float]]:
-        """The hole a circle of this centre and radius is the major diameter of: just larger, no more than a thread."""
         for c, r in circles:
             if np.hypot(*(c - centre)) <= tol and r < radius <= THREAD_RATIO * r + tol:
                 return radius, r
@@ -417,7 +330,6 @@ def _convention(seg: Optional[dict[str, Any]], lines: _ViewLines, circles: list[
 
     if seg["kind"] in ("arc", "circle"):
         sweep = 360.0 if _whole(seg) else seg["a1"] - seg["a0"]
-        # A three-quarter circle in any pen; a dashed one (or a piece of one) in any length.
         if not (THREAD_ARC_DEG[0] <= sweep <= THREAD_ARC_DEG[1] or seg.get("style") == "hidden"):
             return None
         found = thread_round(np.array([seg["cx"] * mm, -seg["cy"] * mm]), seg["r"] * mm)
@@ -427,7 +339,6 @@ def _convention(seg: Optional[dict[str, Any]], lines: _ViewLines, circles: list[
     a = np.array([seg["x0"] * mm, -seg["y0"] * mm])
     b = np.array([seg["x1"] * mm, -seg["y1"] * mm])
     length = float(np.hypot(*(b - a)))
-    # A short dash of a thread's circle: both its ends on the circle.
     for c, r in circles:
         ra, rb = float(np.hypot(*(a - c))), float(np.hypot(*(b - c)))
         if abs(ra - rb) <= tol and np.hypot(*(a - c)) > r and length <= 0.5 * ra and thread_round(c, (ra + rb) / 2):
@@ -437,18 +348,16 @@ def _convention(seg: Optional[dict[str, Any]], lines: _ViewLines, circles: list[
     along = (b - a) / length
     normal = np.array([-along[1], along[0]])
     mid = (a + b) / 2
-    # A centre mark: through the middle of a circle drawn in this view.
     for other in lines.segments.values():
         if other["kind"] in ("circle", "arc") and other.get("style") == "visible":
             centre = np.array([other["cx"] * mm, -other["cy"] * mm])
             if np.hypot(*(centre - mid)) <= tol and abs(np.dot(centre - a, normal)) <= tol and length >= CENTRE_MARK_SHARE * 2 * other["r"] * mm:
                 return f"the centre line of the circle {other['id']}"
-    # Thread lines: parallel to a hole's wall, just outside it (the wall pair is two straight edges along the line).
     walls = []
     for pts in edges:
         rel = pts - a
         if np.ptp(rel @ normal) > tol / 4:
-            continue                      # not a straight edge along the line
+            continue
         span = rel @ along
         overlap = min(length, span.max()) - max(0.0, span.min())
         if overlap >= 0.8 * length:
@@ -459,15 +368,13 @@ def _convention(seg: Optional[dict[str, Any]], lines: _ViewLines, circles: list[
             centre = (w + w2) / 2
             if r <= tol:
                 continue
-            reach = abs(0.0 - centre)          # the sheet line lies at offset 0
+            reach = abs(0.0 - centre)
             if r < reach <= THREAD_RATIO * r + tol:
                 return f"a cosmetic thread: the major diameter Ø{2 * reach:.3g} along the hole Ø{2 * r:.4g}"
     return None
 
 
 def _offsets(fit: _Fit, lines: _ViewLines, limit: int = 40) -> dict[str, Optional[float]]:
-    """How far (sheet points) the farthest point of each line not on the solid lies from the solid's nearest edge, up
-    to 30 line tolerances (None beyond): what an engineer reads to see whether a line is a little off or not there."""
     out: dict[str, Optional[float]] = {}
     if fit.seen_pts is None or fit.all_pts is None:
         return out
@@ -509,16 +416,11 @@ def _nearest(index: dict[tuple[int, int], np.ndarray], p: np.ndarray, cell: floa
     return best
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The layout: which view is beside which
-# ---------------------------------------------------------------------------------------------------------------------
-
 def _overlap(a0: float, a1: float, b0: float, b1: float) -> float:
     return max(0.0, min(a1, b1) - max(a0, b0))
 
 
 def _where(of: dict[str, Any], base: dict[str, Any]) -> Optional[tuple[str, float]]:
-    """Where `of` is drawn from `base` (right, left, above, below) when the two are in line, with how much they share."""
     ox0, oy0, ox1, oy1 = of["box"]
     bx0, by0, bx1, by1 = base["box"]
     rows = _overlap(oy0, oy1, by0, by1) / max(1e-9, min(oy1 - oy0, by1 - by0))
@@ -531,7 +433,6 @@ def _where(of: dict[str, Any], base: dict[str, Any]) -> Optional[tuple[str, floa
 
 
 def _layout(views: list[dict[str, Any]], start: str) -> dict[str, list[tuple[str, str]]]:
-    """For each view the chain of steps (from view, where) that reaches it from `start`; views not in line are absent."""
     by_id = {v["id"]: v for v in views}
     chain: dict[str, list[tuple[str, str]]] = {start: []}
     frontier = [start]
@@ -549,17 +450,12 @@ def _layout(views: list[dict[str, Any]], start: str) -> dict[str, list[tuple[str
     return chain
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Printed sizes
-# ---------------------------------------------------------------------------------------------------------------------
-
 @dataclass
 class _Laid:
-    """A view laid on the solid: its frame, its shift, and the solid's exact edges in the view's (right, up) mm."""
     view: dict[str, Any]
     mm: float
     fit: _Fit
-    edges: list[np.ndarray]                   # every projected edge (seen and hidden) as points
+    edges: list[np.ndarray]
     circles: list[tuple[np.ndarray, float, bool]]
 
     def sheet_to_view(self, x: float, y: float) -> np.ndarray:
@@ -573,8 +469,6 @@ def _laid(view: dict[str, Any], proj: _Projection, ref: Frame, fit: _Fit) -> _La
 
 
 def _positions(laid: _Laid, axis: int) -> list[float]:
-    """Where the solid has an edge across `axis` (0: right, 1: up) in this view: edges that lie at one coordinate of
-    it, circle centres and the circles' extremes."""
     out = []
     for pts in laid.edges:
         if np.ptp(pts[:, axis]) <= FLAT_MM:
@@ -632,27 +526,19 @@ def _count_holes(laid: _Laid, diameter: float) -> int:
     return len(centres)
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Threads: the hole a thread callout names
-# ---------------------------------------------------------------------------------------------------------------------
-
-# An internal thread's basic minor diameter is D1 = D - 2 x 5/8 H, with H = sqrt(3)/2 P the height of the fundamental
-# triangle (ISO 68-1; the same 60-degree basic profile for unified threads, ASME B1.1). A solid models a tapped hole as
-# a plain bore somewhere from D1 (the thread's crests) to D (its roots): CAD hole tools draw the tap drill, about D - P.
 MINOR_PER_PITCH = 1.25 * math.sqrt(3) / 2
 _METRIC = re.compile(r"\bM\s*(?P<d>\d+(?:[.,]\d+)?)(?:\s*[xX×]\s*(?P<p>\d+(?:[.,]\d+)?))?")
 _UNIFIED = re.compile(r"(?:(?P<num>\d+)\s*/\s*(?P<den>\d+)|#\s*(?P<no>\d+)|(?P<inch>\d+(?:\.\d+)?))\s*-\s*(?P<tpi>\d+)"
                       r"\s*(?P<series>UNC|UNF|UNEF|UNS|UN)\b", re.IGNORECASE)
-# A length printed after the designation: the thread's length (a class such as 6H or 2B is no length).
 _THREAD_LENGTH = re.compile(r"(?:↧|\bDP\.?|\bDEPTH|\bDEEP)?\s*(?<![\w.])(\d{1,4}(?:[.,]\d{1,6})?)(?![\w.])")
 
 
 @dataclass
 class _ThreadCall:
-    major: float              # D, mm
-    pitch: float              # P, mm
+    major: float
+    pitch: float
     through: bool
-    length: Optional[float]   # the thread's length, when printed
+    length: Optional[float]
 
     @property
     def minor(self) -> float:
@@ -660,8 +546,6 @@ class _ThreadCall:
 
 
 def _thread_call(text: str) -> Optional[_ThreadCall]:
-    """A thread callout's sizes ("3X M4x0.7 THRU", "M6x1 - 6H 10", "1/4-20 UNC"), or None when its pitch is not
-    printed (a coarse metric thread written "M6": its pitch is a table's, not the sheet's)."""
     upper = text.upper()
     metric = _METRIC.search(text)
     if metric and metric.group("p"):
@@ -673,7 +557,7 @@ def _thread_call(text: str) -> Optional[_ThreadCall]:
         if unified.group("num"):
             inches = int(unified.group("num")) / int(unified.group("den"))
         elif unified.group("no"):
-            inches = 0.060 + 0.013 * int(unified.group("no"))      # ASME B1.1: a numbered size's basic major diameter
+            inches = 0.060 + 0.013 * int(unified.group("no"))
         else:
             inches = float(unified.group("inch"))
         major, pitch, rest = 25.4 * inches, 25.4 / int(unified.group("tpi")), text[unified.end():]
@@ -684,18 +568,16 @@ def _thread_call(text: str) -> Optional[_ThreadCall]:
 
 @dataclass
 class _Bore:
-    point: np.ndarray        # on its axis
-    axis: np.ndarray         # unit
+    point: np.ndarray
+    axis: np.ndarray
     radius: float
-    length: float            # along the axis, at full radius
+    length: float
     through: bool
-    start: float = 0.0       # where it runs along its axis, from its point
+    start: float = 0.0
     end: float = 0.0
 
 
 def _bores(shape: Any) -> list[_Bore]:
-    """The solid's holes: cylindrical faces with the material outside them (patches of one bore joined), that go all
-    the way round."""
     from OCC.Core.BRepAdaptor import BRepAdaptor_Surface
     from OCC.Core.BRepTools import breptools
     from OCC.Core.GeomAbs import GeomAbs_Cylinder
@@ -714,14 +596,12 @@ def _bores(shape: Any) -> list[_Bore]:
         if surface.GetType() != GeomAbs_Cylinder:
             continue
         cyl = surface.Cylinder()
-        # A direct cylinder's normal points away from its axis: the solid's outward normal points toward the axis (the
-        # material is outside: a hole) when the face is reversed. An indirect one the other way round.
         if (face.Orientation() == TopAbs_REVERSED) != cyl.Direct():
             continue
         raw = np.array([cyl.Axis().Direction().X(), cyl.Axis().Direction().Y(), cyl.Axis().Direction().Z()])
-        axis = raw if raw[np.argmax(np.abs(raw))] > 0 else -raw       # one sign for both ways along one axis
+        axis = raw if raw[np.argmax(np.abs(raw))] > 0 else -raw
         loc = np.array([cyl.Location().X(), cyl.Location().Y(), cyl.Location().Z()])
-        foot = loc - np.dot(loc, axis) * axis                     # where the axis line crosses the plane through 0
+        foot = loc - np.dot(loc, axis) * axis
         u0, u1, v0, v1 = breptools.UVBounds(face)
         along = np.dot(loc, axis) + np.array([v0, v1]) * float(np.dot(raw, axis))
         key = (round(cyl.Radius(), 6), *np.round(axis, 9), *np.round(foot, 6))
@@ -733,11 +613,8 @@ def _bores(shape: Any) -> list[_Bore]:
     for g in groups.values():
         if g["sweep"] < 0.97 * 2.0 * math.pi:
             continue
-        # Through: no bottom. The axis meets no face of the solid along the hole or just past either end, as far as a
-        # drill point's cone reaches (118 degrees: 0.6 r; 0.75 r to spare). Material further on, across a cavity the
-        # hole opens into, is another wall: the hole is still through its own.
         p, a, t0, t1, rad = g["point"], g["axis"], min(g["t"]), max(g["t"]), g["radius"]
-        if hits is None:                                          # loaded once: it indexes every face of the solid
+        if hits is None:
             hits = IntCurvesFace_ShapeIntersector()
             hits.Load(shape, 1e-7)
         hits.Perform(gp_Lin(gp_Pnt(*map(float, p)), gp_Dir(*map(float, a))), t0 - 0.75 * rad, t1 + 0.75 * rad)
@@ -747,16 +624,12 @@ def _bores(shape: Any) -> list[_Bore]:
 
 def _check_thread(laid: _Laid, bores: list[_Bore], leader: dict[str, Any], call: _ThreadCall,
                   count: int) -> tuple[Optional[float], str]:
-    """The hole a thread callout's leader points at: a bore along the view's direction whose drawn circle (its drill,
-    or the thread's major arc) the arrow tip touches, sized between the thread's minor and major diameters, through
-    or long enough as printed, and as many such holes as the callout counts. Answers the bore's diameter."""
     frame = laid.fit.frame
     d, r, u = (np.array(v, dtype=float) for v in (frame.d, frame.r, frame.u))
     tol = LINE_TOL_PT * laid.mm
     tip = laid.sheet_to_view(leader["x"], leader["y"])
 
     def in_view(b: _Bore) -> np.ndarray:
-        # The axis seen end on, in the view's (right, up) mm: where sheet_to_view puts the sheet.
         return np.array([np.dot(b.point, r), np.dot(b.point, u)])
 
     def sized(b: _Bore) -> bool:
@@ -774,8 +647,6 @@ def _check_thread(laid: _Laid, bores: list[_Bore], leader: dict[str, Any], call:
         return None, f"the hole is {bore.length:.6g} long: shorter than the thread's {call.length:g}"
 
     def alike(b: _Bore) -> bool:
-        # One callout's holes: the same size, the same way, all through or all blind (a blind one's length may differ
-        # where it starts on a curved face: each is checked against the thread's length on its own).
         return (abs(b.radius - bore.radius) <= EXACT_MM / 2 and abs(abs(np.dot(b.axis, d)) - 1.0) <= 1e-9
                 and b.through == bore.through)
 
@@ -790,14 +661,7 @@ def _check_thread(laid: _Laid, bores: list[_Bore], leader: dict[str, Any], call:
     return 2 * bore.radius, ""
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The pictorial view and the printed mass: the whole part at once
-# ---------------------------------------------------------------------------------------------------------------------
-
 def _pictorial(shape: Any, sheet: dict[str, Any], view: dict[str, Any], step_mm: float) -> dict[str, Any]:
-    """An isometric view against the solid: the solid seen from each of the eight isometric directions, with each of
-    its axes up, at the scale the view's width and height both give; the best fit must explain every line of the view
-    and draw every sharp edge seen. It shows what no orthographic view does (an edge rounded where no view looks)."""
     lines = _view_lines(sheet, view, SAMPLE_SHARE * LINE_TOL_PT)
     if not lines.visible:
         return {"view": view["id"], "role": "isometric", "checked": False, "why": "no lines"}
@@ -837,13 +701,10 @@ def _pictorial(shape: Any, sheet: dict[str, Any], view: dict[str, Any], step_mm:
             "modelEdges": fit.model_edges, "drawn": fit.drawn, "undrawn": fit.undrawn, "notEdges": lines.not_edges}
 
 
-# Bounded (a mass has at most 9 digits each side of its point): sheet text comes from an untrusted PDF.
 _MASS_VALUE = re.compile(r"(?<![\w.])(\d{1,9}(?:[.,]\d{1,9})?)[ \t]{0,3}(kg|gms?|grams?|g)\b", re.IGNORECASE)
 
 
 def printed_mass(sheet: dict[str, Any]) -> Optional[float]:
-    """The part's mass in grams as the title block prints it ("MASS: 4.4329 g", or a value beside a MASS or WEIGHT
-    label), or None when it prints none or more than one."""
     tokens = sheet.get("tokens", [])
     labels = [t for t in tokens if re.search(r"\b(MASS|WEIGHT|WT)\b", t.get("text", ""), re.IGNORECASE)]
     found: list[float] = []
@@ -871,13 +732,9 @@ def _mass_check(sheet: dict[str, Any], volume_mm3: float, density_g_cm3: Optiona
     return {"printed": printed, "checked": True, "density": density_g_cm3, "solid": round(solid, 6), "ok": ok}
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The verdict
-# ---------------------------------------------------------------------------------------------------------------------
-
 @dataclass
 class Verdict:
-    status: str                                   # verified | needs_review
+    status: str
     reason: str
     solid: dict[str, Any]
     projection: Optional[str]
@@ -896,11 +753,6 @@ class Verdict:
 
 def verify(shape: Any, sheet: dict[str, Any], interpretation: dict[str, Any],
            evidence: Optional[list[dict[str, Any]]] = None, density_g_cm3: Optional[float] = None) -> Verdict:
-    """The solid measured against the sheet. `evidence` is the builder's list of solved coordinates, each with
-    `fromScale`: any coordinate placed by the drawing's scale keeps the solid at review. `density_g_cm3` is the part
-    material's density: with it, a mass printed on the sheet must be the solid's.
-
-    It fails closed: a check that cannot run leaves the solid at review, never verified."""
     try:
         return _verify(shape, sheet, interpretation, evidence, density_g_cm3)
     except Exception:  # noqa: BLE001 - any failure of a check is a solid not verified, never an error to the caller
@@ -981,7 +833,6 @@ def _verify(shape: Any, sheet: dict[str, Any], interpretation: dict[str, Any],
                 mismatches.append(f"the sheet cuts the view {c['view']} at {name}, and no section view of it is checked")
     for v in sheet.get("views", []):
         if roles.get(v["id"]) in PICTORIAL and v.get("scale", {}).get("mmPerPt"):
-            # Sampled for this view's own tolerance (half of it again: its scale is fitted, and may be larger).
             row = _pictorial(shape, sheet, v, 0.5 * SAMPLE_SHARE * LINE_TOL_PT * v["scale"]["mmPerPt"])
             view_rows.append(row)
             if not row["checked"]:
@@ -1007,7 +858,6 @@ def _verify(shape: Any, sheet: dict[str, Any], interpretation: dict[str, Any],
         if not s["ok"]:
             mismatches.append(f"{s['text']} ({s['token']}): " + (s["why"] or f"measures {s['measured']:.6g} on the solid, printed {s['printed']:g}"))
     units, unit_mismatches = _unit_check(sheet, sizes)
-    # The unit is said first: a solid in the wrong unit is wrong in every size, whatever else agrees.
     mismatches[:0] = unit_mismatches
     status = "verified" if not mismatches else "needs_review"
     reason = (f"every line of {checked_views} views and all {len(sizes)} printed sizes check out on the solid"
@@ -1016,14 +866,6 @@ def _verify(shape: Any, sheet: dict[str, Any], interpretation: dict[str, Any],
 
 
 def _unit_check(sheet: dict[str, Any], sizes: list[dict[str, Any]]) -> tuple[dict[str, Any], list[str]]:
-    """The solid's unit, checked two ways that share nothing with how the builder sized it.
-
-    The record: the sheet's own unit record must be one that can be trusted (units.py); a sheet read without one, or
-    one whose unit is inferred, unknown, in conflict or mixed, keeps the solid at review. The notes are read again
-    here: a note that states another unit than the record does is a record that is not the sheet's.
-
-    The paper: every size that measures on the solid, against its arrow span at the title block's scale. A solid 25.4
-    times off the paper was built in the wrong unit whatever the record says."""
     from drawing3d.units import declared_units, paper_check, record_of, trusted
 
     if not isinstance(sheet, dict):
@@ -1059,21 +901,12 @@ def _unit_check(sheet: dict[str, Any], sizes: list[dict[str, Any]]) -> tuple[dic
 
 
 def _role_frame(front: Frame, role: str) -> Frame:
-    """The frame of a view named by its role, from the front view's frame (each view looks at the side it is named
-    for; right and up as a drawing shows them)."""
     r, u, d = front.r, front.u, front.d
     return {"front": front, "rear": Frame(_neg(r), u), "top": Frame(r, _neg(d)), "bottom": Frame(r, d),
             "right": Frame(_neg(d), u), "left": Frame(d, u)}[role]
 
 
 def _lay_views(shape: Any, sheet: dict[str, Any], checkable: list[dict[str, Any]], interpretation: dict[str, Any]):
-    """Each orthographic view laid on the solid.
-
-    A CAD drawing may place a labelled view anywhere, so a view's direction is not read from its place alone: each view
-    has at most three candidates, the side its role names (relative to the front) and the side its place gives in
-    first and in third angle beside a view in line with it, and the one whose projection fits its lines is taken. The
-    front's own frame is the turn of the solid that fits the whole sheet best. A candidate is a direction only; the
-    lines decide, and every line must still be on the solid."""
     from OCC.Core.Bnd import Bnd_Box
     from OCC.Core.BRepBndLib import brepbndlib
 
@@ -1116,7 +949,6 @@ def _lay_views(shape: Any, sheet: dict[str, Any], checkable: list[dict[str, Any]
         seen_frames: set[Frame] = set()
         return [(f, why) for f, why in out if not (f in seen_frames or seen_frames.add(f))]
 
-    # The front frame: every turn of the solid, kept when the start view fits it about as well as it fits any.
     start_role = roles[start["id"]]
     start_fits = []
     for front in FRAMES:
@@ -1129,7 +961,6 @@ def _lay_views(shape: Any, sheet: dict[str, Any], checkable: list[dict[str, Any]
             continue
         chosen: dict[str, tuple[_Fit, str]] = {start["id"]: (fit(start["id"], _role_frame(front, start_role)), "role")}
         placed = {start["id"]: chosen[start["id"]][0].frame}
-        # Views in line with one already placed first (nearest the start), then the rest by role alone.
         order = [vid for vid in _layout(checkable, start["id"]) if vid != start["id"]]
         order += [v["id"] for v in checkable if v["id"] not in order and v["id"] != start["id"]]
         for vid in order:
@@ -1162,13 +993,10 @@ def _section_letter(text: str) -> Optional[str]:
     return m.group(1) if m and m.group(1) == m.group(2) else None
 
 
-# A view's label is written under it: its top at most this many label heights below the view.
 LABEL_REACH = 4.0
 
 
 def _section_picture(sheet: dict[str, Any], letter: str) -> Optional[list[float]]:
-    """The picture a section is drawn as, when it has no lines: an image right above the label that names it ("SECTION
-    A-A") with no view of the sheet's lines in it. Nothing in a picture is read (no geometry from an image)."""
     for t in sheet.get("tokens", []):
         if "SECTION" not in t.get("text", "").upper() or _section_letter(t.get("text", "")) != letter:
             continue
@@ -1185,7 +1013,6 @@ def _section_picture(sheet: dict[str, Any], letter: str) -> Optional[list[float]
 
 
 def _cut(shape: Any, point: np.ndarray, sight: Vec, size: float) -> Any:
-    """The part of the solid beyond a plane: what a section seen along `sight` through `point` shows."""
     from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Common
     from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox
     from OCC.Core.gp import gp_Ax2, gp_Dir, gp_Pnt
@@ -1205,13 +1032,6 @@ def _cut(shape: Any, point: np.ndarray, sight: Vec, size: float) -> Any:
 
 def _sections(shape: Any, sheet: dict[str, Any], interpretation: dict[str, Any],
               laid: dict[str, _Laid]) -> list[tuple[dict[str, Any], Optional[_Laid]]]:
-    """Each section view against the solid cut where the sheet's cutting line runs: the line is found on the sheet
-    (sheet.py `sections`: its two arrowheads give the direction of sight, its letters name it), laid on the view it
-    cuts, which gives the plane on the solid; the part beyond the plane is projected along the arrows and must explain
-    every line of the section view and draw every sharp edge it shows, as an orthographic view does. The plane is moved
-    onto a hole's axis or the solid's middle when the line is drawn there (within a line's width): a section is drawn
-    through a feature, and a bore cut off its axis would measure narrower. The section view may be drawn turned on
-    the sheet: of the four frames that look along the arrows, its lines pick one."""
     from OCC.Core.Bnd import Bnd_Box
     from OCC.Core.BRepBndLib import brepbndlib
 
@@ -1262,7 +1082,6 @@ def _sections(shape: Any, sheet: dict[str, Any], interpretation: dict[str, Any],
         if axis is None:
             skip("its cutting line is at an angle to the solid's axes: not checked")
             continue
-        # Where the cut is, across the line, in the parent view's own (right, up) frame.
         mid = parent.sheet_to_view((line["x0"] + line["x1"]) / 2.0, (line["y0"] + line["y1"]) / 2.0)
         point = mid[0] * r + mid[1] * u
         k = 0 if abs(float(np.dot(r, axis))) > 0.5 else 1
@@ -1305,8 +1124,6 @@ def _sections(shape: Any, sheet: dict[str, Any], interpretation: dict[str, Any],
 
 
 def _turned_about_one_axis(shape: Any) -> bool:
-    """Whether every face of the solid is a plane square to one axis or a surface turned about it (a turned part needs
-    no second view to confirm its depth)."""
     from OCC.Core.BRepAdaptor import BRepAdaptor_Surface
     from OCC.Core.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
     from OCC.Core.TopAbs import TopAbs_FACE
@@ -1348,7 +1165,6 @@ def _turned_about_one_axis(shape: Any) -> bool:
 
 
 def _view_at(sheet: dict[str, Any], leader: dict[str, Any]) -> Optional[str]:
-    """The view whose box holds a leader's arrow tip (its pen's width to spare), when its target names none."""
     for v in sheet.get("views", []):
         x0, y0, x1, y1 = v["box"]
         if x0 - LINE_TOL_PT <= leader["x"] <= x1 + LINE_TOL_PT and y0 - LINE_TOL_PT <= leader["y"] <= y1 + LINE_TOL_PT:
@@ -1358,7 +1174,6 @@ def _view_at(sheet: dict[str, Any], leader: dict[str, Any]) -> Optional[str]:
 
 def _check_sizes(sheet: dict[str, Any], interpretation: dict[str, Any], laid: dict[str, _Laid],
                  bores: list[_Bore]) -> list[dict[str, Any]]:
-    """Every printed size of the part: each dimension and leader's token, and every size the interpretation names."""
     tokens = {t["id"]: t for t in sheet.get("tokens", [])}
     segments = {s["id"]: s for s in sheet.get("segments", [])}
     out: list[dict[str, Any]] = []
@@ -1385,7 +1200,6 @@ def _check_sizes(sheet: dict[str, Any], interpretation: dict[str, Any], laid: di
             continue
         measured, why = _measure_linear(here, d, t["value"])
         if why and t["kind"] == "diameter":
-            # A diameter drawn across a circle at an angle: the circle whose middle the arrows straddle.
             mid = {"cx": (d["x0"] + d["x1"]) / 2, "cy": (d["y0"] + d["y1"]) / 2, "r": math.hypot(d["x1"] - d["x0"], d["y1"] - d["y0"]) / 2}
             found = _circles_at(here, mid)
             if found and len({round(r, 9) for _, r, _ in found}) == 1:
@@ -1424,7 +1238,6 @@ def _check_sizes(sheet: dict[str, Any], interpretation: dict[str, Any], laid: di
             if holes != t["count"]:
                 out[-1].update(ok=False, why=f"{t['count']} holes printed, {holes} of that diameter on the solid seen in {view}")
         if not why and t["kind"] == "radius" and "TYP" in t.get("text", "").upper() and target is not None:
-            # A typical radius: every arc drawn at that radius in the view must be that radius on the solid.
             for s in segments.values():
                 if s.get("view") == view and s["kind"] == "arc" and s.get("style") == "visible" and abs(s["r"] - target["r"]) * here.mm <= LINE_TOL_PT * here.mm:
                     found = _circles_at(here, s)

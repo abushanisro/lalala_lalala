@@ -2,20 +2,28 @@ import { IsString, IsOptional, IsUrl, MaxLength, ValidateIf } from 'class-valida
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class UpdateProfileDto {
-  @ApiPropertyOptional({ description: 'Display name shown across the app', example: 'Jane Smith' })
+  @ApiPropertyOptional({
+    description: 'Display name shown across the app',
+    example: 'Jane Smith',
+  })
   @IsString()
   @IsOptional()
   @MaxLength(100)
   displayName?: string;
 
-  // Uploads record the stored key server-side (POST /profile/avatar); here only clearing (null or '') or an https image URL is accepted.
-  @ApiPropertyOptional({ description: 'https URL of an avatar image, or null/empty to clear it', nullable: true })
+  @ApiPropertyOptional({
+    description: 'https URL of an avatar image, or null/empty to clear it',
+    nullable: true,
+  })
   @ValidateIf((_dto, value) => value !== '' && value != null)
   @IsUrl({ protocols: ['https'], require_protocol: true })
   @MaxLength(2048)
   avatarUrl?: string | null;
 
-  @ApiPropertyOptional({ description: 'Short bio', example: 'Senior Manufacturing Engineer' })
+  @ApiPropertyOptional({
+    description: 'Short bio',
+    example: 'Senior Manufacturing Engineer',
+  })
   @IsString()
   @IsOptional()
   @MaxLength(500)

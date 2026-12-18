@@ -1,8 +1,15 @@
 import { Injectable } from '@nestjs/common';
+
+import { machinedFlatStack } from '../../analysis-status';
+import { electricityUsd, loadLocationElectricity } from '../shared/location-electricity';
 import { DatabaseService } from '../../../../common/database/database.service';
 import type { DbClient } from '../../../../common/db/postgrest-client';
-import { escapeLikePattern, quoteFilterValue } from '../../../../common/db/postgrest-filter';
+import {
+  escapeLikePattern,
+  quoteFilterValue,
+} from '../../../../common/db/postgrest-filter';
 import { CalculatorCatalogService } from '../../services/calculator-catalog.service';
+import type { CamTime } from '../cam/cam-time';
 import type { CostContext } from '../casting/casting-finishing';
 import { lineToLocal } from '../casting/sand/sand-cost';
 import { SandMachineService } from '../casting/sand/sand-machine.service';
@@ -10,50 +17,247 @@ import type { SandReference } from '../casting/sand/sand-reference';
 import { readStagedReference } from '../casting/sand/sand-reference.service';
 import { loadCompositesCalculatorSpec } from './calculators/composites-calculator-spec';
 import {
-  buildCompositesRoutes, chooseCompositesRoute, COMPOSITES_PROCESS_GROUP, COMPOSITES_ROUTE_CLASSES, COMPOSITES_ROUTES,
-  type CompositeMaterial, type CompositePart, type CompositesRoute, type CompositesRouteGap, type CompositesRouteKey, type LaminateLevel,
+  bagConsumablePrices,
+  buildCompositesRoutes,
+  layupToolMaterialOf,
+  chooseCompositesRoute,
+  COMPOSITES_CLASS,
+  COMPOSITES_PROCESS_GROUP,
+  COMPOSITES_ROUTE_CLASSES,
+  COMPOSITES_ROUTES,
+  type CompositeMaterial,
+  type CompositePart,
+  type CompositesRoute,
+  type CompositesRouteGap,
+  type CompositesRouteKey,
+  type LaminateLevel,
 } from './composites-route';
 
 const SOURCE_VERSION = '2026-Composites';
-/** The composites material properties the routes read (raw_material_properties, migration 855). */
 const NUMBER_KEYS = [
-  'cured_thickness', 'areal_weight', 'material_utilization', 'material_width', 'cure_hold_temperature', 'cure_dwell_time',
-  'cure_temperature_ramp_up_rate', 'cure_temperature_ramp_down_rate', 'deformation_average_angle', 'deformation_warning_angle', 'deformation_limit_angle',
+  'cured_thickness',
+  'areal_weight',
+  'material_utilization',
+  'material_width',
+  'cure_hold_temperature',
+  'cure_dwell_time',
+  'cure_temperature_ramp_up_rate',
+  'cure_temperature_ramp_down_rate',
+  'deformation_average_angle',
+  'deformation_warning_angle',
+  'deformation_limit_angle',
 ] as const;
 const TEXT_KEYS = ['material_form', 'can_hlu', 'can_atl', 'can_afp'] as const;
 
-/** The Cost Guide keys of a composite part. */
 export const COMPOSITES_ROUTE_KEY = 'compositesRoute';
 export const COMPOSITES_PLY_COUNT_KEY = 'compositesPlyCount';
 export const COMPOSITES_CORE_KEY = 'compositesCore';
 export const COMPOSITES_CORE_MATERIAL_KEY = 'compositesCoreMaterial';
+export const COMPOSITES_TOOL_MATERIAL_KEY = 'compositesToolMaterial';
 
-const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+const num = (v: unknown): number | null =>
+  v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
 const positive = (v: unknown): number | null => {
   const n = num(v);
   return n != null && n > 0 ? n : null;
 };
 
-/** The laminate as auto-fill promotes it (compositeLaminate, from cad-engine composites/feature_extractor.py). */
 export interface CompositeLaminateSummary {
-  toolAreaMm2?: number | null; bagAreaMm2?: number | null; outerAreaMm2?: number | null; trimLengthMm?: number | null; openingsAreaMm2?: number | null;
-  footprintMm?: number[] | null; heightMm?: number | null; curvaturePerM?: number | null; holeCount?: number | null;
-  levels?: Array<{ thicknessMm: number; regionAreaMm2: number; regionPerimeterMm: number; faceIds?: number[] }> | null;
+  toolAreaMm2?: number | null;
+  bagAreaMm2?: number | null;
+  outerAreaMm2?: number | null;
+  trimLengthMm?: number | null;
+  openingsAreaMm2?: number | null;
+  footprintMm?: number[] | null;
+  heightMm?: number | null;
+  curvaturePerM?: number | null;
+  holeCount?: number | null;
+  levels?: Array<{
+    thicknessMm: number;
+    regionAreaMm2: number;
+    regionPerimeterMm: number;
+    faceIds?: number[];
+  }> | null;
+  form?: string | null;
+  stack?: {
+    heightMm?: number | null;
+    stockVolumeMm3?: number | null;
+    removedVolumeMm3?: number | null;
+  } | null;
 }
 
-/** The part as the routes take it, or what the measurements lack (a part analysed before them, or as another process). */
-export function compositePart(m: CompositeLaminateSummary | null | undefined): { part: CompositePart | null; missing: string[] } {
-  const again = 'the laminate measurements: the part is measured as a composite laminate by its analysis, which starts by itself';
-  if (!m) return { part: null, missing: [again] };
-  const [tool, trim, outer] = [m.toolAreaMm2, m.trimLengthMm, m.outerAreaMm2].map(positive);
-  const fp = Array.isArray(m.footprintMm) && m.footprintMm.length === 2 && m.footprintMm.every((x) => Number(x) > 0) ? [Number(m.footprintMm[0]), Number(m.footprintMm[1])] : null;
-  const levels: LaminateLevel[] = (m.levels ?? []).filter((l) => Number(l.thicknessMm) > 0 && Number(l.regionAreaMm2) > 0)
-    .map((l) => ({ thicknessMm: Number(l.thicknessMm), regionAreaMm2: Number(l.regionAreaMm2), regionPerimeterMm: Number(l.regionPerimeterMm) || 0, faceIds: l.faceIds ?? [] }));
-  if (tool == null || trim == null || outer == null || fp == null || levels.length === 0) return { part: null, missing: [again] };
+type Raw = Record<string, unknown>;
+const rec = (v: unknown): Raw | null =>
+  v != null && typeof v === 'object' && !Array.isArray(v) ? (v as Raw) : null;
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? (v as unknown[]) : []);
+
+interface MaterialRow {
+  id: string;
+  name: string | null;
+  grade: string | null;
+  material_type: string | null;
+  cost_usa: number | string | null;
+  cost_units: string | null;
+  base_cost_per_unit_usd?: number | string | null;
+}
+
+interface PropertyRow {
+  raw_material_id: string;
+  property_key: string;
+  value_num: number | string | null;
+  value_text: string | null;
+}
+
+export function compositeMaterialOf(
+  row: MaterialRow,
+  props: readonly Omit<PropertyRow, 'raw_material_id'>[],
+): CompositeMaterial {
+  const numbers: Record<string, number | null> = Object.fromEntries(
+    props.map((p) => [p.property_key, num(p.value_num)]),
+  );
+  const texts: Record<string, string | null> = Object.fromEntries(
+    props.map((p) => [p.property_key, p.value_text]),
+  );
+  const arealKgM2 = (numbers.areal_weight ?? 0) / 1000;
+  const perKg = num(row.cost_usa);
+  const perM2 = /sq\.?\s*m/i.test(row.cost_units ?? '')
+    ? (positive(row.base_cost_per_unit_usd) ??
+      (perKg != null && arealKgM2 > 0 ? perKg * arealKgM2 : null))
+    : null;
+  const form = texts.material_form;
+  const yes = (v: string | null | undefined) => (v ?? '').trim().toLowerCase() === 'true';
+  return {
+    id: row.id,
+    name: row.name ?? row.grade ?? '',
+    materialType: row.material_type,
+    form: form === 'Ply' || form === 'Core' ? form : null,
+    can: { hlu: yes(texts.can_hlu), atl: yes(texts.can_atl), afp: yes(texts.can_afp) },
+    columns: {
+      cost_per_m2: perM2,
+      ...Object.fromEntries(NUMBER_KEYS.map((k) => [k, numbers[k] ?? null])),
+    },
+  };
+}
+
+export function flatStackBoxMm(item: {
+  familyClassification?: string | null;
+  scenarioOverrides?: unknown;
+  featureGraph?: {
+    classification?: { family?: string | null } | null;
+    summary?: Readonly<Record<string, unknown>> | null;
+  } | null;
+}): [number, number, number] | null {
+  const family = item.featureGraph?.classification?.family ?? item.familyClassification;
+  const group = rec(item.scenarioOverrides)?.processGroup;
+  const summary = item.featureGraph?.summary;
+  if (!machinedFlatStack(family, typeof group === 'string' ? group : null, summary))
+    return null;
+  const laminate = rec(summary?.compositeLaminate);
+  const sizes = [
+    ...list(laminate?.footprintMm).slice(0, 2).map(Number),
+    Number(rec(laminate?.stack)?.heightMm ?? laminate?.heightMm),
+  ];
+  const [length, width, height] = sizes;
+  return sizes.length === 3 && sizes.every((v) => Number.isFinite(v) && v > 0)
+    ? [length, width, height]
+    : null;
+}
+
+export function compositeLaminateOf(features: unknown): Raw | null {
+  const f = rec(features);
+  if (!f?.extraction_version) return null;
+  const surfaces = rec(f.surfaces);
+  const outline = rec(f.outline);
+  const stack = rec(f.stack);
+  return {
+    extractionVersion: f.extraction_version,
+    form: f.form ?? null,
+    stack: stack
+      ? {
+          heightMm: stack.height_mm ?? null,
+          stockVolumeMm3: stack.stock_volume_mm3 ?? null,
+          partVolumeMm3: stack.part_volume_mm3 ?? null,
+          removedVolumeMm3: stack.removed_volume_mm3 ?? null,
+        }
+      : null,
+    layupDirection: rec(f.layup_direction)?.vector ?? null,
+    toolAreaMm2: surfaces?.tool_area_mm2 ?? null,
+    bagAreaMm2: surfaces?.bag_area_mm2 ?? null,
+    outerAreaMm2: outline?.outer_area_mm2 ?? null,
+    trimLengthMm: outline?.trim_length_mm ?? null,
+    openingsAreaMm2: list(outline?.openings).reduce<number>(
+      (sum, o) => sum + Number(rec(o)?.area_mm2 ?? 0),
+      0,
+    ),
+    footprintMm: outline?.footprint_mm ?? null,
+    heightMm: outline?.height_mm ?? null,
+    curvaturePerM: rec(f.curvature)?.average_per_m ?? null,
+    holeCount: list(f.holes).length,
+    levels: list(rec(f.thickness)?.levels).map((raw) => {
+      const l = rec(raw) ?? {};
+      return {
+        thicknessMm: Number(l.thickness_mm),
+        regionAreaMm2: Number(l.region_area_mm2),
+        regionPerimeterMm: Number(l.region_perimeter_mm),
+        faceIds: (l.face_ids ?? []) as number[],
+      };
+    }),
+  };
+}
+
+export function compositePart(m: CompositeLaminateSummary | null | undefined): {
+  part: CompositePart | null;
+  missing: string[];
+} {
+  if (!m)
+    return {
+      part: null,
+      missing: [
+        'the laminate measurements: the part is measured as a composite laminate by its analysis, which starts by itself',
+      ],
+    };
+  const unmeasured =
+    'the laminate measurements: the analysis of this model found no laminate outline or thickness';
+  const [tool, trim, outer] = [m.toolAreaMm2, m.trimLengthMm, m.outerAreaMm2].map(
+    positive,
+  );
+  const fp =
+    Array.isArray(m.footprintMm) &&
+    m.footprintMm.length === 2 &&
+    m.footprintMm.every((x) => Number(x) > 0)
+      ? [Number(m.footprintMm[0]), Number(m.footprintMm[1])]
+      : null;
+  const levels: LaminateLevel[] = (m.levels ?? [])
+    .filter((l) => Number(l.thicknessMm) > 0 && Number(l.regionAreaMm2) > 0)
+    .map((l) => ({
+      thicknessMm: Number(l.thicknessMm),
+      regionAreaMm2: Number(l.regionAreaMm2),
+      regionPerimeterMm: Number(l.regionPerimeterMm) || 0,
+      faceIds: l.faceIds ?? [],
+    }));
+  if (tool == null || trim == null || outer == null || fp == null || levels.length === 0)
+    return { part: null, missing: [unmeasured] };
+  const flatStack = m.form === 'flat_stack';
+  const removed = positive(m.stack?.removedVolumeMm3);
   return {
     part: {
-      toolAreaMm2: tool, bagAreaMm2: positive(m.bagAreaMm2) ?? tool, levels, outerAreaMm2: outer, trimLengthMm: trim, openingsAreaMm2: num(m.openingsAreaMm2) ?? 0,
-      footprintMm: [Math.max(fp[0]!, fp[1]!), Math.min(fp[0]!, fp[1]!)], heightMm: positive(m.heightMm) ?? 0, curvaturePerM: num(m.curvaturePerM) ?? 0,
+      machining:
+        flatStack && removed != null
+          ? {
+              heightMm: positive(m.stack?.heightMm) ?? positive(m.heightMm) ?? 0,
+              stockVolumeMm3: positive(m.stack?.stockVolumeMm3) ?? 0,
+              removedVolumeMm3: removed,
+            }
+          : null,
+      toolAreaMm2: tool,
+      bagAreaMm2: positive(m.bagAreaMm2) ?? tool,
+      levels,
+      outerAreaMm2: outer,
+      trimLengthMm: trim,
+      openingsAreaMm2: flatStack ? 0 : (num(m.openingsAreaMm2) ?? 0),
+      footprintMm: [Math.max(fp[0]!, fp[1]!), Math.min(fp[0]!, fp[1]!)],
+      heightMm: positive(m.heightMm) ?? 0,
+      curvaturePerM: num(m.curvaturePerM) ?? 0,
       holeCount: num(m.holeCount) ?? 0,
     },
     missing: [],
@@ -66,17 +270,18 @@ export interface CompositesCostRequest {
   location: string;
   grade: string | null;
   laminate: CompositeLaminateSummary | null | undefined;
-  /** A route to price instead of the chosen one (the route comparison prices each). */
   forceRoute?: string;
   overrides: Record<string, unknown> | null | undefined;
   batchSize: number;
-  /** USD -> the location's currency. */
   usdToLocal: number;
   costContext: CostContext;
+  camTimes?: (machineIds: string[]) => Promise<(machineId: string) => CamTime | null>;
+  toUsd?: (value: number, currency: string) => number | null;
+  annualVolume?: number | null;
+  productionLifeYears?: number | null;
 }
 
 export interface CompositesCostResult {
-  /** The quoted route in the location's currency; null when none can be built (see `missing`). */
   route: CompositesRoute | null;
   routes: CompositesRoute[];
   gaps: CompositesRouteGap[];
@@ -85,7 +290,6 @@ export interface CompositesCostResult {
   warnings: string[];
 }
 
-/** One route in the location's currency (it is built in USD, the units of HR Rates and the reference data). */
 function routeToLocal(route: CompositesRoute, usdToLocal: number): CompositesRoute {
   if (usdToLocal === 1) return route;
   const k = (v: number) => Math.round(v * usdToLocal * 100) / 100;
@@ -93,17 +297,19 @@ function routeToLocal(route: CompositesRoute, usdToLocal: number): CompositesRou
     ...route,
     lines: route.lines.map((l) => lineToLocal(l, usdToLocal)),
     material: {
-      ...route.material, plyCostUsd: route.material.plyCostUsd * usdToLocal, coreCostUsd: route.material.coreCostUsd * usdToLocal,
-      costUsd: route.material.costUsd * usdToLocal, costPerKgUsd: route.material.costPerKgUsd != null ? route.material.costPerKgUsd * usdToLocal : null,
+      ...route.material,
+      plyCostUsd: route.material.plyCostUsd * usdToLocal,
+      coreCostUsd: route.material.coreCostUsd * usdToLocal,
+      costUsd: route.material.costUsd * usdToLocal,
+      costPerKgUsd:
+        route.material.costPerKgUsd != null
+          ? route.material.costPerKgUsd * usdToLocal
+          : null,
     },
     totalUsd: route.totalUsd != null ? k(route.totalUsd) : null,
   };
 }
 
-/**
- * Prices a laid-up composite part: loads the composites reference data, the calculators (from the database), the machines of the location,
- * the prepreg and the core, builds every layup route (composites-route.ts) and returns them in the location's currency.
- */
 @Injectable()
 export class CompositesCostService {
   constructor(
@@ -114,77 +320,195 @@ export class CompositesCostService {
 
   private cached: SandReference | null = null;
 
-  /** The staged memory/Composites variables and lookup tables (read once; a read error is reported and not cached). */
   async reference(): Promise<{ reference: SandReference | null; missing: string[] }> {
     if (this.cached) return { reference: this.cached, missing: [] };
-    const read = await readStagedReference(this.database, SOURCE_VERSION, 'Composites', 823);
+    const read = await readStagedReference(
+      this.database,
+      SOURCE_VERSION,
+      'Composites',
+      823,
+    );
     if (read.reference) this.cached = read.reference;
     return read;
   }
 
-  /** The composites material whose name or grade equals `name`, case-insensitively, with its properties; null when it is not one. */
-  async getMaterial(client: DbClient, name: string | null): Promise<CompositeMaterial | null> {
+  async getMaterial(
+    client: DbClient,
+    name: string | null,
+  ): Promise<CompositeMaterial | null> {
     const g = (name ?? '').trim();
     if (!g) return null;
-    const { data, error } = await client.from('raw_materials')
-      .select('id, name, grade, material_type, cost_usa, cost_units')
+    const { data, error } = await client
+      .from('raw_materials')
+      .select(
+        'id, name, grade, material_type, cost_usa, cost_units, base_cost_per_unit_usd',
+      )
       .eq('material_group', COMPOSITES_PROCESS_GROUP)
-      .or(`name.ilike.${quoteFilterValue(escapeLikePattern(g))},grade.ilike.${quoteFilterValue(escapeLikePattern(g))}`)
+      .or(
+        `name.ilike.${quoteFilterValue(escapeLikePattern(g))},grade.ilike.${quoteFilterValue(escapeLikePattern(g))}`,
+      )
       .limit(2);
     if (error || !data || data.length !== 1) return null;
-    const row = data[0] as Record<string, any>;
-    const { data: props, error: propsError } = await client.from('raw_material_properties')
-      .select('property_key, value_num, value_text').eq('raw_material_id', row.id).in('property_key', [...NUMBER_KEYS, ...TEXT_KEYS]);
-    if (propsError) return null;
-    const rows = (props ?? []) as Array<{ property_key: string; value_num: unknown; value_text: unknown }>;
-    const numbers = Object.fromEntries(rows.map((p) => [p.property_key, num(p.value_num)]));
-    const texts = Object.fromEntries(rows.map((p) => [p.property_key, p.value_text == null ? null : String(p.value_text)]));
-    // Prices of composites materials are per square metre (cost_units "Cost per Sq Meter", memory/Composites/materials.csv).
-    const perM2 = /sq\.?\s*m/i.test(String(row.cost_units ?? '')) ? num(row.cost_usa) : null;
-    const form = texts['material_form'];
-    const yes = (v: string | null | undefined) => (v ?? '').trim().toLowerCase() === 'true';
-    return {
-      id: String(row.id), name: String(row.name ?? row.grade ?? ''), materialType: row.material_type ? String(row.material_type) : null,
-      form: form === 'Ply' || form === 'Core' ? form : null,
-      can: { hlu: yes(texts['can_hlu']), atl: yes(texts['can_atl']), afp: yes(texts['can_afp']) },
-      columns: { cost_per_m2: perM2, ...Object.fromEntries(NUMBER_KEYS.map((k) => [k, numbers[k] ?? null])) },
-    };
+    const rows: MaterialRow[] = data;
+    return (await this.withProperties(client, rows)).at(0) ?? null;
+  }
+
+  async getPlyMaterials(client: DbClient): Promise<CompositeMaterial[]> {
+    const { data, error } = await client
+      .from('raw_materials')
+      .select(
+        'id, name, grade, material_type, cost_usa, cost_units, base_cost_per_unit_usd',
+      )
+      .eq('material_group', COMPOSITES_PROCESS_GROUP);
+    if (error) return [];
+    const rows: MaterialRow[] = data;
+    return (await this.withProperties(client, rows)).filter((m) => m.form === 'Ply');
+  }
+
+  private async withProperties(
+    client: DbClient,
+    rows: readonly MaterialRow[],
+  ): Promise<CompositeMaterial[]> {
+    if (rows.length === 0) return [];
+    const { data: props, error } = await client
+      .from('raw_material_properties')
+      .select('raw_material_id, property_key, value_num, value_text')
+      .in(
+        'raw_material_id',
+        rows.map((r) => r.id),
+      )
+      .in('property_key', [...NUMBER_KEYS, ...TEXT_KEYS]);
+    if (error) return [];
+    const byMaterial = new Map<string, PropertyRow[]>();
+    for (const p of (props ?? []) as PropertyRow[])
+      byMaterial.set(p.raw_material_id, [
+        ...(byMaterial.get(p.raw_material_id) ?? []),
+        p,
+      ]);
+    return rows.map((row) => compositeMaterialOf(row, byMaterial.get(row.id) ?? []));
   }
 
   async price(req: CompositesCostRequest): Promise<CompositesCostResult> {
     const warnings: string[] = [];
-    const none = (...missing: string[]): CompositesCostResult => ({ route: null, routes: [], gaps: [], note: null, missing, warnings });
+    const none = (...missing: string[]): CompositesCostResult => ({
+      route: null,
+      routes: [],
+      gaps: [],
+      note: null,
+      missing,
+      warnings,
+    });
     const { part, missing: partMissing } = compositePart(req.laminate);
     if (!part) return none(...partMissing);
     const o = req.overrides ?? {};
-    const [{ reference, missing: refMissing }, calculators, machines, material] = await Promise.all([
-      this.reference(),
-      this.catalog.loadCompositesCalculators(req.accessToken),
-      this.machines.getMachinesByClass(req.client, COMPOSITES_ROUTE_CLASSES, req.location),
-      this.getMaterial(req.client, req.grade),
-    ]);
+    const [{ reference, missing: refMissing }, calculators, machines, material] =
+      await Promise.all([
+        this.reference(),
+        this.catalog.loadCompositesCalculators(req.accessToken),
+        this.machines.getMachinesByClass(
+          req.client,
+          COMPOSITES_ROUTE_CLASSES,
+          req.location,
+        ),
+        this.getMaterial(req.client, req.grade),
+      ]);
     if (!reference) return none(...refMissing);
-    if (!material) return none(`"${req.grade ?? '(no material)'}" is not a composites material in Raw Materials (material group ${COMPOSITES_PROCESS_GROUP}): choose a prepreg in Material Grade`);
-    const coreName = (typeof o[COMPOSITES_CORE_MATERIAL_KEY] === 'string' && (o[COMPOSITES_CORE_MATERIAL_KEY] as string).trim()) || reference.text('defaultCoreMaterial');
-    const coreMaterial = await this.getMaterial(req.client, coreName);
+    if (!material)
+      return none(
+        `"${req.grade ?? '(no material)'}" is not a composites material in Raw Materials (material group ${COMPOSITES_PROCESS_GROUP}): choose a prepreg in Material Grade`,
+      );
+    const coreName =
+      (typeof o[COMPOSITES_CORE_MATERIAL_KEY] === 'string' &&
+        (o[COMPOSITES_CORE_MATERIAL_KEY] as string).trim()) ||
+      reference.text('defaultCoreMaterial');
+    const [coreMaterial, plyMaterials, electricity] = await Promise.all([
+      this.getMaterial(req.client, coreName),
+      this.getPlyMaterials(req.client),
+      loadLocationElectricity(req.client, req.location),
+    ]);
+    const energy = req.toUsd
+      ? electricityUsd(electricity, req.location, req.toUsd)
+      : null;
+    const consumables = req.toUsd
+      ? bagConsumablePrices(
+          reference.table('tblBagConsumablePrices'),
+          req.location,
+          req.toUsd,
+        )
+      : { prices: null, warnings: [] };
+    warnings.push(...consumables.warnings);
+    const toolRows = reference.table('tblLayupToolMaterials');
+    const wantedTool = o[COMPOSITES_TOOL_MATERIAL_KEY];
+    const tool = layupToolMaterialOf(
+      toolRows,
+      typeof wantedTool === 'string' ? wantedTool : null,
+    );
+    if (!tool)
+      warnings.push(
+        toolRows.length
+          ? 'The layup tool is not costed: tblLayupToolMaterials has no default material with a price, plate and life.'
+          : 'The layup tool is not costed: tblLayupToolMaterials (migration 1274) is not staged.',
+      );
+    const lifetimeParts =
+      (req.annualVolume ?? 0) > 0 && (req.productionLifeYears ?? 0) > 0
+        ? (req.annualVolume ?? 0) * (req.productionLifeYears ?? 0)
+        : null;
     const spec = loadCompositesCalculatorSpec();
-    const absent = spec.calculators.filter((c) => !calculators[c.name]).map((c) => c.name);
-    if (absent.length) return none(`the composites calculators are not in the database (run migration 1065): ${absent.slice(0, 3).join(', ')}${absent.length > 3 ? ', ...' : ''}`);
-    if (!Object.values(machines).some((m) => m.length > 0)) return none(`HR Rates has no composites machines for ${req.location}`);
-    if (req.location !== 'USA') warnings.push(`The prepreg and core prices are the reference's USA prices (cost_usa): it holds none for ${req.location}.`);
+    const absent = spec.calculators
+      .filter((c) => !calculators[c.name])
+      .map((c) => c.name);
+    if (absent.length)
+      return none(
+        `the composites calculators are not in the database (run migration 1065): ${absent.slice(0, 3).join(', ')}${absent.length > 3 ? ', ...' : ''}`,
+      );
+    if (!Object.values(machines).some((m) => m.length > 0))
+      return none(`HR Rates has no composites machines for ${req.location}`);
+    if (req.location !== 'USA')
+      warnings.push(
+        `The prepreg and core prices are the reference's USA prices (cost_usa): it holds none for ${req.location}.`,
+      );
 
-    const keyOf = (v: unknown): CompositesRouteKey | null => COMPOSITES_ROUTES.find((r) => r.key === v)?.key ?? null;
+    const keyOf = (v: unknown): CompositesRouteKey | null =>
+      COMPOSITES_ROUTES.find((r) => r.key === v)?.key ?? null;
     const chosen = keyOf(req.forceRoute) ?? keyOf(o[COMPOSITES_ROUTE_KEY]);
     const core = o[COMPOSITES_CORE_KEY] === 'none' ? 'none' : 'auto';
+    const routerIds = (machines[COMPOSITES_CLASS.router] ?? []).map((m) => m.id);
+    const camTimeOn =
+      part.machining && req.camTimes && routerIds.length
+        ? await req.camTimes(routerIds)
+        : undefined;
     const { routes, gaps, missing } = buildCompositesRoutes({
-      ref: reference, spec, calculators, material, coreMaterial: coreMaterial?.form === 'Core' ? coreMaterial : null, part,
-      machinesByClass: machines, costContext: req.costContext,
-      scenario: { batchSize: req.batchSize, route: chosen, overrides: { plyCount: positive(o[COMPOSITES_PLY_COUNT_KEY]), core } },
+      ref: reference,
+      spec,
+      calculators,
+      material,
+      materials: plyMaterials,
+      coreMaterial: coreMaterial?.form === 'Core' ? coreMaterial : null,
+      part,
+      machinesByClass: machines,
+      costContext: req.costContext,
+      camTimeOn,
+      energy: energy ? { usdPerKwh: energy.usdPerKwh, source: energy.source } : null,
+      consumables: consumables.prices,
+      layupTool: tool ? { tool, lifetimeParts } : null,
+      autoclaveEnergy: reference.table('tblAutoclaveCycleEnergy'),
+      scenario: {
+        batchSize: req.batchSize,
+        route: chosen,
+        overrides: { plyCount: positive(o[COMPOSITES_PLY_COUNT_KEY]), core },
+      },
     });
     if (missing.length) return none(...missing);
     const { route, note } = chooseCompositesRoute(routes, gaps, chosen);
     if (!route) return { ...none(...gaps.map((g) => `${g.label}: ${g.reason}`)), gaps };
     const local = routes.map((r) => routeToLocal(r, req.usdToLocal));
-    return { route: local[routes.indexOf(route)]!, routes: local, gaps, note, missing: [], warnings: [...warnings, ...route.warnings] };
+    return {
+      route: local[routes.indexOf(route)]!,
+      routes: local,
+      gaps,
+      note,
+      missing: [],
+      warnings: [...warnings, ...route.warnings],
+    };
   }
 }

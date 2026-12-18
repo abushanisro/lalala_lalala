@@ -38,7 +38,6 @@ export class CreateLHRDto {
   @IsString()
   location?: string;
 
-  // India 2026 extended fields
   @IsOptional() @IsString() processGroup?: string;
   @IsOptional() @IsString() machineName?: string;
   @IsOptional() @IsString() machineDescription?: string;
@@ -70,7 +69,6 @@ export class UpdateLHRDto {
   @IsOptional() @IsNumber() @Min(0) lhr?: number;
   @IsOptional() @IsString() reference?: string;
   @IsOptional() @IsString() location?: string;
-  // India 2026 extended fields
   @IsOptional() @IsString() processGroup?: string;
   @IsOptional() @IsString() machineName?: string;
   @IsOptional() @IsString() machineDescription?: string;

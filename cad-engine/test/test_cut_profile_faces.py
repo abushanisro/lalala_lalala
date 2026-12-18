@@ -1,14 +1,3 @@
-"""
-Cut length and its 3D highlight come from ONE walk (_compute_cut_length):
-the cut_profile feature's occurrences carry exactly the side-wall faces of
-the edges that were summed, per category, with that category's length.
-
-Real B-Rep, the full production extract() pipeline:
-  - a flat 100 x 50 x 2 mm plate with a 10 mm hole: outer = 300 mm,
-    hole = 10*pi mm, highlighted faces = the 4 side walls and the hole wall
-  - a two-bend U-channel: no bend (fold-transition) face is ever highlighted
-    as a cut — the previous separate highlight walk included them
-"""
 import math
 
 import pytest
@@ -65,7 +54,6 @@ def test_plate_with_hole_highlights_exactly_the_measured_cut():
 
     assert occ["outer_profile"]["length_mm"] == pytest.approx(300.0, abs=0.5)
     assert occ["circular_holes"]["length_mm"] == pytest.approx(10 * math.pi, abs=0.5)
-    # Lengths on the highlight are the measured breakdown, not recomputed.
     breakdown = result["cut_length_breakdown"]
     assert occ["outer_profile"]["length_mm"] == breakdown["outer_profile_mm"]
     assert occ["circular_holes"]["length_mm"] == breakdown["circular_holes_mm"]
@@ -83,7 +71,7 @@ def test_u_channel_never_highlights_a_bend_as_a_cut():
     result, raw_cylinders_full = _extract(shape)
     assert result["bend_count"] >= 2
 
-    bend_face_ids = {int(c[8]) for c in raw_cylinders_full}  # this part's only cylinders are its bends
+    bend_face_ids = {int(c[8]) for c in raw_cylinders_full}
     occ = _cut_occurrences(result)
     highlighted = {fid for o in occ.values() for fid in o["face_ids"]}
     assert highlighted, "the channel's cut boundary is highlighted"

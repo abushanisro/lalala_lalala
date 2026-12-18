@@ -1,103 +1,3 @@
-"""
-Machining Feature Recognizer — geometry-detection orchestration.
-
-RENAMED 2026-09-19 from cnc_feature_recognizer.py / CNCFeatureRecognizer per
-the "Machining is the canonical domain, not CNC" architecture mandate: any
-3D CAD/STEP upload enters the Machining feature-extraction pipeline
-(STEP/3D CAD -> MachiningFeatureRecognizer -> MachiningFeatureTree), and
-"CNC" is no longer the name of the root feature-recognition architecture.
-recognize() takes and returns the platform's part-family names
-(shared/part_family.py: milled / turned / mill_turn -- the same values the
-backend stores and costs on). "machining_features" remains only as the response
-wire-format key the backend reads.
-
-Converts raw OCC topology into a structured manufacturing feature tree that
-resembles eMithran's feature representation rather than a flat face inventory.
-This module owns ONLY the orchestration (MachiningFeatureRecognizer.recognize()
-and its two family-specific passes, plus the build_machining_feature_graph_v2
-synthesis layer that shapes raw MachiningFeatures into feature_graph_v2). It
-does not compute cost, hold machine rates, or hardcode the operation catalog
--- operation names resolve downstream through the real, DB-driven
-resolveMachiningOperationCategories/resolveOperationName (backend
-TypeScript), never here.
-
-LAYERING (three layers, per the Machining architecture mandate):
-
-  Layer 1 — Geometry (OCC faces/edges/vertices/surfaces/topology, real B-Rep
-  references): shared/machining_geometry.py's collect_cylinders and this
-  file's own _collect_cones/_collect_toroids/_collect_prismatic_pockets/
-  _count_face_types, plus face_classification.py's _build_face_graph.
-
-  Layer 2 — Machining Features (holes, pockets, slots, grooves, chamfers,
-  counterbores, countersinks, fillets, planar faces, curved walls, curved
-  surfaces, multi-step holes, cutouts): the detector modules below,
-  orchestrated into MachiningFeature objects by this file's two
-  family-specific recognize() passes.
-
-  Layer 3 — Manufacturing Operations: resolved downstream through the
-  existing DB-driven resolveMachiningOperationCategories/
-  resolveOperationName (backend TypeScript, process_taxonomy /
-  process_taxonomy_operations / mhr_records / operations_full.json) --
-  never hardcoded here.
-
-MODULE MAP (established 2026-09-19, per the machining feature-extraction
-architecture plan):
-  machining/feature_models.py       — MachiningFeatureType/MachiningFeature/
-                                       MachiningFeatureTree (canonical data
-                                       shapes, no detection logic)
-  shared/machining_geometry.py      — real, cross-domain geometry primitives:
-                                       tap-drill classification (hole
-                                       detector's classification step),
-                                       cone classification (chamfer/
-                                       countersink detector), coaxial-bore
-                                       detection (counterbore detector),
-                                       multi-step-hole detection, axis/bbox
-                                       utilities, raw cylinder collection
-                                       (hole detector's raw geometry pass)
-                                       -- Sheet Metal (feature_extractor.py,
-                                       formed_feature.py stage 1) already depends on
-                                       these directly, confirmed live, not
-                                       speculative.
-  machining/face_classification.py  — general milled-face surface/region
-                                       detector (PlanarFace/CurvedWall/
-                                       CurvedSurface) and the cutout
-                                       detector (polygon kept as a
-                                       documented, not-wired spike).
-  machining/machining_feature_recognizer.py (this file) — orchestration
-                                       only: the two family-specific
-                                       recognize() passes; the toroid
-                                       detector (_collect_toroids, fillet/
-                                       groove) and prismatic detector
-                                       (_collect_prismatic_pockets/
-                                       _classify_prismatic*, pocket/slot/
-                                       keyway) remain here since they are
-                                       tightly coupled to each family's own
-                                       axis/datum resolution, which is
-                                       itself part of the orchestration;
-                                       PCD grouping/dedup; and the
-                                       feature_graph_v2 synthesis layer.
-All of the above re-export cleanly through this file's own top-of-file
-imports, so every existing import path (including Sheet Metal's real
-`from machining.machining_feature_recognizer import MachiningFeature` /
-`_TAP_DRILL_RANGES` / etc.) keeps working unchanged.
-
-Covers turned and mill_turn parts (_recognize_turned):
-  external_diameter, through_hole, blind_hole, cross_hole, pcd_hole_pattern,
-  chamfer, groove, fillet, slot, radial_slot, pocket, counterbore,
-  countersink, keyway, multi_step_hole, flat
-
-milled (_recognize_milled) covers the same feature set as the turned
-path minus the turning-specific ones (external_diameter, pcd_hole_pattern,
-radial_slot, flat), using generic "pocket" instead of the turned-only keyway/
-radial_slot split, plus the milled-only Phase 3-5 additions: planar_face/
-curved_wall/curved_surface (general face classification) and cutout
-(non-circular through-openings).
-
-Thread detection here is geometry-heuristic only (tap-drill-diameter table),
-confidence-capped accordingly -- not sourced from PMI/drawing data. Threads
-sourced from PMI/drawing data are merged separately by the backend process
-planner.
-"""
 from __future__ import annotations
 
 import logging
@@ -107,15 +7,6 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
-# ── Extracted 2026-09-19 per the machining feature-extraction architecture
-# plan's layer-separation requirement: canonical feature data structures
-# live in feature_models.py; cross-domain geometry primitives (already
-# real, live-used by Sheet Metal -- see shared/machining_geometry.py's own
-# module doc comment for the confirmed import sites) live in shared/.
-# Re-exported here under their original private names so every existing
-# call site in THIS file, and every existing external import (Sheet
-# Metal's real `from machining.machining_feature_recognizer import
-# _TAP_DRILL_RANGES` / `MachiningFeature` / etc.), keeps working unchanged.
 from .feature_models import MachiningFeatureType, MachiningFeature, MachiningFeatureTree
 from .toroid_features import classify_toroid as _classify_toroid
 from shared.error_reporting import report_failure
@@ -145,49 +36,26 @@ from shared.machining_geometry import (
 
 logger = logging.getLogger(__name__)
 
-# Toroidal faces with minor radius below this are sub-mm blend arcs on complex STEP models,
-# not manufacturable fillets. Without this floor, a single STEP file can yield 10,000+ "fillets".
 _MIN_FILLET_RADIUS_MM = 0.5
 
-# A planar face whose position along the main/datum axis is within this
-# tolerance of the part's own bounding-box extreme (min or max) is the
-# part's own outer boundary/end face, not a real pocket floor -- see
-# _collect_prismatic_pockets' own doc comment for the bug this closes.
 _STRUCTURAL_FACE_AXIS_TOL_MM = 0.05
 
-# A planar face is square to the turning axis (a candidate floor of a keyway
-# or a slot milled into a turned surface) when its normal makes less than
-# this cosine with the axis: within about 8 degrees of square.
 _RADIAL_FLOOR_MAX_DOT = 0.15
 
-# A floor facing across the turning axis is a flat cut into a turned diameter when the diameter stands at least this
-# far above it, and the axis lies behind it to within this (a flat on the centre line leaves a half round): the
-# recessed-floor rise tolerance (recessed_floor._RISE_TOL_MM). A plane that only touches the round is not a cut.
 _TURNED_FLAT_TOL_MM = 0.02
 
-# A flat spans the round it is cut into: it is as wide as the round's chord at its plane, to within this.
 _TURNED_FLAT_CHORD_TOL_MM = 0.05
 
 
-
 def _is_bore(f: MachiningFeature) -> bool:
-    """An individual axial bore (not a cross hole or an already-grouped pattern)."""
     return f.type == "SimpleHole" and f.variant in ("through", "blind", "threaded")
 
 
 def _is_plain_bore(f: MachiningFeature) -> bool:
-    """An untapped axial bore -- the only kind that can be a multi-step hole member."""
     return f.type == "SimpleHole" and f.variant in ("through", "blind")
 
 
 def _merge_counterbores(features: List[MachiningFeature], bore_id_to_cyl: Dict[str, Dict]) -> List[MachiningFeature]:
-    """
-    Coaxial bore pairs, the outer wider and shallower, become one MultiStepHole counterbore (shared detect_counterbores). Tapped bores
-    are paired too: the thread of a bore is read from its diameter alone, so a short counterbore step at a tap-drill size read as a
-    thread of its own (Motor Mount: six Ø4.5 x 2.03 counterbores over M3 tapped holes were six M4 helicoil holes). The outer step is
-    the counterbore and is absorbed into it. A tapped inner bore stays the threaded hole it is (it is drilled and tapped; the
-    counterbore carries its bore_spec), so the counterbore claims only the outer step's faces; a plain inner bore is absorbed as before.
-    """
     counterbores = _detect_counterbores([f for f in features if _is_bore(f)], bore_id_to_cyl)
     if not counterbores:
         return features
@@ -204,22 +72,13 @@ def _merge_counterbores(features: List[MachiningFeature], bore_id_to_cyl: Dict[s
             params=params,
             confidence=0.78,
             children=[outer_id, inner_id],
-            # Union face_ids from the absorbed bores for visual coverage
             face_ids=list(set(fid for m in members for fid in bore_id_to_cyl.get(m, {}).get("face_indices", []))),
         ))
         absorbed.update(members)
     return [f for f in features if f.id not in absorbed] + added
 
 
-# ── Entry point ───────────────────────────────────────────────────────────────
-
-
 class MachiningFeatureRecognizer:
-    """
-    Usage:
-        tree = MachiningFeatureRecognizer().recognize(occ_shape, "turned")
-        result_dict = tree.to_dict()
-    """
 
     def recognize(self, shape, family: str) -> MachiningFeatureTree:
         face_counts = _count_face_types(shape)
@@ -239,7 +98,7 @@ class MachiningFeatureRecognizer:
         debug: Dict = {
             "recognizer_used": family,
             "face_counts": face_counts,
-            "candidate_features": {},  # filled in by each recognizer
+            "candidate_features": {},
         }
 
         if family in TURNED_FAMILIES:
@@ -250,8 +109,6 @@ class MachiningFeatureRecognizer:
         debug["candidate_features"] = {f.type: f.params for f in tree.features[:10]}
         tree.debug = debug
 
-        # Which faces the recognized features explain -- the accuracy measure.
-        # A failure here is reported, never allowed to fail recognition.
         try:
             from .face_coverage import enumerate_faces, account_face_coverage
             tree.coverage = account_face_coverage(enumerate_faces(shape), tree.features)
@@ -264,9 +121,6 @@ class MachiningFeatureRecognizer:
         except Exception:
             tree.warnings.append(report_failure("Face coverage accounting", logger))
 
-        # Polygon rings (hex / square sockets and bosses), as candidates only --
-        # see detect_polygon_rings. Every face is eligible (a socket's walls
-        # are also claimed as a pocket), so nothing is claimed here.
         try:
             from .face_classification import detect_polygon_rings
             tree.polygon_candidates = [
@@ -285,8 +139,6 @@ class MachiningFeatureRecognizer:
         )
         return tree
 
-    # ── Turned / mill-turn recognition ───────────────────────────────────────
-
     def _recognize_turned(self, shape, family: str) -> MachiningFeatureTree:
         features: List[MachiningFeature] = []
         warnings: List[str] = []
@@ -298,18 +150,13 @@ class MachiningFeatureRecognizer:
             return MachiningFeatureTree(family=family, features=[], warnings=warnings)
 
         main_axis = self._dominant_cylinder_axis(shape)
-        # The line the part is turned about. A part with no turned diameter has none: it is measured from the centre of its box.
         on_axis = turning_line_point(shape, main_axis)
 
         raw_cylinders = self._collect_cylinders(shape, main_axis, bbox, on_axis)
-        # Merge face patches of the same physical feature before emitting features.
-        # Without this, OCC can represent a single bore or OD step as 2–8 separate
-        # cylindrical face patches, inflating counts into the hundreds.
         cylinders = _deduplicate_cylinders(raw_cylinders)
         cones = self._collect_cones(shape)
         toroids = self._collect_toroids(shape)
         hole_flats: List[Dict] = []
-        # The faces of the turned diameters, each with its radius: what a flat is milled into.
         turned_radii = {i: c["radius"] for c in raw_cylinders if c["kind"] == "external_diameter" for i in c["face_indices"]}
         bottom_walls: Dict[int, List[int]] = {}
         prismatic = self._collect_prismatic_pockets(
@@ -317,13 +164,8 @@ class MachiningFeatureRecognizer:
             hole_bottom_walls=bottom_walls,
         )
         _give_holes_their_bottoms(cylinders, bottom_walls)
-        # A drill's point at the bottom of a blind hole (or a drilled step) is the hole's face, not a chamfer or countersink.
         cones = _give_holes_their_points(cones, cylinders)
 
-        # ── Teeth around the axis (gear / spline) → AxiGroove ────────────────
-        # Off-axis convex faces with N-fold rotational symmetry (axigroove.py).
-        # They are never turned diameters; unsymmetric ones are reported, not
-        # guessed into a feature.
         offset_profile = [c for c in raw_cylinders if c["kind"] == "offset_profile"]
         if offset_profile:
             from .axigroove import detect_axigroove
@@ -348,11 +190,6 @@ class MachiningFeatureRecognizer:
             f"cones={len(cones)} toroids={len(toroids)} prismatic={len(prismatic)}"
         )
 
-        # ── Cuts through a step inside a bore: the gaps between lugs, the slit that frees a finger, a lug cut back ─
-        # They have no floor (the cutter goes through the step), and their cylinders are not what they look like: the inside of a
-        # lug is not a hole of its diameter, the inner wall of a slit is not a turned diameter, the round that ends a slit or fills
-        # a corner is not drilled (internal_step_cuts.py). Read before the recess floors: the flat that ends a slit, standing
-        # between its two walls, would be taken for the floor of a keyway.
         try:
             from .internal_step_cuts import detect_internal_step_cuts
             step_cuts = detect_internal_step_cuts(shape, main_axis, on_axis, raw_cylinders, set())
@@ -362,11 +199,6 @@ class MachiningFeatureRecognizer:
         step_cut_faces = {i for cut in step_cuts for i in cut["face_indices"]}
         step_cut_cylinders = {i for cut in step_cuts for i in cut["cylinder_faces"]}
 
-        # ── Recess floors → keyway / radial slot / flat, classified before the cylinders ─
-        # A keyway, a slot or a flat milled into a turned surface owns its faces (the floor and the walls standing on
-        # it), so none of them is reported a second time as something else.
-        # The flat bottom of a round hole that breaks out of the turned surface (a spot face, a counterbore on a
-        # diameter) is walled by that hole's cylinder alone: it belongs to the hole, which stays a cross hole.
         cross_cylinders = [c for c in cylinders if c["kind"] == "cross_hole"]
         recesses: List[Tuple[Dict, Tuple[MachiningFeatureType, str, Dict]]] = []
         for p in prismatic:
@@ -378,29 +210,14 @@ class MachiningFeatureRecognizer:
             recesses.append((p, result))
         recess_faces = {i for p, _result in recesses if p["radial"] for i in p["face_indices"]}
 
-        # ── The flat bottom of a round recess belongs to its hole ─────────────
-        # A spot face or a counterbore drilled across the axis has a flat bottom, square to its own axis. Where the recess breaks
-        # out of the turned surface sideways (the seat of a screw head on a clamp ring), two flats carry its round wall on,
-        # tangent to it. The hole is costed as the hole it is; its bottom and those flats were owned by no feature, so they showed
-        # as faces nothing accounts for. They are the hole's faces.
         try:
             _own_hole_bottoms(shape, prismatic, cross_cylinders, recess_faces)
         except Exception:
             warnings.append(report_failure("Hole bottom ownership", logger))
-        # A flat wall of such a recess faces along the axis when the recess runs across it: it is the recess's
-        # wall, not the floor of a slot of its own.
         recesses = [(p, result) for p, result in recesses if p["radial"] or p["face_indices"][0] not in recess_faces]
-        # The concave arcs that end a keyway or a radial slot are its end walls, as the two half turns of a milled
-        # slot are its ends (_recognize_milled): a cylinder face that sweeps less than a bore and stands on the
-        # recess's floor is not a cross hole. A cross hole drilled through the shaft wraps all the way round and
-        # stays one. Read face by face: the ends of two keyways cut opposite each other lie on one axis line, and
-        # together they sweep a full turn.
         half_turns = [c for c in raw_cylinders if c["kind"] == "cross_hole" and c.get("u_range", 2.0 * math.pi) < HOLE_MIN_SWEEP_RAD]
         recess_ends = {i for c in half_turns for i in c.get("face_indices", [])} & recess_faces
 
-        # ── Openings cut through the wall: a slit, a bayonet slot, a window, a notch in the rim ─
-        # They have no floor (the bottom of the cut is the bore), so no recess above holds them (wall_openings.py). The rounded
-        # ends of such a slot are its walls, as a keyway's are: a cross "hole" made of them alone is not drilled.
         try:
             from .wall_openings import detect_wall_openings
             wall_openings = detect_wall_openings(
@@ -412,13 +229,8 @@ class MachiningFeatureRecognizer:
             wall_openings = []
         recess_ends |= {i for o in wall_openings for i in o["arc_faces"]}
 
-        # The countersinks at the bores' mouths, read before the bores: one wide enough to seat a screw head makes the hole it
-        # opens into a clearance hole, whatever its diameter (classify_hole countersink_entry_mm).
         mouths = _countersink_mouths(cones, cylinders)
 
-        # ── Cylinders → external_diameter / through_hole / blind_hole / cross_hole ─
-        # bore_id_to_cyl lets PCD detection read dist_from_axis and angle_deg after
-        # bore features are emitted, without storing those fields in the public API.
         ext_idx = bore_idx = cross_idx = 0
         cross_feature_ids: List[str] = []
         bore_id_to_cyl: Dict[str, Dict] = {}
@@ -453,9 +265,6 @@ class MachiningFeatureRecognizer:
 
             elif kind in ("through_hole", "blind_hole"):
                 fid = f"bore_{bore_idx}"
-                # A bore whose wall does not go all the way round (a flat closes it, a keyway opens it) cannot be tapped,
-                # so no thread is read from its diameter. The milled path never asks either: there a cylinder that
-                # sweeps less than a bore is kept as a round before the hole is classified.
                 hole_variant, tap_spec, is_helicoil = _classify_hole(
                     diameter_mm, through=(kind == "through_hole"),
                     full_turn=cyl.get("u_range", 2.0 * math.pi) >= HOLE_MIN_SWEEP_RAD,
@@ -465,13 +274,10 @@ class MachiningFeatureRecognizer:
                 params: Dict = {
                     "diameter_mm": diameter_mm,
                     "depth_mm": round(cyl["length"], 3),
-                    # As on a cross hole: 0 on the turning centreline (a stationary tool drills it), more off it (a live tool does).
                     "distance_from_axis_mm": round(cyl["dist_from_axis"], 3),
                     "centroid": centroid,
                 }
                 _annotate_hole_depth(params, diameter_mm, cyl["length"])
-                # The flats that close the bore (one on a D bore, two on a double D), measured as floors: the widest
-                # flat, and the hole's size across a flat (how far its wall rises above it; between the two of a double D).
                 flats = [f for f in hole_flats if set(f["wall_faces"]) & set(face_ids)]
                 if flats:
                     params["flat_count"] = len(flats)
@@ -505,8 +311,6 @@ class MachiningFeatureRecognizer:
                     "centroid": centroid,
                 }
                 _annotate_hole_depth(cross_params, diameter_mm, cyl["length"])
-                # A cross hole is drilled and tapped like a bore: at a tap-drill size, round all the way, it is a tapped hole (an M3 at
-                # Ø2.5 across a shaft). It stays a cross hole, which a lathe drills and taps radially with a live tool; the thread is a param.
                 _, cross_tap_spec, cross_helicoil = _classify_hole(
                     diameter_mm, through=True, full_turn=cyl.get("u_range", 2.0 * math.pi) >= HOLE_MIN_SWEEP_RAD,
                 )
@@ -526,9 +330,6 @@ class MachiningFeatureRecognizer:
                 cross_feature_ids.append(fid)
                 cross_idx += 1
 
-        # ── PCD from axially-aligned bores (disc/flange/lens holder pattern) ─
-        # PCD holes in a disc are parallel to the rotation axis, not cross holes.
-        # They appear as through_hole/blind_hole/tapped_hole with non-zero dist_from_axis.
         bore_features = [f for f in features if _is_bore(f)]
         bore_face_ids_map = {f.id: f.face_ids for f in bore_features}
         axial_pcd_groups = _detect_pcd_from_axial_bores(bore_features, bore_id_to_cyl)
@@ -539,7 +340,6 @@ class MachiningFeatureRecognizer:
                 pcd_face_ids = list(set(
                     fid for gid in group_ids for fid in bore_face_ids_map.get(gid, [])
                 ))
-                # If all holes in the group are tapped, propagate the spec + helicoil flag
                 group_features = [f for f in bore_features if f.id in group_ids]
                 tap_specs = [f.params.get("spec") for f in group_features if f.variant == "threaded"]
                 if tap_specs and all(s == tap_specs[0] for s in tap_specs):
@@ -559,7 +359,6 @@ class MachiningFeatureRecognizer:
                 pcd_feature_idx += 1
             features = [f for f in features if f.id not in absorbed_bores]
 
-        # ── Cross holes → PCD patterns (perpendicular-to-axis pattern) ───────
         cross_features = [f for f in features if f.id in cross_feature_ids]
         cross_face_ids_map = {f.id: f.face_ids for f in cross_features}
         perp_pcd_groups = _detect_pcd_patterns(cross_features)
@@ -571,7 +370,6 @@ class MachiningFeatureRecognizer:
                 pcd_face_ids = list(set(
                     fid for gid in group_ids for fid in cross_face_ids_map.get(gid, [])
                 ))
-                # Tapped as its members are, as an axial bolt circle carries it (above): when every member hole is tapped to one size.
                 cross_specs = [f.params.get("spec") for f in group]
                 cross_tap: Dict = (
                     {"tap_spec": cross_specs[0], "hole_type": "tapped"}
@@ -584,12 +382,9 @@ class MachiningFeatureRecognizer:
                     type="SimpleHole",
                     variant="pcd_pattern",
                     params={
-                        # The circle the holes' axes touch: 0 for radial holes, whose axes meet on the turning axis.
                         "pcd_mm": round(sample.params["distance_from_axis_mm"] * 2.0, 3),
                         "hole_count": len(group),
                         "hole_diameter_mm": sample.params["diameter_mm"],
-                        # The members' depth, as an axial bolt circle carries it (_detect_pcd_from_axial_bores): the member holes are
-                        # absorbed into the pattern, so without it costing would have no depth to drill them to.
                         "depth_mm": round(sum(f.params["depth_mm"] for f in group) / len(group), 3),
                         **cross_tap,
                     },
@@ -601,9 +396,8 @@ class MachiningFeatureRecognizer:
                 pcd_feature_idx += 1
             features = [f for f in features if f.id not in grouped_ids]
 
-        # ── Cones → chamfer or countersink ───────────────────────────────────
         for cone_idx, cone in enumerate(cones):
-            if _cone_is_surface(cone, cylinders):      # a conical surface: the general face classification's CurvedWall
+            if _cone_is_surface(cone, cylinders):
                 continue
             edge_variant, params, conf = _classify_cone(cone, cylinders)
             features.append(MachiningFeature(
@@ -615,10 +409,6 @@ class MachiningFeatureRecognizer:
                 face_ids=cone.get("face_indices", []),
             ))
 
-        # ── Detect multi-step holes (3+ coaxial bores) BEFORE counterbores —
-        # a real 3-step hole must not ALSO be reported as two overlapping
-        # 2-way counterbore pairs. See _detect_multistep_holes' own doc
-        # comment (Phase 5, "Multistep Holemaking", 72 real catalog rows).
         multistep_bores = [f for f in features if _is_plain_bore(f)]
         multistep_groups = _detect_multistep_holes(multistep_bores, bore_id_to_cyl)
         multistep_absorbed: set = set()
@@ -636,15 +426,8 @@ class MachiningFeatureRecognizer:
         if multistep_absorbed:
             features = [f for f in features if f.id not in multistep_absorbed]
 
-        # ── Detect counterbores (coaxial cylinder pairs, a tapped bore included) ─
         features = _merge_counterbores(features, bore_id_to_cyl)
 
-        # ── Toroids → groove / fillet / round ─────────────────────────────────
-        # A full-turn concave torus on the turning line is cut on the lathe: a
-        # groove profile is plunged ("Plunging//Ring"), a fillet profile is the
-        # shoulder fillet finish turning forms (turned_shoulder). Any other
-        # concave torus is milled; a convex one is a rounded edge
-        # ("Rounding//Edge"). Rules and thresholds: toroid_features.py.
         for tor_idx, tor in enumerate(toroids):
             ftype, variant, params = _classify_toroid(tor, turned=True, turning_axis=main_axis, on_axis=on_axis)
             features.append(MachiningFeature(
@@ -656,9 +439,6 @@ class MachiningFeatureRecognizer:
                 face_ids=tor.get("face_indices", []),
             ))
 
-        # ── Prismatic pockets → slot / keyway / flat only (skip structural faces) ─
-        # Classified above (recesses). Generic "pocket" is not emitted from turned
-        # parts — pockets on turned parts are keyways, radial slots or flats.
         for p_idx, (p, (ftype, variant, params)) in enumerate(recesses):
             features.append(MachiningFeature(
                 id=f"{ftype}_{p_idx}",
@@ -669,8 +449,6 @@ class MachiningFeatureRecognizer:
                 face_ids=p.get("face_indices", []),
             ))
 
-        # A slot through the wall is a slot across the axis, as one milled into a diameter is: it states its own length, width and
-        # depth (the wall's thickness), because the box round its walls does not give them (a slit's walls are wider than the cut).
         for o_idx, opening in enumerate(wall_openings):
             features.append(MachiningFeature(
                 id=f"wall_slot_{o_idx}",
@@ -681,8 +459,6 @@ class MachiningFeatureRecognizer:
                 face_ids=opening["face_indices"],
             ))
 
-        # A cut through a step inside a bore is a slot along the axis that states its own size in the same way: its length round
-        # the turn, its width across the step and its depth, the length of the step it goes through.
         for s_idx, cut in enumerate(step_cuts):
             features.append(MachiningFeature(
                 id=f"step_slot_{s_idx}",
@@ -701,17 +477,7 @@ class MachiningFeatureRecognizer:
 
         return MachiningFeatureTree(family=family, features=features, warnings=warnings)
 
-    # ── milled recognizer ─────────────────────────────────────────────────
-
     def _recognize_milled(self, shape) -> MachiningFeatureTree:
-        """
-        Prismatic / milled part recognition.
-
-        No dominant rotation axis is assumed. All internal cylinders become
-        through_hole / tapped_hole / blind_hole; conical faces become chamfers
-        or countersinks; planar recesses become pockets or slots.
-        No external_diameter is emitted.
-        """
         features: List[MachiningFeature] = []
         warnings: List[str] = []
 
@@ -721,26 +487,16 @@ class MachiningFeatureRecognizer:
             warnings.append(report_failure("Bounding box", logger))
             return MachiningFeatureTree(family=MILLED, features=[], warnings=warnings)
 
-        # For milled parts the machining datum is the largest planar face.
-        # Use dominant planar normal as the "Z axis" for through vs blind checks.
         datum_axis = self._dominant_planar_normal(shape)
 
         raw_cylinders = self._collect_cylinders(shape, datum_axis, bbox)
-        # Merge OCC arc patches of the same physical bore. Without this, one bore
-        # represented as 4 quarter-circle patches would inflate hole counts 4×.
         cylinders = _deduplicate_cylinders(raw_cylinders)
         cones = self._collect_cones(shape)
         hole_bottoms: set = set()
         bottom_walls: Dict[int, List[int]] = {}
         prismatic = self._collect_prismatic_pockets(shape, datum_axis, bbox, hole_bottoms, hole_bottom_walls=bottom_walls)
         _give_holes_their_bottoms(cylinders, bottom_walls)
-        # A drill's point at the bottom of a blind hole (or a drilled step) is the hole's face, not a chamfer or countersink.
         cones = _give_holes_their_points(cones, cylinders)
-        # Reuse the same toroid detector the turned path already uses (Phase 0
-        # coverage fix) — fillets/grooves are real, common features on milled
-        # parts too (edge blends, corner radii); this detector is orientation-
-        # agnostic (pure surface-type classification), no turned-part
-        # assumption in it.
         toroids = self._collect_toroids(shape)
 
         logger.info(
@@ -751,7 +507,6 @@ class MachiningFeatureRecognizer:
         bore_idx = 0
         bore_id_to_cyl: Dict[str, Dict] = {}
 
-        # Two opposite half-turn arcs are the ends of one slot, not two separate rounds.
         half_turns = [c for c in cylinders if c["kind"] in ("through_hole", "blind_hole", "cross_hole")
                       and c.get("u_range", 2.0 * math.pi) < HOLE_MIN_SWEEP_RAD]
         walls_of = None
@@ -767,7 +522,6 @@ class MachiningFeatureRecognizer:
             r = (a["radius"] + b["radius"]) / 2
             lo = max(a["axial_range"][0], b["axial_range"][0])
             hi = min(a["axial_range"][1], b["axial_range"][1])
-            # The slot's centre: midway between the two end axes, at the middle of the shared depth.
             ax = a["axis"]
             mid = [(a["centroid"][k] + b["centroid"][k]) / 2 for k in range(3)]
             along = sum(mid[k] * ax[k] for k in range(3))
@@ -784,25 +538,18 @@ class MachiningFeatureRecognizer:
                     "centre_distance_mm": round(distance, 3),
                     "end_radius_mm": round(r, 3),
                     "depth_mm": round(hi - lo, 3),
-                    # the obround's area: a rectangle between the ends plus the two half-discs
                     "area_mm2": round(2 * r * distance + math.pi * r * r, 3),
                     "centroid": [round(c, 3) for c in centre],
                 },
                 confidence=0.75,
                 face_ids=sorted(set(a.get("face_indices", [])) | set(b.get("face_indices", []))),
             ))
-        # The countersinks at the holes' mouths, read before the holes: one wide enough to seat a screw head makes the hole it
-        # opens into a clearance hole, whatever its diameter (classify_hole countersink_entry_mm).
         mouths = _countersink_mouths(cones, cylinders)
 
         round_idx = 0
         for cyl in cylinders:
             if id(cyl) in slot_arc_ids:
                 continue
-            # A bore wraps (almost) all the way round its axis. A cylinder face that sweeps
-            # less is an arc of something else: an inside fillet, a slot end, a rounded
-            # pocket corner (concave) or a rounded outside edge (convex). Its radius is real,
-            # so it is kept, as a round, with the sweep and orientation that justify it.
             sweep = cyl.get("u_range", 2.0 * math.pi)
             if sweep < HOLE_MIN_SWEEP_RAD:
                 if cyl["radius"] >= MIN_ARC_RADIUS_MM:
@@ -822,8 +569,6 @@ class MachiningFeatureRecognizer:
                     ))
                     round_idx += 1
                 continue
-            # Outward-facing (convex) cylinders are never holes — skip turned
-            # diameters and off-axis profile faces alike.
             if cyl["kind"] in ("external_diameter", "offset_profile"):
                 continue
             diameter_mm = round(cyl["radius"] * 2.0, 3)
@@ -861,8 +606,6 @@ class MachiningFeatureRecognizer:
             bore_id_to_cyl[fid] = cyl
             bore_idx += 1
 
-        # Multi-step holes (3+ coaxial bores) BEFORE counterbores — see the
-        # matching comment in _recognize_turned for why the ordering matters.
         multistep_groups = _detect_multistep_holes(
             [f for f in features if _is_plain_bore(f)],
             bore_id_to_cyl,
@@ -882,12 +625,10 @@ class MachiningFeatureRecognizer:
         if multistep_absorbed:
             features = [f for f in features if f.id not in multistep_absorbed]
 
-        # Counterbores: coaxial bore pairs, a tapped bore included (_merge_counterbores). With bore_id_to_cyl the
-        # pair must share one axis line; without it the O(n²) pair check would pair bores that only lie near each other.
         features = _merge_counterbores(features, bore_id_to_cyl)
 
         for cone_idx, cone in enumerate(cones):
-            if _cone_is_surface(cone, cylinders):      # a conical surface: the general face classification's CurvedWall
+            if _cone_is_surface(cone, cylinders):
                 continue
             edge_variant, params, conf = _classify_cone(cone, cylinders)
             features.append(MachiningFeature(
@@ -911,11 +652,6 @@ class MachiningFeatureRecognizer:
             ))
 
         for tor_idx, tor in enumerate(toroids):
-            # A concave torus with a groove profile on a milled part is a milled
-            # groove ("Groove Milling//Slot"); one with a fillet profile is an
-            # inside fillet, a concave Edge:round cut by a ball-nose end mill
-            # along its path; a convex blend is a rounded edge. Rules and
-            # thresholds: toroid_features.py.
             ftype, variant, params = _classify_toroid(tor)
             features.append(MachiningFeature(
                 id=f"{variant}_{tor_idx}",
@@ -926,51 +662,17 @@ class MachiningFeatureRecognizer:
                 face_ids=tor.get("face_indices", []),
             ))
 
-        # Undercut (dovetail) grooves: each is one Slot of its own, with its walls, the fillets at their feet and its floor. Read
-        # after the others, whose detectors see those faces one by one (the floor as a pocket's, a wall as a curved wall).
         try:
             from .undercut_groove import find_undercut_grooves, floor_directions
             features = _with_undercut_grooves(features, find_undercut_grooves(shape, floor_directions(shape)))
         except Exception:
             warnings.append(report_failure("Undercut groove detection", logger))
 
-        # ── General face classification (Phase 3) — PlanarFace / CurvedWall /
-        # CurvedSurface, the single largest real coverage gap (41% of
-        # operations_full__operations.csv by row count). Scoped to faces NOT
-        # already claimed by a discrete detector above, so a hole's own
-        # bore wall or a fillet's own toroid never also emits as a generic
-        # region. See face_classification.py's own module doc comment.
-        #
-        # NOTE: Phase 5 also built face_classification.detect_polygon_rings()
-        # (rotary-broached hex/square socket/boss detection) but it is
-        # DELIBERATELY NOT called here -- real testing found it cannot
-        # reliably distinguish a genuine broached polygon from an ordinary
-        # square/rectangular milled pocket (both are real closed rings of
-        # congruent-area, mutually adjacent planar walls; the difference is
-        # the intended TOOLING/process, not the geometry). Confirmed live:
-        # wiring it in silently reclassified an ordinary 20x15 pocket's own
-        # 4 walls as "polygon". Kept as a documented, real, tested spike
-        # (same discipline: not wired without a disambiguating signal) for a
-        # future pass that has an additional real signal (drawing-callout
-        # PMI, known drive-socket size standards) to disambiguate -- not
-        # wired in without one.
         claimed_face_ids: set = set()
         for f in features:
             claimed_face_ids.update(f.face_ids)
-        # The flat bottom of a hole is made by the drill or counterbore that makes the hole: not a face to finish.
         claimed_face_ids.update(hole_bottoms)
 
-        # ── Cutout rings (Phase 5) — non-circular through-openings (11 real
-        # catalog rows). Runs BEFORE general face classification so a real
-        # cutout's walls are claimed and never also reappear as generic
-        # planar_face regions. Unlike the abandoned Polygon spike above,
-        # this detector's real "goes fully through the part" span check
-        # (reusing the same through-vs-blind threshold _collect_cylinders
-        # already uses for circular holes) reliably excludes ordinary blind
-        # pockets/sockets -- verified directly against the same adversarial
-        # fixtures that broke Polygon (a plain box, a blind rectangular
-        # pocket) before being wired in here. See
-        # face_classification.detect_cutout_rings' own doc comment.
         try:
             from .face_classification import detect_cutout_rings
             cutouts = detect_cutout_rings(shape, claimed_face_ids, datum_axis, part_bbox=bbox)
@@ -1008,9 +710,6 @@ class MachiningFeatureRecognizer:
                     "centroid": list(region["centroid"]),
                     "bbox": region["bbox"],
                 },
-                # Coarser than a discrete detector (surface-type + adjacency
-                # only, no manufacturing-specific shape logic), same tier as
-                # the prismatic pocket/slot/keyway confidence above.
                 confidence=0.60,
                 face_ids=region["face_indices"],
             ))
@@ -1024,10 +723,6 @@ class MachiningFeatureRecognizer:
         return MachiningFeatureTree(family=MILLED, features=features, warnings=warnings)
 
     def _dominant_planar_normal(self, shape) -> Tuple[float, float, float]:
-        """
-        Returns the normal of the largest planar face (the machining datum for milled parts).
-        Falls back to (0, 0, 1) if no planar faces found.
-        """
         from OCC.Core.GeomAbs import GeomAbs_Plane  # type: ignore
         from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
         from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
@@ -1055,10 +750,7 @@ class MachiningFeatureRecognizer:
             exp.Next()
         return best_normal
 
-    # ── OCC collection helpers ────────────────────────────────────────────────
-
     def _dominant_cylinder_axis(self, shape) -> Tuple[float, float, float]:
-        """The dominant cylinder axis (shared.machining_geometry.dominant_cylinder_axis); (0, 0, 1) when the part has no cylinder."""
         from shared.machining_geometry import dominant_cylinder_axis
         axis = dominant_cylinder_axis(shape)
         logger.info(f"[machining_features] dominant_axis={axis}")
@@ -1071,21 +763,9 @@ class MachiningFeatureRecognizer:
         bbox: Dict,
         axis_point: Optional[Tuple[float, float, float]] = None,
     ) -> List[Dict]:
-        """
-        Thin delegating wrapper -- the real implementation moved to
-        shared/machining_geometry.py's collect_cylinders (2026-09-19) since
-        it is a real, live, cross-domain primitive (Sheet Metal already
-        called this exact method as `recognizer._collect_cylinders(...)`;
-        that call pattern is preserved unchanged here).
-        """
         return _collect_cylinders_fn(shape, main_axis, bbox, axis_point)
 
     def _collect_cones(self, shape) -> List[Dict]:
-        """
-        The part's conical faces, for chamfer / countersink classification (shared classify_cone). Each carries
-        whether it is concave (the material is outside the cone: the wall of a hole's mouth; a convex cone is
-        cut on the outside of a diameter or a boss) and the faces that share an edge with it.
-        """
         from OCC.Core.GeomAbs import GeomAbs_Cone  # type: ignore
         from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
         from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
@@ -1093,7 +773,7 @@ class MachiningFeatureRecognizer:
         from shared.bspline_cylinder import face_is_internal
         from shared.face_topology import FaceTopology
 
-        topology = None  # the face adjacency map, built for the first cone
+        topology = None
         results = []
         face_idx = 0
         exp = TopExp_Explorer(shape, TopAbs_FACE)
@@ -1105,9 +785,6 @@ class MachiningFeatureRecognizer:
                 half_angle_deg = abs(math.degrees(cone.SemiAngle()))
                 loc = cone.Location()
                 ref_radius = cone.RefRadius()
-                # RefRadius is the radius at the cone's reference plane, which
-                # can lie at either end of the face (or off it). The face's own
-                # radii are r(v) = RefRadius + v * sin(SemiAngle) over its V range.
                 sin_a = math.sin(cone.SemiAngle())
                 radii = [ref_radius + v * sin_a for v in (surf.FirstVParameter(), surf.LastVParameter())]
                 d = cone.Axis().Direction()
@@ -1121,24 +798,13 @@ class MachiningFeatureRecognizer:
                     "centroid": (loc.X(), loc.Y(), loc.Z()),
                     "concave": face_is_internal(face, (loc.X(), loc.Y(), loc.Z()), (d.X(), d.Y(), d.Z())),
                     "adjacent_faces": sorted(topology.neighbours(face_idx)),
-                    "face_indices": [face_idx],  # OCC face ordinal — matches face_map in memory_optimizer
+                    "face_indices": [face_idx],
                 })
-            face_idx += 1  # increment for EVERY face, not just cones
+            face_idx += 1
             exp.Next()
         return results
 
     def _collect_toroids(self, shape) -> List[Dict]:
-        """Real toroidal (GeomAbs_Torus) faces only — corner blends, fillets
-        and grooves swept along a curved edge, with r >= _MIN_FILLET_RADIUS_MM.
-        Each carries its sweep round the major circle, its profile (how much of
-        the cross-section circle it covers), the path a ball of radius r takes
-        along it, its axis and which side of the tube the material is on;
-        patches of one torus surface are merged into one toroid
-        (machining/toroid_features.py). A fillet along a straight linear
-        edge is a cylindrical blend (GeomAbs_Cylinder), not a torus, and is
-        NOT detected here; that is a separate, not-yet-built classification
-        (tracked as a CurvedWall sub-case, see Phase 3 of the machining
-        feature-extraction plan) — do not assume this covers all fillets."""
         from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
         from OCC.Core.TopAbs import TopAbs_FACE  # type: ignore
         from OCC.Core.TopoDS import topods  # type: ignore
@@ -1148,12 +814,10 @@ class MachiningFeatureRecognizer:
         face_idx = 0
         exp = TopExp_Explorer(shape, TopAbs_FACE)
         while exp.More():
-            # Every toroid carries a real face centroid: build_machining_feature_graph_v2
-            # drops a feature with none (`if centroid_abs is None: continue`).
-            facts = torus_face_facts(topods.Face(exp.Current()), face_idx)  # face_idx: the OCC face ordinal, matching face_map in memory_optimizer
+            facts = torus_face_facts(topods.Face(exp.Current()), face_idx)
             if facts is not None and facts["minor_radius"] >= _MIN_FILLET_RADIUS_MM:
                 patches.append(facts)
-            face_idx += 1  # increment for EVERY face, not just toroids
+            face_idx += 1
             exp.Next()
         if len(patches) > 500:
             logger.warning(
@@ -1175,48 +839,6 @@ class MachiningFeatureRecognizer:
         on_axis: Optional[Tuple[float, float, float]] = None,
         turned_radii: Optional[Dict[int, float]] = None,
     ) -> List[Dict]:
-        """
-        The floors of the part's recesses, for slot / keyway / pocket classification: planar faces that
-        face along main_axis and have a wall rising from them (recessed_floor.py). The flat top of a rib or
-        a boss is not a floor, and the flat bottom of a hole belongs to the hole. Each floor carries
-        dims = [depth, width, length]: the height of its tallest wall and the two sides of the floor itself.
-        The face ordinals of hole bottoms are added to `hole_bottoms` when the caller passes a set, and each with the faces
-        standing on it to `hole_bottom_walls` when the caller passes a dict.
-
-        radial (turned and mill-turn parts, where main_axis is the turning axis): the floors that face
-        across the axis are collected too. A keyway or a slot milled into a turned diameter or a bore has
-        such a floor; a shoulder or an end face does not (it faces along the axis). These floors carry
-        radial = True and own their walls: face_indices is the floor and the faces standing on its edges
-        (side walls, rounded ends). Where a keyway crosses two turned diameters its depth is that of its
-        deepest wall, the one cut into the larger diameter. A floor that faces the turning axis with walls
-        reaching up to it is left out: it is one side of a hole the axis runs through (the flat of a
-        D-shaped bore, a flat of a square or hexagon socket), not a recess cut into a turned surface.
-        Those flats are added to `hole_flats` when the caller passes a list: each with its width, the
-        hole's size across it (how far the hole's wall rises above the flat) and the faces standing on it.
-        on_axis is a point on the turning axis (shared turning_line_point); without one the axis is
-        taken through the centre of the bounding box, as collect_cylinders takes it.
-
-        turned_radii (face ordinal -> radius of the part's turned diameters): a floor facing across the
-        axis that meets one of them in an outside corner, the round falling away from its edge, lies
-        inside it and has the axis behind it may be a flat milled into that diameter (a wrench flat, a
-        D flat, a tang; _classify_turned_flat decides). It is collected with or without a wall standing
-        on it (a flat along the whole shaft has none) and carries turned_radius_mm, the largest such
-        diameter's radius, and axis_distance_mm, how far its plane stands from the turning axis.
-
-        Structural-face exclusion (fixed 2026-09-19, real confirmed bug): a face
-        whose normal is parallel to main_axis (dot > 0.85) is kept as a pocket-
-        floor CANDIDATE, but a face sitting exactly at the part's own outer
-        envelope along that axis (bbox min/max, within _STRUCTURAL_FACE_AXIS_TOL_MM)
-        is the part's own boundary face -- never a real pocket floor, since a
-        genuine pocket floor is by definition axially inset from the part's
-        outer envelope. Without this, EVERY plain box (or any part's own flat
-        top/bottom/end faces) was misclassified as a real "pocket" feature,
-        producing a fabricated Pocket Rough/Finish cost line for material that
-        was never actually machined out. bbox is optional only for backward
-        compatibility with any external caller that doesn't have it yet; when
-        omitted, this exclusion is skipped (previous, buggy behavior) rather
-        than raising, but every real call site in this file now passes it.
-        """
         from OCC.Core.GeomAbs import GeomAbs_Plane  # type: ignore
         from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
         from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
@@ -1243,11 +865,6 @@ class MachiningFeatureRecognizer:
                 plane = surf.Plane()
                 n = plane.Axis().Direction()
                 nx, ny, nz = n.X(), n.Y(), n.Z()
-                # Only include faces whose normal is parallel to the main axis
-                # (these are pocket-floor CANDIDATES; the part's own outer
-                # boundary faces at the axis extremes are excluded below).
-                # On a turned part, also the faces square to the turning axis
-                # (within about 8 degrees: a keyway's floor runs along the axis).
                 dot_with_axis = abs(nx * ax + ny * ay + nz * az)
                 across_axis = radial and on_axis is not None and dot_with_axis < _RADIAL_FLOOR_MAX_DOT
                 if dot_with_axis > 0.85 or across_axis:
@@ -1275,27 +892,20 @@ class MachiningFeatureRecognizer:
                     hole_side = False
                     turned_radius = None
                     if floor and across_axis:
-                        # How far the turning axis stands above the floor, on the side its walls rise on. Within
-                        # the walls' height, the axis runs through the space they enclose: a side of an axial hole.
                         origin = plane.Location()
                         fnx, fny, fnz = floor["normal"]
                         axis_height = (on_axis[0] - origin.X()) * fnx + (on_axis[1] - origin.Y()) * fny + (on_axis[2] - origin.Z()) * fnz
                         hole_side = recessed and 0.0 < axis_height <= floor["depth_mm"]
-                        # A flat is milled into a turned diameter from outside it: the floor meets the diameter in an outside
-                        # corner (the round falls away from its edge), the diameter stands above it, and the axis lies behind
-                        # it, in the material. The side wall of a keyway or a slot meets the round too, with the axis in front
-                        # of it; a flat cut past the axis is not told from one and is left out.
                         radius = max((turned_radii[i] for i in floor["outside_faces"] if i in (turned_radii or {})), default=None)
                         if radius is not None and -_TURNED_FLAT_TOL_MM <= -axis_height < radius - _TURNED_FLAT_TOL_MM:
                             turned_radius = radius
                     sides = faces_box([topods.Face(face)]) if recessed or turned_radius is not None else None
                     if sides and hole_side:
                         if hole_flats is not None:
-                            # The flat's width is its side across the axis; its other side runs the hole's length.
                             width = min(sides[:2], key=lambda side: abs(side[1][0] * ax + side[1][1] * ay + side[1][2] * az))[0]
                             hole_flats.append({"width_mm": width, "across_mm": floor["depth_mm"], "wall_faces": floor["wall_faces"]})
                     elif sides and sides[1][0] < SLIVER_MM:
-                        pass  # a sliver, not a floor: face classification names its face as the plane it is
+                        pass
                     elif sides:
                         (length, long_direction), (width, _across) = sides[0], sides[1]
                         pockets.append({
@@ -1308,23 +918,15 @@ class MachiningFeatureRecognizer:
                             "centroid": (cx, cy, cz),
                             "radial": across_axis,
                             "wall_faces": floor["wall_faces"],
-                            # OCC face ordinals — match face_map in memory_optimizer
                             "face_indices": sorted([face_idx] + floor["wall_faces"]) if across_axis else [face_idx],
                             **({"turned_radius_mm": turned_radius, "axis_distance_mm": -axis_height} if turned_radius is not None else {}),
                         })
-            face_idx += 1  # increment for EVERY face, not just planes
+            face_idx += 1
             exp.Next()
         return pockets
 
 
-# ── Face type counter (used for logging + debug JSON) ────────────────────────
-
-
 def _count_face_types(shape) -> Dict[str, int]:
-    """
-    Single-pass count of face surface types. Used for diagnostic logging.
-    Returns dict with keys: cyl, planar, cone, torus, other, total.
-    """
     from OCC.Core.GeomAbs import (  # type: ignore
         GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Cone, GeomAbs_Torus,
     )
@@ -1351,16 +953,9 @@ def _count_face_types(shape) -> Dict[str, int]:
     return counts
 
 
-# ── Deduplication ────────────────────────────────────────────────────────────
-
-
-# HOLE_MIN_SWEEP_RAD (the sweep a cylinder face needs to be a bore) lives in shared/machining_geometry.py, imported above:
-# classify_cone asks it of the hole a countersink opens into.
-# Smallest partial arc kept as a round (the torus detector uses the same 0.5 mm floor).
 MIN_ARC_RADIUS_MM = 0.5
 
 
-# Two concave half-turns are the ends of one slot when they are this close to 180 degrees.
 SLOT_END_SWEEP_TOL_RAD = 0.12
 
 
@@ -1372,14 +967,6 @@ def _axis_line_distance(a: Dict, b: Dict) -> float:
 
 
 def _pair_slot_ends(arcs: List[Dict], walls_of=None) -> List[Tuple[Dict, Dict, float]]:
-    """
-    Pairs of concave half-turn arcs that are the two ends of one slot: equal radius, parallel but
-    distinct axes, both ~180 degrees, sharing an axial extent (they cut the same depth), and joined
-    by the same two straight side walls (`walls_of(arc)`: flat faces next to the arc, parallel to its
-    axis). Each arc is used once, nearest partner first. (arc, arc, distance between the axes).
-    Evidence only: two lone half-turns elsewhere on a part do not pair, a quarter-round pocket corner
-    (90 degrees) never does, and without `walls_of` nothing pairs: arcs alone are not a slot.
-    """
     if walls_of is None:
         return []
     candidates = [c for c in arcs
@@ -1394,14 +981,14 @@ def _pair_slot_ends(arcs: List[Dict], walls_of=None) -> List[Tuple[Dict, Dict, f
                 continue
             d = _axis_line_distance(a, b)
             if d < 0.05:
-                continue  # the same axis: two halves of one bore, not two ends
+                continue
             lo = max(a["axial_range"][0], b["axial_range"][0])
             hi = min(a["axial_range"][1], b["axial_range"][1])
             shorter = min(a["axial_range"][1] - a["axial_range"][0], b["axial_range"][1] - b["axial_range"][0])
             if hi - lo < 0.8 * shorter or shorter <= 0:
                 continue
             if len(walls_of(a) & walls_of(b)) < 2:
-                continue  # not joined by two shared straight walls: two unrelated half-turns
+                continue
             pairs.append((d, i, j))
     used: set = set()
     out: List[Tuple[Dict, Dict, float]] = []
@@ -1413,38 +1000,9 @@ def _pair_slot_ends(arcs: List[Dict], walls_of=None) -> List[Tuple[Dict, Dict, f
     return out
 
 
-# _same_axis_line (patches of ONE cylinder lie on the same axis line; arcs that only share a radius and a distance from the part
-# axis, the four corners of a rounded pocket, are different features) is shared.machining_geometry.same_axis_line, imported above:
-# the countersink and counterbore tests ask it too.
-
-
 def _deduplicate_cylinders(raw: List[Dict]) -> List[Dict]:
-    """
-    Merges OCC face patches that represent the same physical cylindrical feature.
-
-    OCC parameterises curved surfaces as NURBS patches. One bore or OD step can
-    appear as 2–8 arc-segment patches with identical radius, axis, and position
-    but different angular extents. Each patch has a u_range (arc extent in radians).
-
-    Merge criterion: within each (kind, radius, position, dist_from_axis) bucket,
-    if the SUM of u_range values ≤ 1.1 × 2π the patches together cover at most
-    one full revolution — they are arc segments of the same feature and are merged
-    (keeping the patch with maximum length as the representative).
-
-    If the sum exceeds 1.1 × 2π the bucket contains multiple separate physical
-    holes (e.g. 4 PCD holes each with u_range ≈ 2π → sum ≈ 8π) and all entries
-    are kept as individual features.
-
-    Grouping tolerances:
-      - radius        0.5 mm
-      - position      3.0 mm  (patches of the same axial step share ≈same centroid)
-      - dist_from_axis 2.0 mm (cross holes at different radii stay separate)
-    """
     ONE_CIRCLE = 2.0 * math.pi
 
-    # Cluster by tolerance (union-find), not by rounding to a grid: a grid puts two halves
-    # of one bore in different buckets whenever the bore sits on a rounding boundary, and
-    # each half then reads as a separate feature.
     parent = list(range(len(raw)))
 
     def find(i: int) -> int:
@@ -1474,8 +1032,6 @@ def _deduplicate_cylinders(raw: List[Dict]) -> List[Dict]:
             continue
         total_arc = sum(c.get("u_range", ONE_CIRCLE) for c in group)
         if total_arc <= 1.1 * ONE_CIRCLE:
-            # Arc patches of one bore/OD — merge, keeping best length estimate. The merged
-            # feature sweeps the patches' combined angle (a full bore: 2*pi).
             rep = dict(max(group, key=lambda c: c["length"]))
             merged_face_indices: List[int] = []
             for c in group:
@@ -1487,21 +1043,12 @@ def _deduplicate_cylinders(raw: List[Dict]) -> List[Dict]:
                 rep["axial_range"] = (min(r[0] for r in ranges), max(r[1] for r in ranges))
             result.append(rep)
         else:
-            # Multiple separate holes sharing radius and position (e.g. PCD holes)
             result.extend(group)
 
     return result
 
 
-# ── Classification helpers ────────────────────────────────────────────────────
-# (_classify_cone moved to shared/machining_geometry.py, re-exported above)
-
-
 def _with_undercut_grooves(features: List[MachiningFeature], grooves: List[Any]) -> List[MachiningFeature]:
-    """
-    The features with each undercut groove (undercut_groove.py) as a Slot of variant dovetail. A groove's walls, foot fillets and floor
-    are the groove's: a feature read from those faces alone was the groove read face by face and goes; any other gives them up.
-    """
     out = list(features)
     for n, g in enumerate(grooves):
         own = set(g.faces) | set(g.floors)
@@ -1520,13 +1067,13 @@ def _with_undercut_grooves(features: List[MachiningFeature], grooves: List[Any])
             variant="dovetail",
             params={
                 "depth_mm": round(g.depth, 3),
-                "width_mm": round(g.mouth, 3) if closed else None,                  # across its mouth; open on one side: none
-                "floor_width_mm": round(g.floor_width, 3) if closed else None,      # between its walls' feet
-                "undercut_mm": round(g.undercut, 3),                                # how far a wall's top stands in over its foot
+                "width_mm": round(g.mouth, 3) if closed else None,
+                "floor_width_mm": round(g.floor_width, 3) if closed else None,
+                "undercut_mm": round(g.undercut, 3),
                 "wall_angle_deg": round(g.lean_deg, 2),
-                "wall_length_mm": round(g.length, 3),                               # along the walls' feet, every wall
-                "entry_diameter_mm": round(g.entry, 3) if g.entry_point is not None else None,   # a hole on it wider than its mouth
-                "axis": [round(float(v), 6) for v in g.direction],                  # from its floor out through its mouth
+                "wall_length_mm": round(g.length, 3),
+                "entry_diameter_mm": round(g.entry, 3) if g.entry_point is not None else None,
+                "axis": [round(float(v), 6) for v in g.direction],
                 "centroid": [round(float(v), 3) for v in points.mean(axis=0)],
             },
             confidence=0.85,
@@ -1537,16 +1084,8 @@ def _with_undercut_grooves(features: List[MachiningFeature], grooves: List[Any])
 
 
 def _classify_prismatic(pocket: Dict, main_axis: Tuple[float, float, float]) -> Tuple[MachiningFeatureType, str, Dict]:
-    """
-    Classify a recess floor into (type, variant, params); dims are [depth, width, length].
-
-    Keyway        : elongated channel (walls on both sides of its width), floor normal parallel to the datum axis
-    Slot/straight : elongated channel otherwise
-    PocketV2      : default -- a pocket, or an open step (a floor with a wall on one side, whatever its proportions)
-    """
     dims = pocket["dims"]
     short, mid, long = dims[0], dims[1], dims[2]
-    # A floor measured from the shape says whether walls stand on both sides of it; an open step is not a channel.
     aspect = long / max(mid, 0.1) if pocket.get("width_confined", True) else 0.0
     measured = {k: (round(v, 3) if isinstance(v, float) else v) for k in ("area_mm2", "walled_fraction", "width_confined")
                 if (v := pocket.get(k)) is not None}
@@ -1554,18 +1093,10 @@ def _classify_prismatic(pocket: Dict, main_axis: Tuple[float, float, float]) -> 
     nx, ny, nz = pocket["normal"]
     ax, ay, az = main_axis
 
-    # centroid is real, already computed by _collect_prismatic_pockets (the
-    # pocket dict's own "centroid" key) -- previously never propagated into
-    # the returned params, so build_machining_feature_graph_v2's required
-    # centroid check silently dropped every pocket/slot/keyway feature.
     centroid = pocket.get("centroid")
 
-    # Slot: elongated + floor normal parallel to main axis (floor faces axially downward)
     dot = abs(nx * ax + ny * ay + nz * az)
     if aspect > 2.5 and dot > 0.85:
-        # Check if the long dimension is parallel or perpendicular to main axis
-        # Keyway: long axis parallel to main rotation axis
-        # Slot / radial_slot: long axis perpendicular
         return "Keyway", "default", {
             "length_mm": round(long, 3),
             "width_mm": round(mid, 3),
@@ -1593,12 +1124,6 @@ def _classify_prismatic(pocket: Dict, main_axis: Tuple[float, float, float]) -> 
 
 
 def _give_holes_their_bottoms(cylinders: List[Dict], bottom_walls: Dict[int, List[int]]) -> None:
-    """
-    The flat bottom of a drilled or counterbored hole is made by the tool that makes the hole. It is a face of that hole: shown
-    with it, and not left as a face nothing accounts for. `bottom_walls` gives each such bottom with the faces standing on it
-    (recessed_floor.py hole_bottom); its hole is the cylinder that owns one of them. The face is added to the cylinder's own list,
-    in place: the hole feature made from it then names it.
-    """
     for bottom, walls in sorted(bottom_walls.items()):
         standing = set(walls)
         for cyl in cylinders:
@@ -1608,12 +1133,6 @@ def _give_holes_their_bottoms(cylinders: List[Dict], bottom_walls: Dict[int, Lis
 
 
 def _own_hole_bottoms(shape, prismatic: List[Dict], cross_cylinders: List[Dict], recess_faces: set) -> None:
-    """
-    Gives each cross hole the flat bottom of its recess, and the flats that carry its wall on where the recess breaks out sideways
-    (see where it is called). A floor is such a bottom when it is square to the hole's axis and every wall standing on it is the
-    hole's own cylinder or a flat next to that cylinder that runs along the hole's axis. The faces are added to the cylinder's own
-    list, in place: the hole feature made from it then names them. A floor a recess already owns is left alone.
-    """
     from shared.face_topology import FaceTopology
 
     topology: Optional[FaceTopology] = None
@@ -1646,32 +1165,6 @@ def _classify_prismatic_turned(
     pocket: Dict,
     main_axis: Tuple[float, float, float],
 ) -> Optional[Tuple[MachiningFeatureType, str, Dict]]:
-    """
-    Classify a recess floor collected from a turned part.
-    Returns None for structural faces (end faces, shoulders, datums), the end walls
-    of flats, and an open floor that is not cut into a turned diameter.
-
-    Only Keyway, Slot/radial and Flat are emitted from turned parts — PocketV2 is not
-    valid here because pockets on turned ODs are either keyways (parallel to axis),
-    radial slots (perpendicular) or flats.
-
-    A channel is a floor with walls standing on both sides of its width. A floor that
-    is not one and spans a turned diameter it is cut into is a flat milled on it
-    (_classify_turned_flat); any other is left out, as every generic pocket on a turned
-    part is.
-
-    A floor that faces across the axis (milled into a turned diameter or a bore) is
-    named by the direction of its long side, not by its normal: Keyway when it runs
-    along the turning axis, Slot/radial when it runs across it. Its proportions do
-    not decide (a keyway is often only two widths long).
-
-    A floor that faces along the axis lies across it, so nothing cut there runs along
-    the shaft: it is never a keyway. A channel at least 2.5 times as long as it is
-    wide is a slot across an end face or a shoulder (a drive slot): Slot/radial. A
-    floor walled on one side only is the end wall of a milled flat (a D flat, a
-    wrench flat, a tang), and a squarer one is a shoulder or the bottom of a socket
-    or of a face groove: none of them is a slot.
-    """
     dims = pocket["dims"]
     short, mid, long = dims[0], dims[1], dims[2]
     if mid < 0.1:
@@ -1685,13 +1178,10 @@ def _classify_prismatic_turned(
     if faces_along_axis and long / mid < 2.5:
         return None
 
-    # The same fields a milled part's keyway carries: costing reads walled_fraction to tell a keyway closed at an
-    # end (milled) from one open at both ends (broached).
     params = {
         "length_mm": round(long, 3),
         "width_mm": round(mid, 3),
         "depth_mm": round(short, 3),
-        # centroid: see _classify_prismatic's identical fix above.
         "centroid": pocket.get("centroid"),
         **{k: (round(v, 3) if isinstance(v, float) else v) for k in ("area_mm2", "walled_fraction", "width_confined")
            if (v := pocket.get(k)) is not None},
@@ -1706,19 +1196,6 @@ def _classify_turned_flat(
     pocket: Dict,
     main_axis: Tuple[float, float, float],
 ) -> Optional[Tuple[MachiningFeatureType, str, Dict]]:
-    """
-    A flat milled on a turned diameter: a floor facing across the turning axis, cut into the diameter it meets in an
-    outside corner and spanning it, as wide as its chord (the round falls away on both sides of it), walled at most at
-    its ends (a wrench flat, a D flat at a shaft end, either face of a tang, a flat along the whole shaft). The catalog
-    names the feature Flat and gives it no variant.
-
-    None for an open floor cut into no turned diameter, and for one narrower than the chord: a bevel along the edge of
-    a keyway or a slot meets the round on one side only (Lead Screw side shaft: the 0.28 mm chamfers along its keyway).
-
-    It carries what it is costed from: its length along the axis and its width across it (the chord), its depth below
-    the diameter it is cut into and that diameter, the floor's area and walled_fraction (the share of its outline that
-    has a wall: its end walls), and its centroid.
-    """
     radius = pocket.get("turned_radius_mm")
     if radius is None:
         return None
@@ -1733,7 +1210,6 @@ def _classify_turned_flat(
     return "Flat", "default", {
         "length_mm": round(long if along_axis else mid, 3),
         "width_mm": round(width, 3),
-        # Below the round it is cut into, not the height of its tallest wall: a flat cut up to a shoulder is no deeper for it.
         "depth_mm": round(radius - distance, 3),
         "diameter_mm": round(2.0 * radius, 3),
         "area_mm2": round(pocket["area_mm2"], 3),
@@ -1746,23 +1222,7 @@ def _detect_pcd_from_axial_bores(
     bore_features: List[MachiningFeature],
     bore_id_to_cyl: Dict[str, Dict],
 ) -> List[Tuple[List[str], Dict]]:
-    """
-    Detects PCD (Pitch Circle Diameter) patterns from axially-aligned bores.
-
-    On disc/flange/lens-holder parts, PCD holes run parallel to the rotation axis
-    and appear as through_hole or blind_hole entries with non-zero dist_from_axis.
-    This is different from cross_hole PCD patterns where holes are perpendicular
-    to the axis (found on shafts or cylindrical bodies).
-
-    Grouping criteria (all must match):
-      1. dist_from_axis > 3 mm  — excludes the central bore on-axis
-      2. Same hole diameter     — ±0.1 mm bucket
-      3. Same radial distance   — ±1 mm bucket
-      4. Equal angular spacing  — within ±10°
-
-    Returns list of (group_ids, pcd_params_dict).
-    """
-    MIN_DIST_MM = 3.0  # bores closer to axis than this are central, not PCD
+    MIN_DIST_MM = 3.0
 
     off_axis: List[Tuple[MachiningFeature, Dict]] = []
     for f in bore_features:
@@ -1773,7 +1233,6 @@ def _detect_pcd_from_axial_bores(
     if len(off_axis) < 2:
         return []
 
-    # Bucket by (diameter_key, radial_distance_key)
     buckets: Dict[Tuple[float, float], List[Tuple[MachiningFeature, Dict]]] = {}
     for f, cyl in off_axis:
         d_key = round(f.params["diameter_mm"] / 0.1) * 0.1
@@ -1800,22 +1259,9 @@ def _detect_pcd_from_axial_bores(
 
 
 def _detect_pcd_patterns(cross_features: List[MachiningFeature]) -> List[List[str]]:
-    """
-    Groups cross holes into PCD (Pitch Circle Diameter) patterns.
-
-    Grouping criteria (all three must match):
-      1. Same hole diameter       — within ±0.1 mm
-      2. Same distance from axis  — within ±0.5 mm
-      3. Equal angular spacing    — each hole is N/count × 360° from the next,
-                                    within ±8°
-
-    Returns list of groups, each group is a list of feature IDs.
-    Only groups with ≥ 2 holes that pass the angular spacing check are returned.
-    """
     if len(cross_features) < 2:
         return []
 
-    # Bucket by (diameter_key, radius_key)
     buckets: Dict[Tuple[float, float], List[MachiningFeature]] = {}
     for f in cross_features:
         d_key = round(f.params["diameter_mm"] / 0.1) * 0.1
@@ -1829,7 +1275,6 @@ def _detect_pcd_patterns(cross_features: List[MachiningFeature]) -> List[List[st
             continue
         angles = sorted(f.params.get("angle_deg", 0.0) for f in group)
         if len(group) == 3:
-            # Fast path for 3-hole patterns: check all gaps ≈ 120° (±20°)
             a = sorted(f.params.get("angle_deg", 0.0) for f in group)
             gaps = [(a[(i + 1) % 3] - a[i]) % 360.0 for i in range(3)]
             if all(100.0 < g < 140.0 for g in gaps):
@@ -1842,10 +1287,6 @@ def _detect_pcd_patterns(cross_features: List[MachiningFeature]) -> List[List[st
 
 
 def _angles_equally_spaced(angles: List[float], tolerance_deg: float = 8.0) -> bool:
-    """
-    Returns True if the sorted list of angles (0–360) represents equally spaced
-    positions around a circle, within the given tolerance.
-    """
     n = len(angles)
     if n < 2:
         return False
@@ -1858,21 +1299,6 @@ def _angles_equally_spaced(angles: List[float], tolerance_deg: float = 8.0) -> b
             return False
     return True
 
-
-# ── Coaxial-bore detection (_detect_counterbores, _detect_multistep_holes)
-# and geometry utilities (_point_to_axis_distance, _angle_around_axis,
-# _axis_range, _axis_span, _part_bounding_box) moved to
-# shared/machining_geometry.py, re-exported above.
-
-
-# ── feature_graph_v2 synthesis ────────────────────────────────────────────────
-#
-# Every output entry's feature_type is a reference catalog feature type and
-# carries its geometric variant; occurrences are bucketed per
-# (feature_type, variant, size key). Each (type, variant) belongs to exactly
-# one geometry SHAPE, which decides which real params are read and which
-# occurrence fields are emitted. A (type, variant) missing from _SHAPE is a
-# programming error, raised loudly -- never silently dropped.
 
 _DIAMETER, _TOROID, _VOLUMETRIC, _PATTERN, _STEPPED, _REGION, _TOOTHED, _FLAT, _UNDERCUT = (
     "diameter", "toroid", "volumetric", "pattern", "stepped", "region", "toothed", "flat", "undercut",
@@ -1903,30 +1329,19 @@ _SHAPE: Dict[Tuple[str, str], str] = {
     ("AxiGroove", "default"): _TOOTHED,
     ("Flat", "default"): _FLAT,
 }
-# A toroid's measured facts (toroid_features.py): its sweep round its axis, the profile of its cross-section, the path a
-# ball of its radius takes along it, a groove's depth and width, which side of it the material is on, its axis, and
-# whether it is a shoulder fillet the finish turning forms. A cylindrical arc (Edge:round) states its sweep and side too.
 _TOROID_FIELDS = (
     "sweep_deg", "profile_deg", "path_length_mm", "depth_mm", "width_mm", "concave", "axis", "turned_shoulder",
 )
 _TOOTH_FIELDS = ("tooth_count", "tip_diameter_mm", "root_diameter_mm", "face_width_mm")
 _KEYWAY_DIM_FIELDS = ("length_mm", "width_mm", "depth_mm")
-# A slot through the wall of a turned part (wall_openings.py): its own size, and whether it splits the ring (slit), reaches one end
-# of the wall (open) or neither (closed).
 _WALL_SLOT_FIELDS = ("length_mm", "width_mm", "depth_mm", "through_wall", "opening", "open_to_bore")
 _FLAT_FIELDS = ("length_mm", "width_mm", "depth_mm", "diameter_mm", "area_mm2", "walled_fraction")
-# An undercut groove's measured sizes (undercut_groove.py). The volume it takes off is not measured: a disclosed 0.0.
 _UNDERCUT_FIELDS = ("depth_mm", "width_mm", "floor_width_mm", "undercut_mm", "wall_angle_deg", "wall_length_mm", "entry_diameter_mm", "axis")
 
 
 def _flat_removed_mm3(diameter_mm: float, depth_mm: float, area_mm2: float) -> float:
-    """
-    The material a flat cuts off the round it is milled into: the circular segment between its plane and that diameter,
-    over its length. The length is the floor's area over its chord, exact for a floor that spans the chord, as a flat
-    milled across a round does. A flat that runs across a shoulder is measured against the larger diameter.
-    """
     r = diameter_mm / 2.0
-    d = r - depth_mm  # the plane's distance from the axis
+    d = r - depth_mm
     if r <= 0 or not -r < d < r:
         return 0.0
     half_chord = math.sqrt(r * r - d * d)
@@ -1935,17 +1350,6 @@ def _flat_removed_mm3(diameter_mm: float, depth_mm: float, area_mm2: float) -> f
 
 
 def _extract_diam_depth(ftype: str, variant: str, p: dict):
-    """Real (diameter_mm, depth_mm) for one _DIAMETER feature, or (None, None)
-    when the source data genuinely doesn't have it -- never a guessed value.
-
-    Each detector names the same quantity differently: bores use
-    diameter_mm/depth_mm; a counterbore reports its own counterbore_diameter_mm/
-    counterbore_depth_mm (kept distinct from its bore_diameter_mm); a
-    countersink has only entry/bore diameters + half-angle, so its depth is the
-    right-triangle step radial_step / tan(half_angle) when both are present,
-    else 0.0; a chamfer has no depth concept; an outer-diameter Ring's axial
-    length_mm is its real analogue of depth.
-    """
     if ftype == "SimpleHole":
         return p.get("diameter_mm"), (p.get("depth_mm", 0.0) or 0.0)
     if ftype == "MultiStepHole" and variant == "counterbore":
@@ -1974,12 +1378,6 @@ def build_machining_feature_graph_v2(
     total_tris: int,
     stable_face_ids: Optional[Dict[int, str]] = None,
 ) -> dict:
-    """Synthesise a feature_graph_v2 payload from the machining feature tree.
-
-    Output entries carry the reference feature_type + variant the backend's
-    operation resolver dispatches on. stable_face_ids (shared/stable_face_id.py),
-    when supplied, adds source_face_stable_ids per occurrence.
-    """
     from collections import defaultdict
 
     cx, cy, cz = bbox_center
@@ -1994,8 +1392,6 @@ def build_machining_feature_graph_v2(
         p = feat.get("params", {})
         centroid_abs = p.get("centroid")
         if centroid_abs is None and shape in (_PATTERN, _TOOTHED):
-            # A hole pattern / a ring of teeth has no single centroid of its
-            # own; the part bbox centre is the disclosed positional stand-in.
             centroid_abs = (cx, cy, cz)
         if centroid_abs is None:
             continue
@@ -2007,20 +1403,15 @@ def build_machining_feature_graph_v2(
                 continue
             buckets[(ftype, variant, round(diam / 0.1) * 0.1)].append({
                 **base,
+                "diameter_mm": diam,
                 "depth_mm": depth,
-                # A threaded hole, or a cross hole the tap-drill check found tapped (its thread is a param; it stays a cross hole).
                 "tapped": variant == "threaded" or bool(variant == "cross" and p.get("spec")),
                 "spec": p.get("spec"),
-                # A counterbore over a tapped bore that is a threaded hole of its own (detect_counterbores): the bore's thread, so the
-                # costing drills and taps the bore once, as that hole, and adds only the counterbore's step here.
                 **({"bore_spec": p["bore_spec"]} if p.get("bore_spec") else {}),
                 "material_removed_mm3": round(math.pi * (diam / 2) ** 2 * depth, 2) if depth else 0.0,
             })
 
         elif shape == _TOROID:
-            # material_removed_mm3 stays a disclosed 0.0: the volume a blend or
-            # groove takes off is not measured. Its sweep, profile and path are
-            # (toroid_features.py), carried when the feature states them.
             buckets[(ftype, variant, round(p.get("major_diameter_mm", 0.0) or 0.0, 1))].append({
                 **base, "radius_mm": p.get("radius_mm"), "material_removed_mm3": 0.0,
                 **{fld: p[fld] for fld in _TOROID_FIELDS if p.get(fld) is not None},
@@ -2028,16 +1419,14 @@ def build_machining_feature_graph_v2(
 
         elif shape == _VOLUMETRIC:
             dims = [p.get("depth_mm", 0) or 0, p.get("width_mm", 0) or 0, p.get("length_mm", 0) or 0]
-            area = p.get("area_mm2")  # an obround slot states its own area; a rectangle is length x width
+            area = p.get("area_mm2")
             removed = (area * dims[0]) if area else dims[2] * dims[1] * dims[0]
             entry = {**base, "material_removed_mm3": round(removed, 2)}
             if p.get("walled_fraction") is not None:
-                # Measured from the shape: the recess's depth, and how far its floor is walled in.
                 entry["depth_mm"] = dims[0]
                 entry["walled_fraction"] = p["walled_fraction"]
                 entry["width_confined"] = p.get("width_confined")
             if p.get("through_wall"):
-                # A slot cut through the wall of a turned part (wall_openings.py) states its own size and how it opens.
                 for fld in _WALL_SLOT_FIELDS:
                     entry[fld] = p.get(fld)
             if ftype == "Keyway":
@@ -2046,8 +1435,6 @@ def build_machining_feature_graph_v2(
             buckets[(ftype, variant, None)].append(entry)
 
         elif shape == _PATTERN:
-            # One occurrence per pattern; its member holes were absorbed, so
-            # hole_count says how many real holes it stands for.
             buckets[(ftype, variant, round(p.get("hole_diameter_mm", 0.0) or 0.0, 1))].append({
                 **base,
                 "depth_mm": p.get("depth_mm", 0.0) or 0.0,
@@ -2080,15 +1467,11 @@ def build_machining_feature_graph_v2(
             buckets[(ftype, variant, None)].append({**base, **{f: p.get(f) for f in _UNDERCUT_FIELDS}, "material_removed_mm3": 0.0})
 
         elif shape == _TOOTHED:
-            # Teeth around the axis; removed volume is not derivable from the
-            # face classification -- disclosed 0.0.
             buckets[(ftype, variant, round(p.get("tip_diameter_mm", 0.0) or 0.0, 1))].append({
                 **base, **{f: p.get(f) for f in _TOOTH_FIELDS}, "material_removed_mm3": 0.0,
             })
 
-        else:  # _REGION
-            # area_mm2 is real (lateral wall area for a Cutout); removed volume
-            # is not derivable from a face classification -- disclosed 0.0.
+        else:
             entry = {**base, "area_mm2": p.get("area_mm2", 0.0) or 0.0, "material_removed_mm3": 0.0}
             if ftype == "Cutout":
                 entry["side_count"] = p.get("side_count", 0)
@@ -2115,6 +1498,7 @@ def build_machining_feature_graph_v2(
             if stable_face_ids:
                 occ_entry["source_face_stable_ids"] = [stable_face_ids.get(f) for f in occ["face_ids"]]
             if shape == _DIAMETER:
+                occ_entry["diameter_mm"] = round(occ["diameter_mm"], 3)
                 occ_entry["depth_mm"] = round(depth, 3)
                 occ_entry["ld_ratio"] = round(depth / max(diam, 0.1), 3) if (diam and depth) else None
                 occ_entry["tapped"] = occ["tapped"]

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const auth0GetAccessToken = vi.fn<() => Promise<{ token: string }>>();
-vi.mock('@/lib/auth0', () => ({ getAuth0: () => ({ getAccessToken: auth0GetAccessToken }) }));
+vi.mock('@/lib/auth0', () => ({
+  getAuth0: () => ({ getAccessToken: auth0GetAccessToken }),
+}));
 
 const { sessionAccessToken } = await import('@/lib/server/auth');
 

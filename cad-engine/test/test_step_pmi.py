@@ -1,28 +1,3 @@
-"""
-shared/step_pmi.py against real STEP input, read by OpenCASCADE's own reader.
-
-The GD&T fixture is an AP242 Part 21 file with the schema's own tolerance
-entities: a simple FLATNESS_TOLERANCE whose magnitude is in millimetres, and
-the AP242 complex instance
-(GEOMETRIC_TOLERANCE GEOMETRIC_TOLERANCE_WITH_DATUM_REFERENCE POSITION_TOLERANCE)
-referencing a datum system, with its magnitude in inches (a
-CONVERSION_BASED_UNIT) — so both the type identification paths and the unit
-conversion are exercised. pythonocc 7.7.2 cannot author semantic GD&T
-(XCAFDoc_GeomTolerance is not wrapped), hence a written file rather than an
-XDE-built one.
-
-A plain STEP export of a real box carries no tolerance entities and must report
-none — GD&T is never inferred from geometry.
-
-test_flatness_resolves_its_real_toleranced_face below proves the face-id
-extraction this module adds, the same way: it writes a REAL box through
-STEPControl_Writer (real ADVANCED_FACE entities, no hand-authored geometry),
-finds one real face entity id and the representation id from that tool
-output, and appends a minimal, targeted SHAPE_ASPECT / AP242
-GEOMETRIC_ITEM_SPECIFIC_USAGE / FLATNESS_TOLERANCE naming that real face —
-the smallest fixture that exercises the genuine AP242 tolerance->face chain
-without hand-authoring B-Rep geometry by hand.
-"""
 import os
 import re
 import tempfile
@@ -77,9 +52,6 @@ def test_reads_semantic_gdt_with_unit_conversion():
     assert result["unresolved"] == []
     by_type = {c["type"]: c["tolerance"] for c in result["gdt_callouts"]}
     assert by_type == {"flatness": 0.05, "position": 0.1016}
-    # Neither SHAPE_ASPECT in this fixture has a GEOMETRIC_ITEM_SPECIFIC_USAGE
-    # linking it to real geometry — real absence of a link, not a resolution
-    # failure, so both callouts correctly report no face.
     assert all(c["face_ids"] == [] for c in result["gdt_callouts"])
 
 
@@ -120,11 +92,6 @@ def test_flatness_resolves_its_real_toleranced_face():
 
         result = read_step_gdt(gdt_path)
 
-        # Independently re-read the same box (a second, separate
-        # STEPControl_Reader) and hash every one of its real faces with this
-        # module's own stable-id convention — proves face_ids names one of
-        # the box's genuine faces, not a placeholder, via two independent reads
-        # agreeing rather than trusting read_step_gdt's own internal math.
         from OCC.Core.TopAbs import TopAbs_FACE  # type: ignore
         from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
         from OCC.Core.TopoDS import topods  # type: ignore
@@ -142,6 +109,6 @@ def test_flatness_resolves_its_real_toleranced_face():
     assert len(result["gdt_callouts"]) == 1
     callout = result["gdt_callouts"][0]
     assert callout["type"] == "flatness"
-    assert len(real_face_ids) == 6  # the box's 6 real faces
+    assert len(real_face_ids) == 6
     assert len(callout["face_ids"]) == 1
     assert callout["face_ids"][0] in real_face_ids

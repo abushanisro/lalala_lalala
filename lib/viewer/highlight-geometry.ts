@@ -1,37 +1,37 @@
-/**
- * Pure geometry helpers behind "show the CAD faces this value was measured on".
- * Works on the non-indexed triangle soup the STL gives us (9 floats per
- * triangle) and the engine's face_map (face id -> triangle range). No three.js
- * here, so it is unit-testable and can run anywhere (worker, test, node).
- *
- * Every face id and triangle range comes from stored analysis data, so each is
- * validated against the real triangle count and ignored if out of range.
- */
 import type { FaceMapEntry } from '@/lib/types/manufacturing';
 
 export interface FaceIndex {
-  /** triStart[faceId], -1 when the face has no triangles. */
   triStart: Int32Array;
   triCount: Int32Array;
   triTotal: number;
 }
 
-/** O(F) once; then face -> triangles is O(1) (replaces a per-render Map build). */
-export function buildFaceIndex(faceMap: readonly FaceMapEntry[], triTotal: number): FaceIndex {
+export function buildFaceIndex(
+  faceMap: readonly FaceMapEntry[],
+  triTotal: number,
+): FaceIndex {
   let maxId = -1;
   for (const e of faceMap) if (e.face_id > maxId) maxId = e.face_id;
   const triStart = new Int32Array(maxId + 1).fill(-1);
   const triCount = new Int32Array(maxId + 1);
   for (const e of faceMap) {
-    if (e.face_id < 0 || e.tri_count <= 0 || e.tri_start < 0 || e.tri_start + e.tri_count > triTotal) continue;
+    if (
+      e.face_id < 0 ||
+      e.tri_count <= 0 ||
+      e.tri_start < 0 ||
+      e.tri_start + e.tri_count > triTotal
+    )
+      continue;
     triStart[e.face_id] = e.tri_start;
     triCount[e.face_id] = e.tri_count;
   }
   return { triStart, triCount, triTotal };
 }
 
-/** Triangle indices of the given faces, each triangle once, ascending. */
-export function trianglesOfFaces(index: FaceIndex, faceIds: readonly number[]): Int32Array {
+export function trianglesOfFaces(
+  index: FaceIndex,
+  faceIds: readonly number[],
+): Int32Array {
   const seen = new Set<number>();
   for (const id of faceIds) {
     if (!Number.isInteger(id) || id < 0 || id >= index.triStart.length) continue;
@@ -51,8 +51,10 @@ export function trianglesOfFaces(index: FaceIndex, faceIds: readonly number[]): 
   return out;
 }
 
-/** Positions (9 floats / triangle) of just the chosen triangles. */
-export function subsetPositions(positions: Float32Array, triangles: Int32Array): Float32Array {
+export function subsetPositions(
+  positions: Float32Array,
+  triangles: Int32Array,
+): Float32Array {
   const out = new Float32Array(triangles.length * 9);
   for (let i = 0; i < triangles.length; i++) {
     out.set(positions.subarray(triangles[i]! * 9, triangles[i]! * 9 + 9), i * 9);
@@ -60,12 +62,11 @@ export function subsetPositions(positions: Float32Array, triangles: Int32Array):
   return out;
 }
 
-/**
- * The outline of a triangle selection: every edge used by exactly one selected
- * triangle (shared edges inside the selection cancel). Returns line-segment
- * positions, 6 floats per edge. O(k) with a quantised vertex hash.
- */
-export function boundaryEdges(positions: Float32Array, triangles: Int32Array, weldMm = 1e-4): Float32Array {
+export function boundaryEdges(
+  positions: Float32Array,
+  triangles: Int32Array,
+  weldMm = 1e-4,
+): Float32Array {
   const vertexId = new Map<string, number>();
   const coords: number[] = [];
   const idOf = (x: number, y: number, z: number): number => {
@@ -79,7 +80,6 @@ export function boundaryEdges(positions: Float32Array, triangles: Int32Array, we
     return id;
   };
 
-  // Edge key -> slot in the parallel arrays below: one Map lookup per edge use, no per-use allocation.
   const edgeSlot = new Map<number, number>();
   const endA: number[] = [];
   const endB: number[] = [];
@@ -96,7 +96,7 @@ export function boundaryEdges(positions: Float32Array, triangles: Int32Array, we
       if (a === b) continue;
       const lo = Math.min(a, b);
       const hi = Math.max(a, b);
-      const key = lo * 0x4000000 + hi; // vertex ids stay far below 2^26 for any part we load
+      const key = lo * 0x4000000 + hi;
       const slot = edgeSlot.get(key);
       if (slot === undefined) {
         edgeSlot.set(key, uses.length);
@@ -114,7 +114,14 @@ export function boundaryEdges(positions: Float32Array, triangles: Int32Array, we
     if (uses[slot] !== 1) continue;
     const a = endA[slot]!;
     const b = endB[slot]!;
-    out.push(coords[a * 3]!, coords[a * 3 + 1]!, coords[a * 3 + 2]!, coords[b * 3]!, coords[b * 3 + 1]!, coords[b * 3 + 2]!);
+    out.push(
+      coords[a * 3]!,
+      coords[a * 3 + 1]!,
+      coords[a * 3 + 2]!,
+      coords[b * 3]!,
+      coords[b * 3 + 1]!,
+      coords[b * 3 + 2]!,
+    );
   }
   return Float32Array.from(out);
 }
@@ -124,7 +131,6 @@ export interface Bounds {
   max: [number, number, number];
 }
 
-/** Axis-aligned box of the chosen triangles; null for an empty selection. */
 export function boundsOf(positions: Float32Array, triangles: Int32Array): Bounds | null {
   if (triangles.length === 0) return null;
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
@@ -141,7 +147,6 @@ export function boundsOf(positions: Float32Array, triangles: Int32Array): Bounds
   return { min, max };
 }
 
-/** Axis-aligned box of every vertex, in one pass; null for an empty mesh. */
 export function boundsOfPositions(positions: Float32Array): Bounds | null {
   if (positions.length < 3) return null;
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
