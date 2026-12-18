@@ -13,7 +13,7 @@
  */
 import { planSetups, type SetupApproach } from '../machining/setup-axis-rule';
 
-import { camTimeOf, GENERATED_PREFIX, type CamApproach, type MachineTiming, type SetupProgramTiming, type StoredNcOperation, type StoredNcProgram } from './cam-time';
+import { camTimeOf, GENERATED_PREFIX, keptOperation, type CamApproach, type MachineTiming, type SetupProgramTiming, type StoredNcOperation, type StoredNcProgram } from './cam-time';
 
 /** What of a mill decides its setups: its class and, on a 5 axis mill, the tilt its record states. */
 export interface MillSetupAxes { machineClass: string | null; maxTiltDeg: number | null }
@@ -97,7 +97,7 @@ export function sideTimings(
       const place = Number(from.index);
       const o = timed[r];
       if (!o || !held.includes(at) || !Number.isInteger(place) || place < 0 || place >= (taken[at]?.length ?? 0) || taken[at]![place]) return null;
-      taken[at]![place] = { label: o.label ?? null, tool: o.tool ?? null, total_s: o.total_s ?? null, cutting_s: o.cutting_s ?? null, holes: o.holes ?? null };
+      taken[at]![place] = keptOperation(o);
     }
     const first = held[0]!;
     const head = out[first]!;

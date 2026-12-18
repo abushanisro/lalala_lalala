@@ -14,6 +14,8 @@ export interface LineCamOperation {
   /** On a mill that cuts the part in setups: the setup (from 1) and its place among that setup's operations in the order they run. */
   setup?: { number: number; index: number };
   faceIds?: number[];
+  /** What its machine time is made of on the machine that times it (the cost summary's camTime split); absent on a time kept before the parts were. */
+  split?: { cuttingS: number; rapidS: number; retractS: number; toolChangeS: number; turnS: number; threadS: number };
 }
 
 /** Where a line's operation runs: the program that times it (a setup's, or a kept program run by itself) and the operation there. */
@@ -63,6 +65,18 @@ export function timeSplit(o: Pick<NcOperation, 'totalS' | 'cuttingS' | 'rapidS' 
     cuttingS: o.cuttingS, rapidS: o.rapidS, retractS, toolChangeS: o.toolChangeS, turnS, threadS,
     otherS: Math.max(0, o.totalS - o.cuttingS - o.rapidS - retractS - o.toolChangeS - turnS - threadS), totalS: o.totalS,
   };
+}
+
+/**
+ * The split a row shows: the one the machine that times the line kept with the operation, else the program's own timing (which may be on
+ * another machine, so its parts need not add up to the line's time: the rest is `otherS`).
+ */
+export function rowSplit(row: LineCamOperation, located: LocatedOperation | null | undefined): TimeSplit | null {
+  if (row.split) {
+    const { cuttingS, rapidS, retractS, toolChangeS, turnS, threadS } = row.split;
+    return { cuttingS, rapidS, retractS, toolChangeS, turnS, threadS, otherS: Math.max(0, row.timeSec - cuttingS - rapidS - retractS - toolChangeS - turnS - threadS), totalS: row.timeSec };
+  }
+  return located ? timeSplit(located.timed) : null;
 }
 
 /** A program's toolpath with the operations of it that a line plays: each by its index there and the row of the line it is. */

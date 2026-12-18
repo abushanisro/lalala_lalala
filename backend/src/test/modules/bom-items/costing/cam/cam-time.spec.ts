@@ -539,3 +539,16 @@ describe('camTimeOn: the part timed on one mill', () => {
     expect(camTimeOn([], ID)).toBeNull();
   });
 });
+
+describe('an operation keeps what its machine time is made of', () => {
+  it('carries the split of the machine that times it onto the line\'s operation', () => {
+    const p = program('a.nc', 20, [['DRILL D8', 6.9, 1]]);
+    resultOf(p).operations![0] = { ...resultOf(p).operations![0]!, cutting_s: 2.3, rapid_s: 1.6, retract_s: 1.2, tool_change_s: 1.8, index_s: 0 };
+    const t = must(camTimeOf([p]), 'a CAM time');
+    expect(t.operations[0]?.split).toEqual({ cuttingS: 2.3, rapidS: 1.6, retractS: 1.2, toolChangeS: 1.8, turnS: 0, threadS: 0 });
+  });
+  it('has no split for a time kept before the parts were', () => {
+    const t = must(camTimeOf([program('a.nc', 20, [['DRILL D8', 6.9, 1]])]), 'a CAM time');
+    expect(t.operations[0]?.split).toBeUndefined();
+  });
+});

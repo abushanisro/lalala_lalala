@@ -2187,8 +2187,8 @@ function catalogCamLines(args: {
       ...withTrace(line, steps),
       camTime: {
         source: cam.source, programs: [...new Set(group.operations.map((o) => o.program))], machineName: cam.machineName,
-        operations: group.operations.map(({ name, program, timeSec, holes, operation, faceIds: faces, place, setup: runsIn }) => ({
-          name, program, timeSec, holes, ...(operation ? { operation } : {}), ...(faces?.length ? { faceIds: faces } : {}),
+        operations: group.operations.map(({ name, program, timeSec, holes, operation, faceIds: faces, place, setup: runsIn, split }) => ({
+          name, program, timeSec, holes, ...(split ? { split } : {}), ...(operation ? { operation } : {}), ...(faces?.length ? { faceIds: faces } : {}),
           // Which operation of which program it is, and where it runs in the machine's setups: what plays it on the model.
           place, ...(runsIn ? { setup: runsIn } : {}),
         })),

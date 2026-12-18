@@ -11,7 +11,7 @@ import { camFingerprint } from '../analysis-status';
 import { camThreadsOf, type CamRouteWork, type CamThread } from '../costing/cam/cam-threads';
 import { camPrecisionOf, type CamPrecision } from '../costing/cam/cam-precision';
 import { camSetupGroups, camSetupsOn, millAxesOf, plannedSides, setupResultOf, sideTimings, workPlaneOf, type EngineSetupTimes, type MillSetupAxes, type PlannedSides } from '../costing/cam/cam-setups';
-import { GENERATED_PREFIX, isGeneratedProgram, type MachineTiming, type StoredNcProgram } from '../costing/cam/cam-time';
+import { GENERATED_PREFIX, isGeneratedProgram, keptOperation, type MachineTiming, type StoredNcProgram } from '../costing/cam/cam-time';
 import { cuttingGroupMatch, maxSpindleRpm, spindlePowerKw } from '../costing/cam/cutting-group';
 import { NC_PROGRAM_EXTENSIONS, ncKindOf, ncMachineFingerprint, ncMachineOf, ncWireMachineOf, type NcKind, type NcMachine, type ProgramKind } from '../costing/cam/nc-machine';
 import { WIRE_PREFIX, isWireProgram } from '../costing/cam/wire-program';
@@ -602,7 +602,7 @@ export class NcProgramService {
           fingerprint: ncMachineFingerprint(machine), machineName: machine.name, total_s: Number(timed.total_s) || 0,
           complete: timed.complete !== false, spindleHeld: warnings.some((w) => w.code === 'spindle_limit'),
           operations: (Array.isArray(timed.operations) ? timed.operations as MachineTiming['operations'] : [])
-            .map((o) => ({ label: o.label ?? null, tool: o.tool ?? null, total_s: o.total_s ?? null, cutting_s: o.cutting_s ?? null, holes: o.holes ?? null })),
+            .map((o) => keptOperation(o)),
         };
       }
       row.result = { ...row.result, byMachine };
