@@ -43,6 +43,7 @@ import {
   type RouteCamTime,
 } from '../../../../../modules/bom-items/costing/composites/composites-route';
 import { compositesRouteFor } from '../../../../../modules/bom-items/costing/composites/composites-route-comparison';
+import { routeToolingItems } from '../../../../../modules/bom-items/costing/shared/route-tooling';
 
 import type { SandMachine } from '../../../../../modules/bom-items/costing/casting/sand/sand-machines';
 
@@ -296,6 +297,31 @@ describe('the layup routes on the real memory/Composites data', () => {
     });
     expect(s.family).toBe('composite');
     expect(s.composites!.plies).toHaveLength(route!.stack.plies.length);
+    expect(s.compositesTooling).toBeUndefined();
+    const tooled = {
+      ...route!,
+      tooling: [
+        {
+          key: 'layup-tool',
+          description: 'Layup tool',
+          detail: 'd',
+          costUsd: 500,
+          perPartUsd: 0.1,
+          amortizationParts: 5000,
+        },
+      ],
+    };
+    const withTool = buildCompositesCostSummary({
+      composites: { route: tooled, routes, gaps, note, missing: [], warnings: [] },
+      materialGrade: 'tape',
+      materialCostPerKg: 0,
+      materialSource: 'db',
+      batchSize: 10,
+      warnings: [],
+      ratesSource: 'test',
+    });
+    expect(withTool.compositesTooling).toEqual(tooled.tooling);
+    expect(withTool.totalCost).toBe(s.totalCost);
     expect(
       compositesRouteFor(route!.key, { ...s, currency: 'USD' } as never),
     ).toMatchObject({ isFeasible: true, totalCost: s.totalCost });
@@ -982,15 +1008,35 @@ describe('the layup tool, amortized', () => {
     expect(layupToolPerPart(tool, 1_000_000, null).perPartUsd).toBeCloseTo(500 / 500, 6);
   });
 
-  it('is a tooling line on every route, and the route no longer says the tool is not costed', () => {
+  it('is route tooling on every route, never a process line, and the route no longer says the tool is not costed', () => {
     const tool = layupToolMaterialOf(rows, null);
     const r = routeOf('hand_layup', {
       layupTool: tool ? { tool, lifetimeParts: 5000 } : null,
     });
-    const line = r.lines.find((l) => l.process === 'Layup Tool (amortized)');
-    expect(line?.rateSource).toBe('tooling_amortization');
-    expect(line?.totalCost).toBeGreaterThan(0);
+    expect(r.lines.some((l) => l.rateSource === 'tooling_amortization')).toBe(false);
+    expect(r.lines.some((l) => /layup tool/i.test(l.process))).toBe(false);
+    expect(r.tooling).toHaveLength(1);
+    const [t] = r.tooling;
+    expect(t.key).toBe('layup-tool');
+    expect(t.amortizationParts).toBe(5000);
+    expect(t.perPartUsd).toBeGreaterThan(0);
+    expect(t.costUsd / t.amortizationParts).toBeCloseTo(t.perPartUsd, 4);
     expect(r.warnings.some((w) => w.includes('layup tool is not costed'))).toBe(false);
+    const items = routeToolingItems({ compositesTooling: r.tooling });
+    expect(items).toEqual([
+      expect.objectContaining({
+        key: 'composites-layup-tool',
+        toolingType: 'mold',
+        investmentUsd: t.costUsd,
+        amortizationParts: 5000,
+      }),
+    ]);
+  });
+
+  it('leaves the tooling empty when no tool material is staged', () => {
+    const r = routeOf('hand_layup', { layupTool: null });
+    expect(r.tooling).toEqual([]);
+    expect(r.warnings.some((w) => w.includes('layup tool is not costed'))).toBe(true);
   });
 });
 

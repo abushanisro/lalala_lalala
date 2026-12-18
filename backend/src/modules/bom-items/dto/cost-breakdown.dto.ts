@@ -531,6 +531,14 @@ export interface CostSummaryDto {
     asSuppliedFaceIds?: number[];
   };
   composites?: CompositesBreakdown;
+  compositesTooling?: {
+    key: string;
+    description: string;
+    detail: string;
+    costUsd: number;
+    perPartUsd: number;
+    amortizationParts: number;
+  }[];
   additive?: AdditiveBreakdown;
   barTube?: BarTubeBreakdown;
   multiSpindle?: MultiSpindleBreakdown;

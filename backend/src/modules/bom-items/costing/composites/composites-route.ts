@@ -227,7 +227,14 @@ export function autoclaveCycleKwh(
   };
 }
 
-export const LAYUP_TOOL = 'Layup Tool (amortized)';
+export interface CompositesTool {
+  key: string;
+  description: string;
+  detail: string;
+  costUsd: number;
+  perPartUsd: number;
+  amortizationParts: number;
+}
 
 export interface LayupToolMaterial {
   material: string;
@@ -265,7 +272,7 @@ export function layupToolPerPart(
   tool: LayupToolMaterial,
   toolAreaMm2: number,
   lifetimeParts: number | null,
-): { toolUsd: number; tools: number; perPartUsd: number; basis: string } {
+): { toolUsd: number; tools: number; parts: number; perPartUsd: number; basis: string } {
   const toolUsd = (toolAreaMm2 / 1e6) * (tool.plateMm / 1000) * tool.usdPerM3;
   const parts =
     lifetimeParts != null && lifetimeParts > 0 ? lifetimeParts : tool.lifeCycles;
@@ -273,6 +280,7 @@ export function layupToolPerPart(
   return {
     toolUsd,
     tools,
+    parts,
     perPartUsd: (toolUsd * tools) / parts,
     basis: `${tool.material} tool: ${r2(toolAreaMm2 / 1e6)} m² face x ${tool.plateMm} mm plate at ${tool.usdPerM3} USD/m³ = ${r2(toolUsd)} USD; ${tools} tool(s) of ${tool.lifeCycles} cycles over ${parts} parts (${tool.source})`,
   };
@@ -609,6 +617,7 @@ export interface CompositesRoute {
   totalUsd: number | null;
   complete: boolean;
   warnings: string[];
+  tooling: CompositesTool[];
 }
 
 export interface CompositesRouteGap {
@@ -1468,28 +1477,18 @@ function routesOfMaterial(
           ),
     ['The bench takes the tool'],
   );
-  const layupTool = (() => {
+  const layupTool = ((): CompositesTool | null => {
     const t = input.layupTool;
     if (!t) return null;
     const amortized = layupToolPerPart(t.tool, toolArea, t.lifetimeParts);
-    const line: ProcessLineCost = {
-      process: LAYUP_TOOL,
-      processGroup: COMPOSITES_PROCESS_GROUP,
-      processRoute: LAYUP_TOOL,
-      operation: amortized.basis,
-      setupCost: 0,
-      runCost: r4(amortized.perPartUsd),
-      totalCost: r4(amortized.perPartUsd),
-      cycleTimeMin: 0,
-      setupTimeMin: 0,
-      hourlyRate: 0,
-      rateSource: 'tooling_amortization',
-      machineClass: 'layup_tool',
-      machineName: `${t.tool.material} layup tool`,
-      commodityCode: null,
-      actsOnWholePart: true,
+    return {
+      key: 'layup-tool',
+      description: `Layup tool (${t.tool.material}, ${t.tool.plateMm} mm plate)`,
+      detail: amortized.basis,
+      costUsd: r2(amortized.toolUsd * amortized.tools),
+      perPartUsd: r4(amortized.perPartUsd),
+      amortizationParts: amortized.parts,
     };
-    return line;
   })();
   const trimming = (() => {
     if (part.machining || !(part.trimLengthMm > 0)) return null;
@@ -2169,7 +2168,6 @@ function routesOfMaterial(
       { ...bag.line, actsOnWholePart: true },
       { ...cure.line, actsOnWholePart: true },
       { ...bench.line, actsOnWholePart: true },
-      ...(layupTool ? [layupTool] : []),
       ...(trimming ? [trimming] : []),
       ...(machining ? [machining] : []),
     ];
@@ -2195,6 +2193,7 @@ function routesOfMaterial(
         ? r2(materialCost + lines.reduce((s, l) => s + l.totalCost, 0))
         : null,
       complete,
+      tooling: layupTool ? [layupTool] : [],
       warnings: [
         ...warnings,
         ...steps.flatMap((s) => s.warnings),

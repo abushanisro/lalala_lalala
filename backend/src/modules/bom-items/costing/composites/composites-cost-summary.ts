@@ -172,6 +172,7 @@ export function buildCompositesCostSummary(input: {
               })),
             ],
           },
+          ...(route.tooling.length ? { compositesTooling: route.tooling } : {}),
         }
       : {}),
   };

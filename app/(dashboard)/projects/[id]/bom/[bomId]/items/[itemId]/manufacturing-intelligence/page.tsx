@@ -8821,7 +8821,17 @@ function RouteTooling({
   const pattern = cost.patternTooling;
   const forgingDies = cost.forgingDies;
   const fai = cost.firstArticleInspection;
-  if (!die && !boxes && !mold && !pattern && !forgingDies && !fai) return null;
+  const compositeTools = cost.compositesTooling ?? [];
+  if (
+    !die &&
+    !boxes &&
+    !mold &&
+    !pattern &&
+    !forgingDies &&
+    !fai &&
+    compositeTools.length === 0
+  )
+    return null;
   const money = (usd: number | null | undefined, d = 2) =>
     usd == null
       ? 'not priced'
@@ -8929,6 +8939,17 @@ function RouteTooling({
           <p className="mt-1 text-[10px] text-muted-foreground">{forgingDies.detail}</p>
         </div>
       )}
+      {compositeTools.map((t) => (
+        <div key={t.key} className="rounded border border-border px-3 py-2">
+          <div className="flex items-baseline justify-between gap-2 text-xs">
+            <span className="font-medium text-foreground">{t.description}</span>
+            <span className="tabular-nums">
+              {money(t.costUsd, 0)} · {perPart(t.perPartUsd)}
+            </span>
+          </div>
+          <p className="mt-1 text-[10px] text-muted-foreground">{t.detail}</p>
+        </div>
+      ))}
       {pattern && (
         <div className="rounded border border-border px-3 py-2">
           <div className="flex items-baseline justify-between gap-2 text-xs">
