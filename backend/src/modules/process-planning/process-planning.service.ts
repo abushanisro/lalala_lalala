@@ -8,9 +8,6 @@ export class ProcessPlanningService {
 
   constructor(private readonly databaseService: DatabaseService) {}
 
-  /**
-   * Get process planning specifications for a BOM item
-   */
   async getSpecificationsByBomItem(bomItemId: string, userId: string): Promise<ProcessPlanningSpecResponseDto | null> {
     try {
       const client = this.databaseService.getUserClient();
@@ -23,7 +20,6 @@ export class ProcessPlanningService {
 
       if (error) {
         if (error.code === 'PGRST116') {
-          // No rows found
           return null;
         }
         throw error;
@@ -40,9 +36,6 @@ export class ProcessPlanningService {
   }
 
 
-  /**
-   * Upsert (create or update) process planning specifications
-   */
   async upsertSpecifications(dto: CreateProcessPlanningSpecDto, userId: string): Promise<ProcessPlanningSpecResponseDto> {
     try {
       const client = this.databaseService.getUserClient();
@@ -83,9 +76,6 @@ export class ProcessPlanningService {
   }
 
 
-  /**
-   * Map database row to response DTO
-   */
   private mapToResponseDto(row: any): ProcessPlanningSpecResponseDto {
     return {
       id: row.id,
@@ -103,7 +93,6 @@ export class ProcessPlanningService {
       updatedAt: row.updated_at,
       createdBy: row.created_by,
       updatedBy: row.updated_by,
-      // BOM item details from view
       bomItemName: row.bom_item_name,
       partNumber: row.part_number,
       bomItemDescription: row.bom_item_description,

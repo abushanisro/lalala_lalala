@@ -6,12 +6,10 @@ import { describe, expect, it } from 'vitest';
 import { OPERATION_COLOURS } from '@/lib/cam/nc-programs';
 import { LEAST_CONTRAST, SELECTION_OPACITY_UNDER_PATH, TO_COME, contrast, luminance, over, pathStandsOut } from '@/lib/cam/path-legibility';
 
-/** The model as the viewer draws it, and the colours it puts on the model's faces: a selection, a hover, a group, a part picked in the BOM. */
 const MODEL = '#9b9bb4';
 const SELECTION = '#f97316';
 const FILLS = [SELECTION, '#00ff88', '#ffaa00', '#d97706', ...OPERATION_COLOURS];
 
-/** Everything a path can lie on: the bare model, a white or a dark page, and each fill at each opacity the viewer draws one. */
 const UNDER = [
   MODEL, '#ffffff', '#0f172a', '#000000',
   ...FILLS.flatMap((fill) => [0.4, SELECTION_OPACITY_UNDER_PATH, 0.55, 0.65, 0.95, 1].map((opacity) => over(fill, opacity, MODEL))),
@@ -24,7 +22,6 @@ describe('the path still to come can be seen on any colour', () => {
 
   it('the one faint grey it was drawn in could not be seen on a selected face (what this replaces)', () => {
     const before = { colour: '#94a3b8', opacity: 0.3, edgeColour: '#0f172a', edgeOpacity: 0.4 };
-    // A selected face as it was filled, 95% orange: the old line was within a hair of the fill's own colour.
     expect(pathStandsOut(before, over(SELECTION, 0.95, MODEL))).toBeLessThan(LEAST_CONTRAST);
     expect(pathStandsOut(TO_COME, over(SELECTION, 0.95, MODEL))).toBeGreaterThan(4);
   });
@@ -50,7 +47,6 @@ describe('a selected face steps back while a path is shown', () => {
     expect(viewer).toContain('{...(toolpathOverlay ? { fillOpacity: SELECTION_OPACITY_UNDER_PATH } : {})}');
     expect(viewer).toContain('fillOpacity = 0.95');
     expect(SELECTION_OPACITY_UNDER_PATH).toBeLessThan(0.95);
-    // Still a fill a person finds: no fainter than the viewer's own hover highlight (0.4).
     expect(SELECTION_OPACITY_UNDER_PATH).toBeGreaterThanOrEqual(0.4);
   });
 

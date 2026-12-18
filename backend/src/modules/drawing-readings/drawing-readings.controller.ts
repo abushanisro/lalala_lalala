@@ -27,16 +27,6 @@ import type { PlanEvent } from './intake-plan';
 import type { AiSubject } from '../../common/ai/ai-budget.service';
 import type { Response } from 'express';
 
-/**
- * Reads an engineering drawing or a picture of a part with the vision model. A reading is made, not stored: the person checks it
- * before a project, a BOM or a part is created from it. A reading is facts about the part (its material, its stated size, its notes):
- * no 3D model is made from it. It spends the caller's AI budget (429 when used up, 503 when AI is off).
- */
-
-/**
- * One event of a stream. `<` is written as its JSON escape (the value read back is the same), so a stream that is ever opened as a
- * page holds no markup: what a person typed or a drawing printed is in these events.
- */
 const eventLine = (event: unknown): string => `data: ${JSON.stringify(event).replace(/</g, '\\u003c')}\n\n`;
 @ApiTags('Drawing readings')
 @ApiBearerAuth()
@@ -46,7 +36,6 @@ const eventLine = (event: unknown): string => `data: ${JSON.stringify(event).rep
 export class DrawingReadingsController {
   constructor(private readonly readings: DrawingReadingsService, private readonly partReads: PartDrawingReadService) {}
 
-  /** Reads the stored drawing of a part that has no 3D model, keeps the reading with it and measures the part from it. */
   @Post('parts/:id/readings')
   @HttpCode(200)
   @SpendsAi()
@@ -61,10 +50,6 @@ export class DrawingReadingsController {
     return this.partReads.readAndMeasure(id, { userId: user.id, organizationId, accessToken: token, spentOn });
   }
 
-  /**
-   * Reads the machined features of a part that has no 3D model off its stored drawing, and what the drawing leaves open as questions with
-   * options; keeps them with the part's reading and measures it again with them. The New page calls it once the part has its drawing.
-   */
   @Post('parts/:id/machining')
   @HttpCode(200)
   @SpendsAi()
@@ -79,7 +64,6 @@ export class DrawingReadingsController {
     return this.partReads.readMachiningAndMeasure(id, { userId: user.id, organizationId, accessToken: token, spentOn });
   }
 
-  /** Where the part's geometry comes from: its own CAD model, or its drawing alone. */
   @Get('parts/:id/geometry')
   @OrgRole('viewer')
   @ApiOperation({ summary: "Where a part's geometry comes from: native (its own CAD model or board files), drawing_only (read and costed from its drawing), or none." })
@@ -91,9 +75,8 @@ export class DrawingReadingsController {
     return this.partReads.geometryOf(id, { userId: user.id, accessToken: token });
   }
 
-  /** The overall size a 3D-less part most likely has, worked out from its stored drawing: costing it again offers these when its size is asked. */
   @Post('parts/:id/sizes')
-  @HttpCode(200) // estimates, answered in full: nothing is kept
+  @HttpCode(200)
   @SpendsAi()
   @ApiOperation({ summary: "Estimate the overall size of a 3D-less part from its stored drawing, when the drawing does not dimension it: up to three sizes, the likeliest first, each with why." })
   sizePart(
@@ -106,9 +89,8 @@ export class DrawingReadingsController {
     return this.partReads.estimateSizes(id, { userId: user.id, organizationId, accessToken: token, spentOn });
   }
 
-  /** The same estimates for a drawing that is not a part's yet: the New page asks a part's size before it creates the part. */
   @Post('sizes')
-  @HttpCode(200) // estimates, answered in full: nothing is created
+  @HttpCode(200)
   @SpendsAi()
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Estimate the overall size of the part on one drawing (PNG, JPEG, WebP, GIF or PDF) that does not dimension it: up to three sizes, the likeliest first, each with why.' })
@@ -126,7 +108,7 @@ export class DrawingReadingsController {
   }
 
   @Post()
-  @HttpCode(200) // a reading, answered in full: nothing is created
+  @HttpCode(200)
   @SpendsAi()
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Read one drawing (PNG, JPEG, WebP, GIF or PDF): part, material, overall shape, holes, tolerances, and what could not be read.' })
@@ -143,12 +125,8 @@ export class DrawingReadingsController {
     return this.readings.read(file, { userId: user.id, organizationId, accessToken: token, spentOn }, typeof body.note === 'string' ? body.note : undefined);
   }
 
-  /**
-   * The same reading, as an event stream the person can follow: `thinking` events carry the model's summarized reasoning as it is
-   * written, then one `reading` event the result (as POST /drawing-readings answers it) or one `error` event what went wrong.
-   */
   @Post('streams')
-  @HttpCode(200) // a reading, streamed: nothing is created
+  @HttpCode(200)
   @SpendsAi()
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: "Read one drawing as an event stream: the model's summarized reasoning as it is written (thinking), then the reading (reading) or what went wrong (error)." })
@@ -165,7 +143,6 @@ export class DrawingReadingsController {
     if (!file) throw new BadRequestException({ code: 'no_file', message: 'Attach the drawing as "file".' });
     const emit = (event: Record<string, unknown>) => { if (!res.writableEnded && !res.destroyed) res.write(eventLine(event)); };
     const ping = setInterval(() => { if (!res.writableEnded && !res.destroyed) res.write(': ping\n\n'); }, 15_000);
-    // The stream closing before its answer was written is the reader leaving: the reading stops at its next sheet (ReaderLeftError).
     const left = new AbortController();
     res.on('close', () => { if (!res.writableEnded) left.abort(); });
     try {
@@ -177,8 +154,7 @@ export class DrawingReadingsController {
       );
       emit({ type: 'reading', result });
     } catch (failure) {
-      if (failure instanceof ReaderLeftError) return;   // nobody is there to tell
-      // The answer has begun, so a failure is said as an event: its own words when it is one of ours, never an internal message.
+      if (failure instanceof ReaderLeftError) return;
       const known = failure instanceof HttpException ? failure.getResponse() : null;
       const message = typeof known === 'object' && known !== null && typeof (known as { message?: unknown }).message === 'string'
         ? (known as { message: string }).message : failure instanceof HttpException ? failure.message : 'The drawing could not be read.';
@@ -190,13 +166,8 @@ export class DrawingReadingsController {
   }
 }
 
-/** The most files one question may carry (a zip counts as one). */
 const MAX_ASK_FILES = 25;
 
-/**
- * "Ask" on the intake page: one question, about the attached drawing or picture when there is one, answered in words. An answer is
- * made, not stored, and nothing is created from it. It spends the caller's AI budget (429 when used up, 503 when AI is off).
- */
 @ApiTags('Drawing readings')
 @ApiBearerAuth()
 @OrgRole('member')
@@ -206,7 +177,7 @@ export class IntakeAnswersController {
   constructor(private readonly answers: IntakeAnswersService) {}
 
   @Post()
-  @HttpCode(200) // an answer, given in full: nothing is created
+  @HttpCode(200)
   @SpendsAi()
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Answer one question about what is attached: drawings or pictures (PNG, JPEG, WebP, GIF, PDF), STEP or Parasolid files, or a zip of them. No cost figures; nothing is created.' })
@@ -223,12 +194,6 @@ export class IntakeAnswersController {
   }
 }
 
-/**
- * The processes the parts that were sent could be made by, for the review the intake page shows before it costs anything: the
- * drawings and the 3D models are read, the web is searched where a part's kind is not plain, and each part is given up to four
- * processes, the recommended one first; one this installation does not cost is marked. Suggested, not stored: the person approves,
- * and nothing is created here. It spends the caller's AI budget (429 when used up, 503 when AI is off).
- */
 @ApiTags('Drawing readings')
 @ApiBearerAuth()
 @OrgRole('member')
@@ -238,7 +203,7 @@ export class IntakeProcessOptionsController {
   constructor(private readonly options: IntakeProcessOptionsService) {}
 
   @Post()
-  @HttpCode(200) // a suggestion, given in full: nothing is created
+  @HttpCode(200)
   @SpendsAi()
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Suggest, for each part sent, up to four processes that could make it, the recommended one first, from the drawings and 3D models (`file`, repeated), what the person wrote (`note`) and what was read of the parts (`known`; `readings`: the drawing readings by part file, JSON, which are judged against each process by code and given to the model and to each option as its DFM). No cost figures; nothing is created.' })
@@ -255,11 +220,6 @@ export class IntakeProcessOptionsController {
   }
 }
 
-/**
- * A pick from a list for the intake page's questions: the material grades a part is most likely made of, or the listed answer a
- * person's own words mean. Picks are made, not stored, and are always choices of the list given. It spends the caller's AI budget
- * (429 when used up, 503 when AI is off).
- */
 @ApiTags('Drawing readings')
 @ApiBearerAuth()
 @OrgRole('member')
@@ -269,7 +229,7 @@ export class IntakePicksController {
   constructor(private readonly picks: IntakePicksService) {}
 
   @Post()
-  @HttpCode(200) // picks, given in full: nothing is created
+  @HttpCode(200)
   @SpendsAi()
   @ApiOperation({ summary: 'Pick from a list of choices: up to three likely material grades for a part ("material"), or the one a typed answer means ("answer"). No cost figures; nothing is created.' })
   pick(
@@ -283,10 +243,6 @@ export class IntakePicksController {
   }
 }
 
-/**
- * The name of a chat on the intake page: two words, from what was sent and what the drawing reader said. A name is made, not stored.
- * It spends the caller's AI budget (429 when used up, 503 when AI is off).
- */
 @ApiTags('Drawing readings')
 @ApiBearerAuth()
 @OrgRole('member')
@@ -296,7 +252,7 @@ export class IntakeTitlesController {
   constructor(private readonly titles: IntakeTitlesService) {}
 
   @Post()
-  @HttpCode(200) // a name, given in full: nothing is created
+  @HttpCode(200)
   @SpendsAi()
   @ApiOperation({ summary: 'Name a chat in two words, from what the person sent and what the drawing shows. Nothing is created.' })
   name(
@@ -310,11 +266,6 @@ export class IntakeTitlesController {
   }
 }
 
-/**
- * The brief of a job on the intake page: what the person's own words already state that a cost needs (the yearly quantity, the
- * production life, the place, how it is made), so the build does not ask for it again. Made, not stored. It spends the caller's AI
- * budget (429 when used up, 503 when AI is off).
- */
 @ApiTags('Drawing readings')
 @ApiBearerAuth()
 @OrgRole('member')
@@ -324,7 +275,7 @@ export class IntakeBriefsController {
   constructor(private readonly briefs: IntakeBriefsService) {}
 
   @Post()
-  @HttpCode(200) // a brief, given in full: nothing is created
+  @HttpCode(200)
   @SpendsAi()
   @ApiOperation({ summary: "Read what a cost needs out of the person's own words: yearly quantity, production life, place and how the part is made, each only when stated." })
   read(
@@ -338,14 +289,8 @@ export class IntakeBriefsController {
   }
 }
 
-/** A quiet stream is cut by the tunnel in front of the app after a minute: a comment line keeps it open while the model thinks. */
 const PLAN_PING_MS = 15_000;
 
-/**
- * One turn of the intake planner (Plan mode): the model studies what the person wrote and their file, looks things up in the
- * organization's Master Data and on the web, and ends in a question with reasoned answers or in a written plan. Answered as an event
- * stream. Nothing is created: the page creates the part from an approved plan. It spends the caller's AI budget.
- */
 @ApiTags('Drawing readings')
 @ApiBearerAuth()
 @OrgRole('member')
@@ -355,8 +300,8 @@ export class IntakePlansController {
   constructor(private readonly plans: IntakePlansService) {}
 
   @Post()
-  @HttpCode(200) // a turn of the conversation, streamed: nothing is created
-  @SpendsAi() // each turn runs up to eight model calls on the server's key
+  @HttpCode(200)
+  @SpendsAi()
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'One turn of the intake planner: lookups and web research, then a question with reasoned answers or a written plan (event stream). `state` is the JSON state of the plan; `file` the drawing or picture, when there is one.' })
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: MAX_DRAWING_BYTES } }))
@@ -380,7 +325,7 @@ export class IntakePlansController {
       await this.plans.stream(prepared, emit, abort.signal);
     } finally {
       clearInterval(ping);
-      prepared.session.close();   // stream() closes it too; this covers a failure before it ran
+      prepared.session.close();
       res.end();
     }
   }

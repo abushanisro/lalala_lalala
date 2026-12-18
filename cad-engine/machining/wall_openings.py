@@ -1,31 +1,3 @@
-"""
-Openings cut through the wall of a turned part.
-
-A ring, a sleeve or a tube is turned, and then cut through its wall: a slit that splits a clamp ring, a bayonet slot, a window, a notch
-in the rim. Such a cut has no floor (its bottom is the bore), so the recess detector, which starts from a floor
-(recessed_floor.py), does not see it, and the flat walls of the cut belonged to no feature: the part was costed as if the cut were not
-there, and the rounded ends of a slot were read as drilled cross holes.
-
-A wall of an opening is read from the topology, not from its shape: a flat face, or a cylindrical arc that goes less than all the way
-round, that meets a turned outside diameter along one edge and a bore of the same axis along another, the bore inside the diameter.
-An opening has at least one flat wall: arcs alone are a round hole drilled through the wall, which stays a cross hole.
-It runs across the wall's whole thickness. The flat end of the ring does that too, so does a shoulder: a flat that faces along the
-turning axis is a wall only when the outside diameter it meets goes on past it on both sides (the diameter is cut into there, not
-ended).
-
-Walls that share an edge bound one opening. Two flat walls that face each other across a gap inside the wall's thickness, with
-nothing between them, bound one too: a slit's two walls share no edge, because the cut runs from one end of the ring to the other.
-
-An opening states what a slot milled through the wall is cut by:
-  width_mm   the gap between its facing flat walls (the narrowest, where it has several pairs); where it has none, the diameter
-             of its smallest rounded end
-  length_mm  the length of the cut, end to end along its middle line (from its walls: see where it is worked out)
-  depth_mm   the thickness of the wall it goes through
-  opening    slit (it reaches both ends of the wall: the ring is split), open (it reaches one end: a notch, a bayonet slot)
-             or closed (a window)
-
-An opening with no width (a single wall with nothing facing it) is not reported: nothing here guesses a size.
-"""
 from __future__ import annotations
 
 import math
@@ -33,12 +5,12 @@ from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 Vec = Tuple[float, float, float]
 
-AXIAL_DOT = 0.98        # a flat face whose normal is this close to the turning axis faces along it
-FACING_DOT = -0.95      # two walls face each other when their outward normals are this close to opposite
-ON_AXIS_MM = 0.05       # a cylinder whose axis is this close to the turning line is a turned diameter or a bore
-SPAN_TOL_MM = 0.05      # how far past a flat the outside diameter must go on, on both sides, for the flat to lie inside it
-MIN_WIDTH_MM = 0.05     # a gap under this is a seam of the model, not a cut
-HALF_ROUND_RAD = 0.9 * math.pi   # an arc that sweeps this much closes the end of a slot; a smaller one rounds a corner
+AXIAL_DOT = 0.98
+FACING_DOT = -0.95
+ON_AXIS_MM = 0.05
+SPAN_TOL_MM = 0.05
+MIN_WIDTH_MM = 0.05
+HALF_ROUND_RAD = 0.9 * math.pi
 
 
 def _dot(a: Sequence[float], b: Sequence[float]) -> float:
@@ -54,7 +26,6 @@ def _norm(a: Sequence[float]) -> float:
 
 
 class _Faces:
-    """The faces of the shape by explorer ordinal, each measured once: area, centroid, corner points and, when flat, the outward normal."""
 
     def __init__(self, shape):
         from OCC.Core.TopAbs import TopAbs_FACE  # type: ignore
@@ -74,7 +45,6 @@ class _Faces:
         return len(self._faces)
 
     def face(self, ordinal: int):
-        """The face itself, for a reading this class does not make."""
         return self._faces[ordinal]
 
     def measure(self, ordinal: int) -> Dict:
@@ -97,7 +67,6 @@ class _Faces:
             p = BRep_Tool.Pnt(topods.Vertex(exp.Current()))
             points.append((p.X(), p.Y(), p.Z()))
             exp.Next()
-        # The surface's own normal points out of the material unless the face is reversed on it.
         normal = self.topology.flat_normal(ordinal)
         if normal is not None and face.Orientation() == TopAbs_REVERSED:
             normal = (-normal[0], -normal[1], -normal[2])
@@ -106,7 +75,6 @@ class _Faces:
         return out
 
     def span(self, ordinal: int, direction: Sequence[float]) -> Optional[Tuple[float, float]]:
-        """How far the face reaches along a direction: the least and the greatest of its corner points."""
         points = self.measure(ordinal)["points"]
         if not points:
             return None
@@ -115,7 +83,6 @@ class _Faces:
 
 
 def _outside(shape, point: Sequence[float]) -> bool:
-    """True when the point is not in the material."""
     from OCC.Core.BRepClass3d import BRepClass3d_SolidClassifier  # type: ignore
     from OCC.Core.TopAbs import TopAbs_OUT  # type: ignore
     from OCC.Core.gp import gp_Pnt  # type: ignore
@@ -132,18 +99,9 @@ def detect_wall_openings(
     claimed: Set[int],
     partial_sweep_rad: float,
 ) -> List[Dict]:
-    """
-    The openings cut through the wall of a turned part (see the module's own description). `raw_cylinders` are the part's
-    cylinders as collect_cylinders reads them, face by face; `claimed` the faces a recess already owns; `partial_sweep_rad` the sweep
-    under which a cylinder across the axis is an arc, not a hole (HOLE_MIN_SWEEP_RAD).
-
-    Each opening: face_indices (its walls), arc_faces (those of them that are rounded ends: a cross "hole" made of these alone is not
-    one) and params (length_mm, width_mm, depth_mm, opening, centroid).
-    """
     axis = tuple(float(x) for x in main_axis)
     origin = tuple(float(x) for x in on_axis) if on_axis is not None else (0.0, 0.0, 0.0)
 
-    # The turned skin: the outside diameters and the bores about the turning line, face by face with their radius.
     outer: Dict[int, float] = {}
     inner: Dict[int, float] = {}
     arcs: Dict[int, Dict] = {}
@@ -166,14 +124,12 @@ def detect_wall_openings(
         near = faces.topology.neighbours(i)
         r_out = [outer[n] for n in near if n in outer]
         r_in = [inner[n] for n in near if n in inner]
-        # Across the wall: it meets the outside diameter and, inside it, the bore.
         if not r_out or not r_in or min(r_in) >= max(r_out):
             continue
         m = faces.measure(i)
         if m["normal"] is None and i not in arcs:
             continue
         if m["normal"] is not None and abs(_dot(m["normal"], axis)) >= AXIAL_DOT:
-            # A flat that faces along the axis: the end of the ring or a shoulder, unless the diameter it meets goes on past it.
             z = _dot(m["centroid"], axis)
             cut_into = False
             for n in near:
@@ -187,7 +143,6 @@ def detect_wall_openings(
     if not walls:
         return []
 
-    # Walls of one opening: those that share an edge, and flat walls that face each other across the cut.
     parent = {i: i for i in walls}
 
     def find(i: int) -> int:
@@ -212,15 +167,13 @@ def detect_wall_openings(
             between = _sub(wb["centroid"], wa["centroid"])
             gap = _dot(between, wa["normal"])
             if gap < MIN_WIDTH_MM:
-                continue  # back to back: the material of a tab is between them
-            # They must stand opposite each other, not side by side along the wall.
+                continue
             aside = _norm(_sub(between, tuple(gap * x for x in wa["normal"])))
             reach = max(_wall_length(wa, axis, origin), _wall_length(wb, axis, origin)) / 2.0 + (wa["r_out"] - wa["r_in"])
             if aside > reach:
                 continue
             middle = tuple((wa["centroid"][k] + wb["centroid"][k]) / 2.0 for k in range(3))
             radius = _radius(middle, axis, origin)
-            # Inside the wall's own thickness: two walls that look at each other across the bore are two openings.
             if not (min(wa["r_in"], wb["r_in"]) - SPAN_TOL_MM <= radius <= max(wa["r_out"], wb["r_out"]) + SPAN_TOL_MM):
                 continue
             if not _outside(shape, middle):
@@ -235,7 +188,6 @@ def detect_wall_openings(
     openings: List[Dict] = []
     for members in groups.values():
         members.sort()
-        # Arcs alone are the wall of a round hole through the wall, read in two halves: a drilled cross hole, not a slot.
         if all(i in arcs for i in members):
             continue
         inside = set(members)
@@ -248,7 +200,6 @@ def detect_wall_openings(
         else:
             continue
         thickness = max(walls[i]["r_out"] for i in members) - min(walls[i]["r_in"] for i in members)
-        # Which ends of the wall the cut reaches: the least and the greatest of its walls along the axis, against the diameter they meet.
         spans = [s for s in (faces.span(i, axis) for i in members) if s]
         skin = [s for s in (faces.span(n, axis) for i in members for n in walls[i]["near"] if n in outer) if s]
         lo, hi = min(s[0] for s in spans), max(s[1] for s in spans)
@@ -256,10 +207,6 @@ def detect_wall_openings(
         reaches = (lo <= skin_lo + SPAN_TOL_MM, hi >= skin_hi - SPAN_TOL_MM)
         opening = "slit" if all(reaches) else "open" if any(reaches) else "closed"
 
-        # The cut's length, end to end along its middle line. Its flat walls run down both sides of it and across each end it
-        # does not break out of: a window has two such ends, a notch one, a slit none. A rounded end is not a flat across the cut:
-        # it carries the cut half its chord further (its radius, when it is a half round). So: the flat walls' whole length less
-        # the flat ends, halved, plus what the rounds add. A cut is never shorter than it is wide.
         straight = sum(_wall_length(walls[i], axis, origin) for i in members if i not in arcs)
         rounds = _rounds([arcs[i] for i in members if i in arcs])
         walled_ends = 2 - sum(1 for r in reaches if r)
@@ -287,17 +234,13 @@ def detect_wall_openings(
 
 
 def _rounds(patches: Sequence[Dict]) -> List[Tuple[float, float]]:
-    """
-    The rounds among an opening's walls, each its radius and how far it sweeps. A round is often written as several faces (a half
-    round as two quarters, split where the model's surface closes on itself): faces on one axis line are one round.
-    """
     from shared.machining_geometry import same_axis_line
 
     rounds: List[Tuple[Dict, float]] = []
     seen: List[int] = []
     for patch in patches:
         if id(patch) in seen:
-            continue  # one cylinder may own several of the opening's faces: it is counted once
+            continue
         seen.append(id(patch))
         sweep = patch.get("u_range", math.pi)
         for k, (first, total) in enumerate(rounds):
@@ -310,24 +253,18 @@ def _rounds(patches: Sequence[Dict]) -> List[Tuple[float, float]]:
 
 
 def _radius(point: Sequence[float], axis: Sequence[float], origin: Sequence[float]) -> float:
-    """The point's distance from the turning line."""
     v = _sub(point, origin)
     t = _dot(v, axis)
     return _norm(_sub(v, tuple(t * x for x in axis)))
 
 
 def _wall_length(wall: Dict, axis: Sequence[float], origin: Sequence[float]) -> float:
-    """
-    A flat wall's length along the cut: its extent across the direction that goes through the wall's thickness (the radial direction at
-    its middle, laid into the wall's plane). A wall with no flat normal (an arc) is measured by its sweep where it is used.
-    """
     normal = wall["normal"]
     if normal is None:
         return 0.0
     v = _sub(wall["centroid"], origin)
     t = _dot(v, axis)
     radial = _sub(v, tuple(t * x for x in axis))
-    # The radial direction with its part along the normal taken out, so it lies in the wall's plane.
     k = _dot(radial, normal)
     through = _sub(radial, tuple(k * x for x in normal))
     size = _norm(through)

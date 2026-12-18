@@ -1,14 +1,6 @@
 #!/usr/bin/env node
 'use strict';
 
-/**
- * Fails the build when code can reach the service-role database client, or a
- * second DB path, outside the audited DatabaseService boundary, or when a file's
- * privileged-call count differs from scripts/rls-bypass-baseline.json.
- * Run from backend/:  npm run check:rls
- * After removing privileged calls:  npm run check:rls -- --update-baseline
- */
-
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -42,7 +34,6 @@ for (const file of walk(srcRoot)) {
   if (privileged > 0) privilegedCounts[rel] = privileged;
 }
 
-// The privileged-call budget only goes down. Raising it is a hand edit to the baseline file, so review sees it.
 const baselinePath = path.join(__dirname, 'rls-bypass-baseline.json');
 let baseline = parseBaseline(fs.readFileSync(baselinePath, 'utf8'));
 if (process.argv.includes('--update-baseline')) {
@@ -59,8 +50,6 @@ for (const r of decreased) {
 const total = (counts) => Object.values(counts).reduce((a, b) => a + b, 0);
 console.log(`Privileged calls: ${total(privilegedCounts)} (baseline ${total(baseline)}).`);
 
-// Repository-wide secret scan over every tracked file. Fails closed: if the
-// file list cannot be read, the check fails rather than silently passing.
 const repoRoot = path.resolve(backendRoot, '..');
 let tracked;
 try {
@@ -77,7 +66,7 @@ for (const rel of tracked) {
     if (fs.statSync(full).size > 5 * 1024 * 1024) continue;
     text = fs.readFileSync(full, 'utf8');
   } catch {
-    continue; // deleted in the working tree or unreadable binary
+    continue;
   }
   for (const v of scanRepoJwt(rel, text)) {
     (v.severity === 'error' ? errors : warnings).push(`${rel}:${v.line}  [${v.rule}] ${v.message}`);

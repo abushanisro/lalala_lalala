@@ -17,43 +17,19 @@ export type { ToolpathOverlay } from "@/lib/cam/nc-programs";
 
 interface Props {
   itemId: string;
-  /** The quote's lines (the applied route's), to set the calculators' time on the same machine beside the program's. */
-  /** Shows a program's toolpath on the 3D model, or nothing. */
   onToolpath?: ((overlay: ToolpathOverlay | null) => void) | undefined;
-  /**
-   * Generates the toolpaths from the part's own 3D model as soon as the section opens on a part that has none generated yet (once), and
-   * plays the first generated setup on the model: nothing to press, nothing to upload.
-   */
   autoGenerate?: boolean;
-  /**
-   * The part has no 3D model, only its 2D drawing: its toolpaths are planned from what the drawing states (an estimate, feature positions
-   * assumed), and there is no model to show them on.
-   */
   fromDrawing?: boolean;
-  /** The times the part is clamped on its route's machines ("2 setups", "5 setups: 3 Axis Lathe 2 + 3 Axis Mill 3"), from its cost. */
   routeSetups?: string | null;
-  /** The machines of the part's route, in the order it uses them: a lathe + mill route's off-axis programs are named as the mill's setups. */
   routeMachines?: readonly { label: string }[] | null;
-  /**
-   * The part's setup time a part as its cost holds it: the route's Part Setup line(s), loading the part, clamping and unclamping it in
-   * each setup, turning it over and unloading it, from the reference's own times (cost-machining-engine.ts computePartSetupLine).
-   * Null when the cost has no such line yet: the programs' time is then the only one shown.
-   */
   partSetupS?: number | null;
-  /**
-   * The setups of the part's mill as its cost plans them from the machine's own axes (the cost summary's setupsByMachine[].plan): why
-   * there are that many, and which stand on an angle fixture. The setups themselves, each the one program the machine runs in that
-   * clamping, are read from the server (useNcSetups).
-   */
   setupPlan?: CamSetupPlan | null;
 }
 
 const ACCEPT = ".nc,.tap,.txt,.mpf,.min,.eia,.ngc,.gcode,.cnc,.ptp,.iso,.h,.spf";
-/** What `shown` holds while all the generated setups play together on the model, one after another. */
 const ALL = "all-setups";
 const message = (error: unknown, fallback: string) => (error instanceof ApiError ? error.message : fallback);
 
-/** Saves text as a file from the browser. */
 function saveText(fileName: string, text: string): void {
   const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
   const link = document.createElement("a");
@@ -63,44 +39,29 @@ function saveText(fileName: string, text: string): void {
   URL.revokeObjectURL(url);
 }
 
-/**
- * The part's NC programs (a Mastercam post, or any Fanuc-style G-code), each timed as the machine that cuts it runs it: the CAM way of
- * finding its cycle time, beside the calculators' time on the same machine. A program's toolpath can be shown on the 3D model and played
- * back in machine time. Nothing here changes a cost.
- */
 export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fromDrawing = false, routeSetups = null, routeMachines = null, partSetupS = null, setupPlan = null }: Props) {
   const source = fromDrawing ? "2D drawing" : "3D model";
   const programs = useNcPrograms(itemId);
   const add = useAddNcProgram(itemId);
   const generate = useGenerateNcPrograms(itemId);
   const remove = useRemoveNcProgram(itemId);
-  // A wire EDM's programs are another machine's work, kept beside the part's milling or turning programs: listed apart, and never one
-  // of the setups those are grouped and played in.
   const kept = useMemo(() => programs.data?.filter((p) => p.kind !== "wire"), [programs.data]);
   const wirePrograms = useMemo(() => (programs.data ?? []).filter((p) => p.kind === "wire"), [programs.data]);
-  // The part's setups on its machine: each the one program the machine runs in that clamping, all the operations of its sides together.
-  // They follow the kept programs and the route's machine: another plan or another machine is read anew.
   const follows = setupsFollow(kept, routeMachines, setupPlan);
   const machineSetups = useNcSetups(itemId, follows, hasModelMillPlan(kept));
   const setups = machineSetups.data?.setups;
   const bySetup = !!setups && setups.length > 0;
-  // What is listed: the machine's setups; without them (a lathe's programs, the shop's own, a part with no mill yet) the programs as they are.
   const listed: readonly NcProgram[] = useMemo(() => (bySetup ? setups : kept ?? []), [bySetup, setups, kept]);
   const fromModel = generatedTotal(listed);
-  // All the setups as one job: their values summed, their operations and tools one list, and (cut from the model, on a mill) their
-  // toolpaths played one after another on the part.
   const all = useMemo(() => allSetups(listed, routeMachines), [listed, routeMachines]);
   const playAll = !!all && all.setups.length >= 2 && all.setups.every((e) => e.program.kind === "mill" && e.program.result.generated?.source !== "drawing");
   const groups = useMemo(() => (bySetup ? setupJobs(setups, setupPlan) : null), [bySetup, setups, setupPlan]);
-  // What one kept program is where the machine's setups are not known: a work plane on a mill, a setup on a lathe (each is a chucking).
   const unit: "work plane" | "setup" = !groups && !!all && all.setups.every((e) => e.program.kind === "mill") ? "work plane" : "setup";
   const picker = useRef<HTMLInputElement>(null);
   const [shown, setShown] = useState<string | null>(null);
-  // One setup played alone.
   const shownGroup = groups?.find((g) => g.id === shown) ?? null;
   const together = shown === ALL || !!shownGroup;
   const one = useNcToolpath(itemId, together ? null : shown);
-  // Played together: the setups' own toolpaths (one engine call for the machine's setups), else the kept programs'.
   const setupPaths = useNcSetupToolpaths(itemId, together && bySetup ? setups.map((x) => x.id) : [], follows);
   const programPaths = useNcToolpaths(itemId, together && !bySetup && all ? all.setups.map((e) => e.program.id) : []);
   const paths = bySetup ? setupPaths : programPaths;
@@ -115,19 +76,15 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
     : one;
 
   const [shift, setShift] = useState<[number, number, number]>([0, 0, 0]);
-  // The operation picked in a table: lit on the model, the tool put where it starts.
   const [focus, setFocus] = useState<number | null>(null);
   const total = toolpath.data?.totalS ?? 0;
-  // Playback: machine time runs at the chosen speed and stops at the end (ToolpathPlayback.tsx, shared with a cost line's own run).
   const playback_ = useToolpathPlayback(total);
   const { t, setT, setPlaying, clock } = playback_;
 
-  // The viewer draws what is shown here, and nothing once it is hidden or this section goes.
   useEffect(() => {
     onToolpath?.(toolpath.data && shown ? { toolpath: toolpath.data, clock, shift, focus } : null);
   }, [onToolpath, toolpath.data, shown, shift, clock, focus]);
 
-  // A picked operation: once its program's path is read, the tool goes to where the operation starts.
   useEffect(() => {
     if (focus == null || !toolpath.data) return;
     const start = operationStart(toolpath.data, focus);
@@ -146,8 +103,6 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
   const generateFromModel = () => {
     generate.mutate(undefined, {
       onSuccess: (list) => {
-        // What was generated is shown on the model: the simulation is what a person generates to see. A milled part's sides are run in
-        // the machine's setups, which are read next: the first of them is shown once they are (the effect below).
         const sides = list[0]?.kind === "mill" && !fromDrawing;
         if (sides) { show(null); showFirst.current = true; } else if (list[0]) show(list[0].id);
         const total = list.reduce((sum, p) => sum + p.result.totalS, 0);
@@ -161,7 +116,6 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
 
   const shownProgram = (programs.data ?? []).find((p) => p.id === shown);
 
-  // `play`: it starts playing as soon as its toolpath is read (the playback runs only once there is a path to run on).
   const show = (id: string | null, play = false) => {
     setShown(id);
     setT(0);
@@ -169,36 +123,29 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
     setFocus(null);
   };
 
-  // A row of a program's operations table: that program is shown on the model with the operation lit; picked again, it is let go.
   const pick = (id: string, op: number) => {
     setPlaying(false);
     if (shown !== id) { setShown(id); setFocus(op); return; }
     setFocus(focus === op ? null : op);
   };
 
-  // Opened on a part with nothing generated: generate from its own model, once. Opened with generated setups: play the first on the
-  // model, once (a person who hides it keeps it hidden).
   const autoGenerated = useRef(false);
   const autoShown = useRef(false);
-  // Set when a milled part has just been generated: its first setup is shown once the machine's setups are read.
   const showFirst = useRef(false);
   const list = kept;
   useEffect(() => {
     if (!autoGenerate || !list || autoGenerated.current || generate.isPending) return;
-    // A part whose generated programs are all of a superseded planner (isCurrentGenerated) is generated again, once.
     if (list.some(isCurrentGenerated)) return;
     autoGenerated.current = true;
     generateFromModel();
   });
   useEffect(() => {
-    // Not before the machine's setups are read: what is shown is then a setup, not one of the sides it is written from.
     if (!list || shown || machineSetups.isLoading) return;
     if (!showFirst.current && (!autoGenerate || autoShown.current)) return;
     const first = listed.find((p) => p.result.generated?.setupIndex === 1) ?? listed.find((p) => p.result.generated);
     if (!first) return;
     autoShown.current = true;
     showFirst.current = false;
-    // Several setups cut from the model play together, the whole part's CAM; one alone plays by itself.
     show(playAll ? ALL : first.id);
   });
 
@@ -211,13 +158,10 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
       .finally(() => { setWriting(null); });
   };
 
-  // What is shown on the model is played where it was asked for, under the button that plays it: all the setups inside the "All setups
-  // together" card, one setup inside its card, one program inside its own card; anything else above the programs' cards.
   const allCard = !!fromModel && !!all && all.setups.length >= 2;
   const playbackInAll = allCard && shown === ALL;
   const playbackInSetup = !!shownGroup;
   const playbackInCard = !!shown && shown !== ALL && (programs.data ?? []).some((p) => p.id === shown);
-  // What is played, in words: every setup of the part, one setup's work planes, or one program.
   const playing_ = shown === ALL && all
     ? `all ${all.setups.length.toString()} ${unit}s, one after another`
     : shownGroup
@@ -250,8 +194,6 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
             ))}
           </div>
           <PointReadoutRow toolpath={toolpath.data} t={t} tools={(shown === ALL ? all?.result.generated?.tools : shownGroup ? shownGroup.job.result.generated?.tools : shownProgram?.result.generated?.tools) ?? []} />
-          {/* A machine's setups play on the part as they are run: nothing to explain or to set. A program in its own coordinates, a
-              lathe's and a drawing's estimate say how they are drawn. */}
           {!(groups && together) && <p className="leading-snug text-muted-foreground">
             {shownProgram?.result.generated?.source === "drawing"
               ? "Planned from the drawing: the part has no 3D model to draw it on, and its features' positions are assumed, so only the time and the moves are shown."
@@ -268,7 +210,6 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
     </section>
   );
 
-  // One program's card; `plane`: its place among the work planes of its setup, when the programs are listed by setup.
   const card = (p: NcProgram, plane: { n: number; of: number } | null) => (
     <ProgramCard
       key={p.id} program={p} plane={plane} shown={shown === p.id} routeMachines={routeMachines}
@@ -286,7 +227,6 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
   return (
     <div className="space-y-2 text-xs">
       <input ref={picker} type="file" accept={ACCEPT} className="hidden" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} />
-      {/* Said only while there is something to say: a drawing's plan is an estimate, and a part with no programs yet has none to show. */}
       {(fromDrawing || !fromModel) && (
         <p className="leading-snug text-muted-foreground">
           {fromDrawing
@@ -295,8 +235,6 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
         </p>
       )}
       <div className="flex flex-wrap gap-1.5">
-        {/* A drawing-only part's toolpaths are planned by themselves when this opens, and are not asked for again: there is no "Generate
-            again from 2D drawing". While none is kept (the planning runs, or it failed) the button is here, which is also the way to retry. */}
         {!(fromDrawing && fromModel) && (
           <Button type="button" variant="outline" size="sm" className="h-7 gap-1.5 px-2 text-xs" disabled={generate.isPending} onClick={generateFromModel}>
             {generate.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Wand2 className="h-3 w-3" />}
@@ -335,7 +273,6 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
 
       {!playbackInAll && !playbackInSetup && !playbackInCard && playback}
 
-      {/* The machine's setups: a card for each, its operations inside. Without them: the programs as they are (not while the setups are read). */}
       {groups ? (
         <>
           {groups.map((g) => (
@@ -360,22 +297,13 @@ export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fr
   );
 }
 
-/**
- * All the part's generated setups as one job, on top of the setups' own cards: the whole part's machine time, CAM-screen time and where
- * it goes, summed over every setup; the setups side by side; every operation in setup order; and every tool with what it cuts over the
- * whole part. "Play all on model" runs the setups one after another on the part.
- */
 function AllSetupsCard({ all, groups, unit, plan, machine, fromDrawing, routeSetups, unreachedPct, canPlay, shown, focus, onShow, onPick, onShowSetup, shownSetup, partSetupS, playback }: {
   all: { result: NcProgram["result"]; setups: SetupEntry[] }; fromDrawing: boolean; routeSetups: string | null; unreachedPct: number; partSetupS: number | null;
-  /** The machine's setups, with the cost's plan of them (why there are that many); null: the programs are listed as they are. */
   groups: SetupGroup[] | null; plan: CamSetupPlan | null;
-  /** The machine the setups are on. */
   machine: string | null;
-  /** What one generated program is: a work plane on a mill, a setup on a lathe. */
   unit: "work plane" | "setup";
   canPlay: boolean; shown: boolean; focus: number | null; onShow: () => void; onPick: (op: number) => void;
   onShowSetup: (id: string) => void; shownSetup: string | null;
-  /** The playback of what is shown on the model (all the setups, or one of them): its play button, time slider and point readout. */
   playback: ReactNode;
 }) {
   const r = all.result;
@@ -385,11 +313,9 @@ function AllSetupsCard({ all, groups, unit, plan, machine, fromDrawing, routeSet
   const longest = Math.max(...all.setups.map((e) => e.program.result.totalS), 1);
   const longestSetup = Math.max(...(groups ?? []).map((g) => g.job.result.totalS), 1);
   const plural = (n: number, word: string) => `${n.toString()} ${word}${n === 1 ? "" : "s"}`;
-  // The table's rows: the machine's setups, or the programs as they are.
   const rows: ({ setup: SetupGroup } | { entry: SetupEntry; n: number })[] = groups
     ? groups.map((g) => ({ setup: g }))
     : all.setups.map((entry, at) => ({ entry, n: at + 1 }));
-  // The table's turns between a setup's sides: timed where the setups are the machine's own programs.
   const turns = r.indexS !== undefined;
   const travel = r.retractS !== undefined;
   const why = plan ? `${plan.basis}${plan.assumed ? `. Assumed: ${plan.assumed}` : ""}` : undefined;
@@ -423,7 +349,6 @@ function AllSetupsCard({ all, groups, unit, plan, machine, fromDrawing, routeSet
           </Button>
         )}
       </div>
-      {/* Played here, under the button that plays it: not in a block of its own further down. */}
       {playback}
       <dl className="mt-1.5 grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-0.5 tabular-nums">
         <dt className="text-muted-foreground">Machine time (CAM), all setups</dt>
@@ -467,7 +392,6 @@ function AllSetupsCard({ all, groups, unit, plan, machine, fromDrawing, routeSet
           </thead>
           <tbody>
             {rows.map((row) => {
-              // A setup's row: picked, the setup plays alone. Without the machine's setups, a program's row plays that program.
               const ofSetup = "setup" in row ? row.setup : null;
               const id = ofSetup ? ofSetup.id : "entry" in row ? row.entry.program.id : "";
               const x = ofSetup ? ofSetup.job.result : "entry" in row ? row.entry.program.result : r;
@@ -493,7 +417,6 @@ function AllSetupsCard({ all, groups, unit, plan, machine, fromDrawing, routeSet
                   <td className="pr-2 text-right">{formatSeconds(x.toolChangeS)}</td>
                   {turns && <td className="pr-2 text-right">{formatSeconds(x.indexS ?? 0)}</td>}
                   <td className="pr-2 text-right font-medium">{formatSeconds(x.totalS)}</td>
-                  {/* A machine's few setups are read from their totals; the bar is for a long list of programs. */}
                   {!groups && <td><span className="block h-1.5 rounded bg-muted"><span className="block h-1.5 rounded bg-primary" style={{ width: `${Math.max(2, share * 100).toString()}%` }} /></span></td>}
                 </tr>
               );
@@ -524,10 +447,6 @@ function AllSetupsCard({ all, groups, unit, plan, machine, fromDrawing, routeSet
   );
 }
 
-/**
- * Where a program's machine time goes and what it counts: cutting, rapids, tool changes and, in a machine's setup, the table's turns
- * between the sides it cuts.
- */
 function TimeSplit({ result: r }: { result: NcProgram["result"] }) {
   const turns = r.indexS !== undefined;
   const travel = r.retractS !== undefined;
@@ -541,7 +460,6 @@ function TimeSplit({ result: r }: { result: NcProgram["result"] }) {
   );
 }
 
-/** What the part's plan leaves uncut or could not do, said once for the part: each is work the programs' time does not hold. */
 function PlanWarnings({ result: r }: { result: NcProgram["result"] }) {
   const warnings = r.generated?.warnings ?? [];
   if (warnings.length === 0) return null;
@@ -552,17 +470,10 @@ function PlanWarnings({ result: r }: { result: NcProgram["result"] }) {
   );
 }
 
-/**
- * One setup of the machine: the one program it runs in that clamping. Its machine time and where it goes, every operation of the setup
- * in the order it runs, and every tool it uses. "Play setup on model" runs it on the part; the program can be downloaded.
- */
 function SetupCard({ group, of, shown, focus, onPick, onShow, playback, onDownload, writing, alone }: {
   group: SetupGroup; of: number; shown: boolean; focus: number | null; onPick: (op: number) => void; onShow: () => void;
-  /** The part's only setup: there is no card of all setups above it, so what the plan leaves uncut is said here. */
   alone: boolean;
-  /** This setup's playback while it is shown on the model: played here, under its own button. */
   playback: ReactNode;
-  /** Its NC program, written when it is asked for. */
   onDownload: () => void; writing: boolean;
 }) {
   const r = group.job.result;
@@ -612,10 +523,8 @@ function SetupCard({ group, of, shown, focus, onPick, onShow, playback, onDownlo
 
 function ProgramCard({ program: p, plane, shown, focus, onPick, onShow, onRemove, removing, routeMachines, playback }: {
   program: NcProgram; shown: boolean; focus: number | null; onPick: (op: number) => void; routeMachines: readonly { label: string }[] | null;
-  /** Its place among the work planes of its setup, when the programs are listed by setup: it is then named as that work plane. */
   plane: { n: number; of: number } | null;
   onShow: () => void; onRemove: () => void; removing: boolean;
-  /** This program's playback (play button, time slider, point readout) while it is shown on the model: played here, under its own button. */
   playback: ReactNode;
 }) {
   const r = p.result;
@@ -644,7 +553,6 @@ function ProgramCard({ program: p, plane, shown, focus, onPick, onShow, onRemove
           </Button>
         </div>
       </div>
-      {/* Played here, under the button that plays it, as in the "All setups together" card. */}
       {playback}
       <dl className="mt-1.5 grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-0.5 tabular-nums">
         <dt className="text-muted-foreground">Machine time (CAM)</dt><dd className="text-right font-semibold">{formatSeconds(r.totalS)}</dd>
@@ -760,15 +668,9 @@ function ProgramCard({ program: p, plane, shown, focus, onPick, onShow, onRemove
 
 const mm = (v: number) => (v >= 1000 ? `${(Math.round(v / 10) / 100).toString()} m` : `${Math.round(v).toString()} mm`);
 
-/**
- * The operations of a setup as a toolpath manager lists them: in program order, each with its tool, cutting length, the holes a drilling
- * operation makes, and where its time goes. A row picked lights that operation on the 3D model (picked again, it is let go).
- */
 function OperationTable({ result: r, focus, onPick, totalLabel = "Setup total" }: { result: NcProgram["result"]; focus: number | null; onPick: (op: number) => void; totalLabel?: string }) {
   const longest = Math.max(...r.operations.map((o) => o.totalS), 1);
-  // All the setups listed together: a row naming each setup before its operations.
   const opensSetup = (n: number) => { const o = r.operations[n]; return !!o?.setup && o.setup !== r.operations[n - 1]?.setup; };
-  // A machine's setup turns its table between the sides it cuts: that time is the operation's it turns for.
   const turns = r.indexS !== undefined;
   const travel = r.retractS !== undefined;
   return (
@@ -836,7 +738,6 @@ function OperationTable({ result: r, focus, onPick, totalLabel = "Setup total" }
   );
 }
 
-/** The setup sheet's tool list: each tool with its cutter, speed and feed (a generated program has them), and the time it cuts. */
 function ToolSheet({ result: r, caption = "Tools (setup sheet)" }: { result: NcProgram["result"]; caption?: string }) {
   const rows = toolSheet(r);
   if (rows.length === 0) return null;
@@ -880,7 +781,6 @@ function ToolSheet({ result: r, caption = "Tools (setup sheet)" }: { result: NcP
   );
 }
 
-/** What the tool is doing at the machine time shown: position, move, operation, tool and its speed, as a backplot's point inspector gives. */
 function PointReadoutRow({ toolpath, t, tools }: { toolpath: Toolpath; t: number; tools: readonly { number: number; rpm: number; label: string }[] }) {
   const r = pointReadout(toolpath, t);
   if (!r) return null;

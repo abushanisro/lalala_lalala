@@ -8,8 +8,6 @@ import type { DrawingFactsInput } from '../../../modules/dfm/drawing-facts';
 import { drawingDfm, NEEDS_MODEL, type DrawingDfmInput } from '../../../modules/dfm/drawing-dfm';
 import { isMachinedProcess } from '../../../modules/dfm/dfm.service';
 
-// The capability tables are the real ones (memory/Standards, memory/Machining), read with the CSV reader the staging uses. The machining
-// limits are the machining DFM spec's fixture: the rules themselves are tested there; here only that the drawing feeds them.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { readCsv } = require('../../../../migrations/scripts/lib/memory-machine-seed.js');
 const MEM = join(__dirname, '../../../../../memory');
@@ -52,11 +50,10 @@ describe('2D DFM: a drawing alone', () => {
   it('judges a fit class against the process by ISO 286 and the capability table, and names what can finish it', () => {
     const r = run(BLOCK);
     const f = r.findings.find((x) => x.check === 'ToleranceCapability')!;
-    // Ø10 H7 is IT7; Stock Machining holds IT11 (memory/Machining tblGtolProcessCapabilities).
     expect(f.title).toBe('4X Ø10 H7: finer than Stock Machining holds');
     expect(f.limit).toContain('IT7');
     expect(f.limit).toContain('IT11');
-    expect(f.severity).toBe('minor'); // ordinary machining: a finishing pass
+    expect(f.severity).toBe('minor');
     expect(f.recommendation).toMatch(/Reaming/);
     expect(f.evidence).toEqual([{ source: 'drawing_reading', ref: 'tolerance 1', says: 'Ø10 H7', knowledge: 'inferred' }]);
     expect(f.confidence).toBe('inferred');
@@ -116,7 +113,7 @@ describe('2D DFM: a drawing alone', () => {
   it('a through hole in a sheet is as deep as the sheet is thick: worked out, not assumed, and graded by the drilling rules', () => {
     const r = run({ ...BLOCK, shape: { kind: 'sheet', lengthMm: 200, widthMm: 100, thicknessMm: 60 }, holes: [{ diameterMm: 4, depthMm: null, count: 2, thread: null, face: 'top' }], tolerances: [] });
     const f = r.findings.find((x) => x.check === 'HoleDepthToDiameter')!;
-    expect(f.severity).toBe('major'); // 60 / 4 = 15 : 1, past gun drilling's 10
+    expect(f.severity).toBe('major');
     expect(f.evidence.find((e) => e.source === 'drawing_derived')!.says).toBe("through: the sheet's thickness 60 mm");
   });
 
@@ -175,7 +172,6 @@ describe('2D DFM: a drawing alone', () => {
     expect(r.findings.map((f) => f.id)).toEqual(r.findings.map((_, i) => `f${i + 1}`));
     const order = ['critical', 'major', 'minor'];
     expect(r.findings.map((f) => order.indexOf(f.severity))).toEqual([...r.findings.map((f) => order.indexOf(f.severity))].sort());
-    // The four the solid answers, and the two pocket-corner checks the drawing gives no radius for.
     expect(r.checks.filter((c) => c.status === 'unavailable').map((c) => c.check).sort()).toEqual(['CornerCutterReach', 'Interference', 'SharpInternalCorner', 'ThinWall', 'ToolAccess', 'Undercut']);
     expect(r.summary.unavailable).toBe(6);
     expect(r.version).toBe('dfm_1');

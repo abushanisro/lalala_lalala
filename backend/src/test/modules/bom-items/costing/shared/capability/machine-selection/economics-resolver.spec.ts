@@ -65,7 +65,6 @@ describe('resolveMachineEconomics — tier priority', () => {
     const result = resolveMachineEconomics(row({
       direct_overhead_rate: 19.6, direct_overhead_source: 'shop_override',
       benchmark_indirect_overhead_rate_usd_hr: 8.4,
-      // labor: nothing on file at all
     }));
     expect(result.directOverheadRate.source).toBe('shop_override');
     expect(result.indirectOverheadRate.source).toBe('benchmark');

@@ -6,19 +6,12 @@ import { Button } from '@/components/ui/button';
 import { Scan, ZoomIn, ZoomOut } from '@/components/ui/icons';
 import { FIT, MAX_SCALE, MIN_SCALE, STEP, inSight, moved, scaleLabel, zoomed, type PictureView, type Size } from '@/lib/viewer/picture-view';
 
-/**
- * A picture of a part (a photo or a scanned drawing) in the viewer: the whole picture fitted to the panel, to be enlarged and
- * reduced (the buttons, the wheel, or + and -) and moved by dragging once it is larger than the panel. A browser's own frame shows a
- * picture at its full pixel size, cut off at the panel's edge, with no way to see the rest: that is what this replaces.
- */
 export function PictureViewer({ src, name }: { src: string; name: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<PictureView>(FIT);
   const [dragging, setDragging] = useState(false);
   const size = useCallback((): Size => ({ width: box.current?.clientWidth ?? 0, height: box.current?.clientHeight ?? 0 }), []);
 
-  // The wheel enlarges and reduces about the pointer. Listened to directly: the page must not also scroll, and React's own wheel
-  // listener may not say so.
   useEffect(() => {
     const element = box.current;
     if (!element) return;
@@ -32,7 +25,6 @@ export function PictureViewer({ src, name }: { src: string; name: string }) {
     return () => { element.removeEventListener('wheel', onWheel); };
   }, []);
 
-  // A panel that is resized or maximized keeps the picture in sight.
   useEffect(() => {
     const element = box.current;
     if (!element) return;

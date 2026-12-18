@@ -7,11 +7,6 @@ import { PartFileButton } from './PartFileUpload';
 
 const mm = (values: readonly number[]) => `${values.join(' × ')} mm`;
 
-/**
- * Said over the viewer of a part whose 3D model and drawing are not the same size: one of the two is another part's file, and the
- * part is analysed and costed from the model all the same. Both sizes are given, with the way to replace either file. Nothing is
- * shown when they agree, or when there is nothing to compare.
- */
 export function ModelDrawingMismatch({ itemId, geometry }: { itemId: string; geometry: GeometryState | null | undefined }) {
   const compared = geometry?.modelAgainstDrawing;
   if (!compared || compared.agrees) return null;

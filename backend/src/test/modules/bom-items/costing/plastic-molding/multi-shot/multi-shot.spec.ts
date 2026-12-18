@@ -1,5 +1,3 @@
-// Multi-shot molding (Assembly Plastic Molding) on the real memory/ data: the presses of memory/Assembly plastic molding with the attributes
-// migration 1085 gives them (from memory/Countries data), a PC substrate and a TPE overmold priced by the injection engine.
 import { readdirSync } from 'fs';
 import { join } from 'path';
 
@@ -30,13 +28,11 @@ const clean = (h: string) => h.replace(/^﻿/, '');
 const rows = (path: string) => readCsv(path).rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [clean(k), v])));
 const n = (v: unknown) => Number(v);
 
-// The staged reference (2026-AssyPlastic), as the engine reads it.
 const ref = resolveSandReference({
   variables: rows(join(DIR, 'plastic_molding_variables.csv')).map((r) => ({ key: String(r['Variable Name']), value: r['String Value'] == null ? null : String(r['String Value']), unit_type: null })),
   lookups: readdirSync(join(DIR, 'Lookup')).filter((f) => f.endsWith('.csv'))
     .map((f) => ({ key: f.replace(/\.csv$/, ''), raw: { rows: rows(join(DIR, 'Lookup', f)).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : v]))) } })),
 });
-// The presses: rates from the USA file, attributes from the India export (what migration 1085 writes, by name).
 const india = new Map(rows(join(MEMORY, 'Countries data/India_XML_Data_.csv')).filter((r) => r['Commodity'] === 'Assembly Plastic Molding' && r['Machine Type'] === 'Multi-Shot Molding').map((r) => [String(r['name']), r]));
 const presses: MultiShotPress[] = rows(join(DIR, 'Machines/injection_molders.csv')).flatMap((r, i) => {
   const name = String(r['Name']).replace('2900kN | 2K | 1060g', '2900kN | 2K | 1860g');
@@ -99,7 +95,6 @@ const price = (shots: MultiShotShot[], components: MoldInsert[] = []) => priceMu
   toLocal: (l) => l,
   appendLines,
 });
-// The 19 loaders of memory/Assembly plastic molding (migration 1085 gives them loading / max_payload).
 const loaders: SandMachine[] = rows(join(DIR, 'Machines/machines_pick_and_place.csv')).map((r, i) => sandMachineFromRow({
   id: `loader-${i}`, machine_name: r['Name'], machine_class: 'assembly_plastic_molding_pick_and_place', location: 'USA',
   mhr_usd_per_hour: n(r['Direct Overhead Rate (USD / hr)']) + n(r['Indirect Overhead Rate (USD / hr)']),
@@ -165,7 +160,7 @@ describe('a PC substrate overmolded with TPE', () => {
     const pick = r.summary.processLines.find((l) => l.process === 'Pick and Place')!;
     expect(pick.physicsGap).toBeUndefined();
     expect(r.loaderName).toMatch(/6-Axis|TX|LR Mate|Flexion|C8/);
-    expect(r.loadSecPerPart).toBeCloseTo(2 * 6, 6); // 2 x tblComponentLoadTime Robotic 6 s (the 0.5 kg row)
+    expect(r.loadSecPerPart).toBeCloseTo(2 * 6, 6);
   });
 });
 

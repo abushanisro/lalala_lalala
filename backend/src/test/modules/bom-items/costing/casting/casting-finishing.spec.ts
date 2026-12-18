@@ -3,13 +3,9 @@ import { cleaningLine, meltingLine, partingLineGrindingLine, trimLine, visualIns
 import { dieCastingSpecAsCalculators } from '../../../../../modules/bom-items/costing/casting/calculators/die-casting-calculator-spec';
 import { castingSeed } from '../../../../../modules/bom-items/costing/casting/casting-calculator-seeds';
 
-// The die-casting calculators exactly as migration 893 stores them.
 const calculators = dieCastingSpecAsCalculators();
 const weight = (kg: number) => castingSeed.calculator(kg, 'Net Material Usage');
 
-// Real data: memory/Die Casting cleaning machines (shaped as migration 845
-// stores them: MHR = Direct + Indirect OH, LHR = Labor Rate, specs snake_case)
-// and tblVisualInspection.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { readCsv } = require('../../../../../../migrations/scripts/lib/memory-machine-seed.js');
 const DIR = join(__dirname, '../../../../../../../memory/Die Casting');
@@ -86,14 +82,12 @@ describe('trim (press cycle time, press force)', () => {
     expect(r.forceRun!.lookupMatches['Flash Thickness']!.table).toBe('tblGrindingDimensions');
   });
   it('a press below the trim force is not capable', () => {
-    // A perimeter needing just over the middle press force, so the weaker half cannot trim it.
     const forces = [...new Set(presses.map((m) => Number(m.specs['press_force_kn'])))].sort((a, b) => a - b);
     const flashMm = dims.find((d) => d.maxWeightKg >= 0.404)!.partingLineThicknessMm;
     const perimeter = ((forces[Math.floor(forces.length / 2)]! + 1) * 1000) / (flashMm * shear);
     const r = trimLine({ ...base, partingPerimeterMm: perimeter, partMassKg: 0.404, shearStrengthMpa: shear });
     const required = (perimeter * flashMm * shear) / 1000;
     expect(Number(presses.find((m) => m.name === r.line.machineName)!.specs['press_force_kn'])).toBeGreaterThanOrEqual(required);
-    // the presses below the trim force are checked and not capable
     expect(r.line.machineChoice!.capableCount).toBeLessThan(r.line.machineChoice!.checkedCount);
   });
   it('no perimeter: the force check is named as not done', () => {
@@ -103,14 +97,12 @@ describe('trim (press cycle time, press force)', () => {
   it('where the folder uses preferred machines, the cheapest preferred press that can trim the part is taken; every capable press stays counted', () => {
     const args = { ...base, partingPerimeterMm: 336.36, partMassKg: 0.404, shearStrengthMpa: shear };
     const any = trimLine(args);
-    // The dearest capable press is the one the plant prefers: it is chosen over the cheaper ones.
     const dearest = [...presses].sort((a, b) => Number(b.machineRatePerHr) - Number(a.machineRatePerHr))[0]!;
     const flagged = presses.map((m) => ({ ...m, specs: { ...m.specs, is_preferred: m === dearest } }));
     const preferred = trimLine({ ...args, machines: flagged, usePreferredMachines: true });
     expect(preferred.line.machineName).toBe(dearest.name);
     expect(preferred.line.machineChoice!.rule).toContain("of them the plant's preferred machines (usePreferredMachines)");
     expect(preferred.line.machineChoice!.capableCount).toBe(any.line.machineChoice!.capableCount);
-    // The switch off, or no flag: the cheapest capable press, as before.
     expect(trimLine({ ...args, machines: flagged, usePreferredMachines: false }).line.machineName).toBe(any.line.machineName);
     expect(trimLine({ ...args, usePreferredMachines: true }).line.machineName).toBe(any.line.machineName);
     expect(any.line.machineChoice!.rule).toMatch(/^Technical first, then cost: only the machines that meet every criterion below, then the cheapest run cost per part/);
@@ -140,7 +132,6 @@ describe('finishing (parting-line grinding)', () => {
   const cutCode = Number(al380['Cut Code']);
   const factor = Number(csv('Lookup/tblGrindingSpeedMaterialFactor.csv')
     .find((r) => Number(r['Material Cut Code']) === Number(al380['Cut Code']))!['Grinding Speed Material Factor']);
-  // LMH08715: thickest wall 12.357 mm, 107.08 mm long.
   const base = {
     machines: grinders, calculators, dimensions: dims, cutCode, speedFactorNote: 'n/a', gates: { ground: false as const, reason: 'not sized' },
     wallMaxMm: 12.357, partLengthMm: 107.08, variables: gateVars, batchSize: 250, processGroup: 'Die Casting', machineClass: 'die_casting_finishing', costContext: ctx,
@@ -200,7 +191,6 @@ describe('melting (per kg, ductile-iron basis)', () => {
     operators: Number(r['Number of Operators']), setupTimeHr: Number(r['Setup Time (hr)']),
     specs: { furnace_capacity_m3: r['Furnace Capacity (m^3)'], max_temperature_c: r['Max Temperature (C)'] },
   }));
-  // memory/Casting/Machine/pmmelting_machines.csv (HR Rates class casting_pm_melting).
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const casting = (rel: string) => readCsv(join(__dirname, '../../../../../../../memory/Casting', rel)).rows as Array<Record<string, any>>;
   const di = Number(casting('Machine/pmmelting_machines.csv').find((r) => r['Name'] === 'Induction - DI')!['Conversion Cost (USD/kg)']);
@@ -224,13 +214,11 @@ describe('melting (per kg, ductile-iron basis)', () => {
     const f = furnaces.find((x) => x.name === r.line.machineName)!;
     expect(Number(f.specs['max_temperature_c'])).toBeGreaterThanOrEqual(650);
     expect(Number(f.specs['furnace_capacity_m3'])).toBeGreaterThanOrEqual((155_000 * 250 / 1e9) * v('furnaceCapacitySafetyFactor'));
-    // A copper alloy (1100 C) cannot go in a crucible furnace (700 C).
     const hot = meltingLine({ ...base, injectionTempC: 1100 });
     expect(Number(furnaces.find((x) => x.name === hot.line.machineName)!.specs['max_temperature_c'])).toBeGreaterThanOrEqual(1100);
   });
 
   it('a small part\'s melt is a fraction of a cent: charged unrounded, never 0.00 (which read as no charge and refused the Apply)', () => {
-    // The Carriage Mount as a magnesium die casting: 5178.74 mm3 per part, one cavity.
     const r = meltingLine({ ...base, densityKgM3: 1800, shotVolumeMm3: 5178.74, cavities: 1, injectionTempC: 650 });
     expect(r.line.physicsGap).toBeUndefined();
     expect(r.line.totalCost).toBeGreaterThan(0);

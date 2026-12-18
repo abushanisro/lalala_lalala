@@ -2,12 +2,9 @@ import { NotFoundException } from '@nestjs/common';
 
 import { CostTableService } from '../../../modules/bom-items/services/cost-table.service';
 
-// The stored cost of a part as the Excel view, the chat beside a part and the Apply read it. Two things are laid over the stored rows here:
-// operations kept in their factory's currency are brought to USD, and the part is quoted at the rates of the factory it is made in.
 const RATES = { materialOverheadPct: 2, processOverheadPct: 3, rejectionPct: 2, sgaPct: 10, profitPct: 10, packingPct: 3 };
 const ITEM = { id: 'i1', name: 'Bracket', annual_volume: 1000, organization_id: 'org-1', scenario_overrides: { location: 'India' } };
 const MATERIAL = { id: 'm', material_name: 'SS 304', unit_cost: '2', net_usage: '0.5', total_cost: '1.00', material_utilization_rate: '80' };
-/** An operation as the route apply stored it: 80 in its currency per part, of which 8 is setup, on a machine of 800 an hour. */
 const operation = (currency: string) => ({
   id: 'p', operation: '5 Axis Mill', process_name: null, process_group: 'Machining', machine_name: 'DMU 50', cycle_time: '360', setup_cost_per_part: '8', total_cost_per_part: '80',
   op_nbr: 10, created_at: '2026-12-01T10:00:00Z', machine_rate: '800', labor_rate: '0', currency, organization_id: 'org-1',
@@ -28,7 +25,6 @@ function make(over: { item?: object | null; processes?: object[]; factory?: obje
       return query;
     },
   };
-  // 1 USD = 80 INR, the organization's budget rate.
   const exchangeRates = { getSnapshot: jest.fn(() => Promise.resolve({
     toUsd: (amount: number, currency: string) => (currency === 'INR' ? amount / 80 : amount),
     convertStrict: (from: string, to: string) => { if (from === to) return 1; if (from === 'USD' && to === 'INR') return 80; if (from === 'INR' && to === 'USD') return 1 / 80; throw new Error(`no rate ${from} to ${to}`); },
@@ -42,7 +38,6 @@ describe('CostTableService', () => {
     const { service, exchangeRates } = make();
     const table = await service.forItem('i1', 'token');
     const line = table.rows.find((r) => r.kind === 'process')!.values;
-    // INR 80 a part at 80 to the dollar is USD 1: 0.90 of process and 0.10 of setup, on a machine of USD 10 an hour.
     expect(line.processCost).toBeCloseTo(0.9, 9);
     expect(line.amortizedBatchSetup).toBeCloseTo(0.1, 9);
     expect(line.machineRate).toBeCloseTo(10, 9);
@@ -60,7 +55,6 @@ describe('CostTableService', () => {
     const { service, quoteRates } = make();
     const table = await service.forItem('i1', 'token');
     expect(quoteRates.forFactory).toHaveBeenCalledWith('token', 'org-1', 'India');
-    // Material 1, process 1, part cost 2: 0.02 + 0.03 + 25% of 2.
     expect(table.quote).toMatchObject({ location: 'India', source: 'organization', rates: RATES });
     expect(table.quote?.total).toBeCloseTo(2.55, 9);
     expect(table.rows[0]?.values.exWorksQuote).toBeCloseTo(2.55, 9);

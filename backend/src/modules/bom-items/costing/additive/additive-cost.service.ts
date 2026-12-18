@@ -19,7 +19,6 @@ import {
 } from './additive-route';
 import { cleaningFeatures } from './feature-cleaning';
 
-/** The Cost Guide keys of an additive part. */
 export const ADDITIVE_ROUTE_KEY = 'additiveRoute';
 export const ADDITIVE_BUILD_DIRECTION_KEY = 'additiveBuildDirection';
 
@@ -29,10 +28,8 @@ const positive = (v: unknown): number | null => {
   return n != null && n > 0 ? n : null;
 };
 
-/** The build as auto-fill promotes it (additiveBuild, from cad-engine additive/feature_extractor.py). */
 export interface AdditiveBuildSummary {
   extractionVersion?: string | null;
-  /** The holes (feature_type, diameter_mm, depth_mm) and voids (additive/voids.py) cleaning clears; absent on an analysis before them. */
   holes?: unknown;
   voids?: unknown;
   axis?: string | null;
@@ -44,7 +41,6 @@ export interface AdditiveBuildSummary {
   }> | null;
 }
 
-/** The part as the routes take it, or what the measurements lack (a part analysed before them, or as another process). */
 export function additivePart(m: AdditiveBuildSummary | null | undefined): { part: AdditivePart | null; missing: string[] } {
   const again = 'the build measurements: the part is measured for its build by its analysis, which starts by itself';
   if (!m) return { part: null, missing: [again] };
@@ -70,25 +66,21 @@ export function additivePart(m: AdditiveBuildSummary | null | undefined): { part
 }
 
 export interface AdditiveCostRequest {
-  /** Additive Manufacturing or Rapid Prototyping (additive-domain.ts); Additive Manufacturing when not given. */
   domain?: AdditiveDomain;
   client: DbClient;
   accessToken: string;
   location: string;
   grade: string | null;
   build: AdditiveBuildSummary | null | undefined;
-  /** A route to price instead of the chosen one (the route comparison prices each). */
   forceRoute?: string;
   overrides: Record<string, unknown> | null | undefined;
   batchSize: number;
-  /** USD -> the location's currency. */
   usdToLocal: number;
   costContext: CostContext;
 }
 
 export interface AdditiveCostResult {
   domain: AdditiveDomain;
-  /** The quoted route in the location's currency; null when none can be built (see `missing`). */
   route: AdditiveRoute | null;
   routes: AdditiveRoute[];
   gaps: AdditiveRouteGap[];
@@ -97,7 +89,6 @@ export interface AdditiveCostResult {
   warnings: string[];
 }
 
-/** One route in the location's currency (it is built in USD, the units of HR Rates and the reference data). */
 function routeToLocal(route: AdditiveRoute, usdToLocal: number): AdditiveRoute {
   if (usdToLocal === 1) return route;
   return {
@@ -108,17 +99,11 @@ function routeToLocal(route: AdditiveRoute, usdToLocal: number): AdditiveRoute {
   };
 }
 
-/** Each domain's calculator spec and its database calculators. */
 const SPEC: Readonly<Record<AdditiveDomain['key'], () => DomainCalculatorSpec>> = {
   additive: loadAdditiveCalculatorSpec,
   rapid_prototyping: loadRapidPrototypingCalculatorSpec,
 };
 
-/**
- * Prices a part built layer by layer in its domain (Additive Manufacturing or Rapid Prototyping): loads the domain's reference data, its
- * calculators (from the database), the machines of the location and the material, builds every route (additive-route.ts) and returns them
- * in the location's currency.
- */
 @Injectable()
 export class AdditiveCostService {
   constructor(
@@ -129,7 +114,6 @@ export class AdditiveCostService {
 
   private readonly cached = new Map<string, SandReference>();
 
-  /** The domain's staged variables and lookup tables (read once; a read error is reported and not cached). */
   async reference(domain: AdditiveDomain = ADDITIVE): Promise<{ reference: SandReference | null; missing: string[] }> {
     const hit = this.cached.get(domain.key);
     if (hit) return { reference: hit, missing: [] };
@@ -142,11 +126,6 @@ export class AdditiveCostService {
     return domain.key === 'rapid_prototyping' ? this.catalog.loadRapidPrototypingCalculators(accessToken) : this.catalog.loadAdditiveCalculators(accessToken);
   }
 
-  /**
-   * The domain's material whose name or grade equals `name`, case-insensitively, with its build process: Additive Manufacturing's from its
-   * staged additive_tblMaterialBuild row (with the powder's tapped density and recycling), Rapid Prototyping's from the material's own
-   * `process` property (migration 855, memory/Rapid prototyping/Raw Materials Process). Null when it is not one of the domain's.
-   */
   async getMaterial(client: DbClient, ref: SandReference, name: string | null, domain: AdditiveDomain = ADDITIVE): Promise<AdditiveMaterial | null> {
     const g = (name ?? '').trim();
     if (!g) return null;

@@ -8,22 +8,6 @@ import { ReferenceMemo } from '../../../../../common/cache/reference-memo';
 import type { ProcessLineCost } from '../../../dto/cost-breakdown.dto';
 import { resolveCatalogOperations, type SheetMetalFeature } from './catalog-operation-resolver';
 
-/**
- * Attaches to each sheet-metal process line the reference-catalog operations it
- * performs on this part's CAD features (see catalog-operation-resolver.ts).
- *
- * Reads, all from the database:
- *  - the line's catalog process: its machine class -> process_calculator_mappings
- *    canonical_process_id (the same identity resolveProcessIdentities gives the
- *    line) -> process_taxonomy_operations
- *  - sm_operation_kinds / sm_feature_variant_kinds (migration 842)
- *  - minPunchingThicknessFactor, turretMaxPercentNibbledPeriemter (sm_reference_data)
- *  - the selected machine own max_punch_size_mm (mhr_records.specs)
- *
- * Display and trace only: no cost is changed. Missing data leaves a line
- * without catalogOperations and says why in the returned warnings.
- */
-/** Most occurrences built for one thread size; a stored callout can name any number, and a part has nowhere near this many tapped holes. */
 export const MAX_THREAD_OCCURRENCES = 5000;
 
 @Injectable()
@@ -39,16 +23,12 @@ export class SheetMetalCatalogOperationsService {
   async attach(input: {
     lines: ProcessLineCost[];
     features: readonly SheetMetalFeature[];
-    /** The tapped holes (size + count): the drawing's callouts merged with the CAD's own tapped holes (bom-item-costing resolveThreads). */
     threads: ReadonlyArray<{ size: string; count: number }>;
     thicknessMm: number;
     family: string;
     accessToken: string;
   }): Promise<string[]> {
     const { lines, thicknessMm, family, accessToken } = input;
-    // One SimpleHole/tapped entry per thread size: the drawing's callouts and
-    // the holes the CAD engine found at a tap-drill size. The pilot stays a
-    // hole of its own — it is still punched or cut before it is tapped.
     const features: SheetMetalFeature[] = [
       ...input.features,
       ...input.threads.filter((t) => t.size && t.count > 0).map((t) => ({
@@ -104,10 +84,6 @@ export class SheetMetalCatalogOperationsService {
     return [];
   }
 
-  /**
-   * Global reference tables (read policy USING (true), migration 842): the same rows for everyone, changed only
-   * by migration, so one short-lived copy serves every request. An error is never remembered.
-   */
   @ReferenceMemo({ cacheable: (v) => !!v && !('error' in (v as object)) })
   private async loadKinds(): Promise<
     { operationKinds: Map<string, string>; variantKinds: Map<string, Set<string>> } | { error: string }
@@ -131,7 +107,6 @@ export class SheetMetalCatalogOperationsService {
     return { operationKinds, variantKinds };
   }
 
-  /** The selected machine own largest punch tool, where its specs carry one. */
   private async maxPunchSizes(
     client: ReturnType<DatabaseService['getClient']>,
     lines: readonly ProcessLineCost[],
@@ -141,7 +116,6 @@ export class SheetMetalCatalogOperationsService {
       .filter((id): id is string => !!id))].sort();
     const result = new Map<string, number>();
     if (ids.length === 0) return result;
-    // One request attaches every route and the routes share most machines: each machine is read once.
     const specs = await cachedBatch<Record<string, unknown> | null>('sm-max-punch-specs', ids, async (missing) => {
       const { data } = await client.from('mhr_records').select('id, specs').in('id', missing);
       return new Map(((data ?? []) as Array<{ id: string; specs: Record<string, unknown> | null }>).map((r) => [r.id, r.specs]));

@@ -8,10 +8,6 @@ import type { BlankModelView } from '../../../modules/bom-items/services/blank-m
 import type { ItemTimeActuals, TimeAccuracyReport } from '../../../modules/bom-items/services/time-actuals.service';
 import type { InspectionPlan } from '../../../modules/inspection-plan/inspection-plan.service';
 
-// What a chat reads of a part beside its cost: its near-net blank against stock, its measured times, its inspection plan and the setups
-// of a route machine by machine. Each is the owning service's result worded for a model; the copilot of the part's page gives them as
-// numbers in the quote's own currency.
-
 const FROM_STOCK = { startsFrom: 'Round bar 110 mm x 150 mm', boughtKg: 5.1, materialCost: 10.2, removedKg: 3.3, processCost: 20.05, cycleTimeMin: 31.7, setups: 2, totalCost: 30.25 };
 const COMPARISON: BlankCostComparison = {
   currency: 'INR', currencySymbol: '₹',
@@ -36,7 +32,6 @@ const TIMES = {
   measurements: [measured, { ...measured, id: 'n' }], accuracy: ACCURACY,
 } as unknown as ItemTimeActuals;
 const NO_TIMES = { lines: [{ operation: 'Rough Milling', machineClass: '3_axis_mill', machineName: 'Mill A', estimatedSec: 120, measured: null, deviationPct: null, measurements: 0 }], measurements: [], accuracy: null } as unknown as ItemTimeActuals;
-/** Two setups planned from a part's 2D drawing, timed on a 3 axis mill. */
 const CAM: StoredNcProgram[] = [
   { file_name: 'drawing-setup-2.nc', kind: 'mill', machine: { name: '3 Axis Mill' }, result: { total_s: 750, complete: true, operations: [{ label: 'DRILL D10', total_s: 90, holes: 4 }] } },
   { file_name: 'drawing-setup-1.nc', kind: 'mill', machine: { name: '3 Axis Mill' }, result: { total_s: 10404, complete: true, operations: [{ label: 'ROUGH POCKET', total_s: 10000 }], generated: { unreachedPct: 2.5 } } },
@@ -51,7 +46,6 @@ const PLAN = {
   checks: [
     check('Simple hole 1', 'SimpleHole', [2], 'diamTolerance', 0.005, gauge('recommended', 'Air gauge', 0.5, 20), 8),
     check('Flat face 1', 'PlanarFace', [0], 'flatness', 0.002, gauge('none', 'Coordinate measuring machine', 2.1, 1.9)),
-    // The same requirement on a larger hole: the instrument is coarser there, so the group states the coarsest accuracy and the least ratio.
     check('Simple hole 2', 'SimpleHole', [3], 'diamTolerance', 0.005, gauge('recommended', 'Air gauge', 0.8, 12.5), 40),
     check('Thread 1', 'ThreadedHole', [], 'roughness', 0.8, gauge('not_covered', null, null, null)),
   ],
@@ -68,7 +62,6 @@ describe('what a chat reads of a part beside its cost', () => {
   });
 
   it('numbers the kinds of face a blank leaves the same way on every part, and gives none for a blank that was not compared', () => {
-    // b1 is always what the blank already made, b4 what could not be read, whether or not the part has faces of the kinds between.
     expect(blankFaceGroups(VIEW).map(g => [g.id, g.state, g.faces])).toEqual([['b1', 'as_supplied', [0]], ['b2', 'allowance', [1, 2, 3]], ['b4', 'not_read', [4, 5]]]);
     expect(blankFaceGroups({ comparison: { ...VIEW.comparison, aligned: false } as never })).toEqual([]);
     expect(blankFaceGroups({ comparison: null })).toEqual([]);
@@ -79,11 +72,9 @@ describe('what a chat reads of a part beside its cost', () => {
     const read = blankComparisonForModel(COMPARISON, VIEW, value => value);
     expect(read).toMatchObject({ hasBlank: true, costedFromTheBlank: true, currency: 'INR', fromBlank: { material: 4.8, machiningAndWhatFollows: 12.5, costPerPart: 17.3 }, fromStock: { costPerPart: 30.25 } });
     expect(read).toHaveProperty('theBlankAgainstStock', { costPerPart: '12.95 less from the blank', material: '5.4 less from the blank', machiningAndWhatFollows: '7.55 less from the blank', timeOnTheMachines: '13.5 min less from the blank', machinedOffKg: '2.7 kg less from the blank' });
-    // The kinds the part has no face of are left out; a mean the comparison does not give is not made up.
     expect(read).toMatchObject({ blank: { faces: [{ id: 'b1', faces: 1 }, { id: 'b2', faces: 3 }, { id: 'b4', faces: 2 }], blankVolumeCm3: 305, machinedOffCm3: 76 } });
     expect(read).toHaveProperty('blank.stockOnTheMachinedFacesMm', { least: 1.5, greatest: 3 });
 
-    // A forging dearer in material than the bar it replaces, with no weight on file for what is removed.
     const dearer = blankComparisonForModel({ ...COMPARISON, saving: { totalCost: -1.25, materialCost: -4, processCost: 2.75, cycleTimeMin: 0, removedKg: null } }, VIEW, value => `Rs ${value.toFixed(2)}`);
     expect(dearer).toHaveProperty('theBlankAgainstStock', { costPerPart: 'Rs 1.25 more from the blank', material: 'Rs 4.00 more from the blank', machiningAndWhatFollows: 'Rs 2.75 less from the blank', timeOnTheMachines: 'the same' });
   });
@@ -93,7 +84,6 @@ describe('what a chat reads of a part beside its cost', () => {
     expect(blankComparisonForModel(fromStock, { fileName: null, comparison: null }, value => value)).toMatchObject({ hasBlank: false, costedFromTheBlank: false, currency: 'USD', why: 'The part has no blank model attached: it is costed from stock.', fromStock: { costPerPart: 30.25 } });
     const unusable = blankComparisonForModel(fromStock, { fileName: 'export.step', comparison: { aligned: false, misalignment: null } as never }, value => value);
     expect(unusable).toHaveProperty('why', "The part's blank model (export.step) could not be used: it is not in one coordinate frame with the part's own model, or the two could not be compared. The part is costed from stock.");
-    // The engine's own reason is said where it gave one, as one sentence.
     expect(blankComparisonForModel(fromStock, { fileName: 'export.step', comparison: { aligned: false, misalignment: 'The blank does not enclose the part.' } as never }, value => value))
       .toHaveProperty('why', "The part's blank model (export.step) could not be used: The blank does not enclose the part. The part is costed from stock.");
     expect(unusable).not.toHaveProperty('theBlankAgainstStock');
@@ -108,13 +98,11 @@ describe('what a chat reads of a part beside its cost', () => {
       note: expect.stringMatching(/say how many measurements it rests on/),
     });
 
-    // This part unmeasured, others measured: the accuracy given is said to be of the other parts.
     expect(measuredTimesForModel(NO_TIMES, STUDY)).toMatchObject({
       thisPart: null, everyMeasuredPartOfTheOrganization: { parts: 4 },
       note: expect.stringMatching(/^No cycle time of this part has been measured\. The accuracy given is of the organization's other measured parts, not of this one\./),
     });
 
-    // Nothing measured anywhere, or the study not read: no accuracy at all.
     for (const study of [NO_STUDY, null]) {
       expect(measuredTimesForModel(NO_TIMES, study)).toMatchObject({ thisPart: null, everyMeasuredPartOfTheOrganization: null, note: expect.stringMatching(/State no accuracy figure and no percentage\./) });
     }
@@ -125,7 +113,6 @@ describe('what a chat reads of a part beside its cost', () => {
     expect(groups.map(g => [g.id, g.features, g.count, g.required, g.instrument, g.accuracyUm, g.ratio, g.verdict, g.places])).toEqual([
       ['i1', 'Simple Hole', 2, 'diamTolerance 0.005 mm', 'Air gauge', 0.8, 12.5, 'recommended', [[2], [3]]],
       ['i2', 'Flat face 1', 1, 'flatness 0.002 mm', 'Coordinate measuring machine', 2.1, 1.9, 'none', [[0]]],
-      // A feature with no face in the model is listed and has no place to show.
       ['i3', 'Thread 1', 1, 'roughness 0.8 um', null, null, null, 'not_covered', []],
     ]);
     const read = inspectionPlanForModel(PLAN, groups);
@@ -173,7 +160,6 @@ describe("the copilot of the part's page reads them with the inputs being viewed
     expect(costing.blankCostComparison).toHaveBeenCalledWith('I1', 'u', 't', 50, 'India', 5);
     expect(reads.blankModels.get).toHaveBeenCalledWith('I1', 'u', 't');
     expect(blank).toMatchObject({ currency: 'INR', fromBlank: { costPerPart: 17.3 }, fromStock: { costPerPart: 30.25 }, theBlankAgainstStock: { costPerPart: '12.95 less from the blank' } });
-    // Asked again in the same request, the two costings are not run again.
     await read('get_blank_comparison');
     expect(costing.blankCostComparison).toHaveBeenCalledTimes(1);
   });
@@ -183,7 +169,6 @@ describe("the copilot of the part's page reads them with the inputs being viewed
     expect(await read('get_measured_times')).toMatchObject({ thisPart: { measurements: 2 }, everyMeasuredPartOfTheOrganization: { parts: 4 }, camTimes: { programs: [{ program: 'drawing-setup-1.nc' }, { program: 'drawing-setup-2.nc' }] } });
     expect(reads.timeActuals.forItem).toHaveBeenCalledWith('I1', 't');
     expect(reads.timeActuals.camPrograms).toHaveBeenCalledWith('I1', 't');
-    // Programs that cannot be read leave the measured times standing: the part is told as one with no program.
     reads.timeActuals.camPrograms.mockRejectedValueOnce(new Error('down'));
     expect(await read('get_measured_times')).toMatchObject({ thisPart: { measurements: 2 }, camTimes: expect.stringContaining('no NC program') });
     reads.timeActuals.study.mockRejectedValue(new Error('down'));
@@ -196,7 +181,6 @@ describe("the copilot of the part's page reads them with the inputs being viewed
     const { read } = runner();
     const compared = await read('get_route_comparison');
     expect(compared).toMatchObject({ routes: [{ routeId: 'five', setups: 2 }, { routeId: 'three-four', setups: 5, setupsByMachine: [{ machine: '3 Axis Mill', setups: 4 }, { machine: '4 Axis Mill', setups: 1 }] }] });
-    // A route on one machine has no list of machines.
     expect(compared).not.toHaveProperty('routes.0.setupsByMachine');
     expect(await read('get_cost_summary')).toMatchObject({ setups: 2, machinedFromItsBlank: 'forging.step' });
   });

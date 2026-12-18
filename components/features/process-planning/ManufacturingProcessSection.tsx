@@ -32,8 +32,6 @@ interface ManufacturingProcessSectionProps {
   onFeatureFocus?: (feature: any | null, group: FeatureGroup | null) => void;
 }
 
-// ─── Breakdown helpers ────────────────────────────────────────────────────────
-
 function BRow({ label, value, sub, highlight, icon }: {
   label: string; value: string; sub?: string; highlight?: boolean;
   icon?: 'db' | 'calc' | 'formula';
@@ -81,16 +79,12 @@ function ProcessCostBreakdown({ p, sym = '$', rate = 1 }: { p: any; sym?: string
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-      {/* Calculator path + inputs */}
       <div>
         {(p.processGroup || p.category || p.processRoute || p.operation) && (
           <>
             <p className="text-[9px] uppercase tracking-wider text-muted-foreground font-semibold mb-1 flex items-center gap-1">
               <Calculator className="h-2.5 w-2.5" /> Calculator Assigned
             </p>
-            {/* Process + Category is how a line is configured now (migration 719).
-                Route/Operation are still shown when present because a line created
-                before that carries them, and they are preserved on save. */}
             {p.processGroup && <BRow label="Process"   value={p.processGroup} icon="db" />}
             {p.category    && <BRow label="Category"   value={p.category}     icon="db" />}
             {p.processRoute && <BRow label="Route"     value={p.processRoute} icon="calc" />}
@@ -110,7 +104,6 @@ function ProcessCostBreakdown({ p, sym = '$', rate = 1 }: { p: any; sym?: string
         <BRow label="Scrap %"              value={String(scrap)} />
       </div>
 
-      {/* Setup formula */}
       <div>
         <p className="text-[9px] uppercase tracking-wider text-muted-foreground font-semibold mb-1">Setup Cost / Part</p>
         <BRow label="Setup time"            value={`${setupMin} min = ${setupHrs.toFixed(4)} hr`} />
@@ -153,7 +146,6 @@ function ProcessCostBreakdown({ p, sym = '$', rate = 1 }: { p: any; sym?: string
         />
       </div>
 
-      {/* Totals */}
       <div>
         <p className="text-[9px] uppercase tracking-wider text-muted-foreground font-semibold mb-1">Summary</p>
         <BRow
@@ -172,8 +164,6 @@ function ProcessCostBreakdown({ p, sym = '$', rate = 1 }: { p: any; sym?: string
     </div>
   );
 }
-
-// ─── Main component ────────────────────────────────────────────────────────────
 
 export function ManufacturingProcessSection({
   bomItemId,
@@ -209,7 +199,6 @@ export function ManufacturingProcessSection({
     const lastOpNbr = sortedProcesses.length > 0
       ? (sortedProcesses[sortedProcesses.length - 1]?.opNbr || 0)
       : 0;
-    // No id → dialog stays in create mode; opNbr pre-fills as next in sequence
     setEditProcess({ opNbr: lastOpNbr + 10 });
     setDialogOpen(true);
   };
@@ -234,9 +223,6 @@ export function ManufacturingProcessSection({
             processRoute: data.processRoute,
             operation: data.operation,
             mhrId: data.mhrId || undefined,
-            // `?? null`, not `|| undefined`: undefined is dropped from the JSON
-            // and the backend only touches a field whose key is present, so a
-            // stale labour FK would survive a save that no longer uses one.
             lhrId: data.lhrId ?? null,
             benchmarkLhrId: data.benchmarkLhrId ?? null,
             directRate: data.directRate || data.laborRate || 0,
@@ -245,18 +231,12 @@ export function ManufacturingProcessSection({
             machineRate: data.machineRate || 0,
             machineValue: data.machineValue || 0,
             laborRate: data.laborRate || 0,
-            // No `|| 8`. The dialog now sends the selected machine's real
-            // shifts_per_day x hours_per_shift, or nothing when the machine has
-            // no shift pattern on file. Defaulting here wrote a fabricated 8 on
-            // every line — and nothing reads this column anyway (the engine
-            // declares the field but no calculation uses it).
             shiftPatternHoursPerDay: data.shiftPatternHoursPerDay,
             setupManning: data.setupManning,
             setupTime: data.setupTime,
             batchSize: data.batchSize,
             heads: data.heads,
             cycleTime: data.cycleTime,
-            // The calculator and run the cycle was computed with, or none for a typed cycle (migration 1097).
             ...(data as { calculation: LineCalculation }).calculation,
             partsPerCycle: data.partsPerCycle,
             scrap: data.scrap,
@@ -281,14 +261,12 @@ export function ManufacturingProcessSection({
           machineRate: data.machineRate || 0,
           machineValue: data.machineValue || 0,
           laborRate: data.laborRate || 0,
-          // Same as the update path above — no fabricated default.
           shiftPatternHoursPerDay: data.shiftPatternHoursPerDay,
           setupManning: data.setupManning,
           setupTime: data.setupTime,
           batchSize: data.batchSize,
           heads: data.heads,
           cycleTime: data.cycleTime,
-          // The calculator and run the cycle was computed with, or none for a typed cycle (migration 1097).
           ...(data as { calculation: LineCalculation }).calculation,
           partsPerCycle: data.partsPerCycle,
           scrap: data.scrap,
@@ -348,9 +326,6 @@ export function ManufacturingProcessSection({
     return subtotal * (1 + scrap / 100);
   };
 
-  // Returns a NUMBER, not a pre-rounded string — see RawMaterialsSection's
-  // fmtCurrency comment: rounding here before currency conversion collapses
-  // any sub-cent total to "0.00" regardless of the real value.
   const calculateTotal = () =>
     sortedProcesses.reduce((sum, p) => sum + computeProcCost(p), 0);
 
@@ -528,7 +503,6 @@ export function ManufacturingProcessSection({
                                 {process.operation && (
                                   <div className="text-xs">{process.operation}</div>
                                 )}
-                                {/* Machine / Labour names from MI */}
                                 {process.machineName && (
                                   <div className="text-[10px] text-muted-foreground/70 font-mono">{process.machineName}</div>
                                 )}
@@ -600,7 +574,6 @@ export function ManufacturingProcessSection({
                               </button>
                             </div>
                           </td>
-                          {/* Auto / Override status chip */}
                           <td className="p-3 text-center">
                             {process.isOverride ? (
                               <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-warning/15 text-warning border border-warning/30">
@@ -636,7 +609,6 @@ export function ManufacturingProcessSection({
                           </td>
                         </tr>
 
-                        {/* Breakdown row */}
                         {openBreakdownId === process.id && (
                           <tr>
                             <td colSpan={12} className="px-4 py-3 bg-muted/20 border-b border-border">

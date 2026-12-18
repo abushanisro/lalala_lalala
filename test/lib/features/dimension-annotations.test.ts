@@ -6,17 +6,12 @@ import steppedDups from '../../fixtures/dimension-annotations/milled-stepped-dup
 import millTurn from '../../fixtures/dimension-annotations/mill-turn-rings.json';
 import sheetMetal from '../../fixtures/dimension-annotations/sheet-metal-holes-bend.json';
 
-// The fixtures are stored feature records of real parts (bom_items.feature_graph),
-// trimmed to the fields the callouts read.
-
 describe('dimension annotations from real stored parts', () => {
   it('a physical hole is one callout even when the engine split its faces into several features', () => {
     const raw = (steppedDups.machining_features.features as any[]).filter((f) => f.type === 'SimpleHole' && f.params.centroid);
-    // Independent count: distinct (diameter, position) pairs in the raw records.
     const physical = new Set(raw.map((f) => `${f.params.diameter_mm}@${f.params.centroid.map((c: number) => c.toFixed(1)).join(',')}`));
     const holes = buildDimensionAnnotations(steppedDups as any).filter((a) => a.featureType === 'SimpleHole');
-    expect(raw.length).toBeGreaterThan(physical.size); // the engine really did report duplicates
-    // physical holes = the features the callouts stand for ("5x" counts five)
+    expect(raw.length).toBeGreaterThan(physical.size);
     expect(holes.reduce((n, a) => n + a.count, 0)).toBe(physical.size);
     for (const a of holes) expect(a.instances).toHaveLength(a.count);
   });
@@ -61,10 +56,9 @@ describe('dimension annotations from real stored parts', () => {
     const holes = (sheetMetal.feature_graph_v2.features as any[]).filter((f) => f.feature_type === 'SimpleHole');
     const holeCount = holes.reduce((n, f) => n + f.occurrences.length, 0);
     const count = (kind: string) => list.filter((a) => a.kind === kind).reduce((n, a) => n + a.count, 0);
-    expect(count('diameter')).toBe(holeCount); // 10 holes
+    expect(count('diameter')).toBe(holeCount);
     const bends = (sheetMetal.feature_graph_v2.features as any[]).filter((f) => f.feature_type === 'StraightBend');
-    expect(count('radius')).toBe(bends.reduce((n, f) => n + f.occurrences.length, 0)); // 5 bends
-    // identical features share one callout, as a drawing writes it
+    expect(count('radius')).toBe(bends.reduce((n, f) => n + f.occurrences.length, 0));
     expect(list.map((a) => a.label).sort()).toEqual(['2× Ø3', '2× Ø3.5', '5× R0.5', '5× Ø4.8', 'Ø1.6'].sort());
     const fives = list.find((a) => a.label === '5× Ø4.8')!;
     expect(fives.instances).toHaveLength(5);
@@ -129,7 +123,6 @@ describe('dimension annotation rules', () => {
   });
 });
 
-// The PMI of RMP-00015, as the engine reads it (cad-engine shared/step_pmi_dimensions.py).
 const pmi = {
   dimensions: [
     { callout: 'Radius8@Cylinder Pattern1(4.75)', kind: 'radius', nominal_mm: 4.75, lower_mm: -0.15, upper_mm: 0.15, basic: false },

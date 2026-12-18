@@ -7,12 +7,6 @@ import { describeRecord, recordsNeedingReview, STATUS_LABEL, type PmiRecordView 
 import { PmiReviewList, type PmiReviewProps } from '@/components/viewer/pmi-review-list';
 import { reviewableRecords } from '@/lib/features/pmi-review-ui';
 
-/**
- * The PMI the STEP states but cannot place on the model: a tolerance or datum whose CAD feature
- * the file does not dimension (so no callout can be tied to it), and values that exist only as a
- * callout label. Each line says why it is here. Nothing in this panel is on the model by guess.
- */
-/** "DistanceBetween2@Plane13(6)" -> "Distance Between": the CAD's own name for the callout. */
 function callName(item: { label?: string | null | undefined; dimension_kind?: string | undefined }): string {
   const base = (item.label ?? '').split('@')[0]!.replace(/\d+$/, '');
   const words = base.replace(/([a-z])([A-Z])/g, '$1 $2');
@@ -22,7 +16,6 @@ function callName(item: { label?: string | null | undefined; dimension_kind?: st
 export function PmiPanel({ layout, records, review, onSelectRecord }: {
   layout: PmiLayout;
   records?: readonly PmiRecordView[] | undefined;
-  /** The reviewable records with their decisions and the caller's permission (from the backend); when given, the engineer review list replaces the read-only one. */
   review?: PmiReviewProps | undefined;
   onSelectRecord?: ((faceIds: number[]) => void) | undefined;
 }) {

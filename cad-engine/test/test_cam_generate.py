@@ -1,15 +1,3 @@
-"""
-NC programs generated from a 3D model (cam/generate.py), on made-up parts built here: a block with a top pocket, four through holes, a
-side hole and a pocket from the bottom.
-
-What must hold for a program that will drive a machine:
-  - the cutter never enters the part: every cutting move, mapped back to the model through the program's own frame, keeps the
-    cutter's body (points on its side and its tip) out of the solid;
-  - the same reader and motion model as an uploaded program read it completely and time it;
-  - every hole is drilled from its open end, in the setup facing it;
-  - a pocket narrower than the roughing cutter is rest-roughed with the smaller one, not skipped;
-  - what is not generated is said.
-"""
 from __future__ import annotations
 
 import math
@@ -49,11 +37,11 @@ def _fuse(a, b):
 
 def _block():
     part = BRepPrimAPI_MakeBox(100, 80, 30).Shape()
-    part = _cut(part, BRepPrimAPI_MakeBox(gp_Pnt(30, 25, 20), 40, 30, 10.5).Shape())              # top pocket, 10 deep
-    for x, y in ((10, 10), (90, 10), (10, 70), (90, 70)):                                         # four through holes D8
+    part = _cut(part, BRepPrimAPI_MakeBox(gp_Pnt(30, 25, 20), 40, 30, 10.5).Shape())
+    for x, y in ((10, 10), (90, 10), (10, 70), (90, 70)):
         part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x, y, -1), gp_Dir(0, 0, 1)), 4, 32).Shape())
-    part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(101, 40, 15), gp_Dir(-1, 0, 0)), 3, 16).Shape())   # side hole D6, 15 deep
-    part = _cut(part, BRepPrimAPI_MakeBox(gp_Pnt(35, 30, -1), 20, 20, 6).Shape())                # bottom pocket 20 x 20, 5 deep
+    part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(101, 40, 15), gp_Dir(-1, 0, 0)), 3, 16).Shape())
+    part = _cut(part, BRepPrimAPI_MakeBox(gp_Pnt(35, 30, -1), 20, 20, 6).Shape())
     return part
 
 
@@ -78,7 +66,6 @@ def test_three_setups_each_read_completely_and_timed(block):
         assert all(o["label"] and "MODEL FRAME" not in o["label"] for o in r["operations"])
     top = nc_program_time(out["programs"][0]["gcode"], MACHINE, "mill")
     labels = [o["label"].split(" - ")[0] for o in top["operations"]]
-    # The block's D8 holes run 4 x D deep: a long drill at 4 x D's data (DEEP_DRILL_REDUCTION).
     assert labels == ["FACE", "ROUGH Z-LEVEL", "REST ROUGH Z-LEVEL", "FINISH WALLS AND FLOORS", "SPOT DRILL", "DRILL D8 LONG 4XD"]
 
 
@@ -97,7 +84,6 @@ def test_the_cutter_never_enters_the_part(block):
                 continue
             tool = tool_of.get(step.op)
             if kinds.get(tool) in ("drill", "spot", "tap"):
-                # A drill goes into its hole: its axis must lie in the hole, not in the material.
                 pts = [step.end]
                 r = 0.0
             else:
@@ -114,7 +100,6 @@ def test_the_cutter_never_enters_the_part(block):
 
 
 def test_no_rapid_move_passes_through_the_part(block):
-    """Between cuts the tool travels over the level already cleared, or over the safe plane: no rapid crosses the material."""
     shape, out = block
     for p in out["programs"]:
         frame = read_frame(p["gcode"])
@@ -132,10 +117,10 @@ def test_every_hole_is_drilled_from_its_open_end(block):
     assert out["holes"] == {"drilled": 5, "found": 5, "tapped": 0}
     top = parse(out["programs"][0]["gcode"], "mill")
     side = parse(out["programs"][2]["gcode"], "mill")
-    assert top.holes == 4 + 4         # spot + drill at each through hole
-    assert side.holes == 2            # spot + drill at the side hole
+    assert top.holes == 4 + 4
+    assert side.holes == 2
     frame = read_frame(out["programs"][2]["gcode"])
-    np.testing.assert_allclose(frame.axes[2], [1.0, 0.0, 0.0], atol=1e-9)     # the side hole is reached from +X
+    np.testing.assert_allclose(frame.axes[2], [1.0, 0.0, 0.0], atol=1e-9)
     np.testing.assert_allclose(frame.origin[0], 100.0, atol=1e-6)
 
 
@@ -145,8 +130,7 @@ def test_a_pocket_narrower_than_the_roughing_cutter_is_rest_roughed_from_the_bot
     labels = [o["label"].split(" - ")[0] for o in bottom["operations"]]
     assert "REST ROUGH FROM THE BOTTOM Z-LEVEL" in labels
     rest = next(o for o in bottom["operations"] if o["label"].startswith("REST ROUGH FROM THE BOTTOM"))
-    assert rest["cutting_mm"] > 35      # one 9.4 mm square ring of the D10 clears the 20 mm pocket
-    # The tip reaches the pocket's ceiling, 5 mm into the part from its bottom face (the bottom setup's Z0).
+    assert rest["cutting_mm"] > 35
     prog = parse(out["programs"][1]["gcode"], "mill")
     op = next(o.index for o in prog.operations if o.label.startswith("REST ROUGH FROM THE BOTTOM"))
     tips = [m.end[2] for m in prog.steps if isinstance(m, Move) and m.op == op and m.kind != "rapid"]
@@ -164,7 +148,6 @@ def test_it_says_what_it_assumed_and_what_it_does_not_generate(block):
 def test_unknown_material_is_cut_as_steel_and_said():
     out = generate(BRepPrimAPI_MakeBox(60, 40, 20).Shape(), "unobtainium")
     assert out["material_group"] == "steel"
-    # Said as a warning, where a person sees it, not among the assumptions.
     assert any("unobtainium" in w and "assumption" in w for w in out["warnings"])
     assert [p["name"] for p in out["programs"]] == ["SETUP 1 - TOP", "SETUP 2 - BOTTOM, FLIPPED"]
 
@@ -180,20 +163,17 @@ def test_a_generated_programs_toolpath_is_drawn_in_the_models_coordinates(block)
     for p in out["programs"]:
         tp = toolpath(parse(p["gcode"], "mill"), MACHINE, "mill", 200_000, read_frame(p["gcode"]))
         assert tp["frame"] == "model"
-        np.testing.assert_allclose(tp["tool_axis"], read_frame(p["gcode"]).axes[2], atol=1e-6)     # the spindle stands along the setup's Z
+        np.testing.assert_allclose(tp["tool_axis"], read_frame(p["gcode"]).axes[2], atol=1e-6)
         lo, hi = np.array(tp["bounds"]["min"]), np.array(tp["bounds"]["max"])
-        # Within the 100 x 80 x 30 block, its stock, the cutters' reach outside it and the safe planes.
         assert (lo > [-50, -50, -40]).all() and (hi < [150, 130, 70]).all(), (p["name"], lo, hi)
     top = toolpath(parse(out["programs"][0]["gcode"], "mill"), MACHINE, "mill", 200_000, read_frame(out["programs"][0]["gcode"]))
     milling = {o["index"] for o in top["operations"] if not o["label"].startswith(("SPOT", "DRILL"))}
     cuts = np.concatenate([np.array(r["points"]).reshape(-1, 3) for r in top["runs"] if r["kind"] == "cut" and r["op"] in milling])
-    assert cuts[:, 2].min() == pytest.approx(0.0, abs=0.2)       # the profile goes down to the part's bottom face, z = 0 in the model
-    # Nothing cuts above the stock's top (the faced 1.5 mm); a run starts where the rapid before it ended, 2 mm over the stock at most.
+    assert cuts[:, 2].min() == pytest.approx(0.0, abs=0.2)
     assert cuts[:, 2].max() <= 30.0 + 1.5 + 2.0 + 1e-6
 
 
 class TestRoute:
-    """POST /cam/generate: the key, the inputs, a STEP file in and programs out."""
 
     @pytest.fixture(scope="class")
     @classmethod
@@ -201,7 +181,7 @@ class TestRoute:
         from fastapi.testclient import TestClient
         import main
         main.limiter.enabled = False
-        with TestClient(main.app) as test_client:       # started, so the upload checker is in place
+        with TestClient(main.app) as test_client:
             yield test_client, main
         main.limiter.enabled = True
 
@@ -225,7 +205,6 @@ class TestRoute:
         assert r.status_code == 200, r.text
         body = r.json()
         assert body["version"] == planner.VERSION == "cam-gen-23"
-        # What each operation is travels with its program through the route, one entry for each tool call.
         assert all(o["operation"] in MILL_OPERATIONS for p in body["programs"] for o in p["operations"])
         assert all(len(p["operations"]) == p["gcode"].count(" M06") for p in body["programs"])
         assert [p["name"] for p in body["programs"]][:2] == ["SETUP 1 - TOP", "SETUP 2 - BOTTOM, FLIPPED"]
@@ -243,7 +222,6 @@ class TestRoute:
         assert self.post(client, body, threads='[{"size": "M8", "nominal_mm": 8, "pitch_mm": 9, "count": 4}]').status_code == 422
 
     def test_taps_the_threads_the_drawing_calls_for(self, client, tmp_path_factory):
-        """The block's four D8 through holes are an M8's major diameter: drilled at 6.8 and tapped."""
         r = self.post(client, self.step_bytes(tmp_path_factory),
                       threads='[{"size": "M8x1.25", "nominal_mm": 8, "pitch_mm": 1.25, "count": 4}]')
         assert r.status_code == 200, r.text
@@ -256,8 +234,8 @@ def test_two_holes_on_one_axis_line_are_two_holes_not_one_through_the_web():
     from cam.generate import find_holes
 
     part = BRepPrimAPI_MakeBox(60, 40, 40).Shape()
-    part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(-1, 20, 20), gp_Dir(1, 0, 0)), 3, 16).Shape())    # 15 deep from x = 0
-    part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(61, 20, 20), gp_Dir(-1, 0, 0)), 3, 16).Shape())   # 15 deep from x = 60
+    part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(-1, 20, 20), gp_Dir(1, 0, 0)), 3, 16).Shape())
+    part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(61, 20, 20), gp_Dir(-1, 0, 0)), 3, 16).Shape())
     holes, _, _ = find_holes(part, [np.array(v, dtype=float) for v in ((1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, 1, 0), (0, -1, 0))])
     assert sorted((round(float(h.entry[0])), round(h.depth, 3), h.through) for h in holes) == [(0, 15.0, False), (60, 15.0, False)]
     out = generate(part, "steel")
@@ -273,14 +251,14 @@ def test_a_hole_into_a_narrow_cavity_breaks_through_no_further_than_the_gap_and_
     from cam.generate import find_holes
 
     part = BRepPrimAPI_MakeBox(60, 40, 40).Shape()
-    part = _cut(part, BRepPrimAPI_MakeBox(gp_Pnt(25, -1, 10), 1, 42, 31).Shape())                          # a 1 mm slot from the top
-    part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(-1, 20, 20), gp_Dir(1, 0, 0)), 3, 26.5).Shape())  # x 0 to 25: into the slot
-    part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(25.5, 10, 20), gp_Dir(1, 0, 0)), 2, 10.5).Shape())  # from the slot, blind
+    part = _cut(part, BRepPrimAPI_MakeBox(gp_Pnt(25, -1, 10), 1, 42, 31).Shape())
+    part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(-1, 20, 20), gp_Dir(1, 0, 0)), 3, 26.5).Shape())
+    part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(25.5, 10, 20), gp_Dir(1, 0, 0)), 2, 10.5).Shape())
     dirs = [np.array(v, dtype=float) for v in ((1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, 1, 0), (0, -1, 0))]
     holes, _, unreachable = find_holes(part, dirs, None, (np.zeros(3), np.array([60.0, 40.0, 40.0])))
     assert unreachable == 1
     (h,) = holes
-    assert h.through and h.breakthrough == 0.5         # the gap is 1 mm: the drill's point and 1 mm would reach the slot's far wall
+    assert h.through and h.breakthrough == 0.5
     out = generate(part, "steel")
     assert any("cannot be reached straight" in w for w in out["warnings"])
     for p in out["programs"]:
@@ -291,10 +269,6 @@ def test_a_hole_into_a_narrow_cavity_breaks_through_no_further_than_the_gap_and_
 
 
 def test_the_setup_faces_the_side_most_material_is_reached_from_not_merely_the_thinnest():
-    """
-    A cup on a flange: a 40 x 40 x 34 box, its open bore (D24, 30 deep) facing +Y, with the box's thinnest direction Z (34). Cut from Z
-    the bore is a side feature no top or bottom setup reaches; cut from Y it is a pocket. The setup must face Y.
-    """
     part = BRepPrimAPI_MakeBox(40, 36, 34).Shape()
     part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(20, 7, 17), gp_Dir(0, 1, 0)), 12, 30).Shape())
     out = generate(part, "aluminium")
@@ -303,10 +277,7 @@ def test_the_setup_faces_the_side_most_material_is_reached_from_not_merely_the_t
     assert out["unreached_pct"] < 5
 
 
-# ----------------------------------------------------------------------------------------------------- cutting data, cutters, tapping
-
 def test_cutting_data_are_the_tool_makers_metric_values_held_to_the_spindle(block):
-    """Aluminium: a D20 end mill at the table's 610 m/min would turn 9,708 rpm; a D10 19,417, held to the machine's 12,000."""
     _shape, out = block
     by_label = {t["label"]: t for t in out["tools"]}
     rough = next(t for t in out["tools"] if t["kind"] == "end")
@@ -315,15 +286,13 @@ def test_cutting_data_are_the_tool_makers_metric_values_held_to_the_spindle(bloc
     assert rough["rpm"] == round(rpm)
     assert rough["vc"] == pytest.approx(rpm * math.pi * d / 1000, abs=0.1)
     assert rough["ap"] == pytest.approx(min(1.0 * d, 25.0)) and rough["ae"] == pytest.approx(0.5 * d)
-    power_cap = 15 * 0.8 / 0.0114 * 1000 / (rough["ap"] * rough["ae"])           # an assumed 15 kW spindle, aluminium's unit power
+    power_cap = 15 * 0.8 / 0.0114 * 1000 / (rough["ap"] * rough["ae"])
     assert rough["feed_mm_min"] == pytest.approx(min(10000, rpm * 3 * rough["fz"], power_cap), abs=1)
     finish = next(t for t in out["tools"] if t["kind"] == "finish")
-    assert finish["fz"] < rough["fz"]                     # finishing at 70% of the roughing chip of its own size
-    # D8 between the table's D6 0.18 and D10 0.28; its holes are 4 x D deep, so speed and feed less 10% each.
+    assert finish["fz"] < rough["fz"]
     drill = by_label["DRILL D8 LONG 4XD"]
     assert drill["fz"] == pytest.approx((0.18 + (0.28 - 0.18) * 2 / 4) * 0.9, abs=1e-3)
     assert drill["rpm"] == round(min(12000, 200 * 0.9 * 1000 / (math.pi * 8)))
-    # A drill's table value is a feed a revolution: its two lips are not counted again (that doubled every drill's and spot drill's feed).
     assert abs(drill["feed_mm_min"] - drill["rpm"] * drill["fz"]) <= 1
     spot = next(t for t in out["tools"] if t["kind"] == "spot")
     assert abs(spot["feed_mm_min"] - spot["rpm"] * spot["fz"]) <= 1
@@ -333,20 +302,15 @@ def test_every_material_group_has_the_whole_table():
     for group, c in CUTTING.items():
         assert {"vc", "fz", "ap", "ae", "flutes", "drill_vc", "drill_f", "face_vc", "face_fz", "tap_vc"} <= set(c), group
         assert [d for d, _ in c["fz"]] == sorted(d for d, _ in c["fz"]), group
-        assert all(b[1] >= a[1] for a, b in zip(c["fz"], c["fz"][1:])), group       # a bigger cutter takes a bigger chip
+        assert all(b[1] >= a[1] for a, b in zip(c["fz"], c["fz"][1:])), group
 
 
 def _slotted_block():
-    """100 x 60 x 40 with a 12 mm wide slot 30 deep along its length: most of the material to remove is in the slot."""
     part = BRepPrimAPI_MakeBox(100, 60, 40).Shape()
     return _cut(part, BRepPrimAPI_MakeBox(gp_Pnt(-1, 24, 10), 102, 12, 31).Shape())
 
 
 def test_a_slot_narrower_than_the_roughing_cutter_is_rest_roughed_at_the_rest_cutters_own_depth():
-    """
-    A D20 cannot enter the 12 mm slot: the slot is roughed by a cutter that fits it, level by level at that cutter's own depth of cut
-    (at the D20's 20 mm levels a D10 would cut twice its depth).
-    """
     out = generate(_slotted_block(), "steel")
     tools = {t["number"]: t for t in out["tools"]}
     rough = next(t for t in out["tools"] if t["kind"] == "end")
@@ -356,14 +320,14 @@ def test_a_slot_narrower_than_the_roughing_cutter_is_rest_roughed_at_the_rest_cu
         if not o.label.startswith(("ROUGH", "REST ROUGH")):
             continue
         tool = tools[int(o.tool)]
-        assert tool["diameter_mm"] + 2 * 0.3 <= 12 or o.label.startswith("ROUGH")      # what roughs the slot fits in it
+        assert tool["diameter_mm"] + 2 * 0.3 <= 12 or o.label.startswith("ROUGH")
         zs = sorted({round(m.end[2], 3) for m in prog.steps if isinstance(m, Move) and m.op == o.index and m.kind == "feed"
                      and m.start[2] == m.end[2]}, reverse=True)
         steps = [a - b for a, b in zip([0.0, *zs], zs)]
         assert zs and max(steps) <= tool["ap"] + 1e-3, (o.label, tool["ap"], steps)
     rest = next(o for o in prog.operations if o.label.startswith("REST ROUGH"))
     floor = min(m.end[2] for m in prog.steps if isinstance(m, Move) and m.op == rest.index and m.kind == "feed")
-    assert floor == pytest.approx(-30.0 + 0.2, abs=0.01)     # down to the slot's floor, leaving the floor allowance
+    assert floor == pytest.approx(-30.0 + 0.2, abs=0.01)
 
 
 def test_an_open_part_is_roughed_with_a_big_cutter(block):
@@ -372,7 +336,6 @@ def test_an_open_part_is_roughed_with_a_big_cutter(block):
 
 
 def _pocket_with_small_corners():
-    """A 60 x 40 pocket 10 deep whose corners are R2 (cylinders of the corner radius)."""
     from OCC.Core.BRepFilletAPI import BRepFilletAPI_MakeFillet  # type: ignore
     from OCC.Core.TopAbs import TopAbs_EDGE  # type: ignore
     from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
@@ -385,7 +348,7 @@ def _pocket_with_small_corners():
         e = topods.Edge(exp.Current())
         c = BRepAdaptor_Curve(e)
         p, q = c.Value(c.FirstParameter()), c.Value(c.LastParameter())
-        if abs(p.X() - q.X()) < 1e-6 and abs(p.Y() - q.Y()) < 1e-6:      # the four vertical edges
+        if abs(p.X() - q.X()) < 1e-6 and abs(p.Y() - q.Y()) < 1e-6:
             fillet.Add(2.0, e)
         exp.Next()
     return _cut(BRepPrimAPI_MakeBox(100, 80, 30).Shape(), fillet.Shape())
@@ -398,9 +361,9 @@ def test_walls_are_finished_with_a_big_cutter_and_only_the_corners_with_a_small_
     finish = ops["FINISH WALLS AND FLOORS"]
     corners = ops["REST FINISH CORNERS"]
     tools = {t["label"]: t for t in out["tools"]}
-    assert "D3" in corners["label"] and tools[corners["label"].split(" - ")[1]]["diameter_mm"] == 3       # fits R2 x 0.95 x 2 = 3.8
+    assert "D3" in corners["label"] and tools[corners["label"].split(" - ")[1]]["diameter_mm"] == 3
     assert tools[finish["label"].split(" - ")[1]]["diameter_mm"] >= 8
-    assert corners["cutting_mm"] < finish["cutting_mm"]      # the corner cutter cleans the corners, it does not re-finish the walls
+    assert corners["cutting_mm"] < finish["cutting_mm"]
     shape = _pocket_with_small_corners()
     frame = read_frame(out["programs"][0]["gcode"])
     prog = parse(out["programs"][0]["gcode"], "mill")
@@ -414,7 +377,6 @@ def test_walls_are_finished_with_a_big_cutter_and_only_the_corners_with_a_small_
 
 
 def _tapped_block():
-    """80 x 60 x 20: four D5.0 holes 15 deep (an M6's tap drill) and two D10 through holes drawn at an M10's major diameter."""
     part = BRepPrimAPI_MakeBox(80, 60, 20).Shape()
     for x, y in ((15, 15), (65, 15), (15, 45), (65, 45)):
         part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x, y, 5), gp_Dir(0, 0, 1)), 2.5, 16).Shape())
@@ -435,21 +397,19 @@ def test_the_drawings_threads_are_drilled_at_the_tap_drill_and_tapped():
     m6 = next(t for t in out["tools"] if t["label"] == "TAP M6")
     rpm = min(3000, 12 * 1000 / (math.pi * 6))
     assert m6["rpm"] == round(rpm) and m6["pitch"] == 1.0
-    assert all(float(ln.rsplit("F", 1)[1]) == pytest.approx(m6["rpm"] * 1.0) for ln in taps[:4])     # 1.0 mm a revolution
-    # A blind M6 in a 15 mm hole is tapped two pitches short of the bottom: 13 mm from the top face.
+    assert all(float(ln.rsplit("F", 1)[1]) == pytest.approx(m6["rpm"] * 1.0) for ln in taps[:4])
     assert all(" Z-13.0 " in ln for ln in taps[:4]), taps[:4]
-    assert any("3 x M4" in w for w in out["warnings"])                        # no hole of an M4 in the model
+    assert any("3 x M4" in w for w in out["warnings"])
     timed = nc_program_time(gcode, MACHINE, "mill")
     assert timed["complete"]
     assert next(o for o in timed["operations"] if o["label"].startswith("TAP M6"))["holes"] == 4
 
 
 def test_the_models_tapped_holes_are_tapped_at_their_own_drill_even_a_thread_inserts_wider_one():
-    """An M6 thread insert's holes are drilled at 6.5 mm, wider than an M6's 6 mm: read from the model, they are matched at that size."""
     part = BRepPrimAPI_MakeBox(80, 60, 20).Shape()
     for x, y in ((15, 15), (65, 15), (15, 45), (65, 45)):
         part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x, y, 5), gp_Dir(0, 0, 1)), 3.25, 16).Shape())
-    assert generate(part, "steel", 12000, 10000, [Thread("M6", 6.0, 1.0, 4)])["holes"]["tapped"] == 0     # the callout's window misses it
+    assert generate(part, "steel", 12000, 10000, [Thread("M6", 6.0, 1.0, 4)])["holes"]["tapped"] == 0
     out = generate(part, "steel", 12000, 10000, [Thread("M6×1.0", 6.0, 1.0, 4, None, 6.5)])
     assert out["holes"]["tapped"] == 4
     labels = [o["label"].split(" - ")[0] for o in nc_program_time(out["programs"][0]["gcode"], MACHINE, "mill")["operations"]]
@@ -465,30 +425,28 @@ def test_no_drawing_says_tapping_is_not_generated_and_an_empty_one_says_none_cal
 
 
 def test_a_cutter_slows_down_as_it_reaches_deeper_and_none_cuts_beyond_ten_diameters():
-    assert reach(30, 10) == (1.0, 1.0)                       # 3 x D: full data
-    assert reach(35, 10) == (0.85, 1.0)                      # to 4 x D: feed 85%
+    assert reach(30, 10) == (1.0, 1.0)
+    assert reach(35, 10) == (0.85, 1.0)
     assert reach(55, 10) == (0.70, 1.0)
-    assert reach(75, 10) == (0.60, 0.5)                      # to 8 x D: depth of cut halved
-    assert reach(95, 10) == (pytest.approx(0.375), 0.5)      # to 10 x D: feed 50% at 75% speed
+    assert reach(75, 10) == (0.60, 0.5)
+    assert reach(95, 10) == (pytest.approx(0.375), 0.5)
     assert reach(101, 10) is None
 
 
 def test_a_deep_cavity_open_only_on_top_is_cut_by_slower_then_longer_reaching_cutters():
-    """A 200 x 200 x 320 block with a 150 x 150 pocket 300 deep from the top, closed below: the D25 reaches 250 mm at most."""
     part = _cut(BRepPrimAPI_MakeBox(200, 200, 320).Shape(), BRepPrimAPI_MakeBox(gp_Pnt(25, 25, 20), 150, 150, 301).Shape())
     out = generate(part, "aluminium", 12000, 10000, [], 30.0)
     ops = nc_program_time(out["programs"][0]["gcode"], MACHINE, "mill")["operations"]
     labels = [o["label"] for o in ops]
-    assert any("ROUGH Z-LEVEL - LONG REACH D32" in x for x in labels), labels        # below 250 mm: an indexable D32 on an extension
-    assert any("FINISH WALLS AND FLOORS - LONG REACH" in x for x in labels), labels  # the deep walls take a cutter that reaches them
+    assert any("ROUGH Z-LEVEL - LONG REACH D32" in x for x in labels), labels
+    assert any("FINISH WALLS AND FLOORS - LONG REACH" in x for x in labels), labels
     feeds = {float(ln.rsplit(" F", 1)[1]) for ln in out["programs"][0]["gcode"].splitlines() if ln.startswith("G01") and " F" in ln}
     rough = next(t for t in out["tools"] if t["label"] == "END MILL D25")
-    assert any(f < rough["feed_mm_min"] * 0.6 for f in feeds)                          # deep in, the D25 cuts at half its feed or less
+    assert any(f < rough["feed_mm_min"] * 0.6 for f in feeds)
     assert any("10 x D" in a for a in out["assumptions"])
 
 
 def test_the_programs_cut_from_the_bought_piece_with_its_thick_faces_roughed_first():
-    """A 100 x 80 x 20 block bought as a 110 x 90 x 40 piece: 5 mm a side and 10 mm on the top and the bottom face."""
     part = BRepPrimAPI_MakeBox(100, 80, 20).Shape()
     out = generate(part, "aluminium", 12000, 10000, [], 30.0, [40, 110, 90])
     assert out["stock_mm"] == [110.0, 90.0, 40.0]
@@ -496,14 +454,12 @@ def test_the_programs_cut_from_the_bought_piece_with_its_thick_faces_roughed_fir
     labels = [o["label"] for o in nc_program_time(out["programs"][0]["gcode"], MACHINE, "mill")["operations"]]
     assert labels[0].startswith("ROUGH THE STOCK'S FACE") and labels[1].startswith("FACE")
     assert any("110 x 90 x 40 mm piece" in a for a in out["assumptions"])
-    # A piece too small for the part is not cut from: the box with its allowances, and a warning.
     small = generate(part, "aluminium", 12000, 10000, [], 30.0, [50, 50, 50])
     assert small["stock_mm"] == [104.0, 84.0, 23.0]
     assert any("does not hold the part" in w for w in small["warnings"])
 
 
 def test_a_deep_hole_is_drilled_slower_by_its_depth_from_a_pilot_and_one_too_deep_is_not_drilled():
-    """Mitsubishi's reduction rows, stepwise; a D10 hole 150 deep (15 x D) from a 2 x D pilot; a D5 hole 200 deep (40 x D) not drilled."""
     assert deep_drill(25, 10) == (0.0, 1.0, 1.0)
     assert deep_drill(45, 10) == pytest.approx((4.0, 0.9, 0.9))
     assert deep_drill(185, 10) == pytest.approx((15.0, 0.6, 0.7))
@@ -531,24 +487,19 @@ def _labels(out, name_part):
 
 
 def test_a_pocket_only_the_side_sees_is_roughed_and_finished_from_that_side():
-    """A 100 x 100 x 60 block with a 30 deep, 40 wide, 20 high pocket into its +X face and one into its +Y face, between its top and
-    bottom faces: whichever direction the top setup takes, one pocket is the side's."""
     block = BRepPrimAPI_MakeBox(100.0, 100.0, 60.0).Shape()
     pockets = [BRepPrimAPI_MakeBox(gp_Pnt(70.0, 30.0, 20.0), 40.0, 40.0, 20.0).Shape(), BRepPrimAPI_MakeBox(gp_Pnt(30.0, 70.0, 20.0), 40.0, 40.0, 20.0).Shape()]
     out = generate(BRepAlgoAPI_Cut(BRepAlgoAPI_Cut(block, pockets[0]).Shape(), pockets[1]).Shape(), "aluminium", 12000, 10000, [], 30.0)
     side = next(p["name"] for p in out["programs"] if "ROUGH FROM THE SIDE" in p["gcode"])
     labels = _labels(out, side)
     assert any(l.startswith("ROUGH FROM THE SIDE") for l in labels) and any(l.startswith("FINISH FROM THE SIDE") for l in labels)
-    # Without the side setup 17.8% stayed uncut; what is left is the pockets' sharp inside corners, which no round cutter clears.
     assert out["unreached_pct"] < 10.0, out["not_generated"]
 
 
 def test_a_side_bore_wider_than_a_drill_is_milled_in_helices_and_a_deep_through_one_from_both_ends():
-    """D40 bores across a 120 cube along X and along Y (one is a side bore, whichever way is up), milled from one end; and D40 bores
-    across a 400 x 400 x 120 plate, past every cutter's reach from one end (a D32's 320 mm), milled half from each end."""
     def crossed(size: float, height: float):
         part = BRepPrimAPI_MakeBox(size, size, height).Shape()
-        for d in (gp_Dir(1, 0, 0), gp_Dir(0, 1, 0)):          # at two heights: the bores do not cross
+        for d in (gp_Dir(1, 0, 0), gp_Dir(0, 1, 0)):
             start = gp_Pnt(-1, size / 2, height / 3) if d.X() else gp_Pnt(size / 2, -1, 2 * height / 3)
             part = BRepAlgoAPI_Cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(start, d), 20.0, size + 2.0).Shape()).Shape()
         return part
@@ -557,14 +508,12 @@ def test_a_side_bore_wider_than_a_drill_is_milled_in_helices_and_a_deep_through_
     assert any(l.startswith("HELICAL BORE - ROUGH") for l in labels) and any(l.startswith("HELICAL BORE - FINISH") for l in labels)
     assert not any("side bores" in n for n in out["not_generated"])
     both = generate(crossed(400.0, 120.0), "aluminium", 12000, 10000, [], 30.0)
-    # The plate's longer bore runs along the top setup's direction then (milled as a pocket); the other is milled from both of its ends.
     bored_from = sorted(p["name"].split()[-1] for p in both["programs"] if "HELICAL BORE" in p["gcode"])
     assert bored_from in (["+X", "-X"], ["+Y", "-Y"]), bored_from
     assert not any("side bores" in n for n in both["not_generated"])
 
 
 def test_an_angled_hole_is_drilled_in_an_indexed_setup_along_its_axis():
-    """A D8 hole at 30 degrees from the top, through a 100 x 100 x 40 block."""
     block = BRepPrimAPI_MakeBox(gp_Pnt(-50, -50, 0), 100.0, 100.0, 40.0).Shape()
     a = math.radians(30.0)
     hole = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(-30 * math.sin(a), 0, -10 * math.cos(a)), gp_Dir(math.sin(a), 0, math.cos(a))), 4.0, 80.0).Shape()
@@ -576,13 +525,11 @@ def test_an_angled_hole_is_drilled_in_an_indexed_setup_along_its_axis():
 
 
 def test_a_ball_noses_stepover_leaves_the_cusp_of_the_finish_asked():
-    """Ra 3.2 um: a cusp of 4 x Ra = 12.8 um; a D12 ball (R6) steps 2 sqrt(2 x 6 x 0.0128 - 0.0128^2) = 0.783 mm."""
     assert ball_stepover(12.0, 3.2) == pytest.approx(0.7834, abs=1e-3)
     assert ball_stepover(20.0, 3.2) > ball_stepover(12.0, 3.2) > ball_stepover(12.0, 1.6)
 
 
 def test_a_dish_is_semi_finished_and_finished_with_a_ball_nose_and_drill_points_are_not_surfaces():
-    """A 120 x 120 x 60 block with a R60 spherical dish 30 deep in its top, and a D10 blind hole with a 118 degree point."""
     block = BRepPrimAPI_MakeBox(gp_Pnt(-60, -60, 0), 120.0, 120.0, 60.0).Shape()
     dish = BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, 90.0), 60.0).Shape()
     part = BRepAlgoAPI_Cut(block, dish).Shape()
@@ -600,7 +547,6 @@ def test_a_dish_is_semi_finished_and_finished_with_a_ball_nose_and_drill_points_
 
 
 def test_an_inclined_plane_is_faced_flat_in_a_setup_square_to_it():
-    """A 100 x 100 x 50 block with a corner cut off by a plane square to (1, 1, 1): inclined from every setup direction."""
     from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeFace  # type: ignore
     from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeHalfSpace  # type: ignore
     from OCC.Core.gp import gp_Pln  # type: ignore
@@ -628,8 +574,6 @@ def test_the_spindles_power_holds_the_roughing_removal_rate_down():
 
 
 def _edged_block():
-    """A 100 x 80 x 30 block: a 2 mm 45 degree chamfer along its top edge at y = 0, a R2 round along its top edge at y = 80, a D8 hole
-    countersunk to D16 at (30, 40) and a D5 hole countersunk to D9 at (70, 40), both through."""
     from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeFace  # type: ignore
     from OCC.Core.BRepFilletAPI import BRepFilletAPI_MakeFillet  # type: ignore
     from OCC.Core.BRepAdaptor import BRepAdaptor_Curve  # type: ignore
@@ -662,26 +606,20 @@ def test_chamfers_countersinks_and_rounds_are_cut_by_edge_tools():
     part = _edged_block()
     kinds = sorted((k, round(w, 1)) for _f, k, w in edge_faces(part, _Outside(part), np.eye(3)))
     assert ("chamfer", 2.8) in kinds and ("round", 2.0) in kinds, kinds
-    assert sum(1 for k, _w in kinds if k == "chamfer") == 3, kinds              # the bevel and both countersinks
-    assert surface_faces(part, np.array([0.0, 0.0, 1.0])) == []                # none of them a 3D surface
+    assert sum(1 for k, _w in kinds if k == "chamfer") == 3, kinds
+    assert surface_faces(part, np.array([0.0, 0.0, 1.0])) == []
     out = generate(part, "aluminium", 12000, 10000, [], 30.0)
     names = [p["name"] for p in out["programs"]]
-    # The setup is chosen by what it reaches: the edges are cut from whichever of the top or bottom setup looks at them.
     labels = [l for n in names for l in _labels(out, n)]
-    assert any(l.startswith("CHAMFER EDGES - CHAMFER MILL D10") for l in labels), labels     # the bevel and the D16 countersink
+    assert any(l.startswith("CHAMFER EDGES - CHAMFER MILL D10") for l in labels), labels
     assert any(l.startswith("ROUND EDGES - CORNER ROUNDING R2") for l in labels), labels
     assert any("1 hole countersinks up to D10 (90 degree) made by the spot drill" in a for a in out["assumptions"]), out["assumptions"]
-    # The D9 countersink: the spot drill's point the D5 hole's radius below the hole's top (the countersink's narrow end, 2 mm down) is
-    # 4.5 mm below the face, so its 90 degree cone is 9 wide there.
     spot = next(p for p in out["programs"] if "SPOT DRILL" in p["gcode"])["gcode"]
     assert re.search(r"G81 X72\.0 Y42\.0 Z-4\.5 ", spot), spot[spot.find("SPOT DRILL"):][:400]
     assert not any("chamfers or rounds" in g for g in out["not_generated"]), out["not_generated"]
 
 
 def test_a_floor_near_the_bottom_keeps_the_bottoms_level_and_every_floor_its_own():
-    """A 100 x 80 x 16 plate with a pocket 10 deep (its floor 6 mm over the bottom), a second pocket 13 deep beside it (3 mm under the
-    first's floor) and a 20 x 20 window through. A floor took the levels within 0.3 x ap away, the bottom's and the other floor's
-    among them: the window's last 6 mm and the deeper pocket were never cut (a plate read 24% not reached)."""
     part = BRepPrimAPI_MakeBox(100.0, 80.0, 16.0).Shape()
     part = _cut(part, BRepPrimAPI_MakeBox(gp_Pnt(10, 20, 6), 30, 40, 11).Shape())
     part = _cut(part, BRepPrimAPI_MakeBox(gp_Pnt(45, 20, 3), 20, 40, 14).Shape())
@@ -706,7 +644,6 @@ def test_without_a_drawing_nothing_is_reamed_and_the_result_says_so(block):
 
 
 def test_a_hole_the_drawing_tolerances_is_drilled_undersize_and_reamed():
-    """The block's four D8 holes toleranced to a 0.02 band: drilled D7.8 (0.2 left on the diameter), then reamed D8 in and out (G85)."""
     out = generate(_block(), "aluminium", 12000, 10000, [], 30.0, None, {"holes": [{"diameter": 8.0, "span": 0.02}]})
     labels = [l for _n, l in _ops(out)]
     assert any(l.startswith("REAM D8") for l in labels), labels
@@ -714,7 +651,6 @@ def test_a_hole_the_drawing_tolerances_is_drilled_undersize_and_reamed():
     top = out["programs"][0]["gcode"]
     assert top.count("G98 G85") == 4
     assert any("4 holes drilled undersize" in a for a in out["assumptions"]), out["assumptions"]
-    # A hole with a loose band is drilled as before; a toleranced size the model has no hole of is said.
     loose = generate(_block(), "aluminium", 12000, 10000, [], 30.0, None, {"holes": [{"diameter": 8.0, "span": 0.2}, {"diameter": 9.5, "span": 0.01}]})
     assert not any(l.startswith("REAM") for _n, l in _ops(loose))
     assert any("match no hole of the model, not reamed: D9.5" in w for w in loose["warnings"]), loose["warnings"]
@@ -723,7 +659,7 @@ def test_a_hole_the_drawing_tolerances_is_drilled_undersize_and_reamed():
 def test_the_tightest_tolerance_of_a_reamed_hole_reams_the_smallest_plain_holes():
     out = generate(_block(), "aluminium", 12000, 10000, [], 30.0, None, {"tightest_mm": 0.04, "ream_smallest": True})
     labels = [l for _n, l in _ops(out)]
-    assert any(l.startswith("REAM D6") for l in labels), labels                          # the D6 side hole is the smallest
+    assert any(l.startswith("REAM D6") for l in labels), labels
     assert not any(l.startswith("REAM D8") for l in labels)
 
 
@@ -753,9 +689,6 @@ def test_the_drawings_finish_sets_the_ball_noses_stepover():
 
 
 def test_a_drilled_step_and_a_truncated_point_are_drill_points_and_a_120_degree_countersink_is_an_edge():
-    """A D10 hole 8 deep stepping into a D5 hole through, with the 118 degree cone a drill leaves between them; a D8 blind hole whose
-    point stops at D1.7 (a flat tip); a D5 hole countersunk 120 degrees to D9. The step and the tip are the drills'; the countersink is an
-    edge."""
     from cam.generate import _Neighbours, _drill_point, edge_faces, _Outside
     from OCC.Core.BRepAdaptor import BRepAdaptor_Surface
     from OCC.Core.GeomAbs import GeomAbs_Cone
@@ -792,9 +725,6 @@ def _rough_s(out):
 
 
 def test_shelves_in_a_pocket_are_roughed_step_up_not_by_clearing_the_whole_pocket_again_at_each():
-    """A 160 x 160 x 40 block with a 140 x 140 pocket 25 deep (one depth of cut), then the same pocket with eight 8 x 8 shelves at eight
-    heights along its wall. Each shelf's level clears only what stands over the shelves between it and the next step down (step-up roughing); clearing the
-    whole pocket again at every shelf made the roughing about three times as long. Every level still reaches all of it."""
     plain = _cut(BRepPrimAPI_MakeBox(160.0, 160.0, 40.0).Shape(), BRepPrimAPI_MakeBox(gp_Pnt(10, 10, 15), 140, 140, 26).Shape())
     shelved = plain
     for i in range(8):
@@ -805,7 +735,6 @@ def test_shelves_in_a_pocket_are_roughed_step_up_not_by_clearing_the_whole_pocke
 
 
 def _deep_feeds(out, below: float):
-    """The feeds of the top program's Z-level roughing moves deeper than `below` mm under the top face, and the roughing cutter's feed."""
     prog = parse(out["programs"][0]["gcode"], "mill")
     rough = next(o.index for o in prog.operations if o.label == "ROUGH Z-LEVEL - END MILL D25")
     feeds = {m.feed for m in prog.steps if isinstance(m, Move) and m.op == rough and m.kind == "feed" and m.end[2] < -below
@@ -814,8 +743,6 @@ def _deep_feeds(out, below: float):
 
 
 def test_a_cutter_deep_in_a_wide_pocket_cuts_at_full_data_and_in_a_narrow_one_slower():
-    """The reach rule counts the cutter's stick-out below its holder: 150 mm down a 300 x 300 pocket the D25's holder goes in after it
-    (a standard length, full feed, away from the walls), down a 45 x 45 one it cannot (the holder is 52 mm across): 6 x D, slower."""
     wide = _cut(BRepPrimAPI_MakeBox(400, 400, 170).Shape(), BRepPrimAPI_MakeBox(gp_Pnt(50, 50, 20), 300, 300, 151).Shape())
     feeds, full = _deep_feeds(generate(wide, "aluminium", 12000, 10000, [], 30.0), 140.0)
     assert any(f == pytest.approx(full) for f in feeds), (feeds, full)
@@ -825,8 +752,6 @@ def test_a_cutter_deep_in_a_wide_pocket_cuts_at_full_data_and_in_a_narrow_one_sl
 
 
 def test_a_tall_open_ring_is_cut_through_with_no_band_left_between_the_top_and_the_bottom():
-    """A ring 300 across, 20 thick, 300 tall, from a block: the top setup reaches down the bore part of the way, the bottom setup cuts
-    what the top left (a band between the two was cut by neither), and what is left is measured, not estimated."""
     ring = _cut(BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 150.0, 300.0).Shape(),
                 BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, -1), gp_Dir(0, 0, 1)), 130.0, 302.0).Shape())
     out = generate(ring, "aluminium", 12000, 10000, [], 30.0)
@@ -836,7 +761,6 @@ def test_a_tall_open_ring_is_cut_through_with_no_band_left_between_the_top_and_t
 
 
 def test_an_angled_tapped_hole_is_tapped_in_its_indexed_setup():
-    """A D5.0 hole (an M6's tap drill) 15 deep at 30 degrees from the top of a 100 x 100 x 40 block, an M6 on the drawing."""
     block = BRepPrimAPI_MakeBox(gp_Pnt(-50, -50, 0), 100.0, 100.0, 40.0).Shape()
     a = math.radians(30.0)
     axis = gp_Dir(-math.sin(a), 0, -math.cos(a))
@@ -848,8 +772,6 @@ def test_an_angled_tapped_hole_is_tapped_in_its_indexed_setup():
 
 
 def test_spline_fillets_are_edges_not_3d_surfaces():
-    """A box's top edges rounded R1.5 and its faces converted to B-splines (as some CAD exports write them): the rounds are still
-    rounds, cut by a corner rounding cutter, not free-form 3D surfaces."""
     from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_NurbsConvert  # type: ignore
     from OCC.Core.BRepFilletAPI import BRepFilletAPI_MakeFillet  # type: ignore
     from OCC.Core.BRepAdaptor import BRepAdaptor_Curve  # type: ignore
@@ -874,8 +796,6 @@ def test_spline_fillets_are_edges_not_3d_surfaces():
 
 
 def test_the_height_map_sees_the_highest_point_within_a_radius_never_lower():
-    """A 100 x 100 x 10 plate with a 20 x 20 post 40 tall in its middle (x, y 40..60): 10 mm off the post a radius of 12 sees its top,
-    a radius of 8 the plate's; a sloped face is never under the map."""
     from cam.generate import _HeightMap, _mesh
     part = _fuse(BRepPrimAPI_MakeBox(100, 100, 10).Shape(), BRepPrimAPI_MakeBox(gp_Pnt(40, 40, 0), 20, 20, 50).Shape())
     tris, _ = _mesh(part, 0.05)
@@ -893,12 +813,10 @@ def test_the_height_map_sees_the_highest_point_within_a_radius_never_lower():
     hm = _HeightMap(tris, 1.0)
     x = np.linspace(1, 99, 50)
     got = hm.highest(np.c_[x, np.full(50, 50.0)], 0.0)
-    assert np.all(got >= 0.5 * x - 1e-6) and np.all(got <= 0.5 * x + 2.0)     # the slope's height there, at most a cell's rise more
+    assert np.all(got >= 0.5 * x - 1e-6) and np.all(got <= 0.5 * x + 2.0)
 
 
 def test_a_slot_narrower_than_the_finishing_cutter_is_rest_roughed_smaller_and_the_bottom_takes_what_it_does_not_reach():
-    """Two 8 wide slots through a 160 x 60 x 70 block: no D10 fits, a D6 does; it reaches 60 mm (10 x D) from the top, so the bottom
-    setup's D6 takes the last 10 mm (2026-12-10: the rest roughing had one cutter, and the slots were counted as cut)."""
     part = BRepPrimAPI_MakeBox(160, 60, 70).Shape()
     for y in (12, 40):
         part = _cut(part, BRepPrimAPI_MakeBox(gp_Pnt(20, y, -1), 120, 8, 72).Shape())
@@ -911,8 +829,6 @@ def test_a_slot_narrower_than_the_finishing_cutter_is_rest_roughed_smaller_and_t
 
 
 def test_a_groove_narrower_than_a_rest_cutter_and_its_allowances_is_slotted_to_size():
-    """A 3.5 wide, 2 deep groove round a 200 x 120 x 16 plate: a D3 and 0.3 mm a side need 3.6, so the groove is slotted to size by the
-    D3 (2026-12-11: the fit was measured inside the allowances, no rest cutter went in and the groove was left uncut)."""
     part = BRepPrimAPI_MakeBox(200, 120, 16).Shape()
     ring = _cut(BRepPrimAPI_MakeBox(gp_Pnt(20, 20, 14), 160, 80, 3).Shape(), BRepPrimAPI_MakeBox(gp_Pnt(23.5, 23.5, 13), 153, 73, 5).Shape())
     part = _cut(part, ring)
@@ -923,7 +839,6 @@ def test_a_groove_narrower_than_a_rest_cutter_and_its_allowances_is_slotted_to_s
 
 
 def _pocket(corner_r, depth, height=30.0):
-    """A 60 x 40 pocket `depth` deep, open on top only, in a 100 x 80 block `height` tall, its four corners of `corner_r`."""
     from OCC.Core.BRepFilletAPI import BRepFilletAPI_MakeFillet  # type: ignore
     from OCC.Core.TopAbs import TopAbs_EDGE  # type: ignore
     from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
@@ -943,8 +858,6 @@ def _pocket(corner_r, depth, height=30.0):
 
 
 def _slitted_plate():
-    """A 60 x 40 plate 10 thick with a slit through it, 1 mm wide and 20 long with full round (R0.5) ends; and the indices of the
-    slit's faces, in the order a face explorer visits the model's (as the part's analysis numbers them)."""
     from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Fuse  # type: ignore
     from OCC.Core.BRepGProp import brepgprop  # type: ignore
     from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeCylinder  # type: ignore
@@ -961,7 +874,7 @@ def _slitted_plate():
         props = GProp_GProps()
         brepgprop.SurfaceProperties(exp.Current(), props)
         c = props.CentreOfMass()
-        if 19 < c.X() < 41 and 19 < c.Y() < 21 and 1 < c.Z() < 9:        # a wall of the slit, not a face of the plate
+        if 19 < c.X() < 41 and 19 < c.Y() < 21 and 1 < c.Z() < 9:
             faces.append(index)
         exp.Next()
         index += 1
@@ -969,9 +882,6 @@ def _slitted_plate():
 
 
 def test_a_feature_another_process_makes_is_neither_cut_nor_estimated_here():
-    """A 1 mm slit through a plate is no cutter's: left alone it is estimated as sinker EDM, on its own faces (the quote lights them).
-    When the part's route cuts the slit by wire EDM, the planner is told its faces: the slit is no work of these programs, so it is
-    costed once, by the wire (2026-12-11: a ring's wire-cut slits were also a Sinker EDM estimate, with no feature on its line)."""
     plate, slit = _slitted_plate()
     assert len(slit) >= 4
     alone = generate(plate, "aluminium")
@@ -986,8 +896,6 @@ def test_a_feature_another_process_makes_is_neither_cut_nor_estimated_here():
 
 
 def test_each_setup_states_the_side_of_the_part_it_is_cut_from():
-    """The costing counts a machine's clampings from them (a 3 axis mill clamps once per side): a pocketed block is cut from the top,
-    and from the bottom when its stock leaves that face to make."""
     out = generate(_pocket(3.0, 10.0), "aluminium")
     sides = {p["frame"]: p["axis"] for p in out["programs"]}
     assert sides["top"] == [0.0, 0.0, 1.0]
@@ -997,8 +905,6 @@ def test_each_setup_states_the_side_of_the_part_it_is_cut_from():
 
 
 def test_an_inside_corner_of_the_smallest_cutters_own_radius_is_cut_whole_and_is_no_edm_estimate():
-    """R1.5 corners: the D3 forms them and leaves nothing. They were listed as sinker EDM of 0 mm3 in 0 min, which the quote showed as
-    work that could not be costed (a small milled part read Incomplete for it, 2026-12-11)."""
     out = generate(_pocket(1.5, 10.0), "aluminium")
     assert not [e for e in out["estimated"] if e["process"] == "edm"], out["estimated"]
     assert all(e["minutes"] > 0 for e in out["estimated"]), out["estimated"]
@@ -1007,12 +913,8 @@ def test_an_inside_corner_of_the_smallest_cutters_own_radius_is_cut_whole_and_is
 
 
 def test_inside_corners_tighter_than_the_planned_cutters_are_a_small_end_mills_where_one_reaches_and_an_electrodes_burn_where_none_does():
-    """R0.5 corners closed at the floor: the D3 leaves (1 - pi/4)(1.5^2 - 0.5^2) mm2 in each. 10 deep, a D1 end mill (the reference's
-    flat end mill series runs from 0.1 mm) is as tight as the corner and reaches its length (10 x D): a mill estimate, no EDM. 25
-    deep, no small end mill as tight reaches: burned by an EDM electrode at the reference's own burn rate (it was an assumed 6
-    mm3/min for both). Neither is left uncosted (user decision 2026-12-11, "Estimate them")."""
     from cam.generate import EDM_BURN_MM3_MIN
-    assert EDM_BURN_MM3_MIN == 68.28            # memory/Plastic Modeling/lookup/cmToolMachiningRates, "EDM Electrode Burn"
+    assert EDM_BURN_MM3_MIN == 68.28
     out = generate(_pocket(0.5, 10.0), "aluminium")
     assert not any("tighter than" in g for g in out["not_generated"]), out["not_generated"]
     assert not [e for e in out["estimated"] if e["process"] == "edm"], out["estimated"]
@@ -1027,9 +929,6 @@ def test_inside_corners_tighter_than_the_planned_cutters_are_a_small_end_mills_w
 
 
 def test_tight_inside_corners_of_a_through_window_are_a_wire_edm_cut_stated_for_the_wire_machines_table():
-    """A 30 x 20 window right through a 10 mm plate, corners R0.5: a wire threaded through the window cuts each corner where the D3
-    leaves it, 2 x (1.5 - 0.5) mm of wall and a quarter turn of R0.5, through 10 mm. One window: the wire is threaded once. The same
-    corners in a pocket with a floor, too deep for a small end mill, stay an electrode's burn (no wire passes)."""
     from OCC.Core.BRepFilletAPI import BRepFilletAPI_MakeFillet
     from OCC.Core.TopAbs import TopAbs_EDGE
     from OCC.Core.TopExp import TopExp_Explorer
@@ -1046,7 +945,7 @@ def test_tight_inside_corners_of_a_through_window_are_a_wire_edm_cut_stated_for_
             exp.Next()
             c = BRepAdaptor_Curve(edge)
             a, b = c.Value(c.FirstParameter()), c.Value(c.LastParameter())
-            if abs(a.Z() - b.Z()) > 1.0 and not any(edge.IsSame(e) for e in seen):      # the four edges along Z
+            if abs(a.Z() - b.Z()) > 1.0 and not any(edge.IsSame(e) for e in seen):
                 seen.append(edge)
                 rounded.Add(0.5, edge)
         return rounded.Shape()
@@ -1066,8 +965,6 @@ def test_tight_inside_corners_of_a_through_window_are_a_wire_edm_cut_stated_for_
 
 
 def test_inside_corners_deeper_than_the_corner_cutter_reaches_are_estimated_at_its_slowest_reach_step():
-    """R2 corners 60 deep, open on top only: the D3 corner cutter reaches 30 mm, the rest is estimated with it at 10 x D on an extended
-    holder (a mill estimate), not left uncosted."""
     out = generate(_pocket(2.0, 60.0, height=70.0), "aluminium")
     assert not any("corner cutter cannot reach" in g for g in out["not_generated"]), out["not_generated"]
     deep = [e for e in out["estimated"] if "corner cutter cannot reach" in e["what"]]
@@ -1075,34 +972,28 @@ def test_inside_corners_deeper_than_the_corner_cutter_reaches_are_estimated_at_i
 
 
 def test_the_stock_model_measures_what_is_left_by_the_biggest_cutter_that_fits_the_space_around_it():
-    """On 1 mm voxels, what is left in a 5 mm gap between two walls is a D5's (the biggest whose 5 voxel cube fits the gap), all of it,
-    in a 4 mm gap a D4's, in a 3 mm gap a D3's; in a 2 mm gap no cutter from D3 up fits, so it is none's (the EDM estimate's)."""
     from cam.generate import _StockModel
     sm = _StockModel(np.zeros((0, 3, 3)), 40.0, 40.0, 20.0)
     g = 1.0
     sm.g, sm.gx, sm.gy, sm.gz = g, np.arange(0.5, 40.0, g), np.arange(0.5, 40.0, g), np.arange(-20.0 + 0.5, 0.0, g)
     shape = (len(sm.gx), len(sm.gy), len(sm.gz))
-    for gap, want in ((5, 5.0), (4, 4.0), (3, 3.0), (2, None)):      # a gap as wide as a cutter is that cutter's, odd or even in voxels
+    for gap, want in ((5, 5.0), (4, 4.0), (3, 3.0), (2, None)):
         sm.air = np.ones(shape, dtype=bool)
         sm.air[10:20, :, :] = False
         sm.air[20 + gap:30 + gap, :, :] = False
-        sm.free = sm.air.copy()             # a milled piece: all that is not the part is stock
+        sm.free = sm.air.copy()
         sm.edge = np.zeros(shape, dtype=bool)
         sm.cut = np.ones(shape, dtype=bool)
         sm.cut[20:20 + gap, 15:25, 5:15] = False
         fits = sm.fits((10.0, 8.0, 6.0, 5.0, 4.0, 3.0))
         assert fits == [(want, pytest.approx(1.0))], fits
-    # Round a turned piece the space beyond it is open, not stock and not the part: a 2 mm sliver to take off its side (a flat on a
-    # diameter) with one wall of the part behind it is cut from outside by the biggest cutter, not a space no cutter fits.
     sm.free = np.ones(shape, dtype=bool)
-    sm.free[10:20, :, :] = False            # the part
+    sm.free[10:20, :, :] = False
     sm.air = np.zeros(shape, dtype=bool)
-    sm.air[20:22, :, :] = True              # the piece's own material beside it: 2 mm, then open space
+    sm.air[20:22, :, :] = True
     sm.cut = np.ones(shape, dtype=bool)
     sm.cut[20:22, 15:25, 5:15] = False
     assert sm.fits((10.0, 8.0, 6.0, 5.0, 4.0, 3.0)) == [(10.0, pytest.approx(1.0))]
-    # A skin 1 mm thick left on a wide face at the very top of the stock (the part under it, nothing over it): the biggest cutter takes
-    # it standing over the stock, it is not a space no cutter fits. The same at the stock's bottom and at its side.
     for skin in ((slice(None), slice(None), slice(19, 20)), (slice(None), slice(None), slice(0, 1)), (slice(0, 1), slice(None), slice(None))):
         sm.free = np.zeros(shape, dtype=bool)
         sm.free[skin] = True
@@ -1113,9 +1004,6 @@ def test_the_stock_model_measures_what_is_left_by_the_biggest_cutter_that_fits_t
 
 
 def test_a_space_under_the_planned_cutters_is_a_small_end_mills_only_within_its_reach_of_where_a_planned_one_stands():
-    """On 1 mm voxels a 2 mm gap between two walls, open at the top: what is left in it down to 10 x 2 mm below the opening is a D2
-    end mill's (the reference's flat end mill series runs from 0.1 mm), deeper than that no small end mill reaches: none's (the
-    electrode's). Without the small end mills it is all none's, as before."""
     from cam.generate import _StockModel
     sm = _StockModel(np.zeros((0, 3, 3)), 40.0, 40.0, 40.0)
     g = 1.0
@@ -1123,31 +1011,28 @@ def test_a_space_under_the_planned_cutters_is_a_small_end_mills_only_within_its_
     shape = (len(sm.gx), len(sm.gy), len(sm.gz))
     sm.air = np.ones(shape, dtype=bool)
     sm.air[10:20, :, :] = False
-    sm.air[22:32, :, :] = False                # the gap: x 20..22, the whole height
-    sm.air[20:22, :, 0] = False                # with a floor under it
-    sm.air[20:22, :12, :] = False              # and closed at both ends: open at the top only
+    sm.air[22:32, :, :] = False
+    sm.air[20:22, :, 0] = False
+    sm.air[20:22, :12, :] = False
     sm.air[20:22, 28:, :] = False
     sm.free = sm.air.copy()
     sm.edge = np.zeros(shape, dtype=bool)
     sm.cut = np.ones(shape, dtype=bool)
-    sm.cut[20:22, 15:25, 1:40] = False         # left in the gap, from the top (z index 39) down to the floor
+    sm.cut[20:22, 15:25, 1:40] = False
     planned = (10.0, 8.0, 6.0, 5.0, 4.0, 3.0)
     assert sm.fits(planned) == [(None, pytest.approx(1.0))]
     fits = dict(sm.fits(planned, (2.0, 1.0), 10.0))
-    # 39 levels left; the top 20 (10 x D2 below the open space over the stock) are the D2's.
     assert fits[2.0] == pytest.approx(20.0 / 39.0, abs=0.03) and fits[None] == pytest.approx(19.0 / 39.0, abs=0.03), fits
-    assert 1.0 not in fits                      # the D1 reaches 10 mm: nothing the D2 did not take
+    assert 1.0 not in fits
 
 
 def test_a_slot_at_an_angle_to_the_models_axes_is_the_smallest_cutters_where_its_circle_fits():
-    """A slot 3 mm wide running at 45 degrees holds no 3 mm cube set along the axes, yet a D3 mills it: what is left in it is the D3's,
-    not a space no cutter fits (it went to sinker EDM). One 1.5 mm wide at the same angle is narrower than the D3: none's."""
     from cam.generate import _StockModel
     sm = _StockModel(np.zeros((0, 3, 3)), 40.0, 40.0, 10.0)
     g = 0.5
     sm.g, sm.gx, sm.gy, sm.gz = g, np.arange(g / 2, 40.0, g), np.arange(g / 2, 40.0, g), np.arange(-10.0 + g / 2, 0.0, g)
     shape = (len(sm.gx), len(sm.gy), len(sm.gz))
-    across = np.abs(sm.gx[:, None] - sm.gy[None, :]) / math.sqrt(2.0)       # each column's distance from the slot's middle line
+    across = np.abs(sm.gx[:, None] - sm.gy[None, :]) / math.sqrt(2.0)
     for width, want in ((3.0, 3.0), (1.5, None)):
         slot = np.repeat((across <= width / 2.0)[:, :, None], shape[2], axis=2)
         sm.air, sm.free = slot.copy(), slot.copy()
@@ -1159,7 +1044,6 @@ def test_a_slot_at_an_angle_to_the_models_axes_is_the_smallest_cutters_where_its
 
 
 def test_the_stock_model_marks_side_cells_whole_with_no_lattice_between_them():
-    """Cells 3 mm across on a stock model of 0.7 mm voxels: every voxel under a run of cells is cut, none left between them."""
     from cam.generate import _StockModel
     sm = _StockModel(np.zeros((0, 3, 3)), 30.0, 30.0, 30.0)
     sm.g, sm.gx, sm.gy, sm.gz = 0.7, np.arange(0.35, 30.0, 0.7), np.arange(0.35, 30.0, 0.7), np.arange(-30.0 + 0.35, 0.0, 0.7)
@@ -1172,7 +1056,6 @@ def test_the_stock_model_marks_side_cells_whole_with_no_lattice_between_them():
 
 
 class TestLongReachSpindle:
-    """A long reach turns the spindle slower (REACH_STEPS' speed share): the program writes that S, so its feed keeps the chip load."""
 
     def test_the_slow_rows_s_is_written_where_it_changes_and_set_back_after(self):
         from cam.generate import Op, Tool, _emit, _spin, REACH_STEPS
@@ -1194,11 +1077,7 @@ class TestLongReachSpindle:
         assert [ln for ln in _emit(1, "T", None, [op], lambda x, y, z: (x, y, z)).splitlines() if ln.startswith("S")] == ["S10000 M03"]
 
 
-# ---- the dust two outlines of one edge leave (a plate of hundreds of bosses ran the engine out of memory) ----
-
 def _dusty(real, n=400):
-    """`real` with n pieces of dust spread over a 300 mm square: slivers a micron wide, as the difference of two outlines of an edge
-    leaves them, and a triangle of no area."""
     import shapely
     dust = [shapely.box(10 + 0.7 * k, 5 + (k % 7), 10 + 0.7 * k + 0.4, 5 + (k % 7) + 0.001) for k in range(n)]
     dust.append(shapely.Polygon([(200, 200), (201, 200), (200.5, 200.0000001)]))
@@ -1208,17 +1087,15 @@ def _dusty(real, n=400):
 def test_material_is_a_region_without_the_dust_of_two_outlines():
     import shapely
     pocket = shapely.box(100, 100, 140, 130)
-    # A ring as wide as the finishing allowance is material (the roughing's own leave around a hole), and is kept whole.
     ring = shapely.Point(50, 250).buffer(6.3).difference(shapely.Point(50, 250).buffer(6.0))
     real = shapely.MultiPolygon([pocket, ring])
     kept = planner._material(_dusty(real))
     assert shapely.get_num_geometries(kept) == 2
     assert kept.equals(real)
-    assert planner._material(real) is real                       # nothing to drop: the region itself, not a copy
+    assert planner._material(real) is real
     assert planner._material(shapely.Polygon()).is_empty
     only_dust = planner._material(_dusty(shapely.MultiPolygon([])))
     assert only_dust.is_empty and only_dust.area == 0.0
-    # A line or a point a difference leaves beside its polygons is no material either.
     mixed = shapely.GeometryCollection([pocket, shapely.LineString([(0, 0), (5, 5)]), shapely.Point(1, 1)])
     assert planner._material(mixed).equals(pocket)
     nested = shapely.GeometryCollection([shapely.MultiPolygon([pocket, ring]), _dusty(shapely.MultiPolygon([]), 5)])
@@ -1226,22 +1103,18 @@ def test_material_is_a_region_without_the_dust_of_two_outlines():
 
 
 def test_dust_grown_by_a_cutters_radius_is_what_made_the_planning_run_out_of_memory():
-    """What the roughing does with its region (rough_level): grows it by the cutter's radius. Each piece of dust becomes a disc that
-    every other must be united with, around nothing a cutter meets; without the dust the grown region is the real pieces' alone."""
     import shapely
     pocket = shapely.box(100, 100, 140, 130)
     dusty = _dusty(pocket)
     assert shapely.get_num_geometries(dusty) == 402
-    assert dusty.buffer(12.45).area > 3 * pocket.buffer(12.45).area          # passes in the air around every piece of dust
+    assert dusty.buffer(12.45).area > 3 * pocket.buffer(12.45).area
     assert planner._material(dusty).buffer(12.45).equals(pocket.buffer(12.45))
 
 
 def test_roughing_plans_only_what_material_keeps(monkeypatch, block):
-    """The wiring: the roughing passes are planned from `_material`'s answer, so what it drops is not cut."""
     import shapely
     shape, out = block
     def cuts(plan) -> int:
-        """The cutting moves of the plan's Z-level roughing operations (not the rest roughing's)."""
         n = 0
         for p in plan["programs"]:
             prog = parse(p["gcode"], "mill")
@@ -1257,10 +1130,7 @@ def test_roughing_plans_only_what_material_keeps(monkeypatch, block):
     assert cuts(without) == 0
 
 
-# ---- each operation states which catalog operation it is and the faces of the model it cuts (cam/catalog.py, cam-gen-22) ----
-
 def _faces_like(shape, kind, radius=None):
-    """The numbers of the model's faces of a surface type (and radius), as the planner numbers faces: the order an explorer visits them."""
     from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
     from OCC.Core.GeomAbs import GeomAbs_Cylinder, GeomAbs_Sphere  # type: ignore
     from OCC.Core.TopAbs import TopAbs_FACE  # type: ignore
@@ -1283,13 +1153,10 @@ def test_each_program_states_the_catalog_operation_of_every_operation_it_runs(bl
     _shape, out = block
     for p in out["programs"]:
         timed = nc_program_time(p["gcode"], MACHINE, "mill")["operations"]
-        # A program's n-th tool call is its n-th stated operation: what times an operation and what names it line up one to one.
         assert len(p["operations"]) == len(timed), (p["name"], len(p["operations"]), len(timed))
         assert all(o["operation"] in MILL_OPERATIONS for o in p["operations"]), p["operations"]
-    # The block's top: faced, roughed and rest-roughed, its walls and floors finished, its four holes spotted and (4 x D deep) pecked.
     assert [o["operation"] for o in out["programs"][0]["operations"]] == [
         "Facing", "Rough Milling", "Rough Milling", "General Mill Finishing", "Center Drilling", "Pecking"]
-    # The side hole is 2.5 x D deep: drilled in one stroke.
     assert [o["operation"] for o in out["programs"][2]["operations"]] == ["Center Drilling", "Drilling"]
 
 
@@ -1304,7 +1171,6 @@ def test_a_holes_operations_state_the_faces_of_its_wall_and_cutting_a_level_at_a
 
 
 def test_a_tapped_hole_is_tapped_on_the_faces_it_is_drilled_on():
-    # A D6.8 hole through a 12 mm plate: under 3 x its drill deep, so drilled in one stroke, then tapped M8.
     part = _cut(BRepPrimAPI_MakeBox(60, 40, 12).Shape(), BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(30, 20, -1), gp_Dir(0, 0, 1)), 3.4, 14).Shape())
     out = generate(part, "aluminium", 12000, 10000, [Thread("M8x1.25", 8.0, 1.25, 1)])
     wall = _faces_like(part, "cylinder", 3.4)
@@ -1319,7 +1185,6 @@ def test_a_3d_surface_and_an_edge_are_stated_on_the_operations_that_cut_them():
     out = generate(dish, "aluminium", 12000, 10000, [], 30.0)
     contoured = [o for o in out["programs"][0]["operations"] if o["operation"] == "Contouring"]
     assert len(contoured) >= 2 and all(o["faces"] == _faces_like(dish, "sphere") for o in contoured), contoured
-    # A chamfered and a rounded edge: each edge tool's operation states the edge's own face.
     edged = generate(_edged_block(), "aluminium", 12000, 10000, [], 30.0)
     by_operation = {}
     for p in edged["programs"]:
@@ -1330,13 +1195,10 @@ def test_a_3d_surface_and_an_edge_are_stated_on_the_operations_that_cut_them():
 
 
 def test_milling_that_is_estimated_states_its_catalog_operation_and_an_edm_burn_states_none():
-    # R2 corners 60 deep: the corner cutter reaches half of them, the rest is estimated with it: corner picking, as the cut part is.
     deep = generate(_pocket(2.0, 60.0, height=70.0), "aluminium")
     milled = [e for e in deep["estimated"] if e["process"] == "mill"]
     assert milled and all(e["operation"] in MILL_OPERATIONS for e in milled), deep["estimated"]
     assert next(e for e in milled if "corner cutter cannot reach" in e["what"])["operation"] == "Corner Picking"
-    # R0.5 corners 10 deep are a small end mill's (corner picking); 25 deep no end mill as tight reaches: an electrode's burn, which
-    # is another machine's work and is no milling operation.
     small = generate(_pocket(0.5, 10.0), "aluminium")
     assert [e["operation"] for e in small["estimated"] if e["process"] == "mill" and "tighter than" in e["what"]] == ["Corner Picking"]
     burned = [e for e in generate(_pocket(0.5, 25.0), "aluminium")["estimated"] if e["process"] == "edm"]
@@ -1346,7 +1208,6 @@ def test_milling_that_is_estimated_states_its_catalog_operation_and_an_edm_burn_
 def test_an_operation_cannot_be_planned_without_saying_what_it_is():
     with pytest.raises(TypeError):
         planner.Op(planner.Tool(1, "end", 10.0, 3, "END MILL D10"), "ROUGH")  # type: ignore[call-arg]
-
 
 
 def test_two_operations_of_the_same_tool_are_written_with_no_return_to_the_tool_change_between_them():
@@ -1359,8 +1220,8 @@ def test_two_operations_of_the_same_tool_are_written_with_no_return_to_the_tool_
            Op(two, "EMPTY", ROUGH_MILLING, [])]
     text = _emit(1, "T", None, ops, lambda x, y, z: (x, y, z), "")
     lines = text.splitlines()
-    assert text.count("G91 G28 Z0.") == 2 and text.count("M05") == 2          # after B (the tool changes) and after C (the end)
+    assert text.count("G91 G28 Z0.") == 2 and text.count("M05") == 2
     a, b = lines.index("(A - END MILL D10)"), lines.index("(B - END MILL D10)")
     assert not set(TOOL_AWAY) & set(lines[a:b])
-    assert lines[-6:-2] == list(TOOL_AWAY)                                    # an operation with no move is not what follows C
-    assert sum(1 for line in lines if line.endswith("M06")) == 3              # each operation still calls its tool: it is its own
+    assert lines[-6:-2] == list(TOOL_AWAY)
+    assert sum(1 for line in lines if line.endswith("M06")) == 3

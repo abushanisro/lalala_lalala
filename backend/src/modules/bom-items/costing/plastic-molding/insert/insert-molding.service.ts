@@ -13,12 +13,10 @@ import type { SandReference } from '../../casting/sand/sand-reference';
 import type { DomainCalculatorSpec } from '../../shared/calculators/domain-calculator-spec';
 import type { ReferenceCalculatorDef } from '../../shared/calculators/reference-calculator';
 
-/** What insert molding is priced with, or what is missing to price it. */
 export type InsertMoldingInputs =
   | { ok: true; ref: SandReference; spec: DomainCalculatorSpec; calculators: Readonly<Record<string, ReferenceCalculatorDef>>; loaders: SandMachine[] }
   | { ok: false; missing: string[] };
 
-/** Loads insert molding's staged reference data (2026-AssyMolding), its calculators (migration 1081) and the location's insert loaders. */
 @Injectable()
 export class InsertMoldingService {
   constructor(

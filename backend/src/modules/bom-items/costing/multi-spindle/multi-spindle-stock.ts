@@ -1,16 +1,3 @@
-// The bar a Multi-Spindle Machining part is made from (memory/Multi-Spindle Maching, staged as 2026-Multi-Spindle by migrations 786 and
-// 787). Pure.
-//
-// The bar is the part's outside size (its OD; across flats for hex bar, the side for square bar) plus the stock allowance on each side,
-// snapped up to the next preferred size of the location (tblPreferredSizes: inch sizes in USA, metric elsewhere; user decision 2026-11-20)
-// when the data snaps the form. The data's own rules (variables.csv):
-// - round bar: percentStockAllowance of the OD, at least minStockAllowance and at most maxStockAllowance; snapped when snapStockSize;
-// - hex and square bar: the flats are used as supplied unless finishingOnHexStock / finishingOnSquareStock (then hexPercentStockAllowance
-//   or squarePercentStockAllowance, at least hexMinStockWidthAllowance or squareMinStockWidthAllowance, at most maxStockAllowance); hex bar
-//   is snapped only when hexSnapStockSize, square bar when snapStockSize.
-// Each part takes its length, the parting tool's width (tblPartingRingWidth: the first row whose diameter covers the bar's corners, the
-// last for a larger bar) and the facing stock (minStockAllowance). What the bar costs per part is the "Multi-Spindle Machining - Bar
-// Stock" calculator's (migration 1095).
 import {
   allowancePerSideMm, barSectionAreaMm2, circumscribedDiameterMm, partingRingsOf, partingWidthMm, preferredSizesOf, snapUp, unitSystemFor,
   type PreferredSize, type UnitSystem,
@@ -18,14 +5,11 @@ import {
 
 import type { SandReference } from '../casting/sand/sand-reference';
 
-// The sizing rules themselves (allowance, preferred sizes, snapping, parting width) are the stock rules every machined-from-stock process
-// shares (stock/stock-sizing.ts); this file reads Multi-Spindle's own variables into them.
 export { barSectionAreaMm2, circumscribedDiameterMm, unitSystemFor };
 export type { PreferredSize, UnitSystem };
 
 export type BarForm = 'round' | 'hex' | 'square';
 
-/** How a form's bar is sized from the part: the allowance on each side (a percent of the outside size, clamped) and whether it snaps. */
 export interface BarSizing {
   percent: number;
   minMm: number;
@@ -37,19 +21,15 @@ export interface MultiSpindleStockReference {
   sizing: Readonly<Record<BarForm, BarSizing>>;
   facingStockMm: number;
   barLengthMm: number;
-  /** By unit system, ascending. */
   preferredSizes: Readonly<Record<UnitSystem, readonly PreferredSize[]>>;
-  /** Ascending by diameter. */
   partingRings: readonly { diameterMm: number; ringWidthMm: number }[];
 }
 
 export interface SelectedBar {
   form: BarForm;
   unitSystem: UnitSystem;
-  /** The bar's diameter, or its width across flats. */
   sizeMm: number;
   sizeLabel: string;
-  /** The circle round the bar's corners: the diameter it is turned from and parted through. */
   circumscribedMm: number;
   requiredMm: number;
   allowancePerSideMm: number;
@@ -57,9 +37,7 @@ export interface SelectedBar {
   sectionAreaMm2: number;
   partingWidthMm: number;
   facingStockMm: number;
-  /** The bar each part takes: its length, the parting width and the facing stock (the Bar Stock calculator's Length per Part). */
   lengthPerPartMm: number;
-  /** The length the bar is bought in (standardStockLength). */
   barLengthMm: number;
 }
 
@@ -71,7 +49,6 @@ const NUMBERS = [
 const FLAGS = ['snapStockSize', 'hexSnapStockSize', 'finishingOnHexStock', 'finishingOnSquareStock'] as const;
 const TABLES = ['tblPreferredSizes', 'tblPartingRingWidth'] as const;
 
-/** The stock rules of the staged Multi-Spindle data, or what the data lacks. */
 export function multiSpindleStockReference(ref: SandReference): { reference: MultiSpindleStockReference | null; missing: string[] } {
   const flag = (name: string): boolean | null => {
     const t = ref.text(name)?.trim().toLowerCase();
@@ -105,7 +82,6 @@ export function multiSpindleStockReference(ref: SandReference): { reference: Mul
 const FORM_NAME: Readonly<Record<BarForm, string>> = { round: 'round bar', hex: 'hex bar', square: 'square bar' };
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
-/** The bar for a part of this outside size (its OD; across flats for hex and square bar) and length, or why there is none. */
 export function selectBar(
   part: { outsideMm: number; form: BarForm; lengthMm: number },
   ref: MultiSpindleStockReference,

@@ -1,17 +1,9 @@
-// Every input of every powder metal line says where its value came from (SourceRef), so the calculator dialog's eye beside it opens that
-// source: the powder metal variable or lookup row, the press or furnace record, the powder's material record, the CAD measurement along the
-// press direction, the calculation that derived it, or the part's costing inputs. This guard runs the press-and-sinter route on the real
-// memory/Powder metal data and lists any input with no ref, or a ref that opens nothing.
 import { buildPowderMetalRoute, type PowderMetalPart, type PowderMetalRouteInput } from '../../../../../modules/bom-items/costing/powder-metal/powder-metal-route';
 import { loadPowderMetalCalculatorSpec, powderMetalCalculatorsByName } from '../../../../../modules/bom-items/costing/powder-metal/calculators/powder-metal-calculator-spec';
 import { allPowderMetalMachines, powderMetalMaterial, realPowderMetalReference } from './powder-metal-test-data';
 import { sourceGaps } from '../source-ref-guard';
 import type { CalculationTraceStep } from '../../../../../modules/bom-items/dto/cost-breakdown.dto';
 
-/**
- * Every calculator run a route holds besides its lines' (what the cost summary shows as calculatorRuns, with the eye beside each input), as a
- * line named by where it sits, so its inputs are checked the same way.
- */
 function runsOf(route: object): Array<{ process: string; calculationTrace: CalculationTraceStep[] }> {
   const out: Array<{ process: string; calculationTrace: CalculationTraceStep[] }> = [];
   const seen = new Set<object>();

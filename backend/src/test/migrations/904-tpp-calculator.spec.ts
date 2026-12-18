@@ -1,5 +1,3 @@
-// Migration 904 makes Cycle Time (sec) of the TPP calculator a calculated field. The formula
-// stored in the migration is run here through the real calculator formula evaluator.
 import * as fs from 'fs';
 import * as path from 'path';
 import { evaluateCalculatorFormulas } from '../../modules/calculators/calculator-formula-evaluator';
@@ -16,8 +14,6 @@ const fields = [
   field('Cycle Time (sec)', 'calculated', formula, 15),
 ];
 
-// Amada EM-3510 ZRB (Countries data punchRate 500; library nibble 410 x (6.35 - 0.5); tool change 1.5 s;
-// Lookup Table 1 intermediate factor at 30 t: 0.62), a part with 20 punched holes of 3 diameters.
 const real = {
   'Punch Count': 20, 'Punch Rate (hits/min)': 500, 'Stroke Rate Factor': 0.62,
   'Tool Changes': 3, 'Tool Change Time (s)': 1.5, 'Nibble Length (mm)': 1000, 'Nibble Speed (mm/min)': 2398.5, 'Lot size': 10,

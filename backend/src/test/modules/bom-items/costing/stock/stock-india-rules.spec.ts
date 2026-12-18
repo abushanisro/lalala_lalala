@@ -1,6 +1,3 @@
-// India's stock rules (migration 1143, from the machining calculator workbook's Material calc sheets), staged beside memory/Stock Maching's
-// USA rows: a location's own row replaces the reference's (sand-reference.service.ts rowsForRegion), every other rule stays the reference's.
-// The India rows are read from the migration itself, so the test and the data cannot drift apart.
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -54,7 +51,6 @@ describe('the stock rules for each location', () => {
 });
 
 describe('the stock chosen for India', () => {
-  // The Lead Screw side shaft, Ø14 x 32.
   const SHAFT = {
     machiningStock: undefined, family: 'mill_turn' as const, box: { length: 32, width: 14, height: 14 }, volumeMm3: 2646, turned: { diameterMm: 14, lengthMm: 32 },
   };
@@ -68,7 +64,6 @@ describe('the stock chosen for India', () => {
     const bar = india.selection.saw.chosen!;
     expect(bar.stock.lengthMm).toBe(3000);
     expect(bar.cutWidthMm).toBe(2);
-    // The workbook: parts = (3000 - 5) / (piece length + 2), whole parts.
     expect(bar.stock.partsPerStock).toBe(Math.floor((3000 - 5) / (bar.blank.lengthMm + 2)));
   });
 

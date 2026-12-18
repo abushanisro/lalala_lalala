@@ -1,16 +1,3 @@
-"""
-Assembly structure of a STEP file, read through OpenCascade XDE.
-
-STEP stores an assembly as part *definitions* plus *instances* that reference them. Reading the file as one merged
-shape (shared/services.py StepReader) loses that, so repeated parts cannot be counted. This module keeps it:
-instances of the same definition under one parent collapse into one node with a quantity, like a BOM line, and each
-distinct part definition is returned once, so it is measured and analysed once however many times it is used.
-
-A product is one part, whatever its shape is made of. Some CAD systems write a part as several bodies in representations of
-their own (a sheet-metal part as its solid, and beside it a set of loose surfaces). The kernel hands those bodies back as
-if they were the components of an assembly, each named after the kind of shape it is ("SOLID", "COMPOUND"). They are not
-components: no part of the file is placed inside another. Such a product is read as one part, made of its solid bodies.
-"""
 from __future__ import annotations
 
 import os
@@ -33,38 +20,29 @@ from OCC.Core.XCAFDoc import XCAFDoc_DocumentTool
 
 from shared.exceptions import StepReadError, StepWriteError
 
-# Real product trees are a few levels deep; this stops a malformed or hostile file from exhausting the recursion limit.
 MAX_DEPTH = 64
 
-# What the kernel calls a shape that has no product of its own: the kind of shape it is, in the order of its shape types.
 BODY_NAMES = ("COMPOUND", "COMPSOLID", "SOLID", "SHELL", "FACE", "WIRE", "EDGE", "VERTEX")
-# A product a file itself names like that (a kernel that writes an unnamed part names it "SOLID") is a product, not a body.
 _PRODUCT_NAME = re.compile(rb"=\s*PRODUCT\s*\(\s*'(" + "|".join(BODY_NAMES).encode() + rb")'")
 
 
 @dataclass
 class Node:
-    definition: str  # document-unique id (label entry, with the file prefix) of the definition this node instances
+    definition: str
     name: str
-    # "part", "assembly", "empty_assembly" (an assembly with no components), or "specification": a product listed by name only,
-    # with no solid and no surface (a CAD system's specification, requirement or note item: NX writes it as a placement and nothing
-    # else). It is a line of the bill of materials with nothing to make, measure or draw, so it has no shape and no file of its own.
     kind: str
     quantity: int = 1
-    children: List["Node"] = field(default_factory=list)  # empty unless kind == "assembly"
-    # Where each instance sits in its parent's frame: 12 numbers per instance, the rotation (row by row: r11 r12 r13 r21 ... r33)
-    # then the translation (tx ty tz), in mm. One entry per instance, so `len(placements) == quantity` for a node read from a file.
+    children: List["Node"] = field(default_factory=list)
     placements: List[List[float]] = field(default_factory=list)
 
 
 @dataclass
 class Assembly:
     roots: List[Node]
-    shapes: Dict[str, TopoDS_Shape]  # part definition id -> its shape (kind == "part" only, one per definition)
+    shapes: Dict[str, TopoDS_Shape]
 
 
 def read_assembly(step_path: str, prefix: str = "") -> Assembly:
-    """`prefix` keeps definition ids unique when several files are read together."""
     if not os.path.exists(step_path):
         raise StepReadError(f"STEP file does not exist: {step_path}")
 
@@ -110,7 +88,6 @@ def read_assembly(step_path: str, prefix: str = "") -> Assembly:
 
         bodies = _bodies(tool, components, products_named_as_bodies)
         if bodies is not None:
-            # One product whose shape came back as several bodies: one part, never an assembly of "SOLID" and "COMPOUND".
             shapes.setdefault(key, _part_shape(bodies, name))
             return Node(key, name, "part")
 
@@ -137,18 +114,14 @@ def read_assembly(step_path: str, prefix: str = "") -> Assembly:
 
 
 def _placement(tool, label: TDF_Label) -> List[float]:
-    """The instance's own location (its transformation inside its parent), as the 12 numbers Node.placements holds."""
     return placement_numbers(tool.GetLocation(label).Transformation())
 
 
 def placement_numbers(trsf) -> List[float]:
-    """A transformation as 12 numbers: its matrix row by row, then its translation in mm. The kernel's matrix already carries
-    the scale factor of a mirrored or scaled placement (gp_Trsf.Value), so nothing is multiplied in again."""
     return [round(trsf.Value(r, c), 9) for r in (1, 2, 3) for c in (1, 2, 3)] + [round(trsf.Value(r, 4), 6) for r in (1, 2, 3)]
 
 
 def _products_named_as_bodies(step_path: str) -> Set[str]:
-    """The names among BODY_NAMES that a product of the file really carries: a label of that name is then a product."""
     with open(step_path, "rb") as handle:
         return {found.group(1).decode() for found in _PRODUCT_NAME.finditer(handle.read())}
 
@@ -158,11 +131,6 @@ def _holds(shape: TopoDS_Shape, kind) -> bool:
 
 
 def _bodies(tool, components: TDF_LabelSequence, products_named_as_bodies: Set[str]) -> Optional[List[TopoDS_Shape]]:
-    """
-    The shapes of the components, as they sit in their product, when every one of them is a body of that product and not a
-    product of its own: it is not an assembly, and it carries the name the kernel gives a shape nobody named (the kind of
-    shape it is), which no product of the file has. None as soon as one component is a product: the label is an assembly.
-    """
     bodies: List[TopoDS_Shape] = []
     for i in range(1, components.Length() + 1):
         component, body = components.Value(i), TDF_Label()
@@ -179,11 +147,6 @@ def _bodies(tool, components: TDF_LabelSequence, products_named_as_bodies: Set[s
 
 
 def _part_shape(bodies: List[TopoDS_Shape], name: str) -> TopoDS_Shape:
-    """
-    The shape of a part given as several bodies: its solid bodies. Loose surfaces written beside a solid are not what is
-    made, and are left out: kept, they would be measured as area the part does not have. A part with no solid body at all
-    is its surfaces, as a part of one surface body is. One with neither has nothing to measure or to make.
-    """
     kept = [body for body in bodies if _holds(body, TopAbs_SOLID)] or [body for body in bodies if _holds(body, TopAbs_FACE)]
     if not kept:
         raise StepReadError(f"Part '{name}' has no solid and no surface")
@@ -197,7 +160,6 @@ def _part_shape(bodies: List[TopoDS_Shape], name: str) -> TopoDS_Shape:
 
 
 def part_totals(roots: List[Node]) -> Dict[str, int]:
-    """Total quantity of every part definition: quantities multiply down each path of the tree."""
     totals: Dict[str, int] = {}
 
     def walk(node: Node, factor: int) -> None:
@@ -213,17 +175,8 @@ def part_totals(roots: List[Node]) -> Dict[str, int]:
 
 
 def write_step(shape: TopoDS_Shape, path: str) -> None:
-    """
-    Writes a shape as a STEP file: its faces with their surfaces and their edges with their 3D curves.
-
-    The kernel's writer also writes, by default, every edge a second and a third time as a 2D curve on each of the two surfaces it
-    lies between. That copy says nothing the surfaces and the 3D curves do not (a reader works it out again), and most CAD systems
-    leave it out. Written, it made one part of a 23 MB assembly a 50 MB file of its own, over the limit a part's file may have, and
-    the whole import was refused for it. It is left out: the same part is then 17 MB, with the same volume, area and size read back.
-    """
     if shape.IsNull():
         raise StepWriteError("Cannot write a null shape")
-    # The kernel keeps this setting for the whole process, so it is given before every write, whatever was written before.
     Interface_Static.SetIVal("write.surfacecurve.mode", 0)
     writer = STEPControl_Writer()
     if writer.Transfer(shape, STEPControl_AsIs) != IFSelect_RetDone:

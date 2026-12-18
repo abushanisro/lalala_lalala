@@ -1,8 +1,6 @@
-// The pure parts of MultiSpindleCostService: the part size a bar is sized from, and the hole groups timed apart for the end and live-tool slides.
 import { BAR_FORM_OF_STOCK, partOutsideMm, timeHoleGroups, timeThreadGroups } from '../../../../../modules/bom-items/costing/multi-spindle/multi-spindle-cost.service';
 
 describe('partOutsideMm', () => {
-  // A hex part 21 mm across flats (24.25 mm across corners) and 32 mm long: its box is 32 x 24.25 x 21 in some order.
   const turned = { diameterMm: 24.25, lengthMm: 32 };
   it('round bar: the turned diameter; hex bar: the across flats (the smaller side across the axis); square bar: the larger side', () => {
     expect(partOutsideMm('round', turned, [24.25, 32, 21])).toBe(24.25);
@@ -16,7 +14,6 @@ describe('partOutsideMm', () => {
 });
 
 describe('timeHoleGroups', () => {
-  // A stand-in drilling calculator: 2 s per hole, depth recorded.
   const calls: [number, number | null, number][] = [];
   const drill = (d: number, depth: number | null, n: number) => {
     calls.push([d, depth, n]);
@@ -45,7 +42,6 @@ describe('timeHoleGroups', () => {
 });
 
 describe('timeThreadGroups', () => {
-  // A stand-in tapping calculator: 1.6 s per thread.
   const tap = (_t: unknown, count: number) => ({ sec: 1.6 * count, missing: [] as string[] });
 
   it('taps each size\'s live-tool threads (off the centreline) apart from those tapped from an end slide', () => {

@@ -10,7 +10,6 @@ const caller: AiCaller = { userId: 'user-1', organizationId: 'org-1', accessToke
 const answer = { stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] };
 const ask = { model: 'claude-sonnet-5-5', messages: [{ role: 'user' as const, content: 'hi' }] };
 const PROJECT = '11111111-1111-4111-8111-111111111111', BOM = '22222222-2222-4222-8222-222222222222', ITEM = '33333333-3333-4333-8333-333333333333', CHAT = '44444444-4444-4444-8444-444444444444';
-/** What ai_usage_record is sent for a call spent on nothing in particular. */
 const NOTHING = { p_project_id: null, p_bom_id: null, p_bom_item_id: null, p_chat_id: null };
 
 async function refusal(promise: Promise<unknown>): Promise<AiBudgetExceededException> {
@@ -24,7 +23,6 @@ async function refusal(promise: Promise<unknown>): Promise<AiBudgetExceededExcep
 }
 
 describe('AiBudgetService', () => {
-  // A customer's drawings leave the server only where its operator has said they may (AI_SEND_FILES).
   describe('files sent to the AI service', () => {
     const NO_FILES = { ...AI_TEST_LIMITS, AI_SEND_FILES: 'false' };
     const picture = { type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png' as const, data: 'AAAA' } };
@@ -112,14 +110,13 @@ describe('AiBudgetService', () => {
     const first = await ai.open(caller, 'copilot');
     await ai.open(caller, 'copilot');
     expect((await refusal(ai.open(caller, 'copilot'))).getResponse()).toMatchObject({ code: 'AI_TOO_MANY_REQUESTS' });
-    await ai.open({ ...caller, userId: 'user-2' }, 'copilot'); // another user is unaffected
+    await ai.open({ ...caller, userId: 'user-2' }, 'copilot');
     first.close();
-    first.close(); // closing twice frees one slot, not two
+    first.close();
     const third = await ai.open(caller, 'copilot');
     expect(third).toBeDefined();
     await expect(ai.open(caller, 'copilot')).rejects.toThrow(AiBudgetExceededException);
 
-    // a request refused for budget does not keep its slot
     db.today.user_tokens = 1_000;
     const ai2 = aiBudget(db.database, fakeAnthropic([answer]).client);
     for (let i = 0; i < 3; i++) await expect(ai2.open(caller, 'copilot')).rejects.toMatchObject({ scope: 'user' });
@@ -142,13 +139,11 @@ describe('AiBudgetService', () => {
         args: {
           p_organization_id: 'org-1', p_feature: 'vave', p_use_case: 'vave_should_cost', p_model: 'claude-sonnet-5-5',
           p_uncached_input_tokens: 100, p_cache_read_tokens: 7, p_cache_write_tokens: 3, p_output_tokens: 40, p_web_searches: 0,
-          // 100 new input at $2, 7 read at $0.10, 3 written at $2.50 and 40 output at $10, each per million
           p_cost_usd: 0.0006082, ...NOTHING,
         },
       },
     ]);
 
-    // spent mid-request: the next call is refused before it reaches the model
     db.today.user_tokens = 1_000;
     await expect(session.create(ask)).rejects.toMatchObject({ scope: 'user' });
     expect(model.requests).toHaveLength(1);
@@ -180,7 +175,6 @@ describe('AiBudgetService', () => {
       messages: {
         stream: () => ({
           on: (event: string, handler: (delta: string) => void) => { handlers[event] = handler; },
-          // the snapshot of an unfinished stream: input known, one output token
           currentMessage: { usage: { input_tokens: 50, output_tokens: 1, cache_read_input_tokens: null, cache_creation_input_tokens: null } },
           finalMessage: async () => {
             handlers.text('x'.repeat(3_000));
@@ -250,7 +244,6 @@ describe('what a call is spent on', () => {
 
 describe('the monthly budget', () => {
   const NOW = new Date('2026-11-30T12:00:00Z');
-  /** An account service that has already read Anthropic's report: `spendUsd` this month, complete up to `asOf`. */
   function read(spendUsd: number, asOf: string | null, settings: Record<string, unknown> = {}): AiAccountService {
     const account = new AiAccountService(configOf({ ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: 20, ...settings }));
     const month = { startsAt: '2026-11-01T00:00:00.000Z', resetsAt: '2026-12-01T00:00:00.000Z', spendUsd, limitUsd: 20, budgetUsd: account.monthBudgetUsd() };
@@ -264,7 +257,7 @@ describe('the monthly budget', () => {
     const db = fakeAiDatabase(undefined, { ...quiet, month_cost_usd: 17.99 });
     const model = fakeAnthropic([answer]);
     const ai = aiBudget(db.database, model.client, settings);
-    (await ai.open(caller, 'copilot')).close();          // 17.99 of 18.00: still under
+    (await ai.open(caller, 'copilot')).close();
 
     db.today.month_cost_usd = 18;
     const error = await refusal(ai.open(caller, 'copilot'));
@@ -273,18 +266,17 @@ describe('the monthly budget', () => {
     expect(model.requests).toHaveLength(0);
     await ai.open(caller, 'copilot').catch(() => undefined);
     db.today.month_cost_usd = 0;
-    (await ai.open(caller, 'copilot')).close();          // a refusal kept no slot
+    (await ai.open(caller, 'copilot')).close();
   });
 
   it("counts what the account's other keys spent: Anthropic's figure, plus this deployment's calls since that figure was complete", async () => {
-    // Anthropic: 15.00 up to 10:00. This deployment: 4.00 this month, 2.50 of it since 10:00 (so 1.50 is inside the 15.00).
     const db = fakeAiDatabase(undefined, { ...quiet, month_cost_usd: 4, cost_since_usd: 2.5 });
     const ai = aiBudget(db.database, fakeAnthropic([answer]).client, AI_TEST_LIMITS, read(15, '2026-11-30T10:00:00Z'));
-    (await ai.assertWithinBudget(caller, NOW));                                // 17.50 of 18.00
+    (await ai.assertWithinBudget(caller, NOW));
     expect(db.rpcCalls.at(-1)).toEqual({ fn: 'ai_budget_state', args: { p_organization_id: 'org-1', p_since: '2026-11-30T10:00:00.000Z' } });
 
     db.today.cost_since_usd = 3;
-    await expect(ai.assertWithinBudget(caller, NOW)).rejects.toMatchObject({ scope: 'month' });   // 18.00
+    await expect(ai.assertWithinBudget(caller, NOW)).rejects.toMatchObject({ scope: 'month' });
   });
 
   it('does not hold last month\'s figure against this month', async () => {

@@ -9,15 +9,6 @@ interface Viewer2DProps {
     fileType: 'pdf' | 'img' | 'other';
 }
 
-/**
- * Build a same-origin proxy URL for a given file-store signed URL.
- *
- * Why: Chrome blocks cross-site iframes that load the file store's signed URLs
- * (sec-fetch-site: cross-site + sec-fetch-dest: iframe → browser blocks it).
- *
- * Fix: Route the PDF through /api/file-proxy so the iframe src is
- * localhost:3000 (same-origin) and Chrome allows it unconditionally.
- */
 function toProxyUrl(signedUrl: string): string {
     return `/api/file-proxy?url=${encodeURIComponent(signedUrl)}`;
 }
@@ -26,20 +17,15 @@ export function Viewer2D({ fileUrl, fileName, fileType }: Viewer2DProps) {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(false);
     const [zoom, setZoom] = useState(100);
-    // For PDFs we always use the proxy; for images we can use the direct URL
-    // after a quick reachability check.
     const [resolvedUrl, setResolvedUrl] = useState<string>('');
 
     useEffect(() => {
         if (!fileUrl) return;
 
         if (fileType === 'pdf') {
-            // Always proxy PDFs — avoids cross-site iframe Chrome block
             setResolvedUrl(toProxyUrl(fileUrl));
             setError(false);
         } else {
-            // For images, use the signed URL directly (images are not subject
-            // to the cross-site iframe restriction).
             setResolvedUrl(fileUrl);
             setError(false);
         }
@@ -65,7 +51,6 @@ export function Viewer2D({ fileUrl, fileName, fileType }: Viewer2DProps) {
 
     return (
         <div className="relative w-full h-full bg-background flex flex-col">
-            {/* Toolbar */}
             <div className="flex items-center justify-between p-2 border-b bg-card">
                 <span className="text-xs font-medium truncate max-w-[150px]" title={fileName}>
                     {fileName}
@@ -101,7 +86,6 @@ export function Viewer2D({ fileUrl, fileName, fileType }: Viewer2DProps) {
                         asChild
                         title="Open in new tab"
                     >
-                        {/* Open the original signed URL in a new tab (not the proxy) */}
                         <a href={fileUrl} target="_blank" rel="noopener noreferrer">
                             <Maximize className="h-3 w-3" />
                         </a>
@@ -109,7 +93,6 @@ export function Viewer2D({ fileUrl, fileName, fileType }: Viewer2DProps) {
                 </div>
             </div>
 
-            {/* Content Area */}
             <div className="flex-1 relative overflow-hidden bg-secondary/10">
                 {loading && (
                     <div className="absolute inset-0 flex items-center justify-center bg-background/50 z-10">

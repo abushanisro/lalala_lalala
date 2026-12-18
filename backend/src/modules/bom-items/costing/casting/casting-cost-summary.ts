@@ -1,18 +1,3 @@
-// Cost Summary for a casting part. Pure: the caller resolves the material,
-// the casting reference, the machines and the measured casting geometry.
-//
-// Material: the part's own metal at the material's price per kg (the same
-// resolved raw_materials row every family prices from). Die casting: the
-// Net Material Usage calculator (part volume x alloy density) and the Gross
-// Material Usage calculator (x the alloy Yield Loss Factor) give the part and
-// the charged metal; overflow, runner and gating metal is remelted in-house
-// (shown as melted, not charged) and biscuit metal is a named gap.
-//
-// Process: the lines of the process's own route. Die casting (pressure and
-// gravity) is priced by the HPDC and GDC engines, sand casting by the sand
-// route, investment casting by the investment route; a route that cannot be
-// built is one named, uncosted line -- never priced as something else.
-
 import type { CalculatorRunDto, CostSummaryDto, DieCastingProcessChoiceDto, DieToolingDto, ProcessLineCost } from '../../dto/cost-breakdown.dto';
 import type { SandRoute } from './sand/sand-route';
 import { METAL_PER_CASTING, MATERIAL_COST, PATTERN_TOOLING, TREE, type InvestmentRoute } from './investment/investment-route';
@@ -32,14 +17,12 @@ const PROCESS_LABEL: Record<CastingProcess, string> = {
   investment_casting: 'Investment Casting',
 };
 
-/** The cad-engine casting families (shared/part_family.py CASTING_FAMILY_DOMAIN). */
 const CASTING_FAMILY_PROCESS: Readonly<Record<string, CastingProcess>> = {
   die_cast: 'die_casting',
   sand_cast: 'sand_casting',
   investment_cast: 'investment_casting',
 };
 
-/** The process name of a casting process as tblGtolProcessCapabilities and the HR Rates lines name it. */
 export function castingProcessLabel(process: CastingProcess): string {
   return PROCESS_LABEL[process];
 }
@@ -77,9 +60,7 @@ export function buildCastingCostSummary(input: {
   batchSize: number;
   warnings: string[];
   ratesSource: string;
-  /** Machining after the casting (secondary-machining-cost.ts): its lines run after the casting line. */
   secondaryMachining?: { lines: ProcessLineCost[]; warnings: string[] } | null;
-  /** Cleaning after the casting and Visual Inspection at the end (casting-finishing.ts). */
   finishing?: {
     melting: ProcessLineCost | null;
     trim: ProcessLineCost | null;
@@ -88,22 +69,14 @@ export function buildCastingCostSummary(input: {
     inspection: ProcessLineCost | null;
     warnings: string[];
   } | null;
-  /** The die, amortised over its life (die-tooling.ts); separate from the piece cost. */
   dieTooling?: DieToolingResult | null;
-  /** How the die-casting process (HPDC / GDC) on this summary was chosen. */
   processChoice?: DieCastingProcessChoiceDto | null;
-  /** Sand cores (coremaking.ts): their lines run before the casting line; coreboxes beside the die. */
   cores?: { lines: ProcessLineCost[]; corebox: { boxes: number; costUsd: number; perPartUsd: number | null; detail: string; run: CalculatorRunDto } | null; warnings: string[] } | null;
-  /** Die casting: the calculators and the alloy the metal is computed from. */
   calculators?: ReferenceCalculators | null;
   alloy?: (AlloyRecord & { densityKgM3: number | null; yieldLossFactor: number | null }) | null;
-  /** Die casting: melted metal per part (the Melting calculator); null when not derived. */
   meltedKg?: number | null;
-  /** Calculator runs behind other values of this summary (trim force, ...). */
   calculatorRuns?: Record<string, CalculatorRunDto>;
-  /** Sand casting (sand-cost.service.ts): the route in the location's currency, or what keeps it from being built. */
   sand?: { route: SandRoute | null; missing: string[]; measuredBy?: 'casting analysis' | 'cad-engine' } | null;
-  /** Investment casting (investment-cost.service.ts): the route in the location's currency, or what keeps it from being built. */
   investment?: { route: InvestmentRoute | null; missing: string[] } | null;
 }): CostSummaryDto {
   const warnings = [...input.warnings];
@@ -111,10 +84,6 @@ export function buildCastingCostSummary(input: {
   const dc = input.process === 'die_casting' ? input.hpdc : null;
   const isHpdc = dc?.processName === HPDC_PROCESS;
 
-  // Die casting metal (user decisions 2026-10-04/05): metal melted beyond the
-  // part returns to the furnace and is remelted in-house, so the charge is the
-  // part metal x the alloy Yield Loss Factor (Gross Material Usage); the melted
-  // metal is shown, not charged. Other casting processes: part volume x density.
   let netKg = 0;
   let chargedKg = 0;
   if (input.process === 'die_casting' && input.alloy) {
@@ -145,7 +114,6 @@ export function buildCastingCostSummary(input: {
   }
   const sand = input.process === 'sand_casting' ? input.sand?.route ?? null : null;
   if (sand) {
-    // The sand route knows the metal it buys (melt loss, remelt allowance, scrap): its net weight and cost replace the generic ones.
     netKg = sand.material.netKg;
     chargedKg = sand.material.pouredKg;
   }
@@ -155,7 +123,6 @@ export function buildCastingCostSummary(input: {
   }
   if (isHpdc) warnings.push('Biscuit metal not in the shot: memory/Die Casting gives the plunger diameter but no biscuit thickness.');
   const investment = input.process === 'investment_casting' ? input.investment?.route ?? null : null;
-  // A sand or investment route prices its own metal (bought weight x the alloy's price); with no route the metal is the part's weight at the material's price.
   const routed = sand ?? investment;
   const materialCost = routed ? routed.material.costUsd ?? 0 : chargedKg * input.materialCostPerKg;
   const grossKg = routed ? routed.material.pouredKg : meltedKg ?? netKg;
@@ -209,7 +176,6 @@ export function buildCastingCostSummary(input: {
     warnings.push(`${PROCESS_LABEL[input.process]} has no cost engine yet: the line is shown, not priced.`);
   }
 
-  // Route order: melt, cores (make, coat, dry), cast, trim, grind, clean, machine (deburr, bench), inspect.
   if (input.cores) {
     processLines = [...input.cores.lines, ...processLines];
     warnings.push(...input.cores.warnings);
@@ -218,7 +184,6 @@ export function buildCastingCostSummary(input: {
   if (input.finishing?.trim) processLines = [...processLines, input.finishing.trim];
   if (input.finishing?.grinding) processLines = [...processLines, input.finishing.grinding];
   if (input.finishing?.cleaning) processLines = [...processLines, input.finishing.cleaning];
-  // The sand route ends with its visual inspection, which stays last: machining goes before it, as on a die-cast route.
   const sandInspection = sand && processLines.length > 0 && processLines[processLines.length - 1]!.process === 'Visual Inspection' ? processLines[processLines.length - 1]! : null;
   if (sandInspection) processLines = processLines.slice(0, -1);
   if (input.secondaryMachining) {
@@ -251,10 +216,7 @@ export function buildCastingCostSummary(input: {
     ...(input.dieTooling ? { dieTooling: dieToolingDto(input.dieTooling) } : {}),
     ...(input.processChoice ? { dieCastingProcess: input.processChoice } : {}),
     ...(Object.keys(calculatorRuns).length ? { calculatorRuns } : {}),
-    // The metal the part is charged with, whatever the casting process: the material record is written from this one figure.
     ...(routed ? (routed.material.boughtKg != null ? { castingMetal: { partKg: netKg, chargedKg: routed.material.boughtKg } } : {})
-      // Not rounded to the gram: the material record is written from these, and a gram is 2-3 % of a 15 g casting (the record then disagreed with the
-      // calculators it is the result of). The record's own columns keep four decimals.
       : dc && netKg > 0 ? { castingMetal: { partKg: netKg, chargedKg } } : {}),
     ...(input.cores?.corebox ? {
       coreboxTooling: {

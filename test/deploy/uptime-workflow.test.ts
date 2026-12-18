@@ -6,8 +6,6 @@ import { describe, expect, it } from 'vitest';
 
 import { loadYaml } from './load-yaml';
 
-// The outside uptime monitor must stay what it says it is: every 5 minutes, no permissions, no secrets, watching the public site, and its probe logic
-// must really fail on a bad status (a monitor that always passes is worse than none).
 const text = fs.readFileSync(path.resolve(process.cwd(), '.github/workflows/uptime.yml'), 'utf8');
 const wf = loadYaml(text) as { on: { schedule: { cron: string }[] }; permissions: unknown; jobs: { check: { steps: { run?: string; env?: Record<string, string> }[] } } };
 
@@ -25,7 +23,6 @@ describe('.github/workflows/uptime.yml', () => {
     expect(step?.run).toContain('$SITE/auth/login');
   });
 
-  // Runs the real probe function against a fake curl, so the decision logic itself is tested.
   const run = (statuses: Record<string, string>) => {
     const step = wf.jobs.check.steps[0]?.run ?? '';
     const script = `curl() { for a in "$@"; do case "$a" in http*) u="$a";; esac; done; case "$u" in ${Object.entries(statuses).map(([k, v]) => `*${k}) printf '${v}';;`).join(' ')} esac; }\nexport SITE=https://app.emithran.com\n${step}`;

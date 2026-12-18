@@ -10,7 +10,6 @@ export interface SandCastingBreakdown {
   measuredBy: 'casting analysis' | 'cad-engine';
 }
 
-/** The moulding line's detail (its row shows the machine and, under Why this machine, the moulding machines compared): how the part was measured, cavities and cores. */
 export function SandMouldingDetail({ route }: { route: SandCastingBreakdown }) {
   return (
     <div className="space-y-0.5 pt-1">

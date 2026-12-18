@@ -5,9 +5,6 @@ import path from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-// scripts/smoke.sh decides whether a deployment is healthy: every check must really fail when its condition breaks (a smoke test that always
-// passes is worse than none). It runs against a fake curl so each failure can be produced on demand. stage-release.sh must refuse unsafe input
-// before it changes anything.
 const root = process.cwd();
 const smoke = path.join(root, 'scripts/smoke.sh');
 const site = 'https://site.test';
@@ -70,8 +67,6 @@ describe('scripts/smoke.sh', () => {
 });
 
 describe('infra/oracle/stage-release.sh', () => {
-  // The sand-casting worker is part of staging when the settings name its socket: compose profile on, and the worker in the service list
-  // (built, tagged good-<sha> for rollback, recreated with the rest).
   it('runs the casting worker when the settings name its socket', () => {
     const text = fs.readFileSync(path.join(root, 'infra/oracle/stage-release.sh'), 'utf8');
     expect(text).toMatch(/grep -qE '\^CASTING_WORKER_SOCKET=\.\+' "\$ENV_FILE"; then profile="--profile sand-casting"; services="\$services casting-worker"/);
@@ -97,7 +92,6 @@ describe('infra/oracle/stage-release.sh', () => {
     const ref = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
     const r = sh([ref], { STAGE_ENV: env, STAGE_DIR: path.join(dir, 'emithran-stage-run') });
     fs.rmSync(dir, { recursive: true, force: true });
-    // a checkout that predates smoke.sh is refused for that reason first; either way nothing was changed
     expect(r.status).toBe(2);
     expect(r.out).toMatch(/APP_ENV=stage|does not contain/);
   });

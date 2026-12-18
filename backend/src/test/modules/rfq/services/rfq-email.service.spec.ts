@@ -1,10 +1,3 @@
-// Regression (2026-10-27, security audit): RFQ attachments passed the stored
-// bom_items.file_2d_path / file_3d_path to nodemailer as `path`. Those columns
-// are client-writable (PUT /bom-items/:id), and nodemailer reads a `path` from
-// the server's disk or fetches it as a URL — so any user could set a path to
-// /proc/self/environ, send an RFQ to their own address and receive the server's
-// secrets. Attachments are now storage downloads made with the caller's client,
-// sent as bytes, and the transport refuses file and URL attachments.
 import { RfqEmailService } from '../../../../modules/rfq/services/rfq-email.service';
 import { type DatabaseService } from '../../../../common/database/database.service';
 
@@ -106,7 +99,6 @@ describe('RfqEmailService email content', () => {
     expect(html).not.toContain('</title><');
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
     expect(html).toContain('Body&lt;img src=x onerror=alert(1)&gt;<br>line 2');
-    // The address is URL-encoded inside the link, so it cannot close the attribute.
     expect(html).toContain('href="mailto:buyer%22%3E%3Cscript%3Ex%3C%2Fscript%3E@example.com"');
     expect(text).toContain(`Vendor${evil} Team`);
   });

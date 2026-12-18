@@ -13,10 +13,6 @@ import { OrganizationContextGuard } from '../../common/guards/organization-conte
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/**
- * A part's NC programs (a Mastercam post, or any Fanuc-style G-code), each timed as a machine runs it by the CAD engine: the CAM way of
- * finding the part's cycle time, beside the costing calculators. The time is kept with the part; it changes no cost.
- */
 @ApiTags('BOM Items')
 @UseGuards(OrganizationContextGuard)
 @ApiBearerAuth()
@@ -32,7 +28,7 @@ export class NcProgramsController {
     return { programs: await this.programs.list(id, user.id, token) };
   }
 
-  @Throttle({ default: { limit: 20, ttl: 60_000 } }) // a long program is a minute of the engine's time
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Post()
   @ApiOperation({ summary: "Keep an NC program (multipart field `file`) with the part and time it on the part's applied machine, or on `machineId` (an HR Rates machine record)" })
   @ApiConsumes('multipart/form-data')
@@ -63,10 +59,6 @@ export class NcProgramsController {
   }
 }
 
-/**
- * The part's NC programs generated from its 3D model (a resource of their own: the API's routes are nouns). Creating them plans the
- * setups on the CAD engine and keeps one timed program per setup, replacing the part's earlier generated ones.
- */
 @ApiTags('BOM Items')
 @UseGuards(OrganizationContextGuard)
 @ApiBearerAuth()
@@ -75,7 +67,7 @@ export class NcProgramsController {
 export class GeneratedNcProgramsController {
   constructor(private readonly programs: NcProgramService) {}
 
-  @Throttle({ default: { limit: 6, ttl: 60_000 } }) // planning every setup of a large part is minutes of the engine's time
+  @Throttle({ default: { limit: 6, ttl: 60_000 } })
   @Post()
   @ApiOperation({ summary: "Generate NC programs from the part's 3D model, one per setup, and time them on the part's applied machine or on `machineId`; they replace the part's earlier generated programs" })
   async create(
@@ -90,10 +82,6 @@ export class GeneratedNcProgramsController {
   }
 }
 
-/**
- * The toolpaths of all the part's generated setups, in setup order, for the 3D viewer to play one after another (one engine call, not
- * one a setup).
- */
 @ApiTags('BOM Items')
 @UseGuards(OrganizationContextGuard)
 @ApiBearerAuth()
@@ -110,11 +98,6 @@ export class NcToolpathsController {
   }
 }
 
-/**
- * A milled part's setups on its machine: what the machine runs, one program a clamping. The part is planned a side at a time, the same
- * for every machine; a machine reaches some of those sides in one clamping (from its own axes) and cuts them together, a tool loaded
- * once for the sides it is used on and the table turned between them. Each setup is shown as a program is, with the engine's time of it.
- */
 @ApiTags('BOM Items')
 @UseGuards(OrganizationContextGuard)
 @ApiBearerAuth()
@@ -128,7 +111,7 @@ export class NcSetupsController {
     return machineId;
   }
 
-  @Throttle({ default: { limit: 20, ttl: 60_000 } }) // a part not yet timed in this machine's setups is timed first
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Get()
   @ApiOperation({ summary: "The part's setups on its applied machine, or on `machineId`, in the order they are run: each with the sides it cuts and the time of its one NC program by operation and by tool. None when the part's programs are not planned from its 3D model" })
   async list(
@@ -148,7 +131,6 @@ export class NcSetupsController {
     return this.programs.setupToolpaths({ id, userId: user.id, token }, NcSetupsController.machine(machineId));
   }
 
-  // After `toolpaths`: that word is no setup's number. The program is the setup's own resource (docs/API.md: two levels of nesting).
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Get(':number')
   @ApiOperation({ summary: "One setup by its number: its NC program as text, written from the sides it cuts when it is asked for, with every operation of the setup in the order it runs and the table's turns between sides" })
@@ -160,7 +142,6 @@ export class NcSetupsController {
   }
 }
 
-/** A kept NC program by its own id: its toolpath for the 3D viewer (a top-level route, by the API's nesting rule). */
 @ApiTags('BOM Items')
 @UseGuards(OrganizationContextGuard)
 @ApiBearerAuth()

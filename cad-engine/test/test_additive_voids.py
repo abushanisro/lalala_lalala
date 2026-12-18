@@ -1,4 +1,3 @@
-"""additive.voids and the additive holes: the pockets, ring pockets, cavities and holes cleaning clears, on OCC-built parts with known sizes."""
 import pytest
 
 pytest.importorskip("OCC")
@@ -40,7 +39,6 @@ def test_a_plain_block_has_no_void():
 
 
 def test_a_pocket_is_a_simple_void_with_its_volume_and_depth():
-    # 40 x 30 x 20 block with a 20 x 10 x 8 pocket from the top.
     out = extract(cut(box(40, 30, 20), box(20, 10, 8, at=(10, 10, 12))), [40, 30, 20])
     pockets = voids_of(out, "Void")
     assert len(pockets) == 1
@@ -55,7 +53,6 @@ def test_a_pocket_is_a_simple_void_with_its_volume_and_depth():
 
 
 def test_a_pocket_around_a_boss_is_a_ring():
-    # A 24 mm diameter pocket 10 deep with a 10 mm boss standing to the top in its middle.
     body = cut(box(40, 40, 20), cylinder(12, 10, at=(20, 20, 10)))
     body = fuse(body, cylinder(5, 10, at=(20, 20, 10)))
     out = extract(body, [40, 40, 20])
@@ -77,7 +74,6 @@ def test_a_square_through_hole_is_a_complex_hole_with_its_equivalent_diameter():
     out = extract(cut(box(40, 40, 15), box(10, 10, 15, at=(15, 15, 0))), [40, 40, 15])
     holes = voids_of(out, "ComplexHole")
     assert len(holes) == 1
-    # 4 x area / perimeter of a 10 mm square is 10 mm.
     assert holes[0]["equivalent_diameter_mm"] == pytest.approx(10.0, rel=0.2)
     assert holes[0]["depth_mm"] == pytest.approx(15.0, abs=1.5 * out["void_cell_mm"])
 
@@ -90,7 +86,6 @@ def test_a_round_hole_is_a_hole_not_a_void():
 
 
 def test_a_bore_with_a_groove_inside_is_a_ringed_hole():
-    # A 6 mm through bore with a 10 mm, 2 mm wide groove at mid depth.
     body = cut(cut(box(30, 30, 20), cylinder(3, 20, at=(15, 15, 0))), cylinder(5, 2, at=(15, 15, 9)))
     out = extract(body, [30, 30, 20])
     ringed = [h for h in out["holes"] if h["feature_type"] == "RingedHole"]
@@ -102,6 +97,5 @@ def test_a_bore_with_a_groove_inside_is_a_ringed_hole():
 
 
 def test_an_open_slot_is_not_a_void():
-    # A slot across the whole top: open on top and at both ends, cleared with the part.
     out = extract(cut(box(40, 30, 20), box(40, 10, 8, at=(0, 10, 12))), [40, 30, 20])
     assert out["voids"] == []

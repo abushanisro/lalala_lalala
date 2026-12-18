@@ -14,9 +14,6 @@ import { ArrowLeft, Mail, Clock, CheckCircle, AlertCircle, MessageSquare } from 
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useRfqTrackingRecords } from '@/lib/api/hooks/useRfqTracking';
 
-// Supplier communications are the RFQs the backend has recorded as sent
-// (GET /rfq/tracking). The backend stores no email templates and no per-email
-// log, so those tabs say so instead of showing sample rows.
 export default function RFQCommunicationsPage() {
   const params = useParams();
   const projectId = params.id as string;
@@ -49,7 +46,6 @@ export default function RFQCommunicationsPage() {
   return (
     <div className="animate-fade-in">
       <div className="space-y-6">
-        {/* Header */}
         <div className="flex items-start gap-3">
           <Button variant="outline" size="icon" className="mt-0.5 h-8 w-8 shrink-0" aria-label="Back to RFQ management" asChild>
             <Link href={`/projects/${projectId}/rfq`}>
@@ -64,10 +60,8 @@ export default function RFQCommunicationsPage() {
           </div>
         </div>
 
-        {/* Project sections: shared tab bar, RFQ is the active tab */}
         <ProjectNav projectId={projectId} />
 
-        {/* Tabs (shadcn Tabs: same selectedTab state, adds arrow-key navigation) */}
         <Tabs
           value={selectedTab}
           onValueChange={(value) => {
@@ -90,7 +84,6 @@ export default function RFQCommunicationsPage() {
           </TabsList>
         </Tabs>
 
-        {/* ACTIVE COMMUNICATIONS */}
         {selectedTab === 'active' && (
           <div className="space-y-6">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -160,7 +153,6 @@ export default function RFQCommunicationsPage() {
           </div>
         )}
 
-        {/* EMAIL TEMPLATES */}
         {selectedTab === 'templates' && (
           <Card>
             <CardContent className="py-8 text-center text-muted-foreground">
@@ -170,7 +162,6 @@ export default function RFQCommunicationsPage() {
           </Card>
         )}
 
-        {/* COMMUNICATION HISTORY */}
         {selectedTab === 'history' && (
           <Card>
             <CardHeader>

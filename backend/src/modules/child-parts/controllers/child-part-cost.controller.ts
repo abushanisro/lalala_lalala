@@ -1,13 +1,3 @@
-/**
- * Child Part Cost Controller
- *
- * REST API endpoints for child part cost calculations
- * Provides CRUD operations and calculation preview
- *
- * @author Manufacturing Cost Engineering Team
- * @version 1.0.0
- */
-
 import {
   Controller,
   Get,
@@ -50,9 +40,6 @@ import { OrgRole } from '../../../common/authz/authz-policy';
 export class ChildPartCostController {
   constructor(private readonly childPartCostService: ChildPartCostService) {}
 
-  /**
-   * Get all child part cost records with pagination and filtering
-   */
   @OrgRole('viewer')
   @Get()
   @ApiOperation({
@@ -75,11 +62,6 @@ export class ChildPartCostController {
     return this.childPartCostService.findAll(query, userId, accessToken);
   }
 
-  /**
-   * Create or update a child part cost record
-   * Due to the unique constraint (one cost record per BOM item per user),
-   * this endpoint will update an existing record if one already exists for the BOM item.
-   */
   @Post()
   @ApiOperation({
     summary: 'Create or update child part cost',
@@ -103,9 +85,6 @@ export class ChildPartCostController {
     return this.childPartCostService.create(createDto, userId, accessToken, req.organizationId);
   }
 
-  /**
-   * Update an existing child part cost record
-   */
   @Put(':id')
   @ApiOperation({
     summary: 'Update child part cost',
@@ -131,9 +110,6 @@ export class ChildPartCostController {
     return this.childPartCostService.update(id, updateDto, userId, accessToken, req.organizationId);
   }
 
-  /**
-   * Delete a child part cost record
-   */
   @HttpCode(HttpStatus.NO_CONTENT)
   @Delete(':id')
   @ApiOperation({
@@ -160,9 +136,6 @@ export class ChildPartCostController {
     return this.childPartCostService.remove(id, userId, accessToken, req.organizationId);
   }
 
-  /**
-   * Calculate child part cost without saving (preview/what-if analysis)
-   */
   @Post('calculations')
   @ApiOperation({
     summary: 'Calculate child part cost (preview)',
@@ -187,7 +160,6 @@ export class ChildPartCostController {
         defectAdjustment: { type: 'number' },
         totalCostPerPart: { type: 'number' },
         extendedCost: { type: 'number' },
-        // ... additional fields
       },
     },
   })

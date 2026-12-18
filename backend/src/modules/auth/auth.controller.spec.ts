@@ -2,7 +2,6 @@ import { AccessService } from '../../common/authz/access.service';
 import type { DatabaseService } from '../../common/database/database.service';
 import { AuthController } from './auth.controller';
 
-/** The database as the caller sees it: their own active memberships, and whether they are a platform admin. */
 function database(roles: string[], platformAdmin: boolean): DatabaseService {
   const query: any = {
     select: () => query,

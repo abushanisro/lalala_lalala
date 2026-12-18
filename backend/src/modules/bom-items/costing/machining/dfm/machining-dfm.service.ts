@@ -6,22 +6,11 @@ import { evaluateMachiningDfm, type MachiningDfmPart, type MachiningDfmReference
 export interface MachiningDfmView {
   status: 'ok' | 'no_analysis';
   result: MachiningDfmResult | null;
-  /** Why there is no result. */
   reasons: string[];
 }
 
-/** The machining variables the checks read their limits from. */
 const DFM_VARIABLES = ['easyL2DRatio', 'maxMillingLToDRatio', 'difficultL2DRatio', 'imposedLowerToolDiameterLimitForMilling', 'delicatePartRatio', 'aspectRatioLimitRatio', 'pickWeight'] as const;
 
-/**
- * The design-for-machining checks of an item's CAD analysis against the staged machining reference. Evaluated when
- * asked and not stored with the analysis, so a change to the reference limits is reflected at once.
- */
-/**
- * Why a part's analysis has no tool access, corner or wall measurements. The machining analysis measures them (machining/feature_access.py), so a
- * machining analysis without them is older than the measurement. The analysis of another process measures what that process needs (a forging
- * or powder metal part along its die direction, a casting its walls for the casting checks) and never these: analysing the part again would not add them.
- */
 export function unmeasuredReasonOf(family: unknown): string {
   const other: Record<string, string> = {
     forged: 'forging', powder_metal: 'powder metal', die_cast: 'casting', sand_cast: 'casting', investment_cast: 'casting',
@@ -48,7 +37,6 @@ export class MachiningDfmService {
     return { status: 'ok', result: evaluateMachiningDfm(features, part, await this.reference(req.grade)), reasons: [] };
   }
 
-  /** The staged limits the checks read, for a material grade (its minimum wall): also what the drawing's DFM path (dfm/drawing-dfm.ts) judges by. */
   async reference(grade: string | null): Promise<MachiningDfmReference> {
     const [sizeRanges, variables, drillSizesMm, setup, minWall] = await Promise.all([
       this.lookup.getOperationSizeRanges(), this.lookup.getVariables(DFM_VARIABLES), this.lookup.getDrillSizesMm(),

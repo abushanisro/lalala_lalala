@@ -1,19 +1,3 @@
-// Machining stock allowance — the reference rule, never a code constant.
-//
-// Source: memory/Stock Maching/variables.csv (staged by migration 816 as
-// machining_reference_data category 'variable', source_version
-// '2026-Stock-Machining'):
-//   percentStockAllowance  5        "Stock thickness as a percent (%) of the
-//                                     maximum cross section dimension
-//                                     (OD or max(width, height))"
-//   minStockAllowance      0.79375  "Minimum allowed stock thickness for any size part"
-//   maxStockAllowance      3.175    "Maximum allowed stock thickness for any size part"
-// memory/Multi-Spindle Maching/variables.csv carries the same three values.
-//
-// Per-side allowance = clamp(percent / 100 × max cross-section, min, max).
-// For a billet the cross-section is perpendicular to its longest side, so the
-// max cross-section dimension is the middle of the three sorted dimensions.
-
 export const STOCK_MACHINING_SOURCE_VERSION = '2026-Stock-Machining';
 export const STOCK_ALLOWANCE_VARIABLE_KEYS = ['percentStockAllowance', 'minStockAllowance', 'maxStockAllowance'] as const;
 
@@ -23,8 +7,6 @@ export interface StockAllowanceRule {
   maxMm: number;
 }
 
-/** Reads the rule from staged variable rows; null (naming what is missing)
- *  when any of the three is absent or not a number. */
 export function resolveStockAllowanceRule(
   rows: ReadonlyArray<{ key: string; value: string | number | null }> | null | undefined,
 ): { rule: StockAllowanceRule | null; missing: string[] } {
@@ -41,7 +23,6 @@ export function resolveStockAllowanceRule(
   };
 }
 
-/** Per-side allowance (mm) for a billet of these outer dimensions. */
 export function stockAllowancePerSideMm(
   rule: StockAllowanceRule,
   dims: { length: number; width: number; height: number },

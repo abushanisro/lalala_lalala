@@ -59,7 +59,6 @@ export class SupplierNominationsService {
     const client = this.databaseService.getClient(accessToken);
 
     try {
-      // Create the nomination
       const { data: nomination, error: nominationError } = await client
         .from('supplier_nomination_evaluations')
         .insert({
@@ -79,7 +78,6 @@ export class SupplierNominationsService {
         throw new BadRequestException(`Failed to create nomination: ${nominationError.message}`);
       }
 
-      // Initialize default criteria (optional - continue if fails)
       try {
         const { error: criteriaError } = await client
           .rpc('initialize_nomination_evaluation_criteria', {
@@ -92,11 +90,8 @@ export class SupplierNominationsService {
         }
       } catch (criteriaError) {
         this.logger.warn(`Failed to call initialize criteria function: ${criteriaError.message}`);
-        // Continue without criteria initialization
       }
 
-      // BOM parts and vendor evaluations are part of the nomination: if either fails, remove the half-created nomination
-      // (its child rows cascade) and report the failure instead of returning a nomination without them.
       try {
         if (createDto.bomParts && createDto.bomParts.length > 0) {
           await this.createBomParts(nomination.id, createDto.bomParts, accessToken);
@@ -118,7 +113,6 @@ export class SupplierNominationsService {
         throw childError;
       }
 
-      // Return the created nomination with basic data
       return {
         id: nomination.id,
         nominationName: nomination.nomination_name,
@@ -212,10 +206,8 @@ export class SupplierNominationsService {
         throw new NotFoundException('Supplier nomination not found');
       }
 
-      // Use the basic nomination data and fetch related data separately
       let nomination = basicNomination;
 
-      // Fetch related data separately to avoid complex join issues
       const { data: criteria } = await client
         .from('nomination_evaluation_criteria')
         .select('*')
@@ -231,7 +223,6 @@ export class SupplierNominationsService {
         .select('*')
         .eq('nomination_evaluation_id', nominationId);
 
-      // Fetch vendor evaluation scores
       let allScores = [];
       if (vendorEvaluations && vendorEvaluations.length > 0) {
         const evaluationIds = vendorEvaluations.map(ve => ve.id);
@@ -242,7 +233,6 @@ export class SupplierNominationsService {
         allScores = scores || [];
       }
 
-      // Fetch vendor names
       if (vendorEvaluations && vendorEvaluations.length > 0) {
         const vendorIds = vendorEvaluations.map((evaluation: any) => evaluation.vendor_id);
         const { data: vendors } = await client
@@ -250,7 +240,6 @@ export class SupplierNominationsService {
           .select('id, name, supplier_code')
           .in('id', vendorIds);
 
-        // Map vendor names and scores to evaluations
         vendorEvaluations.forEach((evaluation: any) => {
           const vendor = vendors?.find((v: any) => v.id === evaluation.vendor_id);
           evaluation.vendors = vendor || null;
@@ -258,7 +247,6 @@ export class SupplierNominationsService {
         });
       }
 
-      // Assemble the complete nomination object
       nomination.nomination_evaluation_criteria = criteria || [];
       nomination.vendor_nomination_evaluations = vendorEvaluations || [];
       nomination.supplier_nomination_bom_parts = bomParts || [];
@@ -279,7 +267,6 @@ export class SupplierNominationsService {
     const client = this.databaseService.getClient(accessToken);
 
     try {
-      // Verify ownership through nomination
       const { data: evaluation } = await client
         .from('vendor_nomination_evaluations')
         .select('nomination_evaluation_id')
@@ -311,7 +298,6 @@ export class SupplierNominationsService {
         .select()
         .single();
 
-      // Fetch vendor name separately
       if (data && data.vendor_id) {
         const { data: vendor } = await client
           .from('vendors')
@@ -342,7 +328,6 @@ export class SupplierNominationsService {
     const client = this.databaseService.getClient(accessToken);
 
     try {
-      // Verify ownership
       const { data: evaluation } = await client
         .from('vendor_nomination_evaluations')
         .select('nomination_evaluation_id')
@@ -355,7 +340,6 @@ export class SupplierNominationsService {
 
       await this.verifyNominationOwnership(userId, evaluation.nomination_evaluation_id, accessToken);
 
-      // Get criteria for weight calculation
       const { data: criteria } = await client
         .from('nomination_evaluation_criteria')
         .select('*')
@@ -363,7 +347,6 @@ export class SupplierNominationsService {
 
       const criteriaMap = new Map(criteria?.map(c => [c.id, c]) || []);
 
-      // Prepare scores with weighted calculations
       const scoreData = scores.map(score => {
         const criterion = criteriaMap.get(score.criteriaId);
         const weightedScore = criterion
@@ -383,13 +366,11 @@ export class SupplierNominationsService {
         };
       });
 
-      // Clear existing scores
       await client
         .from('vendor_evaluation_scores')
         .delete()
         .eq('vendor_nomination_evaluation_id', evaluationId);
 
-      // Insert new scores
       const { data, error } = await client
         .from('vendor_evaluation_scores')
         .insert(scoreData)
@@ -502,13 +483,11 @@ export class SupplierNominationsService {
     try {
       await this.verifyNominationOwnership(userId, nominationId, accessToken);
 
-      // First get all vendor evaluations for this nomination
       const { data: vendorEvaluations } = await client
         .from('vendor_nomination_evaluations')
         .select('id')
         .eq('nomination_evaluation_id', nominationId);
 
-      // Delete vendor evaluation scores for each vendor evaluation
       if (vendorEvaluations && vendorEvaluations.length > 0) {
         const vendorEvaluationIds = vendorEvaluations.map(ve => ve.id);
 
@@ -522,7 +501,6 @@ export class SupplierNominationsService {
         }
       }
 
-      // Delete vendor evaluations
       const { error: vendorError } = await client
         .from('vendor_nomination_evaluations')
         .delete()
@@ -532,7 +510,6 @@ export class SupplierNominationsService {
         this.logger.warn('Error deleting vendor evaluations:', vendorError.message);
       }
 
-      // Delete nomination criteria
       const { error: criteriaError } = await client
         .from('nomination_evaluation_criteria')
         .delete()
@@ -542,7 +519,6 @@ export class SupplierNominationsService {
         this.logger.warn('Error deleting criteria:', criteriaError.message);
       }
 
-      // Finally delete the nomination itself
       const { error } = await client
         .from('supplier_nomination_evaluations')
         .delete()
@@ -557,7 +533,6 @@ export class SupplierNominationsService {
     }
   }
 
-  // Private helper methods
   private async createVendorEvaluations(
     nominationId: string,
     vendorIds: string[],
@@ -582,7 +557,6 @@ export class SupplierNominationsService {
       throw new BadRequestException(`Failed to create vendor evaluations: ${error.message}`);
     }
 
-    // Fetch vendor names separately
     if (data && data.length > 0) {
       const vendorIds = data.map((evaluation: any) => evaluation.vendor_id);
       const { data: vendors } = await client
@@ -590,7 +564,6 @@ export class SupplierNominationsService {
         .select('id, name, supplier_code')
         .in('id', vendorIds);
 
-      // Map vendor names to evaluations
       if (vendors) {
         data.forEach((evaluation: any) => {
           const vendor = vendors.find((v: any) => v.id === evaluation.vendor_id);
@@ -622,7 +595,6 @@ export class SupplierNominationsService {
   }
 
   private calculateCompletionPercentage(nomination: any): number {
-    // Basic completion calculation - can be enhanced
     if (nomination.status === NominationStatus.COMPLETED) return 100;
     if (nomination.status === NominationStatus.APPROVED) return 100;
     if (nomination.status === NominationStatus.IN_PROGRESS) return 50;
@@ -721,7 +693,6 @@ export class SupplierNominationsService {
     const client = this.databaseService.getClient(accessToken);
 
     for (const bomPart of bomParts) {
-      // Create BOM part record
       const { data: bomPartRecord, error: bomPartError } = await client
         .from('supplier_nomination_bom_parts')
         .insert({
@@ -739,7 +710,6 @@ export class SupplierNominationsService {
         throw new BadRequestException(`Failed to create BOM part: ${bomPartError.message}`);
       }
 
-      // Create vendor assignments for this BOM part
       if (bomPart.vendorIds && bomPart.vendorIds.length > 0) {
         const vendorAssignments = bomPart.vendorIds.map((vendorId: string) => ({
           nomination_bom_part_id: bomPartRecord.id,
@@ -757,7 +727,6 @@ export class SupplierNominationsService {
     }
   }
 
-  // Ranking Factor Weights Management
   async getFactorWeights(
     userId: string,
     nominationId: string,
@@ -775,7 +744,6 @@ export class SupplierNominationsService {
         throw new BadRequestException(`Failed to get factor weights: ${error.message}`);
       }
 
-      // data is now a JSON object returned directly from the function. `??`, not `||`: a weight of 0 is a real setting.
       const weights = data ?? { costFactor: 33.33, developmentCostFactor: 33.33, leadTimeFactor: 33.34 };
 
       return {
@@ -807,7 +775,6 @@ export class SupplierNominationsService {
     const client = this.databaseService.getUserClient(accessToken);
 
     try {
-      // Build query to find approved vendors for this BOM part using the new relationship structure
       let query = client
         .from('vendor_nomination_evaluations')
         .select(`
@@ -830,7 +797,6 @@ export class SupplierNominationsService {
         .eq('supplier_nomination_evaluations.user_id', userId)
         .eq('recommendation', 'approved');
 
-      // If projectId is provided, filter by project
       if (projectId) {
         query = query.eq('supplier_nomination_evaluations.project_id', projectId);
       }
@@ -845,7 +811,6 @@ export class SupplierNominationsService {
         return [];
       }
 
-      // Get BOM parts for each evaluation to filter by bomPartId
       const evaluationIds = evaluations.map((evaluation: any) => evaluation.supplier_nomination_evaluations.id);
       
       const { data: bomParts, error: bomPartsError } = await client
@@ -858,10 +823,8 @@ export class SupplierNominationsService {
         throw new BadRequestException(`Failed to get BOM parts: ${bomPartsError.message}`);
       }
 
-      // Create a set of evaluation IDs that have the requested BOM part
       const evaluationIdsWithBomPart = new Set(bomParts?.map(bp => bp.nomination_evaluation_id) || []);
 
-      // Filter and map the results
       const approvedVendors = evaluations
         .filter((evaluation: any) => evaluationIdsWithBomPart.has(evaluation.supplier_nomination_evaluations.id))
         .map((evaluation: any) => ({
@@ -882,7 +845,6 @@ export class SupplierNominationsService {
     }
   }
 
-  // Cost Competency Analysis Methods
   async getCostAnalysis(
     userId: string,
     nominationId: string,
@@ -941,7 +903,6 @@ export class SupplierNominationsService {
   }
 
 
-  // Capability Scoring Methods
   async getCapabilityScores(
     userId: string,
     nominationId: string,
@@ -952,7 +913,6 @@ export class SupplierNominationsService {
     try {
       await this.verifyNominationOwnership(userId, nominationId, accessToken);
 
-      // Get capability data using the database function
       const { data, error } = await client
         .rpc('get_capability_data', {
           p_nomination_evaluation_id: nominationId
@@ -962,7 +922,6 @@ export class SupplierNominationsService {
         throw new BadRequestException(`Failed to get capability scores: ${error.message}`);
       }
 
-      // Transform data to match frontend interface
       const transformedData = (data || []).map((item: any) => ({
         id: item.criteria_id,
         criteria_id: item.criteria_id,
@@ -989,7 +948,6 @@ export class SupplierNominationsService {
     try {
       await this.verifyNominationOwnership(userId, nominationId, accessToken);
 
-      // Get vendor IDs for this nomination
       const { data: vendorEvaluations, error: vendorError } = await client
         .from('vendor_nomination_evaluations')
         .select('vendor_id')
@@ -1005,7 +963,6 @@ export class SupplierNominationsService {
         throw new BadRequestException('No vendors found for this nomination');
       }
 
-      // Initialize capability criteria and scores
       const { error: initError } = await client
         .rpc('initialize_capability_criteria', {
           p_nomination_evaluation_id: nominationId,
@@ -1023,10 +980,6 @@ export class SupplierNominationsService {
     }
   }
 
-  /**
-   * The score function takes a criteria id on its own, so every id must be one of this nomination's criteria: the ownership check
-   * above covers the nomination named in the URL, not a criteria id from another nomination.
-   */
   private async verifyCriteriaBelongToNomination(
     nominationId: string,
     criteriaIds: string[],
@@ -1062,7 +1015,6 @@ export class SupplierNominationsService {
       await this.verifyNominationOwnership(userId, nominationId, accessToken);
       await this.verifyCriteriaBelongToNomination(nominationId, [criteriaId], accessToken);
 
-      // Update the score using the database function
       const { error } = await client
         .rpc('update_capability_score', {
           p_criteria_id: criteriaId,
@@ -1081,7 +1033,6 @@ export class SupplierNominationsService {
     }
   }
 
-  // ENTERPRISE BEST PRACTICE: Batch update capability scores
   async batchUpdateCapabilityScores(
     userId: string,
     nominationId: string,
@@ -1098,7 +1049,6 @@ export class SupplierNominationsService {
       await this.verifyNominationOwnership(userId, nominationId, accessToken);
       await this.verifyCriteriaBelongToNomination(nominationId, updates.map(u => u.criteriaId), accessToken);
 
-      // Process updates in a single transaction for atomicity
       for (const update of updates) {
         const { error } = await client
           .rpc('update_capability_score', {
@@ -1119,22 +1069,6 @@ export class SupplierNominationsService {
     }
   }
 
-  // =====================================================================================
-  // VENDOR ASSESSMENT MATRIX METHODS
-  // =====================================================================================
-
-
-
-
-
-
-  // =====================================================================================
-  // VENDOR RATING MATRIX METHODS (Simplified)
-  // =====================================================================================
-
-  /**
-   * Get vendor rating matrix data
-   */
   async getVendorRatingMatrix(
     userId: string,
     nominationId: string,
@@ -1157,7 +1091,6 @@ export class SupplierNominationsService {
         throw new BadRequestException(`Failed to get rating matrix: ${error.message}`);
       }
 
-      // Transform snake_case to match DTO structure
       const transformedData = (data || []).map(item => ({
         id: item.id,
         nomination_evaluation_id: item.nomination_evaluation_id,
@@ -1181,9 +1114,6 @@ export class SupplierNominationsService {
     }
   }
 
-  /**
-   * Initialize empty vendor rating matrix
-   */
   async initializeVendorRatingMatrix(
     userId: string,
     nominationId: string,
@@ -1195,14 +1125,12 @@ export class SupplierNominationsService {
     try {
       await this.verifyNominationOwnership(userId, nominationId, accessToken);
 
-      // First check if data already exists
       const existingData = await this.getVendorRatingMatrix(userId, nominationId, vendorId, accessToken);
 
       if (existingData && existingData.length > 0) {
         return existingData;
       }
 
-      // Call the database function to initialize empty matrix
       const { error } = await client
         .rpc('initialize_vendor_rating_matrix', {
           p_nomination_evaluation_id: nominationId,
@@ -1213,7 +1141,6 @@ export class SupplierNominationsService {
         throw new BadRequestException(`Failed to initialize rating matrix: ${error.message}`);
       }
 
-      // Fetch and return the newly created data
       const newData = await this.getVendorRatingMatrix(userId, nominationId, vendorId, accessToken);
 
       if (!newData || newData.length === 0) {
@@ -1227,9 +1154,6 @@ export class SupplierNominationsService {
     }
   }
 
-  /**
-   * Update individual rating matrix item
-   */
   async updateVendorRatingItem(
     userId: string,
     nominationId: string,
@@ -1243,7 +1167,6 @@ export class SupplierNominationsService {
     try {
       await this.verifyNominationOwnership(userId, nominationId, accessToken);
 
-      // Convert camelCase to snake_case for database
       const dbData: any = {};
       if (updateData.assessmentAspects !== undefined)
         dbData.assessment_aspects = updateData.assessmentAspects;
@@ -1274,9 +1197,6 @@ export class SupplierNominationsService {
     }
   }
 
-  /**
-   * ENTERPRISE BEST PRACTICE: Batch update vendor rating matrix with proper transaction safety
-   */
   async batchUpdateVendorRatingMatrix(
     userId: string,
     nominationId: string,
@@ -1295,7 +1215,6 @@ export class SupplierNominationsService {
       }
 
 
-      // Validate all update IDs exist first
       const { data: existingRecords, error: validateError } = await client
         .from('vendor_rating_matrix')
         .select('id')
@@ -1314,7 +1233,6 @@ export class SupplierNominationsService {
         throw new BadRequestException(`Invalid record IDs: ${invalidIds.join(', ')}`);
       }
 
-      // Validate field mappings first
       const validationErrors: string[] = [];
       updates.forEach((update, index) => {
         const validation = this.fieldMapping.validateVendorRatingFields(update);
@@ -1327,7 +1245,6 @@ export class SupplierNominationsService {
         throw new BadRequestException(`Field validation failed: ${validationErrors.join('; ')}`);
       }
 
-      // Use atomic RPC function for batch updates
       try {
         const { data: rpcResult, error: rpcError } = await client.rpc('update_vendor_rating_matrix_batch', {
           p_nomination_evaluation_id: nominationId,
@@ -1339,7 +1256,6 @@ export class SupplierNominationsService {
           throw new BadRequestException(`Atomic batch update failed: ${rpcError.message}`);
         }
 
-        // Check if the batch was successful
         if (!rpcResult.success) {
           const errorMsg = `Batch update partially failed: ${rpcResult.updated_count}/${rpcResult.total_items} successful, ${rpcResult.error_count} errors`;
 
@@ -1349,10 +1265,8 @@ export class SupplierNominationsService {
         }
 
       } catch {
-        // Fallback to individual updates if atomic function fails
         const updatePromises = updates.map(async (update) => {
           try {
-            // Use field mapping service for proper conversion
             const { dbFields } = this.fieldMapping.mapVendorRatingFields(update);
 
             const { error } = await client
@@ -1372,7 +1286,6 @@ export class SupplierNominationsService {
           }
         });
 
-        // Execute fallback updates
         const results = await Promise.allSettled(updatePromises);
 
         const successful = results.filter(r => r.status === 'fulfilled').length;
@@ -1387,7 +1300,6 @@ export class SupplierNominationsService {
         }
       }
 
-      // Recalculate overall scores
       try {
         await client.rpc('calculate_vendor_rating_overall_scores', {
           p_nomination_evaluation_id: nominationId,
@@ -1397,12 +1309,10 @@ export class SupplierNominationsService {
         this.logger.warn(`Failed to recalculate overall scores: ${scoreError.message}`);
       }
 
-      // Return the updated data
       return await this.getVendorRatingMatrix(userId, nominationId, vendorId, accessToken);
     } catch (error) {
       this.logger.error('Failed to batch update vendor rating matrix:', error);
 
-      // Handle specific error types with appropriate HTTP status codes
       if (error instanceof BadRequestException ||
         error instanceof NotFoundException ||
         error instanceof ConflictException ||
@@ -1411,7 +1321,6 @@ export class SupplierNominationsService {
         throw error;
       }
 
-      // Handle database-specific errors
       if (error?.message?.includes('permission denied')) {
         throw new ForbiddenException('Insufficient permissions to update rating matrix');
       }
@@ -1428,14 +1337,10 @@ export class SupplierNominationsService {
         throw new InternalServerErrorException('Database connection error - please try again later');
       }
 
-      // Generic fallback
       throw new InternalServerErrorException('An unexpected error occurred during batch update');
     }
   }
 
-  /**
-   * Get calculated overall scores for vendor rating
-   */
   async getVendorRatingOverallScores(
     userId: string,
     nominationId: string,
@@ -1447,7 +1352,6 @@ export class SupplierNominationsService {
     try {
       await this.verifyNominationOwnership(userId, nominationId, accessToken);
 
-      // Call the database function to calculate overall scores (now returns table)
       const { data, error } = await client
         .rpc('get_vendor_rating_overall_scores', {
           p_nomination_evaluation_id: nominationId,
@@ -1458,10 +1362,8 @@ export class SupplierNominationsService {
         throw new BadRequestException(`Failed to calculate overall scores: ${error.message}`);
       }
 
-      // Log the raw response for debugging
       this.logger.log('Raw overall scores response:', data);
       
-      // The function now returns a table (array with one row)
       if (Array.isArray(data) && data.length > 0) {
         const row = data[0];
         return {
@@ -1473,7 +1375,6 @@ export class SupplierNominationsService {
         };
       }
       
-      // Return default values if no data
       return {
         sectionWiseCapability: 0,
         riskMitigation: 0,
@@ -1486,10 +1387,6 @@ export class SupplierNominationsService {
       throw error;
     }
   }
-
-  // =======================================
-  // Part-wise Cost Analysis Methods (ENTERPRISE GRADE)
-  // =======================================
 
   async getPartWiseCostAnalysis(
     userId: string,

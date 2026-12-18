@@ -1,14 +1,10 @@
-// The cost drivers of a molded part, read from the CAD analysis: every quantity the molding cost model or its routing reads about the part's geometry, plus the
-// features the model knows are required but does not price yet. Each says what the cost model does with it, so the Cost Drivers panel is a statement of the model,
-// not a list of numbers. Pure: facts in, drivers out. A driver the analysis did not measure is left out (never shown as 0).
 import { type MoldingSummary, moldingSignals, partBboxLongestFirst } from './molding-input';
 import { sideActionSignals } from './side-action-signals';
 
-/** What the cost model does with a driver. */
 export type CostDriverUse =
-  | 'priced'      // changes a priced line (material, cycle time, press, mold)
-  | 'not_priced'  // the operation it needs is required but not priced yet (the cost view names it)
-  | 'dfm';        // recorded or shown as a finding; no price reads it
+  | 'priced'
+  | 'not_priced'
+  | 'dfm';
 
 export interface PlasticCostDriver {
   name: string;
@@ -17,9 +13,7 @@ export interface PlasticCostDriver {
   quantity: number;
   group: 'Material and shot' | 'Cycle time' | 'Press and mold' | 'Side actions and inserts' | 'Holes and features' | 'Draft and parting';
   use: CostDriverUse;
-  /** One line: what the cost model does with it. */
   feeds: string;
-  /** The CAD measurement key whose faces show where it was measured (cad-evidence), when the analysis records them. */
   evidence?: string;
 }
 

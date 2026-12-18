@@ -1,7 +1,3 @@
-// A hole under 1 mm had no drilling data: the machining workbook's table (tblDrillReamData) starts at 1 mm for every material, and a
-// size outside its bands is a named gap, never a neighbouring row. Migration 1207 adds a researched band from 0.5 mm to under 1 mm for
-// four materials, from a tool maker's published table for solid carbide micro drills. The rows are read here from the migration
-// itself, as it stages them, and laid over the workbook's own table.
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -15,18 +11,15 @@ import type { MaterialClass } from '../../../../../../modules/bom-items/costing/
 
 type Row = Record<string, unknown>;
 const sql = readFileSync(join(__dirname, '../../../../../../../migrations/1207_micro_drilling_under_1mm.sql'), 'utf8');
-/** The rows the migration appends: its one JSON array literal. */
 const ADDED = JSON.parse(`[${sql.split("jsonb_array_elements('[")[1]!.split("]'::jsonb")[0]!}]`.replace(/''/g, "'")) as Row[];
 
 const CALCS = specAsCalculators();
 const TEST_MACHINE = { 'Max Spindle Speed': { value: 10000, source: 'Machine: test spindle_speed_rpm' } };
-/** The workbook's tables with the migration's rows added to its drilling table, or as the workbook has them. */
 const workbook = (withMicro: boolean) => {
   const fixture = workbookFixture();
   return withMicro ? { ...fixture, tables: { ...fixture.tables, tblDrillReamData: [...(fixture.tables['tblDrillReamData'] ?? []), ...ADDED] } } : fixture;
 };
 const holes = (diameterMm: number, count: number) => [{ id: `SimpleHole-blind_d${diameterMm}_c${count}`, feature_type: 'SimpleHole', variant: 'blind', diameter_mm: diameterMm, occurrences: Array.from({ length: count }, () => ({ depth_mm: 2 })) }];
-// A part's material reaches the operations as its machining class and as its grade (Drilling reads the grade).
 const GRADE: Partial<Record<MaterialClass, string>> = { stainless: 'SS304', titanium: 'Ti-6Al-4V' };
 const timed = (diameterMm: number, matClass: MaterialClass, withMicro: boolean): OperationLine[] =>
   timeOperations(buildOperationSequence(holes(diameterMm, 6), { matClass, materialGrade: GRADE[matClass] ?? null, machinabilityFactor: 1, calculators: CALCS, removalRateMm3PerMin: 5000, finishing: null, workbook: workbook(withMicro) }), CALCS, TEST_MACHINE);
@@ -37,8 +30,6 @@ describe('the rows migration 1207 stages', () => {
     expect(ADDED.map((r) => r['WorkMaterial'])).toEqual([
       'STAINLESS STEEL 300 SERIES', 'STEEL-LOW & MEDIUM STRENGTH WROUGHT', 'ALUMINUM ALLOY CAST AND WROUGHT', 'COPPER ALLOY / BRASS / BRONZE FREE MACHINING',
     ]);
-    // Every material is one the workbook's own table has and a machining class reads (tblCuttingMaterialGroup): a row for a name
-    // nothing maps to would never be read.
     const known = new Set((workbookFixture().tables['tblDrillReamData'] ?? []).map((r: Row) => r['WorkMaterial']));
     const read = new Set((workbookFixture().tables['tblCuttingMaterialGroup'] ?? []).map((r: Row) => r['DrillReamMaterial']));
     for (const r of ADDED) {
@@ -53,7 +44,6 @@ describe('the rows migration 1207 stages', () => {
 
   it('state the maker\'s figures in the table\'s units: SFM x 0.3048 and inches per revolution x 25.4', () => {
     const stainless = ADDED.find((r) => r['WorkMaterial'] === 'STAINLESS STEEL 300 SERIES')!;
-    // 50-130 SFM; 0.0002 - 0.0006 in/rev at 0.5 mm, the middle of the range.
     expect([stainless['SpeedMinMPerMin'], stainless['SpeedMaxMPerMin']]).toEqual([Number((50 * 0.3048).toFixed(1)), Number((130 * 0.3048).toFixed(1))]);
     expect(stainless['FeedMmPerRev']).toBe(Number((((0.0002 + 0.0006) / 2) * 25.4).toFixed(4)));
     const steel = ADDED.find((r) => r['WorkMaterial'] === 'STEEL-LOW & MEDIUM STRENGTH WROUGHT')!;
@@ -65,7 +55,6 @@ describe('the rows migration 1207 stages', () => {
     expect(rowInBand(rows, 'DiameterMinMm', 'DiameterMaxMm', 1)).toMatchObject({ DiameterMinMm: 1, DiameterMaxMm: 3, FeedMmPerRev: 0.08 });
     expect(rowInBand(rows, 'DiameterMinMm', 'DiameterMaxMm', 0.995)).toMatchObject({ DiameterMinMm: 1, DiameterMaxMm: 3 });
     expect(rowInBand(rows, 'DiameterMinMm', 'DiameterMaxMm', 0.8)).toMatchObject({ DiameterMinMm: 0.5, DiameterMaxMm: 0.99, FeedMmPerRev: 0.0102 });
-    // Under 0.5 mm the maker's table has nothing either: still no band.
     expect(rowInBand(rows, 'DiameterMinMm', 'DiameterMaxMm', 0.4)).toBeNull();
   });
 });
@@ -89,7 +78,6 @@ describe('six 0.8 mm holes in a 300 series stainless part', () => {
       expect(sources.length).toBeGreaterThan(0);
       for (const source of sources) expect(source).toBe('tblDrillReamData: STAINLESS STEEL 300 SERIES, Hole Diameter 0.8 in 0.5-0.99, Operation Drilling');
     }
-    // The feed the drill is given is the band's: 0.0102 mm/rev.
     expect((op(ops, 'Drilling')!.trace ?? []).find((s) => s.fieldName === 'Feed')).toMatchObject({ value: 0.0102 });
   });
 

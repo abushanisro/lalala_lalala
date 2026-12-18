@@ -12,7 +12,6 @@ import { BomItemCostDto, BomItemCostSummaryDto, UpdateBomItemCostDto } from '../
 import { snakeCase } from 'snake-case';
 import { camelCase } from 'camel-case';
 
-/** Deepest BOM nesting the cost walks follow; a parent loop in stored data ends there instead of running on. */
 export const MAX_BOM_TREE_DEPTH = 100;
 
 @Injectable()
@@ -20,14 +19,9 @@ export class BomItemCostService {
   constructor(
     private readonly databaseService: DatabaseService,
     private readonly logger: Logger,
-    // One FX snapshot per rollup comes from here. ExchangeRateModule is already
-    // imported by BomItemsModule, so this needs no module change.
     private readonly exchangeRateService: ExchangeRateService,
   ) {}
 
-  /**
-   * Transform snake_case database fields to camelCase
-   */
   private transformToCamelCase(obj: any): any {
     if (!obj) return obj;
     const transformed: any = {};
@@ -37,9 +31,6 @@ export class BomItemCostService {
     return transformed;
   }
 
-  /**
-   * Transform camelCase fields to snake_case for database
-   */
   private transformToSnakeCase(obj: any): any {
     if (!obj) return obj;
     const transformed: any = {};
@@ -49,11 +40,7 @@ export class BomItemCostService {
     return transformed;
   }
 
-  /**
-   * Get or create cost record for a BOM item
-   */
   async getOrCreateCost(bomItemId: string, userId: string, accessToken: string, organizationId?: string): Promise<BomItemCostDto> {
-    // Try to get existing record
     const { data: existing, error: fetchError } = await this.databaseService
       .getClient(accessToken)
       .from('bom_item_costs')
@@ -65,7 +52,6 @@ export class BomItemCostService {
       return this.transformToCamelCase(existing) as BomItemCostDto;
     }
 
-    // Create new record if doesn't exist
     const { data: newRecord, error: createError } = await this.databaseService
       .getClient(accessToken)
       .from('bom_item_costs')
@@ -81,9 +67,6 @@ export class BomItemCostService {
     return this.transformToCamelCase(newRecord) as BomItemCostDto;
   }
 
-  /**
-   * Update cost record
-   */
   async updateCost(
     bomItemId: string,
     userId: string,
@@ -92,7 +75,6 @@ export class BomItemCostService {
   ): Promise<BomItemCostDto> {
     const snakeData = this.transformToSnakeCase(updateDto);
 
-    // Calculate own_cost and selling_price
     const updateData: any = { ...snakeData };
 
     const { data: updated, error } = await this.databaseService
@@ -112,17 +94,12 @@ export class BomItemCostService {
       throw new NotFoundException(`Cost record not found for BOM item ${bomItemId}`);
     }
 
-    // Trigger recalculation of parent costs
     await this.recalculateParentCosts(bomItemId, userId, accessToken);
 
     return this.transformToCamelCase(updated) as BomItemCostDto;
   }
 
-  /**
-   * Get all children costs for a BOM item
-   */
   async getChildrenCosts(bomItemId: string, userId: string, accessToken: string): Promise<BomItemCostDto[]> {
-    // First get all child items
     const { data: childItems, error: itemsError } = await this.databaseService
       .getClient(accessToken)
       .from('bom_items')
@@ -141,7 +118,6 @@ export class BomItemCostService {
 
     const childIds = childItems.map(item => item.id);
 
-    // Get costs for all children
     const { data: costs, error: costsError } = await this.databaseService
       .getClient(accessToken)
       .from('bom_item_costs')
@@ -156,11 +132,7 @@ export class BomItemCostService {
     return (costs || []).map(row => this.transformToCamelCase(row) as BomItemCostDto);
   }
 
-  /**
-   * Recalculate costs for a BOM item and update the record
-   */
   async recalculateCost(bomItemId: string, userId: string, accessToken: string, organizationId?: string): Promise<BomItemCostDto> {
-    // Get item details
     const { data: item, error: itemError } = await this.databaseService
       .getClient(accessToken)
       .from('bom_items')
@@ -173,40 +145,17 @@ export class BomItemCostService {
       throw new NotFoundException(`BOM item ${bomItemId} not found`);
     }
 
-    // Get or create cost record
     const costRecord = await this.getOrCreateCost(bomItemId, userId, accessToken, organizationId);
 
-    // Get all children and their costs
     const { data: children, error: childrenError} = await this.databaseService
       .getClient(accessToken)
       .from('bom_items')
       .select('id, quantity')
       .eq('parent_item_id', bomItemId);
 
-    // ── P1b-iii: the one currency-aware rollup ───────────────────────────────
-    //
-    // Every monetary input is read from its SOURCE record together with the
-    // currency declarations migrations 707/708 added, and handed to
-    // computeCurrencyAwareRollup, which converts each trusted amount exactly
-    // once through a SINGLE resolved FX snapshot. Nothing is summed here.
-    //
-    // This replaced a version that:
-    //   * read raw_material_cost and process_cost off the aggregate row rather
-    //     than from source records -- which stopped working the moment the
-    //     P1b-ii triggers stopped writing them;
-    //   * selected `total_cost_per_part` from packaging_logistics_cost_records
-    //     and procured_parts_cost_records. That column does not exist on
-    //     either table (verified live), so the query errored, the error was
-    //     never checked, and BOTH categories silently rolled up as 0;
-    //   * summed amounts of unknown denomination and then declared the result
-    //     final by clearing is_stale.
     const client = this.databaseService.getClient(accessToken);
     const amounts: RollupSourceAmount[] = [];
 
-    // Children: a child total is denominated in that child reporting currency
-    // and is only trustworthy if the child itself rolled up cleanly. Mapping
-    // child integrity onto the basis vocabulary makes an untrusted child block
-    // its parent, which is the correct behaviour for an assembly tree.
     if (!childrenError && children && children.length > 0) {
       const childIds = children.map(c => c.id);
       const { data: childCosts, error: costsError } = await client
@@ -230,9 +179,6 @@ export class BomItemCostService {
       }
     }
 
-    // The five source tables. Column names are the real ones, and every error
-    // is checked -- an unreadable source must abort the rollup, never quietly
-    // contribute zero.
     const sources: Array<{
       table: string; kind: RollupInputKind; amountCol: string; hasCurrency: boolean;
     }> = [
@@ -266,10 +212,6 @@ export class BomItemCostService {
       }
     }
 
-    // ONE snapshot for this entire rollup. convertOptional returns null rather
-    // than guessing when the snapshot has no rate, which is what lets the core
-    // fail closed instead of inventing an FX rate.
-    // The item's own organization's budget rates.
     const rates = await this.exchangeRateService.getSnapshot(accessToken, organizationIdOf(item));
     const reportingCurrency = ROLLUP_REPORTING_CURRENCY;
     const rollup = computeCurrencyAwareRollup({
@@ -279,8 +221,6 @@ export class BomItemCostService {
         from === reportingCurrency ? 1 : (rates.convertOptional(from, reportingCurrency) ?? null),
     });
 
-    // Provenance is written either way: a refusal is as much a result as a
-    // total, and the row must be able to explain which input blocked it.
     const patch: Record<string, unknown> = {
       currency_integrity: rollup.integrity,
       rollup_provenance: rollup.provenance as unknown as Record<string, unknown>,
@@ -304,14 +244,10 @@ export class BomItemCostService {
         unit_cost:                t.unit_cost,
         extended_cost:            t.total_cost * (parseFloat(item.quantity) || 1),
         selling_price:            t.total_cost * (1 + sgaPercentage / 100) * (1 + profitPercentage / 100),
-        // Only a complete, fully-converted rollup clears staleness.
         is_stale:                 false,
         last_calculated_at:       new Date().toISOString(),
       });
     } else {
-      // Fail closed. Existing money is left EXACTLY as it stands -- not zeroed,
-      // not converted, not guessed -- and the aggregate stays stale so nothing
-      // downstream mistakes it for a settled figure.
       patch.is_stale = true;
       this.logger.warn(
         `Rollup for ${bomItemId} left stale (${rollup.integrity}): untrusted inputs ` +
@@ -343,23 +279,13 @@ export class BomItemCostService {
     return this.transformToCamelCase(updated) as BomItemCostDto;
   }
 
-  /**
-   * Computes again what a BOM shows of a part after its cost records changed: the part's own stored cost, then the rolled-up cost
-   * of every assembly above it. The cost records' triggers only mark that figure as out of date (migration 709); it is this that
-   * makes it current, and every total above the part (its assemblies', its BOM's, its project's) is withheld while it is not.
-   */
   async refreshUpward(bomItemId: string, userId: string, accessToken: string, organizationId?: string): Promise<void> {
     await this.recalculateCost(bomItemId, userId, accessToken, organizationId);
     await this.recalculateParentCosts(bomItemId, userId, accessToken, organizationId);
   }
 
-  /**
-   * Recursively recalculate costs for all parents up the tree
-   */
   async recalculateParentCosts(bomItemId: string, userId: string, accessToken: string, organizationId?: string, seen: ReadonlySet<string> = new Set()): Promise<void> {
-    // A parent loop in the stored BOM ends the walk instead of repeating it forever.
     if (seen.has(bomItemId) || seen.size >= MAX_BOM_TREE_DEPTH) return;
-    // Get parent item
     const { data: item, error } = await this.databaseService
       .getClient(accessToken)
       .from('bom_items')
@@ -368,25 +294,19 @@ export class BomItemCostService {
       .single();
 
     if (error || !item || !item.parent_item_id) {
-      return; // No parent, we're done
+      return;
     }
 
     const parentItemId = item.parent_item_id;
 
-    // Recalculate parent cost
     await this.recalculateCost(parentItemId, userId, accessToken, organizationId);
 
-    // Recursively recalculate grandparents
     await this.recalculateParentCosts(parentItemId, userId, accessToken, organizationId, new Set([...seen, bomItemId]));
   }
 
-  /**
-   * Recalculate all costs for a BOM (bottom-up traversal)
-   */
   async recalculateAllCosts(bomId: string, userId: string, accessToken: string, organizationId?: string): Promise<void> {
     this.logger.log(`Starting full cost recalculation for BOM ${bomId}`, 'BomItemCostService');
 
-    // Get all items in the BOM
     const { data: allItems, error: itemsError } = await this.databaseService
       .getClient(accessToken)
       .from('bom_items')
@@ -398,7 +318,6 @@ export class BomItemCostService {
       return;
     }
 
-    // Build parent-child map
     const children = new Map<string, string[]>();
     const roots: string[] = [];
 
@@ -413,7 +332,6 @@ export class BomItemCostService {
       }
     }
 
-    // Process bottom-up: start with leaf nodes
     const processOrder: string[] = [];
     const visited = new Set<string>();
 
@@ -421,22 +339,18 @@ export class BomItemCostService {
       if (visited.has(itemId)) return;
       visited.add(itemId);
 
-      // Process children first
       const itemChildren = children.get(itemId) || [];
       for (const childId of itemChildren) {
         dfs(childId);
       }
 
-      // Then process this item
       processOrder.push(itemId);
     }
 
-    // Start DFS from all roots
     for (const rootId of roots) {
       dfs(rootId);
     }
 
-    // Recalculate costs in bottom-up order
     for (const itemId of processOrder) {
       await this.recalculateCost(itemId, userId, accessToken, organizationId);
     }
@@ -444,11 +358,7 @@ export class BomItemCostService {
     this.logger.log(`Completed full cost recalculation for BOM ${bomId}: ${processOrder.length} items processed`, 'BomItemCostService');
   }
 
-  /**
-   * Get cost hierarchy for a BOM item
-   */
   async getCostHierarchy(bomItemId: string, userId: string, accessToken: string, above: ReadonlySet<string> = new Set()): Promise<BomItemCostSummaryDto> {
-    // Get item details
     const { data: item, error: itemError } = await this.databaseService
       .getClient(accessToken)
       .from('bom_items')
@@ -461,7 +371,6 @@ export class BomItemCostService {
       throw new NotFoundException(`BOM item ${bomItemId} not found`);
     }
 
-    // Get cost with full breakdown
     const { data: cost } = await this.databaseService
       .getClient(accessToken)
       .from('bom_item_costs')
@@ -469,7 +378,6 @@ export class BomItemCostService {
       .eq('bom_item_id', bomItemId)
       .single();
 
-    // Get children count
     const { data: children } = await this.databaseService
       .getClient(accessToken)
       .from('bom_items')
@@ -491,7 +399,6 @@ export class BomItemCostService {
       childrenCount: children?.length || 0,
     };
 
-    // Get children recursively (not below a part already on this path, nor deeper than the limit)
     if (children && children.length > 0 && !above.has(bomItemId) && above.size < MAX_BOM_TREE_DEPTH) {
       const path = new Set([...above, bomItemId]);
       summary.children = await Promise.all(
@@ -502,9 +409,6 @@ export class BomItemCostService {
     return summary;
   }
 
-  /**
-   * Get all stale costs that need recalculation
-   */
   async getStaleCosts(userId: string, accessToken: string): Promise<BomItemCostDto[]> {
     const { data, error } = await this.databaseService
       .getClient(accessToken)

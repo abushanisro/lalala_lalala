@@ -17,7 +17,6 @@ describe('ToolingCostSnapshotService', () => {
   it('writes the mold as a tooling item, in USD, spread over the job', async () => {
     const { tooling, run } = build([]);
     expect(await run({ tooling: mold })).toEqual({ action: 'replaced', items: ['Injection mold (SPI Class104)'] });
-    // the currency the engine priced the mold in is declared with it: a record with none cannot be added into the part's total
     expect(tooling.create).toHaveBeenCalledWith(expect.objectContaining({ bomItemId: 'i1', unitCost: 9808.59, quantity: 1, amortizationParts: 5000, usagePercentage: 100, notes: OWNED }), 'u', 't', 'o', { currency: 'USD' });
   });
 
@@ -28,7 +27,6 @@ describe('ToolingCostSnapshotService', () => {
       expect(tooling.remove).toHaveBeenCalledWith('r1', 'u', 't');
       expect(tooling.create).toHaveBeenCalledWith(expect.objectContaining({ unitCost: 9808.59, notes: OWNED }), 'u', 't', 'o', { currency: 'USD' });
     }
-    // one that was converted from another currency is declared too, and is kept
     const converted = build([{ ...current, costCurrencyBasis: 'converted' }]);
     expect(await converted.run({ tooling: mold })).toMatchObject({ action: 'kept' });
   });
@@ -55,7 +53,6 @@ describe('ToolingCostSnapshotService', () => {
     expect(tooling.remove).toHaveBeenCalledWith('r1', 'u', 't');
   });
 
-  // Where the tool belongs: its process, and the catalog row the engine priced it from.
   const jaws = { key: 'soft-jaws-setup-1', description: 'Vise soft jaws (setup 1)', detail: 'One set of 2', costUsd: 26, perPartUsd: 0.00104, amortizationParts: 25000, catalogSource: '2026-03:tblWorkholdingItemPrices:8' };
   const JAWS_NOTE = 'auto_fill_from_scenario:machining-soft-jaws-setup-1';
   const jawsRecord = { id: 'r3', description: 'Vise soft jaws (setup 1)', unitCost: 26, amortizationParts: 25000, notes: JAWS_NOTE, costCurrencyBasis: 'local', manufacturingProcess: 'machining', catalogSource: '2026-03:tblWorkholdingItemPrices:8' };
@@ -91,7 +88,6 @@ describe('ToolingCostSnapshotService', () => {
     expect(await run({ family: 'milled', machiningTooling: [jaws] })).toEqual({ action: 'replaced', items: ['Vise soft jaws (setup 1)'] });
     expect(tooling.create).toHaveBeenCalledTimes(2);
     expect(tooling.create).toHaveBeenLastCalledWith(expect.objectContaining({ unitCost: 26, manufacturingProcess: 'machining', catalogSource: null, isCustom: true, notes: JAWS_NOTE }), 'u', 't', 'o', { currency: 'USD' });
-    // Written without its row, it is right as it stands: the next apply does not write it over and over.
     const without = build([{ ...jawsRecord, catalogSource: null }]);
     expect(await without.run({ family: 'milled', machiningTooling: [jaws] })).toMatchObject({ action: 'kept' });
   });

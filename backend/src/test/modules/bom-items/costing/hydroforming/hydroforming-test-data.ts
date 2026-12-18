@@ -1,6 +1,3 @@
-// The real memory/Sheetmetal Hydroforming data as the staged rows and HR Rates machines the engine reads (the presses rated as migration 1109
-// rates them: the Netherlands export's overheads, the 3 - Metal labour, the exports' forming and stroke times), and the tool shop, for the
-// hydroforming tests. Everything is read from memory/.
 import { readdirSync } from 'fs';
 import { join } from 'path';
 
@@ -26,7 +23,6 @@ const stagedVariables = rows(join(DIR, 'hydroforming_digital_factory_variables (
 const stagedLookups = readdirSync(join(DIR, 'Lookup')).filter((f) => f.endsWith('.csv')).map((f) => ({ key: f.replace(/\.csv$/, ''), raw: { rows: rows(join(DIR, 'Lookup', f)) } }));
 export const realHydroformingReference = () => resolveSandReference({ variables: stagedVariables, lookups: stagedLookups });
 
-/** The Netherlands export's Sheet Metal - Hydroforming row of each machine (migration 1109's USA rates and the exports' timing). */
 const netherlands = new Map(rows(join(MEMORY, 'Countries data/Netherlands_XML_Data_.csv'))
   .filter((r) => r.Commodity === 'Sheet Metal - Hydroforming').map((r) => [String(r.name), r]));
 const fromCsv = (r: Record<string, unknown>) => Object.fromEntries(Object.entries(r).map(([h, v]) => [specKey(h.replace(/^\uFEFF/, '')), v]));
@@ -60,10 +56,6 @@ function blankPresses(): SandMachine[] {
 
 export const allHydroformingMachines = (): Record<string, SandMachine[]> => ({ [HYDROFORMING_CLASS.press]: presses(), [HYDROFORMING_CLASS.blank]: blankPresses() });
 
-/**
- * The Digital Factory USA Default tool shop (memory/plastic modeling/process), as CastingReferenceService.getToolShop reads it. The folder is
- * spelled as the reference-data repository has it (lowercase): CI checks that repository out on a case-sensitive file system.
- */
 export function realToolShop(): ToolShop {
   const { shop, missing } = resolveToolShop({
     digital_factory_settings_usa: rows(join(MEMORY, 'plastic modeling/process/digital_factory_settings_usa.csv')),
@@ -73,11 +65,9 @@ export function realToolShop(): ToolShop {
   return shop;
 }
 
-/** A cold-rolled steel sheet (the numbers a Ferrous & Non-Ferrous row resolves to): 7850 kg/m³, 1.75 USD/kg, UTS 330, shear 250. */
 export const MILD_STEEL: HydroformingMaterial = {
   id: 'raw-materials:steel-cr-1010', name: 'Steel, Cold Rolled, AISI 1010', materialType: 'Steel', densityKgM3: 7850, costPerKgUsd: 1.75, utsMpa: 330, shearStrengthMpa: 250,
 };
 
-/** Memory's catalog of the process (memory/Sheetmetal Hydroforming/operations, staged as process_taxonomy_operations): each row once. */
 export const realHydroformingCatalog = (): string[] =>
   [...new Set(rows(join(DIR, 'operations (6).csv')).map((r) => (typeof r['Process Name'] === 'string' ? r['Process Name'].trim() : '')).filter((s) => s.includes('//')))];

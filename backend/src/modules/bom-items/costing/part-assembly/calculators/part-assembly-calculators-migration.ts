@@ -3,7 +3,6 @@ import { buildDomainCalculatorsMigrationSql } from '../../shared/calculators/dom
 
 export const PART_ASSEMBLY_CALCULATORS_MIGRATION = 1100;
 
-/** The SQL of migrations/1100_part_assembly_calculators.sql, built from the spec. */
 export function buildPartAssemblyCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadPartAssemblyCalculatorSpec(), {
     number: PART_ASSEMBLY_CALCULATORS_MIGRATION,

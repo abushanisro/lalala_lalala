@@ -49,9 +49,6 @@ export class TransformInterceptor<T>
     );
   }
 
-  /**
-   * Recursively transform all snake_case keys to camelCase
-   */
   private transformKeys(obj: any): any {
     if (obj === null || obj === undefined) {
       return obj;
@@ -65,7 +62,6 @@ export class TransformInterceptor<T>
       const transformed: any = {};
       for (const key of Object.keys(obj)) {
         const camelKey = this.snakeToCamel(key);
-        // A stored key named __proto__ would set the prototype instead of a property.
         if (camelKey === '__proto__') continue;
         transformed[camelKey] = this.transformKeys(obj[key]);
       }
@@ -75,9 +71,6 @@ export class TransformInterceptor<T>
     return obj;
   }
 
-  /**
-   * Convert snake_case to camelCase
-   */
   private snakeToCamel(str: string): string {
     return str.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
   }

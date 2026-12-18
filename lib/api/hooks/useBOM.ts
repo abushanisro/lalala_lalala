@@ -1,8 +1,3 @@
-/**
- * React Query hooks for BOM API
- * Handles BOM-level operations only (not items - see useBOMItems.ts)
- */
-
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { bomApi } from '../bom';
 import type { CreateBOMData, UpdateBOMData, BOMQuery } from '../bom';

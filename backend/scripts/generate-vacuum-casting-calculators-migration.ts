@@ -1,9 +1,3 @@
-/**
- * Writes migration 1182 (the vacuum casting calculators) from the calculator spec
- * (src/modules/bom-items/costing/plastic-molding/vacuum-casting/calculators/vacuum-casting-calculators.json). Re-run after editing the spec,
- * until the migration is applied anywhere; after that a changed calculator ships in a new migration:
- *   npx ts-node --transpile-only scripts/generate-vacuum-casting-calculators-migration.ts
- */
 import { writeFileSync } from 'fs';
 import { join } from 'path';
 import {

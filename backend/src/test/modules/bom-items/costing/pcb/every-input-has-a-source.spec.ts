@@ -1,7 +1,3 @@
-// Every calculator input on a PCB line says where its value came from (SourceRef), so the eye beside it opens that source: this guard runs
-// every route on the boards of the route and assembly tests (the FL285182 two-layer board, a four-layer ENIG board, the DC-DC converter
-// assembled: SMT both sides, through-hole parts, the test chosen) and lists any input with no ref, or a ref that opens nothing
-// (source-ref-guard.ts).
 import { loadPcbCalculatorSpec, pcbCalculatorsByName } from '../../../../../modules/bom-items/costing/pcb/calculators/pcb-calculator-spec';
 import { resolvePcbPart, type PcbMeasured, type PcbOverrides } from '../../../../../modules/bom-items/costing/pcb/pcb-part';
 import { buildPcbRoutes, type PcbBuild } from '../../../../../modules/bom-items/costing/pcb/pcb-route';

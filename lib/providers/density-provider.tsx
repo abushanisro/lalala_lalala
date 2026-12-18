@@ -19,7 +19,6 @@ const DensityContext = createContext<DensityContextType>({
 export function DensityProvider({ children }: { children: React.ReactNode }) {
   const [density, setDensityState] = useState<Density>('comfortable');
 
-  // Hydrate from localStorage on mount
   useEffect(() => {
     const saved = (localStorage.getItem(STORAGE_KEY) as Density | null) ?? 'comfortable';
     applyDensity(saved);

@@ -1,10 +1,3 @@
-/**
- * Validation of the VAVE AI answers (should-cost, cost analysis, ideation, benchmark insights).
- *
- * Each function either returns the model's answer or throws an AiResultError; it never fills a gap with a ratio, a default rating
- * or an empty list, so a bad or missing answer reaches the user as an error (502) rather than as data.
- */
-
 export class AiResultError extends Error {
   constructor(message: string) {
     super(message);
@@ -59,13 +52,11 @@ export interface VaveIdeaDraft {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** A finite, non-negative number, else null. */
 const amount = (v: unknown): number | null => {
   const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
   return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null;
 };
 
-/** The model's JSON answer, tolerating a ```json fence. */
 export function parseAiJson(text: string): unknown {
   try {
     return JSON.parse(text.replace(/```json|```/g, '').trim());
@@ -103,7 +94,6 @@ export function costAnalysisFromAi(answer: unknown, spendByPartNumber: ReadonlyM
     return {
       name: typeof g.name === 'string' ? g.name : '',
       parts,
-      // Summed from the BOM's own spend, not taken from the model.
       totalCost: parts.reduce((s, pn) => s + (spendByPartNumber.get(pn) ?? 0), 0),
       description: typeof g.description === 'string' ? g.description : '',
     };
@@ -123,7 +113,6 @@ const COMPLEXITIES = ['L1', 'L2', 'L3'] as const;
 const oneOf = <T extends string>(allowed: readonly T[], v: unknown): T | undefined =>
   typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : undefined;
 
-/** Ideas from the model. A rating the model did not give (or gave outside the allowed values) is left unset, not defaulted. */
 export function ideasFromAi(answer: unknown): VaveIdeaDraft[] {
   if (!Array.isArray(answer)) throw new AiResultError('AI ideation answer is not a JSON array.');
   return answer.filter(isRecord).map((idea) => {
@@ -151,7 +140,6 @@ export function ideasFromAi(answer: unknown): VaveIdeaDraft[] {
   });
 }
 
-/** The benchmark VAVE insights: the object the prompt asks for. Lists the model left out are an error, not empty results. */
 export function bomInsightsFromAi(answer: unknown): Record<string, unknown> {
   if (!isRecord(answer) || !Array.isArray(answer.specificOpportunities)) {
     throw new AiResultError('AI VAVE insights answer is missing specificOpportunities.');

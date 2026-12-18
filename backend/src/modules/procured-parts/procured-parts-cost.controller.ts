@@ -1,16 +1,3 @@
-/**
- * Procured Parts Cost Controller
- *
- * Production-grade REST API controller
- * - RESTful endpoints for procured/purchased parts
- * - Authentication and authorization
- * - Input validation with DTOs
- * - Comprehensive API documentation
- *
- * @class ProcuredPartsCostController
- * @version 1.0.0
- */
-
 import {
   Controller,
   Get,
@@ -50,9 +37,6 @@ export class ProcuredPartsCostController {
     private readonly procuredPartsCostService: ProcuredPartsCostService,
   ) {}
 
-  /**
-   * Get all procured parts costs with pagination and filtering
-   */
   @OrgRole('viewer')
   @Get()
   @ApiOperation({ summary: 'Get all procured parts costs' })
@@ -69,9 +53,6 @@ async findAll(
     return this.procuredPartsCostService.findAll(query, userId, accessToken);
   }
 
-  /**
-   * Create new procured part cost
-   */
   @Post()
   @UseGuards(OrganizationContextGuard)
   @ApiOperation({ summary: 'Create new procured part cost' })
@@ -90,9 +71,6 @@ async findAll(
     return this.procuredPartsCostService.create(dto, userId, accessToken, organizationId);
   }
 
-  /**
-   * Update existing procured part cost
-   */
   @Put(':id')
   @ApiOperation({ summary: 'Update procured part cost' })
   @ApiResponse({
@@ -110,9 +88,6 @@ async findAll(
     return this.procuredPartsCostService.update(id, dto, userId, accessToken);
   }
 
-  /**
-   * Delete procured part cost
-   */
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete procured part cost' })

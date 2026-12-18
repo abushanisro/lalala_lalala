@@ -86,10 +86,6 @@ export class QueryProcessesDto {
   limit?: number;
 }
 
-// ============================================================================
-// PROCESS REFERENCE TABLES DTOs
-// ============================================================================
-
 class ColumnDefinitionDto {
   @ApiProperty({ example: 'flow_path_ratio' })
   @IsString()

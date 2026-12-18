@@ -30,10 +30,8 @@ const suggestion = (over: Record<string, unknown> = {}) => ({
     ...over,
   }],
 });
-/** The reply of the small call that searches the web: one page found, and a report of it. */
 const searched = { stop_reason: 'end_turn', content: [{ type: 'server_tool_use', name: 'web_search' }, { type: 'web_search_tool_result', content: [{ type: 'web_search_result', title: 'How flanges are made', url: 'https://example.com/flanges', page_age: null }] }, { type: 'text', text: 'Flanges are usually forged or machined from bar.' }] };
 
-/** What the DFM service says of a drawing for each process: Sand Casting cannot hold the bore, every other process has nothing to say. */
 function dfmReport(process: string | null): DfmReport {
   const critical = process === 'Sand Casting';
   return reportOf({
@@ -45,7 +43,6 @@ const fakeDfm = () => ({ drawingReports: jest.fn((_reading: unknown, groups: (st
 
 function service(replies: unknown[], processes: object = { processesByGroup: () => Promise.resolve(new Map([['Stock Machining', ['Band Saw', 'Material Stock']]])) }, dfm = fakeDfm()) {
   let n = 0;
-  // Each call is kept as it was sent: the conversation is one list that grows, so a later look at it would show later messages too.
   const sent: Sent[] = [];
   const create = jest.fn((params: Sent) => { sent.push(JSON.parse(JSON.stringify(params)) as Sent); return Promise.resolve(replies[Math.min(n++, replies.length - 1)]); });
   const close = jest.fn();
@@ -70,7 +67,7 @@ describe('IntakeProcessOptionsService', () => {
     const [first] = sent;
     expect(first?.model).toBe('claude-sonnet-5-5');
     expect(first?.system[0]).toEqual({ type: 'text', text: PROCESS_OPTIONS_SYSTEM, cache_control: { type: 'ephemeral' } });
-    expect(first?.system[1]?.text).toContain('- Stock Machining: Band Saw, Material Stock');                   // the catalogue, read as the person
+    expect(first?.system[1]?.text).toContain('- Stock Machining: Band Saw, Material Stock');
     expect(first?.system[1]?.text).toContain('This installation costs all of them.');
     expect(first?.tools).toEqual([ASK_SEARCH_WEB_TOOL, SUGGEST_PROCESSES_TOOL]);
     expect(first?.output_config).toEqual({ effort: 'medium' });
@@ -86,7 +83,6 @@ describe('IntakeProcessOptionsService', () => {
     const { options, sent, dfm } = service([use('s1', 'suggest_processes', suggestion())]);
     const readings = JSON.stringify([{ ref: 'flange.png', reading: { material: 'AL 6061-T6', shape: { kind: 'turned', segments: [{ diameterMm: 80, lengthMm: 20 }], boreDiameterMm: 20 }, holes: [], tolerances: [{ kind: 'size', stated: 'Ø20 ±0.005', nominalMm: 20, diameter: true, bandMm: 0.01, count: 1 }] } }]);
     const result = await options.suggest('', '', drawing, caller, readings);
-    // The screen: every process, without the material match; then the four options, with it.
     const [screen, full] = dfm.drawingReports.mock.calls;
     expect(screen?.[4]).toEqual({ material: false });
     expect(full?.[1]).toEqual(['Stock Machining', 'Forging', 'Die Casting', 'Sand Casting']);
@@ -123,7 +119,7 @@ describe('IntakeProcessOptionsService', () => {
     const result = await options.suggest('', '', drawing, caller);
     expect(result.lookups).toEqual(['Web: how are pipe flanges usually made, 1 page']);
     expect(result.review?.sources).toEqual([{ title: 'How flanges are made', url: 'https://example.com/flanges' }]);
-    expect(sent).toHaveLength(3);                                                                 // the model, its search, the model again
+    expect(sent).toHaveLength(3);
   });
 
   it('gives a refused suggestion back with why, so it is given again, and tells the model to stop searching after its second call', async () => {
@@ -137,7 +133,7 @@ describe('IntakeProcessOptionsService', () => {
     const back = sent[1]?.messages[2]?.content ?? [];
     expect(back[0]).toMatchObject({ type: 'tool_result', is_error: true });
     expect(back[0]?.content).toContain('"Investment Casting" (for Flange) is not a listed process group.');
-    expect(back).toHaveLength(1);                                                                 // no wrap-up after the first call
+    expect(back).toHaveLength(1);
     expect(sent[2]?.messages[4]?.content.at(-1)).toEqual({ type: 'text', text: OPTIONS_WRAP_UP });
   });
 

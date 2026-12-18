@@ -36,7 +36,7 @@ describe('parseSort', () => {
 
   it('reads + and - and a bare name, in order', () => {
     expect(parseSort('+name,-createdAt', allowed)).toEqual([{ field: 'name', ascending: true }, { field: 'createdAt', ascending: false }]);
-    expect(parseSort(' name', allowed)).toEqual([{ field: 'name', ascending: true }]); // a + in a URL arrives as a space
+    expect(parseSort(' name', allowed)).toEqual([{ field: 'name', ascending: true }]);
   });
 
   it('maps a public field to its column', () => {

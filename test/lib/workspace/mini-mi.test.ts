@@ -5,7 +5,6 @@ import { USD_DISPLAY, appliedRevision, currencyNote, cycle, displayOf, miniInput
 
 const row = (id: string, parentId: string | null, kind: CostRow["kind"], name: string, values: CostRow["values"], over: Partial<CostRow> = {}): CostRow =>
   ({ id, parentId, kind, name, status: "ok", values, ...over });
-/** A moulded cover as the backend states it: the part, its material, one operation with its cycle phases, and the mold. */
 const table: CostTable = {
   currency: "USD", columns: [],
   rows: [
@@ -46,9 +45,7 @@ describe("miniMiFrom", () => {
   it("gives one cycle of the machine beside the time per part, where a cycle makes several parts", () => {
     const cell = (fieldSeconds?: number) => ({ laborTimeSec: { kind: "calculator" as const, calculator: "Injection Molding - Cycle Time", field: "Cycle Time", secondsPerUnit: 1, ...(fieldSeconds === undefined ? {} : { fieldSeconds }) } });
     const withCell = (edits: CostRow["edits"]): CostTable => ({ ...table, rows: table.rows.map(r => (r.id === "process:R1" ? { ...r, edits } : r)) });
-    // Two cavities: one shot takes 76.8 s, which is 38.4 s per part.
     expect(miniMiFrom(withCell(cell(76.8)))?.operations[0]?.machineCycleSec).toBe(76.8);
-    // One cavity: the machine's cycle is the time per part, said once. A run that states no value says nothing.
     expect(miniMiFrom(withCell(cell(38.4)))?.operations[0]?.machineCycleSec).toBeNull();
     expect(miniMiFrom(withCell(cell()))?.operations[0]?.machineCycleSec).toBeNull();
     expect(miniMiFrom(withCell({ batchSize: { kind: "scenario", field: "batchSize" } }))?.operations[0]?.machineCycleSec).toBeNull();
@@ -82,7 +79,6 @@ describe("the inputs a cost was applied with", () => {
 
   it("say what is used when one was never set", () => {
     expect(miniInputs({}).map(i => i.value)).toEqual(["Not chosen", "Not chosen", "Not chosen", "Not stated", "Engine's own", "From the quantity"]);
-    // A country with regions: "Made in" names the region whose rates the cost uses: the one the part names, else the country's default.
     const regions = [{ region: "Maharashtra", name: "Pune (Maharashtra)", isDefault: true }, { region: "Hosur", name: "Hosur (Tamil Nadu)", isDefault: false }];
     const madeIn = (scenarioOverrides: Record<string, unknown>) => miniInputs({ scenarioOverrides }, regions).find(i => i.label === "Made in")?.value;
     expect(madeIn({ location: "India", costRegion: "Hosur" })).toBe("India · Hosur (Tamil Nadu)");
@@ -126,7 +122,6 @@ describe("the currency the cost is shown in", () => {
   });
 
   it("writes money from the stored dollars in that currency, as the chat's tools write it", () => {
-    // The same figures as the backend's moneyIn (display-currency.spec.ts): what the chat says is what the panel shows.
     expect([6.25, 27500, 0.001].map(value => money(value, rupees))).toEqual(["₹562.50", "₹2,475,000.00", "₹0.090"]);
     expect(money(6.25, USD_DISPLAY)).toBe("$6.25");
     expect(money(null, rupees)).toBe("—");
@@ -140,7 +135,6 @@ describe("the currency the cost is shown in", () => {
 });
 
 describe("the ex-works quote", () => {
-  // The factory's rates on the part's stored totals, as the backend's cost table states them (one line per addition).
   const quote = {
     location: "India", source: "organization" as const, partCost: 4, additions: 0.675, total: 4.675,
     lines: [

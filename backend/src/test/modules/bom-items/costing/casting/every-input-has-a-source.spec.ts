@@ -1,8 +1,3 @@
-// Every calculator input on a casting line (sand, investment, high pressure and gravity die casting, the die-cast finishing lines and the
-// gravity die's sand cores) says where its value came from (SourceRef), so the calculator dialog's eye beside it opens that source: the
-// staged variable or lookup row, the machine or alloy record, the CAD faces, the calculation that worked it out, the part's costing inputs,
-// the location's electricity price, or the calculator's own table of defaults. This guard runs the casting routes on the real memory/ data
-// and lists every input step that has no ref, and every ref that opens nothing, on the cost summary's lines and on its calculator runs.
 import { join } from 'path';
 import { loadSandCastingCalculatorSpec, sandCastingCalculatorsByName } from '../../../../../modules/bom-items/costing/casting/sand/calculators/sand-casting-calculator-spec';
 import { buildSandRoute, MOULDING_PROCESSES, type SandRouteInput, type SandScenario } from '../../../../../modules/bom-items/costing/casting/sand/sand-route';
@@ -35,7 +30,6 @@ const priced = (override: number | null, row: typeof USA_POWER | null) => {
   return { energyPricePerKwh: e?.usdPerKwh ?? null, energyPriceSource: e?.source ?? null, energyPriceRef: e?.ref ?? null };
 };
 
-// ── Sand: a gray iron casting with one core, every moulding process, every core process, every refractory choice, priced energy ──
 const iron = sandMaterial('ASTM Grade 20 Gray Iron');
 const sandMachines = allSandMachines();
 const sandInput = (scenario: Partial<SandScenario> = {}): SandRouteInput => ({
@@ -50,7 +44,6 @@ const sandInput = (scenario: Partial<SandScenario> = {}): SandRouteInput => ({
 });
 type Line = Pick<ProcessLineCost, 'process' | 'calculationTrace'>;
 
-/** A cost summary's process lines and its calculator runs (shown with the same eye by the Cost panel), each run as "calculatorRuns.<name>". */
 const linesAndRuns = (s: CostSummaryDto): Line[] => [
   ...s.processLines,
   ...Object.entries(s.calculatorRuns ?? {}).map(([name, run]) => ({ process: `calculatorRuns.${name}`, calculationTrace: run.trace })),
@@ -66,7 +59,6 @@ const sandLines = (scenario: Partial<SandScenario> = {}): Line[] => {
 const BOTH_AIR: RefractorySettings = { coat: 'both', dryMethod: 'air', dryMinutes: null, pricePerKg: 4.5 };
 const BOTH_OVEN: RefractorySettings = { coat: 'both', dryMethod: 'oven', dryMinutes: 30, pricePerKg: null };
 
-// ── Investment: a stainless 304 casting ──
 const investmentInput = (scenario: Partial<InvestmentRouteInput['scenario']> = {}): InvestmentRouteInput => ({
   ref: realInvestmentReference(), spec: loadInvestmentCastingCalculatorSpec(), calculators: investmentCastingCalculatorsByName(),
   material: investmentMaterial('Stainless Steel, AISI 304'), priceSource: 'cost_usa (USA price)',
@@ -82,7 +74,6 @@ const investmentLines = (scenario: Partial<InvestmentRouteInput['scenario']> = {
   return linesAndRuns(buildCastingCostSummary({ ...summaryBase, process: 'investment_casting', hpdc: null, batchSize: input.scenario.batchSize, investment: { route, missing: [] } }));
 };
 
-// ── Die casting: an AA 380.0 housing on the real memory/Die Casting data, as bom-item-costing.service.ts prices it ──
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { readCsv } = require('../../../../../../migrations/scripts/lib/memory-machine-seed.js');
 const MEM = join(__dirname, '../../../../../../../memory');
@@ -187,7 +178,6 @@ function dieCastLines(process: 'hpdc' | 'gdc'): Line[] {
       batchSize, usdToLocal: 1, annualVolume: 100_000, productionLifeYears: 5, costContext: ZERO,
     })
     : null;
-  // The die on the machine the line is priced on, as the service builds it.
   const borders = process === 'gdc' ? permanentMoldBorders(toolingRef) : pressDieBorders(toolingRef, line.machine!.clampingForceKn!);
   const dieTooling = 'borders' in borders
     ? computeDieTooling({
@@ -228,7 +218,6 @@ describe('every casting calculator input says where its value came from', () => 
   it.each(routes)('%s', (_name, lines) => {
     const got = lines();
     expect(got.length).toBeGreaterThan(0);
-    // The summary's calculator runs are checked with its lines.
     expect(got.some((l) => l.process.startsWith('calculatorRuns.'))).toBe(true);
     expect(sourceGaps(got)).toEqual({ withoutRef: [], openingNothing: [] });
   });

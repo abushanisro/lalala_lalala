@@ -1,5 +1,3 @@
-// Migration 896 must make the Deslag calculator's stored formula the same
-// product the physics function computes (PHYSICS_REGISTRY.deburring).
 import * as fs from 'fs';
 import * as path from 'path';
 import { PHYSICS_REGISTRY } from '../../modules/calculators/physics-registry';

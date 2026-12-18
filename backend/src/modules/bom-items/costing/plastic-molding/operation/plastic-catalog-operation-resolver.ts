@@ -1,27 +1,3 @@
-/**
- * Which catalog operation each recognised plastic feature needs, per molding process (Injection, Reaction Injection, Structural Foam, Compression):
- * the part's features (the CAD engine's plastic feature graph) matched to that process's rows of the operation catalog (process_taxonomy_operations,
- * "Injection Molding:HoleSideCore//SimpleHole"). Pure: every fact comes in as data, and the answer has the shape of sheet metal's
- * (catalog-operation-resolver.ts: resolved / undecided / infeasible, never guessed) so the cost view shows both the same way.
- *
- * Reading of the catalog, from the staged variable notes (memory/Plastic Modeling variables):
- *  - "As Molded" is a feature the mold forms by itself: every face, rib, and any hole whose axis lies along the pull direction.
- *  - A hole whose axis is NOT along the pull is obscured: the mold halves cannot form it. maxNoCoreInsertDiameter is "the maximum diameter for which an
- *    obscured hole may be inserted and not also require a core": at or below it the hole is NoCore (an insert in the mold); above it the hole needs a
- *    SideCore or a Lifter. Which of the two depends on stroke, clearance and lifter geometry that are not assessed yet, so it is reported undecided
- *    with both candidates, never picked.
- *  - UnscrewMandrel is for threaded holes; CAD does not detect threads, so it is never chosen here.
- *  - A core is served by a slide (side core) when the axis is within drawDirectionOrthogonalEpsilonForSlides of square to the pull, by a lifter when within
- *    drawDirectionOrthogonalEpsilonForLifters. Both fitting: undecided (it depends on clearance beside the part). Neither: oblique, undecided, never guessed.
- *    These two are a READING of the variables' notes ("default value supporting Slide and Lifter bundling"), as is ALONG_PULL_MAX_DEG below.
- *  - Void: a side region the mold halves cannot form, judged like an obscured hole by its accessible direction; its size for the insert rule is its area-equivalent
- *    diameter. ComboVoid: no insert size is judged (a group is never an insert), so it needs a core. These follow the engine's side_action_reading_v1.
- *  - SlideBundle / LifterBundle: the Slides / Lifters operation. A bundle a lifter can serve a slide can serve too, so it is undecided between them (clearance beside
- *    the part decides, and is not assessed). A bundle wider than maxActionLength or deeper than maxCorePullStrokeLength is undecided: it would have to be split.
- *  - PartingLine: Manual Flash Trimming, which the catalog lists for compression molding only. cmAutoIncludeManualFlashTrimming includes it for parts with no
- *    internal cutouts; a part with through holes is outside that default, so it is undecided, not silently dropped or added.
- * A feature type the process's catalog does not list is left out (the step does not make it).
- */
 import { catalogPairs, type CatalogOperation } from '../../sheet-metal/operation/catalog-operation-resolver';
 import type { FeatureRules } from '../plastic-reference';
 
@@ -35,30 +11,22 @@ export interface PlasticFeature {
     steps?: ReadonlyArray<{ diameter_mm: number }>;
     faces?: number;
     count?: number;
-    /** LifterBundle: a lifter could serve it, and so could a slide. */
     slide_alternative?: boolean;
     exceeds_max_action_length?: boolean;
     exceeds_max_stroke?: boolean;
     width_mm?: number;
     stroke_mm?: number;
-    /** LifterBundle / SlideBundle: small, medium or large, by the bundle width thresholds of the staged variables. */
     size_class?: string;
-    /** SlideBundle / LifterBundle: the features (holes, voids) the bundle's side action forms. */
     member_ids?: ReadonlyArray<string>;
-    /** Rib: each rib the CAD engine measured along the pull (height, length = wall area / height, thickness), mm. */
     ribs?: ReadonlyArray<{ height_mm: number; length_mm: number; thickness_mm: number }>;
-    /** Rib: the height along the pull of every rib the engine found (0: it does not stand along the pull), including those with no footprint. */
     heights_mm?: ReadonlyArray<number>;
-    /** PartingLine: through holes (internal cutouts). */
     internal_cutouts?: number;
-    /** PartingLine: the measured parting line length, mm. */
     length_mm?: number;
   } | null;
   occurrences: ReadonlyArray<{ face_ids?: ReadonlyArray<number> | null }>;
 }
 
 const HOLE_TYPES: ReadonlySet<string> = new Set(['SimpleHole', 'MultiStepHole']);
-/** Side features: a void, or a group of voids and holes made by one core. Decided like a hole, by their accessible direction against the pull. */
 const VOID_TYPES: ReadonlySet<string> = new Set(['Void', 'ComboVoid']);
 const FLASH_TRIMMING = 'Manual Flash Trimming';
 const AS_MOLDED = 'As Molded';
@@ -80,17 +48,14 @@ export function resolvePlasticCatalogOperations(input: {
     const [top, inner] = catalogPairs(raw);
     if (!top) continue;
     add(top);
-    // A mold stage ("Multi-Shot//Stage" of multi-shot molding) holds the features molded in it: the feature right under it is the process's operation.
     if (top.featureType === 'Stage' && inner) add(inner);
   }
-  // The side action that forms each hole or void a recognised bundle holds (its member_ids), by the bundle's id and type.
   const formedBy = new Map<string, { id: string; type: string }>();
   for (const f of features) {
     if ((f.feature_type === 'SlideBundle' || f.feature_type === 'LifterBundle') && byType.has(f.feature_type)) {
       for (const m of f.attributes?.member_ids ?? []) formedBy.set(m, { id: f.id, type: f.feature_type });
     }
   }
-  // Whether the process forms side features only with its stage's lifters or slides (multi-shot molding: no per-feature core operation).
   const sideActions = byType.has('LifterBundle') || byType.has('SlideBundle');
 
   const results: CatalogOperation[] = [];
@@ -120,10 +85,6 @@ export function resolvePlasticCatalogOperations(input: {
   return groupAlike(results).sort((a, b) => a.featureType.localeCompare(b.featureType) || (a.diameterMm ?? 0) - (b.diameterMm ?? 0));
 }
 
-/**
- * Features decided alike are one row: the same type, variant and diameter (to 0.1 mm, as the tree shows it), the same operation, status and reason.
- * Seven Ø2.5 through holes formed by the mold halves read "SimpleHole Ø2.5 ×7", not seven rows of one; their ids stay, so each can still be highlighted.
- */
 function groupAlike(results: readonly CatalogOperation[]): CatalogOperation[] {
   const groups = new Map<string, CatalogOperation>();
   for (const r of results) {
@@ -143,17 +104,12 @@ function groupAlike(results: readonly CatalogOperation[]): CatalogOperation[] {
 
 type Decision = { operations: string[]; status: CatalogOperation['status']; reason?: string };
 
-/** A face or a rib: the only operation the catalog gives it is As Molded. */
 function decideMolded(candidates: readonly string[]): Decision {
   return candidates.includes(AS_MOLDED)
     ? { operations: [AS_MOLDED], status: 'resolved' }
     : { operations: [...candidates], status: candidates.length === 1 ? 'resolved' : 'undecided', reason: 'The catalog has no As Molded operation for this feature on this process.' };
 }
 
-/**
- * A hole whose axis is within this angle of the pull is formed by the mold halves (it is drafted like any wall). The staged variables give no value for it: this is the
- * engine's own limit between a drafted and an over-drafted face (cad-engine MAX_DRAFT_DEG), so the two agree on what "along the pull" means.
- */
 export const ALONG_PULL_MAX_DEG = 5;
 
 function decideHole(
@@ -175,32 +131,26 @@ function decideHole(
       : undecided('The catalog has no As Molded operation for holes on this process.');
   }
 
-  // Obscured: the mold halves cannot form it.
   const noCore = endsWith(candidates, 'NoCore');
   const sideCore = endsWith(candidates, 'SideCore');
   const lifter = endsWith(candidates, 'Lifter');
-  // A combo of voids and holes is never an insert: it has no size to compare, so it is treated as larger than any insert.
   const widest = !isHole ? Number.POSITIVE_INFINITY : Math.max(f.diameter_mm ?? 0, ...(f.attributes?.steps ?? []).map((s) => s.diameter_mm));
   const size = isHole ? `Ø${widest} mm` : 'The region';
   const limit = rules.maxNoCoreInsertDiameterMm;
   const what = HOLE_TYPES.has(f.feature_type) ? 'hole' : 'region';
   const why = `The ${what}'s axis is ${angle.toFixed(1)}° from the pull, so the mold halves cannot form it`;
   if (!noCore && !sideCore && !lifter) {
-    // A process whose side actions are its stage's lifters and slides (multi-shot molding) forms the feature with one of them: the bundle that
-    // holds it when the CAD grouped it into one, else one not decided from the CAD.
     if (side.formedBy) return { operations: [], status: 'resolved', reason: `${why}: formed by its ${side.formedBy.type} (${side.formedBy.id}).` };
     if (side.sideActions) return { operations: [], status: 'undecided', reason: `${why}; this process forms it with one of its stage's lifters or slides, which one is not decided from the CAD.` };
     const others = candidates.filter((op) => op !== AS_MOLDED);
     if (others.length === 0) return { operations: [], status: 'infeasible', reason: `${why}, and this process's catalog has no core, lifter or insert operation for it.` };
     return { operations: others, status: 'undecided', reason: `${why}; this process's catalog offers only ${others.join(', ')} for it, and whether that applies is not decided from the CAD.` };
   }
-  // The insert rule (maxNoCoreInsertDiameter) is about holes. A region has no diameter to compare, so it never resolves to an insert here.
   if (isHole && limit != null && noCore && widest > 0 && widest <= limit) {
     return { operations: [noCore], status: 'resolved', reason: `${why}; ${size} is within maxNoCoreInsertDiameter (${limit} mm): made with an insert, no core.` };
   }
   if (isHole && limit == null && noCore) return undecided(`${why}; maxNoCoreInsertDiameter is not staged, so an insert cannot be told from a core.`);
 
-  // A core is needed. A slide (side core) serves an axis within drawDirectionOrthogonalEpsilonForSlides of square to the pull, a lifter one within ...ForLifters.
   const fromSquare = 90 - angle;
   const slideEps = rules.slideEpsilonDeg;
   const lifterEps = rules.lifterEpsilonDeg;

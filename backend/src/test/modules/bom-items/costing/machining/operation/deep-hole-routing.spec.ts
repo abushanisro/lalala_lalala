@@ -3,14 +3,6 @@ import {
   resolveDeepHoleRules,
 } from '../../../../../../modules/bom-items/costing/machining/operation/deep-hole-routing';
 
-// Pure functions, zero DB dependency — no mocking needed or used.
-//
-// Routing limits come from memory/Machining/lookup/tblOperationSizeRanges.csv
-// (staged by migration 748). These are its real rows for the limits the router
-// reads, copied verbatim from that file:
-//   Gun Drilling       LowerBound 10    Ratio of L/D
-//   Deep Boring        LowerBound 38.1  Minimum diameter
-//   Deep Boring Ratio  LowerBound 4     Ratio of L/D
 const REFERENCE_ROWS = [
   { OperationName: 'Deep Boring', LowerBound: 38.1, UpperBound: -1, Comment: 'Minimum diameter', ScaleSystem: 'literal' },
   { OperationName: 'Deep Boring Ratio', LowerBound: 4, UpperBound: -1, Comment: 'Ratio of L/D', ScaleSystem: 'literal' },
@@ -47,12 +39,12 @@ describe('splitDeepHoleOccurrences', () => {
   });
 
   it('applies no routing at all when the reference limits are unavailable', () => {
-    const feature = holeFeature(10, [200]); // L/D 20
+    const feature = holeFeature(10, [200]);
     expect(splitDeepHoleOccurrences([feature], null)).toEqual({ filteredFeatures: [feature], gunDrillCandidates: [], deepBoreCandidates: [] });
   });
 
   it('leaves an ordinary shallow hole completely untouched', () => {
-    const feature = holeFeature(10, [15]); // L/D = 1.5
+    const feature = holeFeature(10, [15]);
     const result = splitDeepHoleOccurrences([feature], RULES);
     expect(result.filteredFeatures).toEqual([feature]);
     expect(result.gunDrillCandidates).toEqual([]);
@@ -60,7 +52,7 @@ describe('splitDeepHoleOccurrences', () => {
   });
 
   it('keeps a "Deep Drilling" hole (L/D 3-10, under 38.1mm) as ordinary drilling on the part machine', () => {
-    const feature = holeFeature(10, [60]); // L/D = 6
+    const feature = holeFeature(10, [60]);
     const result = splitDeepHoleOccurrences([feature], RULES);
     expect(result.filteredFeatures).toEqual([feature]);
     expect(result.gunDrillCandidates).toEqual([]);
@@ -68,31 +60,29 @@ describe('splitDeepHoleOccurrences', () => {
   });
 
   it('routes a small hole at the Gun Drilling L/D (>= 10) to Gun Drilling', () => {
-    const feature = holeFeature(10, [100]); // L/D = 10
+    const feature = holeFeature(10, [100]);
     const result = splitDeepHoleOccurrences([feature], RULES);
     expect(result.gunDrillCandidates).toEqual([{ diameterMm: 10, depthMm: 100, count: 1 }]);
     expect(result.deepBoreCandidates).toEqual([]);
-    // Every occurrence was deep -> the feature is dropped entirely, not left
-    // behind for the regular "Drill" op to double-count.
     expect(result.filteredFeatures).toEqual([]);
   });
 
   it('routes a hole in the Deep Boring range (>= 38.1mm, L/D >= 4) to Deep Bore Machine', () => {
-    const feature = holeFeature(80, [500]); // L/D = 6.25
+    const feature = holeFeature(80, [500]);
     const result = splitDeepHoleOccurrences([feature], RULES);
     expect(result.deepBoreCandidates).toEqual([{ diameterMm: 80, depthMm: 500, count: 1 }]);
     expect(result.gunDrillCandidates).toEqual([]);
   });
 
   it('prefers Deep Boring when a large hole is in both ranges', () => {
-    const feature = holeFeature(40, [500]); // 40mm >= 38.1; L/D 12.5 meets both
+    const feature = holeFeature(40, [500]);
     const result = splitDeepHoleOccurrences([feature], RULES);
     expect(result.deepBoreCandidates).toEqual([{ diameterMm: 40, depthMm: 500, count: 1 }]);
     expect(result.gunDrillCandidates).toEqual([]);
   });
 
   it('splits a feature with BOTH shallow and deep occurrences of the same diameter', () => {
-    const feature = holeFeature(10, [15, 15, 120]); // two shallow (L/D 1.5), one gun-drill (L/D 12)
+    const feature = holeFeature(10, [15, 15, 120]);
     const result = splitDeepHoleOccurrences([feature], RULES);
     expect(result.gunDrillCandidates).toEqual([{ diameterMm: 10, depthMm: 120, count: 1 }]);
     expect(result.filteredFeatures).toEqual([
@@ -101,7 +91,7 @@ describe('splitDeepHoleOccurrences', () => {
   });
 
   it('averages depth across multiple deep occurrences of the same diameter into one candidate', () => {
-    const feature = holeFeature(10, [100, 140]); // both L/D >= 10, avg depth 120
+    const feature = holeFeature(10, [100, 140]);
     const result = splitDeepHoleOccurrences([feature], RULES);
     expect(result.gunDrillCandidates).toEqual([{ diameterMm: 10, depthMm: 120, count: 2 }]);
   });
@@ -116,7 +106,7 @@ describe('splitDeepHoleOccurrences', () => {
   });
 
   it('just under the Gun Drilling L/D stays ordinary drilling', () => {
-    const feature = holeFeature(10, [99]); // L/D = 9.9
+    const feature = holeFeature(10, [99]);
     const result = splitDeepHoleOccurrences([feature], RULES);
     expect(result.filteredFeatures).toEqual([feature]);
     expect(result.gunDrillCandidates).toEqual([]);
@@ -124,8 +114,8 @@ describe('splitDeepHoleOccurrences', () => {
 
   it('handles multiple independent hole features in one pass, preserving unrelated features', () => {
     const shallow = holeFeature(6, [10]);
-    const deepSmall = holeFeature(8, [100]);   // L/D 12.5
-    const deepLarge = holeFeature(100, [700]); // 100mm, L/D 7
+    const deepSmall = holeFeature(8, [100]);
+    const deepLarge = holeFeature(100, [700]);
     const result = splitDeepHoleOccurrences([shallow, deepSmall, deepLarge], RULES);
     expect(result.filteredFeatures).toEqual([shallow]);
     expect(result.gunDrillCandidates).toEqual([{ diameterMm: 8, depthMm: 100, count: 1 }]);

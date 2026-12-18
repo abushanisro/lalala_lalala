@@ -4,8 +4,6 @@ import path from 'node:path';
 import { loadYaml } from './load-yaml';
 import { describe, expect, it } from 'vitest';
 
-// Policy as code for the monitoring stack (docs/ops/monitoring.md): what it may expose, what it may mount, and what a
-// dashboard or alert may read. A failing test here is the reminder of why the rule was made.
 const root = process.cwd();
 const read = (file: string) => fs.readFileSync(path.resolve(root, file), 'utf8');
 
@@ -77,7 +75,7 @@ describe('docker-compose.monitoring.yml', () => {
     expect(env.GF_USERS_ALLOW_SIGN_UP).toBe('false');
     expect(String(env.GF_SECURITY_ADMIN_PASSWORD)).toMatch(/^\$\{GRAFANA_ADMIN_PASSWORD:\?/);
     expect(String(env.GF_SECURITY_SECRET_KEY)).toMatch(/^\$\{GRAFANA_SECRET_KEY:\?/);
-    expect(String(env.GRAFANA_PG_PASSWORD)).not.toMatch(/:-[^}]/); // no default password
+    expect(String(env.GRAFANA_PG_PASSWORD)).not.toMatch(/:-[^}]/);
   });
 
   it('caps what Prometheus keeps, by time and by size', () => {

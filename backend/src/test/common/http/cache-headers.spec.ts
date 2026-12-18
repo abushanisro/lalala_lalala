@@ -1,5 +1,3 @@
-// docs/API.md rule 8: reads are revalidated with an ETag that covers the data (not the changing envelope), never cached by a shared
-// cache; writes are not stored. Booted for real with the interceptor main.ts uses.
 import { Controller, Delete, Get, HttpCode, HttpStatus, type INestApplication, Post, Res } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { Response } from 'express';
@@ -51,7 +49,7 @@ describe('cache headers', () => {
 
   it('answers 304 with no body when the data is unchanged, although the timestamp in the envelope is new', async () => {
     const first = await request(app.getHttpServer()).get('/api/rates');
-    await new Promise((r) => setTimeout(r, 5)); // the envelope timestamp differs
+    await new Promise((r) => setTimeout(r, 5));
     const second = await request(app.getHttpServer()).get('/api/rates').set('If-None-Match', first.headers.etag);
     expect(second.status).toBe(304);
     expect(second.text).toBe('');

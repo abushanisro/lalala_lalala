@@ -13,7 +13,6 @@ import {
   BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb';
 
-/** Display names for the fixed URL segments of the app. */
 const SEGMENT_LABELS: Partial<Record<string, string>> = {
   new: 'New',
   projects: 'Projects',
@@ -45,7 +44,6 @@ const SEGMENT_LABELS: Partial<Record<string, string>> = {
   'manufacturing-intelligence': 'Manufacturing Intelligence',
 };
 
-/** Label for an id-like segment, named after what its parent segment holds. */
 const ID_LABELS: Partial<Record<string, string>> = {
   projects: 'Project',
   bom: 'BOM',
@@ -58,10 +56,6 @@ const ID_LABELS: Partial<Record<string, string>> = {
   'mhr-database': 'Record',
 };
 
-/**
- * Paths that have a page of their own (app/(dashboard)/**). Only these crumbs
- * are links; in-between segments with no page are shown as plain text.
- */
 const ROUTABLE: RegExp[] = [
   /^\/(projects|bom|benchmarks|vave|vendors|raw-materials|hr-rates|process|calculators|settings|process-planning|production-planning|supplier-evaluation|supplier-nominations|database-viewer)$/,
   /^\/(vendors|calculators|production-planning|mhr-database)\/[^/]+$/,
@@ -95,7 +89,6 @@ function buildCrumbs(pathname: string): Crumb[] {
   return crumbs;
 }
 
-/** Top-bar breadcrumb built from the current URL; no data is fetched. */
 export function AppBreadcrumb() {
   const pathname = usePathname();
   const crumbs = pathname === '/' ? [{ label: 'Dashboard', href: null }] : buildCrumbs(pathname);

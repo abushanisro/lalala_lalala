@@ -1,10 +1,4 @@
 #!/usr/bin/env ts-node
-/**
- * Is the Auth0 tenant ready for the backend? Reads the AUTH0_* settings (environment or root .env) and checks, over the public internet only:
- * the tenant answers, its issuer is what the backend will demand, it publishes an RS256 signing key (the only algorithm the backend
- * accepts), and every setting the backend and the frontend need is present and well formed. Sends no secret anywhere.
- *   npm run auth0:check
- */
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseEnv } from 'util';

@@ -45,7 +45,7 @@ describe('ClientIpThrottlerGuard behind a Cloudflare tunnel', () => {
   it('limits each real client separately, so one abusive address does not lock everyone out', async () => {
     await boot('true');
     expect([await ping('203.0.113.1'), await ping('203.0.113.1'), await ping('203.0.113.1')]).toEqual([200, 200, 429]);
-    expect(await ping('203.0.113.2')).toBe(200); // a different user is unaffected
+    expect(await ping('203.0.113.2')).toBe(200);
   });
 
   it('without the trust flag every request shares the peer address, and a forged header buys nothing', async () => {
@@ -73,7 +73,6 @@ describe('ClientIpThrottlerGuard for signed-in users', () => {
 });
 
 describe('Rate limits behind the BFF (every request from one address)', () => {
-  /** Stands in for RequestAuthGuard, which runs first and sets request.user from the verified token. */
   @Injectable()
   class FakeAuthGuard implements CanActivate {
     canActivate(context: ExecutionContext): boolean {
@@ -135,13 +134,12 @@ describe('Rate limits behind the BFF (every request from one address)', () => {
   it('caps AI endpoints per user, with one budget shared by every AI endpoint', async () => {
     expect([await call('post', '/work/chat', 'c'), await call('post', '/work/generate', 'c'), await call('post', '/work/chat', 'c')]).toEqual([201, 201, 429]);
     expect(await call('post', '/work/generate', 'c')).toBe(429);
-    expect(await call('post', '/work/chat', 'd')).toBe(201); // another user has their own budget
-    expect(await call('get', '/work/list', 'c')).toBe(200); // the AI cap does not touch other endpoints
+    expect(await call('post', '/work/chat', 'd')).toBe(201);
+    expect(await call('get', '/work/list', 'c')).toBe(200);
   });
 });
 
 describe('Per-organization limit, next to the per-user one', () => {
-  /** Stands in for RequestAuthGuard and OrganizationContextGuard: user from x-test-user, organization from x-test-org. */
   @Injectable()
   class FakeAuthAndOrgGuard implements CanActivate {
     canActivate(context: ExecutionContext): boolean {

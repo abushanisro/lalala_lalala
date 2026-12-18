@@ -1,6 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
 
-/** A place inside a location whose machines and labour have their own cost: a state, or a cluster of one (Hosur). */
 export class CostRegionDto {
   @ApiProperty() location: string;
   @ApiProperty() region: string;
@@ -14,7 +13,6 @@ export class CostRegionDto {
   @ApiProperty({ nullable: true, description: 'The date the inputs are of (YYYY-MM-DD)' }) asOf: string | null;
 }
 
-/** What one machine costs an hour in one region, in the region's currency. */
 export class MachineRegionRateDto {
   @ApiProperty() machineId: string;
   @ApiProperty() region: string;

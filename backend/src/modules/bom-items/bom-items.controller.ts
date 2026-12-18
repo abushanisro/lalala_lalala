@@ -86,20 +86,12 @@ import { BlankModelService } from './services/blank-model.service';
 import { SIGNED_URL_TTL_SEC, getReusableSignedUrl, rememberSignedUrl } from './services/signed-url-cache';
 import { OrgRole } from '../../common/authz/authz-policy';
 
-// Define User type if not available
 interface User {
   id: string;
   email?: string;
   [key: string]: any;
 }
 
-// The persisted-money currency contract (migration 707) lives in
-// costing/shared/core/persisted-currency-contract.ts, next to the cost kernel
-// it describes, so its two decisions can be tested against real currency codes
-// without standing up a controller and a database.
-
-
-/** The files served by the generic signed-URL route; 'dxf' has its own route above it. */
 const SIGNED_FILE_TYPES = { TWO_D: '2d', THREE_D: '3d' } as const;
 
 @ApiTags('BOM Items')
@@ -143,9 +135,7 @@ export class BOMItemsController {
     private readonly shownCosts: BomItemCostService,
   ) {}
 
-  // ── Measurement only (no process yet): Name, Part Number, volume, surface
-  // area and bounding box of a dropped model. Stateless, no DB write.
-  @Throttle({ default: { limit: 20, ttl: 60_000 } }) // heavy: parses or analyses a file
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Post('measure-for-autofill')
   @ApiOperation({ summary: 'Measure a 3D file (volume, surface, bounding box) before its process is known' })
   @ApiConsumes('multipart/form-data')
@@ -158,14 +148,10 @@ export class BOMItemsController {
     }
     const model = await this.modelFiles.asStep(file);
     const measured = await this.autoFillService.measureForAutoFill(model.buffer, model.name);
-    // A converted file's measurement says what it was made from (an STL mesh has no unit: the form says what its numbers were read as).
     return model.converted ? { ...measured, converted: model.converted } : measured;
   }
 
-  // ── Background variant: for large/complex files where CAD analysis can take
-  // minutes (mostly OCC's own STEP transfer). Returns a jobId immediately;
-  // poll GET analyze-for-autofill/:jobId for the result. ──────────────────────
-  @Throttle({ default: { limit: 20, ttl: 60_000 } }) // heavy: parses or analyses a file
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Post('autofill-analysis-jobs')
   @ApiOperation({ summary: 'Start a background 3D file analysis; returns a jobId to poll' })
   @ApiConsumes('multipart/form-data')
@@ -180,12 +166,6 @@ export class BOMItemsController {
     @CurrentUser() user: User,
     @AccessToken() token: string,
     @Query('location') location?: string,
-    // Create BOM Item's process dropdown: a manual, disclosed family override
-    // for when auto-detection gets it wrong or doesn't run at all. Passed
-    // through unvalidated -- cad-engine's own check (shared/memory_optimizer.py:
-    // a platform family, or the "machined" / "two_model" hints) is the single
-    // source of truth for which values are real and silently ignores anything
-    // else, so there is nothing to duplicate or fabricate here.
     @Body('familyHint') familyHint?: string,
   ): Promise<{ jobId: string }> {
     if (!file) {
@@ -198,7 +178,6 @@ export class BOMItemsController {
         `${this.modelFiles.analysableExtensions().map((e) => '.' + e).join(', ')}`,
       );
     }
-    // The conversion of a Parasolid file or an STL mesh is part of the background job: the request returns at once either way.
     const jobId = this.autoFillService.startAnalysis(file.buffer, file.originalname, user.id, token, location, familyHint, (dropped) => this.modelFiles.asStep(dropped));
     return { jobId };
   }
@@ -237,7 +216,6 @@ export class BOMItemsController {
     try {
       return await this.bomItemsService.materialDensity(grade ?? '', token);
     } catch (error) {
-      // A lookup that fails leaves Weight for the user to fill in; it never blocks the form.
       this.logger.warn(`Material density lookup failed for "${grade}": ${error instanceof Error ? error.message : String(error)}`);
       return { density_g_cm3: null, material_name: null, material_grade: null };
     }
@@ -343,31 +321,6 @@ export class BOMItemsController {
     return this.bomItemsService.findOne(id, user.id, token);
   }
 
-  // P0.5 audit (documented capability gap, not an oversight): DFM has NO
-  // persistence layer at all today. This endpoint always fully recomputes —
-  // reading whatever feature_graph_v2/sheetThicknessMm/materialGrade is
-  // currently on the item — and writes nothing back (no dfm_scores table
-  // exists). Consequences worth knowing before ever changing this:
-  //   - CAD/material/thickness changes can never surface a STALE backend DFM
-  //     result, because there is no snapshot to go stale — every call is
-  //     already "live." (The one real staleness bug this audit found was a
-  //     frontend React Query cache gap — useUpdateBOMItem's onSuccess wasn't
-  //     invalidating the dfm-scores query key after a material-grade edit —
-  //     fixed separately in useBOMItems.ts's invalidateBOMItemUpdateQueries.)
-  //   - There is no DFM rule-version concept (no ruleVersion/schema-version
-  //     field anywhere) — moot today since nothing is persisted, but a real
-  //     gap to close FIRST if persistence is ever introduced, or a rule
-  //     change could apply invisibly to old stored results.
-  //   - `scoredAt` below is a response timestamp only (stamped at request
-  //     time) — it does not represent "freshness of a snapshot" the way it
-  //     would if this were ever persisted.
-  // If a future requirement needs an audit trail / point-in-time DFM record
-  // (e.g. "what did DFM say when this quote was issued"), that is new
-  // capability to design deliberately (a real table + rule-version stamping +
-  // explicit save action), not something to bolt on by caching this endpoint.
-  // The Edit Process Cost dialog's machining calculator: every input from the
-  // database for this part (CAD keys + lookup-table rows via the same
-  // resolvers the cost engine uses) instead of blank fields.
   @Post(':id/machining-calculator-inputs')
   @ApiOperation({ summary: 'Resolve a machining calculator inputs for this part from CAD and the machining lookup tables' })
   @ApiResponse({ status: 200, description: 'Inputs, their sources, lookup rows, and anything unresolved' })
@@ -384,7 +337,6 @@ export class BOMItemsController {
       body.machineId ? { id: body.machineId, liveTool: body.liveTool === true } : undefined, body.process);
   }
 
-  // ── Required tolerances per feature instance (GD&T tab, migration 881) ────
   @OrgRole('viewer')
   @Get(':id/feature-tolerances')
   @ApiOperation({ summary: 'Every detected feature instance with its required tolerances (Manual values, then the Tolerance Policy), each with its source' })
@@ -392,8 +344,6 @@ export class BOMItemsController {
     return this.featureToleranceService.get(id, token);
   }
 
-  // ── The blank a part is machined from (a near-net forging or casting), as its own model. The CAD engine compares it with the
-  // part's model: the metal really removed, and each face as left as supplied, carrying stock or cut from solid. ──
   @OrgRole('viewer')
   @Get(':id/blank-model')
   @ApiOperation({ summary: "The model of the blank this part is machined from, and its comparison with the part's own model (null fields when the part has none)" })
@@ -421,7 +371,7 @@ export class BOMItemsController {
     );
   }
 
-  @Throttle({ default: { limit: 20, ttl: 60_000 } }) // heavy: two models are read and cut against each other
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Put(':id/blank-model')
   @ApiOperation({ summary: "Keep a STEP file as the blank this part is machined from and compare it with the part's own model (multipart field `file`)" })
   @ApiConsumes('multipart/form-data')
@@ -468,7 +418,6 @@ export class BOMItemsController {
     return this.featureToleranceService.setFeature(id, featureKey, values, token);
   }
 
-  // ── Engineer review of PMI values decoded from drawn glyphs (migration 908) ──
   @OrgRole('viewer')
   @Get(':id/pmi-records')
   @ApiOperation({ summary: 'The part PMI engineering records with their review state, and whether the caller may approve or reject' })
@@ -482,7 +431,6 @@ export class BOMItemsController {
     return this.pmiReviewService.review(id, user.id, token, body);
   }
 
-  // ── Machining allowance decisions on a cast part (migration 1002; shown on the cost summary, never costed) ──
   @Post(':id/machining-allowances')
   @ApiOperation({ summary: 'Record whether one feature is machined and its allowance with its source and reason (members; append-only, bound to the current file)' })
   async decideMachiningAllowance(@Param('id', ParseUUIDPipe) id: string, @Body() body: AllowanceDecisionRequest, @AccessToken() token: string) {
@@ -556,10 +504,6 @@ export class BOMItemsController {
     const item = await this.bomItemsService.findOne(id, user.id, token);
     const fg = item.featureGraph as any;
     const v2features: any[] = fg?.feature_graph_v2?.features ?? [];
-    // Real value, possibly null — DFMScoringService.score() distinguishes
-    // "genuinely unknown" (null/undefined) from "0 = CNC part" and flags
-    // every affected occurrence's riskFactors rather than silently scoring
-    // against a fabricated 1mm (see that method's own doc comment).
     const t: number | null = (item as any).sheetThicknessMm ?? null;
     const { utsMpa } = await this.resolveMaterialStrengths(item, token);
     return {
@@ -570,11 +514,6 @@ export class BOMItemsController {
     };
   }
 
-  /**
-   * The part's material strengths from the SAME matched raw_materials row and
-   * family narrowing its quote prices from (MaterialResolutionService), so DFM,
-   * the calculator dialog and the quote can never read two different rows.
-   */
   private async resolveMaterialStrengths(item: BOMItemResponseDto, token: string) {
     const fg = item.featureGraph as any;
     const { family } = this.materialResolutionService.resolveEffectiveFamily({
@@ -619,7 +558,7 @@ export class BOMItemsController {
     return this.bomItemsService.update(id, withoutClientFilePaths(updateBOMItemDto), user.id, token);
   }
 
-  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // heavy: sends the stored file to the CAD engine
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post(':id/reanalyze')
   @ApiOperation({ summary: 'Re-run CAD analysis on the stored 3D file and update featureGraph in DB' })
   @ApiResponse({ status: 200, description: 'Re-analysis complete', type: BOMItemResponseDto })
@@ -632,10 +571,6 @@ export class BOMItemsController {
     return this.reanalysis.reanalyze(id, user.id, token);
   }
 
-  /**
-   * An organization admin deletes an item even though other members' production lots use it: the lot references go with it. The
-   * database function checks the admin role in the item's own organization and writes the audit event (migration 945).
-   */
   @HttpCode(HttpStatus.OK)
   @Delete(':id/force')
   @OrgRole('admin')
@@ -695,8 +630,6 @@ export class BOMItemsController {
     return this.bomItemsService.updateSortOrder(body.items, user.id, token);
   }
 
-  // Registered before the generic route below. The file as it was uploaded (a STEP file stays a STEP file): `file-url/3d` is the
-  // model the part shows, which is the mesh the preview queue made once it is ready.
   @OrgRole('viewer')
   @Get(':id/file-url/original')
   @ApiOperation({ summary: 'Get signed URL for the 3D file exactly as it was uploaded' })
@@ -728,10 +661,6 @@ export class BOMItemsController {
       throw new BadRequestException(`No ${fileType} file found for this item`);
     }
 
-    // The same link is handed out again while it has plenty of life left, so
-    // the browser's HTTP cache serves repeat views instead of downloading the
-    // file from the object store each time (see signed-url-cache.ts). Keyed by user:
-    // a link only ever goes back to someone whose access was checked above.
     const cacheKey = `${user.id}:${filePath}`;
     const reused = getReusableSignedUrl(cacheKey);
     if (reused) return { url: reused };
@@ -742,7 +671,7 @@ export class BOMItemsController {
     return { url: signedUrl };
   }
 
-  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // heavy: parses or analyses a file
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post(':id/files')
   @ApiOperation({ summary: 'Upload 2D/3D/DXF files or a board set (Gerber, drill, Pick Place) for BOM item' })
   @ApiConsumes('multipart/form-data')
@@ -752,13 +681,12 @@ export class BOMItemsController {
       [
         { name: 'file2d', maxCount: 1 },
         { name: 'file3d', maxCount: 1 },
-        // The board set: one .zip, or its loose Gerber layers, drill file and report, Pick Place and BOM table.
         { name: 'fileBoard', maxCount: MAX_BOARD_FILES },
         { name: 'fileDxf', maxCount: 1 },
       ],
       {
         storage: cappedMemoryStorage(),
-        limits: { fileSize: MAX_CAD_FILE_BYTES }, // 100 MB
+        limits: { fileSize: MAX_CAD_FILE_BYTES },
       },
     ),
   )
@@ -768,20 +696,16 @@ export class BOMItemsController {
     @CurrentUser() user: User,
     @AccessToken() token: string,
   ): Promise<BOMItemResponseDto> {
-    // Validate files are provided before processing
     if (!files?.file2d?.[0] && !files?.file3d?.[0] && !files?.fileDxf?.[0] && !files?.fileBoard?.[0]) {
       throw new BadRequestException('No files provided');
     }
 
-    // Get BOM item to retrieve BOM ID
     const bomItem = await this.bomItemsService.findOne(id, user.id, token);
 
-    // Get project ID from BOM
     const projectId = await this.bomItemsService.getProjectIdForBOM(bomItem.bomId, token);
 
     const updateData: UpdateBOMItemDto = {};
 
-    // Upload 2D file if provided
     if (files.file2d?.[0]) {
       const file2d = files.file2d[0];
       const uploadResult = await this.fileStorageService.uploadFile(
@@ -800,13 +724,6 @@ export class BOMItemsController {
       );
       updateData.file2dPath = uploadResult.storagePath;
 
-      // Drawing intelligence extraction (cad-engine/drawing_analyzer.py) —
-      // vector-PDF text extraction only; the parser itself returns an honest
-      // "requires OCR" fallback for image/scanned drawings rather than an
-      // error, so it's still safe to call for any file2d mimetype. Non-fatal:
-      // a failed/unavailable drawing parse must never block the file upload
-      // itself — same convention as reanalyze's 3D CAD engine call.
-      // A specification line's document (an anodizing or coating spec) is not a drawing of a part: nothing is read from it.
       if (file2d.mimetype === 'application/pdf' && bomItem.itemType !== BOMItemType.SPECIFICATION) {
         try {
           const drawingResult = await this.autoFillService.analyzeDrawing(
@@ -820,17 +737,14 @@ export class BOMItemsController {
       }
     }
 
-    // Upload 3D file if provided
     if (files.file3d?.[0]) {
       const file3d = files.file3d[0];
-      // The file is stored here; the mesh the browser shows is made from it by the model preview queue: PartModelFileService.
       Object.assign(updateData, await this.modelFiles.store(
         { fieldname: file3d.fieldname, originalname: file3d.originalname, encoding: file3d.encoding, mimetype: file3d.mimetype, size: file3d.size, buffer: file3d.buffer },
         user.id, projectId, id,
       ));
     }
 
-    // Upload DXF/DWG file if provided (stored in fileDxfPath, independent of file2dPath)
     if (files.fileDxf?.[0]) {
       const fileDxf = files.fileDxf[0];
       const uploadResult = await this.fileStorageService.uploadFile(
@@ -850,7 +764,6 @@ export class BOMItemsController {
       updateData.fileDxfPath = uploadResult.storagePath;
     }
 
-    // The board set, kept as one zip (packed here when its files came loose). It is measured when the part is analysed.
     if (files.fileBoard?.length) {
       const board = await prepareBoardUpload(files.fileBoard.map((f: { originalname: string; buffer: Buffer }) => ({ name: f.originalname, bytes: f.buffer })), bomItem.partNumber || bomItem.name || 'board');
       if (!board.ok) throw new BadRequestException(board.message);
@@ -864,7 +777,6 @@ export class BOMItemsController {
       updateData.fileBoardPath = uploadResult.storagePath;
     }
 
-    // Update BOM item with file paths
     return this.bomItemsService.update(id, updateData, user.id, token);
   }
 
@@ -902,13 +814,6 @@ export class BOMItemsController {
     res.send(content);
   }
 
-  // A part's model is prepared for viewing (its mesh, its pictures) by the model preview queue, by itself: modules/model-previews.
-  // The "Convert to 3D" request that used to live here is gone with the button that called it.
-
-  // ============================================================================
-  // CAD ANALYSIS ENDPOINTS
-  // ============================================================================
-
   @OrgRole('viewer')
   @Get(':id/cad-analysis')
   @ApiOperation({ summary: 'Get CAD analysis results for BOM item' })
@@ -935,7 +840,6 @@ export class BOMItemsController {
           analysisVersion: analysis.analysis_version,
           optimizationStrategy: analysis.optimization_strategy,
           
-          // Geometry features - only real CAD analysis data
           geometryFeatures: {
             volumeMm3: analysis.volume_mm3 || analysis.geometry_analysis?.volume_mm3,
             surfaceAreaMm2: analysis.surface_area_mm2 || analysis.geometry_analysis?.surface_area_mm2,
@@ -945,7 +849,6 @@ export class BOMItemsController {
             fullAnalysis: analysis.geometry_analysis
           },
           
-          // DFM analysis - only real AI-generated data
           dfmAnalysis: {
             manufacturabilityScore: analysis.manufacturability_score || analysis.dfm_analysis?.manufacturability_score,
             difficultyLevel: analysis.difficulty_level || analysis.dfm_analysis?.difficulty_level,
@@ -959,7 +862,6 @@ export class BOMItemsController {
             fullAnalysis: analysis.dfm_analysis
           },
           
-          // Memory optimization - only real optimization data
           memoryOptimization: {
             memoryReductionPercent: analysis.memory_reduction_percent || analysis.memory_metrics?.memory_reduction_percent,
             processingTimeMs: analysis.processing_time_ms || analysis.memory_metrics?.processing_time_ms,
@@ -969,7 +871,6 @@ export class BOMItemsController {
             fullMetrics: analysis.memory_metrics
           },
           
-          // Analysis freshness
           analysisFreshness: analysis.analysis_freshness,
           manufacturingReadiness: analysis.manufacturing_readiness
         }
@@ -1013,9 +914,6 @@ export class BOMItemsController {
     @AccessToken() token: string,
   ) {
     if (!location) throw new BadRequestException('location query param is required — send the digital factory location with each costing request');
-    // No `?? 1` here any more: an absent batch size is passed through as
-    // undefined so the canonical resolver (costing-inputs.ts) applies the one
-    // default. A fallback here would be a second, competing default.
     return this.costing.getCostSummary(
       id,
       user.id,
@@ -1038,7 +936,6 @@ export class BOMItemsController {
   ) {
     if (!location) throw new BadRequestException('location query param is required');
     const item = await this.bomItemsService.findOne(id, user.id, token);
-    // The same canonical batch size the cost summary uses.
     const inputs = resolveCostingInputs({
       requested: { batchSize: batchSize ? parseInt(batchSize, 10) : undefined, location },
       scenarioOverrides: item.scenarioOverrides,
@@ -1127,9 +1024,6 @@ export class BOMItemsController {
     @AccessToken() token: string,
   ) {
     if (!location) throw new BadRequestException('location query param is required — send the digital factory location with each costing request');
-    // No `?? 1` here any more: an absent batch size is passed through as
-    // undefined so the canonical resolver (costing-inputs.ts) applies the one
-    // default. A fallback here would be a second, competing default.
     return this.costing.getRouteComparison(
       id,
       user.id,
@@ -1195,26 +1089,6 @@ export class BOMItemsController {
     );
   }
 
-  // POST :id/auto-fill-processes was removed here (2026-09-06).
-  //
-  // It created process_cost_records directly from invented manufacturing
-  // inputs when the real ones were absent:
-  //   materialGrade ?? 'IS2062 E250'      a steel grade for a missing material
-  //   sheetThicknessMm ?? 2               an invented thickness
-  //   flatPatternAreaMm2 ?? 50000         an invented blank area
-  //   tensileStrengthMpa: 400             an invented material property
-  //   diameterMm: 6                       an invented hole size
-  // Those five values then drove cutting length, bend force and cycle time, so
-  // a part with incomplete CAD data received a fully-costed routing built on
-  // numbers nobody had measured.
-  //
-  // Removed rather than repaired, on evidence: no frontend or backend caller,
-  // no test, and no row in process_cost_records has ever carried its
-  // `auto_fill_from_cad` marker (0 rows, against 26 auto_fill_from_route and
-  // 20 auto_fill_from_custom_route). The real, engine-backed paths that
-  // replaced it are apply-route and apply-custom-route, which refuse to
-  // persist an operation whose costing data is missing (findRouteDataGaps).
-
   @Post(':id/route-applications')
   @ApiOperation({
     summary: 'Write process cost records from a user-selected manufacturing route',
@@ -1235,10 +1109,6 @@ export class BOMItemsController {
     return applied;
   }
 
-  /**
-   * After a route's cost records were written: what the BOM shows of the part (and of the assemblies above it) is computed again,
-   * as an apply of a whole scenario does (ScenarioApplicationService). The records stand whatever comes of it, so a failure is logged.
-   */
   private async refreshShownCost(id: string, userId: string, token: string): Promise<void> {
     try {
       await this.shownCosts.refreshUpward(id, userId, token);

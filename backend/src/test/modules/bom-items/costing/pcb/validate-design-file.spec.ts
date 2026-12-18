@@ -4,7 +4,6 @@ import { ELECTRONICS_ARCHIVE_LIMITS, validateDesignFile } from '../../../../../m
 import { RESOURCE_LIMITS } from '../../../../../common/resource-limits';
 import { MAX_ARCHIVE_ENTRIES } from '../../../../../modules/bom-items/costing/pcb/board-graph/validate-upload';
 
-// Building the archives deflates tens of megabytes; under a parallel full run the default 5 s is not enough.
 jest.setTimeout(60_000);
 
 async function zipOf(files: Record<string, Buffer | string>, deflate = true): Promise<Buffer> {

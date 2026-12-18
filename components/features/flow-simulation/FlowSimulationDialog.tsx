@@ -9,12 +9,10 @@ export interface FlowSimulationDialogProps {
   onClose: () => void;
   itemId: string;
   partName?: string | undefined;
-  /** The fill time the cost engine calculated for the part, and its runner system: the setup starts from them. */
   costFillTimeS?: number | null | undefined;
   runner?: "hot" | "cold" | null | undefined;
 }
 
-/** The injection fill simulation of a part, full screen: the part and the melt on the left, setup and results on the right. */
 export function FlowSimulationDialog({ open, onClose, itemId, partName, costFillTimeS, runner }: FlowSimulationDialogProps) {
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>

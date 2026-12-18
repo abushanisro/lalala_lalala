@@ -16,21 +16,12 @@ export interface FxRateResult {
   rateType: FxRateType;
   provider: string | null;
   source: string | null;
-  /** YYYY-MM-DD the rate is FOR, when the source supplies one (null for budget/custom). */
   rateDate: string | null;
   retrievedAt: string;
   stale: boolean;
   customReason?: string;
 }
 
-/**
- * The one thing the rest of the app depends on for FX — the costing engine
- * and frontend never call FrankfurterFxProvider or ExchangeRateService
- * directly for scenario-currency purposes. Dispatches by rate type:
- *   - 'reference' → FxRateCacheService → fx_rate_snapshots cache → Frankfurter
- *   - 'budget'    → ExchangeRateService (existing, untouched — admin-set rates)
- *   - 'custom'    → the caller's own value + a required reason, never silent
- */
 @Injectable()
 export class FxService {
   constructor(
@@ -38,23 +29,15 @@ export class FxService {
     private readonly exchangeRateService: ExchangeRateService,
   ) {}
 
-  /** Digital Factory location → ISO 4217 currency + symbol. LOCATION_INFO is the sole source. */
   resolveFactoryCurrency(location: string): { code: string; symbol: string } {
     const info = LOCATION_INFO[location] ?? LOCATION_INFO['Other'];
     return { code: info.code, symbol: info.symbol };
   }
 
-  /** Every Digital Factory location, for the location picker — never hardcoded client-side. */
   listFactories(): Array<{ location: string; code: string; symbol: string }> {
     return listFactoryLocations();
   }
 
-  /**
-   * Every currency in the exchange rate table (migration 803), for the
-   * Currency & Ask Price picker -- never hardcoded client-side. Names come
-   * from the table; a factory currency keeps its LOCATION_INFO display symbol
-   * (e.g. MX$), any other currency uses the ISO 4217 symbol the runtime ships.
-   */
   async listCurrencies(accessToken: string | null): Promise<Array<{ code: string; symbol: string; name: string }>> {
     const currencies = await this.exchangeRateService.listCurrencies(accessToken);
     return currencies.map(({ code, name }) => ({ code, name, symbol: CURRENCY_SYMBOLS[code] ?? isoSymbol(code) }));
@@ -65,7 +48,6 @@ export class FxService {
     quote: string;
     rateType: FxRateType;
     accessToken: string | null;
-    /** The organization whose budget rates apply (its own rate, else the global default). */
     organizationId: string;
     customRate?: number;
     customReason?: string;
@@ -96,13 +78,6 @@ export class FxService {
     }
 
     if (params.rateType === 'budget') {
-      // ExchangeRateService is USD-anchored (every row is the reference
-      // table's "1 USD = rate CCY", migration 803) and derives a true
-      // cross-rate for ANY pair via that anchor:
-      // convertStrict(base, quote) = (USD-per-base)/(USD-per-quote). What it
-      // does NOT do is silently substitute another rate type when a currency
-      // has no budget row on file — it fails, and we check per-currency here
-      // so the failure names the specific missing side rather than the pair.
       const rates = await this.exchangeRateService.getSnapshot(params.accessToken, params.organizationId);
       const missing = [base, quote].filter((c) => c !== ANCHOR_CURRENCY && !rates.has(c));
       if (missing.length > 0) {
@@ -131,7 +106,6 @@ export class FxService {
     };
   }
 
-  /** Forces a live provider call for (base, quote) — backs the explicit "Refresh FX" action. */
   async refresh(base: string, quote: string): Promise<FxRateResult> {
     const from = base.toUpperCase();
     const to = quote.toUpperCase();
@@ -150,7 +124,6 @@ export class FxService {
   }
 }
 
-/** ISO 4217 narrow symbol for a currency code, from the runtime's own locale data. */
 function isoSymbol(code: string): string {
   const part = new Intl.NumberFormat('en', { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' })
     .formatToParts(0)

@@ -1,8 +1,5 @@
 import { AutoFillService } from '../../../../modules/bom-items/services/auto-fill.service';
 
-// A PCB analysed from its 3D model carries the board the engine found (cad-engine pcb/feature_extractor.py, "pcb-step-1") into
-// feature_graph.summary.pcbModelGeometry, which the PCB cost reads when the part has no board files.
-
 interface Priv {
   extractGeometryFromCADResult: (cad: unknown) => unknown;
   sanitizeGeometry: (geo: unknown) => unknown;
@@ -10,8 +7,6 @@ interface Priv {
 }
 const svc = new AutoFillService({} as never, {} as never) as unknown as Priv;
 
-// The engine's analysis of the populated 100 x 80 x 1.6 mm board (cad-engine test/test_pcb_step_measurements.py, parts on both sides),
-// as /analyze/geometry returned it with family_hint pcb.
 const features = {
   extraction_version: 'pcb-step-1',
   board: { thickness_mm: 1.6, length_mm: 100, width_mm: 80, area_mm2: 8000, perimeter_mm: 360, normal: [0, 0, 1] },

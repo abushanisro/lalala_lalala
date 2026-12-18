@@ -1,7 +1,3 @@
-// The two process groups built layer by layer, priced by one engine (additive-route.ts): Additive Manufacturing (memory/Additive Manufacturing)
-// and Rapid Prototyping (memory/Rapid prototyping). A domain is everything that differs between them: its reference data, materials,
-// machines, calculators, the routes and post steps it runs, which machine builds and cures a material, and how its cleaning is timed. The
-// route builder, the build direction, the nesting, the machine choice, the summary and the route comparison are shared.
 import type { SandMachine } from '../casting/sand/sand-machines';
 import type { SandReference } from '../casting/sand/sand-reference';
 
@@ -10,16 +6,12 @@ export type AdditiveRouteKey = 'metal_sintering' | 'laser_sintering' | 'printing
 export interface AdditiveRouteDef {
   key: AdditiveRouteKey;
   label: string;
-  /** The catalog process of the build step. */
   process: string;
-  /** The material process that builds on it (the material's own: SLS, SLA, 3D Printing, DMLS). */
   materialProcess: string;
   machineClass: string;
-  /** tblHandBreakoffRate's row for the route's support break-off; null: no break-off step. */
   breakoff: string | null;
 }
 
-/** The material as a route reads it (additive-route.ts AdditiveMaterial, minus the price columns). */
 export interface DomainMaterial {
   name: string;
   materialType: string | null;
@@ -35,7 +27,6 @@ export interface AdditiveCalcNames {
   resinCuring: string;
   partCuring: string;
   cleaning: string;
-  /** Additive Manufacturing only: the metal route and its steps. */
   complexity?: string;
   metalMaterial?: string;
   metalSintering?: string;
@@ -43,47 +34,32 @@ export interface AdditiveCalcNames {
   baseRemoval?: string;
   powderLoading?: string;
   sieving?: string;
-  /** Rapid Prototyping only: one hole's or void's cleaning time, and the laser's own cost per hour of a build. */
   featureCleaning?: string;
   laserUse?: string;
 }
 
 export interface AdditiveDomain {
-  /** The reference and calculator domain (memory-reference-domains.json key). */
   key: 'additive' | 'rapid_prototyping';
   processGroup: string;
-  /** How notes and sources name it ("Additive variable slsLayerThickness"). */
   name: string;
   reference: { sourceVersion: string; label: string; stagedBy: number };
-  /** The raw_materials group its materials are in. */
   materialGroup: string;
-  /** The migration that writes its calculators, for the message when they are missing. */
   calculatorsMigration: string;
   routes: readonly AdditiveRouteDef[];
   classes: { partCuring: string; cleaning: string; sieving: string | null; powderLoading: string | null; baseRemoval: string | null; breakoff: string | null };
   calc: AdditiveCalcNames;
-  /** Whether the machine builds the material; a reason when it does not. */
   machineBuilds(ref: SandReference, m: SandMachine, material: DomainMaterial, route: AdditiveRouteDef): string | null;
   buildCriterion: string;
-  /** Whether a part of this material is post-cured after the route's build. */
   cured(route: AdditiveRouteDef, material: DomainMaterial): boolean;
-  /** Whether the oven cures the material; a reason when it does not. */
   ovenCures(m: SandMachine, material: DomainMaterial): string | null;
-  /** surface: blasted at the machine's rate over the part's surface; features: a time per hole and void (feature-cleaning.ts). */
   cleaning: 'surface' | 'features';
-  /** The variable holding the base layers under an SLS build; null: none. */
   slsBaseVariable: string | null;
-  /** The polymer powder calculator reads the powder's tapped density and recycling from additive_tblMaterialBuild. */
   powderLookups: boolean;
-  /** The per-route price and density variables of a material that stands for "any material of the route" (memory's Default); null: none. */
   defaultMaterial: { matches(material: DomainMaterial): boolean; variables: Readonly<Record<string, { cost: string; density: string }>> } | null;
 }
 
 const flag = (m: SandMachine, key: string) => m.specs[key] === true || String(m.specs[key]).toLowerCase() === 'true';
 
-// ── Additive Manufacturing ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-/** The HR Rates machine classes of the additive routes' steps (migrations 793, 1070). */
 export const ADDITIVE_CLASS = {
   metalSintering: 'metal_sintering', laserSintering: 'laser_sintering', printing: 'printing', resinCuring: 'resin_curing',
   partCuring: 'part_curing', breakoff: 'breakoff', powderLoading: 'powder_loading', baseRemoval: 'power_tool_base_removal',
@@ -117,7 +93,6 @@ export const ADDITIVE: AdditiveDomain = {
     baseRemoval: ADDITIVE_CALC_NAME('Power tool base removal'), powderLoading: ADDITIVE_CALC_NAME('Powder loading'), sieving: ADDITIVE_CALC_NAME('Powder recovery'),
     cleaning: ADDITIVE_CALC_NAME('Cleaning'),
   },
-  // A machine builds the material only when tblMaterialCompatibility lists it with that material.
   machineBuilds: (ref, m, material) => ref.table('tblMaterialCompatibility')
     .some((r) => r['Machine Name'] === m.name && String(r['Material Name'] ?? '').toLowerCase() === material.name.toLowerCase())
     ? null : `tblMaterialCompatibility does not list ${material.name} on it`,
@@ -130,9 +105,6 @@ export const ADDITIVE: AdditiveDomain = {
   defaultMaterial: null,
 };
 
-// ── Rapid Prototyping ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-/** The HR Rates machine classes of Rapid Prototyping (migration 862, its India twins in the Rapid Prototyping machines migration). */
 export const RAPID_PROTOTYPING_CLASS = {
   laserSintering: 'rapid_prototyping_laser_sintering', printing: 'rapid_prototyping_printing', resinCuring: 'rapid_prototyping_resin_curing',
   partCuring: 'rapid_prototyping_part_curing', cleaning: 'rapid_prototyping_cleaning',
@@ -140,7 +112,6 @@ export const RAPID_PROTOTYPING_CLASS = {
 
 const RP_CALC_NAME = (name: string) => `Rapid Prototyping - ${name}`;
 
-/** LaserForm (A6 Metal): sintered only on a machine that takes LaserForm, and cured in the LaserForm oven. V-Flash: its own printer only. */
 const isLaserForm = (material: DomainMaterial) => (material.materialType ?? '').toLowerCase() === 'laserform';
 const isVFlash = (material: DomainMaterial) => (material.materialType ?? '').toLowerCase() === 'v-flash';
 
@@ -151,7 +122,6 @@ export const RAPID_PROTOTYPING: AdditiveDomain = {
   reference: { sourceVersion: '2026-RapidProto', label: 'Rapid Prototyping', stagedBy: 863 },
   materialGroup: 'Rapid Prototyping',
   calculatorsMigration: '1105',
-  // memory/Rapid prototyping/Processes: the build, then Cleaning, and Part Curing for a resin (and a LaserForm part). No sieving, no break-off.
   routes: [
     { key: 'laser_sintering', label: 'Laser sintering (SLS)', process: 'Laser Sintering', materialProcess: 'SLS', machineClass: RAPID_PROTOTYPING_CLASS.laserSintering, breakoff: null },
     { key: 'printing', label: '3D printing', process: 'Printing', materialProcess: '3D Printing', machineClass: RAPID_PROTOTYPING_CLASS.printing, breakoff: null },
@@ -176,7 +146,6 @@ export const RAPID_PROTOTYPING: AdditiveDomain = {
   cleaning: 'features',
   slsBaseVariable: null,
   powderLookups: false,
-  // memory/Rapid prototyping/Raw Materials "Default": "Add $50 for SLA, Add $100 for 3DP"; the variables hold each route's price and density.
   defaultMaterial: {
     matches: (material) => (material.materialType ?? '').toLowerCase() === 'default',
     variables: {
@@ -189,12 +158,10 @@ export const RAPID_PROTOTYPING: AdditiveDomain = {
 
 export const ADDITIVE_DOMAINS: readonly AdditiveDomain[] = [ADDITIVE, RAPID_PROTOTYPING];
 
-/** Every HR Rates machine class a domain's routes and post steps use. */
 export function domainMachineClasses(d: AdditiveDomain): string[] {
   return [...new Set([...d.routes.map((r) => r.machineClass), ...Object.values(d.classes).filter((c): c is string => c != null)])];
 }
 
-/** The domain a part is priced in: Rapid Prototyping when its Process is, else Additive Manufacturing. */
 export function additiveDomainOf(processGroup: unknown): AdditiveDomain {
   return processGroup === RAPID_PROTOTYPING.processGroup ? RAPID_PROTOTYPING : ADDITIVE;
 }

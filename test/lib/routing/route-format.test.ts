@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { fmtSetups, routeMachinesLabel } from '@/lib/routing/route-format';
 
-// A route's setups (each a clamping of the part) as the route list writes them.
 describe('a route\'s setups in words', () => {
   it('one machine: the count alone', () => {
     expect(fmtSetups(1)).toBe('1 setup');

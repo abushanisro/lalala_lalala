@@ -1,6 +1,5 @@
 import { apiClient } from './client';
 
-// ─── Types ───────────────────────────────────────────────────
 export type Organization = {
   id: string;
   name: string;
@@ -68,8 +67,6 @@ export type UpdateOrgData = Partial<Omit<CreateOrgData, 'name'> & {
   allowDefaultWorkspaceKeys: boolean;
 }>;
 
-// ─── Organization API ─────────────────────────────────────────
-// Served by the backend (/organizations), which runs every query as the signed-in user so the database's RLS rules apply.
 const orgPath = (orgId: string) => `/organizations/${encodeURIComponent(orgId)}`;
 
 export const organizationApi = {
@@ -83,7 +80,6 @@ export const organizationApi = {
     await apiClient.delete(orgPath(id));
   },
 
-  // ─── Members ───────────────────────────────────────────────
   getMembers: (orgId: string) => apiClient.get<OrgMember[]>(`${orgPath(orgId)}/members`),
 
   async inviteMember(orgId: string, email: string, role: OrgMember['role']): Promise<void> {
@@ -94,7 +90,6 @@ export const organizationApi = {
     await apiClient.delete(`${orgPath(orgId)}/members/${encodeURIComponent(memberId)}`);
   },
 
-  // ─── Workspaces ────────────────────────────────────────────
   getWorkspaces: (orgId: string) => apiClient.get<Workspace[]>(`${orgPath(orgId)}/workspaces`),
 
   createWorkspace: (orgId: string, name: string, description?: string) =>

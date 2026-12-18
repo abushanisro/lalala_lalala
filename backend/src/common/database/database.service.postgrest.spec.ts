@@ -8,7 +8,6 @@ const SECRET = 's'.repeat(40);
 const service = (values: Record<string, string>) => new DatabaseService(new ConfigService(values));
 const postgrest = { POSTGREST_URL: 'http://rest.internal:3000/', DB_JWT_SECRET: SECRET };
 
-/** What actually goes over the wire: the URL, the Authorization header, and a canned answer. */
 function captureRequests() {
   const calls: Array<{ url: string; authorization: string | null; method: string }> = [];
   jest.spyOn(globalThis, 'fetch').mockImplementation((async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {

@@ -1,8 +1,3 @@
-// Proves the "canonical cost-result" claim in cost-result.ts: a real Sheet
-// Metal line, a real CNC line, and a real Injection Molding line all satisfy
-// the SAME re-exported ProcessLineCost/CostSummaryDto shape with no `as any`
-// — i.e. this is genuinely already a shared cross-domain contract, not
-// something Phase 1 invented.
 import type { ProcessLineCost, CostSummaryDto } from '../../domain/cost-result';
 
 describe('canonical cost-result domain contract', () => {

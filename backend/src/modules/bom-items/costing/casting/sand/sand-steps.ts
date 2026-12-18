@@ -1,9 +1,3 @@
-// The sand-casting route steps that need the mould: moulding (cavities, flask), melting, pouring and cooling. Each step seeds its
-// calculator from the declared source of every input (sand-seeds.ts), checks the machine against what the step needs, and returns the
-// time and the calculator run, or the reasons it cannot be done. selectAndCost() picks the cheapest capable machine and costs the line
-// with the shared casting line builder. Ported from the retired petrus-demo prototype (its design records, D-numbers, are archived outside the repo) (D122, D128-D130).
-//
-// Nothing is substituted: a missing input, an unstaged table or a machine without a rate is named in the reasons.
 import type { CalculationTraceStep, MachineChoiceDto, SourceRef } from '../../../dto/cost-breakdown.dto';
 import type { ProcessLineCost } from '../../../dto/cost-breakdown.dto';
 import type { DomainCalculatorSpec } from '../../shared/calculators/domain-calculator-spec';
@@ -26,35 +20,23 @@ export const COOLING = 'Sand Casting - Cooling';
 const LB_PER_KG = 1 / 0.45359237;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-/** The part's sand-casting material, as the raw_materials row (columns by name). */
 export interface SandMaterial {
-  /** raw_materials.id: the record the calculator dialog opens for a material input. */
   id: string;
   name: string;
   materialType: string | null;
-  /** raw_materials columns the calculators read (density_kg_m3, heat_of_fusion_j_kg, ...). */
   columns: Readonly<Record<string, number | null>>;
-  /**
-   * The raw_materials column the metal's price is read from: the costing location's own (cost_india for India) where the
-   * material has a price there, else cost_usa. Absent: cost_usa. Every one of these columns is in USD per kg.
-   */
   priceColumn?: string;
 }
 
-/** The column the calculator spec names for the metal's price: the USA price, which the costing location's own price stands in for. */
 export const SAND_PRICE_COLUMN = 'cost_usa';
 
 export interface SandPart {
   netKg: number;
-  /** The casting's modulus (volume / surface), mm. */
   modulusMm: number;
-  /** Length, width and height of the casting in the mould: height along the draw direction (mm). */
   dimsMm: readonly [number, number, number];
-  /** Nominal wall (mm), which section-based pouring coefficients are read by. */
   wallNominalMm: number | null;
 }
 
-/** The plant's hot box settings (Cost Guide): the core box temperature and the binder's cure temperature (°C), and the depth of core that must be cured before it is stripped (mm). Each is null until set. */
 export interface HotBoxSettings {
   coreboxTempC: number | null;
   cureTempC: number | null;
@@ -67,34 +49,24 @@ export interface SandRouteContext {
   calculators: Readonly<Record<string, ReferenceCalculatorDef>>;
   material: SandMaterial;
   part: SandPart;
-  /** Cavities per mould (decided by cavitiesPerMould for the chosen moulding machine). */
   cavities: number;
-  /** How the cavity count was decided (cavitiesPerMould), for the eye of every Cavities input. */
   cavitiesRef: SourceRef;
-  /** Cores in each casting; a mould has `cavities` times this many. */
   coresPerCasting: number;
-  /** How the cores of a casting were counted (the measured cores less those left solid); absent before the cores are known. */
   coresRef?: SourceRef;
-  /** Metal poured: the casting with its risers and gating (kg), per casting and per mould, and the calculation behind it once it is run. */
   poured: { perCastingKg: number; perMouldKg: number; ref?: SourceRef };
-  /** USD per kWh: the Cost Guide's, else the location's sourced electricity price; null when neither exists (energy not charged). */
   energyPricePerKwh: number | null;
-  /** Where the energy price comes from, for the trace. */
   energyPriceSource?: string | null;
-  /** The record it was read from (the location's electricity price row, or the Cost Guide entry), for the trace's eye. */
   energyPriceRef?: SourceRef | null;
   hotBox: HotBoxSettings;
-  /** The batch size of the scenario (the preparation of a coating or an oven is shared by it). */
   batchSize: number;
 }
 
 export type StepOutcome =
-  | { ok: true; sec: number; run: ReferenceCalcRun; energyCostUsd: number; notes: string[]; /** Material used by the step (the refractory coating), USD per casting, added to the run cost. */ materialCostUsd?: number; /** The energy price the energy was charged at, and its source (energyBasisOf). */ energyBasis?: string }
+  | { ok: true; sec: number; run: ReferenceCalcRun; energyCostUsd: number; notes: string[]; materialCostUsd?: number; energyBasis?: string }
   | { ok: false; reasons: string[] };
 
 const fail = (...reasons: string[]): StepOutcome => ({ ok: false, reasons });
 
-/** The metal poured, per casting or per mould, with the metal-per-casting calculation behind it (its ref) when it has been run. */
 function pouredSeed(ctx: SandRouteContext, per: 'casting' | 'mould'): CalcSeed {
   return {
     value: per === 'casting' ? ctx.poured.perCastingKg : ctx.poured.perMouldKg,
@@ -103,7 +75,6 @@ function pouredSeed(ctx: SandRouteContext, per: 'casting' | 'mould'): CalcSeed {
   };
 }
 
-/** One calculator run: seed every input from its declared source, run it, or say what is missing. */
 export function runStep(
   ctx: SandRouteContext,
   calculator: string,
@@ -115,7 +86,6 @@ export function runStep(
   const calc = ctx.spec.calculators.find((c) => c.name === calculator);
   if (!calc) return { reasons: [`${calculator} is not in the calculator spec`] };
   const materialProvider: SeedProvider = (key) => {
-    // The price is the costing location's: a casting made in India is not poured from metal bought at the USA price.
     const column = key === SAND_PRICE_COLUMN ? (ctx.material.priceColumn ?? key) : key;
     const value = ctx.material.columns[column];
     return value == null ? null : {
@@ -145,17 +115,11 @@ export function runStep(
 
 export const cavitiesSource = (ctx: SandRouteContext): CalcSeed => ({ value: ctx.cavities, source: 'cavities that fit the flask (layoutNumCav, sand borders)', ref: ctx.cavitiesRef });
 
-/** The cores in a casting, as counted (the measured cores less those left solid). */
 export const coresSeed = (ctx: SandRouteContext, source: string): CalcSeed => ({
   value: ctx.coresPerCasting, source,
   ref: ctx.coresRef ?? calculationRef('Cores', [resultStep('Cores', null, ctx.coresPerCasting, 'No core measured')]),
 });
 
-/**
- * Cavities per mould: the chosen number; or on moulding lines the most of a layout in layoutNumCav that fits inside the flask's sand
- * borders; one on manual moulding, unless the user asks for more (without pattern costs more cavities would look free). Above
- * largePartThreshold only one fits.
- */
 export function cavitiesPerMould(
   ref: SandReference,
   mould: SandMachine,
@@ -179,9 +143,6 @@ export function cavitiesPerMould(
   const layouts = ref.table('layoutNumCav').map((r) => [Number(r['Cavities Length Wise']), Number(r['Cavities Width Wise']), Number(r['Number of Cavities'])] as const);
   const possible = (n: number) => (n === 1 || !large) && layouts.some(([nl, nw, k]) => k === n && fits(nl, nw));
   const doesNotFit = `part ${l.toFixed(0)} x ${w.toFixed(0)} mm does not fit the flask ${fl!.toFixed(0)} x ${fw!.toFixed(0)} mm`;
-  // How the count was decided, for the eye of every Cavities input: the part, the layoutNumCav row that fits the moulding machine's flask
-  // with its sand borders, and the large-part limit. The flask is named by no machine (the moulding line shows which and checks the fit), so
-  // the steps after moulding stay shared by the moulding machines that give the same count the same way.
   const fitSteps = (n: number): CalculationTraceStep[] => {
     const layout = layouts.find(([nl, nw, k]) => k === n && fits(nl, nw));
     return [
@@ -223,7 +184,6 @@ export function cavitiesPerMould(
 
 const isPit = (m: SandMachine) => m.machineClass === 'sand_casting_manual_pit_moldmaking';
 
-/** Moulding: an automatic line (slowed per core) or a manual flask (with the cure time of the process's sand). */
 export function mouldStep(ctx: SandRouteContext, mould: SandMachine): StepOutcome {
   if ((machineValue(mould, 'mold_rate_no_core_cycles_per_hr') ?? 0) > 0) {
     const r = runStep(ctx, MOULDING_LINE, mould, {
@@ -247,10 +207,6 @@ export function mouldStep(ctx: SandRouteContext, mould: SandMachine): StepOutcom
   return 'run' in r ? { ok: true, sec: r.run.value!, run: r.run, energyCostUsd: 0, notes: [] } : fail(...r.reasons);
 }
 
-/**
- * Melting: the furnace must reach the pouring temperature (the material's injection temperature) and hold one mould's metal
- * (furnaceCapacitySafetyFactor). The energy price is the user's: unset, the energy is not charged and the line says so.
- */
 export function meltStep(ctx: SandRouteContext, furnace: SandMachine): StepOutcome {
   const pourTemp = ctx.material.columns['injection_temp_c'];
   const density = ctx.material.columns['density_kg_m3'];
@@ -282,7 +238,6 @@ export function meltStep(ctx: SandRouteContext, furnace: SandMachine): StepOutco
   };
 }
 
-/** Pouring: the ladle must hold one mould; the coefficient is the material's row of tblPouringCoefficients for the poured weight or the section. */
 export function pourStep(ctx: SandRouteContext, ladle: SandMachine): StepOutcome {
   const capacity = machineValue(ladle, 'ladle_weight_capacity_kg');
   if (capacity == null) return fail(`machine ${ladle.name}: ladle_weight_capacity_kg`);
@@ -297,7 +252,6 @@ export function pourStep(ctx: SandRouteContext, ladle: SandMachine): StepOutcome
   return 'run' in r ? { ok: true, sec: r.run.value!, run: r.run, energyCostUsd: 0, notes: [] } : fail(...r.reasons);
 }
 
-/** Cooling in the mould (Chvorinov's rule), with the exponent for pit moulds or the others. */
 export function coolStep(ctx: SandRouteContext, machine: SandMachine, pit: boolean): StepOutcome {
   const name = pit ? 'modulusConstantManualPitMoldmaking' : 'modulusConstant';
   const exponent = ctx.ref.number(name);
@@ -309,7 +263,6 @@ export function coolStep(ctx: SandRouteContext, machine: SandMachine, pit: boole
   return 'run' in r ? { ok: true, sec: r.run.value!, run: r.run, energyCostUsd: 0, notes: [] } : fail(...r.reasons);
 }
 
-/** Ranks a capable machine outside the ones chosen from (the virtual, the preferred) after every one of those, whatever it costs. */
 const NOT_PREFERRED_RANK = 1e12;
 
 export interface CostedStep {
@@ -319,18 +272,10 @@ export interface CostedStep {
   warnings: string[];
 }
 
-/** The energy price a step's energy is charged at, with where it comes from, for the line (the trace has it too). */
 export function energyBasisOf(ctx: Pick<SandRouteContext, 'energyPricePerKwh' | 'energyPriceSource'>): string | undefined {
   return ctx.energyPricePerKwh != null ? `${ctx.energyPricePerKwh} USD/kWh (${ctx.energyPriceSource ?? 'energy price'})` : undefined;
 }
 
-/**
- * The machine of a step, chosen technically first and then by cost, and costed as a casting line: only the machines `evaluate` finds capable
- * (each technical criterion the step states) are compared; of them the virtual machines when one is capable and the data's
- * preferVirtualMachines says so (Assembly: "first try to select a virtual machine, if present and feasible"), then the plant's preferred
- * machines when one is capable and usePreferredMachines says so; then the cheapest cost per part. With no capable machine the line is a
- * named gap carrying every machine's reason.
- */
 export function selectAndCost(input: {
   process: string;
   machineClass: string;
@@ -340,11 +285,8 @@ export function selectAndCost(input: {
   costContext: CostContext;
   ref: SandReference;
   criteria: string[];
-  /** The process group of the line; sand casting when absent (the other casting routes that cost their steps the same way name their own). */
   processGroup?: string;
-  /** What one part of the route is called in the line's breakdown ("12 s per casting"); a casting when absent, a forging for the forging route. */
   partName?: string;
-  /** The line's process route when it is not the process itself (memory's Hydroform:Hydroform Deep Draw); the process when absent. */
   processRoute?: string;
 }): CostedStep {
   const processGroup = input.processGroup ?? SAND_PROCESS_GROUP;
@@ -358,7 +300,6 @@ export function selectAndCost(input: {
       machine: asFinishingMachine(m), sec: outcome.sec, batchSize: input.batchSize, costContext: input.costContext, warnings: [], run: outcome.run,
       breakdown: `${input.process}: ${roundSec(outcome.sec)} s per ${input.partName ?? 'casting'}${m.rateSource === 'engine' ? ' (machine hour rate from the HR Rates engine)' : ''}`,
     });
-    // Charged beyond time: the step's energy and material, its own figure on the line (stored and shown), kept below a cent.
     const material = outcome.materialCostUsd ?? 0;
     const other = outcome.energyCostUsd + material;
     const detail = [outcome.energyCostUsd ? `energy ${roundPerPart(outcome.energyCostUsd)}` : '', material ? `material ${roundPerPart(material)}` : ''].filter(Boolean).join(' + ');
@@ -368,17 +309,12 @@ export function selectAndCost(input: {
     return { m, outcome, costed };
   });
   const capable = evaluated.filter((e) => e.costed);
-  // The data writes the switch as true/false (every memory domain: true), so it is read as a flag: read as a number it was never on.
   const virtualOnly = input.ref.flag('preferVirtualMachines') === true && capable.some((e) => e.m.virtual);
   const afterVirtual = virtualOnly ? capable.filter((e) => e.m.virtual) : capable;
   const preferOnly = input.ref.flag('usePreferredMachines') === true && afterVirtual.some((e) => e.m.preferred);
   const pool = preferOnly ? afterVirtual.filter((e) => e.m.preferred) : afterVirtual;
-  // The line's cost is rounded to the cent, so two machines can tie on it while one costs less: the cycle's machine and labour cost per part,
-  // kept finer, decides between them before the name does.
   const fine = (c: ProcessLineCost) => (c.machineCostPerPart ?? 0) + (c.laborCostPerPart ?? 0);
   const best = [...pool].sort((a, b) => a.costed!.totalCost - b.costed!.totalCost || fine(a.costed!) - fine(b.costed!) || a.m.name.localeCompare(b.m.name))[0];
-  // A capable machine that is not preferred, when the choice is among the preferred ones: it stays counted as capable (it met every
-  // technical criterion), listed after the preferred machines and said to be outside them.
   const evals: ChoiceEval[] = evaluated.map((e) => {
     if (!e.outcome.ok || !e.costed) return { name: e.m.name, reasons: e.outcome.ok ? [] : e.outcome.reasons, cost: null };
     const note = virtualOnly && !e.m.virtual ? 'capable, not a virtual machine (preferVirtualMachines)'

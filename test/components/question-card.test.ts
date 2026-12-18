@@ -7,7 +7,6 @@ import type { Answer, Entry, Question } from '@/lib/intake/conversation';
 
 type Asked = Extract<Entry, { kind: 'question' }>;
 
-// A made-up part with no material on its drawing: two suggested grades, and the whole list of the database behind them.
 const QUESTION: Question = {
   need: { kind: 'grade', part: 'bracket.pdf' }, text: 'Which material is Bracket made of?',
   hint: 'The drawing names no material. These are suggested: choose one, or type one to search the Stock Machining materials.',
@@ -18,7 +17,6 @@ const html = (question: Partial<Question> = {}, answer: Answer | null = null) =>
   const entry: Asked = { kind: 'question', id: 7, question: { ...QUESTION, ...question }, answer };
   return renderToStaticMarkup(createElement(QuestionCard, { entry, onAnswer: () => Promise.resolve(null) }));
 };
-/** The markup's text, tags dropped. */
 const text = (markup: string) => markup.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
 
 describe('a question of a build, with its answers', () => {
@@ -39,7 +37,7 @@ describe('a question of a build, with its answers', () => {
 
   it('has one search row for the rest of the list, named for what the list holds', () => {
     expect(text(html({ list: 'Stock Machining materials' }))).toContain('|Search Stock Machining materials|');
-    expect(text(html())).toContain('|Search materials|');                                  // a question kept before lists were named
+    expect(text(html())).toContain('|Search materials|');
     expect(text(html({ need: { kind: 'process', part: 'bracket.pdf' } }))).toContain('|Search processes|');
     expect(html({ choices: [] })).not.toContain('data-testid="question-list"');
   });
@@ -47,7 +45,6 @@ describe('a question of a build, with its answers', () => {
   it('searches only what is not a row already: nothing is offered twice', () => {
     expect(listRest(QUESTION, ['Aluminum 6061', 'Steel 1045'])).toEqual(['Aluminum 7075', 'Stainless 304']);
     expect(listRest({ choices: ['A', 'B'] }, [])).toEqual(['A', 'B']);
-    // Every answer of the list is a row: there is nothing to search, so no search row.
     expect(html({ choices: ['Aluminum 6061', 'Steel 1045'] })).not.toContain('data-testid="question-list"');
   });
 

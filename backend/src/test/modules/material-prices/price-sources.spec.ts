@@ -2,12 +2,10 @@ import ExcelJS from 'exceljs';
 
 import { blsRequest, pinkSheetFile, readBlsSeries, readPinkSheet, whyNotStorable, type Observation } from '../../../modules/material-prices/price-sources';
 
-/** A workbook laid out as the Pink Sheet is: a title, the headings in row 5, the units in row 6, then one row a month. */
 function pinkSheet(months: [string, ...(number | string)[]][], headings = ['Crude oil, average', 'Aluminum', 'Copper']): ExcelJS.Workbook {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet('Monthly Prices');
   sheet.getRow(1).getCell(1).value = 'World Bank Commodity Price Data (The Pink Sheet)';
-  // Column A holds the month, the series start in column B.
   headings.forEach((heading, k) => { sheet.getRow(5).getCell(2 + k).value = heading; });
   ['($/bbl)', '($/mt)', '($/mt)'].forEach((unit, k) => { sheet.getRow(6).getCell(2 + k).value = unit; });
   months.forEach((month, k) => {

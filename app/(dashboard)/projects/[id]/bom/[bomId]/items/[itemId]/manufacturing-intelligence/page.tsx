@@ -134,11 +134,6 @@ import { useDebounce } from '@/lib/hooks/useDebounce';
 import type { RawMaterial } from '@/lib/api/hooks/useRawMaterials';
 import { useRawMaterialCosts } from '@/lib/api/hooks/useRawMaterialCosts';
 import { getThreadIntelligence } from '@/lib/manufacturing-kb/thread-standards';
-// useSecondaryProcesses is still used below to feed the main process tree
-// (treeProps -> buildProcessTree's secondaryLines) -- only the dedicated
-// "Secondary" tab/panel has been removed, not the underlying data or the
-// real costing engine it reads (secondary-process.service.ts's compute(),
-// also used by NRE and by the drawing-callout surface-treatment auto-cost).
 import { useSecondaryProcesses, useNre } from '@/lib/api/hooks/useSecondaryProcesses';
 import {
   isCostedProcessGroup, processGroupOptionLabel, processGroupOptionsFrom, isCastingProcessGroup, isCastingFamily, processChoiceConflict, routingFamilyOf,
@@ -212,20 +207,7 @@ import { fmtSetups } from '@/lib/routing/route-format';
 import { askPriceConversion, askPricePatch, customRate, IDENTITY_RATE, scenarioFxSnapshot } from '@/lib/scenario/factory-currency';
 import { splitNote } from '@/lib/text/concise-note';
 import type { FeatureGraph, FeatureGraphSummary, CostDriver, DFMWarning, HoleGroup, FeatureNodeV2, DFMScoresResponse } from '@/lib/types/manufacturing';
-// ── Types ──────────────────────────────────────────────────────────────────────
 
-// ── Constants ──────────────────────────────────────────────────────────────────
-
-// SUB_OP ("As Cut"/"As Processed"/"As Inspected"...), MACHINING_PROCESS_TO_
-// FEATURE_KEYS, SURFACE_TREATMENT_KB and INSPECTION_KB were here: hand-written
-// step names, coating sequences, inspection methods and machines ("Inspection
-// Bench", "Powder Coat Booth", "Calipers / height gauge") shown in the process
-// tree as if they were this part's data. Deleted 2026-09-27 - every node under
-// an operation now comes from that operation's own cost line (featureBreakdown
-// + its featureIds) or from real CAD/drawing extraction, and a step with
-// neither says so instead of showing a stand-in.
-
-// ── Validation tab types & constants ──────────────────────────────────────────
 type SolverType = 'fea_plastic_elastic' | 'fea_elastic_only' | 'geometric_unfolding';
 type SurfaceForFlattening = 'mid_surface' | 'larger_area' | 'smaller_area';
 
@@ -235,7 +217,6 @@ interface ValidationConfig {
   fillHolesInBlanks: boolean;
 }
 
-// ANSI Y14.5 standard K-factor for mid-surface blank development
 const K_FACTOR_MID_SURFACE = 0.44;
 
 const DEFAULT_VALIDATION_CONFIG: ValidationConfig = {
@@ -244,29 +225,9 @@ const DEFAULT_VALIDATION_CONFIG: ValidationConfig = {
   fillHolesInBlanks: false,
 };
 
-// KB_ROUTE_ALTERNATIVES was here: a hardcoded per-family route table (three
-// sheet-metal routes, with Fiber Laser flagged isRecommended for every part)
-// that seeded both the Auto route selection and the process tree's step list.
-// Deleted 2026-09-07 — the backend route comparison is the only thing that
-// ranks routes, and it does so from real rates and real capability across all
-// registered engines. Its process names are also the canonical ones the cost
-// lines carry, which this table's were not. See activeOverrideProcesses.
-
-
-// The right-hand tabs this deployment shows (lib/features/mi-right-tabs.ts): no Vendors tab where the vendors module is switched off.
 const SHOWN_RIGHT_TABS = rightTabsFor();
 const VENDORS_TAB_SHOWN = isRightTabShown('vendor_network');
 
-// ── Helpers ────────────────────────────────────────────────────────────────────
-
-// Process › Category › Operation for a saved process row, read only from the
-// database: the HR Rates machine the line is linked to (the machine that
-// actually does the work) first, then the row's own saved catalog values
-// (process_group, category, and process_route — which for Machining is the
-// machine category). A level with no real value is omitted, never guessed.
-//
-// `part`: under a machine's header (MachineGroupHeader) the chain is split in two so the machine is named once: the header states
-// 'machine' (Process › Category), each of its rows 'operation' (the operation, or the last level a line has). 'all' is the whole chain.
 function ProcessHierarchyLabel({ proc, part = 'all' }: {
   proc: { processGroup?: string | null; category?: string | null; processRoute?: string | null; operation?: string | null; mhrId?: string | null; machineId?: string | null };
   part?: 'all' | 'machine' | 'operation';
@@ -278,8 +239,6 @@ function ProcessHierarchyLabel({ proc, part = 'all' }: {
   const group = (derivedGroup !== '-' ? derivedGroup : '') || proc.processGroup || '';
   const category = (derivedCategory !== '-' ? derivedCategory : '') || proc.category || proc.processRoute || '';
   const operation = proc.operation || '';
-  // A level identical to the one before it says nothing new (a casting line's
-  // saved operation is its own process name, equal to its category): shown once.
   const chain = [group, category, operation].filter(Boolean)
     .filter((lvl, i, all) => i === 0 || lvl.toLowerCase() !== all[i - 1]!.toLowerCase());
   const machineLevels = [group, category].filter(Boolean);
@@ -302,23 +261,6 @@ function ProcessHierarchyLabel({ proc, part = 'all' }: {
   );
 }
 
-// tappingCandidateCount was here — a Ø<=6mm-holes-in-thin-sheet heuristic that
-// claimed to be the "single source of truth for does this part need X", shared
-// by autoCompleteRoute and the Workflow Builder's step visibility. It was
-// neither single nor a source of truth: the backend gates Tapping on real
-// thread features (threads.length, off drawingIntelligence.threads), and a
-// small hole is not a tapped hole. Both of its consumers are gone. The
-// authoritative gate lives in the canonical composer, backend-side.
-
-// ── buildProcessTree ───────────────────────────────────────────────────────────
-
-// ── Operation → 3D highlight helpers ──────────────────────────────────────────
-
-/**
- * "Cut Length" and its per-category breakdown. Each row highlights exactly the
- * faces of the edges the CAD engine summed (one walk, see cut-length-highlight.ts).
- * Without the cut path (part analysed before geo_v51) it renders the plain total.
- */
 function CutLengthRows({ cutLengthMm, fg, onSelectHighlight, label = 'Cut Length', rowClassName, labelClassName, valueClassName }: {
   cutLengthMm: number;
   fg: FeatureGraph | null | undefined;
@@ -352,12 +294,6 @@ function CutLengthRows({ cutLengthMm, fg, onSelectHighlight, label = 'Cut Length
   );
 }
 
-// ── Operation-specific visualization ─────────────────────────────────────────
-// Each operation gets a semantically correct face set AND a distinct color.
-// Only hole/bend FEATURE nodes use the existing selectedV2Feature chain (unchanged).
-
-// ── PanelHeader ────────────────────────────────────────────────────────────────
-
 function PanelHeader({
   title, panelId, maximized, onMaximize, children,
 }: {
@@ -383,13 +319,6 @@ function PanelHeader({
   );
 }
 
-// ── Section ────────────────────────────────────────────────────────────────────
-
-// ── Inline-editable value cell (eMithran-style) ────────────────────────────────
-
-
-// ── CostSummaryTab — eMithran-style with inline editing ─────────────────────
-
 function CostSummaryTab({
   item, batchSize, appliedRouteId, factory = DEFAULT_FACTORY, fg, onShowEvidence, activeEvidenceLabel, addProcessRequest, onToolpath, onSelectHighlight,
 }: {
@@ -398,22 +327,17 @@ function CostSummaryTab({
   fg?: FeatureGraph | null | undefined;
   onShowEvidence?: ((evidence: CadEvidence | null) => void) | undefined;
   activeEvidenceLabel?: string | null | undefined;
-  /** The page's 3D viewer: a cost line's own CAM operations play on it (the line's eye), and a line's faces are lit on it. */
   onToolpath?: ((overlay: ToolpathOverlay | null) => void) | undefined;
   onSelectHighlight?: ((node: FeatureNodeV2 | null) => void) | undefined;
 }) {
   const { data: cost, isLoading, dataUpdatedAt: costUpdatedAt } = useCostSummary(item.id, batchSize, factory);
-  // The cost line whose own CAM operations play on the model (its eye is on): one at a time, as there is one model.
   const [camShownFor, setCamShownFor] = useState<string | null>(null);
-  // Faces of the model lit from a cost line: the faces an operation's program states it cuts (the viewer finds where they are).
   const lightFaces = useCallback((faceSets: readonly (readonly number[])[], label: string) => {
     const occurrences = faceSets.filter((f) => f.length > 0).map((face_ids) => ({ centroid: [0, 0, 0] as [number, number, number], face_ids: [...face_ids] }));
     onSelectHighlight?.(occurrences.length > 0
       ? { id: `hl-cam-${label}`, feature_type: label as FeatureNodeV2['feature_type'], occurrences, centroidFromFaces: true }
       : null);
   }, [onSelectHighlight]);
-  // The faces a cost line cuts: the faces its CAM operations state; where its programs state none (an operation planned from the
-  // part's shape), the faces of the features the line lists as its own.
   const lineFaces = useCallback((line: { camTime?: { operations: { faceIds?: number[] }[] } | null; featureOperations?: { instances: { featureId: string | null; occurrenceIndex: number }[] }[] | null }): number[][] => {
     const stated = (line.camTime?.operations ?? []).flatMap((o) => (o.faceIds?.length ? [o.faceIds] : []));
     if (stated.length > 0) return stated;
@@ -425,33 +349,12 @@ function CostSummaryTab({
   }, [fg]);
   const { data: comparison } = useRouteComparison(item.id, batchSize, factory);
   const { data: existingProcRecords, isLoading: isLoadingProcRecords } = useProcessCosts({ bomItemId: item.id, isActive: true, enabled: !!item.id });
-  // The caller never actually passes appliedRouteId (see <CostSummaryTab .../>
-  // call site) -- it's a leftover prop from when route selection lived only in
-  // a route card's own local useState (since removed), which reset to null on every
-  // reload/navigation and was never wired to this tab at all. That meant
-  // `eff.lines` below always fell back to cost.processLines (the cost engine's
-  // OWN default-recommended route), so any process class that only exists in
-  // a route the engineer manually applied (e.g. Waterjet Cutting, when the
-  // engine's own default pick is Laser Cutting) permanently lost the live
-  // MachineSelector "Why"/alternatives UI and showed the flat "$X/hr · Edit to
-  // change" fallback instead -- even though machine_class/location were both
-  // correctly persisted. Recover the REAL applied route from persisted data
-  // instead: applyRoute() stamps every inserted row's `notes` with
-  // `auto_fill_from_route:${routeId}` specifically for this purpose.
   const persistedAppliedRouteId = useMemo(() => {
     const records = existingProcRecords?.records ?? [];
     for (const rec of records) {
       const m = /^auto_fill_from_route:(.+)$/.exec((rec as any).notes ?? '');
       if (m) return m[1];
     }
-    // A Workflow Builder (dynamic/custom) apply stamps `auto_fill_from_
-    // custom_route:<itemId>` instead — it never embeds a real routeId the
-    // way the simple apply-route path does (see bom-items.controller.ts's
-    // applyCustomRoute), so the regex above always missed it and this fell
-    // through to `comparison.processLines`' own auto-recommended default
-    // (e.g. Laser Cut) — even when the real applied route was, say, Turret
-    // Punching. Derive the real routeId from the persisted rows' own
-    // machine_class instead, same lookup the restore-effect below uses.
     const isCustomApply = records.some((r: any) => (r.notes ?? '').startsWith("auto_fill_from_custom_route:"));
     if (isCustomApply && comparison?.routes) {
       const sorted = [...records].sort((a: any, b: any) => (a.opNbr || 0) - (b.opNbr || 0));
@@ -466,12 +369,6 @@ function CostSummaryTab({
     ? (comparison?.routes.find((r) => r.routeId === effectiveAppliedRouteId) ?? null)
     : null;
 
-  // eMithran-style persistent overrides — sourced from the server response
-  // (bom_item_cost_overrides, scoped by BOM item + Digital Factory location),
-  // not local useState. Survives refresh and is visible to anyone else who
-  // opens this BOM item; previously these were pure client state that vanished
-  // on navigation.
-
   const persistedOverrides = cost?.costOverrides ?? {};
   const matRateOverride = persistedOverrides.mat_rate ?? null;
   const procOverrides = useMemo(() => {
@@ -485,19 +382,10 @@ function CostSummaryTab({
     return map;
   }, [cost?.costOverrides]);
 
-  // Still used by "Reset all overrides" below, which clears any override already
-  // stored for this item.
   const costOverride = useCostOverride(item.id, factory);
-
-  // The inline rate/cycle-time override editors lived on the engine-derived
-  // "not saved" process rows, which no longer exist — the Cost Guide lists the
-  // applied route only. Their write path (useCostOverride) is removed with them.
-  // Reading persisted overrides is unaffected: procOverrides/matRateOverride
-  // below still apply any override already stored for this item.
 
   const hasAnyOverride = Object.keys(persistedOverrides).length > 0;
 
-  // Compute effective figures (uses applied route's process lines when a route is selected)
   const eff = useMemo(() => {
     if (!cost) return null;
     const matRate = matRateOverride ?? cost.materialCostPerKg;
@@ -522,24 +410,11 @@ function CostSummaryTab({
     return { matRate, matCost, scrapLoss, lines, totalProcess, totalCost, pct };
   }, [cost, appliedRoute, matRateOverride, procOverrides]);
 
-  // Per machining calculator, the inputs the engine gave it on this part (its
-  // line's trace): values, sources and lookup rows. Opening that calculator in
-  // the process dialog shows exactly these instead of blank fields.
-  // An applied route's lines (route comparison) carry the calculator id but no
-  // trace, so the cost summary's own lines — same part, same engine run — are
-  // read too; without them the press-brake calculator opened with no UTS,
-  // thickness or stroke time.
   const engineCalculators = useMemo(
     () => buildEngineCalculatorSeeds([
       ...(eff?.lines ?? []),
       ...(cost?.processLines ?? []),
-      // The applied route is not always identifiable (a saved route can carry another
-      // name), and the cost summary's own lines are saved snapshots without a trace.
-      // The route comparison's lines are current and traced; a calculator's inputs
-      // are the same on every route that contains it.
       ...(comparison?.routes.flatMap((r) => r.processLines) ?? []),
-      // Last, the calculations saved with the part's lines (migration 1097): a calculator no live line ran on this part (another process
-      // chosen, the part not costed) still opens with the inputs its saved line was costed from.
       ...(existingProcRecords?.records ?? []).flatMap((r) => tracedLineOf(calculationOfRecord(r)) ?? []),
     ]),
     [eff, cost, comparison, existingProcRecords],
@@ -548,7 +423,6 @@ function CostSummaryTab({
   const [expandedProcs, setExpandedProcs] = useState<Set<string>>(new Set());
   const toggleProc = (key: string) => { setExpandedProcs((prev) => { const next = new Set(prev); if (next.has(key)) next.delete(key); else next.add(key); return next; }); };
 
-  // Build classPeers once — shared by the combined process+machine section
   const classPeers = new Map<string, string[]>();
   for (const l of eff?.lines ?? []) {
     if (l.machineSelection) {
@@ -556,43 +430,22 @@ function CostSummaryTab({
     }
   }
 
-  // ── Stored cost records (for grand total + currency conversion) ─────────
   const { data: storedRawMat } = useRawMaterialCosts({ bomItemId: item.id, isActive: true });
   const { data: storedPackaging } = usePackagingLogisticsCosts({ bomItemId: item.id, isActive: true });
   const { data: storedProcured } = useProcuredPartsCosts({ bomItemId: item.id });
   const { data: storedTooling } = useToolingCosts({ bomItemId: item.id });
 
-  // ── Process dialog (Edit / Add Process) ──────────────────────────────────
   const [procDialogOpen, setProcDialogOpen] = useState(false);
   const [procDialogPrefill, setProcDialogPrefill] = useState<any>(null);
-  // True only when the dialog was opened via the Cycle Time calculator icon
-  // specifically — makes it land straight on the computed-cycle-time view
-  // instead of the plain edit form.
   const [procDialogAutoOpenCalculator, setProcDialogAutoOpenCalculator] = useState(false);
   const createProcCost = useCreateProcessCost();
   const updateProcCost = useUpdateProcessCost();
-  // A machine picked on a saved line is also made the engine's machine for
-  // that process, so the line's live cycle time is recomputed for it.
   const savedLineMachineOverride = useMachineOverride(item.id, factory);
   const deleteProcCost = useDeleteProcessCost();
-  // Removing an operation the engines wrote, and putting one back: kept with the part, so no later costing brings it back.
   const operationRemoval = useOperationRemoval(item.id);
   const removedOperations = removedOperationsOf(item.scenarioOverrides);
   const sortedStoredProcs = [...(existingProcRecords?.records ?? [])].sort((a: any, b: any) => (a.opNbr || 0) - (b.opNbr || 0));
 
-  // There is no effect here that re-links saved process rows to the live rates: Apply Scenario rewrites every process row from the engine in one
-  // backend request (scenario-applications), so a second writer in the same click would only fight it.
-
-  // `opNbrIfNew` is used ONLY when this line has no saved record yet and the
-  // dialog is about to create one. It used to be a render index turned into
-  // (index + 1) * 10, which meant the op number a new record was created with
-  // depended on where the row happened to be drawn — see the same defect on
-  // the display side in lib/routing/process-sequence.ts. Callers now pass the
-  // real next free op number, the same "last saved op_nbr + 10" convention the
-  // Add Process button already uses.
-
-  // An operation added from the Workflow Builder: the same new-line dialog as "Add Process", opened on that
-  // process and operation, so its machine, calculator and cycle time are set there. Each request opens once.
   const handledAddRequestRef = useRef<number | null>(null);
   useEffect(() => {
     if (!addProcessRequest || handledAddRequestRef.current === addProcessRequest.key) return;
@@ -610,23 +463,6 @@ function CostSummaryTab({
     const existing = existingProcRecords?.records?.find(
       (r: any) => r.id === procDialogPrefill?.id,
     );
-    // ProcessCostDialog's own rates (data.machineRate/laborRate/directRate/
-    // machineValue) are USD internally — effectiveMachineRate/effectiveLaborRate
-    // there are built entirely from USD sources (resolveMhrUsdRate,
-    // lhrUsdEffective). The backend's create()/update() do the OPPOSITE
-    // conversion: they always treat an incoming rate as being in `location`'s
-    // own NATIVE currency and convert native->USD via toUsdCreate/
-    // toUsdIfProvided (using the live BUDGET exchange rate, not the
-    // scenario's reference rate). Sending a true-USD number straight through
-    // got it divided a second time — confirmed live: a real $13.41/hr Quality
-    // Inspector rate was silently re-priced to ~$1.85/hr (÷7.25, the exact
-    // CNY budget rate) after editing and saving this exact row.
-    //
-    // usdToDisplayRate = budgetUSDtoLocal * referenceLocalToDisplay,
-    // toUsdRate = referenceLocalToDisplay (native->display) -- dividing
-    // cancels the reference rate cleanly regardless of its value, leaving
-    // exactly budgetUSDtoLocal, the one factor the backend's own conversion
-    // needs to invert back to the original USD figure.
     const usdToNativeLocal = (cost?.usdToDisplayRate ?? 1) / (cost?.toUsdRate ?? 1);
     const toNativeLocal = (usdValue: number) => usdValue * usdToNativeLocal;
     try {
@@ -642,9 +478,6 @@ function CostSummaryTab({
             location: data.location || undefined,
             mhrId: data.mhrId || undefined,
             benchmarkMhrId: data.benchmarkMhrId || undefined,
-            // `?? null`, not `|| undefined`: undefined is dropped from the JSON
-            // and the backend only touches a field whose key is present, so a
-            // stale labour FK would survive a save that no longer uses one.
             lhrId: data.lhrId ?? null,
             benchmarkLhrId: data.benchmarkLhrId ?? null,
             directRate: toNativeLocal(data.directRate || data.laborRate || 0),
@@ -653,18 +486,12 @@ function CostSummaryTab({
             machineRate: toNativeLocal(data.machineRate || 0),
             machineValue: toNativeLocal(data.machineValue || 0),
             laborRate: toNativeLocal(data.laborRate || 0),
-            // No `|| 8`. Edit Process Cost sends the selected machine's real
-            // shifts_per_day x hours_per_shift, or nothing when that machine has
-            // no shift pattern on file. Defaulting wrote a fabricated 8 on every
-            // line — and nothing reads this column anyway (the engine declares
-            // the field but no calculation uses it).
             shiftPatternHoursPerDay: data.shiftPatternHoursPerDay,
             setupManning: data.setupManning,
             setupTime: data.setupTime,
             batchSize: data.batchSize,
             heads: data.heads,
             cycleTime: data.cycleTime,
-            // The calculator and run the cycle was computed with, or none for a typed cycle (migration 1097).
             ...(data as { calculation: LineCalculation }).calculation,
             partsPerCycle: data.partsPerCycle,
             scrap: data.scrap,
@@ -689,14 +516,12 @@ function CostSummaryTab({
           machineRate: toNativeLocal(data.machineRate || 0),
           machineValue: toNativeLocal(data.machineValue || 0),
           laborRate: toNativeLocal(data.laborRate || 0),
-          // Same as the update path above — no fabricated default.
           shiftPatternHoursPerDay: data.shiftPatternHoursPerDay,
           setupManning: data.setupManning,
           setupTime: data.setupTime,
           batchSize: data.batchSize,
           heads: data.heads,
           cycleTime: data.cycleTime,
-          // The calculator and run the cycle was computed with, or none for a typed cycle (migration 1097).
           ...(data as { calculation: LineCalculation }).calculation,
           partsPerCycle: data.partsPerCycle,
           scrap: data.scrap,
@@ -717,32 +542,12 @@ function CostSummaryTab({
     </div>
   );
 
-  // Whether this part's scenario has actually been applied — stated by the
-  // backend (scenarioReady false carries 'materialRecord' in missingInputs), not
-  // re-derived here. Nothing costed and no operation sequence is shown until it
-  // is true; a route preview used to be drawn from the comparison engine in the
-  // meantime, which put an operation list and a total cycle time on screen for a
-  // scenario that had never been applied.
   const isScenarioReady = cost.scenarioReady !== false;
   const costedFrom = costGeometryText((item.scenarioOverrides?.['appliedScenario'] as AppliedScenarioState | undefined)?.geometry);
 
   const sym = cost.currencySymbol ?? '$';
   const showUsd = (cost.currency ?? 'INR') !== 'USD';
-  // amount_usd × fromUsd = amount in `sym`'s currency — for converting fields
-  // that are ALWAYS stored in USD regardless of factory (raw material/
-  // packaging/procured/tooling/process-cost records). Deliberately NOT
-  // derived from cost.toUsdRate (that rate converts the factory's own
-  // native-currency figures already embedded in `cost`, a different
-  // conversion — conflating the two is exactly how a real $1.175/kg got
-  // relabeled ₹1.175/kg instead of converted). See cost-breakdown.dto.ts's
-  // usdToDisplayRate doc comment.
   const fromUsd = cost.usdToDisplayRate ?? 1;
-  // A real, non-zero cost this small (e.g. Hole Extrusion (Burring) at
-  // $0.28/hr machine + $1.73/hr labour, 2.1s cycle, batch 250 — a genuine
-  // ~$0.0019/part) rounds to "$0.00" at the default 2dp, reading as broken/
-  // missing rather than a real, correctly-computed tiny figure. Bump
-  // precision automatically whenever 2dp would otherwise hide it — every
-  // caller across this page benefits without needing its own fix.
   const fmtL = (v: number, d = 2) => {
     const effectiveD = v > 0 && v < 0.01 && d <= 2 ? 4 : d;
     return `${sym}${v.toLocaleString(undefined, { minimumFractionDigits: effectiveD, maximumFractionDigits: effectiveD })}`;
@@ -750,10 +555,7 @@ function CostSummaryTab({
   const fmtUsd = (v: number) =>
     `$${(v / fromUsd).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-  // Grand total: engine estimate (process + material) + stored records converted to factory currency
   const hasStoredMat = (storedRawMat?.records?.length ?? 0) > 0;
-  // The material side is settled: a material record, or an assembly's or a weldment's material being its parts' (the cost summary says so;
-  // each part's is in the BOM roll-up), so its own joining or welding counts without a record of its own.
   const materialSettled = isMaterialSettled(storedRawMat?.records.length ?? 0, cost);
   const storedMatTotal = (storedRawMat?.records ?? []).reduce((s, r: { totalCost?: number | null }) => s + (r.totalCost ?? 0), 0) * fromUsd;
   const packagingTotal = (storedPackaging?.items ?? []).reduce((s, i: { totalCost?: number | null }) => s + (i.totalCost ?? 0), 0) * fromUsd;
@@ -762,20 +564,9 @@ function CostSummaryTab({
     return s + base * (1 + Number(p.scrapPercentage ?? 0) / 100 + Number(p.overheadPercentage ?? 0) / 100);
   }, 0) * fromUsd;
   const toolingTotal = (storedTooling?.records ?? []).reduce((s, r: { totalCost?: number | null }) => s + (r.totalCost ?? 0), 0) * fromUsd;
-  // ── Stored process records ────────────────────────────────────────────────
-  // The costing inputs THIS view is being priced at. `cost.batchSize` is the
-  // backend's resolved effective batch (request -> scenario override ->
-  // canonical default), which is also the number printed in the header and in
-  // each row's "Setup (... ÷ N)" label — so the arithmetic below and the label
-  // above it can no longer describe different batches. Falls back to the
-  // requested prop only before the first cost-summary response lands.
   const effBatchSize = cost.batchSize;
   const effectiveCostingInputs = { batchSize: effBatchSize, location: factory };
 
-  // One resolution for BOTH the grand total and the per-row display. These used
-  // to be two hand-synchronised copies of the same arithmetic, kept in step only
-  // by a comment warning that letting them drift would stop the row percentages
-  // summing to 100%. See lib/costing/stored-process-lines.ts.
   const storedProcessLines = resolveStoredProcessLines(
     sortedStoredProcs as StoredProcessRow[],
     eff.lines,
@@ -785,36 +576,16 @@ function CostSummaryTab({
     storedProcessLines.map((l) => [String(l.row.id), l]),
   );
   const hasStoredProcs = sortedStoredProcs.length > 0;
-  // Process costs are only valid when a material is present — every process parameter
-  // (laser speed, press brake tonnage, cycle time derating) was computed from that
-  // material. If the material record is deleted, stored process costs are stale and
-  // must not contribute to the total until material is re-applied.
-  // Process costs are only valid when a committed material record exists — machine
-  // selection, laser speed, press-brake tonnage, and LHR derating all depend on
-  // material family and thickness. Without a raw-material record there is no basis
-  // for any dollar figure, so the total process contribution is $0.
-  //
-  // The one addition to that rule: a saved row is a SNAPSHOT of what an operation
-  // cost under the inputs in force when the route was applied. When those inputs
-  // no longer match the scenario being viewed, the snapshot answers a different
-  // question, so the freshly computed engine result wins instead of being
-  // silently overridden by it.
   const processTotal = selectProcessTotal({
     hasStoredMaterial: materialSettled,
     storedLines: storedProcessLines,
     engineTotalProcess: eff.totalProcess,
   });
-  // Units differ by source and must be converted accordingly: stored records are
-  // persisted in USD, while the engine result is already in factory currency.
   const totalProcessCombined = processTotal.source === 'stored'
     ? processTotal.total * fromUsd
     : processTotal.total;
-  // When no material record exists, use $0 for the material component — do not silently
-  // include the engine's estimate while "No raw materials added yet" is displayed.
   const matComponent = hasStoredMat ? storedMatTotal : 0;
   const grandTotal = matComponent + totalProcessCombined + packagingTotal + procuredTotal + toolingTotal;
-  // What the ex-works quote is worked out from: the same figures this tab prints (its material, its process total and the total above), so the
-  // quote's part cost is always the Total Manufacturing Cost on screen. Nothing to quote until a scenario is applied and it has a cost.
   const quoteBases = isScenarioReady && grandTotal > 0 ? { material: matComponent, process: totalProcessCombined, partCost: grandTotal } : null;
   const quoteDisplay = { format: (v: number) => fmtL(v), ...(showUsd ? { formatUsd: fmtUsd } : {}) };
 
@@ -838,12 +609,9 @@ function CostSummaryTab({
   return (
     <div className="px-4 pb-4">
 
-      {/* ── Applied route label ── The route is named by its id; the comparison recomputes the machine it picks, the saved rows keep the
-          one that was costed. When they differ, say so: the lines below are costed on the saved machine until Apply runs again. */}
       {appliedRoute && (
         <div className="pt-3 pb-1 text-xs text-muted-foreground">
           Route: <span className="font-semibold text-foreground">{appliedRoute.routeLabel}</span>
-          {/* How many times the part is held on the route's machines, as the route list writes it. */}
           {fmtSetups(appliedRoute.setupCount, appliedRoute.setupsByMachine) && (
             <span data-testid="route-setups"> · {fmtSetups(appliedRoute.setupCount, appliedRoute.setupsByMachine)}</span>
           )}
@@ -856,13 +624,6 @@ function CostSummaryTab({
       )}
 
 
-      {/* ── Grand total header ──
-          costStatus === 'incomplete' means at least one required process has
-          an unresolved physicsGap (see backend CostStatus's doc comment) —
-          grandTotal below still sums whatever DID resolve, for engineering
-          inspection, but it is a partial figure, not a real quote. Surfacing
-          this next to the number itself (not just as a warning further down)
-          so it can never be read as "the part costs $X" when it doesn't yet. */}
       <div className="flex items-start justify-between pt-3 pb-2 border-b-2 border-border">
         <div>
           <div className="flex items-center gap-1.5">
@@ -877,7 +638,6 @@ function CostSummaryTab({
             )}
           </div>
           <p className="text-xs text-muted-foreground mt-0.5">1 pc · batch {cost.batchSize}</p>
-          {/* Where the geometry behind this saved cost came from, as recorded when it was applied */}
           {isScenarioReady && costedFrom && (
             <p data-testid="cost-geometry" title={costedFrom.detail} className="text-xs mt-0.5 text-muted-foreground">
               {costedFrom.text}
@@ -911,17 +671,12 @@ function CostSummaryTab({
         </div>
       </div>
 
-      {/* ── Ex-works quote ── right under the total it is built on: that total as the part cost, plus what this factory adds to it at its
-          quote rates, every line. It stood at the foot of the panel, below every cost section, where it was not found. ── */}
       <ExWorksQuoteSection factory={factory} bases={quoteBases} display={quoteDisplay} partial={cost.costStatus === 'incomplete'} />
 
-      {/* ── The cost sections below are the working view; the applied cost as a full table opens from here. ── */}
       <CostTablePanel itemId={item.id} refreshKey={costUpdatedAt} display={{ symbol: sym, fromUsd }} />
 
-      {/* ── DIRECT MATERIAL ── editable via RawMaterialsSection ── */}
       <SectionHeader label="Direct Material Costs" />
 
-      {/* Estimated row (shown when no DB records exist yet — gives the user context) */}
       {cost.materialOfParts ? (
         <div className="pl-2 pb-2 text-xs text-muted-foreground">
           Its material is its parts&apos;: each part&apos;s is costed on the part and added once by the BOM roll-up, so this has none of its own.
@@ -941,14 +696,12 @@ function CostSummaryTab({
         </div>
       ) : null}
 
-      {/* Editable raw material records — principal-engineer-grade calculator */}
       <div className="-mx-4">
         <RawMaterialsSection
           bomItemId={item.id}
           bomItem={item}
           location={factory}
           {...(cost.sandCasting ? {
-            // A sand casting's metal: the balance and the calculators behind the material line (metal, risers, gating, core sand).
             breakdownDetail: (
               <div className="space-y-2 pt-2">
                 <SandMetalBalance runs={cost.calculatorRuns} />
@@ -962,9 +715,6 @@ function CostSummaryTab({
           currencySymbol={sym}
           conversionRate={fromUsd}
           onAllMaterialsDeleted={() => {
-            // Cascade-delete auto-generated process records — they were computed from
-            // the material that was just removed and are now stale. isOverride records
-            // (manually entered by the engineer) are intentionally preserved.
             const autoRecords = sortedStoredProcs.filter((p: any) => !p.isOverride);
             for (const rec of autoRecords) {
               deleteProcCost.mutate(rec.id);
@@ -973,14 +723,12 @@ function CostSummaryTab({
         />
       </div>
 
-      {/* An insert-molded part: the press the engine chose and the shot it times (the inserts are entered in the Cost Guide). */}
       {cost.insertMolding && (
         <>
           <SectionHeader label="Insert Molding Cycle" />
           <div className="pb-2"><InsertMoldingCycle insertMolding={cost.insertMolding} /></div>
         </>
       )}
-      {/* A multi-shot part: the press the engine chose, each shot's cycle and the cycle they make (the shots are entered in the Cost Guide). */}
       {cost.multiShot && (
         <>
           <SectionHeader label="Multi-Shot Cycle" />
@@ -988,10 +736,8 @@ function CostSummaryTab({
         </>
       )}
 
-      {/* ── DIRECT PROCESS COSTS ── engine rows shown only when no stored records exist ── */}
       <SectionHeader label="Direct Process Costs" />
 
-      {/* Stale process costs warning — stored records exist but no material is applied: removed, or never chosen (no material grade) */}
       {!materialSettled && hasStoredProcs && (
         <div className="rounded border border-amber-500/30 bg-amber-500/5 px-3 py-2 mb-2 text-xs text-amber-600 dark:text-amber-400">
           {costedGrade(item).trim()
@@ -1000,8 +746,6 @@ function CostSummaryTab({
         </div>
       )}
 
-      {/* The saved operations come from a route that is not one of this part's routes any more (its
-          process changed, e.g. Sheet Metal to Machining) and no later Apply replaced them. */}
       {hasStoredProcs && appliedRouteIsStale(persistedAppliedRouteId, comparison?.routes) && (
         <div className="rounded border border-destructive/40 bg-destructive/5 px-3 py-2 mb-2 text-xs text-destructive space-y-0.5">
           <p>These operations are from an earlier route (<strong>{persistedAppliedRouteId}</strong>), not this process. Apply a route to replace them.</p>
@@ -1009,19 +753,6 @@ function CostSummaryTab({
         </div>
       )}
 
-      {/* Scenario not applied — no operation list, no cycle times, no totals.
-          The backend states this on the response (scenarioReady false, with
-          'materialRecord' in missingInputs) and this is the one place that
-          decides what to show for it.
-
-          Two blocks used to render here instead: a route preview and a
-          cycle-times-only list, both drawn from live engine output with a dash
-          in the cost column. They were real calculations, but they presented an
-          operation sequence and a total cycle time for a scenario nobody had
-          applied — indistinguishable, on screen, from a costed routing whose
-          numbers had merely failed to load. The second of the two is now
-          unreachable in any case: scenarioReady is false exactly when no
-          material record is committed, which is the same condition it tested. */}
       {!isScenarioReady && !hasStoredProcs && (
         <div className="pl-2 pb-2">
           <div className="rounded border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
@@ -1033,9 +764,6 @@ function CostSummaryTab({
         </div>
       )}
 
-      {/* Material applied, route not. The engine can price this part, but no
-          route has been applied, so nothing here is costed — see
-          selectProcessTotal, which returns no process total for this state. */}
       {materialSettled && !hasStoredProcs && !isLoadingProcRecords && (
         <div className="pl-2 pb-2">
           <div className="rounded border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
@@ -1047,46 +775,9 @@ function CostSummaryTab({
         </div>
       )}
 
-      {/* ── All processes, merged and ordered by real manufacturing sequence —
-          NOT by save status. Saved rows (Deburr, Inspect, ...) and not-yet-
-          saved/gapped rows (Laser Cutting, Press Brake, ...) used to render as
-          two separate, sequential blocks — every saved row before every
-          unsaved one, regardless of which actually happens earlier in the
-          real process (cut → form → machine → finish → inspect). Confirmed
-          live: Deburr/Inspect (finishing/inspection — properly LAST) showed
-          at the top with low numbers just because they were saved, while
-          Laser Cutting/Press Brake (cutting/forming — properly FIRST) were
-          pushed to the bottom just because they weren't. Both row "kinds"
-          are merged into one array by sequenceProcessRows (lib/routing/
-          process-sequence.ts), which orders them from the real persisted
-          op_nbr and the real engine processLines order — so the sequence is
-          right regardless of which lines happen to be saved, AND regardless
-          of which machine class produced them. */}
       {(() => {
-        // Gated on !isLoadingProcRecords — otherwise, on first paint (before
-        // the stored-records query resolves), sortedStoredProcs is
-        // momentarily empty and every real engine line would flash as
-        // "missing"/"Result Unavailable" for an instant before correcting
-        // itself once the real stored rows arrive — reads as "it worked,
-        // then reverted to the old data" even though nothing was ever wrong.
-        // The Cost Guide lists the APPLIED route and nothing else.
-        //
-        // Engine lines with no saved counterpart used to be listed here too, as
-        // amber "not saved" rows, each carrying a cost. That put operations
-        // nobody had applied into the quote — confirmed live: $0.14 of them
-        // inside a $0.19 total, on a part whose route had never been applied.
-        // Operations come from the applied scenario or they do not appear;
-        // when none is applied the prompt above says so. `sequenceProcessRows`
-        // still takes the engine lines, which it uses only to ORDER the saved
-        // rows into real manufacturing sequence.
         const missingLines: never[] = [];
 
-        // Real sequence, from the two orderings that are already real: each
-        // saved row keeps the op_nbr writeProcessLinesAsRecords gave it, and
-        // each unsaved line is anchored by the engine's own processLines
-        // order. See lib/routing/process-sequence.ts for why the hardcoded
-        // machine-class rank table this replaces put a Laser Punch / Plasma /
-        // Shear / press-family cutting operation last, behind inspection.
         interface Row { key: string; kind: 'stored'; proc: any; opNbr: number | null }
         const rows: Row[] = sequenceProcessRows(
           sortedStoredProcs as any[],
@@ -1096,20 +787,13 @@ function CostSummaryTab({
           .map((r): Row => ({ key: `stored:${String(r.item.id)}`, kind: 'stored', proc: r.item, opNbr: r.opNbr }));
 
 
-        // The rows next to each other that one machine makes sit under one header that names the machine once, with what they take
-        // together (lib/costing/machine-runs.ts). A row of a machine with one row, or with no machine, is listed as it always was.
-        // Where the machine has a line of its own among them (the row named "5 Axis Mill" on the 5 axis mill), that row is the top of
-        // its group, with its own Edit and Remove: a header above it would only say its name a second time.
-        // What this list reads of a saved row to find its machine and to name it.
         type SavedRow = Parameters<typeof ProcessHierarchyLabel>[0]['proc'] & Parameters<typeof machineDisplayLabel>[0]
           & { id: string | number; machineClass?: string | null };
         const savedOf = (r: Row): SavedRow => r.proc as SavedRow;
         const runs = machineRuns(rows.map((r) => savedOf(r).mhrId ?? null));
         const ownLines = ownLineOfRuns(runs, (rowAt) => { const r = rows[rowAt]; return !!r && isMachineOwnLine(savedOf(r)); });
-        // How many times the part is held for each line, as its engine line states it (step-setups.ts): the applied route's machines.
         const routeMachines = appliedRoute?.setupsByMachine ?? cost?.setupsByMachine;
         const heldOf = rows.map((r) => stepSetups(storedLineById.get(String(savedOf(r).id))?.matchedEngineLine ?? undefined, routeMachines));
-        // A machine's setups for the whole part, as the route states them (setupsByMachine): said on its header. Each row keeps its own.
         const machineSetupsOf = (start: number, size: number): string | null => {
           for (const r of rows.slice(start, start + size)) {
             const line = storedLineById.get(String(savedOf(r).id))?.matchedEngineLine;
@@ -1123,48 +807,23 @@ function CostSummaryTab({
         const listed = rows.map((row, rowAt) => {
           const run = runs[rowAt];
           const inGroup = (run?.size ?? 1) > 1;
-          // The machine's own line stands on top of its group: named in full, with the machine, as a row on its own is.
           const isTop = !!run && inGroup && ownLines.get(run.start) === rowAt;
           const underHeader = inGroup && !isTop;
-          // The saved row's REAL op number, never a render-position relabel —
-          // the previous (rowIdx + 1) * 10 printed 40 next to an operation
-          // stored as op 10, so the Cost tab and the Process tree disagreed
-          // about the same route. An unsaved line genuinely has no op number
-          // yet; it is already labelled "not saved"/"Result Unavailable".
           const opNbr = row.opNbr === null ? '' : String(row.opNbr);
 
 
         const proc = row.proc;
-        // The saved line as its Remove button reads it.
         const savedLine = row.proc as { id: string; operation?: string | null; notes?: string | null };
-        // Live engine data for this row's machine class — feature breakdown
-        // (cut path, pierces, bends...) and the ⭐/alternatives/"Why" picker are
-        // computed from current geometry + MHR data regardless of whether this
-        // operation has a saved row, so a saved row can show the exact same
-        // rich view as a not-yet-saved one, just persisting picks to ITS OWN
-        // record instead of the class-wide machine-override preference.
-        //
-        // Resolved ONCE, up with the grand total, by
-        // lib/costing/stored-process-lines.ts — this row and that total are now
-        // literally the same numbers rather than two copies of one formula.
         const resolved = storedLineById.get(String(proc.id));
         const matchedEngineLine = resolved?.matchedEngineLine ?? undefined;
         const ms = matchedEngineLine?.machineSelection;
-        // The calculation behind each cycle this row can show: the live engine line's (the part as costed now) and the one saved with the row
-        // (migration 1097). The calculator opens on the one behind the cycle it opens with, else the other: a saved line has its own
-        // calculator and inputs even when no live line matches it (another process chosen, the part not costed), never a catalog guess.
         const liveCalculation = calculationOfLine(matchedEngineLine);
         const savedCalculation = calculationOfRecord(proc as Partial<LineCalculation>);
         const liveSeed = seedOfCalculation(liveCalculation) ?? (matchedEngineLine?.calculatorId ? engineCalculators[matchedEngineLine.calculatorId] : undefined);
         const savedSeed = seedOfCalculation(savedCalculation);
         const calculatorSeedFor = (liveCycle: boolean) => (liveCycle ? liveSeed ?? savedSeed : savedSeed ?? liveSeed);
-        // The line was saved with an earlier version of its calculator (its formulas have changed since): said on the row, so its saved figure
-        // and the Edit dialog's saved calculation are not taken for the current ones. Apply saves the line again with the calculator as it is.
         const calculatorChanged = calculatorChangedSince(savedCalculation, liveCalculation);
 
-        // Still needed on its own: the Cycle Time calculator popup below opens
-        // seeded with the live geometry-derived value (see its use), not the
-        // stored one. Why live wins is documented in stored-process-lines.ts.
         const liveCycleSec = matchedEngineLine ? matchedEngineLine.cycleTimeMin * 60 : null;
         const liveCandidate = resolved?.liveCandidate ?? null;
         const machineRate  = resolved?.machineRate ?? 0;
@@ -1172,10 +831,6 @@ function CostSummaryTab({
         const laborRate    = resolved?.laborRate ?? 0;
         const setupMin     = resolved?.setupMin ?? 0;
         const setupManning = resolved?.setupManning ?? 1;
-        // The CURRENT effective batch, not the one frozen into the saved row.
-        // This is the denominator printed in the Setup line below, and it is now
-        // the same one the arithmetic actually divides by — the two used to
-        // disagree whenever Batch Size had changed since the route was applied.
         const batch        = resolved?.batchSize ?? effBatchSize;
         const cycleSec     = resolved?.cycleSec ?? 0;
         const heads        = resolved?.heads ?? 1;
@@ -1183,26 +838,11 @@ function CostSummaryTab({
         const scrap        = resolved?.scrap ?? 0;
         const setupPerPart = resolved?.setupPerPart ?? 0;
         const cyclePerPart = resolved?.cyclePerPart ?? 0;
-        // Charged beyond machine and crew time (a furnace's electricity, a coating): with the line, not from its rates.
         const otherPerPart = resolved?.otherPerPart ?? 0;
-        // Always derive from setupPerPart/cyclePerPart — the SAME values the
-        // Setup/Run rows below display — rather than ever substituting the
-        // stored proc.totalCostPerPart. That stored field previously won
-        // whenever neither cycle time nor machine rate had been live-
-        // substituted, on the theory that it was "the same number the shared
-        // ProcessCostCalculationEngine computed at save time" — but a row
-        // auto-created for a newly-applied route (confirmed: e.g. this
-        // part's waterjet_cutting/press_brake/deburring/tapping rows after
-        // switching routes) can have totalCostPerPart still 0/null despite
-        // real, non-zero setupPerPart+cyclePerPart — showing "$0.00 · 0.0%"
-        // in the header while Setup/Run just below it showed real numbers,
-        // an internally-inconsistent, obviously-wrong result. Recomputing
-        // unconditionally can only ever match what's already displayed.
         const procCost     = (setupPerPart + cyclePerPart + otherPerPart) * (1 + scrap / 100) * fromUsd;
         const cycleMin     = cycleSec ? formatCycleMin(cycleSec / 60) : null;
         const held         = heldOf[rowAt] ?? null;
         const isExpanded   = expandedProcs.has(`stored:${proc.id}`);
-        // What the row says under its name: the machine (its header says it where it has one), the cycle, the setups.
         const rowFacts: { key: string; node: ReactNode }[] = [
           ...(underHeader ? [] : [{ key: 'machine', node: <span className="truncate">{liveMachineName ?? machineDisplayLabel(proc)}</span> }]),
           ...(cycleMin ? [{ key: 'cycle', node: <span>{cycleMin}</span> }] : []),
@@ -1210,7 +850,6 @@ function CostSummaryTab({
         ];
         const node = (
           <div key={proc.id} className="group/storedrow">
-            {/* Row header — click to expand */}
             <div className={`flex items-stretch border-b border-border/20 transition-colors ${isTop ? 'bg-muted/30 hover:bg-muted/40' : 'hover:bg-muted/10'}`}>
               <button
                 type="button"
@@ -1221,11 +860,6 @@ function CostSummaryTab({
                   <div className="flex items-baseline gap-1.5">
                     <span className="text-[10px] tabular-nums text-muted-foreground/50 font-mono w-5 shrink-0 text-right">{opNbr}</span>
                     <span className={`text-sm text-foreground min-w-0 ${isTop ? 'font-medium' : ''}`}>
-                      {/* Full Process › Category › Operation chain, matching the
-                          edit dialog's three pickers — never collapsed to one
-                          level (a manually-added line leaves operation blank, an
-                          engine line may leave category blank; showing only one
-                          level hid which of the three it was). */}
                       {isExpanded ? '▾' : '▸'} <ProcessHierarchyLabel proc={proc} part={underHeader ? 'operation' : 'all'} />
                     </span>
                   </div>
@@ -1248,7 +882,6 @@ function CostSummaryTab({
                   <span className="text-xs text-muted-foreground tabular-nums ml-2">{grandTotal > 0 ? ((procCost / grandTotal) * 100).toFixed(1) : '0.0'}%</span>
                 </div>
               </button>
-              {/* Always-visible Edit + X delete */}
               <div className="shrink-0 flex items-center gap-0.5 pr-1">
                 <button
                   type="button"
@@ -1260,8 +893,6 @@ function CostSummaryTab({
                 </button>
                 <button
                   type="button"
-                  // A line the engines wrote comes back with the next costing when it is only deleted: its removal is kept with the
-                  // part (useOperationRemoval). A line added by hand is deleted, as before.
                   onClick={() => { if (isEngineLine(savedLine)) operationRemoval.mutate({ operation: savedLine.operation ?? '', excluded: true }); else deleteProcCost.mutate(savedLine.id); }}
                   disabled={operationRemoval.isPending}
                   className="px-1 flex items-center text-muted-foreground/30 hover:text-destructive transition-colors disabled:opacity-50"
@@ -1273,14 +904,9 @@ function CostSummaryTab({
               </div>
             </div>
 
-            {/* Expanded calculation breakdown */}
             {isExpanded && (
               <div className="pl-9 pr-4 py-2 bg-muted/10 border-b border-border/20 space-y-3">
-                {/* The cycle: the live calculation, each field changeable for this part where the engine applies a part's own values; else the
-                    calculation saved with the line (process_cost_records.calculator_run); else, on a line applied before that was kept, the
-                    phases its calculator gave (process_cost_records.cycle_phases). */}
                 {matchedEngineLine?.camTime ? (
-                  // A milled line its CAM program times: the program's operations, in place of the cycle-time calculator.
                   <CamTimePanel cam={matchedEngineLine.camTime} lineMin={matchedEngineLine.cycleTimeMin} view={{
                     itemId: item.id, route: { machines: cost.setupsByMachine ?? null, plan: camPlanOf(cost.setupsByMachine) },
                     shown: camShownFor === String((proc as { id: string | number }).id), onToolpath,
@@ -1289,7 +915,6 @@ function CostSummaryTab({
                 ) : matchedEngineLine?.calculationTrace && cycleFields(matchedEngineLine.calculationTrace) ? (
                   <CycleCalculator trace={matchedEngineLine.calculationTrace} bomItemId={item.id} calculator={matchedEngineLine.calculatorName ?? null} />
                 ) : savedCalculation?.calculatorRun && cycleFields(savedCalculation.calculatorRun.trace) ? (
-                  // No live line: the calculation the row was saved with, as it ran (a part's own values are set on the live calculation).
                   <CycleCalculator trace={savedCalculation.calculatorRun.trace} bomItemId={item.id} calculator={null} />
                 ) : (() => {
                   const phases = (proc as StoredProcessRow).cyclePhases ?? [];
@@ -1305,8 +930,6 @@ function CostSummaryTab({
                   </div>
                   );
                 })()}
-                {/* The catalog operation per feature a forming line performs in
-                    one go (a casting shot): its real operations, with counts. */}
                 {(matchedEngineLine?.featureOperations?.length ?? 0) > 0 && (
                   <div>
                     <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">Operations</div>
@@ -1321,13 +944,6 @@ function CostSummaryTab({
                 {matchedEngineLine?.machineChoice && (
                   <MachineChoicePanel choice={matchedEngineLine.machineChoice} currencySymbol={sym} />
                 )}
-                {/* Machine — the same ⭐ recommended/alternatives/"Why" picker as the live
-                    engine rows, persisting picks to THIS saved row (via onApply) instead
-                    of the class-wide machine-override preference. When this operation has
-                    no live engine counterpart (e.g. Hand Deburring — genuinely manual, no
-                    machine class to match), there's no candidate list to offer inline —
-                    show the saved machine/rate read-only and point to Edit to change it,
-                    rather than an inline picker with no way to filter by the right class. */}
                 {ms ? (
                   <MachineSelector
                     itemId={item.id}
@@ -1341,19 +957,6 @@ function CostSummaryTab({
                     applyPending={updateProcCost.isPending}
                     applyError={updateProcCost.isError}
                     onApply={(candidate) => {
-                      // candidate.hourlyRate is already converted to the
-                      // scenario's DISPLAY currency (convertMachineSelectionCost) —
-                      // process_cost_records.machineRate is always USD, and the
-                      // PUT endpoint re-derives USD itself via toUsdIfProvided,
-                      // assuming whatever number it's sent is in THIS row's
-                      // location's own native currency. Dividing by
-                      // cost.toUsdRate recovers that native-currency figure —
-                      // but the backend also needs `location` in the payload to
-                      // know WHICH currency that is; without it (and with the
-                      // existing row's own location column also often null) it
-                      // falls back to getCurrencyForLocation('') -> 'USD',
-                      // making the conversion a no-op and storing the native
-                      // value verbatim mislabeled USD.
                       const displayRate = candidate?.hourlyRate ?? 0;
                       updateProcCost.mutate({
                         id: String((proc as { id: string | number }).id),
@@ -1385,12 +988,9 @@ function CostSummaryTab({
                     <span className="text-xs tabular-nums text-foreground shrink-0">{sym}{(laborRate * fromUsd).toFixed(0)}/hr</span>
                   </div>
                 )}
-                {/* Cycle Time — with calculator button */}
                 <div className="flex items-baseline justify-between gap-2 min-w-0">
                   <div className="flex items-center gap-1 min-w-0">
                     <span className="text-xs text-muted-foreground truncate min-w-0">Cycle Time</span>
-                    {/* A line its CAM programs time has no calculator behind its cycle: the button plays the line's own CAM operations
-                        on the model and lights the faces they cut (user decision 2026-12-17). Any other line opens its calculator. */}
                     {matchedEngineLine?.camTime?.operations.some((o) => o.place !== undefined) ? (() => {
                       const key = String((proc as { id: string | number }).id);
                       const on = camShownFor === key;
@@ -1414,30 +1014,11 @@ function CostSummaryTab({
                     <button
                       type="button"
                       onClick={() => {
-                        // proc.cycleTime is whatever was last saved — stale the
-                        // moment the geometry-driven engine's cycle-time formula
-                        // improves (see liveCycleSec's own comment above). The
-                        // read-only value just below already prefers
-                        // liveCycleSec; the calculator popup must open with the
-                        // SAME real, database-driven value, not the stale one.
-                        // featureBreakdown (when present, e.g. Inspection) feeds
-                        // the "Sheet Metal - Inspection" calculator's fields —
-                        // same real per-feature counts/times already shown in
-                        // the Feature breakdown panel, not re-derived here.
                         setProcDialogPrefill({
-                          // At the precision process_cost_records.cycle_time stores (NUMERIC(12,4)):
-                          // two decimals turned a 0.0041 s melting share into 0.
-                          // The live cycle comes with the live line's calculation (none when that line has no trace): the run behind the cycle shown.
                           ...(liveCycleSec != null ? { ...proc, cycleTime: storableCycleSec(liveCycleSec), ...(liveCalculation ?? NO_CALCULATION) } : proc),
                           ...(matchedEngineLine?.featureBreakdown ? { featureBreakdown: matchedEngineLine.featureBreakdown } : {}),
-                          // The labour rate the engine costed this line with, for a line that has no machine.
                           ...(laborRate > 0 ? { liveLabourRate: laborRate } : {}),
-                          // The line's cycle was computed BY a database calculator: open that calculator with the inputs it ran on,
-                          // their sources, and the lookup rows they came from (the live run behind a live cycle, else the saved one).
                           ...(calculatorSeedFor(liveCycleSec != null) ? { engineCalculator: calculatorSeedFor(liveCycleSec != null) } : {}),
-                          // Every other machining line's calculator too, so picking a
-                          // different calculator in the dropdown opens it with the
-                          // inputs the engine used for that line.
                           engineCalculators,
                         });
                         setProcDialogAutoOpenCalculator(true);
@@ -1452,14 +1033,9 @@ function CostSummaryTab({
                   </div>
                   <span className="text-xs tabular-nums text-foreground shrink-0">{cycleMin ?? '—'}</span>
                 </div>
-                {/* Why this cycle time: every input with its source (CAD /
-                    lookup table / machine record / disclosed assumption) and
-                    each formula, straight from the engine line that computed it. */}
                 {matchedEngineLine && (cost.sandCasting
-                  // A sand line's inputs read from a plant variable can be set for this part, under the input.
                   ? <SandLineTrace bomItemId={item.id} line={matchedEngineLine} />
                   : <CalculationTracePanel line={matchedEngineLine} />)}
-                {/* No live line: why the saved cycle is what it is, from the calculation saved with the row. */}
                 {!matchedEngineLine && savedCalculation?.calculatorRun && (
                   <CalculationTracePanel line={{
                     calculationTrace: savedCalculation.calculatorRun.trace,
@@ -1467,7 +1043,6 @@ function CostSummaryTab({
                     ...(savedCalculation.calculatorVersion != null ? { calculatorVersion: savedCalculation.calculatorVersion } : {}),
                   }} />
                 )}
-                {/* The moulding line: how the part was measured, cavities, cores, and the other moulding machines compared. */}
                 {cost.sandCasting && matchedEngineLine?.process === cost.sandCasting.mouldingProcess && <SandMouldingDetail route={cost.sandCasting} />}
                 {(heads > 1 || ppc > 1) && (
                   <div className="flex items-baseline justify-between gap-2 min-w-0">
@@ -1512,18 +1087,6 @@ function CostSummaryTab({
                     <span className="text-xs tabular-nums text-foreground shrink-0">+{fmtL((setupPerPart + cyclePerPart) * (scrap / 100) * fromUsd)}</span>
                   </div>
                 )}
-                {/* Real clamp/shot tonnage math for this machine — same
-                    formula and per-polymer-family clamp-factor table
-                    (resolveMaterialClampFactor, machine-selector-im.ts)
-                    evaluateIMCandidate uses to score/accept machines during
-                    route comparison, now also shown for the actual applied
-                    quote instead of only in the Process tab's route-compare
-                    cards. cost.injectionMolding only exists on an
-                    injection-molded quote — its own presence is the gate, no
-                    separate family check needed. Scoped to the real IM
-                    machine-class rows (Mold Setup/Injection/Packing/Cooling/
-                    Ejection) — an Inspection or manual-rate row has no clamp
-                    tonnage to show. */}
                 {cost.injectionMolding && IM_MACHINE_CLASSES.has(proc.machineClass ?? '') && (
                   <div className="border-t border-border/20 pt-1.5 space-y-1">
                     <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
@@ -1578,18 +1141,11 @@ function CostSummaryTab({
                   </div>
                 )}
 
-                {/* Full real machine specification behind this line — every
-                    staged field for the machine actually costed, not a curated
-                    subset. Reuses the same reference-detail endpoint and
-                    labeller the MHR admin form uses, so a new field in the
-                    machine library appears here with no code change. Fetches
-                    only when opened. */}
                 <div className="border-t border-border/20 pt-1.5">
                   <MachineSpecPanel
                     mhrId={proc.mhrId ?? liveCandidate?.machineId ?? null}
                     machineName={proc.machineName ?? liveMachineName}
                     alreadyShown={{
-                      // Already displayed on this row, immediately above.
                       setupTimeHr: setupMin,
                       numberOfOperators: setupManning,
                     }}
@@ -1605,14 +1161,13 @@ function CostSummaryTab({
         return listed.flatMap((entry, rowAt) => {
           const run = runs[rowAt];
           if (!run || run.size < 2) return [entry.node];
-          if (run.start !== rowAt) return [];                 // drawn with its run's first row
+          if (run.start !== rowAt) return [];
           const members = listed.slice(run.start, run.start + run.size);
           const cost = members.reduce((sum, m) => sum + m.cost, 0);
           const seconds = members.reduce((sum, m) => sum + m.cycleSec, 0);
           const first = rows[rowAt];
           if (!first) return [entry.node];
           const top = members.find((m) => m.isTop);
-          // The machine's operations drop down from its row, closed until it is opened, as every row's own details are.
           const groupKey = `machine:${first.key}`;
           const open = expandedProcs.has(groupKey);
           const together = {
@@ -1627,8 +1182,6 @@ function CostSummaryTab({
           return [(
             <div key={groupKey} role="group" aria-label={`${entry.machineName}: ${String(run.size)} operations`}>
               {top ? (
-                // The machine's own line names the machine: it is the top row, and what all its operations take stands under it
-                // (the machine's setups only where the row above does not already say the same).
                 <>{top.node}<MachineGroupHeader {...together} setups={together.setups === top.setups ? null : together.setups} /></>
               ) : (
                 <MachineGroupHeader label={<ProcessHierarchyLabel proc={savedOf(first)} part="machine" />} machineName={entry.machineName} {...together} />
@@ -1638,24 +1191,12 @@ function CostSummaryTab({
           )];
         });
       })()}
-      {/* What a person removed from this part's cost: left out of every costing until put back. */}
       <RemovedOperations
         operations={removedOperations}
         busy={operationRemoval.isPending ? operationRemoval.variables.operation : null}
         onRestore={(operation) => { operationRemoval.mutate({ operation, excluded: false }); }}
       />
 
-      {/* Processes the live engine computed for this route but could never
-          persist — physicsGap set (findRouteDataGaps/engine-kernel.ts blocks
-          the WHOLE apply-route request whenever any line has one, "No records
-          were written"). Disclosure only: NOT the removed "missing" row kind
-          from above (that one carried a real, non-zero cost for an unsaved
-          line into the total — the exact bug documented on this block's
-          predecessor). A physicsGap line's cost is genuinely 0 by
-          construction, and this block never feeds totalProcessCombined/
-          grandTotal, so it can't resurrect that bug — it only makes visible
-          what the footer "Partial total — ... unresolved" line already says
-          in words, as an actual row instead of only a sentence. */}
       {(() => {
         const gapLines = (eff?.lines ?? []).filter((l) => !!l.physicsGap);
         if (gapLines.length === 0) return null;
@@ -1693,7 +1234,6 @@ function CostSummaryTab({
         );
       })()}
 
-      {/* Add Process button */}
       <div className="py-2 pl-2">
         <button
           type="button"
@@ -1713,7 +1253,6 @@ function CostSummaryTab({
 
       <TotalRow label="Total Direct Process" value={totalProcessCombined} pct={grandTotal > 0 ? (totalProcessCombined / grandTotal) * 100 : 0} />
 
-      {/* Process cost dialog */}
       <ProcessCostDialog
         open={procDialogOpen}
         onOpenChange={setProcDialogOpen}
@@ -1730,26 +1269,22 @@ function CostSummaryTab({
         activeEvidenceLabel={activeEvidenceLabel ?? null}
       />
 
-      {/* ── PROCURED PARTS ── */}
       <SectionHeader label="Procured Parts" />
       <div className="-mx-4">
         <ProcuredPartsSection bomItemId={item.id} compact currencySymbol={sym} conversionRate={fromUsd} />
       </div>
 
-      {/* ── TOOLING & FIXTURES ── */}
       <SectionHeader label="Tooling & Fixtures" />
       <RouteTooling itemId={item.id} cost={cost} currencySymbol={sym} conversionRate={fromUsd} />
       <div className="-mx-4">
         <ToolingSection bomItemId={item.id} bomItem={item} partProcessGroup={partProcessGroup(item, fg)} compact currencySymbol={sym} conversionRate={fromUsd} />
       </div>
 
-      {/* ── PACKAGING & LOGISTICS ── last of the cost sections: what the part is packed and shipped in, after everything that makes it ── */}
       <SectionHeader label="Packaging & Logistics" />
       <div className="-mx-4">
         <PackagingLogisticsSection bomItemId={item.id} compact currencySymbol={sym} conversionRate={fromUsd} />
       </div>
 
-      {/* Sand casting: freeze this cost for review (a different member approves or rejects it). */}
       {cost.sandCasting && (
         <>
           <SectionHeader label="Frozen Costs and Review" />
@@ -1764,7 +1299,6 @@ function CostSummaryTab({
         </>
       )}
 
-      {/* ── Grand total footer ── */}
       <div className="flex items-baseline justify-between pt-3 mt-1 border-t-2 border-border">
         <span className="text-base font-bold text-foreground">Total Manufacturing Cost</span>
         <div className="text-right shrink-0 ml-4">
@@ -1775,7 +1309,6 @@ function CostSummaryTab({
         </div>
       </div>
 
-      {/* override reset */}
       {hasAnyOverride && (
         <div className="mt-2 flex justify-end">
           <button
@@ -1786,8 +1319,6 @@ function CostSummaryTab({
         </div>
       )}
 
-      {/* What the quote leaves uncosted, and nothing else (user decision 2026-12-09): a note on where a figure came from, or a rule the
-          engine discloses, is not a warning. Those stay in the quote's warnings and in each line's calculation. */}
       {(cost.costGaps?.length ?? 0) > 0 && (
         <div className="mt-3 space-y-1" data-testid="cost-gaps">
           {cost.costGaps?.map((gap) => (
@@ -1798,8 +1329,6 @@ function CostSummaryTab({
     </div>
   );
 }
-
-// ── Risk label helpers ─────────────────────────────────────────────────────────
 
 type RiskLevel = 'High' | 'Medium' | 'Low';
 
@@ -1824,19 +1353,12 @@ function ComplexityBadge({ level }: { level: string }) {
   );
 }
 
-// ── ManufacturingFeaturesTab ───────────────────────────────────────────────────
-
 function ManufacturingFeaturesTab({
   item, summary, dfmScores, onSelectHighlight,
 }: {
   item: BOMItem;
   summary: FeatureGraphSummary | null;
   onSelectHighlight?: ((node: FeatureNodeV2 | null) => void) | undefined;
-  // Real per-occurrence DFM risk from dfm-scoring.service.ts (the single DFM
-  // authority, see P0.3) — presentation-only here: this tab reads whether the
-  // backend already flagged an UNDERSIZED_HOLE/CRACK_RISK finding anywhere in
-  // the part, it never recomputes the geometry itself. Undefined while the
-  // query hasn't resolved yet.
   dfmScores?: DFMScoresResponse | undefined;
 }) {
   if (!summary || (summary.holeCount === 0 && summary.bendCount === 0 && summary.cutLengthMm === 0)) {
@@ -1849,7 +1371,6 @@ function ManufacturingFeaturesTab({
     );
   }
 
-  // ── Hole calculations ──────────────────────────────────────────────────────
   const areaMm2 = summary.flatPatternAreaMm2 ?? 0;
   const area1000mm2 = areaMm2 / 1000;
   const holeDensityPer1000 = area1000mm2 > 0 ? summary.holeCount / area1000mm2 : 0;
@@ -1860,10 +1381,6 @@ function ManufacturingFeaturesTab({
   const largestHole = uniqueDiameters.length > 0 ? uniqueDiameters[uniqueDiameters.length - 1]! : null;
   const thickness = summary.sheetThicknessMm ?? 0;
 
-  // Real backend finding (dfm-scoring.service.ts's UNDERSIZED_HOLE, material/
-  // UTS-bracketed) — replaces a flat, independently-computed 1.5x-thickness
-  // judgment that only checked the single smallest hole in the part and
-  // could disagree with the authoritative DFM scorer (see P0.3).
   const hasUndersizedHoleFinding = hasDfmRiskFactor(dfmScores, 'hole', 'UNDERSIZED_HOLE');
 
   const holeRisk: RiskLevel =
@@ -1873,7 +1390,6 @@ function ManufacturingFeaturesTab({
       ? 'Medium'
       : 'Low';
 
-  // ── Bend calculations ──────────────────────────────────────────────────────
   const uniqueRadii = summary.bendRadii
     ? Array.from(new Set(summary.bendRadii)).sort((a, b) => a - b)
     : [];
@@ -1884,19 +1400,12 @@ function ManufacturingFeaturesTab({
     summary.bendCount > 20 || uniqueRadii.length > 5 ? 'High' :
     summary.bendCount > 8  || uniqueRadii.length > 2 ? 'Medium' : 'Low';
 
-  // Real backend finding (dfm-scoring.service.ts's CRACK_RISK, material +
-  // thickness-bracketed via resolveBendRadiusMinFactor) — replaces a flat,
-  // material-blind 2.0x-thickness judgment that only checked the single
-  // tightest bend radius and could disagree with the authoritative DFM
-  // scorer (see P0.3).
   const springbackRisk = hasDfmRiskFactor(dfmScores, 'bend', 'CRACK_RISK');
 
-  // ── Cutting calculations ───────────────────────────────────────────────────
   const contourComplexity: RiskLevel =
     summary.cutLengthMm > 5_000 || summary.pierceCount > 200 ? 'High' :
     summary.cutLengthMm > 2_000 || summary.pierceCount > 50  ? 'Medium' : 'Low';
 
-  // ── Feature density ────────────────────────────────────────────────────────
   const areaCm2 = areaMm2 / 100;
   const featureDensityPer100cm2 = areaCm2 > 0
     ? (summary.holeCount + summary.bendCount) / areaCm2
@@ -1905,7 +1414,6 @@ function ManufacturingFeaturesTab({
     featureDensityPer100cm2 > 10 ? 'High' :
     featureDensityPer100cm2 > 4  ? 'Medium' : 'Low';
 
-  // ── Primary cost drivers (derived when costDrivers absent) ─────────────────
   const hasCostDrivers = (summary.costDrivers?.length ?? 0) > 0;
   const derivedDrivers: string[] = [];
   if (!hasCostDrivers) {
@@ -1918,7 +1426,6 @@ function ManufacturingFeaturesTab({
 
   return (
     <div>
-      {/* ── Hole Intelligence ──────────────────────────────────────────── */}
       {summary.holeCount > 0 && (
         <Section title="Hole Intelligence">
           <div className="flex items-center justify-between py-0.5">
@@ -1964,7 +1471,6 @@ function ManufacturingFeaturesTab({
         </Section>
       )}
 
-      {/* ── Bend Intelligence ──────────────────────────────────────────── */}
       {summary.bendCount > 0 && (
         <Section title="Bend Intelligence">
           <div className="flex items-center justify-between py-0.5">
@@ -2004,7 +1510,6 @@ function ManufacturingFeaturesTab({
         </Section>
       )}
 
-      {/* ── Cutting Intelligence ───────────────────────────────────────── */}
       {summary.cutLengthMm > 0 && (
         <Section title="Cutting Intelligence">
           <CutLengthRows
@@ -2036,7 +1541,6 @@ function ManufacturingFeaturesTab({
         </Section>
       )}
 
-      {/* ── Sheet Metal Manufacturability ──────────────────────────────── */}
       <Section title="Sheet Metal Manufacturability">
         {item.complexity && (
           <div className="flex items-center justify-between py-0.5">
@@ -2063,12 +1567,8 @@ function ManufacturingFeaturesTab({
         <Row label="Tooling Requirement" value="None (laser)" />
       </Section>
 
-      {/* ── Reference Data (staged reconciliation export + live cost-engine
-           lookup tables, same data source as the Process admin page's
-           "Lookup Tables" dialog) ─────────────────────────────────────── */}
       <ReferenceDataPanels summary={summary} />
 
-      {/* ── Primary Cost Drivers ───────────────────────────────────────── */}
       {(hasCostDrivers || derivedDrivers.length > 0) && (
         <Section title="Primary Cost Drivers">
           {hasCostDrivers
@@ -2090,18 +1590,6 @@ function ManufacturingFeaturesTab({
   );
 }
 
-// Live, read-only bridge to the SAME data source as the Process admin page's
-// "Lookup Tables" dialog (backend's sm-lookup-bridge.config.ts /
-// GET /processes/sm-lookup-tables) — surfaces, per this part's actual detected
-// feature types, both the real sm_lookup_* cost-engine tables and the staged
-// reconciliation export relevant to them. This app has no per-item resolved
-// "which cutting process was selected" until a route is applied, so for
-// hole-bearing parts every real candidate hole-making route (Cutting/
-// Waterjet, Laser Cutting, Sheet Metal Fabrication/Turret) is shown, each
-// honestly labeled by its own route name — never guessed down to one.
-// Bending always resolves to machine_class='press_brake' in this app (see
-// sm-lookup-bridge.config.ts's own Bending/Press Brake route comments), so
-// that one is unambiguous.
 function ReferenceDataPanels({ summary }: { summary: FeatureGraphSummary | null }) {
   const hasBend = !!summary && summary.bendCount > 0;
   const hasHole = !!summary && summary.holeCount > 0;
@@ -2209,8 +1697,6 @@ function Section({ title, defaultOpen = true, children }: { title: React.ReactNo
   );
 }
 
-// ── Row / InputRow ─────────────────────────────────────────────────────────────
-
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-baseline gap-2 py-0.5">
@@ -2220,16 +1706,6 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-// `value` is null while a scenario input has not been resolved yet — the field
-// shows an em dash rather than a number this component invented.
-// Shown where a panel needs a definite quantity (an RFQ volume) that has not
-// been resolved yet. Deliberately a wait rather than a stand-in number: these
-// surfaces send figures outward, and a fabricated batch size would leave the
-// building.
-/**
- * The part's 2D file in the viewer. A picture (a photo, a scan) is shown whole and can be enlarged, reduced and moved; a PDF goes
- * to the browser's own reader, which has its own zoom.
- */
 function Drawing2d({ url, path }: { url: string; path: string | undefined }) {
   const name = (path?.split('/').pop() ?? '2D drawing').replace(/^\d+_/, '');
   return isPicture(name)
@@ -2247,9 +1723,6 @@ function ScenarioInputsPending() {
 }
 
 function InputRow({ label, value, onChange, onBlur }: { label: string; value: number | null; onChange: (v: number) => void; onBlur?: () => void }) {
-  // Click-to-edit, same pattern as the Cost Guide's Blank Thickness override:
-  // renders as static text by default, click (or the pencil) reveals the
-  // input. Escape restores whatever value was current when editing started.
   const [isEditing, setIsEditing] = useState(false);
   const [priorValue, setPriorValue] = useState(value);
   return (
@@ -2270,9 +1743,6 @@ function InputRow({ label, value, onChange, onBlur }: { label: string; value: nu
         />
       ) : (
         <button
-          // Editable even when unset: for a user-supplied input like Annual
-          // Volume, "—" is exactly the state the user needs to click to fix.
-          // Disabling it here would have made an unresolved volume permanent.
           onClick={() => { setPriorValue(value); setIsEditing(true); }}
           title="Click to edit"
           className="flex items-center gap-1 w-20 shrink-0 justify-end px-1.5 py-0.5 rounded border border-transparent hover:border-border group"
@@ -2284,8 +1754,6 @@ function InputRow({ label, value, onChange, onBlur }: { label: string; value: nu
     </div>
   );
 }
-
-// ── Resize handles ─────────────────────────────────────────────────────────────
 
 function HResizeHandle() {
   return (
@@ -2302,15 +1770,11 @@ function VResizeHandle() {
   );
 }
 
-// ── TreeRow ────────────────────────────────────────────────────────────────────
-
 function TreeRow({
   node, depth, expanded, selectedId, pickedIds, onToggle, onSelect, factory,
 }: {
   node: ProcessTreeNode; depth: number; expanded: Set<string>; selectedId: string | null;
-  /** The rows of the feature instances selected together on the model: lit as the selected row is. */
   pickedIds?: ReadonlySet<string> | undefined;
-  /** `pick.additive`: the click was made with Ctrl, Cmd or Shift held, to add the row's features to what is selected. */
   onToggle: (id: string) => void; onSelect: (node: ProcessTreeNode, pick?: { additive: boolean }) => void; factory: string;
 }) {
   const hasChildren = (node.children?.length ?? 0) > 0;
@@ -2319,12 +1783,9 @@ function TreeRow({
   return (
     <>
       <tr
-        // A row selected from elsewhere (a Feature breakdown card) is brought into view; one clicked here already is.
         ref={selectedId === node.id ? (el) => { el?.scrollIntoView({ block: 'nearest' }); } : undefined}
-        // Shift + click adds the row; without this the browser also selects the text between this row and the last one clicked.
         onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}
         onClick={(e) => { onSelect(node, { additive: e.ctrlKey || e.metaKey || e.shiftKey }); }}
-        // On a Mac, Ctrl + click arrives as the context menu, never as a click: it adds the row all the same. A real right click is left alone.
         onContextMenu={(e) => {
           if (!e.ctrlKey || e.button !== 0) return;
           e.preventDefault();
@@ -2355,7 +1816,6 @@ function TreeRow({
               node.kind === 'group' ? 'font-medium' :
               node.kind === 'operation' ? 'text-foreground' : 'text-foreground/75'
             }`}>{node.label}</span>
-            {/* How many times the part is held for the step, as the cost engine states it (step-setups.ts); its reason on hover. */}
             {node.setups && (
               <span data-testid="step-setups" title={node.setupsWhy} className="shrink-0 rounded bg-muted px-1 text-[10px] leading-4 text-muted-foreground">
                 {node.setups}
@@ -2378,35 +1838,15 @@ function TreeRow({
   );
 }
 
-// Which molding routes can be set is moldingRouteSelectability (lib/routing/molding-route-selectability.ts): every molding process the apply endpoint accepts, when the part can be made by it and it is priced.
-
-
-// ── Dynamic route step model (sheet_metal only — real, DB-driven, no
-// hardcoded option lists) ────────────────────────────────────────────────────
-// The shape itself now lives in lib/routing/route-step.ts alongside
-// computeChainTotals, so the editor's totals arithmetic is a pure, directly
-// testable function instead of JSX-embedded math. See WorkflowRouteStep's own
-// doc comments for the provenance rules on each field.
 type DynamicRouteStep = WorkflowRouteStep;
-
-// ── RouteSelectionDialog (Workflow Builder) ────────────────────────────────────
 
 function RouteSelectionDialog({
   open, onClose, onApplied, partFamily, currentRouteId, onSelectRoute, factory = DEFAULT_FACTORY,
   itemId, batchSize, existingCuttingRouteId, existingSteps, cost, onAddOperation,
 }: {
-  /** Machining: add a catalog process and operation to the part by hand (opens it as a new line on the Cost tab). */
   onAddOperation?: (op: Omit<AddProcessRequest, 'key'>) => void;
   open: boolean;
-  // Cancel / backdrop-dismiss / Escape — genuinely closing without applying.
-  // Falls back to Auto routing if no manual route had ever been applied yet.
   onClose: () => void;
-  // A route was just successfully applied — just close, never fall back to
-  // Auto. Calling onClose() here instead used to race: onSelectRoute's
-  // setProcessRouting('manual')/setSelectedManualRoute(route) haven't
-  // re-rendered yet when onClose's own "if (!selectedManualRoute) revert to
-  // auto" check runs in the same tick, so it read the pre-update (null) value
-  // and clobbered 'manual' back to 'auto' immediately after every apply.
   onApplied: () => void;
   partFamily: string | null;
   currentRouteId: string | null;
@@ -2415,53 +1855,22 @@ function RouteSelectionDialog({
   factory?: string;
   itemId?: string;
   batchSize: number | undefined;
-  // Exact identity of the currently-applied dynamic route (see
-  // ManualRouteOption.dynamicCuttingRouteId/dynamicSteps) — when present and
-  // still a valid real route, reopening this dialog to edit restores exactly
-  // what's applied instead of resetting to the CAD-optimal default (which is
-  // only right the FIRST time a part gets a manual route, not on every re-edit).
   existingCuttingRouteId?: string | null;
   existingSteps?: ManualRouteOption['dynamicSteps'];
 }) {
   const isSheetMetal = partFamily === 'sheet_metal';
   const patchSecondary = usePatchScenarioOverrides();
-  // Plastic-molded parts: the backend's getRouteComparison() computes real, priced IM routes
-  // for this exact item (3 real tonnage-tier presses using the real
-  // injection_molding machine class, plus Compression/Reaction Injection/
-  // Structural Foam Molding for cost comparison — see bom-items.service.ts's
-  // imRoutes assembly) through the SAME endpoint useRouteComparison already
-  // calls — this was a frontend wiring gap, not a missing backend capability.
   const isIM = partFamily === 'plastic_molded';
-  // Machined parts: getRouteComparison() prices one complete route per real
-  // catalog machine class (3 Axis Mill, 2 Axis Lathe, ... -- the registered
-  // milling/turning engines), each already a full multi-line quote, exactly
-  // like the plastic-molding routes. Both use the same complete-route pane.
   const isMachining = partFamily === 'milled' || partFamily === 'turned' || partFamily === 'mill_turn';
-  // Die-cast parts: one complete route per die-casting process (High Pressure / Gravity); sand-cast parts: the sand route as quoted.
   const isDieCast = partFamily === 'die_cast';
   const isSandCast = partFamily === 'sand_cast';
-  // Investment-cast parts: the investment casting route as quoted, like sand.
   const isInvestmentCast = partFamily === 'investment_cast';
-  // Forged parts: the closed-die forging route as quoted, like sand.
   const isForged = partFamily === 'forged';
   const isPowderMetal = partFamily === 'powder_metal';
-  // Hydroformed parts: Hydroform Deep Draw and Hydroform Fluid Cell, each the full quote (process-group.ts routingFamilyOf).
   const isHydroforming = partFamily === 'hydroforming';
-  // Roll formed parts: the coil line ending in a Scissor or a Blade cut-off, each the full quote (process-group.ts routingFamilyOf).
   const isRollForming = partFamily === 'roll_forming';
   const isCompleteRouteFamily = isCompleteRouteFamilyOf(partFamily);
 
-  // ── Universal real machine/rate resolution — ONE fetch each, no fixed
-  // per-class array. The old array existed because React hooks can't be
-  // called in a variable-length loop — but mhrApi.getAll/getBenchmarkRates
-  // both treat machineClass as optional (lib/api/mhr.ts), returning every
-  // class for the location when omitted. Filtering client-side per row
-  // removes that ceiling structurally, which is what actually made dynamic
-  // (any number of, any class) steps possible.
-  // Real HR Rates machines only (memory/-backed, migration 805). A class with
-  // no machine at this location resolves to null — never a benchmark row.
-  // The slim picker rows (every machine at the location, with its real rate),
-  // the same list ProcessCostDialog picks from.
   const allMhr = useMHRPickerRows(factory, { enabled: open });
   const resolveForClass = (cls: string): { id: string; machineName: string; rate: number } | null => {
     const own = (allMhr.data ?? []).filter((r) => r.machineClass === cls);
@@ -2470,32 +1879,7 @@ function RouteSelectionDialog({
     return { id: cheapest.id, machineName: cheapest.machineName, rate: cheapest.mhrUsdPerHour };
   };
 
-  // ═══ Dynamic path (sheet_metal): real, comparison-driven steps ═══════════
-  // "Add Step" can only ever offer operations from this real, already-
-  // engine-computed set — never an unconstrained browse of the whole DB
-  // catalog. Every route the engine returns shares identical non-cutting
-  // lines (see getRouteComparison's "shared process lines" — gated purely by
-  // this part's real geometry, not by cutting method), so any one route's
-  // full line set (minus its own cutting line) is the real universe of
-  // addable operations; cutting itself gets exactly 3 real alternatives.
   const comparison = useRouteComparison((isSheetMetal || isCompleteRouteFamily) ? itemId : undefined, batchSize, factory);
-  // Real 'forming' routes (Standard/Tandem/Progressive-Die Press, Roll
-  // Bending — see RouteResultDto.processFamily) have NO Press Brake/
-  // Deburring/Inspection lines of their own (they're complete single-
-  // process alternatives). Every computation below this point assumes a
-  // shared cut+bend+deburr+inspect chain across all candidate routes —
-  // leaving forming routes mixed in made cuttingMachineClassesFromRoutes'
-  // "shared across every route" check fail for press_brake/deburring/
-  // inspection entirely (since forming routes never have them), silently
-  // emptying sharedLines and wrongly flagging real shared operations as
-  // "missing" for cutting routes that DO have them. Filtered once, here, at
-  // the source — every downstream use (sharedLines, cuttingLineByRouteId,
-  // the route-tree adapter, the restore/seeding effect) inherits the fix.
-  // Unfiltered — feeds the route TREE only (real forming routes shown as
-  // real, visible, non-selectable rows, matching route5.png's reference
-  // structure). Every other computation below stays on the cutting-only
-  // realRoutes, since forming routes have no shared Press Brake/Deburring/
-  // Inspection lines and would break that "shared across every route" logic.
   const allRoutesForTree = comparison.data?.routes ?? [];
   const realRoutes = allRoutesForTree.filter((r) => r.processFamily === 'cutting');
   const cuttingMachineClasses = cuttingMachineClassesFromRoutes(realRoutes);
@@ -2510,39 +1894,12 @@ function RouteSelectionDialog({
 
   const [cuttingRouteId, setCuttingRouteId] = useState<string | null>(null);
   const [additionalSteps, setAdditionalSteps] = useState<DynamicRouteStep[] | null>(null);
-  // Ordering is a real user choice now (cost / cycle time / CAD-optimal-first)
-  // rather than whatever order the API happened to return — see
-  // lib/routing/route-sort.ts for why 'recommended' pins exactly one route
-  // instead of inventing a score for the other twelve.
   const [sortMode, setSortMode] = useState<RouteSortMode>('recommended');
   const wasOpenRef = useRef(false);
 
-  // Multi-route tree (reference USA Digital Factory style: one real row per
-  // registered-engine route — cutting AND forming, matching route5.png's reference structure
-  // where Prog Die/Tandem Die are real, visible rows too, not hidden).
-  // adaptRoutesToTree validates allRoutesForTree's shape at this boundary
-  // (RouteTreeValidationError) — a malformed route fails loudly to an empty
-  // tree + console error instead of crashing the dialog.
   const routeTree = useMemo<RouteNode[]>(() => {
     try {
-      // Forming routes are real, priced, and worth comparing here, so they stay
-      // visible with their full chain — but this builder STAGES a route through
-      // applyCustomRoute, whose contract accepts only a cutting route as its
-      // base (ApplyCustomRouteDto.baseCuttingRouteId is @IsIn(
-      // VALID_BASE_CUTTING_ROUTE_IDS) = getCuttingRouteIds() only). They are
-      // applied from the Route Comparison card's own Set Route instead, which
-      // goes through plain applyRoute — whose VALID_ROUTE_IDS does include
-      // getFormingRouteIds().
-      //
-      // Root-caused 2026-09-04: the tree marked every route selectable, so
-      // picking a forming route and pressing "Set Route" ran
-      // handleSetRouteDynamic, found no cutting line for it in
-      // cuttingLineByRouteId, and returned early — an enabled button that
-      // silently did nothing, with no message and no state change. Marking the
-      // real constraint on the node (the exact purpose of RouteNode.selectable /
-      // selectionNote) states it up front instead.
       return adaptRoutesToTree(allRoutesForTree).map((node) => {
-        // Only the sheet-metal builder stages cutting routes; a hydroformed part's routes are forming routes set as they are.
         if (isSheetMetal && node.processFamily === 'forming') {
           return {
             ...node,
@@ -2550,31 +1907,12 @@ function RouteSelectionDialog({
             selectionNote: 'Compare only here — apply this route from the Route Comparison card. The Workflow Builder stages cutting routes, which it can then edit step by step.',
           };
         }
-        // Real, confirmed gap (2026-09-11): getRouteComparison() pushes
-        // Compression/Reaction Injection/Structural Foam Molding into the
-        // same array as the 3 real injection tonnage tiers purely so cost
-        // comparison (badges) considers them — apply-route.dto.ts's
-        // VALID_ROUTE_IDS deliberately excludes all 3 (see that array's own
-        // comment: "never meant to be auto-applied, since none of the 3 ids
-        // are registered apply targets"), and no real material/process
-        // compatibility check exists yet (compression/RIM molding needs a
-        // thermoset resin; this part's actual material has not been verified
-        // against that real 35/38-material compatibility set). Shown for
-        // honest cost comparison, not offered as a switchable route here —
-        // same disclosed-constraint pattern as the forming-route branch above.
-        // A complete route (a machining machine, a casting or forging process) can be set whenever it is priced: manual routing is the
-        // engineer's choice, and a route the engine does not recommend says so on its row (completeRouteSelectability). Molding keeps its own rule below.
         if (isCompleteRouteFamily && !isIM) {
           const dto = allRoutesForTree.find((r) => r.routeId === node.id);
           if (!dto) return node;
           const { selectable, note } = completeRouteSelectability(dto);
           return { ...node, selectable, selectionNote: note };
         }
-        // Reported live (Rtp2): a staged Turret Punching route was refused at Apply
-        // with 400 "cycle time is unavailable ... No records were written" because
-        // its punching/nibbling has no costing data. apply-custom-route refuses any
-        // route with a data gap, so the builder must not offer one: state the exact
-        // gap here, before the click, instead of after Apply.
         if (isSheetMetal) {
           const dto = allRoutesForTree.find((r) => r.routeId === node.id);
           const gap = dto && !dto.dataComplete ? dto.dataGaps[0] : undefined;
@@ -2603,31 +1941,11 @@ function RouteSelectionDialog({
       return [];
     }
   }, [allRoutesForTree, isCompleteRouteFamily, isIM, isSheetMetal]);
-  // The selected route as the comparison list itself models it, plus the raw
-  // DTO behind it — the editor needs route-level material cost and the display
-  // currency, which are real fields on RouteResultDto that the tree adapter's
-  // (deliberately narrow, validated) RouteNode shape does not carry.
   const selectedRouteNode = routeTree.find((n) => n.id === cuttingRouteId) ?? null;
   const selectedRouteDto = allRoutesForTree.find((r) => r.routeId === cuttingRouteId) ?? null;
-  // Route totals/rates are already in the factory's local currency — the old
-  // RouteTree hardcoded '$' over them, mislabelling every non-USD factory.
   const currencySymbol = comparison.data?.currencySymbol ?? '';
 
-  // Root-caused (2026-09-04): clicking a different route row only ever set
-  // cuttingRouteId — additionalSteps stayed whatever was seeded/restored for
-  // the PREVIOUS session's route (sometimes genuinely empty, e.g. a route
-  // applied before this real geometry existed), so the top summary panel
-  // showed "missing operations" for Press Brake/Deburring/Inspection even
-  // though the SAME route's own read-only expanded chain (built straight
-  // from route.processLines) already had them. sharedLines is identical
-  // real content regardless of which cutting route is selected (same part
-  // geometry — see the comment on its own declaration above), so a manual
-  // route switch always reseeding from it is a real, honest "start this
-  // route's editable chain from what it actually has", not data loss.
   function selectCuttingRoute(routeId: string) {
-    // Re-clicking the row you're already on (e.g. just to collapse/expand
-    // it) must NOT wipe steps you've manually added/reordered/removed —
-    // only a genuine switch to a DIFFERENT cutting route reseeds.
     if (routeId !== cuttingRouteId) {
       setAdditionalSteps(sharedLines.map((l, i) => ({
         key: `${l.process}-${i}`, process: l.process, machineClass: l.machineClass,
@@ -2638,74 +1956,20 @@ function RouteSelectionDialog({
     setCuttingRouteId(routeId);
   }
 
-  // The backend's own recommendation — selectRecommendedRoute: the cheapest
-  // candidate that is both physically capable and fully costed, from real
-  // rates, real machine capability and real cycle times.
-  //
-  // This was computeRouteScore's winner: a frontend weighted score over
-  // hand-authored bases (85/70/...) and hardcoded volume breakpoints
-  // (< 5,000 / > 50,000 pcs) that exist nowhere in the reference data. It
-  // decided which cutting route the Workflow Builder pre-selected, and a user
-  // who applied that pre-selection without changing it applied a route chosen
-  // by those literals. Two recommenders for one decision, and this was the one
-  // the user saw first.
-  // The backend recommendation (selectRecommendedRoute over autoRoutable
-  // routes) is a cutting route, or — when the annual volume meets its sourced
-  // minimum and the die is fully priced — a hard-tooling route (Progressive
-  // Die / Tandem Press; see isAutoRoutable). A hard-tooling route has no
-  // cut → bend → finish chain for this cutting-only Workflow Builder to stage,
-  // so recommendedCuttingRouteId below is null for it and nothing here is
-  // pre-selected; Auto applies that route directly. topRouteIds is computed
-  // over `realRoutes` (cutting-only) for the same reason.
   const recommendedCuttingId = comparison.data?.recommendedRouteId ?? null;
-  // Up to the top 3 real cutting routes for this part, same ranking as
-  // recommendedCuttingId's single winner (selectTopRoutes uses the identical
-  // eligibility gate/tie-break as the backend's own selectRecommendedRoute), so
-  // the comparison list always surfaces the real best few candidates instead of
-  // pinning only one — topRouteIds[0] always equals recommendedCuttingId
-  // whenever a candidate qualifies.
   const topRouteIds = selectTopRoutes(realRoutes, 3).map((r) => r.routeId);
-  // Defensive real-data consistency check, not a second recommendation: the
-  // backend already guarantees recommendedCuttingId is a cutting route, so
-  // this only protects against a route id the backend named that this
-  // cutting-only view somehow doesn't have a line for (e.g. a stale cache).
   const recommendedCuttingRouteId =
     recommendedCuttingId && cuttingLineByRouteId.has(recommendedCuttingId)
       ? recommendedCuttingId
       : null;
-  // (The selected route's own label is no longer re-derived here — the editor
-  // pane titles itself from the very RouteNode the comparison list selected,
-  // so the two can no longer drift apart.)
-  // Surfaced only as an honest "previously applied X" note when it differs
-  // from the CAD-optimal pick above — the dialog's default no longer follows
-  // it (see the seeding effect below), but silently discarding it would hide
-  // a real change from the user.
   const previouslyAppliedRouteLabel = (currentRouteId && currentRouteId !== recommendedCuttingId)
     ? realRoutes.find((r) => r.routeId === currentRouteId)?.routeLabel ?? null
     : null;
 
-  // ── "Add operation" — the full real catalog (process_calculator_mappings),
-  // same source and derivation pattern as ProcessCostDialog's own hierarchical
-  // picker, so any real, active catalog operation can be added, not just ones
-  // this part's geometry already triggered. An operation added this way that
-  // ISN'T also a real engine-computed line for this part gets a real machine
-  // rate (resolveForClass) but an honest null cost / 0 cycle time — see
-  // WorkflowRouteStep.isReal.
-  //
-  // Presented as ONE searchable list keeping Group › Route as visible section
-  // headings (AddOperationPicker), replacing the three chained native selects
-  // this used to need: the hierarchy is real and worth showing, but it was
-  // being used as a mandatory drill-down rather than as orientation, so
-  // adding one known operation cost four interactions and offered no search.
   const { data: allMappingsData } = useProcessCalculatorMappings({ limit: 1000 }, { enabled: open && (isSheetMetal || isMachining) });
   const addOperationOptions: AddOperationOption[] = (allMappingsData?.mappings ?? [])
     .filter((m) => m.isActive)
-    // Already in the chain, under either naming system (catalog operation
-    // names differ from the engine's own process labels for the same class).
     .filter((m) => !(additionalSteps ?? []).some((s) => s.process === m.operation || s.machineClass === m.machineClass))
-    // The cutting operation is the route selection itself (pinned, chosen in
-    // the comparison list) — offering it again as an addable extra step would
-    // contradict that and let one route carry two cutting operations.
     .filter((m) => !(cuttingRouteId && m.machineClass && cuttingLineByRouteId.get(cuttingRouteId)?.machineClass === m.machineClass))
     .map((m) => ({
       operation: m.operation,
@@ -2713,8 +1977,6 @@ function RouteSelectionDialog({
       processRoute: m.processRoute,
       machineClass: m.machineClass ?? null,
     }));
-  // A complete-route family (casting, forging, molding, machining) opens on a route, never an empty pane: the one picked here while it is
-  // still priced, else the quoted one (the backend's recommendedRouteId), else the first feasible.
   useEffect(() => {
     if (!open || !isCompleteRouteFamily || allRoutesForTree.length === 0) return;
     if (cuttingRouteId && allRoutesForTree.some((r) => r.routeId === cuttingRouteId)) return;
@@ -2730,22 +1992,9 @@ function RouteSelectionDialog({
     wasOpenRef.current = open;
     if (!justOpened || realRoutes.length === 0) return;
 
-    // Editing an already-applied dynamic route restores exactly what's
-    // applied — CAD-optimal is only the right default the FIRST time a part
-    // gets a manual route, not every time its existing custom route is
-    // reopened (that would silently discard the customization on every edit).
     if (existingCuttingRouteId && cuttingLineByRouteId.has(existingCuttingRouteId)) {
       setCuttingRouteId(existingCuttingRouteId);
       setAdditionalSteps((existingSteps ?? []).map((s, i): DynamicRouteStep => {
-        // Match by machineClass, not process name — process_cost_records.operation
-        // is resolved from process_calculator_mappings' real catalog name (e.g.
-        // "Bend Brake", "Deburr") at apply time, which differs from the cost
-        // engine's own internal process label ("Press Brake", "Deburring") for
-        // the exact same machine class. machineClass is the stable identifier
-        // both sides agree on; process is only a cosmetic display string that
-        // differs between the two naming systems. Matching by process name here
-        // silently lost the real engine cycleTimeMin/hourlyRate on every restore
-        // for these two classes, falling back to isReal:false + cycleTimeMin:0.
         const real = sharedLines.find((l) => l.machineClass === s.machineClass) ?? sharedLines.find((l) => l.process === s.process);
         if (real) {
           return {
@@ -2766,12 +2015,6 @@ function RouteSelectionDialog({
       return;
     }
 
-    // No existing dynamic route to restore — default to recommendedCuttingRouteId,
-    // the real backend recommendation (always a cutting route, by the
-    // processFamily==='cutting' gate in attachToRoutes). realRoutes[0] only
-    // applies in the genuine edge case where no cutting route qualifies at all
-    // (every one infeasible or data-incomplete for this part) — real backend
-    // data, just an arbitrary UI focus with nothing left to rank.
     setCuttingRouteId(recommendedCuttingRouteId ?? realRoutes[0]!.routeId);
     setAdditionalSteps(sharedLines.map((l, i) => ({
       key: `${l.process}-${i}`, process: l.process, machineClass: l.machineClass,
@@ -2786,18 +2029,6 @@ function RouteSelectionDialog({
     ...(additionalSteps ?? []).map((s) => s.process),
   ].filter((p): p is string => !!p);
   const stepOrderWarnings = orderingWarnings(orderedRealProcesses);
-  // Real, geometry-triggered operations (sharedLines) this part actually
-  // needs but that aren't in the current step list — happens whenever an
-  // existing custom route is being re-edited (that path restores exactly
-  // what was applied before, deliberately not auto-adding new steps — see
-  // the seeding effect above) and the part's detected features have since
-  // gained a new real operation (e.g. threads detected → Tapping) that
-  // predates this particular saved route. Surfaced as an explicit prompt
-  // instead of silently omitted or silently force-added.
-  // Matched by machineClass, not process name — see the restore-effect
-  // comment above for why a name-only match spuriously flagged Press
-  // Brake/Deburring as "missing" (they were present, just stored under
-  // the catalog's own operation name, "Bend Brake"/"Deburr").
   const missingRealSteps = sharedLines.filter(
     (l) => !(additionalSteps ?? []).some((s) => s.machineClass === l.machineClass || s.process === l.process),
   );
@@ -2822,17 +2053,7 @@ function RouteSelectionDialog({
   function removeStep(key: string) {
     setAdditionalSteps((prev) => prev?.filter((s) => s.key !== key) ?? prev);
   }
-  // Adds the operation picked in AddOperationPicker. If it matches a real,
-  // engine-computed line for this part (isReal: true), reuse its real
-  // cycleTimeMin/hourlyRate/totalCost verbatim. Otherwise it's a real catalog
-  // operation with no geometric trigger here yet — real machine class + real
-  // machine rate (resolveForClass), but an honest 0 cycle time and null cost,
-  // never fabricated (see applyCustomRoute server-side).
   function addStepFromCatalog(mapping: AddOperationOption) {
-    // Match by machineClass, not operation name — see the identical comment on
-    // the restore-effect lookup above for why (catalog operation names like
-    // "Bend Brake"/"Deburr" differ from the engine's own process labels
-    // "Press Brake"/"Deburring" for the same machine class).
     const real = mapping.machineClass
       ? sharedLines.find((l) => l.machineClass === mapping.machineClass)
       : sharedLines.find((l) => l.process === mapping.operation);
@@ -2854,19 +2075,10 @@ function RouteSelectionDialog({
     }
   }
 
-  // Stages the dynamic (sheet-metal) route — builds the same ApplyCustomRouteStep
-  // shape apply-custom-route will eventually need, but does NOT call the API
-  // here. "Set Route" only sets processRouting='manual'/selectedManualRoute in
-  // the parent; the real apply-custom-route call happens later, inside Apply
-  // Scenario (see the parent's applyScenario), bundled with whatever Digital
-  // Factory/Batch Size is committed at that point.
   function handleSetRouteDynamic() {
     if (!cuttingRouteId || !additionalSteps) return;
     const cuttingLine = cuttingLineByRouteId.get(cuttingRouteId);
     if (!cuttingLine) return;
-    // Pin the exact real machine shown in this dialog for every step — the
-    // engine's own internal selection could otherwise independently pick a
-    // different real machine of the same class than what was displayed.
     const allClasses = [cuttingLine.machineClass, ...additionalSteps.map((s) => s.machineClass)];
     const machineOverrides: { processKey: string; mhrRecordId: string }[] = [];
     for (const cls of allClasses) {
@@ -2893,15 +2105,6 @@ function RouteSelectionDialog({
     onApplied();
   }
 
-  // ═══ Dynamic path: the route-defining first operation, as an editor step ═══
-  // Shown pinned at the head of the chain rather than as a separate read-only
-  // list above it, so each operation appears exactly once. It carries the same
-  // real engine numbers as every other step (ProcessLineCost), including the
-  // machine the engine ACTUALLY selected — the retired flow diagram labelled
-  // this node with resolveForClass()'s independent "cheapest machine of this
-  // class" pick while printing the engine's numbers beside it, which is the
-  // same display divergence WorkflowRouteStep.machineName was introduced to
-  // stop in the step table.
   const dynamicCuttingStep: DynamicRouteStep | null = (() => {
     const cl = cuttingRouteId ? cuttingLineByRouteId.get(cuttingRouteId) : undefined;
     if (!cl) return null;
@@ -2917,15 +2120,6 @@ function RouteSelectionDialog({
     };
   })();
 
-  // ═══ IM path (plastic_molded): pick one of the real, priced routes
-  // getRouteComparison() already computed — no per-step composition, since
-  // each real IM route (a real registered engine: Injection Molding at 3
-  // tonnage tiers, or Compression/Reaction Injection/Structural Foam
-  // Molding) is already a complete, self-contained multi-line quote (Mold
-  // Setup/Injection/Packing/Cooling/Ejection/Inspections all included). ═══
-  // A complete route can be set when apply-route accepts it: for plastic, a molding process the part can be made by
-  // (moldingRouteSelectability); for every other family whose comparison lists complete routes (machining, casting, forging, powder
-  // metal, composites, additive, bar and tube, an assembly, a weldment), any priced one, recommended or not (completeRouteSelectability).
   const isCompleteRouteApplicable = (routeId: string | null): boolean => {
     const dto = routeId ? allRoutesForTree.find((r) => r.routeId === routeId) : undefined;
     if (!dto) return false;
@@ -2944,7 +2138,6 @@ function RouteSelectionDialog({
       processes: selected.processLines.map((l) => l.process),
       rationale: `${selected.routeLabel} route — selected in Workflow Builder`,
       directApplyRouteId: selected.routeId,
-      // Its family's route key ("partassembly-robotic" -> partAssemblyRoute "robotic"), or a die casting route's process.
       routePicks: routePicksOf(selected, partFamily),
     };
     onSelectRoute(route);
@@ -2953,16 +2146,10 @@ function RouteSelectionDialog({
 
   const canSetDynamicRoute = !!cuttingRouteId && !!additionalSteps && !!dynamicCuttingStep;
   const canSetCompleteRoute = isCompleteRouteApplicable(cuttingRouteId);
-  // Heat, surface and other secondary operations sit in a column beside the routes, so they are seen while a route is compared.
   const showSecondary = !isSheetMetal && !!cost?.secondaryOperations && !!itemId;
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
-      {/* Wide enough to hold the comparison list and the step editor side by
-          side. NN/g's data-table research is explicit that the "view or edit a
-          single record" task wants the record visible ALONGSIDE the rows you
-          are comparing it against, not stacked behind an accordion inside one
-          of them — a 672px column could never do both at once. */}
       <DialogContent
         className="w-[96vw] max-w-[1400px] p-0 gap-0 overflow-hidden flex flex-col"
         style={{ height: 'min(94vh, 900px)' }}
@@ -3018,16 +2205,11 @@ function RouteSelectionDialog({
               }}
               materialCost={selectedRouteDto?.materialCost ?? null}
               currencySymbol={currencySymbol}
-              // Compared against the exact same default the seeding effect above
-              // computed, so the two can never disagree.
               provenanceLabel={cuttingRouteId
                 ? (cuttingRouteId === (recommendedCuttingRouteId ?? realRoutes[0]?.routeId) ? 'CAD-optimal' : 'Custom')
                 : null}
               previouslyAppliedLabel={previouslyAppliedRouteLabel}
             />
-            {/* Side panel: every pane scrolls on its own, so the route list, the
-                workflow and the secondary operations are all visible at once
-                instead of stacking under the grid and squeezing it. */}
             <aside className="min-h-0 overflow-y-auto p-4 space-y-2 bg-muted/10">
               <div>
                 <h4 className="text-xs font-semibold">Secondary operations</h4>
@@ -3048,11 +2230,6 @@ function RouteSelectionDialog({
             </aside>
           </div>
         ) : isCompleteRouteFamily ? (
-          /* Complete-route path (plastic_molded, milled/turned/mill_turn): a
-             real, priced route list — no per-step composition pane, since
-             each real route here is already a complete quote (see
-             handleApplyCompleteRoute). The right pane is a read-only view of
-             the selected route's real processLines, not an editor. */
           <div className={`flex-1 min-h-0 grid grid-cols-1 divide-y md:divide-y-0 md:divide-x divide-border/60 ${showSecondary ? 'md:grid-cols-[minmax(300px,380px)_minmax(0,1fr)_minmax(280px,340px)]' : 'md:grid-cols-[minmax(320px,400px)_1fr]'}`}>
             <RouteCompareList
               nodes={routeTree}
@@ -3097,8 +2274,6 @@ function RouteSelectionDialog({
               } } : {})}
             />
             <div className="flex-1 min-h-0 overflow-y-auto p-4">
-              {/* Machining: add any catalog process and operation by hand. It opens as a new line on the Cost tab,
-                  where its machine and calculator set the cycle time; nothing is added without them. */}
               {isMachining && onAddOperation && (
                 <AddProcessOperationBar
                   rows={allMappingsData?.mappings ?? []}
@@ -3164,10 +2339,6 @@ function RouteSelectionDialog({
           </div>
         )}
 
-        {/* Footer. The staging rule used to be an easily-missed right-aligned
-            grey sentence next to the button it qualifies; it is the single
-            most consequential thing in this dialog (this button writes
-            nothing), so it now reads as a leading statement. */}
         <DialogFooter className="px-5 py-3 border-t shrink-0 gap-3 flex-col items-stretch sm:flex-row sm:items-center sm:justify-between">
           <p className="max-w-[56ch] text-left text-[11px] leading-snug text-muted-foreground">
             <span className="font-medium text-foreground">Nothing is written yet.</span>{' '}
@@ -3190,14 +2361,6 @@ function RouteSelectionDialog({
   );
 }
 
-// ── Machining required ────────────────────────────────────────────────────────
-// Auto (the default) follows the engine: GET /bom-items/:id/machining-need --
-// required tolerances against the casting process's capability, and hole
-// castability -- and costs the machining group for every feature it finds
-// needing it. No is the engineer's override, saved as
-// scenario_overrides.requiresSecondaryMachining = false (no machining group).
-// Auto clears it (null). A saved true (the former Yes) costs exactly what Auto
-// does, so it reads as Auto.
 function MachiningRequiredChoice({ itemId, choice, onChange }: {
   itemId: string;
   choice: boolean | undefined;
@@ -3231,8 +2394,6 @@ function MachiningRequiredChoice({ itemId, choice, onChange }: {
   );
 }
 
-// ── MaterialPickerDialog ───────────────────────────────────────────────────────
-
 function MatPropRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-2 py-0.5">
@@ -3248,11 +2409,8 @@ function MaterialPickerDialog({
   open: boolean;
   onClose: () => void;
   onSelect: (grade: string) => void;
-  /** The item's selected process: the group dropdown starts on "<process> materials" ("All Groups" shows every material). */
   processGroup: string | null;
-  /** The part's Material Grade (costed, or staged and not applied yet): its row opens selected, in view. */
   current: string;
-  /** The currency the part's cost is shown in: every catalog price (kept in USD) is shown in it. Null: not costed yet, so dollars. */
   prices: CatalogPriceDisplay | null;
 }) {
   const [search, setSearch] = useState('');
@@ -3260,20 +2418,9 @@ function MaterialPickerDialog({
   const [classFilter, setClassFilter] = useState('');
   const [selected, setSelected] = useState<RawMaterial | null>(null);
 
-  // Search is ranked SERVER-side (GET /raw-materials?search=) by the same
-  // deterministic material ranker the costing resolver uses: exact name >
-  // registered alias > designation ("6061" as a whole token) > cross-standard
-  // (ASTM/DIN/EN/JIS) > typed prefix, in both aluminum/aluminium spellings.
-  // This dialog used to filter client-side with a hand-synced copy of the
-  // spelling logic and NO ranking, so the grade the user meant could sit
-  // anywhere in an alphabetical list -- and could differ from the row costing
-  // actually picked. One ranker, one answer.
   const { debouncedValue: debouncedSearch } = useDebounce(search.trim(), 250);
   const isSearching = debouncedSearch.length > 0;
 
-  // Group and class are filtered by the server (the whole catalog is more than one
-  // page), and their option lists come from the catalog's own filter options so a
-  // chosen filter never shrinks the list it was chosen from.
   const { data: filterOptions } = useRawMaterialFilterOptions();
   const query = { processGroup, group: groupFilter, materialClass: classFilter };
   const { data: catalog, isLoading: catalogLoading } = useRawMaterials(open ? materialPickerQuery(query) : undefined);
@@ -3286,19 +2433,15 @@ function MaterialPickerDialog({
   const groups = filterOptions?.materialGroups ?? [];
   const classes = filterOptions?.materialClasses ?? [];
   const total = isSearching ? (searchData?.total ?? materials.length) : (catalog?.total ?? materials.length);
-  // The server lists the whole catalog when no material group is linked to the process; say so instead of implying a filter.
   const processUnlinked = groupFilter === PROCESS_MATERIALS && !!processGroup && (isSearching ? searchData : catalog)?.processMaterialGroups?.length === 0;
 
   const filtered = materials;
 
-  // The dialog opens on the part's own material: its row selected, its properties shown and the list scrolled to it. Looked for in the
-  // list first; a material outside the dropdown's group is found by the server's ranker, as a search for it would.
   const { data: currentSearch } = useRawMaterials(
     open && current.trim() ? materialPickerQuery({ processGroup, group: '', search: current.trim() }) : undefined,
     { enabled: open && !!current.trim() && !currentMaterialIn(catalog?.items ?? [], current) },
   );
   const currentRow = currentMaterialIn(catalog?.items ?? [], current) ?? currentMaterialIn(currentSearch?.items ?? [], current);
-  // The current row heads the list when the dropdown's group does not hold it, so the selection is always on screen.
   const listed = !isSearching && currentRow && !filtered.some((m) => m.id === currentRow.id) ? [currentRow, ...filtered] : filtered;
   const opened = useRef<string | null>(null);
   useEffect(() => {
@@ -3320,10 +2463,6 @@ function MaterialPickerDialog({
     substring: 'Contains',
   };
 
-  // The detail panel must never show a material that isn't in the current
-  // filtered list -- without this, changing the search after already having
-  // selected a row leaves the OLD selection's details on screen, looking like
-  // it belongs to the new search results even though nothing there was clicked.
   useEffect(() => {
     if (selected && !listed.some((m) => m.id === selected.id)) {
       setSelected(null);
@@ -3351,9 +2490,6 @@ function MaterialPickerDialog({
     sel?.jisStandard  ? `JIS: ${sel.jisStandard}`   : null,
   ].filter(Boolean).join(' · ') || null;
 
-  // Each column is the price at that Digital Factory location, and every one of them is kept in US dollars (backend
-  // material-location-price.ts: reading cost_india as rupees once priced a material at a hundredth of its cost). They are shown in the
-  // currency the part's cost is shown in, converted at the rate its cost uses: rupees for a part made in India.
   const regionalCosts: { label: string; value: number | undefined }[] = [
     { label: 'India', value: sel?.costIndia },
     { label: 'China', value: sel?.costChina },
@@ -3364,7 +2500,6 @@ function MaterialPickerDialog({
     { label: 'E. Europe', value: sel?.costEEurope },
     { label: 'Mexico', value: sel?.costMexico },
   ];
-  // The unit cost is in the currency its record names; a dollar figure is converted like the regional prices, any other is shown as kept.
   const unitCost = sel ? (sel.unitCost ?? sel.cost) : undefined;
   const unitCostShown = unitCost == null ? null
     : !sel?.currency || sel.currency === 'USD' ? catalogPricePerKg(unitCost, prices) : `${sel.currency} ${unitCost.toFixed(2)}`;
@@ -3374,7 +2509,6 @@ function MaterialPickerDialog({
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
       <DialogContent className="max-w-5xl p-0 overflow-hidden flex flex-col" style={{ maxHeight: '92vh' }}>
 
-        {/* Header */}
         <DialogHeader className="px-5 pt-4 pb-3 border-b shrink-0">
           <DialogTitle>Material Database</DialogTitle>
           <p className="text-xs text-muted-foreground">
@@ -3383,7 +2517,6 @@ function MaterialPickerDialog({
           </p>
         </DialogHeader>
 
-        {/* Search + filter */}
         <div className="px-4 py-2 border-b shrink-0 flex items-center gap-2">
           <input
             type="text"
@@ -3416,10 +2549,8 @@ function MaterialPickerDialog({
           </span>
         </div>
 
-        {/* Two-pane body */}
         <div className="flex-1 flex overflow-hidden min-h-0">
 
-          {/* Left: list */}
           <div className="flex-1 overflow-auto border-r min-w-0">
             {isLoading ? (
               <div className="p-6 text-center text-xs text-muted-foreground">Loading materials…</div>
@@ -3498,7 +2629,6 @@ function MaterialPickerDialog({
             )}
           </div>
 
-          {/* Right: detail panel */}
           <div className="w-72 shrink-0 min-h-0 flex flex-col">
             {!sel ? (
               <div className="flex-1 flex items-center justify-center text-center p-4">
@@ -3509,7 +2639,6 @@ function MaterialPickerDialog({
             ) : (
               <>
               <div className="flex-1 min-h-0 overflow-y-auto p-4 flex flex-col gap-3">
-                {/* Identity */}
                 <div>
                   <div className="text-sm font-semibold leading-tight">{sel.material}</div>
                   {sel.materialGrade && (
@@ -3542,7 +2671,6 @@ function MaterialPickerDialog({
                   )}
                 </div>
 
-                {/* Physical properties */}
                 <div className="border-t pt-3">
                   <p className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Physical Properties</p>
                   <MatPropRow label="Density" value={densityDisplay} />
@@ -3556,7 +2684,6 @@ function MaterialPickerDialog({
                   <MatPropRow label="Thermal Conductivity (W/m-K)" value={fmt(sel.thermalConductivityWMk)} />
                 </div>
 
-                {/* Plastic-specific */}
                 {(sel.meltingTempC != null || sel.moldTempC != null || sel.clampingPressureMpa != null) && (
                   <div className="border-t pt-3">
                     <p className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Process Properties</p>
@@ -3571,7 +2698,6 @@ function MaterialPickerDialog({
                   </div>
                 )}
 
-                {/* Standards */}
                 {standards && (
                   <div className="border-t pt-3">
                     <p className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Standards</p>
@@ -3579,7 +2705,6 @@ function MaterialPickerDialog({
                   </div>
                 )}
 
-                {/* Regional costs */}
                 <div className="border-t pt-3">
                   <p className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Regional Cost ({priceLabel})</p>
                   {hasAnyCost ? (
@@ -3606,7 +2731,6 @@ function MaterialPickerDialog({
                 </div>
 
               </div>
-                {/* The choice sits at the foot, always in view: the properties above scroll over it. */}
                 <div className="shrink-0 border-t bg-muted/30 p-3">
                   <Button
                     className="w-full"
@@ -3629,8 +2753,6 @@ function MaterialPickerDialog({
   );
 }
 
-// ── CostGuidePanel (Left) ──────────────────────────────────────────────────────
-
 function CostGuidePanel({
   item, fg, summary, batchSize, productionLife, setProductionLife,
   processRouting, setProcessRouting, factory,
@@ -3642,86 +2764,39 @@ function CostGuidePanel({
   dfmScores,
 }: {
   item: BOMItem; fg: FeatureGraph | null; summary: FeatureGraphSummary | null;
-  // Real per-occurrence DFM risk from dfm-scoring.service.ts (the single DFM
-  // authority, see P0.3) — threaded through so ManufacturingFeaturesTab can
-  // present the backend's own UNDERSIZED_HOLE/CRACK_RISK findings instead of
-  // independently recomputing them. Undefined while the query hasn't resolved.
   dfmScores?: DFMScoresResponse | undefined;
   batchSize: number | undefined;
   productionLife: number | null; setProductionLife: (v: number) => void;
   processRouting: 'auto' | 'manual'; setProcessRouting: (v: 'auto' | 'manual') => void;
   factory: string;
-  // Digital Factory + Batch Size drive live server recompute (useCostSummary/
-  // useRouteComparison/useCostOverride etc. all key off the committed factory/
-  // batchSize above) — staged as drafts (owned by the parent, not here, so the
-  // Workflow Builder can also see scenarioDirty) so picking a new factory or
-  // typing a new batch size doesn't refetch the whole scenario on every change.
-  // Only committing both together via "Apply Scenario" updates factory/batchSize.
   factoryDraft: string; setFactoryDraft: (v: string) => void;
-  // The regions of the staged Digital Factory (India's cities), the one the part is staged to be costed in, and its setter. A factory
-  // not rated by region has none.
   factoryRegions: FactoryRegion[]; shownRegion: FactoryRegion | null; setRegionDraft: (region: string | null) => void;
-  // null = no explicit override; the resolver's own value (derived from annual
-  // volume, or the canonical default) is what prices the part.
   batchSizeDraft: number | null; setBatchSizeDraft: (v: number | null) => void;
-  // What the engine actually priced against, already resolved server-side --
-  // shown in the Batch Size field whenever there is no explicit override.
   effectiveBatchSize: number | null;
-  // true once the user has cleared the Batch Size field, asking for the
-  // annual-volume derivation back. See the parent state for why this is not
-  // just `batchSizeDraft === null`.
   batchSizeAuto: boolean; setBatchSizeAuto: (v: boolean) => void;
-  // The resolver echo the parent already picked (item-first for freshness --
-  // see its definition). Used for the costing-input rows so they do not wait on
-  // this panel's own ~13s cost-summary query.
   resolvedInputs: ResolvedCostingInputs | null;
-  /** Resolves false when the staged route could not be applied (nothing was written for it). */
   applyScenario: (staged: { annualVolumeDraft: number | null; materialGrade: string; scenarioPatch?: Record<string, unknown> }) => Promise<ScenarioApplicationResult | null>;
   onManualClick: () => void;
   selectedManualRoute: ManualRouteOption | null;
   onSelectHighlight?: (node: FeatureNodeV2 | null) => void;
 }) {
-  // The project and BOM of this page: an assembly's components (its BOM children) open on their own pages.
   const cgpParams = useParams();
   type LeftTab = 'scenario' | 'geo' | 'gdt' | 'features';
   const [tab, setTab] = useState<LeftTab>('scenario');
-  // Apply needs an analysed part: it never starts an analysis (that starts by itself), waits while one runs, and after a failed analysis points
-  // at the status in the top bar (the reason and Retry) instead of applying.
   const analysisStatus = useAnalysisStatus(item.id);
   const gate = applyGate(analysisStatus.data);
   const [productLine, setProductLine] = useState('');
   const [matPickerOpen, setMatPickerOpen] = useState(false);
-  // Apply Scenario confirmation + progress — the apply-route/apply-custom-route
-  // round trip re-runs the whole route-comparison engine server-side (observed
-  // 12-60s live) with several more sequential steps after it (material grade
-  // commit, cost-summary refetch, auto-add material/process, cache invalidation).
-  // Previously this all fired instantly on click with no confirmation and no
-  // feedback beyond a single toast at the very end, so a 30-60s wait looked
-  // identical to the button doing nothing.
   const [confirmApplyOpen, setConfirmApplyOpen] = useState(false);
   const [applyProgress, setApplyProgress] = useState<{ step: string; pct: number } | null>(null);
   const isApplying = applyProgress != null;
-  // Draft for the Blank Thickness MANUAL OVERRIDE (bom_items.scenario_overrides.
-  // sheetThicknessMm) — deliberately NOT the same field as the real CAD-
-  // extracted thickness (item.featureGraph.summary.sheetThicknessMm) or the
-  // bom_items.sheet_thickness_mm fallback column. Saving into either of
-  // those would either be silently ignored by costing (CAD always wins over
-  // the fallback column) or destroy the real CAD reference value — see
-  // migration 420's own comment. Resynced whenever the item's saved
-  // override changes (e.g. after this mutation succeeds, or after Discard).
-  // The engineer's thickness override, typed once (scenarioOverrides is untyped JSON).
   const rawOverrideThickness = item.scenarioOverrides?.sheetThicknessMm;
   const overrideThicknessMm = typeof rawOverrideThickness === 'number' ? rawOverrideThickness : null;
   const [blankThickness, setBlankThickness] = useState(overrideThicknessMm != null ? String(overrideThicknessMm) : '');
   useEffect(() => {
     setBlankThickness(overrideThicknessMm != null ? String(overrideThicknessMm) : '');
   }, [overrideThicknessMm]);
-  // cadThicknessMm itself is declared further down (shared with the rest of
-  // this component, already computed from the same featureGraph.summary).
   const effectiveThicknessMm = effectiveSheetThicknessMm(item);
-  // Manual Override renders as static text by default — click it (or the
-  // pencil icon) to reveal the editable input, matching an inline-edit
-  // pattern instead of an always-open text box.
   const [isEditingBlankThickness, setIsEditingBlankThickness] = useState(false);
   const commitBlankThicknessOverride = () => {
     const trimmed = blankThickness.trim();
@@ -3743,40 +2818,21 @@ function CostGuidePanel({
     setBlankThickness(overrideThicknessMm != null ? String(overrideThicknessMm) : '');
     setIsEditingBlankThickness(false);
   };
-  // `null` = no annual volume on file, which is a real state after migration
-  // 705 — not 0, which would read as "this part makes nothing this year".
   const [annualVolumeDraft, setAnnualVolumeDraft] = useState<number | null>(item.annualVolume);
-  // Awaitable on purpose. bom_items.annual_volume is authoritative (no scenario
-  // override key, by design), and the SERVER derives batch size from it, so
-  // apply-route must not be allowed to re-resolve the scenario while this write
-  // is still in flight -- it would price the part against the previous volume.
-  // Was a fire-and-forget `.mutate()` reachable only from the field's onBlur.
   const commitAnnualVolume = async () => {
-    // Only a real, positive figure is written. Clearing the field leaves the
-    // volume unresolved rather than committing a 0 nobody meant.
     if (annualVolumeDraft !== null && annualVolumeDraft > 0 && annualVolumeDraft !== item.annualVolume) {
       try {
         await updateBOMItem.mutateAsync({ id: item.id, data: { annualVolume: annualVolumeDraft } });
       } catch {
-        // useUpdateBOMItem already shows the error; put the field back to the
-        // saved volume so it never shows a figure that did not save.
         setAnnualVolumeDraft(item.annualVolume ?? null);
       }
     }
   };
   const [matInputValue, setMatInputValue] = useState(costedGrade(item));
   const [matDropOpen, setMatDropOpen] = useState(false);
-  // A grade chosen or typed but not yet applied: the Apply button asks for the press.
   const stagedMaterial = matInputValue.trim() !== '' && matInputValue.trim() !== costedGrade(item);
   useEffect(() => { setMatInputValue(costedGrade(item)); }, [item.materialGrade, item.material]);
-  // Search server-side (material / material_group / material_grade) instead of
-  // a fixed 500-row client-side slice — a blind limit can miss "Aluminum"
-  // entirely if it doesn't happen to sort within the first 500 rows fetched.
-  // The Process the user picked in Create/Edit BOM Item, persisted as
-  // scenario_overrides.processGroup; items saved before that existed fall
-  // back to their stored family's process-group label.
   const selectedProcessGroup = partProcessGroup(item, fg);
-  // Only the materials of that process (process_material_groups, migration 879).
   const { data: allMatsData } = useRawMaterials(
     matInputValue.trim().length >= 1
       ? { search: matInputValue.trim(), limit: 50, ...(selectedProcessGroup ? { processGroup: selectedProcessGroup } : {}) }
@@ -3793,12 +2849,8 @@ function CostGuidePanel({
     })
     .slice(0, 18);
 
-  // React Query deduplicates by key — resolves from cache when CostSummaryTab already called it
   const { data: cgpCostSummary } = useCostSummary(item.id, batchSize, factory);
 
-  // ── Currency and Ask Price ──────────────────────────────────────────────────
-  // The factory's currency is resolved by the backend from LOCATION_INFO (the table real costing uses) for the staged factory, and
-  // the factories and currencies to choose from come from it too: never a list held here.
   const { data: factoryCurrencyInfo } = useFactoryCurrency(factoryDraft);
   const { data: factories } = useFactories();
   const { data: currencies } = useCurrencies();
@@ -3811,8 +2863,6 @@ function CostGuidePanel({
   const savedFxSnapshot = item.scenarioOverrides?.fxSnapshot as { rate: number; rateType: FxRateType; customReason?: string } | undefined;
   const savedAskPrice = item.scenarioOverrides?.askPrice as { amount: number; currency: string } | undefined;
 
-  // With no currency chosen the part's cost is shown in its factory's own (rupees for India: backend displayCurrencyOf, user rule
-  // 2026-12-07), so the choice starts there too, not on the dollar.
   const defaultScenarioCurrency = savedScenarioCurrency ?? factoryCurrencyInfo?.code ?? 'USD';
   const [scenarioCurrencyDraft, setScenarioCurrencyDraft] = useState(defaultScenarioCurrency);
   const [rateTypeDraft, setRateTypeDraft] = useState<FxRateType>(savedFxSnapshot?.rateType ?? 'reference');
@@ -3825,7 +2875,6 @@ function CostGuidePanel({
     setCustomReasonDraft(savedFxSnapshot?.customReason ?? '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedScenarioCurrency, savedFxSnapshot?.rate, savedFxSnapshot?.rateType, savedFxSnapshot?.customReason]);
-  // The factory's currency arrives after the page: a part with no currency of its own follows it (and a changed Digital Factory's).
   useEffect(() => {
     if (!savedScenarioCurrency && factoryCurrencyInfo?.code) setScenarioCurrencyDraft(factoryCurrencyInfo.code);
   }, [savedScenarioCurrency, factoryCurrencyInfo?.code]);
@@ -3837,9 +2886,6 @@ function CostGuidePanel({
     rateType: rateTypeDraft,
     enabled: rateTypeDraft !== 'custom' && !isIdentityCurrency,
   });
-  // For reference only, never used to cost: what the dollar is worth in the factory's currency, at the kind of rate chosen (the
-  // live rate or the budget rate; a typed rate has no dollar meaning, so the live one is shown beside it). Shown also when the cost
-  // is in the factory's own currency, where the conversion itself is one and has no source or date to disclose.
   const usdReferenceRateType = rateTypeDraft === 'custom' ? 'reference' : rateTypeDraft;
   const usdReferenceEnabled = !!factoryCurrencyInfo && factoryCurrencyInfo.code !== 'USD';
   const { data: usdReferenceRate } = useFxRate({
@@ -3852,12 +2898,8 @@ function CostGuidePanel({
     ? IDENTITY_RATE
     : rateTypeDraft === 'custom' ? customRate(customRateDraft, customReasonDraft) : (liveFxRate ?? null);
   const refreshFxRate = useRefreshFxRate();
-  // Refreshing writes the shared reference snapshot every organization reads: platform administrators only (the API enforces it).
   const canRefreshFx = useAuth().user?.platformAdmin === true;
 
-  // The Ask Price is an amount in a currency. The one typed here is in the currency shown; one saved under another currency, or left
-  // from before the currency or the factory was changed, is never silently re-read as the new one: it is converted at today's rate
-  // or cleared first.
   const savedAskAmount = savedAskPrice ? String(savedAskPrice.amount) : '';
   const savedAskCurrency = savedAskPrice?.currency ?? null;
   const [askPriceDraft, setAskPriceDraft] = useState(savedAskAmount);
@@ -3867,7 +2909,6 @@ function CostGuidePanel({
     setAskPriceCurrency(savedAskCurrency);
   }, [savedAskAmount, savedAskCurrency]);
   const typeAskPrice = (value: string) => {
-    // A price typed into an empty field is in the currency shown.
     if (!askPriceDraft.trim()) setAskPriceCurrency(scenarioCurrencyDraft);
     setAskPriceDraft(value);
   };
@@ -3890,15 +2931,10 @@ function CostGuidePanel({
   const clearAskPrice = () => { setAskPriceDraft(''); setAskPriceCurrency(null); };
   const updateBOMItem = useUpdateBOMItem();
   const patchScenarioOverrides = usePatchScenarioOverrides();
-  // 2-Model Machining: the source component is picked among the items of the part's BOM.
   const isTwoModel = isTwoModelPart(item, cgpCostSummary);
-  // A part a CNC machine cuts (machined, or machined after forging): its NC programs can be timed and shown on the model.
   const isSandCast = cgpCostSummary?.family === 'sand_cast';
   const isCastingProcess = isCastingProcessGroup(selectedProcessGroup);
-  // limit 1000 is the key the Edit Process Cost dialog reads: one shared request, not nine pages.
   const { data: processCatalog } = useProcessCalculatorMappings({ limit: 1000 });
-  // The saved / family process group is always an option, so the select shows
-  // it while the catalog loads (or if the catalog lacks it) instead of a blank.
   const processGroupChoices = useMemo(
     () => optionsKeepingSelection(processGroupOptionsFrom(processCatalog?.mappings), selectedProcessGroup ?? ''),
     [processCatalog, selectedProcessGroup],
@@ -3908,16 +2944,10 @@ function CostGuidePanel({
   const hasDrawingMaterial = !!drawingMaterial && !UNSPECIFIED_MATERIALS.has(drawingMaterial.trim());
   const cadThicknessMm = summary?.sheetThicknessMm ?? 0;
 
-  // Apply Scenario is ONE backend operation (POST scenario-applications): it makes the analysis current, writes the scenario, the material cost record
-  // and the route, and stores the outcome. This only gathers what the form staged, sends it, and reports the result.
   const applyScenarioNow = async () => {
-    // Protected from the inactivity sign-out (up to 15 extra minutes): a sign-out midway would leave the request unanswered.
     const endProtectedJob = beginProtectedJob('apply-scenario');
     setApplyProgress({ step: 'Applying the scenario…', pct: 30 });
     try {
-      // The currency and the Ask Price ride in the same scenario patch. Only written when a real rate resolved (no conversion, the
-      // live or budget rate, or a typed rate with its reason): never a made-up number under the applied scenario's name. An Ask Price
-      // still waiting to be converted or cleared is left as it was saved.
       let scenarioFxPatch: Record<string, unknown> | undefined;
       if (resolvedFxRate) {
         if (askPriceConvertBanner) {
@@ -3943,7 +2973,6 @@ function CostGuidePanel({
       if (result.material) appliedParts.push(`Material: ${result.material.grade}`);
       if (batchSizeDraft !== null) appliedParts.push(`Batch: ${batchSizeDraft.toLocaleString()}`);
       appliedParts.push(`Location: ${factoryDraft}${shownRegion ? `, ${shownRegion.name}` : ''}`);
-      // The ex-works quote of what was applied, as the backend states it (USD as stored), in the currency the Cost tab shows.
       if (result.quote && cgpCostSummary?.usdToDisplayRate) {
         const quoted = result.quote.total * cgpCostSummary.usdToDisplayRate;
         appliedParts.push(`Ex-works quote: ${cgpCostSummary.currencySymbol ?? ''}${quoted.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
@@ -3956,12 +2985,8 @@ function CostGuidePanel({
     }
   };
 
-  // Single-flight: a second trigger while an apply is running is ignored (not queued),
-  // and the guard is released whether the apply succeeds or fails.
   const applyGuard = useRef(createSingleFlight());
   const runApplyScenario = () => applyGuard.current(applyScenarioNow);
-  // Apply is asked for in one way, by its button and by a material chosen in the Material Database: nothing while the part is being analysed
-  // or an apply is running, the reason after a failed analysis, the confirmation otherwise.
   const askToApply = () => {
     if (isApplying || gate.kind === 'wait') return;
     if (gate.kind === 'blocked') { cueAnalysisStatus(); toast.warning(gate.reason); return; }
@@ -3970,7 +2995,6 @@ function CostGuidePanel({
 
   return (
     <div className="flex flex-col h-full">
-      {/* Tab bar */}
       <div className="flex flex-wrap border-b shrink-0 bg-muted/20">
         {([
           ['scenario', 'Scenario'], ['geo', 'Drawing'], ['gdt', 'GD&T'], ['features', 'Features'],
@@ -3982,29 +3006,17 @@ function CostGuidePanel({
         ))}
       </div>
 
-      {/* Content */}
       <div className="flex-1 overflow-y-auto">
         {tab === 'scenario' && (
           <>
             <Section title="Digital Factory">
               <ScenarioFactoryField factories={factories} factory={factoryDraft} onChange={setFactoryDraft} currency={factoryCurrencyInfo}>
-                {/* The region of the factory the part is costed in: its machine and labour rates are that region's. Only a factory rated
-                    by region has the choice; the chosen region's inputs are shown under it. */}
                 {shownRegion && <ScenarioRegionField regions={factoryRegions} shown={shownRegion} onPick={setRegionDraft} />}
               </ScenarioFactoryField>
             </Section>
 
-            {/* The Process the user picked in Create/Edit BOM Item (persisted
-                as scenario_overrides.processGroup) — not the CAD classifier's
-                own guess and confidence. */}
             {(
               <Section title="Process Group">
-                {/* The user's choice, saved as scenario_overrides.processGroup.
-                    The part is analysed as this process by itself (the
-                    backend maps it to the CAD family hint), so picking Die
-                    Casting here extracts die-casting features instead of
-                    machining ones. A process analysed before is answered
-                    from the engine's kept result, not computed again. */}
                 <select
                   value={selectedProcessGroup ?? ''}
                   onChange={(e) => { patchScenarioOverrides.mutate({ id: item.id, patch: { processGroup: e.target.value || null } }); }}
@@ -4026,7 +3038,6 @@ function CostGuidePanel({
                   </p>
                 )}
 
-                {/* A casting or a forging: machining after it, from the features its process cannot hold or make. */}
                 {(isCastingProcess || selectedProcessGroup === 'Forging' || selectedProcessGroup === 'Powder Metal') && (
                   <MachiningRequiredChoice
                     itemId={item.id}
@@ -4129,11 +3140,6 @@ function CostGuidePanel({
                     </p>
                   </div>
                 )}
-                {/* Informational only — never used for costing. Always shown
-                    (including when scenario currency = factory currency,
-                    where the conversion rate above is trivially 1 and has no
-                    source/date to disclose) so the live reference source is
-                    always visible somewhere in this widget. */}
                 {usdReferenceEnabled && usdReferenceRate && (
                   <p className="text-[10px] text-muted-foreground/50 leading-tight">
                     {usdReferenceRateType === 'budget' ? 'Budget' : 'Reference'}: 1 USD = {usdReferenceRate.rate.toFixed(4)} {factoryCurrencyInfo?.code}
@@ -4182,8 +3188,6 @@ function CostGuidePanel({
                     className="accent-brand-600 shrink-0" />
                   <span className="text-xs font-medium leading-tight">Auto (process-computed)</span>
                 </label>
-                {/* Opens the Workflow Builder on the recommended route. Closing it
-                    keeps Auto; Set Route there switches to Manual. */}
                 <button
                   onClick={() => { setProcessRouting('auto'); onManualClick(); }}
                   className="text-[10px] text-muted-foreground hover:text-foreground border border-border rounded px-1.5 py-0.5 shrink-0 transition-colors"
@@ -4214,11 +3218,6 @@ function CostGuidePanel({
             </Section>
 
             <Section title="Material Grade">
-              {/* Combobox input — deliberately styled to read as a live,
-                  searchable pick-from-database control (search icon, dropdown
-                  chevron, focus ring), not a static label. matDropItems is
-                  always a real-time useRawMaterials() search against the DB;
-                  nothing here is a hardcoded material list. */}
               <div className="relative mb-1.5">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground/60 pointer-events-none" />
                 <input
@@ -4228,11 +3227,6 @@ function CostGuidePanel({
                   onFocus={() => { setMatDropOpen(true); }}
                   onBlur={() => setTimeout(() => { setMatDropOpen(false); }, 160)}
                   onKeyDown={(e) => {
-                    // Enter only closes the dropdown — matInputValue is already staged
-                    // live via onChange above. The one and only place this gets
-                    // committed to the server is the main "Apply" scenario flow
-                    // (runApplyScenario), so a typed grade never silently prices the
-                    // part before the engineer has confirmed the whole scenario.
                     if (e.key === 'Enter' && matInputValue.trim()) {
                       setMatDropOpen(false);
                     }
@@ -4257,7 +3251,6 @@ function CostGuidePanel({
                   />
                 </div>
 
-                {/* Dropdown suggestions — always a live DB search result, never a static/hardcoded list */}
                 {matDropOpen && matDropItems.length > 0 && (
                   <div className="absolute z-50 top-full left-0 right-0 mt-0.5 bg-popover border border-border rounded shadow-lg max-h-52 overflow-y-auto">
                     {matDropItems.map((m) => {
@@ -4268,7 +3261,6 @@ function CostGuidePanel({
                           key={m.id}
                           onMouseDown={(e) => {
                             e.preventDefault();
-                            // Stage only — committed by the main Apply flow, same as typing.
                             setMatInputValue(grade);
                             setMatDropOpen(false);
                           }}
@@ -4288,7 +3280,6 @@ function CostGuidePanel({
                 )}
               </div>
 
-              {/* A grade chosen or typed here is only staged: say so until the main Apply commits it. */}
               {stagedMaterial && (
                 <div className="flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400 mb-1.5 px-0.5">
                   <span>!</span>
@@ -4296,16 +3287,6 @@ function CostGuidePanel({
                 </div>
               )}
 
-              {/* Currently-costed confirmation — the grade the ENGINE actually
-                  resolved and priced with, echoed on the cost-summary response.
-                  Root cause fixed 2026-09-18/19: costing now ONLY ever prices
-                  against the engineer's own explicit Material Grade selection
-                  (item.materialGrade) — drawing/CAD-extracted text is never
-                  read into the costing precedence at all (bom-items.service.ts),
-                  so this value and the stored column can no longer diverge the
-                  way they used to (a CAD-import-written generic grade like
-                  "Generic CuZn39Pb3" silently beating a real drawing/selection). */}
-              {/* A grade the engine found no raw_materials row for (materialSource 'default') is costed at no price and no weight: said, not ticked. */}
               {cgpCostSummary?.materialGrade && (cgpCostSummary.materialSource === 'default' ? (
                 <div className="flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400 mb-1.5 px-0.5">
                   <span>!</span>
@@ -4318,10 +3299,6 @@ function CostGuidePanel({
                 </div>
               ))}
 
-              {/* Drawing / CAD suggestion — shown only when it is NOT already the
-                  grade being costed. Never applied immediately: this only stages
-                  matInputValue (same as typing/picking above) — the single commit
-                  point for Material Grade is the main "Apply" scenario flow. */}
               {hasDrawingMaterial && drawingMaterial !== (cgpCostSummary?.materialGrade ?? item.materialGrade) && (
                 <div className="flex items-center gap-1.5 mb-1.5 pb-1.5 border-b border-border/30">
                   <div className="flex-1 min-w-0">
@@ -4338,12 +3315,6 @@ function CostGuidePanel({
               )}
             </Section>
 
-            {/* Sheet-metal-only: "thickness" is a sheet-metal concept (the flat
-                stock is defined by its thickness). A turned/milled part's real
-                stock is a bar/billet, shown by the family-aware "Blank Stock"
-                section below instead — showing this block for those parts
-                rendered as permanently empty noise (CAD Thickness "—",
-                Effective Thickness "0 mm"), never real stock information. */}
             {(fg?.classification?.family === 'sheet_metal' || (summary?.sheetThicknessMm ?? 0) > 0) && (
               <Section title="Blank Thickness">
                 <div className="flex items-center justify-between text-[11px] py-1">
@@ -4412,8 +3383,6 @@ function CostGuidePanel({
               </Section>
             )}
 
-            {/* Every machined part is cut from the stock model's stock, so the section follows the cost summary; a Stock Machining part's
-                also costs the band saw, and shows the section before its stock is chosen. */}
             {(isStockMachiningItem(item) || cgpCostSummary?.stockMachining) && (
               <Section title={isStockMachiningItem(item) ? 'Stock Machining' : 'Stock'}>
                 <StockMachiningSection
@@ -4427,8 +3396,6 @@ function CostGuidePanel({
               </Section>
             )}
 
-            {/* The forging or casting a machined part arrives as, with its own model: uploaded here, compared with the part, and the
-                part costed from it beside the same part from bar. Follows the cost summary, as the stock section above does. */}
             {(isStockMachiningItem(item) || (cgpCostSummary?.stockMachining ?? cgpCostSummary?.nearNetBlank)) && (
               <Section title="Near-Net Blank (Forging or Casting)">
                 <NearNetBlankSection
@@ -4441,8 +3408,6 @@ function CostGuidePanel({
               </Section>
             )}
 
-            {/* Times measured on the shop floor beside the estimates of the part's applied lines: recorded here, compared here, and
-                summed up over every part the company has measured. Closed until asked for: it changes no cost. */}
             <Section title="Estimated vs Measured Times" defaultOpen={false}>
               <TimeActualsSection itemId={item.id} />
             </Section>
@@ -4650,17 +3615,8 @@ function CostGuidePanel({
 
             <Section title="Volume and Batch Size">
               <InputRow label="Annual Volume" value={annualVolumeDraft} onChange={setAnnualVolumeDraft} onBlur={() => { void commitAnnualVolume(); }} />
-              {/* Shows the batch size the engine actually priced against -- which
-                  is ceil(annualVolume / BATCHES_PER_YEAR) when nothing overrides
-                  it -- so editing Annual Volume visibly moves this field instead
-                  of leaving a stale number behind. Typing here creates a real
-                  override; clearing it (0 or empty) removes the override and
-                  hands the field back to the derivation. */}
               <InputRow
                 label="Batch Size"
-                // On a pending auto request show the figure it will resolve to
-                // (the server's derivedBatchSize), not a dash -- the point of the
-                // click is to see annual volume take effect.
                 value={batchSizeDraft ?? (batchSizeAuto
                   ? (resolvedInputs?.derivedBatchSize ?? null)
                   : effectiveBatchSize)}
@@ -4669,16 +3625,6 @@ function CostGuidePanel({
                   else { setBatchSizeDraft(null); setBatchSizeAuto(true); }
                 }}
               />
-              {/* A saved batch-size override outranks the annual-volume
-                  derivation (resolveCostingInputs: request > scenario_override >
-                  derived > default). Without this line the field just shows a
-                  number that contradicts the Annual Volume above it, with no way
-                  to tell that an override is the reason -- which is exactly what
-                  happened after annual volume was edited to 15,000 and Batch Size
-                  stayed at a saved 125,000.
-                  The implied figure comes from the server (resolvedInputs
-                  .derivedBatchSize); this component must not divide by the
-                  batches-per-year policy itself. */}
               {(() => {
                 const ri = resolvedInputs;
                 const implied = ri?.derivedBatchSize ?? null;
@@ -4726,8 +3672,6 @@ function CostGuidePanel({
         {tab === 'gdt' && (
           <>
             <GcdToleranceTab itemId={item.id} fg={fg} {...(onSelectHighlight ? { onSelectHighlight } : {})} />
-            {/* Under the tolerances, how each is measured: the instrument for every tolerance of the part's features, chosen from the
-                instrument catalogue by the ten to one rule. Closed until asked for: it prices nothing. */}
             <Section title="Inspection Plan (Gauges)" defaultOpen={false}>
               <InspectionPlanSection itemId={item.id} onSelectHighlight={onSelectHighlight} />
             </Section>
@@ -4742,7 +3686,6 @@ function CostGuidePanel({
 
       </div>
 
-      {/* Action buttons */}
       <div className="border-t px-3 py-2 shrink-0 space-y-1.5">
         {applyProgress && (
           <div className="space-y-1">
@@ -4768,21 +3711,10 @@ function CostGuidePanel({
         {gate.kind !== 'ok' && <p role="status" className="text-[10px] text-amber-600 dark:text-amber-500 leading-tight">{gate.reason}</p>}
       </div>
 
-      {/* Confirm before committing — apply-route/apply-custom-route re-runs the
-          whole route-comparison engine and replaces this part's ENTIRE active
-          process routing (writeProcessLinesAsRecords deletes+reinserts), so an
-          accidental click had real, hard-to-notice consequences with no way
-          back except re-applying again. */}
       <AlertDialog open={confirmApplyOpen} onOpenChange={(open) => { if (!isApplying) setConfirmApplyOpen(open); }}>
         <AlertDialogContent className="max-w-md">
           <AlertDialogHeader>
             <AlertDialogTitle>Apply this scenario?</AlertDialogTitle>
-            {/* AlertDialogDescription renders a real <p> (Radix's Description
-                primitive) — it must only ever wrap plain inline text. The
-                <ul>/second <p> below are real HTML block content and were
-                nested INSIDE it, which is invalid (<p> can't contain <p> or
-                <ul>) and threw a hydration error. Moved them to a sibling
-                <div>, outside AlertDialogDescription, instead. */}
             <AlertDialogDescription>This replaces the part's current process routing with:</AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-2 text-sm text-muted-foreground">
@@ -4835,17 +3767,11 @@ function CostGuidePanel({
                   </li>
                 );
               })()}
-              {/* Was `batchSizeDraft` alone, which read "--" whenever the user had
-                  not typed an override even though the engine had a real derived
-                  batch size -- the "apply is not taking annual volume" symptom. */}
               <li>
                 Batch size:{' '}
                 <span className="text-foreground font-medium">
                   {(batchSizeDraft ?? effectiveBatchSize)?.toLocaleString() ?? '—'}
                 </span>
-                {/* Label comes from the server's own provenance, never from
-                    re-deriving the rule here -- BATCHES_PER_YEAR lives in
-                    costing-inputs.ts and must not be duplicated in a component. */}
                 {batchSizeDraft === null && resolvedInputs?.provenance?.batchSize === 'derived' && (
                   <span className="text-muted-foreground"> (derived from annual volume)</span>
                 )}
@@ -4853,21 +3779,11 @@ function CostGuidePanel({
                   <span className="text-muted-foreground"> (will re-derive from annual volume)</span>
                 )}
               </li>
-              {/* Annual Volume and Production Life both reach the engine (batch-size
-                  derivation and tooling amortisation), so the confirmation has to
-                  name them -- otherwise an applied scenario silently depends on two
-                  inputs the dialog never mentioned. */}
               <li>Annual volume: <span className="text-foreground font-medium">{annualVolumeDraft?.toLocaleString() ?? 'Not on file'}</span></li>
               <li>Production life: <span className="text-foreground font-medium">{productionLife ?? '—'} yr</span></li>
               {matInputValue.trim() && (
                 <li>Material: <span className="text-foreground font-medium">{matInputValue.trim()}</span></li>
               )}
-              {/* Blank Stock (round bar/hex bar/rectangular bar/billet, or the
-                  Stock Form override) directly drives material cost — was
-                  visible in the left "Blank Stock" panel but never confirmed
-                  here, so Apply silently committed a stock decision the user
-                  never saw restated. Mirrors the panel's own numbers so this
-                  dialog can't drift from what's actually about to be locked in. */}
               {cgpCostSummary?.blankSpec && (
                 <li>
                   Blank stock:{' '}
@@ -4922,9 +3838,6 @@ function CostGuidePanel({
         open={matPickerOpen}
         onClose={() => { setMatPickerOpen(false); }}
         onSelect={(grade) => {
-          // Staged like a grade typed in the box, and still committed only by Apply. A material chosen in the database is a decision, so the
-          // Apply confirmation opens with it: one more press costs the part, and Cancel leaves the grade staged. The grade the part is
-          // already costed as needs no apply.
           setMatInputValue(grade);
           setMatPickerOpen(false);
           if (grade !== costedGrade(item)) askToApply();
@@ -4934,19 +3847,8 @@ function CostGuidePanel({
   );
 }
 
-// ── SustainabilityTab ─────────────────────────────────────────────────────────
-
 function SustainabilityTab({ item, batchSize, factory }: { item: BOMItem; batchSize: number | undefined; factory: string }) {
-  // Was omitting location entirely — useCostSummary defaults to 'USA' when
-  // no location is passed, so this tab silently ran a full second cost
-  // computation for USA on every load/Apply regardless of the actual
-  // Digital Factory, doubling backend costing work for no reason (its own
-  // numbers were never even shown — CostSummaryTab right next to it already
-  // fetches the real, factory-scoped cost correctly).
   const { data: cost, isLoading } = useCostSummary(item.id, batchSize, factory);
-  // The scenario's real production life, not a hardcoded horizon: the program
-  // row below used to be labelled and computed as a flat 5 years regardless of
-  // what the part was actually being costed over.
   const programYears = cost?.resolvedInputs.productionLifeYears ?? null;
 
   if (isLoading) {
@@ -5094,13 +3996,8 @@ function SustainabilityTab({ item, batchSize, factory }: { item: BOMItem; batchS
   );
 }
 
-// ── MachiningFeatureTreePanel ────────────────────────────────────────────────────────────
-
-// Detail for a machining catalog-type node in the process tree: exactly the
-// feature_graph_v2 entries that node groups (ProcessTreeNode.v2FeatureIds).
 const fmtOpTime = (sec: number) => (sec < 60 ? `${sec.toFixed(1)} s` : `${(sec / 60).toFixed(1)} min`);
 
-// The priced operations of a part or of one feature: time, cost at the machine rate, and share of the total.
 function OperationCostRows({ lines, featureIds, currencySymbol }: { lines: readonly PricedLine[]; featureIds?: readonly string[]; currencySymbol: string }) {
   const ops = operationCosts(lines, featureIds);
   if (ops.length === 0) {
@@ -5144,7 +4041,6 @@ function OperationCostRows({ lines, featureIds, currencySymbol }: { lines: reado
   );
 }
 
-// The columns of the instance table: only those at least one instance has a value for.
 const INSTANCE_COLUMNS: { key: keyof FeatureInstance; label: string; digits: number }[] = [
   { key: 'diameterMm', label: 'Ø mm', digits: 2 },
   { key: 'lengthMm', label: 'Length mm', digits: 2 },
@@ -5161,9 +4057,7 @@ const INSTANCE_COLUMNS: { key: keyof FeatureInstance; label: string; digits: num
 
 function MachiningFeatureInspectorPanel({ featureIds, occurrences, fg, lines, currencySymbol, pmiRecords }: {
   featureIds: string[];
-  /** The row's exact instances (a tapping or inspection row): only these are counted, not every instance of their entries. */
   occurrences?: readonly { featureId: string; occurrenceIndex: number }[] | undefined;
-  /** The part's PMI records, once loaded: those on the faces shown are listed. */
   pmiRecords?: readonly ReviewablePmiRecord[] | undefined;
   fg: FeatureGraph;
   lines: readonly PricedLine[];
@@ -5191,8 +4085,6 @@ function MachiningFeatureInspectorPanel({ featureIds, occurrences, fg, lines, cu
   }
   const diamEntries = [...diamCounts.entries()].sort(([a], [b]) => parseFloat(a.slice(1)) - parseFloat(b.slice(1)));
   const maxDiamCount = Math.max(...diamEntries.map(([, c]) => c), 1);
-  // Catalog operations the backend attached to these entries
-  // (canonical-operation.ts, verified against the operations catalog).
   const catalogOperations = [...new Set(matching.map((f) => f.canonical_operation).filter((o): o is string => !!o))];
 
   return (
@@ -5251,7 +4143,6 @@ function MachiningFeatureInspectorPanel({ featureIds, occurrences, fg, lines, cu
   );
 }
 
-// Totals and one row per physical instance, with the measurements the CAD engine reported.
 function MachiningFeatureMeasurements({ features }: { features: FeatureNodeV2[] }) {
   const rows = featureInstances(features);
   const columns = INSTANCE_COLUMNS.filter((c) => rows.some((r) => r[c.key] !== undefined));
@@ -5311,7 +4202,6 @@ function MachiningFeatureMeasurements({ features }: { features: FeatureNodeV2[] 
   );
 }
 
-// The Cost Drivers tab of a machined part: what in the geometry drives the cost, and where the time goes.
 function MachiningCostDriverList({ features, lines, currencySymbol }: { features: FeatureNodeV2[]; lines: readonly PricedLine[]; currencySymbol: string }) {
   const drivers = machiningCostDrivers(features);
   const groups = [...new Set(drivers.map((d) => d.group))];
@@ -5397,8 +4287,6 @@ function MachiningFeatureTreePanel({
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const toggle = (k: string) => { setExpanded((p) => ({ ...p, [k]: !p[k] })); };
-  // A selection made elsewhere (a face clicked in 3D) opens its type and
-  // variant so the selected occurrence row is visible.
   useEffect(() => {
     if (!selectedKey?.startsWith('v2:occ:')) return;
     const id = selectedKey.slice('v2:occ:'.length, selectedKey.lastIndexOf('#'));
@@ -5415,8 +4303,6 @@ function MachiningFeatureTreePanel({
 
   const groups = groupFeaturesByType(v2Features);
   const total = groups.reduce((s, g) => s + g.occurrenceCount, 0);
-  // Faces no detected feature explains (cad-engine face-coverage accounting).
-  // Shown only when the engine reports it — never inferred here.
   const unclaimed: number[] | undefined = Array.isArray(machiningFeatures?.unclaimed_face_ids)
     ? machiningFeatures.unclaimed_face_ids.map((u: any) => (typeof u === 'number' ? u : u?.face_id)).filter((n: any) => typeof n === 'number')
     : undefined;
@@ -5502,7 +4388,6 @@ function MachiningFeatureTreePanel({
                                       #{i + 1}{facts ? ` ${facts}` : ''}
                                     </span>
                                     {f.canonical_operation && (() => {
-                                      // This occurrence's operations in order: a tapped hole is drilled, then tapped.
                                       const operations = operationsLabel(featureOperations(f, occ.tapped === true));
                                       return (
                                         <span className="text-[9px] text-muted-foreground/60 truncate max-w-[45%]" title={operations}>
@@ -5529,12 +4414,6 @@ function MachiningFeatureTreePanel({
   );
 }
 
-// ── DieCastingFeatureTreePanel ────────────────────────────────────────────────
-// Category -> catalog type -> one row per physical instance, plus the
-// selected instance's reported properties. Uses the same selection keys as
-// the machining tree, so clicking a row highlights its faces in 3D and a face
-// clicked in 3D selects its row.
-
 function DieCastingFeatureTreePanel({
   fg, selectedKey, onSelect,
 }: {
@@ -5552,7 +4431,6 @@ function DieCastingFeatureTreePanel({
     .flatMap((c) => c.types.flatMap((t) => t.rows))
     .find((r) => featureSelectionKey.occurrence(r.feature.id, r.index) === selectedKey) ?? null;
 
-  // A face picked in 3D opens the row's category and type.
   useEffect(() => {
     if (!selectedRow) return;
     const cat = categories.find((c) => c.types.some((t) => t.rows.includes(selectedRow)));
@@ -5576,7 +4454,6 @@ function DieCastingFeatureTreePanel({
           <p className="text-[10px] text-muted-foreground">No die-casting features — set Process Group to Die Casting and press Apply to analyse the part.</p>
         ) : (
           <div className="space-y-0.5 text-[10px]">
-            {/* Component: part-level facts from the extractor, not instances. */}
             <div>
               <button type="button" onClick={() => { toggle('component'); }} className="flex items-center gap-1 py-0.5 w-full">
                 <Chevron isOpen={!!open.component} />
@@ -5658,13 +4535,6 @@ function DieCastingFeatureTreePanel({
   );
 }
 
-// ── PartDetailTab ─────────────────────────────────────────────────────────────
-
-// deriveComplexity was here: a Low/Medium/High label from the stored
-// difficultyLevel (hole + 2 x bend + pocket counts against 5/15/30) or, when
-// absent, bends x 2 + holes / 20 + threads x 5 against 10/30. Invented weights
-// and thresholds; the real drivers are listed instead.
-
 function PartDetailTab({
   item, batchSize, factory = DEFAULT_FACTORY, selectedMachiningFeatureKey, onMachiningFeatureSelect,
 }: {
@@ -5692,7 +4562,6 @@ function PartDetailTab({
   const isIM = family === 'plastic_molded';
   const isSM = family === 'sheet_metal';
 
-  // IM-specific summary fields (zero-default so downstream display logic is clean)
   const imS = (fg?.summary as any) ?? {};
   const undraftedFaceCount: number = imS.undraftedFaceCount ?? 0;
   const undercutFaceCount: number = imS.undercutFaceCount ?? 0;
@@ -5712,8 +4581,6 @@ function PartDetailTab({
     if (undraftedFaceCount > 0) complexityDrivers.push(`${undraftedFaceCount} undrafted`);
     if (ribCount > 0) complexityDrivers.push(`${ribCount} ribs`);
   } else if (!isSM && (fg?.feature_graph_v2?.features ?? []).length > 0) {
-    // A machined or cast part: every feature type the analysis found, counted by occurrence. The summary's hole count is a sheet-metal field and
-    // counted hole sizes here, not holes.
     complexityDrivers.push(...featureCountSummary(fg?.feature_graph_v2?.features ?? []));
     if (threadTotal > 0) complexityDrivers.push(`${threadTotal} threads`);
   } else {
@@ -5738,8 +4605,6 @@ function PartDetailTab({
       .map((r) => r.process) ?? [];
   const routeFromFg = fgRecommended.length > 0 ? fgRecommended : null;
   const routeParts = [...(routeFromCost ?? routeFromFg ?? [])];
-  // A part with bends must show a bending step even when cost lines or
-  // recommendations omit it (e.g. material pending → no tonnage/cost line yet).
   if (bendCount > 0 && routeParts.length > 0 && !routeParts.some((p) => /press brake|bend/i.test(p))) {
     const cutIdx = routeParts.findIndex((p) => /laser|punch|waterjet|cutting/i.test(p));
     routeParts.splice(cutIdx >= 0 ? cutIdx + 1 : 0, 0, 'Press Brake');
@@ -5751,7 +4616,6 @@ function PartDetailTab({
     ? 'Based on feature analysis'
     : null;
 
-  // The processes that cost most: a process that runs on several lines (an assembly's screw sizes) is one driver, its lines summed.
   const topDrivers = [...(cost?.processLines ?? []).reduce((m, l) => m.set(l.process, (m.get(l.process) ?? 0) + l.totalCost), new Map<string, number>())]
     .map(([process, totalCost]) => ({ process, totalCost }))
     .sort((a, b) => b.totalCost - a.totalCost).slice(0, 2);
@@ -5811,7 +4675,6 @@ function PartDetailTab({
 
       {isCastingFamily(fg?.classification?.family) ? (
         (item.familyClassification ?? fg?.classification?.family) === 'sand_cast' ? (
-          // A sand-cast part's features come from its casting analysis (the worker's exact solid); the cad-engine's stay as the labelled fallback.
           <>
           <MachiningAllowancePanel
             itemId={item.id}
@@ -5851,7 +4714,6 @@ function PartDetailTab({
         />
       ) : isIM ? (
         <Section title="Feature Summary">
-          {/* Prefer IM-specific through/blind split; fall back to general holeCount */}
           {throughHoleCount > 0 && <Row label="Through Holes" value={String(throughHoleCount)} />}
           {blindFeatureCount > 0 && <Row label="Bosses / Blind Holes" value={String(blindFeatureCount)} />}
           {throughHoleCount === 0 && blindFeatureCount === 0 && holeCount > 0 && (
@@ -5959,16 +4821,12 @@ function PartDetailTab({
   );
 }
 
-// ── ValidationTab helpers ──────────────────────────────────────────────────────
-
 const ValidationRow = ({ label, value }: { label: string; value: string }) => (
   <div className="flex items-baseline gap-2 py-0.5">
     <span className="text-xs text-muted-foreground flex-1 truncate">{label}</span>
     <span className="text-xs font-medium truncate max-w-[140px]" title={value}>{value}</span>
   </div>
 );
-
-// ── BlankDevOptionsDialog ──────────────────────────────────────────────────────
 
 function BlankDevOptionsDialog({
   open, initialConfig, onClose, onSave, saving,
@@ -6047,8 +4905,6 @@ function BlankDevOptionsDialog({
   );
 }
 
-// ── ValidationTab ─────────────────────────────────────────────────────────────
-
 function ValidationTab({
   fg, item, file3dUrl, onFile3dUrlExpired, batchSize, factory = DEFAULT_FACTORY, onSelectHighlight,
 }: {
@@ -6064,16 +4920,10 @@ function ValidationTab({
   const [tolerancesOpen, setTolerancesOpen] = useState(false);
   const [machiningOpen, setMachiningOpen]   = useState(false);
   const updateBOMItem = useUpdateBOMItem();
-  // Real part-level 2D-drawing-vs-3D-CAD fact agreement — see
-  // drawing-cad-consistency-nodes.ts. Same cost-summary call every other tab
-  // already makes for this item; React Query dedupes it, not a second fetch.
   const { data: dccCost } = useCostSummary(item.id, batchSize, factory);
   const dccNodes = drawingCadConsistencyNodes(dccCost?.drawingCadConsistency ?? []);
   const v2FeaturesForDcc = fg?.feature_graph_v2?.features ?? [];
-  // A machined part's design-for-machining checks are listed with the DFM checks below.
   const machinedFeatures = isMachiningTreeFamily(item.familyClassification ?? fg?.classification.family ?? '') ? v2FeaturesForDcc : [];
-  // The same request MachiningDfmCheckRows makes (deduped): its checks are counted in the section heading.
-  // A forged part is checked against the forging rules (forging_manufacturabilitySeverity), whatever features it has.
   const dfmProcess = (item.familyClassification ?? fg?.classification.family) === 'forged' ? 'forging' as const : 'machining' as const;
   const showPartDfm = dfmProcess === 'forging' || machinedFeatures.length > 0;
   const { data: machiningDfm } = useMachiningDfm(item.id, dfmProcess === 'machining' && showPartDfm);
@@ -6155,7 +5005,6 @@ function ValidationTab({
 
       <div className="divide-y divide-border/40">
 
-        {/* Part Envelope — live 3D render with projected dimension arrows */}
         {(file3dUrl || item.maxLength != null || item.maxWidth != null) && (
           <div className="px-3 pt-2 pb-1">
             <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block mb-1">
@@ -6171,7 +5020,6 @@ function ValidationTab({
                   maxHeight={item.maxHeight ?? null}
                 />
               ) : (
-                /* Fallback: proportional bounding-box rectangle when no model loaded yet */
                 (() => {
                   const L = item.maxLength ?? 0;
                   const W = item.maxWidth ?? 0;
@@ -6227,7 +5075,6 @@ function ValidationTab({
           </div>
         )}
 
-        {/* Score + Difficulty — or prompt to run Auto-Fill */}
         {!fg ? (
           <div className="px-3 py-2 flex items-center gap-2 text-muted-foreground">
             <AlertCircle className="h-4 w-4 opacity-40 shrink-0" />
@@ -6246,7 +5093,6 @@ function ValidationTab({
           </div>
         )}
 
-        {/* Blank Development — sheet metal only */}
         {isSheetMetal && (
           <div className="px-3 py-2 space-y-1.5">
             <div className="flex items-center justify-between">
@@ -6283,7 +5129,6 @@ function ValidationTab({
           </div>
         )}
 
-        {/* Tolerances */}
         <div className="px-3 py-2">
           <div role="button" tabIndex={0} onClick={() => { setTolerancesOpen((v) => !v); }} onKeyDown={(e) => e.key === 'Enter' && setTolerancesOpen((v) => !v)}
             className="flex items-center gap-1.5 w-full text-left cursor-pointer">
@@ -6311,7 +5156,6 @@ function ValidationTab({
           )}
         </div>
 
-        {/* Machining / Sheet Metal Details */}
         <div className="px-3 py-2">
           <div role="button" tabIndex={0} onClick={() => { setMachiningOpen((v) => !v); }} onKeyDown={(e) => e.key === 'Enter' && setMachiningOpen((v) => !v)}
             className="flex items-center gap-1.5 w-full text-left cursor-pointer">
@@ -6355,7 +5199,6 @@ function ValidationTab({
           )}
         </div>
 
-        {/* DFM Checks */}
         <div className="px-3 py-2">
           <div className="flex items-center gap-1.5 mb-1.5">
             <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
@@ -6391,9 +5234,6 @@ function ValidationTab({
           )}
         </div>
 
-        {/* Drawing ↔ CAD Consistency — does the 2D drawing describe the same
-            part as the 3D model? Never a DFM/manufacturing tolerance — see
-            drawing-cad-consistency-nodes.ts's own doc comment. */}
         {dccNodes.length > 0 && (
           <div className="px-3 py-2">
             <div className="flex items-center gap-1.5 mb-1.5">
@@ -6445,15 +5285,11 @@ function ValidationTab({
   );
 }
 
-// ── DesignGuidanceTab ─────────────────────────────────────────────────────────
-
 function DesignGuidanceTab({ fg, plastic, machining }: {
   fg: FeatureGraph | null;
   plastic?: { itemId: string; onSelectHighlight: (node: FeatureNodeV2 | null) => void } | undefined;
-  /** A machined part: its checks against the machining reference limits replace the empty placeholder. */
   machining?: { itemId: string; process: DfmProcess; onSelectHighlight: (node: FeatureNodeV2 | null) => void } | undefined;
 }) {
-  // On a molded part the fixed-threshold warnings the rule-based engine replaced are not shown (an analysis stored before the change still holds them).
   const warnings = (fg?.dfmWarnings ?? []).filter((w) => !plastic || !isSupersededPlasticWarning(w));
 
   const severityConfig = {
@@ -6501,8 +5337,6 @@ function DesignGuidanceTab({ fg, plastic, machining }: {
   );
 }
 
-// ── DrawingIntelligenceTab ─────────────────────────────────────────────────────
-
 function ConfidenceBadge({ value }: { value: number }) {
   const pct = Math.round(value * 100);
   const cls =
@@ -6519,7 +5353,6 @@ function ConfidenceBadge({ value }: { value: number }) {
 function DrawingIntelligenceTab({ item }: { item: BOMItem }) {
   const di = item.drawingIntelligence;
   const { data: reading } = useDrawingReading(item.id);
-  // What the AI reading of the drawing states (the New page chat's reading, or a pack's drawing's): shown first, as the fuller read.
   const readingSection = reading ? (
     <Section title={<>Read from the drawing <span className="text-[9px] font-medium px-1 py-0.5 rounded bg-primary/10 text-primary normal-case tracking-normal">AI</span></>}>
       <DrawingReadingSection reading={reading} />
@@ -6748,13 +5581,6 @@ function DrawingIntelligenceTab({ item }: { item: BOMItem }) {
   );
 }
 
-// ── InvestmentTab ──────────────────────────────────────────────────────────────
-// One-time investment from reference data only (GET /bom-items/:id/nre,
-// services/nre.service.ts): NC programming, fixture build and CMM programming,
-// each with its source, and every item the reference cannot price listed as
-// such. The INR fixture/programming/tooling/gauge tables that used to live here
-// ("industry benchmarks") had no source and are gone.
-
 function InvestmentTab({
   item, batchSize, productionLife, factory,
 }: {
@@ -6818,12 +5644,6 @@ function InvestmentTab({
   );
 }
 
-// ── BlankStockSection ─────────────────────────────────────────────────────────
-
-// The stock forms the reference prices for machining stock (memory/Stock Maching materials: round, hex,
-// rectangular and square bar, plate, round tube) plus Billet, a block sawn to the part's own size. Square bar and
-// plate sizes come from the reference preferred-size series; round tube needs a bore through the part axis and
-// says so when the CAD analysis gives none.
 const MACHINING_STOCK_FORM_OPTIONS: readonly { value: string; label: string }[] = [
   { value: 'round_bar', label: 'Round Bar' },
   { value: 'hex_bar', label: 'Hex Bar' },
@@ -6834,22 +5654,12 @@ const MACHINING_STOCK_FORM_OPTIONS: readonly { value: string; label: string }[] 
   { value: 'billet', label: 'Billet' },
 ];
 
-// Module-level (not BlankStockSection-local) so the Apply-scenario
-// confirmation dialog can label a blank's form the same way the Blank
-// Stock panel itself does, without a second, divergent label map.
 const BLANK_STOCK_FORM_LABELS: Record<string, string> = {
   sheet: 'Sheet', round_bar: 'Round Bar', hex_bar: 'Hex Bar',
   rectangular_bar: 'Rect Bar', square_bar: 'Square Bar', plate: 'Plate', round_tube: 'Round Tube', billet: 'Billet',
   extrusion: 'Extrusion', casting: 'Casting', granules: 'Granules', near_net_blank: 'Near-Net Blank', forging: 'Forging',
 };
 
-// Cavities per mold or die (injection molding, die casting): the reference
-// layouts (layoutNumCav) are the only choices, from the cost summary itself.
-// Unset: a die takes the reference defaultNumCavities; a mold takes the layout
-// with the lowest cost per part (piece cost plus the mold over annual volume x
-// production life), each priced on the press that holds it, listed here. The
-// engine checks the choice against the machine (clamp, shot, tie bars) and
-// says so on its line when it does not fit.
 const CAVITY_BASIS: Record<string, string> = {
   user: 'set here', default: 'reference default', large_part: 'one: part above largePartThreshold',
   lowest_cost: 'lowest cost per part',
@@ -6861,9 +5671,7 @@ function MoldCavitiesSection({
   lineLabel: string;
   override: number | null;
   onChange: (v: number | null) => void;
-  /** Unset is the lowest-cost layout (a mold), not the reference default (a die). */
   automatic?: boolean;
-  /** A USD amount in the display currency. */
   money?: (usd: number) => string;
 }) {
   const layouts = im.cavityLayouts ?? [];
@@ -6904,8 +5712,6 @@ function MoldCavitiesSection({
   );
 }
 
-// The checks a molded part is quoted with only when asked for (user decision 2026-11-25): the insert pull test (insert-molded parts) and the
-// weight check. Each is the scenario override the engine reads (moldingInsertPullTest, moldingWeightCheck); off, the key is cleared.
 function MoldingSecondaryChecks({ insertMolded, overrides, onChange }: {
   insertMolded: boolean;
   overrides: Record<string, unknown> | null | undefined;
@@ -6931,9 +5737,6 @@ function MoldingSecondaryChecks({ insertMolded, overrides, onChange }: {
   );
 }
 
-// The tools the costed route needs (the die and the GDC coreboxes), from the
-// cost summary. Kept out of the piece cost like every tooling result: shown
-// here with their amortised per-part share, and as investment in Invest (NRE).
 function RouteTooling({ itemId, cost, currencySymbol, conversionRate }: { itemId: string; cost: CostSummaryDto; currencySymbol: string; conversionRate: number }) {
   const die = cost.dieTooling;
   const boxes = cost.coreboxTooling;
@@ -7016,9 +5819,6 @@ function RouteTooling({ itemId, cost, currencySymbol, conversionRate }: { itemId
   );
 }
 
-// The die-casting die (die-tooling.ts), amortised over its life. USD, kept
-// separate from the piece cost like the injection-molding tooling; every
-// figure and its formula come from the cost summary trace.
 function DieToolingSection({ tooling: t }: { tooling: DieToolingDto }) {
   const usd = (v: number | null, d = 0) => (v == null ? 'not priced' : `$${v.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d })}`);
   if (!t.ok) return <p className="text-xs text-destructive">{t.reason}</p>;
@@ -7048,9 +5848,6 @@ function BlankStockSection({
   onStockFormChange: (v: string | null) => void;
 }) {
   const label = BLANK_STOCK_FORM_LABELS[blank.form] ?? blank.form;
-  // The dropdown only applies to machining stock forms — a sheet-metal
-  // ('sheet') or injection-molding ('granules') blank has no bar/billet
-  // choice to make, so showing it there would be a dead control.
   const isMachiningForm = MACHINING_STOCK_FORM_OPTIONS.some((o) => o.value === blank.form);
   return (
     <div className="space-y-1">
@@ -7100,8 +5897,6 @@ function BlankStockSection({
   );
 }
 
-// ── AnalysisTabsPanel (Right) ──────────────────────────────────────────────────
-
 function AnalysisTabsPanel({
   projectId,
   item, fg, batchSize, productionLife, factory, selectedMachiningFeatureKey, onMachiningFeatureSelect,
@@ -7109,7 +5904,6 @@ function AnalysisTabsPanel({
   onSelectHighlight, onShowEvidence, activeEvidenceLabel, addProcessRequest, onToolpath,
 }: {
   addProcessRequest?: AddProcessRequest | null;
-  /** Draws a program's toolpath on the 3D model, or nothing. */
   onToolpath?: (overlay: ToolpathOverlay | null) => void;
   projectId: string;
   item: BOMItem; fg: FeatureGraph | null;
@@ -7117,7 +5911,6 @@ function AnalysisTabsPanel({
   selectedMachiningFeatureKey?: string | null;
   onMachiningFeatureSelect?: (key: string | null) => void;
   file3dUrl?: string | null;
-  /** The signed URL of the model stopped working (they last an hour): ask for a new one. */
   onFile3dUrlExpired?: () => void;
   activeTab: RightTabKey;
   onTabChange: (tab: RightTabKey) => void;
@@ -7126,21 +5919,11 @@ function AnalysisTabsPanel({
   onShowEvidence?: (evidence: CadEvidence | null) => void;
   activeEvidenceLabel?: string | null;
 }) {
-  // A part with only a drawing has no model to program from: the CAM tab is its Drawing tab, which also holds its design guidance and
-  // validation, so it has no Validation tab.
   const drawingOnly = !item.file3dPath && !item.fileStepPath && !!item.file2dPath;
   const tab = rightTabOfPart(activeTab, drawingOnly);
   const setTab = onTabChange;
-  // Same fix as SustainabilityTab — omitting location silently defaulted to
-  // 'USA' (useCostSummary's own fallback), running a second, wasted full
-  // cost computation on every load/Apply regardless of the real Digital
-  // Factory. `factory` is already a real prop on this component.
   const { data: summaryForPartTab, isPending: summaryPending } = useCostSummary(item.id, batchSize, factory);
-  // What this part is actually being priced at, read back from the engine.
-  // Panels below that need a definite quantity (an RFQ volume) get this rather
-  // than a number this component chose.
   const effBatchSize = batchSize ?? summaryForPartTab?.resolvedInputs.batchSize ?? null;
-  // The design guidance panels, then the validation checks (cost, DFM, drawing against CAD) under them.
   const guidance = (
     <>
       <PartDesignGuidance
@@ -7186,8 +5969,6 @@ function AnalysisTabsPanel({
           />
         )}
 
-        {/* CAM: the part's toolpaths generated from its own 3D model (and any uploaded NC program), each timed as the machine runs it,
-            with the first setup played on the model. Changes no cost. A part with only a drawing shows what the drawing gives instead. */}
         {tab === 'cam' && (
           drawingOnly ? (
             <>
@@ -7235,8 +6016,6 @@ function AnalysisTabsPanel({
     </RightTabs>
   );
 }
-
-// ── ProcessTreePanel ───────────────────────────────────────────────────────────
 
 function ProcessTreePanel({
   item, fg, tree, expanded, selectedId, pickedIds, onToggle, onSelect, factory, maximized, onMaximize,
@@ -7298,10 +6077,6 @@ function ProcessTreePanel({
   );
 }
 
-// ── FeatureMetadata ────────────────────────────────────────────────────────────
-
-// ── FeatureDetailPanel ─────────────────────────────────────────────────────────
-
 function FeatureDetailPanel({ metadata }: { metadata: FeatureMetadata | null }) {
   if (!metadata) {
     return (
@@ -7330,7 +6105,6 @@ function FeatureDetailPanel({ metadata }: { metadata: FeatureMetadata | null }) 
         </dl>
       </section>
 
-      {/* Feature Graph v2: per-instance occurrence data */}
       {metadata.v2Feature && (
         <section>
           <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1.5">Occurrences</p>
@@ -7361,7 +6135,6 @@ function FeatureDetailPanel({ metadata }: { metadata: FeatureMetadata | null }) 
         </section>
       )}
 
-      {/* Legacy location fallback — shown only when Feature Graph v2 is not yet available */}
       {!metadata.v2Feature && metadata.location && (
         <section>
           <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1.5">Location</p>
@@ -7421,10 +6194,6 @@ function FeatureDetailPanel({ metadata }: { metadata: FeatureMetadata | null }) 
   );
 }
 
-// ── GeometricCostDriversPanel ──────────────────────────────────────────────────
-
-
-/** What the driver is worth: the cost engine run again with only this driver moved one step. Zero is shown as zero: the cost model does not read that driver. */
 function DriverImpactLine({ impact, currencySymbol }: { impact: DriverImpact | undefined; currencySymbol: string }) {
   if (!impact) return null;
   const moved = impact.lines.length > 0;
@@ -7449,7 +6218,6 @@ const COST_DRIVER_USE_CLASS = {
   dfm: 'text-muted-foreground',
 } as const;
 
-/** A molded part's cost drivers, by section: each value as the CAD analysis measured it, and what the cost model does with it. */
 function PlasticCostDriverList({ drivers, impacts, currencySymbol }: { drivers: CostDriver[]; impacts: DriverImpact[]; currencySymbol: string }) {
   const impactOf = new Map(impacts.map((d) => [d.driver, d]));
   const groups = new Map<string, CostDriver[]>();
@@ -7482,10 +6250,6 @@ function GeometricCostDriversPanel({
   tree, summary, fg, selectedId, onSelect, maximized, onMaximize,
   selectedHoleGroup, selectedBend, dfmWarnings, item, onSelectHighlight, driverImpacts, currencySymbol, processLines, picks, pmiRecords,
 }: {
-  /**
-   * What is selected on the model with no tree row of its own to show it (several things picked together, or a face in no feature):
-   * the Selected tab shows these, feature instances and loose faces alike.
-   */
   picks?: readonly ModelPick[] | undefined;
   pmiRecords?: readonly ReviewablePmiRecord[] | undefined;
   tree: ProcessTreeNode;
@@ -7508,14 +6272,6 @@ function GeometricCostDriversPanel({
   const [tab, setTab] = useState<GCDTab>('geo');
   const family = item.familyClassification ?? fg?.classification?.family ?? '';
   const isIM = family === 'plastic_molded';
-  // Same real field derivation already proven working elsewhere on this page
-  // (the Part/Complexity summary card, ~line 7430) — reused here for the
-  // Geometry tab, not reinvented. Injection-molded parts have none of the
-  // Sheet Metal fields that tab otherwise renders (sheetThicknessMm/
-  // holeCount/bendCount/cutLengthMm/flatPatternAreaMm2 are all real null/0
-  // for this family — confirmed live, 2026-09-10), so the tab rendered
-  // empty for an IM part even though the CAD engine already computes real
-  // IM feature data.
   const imGeo = useMemo(() => {
     const imS = (fg?.summary as any) ?? {};
     const wallNominalMm: number | null = imS.wallThicknessNominalMm || null;
@@ -7532,7 +6288,6 @@ function GeometricCostDriversPanel({
     const hasData =
       !!wallNominalMm || ribCount > 0 || throughHoleCount > 0 || blindFeatureCount > 0 ||
       undercutFaceCount > 0 || undraftedFaceCount > 0 || insertCandidateCount > 0 || partingComplexity != null;
-    // The recognised features, and what the engine did not assess (their absence from the tree is not "none found").
     const plasticGraph = isPlasticGraph(imS.plasticFeatureGraph) ? imS.plasticFeatureGraph : null;
     return {
       wallNominalMm, wallMinMm, wallMaxMm, ribCount, throughHoleCount, blindFeatureCount,
@@ -7542,17 +6297,13 @@ function GeometricCostDriversPanel({
   const leaves = collectLeaves(tree);
   const selected = selectedId ? findNode(tree, selectedId) : null;
   const typedCostDrivers = fg?.summary?.costDrivers ?? [];
-  // A machined part's cost drivers are read from its features, not from the summary's short list.
   const machiningFeatures = isMachiningTreeFamily(family) ? fg?.feature_graph_v2?.features ?? [] : [];
-  // A machined or cast part's geometry is its analysed features (feature_graph_v2), every type of them; sheet metal and molded parts have their own rows below.
   const geometryGroups = useMemo(
     () => (isIM || family === 'sheet_metal' ? [] : geometryFeatureGroups(fg?.feature_graph_v2?.features ?? [])),
     [isIM, family, fg?.feature_graph_v2?.features],
   );
   const isFeatureSelected = !!(selectedHoleGroup || selectedBend);
 
-  // Look up per-instance occurrence data from Feature Graph v2 for the selected feature.
-  // Matched by diameter (holes) or radius (bends) — the same grouping key as the CAD engine.
   const selectedV2Feature = useMemo(() => {
     const v2Features = fg?.feature_graph_v2?.features;
     if (!v2Features) return undefined;
@@ -7585,7 +6336,6 @@ function GeometricCostDriversPanel({
     if (isThreadFeatureSelected) setTab('detail');
   }, [isThreadFeatureSelected, selectedId]);
 
-  // Instances picked together on the model open the Selected tab as a selected row does; a pick added or taken back opens it again.
   const hasPicks = (picks?.length ?? 0) > 0;
   const picksKey = keyOfPicks(picks ?? []);
   const pickedInstances = instancePicks(picks ?? []);
@@ -7599,7 +6349,6 @@ function GeometricCostDriversPanel({
     <div className="flex flex-col h-full overflow-hidden border-l">
       <PanelHeader title="Geometric Cost Drivers" panelId="drivers" maximized={maximized} onMaximize={onMaximize} />
 
-      {/* Tab bar */}
       <div className="flex flex-wrap border-b shrink-0 bg-muted/20">
         {([
           ['geo', 'Geometry'],
@@ -7615,7 +6364,6 @@ function GeometricCostDriversPanel({
         ))}
       </div>
 
-      {/* Geometry tab */}
       {tab === 'geo' && (
         <div className="flex-1 overflow-y-auto divide-y divide-border/40">
           {isIM && <PullDirectionControl itemId={item.id} />}
@@ -7784,7 +6532,6 @@ function GeometricCostDriversPanel({
         </div>
       )}
 
-      {/* Cost Drivers tab */}
       {tab === 'cost' && (
         <div className="flex-1 overflow-y-auto divide-y divide-border/40">
           {machiningFeatures.length > 0 ? (
@@ -7840,7 +6587,6 @@ function GeometricCostDriversPanel({
         </div>
       )}
 
-      {/* Properties tab — leaf list + inspector */}
       {tab === 'props' && (
         <div className="flex-1 overflow-hidden flex min-h-0">
           <div className="w-[45%] border-r overflow-y-auto shrink-0">
@@ -7889,11 +6635,9 @@ function GeometricCostDriversPanel({
         </div>
       )}
 
-      {/* Selected feature detail */}
       {tab === 'detail' && (
         <div className="flex-1 overflow-y-auto min-h-0">
           {hasPicks && fg ? (
-            // What is picked on the model: the feature instances counted, measured, totalled and costed together, then the faces in no feature.
             <div className="divide-y divide-border/50">
               {pickedInstancesFound && (
                 <MachiningFeatureInspectorPanel
@@ -7916,7 +6660,6 @@ function GeometricCostDriversPanel({
           ) : isThreadFeatureSelected && selectedId ? (
             <ThreadFeatureInspectorPanel selectedId={selectedId} item={item} />
           ) : isMachiningFeatureSelected && fg && selectedId ? (
-            // The row's features, however it names them (a group's entries, one entry, or exact instances), then the row's own properties.
             <div className="divide-y divide-border/50">
               <MachiningFeatureInspectorPanel
                 featureIds={[...(selected?.v2FeatureIds ?? []), ...(selected?.v2FeatureId ? [selected.v2FeatureId] : [])]}
@@ -7957,7 +6700,6 @@ function GeometricCostDriversPanel({
         </div>
       )}
 
-      {/* Design / DFM tab */}
       {tab === 'design' && (
         <div className="flex-1 overflow-y-auto min-h-0">
           <DfmReportPanel itemId={item.id} />
@@ -7968,9 +6710,6 @@ function GeometricCostDriversPanel({
   );
 }
 
-// ── Page ───────────────────────────────────────────────────────────────────────
-
-// The fill simulation workspace is its own chunk: its 3D code loads when it is first opened.
 const FlowSimulationDialog = dynamic(() => import('@/components/features/flow-simulation/FlowSimulationDialog').then((m) => m.FlowSimulationDialog), { ssr: false });
 const AssemblyViewer = dynamic(() => import('@/components/features/bom/AssemblyViewer').then((m) => m.AssemblyViewer), { ssr: false });
 
@@ -7994,16 +6733,10 @@ export default function ManufacturingIntelligencePage() {
   const [file3dUrlRetryToken, setFile3dUrlRetryToken] = useState(0);
   const [file2dUrl, setFile2dUrl] = useState<string | null>(null);
   const [chosenViewerTab, setViewerTab] = useState<'3d' | '2d' | null>(null);
-  // A part with only its 2D drawing has no 3D model, and none is made from the drawing: the viewer opens on the drawing, and its 3D
-  // view offers to upload the part's own model (UploadModelPrompt).
   const drawingOnly = !!item && !item.file3dPath && !!item.file2dPath && item.itemType === 'child_part';
   const viewerTab: '3d' | '2d' = chosenViewerTab ?? (drawingOnly ? '2d' : '3d');
-  // Whether the part's model and drawing are the same size: said over the viewer when they are not (ModelDrawingMismatch).
   const { data: partGeometry } = useGeometryState(item?.id);
   const [file2dFailed, setFile2dFailed] = useState(false);
-  // The drawing is downloaded only once someone looks at it (the 2D tab, or at
-  // once when there is no 3D model to show instead), then kept for this item
-  // so switching tabs never downloads it again.
   const wants2d = viewerTab === '2d' || !item?.file3dPath;
   const drawingKey = item?.file2dPath ? `${itemId}:${item.file2dPath}` : null;
   const [requestedDrawing, setRequestedDrawing] = useState<string | null>(null);
@@ -8016,77 +6749,25 @@ export default function ManufacturingIntelligencePage() {
     () => new Set(['root', 'grp_0', 'grp_1', 'op_0', 'op_1', 'op_2', 'op_threads', 'thread_features']),
   );
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  // The batch size to REQUEST. `undefined` is the normal state and means "do not
-  // state one — price against the batch size already persisted on this item's
-  // scenario". It becomes a number only when the user commits a different batch
-  // via Apply, and even then the same value is written to scenario_overrides, so
-  // the persisted scenario stays the source of truth.
-  //
-  // This used to be useState(250): a second costing default, in the UI, that
-  // outranked the item's own saved scenario on every first load (an explicit
-  // request beats a stored override in the resolver) — so a part saved at
-  // 100,000 opened priced at a batch nobody had chosen. The single canonical
-  // default now lives in COSTING_INPUT_DEFAULTS on the server.
   const [batchSize, setBatchSize] = useState<number | undefined>(undefined);
-  // null until resolved from the scenario or the server's echo — never a
-  // literal typed into this component. See the seeding effect below.
   const [productionLife, setProductionLife] = useState<number | null>(null);
-  // Persisted alongside location/batchSize in scenario_overrides, not local-only
-  // state. Automatic routing re-evaluates the candidate routes on every Apply;
-  // manual routing does not. If the mode were forgotten on reload it would
-  // silently default back to 'auto', and the next Apply would replace a route
-  // the user had deliberately chosen — so the mode has to survive with the
-  // scenario it belongs to.
   const [processRouting, setProcessRouting] = useState<'auto' | 'manual'>('auto');
   const [routeDialogOpen, setRouteDialogOpen] = useState(false);
   const [flowSimulationOpen, setFlowSimulationOpen] = useState(false);
   const [selectedManualRoute, setSelectedManualRoute] = useState<ManualRouteOption | null>(null);
   const [operationVisual, setOperationVisual] = useState<OperationVisual>(null);
   const [vizLabel, setVizLabel] = useState<string | null>(null);
-  // DEFAULT_FACTORY (India unless configured)/250 are only the pre-load defaults — resynced below from this
-  // item's own saved scenario_overrides once it loads, and persisted there
-  // on Apply, so a refresh no longer silently reverts Digital Factory/Batch
-  // Size back to USA/250 (same override bag as Blank Thickness — see
-  // migration 420 / costing/scenario-overrides.ts).
   const [factory, setFactory] = useState(DEFAULT_FACTORY);
-  // Digital Factory / Batch Size staged drafts — see CostGuidePanel's "Apply
-  // Scenario" banner. Lifted up here (not local to CostGuidePanel) so the
-  // Workflow Builder can also see scenarioDirty and refuse to apply a route
-  // against a scenario that isn't actually the one committed yet.
   const [factoryDraft, setFactoryDraft] = useState(factory);
-  // The region of the Digital Factory the part is costed in (scenario_overrides.costRegion; none saved = the factory's default region).
-  // regionDraft is the user's unapplied pick; null = not touched. Changing the factory drops it: a region belongs to its factory.
   const [regionDraft, setRegionDraft] = useState<string | null>(null);
   const { data: factoryRegions = [] } = useMHRRegions(factoryDraft);
   const savedRegion = savedCostRegion(item?.scenarioOverrides);
   const shownRegion = regionInScenario(factoryRegions, regionDraft, factoryDraft === factory ? savedRegion : null);
   const stageFactory = (location: string) => { setFactoryDraft(location); setRegionDraft(null); };
-  // No regions read for the factory the part is saved at says nothing (a failed read looks the same): the saved region is kept.
   const regionPatch = factoryRegions.length === 0 && factoryDraft === factory ? null : costRegionPatch(shownRegion, savedRegion);
   const [batchSizeDraft, setBatchSizeDraft] = useState<number | null>(null);
-  // The machine list and calculator list of the Edit Process Cost dialog, read before it is opened.
   usePrefetchProcessDialogData(factory);
-  // Tri-state, because "no override typed this session" and "the user asked for
-  // automatic" are different intents and must not be collapsed:
-  //   batchSizeDraft = number -> explicit override, persist it
-  //   batchSizeAuto  = true   -> user CLEARED the field, so remove any persisted
-  //                              override and let annual volume drive it
-  //   neither                 -> untouched; leave whatever is persisted alone
-  // Without the middle state, clearing the field could not undo an override, and
-  // treating "untouched" as "auto" would silently discard a deliberate override
-  // set in an earlier session.
   const [batchSizeAuto, setBatchSizeAuto] = useState(false);
-  // Seed factory/batchSize (and their drafts) from the server's saved
-  // scenario_overrides — but ONLY ONCE per item load, via the ref guard
-  // below. Without the guard, this effect re-fires on EVERY refetch of
-  // `item` — including ones triggered by completely unrelated actions
-  // (material-grade save, blank-thickness override) — and each time it
-  // would blindly overwrite the in-progress draft with whatever the server
-  // still has from before this session's edits, silently discarding a
-  // Batch Size / Digital Factory change the user typed but hadn't clicked
-  // Apply on yet. Confirmed live: a batchSize=10000 draft was clobbered back
-  // to the server's stale batchSize=250 this way, purely from an unrelated
-  // material-grade "SET" refetching the item mid-session.
   const scenarioSeededForItemRef = useRef<string | null>(null);
   useEffect(() => {
     if (!item?.id || scenarioSeededForItemRef.current === item.id) return;
@@ -8096,23 +6777,6 @@ export default function ManufacturingIntelligencePage() {
       setFactory(savedLocation);
       setFactoryDraft(savedLocation);
     }
-    // batchSizeDraft is deliberately NOT seeded from the saved override.
-    //
-    // Under this page's contract the draft means exactly one thing: "the user
-    // explicitly set a batch size in THIS session". Seeding it from storage
-    // conflates that with "a batch size is saved", and everything downstream
-    // reads it as an explicit choice:
-    //   - apply sends it as a request param, re-persisting it every time, so an
-    //     override written once could never be escaped;
-    //   - the "saved override is suppressing your annual volume" disclosure is
-    //     gated on `batchSizeDraft === null` and so never appeared -- observed
-    //     live with annual volume 15,000 and a saved 125,000, where the server
-    //     was correctly reporting derivedBatchSize 3,750 the whole time.
-    //
-    // Nothing is lost by not seeding: the saved override still wins server-side
-    // (resolveCostingInputs: scenario_override outranks derived) and the field
-    // renders it through effectiveBatchSize. The difference is that the page no
-    // longer claims the user typed it.
     const savedProductionLife = item.scenarioOverrides?.productionLifeYears;
     if (typeof savedProductionLife === 'number' && savedProductionLife > 0) {
       setProductionLife(savedProductionLife);
@@ -8123,88 +6787,27 @@ export default function ManufacturingIntelligencePage() {
     }
   }, [item]);
 
-  // The values this page is ACTUALLY being priced at, straight from the engine
-  // that priced it. Shares its cache entry with the identical call inside the
-  // panels below (React Query deduplicates by key), so this costs no extra
-  // request. Reading the answer back rather than predicting it is what keeps a
-  // second default from creeping in for inputs the user has never set.
   const { data: pageCostSummary } = useCostSummary(item?.id, batchSize, factory);
-  // The item fetch already carries the same resolver's answer and returns in
-  // milliseconds; cost-summary is a documented 14-40s call on a nesting cache
-  // miss. Seeding from the costing response alone left a new item showing a
-  // dash for Batch Size and Production Life until that call returned — the
-  // inputs were resolved, just not reachable yet. The costing echo still wins
-  // once present, because it reflects any request-level override applied to
-  // this particular view.
-  // Input echo comes from the ITEM first, deliberately -- this is a freshness
-  // choice, not a correctness one. Both sides call the same resolveCostingInputs
-  // over the same persisted state, so they agree once both are fresh, and the
-  // same annual-volume write invalidates both. The difference is cost:
-  // /bom-items/:id answers in ~0.7s while /cost-summary takes ~13s on this part
-  // (measured, same server, back to back). Reading the cost summary first meant
-  // that after editing Annual Volume the derived Batch Size kept showing the
-  // PREVIOUS volume's figure for the entire recompute -- reported as "batch size
-  // is not changing instantly", with the server having had the right answer all
-  // along.
-  //
-  // Only the input echo moves. Money still comes from the cost summary, and the
-  // explicit-request case is unaffected because local `batchSize` state (below)
-  // still outranks both sources.
   const resolvedInputs = item?.resolvedCostingInputs ?? pageCostSummary?.resolvedInputs ?? null;
   const effectiveBatchSize = batchSize ?? resolvedInputs?.batchSize ?? null;
-  // Production Life has no separate draft state — the field below IS the draft,
-  // and what is committed is whatever the saved scenario carries (or, for a
-  // scenario that has never set one, the value the engine resolved).
   const savedProductionLife = item?.scenarioOverrides?.productionLifeYears;
   const committedProductionLife =
     (typeof savedProductionLife === 'number' && savedProductionLife > 0 ? savedProductionLife : null)
     ?? resolvedInputs?.productionLifeYears
     ?? null;
 
-  // Seed the drafts from the server's echo for any input the saved scenario did
-  // not carry, so the fields show the figure the quote was actually computed at
-  // instead of a blank the user has to guess at. Runs at most once per input.
   useEffect(() => {
     if (!resolvedInputs) return;
-    // batchSizeDraft is deliberately NOT seeded here. It means one thing only:
-    // "the user has explicitly overridden the batch size" (null = no override,
-    // use whatever the resolver derives). Seeding it from resolvedInputs.batchSize
-    // -- which this effect used to do via `prev ?? ...` -- reintroduced exactly
-    // the committed-copy-in-React-state that costing-inputs.ts was built to
-    // remove, and broke annual-volume-driven batch sizing:
-    //
-    //   1. page loads with annual volume X  -> draft pinned to ceil(X / 4)
-    //   2. user edits annual volume to Y    -> server re-derives ceil(Y / 4),
-    //                                          but `prev` is now non-null so the
-    //                                          draft keeps the stale ceil(X / 4)
-    //   3. Apply sends that stale number as an explicit batchSize request param,
-    //      which persists into scenario_overrides
-    //   4. scenario_override outranks the derived tier in resolveCostingInputs,
-    //      so annual volume can never move batch size again
-    //
-    // The Batch Size field instead displays `batchSizeDraft ?? effectiveBatchSize`,
-    // so it still shows a real number without pretending the user typed it.
     setProductionLife((prev) => prev ?? resolvedInputs.productionLifeYears);
   }, [resolvedInputs]);
 
-  // Draft differs from what is committed. Compared against the EFFECTIVE value,
-  // not the raw request state — otherwise an input the user never touched (whose
-  // request value is legitimately undefined) would read as a permanent unapplied
-  // change and leave the Apply banner showing forever.
   const scenarioDirty =
     factoryDraft !== factory
     || regionPatch !== null
     || (batchSizeDraft !== null && batchSizeDraft !== effectiveBatchSize)
     || batchSizeAuto
-    // Production Life now reaches the costing engine (tooling amortisation), so
-    // an edit to it is an unapplied scenario change like any other rather than
-    // a display-only tweak.
     || (productionLife !== null && productionLife !== committedProductionLife);
 
-  // Awaitable so the single bottom "Apply" button (CostGuidePanel) can commit
-  // Digital Factory/Batch Size + the staged Workflow Builder route together
-  // and only THEN run its own material-grade-driven logic — there is no
-  // longer a separate top "Apply Scenario" banner/button.
   const applyScenarioRequest = useApplyScenario(item?.id);
   const applyScenario = async (
     staged: { annualVolumeDraft: number | null; materialGrade: string; scenarioPatch?: Record<string, unknown> },
@@ -8222,7 +6825,6 @@ export default function ManufacturingIntelligencePage() {
       processRouting,
       manualRoute: selectedManualRoute,
       routePickKey: routePickKeyOf(item, item.familyClassification ?? fg?.classification.family),
-      // The region rides with the scenario's own patch: written only when it differs from the saved one.
       ...(staged.scenarioPatch || regionPatch ? { scenarioPatch: { ...(regionPatch ?? {}), ...(staged.scenarioPatch ?? {}) } } : {}),
       ...(appliedRevision !== undefined ? { expectedRevision: appliedRevision } : {}),
     });
@@ -8234,7 +6836,6 @@ export default function ManufacturingIntelligencePage() {
     }
     try {
       const result = await applyScenarioRequest.mutateAsync(built.request);
-      // Applied: what was staged is now the committed scenario.
       setFactory(factoryDraft);
       setRegionDraft(null);
       if (batchSizeDraft !== null) setBatchSize(batchSizeDraft);
@@ -8248,7 +6849,6 @@ export default function ManufacturingIntelligencePage() {
       if (code === 'analysis_not_ready') toast.warning(message);
       else if (code === 'scenario_revision_conflict' || code === 'scenario_apply_in_progress') toast.error(message);
       else toast.error('Scenario not applied', { description: splitNote(message).lead });
-      // A staged route the server refused (400) would otherwise stay staged and be re-sent and re-refused by every later Apply.
       if (e instanceof ApiError && e.status === 400 && built.request.route.mode !== 'keep') {
         setSelectedManualRoute(null);
         setProcessRouting('auto');
@@ -8256,10 +6856,7 @@ export default function ManufacturingIntelligencePage() {
       return null;
     }
   };
-  // ── Right panel tab — lifted so the inspector bridge button can switch it ─────
-  // Opens on the cost: what a part is looked up for, and where a part made on the New page lands.
   const [rightTab, setRightTab] = useState<RightTabKey>('cost');
-  // An operation the engineer added by hand in the Workflow Builder: handed to the Cost tab, which opens it as a new line.
   const [addProcessRequest, setAddProcessRequest] = useState<AddProcessRequest | null>(null);
 
   const rightPanelScrollRef = useRef<HTMLDivElement>(null);
@@ -8273,7 +6870,6 @@ export default function ManufacturingIntelligencePage() {
     [pmiRecordsQuery.data, reviewPmi.isPending, reviewPmi.mutate],
   );
 
-  // All hooks must appear before any conditional returns
   const fg = useMemo(
     () => normalizeFeatureGraph(item ? ((item.featureGraph) ?? null) : null),
     [item],
@@ -8283,38 +6879,10 @@ export default function ManufacturingIntelligencePage() {
     [fg, item],
   );
 
-  // Real, backend-computed process lines (with per-feature cycle-time breakdown)
-  // — reused by the Properties tree below instead of hardcoded per-feature rates.
-  // React Query deduplicates this: free if the Cost tab has already loaded it.
-  // Same fix as SustainabilityTab/AnalysisTabsPanel above — omitting location
-  // silently defaulted to 'USA' (useCostSummary's own fallback), running a
-  // third wasted full cost computation on every load/Apply regardless of the
-  // real Digital Factory.
   const { data: partCost } = useCostSummary(item?.id ?? '', batchSize, factory);
-  // The Workflow Builder lists the routes of the family the part is costed as: an assembly or a weldment has none from CAD (or one from an
-  // analysis as another process), so its routes are the costed family's; a hydroformed part's are its Process's two complete routes.
   const routingFamily = routingFamilyOf(fg?.classification.family, partCost?.family, item?.scenarioOverrides?.processGroup);
-  // partCost.processLines always reflects the cost engine's OWN default-
-  // recommended route (e.g. Fiber Laser Cutting), never whatever route the
-  // engineer actually applied (e.g. Waterjet Cutting) -- same root cause
-  // already fixed for Direct Process Costs in CostSummaryTab (see
-  // persistedAppliedRouteId there). This tree needs the identical substitution:
-  // recover the real applied route from the stored process records' `notes`
-  // field (applyRoute() stamps `auto_fill_from_route:${routeId}` on every row)
-  // and swap in ITS processLines, so the process step tree and its feature
-  // highlighting reflect what's actually applied, not the engine's unrelated
-  // default pick. React Query dedupes both fetches against the Cost tab's own.
   const { data: comparisonForTree } = useRouteComparison(item?.id ?? '', batchSize, factory);
   const { data: procRecordsForTree } = useProcessCosts({ bomItemId: item?.id ?? '', isActive: true, enabled: !!item?.id });
-  // processRouting/selectedManualRoute are pure client state — a page refresh
-  // wipes them back to the useState defaults ('auto', null) even though the
-  // real applied route is still sitting in process_cost_records, correctly
-  // persisted. Restore them ONCE per item load from the real stored records'
-  // `notes` tag (writeProcessLinesAsRecords stamps 'auto_fill_from_custom_
-  // route:<id>' for a Workflow Builder dynamic apply — unambiguous, unlike
-  // the plain 'auto_fill_from_route:<routeId>' tag also used by Auto mode's
-  // own recommended pick, which this deliberately does NOT try to disambiguate
-  // into Manual — guessing wrong there would misrepresent what the user chose).
   const routingRestoredForItemRef = useRef<string | null>(null);
   useEffect(() => {
     if (!item?.id || !procRecordsForTree || !comparisonForTree) return;
@@ -8324,13 +6892,11 @@ export default function ManufacturingIntelligencePage() {
     const records = procRecordsForTree.records ?? [];
     const isDynamic = records.some((r: any) => (r.notes ?? '').startsWith("auto_fill_from_custom_route:"));
     if (!isDynamic) {
-      // A plain route picked in Manual mode is tagged auto_fill_from_route:<id>
-      // like an Auto pick — what tells them apart is the saved processRouting.
       const routeId = restoredManualRouteId(
         records, item.scenarioOverrides?.processRouting, (comparisonForTree.routes ?? []).map((r) => r.routeId),
       );
       const route = routeId ? comparisonForTree.routes?.find((r) => r.routeId === routeId) : undefined;
-      if (!route) return; // not a manual pick, or that route is no longer offered — never guess one
+      if (!route) return;
       setSelectedManualRoute({
         id: `direct-restored-${route.routeId}`,
         label: route.routeLabel,
@@ -8339,7 +6905,6 @@ export default function ManufacturingIntelligencePage() {
         processes: route.processLines.map((l) => l.process),
         rationale: 'Manual route — restored from the applied process costs after reload',
         directApplyRouteId: route.routeId,
-        // The choice it was applied with, so a re-Apply sends it again instead of clearing it.
         routePicks: routePicksOf(route, routingFamily),
       });
       setProcessRouting('manual');
@@ -8348,30 +6913,11 @@ export default function ManufacturingIntelligencePage() {
 
     const sorted = [...records].sort((a: any, b: any) => (a.opNbr || 0) - (b.opNbr || 0));
     const cuttingRow = sorted[0];
-    // A dynamic/custom route (the 'auto_fill_from_custom_route:' tag gating
-    // this whole effect) is only ever assembled from cutting-family routes
-    // (see the Workflow Builder modal's own realRoutes filter) — filtering
-    // here the same way avoids the identical bug that filter fixed: mixing
-    // in forming routes (Standard/Tandem/Progressive-Die Press, Roll
-    // Bending — no Press Brake/Deburring/Inspection lines of their own)
-    // breaks cuttingMachineClassesFromRoutes' "shared across every route"
-    // check for those real shared lines entirely.
     const cuttingRoutesForTree = (comparisonForTree.routes ?? []).filter((r) => r.processFamily === 'cutting');
     const classToRouteId = cuttingMachineClassToRouteId(cuttingRoutesForTree);
     const cuttingRouteId = classToRouteId[cuttingRow?.machineClass ?? ''];
-    if (!cuttingRouteId) return; // can't identify the real cutting method — leave Auto rather than guess
+    if (!cuttingRouteId) return;
 
-    // process_cost_records.operation is the CATALOG's own operation name
-    // (e.g. "Bend Brake", "Deburr") — different from the cost engine's own
-    // process label ("Press Brake", "Deburring") for the exact same machine
-    // class (see the identical duality handled correctly in the Workflow
-    // Builder modal's own restore effect above). Blindly using r.operation
-    // with isReal:true here sent applyCustomRoute a step whose `process`
-    // matched nothing in its engine-keyed availableByName map AND carried no
-    // machineClass (isReal:true steps only send `process`) — confirmed live:
-    // "'Bend Brake' is not a real, geometry-computed operation for this
-    // part... Geometry-computed operations available: ... Press Brake ...".
-    // Resolve the real engine line by machineClass first, same as the modal.
     const cuttingClasses = cuttingMachineClassesFromRoutes(cuttingRoutesForTree);
     const pageSharedLines = (cuttingRoutesForTree[0]?.processLines ?? []).filter(
       (l) => !cuttingClasses.has(l.machineClass),
@@ -8398,9 +6944,6 @@ export default function ManufacturingIntelligencePage() {
       processes: sorted.map((r: any) => r.operation).filter(Boolean),
       rationale: 'Custom workflow — restored from applied process costs after reload',
       dynamicCuttingRouteId: cuttingRouteId,
-      // Same catalog-name-vs-engine-label duality as dynamicSteps above —
-      // resolve the real engine process label for the cutting line too,
-      // rather than sending the raw catalog operation string.
       ...(cuttingRow?.machineClass && cuttingRow?.operation
         ? {
             dynamicCuttingStep: {
@@ -8421,17 +6964,9 @@ export default function ManufacturingIntelligencePage() {
       const m = /^auto_fill_from_route:(.+)$/.exec((rec as any).notes ?? '');
       if (m) return m[1];
     }
-    // Same gap as CostSummaryTab's persistedAppliedRouteId (see its own
-    // comment) — a Workflow Builder custom apply stamps `auto_fill_from_
-    // custom_route:<itemId>`, which never matches the regex above. Without
-    // this, the Manufacturing Process tree fell back to showing the auto-
-    // recommended route's lines (and a blank machine for any step, like
-    // Turret Punching, that only exists in the real applied route).
     const isCustomApply = records.some((r: any) => (r.notes ?? '').startsWith("auto_fill_from_custom_route:"));
     if (isCustomApply && comparisonForTree?.routes) {
       const sorted = [...records].sort((a: any, b: any) => (a.opNbr || 0) - (b.opNbr || 0));
-      // A custom apply is only ever cutting-family (see the identical filter
-      // + comment above) — same fix, same reason.
       const classToRouteId = cuttingMachineClassToRouteId(comparisonForTree.routes.filter((r) => r.processFamily === 'cutting'));
       const cuttingClass = sorted[0]?.machineClass;
       if (cuttingClass && classToRouteId[cuttingClass]) return classToRouteId[cuttingClass];
@@ -8440,9 +6975,7 @@ export default function ManufacturingIntelligencePage() {
   }, [procRecordsForTree, comparisonForTree]);
   const appliedRouteCost = useMemo(() => {
     if (!partCost || !persistedAppliedRouteIdForTree) return partCost;
-    // An applied route the part can no longer take has no lines: the tree shows the current quote then (appliedRouteForTree).
     const appliedRoute = appliedRouteForTree(comparisonForTree?.routes, persistedAppliedRouteIdForTree);
-    // The applied route's lines, and with them its own setups: the quote's are those of the route the engine would pick.
     return appliedRoute
       ? {
         ...partCost, processLines: appliedRoute.processLines,
@@ -8451,42 +6984,11 @@ export default function ManufacturingIntelligencePage() {
       }
       : partCost;
   }, [partCost, comparisonForTree, persistedAppliedRouteIdForTree]);
-  // The substitution above only fixes MACHINE/rate lookups. The tree's actual
-  // STEP NAMES (baseRecs inside buildProcessTree) come from fg.processRecommendations
-  // — a CAD-classification default with zero awareness of Route Comparison/Apply
-  // Route — so swapping processLines alone left every step labeled "Fiber Laser
-  // Cutting" etc. even after applying Waterjet. Recover the applied route's own
-  // process names, in order, and feed them through the SAME overrideProcesses
-  // slot the Manual/Auto KB route mechanism already uses — an explicitly applied
-  // route is the most authoritative signal available, so it takes priority over
-  // both that mechanism and the fg default.
   const appliedRouteProcessNames = useMemo(() => {
     const appliedRoute = appliedRouteForTree(comparisonForTree?.routes, persistedAppliedRouteIdForTree);
     return appliedRoute ? appliedRoute.processLines.map((l) => l.process) : null;
   }, [comparisonForTree, persistedAppliedRouteIdForTree]);
-  // The route to show when NOTHING has been applied yet.
-  //
-  // This used to come from KB_ROUTE_ALTERNATIVES, a hardcoded three-entry table
-  // in this file that declared Fiber Laser `isRecommended: true` for every sheet
-  // metal part ever costed — a routing recommendation the backend's route
-  // comparison exists to make, from real rates, real machine capability and real
-  // cycle times, across ten registered cutting engines rather than three. Two
-  // independent things were wrong with it:
-  //
-  //   it recommended     the same route for every part regardless of material,
-  //                      thickness, features or volume.
-  //   it spoke a         its process names were "Fiber Laser Cutting" and "CNC
-  //   different language Press Brake"; the engines emit "Laser Cutting" and
-  //                      "Press Brake". buildProcessTree matches a step to its
-  //                      real machine by exact process name, so under the KB
-  //                      names that lookup could never hit and every step in the
-  //                      tree rendered its machine as "—".
-  //
-  // Now: an explicit manual choice wins (the engineer said so), else the
-  // backend's own recommendedRouteId. If the backend recommends nothing —
-  // genuinely no route with complete data — this returns undefined and the tree
   // falls through to the cad-engine's own recommendations. Nothing is invented
-  // at either step.
   const activeOverrideProcesses = useMemo(() => {
     if (processRouting === 'manual' && selectedManualRoute) return selectedManualRoute.processes;
     if (processRouting !== 'auto') return undefined;
@@ -8496,20 +6998,14 @@ export default function ManufacturingIntelligencePage() {
   }, [processRouting, selectedManualRoute, comparisonForTree]);
 
   const effectiveOverrideProcesses = appliedRouteProcessNames ?? activeOverrideProcesses;
-  // Saved operations from a route this part can no longer take (a forging route on a part since moved to plastic molding) are not its
-  // process: the tree shows the current quote's steps and their recognised features instead, as the stale banner on the Cost tab says.
   const storedRecordsForTree = useMemo(
     () => (appliedRouteIsStale(persistedAppliedRouteIdForTree, comparisonForTree?.routes) ? null : procRecordsForTree?.records ?? null),
     [persistedAppliedRouteIdForTree, comparisonForTree, procRecordsForTree],
   );
 
-  // Real density for this item's own material grade — replaces a flat PA66
-  // default that was applied to every molded part's mass estimate
-  // regardless of actual material (bug found 2026-09-03).
   const { data: materialDensityResult } = useMaterialDensity(item?.materialGrade || item?.material || undefined);
   const materialDensityGcm3 = materialDensityResult?.densityGCm3 ?? null;
 
-  // Same query (and cache entry) the Secondary tab reads.
   const { data: secondaryForTree } = useSecondaryProcesses(item?.id, batchSize, factory);
 
   const tree = useMemo(
@@ -8517,9 +7013,6 @@ export default function ManufacturingIntelligencePage() {
     [item, fg, summary, factory, effectiveOverrideProcesses, appliedRouteCost, materialDensityGcm3, storedRecordsForTree, secondaryForTree],
   );
 
-  // Process groups and machine-class steps (Machining > 3 Axis Mill > Drilling)
-  // open the first time they appear, so their operations and features are
-  // visible; a node the user collapses afterwards stays collapsed.
   const autoExpandedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!tree) return;
@@ -8546,13 +7039,11 @@ export default function ManufacturingIntelligencePage() {
     if (!selectedNodeId || !summary?.holeGroups?.length) return null;
     const exact = summary.holeGroups.find((g) => g.id === selectedNodeId);
     if (exact) return exact;
-    // CAD engine omits id on holeGroups; node id is "hole_d{d}_c{n}" — parse diameter
     const m = /^hole_d([\d.]+)/.exec(selectedNodeId);
     if (m) return summary.holeGroups.find((g) => g.diameter_mm === parseFloat(m[1]!)) ?? null;
     return null;
   }, [selectedNodeId, summary]);
 
-  // The selected bend group: its tree node id is the feature_graph_v2 bend id.
   const selectedBend = useMemo(() => {
     if (!selectedNodeId) return null;
     return (fg?.feature_graph_v2?.features ?? []).find((f) => isBend(f) && f.id === selectedNodeId) ?? null;
@@ -8560,8 +7051,6 @@ export default function ManufacturingIntelligencePage() {
 
   const [selectedMachiningFeatureKey, setSelectedMachiningFeatureKey] = useState<string | null>(null);
 
-  // Exact faces for the selected feature-tree row (type, variant, one
-  // occurrence, all, or unexplained faces) — resolved by feature_graph_v2 id.
   const selectedMachiningV2Feature = useMemo(() => {
     if (!selectedMachiningFeatureKey || !fg) return null;
     const unclaimedRaw = fg?.machining_features?.unclaimed_face_ids;
@@ -8571,21 +7060,15 @@ export default function ManufacturingIntelligencePage() {
     return resolveFeatureSelection(selectedMachiningFeatureKey, fg.feature_graph_v2?.features ?? [], unclaimed);
   }, [selectedMachiningFeatureKey, fg]);
 
-  // A feature picked in the Features tab's tree or on the 3D model is selected in the Manufacturing Process tree too: its row is selected,
-  // its ancestors expanded and the Selected panel shows it (the same lookup as a card's highlight, onSelectHighlight). A pick no row stands
-  // for leaves the tree's selection as it is.
   useEffect(() => {
     if (!selectedMachiningV2Feature) return;
     const path = treePathForFeature(tree, featuresOfHighlight(selectedMachiningV2Feature, fg?.feature_graph_v2?.features));
     if (!path) return;
     setSelectedNodeId(path.at(-1) ?? null);
     setExpandedNodes((prev) => new Set([...prev, ...path.slice(0, -1)]));
-    // Only a new pick moves the tree: the tree itself changing (a recalculation) must not take back a row the engineer selected since.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedMachiningV2Feature]);
 
-  // Set by the Analysis panel's cost-tab "Feature breakdown" rows (Bend R1mm x2,
-  // Pierces x19, Cut path...) to highlight that exact feature in the 3D viewer.
   const [selectedDirectV2Feature, setSelectedDirectV2Feature] = useState<FeatureNodeV2 | null>(null);
 
   const selectedV2Feature = useMemo(() => {
@@ -8601,26 +7084,16 @@ export default function ManufacturingIntelligencePage() {
   }, [fg, selectedHoleGroup, selectedBend, selectedMachiningV2Feature, selectedDirectV2Feature]);
 
   const [selectedOccurrenceIndex, setSelectedOccurrenceIndex] = useState<number | null>(null);
-  // An NC program's toolpath shown on the model (the Cost Guide's NC Programs section), or none.
   const [toolpathOverlay, setToolpathOverlay] = useState<ToolpathOverlay | null>(null);
 
   useEffect(() => {
     setSelectedOccurrenceIndex(null);
   }, [selectedV2Feature]);
 
-  // Why a click on the model shows no feature (a face no feature owns, a model never analysed, an STL): shown beside the click instead,
-  // so a click never silently does nothing. Gone after a few seconds, or at the next pick.
   const [pickNotice, setPickNotice] = useState<{ title: string; detail: string } | null>(null);
-  // The feature instance last clicked on the model. The card shows it while the model still lights it, whatever the click also selected
-  // (its row in the Manufacturing Process tree lights that row's whole group); a click on a tree row forgets it.
   const [pickedFeature, setPickedFeature] = useState<{ featureId: string; occurrenceIndex: number } | null>(null);
-  // A face clicked outside every extracted feature (a turned part's end face, a keyway flat): its own measured facts are shown instead.
   const [pickedFace, setPickedFace] = useState<number | null>(null);
-  // Several things picked on the model together: feature instances and faces in no feature (a click with Ctrl, Cmd or Shift held adds
-  // one or takes it back; the card's "Select all" takes the whole feature, or every such face). The model lights them as one selection
-  // (lib/features/multi-pick.ts picksHighlight), and the card and the Selected tab read them all. Empty: the ordinary one-thing-at-a-time selection.
   const [multiPicks, setMultiPicks] = useState<ModelPick[]>([]);
-  // Any other selection (a tree row, the Features tab, a plain click, the empty space) replaces the picks.
   useEffect(() => {
     if (!isPicksHighlight(selectedDirectV2Feature?.id)) setMultiPicks((prev) => (prev.length > 0 ? [] : prev));
   }, [selectedDirectV2Feature]);
@@ -8637,7 +7110,6 @@ export default function ManufacturingIntelligencePage() {
     setMultiPicks(lit ? next : []);
     setSelectedDirectV2Feature(lit);
   }, [fg]);
-  // The rows of the Manufacturing Process tree that stand for the picks: lit together, and their parents opened so they can be seen.
   const pickedRowPaths = useMemo(
     () => instancePicks(multiPicks).flatMap((p) => { const path = treePathForOccurrence(tree, p.featureId, p.occurrenceIndex); return path?.length ? [path] : []; }),
     [multiPicks, tree],
@@ -8647,7 +7119,6 @@ export default function ManufacturingIntelligencePage() {
     const parents = pickedRowPaths.flatMap((path) => path.slice(0, -1));
     if (parents.length > 0) setExpandedNodes((prev) => (parents.every((id) => prev.has(id)) ? prev : new Set([...prev, ...parents])));
   }, [pickedRowPaths]);
-  // A feature chosen in the Features tab replaces a clicked face: the face's own highlight would otherwise stay on top of it.
   useEffect(() => {
     setPickedFace(null);
     setSelectedDirectV2Feature((prev) => (prev?.id.startsWith('face:') ? null : prev));
@@ -8658,14 +7129,11 @@ export default function ManufacturingIntelligencePage() {
     return () => { clearTimeout(t); };
   }, [pickNotice]);
 
-  // The engine's extraction of the feature on show, beside it on the viewer: the instance clicked on the model while the model still lights
-  // it, else the selected feature (none for an operation row's own highlight, which is no one feature).
   const pmiRecords = pmiRecordsQuery.data?.records;
   const selectedFeatureCard = useMemo(() => {
     const features = fg?.feature_graph_v2?.features ?? [];
     const lines = pageCostSummary?.processLines ?? [];
     const shown = operationVisual?.highlight ?? selectedV2Feature;
-    // Several things picked together: one card for all of them.
     if (multiPicks.length > 0 && !operationVisual && isPicksHighlight(selectedV2Feature?.id)) {
       return buildPicksCard(multiPicks, features, fg?.face_graph, lines, pmiRecords);
     }
@@ -8677,8 +7145,6 @@ export default function ManufacturingIntelligencePage() {
     if (picked) return buildSelectedFeatureCard(picked, features, null, lines, pmiRecords);
     return operationVisual ? null : buildSelectedFeatureCard(selectedV2Feature, features, selectedOccurrenceIndex, lines, pmiRecords);
   }, [multiPicks, pickedFace, pickedFeature, operationVisual, selectedV2Feature, fg, selectedOccurrenceIndex, pageCostSummary, pmiRecords]);
-  // What the Selected tab shows of the model's own selection: the things picked together; or the one instance clicked, when no row of
-  // the Manufacturing Process tree stands for it (a row that does is selected, and shows it); or the one face clicked in no feature.
   const pickedStillLit = !!shownPickedInstance(pickedFeature, operationVisual?.highlight ?? selectedV2Feature, fg?.feature_graph_v2?.features ?? []);
   const pickedFaceLit = pickedFace !== null && !operationVisual && selectedV2Feature?.id === `face:${String(pickedFace)}`;
   const shownPicks = useMemo<readonly ModelPick[]>(
@@ -8687,8 +7153,6 @@ export default function ManufacturingIntelligencePage() {
         : pickedFace !== null && pickedFaceLit ? [{ faceId: pickedFace }] : []),
     [multiPicks, pickedFeature, pickedStillLit, selectedNodeId, pickedFace, pickedFaceLit],
   );
-  // What a modifier click adds to: the picks; else the one thing an ordinary click selected on the model, while the model still lights
-  // it; else every instance of what is selected elsewhere (a row of the tree, a feature of the Features tab), so a click adds to that.
   const cardPicks = useMemo<ModelPick[]>(
     () => (multiPicks.length > 0 ? multiPicks
       : pickedFeature && pickedStillLit ? [pickedFeature]
@@ -8696,10 +7160,7 @@ export default function ManufacturingIntelligencePage() {
           : picksOfHighlight(operationVisual?.highlight ?? selectedV2Feature, fg?.feature_graph_v2?.features ?? [])),
     [multiPicks, pickedFeature, pickedStillLit, pickedFace, pickedFaceLit, operationVisual, selectedV2Feature, fg],
   );
-  // The faces no extracted feature owns: what the viewer's toggle lights, and what "select all such faces" chooses from.
   const facesOutsideFeatures = useMemo(() => facesInNoFeature(fg), [fg]);
-  // The rest, one click away: the feature's other instances while some but not all are picked; for faces in no feature, every such
-  // face of the same kind of surface (all the flats of a pin).
   const restOfFeature = unpickedInstances(cardPicks, fg?.feature_graph_v2?.features ?? []);
   const alikeFaces = cardPicks.length > 0 && cardPicks.every(isFacePick)
     ? looseFacesLike(loosePickedFaces(cardPicks), fg?.face_graph, facesOutsideFeatures?.faceIds ?? [])
@@ -8723,15 +7184,11 @@ export default function ManufacturingIntelligencePage() {
       ? <SelectedFeatureCard card={selectedFeatureCard} currencySymbol={pageCostSummary?.currencySymbol ?? '$'} {...(selectAllAction ? { action: selectAllAction } : {})} />
       : undefined;
 
-  // The faces no extracted feature owns, for the viewer's "Faces in no feature" toggle: null without an analysis, and the toggle is not shown.
   const [showFacesInNoFeature, setShowFacesInNoFeature] = useState(false);
-  // Whatever is selected (a tree row, a cost row, a feature or a face clicked on the model) is what the model lights, as before the toggle.
-  // The toggle goes off with it: it never says on while its faces are not coloured.
   const selectionHighlight = operationVisual?.highlight ?? selectedV2Feature;
   useEffect(() => {
     if (selectionHighlight) setShowFacesInNoFeature(false);
   }, [selectionHighlight]);
-  // Given to the viewer as any other highlight (highlightOccurrences), in a colour of its own (highlightColor).
   const facesInNoFeatureShown = useMemo(
     () => (showFacesInNoFeature && !selectionHighlight ? facesInNoFeatureHighlight(facesOutsideFeatures) : null),
     [showFacesInNoFeature, selectionHighlight, facesOutsideFeatures],
@@ -8741,7 +7198,6 @@ export default function ManufacturingIntelligencePage() {
     ?? fg?.machining_features?.face_map
     ?? null;
 
-  // Real, engine-proven pull axes only (casting); empty for every other domain.
   const setupAxes = (fg?.summary?.castingSetupAxes ?? [])
     .filter((a): a is number[] => a.length === 3)
     .map((a) => [a[0]!, a[1]!, a[2]!] as [number, number, number]);
@@ -8756,8 +7212,6 @@ export default function ManufacturingIntelligencePage() {
     let cancelled = false;
     setFile3dUrl(null);
     setFile3dUrlError(null);
-    // A signed-URL lookup is tiny, but it queues behind the cost computations the page starts at the
-    // same time; the default 15 s dev timeout turned that queueing into "could not be loaded".
     apiClient.get<{ url: string }>(`/bom-items/${itemId}/file-url/3d`, { timeout: 45_000, priority: 'high' })
       .then((r) => {
         if (cancelled) return;
@@ -8766,11 +7220,6 @@ export default function ManufacturingIntelligencePage() {
       })
       .catch((e: unknown) => {
         if (cancelled) return;
-        // Previously this catch swallowed every failure (timeout, expired signed
-        // URL, 404, auth error) leaving file3dUrl permanently null with no
-        // feedback — the UI would show "Loading 3D model…" forever since that
-        // placeholder has no error state of its own. Surface the failure so the
-        // user gets a message + retry instead of an infinite silent hang.
         const message = e instanceof ApiError ? e.getUserMessage() : 'Failed to load 3D model URL';
         setFile3dUrlError(message);
       });
@@ -8781,23 +7230,18 @@ export default function ManufacturingIntelligencePage() {
     setFile2dUrl(null);
     setFile2dFailed(false);
     if (!item?.file2dPath || !loadDrawing) return;
-    // A download still in flight when the item or drawing changes is
-    // cancelled, so it neither lands on the new one nor keeps downloading.
     const controller = new AbortController();
     const { signal } = controller;
     let blobUrl: string | null = null;
     apiClient.get<{ url: string }>(`/bom-items/${itemId}/file-url/2d`, { timeout: 45_000, priority: 'high', signal })
       .then(async (r) => {
         if (!r?.url) return;
-        // Fetch as blob to bypass the file store's X-Frame-Options header
         const resp = await fetch(r.url, { signal });
         const blob = await resp.blob();
-        // Cancelled while reading: the catch below ignores it.
         signal.throwIfAborted();
         blobUrl = URL.createObjectURL(blob);
         setFile2dUrl(blobUrl);
       })
-      // The drawing failed to load: the viewer says there is none to show.
       .catch(() => {
         if (signal.aborted) return;
         setFile2dUrl(null);
@@ -8816,8 +7260,6 @@ export default function ManufacturingIntelligencePage() {
   }); };
 
   const handleTreeSelect = useCallback((node: ProcessTreeNode, pick?: { additive: boolean }) => {
-    // A click with Ctrl, Cmd or Shift held adds every feature instance the row stands for to what is picked (or takes them back when all
-    // are picked already), as the same click on the model adds one. A row that stands for no feature is selected the ordinary way.
     if (pick?.additive) {
       const all = fg?.feature_graph_v2?.features ?? [];
       const lit = node.kind === 'operation' ? computeOperationVisual(node.label, all, faceMap ?? []) : computeFeatureNodeVisual(node, all, faceMap ?? []);
@@ -8827,16 +7269,10 @@ export default function ManufacturingIntelligencePage() {
         return;
       }
     }
-    // A prior click on a Cost-tab "Feature breakdown" row (Cut path, Pierces...)
-    // sets selectedDirectV2Feature, which wins top priority in the selectedV2Feature
-    // memo — without clearing it here, it permanently masks every later Process
-    // Tree selection (e.g. clicking a hole group would silently keep showing the
-    // old cut-path highlight instead of that group's own occurrences).
     setSelectedDirectV2Feature(null);
     setPickedFeature(null);
     setPickedFace(null);
     setSelectedNodeId(node.id);
-    // Plastic molding: the recognised features (the catalog operations in the tree point at them by id) highlight like feature_graph_v2 ones.
     const plasticGraph = (fg?.summary as { plasticFeatureGraph?: unknown } | undefined)?.plasticFeatureGraph;
     const plasticFeatures = isPlasticGraph(plasticGraph)
       ? plasticGraph.items.filter((i) => i.occurrences.some((o) => o.centroid)).map((i) => ({ id: i.id, feature_type: i.feature_type, occurrences: i.occurrences })) as unknown as FeatureNodeV2[]
@@ -8849,7 +7285,6 @@ export default function ManufacturingIntelligencePage() {
       setVizLabel(visual ? getVizLabel(node) : null);
     } else if (node.kind === 'feature') {
       if (node.id === 'feat_im_undercut' || node.id === 'feat_im_undrafted') {
-        // IM DFM highlighting — look up matching feature from feature_graph_v2
         const targetType = node.id === 'feat_im_undercut' ? 'im_undercut' : 'im_undrafted';
         const imFeature = v2Features.find((f) => f.feature_type === targetType);
         if (imFeature) {
@@ -8873,8 +7308,6 @@ export default function ManufacturingIntelligencePage() {
     }
   }, [fg, faceMap, cardPicks, selectPicks]);
 
-  // A click on the empty space around the model takes the selection back: the row in the Manufacturing Process tree, a feature picked in
-  // the Features tab, on a cost row or on the model, and with them the highlight on the model and what is shown about it.
   const clearSelection = useCallback(() => {
     setSelectedNodeId(null);
     setOperationVisual(null);
@@ -8888,17 +7321,10 @@ export default function ManufacturingIntelligencePage() {
     setMultiPicks([]);
   }, []);
 
-  // Click on the part in 3D -> select the feature occurrence that owns the picked B-Rep face (face_map). A machined part selects it in the
-  // feature tree; every other part (a casting, a forging, a powder metal or sheet metal part) selects the occurrence's own row in the
-  // Manufacturing Process tree, revealed and highlighted as a click on the row does (the instance itself when no row stands for it). A face no
-  // feature owns says so beside the click.
   const handleBrepFacePick = useCallback((faceId: number, pick?: { additive: boolean }) => {
     const hit = findFeatureByFaceId(faceId, fg?.feature_graph_v2?.features ?? []);
     if (!hit) {
-      // The face the engineer pointed at is in no extracted feature (a turned part's end face, say): the face itself is selected and lit, and
-      // the card shows what the engine measured on it. Only an analysis with no face attributes falls back to the note.
       if (fg?.face_graph?.face_attributes[faceId]) {
-        // With Ctrl, Cmd or Shift held the face joins what is picked (or leaves it): several such faces, or faces and features, together.
         if (pick?.additive) {
           selectPicks(togglePick(cardPicks, { faceId }));
           return;
@@ -8924,14 +7350,11 @@ export default function ManufacturingIntelligencePage() {
     setPickNotice(null);
     setPickedFace(null);
     const picked = { featureId: hit.feature.id, occurrenceIndex: hit.occurrenceIndex };
-    // A click with Ctrl, Cmd or Shift held adds this instance to what is picked on the model (or takes it back), and all are lit together.
     if (pick?.additive) {
       selectPicks(togglePick(cardPicks, picked));
       return;
     }
     if (fg?.machining_features) {
-      // The click is the new selection: an operation row's highlight picked earlier in the tree (Bulk Milling lights every feature)
-      // would otherwise stay on top of it and hide its card, so a face with no row of its own (a top or bottom face) seemed unpickable.
       setOperationVisual(null);
       setVizLabel(null);
       setSelectedDirectV2Feature(null);
@@ -8945,22 +7368,18 @@ export default function ManufacturingIntelligencePage() {
       setExpandedNodes((prev) => new Set([...prev, ...path.slice(0, -1)]));
       handleTreeSelect(node);
     } else {
-      // No row stands for this feature (a plain top or bottom face, say): the picked instance lights itself, rather than nothing happening.
       setOperationVisual(null);
       setVizLabel(null);
       setSelectedDirectV2Feature(resolveFeatureSelection(featureSelectionKey.occurrence(hit.feature.id, hit.occurrenceIndex), fg?.feature_graph_v2?.features ?? [], null));
     }
-    // After handleTreeSelect, which forgets the last pick.
     setPickedFeature(picked);
   }, [fg, tree, handleTreeSelect, cardPicks, selectPicks]);
-  // A click on a model with no face map: nothing to resolve it to, and the note says why.
   const handleModelPickWithoutFaces = useCallback(() => {
     const meshOnly = /\.(stl|obj)$/i.test(item?.file3dPath ?? '') && !item?.fileStepPath;
     setPickNotice(meshOnly
       ? { title: 'No CAD faces in this model', detail: 'An STL is a mesh of triangles with no faces or features to pick. Upload the STEP model to inspect what is extracted.' }
       : { title: 'Features not extracted yet', detail: 'This model has no feature analysis yet. It is analysed by itself: click a feature once the top bar says Analysed.' });
   }, [item]);
-  // Turning the toggle on takes back what is selected, as a click on the empty space around the model does: the model lights one thing at a time.
   const toggleFacesInNoFeature = (on: boolean) => {
     if (on) clearSelection();
     setShowFacesInNoFeature(on);
@@ -8970,7 +7389,6 @@ export default function ManufacturingIntelligencePage() {
   if (isLoading) {
     return <div className="flex items-center justify-center h-screen text-sm text-muted-foreground">Loading…</div>;
   }
-  // A specification line (a document the assembly lists with no 3D body) is not a part: no model, analysis or cost, only its page.
   if (item?.itemType === 'specification') {
     const parentId = item.parentItemId;
     return (
@@ -8995,7 +7413,6 @@ export default function ManufacturingIntelligencePage() {
 
   const sharedHeader = (
     <header className="flex items-center gap-2 px-3 py-1.5 border-b shrink-0 bg-muted/10">
-      {/* Floating (fixed) window: the CAD faces a calculator input was measured on */}
       {cadEvidence && (
         <CadEvidencePanel
           evidence={cadEvidence}
@@ -9013,7 +7430,6 @@ export default function ManufacturingIntelligencePage() {
         <ArrowLeft className="h-4 w-4" />
       </button>
 
-      {/* Part name + number */}
       <div className="flex items-baseline gap-2 min-w-0 shrink mr-2">
         <h1 className="text-sm font-semibold truncate shrink-0 max-w-[200px]">{item.name}</h1>
         {item.partNumber && (
@@ -9032,9 +7448,7 @@ export default function ManufacturingIntelligencePage() {
 
       <div className="w-px h-4 bg-border mx-0.5 shrink-0" />
 
-      {/* The analysis starts by itself: this says where it stands */}
       <AnalysisStatusChip itemId={item.id} />
-      {/* Where the part's geometry comes from: its CAD model, or the drawing alone */}
       <GeometryStateChip itemId={item.id} />
 
       {isInjectionMolded && (
@@ -9054,7 +7468,6 @@ export default function ManufacturingIntelligencePage() {
 
   const actionToolbar = null;
 
-  // In the viewer's header beside its 3D / 2D tabs, in both layouts: only for an analysed part, and only over the 3D model.
   const facesInNoFeatureToggle = facesOutsideFeatures && viewerTab === '3d' ? (
     <FacesInNoFeatureToggle
       faces={facesOutsideFeatures}
@@ -9066,19 +7479,10 @@ export default function ManufacturingIntelligencePage() {
     ? <FacesInNoFeatureHint faces={facesOutsideFeatures} />
     : null;
 
-  // Shared by both panels' "click a detected feature to highlight it in the 3D
-  // viewer" rows (Cost tab's Feature breakdown, and the Cost Guide's Detected
-  // Geometry section) — one selection state, so highlighting from either panel
-  // behaves identically.
   const onSelectHighlight = (node: FeatureNodeV2 | null) => {
-    // The feature's own row in the Manufacturing Process tree is selected and revealed with it, so the tree and the
-    // Selected panel show what the 3D model shows. A feature with no row in the tree selects none.
-    // Which features the highlight shows, by its faces when the card built it under an id of its own (featuresOfHighlight).
     const path = treePathForFeature(tree, featuresOfHighlight(node, fg?.feature_graph_v2?.features));
     setSelectedNodeId(path?.at(-1) ?? null);
     if (path) setExpandedNodes((prev) => new Set([...prev, ...path.slice(0, -1)]));
-    // What a card asks to light replaces what a tree row lit before. A row's own visual has first place on the model
-    // (highlightOccurrences), so left standing it kept the model on the row clicked earlier, and the card's highlight was never seen.
     setOperationVisual(null);
     setVizLabel(null);
     setSelectedDirectV2Feature(node);
@@ -9108,7 +7512,6 @@ export default function ManufacturingIntelligencePage() {
   const treeProps = { item, fg, tree, expanded: expandedNodes, selectedId: selectedNodeId, pickedIds: pickedRowIds, onToggle: toggleNode, onSelect: handleTreeSelect, factory, maximized, onMaximize: maximize };
   const driversProps = { tree, summary, fg, selectedId: selectedNodeId, onSelect: setSelectedNodeId, maximized, onMaximize: maximize, selectedHoleGroup, selectedBend, dfmWarnings: fg?.dfmWarnings ?? [], item, onSelectHighlight, driverImpacts: pageCostSummary?.driverImpacts, currencySymbol: pageCostSummary?.currencySymbol, processLines: pageCostSummary?.processLines, picks: shownPicks, pmiRecords };
 
-  // ── Maximized view ──────────────────────────────────────────────────────────
   if (maximized) {
     const needsOuterHeader = maximized === 'left' || maximized === 'center' || maximized === 'right';
     const outerTitle: Partial<Record<PanelId, string>> = { left: 'Cost Guide', center: '3D Viewer', right: 'Analysis' };
@@ -9201,42 +7604,24 @@ export default function ManufacturingIntelligencePage() {
           existingCuttingRouteId={selectedManualRoute?.dynamicCuttingRouteId ?? null}
           existingSteps={selectedManualRoute?.dynamicSteps}
           onAddOperation={(op) => {
-          // The builder closes as on Cancel (no route staged = back to Auto) and the Cost tab opens the new line.
           setAddProcessRequest({ ...op, key: Date.now() });
           setRightTab('cost');
           setRouteDialogOpen(false);
           if (!selectedManualRoute) setProcessRouting('auto');
         }}
           onSelectRoute={(route) => {
-            // Staging only — nothing is written here. Apply Scenario performs
-            // the real apply-route/apply-custom-route call (plus any pending
-            // machine overrides) using whatever Digital Factory/Batch Size is
-            // current at that moment. See the parent's applyScenario.
             setSelectedManualRoute(route);
             setProcessRouting('manual');
           }}
           cost={partCost ?? null}
           factory={scenarioDirty ? factoryDraft : factory}
           itemId={item?.id}
-          // REQUEST batch size, not the display one. displayBatchSize falls back
-          // to effectiveBatchSize (the value the server already resolved), so
-          // passing it here gave the modal a different query key from every
-          // other consumer on the page: the parent hooks fetch
-          // ?location=USA while the modal fetched
-          // ?location=USA&batchSize=250 for the identical question. Both are
-          // cost-summary/route-comparison calls that take 12-17s on a real
-          // part, so each interaction paid for two full recomputes.
-          //
-          // While a draft is pending the modal SHOULD price the draft, hence
-          // the scenarioDirty branch; once applied it shares the parent key
-          // exactly and React Query serves one fetch to everyone.
           batchSize={scenarioDirty ? (batchSizeDraft ?? undefined) : batchSize}
         />
       </div>
     );
   }
 
-  // ── Default workbench layout ────────────────────────────────────────────────
   return (
     <div className="flex flex-col h-screen bg-background">
       {sharedHeader}
@@ -9245,15 +7630,12 @@ export default function ManufacturingIntelligencePage() {
       <div className="flex-1 overflow-hidden min-h-0">
         <PanelGroup id="mi-root" direction="horizontal" className="h-full">
 
-          {/* LEFT: Cost Guide + 3D Viewer + Process Tree */}
           <Panel defaultSize={67} minSize={40} className="flex flex-col overflow-hidden">
             <PanelGroup id="mi-left-col" direction="vertical" className="h-full">
 
-              {/* TOP ROW — 3D viewer + Cost Guide */}
               <Panel defaultSize={65} minSize={30}>
                 <PanelGroup id="mi-top-row" direction="horizontal" className="h-full">
 
-                  {/* Cost Guide */}
                   <Panel defaultSize={30} minSize={18} className="flex flex-col border-r overflow-hidden">
                     <PanelHeader title="Cost Guide" panelId="left" maximized={maximized} onMaximize={maximize} />
                     <div className="flex-1 overflow-hidden min-h-0">
@@ -9263,22 +7645,18 @@ export default function ManufacturingIntelligencePage() {
 
                   <HResizeHandle />
 
-                  {/* 3D / 2D Viewer */}
                   <Panel defaultSize={70} minSize={30} className="flex flex-col overflow-hidden">
                     <PanelHeader title="Viewer" panelId="center" maximized={maximized} onMaximize={maximize}>
                       <div className="flex items-center gap-2 min-w-0 w-full">
-                        {/* filename — truncates if needed */}
                         <span className="text-[11px] text-muted-foreground truncate flex-1 min-w-0">
                           {viewerTab === '3d'
                             ? (vizLabel ? `Showing: ${vizLabel}` : (item.file3dPath?.split('/').pop() ?? '').replace(/^\d+_/, '').replace(/_/g, ' '))
                             : (item.file2dPath?.split('/').pop() ?? '').replace(/^\d+_/, '').replace(/_/g, ' ')}
                         </span>
                         {facesInNoFeatureToggle}
-                        {/* The file shown can be replaced where it is looked at: the part is read, analysed and costed again from it. */}
                         {viewerTab === '3d'
                           ? (item.file3dPath && <PartFileButton itemId={item.id} kind="model" has size="sm" variant="ghost" label="Replace" />)
                           : (item.file2dPath && <PartFileButton itemId={item.id} kind="drawing" has size="sm" variant="ghost" label="Replace" />)}
-                        {/* 3D / 2D tab pills — right-aligned, only shown when the part has both a 3D model and a 2D drawing */}
                         {item.file2dPath && (
                           <div className="flex items-center gap-0.5 shrink-0">
                             <button
@@ -9359,7 +7737,6 @@ export default function ManufacturingIntelligencePage() {
                         ) : drawingOnly ? (
                           <UploadModelPrompt itemId={item.id} />
                         ) : !item.file3dPath && item.itemType !== 'child_part' ? (
-                          // An assembly has no model of its own: it is shown from the models of its parts, with explode and selection.
                           <AssemblyViewer bomId={item.bomId} assemblyId={item.id} highlightedIds={componentIdsUnder(selectedNodeId ? findNode(tree, selectedNodeId) : null)} onPickPart={(itemIds) => { const row = findComponentNode(tree, itemIds); if (row) handleTreeSelect(row); }} />
                         ) : (
                           <div className="flex flex-col items-center justify-center h-full gap-2 text-muted-foreground">
@@ -9398,7 +7775,6 @@ export default function ManufacturingIntelligencePage() {
 
               <VResizeHandle />
 
-              {/* BOTTOM: Process Tree + Geometric Cost Drivers */}
               <Panel defaultSize={35} minSize={15} className="flex overflow-hidden border-t">
                 <PanelGroup id="mi-bottom-row" direction="horizontal" className="h-full w-full">
 
@@ -9420,7 +7796,6 @@ export default function ManufacturingIntelligencePage() {
 
           <HResizeHandle />
 
-          {/* RIGHT: Analysis — full height */}
           <Panel defaultSize={33} minSize={18} className="flex flex-col overflow-hidden border-l">
             <PanelHeader title="Analysis" panelId="right" maximized={maximized} onMaximize={maximize} />
             <div ref={rightPanelScrollRef} className="flex-1 overflow-y-auto overflow-x-hidden min-h-0">
@@ -9443,24 +7818,18 @@ export default function ManufacturingIntelligencePage() {
         existingCuttingRouteId={selectedManualRoute?.dynamicCuttingRouteId ?? null}
         existingSteps={selectedManualRoute?.dynamicSteps}
         onAddOperation={(op) => {
-          // The builder closes as on Cancel (no route staged = back to Auto) and the Cost tab opens the new line.
           setAddProcessRequest({ ...op, key: Date.now() });
           setRightTab('cost');
           setRouteDialogOpen(false);
           if (!selectedManualRoute) setProcessRouting('auto');
         }}
         onSelectRoute={(route) => {
-          // Staging only — nothing is written here. Apply Scenario performs
-          // the real apply-route/apply-custom-route call (plus any pending
-          // machine overrides) using whatever Digital Factory/Batch Size is
-          // current at that moment. See the parent's applyScenario.
           setSelectedManualRoute(route);
           setProcessRouting('manual');
         }}
         cost={partCost ?? null}
         factory={scenarioDirty ? factoryDraft : factory}
         itemId={item?.id}
-        // Same request-vs-display distinction as the other render site above.
         batchSize={scenarioDirty ? (batchSizeDraft ?? undefined) : batchSize}
       />
     </div>

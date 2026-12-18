@@ -1,5 +1,3 @@
-// Cost Summary of a printed circuit board, from its route (pcb-route.ts) in the location's currency. Pure. A board that could not be priced is
-// one named, uncosted line saying why; never priced as another process.
 import type { CostSummaryDto, PcbAssemblyBreakdown, PcbBreakdown, ProcessLineCost } from '../../dto/cost-breakdown.dto';
 import { runView } from '../casting/casting-calculator-seeds';
 import { computeSustainability } from '../shared/core/cost-engine';
@@ -7,7 +5,6 @@ import type { PcbCostResult } from './pcb-cost.service';
 import { PCB_FINISH_LABEL, type PcbFact } from './pcb-part';
 import { PCB_HELPER, PCB_PROCESS_GROUP } from './pcb-route';
 
-/** The lines the assembly adds (pcb-assembly.ts): not counted as fabrication steps. */
 const ASSEMBLY_PROCESSES: ReadonlySet<string> = new Set([
   'Stencil Print', 'Solder Paste Inspection', 'Pick and Place', 'Reflow Solder', 'Assembly AOI', 'SMT Line Changeover', 'SMT Line Balance', 'Solder Paste',
   'THT Insertion', 'Wave Solder', 'Selective Solder', 'Hand Solder', 'In-Circuit Test', 'Assembly Flying Probe', 'Depanel Router',
@@ -16,7 +13,6 @@ const ASSEMBLY_PROCESSES: ReadonlySet<string> = new Set([
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
-/** The sentence a summary that could not be costed starts its warning with (the route comparison reads it). */
 export const PCB_NOT_COSTED = `${PCB_PROCESS_GROUP} cannot be costed`;
 
 function uncosted(reason: string): ProcessLineCost {
@@ -30,7 +26,6 @@ function uncosted(reason: string): ProcessLineCost {
 
 const fact = <T>(f: PcbFact<T>) => ({ value: f.value, basis: f.basis, source: f.source });
 
-/** The assembly as the Cost Guide shows it; the bare board's own fabrication is the first process group included. */
 function assemblyView(pcb: PcbCostResult, laminated: boolean): PcbAssemblyBreakdown | null {
   const a = pcb.assembly;
   if (!a) return null;
@@ -56,7 +51,6 @@ export function buildPcbCostSummary(input: { pcb: PcbCostResult; batchSize: numb
   if (!route) warnings.push(`${PCB_NOT_COSTED}: ${why}`);
   const processLines = route ? route.lines : [uncosted(`${PCB_NOT_COSTED}: ${why}`)];
   if (route && !route.complete) warnings.push('The PCB route is incomplete: a step no machine can do is shown as a named gap, and the total excludes it.');
-  // The laminate is the route's Material Stock line (written by Apply with the other lines): no separate material record, none counted twice.
   const materialCost = 0;
   const totalProcessCost = processLines.reduce((s, l) => s + l.totalCost, 0);
   const run = route?.material.run;
@@ -102,8 +96,6 @@ export function buildPcbCostSummary(input: { pcb: PcbCostResult; batchSize: numb
     warnings: warnings.filter(Boolean),
     ratesSource: input.ratesSource,
     ...(route && run ? { calculatorRuns: { 'PCB board material': runView(PCB_HELPER.material, 'Material Cost', run) } } : {}),
-    // The stamping die, the bed-of-nails fixture or the flying-probe program, and the assembly's stencils and test tooling (USD): listed in the
-    // Cost Guide's tooling and written on Apply, not in the piece cost.
     ...(route && route.tooling.length ? { pcbTooling: route.tooling } : {}),
     ...(breakdown ? { pcb: breakdown } : {}),
   };

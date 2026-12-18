@@ -1,4 +1,3 @@
-"""Chemical-milling callout detection in the drawing analyzer (text only)."""
 from shared.drawing_analyzer import _extract_chemical_milling
 
 

@@ -1,30 +1,3 @@
-/**
- * Writes migration 1133 (PCB assembly: the SMT line and through-hole machines at USA and India rates, the sourced assembly reference, and
- * the PCB catalog's assembly processes) from memory/PCBA/Assembly:
- *   node scripts/generate-pcba-assembly-migration.js
- *
- * memory/PCBA prices bare-board fabrication only. The assembly data was researched and sourced (user decision 2026-11-23, every row with its
- * source_url, source_date and source_note) into memory/PCBA/Assembly:
- *   smt_machines.csv      the line and test machines with their list price, size and power (no overhead rates: none were published)
- *   smt_placement_rates   the placers' rated speed; reflow_ovens their conveyor speed range
- *   assembly_rates.csv    process rates and times (print, SPI, AOI, insertion, soldering, test, depanel, changeover, placement derating)
- *   assembly_costs.csv    stencils, solder paste and test tooling, by region and currency
- *
- * Machine rates. The reference prices a machine's hour with one rule per country: its direct overhead is linear in the machine's price and
- * power, its indirect overhead linear in its floor area (machine length x width x footprint allowance). The rule is fitted here from the
- * reference's own PCB machines (memory/PCBA/Machine for the USA, memory/Countries data/India_XML_Data_.csv commodity PCB for India) and must
- * reproduce every one of them to the cent, or nothing is written. The SMT machines are then priced by that same rule, with the reference's
- * economics (life 10 yr, uptime 80 %, installation 20 %, maintenance 5 %), so an assembly hour costs what a fabrication hour of the same price,
- * power and size costs.
- *
- * Crew, setup and wage grade: memory states none for an SMT machine. Each takes those of the reference's analogous fabrication machine
- * (ANALOG below: the stencil printer is a screen printer, the reflow oven a conveyor dryer, the SPI an in-line vision inspection...), the
- * analog's smallest crew when its machines differ.
- *
- * Listings: a machine is priced on its new list price, as the reference's machines are; a used listing is left out. A listing given as a
- * price range (two rows, "listing price low" and "high") is one machine at the midpoint (user decision 2026-11-24). A machine with no price,
- * and the loaders and conveyors (no process of their own), are not seeded.
- */
 const { writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv, buildMachineRows, insertSql, twinMachinesSql } = require('../migrations/scripts/lib/memory-machine-seed.js');
@@ -38,7 +11,6 @@ const { PROCESSES, BENCH, INDIA_LABOUR, ECONOMICS, RULE, machines, skipped, sayR
 const q = (s) => `$str$${s}$str$`;
 const num = (v) => { const n = Number(String(v ?? '').replace(/[$,\s]/g, '')); return String(v ?? '').trim() === '' || !Number.isFinite(n) ? null : n; };
 
-// Rows in the shape of the reference's machine files, so the shared seed builds them as it builds every family's machines.
 const table = (p) => {
   const rows = machines.filter((m) => m.p === p).map((m) => ({
     Name: m.name, Description: `${p.process}: ${m.name}`,
@@ -59,7 +31,6 @@ const twins = machines.map((m) => ({
   direct: m.india.direct, indirect: m.india.indirect, sourceKey: `${m.p.process}:${m.name}:India`,
 }));
 
-// ── The sourced tables ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 const TABLES = [
   { name: 'assembly_rates', file: `${ASSEMBLY}/assembly_rates.csv`, what: 'print, SPI and AOI speeds, THT insertion and soldering, test times, depanel speed, line changeover, placement derating' },
   { name: 'assembly_costs', file: `${ASSEMBLY}/assembly_costs.csv`, what: 'stencils, solder paste and its density, the stencil thickness, test fixtures and programs, by region and currency' },
@@ -75,7 +46,6 @@ const staged = TABLES.map((t) => {
   return { ...t, rows: rows.length, keyed: rows.filter((r) => r.item_key).length, raw: { table_name: t.name, source_files: [t.file], status: 'COMPLETE', columns, rows } };
 });
 
-// ── The catalog processes ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 const CATALOG = [...PROCESSES, ...BENCH].map((p, i) => ({ ...p, order: 1133 + i }));
 const defaultMachine = (p) => machines.find((m) => m.p.cls === p.cls)?.name ?? null;
 

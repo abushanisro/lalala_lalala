@@ -8,7 +8,6 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { HOT_BOX, allSandMachines, realSandReference, sandMaterial } from './sand-test-data';
 
-// The casting worker's own result for a synthetic hollow box (backend/test/fixtures/casting/README.md).
 const hollowBox = JSON.parse(readFileSync(join(__dirname, '../../../../../../test/fixtures/casting/hollow-box.result.json'), 'utf8'));
 
 const iron = sandMaterial('ASTM Grade 20 Gray Iron');
@@ -25,13 +24,11 @@ describe('sandScenario', () => {
     expect(ok.scenario).toMatchObject({ mouldingClass: 'sand_casting_manual_pit_moldmaking', chosenCoreProcess: 'Shell', energyPricePerKwh: 0.12, cavities: 2 });
     const bad = sandScenario({ ...base, overrides: { sandMouldingProcess: 'Lost Foam', energyPriceUsdPerKwh: 0, cavityCount: 1.5 } });
     expect(bad.scenario.mouldingClass).toBeNull();
-    expect(bad.scenario.energyPricePerKwh).toBeNull(); // 0 is "not set": no energy price is assumed
+    expect(bad.scenario.energyPricePerKwh).toBeNull();
     expect(bad.scenario.cavities).toBeNull();
     expect(bad.warnings).toEqual([expect.stringContaining('Lost Foam')]);
   });
 
-  // The energy price: the Cost Guide's for this part, else the location's sourced electricity price (location_electricity_prices, migration 1004),
-  // converted to USD with the app's exchange rates; else none, never assumed.
   const usa = { pricePerKwh: 0.0851, currency: 'USD', basis: 'U.S. EIA Electric Power Monthly, Table 5.3: industrial sector, 2025 annual average' };
   const france = { pricePerKwh: 0.175, currency: 'EUR', basis: 'HR Rates export (EUR)' };
   it('the Cost Guide energy price wins over the location\'s', () => {
@@ -156,7 +153,6 @@ describe('SandCostService.price measures the part by the casting analysis when t
     expect(r.measuredBy).toBe('casting analysis');
     expect(r.warnings.join(' ')).toMatch(/Measured by the casting analysis \(worker 0\.12\.0\)/);
     expect(r.warnings.join(' ')).not.toMatch(/Height above the parting line not measured|Parting line not measured|Cores not measured/);
-    // 216 000 mm³ of gray iron, not the 8 kg of the cad-engine's numbers in this test
     expect(r.route!.material.netKg).toBeCloseTo((216000 * 1e-9) * iron.columns['density_kg_m3']!, 3);
     expect(r.route!.coresMade).toBe(1);
     expect(r.route!.lines.map((l) => l.process).some((p) => /coremaking$/.test(p))).toBe(true);
@@ -187,8 +183,6 @@ describe('SandCostService.dfm: the design-for-casting checks of the item\'s anal
     const radius = r.findings.filter((f) => f.rule !== 'InsufficientDraftAngle');
     expect(radius).toHaveLength(24);
     expect(radius.every((f) => f.severity === 'Major' && f.measured === 0)).toBe(true);
-    // The draft of its 12 faces along x (worker 0.14.0): eight walls parallel to the draw axis (0 degrees), the two outer ends (+90, free), and the two ends of the
-    // closed cavity facing each other (-90: undercuts, the reason it needs a core). The published rule: below 0.01 degrees is Critical, below 0.5 Major.
     const draft = r.findings.filter((f) => f.rule === 'InsufficientDraftAngle');
     expect(draft).toHaveLength(10);
     expect(draft.every((f) => f.severity === 'Critical' && f.threshold === 0.01 && f.featureIds.length === 0 && f.faces.length === 1)).toBe(true);
@@ -314,7 +308,7 @@ describe('the cost summary of a sand casting', () => {
     const s = buildCastingCostSummary({ ...base, sand: { route, missing: [] } });
     const bought = s.calculatorRuns!['Sand material cost']!.trace.find((t) => t.fieldName === 'Bought Weight')!.value as number;
     expect(s.castingMetal!.partKg).toBe(route.material.netKg);
-    expect(s.castingMetal!.chargedKg).toBeCloseTo(bought, 3); // the trace shows it to 4 places
+    expect(s.castingMetal!.chargedKg).toBeCloseTo(bought, 3);
   });
 
   it("sends the moulding machine's flask, for the viewer to draw the mould", () => {
@@ -334,10 +328,8 @@ describe('the cost summary of a sand casting', () => {
       ingates: g.ingates, ingateWidthMm: g.ingateWidthMm, ingateHeightMm: g.ingateHeightMm, ingateLengthMm: g.ingateLengthMm,
       risers: g.risers, riserDiameterMm: g.riserDiameterMm, riserHeightMm: g.riserHeightMm,
     });
-    // every size is a positive number and the counts are whole: a system that could be drawn
     for (const [key, value] of Object.entries(s.sandCasting!.gating)) expect({ key, ok: Number.isFinite(value) && value > 0 }).toEqual({ key, ok: true });
     expect(Number.isInteger(s.sandCasting!.gating.ingates) && Number.isInteger(s.sandCasting!.gating.risers)).toBe(true);
-    // none of the calculators' bookkeeping travels with it
     expect(JSON.stringify(s.sandCasting!.gating)).not.toMatch(/runs|inputs|trace/);
   });
 

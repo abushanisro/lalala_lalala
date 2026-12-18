@@ -189,7 +189,6 @@ export class CreateEvaluationScoreDto {
   assessorNotes?: string;
 }
 
-// Response DTOs
 export class NominationCriteriaDto {
   @ApiProperty()
   id: string;

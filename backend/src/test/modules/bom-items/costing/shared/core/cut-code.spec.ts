@@ -1,4 +1,3 @@
-// memory numbers a cut code "family.subtype", and every "Material Cut Code Family" lookup lists the family: the whole number.
 import { cutCodeFamilyOf, preferredCutCode } from '../../../../../../modules/bom-items/costing/shared/core/cut-code';
 
 const FAMILIES = new Set(['1', '2', '3', '4', '5', '8', '9', '10', '15', '20', '23', '30', '33', '34', '41', '42', '51', '52']);
@@ -23,12 +22,10 @@ describe('a cut code\'s family', () => {
 
 describe('the cut code of a material listed under several groups', () => {
   it('its general group\'s first (the wrought grade\'s own code), whatever the casting or prototyping groups list', () => {
-    // Stainless Steel, AISI 304 in the local catalog.
     expect(preferredCutCode([
       { cutCode: 15.21, group: 'Casting Investment' }, { cutCode: 5.21, group: 'Bar and Tube Fabrication' }, { cutCode: 5.2, group: 'Ferrous & Non-Ferrous' },
       { cutCode: 15.21, group: 'Sand Casting' },
     ])).toBe(5.2);
-    // A plastic: its Plastic & Rubber code, not Rapid Prototyping's placeholder.
     expect(preferredCutCode([{ cutCode: 1.5, group: 'Rapid Prototyping' }, { cutCode: 51.21, group: 'Plastic & Rubber' }])).toBe(51.21);
   });
 

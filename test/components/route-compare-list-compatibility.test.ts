@@ -31,7 +31,6 @@ const html = (nodes: RouteNode[], props: { noCompatibleMessage?: string | null; 
     noCompatibleMessage: props.noCompatibleMessage ?? null,
   }));
 
-// Manual routing: a priced route the engine rules out can still be set (lib/routing/complete-route-selectability.ts).
 describe('route list: a route the engine does not recommend', () => {
   const NEEDS_5_AXIS = 'Features need a 5 axis mill or higher: 1 oblique setup (a 3 or 4 axis mill takes none).';
   const OVERRIDE = 'Not recommended, but you can set it: what it cannot make is applied as not costed.';
@@ -85,7 +84,6 @@ describe('route list: compatibility', () => {
     const out = html([incompatible], { noCompatibleMessage: 'No compatible manufacturing process found.' });
     expect(out).toContain('No compatible manufacturing process found.');
     expect(out).toContain('role="alert"');
-    // no route carries a Recommended badge (the sort toolbar's own "Recommended" button is a <button>)
     expect(out).not.toContain('Recommended</span>');
   });
 

@@ -3,7 +3,6 @@ import { loadMultiSpindleCalculatorSpec } from './multi-spindle-calculator-spec'
 
 export const MULTI_SPINDLE_CALCULATORS_MIGRATION = 1095;
 
-/** The SQL of migrations/1095_multi_spindle_calculators.sql, built from the spec. */
 export function buildMultiSpindleCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadMultiSpindleCalculatorSpec(), {
     number: MULTI_SPINDLE_CALCULATORS_MIGRATION,

@@ -1,6 +1,5 @@
 import { MAX_TOLERANCE_GROUPS, partTolerances } from '../../../modules/cost-studio/part-tolerances';
 
-/** A model that draws faces 0 to 5 (face 9 is not drawn). */
 const GRAPH = { feature_graph_v2: { metadata: { face_map: [0, 1, 2, 3, 4, 5].map(face_id => ({ face_id, tri_start: face_id, tri_count: 1 })) }, features: [] } };
 const PROFILE = { process: 'Sand Casting', cost: 'priced' as const, note: 'A feature it leaves short is machined after casting and priced.' };
 const decision = (over: Record<string, unknown>) => ({
@@ -25,7 +24,6 @@ describe('a part\'s tolerances for the chat', () => {
         { id: 't1', what: 'Simple holes', count: 1, required: ['diameter ±0.01 mm (model)', 'position 0.1 mm (model, engineer approved)'], madeBy: 'Sand Casting', verdict: 'operation',
           operations: ['Drilling', 'Reaming'], why: 'diameter 0.01 finer than sand casting holds', places: [[2]], featureKeys: ['SimpleHole:c'] },
         { id: 't2', what: 'Planar faces', count: 1, required: ['Ra 1.6 µm (drawing)', 'tolerance ±0.1 mm (policy)'], madeBy: null, verdict: 'review', operations: [], why: 'No capability row for this feature.', places: [[3]], featureKeys: [] },
-        // Face 9 is not one the model draws: it is left out of the second hole. That hole has no key: a tolerance cannot be entered on it.
         { id: 't3', what: 'Simple holes', count: 2, required: ['diameter ±0.5 mm (CAD model)'], madeBy: 'Sand Casting', verdict: 'held', operations: [], why: 'diameter 0.5 within what sand casting holds', places: [[0], [1]], featureKeys: ['SimpleHole:a'] },
       ],
     });

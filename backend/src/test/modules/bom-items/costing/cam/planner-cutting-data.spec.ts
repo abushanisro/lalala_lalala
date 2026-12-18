@@ -6,7 +6,6 @@ import {
 } from '../../../../../modules/bom-items/costing/cam/planner-cutting-data';
 
 describe("the calculators' roughing data is the CAM planner's", () => {
-  // The planner's own file, when the repository is checked out whole (it is not part of the backend's image).
   const plannerFile = path.resolve(__dirname, '../../../../../../../cad-engine/cam/generate.py');
   const planner = fs.existsSync(plannerFile) ? fs.readFileSync(plannerFile, 'utf8') : null;
   const inPlanner = planner ? it : it.skip;

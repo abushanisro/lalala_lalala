@@ -1,5 +1,3 @@
-// PCB fabrication on the real memory/PCBA data: the calculators against the reference, the steps a board takes and how they are timed, the
-// four routes and the one quoted, the finishes priced beside the specified one, the tooling, the summary and the route comparison.
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { loadPcbCalculatorSpec, pcbCalculatorsByName } from '../../../../../modules/bom-items/costing/pcb/calculators/pcb-calculator-spec';
@@ -18,8 +16,6 @@ const { readCsv } = require('../../../../../../migrations/scripts/lib/memory-mac
 
 const ZERO = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
 const DEFAULTS = { thicknessMm: 1.6, copperOz: 1, soldermaskSides: 2, viaPlugging: false };
-// The FL285182 board as the CAD engine measures its board set (memory/PCBA/Reference): 273.7 x 170.7 mm, 2 layers, 224 plated 0.6 mm and 2
-// unplated 1.5 mm holes, mask and legend on both sides, 1,246 pins on nets.
 const FL285182: PcbMeasured = {
   source: 'board_files', sourceName: 'FL285182-board-set.zip', outline: { lengthMm: 273.7, widthMm: 170.7, areaMm2: 23161.89 }, layers: 2,
   holes: [{ diameterMm: 0.6, plated: true, count: 224 }, { diameterMm: 1.5, plated: false, count: 2 }],
@@ -97,18 +93,14 @@ describe('a 2-layer board (FL285182)', () => {
   it('takes no inner-layer or lamination step, and times each step from the memory/PCBA variables and its machine', () => {
     const r = b.routes[0]!;
     expect(r.lines.map((l) => l.process)).not.toEqual(expect.arrayContaining(['DES', 'Bench Operation', 'Oven Cure Layers', 'Laser Drill Vias']));
-    // Photolithography: load 15 s + 2 sides x 20 s exposure + unload 5 s = 60 s a panel, over its 2 boards.
     expect(sec(r, 'Photolithography')).toBe(30);
-    // AOI on the Orbotech Fusion 22: 609.6 x 457.2 mm at 18,585 mm²/s, both sides, a 2 s turn and a 15 s load = 47.04 s a panel.
     expect(line(r, 'Automated Optical Inspection').machineName).toBe('Orbotech Fusion 22');
     expect(sec(r, 'Automated Optical Inspection')).toBeCloseTo(23.52, 1);
-    // Film imaging: a 15 s load + 2 masked sides x (15 s mount + 60 s expose + 10 s dismount) = 185 s a panel.
     expect(sec(r, 'Film Imaging')).toBeCloseTo(92.5, 0);
   });
 
   it('prices the laminate as the Material Stock line: the panel\'s area of the 1.6 mm 1 oz core, over its 2 boards', () => {
     const r = b.routes[0]!;
-    // 0.6096 x 0.4572 m x 19.48 USD/m² (2Ply-1ozCu-FR4) / 2.
     expect(line(r, 'Material Stock').totalCost).toBeCloseTo((0.6096 * 0.4572 * 19.48) / 2, 4);
     expect(r.material.uses).toEqual([expect.objectContaining({ name: '2Ply-1ozCu-FR4', count: 1, usdPerM2: 19.48 })]);
     expect(r.totalUsd).toBeCloseTo(r.lines.reduce((s, l) => s + l.totalCost, 0), 2);
@@ -117,7 +109,6 @@ describe('a 2-layer board (FL285182)', () => {
   it('charges the consumables and the scrap of the fabrication yield as lines', () => {
     const r = b.routes[0]!;
     for (const p of ['Drilling consumables', 'Tin (etch resist)', 'Solder mask', 'Router bits', 'Fabrication yield']) expect(line(r, p).totalCost).toBeGreaterThan(0);
-    // No 2-layer yield is sourced: the 4-layer rows (95-98 %) are read, and said.
     expect(line(r, 'Fabrication yield').featureBreakdown![0]!.name).toMatch(/first-pass yield at 4 layers/);
   });
 
@@ -134,13 +125,11 @@ describe('a 4-layer board', () => {
   it('images its inner core, lays up and laminates foil over it, and builds its 1.00 mm core from the reference\'s 1.6 mm one', () => {
     expect(b.stackup).toMatchObject({ sequence: ['CU', '2PT', '2PB', 'CU'], innerCores: 1, laminated: true, coreDielectricMm: 1 });
     expect(r.lines.map((l) => l.process)).toEqual(expect.arrayContaining(['DES', 'Bench Operation', 'Oven Cure Layers', 'Electroless Nickel Immersion Gold', 'Electroless nickel', 'Immersion gold']));
-    // (19.48 - 2 x 3.68) / 1.6 mm = 7.575 USD/m²/mm of dielectric; at 1.00 mm, 2 x 3.68 + 7.575 = 14.935 USD/m².
     expect(r.material.uses.find((u) => u.name.includes('FR4'))).toMatchObject({ usdPerM2: 14.935 });
     expect(r.material.uses.find((u) => u.name === '1ozCu')).toMatchObject({ count: 2 });
   });
 
   it('presses its stacks one to a shelf for the 3 h cure', () => {
-    // (10,800 s + 6 x 60 s load) / 6 shelves = 1,860 s a panel, over its 12 boards.
     expect(b.nest!.boardsPerPanel).toBe(12);
     expect(sec(r, 'Oven Cure Layers')).toBeCloseTo(155, 0);
   });
@@ -195,7 +184,6 @@ describe('the summary and the route comparison', () => {
   });
 });
 
-// A stamping die or a bed of nails fixture is part of what a route costs: the routes are compared with their tooling spread over the boards.
 describe('the route to quote counts its tooling', () => {
   const route = (key: string, totalUsd: number, toolingPerBoard: Array<number | null>): PcbRoute => ({
     key, label: key, complete: true, totalUsd, lines: [],
@@ -203,8 +191,8 @@ describe('the route to quote counts its tooling', () => {
   }) as unknown as PcbRoute;
 
   it('a route cheaper a board but with a dear die loses to the route that costs less with its tooling', () => {
-    const stamped = route('stamp_bed_of_nails', 2.0, [1.5, 0.4]);   // 3.90 with tooling
-    const routed = route('router_flying_probe', 2.6, [0.2]);        // 2.80 with tooling
+    const stamped = route('stamp_bed_of_nails', 2.0, [1.5, 0.4]);
+    const routed = route('router_flying_probe', 2.6, [0.2]);
     expect(pcbRouteCostWithTooling(stamped)).toBeCloseTo(3.9, 6);
     const { route: quoted, note } = choosePcbRoute([stamped, routed], [], null);
     expect(quoted).toBe(routed);

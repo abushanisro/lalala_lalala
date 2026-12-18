@@ -3,9 +3,7 @@ import { loadForgingCalculatorSpec } from './forging-calculator-spec';
 
 export const FORGING_CALCULATORS_MIGRATION = 1053;
 
-/** The SQL of migrations/1053_forging_calculators.sql, built from the spec. */
 export function buildForgingCalculatorsMigrationSql(): string {
-  // The calculators 1053 created; a calculator added later ships in its own migration (it names it), so 1053 never changes once applied.
   return buildDomainCalculatorsMigrationSql(loadForgingCalculatorSpec(), {
     number: FORGING_CALCULATORS_MIGRATION,
     title: 'Forging calculators -- every step time and sizing rule of the closed-die hot forging route as a real database calculator.',
@@ -22,9 +20,7 @@ export function buildForgingCalculatorsMigrationSql(): string {
 
 export const FORGING_ROUTES_CALCULATORS_MIGRATION = 1054;
 
-/** The SQL of migrations/1054_forging_routes_calculators.sql: the calculators of the routes beside the closed-die screw press. */
 export function buildForgingRoutesCalculatorsMigrationSql(): string {
-  // An entry 1054 shipped and a later migration replaced is still generated here, as it was.
   return buildDomainCalculatorsMigrationSql(loadForgingCalculatorSpec({ includeSuperseded: true }), {
     number: FORGING_ROUTES_CALCULATORS_MIGRATION,
     title: 'Forging route calculators -- furnace heating, the die hammer, the mechanical press, the open die press and ring rolling.',
@@ -41,7 +37,6 @@ export function buildForgingRoutesCalculatorsMigrationSql(): string {
 
 export const FORGING_HAMMER_ENERGY_MIGRATION = 1057;
 
-/** The SQL of migrations/1057_forging_hammer_energy.sql: the hammer blow energy without the material counted twice. */
 export function buildForgingHammerEnergyMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadForgingCalculatorSpec(), {
     number: FORGING_HAMMER_ENERGY_MIGRATION,

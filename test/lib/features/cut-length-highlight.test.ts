@@ -3,8 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { cutLengthHighlight } from '@/lib/features/cut-length-highlight';
 import type { FeatureNodeV2 } from '@/lib/types/manufacturing';
 
-// The cut_profile feature exactly as cad-engine extract() emits it (geo_v51):
-// the 100 x 50 x 2 plate with a 10 mm hole from test_cut_profile_faces.py.
 const cutProfile: FeatureNodeV2 = {
   id: 'cut_profile',
   feature_type: 'Blank',

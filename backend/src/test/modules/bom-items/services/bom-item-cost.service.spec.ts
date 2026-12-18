@@ -1,10 +1,3 @@
-// Org-scoped tenancy Phase 2b (the internal plan):
-// bom_item_costs and its cost-record siblings converted from strict
-// per-user_id filtering to organization-scoped RLS. These tests prove the
-// specific bug this closes: recalculateCost's cost lookups must NOT filter
-// by user_id any more (that would silently exclude an org-mate's packaging/
-// procured/tooling cost records from a BOM total), and new rows must carry
-// organization_id so RLS can actually enforce the org boundary.
 import { ExchangeRateService } from '../../../../common/exchange-rate/exchange-rate.service';
 import { BomItemCostService } from '../../../../modules/bom-items/services/bom-item-cost.service';
 import { type Logger } from '../../../../common/logger/logger.service';
@@ -17,7 +10,6 @@ function makeQueryChain(result: { data: any; error: any }) {
     chain[m] = jest.fn().mockReturnValue(chain);
   }
   chain.single = jest.fn().mockResolvedValue(result);
-  // Also make the chain itself awaitable (queries without .single())
   chain.then = (resolve: any) => resolve(result);
   return chain;
 }
@@ -28,8 +20,8 @@ describe('BomItemCostService.getOrCreateCost', () => {
     const insertChain = makeQueryChain({ data: { id: 'cost-1', bom_item_id: 'item-1' }, error: null });
 
     const fromMock = jest.fn()
-      .mockReturnValueOnce(existingFetch) // the "try to get existing" select
-      .mockReturnValueOnce(insertChain);  // the insert
+      .mockReturnValueOnce(existingFetch)
+      .mockReturnValueOnce(insertChain);
 
     const databaseService = {
       getClient: jest.fn().mockReturnValue({ from: fromMock }),
@@ -38,8 +30,6 @@ describe('BomItemCostService.getOrCreateCost', () => {
     const service = new BomItemCostService(
       databaseService,
       { error: jest.fn() } as unknown as Logger,
-      // Third constructor arg since P1b-iii. getOrCreateCost never resolves an
-      // FX snapshot, so these tests never reach it.
       {} as unknown as ExchangeRateService,
     );
     await service.getOrCreateCost('item-1', 'user-456', 'token', 'org-789');
@@ -77,9 +67,6 @@ describe('BomItemCostService recalculateCost sibling-table lookups', () => {
     const service = new BomItemCostService(
       databaseService,
       { error: jest.fn(), log: jest.fn(), warn: jest.fn() } as unknown as Logger,
-      // Third constructor arg since P1b-iii: recalculateCost resolves exactly
-      // one FX snapshot per rollup. convertOptional is the only member the
-      // rollup calls on it.
       {
         getSnapshot: jest.fn().mockResolvedValue({ convertOptional: () => 1 }),
       } as unknown as ExchangeRateService,

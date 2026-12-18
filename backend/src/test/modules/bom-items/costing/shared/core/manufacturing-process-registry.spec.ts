@@ -2,11 +2,6 @@ import 'reflect-metadata';
 import { MANUFACTURING_PROCESS_REGISTRY, getEnginesForFamily, getMachiningRouteIds } from '../../../../../../modules/bom-items/costing/shared/core/manufacturing-process-registry';
 import { VALID_ROUTE_IDS } from '../../../../../../modules/bom-items/dto/apply-route.dto';
 
-// Platform Architecture Remediation Phase 1 (engine registry unification,
-// Rule 8/9) — guards against a future process getting a real engine written
-// but never registered, and documents which families exist today so that's
-// a deliberate, visible list, not something to rediscover by reading
-// bom-items.service.ts.
 describe('MANUFACTURING_PROCESS_REGISTRY — registry completeness', () => {
   it('has at least one engine for every expected process family, across all three domains', () => {
     const expectedFamilies = [
@@ -24,16 +19,8 @@ describe('MANUFACTURING_PROCESS_REGISTRY — registry completeness', () => {
     }
   });
 
-  // Machining Engine Re-Architecture: the 6 coarse cnc_3ax_vmc/cnc_4ax_vmc/
-  // cnc_5ax_mc/cnc_lathe/cnc_lathe_live/cnc_mill_turn buckets were replaced
-  // by 7 real granular classes (3 milling, 4 turning — 2_axis_lathe/
-  // 3_axis_lathe/2_axis_bar_feed_lathe_with_sub_spindle/
-  // 3_axis_bar_feed_lathe_with_sub_spindle, since the coarse cnc_lathe/
-  // cnc_lathe_live buckets each mapped to two real, distinct categories).
   it('registers one engine per real granular machine class for milling (3) and turning (5)', () => {
     expect(getEnginesForFamily('milling')).toHaveLength(3);
-    // 5th real turning class: simultaneous_turning (multi-spindle automatic
-    // lathe fleet — simultaneous_turning_usa.csv, 15 real machines).
     expect(getEnginesForFamily('turning')).toHaveLength(5);
   });
 
@@ -52,10 +39,6 @@ describe('MANUFACTURING_PROCESS_REGISTRY — registry completeness', () => {
   });
 });
 
-// Machining routes are identified by their catalog machine class (the id the
-// milled/turned route comparison emits), so an apply request for any route
-// the comparison offers passes DTO validation -- the legacy cnc-* ids, which
-// the comparison never produced, are gone.
 describe('machining route ids', () => {
   it('are exactly the registered milling and turning machine classes', () => {
     expect(getMachiningRouteIds().sort()).toEqual([

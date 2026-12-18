@@ -1,34 +1,3 @@
-"""
-Phase 2 real-B-Rep regression coverage for MachiningFeatureRecognizer's existing
-detectors (machining_feature_recognizer.py), per the machining feature-extraction
-plan: real OCC geometry throughout, not synthetic dicts (see
-test_cnc_feature_graph.py's own header for what these tests deliberately do
-NOT replace -- that file's synthetic-dict coverage of the
-build_machining_feature_graph_v2 synthesis layer stays valid and complementary).
-
-Every fixture here is a real, hand-verified OCC solid (BRepPrimAPI +
-BRepAlgoAPI booleans); expected feature counts/dimensions were confirmed by
-running each fixture through the real recognizer before being locked into
-assertions, not guessed. Real face_ids are asserted non-empty everywhere a
-feature is checked, proving 3D-highlight data is actually produced.
-
-Known, disclosed gap surfaced while building this file (not fixed here --
-see the machining feature-extraction plan for the full writeup): on a milled
-part, a perpendicular-to-axis floor face (the real shape of a genuine "slot")
-never reaches _collect_prismatic_pockets' classification step at all -- that
-collector's own axis-alignment prefilter (dot_with_axis > 0.85) only ever
-admits axis-PARALLEL floor faces, so 'slot' (milled) is effectively
-unreachable given the current collection filter, regardless of real geometry.
-Confirmed directly: a real full-height side notch on a milled box produces
-zero prismatic features. Not attempted here -- fixing it means broadening the
-collector to also gather perpendicular-normal candidates, which needs the
-same real containment/adjacency work Phase 3's face classification already
-requires, not a Phase 2 test-writing patch.
-
-Closed 2026-11-22 for turned and mill-turn parts: the collector also gathers
-the floors that face across the turning axis, so a keyway or a radial slot
-cut into a turned diameter or a bore is recognised (test_turned_keyway.py).
-"""
 import math
 
 from OCC.Core.BRepPrimAPI import (
@@ -43,8 +12,6 @@ from machining.feature_models import MachiningFeatureTree, MachiningFeature
 
 
 def test_recognize_returns_machining_feature_tree_of_machining_features():
-    """A 3D upload's recognize() call must produce MachiningFeatureTree /
-    MachiningFeature instances directly."""
     tree = MachiningFeatureRecognizer().recognize(_shaft_with_tapped_hole(), "turned")
     assert isinstance(tree, MachiningFeatureTree)
     assert tree.features, "a real fixture with a tapped hole must yield at least one feature"
@@ -66,13 +33,7 @@ def _by_type(tree, ftype, variant=None):
     return [f for f in tree.features if f.type == ftype and (variant is None or f.variant == variant)]
 
 
-# ── Turned-path fixtures ──────────────────────────────────────────────────
-
-
 def _stepped_shaft_with_holes():
-    """OD1 (D40, z0-40) fused to OD2 (D25, z40-80); a coaxial bore (D6, z40-60)
-    inside OD2; a radial cross hole (D5) through OD2 at z50, which the bore
-    cuts in two."""
     cyl_a = BRepPrimAPI_MakeCylinder(20.0, 40.0).Shape()
     ax_b = gp_Ax2(gp_Pnt(0, 0, 40.0), gp_Dir(0, 0, 1))
     cyl_b = BRepPrimAPI_MakeCylinder(ax_b, 12.5, 40.0).Shape()
@@ -97,7 +58,7 @@ def _sleeve_through_bore():
 def _shaft_with_tapped_hole():
     body = BRepPrimAPI_MakeCylinder(15.0, 40.0).Shape()
     ax = gp_Ax2(gp_Pnt(0, 0, 40.0), gp_Dir(0, 0, -1))
-    drill = BRepPrimAPI_MakeCylinder(ax, 2.5, 15.0).Shape()  # D=5.0mm -> M6x1.0
+    drill = BRepPrimAPI_MakeCylinder(ax, 2.5, 15.0).Shape()
     return BRepAlgoAPI_Cut(body, drill).Shape()
 
 
@@ -161,9 +122,6 @@ def _flange_with_pcd_bolt_holes(n=4, pcd_radius=20.0, hole_r=2.5):
     return BRepAlgoAPI_Cut(body, tool).Shape()
 
 
-# ── Turned-path tests ─────────────────────────────────────────────────────
-
-
 def test_stepped_shaft_yields_two_real_external_diameters():
     tree = _recognize(_stepped_shaft_with_holes(), "turned")
     ods = _by_type(tree, "Ring", "outer_diameter")
@@ -180,13 +138,11 @@ def test_stepped_shaft_yields_real_blind_hole_not_tapped():
     f = blinds[0]
     assert f.params["diameter_mm"] == 6.0
     assert f.params["depth_mm"] == 20.0
-    assert "spec" not in f.params  # 6.0mm is not a real tap-drill diameter
+    assert "spec" not in f.params
     assert f.face_ids
 
 
 def test_stepped_shaft_yields_real_cross_hole():
-    # The Ø5 hole across OD2 is cut in two by the Ø6 bore it crosses: two radial holes on one line, half a turn apart round the axis.
-    # Their angle is that of each wall (it was that of the cylinder's origin, the same for both), so they are a pattern of two.
     tree = _recognize(_stepped_shaft_with_holes(), "turned")
     (pattern,) = _by_type(tree, "SimpleHole", "pcd_pattern")
     assert pattern.params["hole_count"] == 2
@@ -225,13 +181,10 @@ def test_real_coaxial_stepped_bore_yields_counterbore_with_correct_dims():
     assert f.params["counterbore_diameter_mm"] == 16.0
     assert f.params["bore_diameter_mm"] == 8.0
     assert f.params["counterbore_depth_mm"] < f.params["bore_depth_mm"]
-    assert len(f.face_ids) >= 2  # union of both real constituent bore faces
+    assert len(f.face_ids) >= 2
 
 
 def test_real_cone_over_coaxial_bore_yields_countersink_plus_its_own_bore():
-    """A countersink is genuinely two real operations (conical entry +
-    straight bore) -- both must survive as distinct, correctly-typed
-    features, not merged or dropped."""
     tree = _recognize(_shaft_with_countersink(), "turned")
     csinks = _by_type(tree, "Edge", "countersink")
     assert len(csinks) == 1
@@ -264,16 +217,12 @@ def test_real_pcd_bolt_pattern_is_grouped_into_one_pattern_feature():
     assert p.params["hole_count"] == 4
     assert p.params["pcd_mm"] == 40.0
     assert p.params["hole_diameter_mm"] == 5.0
-    # 4 real constituent holes' faces, unioned
     assert len(p.face_ids) >= 4
-    # Individual bores must be absorbed, not double-counted as separate holes
     assert _by_type(tree, "SimpleHole", "threaded") == []
     assert _by_type(tree, "SimpleHole", "blind") == []
 
 
 def _stepped_shaft_with_radial_holes(n=4, hole_r=1.5, depth=4.0):
-    """The stepped shaft of _stepped_shaft_with_holes (OD1 D40 z0-40, OD2 D25 z40-80) with n blind radial holes, equally spaced round
-    OD1 at z20, each `depth` deep from its surface."""
     cyl_a = BRepPrimAPI_MakeCylinder(20.0, 40.0).Shape()
     ax_b = gp_Ax2(gp_Pnt(0, 0, 40.0), gp_Dir(0, 0, 1))
     body = _unify(BRepAlgoAPI_Fuse(cyl_a, BRepPrimAPI_MakeCylinder(ax_b, 12.5, 40.0).Shape()).Shape())
@@ -286,19 +235,14 @@ def _stepped_shaft_with_radial_holes(n=4, hole_r=1.5, depth=4.0):
 
 
 def test_real_radial_hole_pattern_carries_its_holes_depth():
-    # Holes along X and Y: their measured depth (the face's box along the hole axis) is exact there, so the pattern's is the 4 mm cut.
     tree = _recognize(_stepped_shaft_with_radial_holes(n=4, depth=4.0), "turned")
     patterns = _by_type(tree, "SimpleHole", "pcd_pattern")
     assert len(patterns) == 1
     p = patterns[0]
     assert p.params["hole_count"] == 4
     assert p.params["hole_diameter_mm"] == 3.0
-    # The radial holes are absorbed into the pattern: their depth must go with them, or costing has none to drill them to.
     assert abs(p.params["depth_mm"] - 4.0) < 0.2
     assert _by_type(tree, "SimpleHole", "cross") == []
-
-
-# ── Milled-path fixtures + tests ──────────────────────────────────────────
 
 
 def _box_with_pocket():
@@ -308,9 +252,6 @@ def _box_with_pocket():
 
 
 def _box_with_bounded_recess():
-    """A rectangular recess elongated in-plane, bounded on all 4 in-plane
-    ends and back and by the box's own top/bottom, open along its other
-    long side (the box's x=0 face)."""
     box = BRepPrimAPI_MakeBox(60.0, 50.0, 40.0).Shape()
     tool = BRepPrimAPI_MakeBox(gp_Pnt(-1.0, 10.0, 14.0), 7.0, 30.0, 6.0).Shape()
     return BRepAlgoAPI_Cut(box, tool).Shape()
@@ -322,13 +263,11 @@ def test_real_recessed_pocket_is_detected_and_boundary_faces_are_not():
     assert len(pockets) == 1
     p = pockets[0]
     assert sorted([p.params["length_mm"], p.params["width_mm"]]) == [15.0, 20.0]
-    assert p.params["centroid"][2] == 12.0  # inset from the box's own z=0/z=20 faces
+    assert p.params["centroid"][2] == 12.0
     assert p.face_ids
 
 
 def test_real_elongated_recess_open_along_one_long_side_is_a_pocket_not_a_keyway():
-    # The recess is walled at its back and two ends and open along its other long side: nothing confines a
-    # cutter across its 6 mm width, so it is a pocket (a keyway is a channel with a wall on both sides).
     tree = _recognize(_box_with_bounded_recess(), "milled")
     assert _by_type(tree, "Keyway") == []
     pockets = _by_type(tree, "PocketV2")
@@ -338,11 +277,6 @@ def test_real_elongated_recess_open_along_one_long_side_is_a_pocket_not_a_keyway
         assert f.params["width_mm"] == 6.0
         assert f.params["width_confined"] is False
         assert f.face_ids
-
-
-# ── Distance of an axial bore from the turning axis ─────────────────────────
-# A lathe drills a hole on its centreline with a stationary tool; an axial hole off the centreline needs a live tool (C axis), like a cross
-# hole. Cross holes already carry distance_from_axis_mm; axial bores now do too, so costing can tell the two apart (backend live-tooling.ts).
 
 
 def _shaft_with_off_axis_hole(offset=8.0):
@@ -365,13 +299,10 @@ def test_axial_hole_off_the_centreline_reports_its_distance():
     assert holes[0].params["diameter_mm"] == 4.0
     assert abs(holes[0].params["distance_from_axis_mm"] - 8.0) < 0.01
 
-# ── Turned outer diameters, the signal the family classifier needs ──────────
 from shared.machining_geometry import turned_diameter_count  # noqa: E402
 
 
 def _rounded_block_with_coaxial_bores():
-    """A 30 x 30 x 30 block with rounded vertical edges, a Ø20 through bore and a Ø8 hole beside it, all along Z: holes along one axis,
-    no outer surface to turn (the lead nut housing's shape in miniature)."""
     from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox
     from OCC.Core.BRepFilletAPI import BRepFilletAPI_MakeFillet
     from OCC.Core.TopExp import TopExp_Explorer
@@ -403,6 +334,5 @@ def test_a_stepped_shaft_has_its_turned_diameters():
 
 
 def test_a_part_with_no_cylinder_to_find_its_axis_by_is_not_measured():
-    # A plain box has no cylindrical face: its axis is unknown, so the count is None (not used), never 0 (which would rule out turning).
     from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox
     assert turned_diameter_count(BRepPrimAPI_MakeBox(10.0, 20.0, 30.0).Shape()) is None

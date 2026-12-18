@@ -19,7 +19,6 @@ const STATUS_ICON = {
   not_evaluated: <span className="text-muted-foreground text-sm leading-none">•</span>,
 } as const;
 
-/** Which reference the part is checked against: the machining limits, or the forging rules for a forged part. */
 export type DfmProcess = 'machining' | 'forging';
 const PROCESS_TEXT: Record<DfmProcess, { title: string; checking: string; noun: string }> = {
   machining: { title: 'Design for machining', checking: 'Checking the part against the machining reference…', noun: 'machining' },
@@ -33,13 +32,11 @@ interface Props {
   onSelectHighlight?: ((node: FeatureNodeV2 | null) => void) | undefined;
 }
 
-/** The findings of a machined part and the selection that highlights a finding's instances on the model. */
 function useFindings({ itemId, features, onSelectHighlight, process = 'machining' }: Props) {
   const machining = useMachiningDfm(itemId, process === 'machining');
   const forging = useForgingDfm(itemId, process === 'forging');
   const { data, isLoading, error } = process === 'forging' ? forging : machining;
   const [selected, setSelected] = useState<string | null>(null);
-  // The check too: two checks of one rule (a forging's draft on walls and in holes) can each have a critical finding.
   const keyOf = (f: MachiningDfmFinding) => `${f.rule}_${f.check ?? ''}_${f.severity}`;
   const select = (f: MachiningDfmFinding) => {
     const key = keyOf(f);
@@ -70,11 +67,6 @@ function CheckRow({ check, onClick, active }: { check: MachiningDfmCheck; onClic
     : <div className="px-2 py-1.5 flex items-start gap-2">{body}</div>;
 }
 
-/**
- * The design-for-machining findings of a part, graded against the machining reference limits. A finding is clicked to
- * highlight the instances it is about on the model. Every check is listed with its limit and where the limit is from;
- * one that could not be judged says why and is never shown as passed.
- */
 export function MachiningDfmFindings(props: Props) {
   const { data, isLoading, error, selected, keyOf, select } = useFindings(props);
   const [showChecks, setShowChecks] = useState(false);
@@ -126,7 +118,6 @@ export function MachiningDfmFindings(props: Props) {
   );
 }
 
-/** The same checks as rows of the Validation section's DFM Checks list (under the Validation tab); a failed check highlights its instances when clicked. */
 export function MachiningDfmCheckRows(props: Props) {
   const { data, isLoading, selected, keyOf, select } = useFindings(props);
   if (isLoading) return <div className="px-2 py-1.5 text-muted-foreground">{PROCESS_TEXT[props.process ?? 'machining'].checking}</div>;
@@ -135,8 +126,6 @@ export function MachiningDfmCheckRows(props: Props) {
   return (
     <>
       {result.checks.map((c) => {
-        // The most severe finding of the check is the one a click highlights. One rule can have several checks (a forging's draft on walls and in
-        // forged holes): a finding that names its check belongs to that check's row only, and the row is keyed by both.
         const ofCheck = (f: (typeof result.findings)[number]) => (f.check != null ? f.check === c.name && f.rule === c.rule : f.rule === c.rule || f.rule.startsWith(c.rule));
         const finding = result.findings.find((f) => ofCheck(f) && (f.occurrences.length > 0 || f.faces.length > 0));
         return <CheckRow key={`${c.rule}:${c.name}`} check={c} onClick={finding ? () => { select(finding); } : undefined} active={!!finding && selected === keyOf(finding)} />;

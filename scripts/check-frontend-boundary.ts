@@ -1,9 +1,3 @@
-/**
- * Fails when frontend code imports a database client, a storage SDK, or the Supabase wrapper outside the allow-list.
- * The browser must reach data only through the API (PRD 13, Design 18.1). Files that still do are listed in
- * frontend-boundary-allowlist.json with the PR that removes them; the list can only shrink.
- *   npm run check:boundary
- */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -32,7 +26,6 @@ function packageName(specifier: string): string {
   return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : (parts[0] ?? specifier);
 }
 
-/** Repo-relative target of an aliased or relative specifier; null for packages. */
 function localTarget(file: string, specifier: string): string | null {
   if (specifier.startsWith('@/')) return path.posix.normalize(specifier.slice(2));
   if (specifier.startsWith('.')) return path.posix.normalize(path.posix.join(path.posix.dirname(file), specifier));
@@ -46,10 +39,6 @@ function isForbidden(file: string, specifier: string): boolean {
   return FORBIDDEN_PACKAGES.has(name) || FORBIDDEN_SCOPES.has(name.split('/')[0] ?? '');
 }
 
-/**
- * Every forbidden import in one file. TypeScript's own pre-processor finds static, type-only, re-exported, dynamic and
- * require() imports and skips comments and strings, which a regex cannot do reliably.
- */
 export function findForbiddenImports(file: string, source: string): ImportViolation[] {
   const { importedFiles } = ts.preProcessFile(source, true, true);
   return importedFiles
@@ -81,7 +70,6 @@ export function parseAllowlist(text: string): Allowlist {
   );
 }
 
-/** Source files under the scanned roots, as sorted repo-relative POSIX paths. */
 export function listSourceFiles(repoRoot: string): string[] {
   const files: string[] = [];
   const visit = (rel: string): void => {

@@ -49,7 +49,7 @@ describe('Auth0TokenVerifier', () => {
 
   it('treats a missing or false email_verified as unverified (so the identity can never be linked by email)', async () => {
     expect((await verifier.verify(await mint({ [`${NS}email_verified`]: false }))).emailVerified).toBe(false);
-    expect((await verifier.verify(await mint({ [`${NS}email_verified`]: 'true' }))).emailVerified).toBe(false); // a string is not a yes
+    expect((await verifier.verify(await mint({ [`${NS}email_verified`]: 'true' }))).emailVerified).toBe(false);
     expect((await verifier.verify(await mint({ [`${NS}email_verified`]: undefined }))).emailVerified).toBe(false);
   });
 

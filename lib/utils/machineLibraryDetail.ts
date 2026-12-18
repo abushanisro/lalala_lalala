@@ -1,39 +1,16 @@
-/**
- * Formats a raw sm_reference_data.raw object (one machine's full
- * machine_library.json record) into labeled, grouped entries for read-only
- * display — replaces a "paste the JSON yourself" free-text field with the
- * real, sourced data, grouped by what part of the machine/process it
- * describes. Purely presentational: never edits or writes this data back.
- *
- * Keys arrive camelCase, not the snake_case they're stored as in Postgres —
- * every API response passes through the global TransformInterceptor
- * (backend/src/common/interceptors/transform.interceptor.ts), which
- * recursively snake_case -> camelCase's every plain object in the payload,
- * `raw`'s own keys included. Label/group logic below is written against
- * that camelCase shape, not the DB's original snake_case column names.
- */
-
 export type MachineLibraryDetailGroup = {
   title: string;
   entries: { key: string; label: string; value: string }[];
 };
 
-// Fields already shown elsewhere in the dialog as their own real editable
-// input (Basic Info / Costs / Labour / the dedicated Capability number
-// fields) — skipped here so the same number/name isn't shown twice.
 const ALREADY_SHOWN = new Set([
   'name', 'description', 'categoryDataNote',
   'laborRateUsdHr', 'directOverheadRateUsdHr', 'indirectOverheadRateUsdHr',
   'numberOfOperators', 'wageGradeName', 'machineCategory',
   'machinePriceUsd', 'setupTimeHr',
-  // Injection Molding's real machine JSON (memory/Injection/machine/*.json)
-  // names the same 4 fields above with a "UsdPerHr" suffix instead of
-  // "UsdHr", plus its own primaryId duplicating name — same dedup intent.
   'primaryId', 'laborRateUsdPerHr', 'directOverheadRateUsdPerHr', 'indirectOverheadRateUsdPerHr',
 ]);
 
-// camelCase key -> display label, for keys whose auto-generated label would
-// otherwise come out awkward (acronyms, compound units).
 const LABEL_OVERRIDES: Record<string, string> = {
   strokesPerMin: 'Strokes Per Minute',
   pressureNMm2: 'Pressure (N/mm²)',
@@ -49,8 +26,6 @@ const LABEL_OVERRIDES: Record<string, string> = {
   isPreferred: 'Preferred Machine',
 };
 
-// Trailing camelCase word -> unit suffix to render in parens, e.g.
-// "bedHeightMm" -> "Bed Height (mm)". Checked against the last split word.
 const UNIT_SUFFIXES: Record<string, string> = {
   Mm: 'mm', S: 's', Kn: 'kN', Kw: 'kW', Hr: 'hr', Mpa: 'MPa', Min: 'min', Grams: 'g', Kg: 'kg', Usd: '$',
 };
@@ -86,11 +61,6 @@ function formatValue(v: unknown): string {
   return String(v);
 }
 
-// The rate/labour and machine-ownership inputs. These are skipped by default
-// (ALREADY_SHOWN) because the MHR form renders them as real editable inputs —
-// but on a COST surface nothing else shows them, and they are exactly the
-// factors a quote is built from, so `includeCoreFields` opts them back in and
-// these two groups give them a home.
 const RATE_LABOUR_FIELDS = new Set([
   'laborRateUsdHr', 'laborRateUsdPerHr',
   'directOverheadRateUsdHr', 'directOverheadRateUsdPerHr',
@@ -142,15 +112,6 @@ const GROUP_ORDER = [
   'Other Process Parameters',
 ];
 
-// Sheet Metal's machine_library.json rows are already flat. Injection
-// Molding's real machine JSON (memory/Injection/machine/*.json) nests
-// fields under accounting/time/rates/limits/other/yields/machine/
-// bottomUpOverheadRateInputs/manufacturerInformation — this recurses those
-// down to their leaf keys so the same grouping/labeling logic below handles
-// both shapes with no per-domain branching. A no-op on an already-flat
-// object. Leaf keys already follow this file's own camelCase+unit-suffix
-// convention (laborRateUsdPerHr, clampingForceKn, ...), so no renaming is
-// needed — only de-nesting.
 function flattenRaw(raw: Record<string, any>): Record<string, any> {
   const flat: Record<string, any> = {};
   for (const [key, value] of Object.entries(raw)) {
@@ -163,18 +124,8 @@ function flattenRaw(raw: Record<string, any>): Record<string, any> {
   return flat;
 }
 
-// Provenance keys the memory/ machine seeds write into specs (camelCased by the
-// API): the source csv, shown as the lookup's source rather than as a field.
 const SPECS_SOURCE_KEYS = ['source', 'pressDataSource'];
 
-/**
- * A machine's own mhr_records.specs as its reference detail — the full source
- * row of every machine seeded from a memory/ machine csv (Die Casting,
- * Forging, Hydroforming, ...), whose domains have no machine_library-style
- * reference table. Mirrors the backend's specsReferenceDetail(): it is this
- * record's own data, never a name match. found:false when specs holds nothing
- * beyond its provenance.
- */
 export function specsReferenceDetail(
   specs: Record<string, any> | null | undefined,
   fallbackSourceKey?: string | null,
@@ -190,22 +141,10 @@ export function specsReferenceDetail(
   return { found: true, sourceKey: source ?? fallbackSourceKey ?? null, raw };
 }
 
-/**
- * `alreadyShownElsewhere` lets a caller mark camelCase fields as "already
- * shown as a real editable number elsewhere on this page" (e.g.
- * maxXMm/maxYMm/maxTonnage) so this read-only dump doesn't duplicate them.
- */
 export function groupMachineLibraryDetail(
   raw: Record<string, any> | null | undefined,
   alreadyShownElsewhere?: Record<string, number | string | undefined>,
   options?: {
-    /**
-     * Include the rate/labour and machine-ownership fields that ALREADY_SHOWN
-     * suppresses by default. Those are hidden for the MHR form, which renders
-     * each of them as its own editable input — but a cost surface shows none of
-     * them, and they are precisely the factors the quote is built from. Default
-     * false, so the existing caller is byte-for-byte unaffected.
-     */
     includeCoreFields?: boolean;
   },
 ): MachineLibraryDetailGroup[] {
@@ -218,8 +157,6 @@ export function groupMachineLibraryDetail(
 
   const byGroup = new Map<string, MachineLibraryDetailGroup>();
   const suppressed = options?.includeCoreFields
-    // 'name'/'description'/'machineCategory' stay suppressed even then: the
-    // caller already titles the panel with the machine name and category.
     ? new Set(['name', 'description', 'primaryId', 'categoryDataNote'])
     : ALREADY_SHOWN;
 

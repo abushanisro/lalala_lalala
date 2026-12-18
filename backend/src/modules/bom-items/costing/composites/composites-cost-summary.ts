@@ -1,5 +1,3 @@
-// Cost Summary of a laid-up composite part, from its route (composites-route.ts) in the location's currency. Pure. A route that could not be
-// built is one named, uncosted line saying what kept it from being built; never priced as another process.
 import type { CostSummaryDto, ProcessLineCost } from '../../dto/cost-breakdown.dto';
 import { runView } from '../casting/casting-calculator-seeds';
 import { computeSustainability } from '../shared/core/cost-engine';
@@ -18,7 +16,6 @@ function uncosted(reason: string): ProcessLineCost {
 }
 
 export function buildCompositesCostSummary(input: {
-  /** The quoted route and every route, in the location's currency. */
   composites: { route: CompositesRoute | null; routes: CompositesRoute[]; gaps: CompositesRouteGap[]; note: string | null; missing: string[]; warnings: string[] };
   materialGrade: string | null;
   materialCostPerKg: number;

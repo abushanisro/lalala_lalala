@@ -1,13 +1,3 @@
-// A laid-up composite part's routes, priced on the staged memory/Composites data and the composites calculators (migration 1065). Pure.
-//
-// The laminate is measured by cad-engine composites/feature_extractor.py: the tool side, the bag side's thickness levels (each level's region
-// at least that thick, its area and outline), the outline seen along the layup direction and the curvature. A STEP file carries no ply book,
-// so the plies are read from that: the laminate at its thickest is as many plies as the material's cured ply thickness goes into it, and a
-// ply that needs the laminate at least so thick covers that level's region (a ply drop-off). A level that rises over the one below it by at
-// least the core stock's thickness is a honeycomb core, not plies.
-//
-// Every route: Tool Clean, Mold Preparation, Ultrasonic Cut (the ply kit), the layup (Hand Layup, Automated Tape Layup or Automated Fiber
-// Placement), Final Vacuum Bag, Autoclave Cure and Bench Operation; each step on the cheapest capable machine of the location.
 import type { FeatureOp, ProcessLineCost } from '../../dto/cost-breakdown.dto';
 import type { DomainCalculatorSpec } from '../shared/calculators/domain-calculator-spec';
 import { runReferenceCalculator, type CalcSeed, type ReferenceCalcRun, type ReferenceCalculatorDef } from '../shared/calculators/reference-calculator';
@@ -21,7 +11,6 @@ import { selectAndCost, type CostedStep, type SandMaterial, type StepOutcome } f
 export const COMPOSITES_DOMAIN = 'composites';
 export const COMPOSITES_PROCESS_GROUP = 'Composites';
 
-/** The HR Rates machine classes of the routes' steps (migration 796; Vacuum Bag on the layup cell, migration 1064). */
 export const COMPOSITES_CLASS = {
   toolClean: 'tool_clean',
   moldPrep: 'mold_preparation',
@@ -56,10 +45,8 @@ const fail = (...reasons: string[]): StepOutcome => ({ ok: false, reasons });
 const isGap = (l: ProcessLineCost) => l.physicsGap != null;
 type Row = Readonly<Record<string, unknown>>;
 
-/** One thickness level of the bag side (cad-engine composites thickness.levels). */
 export interface LaminateLevel { thicknessMm: number; regionAreaMm2: number; regionPerimeterMm: number; faceIds: readonly number[] }
 
-/** The laminate as measured (cad-engine composites/feature_extractor.py, via auto-fill's compositeLaminate). */
 export interface CompositePart {
   toolAreaMm2: number;
   bagAreaMm2: number;
@@ -67,24 +54,19 @@ export interface CompositePart {
   outerAreaMm2: number;
   trimLengthMm: number;
   openingsAreaMm2: number;
-  /** The outline's long and short extents (mm) and the part's height along the layup direction. */
   footprintMm: readonly [number, number];
   heightMm: number;
-  /** Area-weighted average of the tool side's largest principal curvature (1/m). */
   curvaturePerM: number;
   holeCount: number;
 }
 
-/** A composites material: its price per square metre and its properties (raw_material_properties, migration 855). */
 export interface CompositeMaterial extends SandMaterial {
   form: 'Ply' | 'Core' | null;
   can: { hlu: boolean; atl: boolean; afp: boolean };
 }
 
 export interface CompositeOverrides {
-  /** The plies at the laminate's thickest; null: the laminate thickness over the material's cured ply thickness. */
   plyCount?: number | null;
-  /** 'none' takes no core; null or 'auto': a level rising by the core stock's thickness is a core. */
   core?: 'auto' | 'none' | null;
 }
 
@@ -99,7 +81,6 @@ export interface CompositesRouteInput {
   spec: DomainCalculatorSpec;
   calculators: Readonly<Record<string, ReferenceCalculatorDef>>;
   material: CompositeMaterial;
-  /** The honeycomb of a core (the Cost Guide's or defaultCoreMaterial); null when Raw Materials has none (a core is then not costed). */
   coreMaterial: CompositeMaterial | null;
   part: CompositePart;
   machinesByClass: Readonly<Record<string, readonly SandMachine[]>>;
@@ -107,7 +88,6 @@ export interface CompositesRouteInput {
   costContext: CostContext;
 }
 
-/** A ply of the stack: its place (1 = on the tool), the region it covers and its size. */
 export interface CompositePly {
   index: number;
   areaMm2: number;
@@ -116,7 +96,6 @@ export interface CompositePly {
   widthMm: number;
   cutoutAreaMm2: number;
   outerAreaMm2: number;
-  /** The thickness level whose region the ply covers. */
   level: number;
 }
 
@@ -125,20 +104,14 @@ export interface CompositeCore { areaMm2: number; perimeterMm: number; depthMm: 
 export interface CompositeStack {
   plies: CompositePly[];
   core: CompositeCore | null;
-  /** The laminate's thickest (cores excluded) and the cured ply thickness it was divided by. */
   laminateMm: number;
   plyThicknessMm: number;
   plySource: 'geometry' | 'scenario';
   notes: string[];
 }
 
-/** Most plies one stack may have; a real laminate is some tens, and every ply is costed on its own. */
 export const MAX_PLIES = 500;
 
-/**
- * The ply stack of the part: the plies at the laminate's thickest (cores excluded), each covering the region of the first level at least as
- * thick as the ply's place in the stack calls for; and the core, a level that rises over the one below it by the core stock's thickness.
- */
 export function plyStack(part: CompositePart, plyThicknessMm: number, coreStockMm: number | null, overrides: CompositeOverrides = {}): CompositeStack | { missing: string } {
   const levels = [...part.levels].sort((a, b) => a.thicknessMm - b.thicknessMm);
   if (levels.length === 0) return { missing: 'the laminate thickness (no bag-side face was measured): the part is measured as a laminate by its analysis, which starts by itself' };
@@ -154,7 +127,6 @@ export function plyStack(part: CompositePart, plyThicknessMm: number, coreStockM
       }
     }
   }
-  // The laminate at each level, the core's depth taken out of the levels it is in.
   const laminate = levels.map((l, j) => l.thicknessMm - (core && j >= core.level ? core.depthMm : 0));
   const thickest = Math.max(...laminate);
   const geometric = Math.max(1, Math.round(thickest / plyThicknessMm));
@@ -195,13 +167,11 @@ export interface CompositesRoute {
 
 export interface CompositesRouteGap { key: CompositesRouteKey; label: string; reason: string }
 
-/** The first row whose `column` is at or above `value` (rows ascending by it), else the last. */
 function bandRow(rows: readonly Row[], column: string, value: number): Row | undefined {
   const sorted = [...rows].sort((a, b) => Number(a[column]) - Number(b[column]));
   return sorted.find((r) => Number(r[column]) >= value) ?? sorted[sorted.length - 1];
 }
 
-/** Every route of the part (each complete or with its gaps), the routes it cannot take and why, and what keeps any route from being built. */
 export function buildCompositesRoutes(input: CompositesRouteInput): { routes: CompositesRoute[]; gaps: CompositesRouteGap[]; missing: string[] } {
   const { ref, part, scenario, material } = input;
   const none = (...missing: string[]) => ({ routes: [], gaps: [], missing });
@@ -213,14 +183,12 @@ export function buildCompositesRoutes(input: CompositesRouteInput): { routes: Co
   const stack = plyStack(part, plyT, coreStock, scenario.overrides);
   if ('missing' in stack) return none(stack.missing);
 
-  // ── Seeding: every input from its declared source ─────────────────────────────────────────────────────────────────────────────────
   const variable: SeedProvider = (name) => {
     const value = num(name);
     return value == null ? null : { value, source: `Composites variable ${name}${ref.unit(name) ? ` (${ref.unit(name)})` : ''}`, ref: { kind: 'variable', domain: COMPOSITES_DOMAIN, name } };
   };
   const [length, width] = part.footprintMm;
   const cad: Record<string, CalcSeed | undefined> = {
-    // Each with the faces it was measured on (feature_graph_v2.measurements), for the calculator dialog's eye.
     tool_area_mm2: { value: part.toolAreaMm2, source: 'tool side of the laminate (mm²)', ref: { kind: 'cad', evidence: 'tool_area' } },
     trim_length_mm: { value: part.trimLengthMm, source: 'trimmed edge: the outline along the layup direction (mm)', ref: { kind: 'cad', evidence: 'trim_length' } },
     footprint_length_mm: { value: length, source: "the outline's long extent (mm)", ref: { kind: 'cad', evidence: 'footprint_length' } },
@@ -261,8 +229,6 @@ export function buildCompositesRoutes(input: CompositesRouteInput): { routes: Co
     };
   };
   const seed = (value: number, source: string): CalcSeed => ({ value, source });
-  // A cell whose file gives a labour rate but no crew (memory/Composites machines_hand_layup.csv has no Number of Operators column) is worked by
-  // one operator: laying plies by hand is the cell's whole work, and a line charging no one for it would cost the layup as if it were free.
   const uncrewed = new Set<string>();
   const crewed = (ms: readonly SandMachine[]): SandMachine[] => ms.map((m) => {
     if (m.operators != null || !((m.labourRatePerHr ?? 0) > 0)) return m;
@@ -279,7 +245,6 @@ export function buildCompositesRoutes(input: CompositesRouteInput): { routes: Co
     return 'run' in r ? { ok: true, sec: r.run.value!, run: r.run, energyCostUsd: 0, notes: [] } : fail(...r.reasons);
   };
 
-  // The tool: the part with toolPerimeterAllowance all round. A cell, table or bench must take it.
   const allowance = num('toolPerimeterAllowance') ?? 0;
   const tool = [length + 2 * allowance, width + 2 * allowance] as const;
   const fits = (m: SandMachine, lengthKey: string, widthKey: string): string | null => {
@@ -291,9 +256,7 @@ export function buildCompositesRoutes(input: CompositesRouteInput): { routes: Co
   const fitsArea = (m: SandMachine) => fits(m, 'useable_length_mm', 'useable_width_mm');
   const fitsTable = (m: SandMachine) => fits(m, 'table_length_mm', 'table_width_mm');
 
-  // ── Materials: the plies and the core ────────────────────────────────────────────────────────────────────────────────────────────
   const warnings = [...stack.notes];
-  // A ply's values are measured on the laminate zone it covers (the cad-engine's laminate zones, by thickness level): its eye lights that zone.
   const zone = (p: CompositePly) => ({ kind: 'features' as const, label: `ply ${p.index}: laminate zone ${p.level}`, features: [{ featureId: 'laminate-zones', occurrenceIndex: p.level }] });
   const plySeeds = (p: CompositePly) => ({
     ply_area_mm2: withSeedRef(seed(p.areaMm2, `ply ${p.index}: the region at least its place in the stack thick (mm²)`), zone(p)),
@@ -304,7 +267,6 @@ export function buildCompositesRoutes(input: CompositesRouteInput): { routes: Co
     ply_outer_area_mm2: withSeedRef(seed(p.outerAreaMm2, `ply ${p.index}: its outline, openings filled (mm²)`), zone(p)),
     ply_curvature_per_m: withSeedRef(seed(part.curvaturePerM, 'tool side curvature, area-weighted average (1/m)'), { kind: 'cad', evidence: 'tool_area' }),
   });
-  // The plies in the stack: the laminate's thickest over the cured ply thickness, or the count set in the Cost Guide.
   const plyCountSeed = derivedSeed(stack.plies.length, 'plies in the stack', 'Plies in the stack', [
     inputStep('Laminate at its thickest', 'mm', stack.laminateMm, 'CAD: the laminate zones, any core taken out',
       { kind: 'features', label: 'laminate zones', features: part.levels.map((_, i) => ({ featureId: 'laminate-zones', occurrenceIndex: i })) }),
@@ -312,7 +274,6 @@ export function buildCompositesRoutes(input: CompositesRouteInput): { routes: Co
     ...(stack.plySource === 'scenario' ? [inputStep('Plies set', null, stack.plies.length, 'the ply count set in the Cost Guide')] : []),
     resultStep('Plies', null, stack.plies.length, stack.plySource === 'scenario' ? '{Plies set}' : 'max(1, round({Laminate at its thickest} / {Cured ply thickness}))'),
   ]);
-  /** A time summed over the plies, each ply's own calculator run a step of it. */
   const perPlySeed = (sum: number, source: string, calculator: string, per: ReadonlyArray<{ ply: CompositePly; run: ReferenceCalcRun }>, label: string): CalcSeed =>
     derivedSeed(sum, source, `${label}: ${per.length} plies`, [
       ...per.map(({ ply, run: pr }) => inputStep(`Ply ${ply.index}`, 's', pr.value!, `${calculator}: ply ${ply.index}`, runRef(`${calculator}: ply ${ply.index}`, pr))),
@@ -328,7 +289,6 @@ export function buildCompositesRoutes(input: CompositesRouteInput): { routes: Co
   let coreCost = 0;
   const materialRuns: Record<string, ReferenceCalcRun> = { ...(plyRuns[0] ? { ply: plyRuns[0] } : {}) };
   const core = stack.core;
-  // The core is measured on the laminate zone it rises over: its eye lights that zone.
   const coreZone = core ? { kind: 'features' as const, label: `core: laminate zone ${core.level}`, features: [{ featureId: 'laminate-zones', occurrenceIndex: core.level }] } : undefined;
   const coreSeeds = core ? {
     core_area_mm2: withSeedRef(seed(core.areaMm2, 'core: the region it rises over (mm²)'), coreZone),
@@ -344,7 +304,6 @@ export function buildCompositesRoutes(input: CompositesRouteInput): { routes: Co
     }
   }
 
-  // ── The steps every route shares ──────────────────────────────────────────────────────────────────────────────────────────────────
   const toolArea = part.toolAreaMm2 + part.trimLengthMm * allowance + 4 * allowance ** 2;
   const manualRates = ref.table('tblManualToolCleanRates');
   const toolClean = step('Tool Clean', COMPOSITES_CLASS.toolClean, (m) => {
@@ -375,7 +334,6 @@ export function buildCompositesRoutes(input: CompositesRouteInput): { routes: Co
     const sum = per.reduce((s, x) => s + x.sec, 0);
     const outcome = timed(COMPOSITES_CALC.cut, m, {
       ply_cut_s: perPlySeed(sum, `the plies cut, each by Composites - Ply cutting (${per.length} plies)`, COMPOSITES_CALC.plyCut, per, 'Ply Cutting Time'),
-      // Every ply is of the one ply material: one roll of it is loaded.
       material_rolls: derivedSeed(1, `one roll of ${material.name}`, 'Rolls: one ply material', [
         inputStep('Ply material', null, material.name, 'every ply of the stack is of the one ply material', { kind: 'material', materialId: material.id, materialName: material.name, column: 'name' }),
         resultStep('Rolls', null, 1, 'one roll of the one ply material'),
@@ -409,7 +367,6 @@ export function buildCompositesRoutes(input: CompositesRouteInput): { routes: Co
     'tblHandlingTimes.Part Handling Time (s)': lookupSeed('tblHandlingTimes', box, 'Part Handling Time (s)', ['Box Length (mm)', 'Box Width (mm)']),
   }), ['The bench takes the tool']);
 
-  // ── Each route's layup ───────────────────────────────────────────────────────────────────────────────────────────────────────────
   const routes: CompositesRoute[] = [];
   const gaps: CompositesRouteGap[] = [];
   const layupTimes = ref.table('tblPlyHandLayupTimes');
@@ -526,7 +483,6 @@ export function buildCompositesRoutes(input: CompositesRouteInput): { routes: Co
   return { routes, gaps, missing: [] };
 }
 
-/** The route to quote: the one set in the Cost Guide when it is a route for the part, else the cheapest complete one; and a note saying which and why. */
 export function chooseCompositesRoute(routes: readonly CompositesRoute[], gaps: readonly CompositesRouteGap[], chosen: CompositesRouteKey | null): { route: CompositesRoute | null; note: string | null } {
   if (routes.length === 0) return { route: null, note: null };
   const money = (n: number) => `${n.toFixed(2)} USD`;

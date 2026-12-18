@@ -12,7 +12,6 @@ const iso = (ms: number) => new Date(ms).toISOString();
 
 type Row = { last_activity_at: string; last_job_at: string | null; ended_at?: string | null };
 
-/** In-memory stand-in for user_session_activity behind the privileged client. */
 function fakeDatabase(opts: { readError?: object; writeError?: object } = {}) {
   const rows = new Map<string, Row>();
   const reads = jest.fn();
@@ -121,7 +120,6 @@ describe('SessionActivityService', () => {
     await expect(svc.assertActive('s1', 'u1', T0 + 31 * MIN)).resolves.toMatchObject({ lastActivityAt: T0 + 20 * MIN });
   });
 
-  // Logout ends the session on the server too: a copied session cookie is refused from then on, whatever its token still says.
   it('refuses a session after it was ended at logout, and keeps refusing it', async () => {
     const db = fakeDatabase();
     const svc = new SessionActivityService(db.service);
@@ -223,7 +221,7 @@ describe('SessionActivityService with the inactivity timeout switched off', () =
     const svc = new SessionActivityService(db.service);
     await expect(svc.assertActive('s1', 'u1', T0)).resolves.toBeDefined();
     await expect(svc.assertActive('s1', 'u1', T0 + 300 * MIN)).resolves.toBeDefined();
-    expect(db.reads).toHaveBeenCalledTimes(2); // the second call is past the cache lifetime
+    expect(db.reads).toHaveBeenCalledTimes(2);
   });
 
   it('serves a cached session inside the cache lifetime without a read', async () => {
@@ -238,12 +236,10 @@ describe('SessionActivityService with the inactivity timeout switched off', () =
     const db = fakeDatabase();
     const svc = new SessionActivityService(db.service);
     await svc.assertActive('s1', 'u1', T0);
-    // another instance writes the logout; this instance still holds a "not ended" entry
     await new SessionActivityService(db.service).end('s1', 'u1', T0 + 1000);
     await expect(svc.assertActive('s1', 'u1', T0 + SESSION_CACHE_TTL_MS + 1)).rejects.toThrow(UnauthorizedException);
   });
 
-  // Production runs with the idle sign-out off; logout must still end the session there (and on another instance with no cache).
   it('still refuses a session after it was ended at logout', async () => {
     const db = fakeDatabase();
     const svc = new SessionActivityService(db.service);
@@ -266,7 +262,7 @@ describe('SessionActivityService.restart: a new sign-in on an Auth0 session left
     const { service: db } = fakeDatabase();
     const svc = new SessionActivityService(db);
     await svc.assertActive('s1', 'u1', T0);
-    const back = T0 + 3 * 60 * MIN; // three hours later, same Auth0 session
+    const back = T0 + 3 * 60 * MIN;
     await expect(svc.assertActive('s1', 'u1', back)).rejects.toBeInstanceOf(UnauthorizedException);
     await svc.restart('s1', 'u1', back - 10_000, back - 5_000);
     await expect(svc.assertActive('s1', 'u1', back)).resolves.toMatchObject({ lastActivityAt: back - 5_000 });

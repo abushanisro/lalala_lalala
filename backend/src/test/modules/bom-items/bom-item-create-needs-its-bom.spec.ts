@@ -2,8 +2,6 @@ import { NotFoundException } from '@nestjs/common';
 
 import { BOMItemsService } from '../../../modules/bom-items/bom-items.service';
 
-// A part is created in a BOM the caller can see. One that is gone (its project was deleted), or that row-level security hides,
-// is "not found": the insert is never tried, so it cannot fail on the foreign key or hang an item under someone else's BOM.
 describe('BOMItemsService.create needs the BOM, read as the caller', () => {
   const service = (visibleBoms: string[]) => {
     const insert = jest.fn().mockReturnValue({ select: () => ({ limit: () => Promise.resolve({ data: [{ id: 'item', bom_id: 'bom', name: 'Part', item_type: 'child_part', quantity: 1, annual_volume: 1, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }], error: null }) }) });

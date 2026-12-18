@@ -1,11 +1,3 @@
-/**
- * The features of a sand casting analysis (casting-worker/result.schema.json, `feature`) grouped for the Features tab, the way the
- * die-casting tree groups a part: the same categories, since the worker names its feature types after the same reference catalog.
- *
- * These stay in the worker's own terms: `faces` are indices into the worker's own mesh (its `glb_faces` order) and `edges` are
- * polylines in its part coordinates. They are not the CAD engine's face map, so a row must only ever be highlighted on the
- * worker's mesh (P2-3), never on the CAD engine's.
- */
 import { DIE_CAST_CATEGORIES } from "@/lib/features/die-casting-feature-tree";
 
 export interface CastingWorkerFeature {
@@ -19,9 +11,7 @@ export interface CastingWorkerFeature {
 
 export interface CastingFeatureRow {
   feature: CastingWorkerFeature;
-  /** The worker's own id, e.g. SimpleHole:3: stable within one analysis. */
   label: string;
-  /** Id of the feature this one belongs to (a hole's ring, a void's combo), when the worker linked them. */
   parent: string | null;
 }
 
@@ -37,7 +27,6 @@ export interface CastingCategoryGroup {
   count: number;
 }
 
-/** Groups by category then type, in the order the die-casting tree uses. A type no category lists is never dropped: it goes under Not Supported's sibling "Other". */
 export function groupCastingFeatures(
   features: readonly CastingWorkerFeature[],
 ): CastingCategoryGroup[] {
@@ -72,7 +61,6 @@ export function groupCastingFeatures(
   return groups.filter((g) => g.count > 0);
 }
 
-/** Property/value pairs for one row: the worker's parameters as it measured them, nothing derived. */
 export function castingFeatureProperties(
   row: CastingFeatureRow,
 ): { name: string; value: string }[] {

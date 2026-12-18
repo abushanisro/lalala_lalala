@@ -24,7 +24,6 @@ describe('the additive Cost Guide', () => {
 
   it('titles the section with the process group the part is priced in', () => {
     expect(additiveSectionTitle({ processGroup: 'Rapid Prototyping' } as AdditiveSummary, 'Additive Manufacturing')).toBe('Rapid Prototyping');
-    // Before a quote: the part's own Process.
     expect(additiveSectionTitle(undefined, 'Rapid Prototyping')).toBe('Rapid Prototyping');
     expect(additiveSectionTitle(undefined, undefined)).toBe('Additive Manufacturing');
   });

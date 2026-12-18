@@ -10,11 +10,6 @@ type OriginalDownloadLinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, '
   children: ReactNode;
 };
 
-/**
- * A download link for the file as it was uploaded. A part's shown model can be the mesh made from a STEP file, so with a part id the
- * original's own link is fetched; without one (or if that fails) the shown file is downloaded. Every other anchor attribute (the
- * class a `Button asChild` passes on, among them) goes to the link.
- */
 export function OriginalDownloadLink({ fileUrl, bomItemId, children, ...anchor }: OriginalDownloadLinkProps) {
   const onClick = async (e: MouseEvent<HTMLAnchorElement>) => {
     if (!bomItemId) return;

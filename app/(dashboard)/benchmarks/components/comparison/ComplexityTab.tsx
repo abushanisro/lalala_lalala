@@ -15,16 +15,13 @@ interface Props {
   bomMetrics: BOMMetricEntry[];
 }
 
-// recharts 3 sorts tooltip rows by name; a constant key keeps them in the order the series are declared.
 const keepSeriesOrder = () => 0;
 
-// recharts 3 centres the side labels of the angle axis on their ticks; recharts 2 set every label on its baseline.
 const renderAngleTick = (props: BaseTickContentProps) => (
   <Text {...props} verticalAnchor="end" className="recharts-polar-angle-axis-tick-value">{props.payload.value}</Text>
 );
 
 export function ComplexityTab({ bomMetrics }: Props) {
-  // Assembly complexity analysis
   const assemblyData = bomMetrics.map((bd) => {
     const fastenerCount = (bd.items ?? []).filter((item) => {
       const n = item.name?.toLowerCase() ?? "";
@@ -57,7 +54,6 @@ export function ComplexityTab({ bomMetrics }: Props) {
     };
   });
 
-  // Design complexity analysis
   const designData = bomMetrics.map((bd) => {
     const machinedParts = (bd.items ?? []).filter((item) => {
       if (
@@ -114,7 +110,6 @@ export function ComplexityTab({ bomMetrics }: Props) {
     };
   });
 
-  // Radar chart data for complexity comparison
   const radarData = bomMetrics.map((bd) => {
     const assemblyComplexity = Math.min(100, (bd.metrics.complexityMetrics.assemblyParts / 20) * 100);
     const partComplexity = Math.min(100, (bd.metrics.totalParts / 100) * 100);
@@ -132,14 +127,12 @@ export function ComplexityTab({ bomMetrics }: Props) {
     };
   });
 
-  // Manufacturing process complexity
   const processComplexity = bomMetrics.map((bd) => {
     const processes = new Set<string>();
     (bd.items ?? []).forEach((item) => {
       if (item.manufacturingProcess) {
         processes.add(item.manufacturingProcess);
       } else if (item.material && item.makeBuy === "make") {
-        // Infer process from material
         const mat = item.material.toLowerCase();
         if (mat.includes("steel") || mat.includes("aluminum")) processes.add("CNC Machining");
         if (mat.includes("plastic")) processes.add("Plastic Molding");
@@ -162,7 +155,6 @@ export function ComplexityTab({ bomMetrics }: Props) {
 
   return (
     <div className="space-y-6 mt-4">
-      {/* Assembly Complexity Overview */}
       <Card>
         <CardHeader>
           <CardTitle>Assembly Complexity Analysis</CardTitle>
@@ -176,7 +168,6 @@ export function ComplexityTab({ bomMetrics }: Props) {
                 <XAxis dataKey="name" />
                 <YAxis />
                 <Tooltip itemSorter={keepSeriesOrder} />
-                {/* recharts 3 draws the axes over the series; the bars cover the axis line again, as before. */}
                 <Bar dataKey="assemblyParts" stackId="a" fill="hsl(var(--chart-4))" name="Assembly Parts" zIndex={DefaultZIndexes.axis + 1} />
                 <Bar dataKey="subAssemblyParts" stackId="a" fill="hsl(var(--chart-3))" name="Sub-Assembly Parts" zIndex={DefaultZIndexes.axis + 1} />
                 <Bar dataKey="childParts" stackId="a" fill="hsl(var(--chart-1))" name="Child Parts" zIndex={DefaultZIndexes.axis + 1} />
@@ -186,7 +177,6 @@ export function ComplexityTab({ bomMetrics }: Props) {
         </CardContent>
       </Card>
 
-      {/* Design Complexity Radar */}
       <Card>
         <CardHeader>
           <CardTitle>Multi-Dimensional Complexity Comparison</CardTitle>
@@ -198,7 +188,6 @@ export function ComplexityTab({ bomMetrics }: Props) {
               <RadarChart accessibilityLayer={false} data={radarData}>
                 <PolarGrid />
                 <PolarAngleAxis dataKey="bom" tick={renderAngleTick} />
-                {/* recharts 3 draws no radius axis or grid for a fixed domain unless a series has values or data may overflow it. */}
                 <PolarRadiusAxis angle={90} domain={[0, 100]} allowDataOverflow />
                 {bomMetrics.map((bd, idx) => (
                   <Radar
@@ -218,7 +207,6 @@ export function ComplexityTab({ bomMetrics }: Props) {
         </CardContent>
       </Card>
 
-      {/* Assembly Metrics Table */}
       <Card>
         <CardHeader>
           <CardTitle>Assembly Metrics Comparison</CardTitle>
@@ -265,7 +253,6 @@ export function ComplexityTab({ bomMetrics }: Props) {
         </CardContent>
       </Card>
 
-      {/* Design Complexity and Manufacturing Process side by side */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader>
@@ -354,7 +341,6 @@ export function ComplexityTab({ bomMetrics }: Props) {
         </Card>
       </div>
 
-      {/* Complexity Summary */}
       <Card>
         <CardHeader>
           <CardTitle>Complexity Impact Analysis</CardTitle>

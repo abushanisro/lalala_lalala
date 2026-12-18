@@ -3,8 +3,6 @@ import { fakeClient } from '../../../../../support/fake-db-client';
 
 import type { DatabaseService } from '../../../../../../common/database/database.service';
 
-// The staged capability tables. `missing` is shown to the person (DFM checks, the Tolerance Editor), so it names the table and the
-// migration that stages it, never the database's own words.
 const service = (result: { data: unknown; error: unknown }) => {
   const db = fakeClient(() => result);
   return { reference: new ToleranceReferenceService({ getPrivilegedClient: () => db.client } as unknown as DatabaseService), calls: db.calls };

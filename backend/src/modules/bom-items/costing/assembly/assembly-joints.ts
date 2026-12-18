@@ -1,39 +1,22 @@
-// An assembly's features: its components (the BOM children, each loaded into it) and its joints (how they are held together). Pure.
-//
-// There is no assembly model to read contacts or weld seams from (the CAD worker has no instance transforms), so the joints come from two
-// places (user decision 2026-11-18):
-//   derived    every threaded hole a child's own analysis found takes a screw (feature_graph_v2 SimpleHole, variant threaded: one screw per
-//              occurrence, per instance of the child). Each derived joint names the child and the feature it came from.
-//   engineer   the Cost Guide's joint table (scenario key assemblyJoints): the welds, rivets, sealant, adhesive and the rest, and any change to
-//              a derived joint (a row with the derived joint's id overrides it; enabled: false switches it off).
-// Nothing else is inferred: a press-fit bore or a weld seam is not guessed from a part.
-
-/** The Cost Guide key of the joint table. */
 export const ASSEMBLY_JOINTS_KEY = 'assemblyJoints';
 
-/** The kinds of joint, each costed by one Assembly process (the welds by its manual or robotic variant, as the route says). */
 export const JOINT_PROCESSES = [
   'Mechanical Assembly', 'Threaded Insert', 'Lock Bolt', 'Rivet', 'MIG Welding', 'TIG Welding', 'Spot Welding',
   'Electron Beam Welding', 'Laser Welding', 'Ultrasonic Welding', 'Adhesive Bonding', 'Fay Sealing', 'Fillet Sealing', 'Cap Sealing',
 ] as const;
 export type JointProcess = (typeof JOINT_PROCESSES)[number];
 
-/** The Mechanical Assembly operations of memory/Assembly (operations.csv); the last is the engineer's own, costed by the time set on the joint. */
 export const USER_DEFINED_OPERATION = 'User-Defined Operation';
 export const MECHANICAL_OPERATIONS = ['Screw Tighten - Manual', 'Screw Tighten - Power', 'Snap Fit', 'Press Fit', 'Rivet', 'Nut Insert', 'Tab Bend', USER_DEFINED_OPERATION] as const;
-/** What an ultrasonic joint is: a weld, a stake or an insertion, each with its own horn time. */
 export const ULTRASONIC_TYPES = ['weld', 'stake', 'insertion'] as const;
 export const WELD_MATERIALS = ['Steel', 'Aluminum', 'Stainless Steel'] as const;
 export const WELD_GASES = ['Argon', 'Argon CO2 Mix', 'Hydrogen'] as const;
 export const WELD_POSITIONS = ['Flat', 'Horizontal', 'Overhead'] as const;
 
-/** One joint as the routes cost it. Which measures it needs depends on its process (jointMeasures). */
 export interface AssemblyJoint {
   id: string;
   process: JointProcess;
-  /** Mechanical Assembly: the operation; Ultrasonic Welding: weld, stake or insertion. */
   operation: string | null;
-  /** Joints, welds, spots, rivets or caps. */
   count: number;
   lengthMm: number | null;
   throatMm: number | null;
@@ -43,12 +26,9 @@ export interface AssemblyJoint {
   gas: string | null;
   position: string | null;
   wireDiameterMm: number | null;
-  /** The engineer's own time per joint (s): a rivet, or a fastening the DFA baseline has no verified time for. */
   timeS: number | null;
-  /** A weld's edges prepared (ground and brushed) before, and ground clean after. */
   prep: boolean;
   cleanUp: boolean;
-  /** The component it is on (a derived joint's child), and the features it came from, for the highlight. */
   componentId: string | null;
   featureIds: string[];
   label: string;
@@ -56,28 +36,16 @@ export interface AssemblyJoint {
   enabled: boolean;
 }
 
-/** One child of the assembly as the routes take it. */
 export interface AssemblyComponent {
   id: string;
   name: string;
-  /** Instances in one assembly (the BOM quantity). */
   quantity: number;
-  /** One instance's mass (kg): the BOM weight, else its volume at its material's density; null when neither is known. */
   massKg: number | null;
-  /** Where the mass came from; with none, what would give it. */
   massSource: 'weight' | 'volume' | null;
-  /**
-   * When its mass is not known (no BOM weight, no material) but its volume is: the most it can weigh, its volume at the density of the
-   * densest engineering metal (DENSEST_METAL_KG_M3). A step that only needs to know the band a mass falls in (a load time) is decided by
-   * it when every mass from nothing up to this one falls in the same band. Null when the mass is known or there is no volume.
-   */
   massAtMostKg: number | null;
-  /** Its volume (mm³) and material, for the trace and for what to set when there is no mass. */
   volumeMm3: number | null;
   material: string | null;
-  /** Its largest dimension (mm), from its bounding box; null when unknown. */
   maxDimensionMm: number | null;
-  /** Its threaded holes (feature_graph_v2), each with its occurrences: the screws it takes. */
   threadedHoles: { featureId: string; spec: string | null; occurrences: number }[];
 }
 
@@ -89,7 +57,6 @@ const positive = (v: unknown): number | null => {
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
 type Row = Readonly<Record<string, unknown>>;
 
-/** The threaded holes of a child's feature graph (feature_graph_v2, at the root or under machining_features). */
 export function threadedHolesOf(featureGraph: unknown): AssemblyComponent['threadedHoles'] {
   const fg = (featureGraph ?? {}) as Row;
   const v2 = (fg.feature_graph_v2 ?? (fg.machining_features as Row | undefined)?.feature_graph_v2) as Row | undefined;
@@ -102,15 +69,6 @@ export function threadedHolesOf(featureGraph: unknown): AssemblyComponent['threa
     });
 }
 
-/** A BOM child as a component: its quantity, mass (BOM weight) and largest dimension (bounding box). */
-/**
- * A BOM child as a component: its quantity, its mass (the BOM weight; else its volume at its material's density, `densityKgM3`, which the
- * caller resolves from the material) and its largest dimension (bounding box).
- */
-/**
- * The densest metal a part is made of, tungsten (19,300 kg/m³; 19.25 g/cm³ at room temperature, CRC Handbook of Chemistry and Physics):
- * no component weighs more than its volume at this density. Osmium and iridium (22.6) are denser but are not engineering materials.
- */
 export const DENSEST_METAL_KG_M3 = 19300;
 
 export function componentOf(child: {
@@ -137,10 +95,8 @@ const blank = (id: string, process: JointProcess, label: string, source: Assembl
   position: null, wireDiameterMm: null, timeS: null, prep: false, cleanUp: false, componentId: null, featureIds: [], label, source, enabled: true,
 });
 
-/** The joints the children's own analyses give: a screw in every threaded hole, per instance of the child. */
 export function deriveJoints(components: readonly AssemblyComponent[]): AssemblyJoint[] {
   return components.flatMap((c) => c.threadedHoles.map((h) => ({
-    // Named as the feature it is: "M4×0.7 screws ×5"; the part it is on is its componentId.
     ...blank(`screw:${c.id}:${h.featureId}`, 'Mechanical Assembly', `${h.spec ?? 'Threaded hole'} screws ×${h.occurrences * c.quantity}`, 'derived'),
     operation: 'Screw Tighten - Manual', count: h.occurrences * c.quantity, componentId: c.id, featureIds: [h.featureId],
   })));
@@ -151,7 +107,6 @@ const oneOf = <T extends string>(values: readonly T[], v: unknown): T | null => 
   return values.find((x) => x.toLowerCase() === want) ?? null;
 };
 
-/** One row of the Cost Guide's joint table, read defensively (it is engineer input): null when it names no process the routes know. */
 export function parseJointRow(raw: unknown, index: number): AssemblyJoint | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Row;
@@ -160,7 +115,6 @@ export function parseJointRow(raw: unknown, index: number): AssemblyJoint | null
   const id = text(r.id) ?? `joint-${index + 1}`;
   const operation = process === 'Mechanical Assembly' ? oneOf(MECHANICAL_OPERATIONS, r.operation) : process === 'Ultrasonic Welding' ? oneOf(ULTRASONIC_TYPES, r.operation) : null;
   return {
-    // Unnamed, a joint is called by what it is: its operation ("Snap Fit 2"), else its process ("MIG Welding 1").
     ...blank(id, process, text(r.label) ?? `${process === 'Mechanical Assembly' && operation ? operation : process} ${index + 1}`, 'engineer'),
     operation,
     count: Math.max(1, Math.round(positive(r.count) ?? 1)),
@@ -172,10 +126,6 @@ export function parseJointRow(raw: unknown, index: number): AssemblyJoint | null
   };
 }
 
-/**
- * The assembly's joints: the derived ones, each replaced by the table's row of the same id (its edit, or enabled: false to switch it off),
- * then the table's own rows. A row that names no known process is reported, not dropped silently.
- */
 export function mergeJoints(derived: readonly AssemblyJoint[], table: unknown): { joints: AssemblyJoint[]; ignored: string[] } {
   const rows = Array.isArray(table) ? table : [];
   const ignored: string[] = [];
@@ -188,7 +138,6 @@ export function mergeJoints(derived: readonly AssemblyJoint[], table: unknown): 
   const byId = new Map(parsed.map((j) => [j.id, j]));
   const joints = derived.map((d) => {
     const edit = byId.get(d.id);
-    // An edit keeps what the analysis found (the component and its features) and takes the engineer's measures.
     return edit ? { ...edit, componentId: d.componentId, featureIds: d.featureIds, label: edit.label.startsWith(`${edit.process} `) ? d.label : edit.label, source: 'derived' as const } : d;
   });
   const derivedIds = new Set(derived.map((d) => d.id));

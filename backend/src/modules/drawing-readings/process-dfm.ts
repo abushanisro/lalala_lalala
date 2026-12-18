@@ -1,22 +1,12 @@
-/**
- * The process review's DFM: each part's drawing reading judged against the processes (dfm/drawing-dfm.ts, the memory/ capability tables),
- * by code, before the model suggests. The model is given the findings as data it must weigh, never as numbers it may change; each option
- * the review shows carries its own findings, so the person sees why a process is or is not a good fit.
- *
- * Pure: no model call, no database.
- */
 import { readingFromAi } from './drawing-reading';
 import type { DfmReport, DfmSeverity } from '../dfm/dfm-report';
 import type { DrawingFactsInput } from '../dfm/drawing-facts';
 
-/** A part's reading as the page holds it, by the file the review names the part by. */
 export interface PartReading { ref: string; reading: DrawingFactsInput }
 
-/** What an option of the review shows of its DFM report: the counts, the most severe findings, and how much the drawing leaves open. */
 export interface OptionDfm {
   critical: number; major: number; minor: number;
   issues: { severity: DfmSeverity; title: string; recommendation: string }[];
-  /** Checks only the solid answers (walls, tool access, undercuts...): never passed on a drawing. */
   unavailable: number;
   missing: number;
 }
@@ -24,11 +14,6 @@ export interface OptionDfm {
 export const MAX_PART_READINGS = 30;
 const MAX_OPTION_ISSUES = 3, MAX_MODEL_ISSUES = 2, MAX_REF_CHARS = 200;
 
-/**
- * The readings the page sent (JSON: [{ ref, reading }]), each checked by the drawing reader's own validation. Only what the page holds is
- * kept: the material, the form, the holes, the machined features, the tolerances and the general note; the unit and the finish are not
- * held there, so they are not said to be missing. Anything unusable is left out.
- */
 export function partReadingsFrom(raw: unknown): PartReading[] {
   let list: unknown;
   try { list = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch { return []; }
@@ -53,10 +38,6 @@ export function optionDfmOf(report: DfmReport): OptionDfm {
   };
 }
 
-/**
- * What the model is told: for each part, each process's critical and major findings in a line, the processes with none named together.
- * Worked by code: the model weighs them and may not restate them as its own measurements.
- */
 export function dfmCard(byPart: ReadonlyArray<{ ref: string; reports: readonly DfmReport[] }>): string {
   if (byPart.length === 0) return '';
   const lines = byPart.map(({ ref, reports }) => {
@@ -73,5 +54,4 @@ export function dfmCard(byPart: ReadonlyArray<{ ref: string; reports: readonly D
   ].join('\n');
 }
 
-/** The rule the model is given with the card: it weighs the findings in its order and its reasons. */
 export const DFM_RULE = 'Weigh the DFM findings you are given. Recommend first a process with no critical finding for the part when one could make it; where you still recommend one with a critical finding, its reason must say why (the person named it, or no process holds that requirement). Mention a major finding in that option\'s reason when it decides the order. Never invent a finding.';

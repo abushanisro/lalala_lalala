@@ -3,7 +3,6 @@
 import type { SourceComponentSummary } from '@/lib/costing/two-model-view';
 
 interface Props {
-  /** The engine's blank block (absent while the part cannot be costed: the cost names why). */
   source: SourceComponentSummary | null | undefined;
 }
 
@@ -12,10 +11,6 @@ const labelClass = 'text-xs text-muted-foreground w-24 shrink-0';
 const money = (n: number) => n.toFixed(2);
 const mm3 = (v: number) => `${Math.round(v).toLocaleString('en-US')} mm³`;
 
-/**
- * The Cost Guide's 2-Model Machining settings: the part is costed from its own 3D model. Its blank is derived from it (the part as cast, with
- * its machining allowance), its cost is the part's material, and only what the casting cannot hold is machined.
- */
 export function TwoModelSection({ source }: Props) {
   return (
     <div className="space-y-1 text-xs">

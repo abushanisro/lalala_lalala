@@ -1,11 +1,3 @@
-"""
-An STL file as a triangle mesh with its topology: which triangle is across each edge, which triangles form one closed skin.
-
-An STL file is a list of triangles and nothing else: no units, no faces, no shared corners (each triangle repeats its own three
-points). So the corners are joined here (points written with the same coordinates are one corner), and the mesh is then checked for
-what a solid needs: every edge shared by exactly two triangles, and the triangles facing one way. A mesh that does not close has no
-volume and is refused by the caller, with what was found.
-"""
 from __future__ import annotations
 
 import re
@@ -13,21 +5,18 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-#: A binary STL: an 80 byte header, the triangle count, then 50 bytes a triangle (a normal, three points, two unused bytes).
 _HEADER_BYTES = 84
 _TRIANGLE_BYTES = 50
 _BINARY_TRIANGLE = np.dtype([("normal", "<f4", 3), ("points", "<f4", (3, 3)), ("unused", "<u2")])
-#: A ring of open edges is a slit between two faces, to be closed, when it is no wider than this share of its length.
 SLIT_WIDTH = 0.15
 _ASCII_VERTEX = re.compile(rb"vertex\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)")
 
 
 class NotAMesh(Exception):
-    """The bytes are not an STL file that can be read. The message is written for the person whose file it is."""
+    pass
 
 
 def looks_like_stl(data: bytes) -> bool:
-    """Whether the bytes open as an STL file: the binary form by its exact length, the text form by its first facet."""
     if len(data) >= _HEADER_BYTES:
         count = int.from_bytes(data[80:84], "little")
         if count > 0 and len(data) == _HEADER_BYTES + count * _TRIANGLE_BYTES:
@@ -37,11 +26,8 @@ def looks_like_stl(data: bytes) -> bool:
 
 
 def read_points(data: bytes) -> np.ndarray:
-    """The triangles of an STL file as an (n, 3, 3) array of points, in the file's own units. The stored normals are not read:
-    a triangle's normal is the one its points give."""
     if len(data) >= _HEADER_BYTES:
         count = int.from_bytes(data[80:84], "little")
-        # The length decides, not the first word: binary files often begin with "solid" too.
         if count > 0 and len(data) == _HEADER_BYTES + count * _TRIANGLE_BYTES:
             return np.frombuffer(data, dtype=_BINARY_TRIANGLE, count=count, offset=_HEADER_BYTES)["points"].astype(np.float64)
     if not data[:2048].lstrip().lower().startswith(b"solid"):
@@ -57,25 +43,23 @@ def read_points(data: bytes) -> np.ndarray:
 
 @dataclass
 class Mesh:
-    """A joined triangle mesh. `across[t, k]` is the triangle on the other side of triangle t's edge k (from corner k to corner
-    k + 1), or -1 where the edge is not shared by exactly two triangles."""
-    points: np.ndarray                 # (v, 3) float64
-    triangles: np.ndarray              # (t, 3) int64, counter-clockwise seen from outside
-    across: np.ndarray                 # (t, 3) int64
-    mate: np.ndarray                   # (t, 3) int64: which edge of that triangle it is (-1 with across)
-    normals: np.ndarray                # (t, 3) unit
-    areas: np.ndarray                  # (t,)
-    open_edges: int = 0                # edges with one triangle
-    crowded_edges: int = 0             # edges with more than two
-    flipped: int = 0                   # triangles turned to face the way their skin does
-    dropped: int = 0                   # triangles with no area, or written twice
-    stitched: float = 0.0              # how far apart the corners joined to close gaps were, at most (0: none were)
-    filled: int = 0                    # triangles of no width added where an edge of one face met two edges of the next
-    loose: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=np.int64))   # the corners on edges with one triangle
-    loose_edges: np.ndarray = field(default_factory=lambda: np.empty((0, 2), dtype=np.int64))   # those edges, as their triangle runs along them
-    precision: float = 0.0             # the step between two numbers the file can tell apart, at the size of its coordinates
-    skins: list[np.ndarray] = field(default_factory=list)   # triangle indices of each connected closed skin
-    skin_volumes: list[float] = field(default_factory=list)  # signed: negative for a skin facing inwards (a cavity)
+    points: np.ndarray
+    triangles: np.ndarray
+    across: np.ndarray
+    mate: np.ndarray
+    normals: np.ndarray
+    areas: np.ndarray
+    open_edges: int = 0
+    crowded_edges: int = 0
+    flipped: int = 0
+    dropped: int = 0
+    stitched: float = 0.0
+    filled: int = 0
+    loose: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=np.int64))
+    loose_edges: np.ndarray = field(default_factory=lambda: np.empty((0, 2), dtype=np.int64))
+    precision: float = 0.0
+    skins: list[np.ndarray] = field(default_factory=list)
+    skin_volumes: list[float] = field(default_factory=list)
 
     @property
     def closed(self) -> bool:
@@ -83,20 +67,16 @@ class Mesh:
 
     @property
     def size(self) -> float:
-        """The diagonal of the box around the mesh."""
         return float(np.linalg.norm(self.points.max(axis=0) - self.points.min(axis=0))) if len(self.points) else 0.0
 
 
 def _joined(points: np.ndarray, grid: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
-    """Corners and the triangles as indices into them: points written with exactly the same coordinates are one corner (what a
-    CAD system writes for the corners two triangles of one face share)."""
     flat = points.reshape(-1, 3)
     _, first, inverse = np.unique(flat, axis=0, return_index=True, return_inverse=True)
     return flat[first], inverse.reshape(-1, 3).astype(np.int64)
 
 
 def _topology(corners: np.ndarray, triangles: np.ndarray, keep_flat: bool = False) -> Mesh:
-    # Triangles with two corners the same have no area; a triangle written twice would make its edges three-sided.
     a, b, c = triangles[:, 0], triangles[:, 1], triangles[:, 2]
     keep = (a != b) & (b != c) & (a != c)
     triangles = triangles[keep]
@@ -112,17 +92,15 @@ def _topology(corners: np.ndarray, triangles: np.ndarray, keep_flat: bool = Fals
     same_direction = _pair(mesh)
     if mesh.closed:
         if _face_one_way(mesh, same_direction):
-            _pair(mesh)   # turned triangles number their edges the other way round
+            _pair(mesh)
     _measure(mesh)
     return mesh
 
 
 def _pair(mesh: Mesh) -> np.ndarray:
-    """Finds the triangle across each edge. Returns, per edge, whether the two triangles run along it in the same direction (they
-    then face opposite ways)."""
     triangles, count = mesh.triangles, len(mesh.triangles)
-    tails = triangles.reshape(-1)                       # half-edge h = 3 t + k runs from corner k ...
-    heads = np.roll(triangles, -1, axis=1).reshape(-1)  # ... to corner k + 1
+    tails = triangles.reshape(-1)
+    heads = np.roll(triangles, -1, axis=1).reshape(-1)
     low, high = np.minimum(tails, heads), np.maximum(tails, heads)
     key = low * (len(mesh.points) + 1) + high
     order = np.argsort(key, kind="stable")
@@ -148,8 +126,6 @@ def _pair(mesh: Mesh) -> np.ndarray:
 
 
 def _face_one_way(mesh: Mesh, same_direction: np.ndarray) -> bool:
-    """Each closed skin's triangles turned to run the same way round, and outwards. Two triangles agree when they run along their
-    shared edge in opposite directions. Returns whether any triangle was turned."""
     count = len(mesh.triangles)
     agree = ~same_direction
     skin = np.full(count, -1, dtype=np.int64)
@@ -177,7 +153,6 @@ def _face_one_way(mesh: Mesh, same_direction: np.ndarray) -> bool:
     if turned:
         mesh.triangles[flip] = mesh.triangles[flip][:, ::-1]
         mesh.flipped = int(flip.sum())
-    # A skin facing inwards has a negative volume. The largest skin is the part's outside: when it faces inwards, the whole file does.
     volumes = [_signed_volume(mesh.points, mesh.triangles[members]) for members in skins]
     largest = int(np.argmax(np.abs(volumes))) if volumes else 0
     if volumes and volumes[largest] < 0.0:
@@ -203,8 +178,6 @@ def _measure(mesh: Mesh) -> None:
 
 
 def _precision(data: bytes, points: np.ndarray) -> float:
-    """The step between two neighbouring numbers the file can hold, at the size of its largest coordinate: a binary file stores
-    24 significant bits, a text file as many decimals as it was written with."""
     largest = float(np.abs(points).max()) or 1.0
     stored = largest * 2.0 ** -23
     if len(data) >= _HEADER_BYTES and len(data) == _HEADER_BYTES + int.from_bytes(data[80:84], "little") * _TRIANGLE_BYTES:
@@ -219,11 +192,6 @@ def _precision(data: bytes, points: np.ndarray) -> float:
 
 
 def _stitched(mesh: Mesh, reach: float) -> Mesh | None:
-    """
-    The mesh with the corners along its open edges joined where two of them lie within `reach` of each other; None when that
-    joins nothing. Only those corners are touched: a gap between two faces has open edges on both its sides, a few thousandths
-    of a millimetre apart, while everywhere else corners that close together are real (the triangles of a small fillet).
-    """
     loose = mesh.loose
     if len(loose) < 2:
         return None
@@ -257,28 +225,17 @@ def _stitched(mesh: Mesh, reach: float) -> Mesh | None:
 
 
 def _filled(mesh: Mesh, reach: float) -> Mesh | None:
-    """
-    The mesh with its slits closed; None when it has none. Where one face's edge runs from A to C and its neighbour's runs from
-    A to B and from B to C (each face cut into triangles by itself, one of them placing a corner the other did not), the mesh
-    has a slit with three open edges round it: no wider than the chord's height when the edge is an arc, of no width when it
-    is straight. It is closed by the triangle A, B, C. Three open edges in a ring are always such a missing triangle; a longer
-    ring (up to twelve edges) is closed only when it is as narrow as a slit is (SLIT_WIDTH). A ring of open edges that
-    encloses an area is a hole in the part's skin, and stays one.
-    """
     following: dict[int, list[int]] = {}
     for tail, head in mesh.loose_edges:
-        following.setdefault(int(head), []).append(int(tail))   # the closing triangles run the other way along each open edge
+        following.setdefault(int(head), []).append(int(tail))
     added = []
     used: set[tuple[int, int]] = set()
-    # Three open edges in a ring, wherever they are (two such slits can share a corner).
     for a, nexts in following.items():
         for b in nexts:
             for c in following.get(b, ()):
                 if a in following.get(c, ()) and a < b and a < c and not {(a, b), (b, c), (c, a)} & used:
                     added.append((a, b, c))
                     used.update({(a, b), (b, c), (c, a)})
-    # Longer rings, where no corner is shared: closed when they are slits (one face's single edge along an arc against its
-    # neighbour's several: as long as the arc's chord and no wider than its height).
     done: set[int] = set()
     for start in list(following):
         if start in done or len(following[start]) != 1:
@@ -310,13 +267,6 @@ def _filled(mesh: Mesh, reach: float) -> Mesh | None:
 
 
 def read_mesh(data: bytes, scale: float = 1.0) -> Mesh:
-    """
-    The STL file as a joined mesh, its numbers multiplied by `scale` (an STL file carries no unit: the caller says what one of
-    its numbers is in millimetres). Corners are joined where they are written with exactly the same coordinates. When that
-    leaves edges open (a file whose faces were cut into triangles one by one, each rounding its own rim), the corners along the
-    open edges are joined across gaps that grow up to a ten-thousandth of the part's size. The first joining that closes the
-    mesh is kept, otherwise the exact one, with its open edges counted.
-    """
     points = read_points(data)
     if len(points) == 0:
         raise NotAMesh("The STL file holds no triangles.")

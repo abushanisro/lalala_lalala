@@ -7,12 +7,9 @@ import { cylindersToTurnFromBlank, type BlankTurningStock } from '../../../../..
 import { realCapabilityRules, realGroovingTable, realPartoffTable } from '../machining/real-reference-tables';
 import { workbookFixture } from '../machining/workbook-fixture';
 
-// A turned part that arrives as a near-net blank (a forged shaft): the lathe turns each diameter down from the blank's own surface over
-// it, faces the ends the blank leaves stock on, and parts nothing off. The part is the golden case's shaft, so the reference data is real.
 const CASE = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../../golden/cases/machining-turned-shaft-from-forging.json'), 'utf8')) as {
   input: { part: Omit<MachiningCostInput, 'machiningCalculators' | 'capabilityRules' | 'workbook' | 'partoffTable' | 'groovingTable'> };
 };
-/** The case's blank and the stock it leaves for the lathe. */
 function blankOfCase() {
   const blank = CASE.input.part.blankResult;
   if (!blank?.turningStock) throw new Error('the golden case is a part with a near-net blank');
@@ -31,7 +28,6 @@ function turned(stock: Partial<BlankTurningStock> = {}, over: Partial<MachiningC
   }, '2_axis_lathe' as MachineClassId);
 }
 const line = (cost: ReturnType<typeof turned>, process: string) => cost.processLines.find((l) => l.process === process);
-/** The minutes of a line the quote must have. */
 const minutesOf = (cost: ReturnType<typeof turned>, process: string): number => {
   const found = line(cost, process);
   if (!found) throw new Error(`the quote has no ${process} line`);
@@ -76,18 +72,15 @@ describe('a turned part machined from its near-net blank', () => {
   it('a blank that carries the part\'s through bore is faced as far as its own bore, then as far as the part\'s', () => {
     const part = CASE.input.part;
     const bored = (stock: Partial<BlankTurningStock>) => turned(stock, { turnedGeometry: part.turnedGeometry ? { ...part.turnedGeometry, throughBoreMm: 12 } : null });
-    // The blank carries the Ø12 bore with 2 mm on its wall: its own bore is Ø8. The second end is faced after the bore is made: Ø12.
     const carried = bored({ throughBoreStockMm: 2 });
     expect(seed(carried, 'End Facing', 'Bore Diameter')).toEqual([8, 12]);
     expect(seed(carried, 'End Facing', 'Length of Cut')).toEqual([18.5, 16.5]);
     expect(seed(carried, 'End Facing', 'Faces')).toEqual([1, 1]);
-    // A blank that is solid on the axis is faced to the centre first.
     const solid = bored({});
     expect(seed(solid, 'End Facing', 'Bore Diameter')).toEqual([0, 12]);
     expect(seed(solid, 'End Facing', 'Length of Cut')).toEqual([22.5, 16.5]);
     expect(minutesOf(carried, 'End Facing')).toBeLessThan(minutesOf(solid, 'End Facing'));
     expect(minutesOf(solid, 'End Facing')).toBeLessThan(minutesOf(turned(), 'End Facing'));
-    // One end only: the first holding's, at the blank's own bore.
     const oneEnd = bored({ throughBoreStockMm: 2, endStockMm: [0, 3] });
     expect(seed(oneEnd, 'End Facing', 'Bore Diameter')).toEqual([8]);
     expect(seed(oneEnd, 'End Facing', 'Faces')).toEqual([1]);
@@ -149,7 +142,6 @@ describe('the cylinders a lathe turns on a part from a near-net blank', () => {
 });
 
 describe('a hole the near-net blank already carries is bored from the blank\'s own bore, not drilled from solid', () => {
-  // The case's shaft with a Ø50 x 30 bore on its axis (a hollow shaft), named as one hole instance.
   const BORE = { diameter_mm: 50, count: 1, depth_mm: 30, occurrences: [{ featureId: 'SimpleHole-through_d50.0_c1', occurrenceIndex: 0 }] };
   const KEY = 'SimpleHole-through_d50.0_c1#0';
   const hollow = (boreStockMm?: Record<string, number>) => turned(boreStockMm ? { boreStockMm } : {}, { holeGroups: [BORE], holeCount: 1 });
@@ -159,7 +151,6 @@ describe('a hole the near-net blank already carries is bored from the blank\'s o
     const cost = hollow();
     expect(rows(cost, 'Drilling')).toEqual(['Drilling // Hole Ø50 mm ×1']);
     expect(rows(cost, 'ID Turning')).toEqual(['ID Turning // Hole Ø50 mm ×1']);
-    // The boring starts at the largest drill of the material's drilling table.
     expect(Number(seed(cost, 'ID Turning', 'Initial Diameter')[0])).toBeLessThan(50 - 2 * 3);
   });
 
@@ -170,7 +161,6 @@ describe('a hole the near-net blank already carries is bored from the blank\'s o
     expect(seed(forged, 'ID Turning', 'Initial Diameter')).toEqual([44]);
     const initial = (line(forged, 'ID Turning')?.calculationTrace ?? []).find((s) => s.fieldName.endsWith('Initial Diameter'));
     expect(initial?.source).toContain("the blank's own bore, 3 mm of stock on the radius of the Ø50 mm hole");
-    // Less metal to bore, and no drilling: the hole takes less time than from solid.
     expect(minutesOf(forged, 'ID Turning')).toBeLessThan(minutesOf(solid, 'ID Turning'));
     expect(forged.warnings.filter((w) => /^(Drilling|ID Turning) not priced/.test(w))).toEqual([]);
   });
@@ -188,7 +178,6 @@ describe('a hole the near-net blank already carries is bored from the blank\'s o
     expect(split.drilled).toEqual([{ ...two, count: 1, occurrences: [{ featureId: 'h', occurrenceIndex: 0 }] }, { diameter_mm: 6, count: 3 }]);
     expect(split.bored).toEqual([{ diameter_mm: 12, count: 1, depth_mm: 20, occurrences: [{ featureId: 'h', occurrenceIndex: 1 }], fromBlank: { source: 'the blank', stockMm: 1.5 } }]);
     expect(split.carried).toBe(1);
-    // With no blank, or a blank that carries no hole, every hole is drilled as it was.
     expect(holesByBlank([two], null, '')).toEqual({ drilled: [two], bored: [], carried: 0 });
     expect(holesByBlank([two], {}, '')).toEqual({ drilled: [two], bored: [], carried: 0 });
   });

@@ -4,8 +4,6 @@ import { missingMeasures, prunedRow } from '@/lib/costing/joint-table';
 import { isPartAssemblyItem, weldMeasures, weldVocabulary, type WeldRow } from '@/lib/costing/part-assembly-view';
 import { partAssemblyRouteKeyOf } from '@/lib/routing/part-assembly-route-id';
 
-// The weld dialog asks exactly what the engine needs (backend weld-geometry.ts): the plate is asked for only where the joint is measured from it
-// and the weldment's components give none.
 const withPlate = weldVocabulary(3);
 const noPlate = weldVocabulary(null);
 const weld = (over: Partial<WeldRow>): WeldRow => ({ id: 'w', process: 'MIG Welding', count: 1, ...over });
@@ -17,7 +15,6 @@ describe('the weld table of a weldment', () => {
     expect(missingMeasures(noPlate, fillet)).toEqual(['thicknessMm']);
     expect(missingMeasures(noPlate, { ...fillet, sizeMm: 5 })).toEqual([]);
     expect(withPlate.optional(fillet)).toEqual(['sizeMm', 'areaMm2', 'bevel', 'grind', 'finishGrind', 'wireBrush', 'thicknessMm']);
-    // Bevelled, the plate is the bevel's depth.
     expect(missingMeasures(noPlate, { ...fillet, sizeMm: 5, bevel: true })).toEqual(['thicknessMm']);
   });
 
@@ -64,7 +61,6 @@ describe('the weld table of a weldment', () => {
       .toBe('2 x 300 mm, 5 mm leg, 3 mm plate, grind, wire brush');
     expect(weldMeasures({ operation: 'Plug Welding', count: 4, lengthMm: null, sizeMm: 11, thicknessMm: null, areaMm2: null, depthMm: null, bevel: false, grind: false, finishGrind: false, wireBrush: false }))
       .toBe('4, Ø11 mm hole');
-    // Spots are counted: given by count, a length is not theirs; given by length, they are spread along it.
     const spot = { operation: 'Spot Welding', sizeMm: null, thicknessMm: null, areaMm2: null, depthMm: null, bevel: false, grind: false, finishGrind: false, wireBrush: false };
     expect(weldMeasures({ ...spot, count: 8, lengthMm: 500 })).toBe('8 spots');
     expect(weldMeasures({ ...spot, count: null, lengthMm: 500 })).toBe('spots along 500 mm, one every 10 x the sheet');

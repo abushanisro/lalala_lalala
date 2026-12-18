@@ -11,7 +11,6 @@ describe('the region a person names', () => {
     expect(regionNamed(REGIONS, 'Hosur')).toBe(HOSUR);
     expect(regionNamed(REGIONS, 'hosur (south state)')).toBe(HOSUR);
     expect(regionNamed(REGIONS, ' WEST ')).toBe(PUNE);
-    // A key written in full is that region, though another region is in the same state.
     expect(regionNamed(REGIONS, 'South State')).toBe(CHENNAI);
   });
 
@@ -22,9 +21,9 @@ describe('the region a person names', () => {
   });
 
   it('is none when no region or more than one fits: it is never picked for the person', () => {
-    expect(regionNamed(REGIONS, 'south')).toBeNull();                      // Hosur and Chennai
+    expect(regionNamed(REGIONS, 'south')).toBeNull();
     expect(regionNamed(REGIONS, 'Delhi')).toBeNull();
-    expect(regionNamed(REGIONS, 'hos')).toBeNull();                        // a part of a word is not the word
+    expect(regionNamed(REGIONS, 'hos')).toBeNull();
     expect(regionNamed(REGIONS, '  ')).toBeNull();
     expect(regionNamed([], 'Hosur')).toBeNull();
   });
@@ -34,7 +33,7 @@ describe('the region a part is costed in', () => {
   it('is the one its scenario names, else its country\'s default; none for a country with no regions', () => {
     expect(regionOfPart(REGIONS, 'Hosur')).toBe(HOSUR);
     expect(regionOfPart(REGIONS, null)).toBe(PUNE);
-    expect(regionOfPart(REGIONS, 'Texas')).toBe(PUNE);                     // a region of another country: costed in the default, as the engines do
+    expect(regionOfPart(REGIONS, 'Texas')).toBe(PUNE);
     expect(regionOfPart([], 'Hosur')).toBeNull();
   });
 });

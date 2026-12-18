@@ -1,6 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
 
-/** A figure with how it was found and where: what the HR Rates "how this rate is worked out" view shows beside each input. */
 export class SourcedDto {
   @ApiProperty({ nullable: true, description: 'listed (read on a price page), derived or estimate' }) basis: string | null;
   @ApiProperty({ nullable: true }) source: string | null;
@@ -95,7 +94,6 @@ export class RateBasisMarketDto extends SourcedDto {
   @ApiProperty({ description: 'The margin a job shop\'s price carries over its cost, percent' }) marginPct: number;
 }
 
-/** Everything a machine's hour rate in a region is worked out from. `rated` false: the machine is not rated by region and has its stored rate. */
 export class MachineRateBasisDto {
   @ApiProperty() rated: boolean;
   @ApiProperty({ type: RateBasisMachineDto }) machine: RateBasisMachineDto;

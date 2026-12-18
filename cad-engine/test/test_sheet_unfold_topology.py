@@ -1,4 +1,3 @@
-"""The flat pattern of a bent sheet: which panels each bend joins, read from the B-rep, on parts whose unfold is known."""
 import math
 
 import pytest
@@ -18,8 +17,6 @@ from shared.memory_optimizer import AdvancedCADMemoryOptimizer  # noqa: E402
 
 
 def _bent_sheet(points, radius, thickness, length):
-    """A sheet folded along z: `points` is one side's profile in XY with every corner rounded to `radius`, extruded by
-    `length` and thickened by `thickness` (OCC's own offset, so each bend is a true inner + outer cylinder pair)."""
     wire = BRepBuilderAPI_MakeWire()
     prev = gp_Pnt(*points[0], 0)
     for k in range(1, len(points) - 1):
@@ -62,17 +59,14 @@ HAT = ([(0, 0), (30, 0), (30, 40), (90, 40), (90, 0), (120, 0)], 4.0, 2.0, 100.0
 
 
 def test_a_hat_profile_unfolds_to_one_outline_of_its_developed_area():
-    # Two feet in one plane, four bends. Its pieces tile edge to edge; floating-point seams between a foot and its bend
-    # strip used to leave them as separate polygons and the outline was declined as "fragmented".
     shape = _bent_sheet(*HAT)
     f = _features(shape)
     assert f["flat_pattern_outline_source"] == "wire_walk"
     assert _shoelace(f["flat_pattern_outline_points_mm"]) == pytest.approx(f["flat_pattern_area_mm2"], rel=0.005)
-    assert f["flat_pattern_area_mm2"] == pytest.approx(_volume(shape) / 2.0, rel=0.02)  # developed area = volume / thickness
+    assert f["flat_pattern_area_mm2"] == pytest.approx(_volume(shape) / 2.0, rel=0.02)
 
 
 def test_each_panel_pairs_with_the_face_it_overlaps_not_a_coplanar_neighbour():
-    # Each foot's top must pair with its own underside, not with the other foot's (same plane, one thickness apart).
     shape = _bent_sheet(*HAT)
     panels = SheetMetalFeatureExtractor()._identify_panels(shape, 2.0)
     assert len(panels) == 5
@@ -81,8 +75,6 @@ def test_each_panel_pairs_with_the_face_it_overlaps_not_a_coplanar_neighbour():
 
 
 def test_bends_join_their_panels_through_the_topology_on_a_thick_sheet():
-    # 5 mm sheet, 2 mm inner radius: the outer face lies 7 mm from the bend axis, beyond the old 1.5R + 2 mm tolerance,
-    # so the bend joined nothing and the outline was declined.
     shape = _bent_sheet([(0, 0), (80, 0), (80, 60)], 7.0, 5.0, 120.0)
     extractor = SheetMetalFeatureExtractor()
     panels = extractor._identify_panels(shape, 5.0)
@@ -96,8 +88,6 @@ def test_bends_join_their_panels_through_the_topology_on_a_thick_sheet():
 
 
 def test_a_bend_is_told_from_a_hole_by_the_panels_it_borders_not_by_the_main_panel_normal():
-    # A bend whose axis runs along the part's main-panel normal (a wall folded from a wall) was taken for a hole and
-    # dropped; told apart by its own neighbours, every bend is kept whatever the reference normal.
     shape = _bent_sheet([(0, 60), (0, 0), (100, 0), (100, 60)], 4.5, 3.0, 300.0)
     extractor = SheetMetalFeatureExtractor()
     for reference in ((0.0, 1.0, 0.0), (0.0, 0.0, 1.0)):
@@ -105,7 +95,6 @@ def test_a_bend_is_told_from_a_hole_by_the_panels_it_borders_not_by_the_main_pan
 
 
 def test_a_forced_family_keeps_what_the_geometry_alone_reads():
-    # A solid block analysed as sheet metal because the user chose it: the geometry's own verdict is reported beside it.
     from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox
 
     result = AdvancedCADMemoryOptimizer().analyze_and_optimize(BRepPrimAPI_MakeBox(50.0, 40.0, 30.0).Shape(), family_hint="sheet_metal", force_reanalysis=True)
@@ -116,15 +105,13 @@ def test_a_forced_family_keeps_what_the_geometry_alone_reads():
 
 
 def test_a_multi_body_file_is_unfolded_blank_by_blank():
-    # A bent bracket and a separate flat plate in one file (a weldment's two blanks): one sheet can't be both, so each
-    # body is its own blank with its own outline, and the part's flat area is their sum.
     from OCC.Core.BRep import BRep_Builder
     from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox
     from OCC.Core.TopoDS import TopoDS_Compound
     from OCC.Core.gp import gp_Pnt as P
 
     bracket = _bent_sheet([(0, 0), (80, 0), (80, 60)], 4.0, 2.0, 100.0)
-    plate = BRepPrimAPI_MakeBox(P(200, 0, 0), 120.0, 2.0, 90.0).Shape()  # 120 x 90 x 2, clear of the bracket
+    plate = BRepPrimAPI_MakeBox(P(200, 0, 0), 120.0, 2.0, 90.0).Shape()
     compound = TopoDS_Compound()
     builder = BRep_Builder()
     builder.MakeCompound(compound)
@@ -136,10 +123,10 @@ def test_a_multi_body_file_is_unfolded_blank_by_blank():
     assert len(blanks) == 2
     assert all(b["outline_source"] == "wire_walk" for b in blanks)
     areas = sorted(b["area_mm2"] for b in blanks)
-    assert areas[0] == pytest.approx(120.0 * 90.0, rel=0.005)  # the plate
-    assert areas[1] == pytest.approx(_volume(bracket) / 2.0, rel=0.02)  # the bracket's developed area
+    assert areas[0] == pytest.approx(120.0 * 90.0, rel=0.005)
+    assert areas[1] == pytest.approx(_volume(bracket) / 2.0, rel=0.02)
     assert f["flat_pattern_area_mm2"] == pytest.approx(sum(areas), abs=0.5)
-    assert f["flat_pattern_outline_source"] == "unavailable"  # no one outline for two blanks; see flat_pattern_blanks
+    assert f["flat_pattern_outline_source"] == "unavailable"
 
 
 def test_an_ordinary_part_is_one_blank_equal_to_its_flat_pattern():

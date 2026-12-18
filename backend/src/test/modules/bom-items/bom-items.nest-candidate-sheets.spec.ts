@@ -1,9 +1,5 @@
-// Nest view candidate sheets: standard sheet + library laser sheets that fit
-// the selected laser's bed; the costed sheet always included.
 import { NestingCostService } from '../../../modules/bom-items/services/nesting-cost.service';
 
-// Real reference values: standardSheetWidth/Length (migration 479) and the
-// distinct fiber-laser nominal sheets in machine_library.csv.
 const STANDARD = { widthMm: 1219.2, lengthMm: 2438.4 };
 const LIBRARY = [
   { widthMm: 1524, lengthMm: 3048 }, { widthMm: 1500, lengthMm: 3000 },
@@ -26,7 +22,6 @@ describe('resolveNestCandidateSheets', () => {
 
   it('a larger bed (Bystronic BySprint 6520, 6614 x 2024) admits the bigger sheets', async () => {
     const sheets = await service().resolveNestCandidateSheets(laserWithBed(6614, 2024), null);
-    // 2024 x 4048 fits exactly on the 2024-wide bed (boundary is inclusive).
     expect(sheets.map(key)).toEqual(expect.arrayContaining(['2000x4000', '2000x6500', '2024x4048']));
   });
 

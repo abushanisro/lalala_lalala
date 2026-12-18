@@ -21,12 +21,9 @@ import { cn } from "@/lib/utils";
 
 interface Props {
   itemId: string;
-  /** Whether the part has its own STEP model: the blank is compared with it solid against solid, so there is none without it. */
   hasStepModel: boolean;
-  /** The batch and factory the page costs the part with: the comparison is made at the same. */
   batchSize: number | undefined;
   factory: string;
-  /** Shows faces in the 3D view. Without it the face counts are plain text. */
   onSelectHighlight?: ((node: FeatureNodeV2 | null) => void) | undefined;
 }
 
@@ -45,19 +42,12 @@ function Field({ label, title, children }: { label: string; title?: string; chil
   );
 }
 
-/**
- * The Cost Guide's panel for the blank a machined part arrives as: a near-net forging or casting with its own CAD model. The person
- * uploads the blank's STEP file; the CAD engine compares it with the part's own model, and the part is then costed from the blank.
- * Shown here: the blank and what it leaves on the part (faces left as it made them, faces carrying stock with how much, faces cut
- * from solid metal, each lit in the 3D view when clicked), and the part's quote from the blank beside the same part from stock.
- */
 export function NearNetBlankSection({ itemId, hasStepModel, batchSize, factory, onSelectHighlight }: Props) {
   const blank = useBlankModel(itemId);
   const attach = useAttachBlankModel(itemId);
   const remove = useRemoveBlankModel(itemId);
   const picker = useRef<HTMLInputElement>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
-  // The faces lit in the 3D view from here; pressing the same entry again clears them.
   const [lit, setLit] = useState<string | null>(null);
 
   const view = blank.data;
@@ -180,7 +170,6 @@ export function NearNetBlankSection({ itemId, hasStepModel, batchSize, factory, 
   );
 }
 
-/** The blank's and the part's volume, the metal machined off, and how much of the blank ends in the part. */
 function BlankMetal({ comparison }: { comparison: BlankComparison }) {
   const yieldPct = blankYieldPct(comparison);
   const removed = comparison.removed_volume_mm3;
@@ -197,10 +186,6 @@ function BlankMetal({ comparison }: { comparison: BlankComparison }) {
   );
 }
 
-/**
- * The part's faces by what the blank leaves on them, and under them every face that carries stock with how much, the deepest
- * first. Each entry lights its faces in the 3D view (`onLight`); without it they are plain text.
- */
 function BlankFaces({ comparison, lit, onLight }: { comparison: BlankComparison; lit: string | null; onLight: ((key: string, faceIds: readonly number[]) => void) | undefined }) {
   const groups = faceGroups(comparison);
   const faces = stockFaces(comparison);
@@ -251,7 +236,6 @@ function BlankFaces({ comparison, lit, onLight }: { comparison: BlankComparison;
   );
 }
 
-/** The part's quote from the blank beside the same part from stock, row by row, with what the blank changes in one sentence. */
 function BlankAgainstStock({ cost, loading, error }: { cost: BlankCostComparison | undefined; loading: boolean; error: unknown }) {
   if (loading) {
     return (

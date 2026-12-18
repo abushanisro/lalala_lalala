@@ -3,8 +3,6 @@ import { join } from 'path';
 
 import { buildPlasticMaterialCutCodesMigrationSql, cutCodeRows, parseCsv } from '../../../../../modules/bom-items/costing/plastic-molding/plastic-material-cut-codes-migration';
 
-// Migration 978 is generated from memory/Plastic Modeling/materials_final.csv; this proves the committed file is what the generator writes, and what it writes is the reference.
-
 const CSV = readFileSync(join(__dirname, '../../../../../../../memory/plastic modeling/materials_final.csv'), 'utf-8');
 const MIGRATION = readFileSync(join(__dirname, '../../../../../../migrations/978_plastic_material_cut_codes.sql'), 'utf-8');
 

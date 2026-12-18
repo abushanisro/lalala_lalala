@@ -14,8 +14,6 @@ import { toolShopRowsFor } from '../../../../../modules/bom-items/costing/castin
 import { engineRunsOf, inputsOfRun } from '../../../../../modules/bom-items/costing/shared/calculators/calculator-inputs';
 import { CASTING_VARIABLES_TABLE, dieCastingSpecAsCalculators } from '../../../../../modules/bom-items/costing/casting/calculators/die-casting-calculator-spec';
 
-// Real data only: memory/Die Casting and the Digital Factory USA Default tool
-// shop (memory/Plastic Modeling/process), read with the staging CSV reader.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { readCsv } = require('../../../../../../migrations/scripts/lib/memory-machine-seed.js');
 const MEM = join(__dirname, '../../../../../../../memory');
@@ -39,7 +37,7 @@ describe('die tooling reference', () => {
     expect(missing).toEqual([]);
     expect(reference!.toolShop.designUsdPerHr).toBe(Number(shop['designRateUsdPerHr']));
     expect(reference!.toolShop.h13UsdPerKg).toBe(Number(h13['materialCostUsdPerKg']));
-    expect(reference!.customBase).toBe(false); // defaultMoldConstruction = Standard Mold Base
+    expect(reference!.customBase).toBe(false);
   });
 
   it('names a missing tool shop instead of pricing without it', () => {
@@ -52,7 +50,6 @@ describe('die tooling reference', () => {
 describe('die tooling cost (HPDC die)', () => {
   const { reference } = resolveDieToolingReference(rows);
   const ref = reference!;
-  // A 100 x 80 mm part, 30 mm deep along the pull, 8000 mm2 projected, 40000 mm2 surface, in a 2400 kN press.
   const borders = (kn: number) => {
     const b = pressDieBorders(ref, kn);
     if ('reason' in b) throw new Error(b.reason);
@@ -77,7 +74,6 @@ describe('die tooling cost (HPDC die)', () => {
   it('die size, steel, hours and pins from the memory tables', () => {
     const r = computeDieTooling(input);
     expect(r.ok).toBe(true);
-    // Cooling channels across the die length and the sprue parts of a pressure die (memory variables).
     const channels = variable('numRowsWaterChCavHoles') + variable('numRowsWaterChCoreHoles');
     const bx = Number(firstAtOrAbove('tblEdgeMoldBorderX', 'Max Press Force KN (kN)', 2400)['Edge Mold Border X (mm)']);
     const by = Number(firstAtOrAbove('tblEdgeMoldBorderY', 'Max Press Force KN (kN)', 2400)['Edge Mold Border Y (mm)']);
@@ -105,7 +101,6 @@ describe('die tooling cost (HPDC die)', () => {
 
     const pins = Math.ceil((8000 / 645.16) / variable('projAreaPerEjectorPin'));
     expect(r.ejectorPins).toBe(pins);
-    // Guide pins: numGuidePins x the smallest componentStandardCosts guidePinAssy, each assembled.
     const gp = csv('Die Casting/Lookup/componentStandardCosts.csv').filter((c) => c['Name'] === 'guidePinAssy')
       .sort((a, b) => Number(a['Size (mm)']) - Number(b['Size (mm)']))[0]!;
     const guideUsd = variable('numGuidePins') * Number(gp['Cost (USD)']);
@@ -118,12 +113,11 @@ describe('die tooling cost (HPDC die)', () => {
       + r.assemblyHr! * Number(shop['assemblyRateUsdPerHr']);
     const markup = 1 + variable('percentTuning') + variable('percentSGandA') + variable('percentProfit');
     expect(r.dieCostUsd!).toBeCloseTo((r.steelUsd! + heatUsd + pins * variable('ejectorPinsCost') + guideUsd + sprueUsd + labour) * markup, 6);
-    // The one slide has no measured width: said, not costed as steel.
     expect(r.warnings.join(' ')).toMatch(/slide 1 not costed as steel/);
     expect(r.trace.map((t) => t.label)).toContain('Coating');
     const field = (calc: string, f: string) => r.runs[calc]!.trace.find((t) => t.fieldName === f)!.value;
     expect(field('Die Build', 'Guide Pins')).toBe(variable('numGuidePins'));
-    expect(Number(field('Die Cost', 'Heat Treat Cost'))).toBeCloseTo(heatUsd, 1); // trace values are shown to the cent
+    expect(Number(field('Die Cost', 'Heat Treat Cost'))).toBeCloseTo(heatUsd, 1);
   });
 
   it('sizes at most MAX_DIE_SLIDE_BUNDLES slides, however many bundles a stored graph lists', () => {
@@ -136,7 +130,7 @@ describe('die tooling cost (HPDC die)', () => {
 
   it('a slide sized by its bundle width: steel, design, CNC, pocket, assembly, spotting and inspection', () => {
     const base = computeDieTooling(input);
-    const w = (variable('smallSlideBundleWidthThreshold') + variable('mediumSlideBundleWidthThreshold')) / 2; // a medium slide
+    const w = (variable('smallSlideBundleWidthThreshold') + variable('mediumSlideBundleWidthThreshold')) / 2;
     const r = computeDieTooling({ ...input, slideWidthsMm: [w] });
     const vol = variable('mediumSlideVolume');
     const kg = vol * 25.4 ** 3 / 1e9 * variable('densityH13');
@@ -177,7 +171,6 @@ describe('die tooling cost (HPDC die)', () => {
   });
 
   it('a location with a tool shop of its own is priced at it', () => {
-    // India's tool room as migration 1227 stages it: the reference's rows with the researched figures in their place.
     const indiaSettings = rows.toolShop['digital_factory_settings_usa']!.map((r) => (r['name'] === 'Default'
       ? { ...r, designRateUsdPerHr: 6.4733, machiningRateUsdPerHr: 8.0916, assemblyRateUsdPerHr: 3.7761 } : r));
     const indiaSteel = rows.toolShop['digital_factory_tool_materials_usa']!.map((r) => (r['name'] === 'AISI H13' ? { ...r, materialCostUsdPerKg: 2.4275 } : r));
@@ -194,7 +187,6 @@ describe('die tooling cost (HPDC die)', () => {
     const usa = computeDieTooling(input);
     const made = computeDieTooling({ ...input, reference: india!, location: 'India' });
     expect(made.ok).toBe(true);
-    // The same die, the same hours: only the rates and the steel price differ.
     expect([made.designHr, made.machiningHr, made.assemblyHr, made.steelKg]).toEqual([usa.designHr, usa.machiningHr, usa.assemblyHr, usa.steelKg]);
     expect(made.labourUsd).toBeCloseTo(made.designHr! * 6.4733 + made.machiningHr! * 8.0916 + made.assemblyHr! * 3.7761, 1);
     expect(made.labourUsd!).toBeLessThan(usa.labourUsd! * 0.12);
@@ -203,7 +195,6 @@ describe('die tooling cost (HPDC die)', () => {
     expect(made.warnings.join(' ')).not.toMatch(/not priced/);
     expect(made.trace.find((t) => t.label === 'Tool shop')?.value).toMatch(/India's tool room/);
     expect(usa.trace.some((t) => t.label === 'Tool shop')).toBe(false);
-    // A part made in the USA is not priced at India's tool room, nor one made elsewhere.
     expect(computeDieTooling({ ...input, reference: india!, location: 'USA' }).dieCostUsd).toBeNull();
     expect(computeDieTooling({ ...input, reference: india!, location: 'China' }).warnings.join(' ')).toMatch(/on file are India's, none for China/);
   });
@@ -244,7 +235,6 @@ describe('die tooling runs feed the calculator dialog', () => {
     featureCount: 438, slideCount: 1, slideWidthsMm: [60], materialType: 'Aluminum', annualVolume: 100_000, productionLifeYears: 5, location: 'USA',
   });
 
-  // The rows the viewer serves for a table (as staged from memory by 846 / 823).
   const served = (table: string): Array<Record<string, unknown>> => {
     if (table === CASTING_VARIABLES_TABLE) {
       return csv('Die Casting/Die casting_variables.csv').map((v) => {

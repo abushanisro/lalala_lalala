@@ -52,7 +52,6 @@ describe('the path and query the request contributes', () => {
 
   it('the host and scheme of the result are the configured ones, whatever the request spelled (case, default port, a look-alike userinfo)', () => {
     expect(trustedStorageUrl('https://ABC.Supabase.CO:443/x', HOSTS, 'production')).toBe('https://abc.supabase.co/x');
-    // a backslash makes the URL parser read what follows as path: the request still reaches the configured host, never evil.example
     expect(new URL(String(trustedStorageUrl('https://abc.supabase.co\\@evil.example/x', HOSTS, 'production'))).host).toBe('abc.supabase.co');
     expect(trustedStorageUrl('http://127.0.0.1:54321/storage/x', ['127.0.0.1:54321'], 'development')).toBe('http://127.0.0.1:54321/storage/x');
   });
@@ -69,7 +68,6 @@ describe('isTrustedStorageUrl', () => {
   });
 
   it('refuses subdomains of a trusted host and non-default ports', () => {
-    // A shared provider host (e.g. an S3 endpoint) would otherwise admit every other bucket.
     expect(isTrustedStorageUrl('https://files.abc.supabase.co/x', HOSTS)).toBe(false);
     expect(isTrustedStorageUrl('https://other-bucket.s3.amazonaws.com/x', ['s3.amazonaws.com'])).toBe(false);
     expect(isTrustedStorageUrl('https://abc.supabase.co:8443/x', HOSTS)).toBe(false);

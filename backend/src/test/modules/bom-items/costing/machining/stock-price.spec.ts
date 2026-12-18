@@ -1,9 +1,3 @@
-/**
- * stock-price.ts: a machined part's material price comes from the stock form
- * the engine costs it on, at the quote location, from the real
- * memory/Plastic Modeling/machine/India/raw_material_stock_costs.csv rows
- * (what migration 833 stages; raw_material_name as its "Generic " link gives).
- */
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { closestStockPrice, machiningStockPriceForm, resolveStockPrice, STOCK_PRICE_FORMS, stockPriceFormOf, stockPriceOfForm, type StockPriceRow } from '../../../../../modules/bom-items/costing/machining/stock-price';
@@ -19,7 +13,6 @@ function rows(): StockPriceRow[] {
   const header = lines[0]!.split(',');
   const out: StockPriceRow[] = [];
   for (const line of lines.slice(1)) {
-    // "Material" is quoted (it contains commas); the price columns are plain numbers.
     const m = /^"([^"]*)",(.*)$/.exec(line) ?? /^([^,]*),(.*)$/.exec(line)!;
     const prices = m[2]!.split(',');
     header.slice(1).forEach((col, i) => {
@@ -79,7 +72,6 @@ describe('a stock the stock model chose is priced as its own form', () => {
     for (const form of STOCK_PRICE_FORMS) expect(stockPriceFormOf(form)).toBe(form);
     expect(stockPriceFormOf('billet')).toBe('plate');
     expect(stockPriceFormOf('round_tube')).toBe('round_tube');
-    // Where the stock model has not chosen the stock (a multi-spindle's part), a tube choice is priced as the plate a billet is sawn from.
     expect(machiningStockPriceForm('turned', 'round_tube')).toBe('plate');
     expect(stockPriceFormOf('i_beam')).toBeNull();
   });
@@ -95,9 +87,6 @@ describe('a stock the stock model chose is priced as its own form', () => {
   });
 });
 
-// India's stock prices hold 71 to 90 materials per form of the USA's 105 (material_stock_prices). A material they do not hold is priced
-// as its closest material they do hold, in the same form, and named (the plan's rule, user decision 2026-11-22; closestStockPrice). The
-// material types and densities below are the local database's raw_materials rows of the India-priced materials (general catalog rows).
 describe('a material India prices no stock of: the closest material India prices, named', () => {
   const ALUMINIUM: Record<string, number> = {
     'AA 3105': 2800, 'AA 380.0': 2900, 'AA 383.0': 2800, 'AA 7003': 2700, 'ANSI 3003': 2730, 'ANSI 3103': 2730, 'ANSI 5083': 2700, 'ANSI 5119': 2640,
@@ -110,7 +99,6 @@ describe('a material India prices no stock of: the closest material India prices
     ['generic steel, hot worked, aisi 1006', { materialType: 'Steel', densityKgM3: 7870 }],
   ]);
   const own = (grade: string, materialType: string, densityKgM3: number) => ({ name: grade.replace(/^Generic /, ''), grade, materialGroup: 'Ferrous & Non-Ferrous', materialType, densityKgM3 });
-  // Aluminum, ANSI 2024: priced on round bar in the USA (6.235 USD/kg), not in India; its raw_materials row is Aluminum, 2770 kg/m3.
   const AL_2024 = own('Generic Aluminum, ANSI 2024', 'Aluminum', 2770);
 
   it('Aluminum ANSI 2024 round bar is priced as Aluminum ANSI 7020 (the same material type, the same density): 2.910 USD/kg', () => {
@@ -119,12 +107,10 @@ describe('a material India prices no stock of: the closest material India prices
       form: 'round_bar', pricePerKg: 2.91, currencyCode: 'USD', source: 'csv',
       borrowed: { from: 'Generic Aluminum, ANSI 7020', by: 'the same material type, Aluminum' },
     });
-    // Each form from the same closest material: its plate 3.684.
     expect(closestStockPrice(ROWS, AL_2024, 'plate', 'India', PROPERTIES)).toMatchObject({ pricePerKg: 3.684, borrowed: { from: 'Generic Aluminum, ANSI 7020' } });
   });
 
   it('a tie in density goes to the first by name', () => {
-    // 2700 kg/m3: AA 7003, ANSI 5083, 5454, 6061, 6082 are all as near; "Generic Aluminum, AA 7003" is first by name.
     expect(closestStockPrice(ROWS, own('Generic Aluminum, ANSI 6060', 'Aluminum', 2700), 'round_bar', 'India', PROPERTIES)?.borrowed?.from).toBe('Generic Aluminum, AA 7003');
   });
 
@@ -135,8 +121,6 @@ describe('a material India prices no stock of: the closest material India prices
   });
 
   it('a form India prices no copper in (round tube): nothing is borrowed, because a steel near in density is not a copper', () => {
-    // The nearest density among the round tubes on file is a steel's (7870 against 8930). Borrowing by density alone priced a brass as an
-    // Inconel 625; only the same grade, a variant or the same material type is close enough to say what this material costs.
     expect(closestStockPrice(ROWS, own('Generic Copper, UNS C11000', 'Copper', 8930), 'round_tube', 'India', PROPERTIES)).toBeNull();
   });
 
@@ -145,7 +129,6 @@ describe('a material India prices no stock of: the closest material India prices
     expect(closestStockPrice(ROWS, AL_2024, 'round_bar', 'USA', PROPERTIES)).toBeNull();
     expect(closestStockPrice(ROWS, AL_2024, null, 'India', PROPERTIES)).toBeNull();
     expect(closestStockPrice(ROWS, null, 'round_bar', 'India', PROPERTIES)).toBeNull();
-    // A material of no known type or density could be placed by name only: too far to borrow a price from.
     expect(closestStockPrice(ROWS, { name: 'Unobtainium', grade: 'Generic Unobtainium', materialGroup: null, materialType: null, densityKgM3: null }, 'round_bar', 'India', PROPERTIES)).toBeNull();
   });
 });

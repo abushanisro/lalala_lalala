@@ -7,7 +7,6 @@ import { computeBomTotal, type BomCostRow, type BomTotalItem } from './bom-total
 const PAGE_SIZE = 500;
 const ID_BATCH_SIZE = 200;
 
-/** Exact counts also detect truncated/empty pages and count changes during a read. */
 export async function readAllRows<T>(query: (from: number, to: number) => PromiseLike<{
   data: T[] | null;
   error: { message: string } | null;
@@ -39,15 +38,10 @@ interface SnapshotRow {
 
 export interface PersistedBomTotal {
   totalCost: number | null;
-  /** The currency `totalCost` is in. */
   currency: string;
   itemCount: number;
 }
 
-/**
- * The currency a BOM's total is shown in when it follows its parts' factories: the one currency of the factories its parts are made in
- * (rupees for a BOM made in India: never the dollar first), else `fallback` (parts made in places of different currencies, or none placed).
- */
 export function factoryCurrencyOfBom(items: readonly { scenario_overrides?: Record<string, unknown> | null }[], fallback: string): string {
   const currencies = new Set<string>();
   for (const item of items) {
@@ -57,15 +51,12 @@ export function factoryCurrencyOfBom(items: readonly { scenario_overrides?: Reco
   return currencies.size === 1 ? [...currencies][0]! : fallback;
 }
 
-/** Shared read/decision boundary for both BOM and project totals; never writes or recalculates. */
 export async function loadBomTotals(
   client: DbClient,
   bomIds: readonly string[],
-  /** The budget rates of one organization (null: no organization, the global defaults). */
   getSnapshot: (organizationId: string | null) => Promise<RateSnapshot>,
   onError: (message: string) => void,
   reportingCurrency = ROLLUP_REPORTING_CURRENCY,
-  /** Each BOM's total in its parts' factory currency (factoryCurrencyOfBom), `reportingCurrency` only where they differ. */
   inFactoryCurrency = false,
 ): Promise<Map<string, PersistedBomTotal>> {
   const result = new Map(bomIds.map(id => [id, { totalCost: 0 as number | null, currency: reportingCurrency, itemCount: 0 }]));
@@ -77,7 +68,6 @@ export async function loadBomTotals(
       items.push(...await readAllRows<CostedItem>((from, to) => client.from('bom_items')
         .select('id, bom_id, parent_item_id, quantity, organization_id, scenario_overrides', { count: 'exact' })
         .in('bom_id', uniqueBomIds.slice(start, start + ID_BATCH_SIZE))
-        // A specification line (no 3D body, nothing made) has no cost and none is ever owed: it neither prices nor blocks the total.
         .neq('item_type', 'specification')
         .order('id').range(from, to)));
     }
@@ -104,7 +94,6 @@ export async function loadBomTotals(
         trusted: row.currency_integrity === 'consistent', isStale: row.is_stale });
       costsByItem.set(row.bom_item_id, group);
     }
-    // Each BOM is converted with its own organization's budget rates (one snapshot per organization).
     const snapshotsByOrganization = new Map<string | null, Promise<RateSnapshot | null>>();
     const ratesFor = (organizationId: string | null) => {
       let pending = snapshotsByOrganization.get(organizationId);

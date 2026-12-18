@@ -1,34 +1,3 @@
-"""
-Generate the canonical manufacturing-feature vocabulary from the reference
-operation catalogs. This is the ONLY place feature-type names are derived --
-the CAD engine and the backend both consume the generated files, never a
-hand-typed list.
-
-Sources (raw, untouched, source of truth):
-  memory/sheetmetal/process/process_operations.csv     (391 rows)
-  memory/machining/operations_full__operations.csv     (1174 rows)
-  memory/machining/operations_full__warnings.csv       (disclosed capture gaps)
-  memory/Die Casting/Processes/operations.csv          (122 rows)
-  memory/Plastic Modeling/process/digital_factory_operations.csv  (92 rows: injection, reaction injection,
-                                                       structural foam and compression molding)
-
-Grammar of every row (same as memory/sheetmetal/process/build-taxonomy.mjs):
-  Machine:Level[:Level...]
-where each Level is either a bare category label ("Die Station", "Setup") or
-"Operation//Feature". Consecutive Operation//Feature levels form a parent ->
-child feature chain, e.g.
-  "3 Axis Mill:Countersinking//SimpleHole:Countersinking//Edge"
-  -> SimpleHole (op Countersinking) has child Edge (op Countersinking).
-A feature token may itself carry a ":"-suffix sub-operation in the raw data
-("SimpleHole:Countersinking"); the split on ":" handles that uniformly.
-
-Outputs (generated -- do not hand-edit, re-run this script):
-  cad-engine/shared/reference_features.json
-  backend/src/modules/bom-items/costing/shared/reference-features.generated.ts
-
-Run from the repo root or anywhere:  python cad-engine/scripts/build_reference_features.py
-"""
-
 from __future__ import annotations
 
 import csv
@@ -43,39 +12,17 @@ SOURCES = {
     "sheet_metal": REPO / "memory" / "sheetmetal" / "process" / "process_operations.csv",
     "machining": REPO / "memory" / "machining" / "operations_full__operations.csv",
     "die_casting": REPO / "memory" / "Die Casting" / "Processes" / "operations.csv",
-    # Same Machine:Operation//Feature grammar and casting feature vocabulary as
-    # die casting; each process keeps its own catalog because the physics
-    # differ (sand cores undercuts, so it has no SlideBundle; investment adds
-    # CoreBundle). memory/Casting is NOT included: its catalog names
-    # operations-as-features (HoleInsertCoring, DieCastAsMStepHole, ...), a
-    # different grammar that cannot be mapped without inventing a rule.
     "sand_casting": REPO / "memory" / "Sand casting" / "Processes" / "operations.csv",
     "investment_casting": REPO / "memory" / "Casting Investment" / "Processes" / "operations.csv",
-    # Plastic molding: same Machine:Operation//Feature grammar ("Injection Molding:HoleSideCore//SimpleHole"),
-    # the catalog the plastic feature recognition must emit its feature types from.
     "plastic_molding": REPO / "memory" / "Plastic Modeling" / "process" / "digital_factory_operations.csv",
 }
-# Domains whose catalogs are casting catalogs (shared alias handling below).
 CASTING_DOMAINS = {"die_casting", "sand_casting", "investment_casting"}
 MACHINING_WARNINGS = REPO / "memory" / "machining" / "operations_full__warnings.csv"
 
-# Real spelling inconsistencies in memory/Die Casting/Processes/operations.csv, confirmed
-# present in the source file itself (not a parsing bug here): "ComboVoids" (plural) appears
-# only under Gravity Die Casting's "No Side Pull" group, vs. "ComboVoid" (singular) everywhere
-# else; "MultiStopHole" appears only under "Core Refractory Coat", vs. "MultiStepHole"
-# everywhere else. Canonicalized to the dominant spelling here, once, at generation time, so
-# downstream consumers (predicates, the generated TS union) match on exactly one string that
-# means the real feature -- memory/Die Casting/Processes/operations.csv itself is never edited,
-# so the generator's own sha256 provenance stamp always reflects the real upstream file.
 _DIE_CASTING_FEATURE_ALIASES = {
     "ComboVoids": "ComboVoid",
     "MultiStopHole": "MultiStepHole",
 }
-# The app's own names for some reference operations (user decision 2026-12-09): the catalog's
-# "End Machining" (squaring each end of a turned part) is called "End Facing" everywhere in the
-# app. Not plain "Facing": the catalog already has a different "Facing" operation (a flat face,
-# //PlanarFace) on the same machines. Renamed here at generation time, like the feature aliases
-# above, so the raw catalog stays untouched; migration 1232 renames the database's copy.
 OPERATION_NAMES = {
     "End Machining": "End Facing",
 }
@@ -93,7 +40,7 @@ def _read_rows(domain: str) -> List[str]:
         column = (
             "raw_operation_string" if domain == "sheet_metal"
             else "processName" if domain in ("machining", "plastic_molding")
-            else "Process Name"  # casting catalogs
+            else "Process Name"
         )
         if column not in (reader.fieldnames or []):
             raise SystemExit(f"{path}: expected column {column!r}, found {reader.fieldnames}")
@@ -101,16 +48,12 @@ def _read_rows(domain: str) -> List[str]:
 
 
 def parse_row(raw: str) -> Tuple[str, List[Tuple[str, str]]]:
-    """Return (machine, [(operation, feature), ...]) -- only the Operation//Feature
-    levels, in chain order. Category labels are dropped (they carry no feature)."""
     machine, _, rest = raw.partition(":")
     chain: List[Tuple[str, str]] = []
     pending_labels: List[str] = []
     for token in rest.split(":"):
         if "//" in token:
             op, feature = token.split("//", 1)
-            # A bare label directly before "Op//Feature" is part of the
-            # operation's own name ("Die Station:Bending", "Setup:Hobbing").
             full_op = ":".join(pending_labels + [op]) if pending_labels else op
             chain.append((full_op.strip(), feature.strip()))
             pending_labels = []
@@ -133,7 +76,7 @@ def build_domain(domain: str) -> Dict:
     for raw in rows:
         machine, chain = parse_row(raw)
         if not chain:
-            unparsed.append(raw)  # machine-level op with no feature (e.g. "Setup")
+            unparsed.append(raw)
             continue
         parent: Optional[str] = None
         for op, feature in chain:
@@ -183,8 +126,6 @@ def main() -> int:
     def ts_union(names: List[str]) -> str:
         return "\n".join(f"  | '{n}'" for n in names)
 
-    # One TS type name + domain key per domain -- new domains are added here only
-    # (DOMAIN_TS_NAMES), never by hand-writing a new emission block per domain.
     DOMAIN_TS_NAMES = {
         "sheet_metal": "SheetMetalFeatureType",
         "machining": "MachiningFeatureType",

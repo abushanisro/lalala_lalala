@@ -9,7 +9,6 @@ const file = (name: string) => new File(["drawing"], name, { type: "application/
 const sent = (text: string, files: File[] = []): Entry => ({ kind: "user", id: 1, text, files });
 const draft = (thread: Entry[], over: Partial<SavedDraft> = {}): Omit<SavedDraft, "savedAt"> => ({ title: "Bracket", note: "", files: [], thread, build: null, working: false, ...over });
 
-/** A server that keeps what it is given, as the backend would. */
 function fakeServer(start: ServerChat[] = []) {
   const rows = new Map(start.map(c => [c.id, c]));
   const at = (ms: number) => new Date(ms).toISOString();
@@ -28,7 +27,6 @@ function fakeServer(start: ServerChat[] = []) {
   return server;
 }
 
-/** A browser that keeps chats in memory, as draft-storage.ts does in IndexedDB. */
 function fakeBrowser(open = "chat-1", start: Record<string, SavedDraft> = {}) {
   const records = new Map(Object.entries(start));
   let current = open;
@@ -130,15 +128,11 @@ describe("chats kept with the account", () => {
     expect(server.rows.has("chat-1")).toBe(false);
   });
 
-  // BUG-08 (QA 2026-12-03): the chat a tab has open is usually one nothing was sent in, which the server never has; it was asked
-  // for, and answered 404, on every page.
   describe("a chat the server does not keep", () => {
-    /** A tab's sessionStorage. */
     function tabStorage() {
       const items = new Map<string, string>();
       return { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => { items.set(k, v); } };
     }
-    /** A server that answers NOT_KEPT for a chat it has no row for, as the API does for its 404. */
     function answeringServer() {
       const server = fakeServer();
       const get = vi.fn((id: string) => Promise.resolve(server.rows.get(id) ?? NOT_KEPT));

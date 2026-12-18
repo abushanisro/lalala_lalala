@@ -4,7 +4,6 @@ import type { SandReference } from '../sand/sand-reference';
 import { readStagedReference } from '../sand/sand-reference.service';
 import { INVESTMENT_SOURCE_VERSION } from './investment-reference';
 
-/** Loads the staged memory/Casting Investment variables and lookup tables once per process; a read error is reported and not cached. */
 @Injectable()
 export class InvestmentReferenceService {
   constructor(private readonly database: DatabaseService) {}

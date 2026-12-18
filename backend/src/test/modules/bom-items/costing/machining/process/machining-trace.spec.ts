@@ -1,5 +1,3 @@
-// A line timed by one calculator run per group (machining-trace.ts groupedRunsTrace, sumRuns): its calculation is each group's run, under the
-// group's name when there are several, then how the line's cycle is made from them. The calculator reopens on the first group's inputs.
 import { calculatorInputSteps, groupedRunsTrace, sumRuns } from '../../../../../../modules/bom-items/costing/machining/process/machining-trace';
 
 import type { CalcRun } from '../../../../../../modules/bom-items/costing/shared/calculators/reference-calculator';

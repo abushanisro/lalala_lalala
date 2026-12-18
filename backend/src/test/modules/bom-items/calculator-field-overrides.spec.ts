@@ -3,7 +3,6 @@ import { computeInjectionMoldedCostSummary, type InjectionMoldingCostInput } fro
 import { overridesByCalculator } from '../../../modules/bom-items/services/calculator-field-overrides.service';
 import { realMaterialClamp, realPlasticReference, realPress, realResinInputs } from './costing/plastic-molding/real-plastic-reference';
 
-// A part's own calculator field values (migration 1011): the stored rows, as the engines read them, and their effect on a molding line.
 describe('overridesByCalculator', () => {
   it('groups the rows by calculator and field, numeric, and drops a value that is not a positive number', () => {
     expect(overridesByCalculator([

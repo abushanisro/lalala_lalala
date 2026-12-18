@@ -1,7 +1,6 @@
 import { castingFamilyOption, chooseCastingFamily } from '../../../../../modules/bom-items/costing/casting/casting-process-choice';
 import type { ProcessLineCost } from '../../../../../modules/bom-items/dto/cost-breakdown.dto';
 
-// A part whose Process is "Casting": every casting process is priced and the cheapest fully costed one is quoted.
 const line = (process: string, totalCost: number, gap?: string): ProcessLineCost => ({
   process, setupCost: 0, runCost: totalCost, totalCost, cycleTimeMin: 1, setupTimeMin: 0, hourlyRate: 10, rateSource: 'mhr_database', machineClass: 'x',
   machineName: 'm', commodityCode: null, labourRate: null,

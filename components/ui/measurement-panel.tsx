@@ -80,14 +80,11 @@ export function MeasurementPanel({
     navigator.clipboard.writeText(lines.join('\n')).catch(() => {});
   };
 
-  // Latest result always shown at top
   const latestResult = results.length > 0 ? results[results.length - 1]! : null;
-  // All results reversed for history list (newest first, skip the one shown at top)
   const historyResults = results.slice(0, -1).reverse();
 
   const renderResult = (r: MeasureResult, compact = false) => (
     <div className="space-y-0.5">
-      {/* Type badge */}
       <div className="flex items-center gap-1">
         <span className="text-[7px] px-1 py-0.5 rounded bg-brand-900/60 text-brand-300 font-medium">
           {TYPE_LABEL[r.measureType] ?? r.measureType}
@@ -101,7 +98,6 @@ export function MeasurementPanel({
         )}
       </div>
 
-      {/* Arc diameters */}
       {r.measureType === 'arc-arc' && (
         <div className="bg-[#3f3f3f] rounded px-1 py-0.5 space-y-0.5">
           {([r.selA, r.selB] as ArcSelection[]).map((arc, i) => (
@@ -117,7 +113,6 @@ export function MeasurementPanel({
         </div>
       )}
 
-      {/* Single arc A */}
       {r.selA.type === 'arc' && r.measureType !== 'arc-arc' && !compact && (
         <div className="bg-[#3f3f3f] rounded px-1 py-0.5">
           <div className="text-[7px] text-brand-400 font-medium mb-0.5">A — Arc/Circle</div>
@@ -141,14 +136,12 @@ export function MeasurementPanel({
         </div>
       )}
 
-      {/* Point A */}
       {r.selA.type !== 'arc' && !compact && (
         <div className="bg-[#3f3f3f] rounded px-1 py-0.5">
           <div className="text-[7px] text-brand-400 font-medium mb-0.5">A — {selLabel(r.selA)}</div>
           <div className="font-mono text-[7px] text-white">{fmtPt(getSelectionPoint(r.selA))} {unit}</div>
         </div>
       )}
-      {/* Point B */}
       {r.selB.type !== 'arc' && !compact && (
         <div className="bg-[#3f3f3f] rounded px-1 py-0.5">
           <div className="text-[7px] text-orange-400 font-medium mb-0.5">B — {selLabel(r.selB)}</div>
@@ -156,7 +149,6 @@ export function MeasurementPanel({
         </div>
       )}
 
-      {/* Distance block */}
       <div className="bg-[#3f3f3f] rounded px-1 py-0.5 space-y-0.5">
         <div className="flex items-center justify-between">
           <span className="text-[7px] text-gray-400">Distance</span>
@@ -187,7 +179,6 @@ export function MeasurementPanel({
     <Card className="bg-[#505050] border-[#666666]">
       <div className="p-1 space-y-1">
 
-        {/* Header */}
         <div className="flex items-center justify-between">
           <h4 className="text-[9px] font-semibold text-white flex items-center gap-0.5">
             <Ruler className="h-2.5 w-2.5 text-yellow-300" /> Measurement
@@ -202,7 +193,6 @@ export function MeasurementPanel({
           </button>
         </div>
 
-        {/* Selection sub-mode */}
         <div className="space-y-0.5">
           <span className="text-[7px] text-gray-400 font-medium">Select by</span>
           <div className="flex gap-0.5">
@@ -222,7 +212,6 @@ export function MeasurementPanel({
           </div>
         </div>
 
-        {/* Unit switcher */}
         <div className="flex gap-0.5">
           {(['mm', 'cm', 'in'] as MeasureUnit[]).map((u) => (
             <button
@@ -237,7 +226,6 @@ export function MeasurementPanel({
           ))}
         </div>
 
-        {/* Status */}
         <div className="bg-[#3f3f3f] rounded px-1 py-0.5">
           <span className="text-[8px] text-gray-300">{STATUS[mode]}</span>
           {hoverSel && (
@@ -247,7 +235,6 @@ export function MeasurementPanel({
           )}
         </div>
 
-        {/* Selection A info while picking B */}
         {mode === 'PICKING_B' && selA && (
           <div className="bg-[#3f3f3f] rounded px-1 py-0.5 space-y-0.5">
             <div className="text-[7px] text-brand-400 font-medium">A — {selLabel(selA)}</div>
@@ -266,7 +253,6 @@ export function MeasurementPanel({
           </div>
         )}
 
-        {/* Latest measurement — always visible */}
         {latestResult && (() => {
           const { a: colA, b: colB } = getResultColors(results.length - 1);
           const isSelected = selectedResultId === latestResult.id;
@@ -299,7 +285,6 @@ export function MeasurementPanel({
           );
         })()}
 
-        {/* All previous measurements */}
         {historyResults.length > 0 && (
           <div className="space-y-0.5">
             <div className="flex items-center justify-between">
@@ -311,7 +296,6 @@ export function MeasurementPanel({
               </button>
             </div>
             <div className="space-y-0.5 max-h-40 overflow-y-auto">
-              {/* Latest also in list */}
               {[...results].reverse().map((r, revIdx) => {
                 const origIdx = results.length - 1 - revIdx;
                 const { a: colA, b: colB } = getResultColors(origIdx);

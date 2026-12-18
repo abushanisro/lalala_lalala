@@ -13,7 +13,7 @@ describe('readResourceLimits', () => {
   it('has generous defaults for background analysis jobs and one multipart request', () => {
     const limits = readResourceLimits({});
     expect(limits.analysisJobs).toEqual({ maxConcurrent: 24, maxPerTenant: 8, retryAfterSeconds: 10 });
-    expect(limits.multipartTotalBytes).toBe(200 * MB); // four times the 50 MB single-file default
+    expect(limits.multipartTotalBytes).toBe(200 * MB);
     expect(readResourceLimits({ MAX_UPLOAD_MB: '100' }).multipartTotalBytes).toBe(400 * MB);
     expect(readResourceLimits({ MULTIPART_MAX_TOTAL_MB: '80', ANALYSIS_JOBS_MAX_PER_TENANT: '2' })).toMatchObject({ multipartTotalBytes: 80 * MB, analysisJobs: { maxPerTenant: 2 } });
   });

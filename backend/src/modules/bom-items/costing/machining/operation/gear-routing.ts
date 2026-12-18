@@ -1,13 +1,3 @@
-/**
- * Which processes a recognised gear (CAD AxiGroove) needs, from the reference
- * tblGearQuality (migration 739): each AGMA / DIN quality says whether the
- * gear must be shaved or ground after it is cut. The quality comes from the
- * drawing (drawing_intelligence.gear_quality: "A8" / "Q10" / "DIN7"); with no
- * callout it is the reference default, variables gearQualityDefaultAgmaNewStd.
- * An explicit shaving callout adds shaving; an explicit shaping callout means
- * the teeth are shaped instead of hobbed (product decision 2026-09-29).
- */
-
 export interface GearQualityRow {
   old_agma_quality_number: string;
   new_agma_quality_number: string;
@@ -17,7 +7,6 @@ export interface GearQualityRow {
 }
 
 export interface GearRoute {
-  /** The tblGearQuality row the route follows, or null when none matches. */
   quality: GearQualityRow | null;
   qualitySource: string;
   cut: 'hobbing' | 'shaping';

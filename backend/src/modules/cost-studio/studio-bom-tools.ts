@@ -9,30 +9,18 @@ import { fitToBudget } from '../copilot/copilot.tools';
 
 import type { BomItemOutline } from '../bom-items/bom-items.service';
 
-/** The most parts of one BOM that are given an id; how many one list gives (a longer BOM is narrowed with `search`); how many costs are read at once. */
 const MAX_BOM_PARTS = 500, MAX_PARTS_LISTED = 40, COSTS_READ_AT_ONCE = 6;
-/** The most parts named when an id is none of the BOM's. */
 const MOST_NAMED = 12;
 
-/** A part of the BOM with the id the chat names it by in this turn: p1 is the BOM's oldest. */
 type BomPart = BomItemOutline & { key: string };
 
-/** What a part holds, and so what it is costed from. */
 const holdsOf = (part: BomItemOutline): string => (part.has3d && part.has2d ? 'a 3D model and a 2D drawing: costed from the 3D model, with what the drawing states'
   : part.has3d ? 'a 3D model and no drawing: costed from the 3D model'
   : part.has2d ? 'a 2D drawing and no 3D model: costed from the sizes its drawing states' : 'no file');
 
-/**
- * The tools of one turn of the chat beside a BOM. The person is looking at one part; the chat reaches every part of that part's BOM:
- * list_parts names them (p1, p2, ...) with what each is costed with and its applied cost, and every tool of a part takes that id as
- * `part`. Each part has its own runner (studio-tools.ts), as the person who is chatting, so a part of another BOM or another
- * organization is never reached. The numbers a change may take, and the count of changes, are the turn's, over all its parts: a
- * quantity read on one part can be set on another. What is done to another part is told with that part's name.
- */
 export class StudioBomTools {
   private readonly turn: TurnLedger;
   private readonly runners = new Map<string, StudioToolRunner>();
-  /** The BOM's parts, read once in the turn: the ids are of this reading. */
   private partsRead: Promise<BomPart[]> | null = null;
 
   constructor(private readonly bomItemId: string, private readonly bomId: string | null, private readonly services: StudioToolServices, private readonly caller: StudioToolCaller, personSaid: string) {
@@ -75,7 +63,6 @@ export class StudioBomTools {
     return this.partsRead;
   }
 
-  /** Every part of the BOM with what it is costed with and its applied cost, as stored: nothing is costed. */
   private async list(input: Record<string, unknown>, title: string): Promise<StudioToolOutcome> {
     const parts = await this.parts();
     const search = words(input['search'], 80).toLowerCase();
@@ -97,12 +84,10 @@ export class StudioBomTools {
       }),
       ...(found.length > listed.length ? { notListed: `${found.length - listed.length} more parts: narrow the list with search.` } : {}),
     });
-    // What the parts' records state is given: a quantity read on one part may be set on another.
     this.turn.given.push(...numbersIn(content, { seconds: true }));
     return { title, detail: `${parts.length} ${parts.length === 1 ? 'part' : 'parts'}`, content };
   }
 
-  /** A part's applied cost as its cost table states it, written as the panel beside the chat writes it. A part that cannot be read is said, not left out. */
   private async costOf(part: BomPart): Promise<unknown> {
     try {
       const table = await this.services.costTables.forItem(part.id, this.caller.accessToken);

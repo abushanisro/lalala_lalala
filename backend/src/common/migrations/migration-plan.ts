@@ -1,6 +1,3 @@
-// Decides which database migrations still have to run, and refuses the situations that corrupt a database quietly: an
-// applied file that was edited afterwards, a new file that sorts before one already applied, and a run aimed at the
-// wrong environment's database. Pure (no database, no files): scripts/migrate.ts supplies the facts.
 import { createHash } from 'crypto';
 
 
@@ -31,13 +28,11 @@ export function checksumOf(sql: string): string {
   return createHash('sha256').update(sql).digest('hex');
 }
 
-/** The number a migration file starts with, or null for a file that is not a numbered migration (it is never run). */
 export function migrationNumber(name: string): number | null {
   const match = MIGRATION_NAME.exec(name);
   return match ? Number(match[1]) : null;
 }
 
-/** Numbered order; files that share a number run in filename order. */
 function byOrder(a: string, b: string): number {
   return (migrationNumber(a) ?? 0) - (migrationNumber(b) ?? 0) || a.localeCompare(b);
 }
@@ -71,7 +66,6 @@ export function planMigrations(files: MigrationFile[], applied: AppliedMigration
   return { pending, problems, warnings };
 }
 
-/** What the runner was pointed at, from the env file and the command line. */
 export interface Target {
   env: string;
   appEnv: string | undefined;
@@ -80,10 +74,6 @@ export interface Target {
   dryRun: boolean;
 }
 
-/**
- * Refuses a run whose pieces disagree: the env file must name the environment asked for, and production needs an explicit --confirm
- * (or --dry-run to see the plan). Returns the list of reasons; empty means go.
- */
 export function targetProblems(t: Target): string[] {
   const problems: string[] = [];
   if (!['local', 'stage', 'prd'].includes(t.env)) problems.push(`--env must be local, stage or prd (got "${t.env}")`);
@@ -93,11 +83,6 @@ export function targetProblems(t: Target): string[] {
   return problems;
 }
 
-/**
- * Why an existing public.schema_migrations cannot be used, or null. `columns` are its column names (empty: no table yet). A table
- * with other columns belongs to an older migration tool: this database was never brought onto this runner, and guessing what
- * it has applied could re-run or skip migrations.
- */
 export function trackingTableProblem(columns: string[]): string | null {
   if (columns.length === 0 || (columns.includes('name') && columns.includes('checksum'))) return null;
   return (

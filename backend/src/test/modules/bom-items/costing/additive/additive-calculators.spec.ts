@@ -15,7 +15,6 @@ const byName = additiveCalculatorsByName();
 const variables: Record<string, number> = Object.fromEntries(
   readCsv(join(DIR, 'variables.csv')).rows.map((r: Record<string, string>) => [r['Variable Name'], Number(r['String Value'])]),
 );
-/** Runs a calculator on `values` (by field name); every variable input is seeded from memory/Additive Manufacturing/variables.csv. */
 function run(name: string, values: Record<string, number>, output?: string) {
   const def = byName[name]!;
   const spec = all.find((c) => c.name === name)!;
@@ -75,8 +74,6 @@ describe('additive calculator spec', () => {
   });
 });
 
-// Hand-worked: a 50 x 30 mm part 20 mm tall, 10,000 mm³, on the Concept Laser M Line Factory (bed 425 x 400 x 400 mm, 4 lasers at 4,500 mm/s,
-// 0.5 mm beam, 10 s layer delay), memory/Additive Manufacturing variables (nesting allowance 5 mm).
 describe('additive calculators, worked by hand', () => {
   const bed = { 'Bed Length': 425, 'Bed Width': 400, 'Bed Height': 400 };
 

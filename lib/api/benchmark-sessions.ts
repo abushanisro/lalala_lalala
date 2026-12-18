@@ -1,7 +1,5 @@
 import { apiClient } from './client';
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-
 export interface BenchmarkSession {
   id: string;
   name: string;
@@ -36,8 +34,6 @@ export interface UpdateBenchmarkSession {
   bomCount?: number;
   savedInsights?: any;
 }
-
-// ─── API client ───────────────────────────────────────────────────────────────
 
 export const benchmarkSessionsApi = {
   getSessions: () =>

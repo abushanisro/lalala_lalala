@@ -2,15 +2,11 @@ import type { CalculationTraceStep, CalculatorRunDto } from '../../dto/cost-brea
 
 import { deriveMaterialUsage, FALLBACK_SCRAP_PCT, type DeriveMaterialUsageInput, type MaterialUsage } from './material-usage';
 
-/** How one usage figure of a Raw Material record was reached: the calculator or rule, and every value it read with where it came from. */
 export interface UsageJustification {
-  /** The reference calculator that ran ("Die Casting - Net Material Usage"), or the rule in words when no calculator exists for it. */
   title: string;
   calculatorId: string | null;
   calculatorVersion: number | null;
-  /** Inputs first, the result last: the same steps the calculator dialog shows for a process line. */
   trace: CalculationTraceStep[];
-  /** True when the figure is a stated allowance, not a result of the engine: the dialog says so. */
   estimate: boolean;
 }
 
@@ -21,9 +17,7 @@ export interface MaterialUsageExplanation extends MaterialUsage {
 }
 
 export interface ExplainMaterialUsageInput extends DeriveMaterialUsageInput {
-  /** The cost summary's calculator runs: a casting's usage is the result of two of them. */
   calculatorRuns?: Record<string, CalculatorRunDto> | null;
-  /** Plastic molding: the runner system the part was costed with (the allowance on the part weight depends on it). */
   runnerSystem?: 'hot' | 'cold' | null;
 }
 
@@ -34,13 +28,8 @@ const result = (label: string, value: number, unit: string | null, formula: stri
 const rule = (title: string, trace: CalculationTraceStep[], estimate = false): UsageJustification =>
   ({ title, calculatorId: null, calculatorVersion: null, trace, estimate });
 
-/** Two weights are the same figure when they agree within rounding of the last digit the engine reports. */
 const sameKg = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.0005, Math.abs(b) * 0.005);
 
-/**
- * A calculator run as the working behind a usage figure: its steps up to the one that yields the figure (the run's own output, or the named step of a
- * run that goes on to compute something else). Null when the run did not yield this figure: a working that ends in another number explains nothing.
- */
 function fromRun(run: CalculatorRunDto | undefined, usageKg: number, step?: string): UsageJustification | null {
   if (!run) return null;
   const at = run.trace.findIndex((t) => t.kind === 'calculated' && t.fieldName === (step ?? run.output));
@@ -49,14 +38,9 @@ function fromRun(run: CalculatorRunDto | undefined, usageKg: number, step?: stri
   return { title: run.name, calculatorId: run.calculatorId, calculatorVersion: run.calculatorVersion, trace: workingOf(run.trace, at), estimate: false };
 }
 
-/**
- * The steps of a calculator that the step at `at` is computed from, in the calculator's order: the fields its formula names, and the fields theirs
- * name. A run that goes on to price the metal also reads a price and a yield; they are not part of how the weight was reached.
- */
 function workingOf(trace: CalculationTraceStep[], at: number): CalculationTraceStep[] {
   const fields = (formula: string | undefined) => [...(formula ?? '').matchAll(/\{([^}]+)\}/g)].map((m) => m[1]!);
   const needed = new Set(fields(trace[at]!.formula));
-  // A result with no formula on record cannot be traced back: every earlier step is kept.
   if (needed.size === 0) return trace.slice(0, at + 1);
   const keep = new Set<number>([at]);
   for (let i = at - 1; i >= 0; i--) {
@@ -68,24 +52,18 @@ function workingOf(trace: CalculationTraceStep[], at: number): CalculationTraceS
   return trace.filter((step, i) => keep.has(i) || (i < at && step.kind === 'input' && needed.has(step.fieldName)));
 }
 
-/**
- * A forging's gross usage: the bar it is sawn from (Forging - Bar stock's Bought Mass), worked from the mult it saws (Forging - Forged volume:
- * the part, its flash and the scale its heating loses). One trace, the forged volume's steps first, so it runs from the part to the bar bought.
- */
 function forgingBar(runs: Record<string, CalculatorRunDto> | null | undefined, usageKg: number): UsageJustification | null {
   const bar = fromRun(runs?.['Forging stock'], usageKg, 'Bought Mass');
   if (!bar) return null;
   const forged = runs?.['Forging forgedVolume'];
   const at = forged ? forged.trace.findIndex((t) => t.kind === 'calculated' && t.fieldName === forged.output) : -1;
   if (!forged || at < 0) return bar;
-  // The bar's own "Mult Volume" input is the forged volume's result: shown once, as the calculated step it is.
   return { ...bar, title: `${forged.name} → ${bar.title}`, trace: [...workingOf(forged.trace, at), ...bar.trace.filter((t) => !(t.kind === 'input' && t.fieldName === forged.output))] };
 }
 
 const NET = 'Net Usage';
 const GROSS = 'Gross Usage';
 
-/** Part volume x density, the weight of the finished part: the net figure wherever no calculator computed one. */
 function partWeight(input_: ExplainMaterialUsageInput, netKg: number, engine: string): UsageJustification {
   const { itemVolumeMm3, densityKgM3 } = input_;
   const density = input_.blankSpec?.densityKgM3 ?? densityKgM3;
@@ -99,10 +77,6 @@ function partWeight(input_: ExplainMaterialUsageInput, netKg: number, engine: st
   return rule('Weight of the finished part', [result(NET, netKg, 'kg', engine)]);
 }
 
-/**
- * The usage `deriveMaterialUsage` returns, with the working behind each figure. The numbers are that function's own: this adds no second derivation, only
- * the values each branch read, so the record, the cost summary and the explanation cannot disagree.
- */
 export function explainMaterialUsage(input_: ExplainMaterialUsageInput): MaterialUsageExplanation {
   const usage = deriveMaterialUsage(input_);
   const { blankSpec, calculatorRuns } = input_;
@@ -130,9 +104,6 @@ export function explainMaterialUsage(input_: ExplainMaterialUsageInput): Materia
       };
     }
     case 'casting_charge': {
-      // Die casting has a calculator for each figure. Sand and investment casting buy the part metal, the melt loss and the gating that is not
-      // remelted: the Bought Weight of their material-cost calculator (which goes on to price it). A forging buys the bar its mults are sawn from;
-      // a powder metal part the powder for the part over the material utilization.
       const net = fromRun(calculatorRuns?.['Net Material Usage'], usage.netUsage)
         ?? fromRun(calculatorRuns?.['Powder metal powder'], usage.netUsage, 'Part Mass')
         ?? fromRun(calculatorRuns?.['Sand metal per casting'], usage.netUsage, 'Net Weight')

@@ -1,23 +1,14 @@
-// The calculation behind a line's cycle time, as process_cost_records keeps it (migration 1097): the stored calculator that ran it
-// (calculator_id, calculator_version), the run itself (calculator_run: the ordered trace and the reference-table row each lookup input came
-// from) and the cycle's phases read off that trace (cycle_phases, migration 1009). Pure.
-//
-// The engine line carries all of it (ProcessLineCost.calculatorId / calculatorVersion / calculationTrace / lookupMatches). Persisting it is
-// what lets a saved line reopen its own calculator with the inputs it was costed from, instead of a calculator guessed from the process
-// catalog and opened empty; and it is the same run read back onto a line rebuilt from its row (cost-engine.ts buildLineFromAppliedRecord).
 import { cyclePhasesOf, type CyclePhase } from './cycle-phases';
 
 import type { CalculationTraceStep, ProcessLineCost } from '../../dto/cost-breakdown.dto';
 
 export type LookupMatches = NonNullable<ProcessLineCost['lookupMatches']>;
 
-/** process_cost_records.calculator_run. */
 export interface PersistedCalculatorRun {
   trace: CalculationTraceStep[];
   lookupMatches: LookupMatches;
 }
 
-/** The calculation columns of a process_cost_records row. */
 export interface CalculatorRunColumns {
   calculator_id: string | null;
   calculator_version: number | null;
@@ -25,21 +16,14 @@ export interface CalculatorRunColumns {
   cycle_phases: CyclePhase[] | null;
 }
 
-/** The line fields a calculation is read from. */
 export type CalculatedLine = Pick<ProcessLineCost, 'calculatorId' | 'calculatorVersion' | 'calculationTrace' | 'lookupMatches'>;
 
-/** calculator_id is a uuid column referencing calculators(id). */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** No calculation: a typed cycle, or a line no calculator computed. */
 export const NO_CALCULATION: Readonly<CalculatorRunColumns> = Object.freeze({
   calculator_id: null, calculator_version: null, calculator_run: null, cycle_phases: null,
 });
 
-/**
- * A line's calculation, for its row. The run is kept whenever the line has a trace (what the cycle was computed from is worth keeping even
- * when no stored calculator ran it); the calculator only when it is a stored one, and its version only with it.
- */
 export function calculatorRunColumns(line: CalculatedLine): CalculatorRunColumns {
   const trace = line.calculationTrace?.length ? line.calculationTrace : null;
   const calculatorId = typeof line.calculatorId === 'string' && UUID.test(line.calculatorId) ? line.calculatorId : null;
@@ -52,7 +36,6 @@ export function calculatorRunColumns(line: CalculatedLine): CalculatorRunColumns
   };
 }
 
-/** A row's calculation read back onto its line: the same fields the engine line had, absent when the row has none. */
 export function calculationOfRow(row: {
   calculator_id?: string | null;
   calculator_version?: number | null;
@@ -67,7 +50,6 @@ export function calculationOfRow(row: {
   };
 }
 
-/** A stored calculator_run, when it is one (the column's CHECK guarantees an object with a trace array; older rows have none). */
 function asPersistedRun(value: unknown): PersistedCalculatorRun | null {
   if (!value || typeof value !== 'object') return null;
   const { trace, lookupMatches } = value as { trace?: unknown; lookupMatches?: unknown };
@@ -77,11 +59,6 @@ function asPersistedRun(value: unknown): PersistedCalculatorRun | null {
     lookupMatches: lookupMatches && typeof lookupMatches === 'object' && !Array.isArray(lookupMatches) ? lookupMatches as LookupMatches : {},
   };
 }
-
-// ── A run sent by a client ──────────────────────────────────────────────────
-//
-// The Edit Process Cost dialog saves the run its calculator computed the cycle with (the same shape: a trace and lookup rows), so the line
-// reopens that calculator with those inputs. It is client data: reduced here to the persisted shape, every text capped, nothing else kept.
 
 const MAX_STEPS = 400;
 const MAX_TEXT = 2000;
@@ -120,7 +97,6 @@ function lookupMatchesFromClient(raw: unknown): LookupMatches {
   return out;
 }
 
-/** The calculation columns for a cycle a client computed with a stored calculator; no calculation when it sent none (a typed cycle). */
 export function calculatorColumnsFromClient(input: { calculatorId?: unknown; calculatorVersion?: unknown; calculatorRun?: unknown }): CalculatorRunColumns {
   const run = isPlainObject(input.calculatorRun) ? input.calculatorRun : null;
   const steps: unknown[] = Array.isArray(run?.trace) ? run.trace : [];

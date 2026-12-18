@@ -13,10 +13,6 @@ import { VaveBomAnalysisDto } from './vave-ai.dto';
 import { VaveAiService, type CostAnalysisResult } from './vave-ai.service';
 import type { ShouldCostResult, VaveIdeaDraft } from './vave-ai.results';
 
-/**
- * VAVE AI analyses. Each spends the caller's AI budget (429 when it is used up, 503 when AI is off) and is charged to the
- * organization the request acts for. Nothing is saved here: the UI saves what the user keeps through the VAVE endpoints.
- */
 @ApiTags('VAVE')
 @ApiBearerAuth()
 @OrgRole('member')

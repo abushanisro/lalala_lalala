@@ -2,8 +2,6 @@ import { describe, it, expect } from 'vitest';
 
 import { calculatorChangedSince, type LineCalculation } from '@/lib/calculators/calculator-run';
 
-// Machining - Rigid Tapping as FusionComponent's saved Tapping line kept it (applied 2026-11-23) and as the live engine runs it since the
-// workbook's correction (migration 1139, rewritten in place: same id, version 1).
 const TAPPING = '1da8063d-a27e-4514-8614-a094ebbf47fd';
 const calc = (formulas: Record<string, string>, id = TAPPING, prefix = 'M2 · '): LineCalculation => ({
   calculatorId: id, calculatorVersion: 1,
@@ -12,7 +10,6 @@ const calc = (formulas: Record<string, string>, id = TAPPING, prefix = 'M2 · ')
     trace: [
       { fieldName: `${prefix}Thread Depth`, displayLabel: 'Thread Depth (mm)', kind: 'input', value: 5.01, unit: 'mm', source: 'CAD: tapped hole depth' },
       ...Object.entries(formulas).map(([name, formula]) => ({ fieldName: `${prefix}${name}`, displayLabel: name, kind: 'calculated' as const, value: 1, unit: 's', formula })),
-      // A step the engine adds around the calculator, not the calculator's own.
       { fieldName: 'Tapping cycle time', displayLabel: 'Tapping cycle time', kind: 'calculated', value: 8, unit: 's', formula: 'Sum of every thread-size group Cycle Time' },
     ],
   },

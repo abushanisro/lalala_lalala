@@ -1,18 +1,3 @@
-/**
- * The ex-works quote of a part: its part cost and what a supplier adds to it to quote the part.
- *
- *   material overhead = rate x material cost
- *   process overhead  = rate x process cost
- *   rejection, SG&A, profit, packing = each its rate x part cost
- *   ex-works quote = part cost + material overhead + process overhead + rejection + SG&A + profit + packing
- *
- * Each rate is applied to its own base, never to another addition (nothing compounds). The rates are a factory's, on file per
- * company (factory_quote_rates, migration 1192). Pure: amounts in, amounts out, in whatever one currency the bases are in.
- * The page computes the same from the figures it shows (lib/costing/ex-works-quote.ts); the two are held together by one worked
- * example in both test suites.
- */
-
-/** The six rates, in percent (2 = 2%). */
 export interface QuoteRates {
   materialOverheadPct: number;
   processOverheadPct: number;
@@ -22,7 +7,6 @@ export interface QuoteRates {
   packingPct: number;
 }
 
-/** What the rates are applied to, per part. `partCost` is the whole manufacturing cost; material and process are parts of it. */
 export interface QuoteBases {
   material: number;
   process: number;
@@ -32,7 +16,6 @@ export interface QuoteBases {
 export type QuoteBase = keyof QuoteBases;
 export type QuoteLineKey = 'materialOverhead' | 'processOverhead' | 'rejection' | 'sga' | 'profit' | 'packing';
 
-/** The additions in the order a quote lists them: the line, the rate that prices it and the base that rate is a percentage of. */
 export const QUOTE_LINES: readonly { key: QuoteLineKey; label: string; rate: keyof QuoteRates; base: QuoteBase }[] = [
   { key: 'materialOverhead', label: 'Material overhead', rate: 'materialOverheadPct', base: 'material' },
   { key: 'processOverhead', label: 'Process overhead', rate: 'processOverheadPct', base: 'process' },
@@ -47,10 +30,8 @@ export const QUOTE_BASE_LABELS: Readonly<Record<QuoteBase, string>> = { material
 export interface QuoteLine {
   key: QuoteLineKey;
   label: string;
-  /** The rate, in percent. */
   pct: number;
   base: QuoteBase;
-  /** The amount the rate is a percentage of. */
   baseAmount: number;
   amount: number;
 }
@@ -58,9 +39,7 @@ export interface QuoteLine {
 export interface ExWorksQuote {
   partCost: number;
   lines: QuoteLine[];
-  /** The sum of the lines. */
   additions: number;
-  /** partCost + additions. */
   total: number;
 }
 
@@ -72,10 +51,6 @@ export function exWorksQuote(bases: QuoteBases, rates: QuoteRates): ExWorksQuote
   return { partCost: bases.partCost, lines, additions, total: bases.partCost + additions };
 }
 
-/**
- * A quote as an AI tool result states it: every figure named, each addition with its rate and the amount that rate is a percentage
- * of, so the model quotes the lines and never works one out. `money` writes an amount the way the tool writes money.
- */
 export function quoteForModel<M>(quote: ExWorksQuote & { location: string; source: 'organization' | 'default' }, money: (amount: number) => M) {
   return {
     factory: quote.location,
@@ -87,7 +62,6 @@ export function quoteForModel<M>(quote: ExWorksQuote & { location: string; sourc
   };
 }
 
-/** True when every rate is a finite percentage from 0 to 100. */
 export function validQuoteRates(rates: QuoteRates): boolean {
   return QUOTE_LINES.every(({ rate }) => {
     const pct = rates[rate];

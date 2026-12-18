@@ -2,7 +2,6 @@ import { canMake, findRoute, pricedRoutes } from '../../../modules/cost-studio/r
 
 import type { RouteComparisonDto, RouteResultDto } from '../../../modules/bom-items/dto/route-comparison.dto';
 
-/** A route as the engines' comparison states it, with only what is read here filled in. */
 const route = (routeId: string, routeLabel: string, over: Partial<RouteResultDto> = {}): RouteResultDto => ({
   routeId, routeLabel, isFeasible: true, dataComplete: true, totalCost: 4, costPerPartWithTooling: 4.5, materialCost: 1, totalProcessCost: 3,
   cycleTimes: { cuttingMin: 0, pressBrakeMin: 0, tappingMin: 0, deburrMin: 0, totalMin: 12.3456 }, setupCount: 2,
@@ -18,7 +17,6 @@ const route = (routeId: string, routeLabel: string, over: Partial<RouteResultDto
 const comparison = (routes: RouteResultDto[], over: Partial<RouteComparisonDto> = {}): RouteComparisonDto =>
   ({ bomItemId: 'I1', currency: 'USD', currencySymbol: '$', recommendedRouteId: 'five-axis', routes, comparisonWarnings: [], ...over } as unknown as RouteComparisonDto);
 
-// A three-axis route the engines price but rule out for the part, a five-axis route that makes it, and a press that needs a tool.
 const three = route('three-axis', '3 Axis Mill', {
   isFeasible: false, totalCost: 3.5, costPerPartWithTooling: null,
   capability: { cuttingCapable: false, pressBrakeCapable: true, overallCapable: false, confidence: 'high', estimatedTonnage: null, reasonCodes: [], warnings: ['A feature is set at an oblique angle: it needs five axes.'] },
@@ -48,7 +46,6 @@ describe('the routes of a part as the engines price them', () => {
     const pair = route('three-and-four', '3 Axis Mill + 4 Axis Mill', { setupCount: 5, setupsByMachine: [{ machineClass: '3_axis_mill', label: '3 Axis Mill', setups: 4 }, { machineClass: '4_axis_mill', label: '4 Axis Mill', setups: 1 }] });
     const [both, alone] = pricedRoutes(comparison([pair, five]), null).routes;
     expect(both).toMatchObject({ setups: 5, machines: [{ machine: '3 Axis Mill', setups: 4 }, { machine: '4 Axis Mill', setups: 1 }] });
-    // A route on one machine has its setups and no list of machines.
     expect(alone).toMatchObject({ setups: 2, machines: [] });
   });
 
@@ -56,7 +53,6 @@ describe('the routes of a part as the engines price them', () => {
     const [ruledOut] = pricedRoutes(comparison([three, five]), 'five-axis').routes;
     expect(ruledOut).toMatchObject({ id: 'three-axis', applied: false, recommended: false, canMake: false, fullyCosted: false, costPerPart: 3.5, costPerPartWithTooling: null });
     expect(ruledOut?.notes).toEqual(['A feature is set at an oblique angle: it needs five axes.', 'The table is too small.', 'No tapping rate is on file for this machine.']);
-    // A route is also ruled out when its process does not suit the part, whatever its machine can do.
     expect(canMake({ ...five, compatibility: { status: 'incompatible' } as never })).toBe(false);
     expect(canMake(five)).toBe(true);
   });

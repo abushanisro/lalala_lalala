@@ -1,12 +1,5 @@
-// Migration 978: the cut code of each plastic material, from memory/Plastic Modeling/materials_final.csv. The passivation, magnetic particle, carburizing and carbonitriding
-// operations decide from the material's cut code (the cutting-parameter code whose integer part is the cut-code family), and 88 of the 318 Plastic & Rubber rows of
-// raw_materials had none, so each of those operations stopped at "the material cut code is needed" for a material whose cut code the reference holds. The link is the
-// reference material's own sourceName equal to a raw_materials name (case-insensitive, one row on each side), as migration 831 links the injection-molding properties.
-// A cut code already on a row is never changed. Pure: the CSV text in, the migration out.
-
 export interface CutCodeRow { sourceName: string; cutCode: number }
 
-/** One CSV row per line, fields split on commas outside quotes, quotes doubled inside a quoted field. */
 export function parseCsv(text: string): Array<Record<string, string>> {
   const rows: string[][] = [];
   let field = ''; let row: string[] = []; let quoted = false;
@@ -25,7 +18,6 @@ export function parseCsv(text: string): Array<Record<string, string>> {
   return body.map((r) => Object.fromEntries(header!.map((h, i) => [h, r[i] ?? ''])));
 }
 
-/** The reference materials that have a cut code and a source name no other reference material shares (a shared name would be ambiguous: it links to nothing). */
 export function cutCodeRows(csv: string): CutCodeRow[] {
   const bySource = new Map<string, number[]>();
   for (const r of parseCsv(csv)) {

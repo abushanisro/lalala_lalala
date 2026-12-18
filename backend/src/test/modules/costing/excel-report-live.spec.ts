@@ -8,7 +8,6 @@ const saved = {
   manufacturingCost: 100, sgaCost: 10, profitCost: 5,
 } as unknown as BomItemCostDto;
 
-// A run line: 36 s cycle, 30 min setup, 2 operators; its own total carries 0.5 beyond machine, labour and setup.
 const line = (over: Partial<ProcessLineCost> = {}) => ({
   process: 'Hammer', operation: 'Hammer', hourlyRate: 100, labourRate: 50, operators: 2, cycleTimeMin: 0.6, setupTimeMin: 30,
   totalCost: 0.6 / 60 * 100 + 0.6 / 60 * 50 * 2 + 0.5 * (100 + 50 * 2) / 25 + 0.5, ...over,

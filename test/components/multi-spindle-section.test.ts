@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { MultiSpindleSection } from '@/components/costing/MultiSpindleSection';
 import type { MultiSpindleSummary } from '@/lib/costing/multi-spindle-view';
 
-// The Lead Screw side shaft (Ø14 x 32 mm, steel) in USA as the engine quoted it: 6-spindle on the DMG Mori GMC25ISM-6, 5/8" bar.
 const MS: MultiSpindleSummary = {
   route: '6', routeLabel: '6-spindle multi-spindle', machineName: 'DMG Mori GMC25ISM-6', spindles: 6, cycleSec: 8.5, indexSec: 5.7,
   stations: [

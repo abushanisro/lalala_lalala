@@ -1,4 +1,3 @@
-"""forging.feature_extractor.hole_features: the holes of a forging as feature_graph_v2 features, in the catalog's variants."""
 import pytest
 
 pytest.importorskip("OCC")
@@ -15,8 +14,6 @@ def _hole(feature_type, variant, steps=None):
 
 
 def test_a_stepped_bore_is_the_catalogs_stepped_multistephole():
-    # Cannula Holder Right: a 3.2 mm through hole counterbored 4.5 mm x 2 mm. The recogniser calls it "through"; the catalog (and the
-    # machining and die casting analyses) call a MultiStepHole "stepped", the variant machining after forging has an operation for.
     steps = [{"kind": "cylinder", "diameter_mm": 3.2, "length_mm": 22.0}, {"kind": "cylinder", "diameter_mm": 4.5, "length_mm": 2.0}]
     [f] = hole_features([_hole("MultiStepHole", "through", steps)], {})
     assert f["feature_type"] == "MultiStepHole"

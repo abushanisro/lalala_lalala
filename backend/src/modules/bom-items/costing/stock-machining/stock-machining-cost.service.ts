@@ -39,17 +39,14 @@ import type { OperationLine } from '../machining/operation/operation-sequencer';
 import type { ReferenceCalculatorDef } from '../shared/calculators/reference-calculator';
 
 export const STOCK_MACHINING_SOURCE_VERSION = '2026-Stock-Machining';
-/** The staged lookup of the group's materials (memory/Stock Maching materials: migration 816), for a material's cut code and Scrap Cost Percent. */
 const MATERIALS_LOOKUP = 'materialsBandSaw';
 
-/** The Cost Guide's stock settings of a part (scenario_overrides), each null when not set: the rule, or the engine's stated value, then applies. */
 export interface StockMachiningSettings {
   form: StockForm | null;
   allowanceMm: number | null;
   snap: boolean | null;
   remnantMm: number | null;
   scrapCredit: boolean | null;
-  /** How a part cut from plate is roughed out; null for the data's defaultRoughingTechnique. */
   roughingTechnique: RoughingTechnique | null;
 }
 
@@ -64,29 +61,21 @@ export function stockMachiningSettings(overrides: Record<string, unknown> | null
   };
 }
 
-/** The stock chosen for a machined part, for each way its piece is cut off. It rests on the part and the reference data alone: no material, no machine. */
 export interface StockMachiningChoice {
   ref: SandReference;
   stock: StockReference;
   part: StockPart;
   faces: StockFaces;
-  /** The part's outline seen through the plate (the analysis's plate outline); null when the analysis holds none. The drop-off techniques cut round it. */
   outline: PlateOutline | null;
   unitSystem: UnitSystem;
-  /** The bar end the stock is yielded with, and where the value came from. */
   remnant: { mm: number; source: string };
-  /** Whether the chips are sold back: the Cost Guide's, else the data's enableScrapMaterialCredit. */
   scrapCredit: boolean;
-  /** The share of the scrap weight recovered and sold (%), and where it came from: the location's data, else the whole scrap weight. */
   scrapRecovery: { percent: number; source: string };
   settings: StockMachiningSettings;
-  /** The stock when a band saw cuts the piece, and when a bar-fed lathe parts it off the bar (the parting tool's width replaces the kerf). */
   selection: Readonly<Record<StockCutOff, StockSelection>>;
-  /** What the quote says of the part's envelope (a part read off its bounding box). */
   notes: string[];
 }
 
-/** Chooses a part's stock by the staged rules; `missing` names what keeps it from being chosen. */
 export function chooseStockMachining(input: {
   ref: SandReference;
   stock: StockReference;
@@ -117,17 +106,13 @@ export function chooseStockMachining(input: {
   };
 }
 
-/** The part's material as its stock is priced: one density and cut code, and a price per kg for each stock form. */
 export interface StockMachiningMaterialInput {
   name: string;
   cutCode: number | null;
   densityKgM3: number | null;
   scrapCostPercent: number | null;
-  /** USD per kg of each stock form at the location (the form's stock price, else the material's own). */
   pricePerKgUsd: Partial<Record<StockPriceForm, number>>;
-  /** The material a form's price is borrowed from, where the location prices not this one in that form (stock-price closestStockPrice). */
   priceBorrowedFrom?: Partial<Record<StockPriceForm, string>>;
-  /** The Raw Materials record the density was read from; null when none matched. */
   record?: StockMaterialRecord | null;
 }
 
@@ -135,16 +120,11 @@ export interface StockOptionCost {
   form: StockForm;
   sizeLabel: string | null;
   unavailable: string | null;
-  /**
-   * The stock bought per part and its sawing, in the location's currency; null where a figure is missing (and for the saw, when a lathe parts
-   * the piece off, the saw is not costed, or a drop-off technique cuts the part out of the plate).
-   */
   materialCost: number | null;
   sawCost: number | null;
   chosen: boolean;
 }
 
-/** A plate cutting process beside the quoted one: its nest and what it costs a part (location's currency), or why it is not priced. */
 export interface PlateCutOptionCost {
   process: PlateCutProcess;
   chosen: boolean;
@@ -152,98 +132,60 @@ export interface PlateCutOptionCost {
   machineClass: string | null;
   machineName: string | null;
   partsPerPlate: number | null;
-  /** The plate bought per part by the process's own nest, and its cut. */
   materialCost: number | null;
   cutCost: number | null;
 }
 
-/** One roughing technique of a plate part, priced beside the quoted one. */
 export interface RoughingOptionCost {
   technique: RoughingTechnique;
   label: string;
   chosen: boolean;
-  /** Why the technique cannot be used for the part; null when it can. */
   unavailable: string | null;
   partsPerPlate: number | null;
-  /** The plate bought per part (location's currency). */
   materialCost: number | null;
-  /** The piece the mill removes the bulk from (mm³): the sawn blank, the outline through the plate, or the cut blank. */
   pieceVolumeMm3: number | null;
-  /**
-   * What separates the part from the plate: the Band Saw, the mill's Perimeter Milling, or a plate cutting process, with the machine
-   * (and its HR Rates class) it runs on; the mill's own cut names none, it runs on whichever mill makes the part. `cost` (location's
-   * currency) is null where it is not costed here: a saw the part's Process does not cost, and the mill's perimeter cut, which costs its
-   * time at the rate of the mill that makes the part (the quote's summary states it for the quoted mill).
-   */
   separation: { process: string; machineClass: string | null; machineName: string | null; cost: number | null; timeSec: number | null } | null;
-  /** Plate Cutting with Drop-off: every cutting process, each priced or with why it is not. Empty for the other techniques. */
   processes: PlateCutOptionCost[];
 }
 
-/** A plate part's roughing techniques, the quoted one and every other beside it. */
 export interface PricedRoughing {
-  /** The technique the quote prices. */
   technique: RoughingTechnique;
-  /** Whether the Cost Guide set it, or it is the data's default (defaultRoughingTechnique). */
   source: 'cost_guide' | 'default';
   defaultTechnique: RoughingTechnique;
-  /** Why the technique asked for is not the quoted one, when it is not. */
   fallback: string | null;
   options: RoughingOptionCost[];
-  /** The operations the quoted technique adds to the mill's own sequence: the perimeter cut of Perimeter Milling with Drop-off. */
   millOps: OperationLine[];
-  /** What the quoted cutting process's engine says of its line. */
   warnings: string[];
 }
 
-/** What a plate part's drop-off techniques are priced from, beyond the stock itself. */
 export interface RoughingPricing {
-  /** The cutter a mill cuts round the outline with (Perimeter Milling with Drop-off). */
   cutter: PerimeterCutter;
-  /** Each plate cutting process's price for its cut (plateCutRequests), from the Sheet Metal cutting engines, in the location's currency. */
   cuts: readonly PlateCutPrice[];
 }
 
-/** A part's stock priced for one way of cutting its piece off. */
 export interface PricedStock {
   cutOff: StockCutOff;
-  /** The selection with the stock the quote prices as its chosen: a plate under a drop-off technique is that technique's (stock/plate-roughing.ts roughedOption). */
   selection: StockSelection;
-  /** The chosen stock's quote, in USD (the units of HR Rates and the reference data); null when no form holds the part. */
   quote: StockMachiningQuote | null;
-  /**
-   * The lines the stock puts before the machining, in the location's currency: the Band Saw, or a drop-off technique's plate cutting. None
-   * when a bar-fed lathe parts the piece off, the saw is not costed, or the mill itself cuts the part out of the plate.
-   */
   lines: ProcessLineCost[];
-  /** The stock bought per part, less the scrap credit when it is on, and that credit, in the location's currency. */
   materialCost: number | null;
   scrapCredit: number;
-  /** Every form priced beside the chosen one. */
   options: StockOptionCost[];
-  /** A plate part's roughing techniques on a mill's route; null for bar stock, and for a route no mill makes. */
   roughing: PricedRoughing | null;
 }
 
 const isPlateForm = (o: StockOption) => o.form === 'plate' || o.form === 'billet';
 
-/** Prices the chosen stock of each cut-off, and every other form that holds the part beside it. Pure. */
 export function priceStockMachining(input: {
   choice: StockMachiningChoice;
   calculators: Readonly<Record<string, ReferenceCalculatorDef>>;
-  /** Whether the band saw is costed (a Stock Machining part's is), and the location's saws to cost it on. */
   sawCosted: boolean;
   saws: readonly SandMachine[];
   material: StockMachiningMaterialInput;
   location: string;
   batchSize: number;
-  /** USD -> the location's currency. */
   usdToLocal: number;
   costContext: CostContext;
-  /**
-   * What a plate part's drop-off techniques are priced from, on a route a mill makes. Absent for any other route (a lathe's): its plate is
-   * sawn to a blank, the one technique a lathe has.
-   */
   roughing?: RoughingPricing | null;
 }): Record<StockCutOff, PricedStock> {
   const { choice, material, usdToLocal } = input;
@@ -264,7 +206,6 @@ export function priceStockMachining(input: {
   };
   const sawLines = (quote: StockMachiningQuote) => quote.lines.map((l) => (usdToLocal === 1 ? l : lineToLocal(l, usdToLocal)));
 
-  /** A plate's three roughing techniques, each priced, and the one the quote takes: the Cost Guide's, else the data's default. */
   const roughingOf = (base: StockOption, pricing: RoughingPricing): { quoted: StockOption; quote: StockMachiningQuote; lines: ProcessLineCost[]; roughing: PricedRoughing } => {
     const sizes = choice.stock.preferredSizes[choice.unitSystem];
     const as = (d: DropoffStock) => roughedOption(base, d, choice.stock, sizes);
@@ -273,7 +214,6 @@ export function priceStockMachining(input: {
       separation: null, processes: [], ...rest,
     });
 
-    // All Bulk Milling: the plate option as the stock model chose it, sawn to a blank.
     const bulkQuote = quoteOf('saw', base);
     const saw = bulkQuote.lines[0];
     const bulk = option('all_bulk_milling', {
@@ -284,7 +224,6 @@ export function priceStockMachining(input: {
       },
     });
 
-    // Perimeter Milling with Drop-off: the mill cuts round the outline. Its cut is an operation of the mill's own line.
     const { reference, missing } = roughingReference(choice.ref);
     const noData = reference ? null : `the staged Stock Machining data lacks ${missing.join(', ')}`;
     const cutter = pricing.cutter;
@@ -305,7 +244,6 @@ export function priceStockMachining(input: {
       })
       : option('perimeter_milling_dropoff', { unavailable: isDropoffStock(milledStock) ? `the perimeter cut is not timed: ${perimeterCut!.missing}` : milledStock.unavailable });
 
-    // Plate Cutting with Drop-off: each process on its own nest, priced by its Sheet Metal engine; the cheapest part (plate and cut) is quoted.
     const cutStocks = plateCutStocks(choice);
     const cutQuotes = new Map<PlateCutProcess, { stock: DropoffStock; quote: StockMachiningQuote; price: PlateCutPrice }>();
     const processes = PLATE_CUT_PROCESSES.map((process): PlateCutOptionCost => {
@@ -339,7 +277,6 @@ export function priceStockMachining(input: {
         processes: cutStocks.reason ? [] : processes,
       });
 
-    // The technique quoted: the Cost Guide's, else the data's default; All Bulk Milling when that one cannot be used, and the quote says why.
     const fromData = roughingTechniqueOf(choice.stock.roughingTechnique);
     const defaultTechnique = fromData ?? 'all_bulk_milling';
     const wanted = choice.settings.roughingTechnique ?? defaultTechnique;
@@ -356,8 +293,6 @@ export function priceStockMachining(input: {
     const quote = technique === 'perimeter_milling_dropoff' ? milledQuote! : technique === 'plate_cutting_dropoff' ? cut!.quote : bulkQuote;
     return {
       quoted: quotedStock ? as(quotedStock) : base, quote,
-      // The Band Saw of a sawn blank; a drop-off's plate cutting line as its engine priced it (already in the location's currency), marked
-      // as a step of the stock: it keeps its own process group, and is not the part's first machine.
       lines: technique === 'plate_cutting_dropoff' ? cut!.price.lines.map((l) => ({ ...l, stockStep: true })) : sawLines(quote),
       roughing: {
         technique, source, defaultTechnique, fallback,
@@ -371,7 +306,6 @@ export function priceStockMachining(input: {
   const priced = (cutOff: StockCutOff): PricedStock => {
     const selection = choice.selection[cutOff];
     const base = selection.chosen;
-    // A sawn piece of plate on a mill's route has the three techniques; a bar, and a plate on a lathe, is sawn (or parted off) as chosen.
     const techniques = cutOff === 'saw' && input.roughing && base && isPlateForm(base) ? roughingOf(base, input.roughing) : null;
     let chosen: StockMachiningQuote | null = techniques?.quote ?? null;
     const options = selection.options.map((o): StockOptionCost => {
@@ -400,7 +334,6 @@ type MaterialRow = Readonly<Record<string, unknown>>;
 const finite = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const sameName = (a: unknown, b: string) => typeof a === 'string' && a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** The group's own row of a material (the staged materials lookup: Name, or the Source Name it was taken from), by any of the names it goes by. */
 export function stockMaterialRow(rows: readonly MaterialRow[], names: readonly (string | null | undefined)[]): MaterialRow | null {
   const wanted = names.filter((n): n is string => typeof n === 'string' && n.trim() !== '');
   return rows.find((r) => wanted.some((n) => sameName(r['Name'], n) || sameName(r['Source Name'], n))) ?? null;
@@ -411,41 +344,24 @@ export interface StockMachiningCostRequest {
   accessToken: string;
   location: string;
   choice: StockMachiningChoice;
-  /** Whether the band saw is costed: the Stock Machining Process's quote has it, no other machined part's does. */
   sawCosted: boolean;
-  /** The material the quote prices: the names it goes by (Raw Materials name and grade), its density and each stock form's price (USD/kg). */
   material: {
     name: string; grade: string | null; densityKgM3: number | null; pricePerKgUsd: Partial<Record<StockPriceForm, number>>; priceBorrowedFrom?: Partial<Record<StockPriceForm, string>>;
-    /** The Raw Materials record the density was read from; null when none matched. */
     record?: StockMaterialRecord | null;
   };
   batchSize: number;
-  /** USD -> the location's currency. */
   usdToLocal: number;
   costContext: CostContext;
-  /**
-   * On a route a mill makes: what a plate part's drop-off techniques are priced from. The cutter a mill cuts round the outline with, and
-   * the pricing of each plate cutting process's cut by its Sheet Metal engine (asked only for a part whose stock is plate and whose outline
-   * is measured). Absent for a lathe's route.
-   */
   roughing?: { cutter: PerimeterCutter; priceCuts: (cuts: readonly PlateCutRequest[]) => Promise<PlateCutPrice[]> };
 }
 
 export interface StockMachiningCostResult {
-  /** The stock priced for each cut-off, in the location's currency; null when it cannot be priced (see `missing`). */
   stock: Readonly<Record<StockCutOff, PricedStock>> | null;
-  /** The material's cut code and Scrap Cost Percent as read. */
   material: { cutCode: number | null; scrapCostPercent: number | null } | null;
   missing: string[];
   warnings: string[];
 }
 
-/**
- * The stock front end of a machined part: loads the staged memory/Stock Maching reference, chooses the part's stock by its rules
- * (stock/stock-selection.ts) and prices it (stock-machining-route.ts) with the calculators (from the database), in the location's
- * currency; a Stock Machining part's sawing too, on the location's band saws. The machining of the part is the Machining route's.
- */
-/** Locations whose reference is kept: the location is the caller's text, so the kept set is bounded (the oldest goes first). */
 export const MAX_LOCATIONS_KEPT = 32;
 
 @Injectable()
@@ -458,10 +374,6 @@ export class StockMachiningCostService {
 
   private readonly cached = new Map<string, { ref: SandReference; stock: StockReference }>();
 
-  /**
-   * The staged memory/Stock Maching variables and lookup tables and the stock rules read from them, for a location: a rule staged for it
-   * (India's, migration 1143) replaces the reference's own. Read once per location; a read error is reported and not cached.
-   */
   async reference(location: string): Promise<{ reference: { ref: SandReference; stock: StockReference } | null; missing: string[] }> {
     const held = this.cached.get(location);
     if (held) return { reference: held, missing: [] };
@@ -475,17 +387,12 @@ export class StockMachiningCostService {
     return { reference, missing: [] };
   }
 
-  /** The part's stock for each cut-off, by the staged rules and the Cost Guide's settings. */
   async choose(req: { location: string; part: StockPartInput; overrides: Record<string, unknown> | null | undefined }): Promise<{ choice: StockMachiningChoice | null; missing: string[] }> {
     const { reference, missing } = await this.reference(req.location);
     if (!reference) return { choice: null, missing };
     return chooseStockMachining({ ...reference, location: req.location, part: req.part, overrides: req.overrides });
   }
 
-  /**
-   * A material's cut code and Scrap Cost Percent. The cut code is Raw Materials' (the rows of its name or grade; preferredCutCode across the
-   * groups listing it), else the group's own row of it in the staged materials; the Scrap Cost Percent is that row's.
-   */
   async materialFacts(client: DbClient, ref: SandReference, names: readonly (string | null | undefined)[]): Promise<{ cutCode: number | null; scrapCostPercent: number | null }> {
     const own = stockMaterialRow(ref.table(MATERIALS_LOOKUP), names);
     const wanted = [...new Set(names.filter((n): n is string => typeof n === 'string' && n.trim() !== '').map((n) => n.trim()))];
@@ -509,12 +416,9 @@ export class StockMachiningCostService {
     const { choice } = req;
     const [calculators, saws, facts] = await Promise.all([
       this.catalog.loadStockMachiningCalculators(req.accessToken),
-      // The saws are read only for a quote that costs sawing.
       req.sawCosted ? this.machines.getMachinesByClass(req.client, [STOCK_MACHINING_CLASS.saw], req.location).then((byClass) => byClass[STOCK_MACHINING_CLASS.saw] ?? []) : [],
       this.materialFacts(req.client, choice.ref, [req.material.name, req.material.grade]),
     ]);
-    // The calculators the stock itself is priced by (migration 1116). One a later migration adds prices a technique of its own, and its
-    // absence makes only that technique unavailable (perimeter-cut.ts).
     const absent = loadStockMachiningCalculatorSpec().calculators.filter((c) => c.migration == null && !(c.name in calculators)).map((c) => c.name);
     if (absent.length) {
       return {

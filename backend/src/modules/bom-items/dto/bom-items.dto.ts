@@ -4,30 +4,19 @@ import { PAGE_LIMIT_PICKER_MAX } from '../../../common/dto/page-query';
 import { Type } from 'class-transformer';
 import { MAX_PART_FEATURE_COUNT } from '../feature-graph-bounds';
 
-/** The longest search text a list of BOM items takes. */
 export const BOM_ITEM_SEARCH_MAX = 200;
-/** The last page a list of BOM items can be asked for. */
 export const BOM_ITEM_PAGE_MAX = 100_000;
-/** How many items one reorder may place (a page of the list at its largest), and the highest place. */
 export const BOM_ITEM_REORDER_MAX = PAGE_LIMIT_PICKER_MAX;
 export const BOM_ITEM_SORT_ORDER_MAX = 1_000_000;
-/** The longest thumbnail kept on an item, in characters of its data URL (about 190 KB of picture). */
 export const BOM_ITEM_THUMBNAIL_MAX = 256_000;
 
 export enum BOMItemType {
   ASSEMBLY = 'assembly',
   SUB_ASSEMBLY = 'sub_assembly',
   CHILD_PART = 'child_part',
-  /**
-   * A line listed in an assembly with no 3D body: a specification or requirement document (an anodizing spec, a coating requirement)
-   * that NX and other CAD systems place in the product tree as a name only. Not a part: nothing to model, analyse or cost.
-   */
   SPECIFICATION = 'specification',
 }
 
-/**
- * Custom validator to ensure unit_cost is only set when make_buy is 'buy'
- */
 function IsUnitCostValidForMakeBuy(validationOptions?: ValidationOptions) {
   return function (object: Object, propertyName: string) {
     registerDecorator({
@@ -38,7 +27,6 @@ function IsUnitCostValidForMakeBuy(validationOptions?: ValidationOptions) {
       validator: {
         validate(value: any, args: ValidationArguments) {
           const obj = args.object as any;
-          // If make_buy is 'make', unit_cost must be 0 or undefined
           if (obj.makeBuy === 'make' && value && value !== 0) {
             return false;
           }
@@ -82,18 +70,11 @@ export class CreateBOMItemDto {
   @IsUUID()
   parentItemId?: string;
 
-  /** How many go into the parent per assembly. Zero is no part at all, so the API refuses it as the item form does (QA OBS-2). */
   @ApiProperty({ example: 2, exclusiveMinimum: true, minimum: 0 })
   @IsNumber()
   @IsPositive({ message: 'Quantity must be greater than 0' })
   quantity: number;
 
-  /**
-   * Parts per year. Optional: a part can be created before anyone knows its
-   * volume, and the system must be able to say so rather than invent one.
-   * `@Min(1)` because zero parts a year is not a volume, it is an absence —
-   * and an absence is expressed by omitting the field, not by sending 0.
-   */
   @ApiProperty({ example: 10000, required: false })
   @IsOptional()
   @IsNumber()
@@ -350,7 +331,6 @@ export class QueryBOMItemsDto {
   limit?: number;
 }
 
-/** One item's place in its BOM. */
 export class BOMItemSortOrderDto {
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
@@ -363,7 +343,6 @@ export class BOMItemSortOrderDto {
   sortOrder!: number;
 }
 
-/** The new order of items of a BOM (drag and drop): every one is saved, or none is. */
 export class ReorderBOMItemsDto {
   @ApiProperty({ type: [BOMItemSortOrderDto], minItems: 1, maxItems: BOM_ITEM_REORDER_MAX })
   @IsArray()
@@ -375,7 +354,6 @@ export class ReorderBOMItemsDto {
   items!: BOMItemSortOrderDto[];
 }
 
-/** The picture of a part captured from its 3D model in the browser: a PNG, JPEG or WebP as a data URL, and nothing else. */
 export class UpdateBOMItemThumbnailDto {
   @ApiProperty({ description: 'A data URL of a PNG, JPEG or WebP picture (base64)', maxLength: BOM_ITEM_THUMBNAIL_MAX })
   @IsString()
@@ -384,11 +362,6 @@ export class UpdateBOMItemThumbnailDto {
   thumbnailUrl!: string;
 }
 
-/**
- * Where a part's files sit in the store is decided by the server, by the upload handlers that write them. A client that could
- * name a path would get the server to sign or read any object of the store with its own credentials, in any tenant's folder.
- * So the HTTP layer drops these fields from what a client sends; the service still takes them from the server's own callers.
- */
 export const SERVER_ONLY_FILE_PATH_FIELDS = ['file3dPath', 'fileStepPath', 'file2dPath', 'fileDxfPath', 'fileBoardPath'] as const;
 
 export function withoutClientFilePaths<T extends object>(dto: T): T {

@@ -43,8 +43,6 @@ function fmtUSD(n: number) {
   return `$${n.toFixed(0)}`;
 }
 
-// ── Local computation helpers ──────────────────────────────────────────────────
-
 function buildParetoData(items: VaveBomItem[]) {
   const sorted = [...items].sort((a, b) => b.annualSpend - a.annualSpend).slice(0, 15);
   const total = sorted.reduce((s, i) => s + i.annualSpend, 0);
@@ -84,22 +82,16 @@ function buildSupplierData(items: VaveBomItem[]) {
   return { suppliers: sorted, tailThreshold, total };
 }
 
-// ── Chart tooltip style ────────────────────────────────────────────────────────
 const TOOLTIP_STYLE = {
   contentStyle: { background: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: 8, fontSize: 12 },
   labelStyle: { color: 'hsl(var(--foreground))' },
 };
 const AXIS_TICK = { fontSize: 10, fill: 'hsl(var(--muted-foreground))' };
 const GRID_STROKE = 'hsl(var(--border))';
-// recharts 3 sorts tooltip rows by name; a constant key keeps them in the order the series are declared.
 const keepSeriesOrder = () => 0;
-// recharts 3 draws the hover line and the axes over the series; recharts 2 drew both behind them, so the line did not cut
-// through the hovered Pareto bar.
 const ABOVE_HOVER_LINE = DefaultZIndexes.cursorLine + 1;
 
 const PIE_COLORS = ['hsl(175 84% 32%)', 'hsl(21 89% 54%)', 'hsl(38 92% 50%)', 'hsl(160 70% 45%)', 'hsl(0 72% 51%)', 'hsl(200 90% 50%)'];
-
-// ── Sub-views ──────────────────────────────────────────────────────────────────
 
 function ParetoView({ items }: { items: VaveBomItem[] }) {
   const data = buildParetoData(items);
@@ -151,11 +143,9 @@ function WaterfallView({ items }: { items: VaveBomItem[] }) {
           <XAxis dataKey="name" tick={AXIS_TICK} />
           <YAxis tickFormatter={fmtUSD} tick={AXIS_TICK} />
           <Tooltip {...TOOLTIP_STYLE} formatter={(v: any) => [fmtUSD(v), 'Annual Spend']} />
-          {/* recharts 3 draws the axes over the series; the bars cover the axis line again, as before. */}
           <Bar dataKey="spend" maxBarSize={80} radius={[6, 6, 0, 0]} zIndex={DefaultZIndexes.axis + 1}>
             {data.map((_, i) => {
               const colors = ['hsl(175 84% 32%)', 'hsl(21 89% 54%)', 'hsl(38 92% 50%)', 'hsl(160 70% 45%)'];
-              // The index is always inside the palette; recharts 3 no longer takes an undefined fill.
               return <Cell key={i} fill={colors[i % colors.length] ?? ''} />;
             })}
           </Bar>
@@ -189,8 +179,6 @@ function SupplierView({ items }: { items: VaveBomItem[] }) {
   const { suppliers, tailThreshold, total } = useMemo(() => buildSupplierData(items), [items]);
   const tail = suppliers.filter((s) => s.spend < tailThreshold);
   const top = useMemo(() => suppliers.filter((s) => s.spend >= tailThreshold), [suppliers, tailThreshold]);
-  // recharts 3 replays a pie's animation, hiding its labels meanwhile, every time the chart re-renders; recharts 2 kept them
-  // in place. The chart element is therefore reused until the suppliers change.
   const supplierPie = useMemo(() => (
     <PieChart accessibilityLayer={false}>
       <Pie data={top.slice(0, 6).map((s) => ({ name: s.name, value: s.spend }))}
@@ -200,7 +188,6 @@ function SupplierView({ items }: { items: VaveBomItem[] }) {
       >
         {top.slice(0, 6).map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length] ?? ''} />)}
       </Pie>
-      {/* recharts 3 colours a pie's tooltip row like its slice; it was black before. */}
       <Tooltip {...TOOLTIP_STYLE} itemStyle={{ color: '#000' }} formatter={(v: any) => [fmtUSD(v), 'Annual Spend']} />
     </PieChart>
   ), [top]);
@@ -356,8 +343,6 @@ function QFDView({ result }: { result: CostAnalysisResult | null }) {
   );
 }
 
-// ── Helpers ────────────────────────────────────────────────────────────────────
-
 function EmptyState({ message }: { message: string }) {
   return (
     <div className="flex flex-col items-center justify-center py-12 text-muted-foreground gap-2">
@@ -398,8 +383,6 @@ function Legend3() {
   );
 }
 
-// ── Main component ─────────────────────────────────────────────────────────────
-
 export function CostAnalysis({ projectId }: Props) {
   const [activeView, setActiveView] = useState<AnalysisView>('all');
   const [aiResult, setAiResult] = useState<CostAnalysisResult | null>(null);
@@ -421,7 +404,6 @@ export function CostAnalysis({ projectId }: Props) {
     if (!items.length) { toast.error('Add BOM items first'); return; }
     setAiLoading(true);
     try {
-      // The server reads this project's BOM itself and builds the prompt.
       setAiResult(await vaveApi.aiCostAnalysis(projectId));
       toast.success('AI analysis complete');
     } catch (error) {
@@ -431,12 +413,10 @@ export function CostAnalysis({ projectId }: Props) {
     }
   };
 
-  // Returns whether the should-cost was calculated and saved.
   const calculateShouldCost = async (item: VaveBomItem): Promise<boolean> => {
     setCalculatingId(item.id);
     try {
       const result = await vaveApi.aiShouldCost(projectId, item.id);
-      // Components the AI did not estimate are left out, not saved as 0.
       await upsertShouldCost.mutateAsync({
         partNumber: item.partNumber,
         ...(item.description ? { description: item.description } : {}),
@@ -471,7 +451,6 @@ export function CostAnalysis({ projectId }: Props) {
   return (
     <div className="space-y-6">
 
-      {/* ── Filter dropdown + AI button ── */}
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-3">
           <DropdownMenu>
@@ -528,10 +507,8 @@ export function CostAnalysis({ projectId }: Props) {
         </Button>
       </div>
 
-      {/* ── Analysis views ── */}
       {activeView === ('all' as AnalysisView) ? (
         <div className="space-y-4">
-          {/* Row 1: Pareto full width */}
           <Card id="section-pareto">
             <CardHeader className="pb-2">
               <CardTitle className="text-base">Pareto Analysis (80/20)</CardTitle>
@@ -540,7 +517,6 @@ export function CostAnalysis({ projectId }: Props) {
             <CardContent><ParetoView items={items} /></CardContent>
           </Card>
 
-          {/* Row 2: Waterfall + Supplier side by side */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <Card id="section-waterfall">
               <CardHeader className="pb-2">
@@ -558,7 +534,6 @@ export function CostAnalysis({ projectId }: Props) {
             </Card>
           </div>
 
-          {/* Row 3: Affinity + QFD side by side */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <Card id="section-affinity">
               <CardHeader className="pb-2">
@@ -638,7 +613,6 @@ export function CostAnalysis({ projectId }: Props) {
         </>
       )}
 
-      {/* ── Should Cost Gap — always visible ── */}
       <Card>
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between">

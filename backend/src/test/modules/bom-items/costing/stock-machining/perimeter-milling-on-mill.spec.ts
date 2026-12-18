@@ -1,9 +1,3 @@
-// The perimeter cut of Perimeter Milling with Drop-off on the mill that makes the part: one more operation of the mill's own line
-// ("Perimeter Milling", in the station calculator's Contouring Time with the part's own contouring), with its own calculation steps and its
-// own row of the line's breakdown, and with the bulk left inside the cut as the line's Bulk Milling. Worked by hand in the comments.
-//
-// The fixture: STIFFNER 2's outline (397.81 mm, 5058.6 mm²) through a 12.7 mm aluminium plate. The cut: 2 passes of 407.81 mm at 1398.017
-// mm/min = 35.0047 s (perimeter-cut.spec.ts).
 import { BomItemCostingService } from '../../../../../modules/bom-items/bom-item-costing.service';
 import { specAsCalculators } from '../../../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
 import { buildOperationSequence, type MillingFinishingRow, type OperationLine } from '../../../../../modules/bom-items/costing/machining/operation/operation-sequencer';
@@ -21,18 +15,16 @@ import type { FeatureOp } from '../../../../../modules/bom-items/dto/cost-breakd
 
 const CALCS = specAsCalculators();
 const ALUMINIUM: MillingFinishingRow = { toolDiameterMm: 10, teeth: 3, cuttingSpeedMPerMin: 183, feedPerToothPerDiameter: 0.008 };
-const CUT_SEC = (2 * 407.81) / ((183000 / (Math.PI * 10)) * 3 * 0.008 * 10) * 60; // 35.0047 s
+const CUT_SEC = (2 * 407.81) / ((183000 / (Math.PI * 10)) * 3 * 0.008 * 10) * 60;
 const CUT = perimeterCutOperation({
   calculators: stockMachiningCalculatorsByName(), outlinePerimeterMm: 397.81, plateThicknessMm: 12.7, finishing: ALUMINIUM, matClass: 'aluminum', machinabilityFactor: 1,
   slotting: slottingRuleOf(CALCS)!,
 });
 
-// The part: 15 208.37 mm³, a pocket of 24 432.94 mm³, a face to finish, and a window through it whose wall (600 mm²) is perimeter milled.
 const POCKET = { id: 'PocketV2-default_c1', feature_type: 'PocketV2', variant: 'default', occurrences: [{ extents_mm: [150, 30, 0], depth_mm: 5.43, material_removed_mm3: 24432.94 }] };
 const FACE = { id: 'PlanarFace-default_c1', feature_type: 'PlanarFace', variant: 'default', occurrences: [{ area_mm2: 2000, material_removed_mm3: 0 }] };
 const WINDOW = { id: 'Cutout-default_c1', feature_type: 'Cutout', variant: 'default', occurrences: [{ area_mm2: 600, material_removed_mm3: 0 }] };
 const PART_MM3 = 15208.37;
-// The prism inside the cut: 5058.6 x 12.7 = 64 244.22 mm³. Less the part and the pocket: 64 244.22 - 15 208.37 - 24 432.94 = 24 602.91 mm³.
 const PIECE_MM3 = 5058.6 * 12.7;
 const sequence = (features: unknown[], stockOps: OperationLine[]) => buildOperationSequence(
   features, { matClass: 'aluminum', machinabilityFactor: 1, materialGrade: 'Aluminum, ANSI 6061', calculators: CALCS, removalRateMm3PerMin: 60000, finishing: ALUMINIUM, workbook: workbookFixture(), stockAround: stockExcess({ pieceMm3: PIECE_MM3, partMm3: PART_MM3, featureRemovedMm3: featureRemovedVolumeMm3(features) }), stockOps },
@@ -41,7 +33,6 @@ const sequence = (features: unknown[], stockOps: OperationLine[]) => buildOperat
 const rate = (r: number, extra: Partial<MHRRateInput> = {}): MHRRateInput =>
   ({ rate: r, source: 'mhr_database', machineClass: 'x', machineName: 'M', commodityCode: null, ...extra } as MHRRateInput);
 const MILL = rate(900, { machineClass: '3_axis_mill', setupTimeHr: 0.5, labourRate: 36, operators: 1, maxSpindleRpm: 8000, rapidTraverseMmPerMin: 30000 });
-// The mill's moves for the part: a rapid move is 0.5 (rapidTransferDistanceFactor) x the part's 159.5 mm box length at 30 000 mm/min.
 const MOVES = { mhrRate: MILL, partBoxLengthMm: 159.5, rapidTransferDistanceFactor: 0.5 };
 function milled(featureOps: OperationLine[]) {
   const input: MachiningCostInput = {
@@ -60,8 +51,6 @@ describe('the sequence of a part cut out of the plate by the mill', () => {
   it('has the perimeter cut, and bulk mills what is left inside it', () => {
     const ops = sequence([POCKET, FACE], [CUT]);
     expect(ops.map((o) => o.name)).toEqual(['Bulk Milling', 'Fine Finish Milling', 'Fine Finish Milling', 'Perimeter Milling', 'Rough Milling', 'Deburr']);
-    // 24 602.91 mm³ at a quarter of 60 000 mm³/min (the 15 000 mm³/min reached on average, migration 1208), 0.9 of it roughed and 0.1 at
-    // 0.4 of the rate: x (0.9 + 0.1 / 0.4) x 4 = x 4.6 / 1000 = 113.173386 s.
     const bulk = ops.find((o) => o.name === 'Bulk Milling')!;
     expect(bulk.trace!.find((s) => s.fieldName === 'Removed Volume')!.value).toBeCloseTo(24602.91, 2);
     expect(bulk.timeSec).toBeCloseTo(113.173386, 4);
@@ -75,7 +64,6 @@ describe('on the mill line, the perimeter cut', () => {
   const input = (l: typeof line, field: string) => l.calculationTrace!.find((s) => s.kind === 'input' && s.fieldName === field)!;
 
   it('counts toward the station calculator\'s Contouring Time, the group Perimeter Milling maps to', () => {
-    // The trace shows a value to the calculator runner's rounding: 35.00472 s reads 35.0047.
     expect(input(line, 'Contouring Time')).toMatchObject({ value: 35.0047, source: 'CAD features: Perimeter Milling (operation sequence)' });
     expect(input(without, 'Contouring Time')).toMatchObject({ value: 0, source: 'CAD features: none of this group on the part' });
     for (const field of ['Facing Time', 'Rough Milling Time', 'Finish Milling Time', 'Slot and Groove Milling Time', 'Hole Making Time', 'Edge Treatment Time', 'Other Operations Time']) {
@@ -84,18 +72,14 @@ describe('on the mill line, the perimeter cut', () => {
   });
 
   it('makes the line longer by its time x 1.15, at the mill\'s rate and labour', () => {
-    // 35.0047 s, a 4.2 s tool change and a rapid move of 0.5 x 159.5 mm at 30 000 mm/min (0.1595 s): 39.3642 s. At 900 an hour that is
-    // 9.84, and 0.39 of labour at 36 an hour: 10.23.
     expect(line.cycleTimeMin * 60 - without.cycleTimeMin * 60).toBeCloseTo(39.364, 1);
     expect(line.runCost - without.runCost).toBeCloseTo(10.23, 1);
   });
 
   it('costs on its own what it adds to the line: the figure the roughing list shows for the quoted mill', () => {
     const cost = millingOperationsCost(CALCS, '3_axis_mill' as MachineClassId, [{ name: 'Perimeter Milling', timeSec: CUT_SEC, source: 'stock' }], MOVES)!;
-    // 39.3642 s: 9.84 of machine at 900 an hour + 9.84 / 900 x 36 = 0.39 of labour.
     expect(cost).toBeCloseTo(10.23, 1);
     expect(cost).toBeCloseTo(line.runCost - without.runCost, 1);
-    // With no station calculator on file there is no figure, not an estimate.
     expect(millingOperationsCost({}, '3_axis_mill' as MachineClassId, [{ name: 'Perimeter Milling', timeSec: CUT_SEC, source: 'stock' }], MOVES)).toBeNull();
   });
 
@@ -111,7 +95,6 @@ describe('on the mill line, the perimeter cut', () => {
   });
 
   it('a cut that could not be timed makes the mill line a named gap', () => {
-    // A plan the mill cannot complete (its cutter diameter not read): re-timed on the mill, the cut is still untimed.
     const plan = CUT.plan!.map((p) => ({ ...p, seeds: Object.fromEntries(Object.entries(p.seeds).filter(([k]) => k !== 'Cutter Diameter')) }));
     const untimed: OperationLine = { ...CUT, timeSec: 0, missing: 'Stock Machining - Perimeter Cut: Cutter Diameter', plan };
     const gap = millLineOf(milled(sequence([POCKET, FACE], [untimed])));

@@ -3,12 +3,9 @@ import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
 
 import { LHRController } from '../../modules/lhr/lhr.controller';
 
-// A bulk endpoint's body is a JSON array. The global ValidationPipe cannot see inside an array type, so each such body must carry its own
-// ParseArrayPipe: otherwise any JSON (an object with a huge "length", a string, items of the wrong shape) reaches the service unchecked.
-// These run the pipes actually attached to the body parameter, so removing them fails here.
 async function parseBody(controller: Type, method: string, body: unknown): Promise<unknown> {
   const args = Reflect.getMetadata(ROUTE_ARGS_METADATA, controller, method) as Record<string, { pipes: PipeTransform[] }>;
-  const bodyArg = Object.entries(args).find(([key]) => key.startsWith('3:'))?.[1]; // RouteParamtypes.BODY = 3
+  const bodyArg = Object.entries(args).find(([key]) => key.startsWith('3:'))?.[1];
   if (!bodyArg?.pipes.length) throw new Error(`${controller.name}.${method} has no pipe on its body`);
   let value = body;
   for (const pipe of bodyArg.pipes) value = await pipe.transform(value, { type: 'body' });

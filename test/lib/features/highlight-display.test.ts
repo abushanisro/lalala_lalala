@@ -26,7 +26,6 @@ describe('uniqueOccurrenceTriangles', () => {
     [3, { tri_start: 5, tri_count: 0 }],
   ]);
   it('paints a face shared by several occurrences once', () => {
-    // three sharp edges, each beside faces 1 and 2
     const occurrences = [{ face_ids: [1, 2] }, { face_ids: [1, 2] }, { face_ids: [2, 1] }];
     expect(uniqueOccurrenceTriangles(occurrences, faces)).toEqual([0, 1, 2, 3, 4]);
   });
@@ -44,7 +43,6 @@ describe('highlightLabel of a hole row with no single size', () => {
 });
 
 describe('withFaceCentroids', () => {
-  // Two faces of a non-indexed mesh, one triangle each: face 0 a right triangle at z = 0, face 1 the same moved to x = 10..12, z = 3.
   const positions = [0, 0, 0, 3, 0, 0, 0, 3, 0, 10, 0, 3, 12, 0, 3, 10, 6, 3];
   const faces = new Map([[0, { tri_start: 0, tri_count: 1 }], [1, { tri_start: 1, tri_count: 1 }]]);
   const hl = { id: 'x', occurrences: [{ centroid: [0, 0, 0] as [number, number, number], face_ids: [0] }, { centroid: [0, 0, 0] as [number, number, number], face_ids: [1] }] };
@@ -58,7 +56,6 @@ describe('withFaceCentroids', () => {
   it('weights by area: a larger triangle pulls the centre its way', () => {
     const one = { id: 'y', occurrences: [{ centroid: [0, 0, 0] as [number, number, number], face_ids: [0, 1] }] };
     const [c] = withFaceCentroids(one, positions, null, faces).occurrences.map((o) => o.centroid);
-    // Areas 4.5 and 6: (4.5 * (1, 1, 0) + 6 * (32/3, 2, 3)) / 10.5.
     expect(c![0]).toBeCloseTo((4.5 + 64) / 10.5);
     expect(c![2]).toBeCloseTo(18 / 10.5);
   });

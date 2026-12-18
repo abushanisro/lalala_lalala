@@ -16,11 +16,6 @@ import {
 } from '../machining/real-reference-tables';
 import { workbookFixture } from '../machining/workbook-fixture';
 
-// Real data: memory/ capability, ISO 286, operation links, the machining
-// calculators (machining-calculators.json), tblDrilling / tblReaming /
-// tblReciprocatingSurfaceGrinding. The machine rates are inputs to this pure
-// function (HR Rates rows are not available offline); every expectation is
-// derived from the calculator runs, never from a copied number.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { readCsv } = require('../../../../../../migrations/scripts/lib/memory-machine-seed.js');
 const MEM = join(__dirname, '../../../../../../../memory');
@@ -45,7 +40,6 @@ const lookupContext = {
 const machine = (machineClass: string, machineName: string, rate: number): MHRRateInput => ({
   rate, source: 'mhr_database', machineClass, machineName, commodityCode: null, labourRate: 30, operators: 1, setupTimeHr: 1,
 });
-// The mill's own spindle limit (mhr_records.specs spindle_speed_rpm, migration 1136): its drilling and reaming are capped at it.
 const mill = { ...machine('3_axis_mill', 'Mill A', 60), maxSpindleRpm: 8000 };
 const grinder = machine('reciprocating_surface_grinder', 'Grinder B', 45);
 const machineFor = (calc: string) => (calc === 'Surface Grinding' ? grinder : ['Drilling', 'Reaming', 'Step Drilling'].includes(calc) ? mill : undefined);
@@ -79,10 +73,8 @@ const pick = (l: string) => result.features.find((f) => f.label === l)!;
 describe('priceSecondaryMachining (real calculators and tables)', () => {
   it('the IT7 hole is reamed: the cheapest priced capable operation; Boring has no calculator', () => {
     const hole = pick('SimpleHole:1');
-    // A cast (cored) hole: finishing only.
     expect(hole.chosen.map((c) => c.operation)).toEqual(['Reaming']);
     expect(hole.chosen[0]!.sec).toBeGreaterThan(0);
-    // Boring has a calculator since migration 1139; this test gives it no machine, so it is named unpriced for that.
     expect(hole.unpriced.find((u) => u.operation === 'Boring')?.reason).toMatch(/no HR Rates machine for Boring/);
     for (const p of hole.priced) expect(p.runCost).toBeGreaterThanOrEqual(hole.chosen[0]!.runCost);
   });
@@ -103,20 +95,17 @@ describe('priceSecondaryMachining (real calculators and tables)', () => {
     expect(millLine.featureBreakdown).toEqual([
       expect.objectContaining({ name: 'SimpleHole:1', occurrenceRefs: [{ featureId: 'simple_hole_through', occurrenceIndex: 0 }] }),
     ]);
-    // Cost = machine + labour x crew over the calculator time, plus setup / batch.
     const sec = pick('SimpleHole:1').chosen[0]!.sec;
     const setupMin = 60 / 100;
     expect(millLine.totalCost).toBeCloseTo(((60 + 30) * (sec / 60 + setupMin)) / 60, 1);
   });
 
-  // The calculation behind the line goes on it, so a saved line reopens its calculator with the inputs it was costed from (migration 1097).
   it('a line carries the calculator run its time is, with its inputs and their sources', () => {
     const millLine = result.lines.find((l) => l.machineName === 'Mill A');
     const trace = millLine?.calculationTrace ?? [];
     expect(millLine?.calculatorId).toBeTruthy();
     expect(trace.length).toBeGreaterThan(0);
     expect(trace.filter((st) => st.kind === 'input').every((st) => !!st.source)).toBe(true);
-    // One feature: its own run, unprefixed (several features: one group each, summed).
     expect(trace.some((st) => st.group)).toBe(false);
   });
 
@@ -132,7 +121,6 @@ describe('priceSecondaryMachining (real calculators and tables)', () => {
     expect(handled.lines.find((l) => l.machineName === 'Grinder B')!.featureBreakdown!.map((r) => r.name)).not.toContain('Reorient 2 × 10 s');
   });
 
-  // A machined part's own machine (alreadySetUp): the part is set up on it already, so a finer operation it runs adds its time only.
   it('a line on a machine the part is already set up on charges no setup and no handling again; another machine charges its own', () => {
     const hosted = priceSecondaryMachining({
       need, instances: inst, calculators, lookupContext, machineFor, batchSize: 100, costContext,
@@ -147,7 +135,6 @@ describe('priceSecondaryMachining (real calculators and tables)', () => {
   });
 
   it('on a machined part an operation its own machine runs is chosen before a cheaper-running one on another machine', () => {
-    // Gun drilling the hole runs for less than reaming it (a far cheaper machine here), on a machine the part would have to be moved to and set up on.
     const numeric = (r: Record<string, string>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v !== '' && Number.isFinite(Number(v)) ? Number(v) : v]));
     const gunDrill = machine('gun_drill', 'Gun Drill C', 1);
     const both = (alreadySetUp?: string[]) => priceSecondaryMachining({
@@ -156,16 +143,12 @@ describe('priceSecondaryMachining (real calculators and tables)', () => {
     }).features.find((f) => f.label === 'SimpleHole:1')!;
     const cheaper = both().priced.find((p) => p.operation === 'Gun Drilling')!, reaming = both().priced.find((p) => p.operation === 'Reaming')!;
     expect(cheaper.runCost).toBeLessThan(reaming.runCost);
-    // After a casting every machine is a new setup: the cheapest run is chosen, as before.
     expect(both().chosen.map((c) => c.operation)).toEqual(['Gun Drilling']);
     expect(both(['3_axis_mill']).chosen.map((c) => c.operation)).toEqual(['Reaming']);
-    // Set up on neither: no preference.
     expect(both(['5_axis_mill']).chosen.map((c) => c.operation)).toEqual(['Gun Drilling']);
   });
 
   it('a bore finer than reaming holds is ground inside: timed with Internal Grinding at its own diameter and depth, on the internal grinder', () => {
-    // The capabilities as the application reads them: the reference under the company's rule (migrations 1195 and 1198), which holds
-    // no operation of a machining centre finer than 0.005 mm.
     const migration = (file: string) => readFileSync(join(__dirname, '../../../../../../migrations', file), 'utf8').replace(/''/g, "'");
     const first = migration('1195_company_tolerance_capability.sql'), second = migration('1198_company_tolerance_rule_machine_operations.sql');
     const rule = [
@@ -173,7 +156,6 @@ describe('priceSecondaryMachining (real calculators and tables)', () => {
       ...(JSON.parse(second.slice(second.indexOf("jsonb_array_elements('[") + "jsonb_array_elements('".length, second.indexOf("]'::jsonb") + 1)) as Array<Record<string, unknown>>),
     ];
     const ruled = resolveCapabilityTable(csv('machining/lookup/tblGtolProcessCapabilities.csv'), resolveCompanyCapability(rule));
-    // +/-0.002 mm on the 10 mm hole is IT4: of the hole's finishing operations only cylindrical grinding is graded to hold it.
     const fine = evaluateMachiningNeed({
       primaryProcess: 'High Pressure Die Casting',
       features: resolveFeatureRequirements({ instances: inst, manual: [{ featureKey: key('SimpleHole:1'), category: 'diamTolerance', value: 0.002 }], policy: { mode: 'assume_achieved' }, callouts: [] }).instances,
@@ -192,7 +174,6 @@ describe('priceSecondaryMachining (real calculators and tables)', () => {
     const hole = priced.features.find((f) => f.label === 'SimpleHole:1')!;
     expect(hole.unpriced).toEqual([]);
     expect(hole.chosen.map((c) => [c.calculator, c.machine.machineName])).toEqual([['Internal Grinding', 'Internal Grinder D']]);
-    // The time is the Internal Grinding calculator's own, run on the bore as measured: never the outside-diameter calculator's.
     const expected = runMachiningCalculator(calculators, 'Internal Grinding', {
       'Grind Diameter': { value: 10, source: 'x' }, 'Grind Length': { value: 20, source: 'x' }, Surfaces: { value: 1, source: 'x' },
       ...machiningLookupSeeds('Internal Grinding', { ...lookupContext, internalGrindingParams: realGrindingParams('tblInternalGrinding', '30.11') } as never, {})!.seeds,
@@ -202,18 +183,15 @@ describe('priceSecondaryMachining (real calculators and tables)', () => {
     expect(priced.lines.map((l) => l.machineName)).toEqual(['Internal Grinder D']);
     expect(priced.warnings).toEqual([]);
 
-    // Where the internal grinding data of the material is not staged, it is not priced, and says so: never on a stand-in.
     const without = ground(lookupContext);
     expect(without.features.find((f) => f.label === 'SimpleHole:1')!.chosen).toEqual([]);
     expect(without.warnings.join(' ')).toMatch(/SimpleHole:1 needs a finer operation but no operation could be priced: ID Finish Plunge Grinding \(.*tblInternalGrinding data for aluminum/);
   });
 
   it('a turned diameter finer than the lathe holds is ground outside: timed with Cylindrical Grinding at its own diameter and length, on the cylindrical grinder', () => {
-    // A turned part: one diameter of 20 mm, 30 mm long (the analysis gives a Ring's length as its depth), asked to +/-0.004 mm.
     const turned = featureInstances({ features: [
       { id: 'od', feature_type: 'Ring', variant: 'outer_diameter', diameter_mm: 20, occurrences: [{ face_ids: [0], source_face_stable_ids: ['r'], depth_mm: 30, extent_mm: 30 }] },
     ] });
-    // Judged as the application judges a turned part: the diameter against Turning (migration 1199), under the company's rule.
     const migration = (file: string) => readFileSync(join(__dirname, '../../../../../../migrations', file), 'utf8').replace(/''/g, "'");
     const first = migration('1195_company_tolerance_capability.sql'), second = migration('1198_company_tolerance_rule_machine_operations.sql');
     const ruled = resolveCapabilityTable(csv('machining/lookup/tblGtolProcessCapabilities.csv'), resolveCompanyCapability([
@@ -243,11 +221,9 @@ describe('priceSecondaryMachining (real calculators and tables)', () => {
     });
     expect(expected.sec).toBeGreaterThan(0);
     expect(od.chosen[0]!.sec).toBeCloseTo(expected.sec!, 6);
-    // The grinder is another machine than the lathe the part is on: it charges its own setup.
     expect(priced.lines.map((l) => [l.machineName, l.setupCost > 0])).toEqual([['Cylindrical Grinder E', true]]);
     expect(priced.warnings).toEqual([]);
 
-    // Without the material's cylindrical grinding data it is not priced, and says which table is missing.
     expect(ground(lookupContext).warnings.join(' ')).toMatch(/Ring:1 needs a finer operation but no operation could be priced: Cylindrical Grinder \(.*tblCylindricalGrinding data for aluminum/);
   });
 
@@ -290,8 +266,6 @@ describe('priceSecondaryMachining (real calculators and tables)', () => {
 });
 
 describe('a hole the casting cannot form is drilled first', () => {
-  // Same holes, now with the casting unable to form them (e.g. below the
-  // minimum castable diameter): formability says so for both.
   const needUncast = evaluateMachiningNeed({
     primaryProcess: 'High Pressure Die Casting',
     features: resolveFeatureRequirements({ instances: inst, manual, policy: { mode: 'assume_achieved' }, callouts: [] }).instances,
@@ -313,7 +287,6 @@ describe('a hole the casting cannot form is drilled first', () => {
     const ream = priced.lines.find((l) => l.process === 'Reaming')!;
     expect(drill.featureBreakdown!.map((b) => b.name)).toEqual(['SimpleHole:1', 'SimpleHole:2']);
     expect(ream.featureBreakdown!.map((b) => b.name)).toEqual(['SimpleHole:1']);
-    // One setup per machine: charged on its first line only.
     expect(drill.setupTimeMin).toBeGreaterThan(0);
     expect(ream.setupTimeMin).toBe(0);
   });
@@ -357,9 +330,9 @@ describe('deburring after machining', () => {
         { face_ids: [5], source_face_stable_ids: ['h5'], diameter_mm: 6, depth_mm: 10 },
       ] },
       { id: 'e', feature_type: 'SharpEdge', variant: 'default', occurrences: [
-        { face_ids: [5, 0], source_face_stable_ids: ['h5', 'p0'], length_mm: 18.85 },   // hole entry edge
-        { face_ids: [5, 1], source_face_stable_ids: ['h5', 'p1'], length_mm: 18.85 },   // hole exit edge
-        { face_ids: [0, 1], source_face_stable_ids: ['p0', 'p1'], length_mm: 40 },      // part edge, not machined
+        { face_ids: [5, 0], source_face_stable_ids: ['h5', 'p0'], length_mm: 18.85 },
+        { face_ids: [5, 1], source_face_stable_ids: ['h5', 'p1'], length_mm: 18.85 },
+        { face_ids: [0, 1], source_face_stable_ids: ['p0', 'p1'], length_mm: 40 },
       ] },
     ],
   };
@@ -378,16 +351,13 @@ describe('deburring after machining', () => {
     const line = r.lines.find((l) => l.process === 'Deburring')!;
     expect(line.machineName).toBe('Bench C');
     expect(line.featureBreakdown!.map((b) => b.name)).toEqual(['SimpleHole:1']);
-    // 2 x 18.85 mm of hole edges (the 40 mm part edge excluded), timed by the Deburring calculator.
     const expected = runMachiningCalculator(calculators, 'Deburring', {
       'Burr Edge Length': { value: 2 * 18.85, source: 't' }, Passes: { value: 1, source: 't' },
       'Deburr Setups': { value: 0, source: 't' }, 'Handling Time': { value: 0, source: 't' },
       ...machiningLookupSeeds('Deburring', ctx, {})!.seeds,
     }).sec!;
-    // The edges at the brush's speed, once: the part is handled for the machining this follows, so no handling of its own.
     expect(expected).toBeCloseTo(2 * 18.85 / 10, 6);
     expect(line.featureBreakdown![0]!.timeSec).toBeCloseTo(expected, 2);
-    // The Deburring calculator's run is on the line: its edge length is the machined feature's.
     expect(line.calculatorId).toBeTruthy();
     expect(line.calculationTrace?.find((st) => st.fieldName === 'Burr Edge Length')?.value).toBeCloseTo(2 * 18.85, 2);
   });

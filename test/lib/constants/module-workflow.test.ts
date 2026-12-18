@@ -11,7 +11,6 @@ import {
 import { disabledModuleOfPath, parseDisabledModules } from '@/lib/features/modules'
 
 const none = parseDisabledModules('')
-// A trimmed deployment: the modules a costing-only installation switches off.
 const trimmed = parseDisabledModules('benchmarks,vave,vendors,supplier-evaluation,supplier-nomination,production-planning,quality-control,project-reports,database-viewer')
 const ids = (modules: { id: string }[]) => modules.map((m) => m.id)
 

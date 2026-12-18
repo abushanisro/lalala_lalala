@@ -7,14 +7,6 @@ import { computeReamingCost } from '../../../../../../modules/bom-items/costing/
 import { computeDeburringCost } from '../../../../../../modules/bom-items/costing/sheet-metal/operation/deburring-engine';
 import type { MHRRateInput } from '../../../../../../modules/bom-items/costing/shared/core/cost-engine';
 
-// Every secondary-op engine used to take ONE pre-collapsed `fallbackSetupMin`
-// (`opSetupMinByOp?.x ??` a per-class constant) and never report the setup it charged.
-// Two consequences, both fixed 2026-09-05 and pinned here:
-//   - the selected machine's own real mhr_records.setup_time_hr was never
-//     consulted, so two machines of a class always cost identical setup;
-//   - the line carried no setupTimeMin, so apply-route persisted a literal
-//     15 min for every one of these operations regardless of what was charged.
-
 function rate(overrides: Partial<MHRRateInput> = {}): MHRRateInput {
   return {
     rate: 40,
@@ -27,8 +19,6 @@ function rate(overrides: Partial<MHRRateInput> = {}): MHRRateInput {
   };
 }
 
-// One entry per registered secondary-op engine, each invoked with the real
-// feature count that gates it on. `setupTimeHr` 0.5 => 30 real minutes.
 const ENGINES = [
   {
     name: 'Tapping',
@@ -86,8 +76,6 @@ describe.each(ENGINES.map((e) => [e.name, e] as const))(
     });
 
     it('reports the UN-amortised batch setup while charging the amortised cost', () => {
-      // The line's setupTimeMin is what apply-route persists, so it has to be
-      // the real batch setup — not the per-part slice used to price it.
       const batchSize = 10;
       const r = rate({ setupTimeHr: 0.5, labourRate: 20 });
       const line = engine.run(r, { operationSetupMin: null, batchSize }).processLines[0]!;
@@ -114,10 +102,6 @@ describe.each(ENGINES.map((e) => [e.name, e] as const))(
 
 describe('secondary-op setup time — Deburring', () => {
   it('reports the zero setup it genuinely charges, instead of leaving the field absent', () => {
-    // Deburring has no batchSize input and no per-class setup constant: it
-    // passes setupTimeMin 0 into eMithranTerms and emits setupCost 0. Before
-    // this reported 0, apply-route persisted a literal 15 min for the line —
-    // a saved record claiming a setup the engine never charged.
     const line = computeDeburringCost({
       cutLengthMm: 500,
       rate: rate({ machineClass: 'deburring', machineName: 'Default Deslag', setupTimeHr: 0 }),

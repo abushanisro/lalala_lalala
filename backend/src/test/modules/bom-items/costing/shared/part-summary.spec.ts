@@ -1,8 +1,6 @@
 import { buildPartSummary, type PartSummaryInput } from '../../../../../modules/bom-items/costing/shared/part-summary';
 import type { CostRow, CostTable } from '../../../../../modules/bom-items/costing/shared/cost-table';
 
-// The Part Summary is a projection of the applied cost table. The fixture is the applied cost table of the real Back cover (nylon, injection molding, tooling).
-
 const row = (kind: CostRow['kind'], name: string, values: CostRow['values'], status: CostRow['status'] = 'ok'): CostRow => ({ id: `${kind}:${name}`, parentId: null, kind, name, status, values });
 const table = (rows: CostRow[]): CostTable => ({ currency: 'USD', columns: [], rows }) as unknown as CostTable;
 

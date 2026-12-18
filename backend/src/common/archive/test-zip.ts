@@ -5,19 +5,13 @@ export interface TestEntry {
   data?: string | Buffer;
   deflate?: boolean;
   encrypted?: boolean;
-  /** Override the size written to the central directory. */
   statedSize?: number;
-  /** Override the compressed size written to the central directory. */
   statedCompressedSize?: number;
-  /** Write no data of its own: the central record points at the local header of entry number `sharesWith` (a crafted bomb). */
   sharesWith?: number;
-  /** A deflate stream written as is, standing for `inflatedSize` bytes (for streams too large to build from raw data). */
   deflated?: { stream: Buffer; inflatedSize: number };
-  /** Compression method written to the headers instead of stored/deflate. */
   method?: number;
 }
 
-// Writes the smallest well-formed zip that holds the given entries (local headers, central directory, end record).
 export function zip(entries: TestEntry[]): Buffer {
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];

@@ -8,7 +8,6 @@ import { workingNumber, type LineWorking, type WorkingStep } from '@/lib/calcula
 
 const shown = (v: number | string | null) => (typeof v === 'number' ? workingNumber(v) : v ?? '—');
 
-/** A value with its unit, right-aligned: "2.9375 mm". */
 function StepValue({ step, strong = false }: { step: WorkingStep; strong?: boolean }) {
   return (
     <span className={`shrink-0 tabular-nums ${strong ? 'text-base font-bold text-primary' : 'text-sm font-semibold'}`}>
@@ -18,7 +17,6 @@ function StepValue({ step, strong = false }: { step: WorkingStep; strong?: boole
   );
 }
 
-/** A formula under its result: in field names, then in the numbers used. */
 export function FormulaLines({ step }: { step: Pick<WorkingStep, 'formula' | 'withValues'> }) {
   if (!step.formula && !step.withValues) return null;
   return (
@@ -29,10 +27,6 @@ export function FormulaLines({ step }: { step: Pick<WorkingStep, 'formula' | 'wi
   );
 }
 
-/**
- * How a result is reached, as a worked example: each calculated value in the order it is computed, numbered, with its formula in field
- * names and again in the numbers used. The values are the calculator's own; nothing is recomputed here.
- */
 export function WorkingSteps({ steps, startAt = 1 }: { steps: readonly WorkingStep[]; startAt?: number }) {
   if (steps.length === 0) return null;
   return (
@@ -55,10 +49,6 @@ export function WorkingSteps({ steps, startAt = 1 }: { steps: readonly WorkingSt
   );
 }
 
-/**
- * A line that ran its calculator once per group (a turned diameter, a hole size): each group's time, its steps on request, and the line's
- * total of them. The calculator above it is filled with one group, so this is where the line's own cycle time is accounted for.
- */
 export function LineGroupsWorking({ line }: { line: LineWorking }) {
   const [open, setOpen] = useState<string | null>(null);
   return (

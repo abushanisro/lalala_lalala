@@ -1,7 +1,5 @@
 import { IN_BOM, pairDrawings, type PairableItem } from './pair-drawings';
 
-// A model downloaded twice is saved as "<name> (1).STEP": the browser's copy number says nothing about which part the model is of, so the drawing of the
-// same name without it is still that part's drawing.
 const line = (name: string, over: Partial<PairableItem> = {}): PairableItem =>
   ({ key: 'a', parentKey: null, name, file: `${name}.STEP`, definition: 'd', quantity: 1, measured: null, ...over } as PairableItem);
 

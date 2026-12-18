@@ -24,13 +24,6 @@ import { useProjectTeam, useAddTeamMember, useRemoveTeamMember, useUpdateTeamMem
 import type { TeamMemberRole } from '@/lib/api/project-team';
 
 
-/**
- * The backend's project-team-member DTO (backend/src/modules/projects/dto/project-team-member.dto.ts)
- * accepts a wider set of manufacturing roles at runtime (validated via class-validator's
- * @IsEnum(TeamMemberRole) against that same enum) than the frontend's `TeamMemberRole` type in
- * lib/api/project-team.ts, which only models the legacy 'owner' | 'admin' | 'member' | 'viewer' set.
- * This UI offers the full manufacturing role set, so we track it locally here.
- */
 type ManufacturingTeamRole =
   | TeamMemberRole
   | 'project_manager'
@@ -74,12 +67,10 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
   const [isAddingMember, setIsAddingMember] = useState(false);
   const [newMemberEmail, setNewMemberEmail] = useState('');
 
-  // For cascading dropdowns - store ISO codes
   const [selectedCountryCode, setSelectedCountryCode] = useState('');
   const [availableStates, setAvailableStates] = useState<any[]>([]);
   const [availableCities, setAvailableCities] = useState<any[]>([]);
 
-  // Sync form with project data when project updates
   useEffect(() => {
     setEditForm({
       name: project.name,
@@ -90,7 +81,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
     });
   }, [project.name, project.description, project.country, project.state, project.city]);
 
-  // Initialize ISO codes from project data
   useEffect(() => {
     if (project.country) {
       const country = Country.getAllCountries().find(c => c.name === project.country);
@@ -109,7 +99,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
     }
   }, [project.country, project.state]);
 
-  // Prepare options for Combobox
   const countryOptions: ComboboxOption[] = useMemo(
     () =>
       Country.getAllCountries().map((country) => ({
@@ -137,7 +126,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
     [availableCities]
   );
 
-  // Team management hooks
   const { data: teamData, isLoading: isLoadingTeam } = useProjectTeam(project.id);
   const addMemberMutation = useAddTeamMember(project.id);
   const removeMemberMutation = useRemoveTeamMember(project.id);
@@ -166,8 +154,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
   };
 
   const handleUpdateRole = async (memberId: string, newRole: ManufacturingTeamRole) => {
-    // The frontend `TeamMemberRole` type only lists the legacy roles, but the backend DTO
-    // (see ManufacturingTeamRole comment above) accepts the full manufacturing role set.
     await updateMemberMutation.mutateAsync({ memberId, data: { role: newRole as unknown as TeamMemberRole } });
   };
 
@@ -343,7 +329,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
         </div>
       </CardHeader>
       <CardContent className="p-6 space-y-6">
-        {/* Project Name */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div>
             <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-1.5 block">
@@ -361,7 +346,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
             )}
           </div>
 
-          {/* Status */}
           <div>
             <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-1.5 block">
               Status
@@ -381,7 +365,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
           </div>
         </div>
 
-        {/* Description */}
         <div className="grid grid-cols-1">
           <div>
             <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-1.5 block">
@@ -402,9 +385,7 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
           </div>
         </div>
 
-        {/* Location Section */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Country */}
           <div>
             <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-1.5 block">
               Country
@@ -425,7 +406,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
             )}
           </div>
 
-          {/* State/Province */}
           <div>
             <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-1.5 block">
               State/Province
@@ -447,7 +427,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
             )}
           </div>
 
-          {/* City */}
           <div>
             <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-1.5 block">
               City
@@ -470,10 +449,8 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
           </div>
         </div>
 
-        {/* Timestamps Section */}
         <div className="pt-4 border-t border-border">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Created Information */}
             <div className="space-y-4">
               <div>
                 <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-1.5 block">
@@ -499,7 +476,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
               )}
             </div>
 
-            {/* Modified Information */}
             <div className="space-y-4">
               <div>
                 <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-1.5 block">
@@ -527,7 +503,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
           </div>
         </div>
 
-        {/* Project Summary Snapshot */}
         <div className="pt-4 border-t border-border">
           <div className="mb-4">
             <h3 className="text-sm font-semibold text-foreground">Project Summary Snapshot</h3>
@@ -568,7 +543,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
           </div>
         </div>
 
-        {/* Team Members Section */}
         <div className="pt-4 border-t border-border">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2">
@@ -595,7 +569,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
             )}
           </div>
 
-          {/* Project Owner/Admin Display */}
           {ownerMember && (
             <div className="mb-4 rounded-lg border bg-muted/40 p-4">
               <div className="flex items-center gap-3">
@@ -627,7 +600,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
             </div>
           )}
 
-          {/* Add Member Form */}
           {isAddingMember && (
             <div className="mb-4 p-4 bg-muted/50 rounded-lg border border-border">
               <div className="flex gap-2">
@@ -670,7 +642,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
             </div>
           )}
 
-          {/* Team Members List */}
           {isLoadingTeam ? (
             <div className="text-center py-8 text-muted-foreground">
               Loading team members...
@@ -680,9 +651,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
               {teamData.members
                 .filter(m => m.role !== 'owner')
                 .map((member) => {
-                  // See ManufacturingTeamRole comment above: `member.role` is declared as the
-                  // narrower legacy TeamMemberRole, but the backend can populate it with any of
-                  // the manufacturing roles too.
                   const memberRole = member.role as unknown as ManufacturingTeamRole;
                   return (
                   <div
@@ -712,7 +680,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
                       </div>
                     </div>
                     <div className="flex items-center gap-2 ml-3">
-                      {/* Role Selector Dropdown */}
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button
@@ -825,7 +792,6 @@ export function ProjectDetailsCard({ project, onUpdate }: ProjectDetailsCardProp
                         </DropdownMenuContent>
                       </DropdownMenu>
 
-                      {/* Remove Button */}
                       <Button
                         variant="ghost"
                         size="sm"

@@ -1,13 +1,5 @@
 'use client';
 
-/**
- * MachineSelector — renders the machine a process line is costed on inside an
- * expanded process-line row: the chosen machine (of the machines that can do
- * the part, the reference data's virtual / preferred order, then the cheapest),
- * up to two alternatives, and a full-list override picker. Overrides persist via
- * POST /bom-items/:id/machine-override.
- */
-
 import { useState } from 'react';
 
 import { Pencil } from '@/components/ui/icons';
@@ -21,11 +13,6 @@ import type {
 } from '@/lib/api/hooks/useBOMItems';
 import { cn } from '@/lib/utils';
 
-/**
- * How the machine was chosen, straight from the backend: technical first (the machines that can do the part), then the reference data's
- * order (virtual machines, then preferred ones, where the machine's family says so), then the lowest cost. Opens to every capable machine
- * (the ones chosen from, cheapest first, then the capable machines those steps set aside) and the machines that cannot hold the part.
- */
 function SelectionWhy({ selection, fmtRate, currencySymbol }: { selection: MachineSelectionResult; fmtRate: (r: number) => string; currencySymbol: string }) {
   const [open, setOpen] = useState(false);
   const { ranking, decision, steps, rejected } = selection;
@@ -138,56 +125,23 @@ export function MachineSelector({
   processKey: string;
   selection: MachineSelectionResult;
   currencySymbol: string;
-  // amount_usd × conversionRate = amount in `currencySymbol`'s currency.
-  // Applied ONLY to currentMachine.machineRate below (a raw, always-USD
-  // process_cost_records column) — `selection`'s own candidates are already
-  // converted server-side (see bom-items.service.ts's convertMachineSelectionCost),
-  // so applying this rate to them again would double-convert.
   conversionRate?: number;
   location: string;
-  // When provided, a pick persists via this callback instead of the
-  // location+processKey-scoped /machine-override endpoint — used when this
-  // selector is rendering for one specific SAVED process_cost_records row
-  // (its own mhrId/machineRate columns) rather than the live route-comparison
-  // preference for this machine class as a whole.
   onApply?: (candidate: MachineCandidate | null) => void;
   applyPending?: boolean;
   applyError?: boolean;
-  // This saved row's own machine link (process_cost_records.mhrId/machineName/
-  // machineRate) — a deliberate choice made through the Edit Process Cost
-  // dialog. When it differs from the live ⭐ recommendation below, IT is shown
-  // as the current pick instead of being silently swapped for the algorithm's
-  // own suggestion. Only used when onApply is provided (stored row mode) — the
-  // live route-comparison mode has no per-row saved machine.
   currentMachine?: { mhrId?: string | null; machineName?: string | null; machineRate?: number | null } | null;
-  // Server-computed reasons/capabilityCheck for THIS saved machine specifically
-  // (backend's savedMachineExplanations, keyed by mhrId), used only when the
-  // saved pick differs from the live recommendation — showing the live pick's
-  // reasoning under a different machine would misattribute it, so this is the
-  // honest substitute rather than showing nothing.
   savedExplanation?: { reasons: string[]; capabilityCheck: CapabilityCheck | null } | null;
 }) {
-  // Location-scoped: the override is stored for THIS Digital Factory location only.
-  // Unused (but still called — hooks can't be conditional) when onApply is provided.
   const override = useMachineOverride(itemId, location);
 
   const active = selection.balanced;
   const liveRecommended = active.candidate;
-  // Root cause of the "$0.25/hr shows as $0/hr" bug: this was the only one of
-  // 8 rate-display call sites in the app using maximumFractionDigits: 0 (a
-  // 0-decimal rate display is lossy for any rate under $1) — every other real
-  // rate display in this codebase (ProcessCostDialog,
-  // DatabaseRecordPicker, MHRFormDialog, ManufacturingProcessSection) already
-  // uses .toFixed(2), which is the actual established convention here. Match
-  // it exactly rather than inventing a magnitude threshold.
   const fmtRate = (rate: number) => `${currencySymbol}${rate.toFixed(2)}/hr`;
 
   const hasSavedMachine = !!(currentMachine?.mhrId || currentMachine?.machineName);
   const differsFromLive = hasSavedMachine && currentMachine?.mhrId !== liveRecommended.machineId;
 
-  // The saved machine, shaped as a MachineCandidate so it can reuse the same
-  // rendering as the live one — availability/utilization aren't tracked for a
-  // saved pick, so those default to "available"/unknown rather than guessing.
   const recommended: MachineCandidate = differsFromLive
     ? {
         machineId: currentMachine?.mhrId ?? null,
@@ -208,10 +162,6 @@ export function MachineSelector({
       }
     : liveRecommended;
 
-  // Reasoning to display: the live balanced pick's own reasons/capabilityCheck
-  // when that's what's shown above, or the server-computed explanation for
-  // THIS specific saved machine when the saved pick differs from live — never
-  // the live pick's reasoning misattributed to a different machine.
   const explanation: { reasons: string[]; capabilityCheck: CapabilityCheck | null } | null = differsFromLive
     ? (savedExplanation ?? null)
     : { reasons: active.reasons, capabilityCheck: active.capabilityCheck ?? null };
@@ -235,7 +185,6 @@ export function MachineSelector({
 
   return (
     <div className="space-y-1.5">
-      {/* Recommended machine */}
       <div className="flex items-baseline justify-between gap-2">
         <div className="min-w-0">
           <span className="text-xs text-foreground">
@@ -253,7 +202,6 @@ export function MachineSelector({
         <p className="text-[10px] text-amber-500"><Mark kind="warn" /> {selection.availabilityWarning}</p>
       )}
 
-      {/* Alternatives */}
       {alternativeCandidates.map((c) => (
         <button
           key={c.machineId ?? c.machineName ?? 'default'}
@@ -270,11 +218,6 @@ export function MachineSelector({
         </button>
       ))}
 
-      {/* Capability check — structured Material/Thickness/Capacity/Status
-          table instead of parsing a flat "MS 1.5 mm ≤ 12 mm limit" string.
-          Uses the saved machine's own explanation when the saved pick differs
-          from live (see `explanation` above) so this never misattributes the
-          live candidate's numbers to a different displayed machine. */}
       {explanation?.capabilityCheck && (
         <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[10px]">
           {explanation.capabilityCheck.materialGrade && (
@@ -298,10 +241,6 @@ export function MachineSelector({
         </div>
       )}
 
-      {/* Why this machine — describes whichever candidate is actually shown
-          above (live balanced pick, or the saved pick's own server-computed
-          explanation when it differs from live). Never the live pick's
-          reasoning under a different machine's name. */}
       {explanation && explanation.reasons.length > 0 && (
         <p className="text-[10px] text-muted-foreground leading-snug">
           <span className="font-semibold">Why:</span> {explanation.reasons.join('; ')}
@@ -314,7 +253,6 @@ export function MachineSelector({
         </p>
       )}
 
-      {/* Actions */}
       <div className="flex items-center gap-3">
         {!onApply && selection.overridden && (
           <button

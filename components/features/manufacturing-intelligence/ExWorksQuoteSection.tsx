@@ -14,21 +14,17 @@ import { exWorksQuote, formatPct, readQuoteRates, sameQuoteRates, QUOTE_BASE_LAB
 import { isOrganizationAdmin, useAuth } from "@/lib/providers/auth-context";
 import { cn } from "@/lib/utils";
 
-/** How the Cost tab writes money: in its own currency, and in USD beside it when that currency is not USD. */
 export interface QuoteDisplay {
   format: (amount: number) => string;
   formatUsd?: ((amount: number) => string) | undefined;
 }
 
 interface QuoteProps {
-  /** The Digital Factory the part is costed in: its quote rates apply. */
   factory: string;
-  /** The figures the Cost tab shows (its material, its process total and its Total Manufacturing Cost); null when there is nothing to quote yet. */
   bases: QuoteBases | null;
   display: QuoteDisplay;
 }
 
-/** The final quote in one line, under the Cost tab's total. Nothing while there is no cost to quote or no rates for the factory. */
 export function ExWorksQuoteHeadline({ factory, bases, display }: QuoteProps) {
   const { rates } = useFactoryQuoteRates(factory);
   if (!bases || !rates) return null;
@@ -39,13 +35,7 @@ export function ExWorksQuoteHeadline({ factory, bases, display }: QuoteProps) {
   );
 }
 
-/**
- * The ex-works quote under the Cost tab's Total Manufacturing Cost: that total as the part cost, then what the factory adds to it
- * (material overhead, process overhead, rejection, SG&A, profit, packing), each with its rate and the amount it is a percentage of,
- * and the quote they add up to. The rates are the company's for this factory (its own, else the factory's default); an admin of
- * the company changes them here.
- */
-export function ExWorksQuoteSection({ factory, bases, display, partial = false }: QuoteProps & { /** The total above is partial (an operation is unresolved): so is a quote on it. */ partial?: boolean }) {
+export function ExWorksQuoteSection({ factory, bases, display, partial = false }: QuoteProps & { partial?: boolean }) {
   const { rates: factoryRates, isLoading, error } = useFactoryQuoteRates(factory);
   const canEdit = isOrganizationAdmin(useAuth().user);
   const [editing, setEditing] = useState(false);
@@ -124,11 +114,6 @@ export function ExWorksQuoteSection({ factory, bases, display, partial = false }
 const draftsOf = (rates: QuoteRates): Record<keyof QuoteRates, string> =>
   Object.fromEntries(QUOTE_LINES.map(({ rate }) => [rate, String(rates[rate])])) as Record<keyof QuoteRates, string>;
 
-/**
- * The company's quote rates for one factory, edited by an admin: six percentages and the reason for the change. Saving sets the
- * company's own rates for this factory only (the server keeps the replaced ones as history, with who changed them); "Use the
- * default" returns the factory to its default rates.
- */
 function QuoteRatesDialog({ current, onClose }: { current: FactoryQuoteRates; onClose: () => void }) {
   const [drafts, setDrafts] = useState(() => draftsOf(current.rates));
   const [reason, setReason] = useState("");
@@ -136,7 +121,6 @@ function QuoteRatesDialog({ current, onClose }: { current: FactoryQuoteRates; on
   const setRates = useSetFactoryQuoteRates();
   const clearRates = useClearFactoryQuoteRates();
   const busy = setRates.isPending || clearRates.isPending;
-  // The rates on file changed under the open dialog (another admin, another tab): show what is on file now.
   useEffect(() => { setDrafts(draftsOf(current.rates)); }, [current.rates]);
 
   const failed = (err: unknown, fallback: string) => { toast.error(err instanceof ApiError ? err.message : fallback); };

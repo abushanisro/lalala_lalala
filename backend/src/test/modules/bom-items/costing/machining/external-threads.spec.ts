@@ -1,7 +1,3 @@
-// A turned part's external threads and knurls from its drawing's callouts and its turned diameters (external-threads.ts): which callout is
-// turned on which Ring, and where each of its values comes from. The two values the drawing and the CAD may not give are the project
-// owner's decisions of 2026-11-25, stated as assumptions: a knurl note naming no diameter knurls the largest turned diameter, and an
-// external thread with no Ring and no length is threaded for 1.5 x its nominal diameter.
 import {
   KNURL_LARGEST_RING_ASSUMPTION, knurlsOnRings, nominalThreadDiameterMm, splitExternalThreads,
 } from '../../../../../modules/bom-items/costing/machining/external-threads';
@@ -9,7 +5,6 @@ import {
 import type { DrawnThread, ThreadInput } from '../../../../../modules/bom-items/costing/machining/feature-holes';
 import type { TurnedRing } from '../../../../../modules/bom-items/costing/machining/process/turned-diameters';
 
-// A shaft: a Ø14 collar, an M12 journal (its major diameter turned to 11.97), a short Ø12 bearing seat and a Ø8 pin.
 const COLLAR: TurnedRing = { id: 'od_0', diameterMm: 14, lengthMm: 8.145, faceIds: [9] };
 const JOURNAL: TurnedRing = { id: 'od_1', diameterMm: 11.97, lengthMm: 18.329, faceIds: [17] };
 const SEAT: TurnedRing = { id: 'od_2', diameterMm: 11.97, lengthMm: 5, faceIds: [24] };
@@ -23,7 +18,6 @@ describe('nominalThreadDiameterMm', () => {
     expect(nominalThreadDiameterMm('M12')).toBe(12);
     expect(nominalThreadDiameterMm('M2.5x0.45')).toBe(2.5);
     expect(nominalThreadDiameterMm('1/4-20')).toBe(6.35);
-    // ASME B1.1: #8 is 0.060 + 0.013 x 8 = 0.164 in.
     expect(nominalThreadDiameterMm('#8-32')).toBe(4.166);
     expect(nominalThreadDiameterMm('G1/4')).toBeNull();
   });
@@ -56,7 +50,6 @@ describe('splitExternalThreads: a callout that states its kind', () => {
   it('when the callout counts fewer threads than there are Rings at its size, the longest is threaded', () => {
     const { external } = splitExternalThreads([thread('M12', { threadKind: 'external' })], [SEAT, JOURNAL], NO_TAPPED);
     expect(external.map((t) => t.ring)).toEqual([JOURNAL]);
-    // Two counted: both, each its own run.
     const two = splitExternalThreads([thread('M12', { count: 2, threadKind: 'external' })], [SEAT, JOURNAL], NO_TAPPED).external;
     expect(two.map((t) => [t.ring, t.threads])).toEqual([[JOURNAL, 1], [SEAT, 1]]);
   });
@@ -112,7 +105,6 @@ describe('splitExternalThreads: a callout that states no kind (every drawing ana
     const over: TurnedRing = { ...JOURNAL, diameterMm: 12.1 };
     const under: TurnedRing = { ...JOURNAL, diameterMm: 11.4 };
     expect(splitExternalThreads([drawn], [over, under, COLLAR], NO_TAPPED).internal).toEqual([drawn]);
-    // The window's floor: M3 x 0.5 reaches max(0.15, 0.3 x 0.5) = 0.15 mm under its nominal, Ø2.85 and no lower.
     expect(splitExternalThreads([thread('M3', { pitchMm: 0.5 })], [{ ...PIN, diameterMm: 2.85 }], NO_TAPPED).external).toHaveLength(1);
     expect(splitExternalThreads([thread('M3', { pitchMm: 0.5 })], [{ ...PIN, diameterMm: 2.84 }], NO_TAPPED).external).toHaveLength(0);
   });

@@ -1,32 +1,12 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsEmail, IsEnum, IsOptional, IsUUID } from 'class-validator';
 
-/**
- * Manufacturing Team Member Roles and Permissions
- * Based on industry-standard manufacturing project structure
- *
- * Legacy roles for backward compatibility:
- * OWNER: Project owner (mapped to PROJECT_MANAGER)
- * ADMIN: Administrator (mapped to PROJECT_MANAGER) 
- * MEMBER: Regular member (mapped to VIEWER)
- * VIEWER: Read-only access
- *
- * Manufacturing roles:
- * PROJECT_MANAGER: Overall coordination, full access
- * DESIGN_ENGINEER: Drawing & revision control, CAD access
- * MANUFACTURING_ENGINEER: Process planning, routing access  
- * PROCUREMENT_MANAGER: Supplier evaluation, vendor management
- * QUALITY_ENGINEER: Inspection & control plan access
- * FINANCE_ANALYST: Cost validation, financial analysis
- */
 export enum TeamMemberRole {
-  // Legacy roles (backward compatibility)
   OWNER = 'owner',
   ADMIN = 'admin', 
   MEMBER = 'member',
   VIEWER = 'viewer',
   
-  // Manufacturing roles
   PROJECT_MANAGER = 'project_manager',
   DESIGN_ENGINEER = 'design_engineer', 
   MANUFACTURING_ENGINEER = 'manufacturing_engineer',

@@ -1,6 +1,5 @@
 import { applySustainabilityFactors, type SustainabilityFactors } from '../../../../../../modules/bom-items/costing/shared/physics/sustainability';
 
-// R_M-0230-032 lead nut housing as applied (local database): its lines' cycle times, and each line's machine power from mhr_records.
 const line = (process: string, machineClass: string, machineName: string, cycleSec: number) =>
   ({ process, machineClass, machineName, cycleTimeMin: cycleSec / 60 }) as never;
 const lines = [

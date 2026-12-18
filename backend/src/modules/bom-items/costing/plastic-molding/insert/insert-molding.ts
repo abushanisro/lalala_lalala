@@ -1,13 +1,3 @@
-// Assembly Molding (insert molding): a plastic part molded around inserts that are loaded into the mold every shot. Pure.
-//
-// The molding is injection molding on an insert press: the injection engine prices it (computeInjectionMoldedCostSummary) with the insert
-// press's rate, clamp, shot and dry cycle, and this module supplies what insert molding adds:
-//   - the inserts: the part's BOM children (each with its quantity and weight), or the Cost Guide's count and weight when it has none;
-//   - the loading: each insert's componentLoadTime by its weight and the load method, on the cheapest loader of that method (a manual
-//     station, a 3-axis or a 6-axis robot that carries the heaviest insert);
-//   - the shot: on a press with a rotary or shuttle table the next lower mold half is loaded while the other is molded, so the shot takes
-//     the longer of the two; with no table the two add (calculator "Assembly Molding - Shot cycle").
-// One route per load method; the cheapest complete one is quoted unless the Cost Guide (or the Workflow Builder) names one.
 import { machineText, machineValue, type SandMachine } from '../../casting/sand/sand-machines';
 import { seedsFor, type SeedProvider } from '../../casting/sand/sand-seeds';
 import { gap } from '../../casting/casting-finishing';
@@ -33,11 +23,9 @@ export const INSERT_LOADER_CLASS = 'assembly_molding_insert_pick_and_place';
 export const INSERT_LOADING_CALC = 'Assembly Molding - Insert loading';
 export const SHOT_CYCLE_CALC = 'Assembly Molding - Shot cycle';
 
-/** The Cost Guide keys of an insert-molded part. */
 export const INSERT_MOLDING_ROUTE_KEY = 'insertMoldingRoute';
 export const INSERT_MOLDING_INSERTS_KEY = 'insertMoldingInserts';
 
-/** The load methods, each a route: the loaders' `loading` spec and componentLoadTime's Load Method. */
 export const INSERT_MOLDING_ROUTES = [
   { key: 'manual', label: 'Insert molding · manual load', loading: 'manual', method: 'Manual' },
   { key: '3_axis', label: 'Insert molding · 3-axis robot', loading: '3-axis', method: 'Robotic' },
@@ -49,14 +37,11 @@ export const INSERT_MOLDING_ROUTE_IDS: readonly string[] = INSERT_MOLDING_ROUTES
 export const insertMoldingRouteKeyOf = (routeId: string): InsertMoldingRouteKey | null =>
   INSERT_MOLDING_ROUTES.find((r) => insertMoldingRouteId(r.key) === routeId)?.key ?? null;
 
-/** One insert as the loading takes it: how many go in each part, and one's mass. */
 export interface MoldInsert {
   id: string | null;
   name: string;
   perPart: number;
   massKg: number | null;
-  /** Where the insert is defined: a BOM child, or the Cost Guide's entry. */
-  /** Where the insert comes from: a BOM child, the Cost Guide entry, or the CAD's insert candidates when neither names any. */
   source: 'bom' | 'cost_guide' | 'cad';
 }
 
@@ -64,7 +49,6 @@ type Row = Readonly<Record<string, unknown>>;
 const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-/** The part's inserts: its BOM children, else the Cost Guide's count and weight; none when neither is given. */
 export function insertsOf(
   children: readonly AssemblyComponent[], overrides: Record<string, unknown> | null | undefined, cadInsertCandidates?: number | null,
 ): MoldInsert[] {
@@ -72,7 +56,6 @@ export function insertsOf(
   const entry = (overrides?.[INSERT_MOLDING_INSERTS_KEY] ?? null) as Row | null;
   const count = num(entry?.count);
   if (count == null || !(count > 0)) {
-    // Neither the BOM nor the Cost Guide names them: the insert candidates the CAD recognised (bosses and holes sized for an insert), no weight.
     const cad = cadInsertCandidates != null && cadInsertCandidates > 0 ? Math.round(cadInsertCandidates) : 0;
     return cad > 0 ? [{ id: null, name: 'Insert candidate (CAD)', perPart: cad, massKg: null, source: 'cad' }] : [];
   }
@@ -80,10 +63,6 @@ export function insertsOf(
   return [{ id: null, name: typeof entry?.name === 'string' && entry.name.trim() ? entry.name.trim() : 'Insert', perPart: Math.round(count), massKg: weight != null && weight > 0 ? weight : null, source: 'cost_guide' }];
 }
 
-/**
- * A loading step a molding process prices with the loaders and componentLoadTime: insert molding's Insert Pick and Place, or multi-shot
- * molding's Pick and Place (memory/Assembly plastic molding names the same table tblComponentLoadTime).
- */
 export interface LoadingStep {
   process: string;
   processGroup: string;
@@ -91,7 +70,6 @@ export interface LoadingStep {
   calculator: string;
   domain: string;
   loadTimeTable: string;
-  /** What is loaded, in the messages: "insert" or "component". */
   noun: string;
 }
 export const INSERT_LOADING_STEP: LoadingStep = {
@@ -99,24 +77,18 @@ export const INSERT_LOADING_STEP: LoadingStep = {
   calculator: INSERT_LOADING_CALC, domain: INSERT_MOLDING_DOMAIN, loadTimeTable: 'componentLoadTime', noun: 'insert',
 };
 
-/** The componentLoadTime row for an insert: the first of the method whose weight takes it. */
 export function loadTimeRow(ref: SandReference, method: 'Manual' | 'Robotic', massKg: number | null, table = 'componentLoadTime'): Row | null {
   const rows = ref.table(table).filter((r) => r['Load Method'] === method).sort((a, b) => num(a['Weight (kg)'])! - num(b['Weight (kg)'])!);
-  // No weight given: the lightest band. An insert is a nut, pin or bush of a few grams, far inside it (0.2 kg by hand, 0.5 kg by robot).
   return rows.find((r) => num(r['Weight (kg)'])! >= (massKg ?? 0) && num(r['Weight (kg)'])! > 0) ?? null;
 }
 
-/** Whether a press loads while it molds: a rotary or shuttle table carries a second lower mold half. */
 export const isTablePress = (tableConfiguration: string | null | undefined): boolean => /^(rotary|shuttle)$/i.test((tableConfiguration ?? '').trim());
 
 export interface InsertLoading {
-  /** The loader line (Insert Pick and Place), costed on the cheapest loader of the method, or a named gap. */
   step: CostedStep;
-  /** The loading time per part (s), the shot cycle's load; null when it could not be timed. */
   secPerPart: number | null;
 }
 
-/** The loading of a part's inserts by one method: the time per part from componentLoadTime, on the cheapest loader that carries them. */
 export function insertLoading(input: {
   ref: SandReference;
   spec: DomainCalculatorSpec;
@@ -126,7 +98,6 @@ export function insertLoading(input: {
   loaders: readonly SandMachine[];
   batchSize: number;
   costContext: CostContext;
-  /** The process the loading is a step of; insert molding's Insert Pick and Place when absent. */
   step?: LoadingStep;
 }): InsertLoading {
   const { ref, inserts, route } = input;
@@ -135,9 +106,7 @@ export function insertLoading(input: {
     const value = ref.number(name);
     return value == null ? null : { value, source: `${kind.processGroup} variable ${name}`, ref: { kind: 'variable', domain: kind.domain, name } };
   };
-  // Each insert's load time, from its own componentLoadTime row; the per-part load is their sum over the inserts of the part.
   const rows = inserts.map((i) => ({ insert: i, row: loadTimeRow(ref, route.method, i.massKg, kind.loadTimeTable) }));
-  // The payload a robot must carry: the insert's weight, or for one with no weight the top of the band it was loaded in.
   const heaviest = Math.max(0, ...rows.map(({ insert, row }) => insert.massKg ?? num(row?.['Weight (kg)']) ?? 0));
   const weightOf = ({ insert, row }: (typeof rows)[number]) =>
     insert.massKg != null ? `${String(insert.massKg)} kg` : `no weight given, so the lightest band (up to ${String(num(row?.['Weight (kg)']))} kg)`;
@@ -148,9 +117,6 @@ export function insertLoading(input: {
     lookup: true,
     ...(rows[0]?.row ? { ref: { kind: 'lookup' as const, domain: kind.domain, table: kind.loadTimeTable, column: 'Load Time (s)', row: { 'Load Method': route.method, 'Weight (kg)': num(rows[0].row['Weight (kg)'])! } } } : {}),
   };
-  // What the part lacks is not a machine's limit: it is said once, plainly, instead of as every loader failing ("no loader fits (X: ...)").
-  // A part with no inserts has nothing to load: the molding is priced with no loading, and the loading is a No Cost Feature saying why, never
-  // a refusal (the user's decision 2026-11-20, Apply never fails).
   if (inserts.length === 0) {
     const line = noCostFeatureLine({
       reason: `${kind.process}: the part has no inserts, so none are loaded or costed. Add them under it in the BOM, or their count and weight in the Cost Guide.`,
@@ -176,7 +142,6 @@ export function insertLoading(input: {
         variable,
         engine: (key) => (key.startsWith('load_time_s') ? loadSeed : key.startsWith('manual') ? {
           value: route.loading === 'manual' ? 1 : 0, source: route.loading === 'manual' ? 'a manual load' : `a ${route.loading} robot`,
-          // How the loader loads: its HR Rates record's loading spec.
           ref: { kind: 'machine', machineId: m.id, machineName: m.name, machineClass: m.machineClass, location: m.location, column: 'loading' },
         } : null),
       });
@@ -186,26 +151,17 @@ export function insertLoading(input: {
       return { ok: true, sec: run.value, run, energyCostUsd: 0, notes: [] };
     },
   });
-  // The chosen loader's run is the one priced.
   return { step, secPerPart: step.outcome ? step.outcome.sec : null };
 }
 
-/**
- * The shot of an insert press: the injection cycle and the shot's insert loading (the part's load times the cavities), overlapped on a
- * table press. What the injection engine's shotCycle hook returns. Each input opens where it came from: the injection cycle's calculation,
- * the loading's calculation times the cavities, and the press's HR Rates record at its table configuration.
- */
 export function shotCycle(input: {
   calculators: Readonly<Record<string, ReferenceCalculatorDef>>;
   spec: DomainCalculatorSpec;
   loadSecPerPart: number;
   tablePress: boolean;
   pressName: string | null;
-  /** The loader's run that timed the loading per part (its calculation), for the load's eye; absent when not given. */
   loadRef?: SourceRef | null;
-  /** The press's HR Rates record (its table_configuration spec), for the table's eye; absent when not known. */
   pressRecord?: MachineRecord | null;
-  /** The press's table configuration as its record states it (Rotary, Shuttle, No table); absent when it names none. */
   tableConfiguration?: string | null;
 }): (moldingCycleSec: number, cavities: number, refs?: ShotCycleRefs) => { sec: number; trace: CalculationTraceStep[]; run: ReferenceCalcRun } | null {
   return (moldingCycleSec, cavities, refs) => {
@@ -243,7 +199,6 @@ export function shotCycle(input: {
 
 export const isGapLine = (l: ProcessLineCost) => l.physicsGap != null;
 
-/** One load method's route: the injection quote on the insert press with the loading overlapped, and the loader line. */
 export interface InsertRoute {
   key: InsertMoldingRouteKey;
   label: string;
@@ -255,10 +210,6 @@ export interface InsertRoute {
   shotSec: number | null;
 }
 
-/**
- * Every load method's route. `runEngine` prices the molding on the insert press (the injection engine) with the shot hook it is given, or
- * none when the loading could not be timed; `appendLines` adds the loader line to that quote (totals, cycle and completeness follow).
- */
 export function priceInsertRoutes(input: {
   ref: SandReference;
   spec: DomainCalculatorSpec;
@@ -267,16 +218,13 @@ export function priceInsertRoutes(input: {
   loaders: readonly SandMachine[];
   batchSize: number;
   costContext: CostContext;
-  /** The insert press: its name, whether it has a table, and its HR Rates record and table configuration when known (the table input's eye). */
   press: { name: string | null; tablePress: boolean; record?: MachineRecord | null; tableConfiguration?: string | null };
-  /** USD -> the factory currency the engine's lines are in (the loader is priced in USD, as HR Rates are). */
   toLocal: (line: ProcessLineCost) => ProcessLineCost;
   runEngine: (shot: ReturnType<typeof shotCycle> | null) => CostSummaryDto;
   appendLines: (dto: CostSummaryDto, lines: ProcessLineCost[]) => CostSummaryDto;
 }): InsertRoute[] {
   return INSERT_MOLDING_ROUTES.map((route) => {
     const loading = insertLoading({ ...input, route });
-    // What the engine's shot hook computed, kept for the panel (the shot and the molding cycle under it).
     const seen: { moldingCycleSec: number | null; shotSec: number | null } = { moldingCycleSec: null, shotSec: null };
     const loadTrace = loading.step.line.calculationTrace ?? [];
     const hook = loading.secPerPart != null ? shotCycle({
@@ -290,8 +238,6 @@ export function priceInsertRoutes(input: {
       seen.shotSec = out?.sec ?? null;
       return out;
     } : null;
-    // The loader's catalog operations (memory/Assembly molding operations.csv: Insert Pick and Place:Manual Load // AssemblyComponentGcd, Robotic Load):
-    // one per insert, loaded the route's way.
     const loadOperation = route.method === 'Manual' ? 'Manual Load' : 'Robotic Load';
     const loaderLine: ProcessLineCost = {
       ...input.toLocal(loading.step.line),
@@ -311,7 +257,6 @@ export function priceInsertRoutes(input: {
   });
 }
 
-/** The route to quote: the one forced (route comparison) or set in the Cost Guide, else the cheapest complete one, else the fewest gaps. */
 export function chooseInsertRoute(routes: readonly InsertRoute[], chosen: string | null | undefined): InsertRoute {
   const set = routes.find((r) => r.key === chosen);
   if (set) return set;

@@ -29,18 +29,13 @@ import {
 
 type AdminClient = ReturnType<DatabaseService["getPrivilegedClient"]>;
 
-/** The item's draw direction as stored: no axis means the worker chooses. */
 export interface DrawDirectionView {
-  /** The axis the analysis runs along: the engineer's while it applies, null (automatic) otherwise. */
   axis: DrawAxis | null;
-  /** The axis the engineer chose, applied or not. */
   declaredAxis: DrawAxis | null;
   reason: string | null;
   setBy: string | null;
   setAt: string | null;
-  /** Whether the choice applies to the item's file now (see override-binding.ts); null when there is none. */
   status: OverrideBinding["state"] | null;
-  /** Why it is held back, in words. */
   notice: string | null;
 }
 
@@ -53,14 +48,8 @@ export interface CastingRequest {
   token: string;
 }
 
-// The API half of casting analysis. Analysis is lazy: nothing runs for a part until someone asks. A request reads the BOM item as
-// the user (row-level security decides whether it is theirs), identifies its STEP file by hash, and either returns the analysis that
-// already exists, copies a finished one made for the same file by the same organization, or queues one. It never parses CAD:
-// the runner hands the file to the sandboxed worker.
-/** How long a mesh URL works: long enough to load a model, short enough that a copied link is useless. */
 const MESH_URL_SECONDS = 300;
 
-/** How long a failed analysis stays as it is before a new request puts it back in the queue. */
 export const REQUEUE_COOLDOWN_MS = 60_000;
 
 function failedRecently(row: CastingAnalysisRow, now: number = Date.now()): boolean {
@@ -78,7 +67,6 @@ export class SandCastingService {
     @Inject(OBJECT_STORE) private readonly objects: ObjectStore,
   ) {}
 
-  /** `reused` is true when no worker run was needed: the same analysis already existed or was copied from an identical file. */
   async request(
     input: CastingRequest,
   ): Promise<{ analysis: CastingAnalysisRow; reused: boolean }> {
@@ -96,7 +84,6 @@ export class SandCastingService {
         message: "The stored 3D file of this BOM item could not be read.",
       });
 
-    // What the analysis is run with: the engineer's draw direction for this item if there is one, else the automatic choice.
     const config = configForAxis((await this.drawDirection(input.bomItemId, input.token, sourcePath)).axis);
     const key = {
       input_sha256: createHash("sha256").update(bytes).digest("hex"),
@@ -130,15 +117,12 @@ export class SandCastingService {
   ): Promise<{ analysis: CastingAnalysisRow; reused: boolean; created: boolean }> {
     const existing = await this.find(admin, input.bomItemId, key);
     if (existing && existing.status !== "failed") {
-      // The same bytes under a new path (the file was uploaded again): the analysis now belongs to that path.
       if (existing.source_path !== key.source_path) {
         const moved = await admin.from("casting_analyses").update({ source_path: key.source_path }).eq("id", existing.id).select("*").single();
         if (!moved.error) return { analysis: moved.data as CastingAnalysisRow, reused: true, created: false };
       }
       return { analysis: existing, reused: true, created: false };
     }
-    // A failed analysis asked for again is a request to retry it, once its cool-down is over: a failure that has just been recorded
-    // is returned as it is, so repeated requests cannot keep the worker running the same file.
     if (existing && failedRecently(existing))
       return { analysis: existing, reused: true, created: false };
     if (existing)
@@ -170,7 +154,7 @@ export class SandCastingService {
       .select("*")
       .single();
     if (!inserted.error) {
-      if (!done) this.runner.wake(); // the runner sleeps between slow polls; this starts the job now
+      if (!done) this.runner.wake();
       return {
         analysis: inserted.data as CastingAnalysisRow,
         reused: Boolean(done),
@@ -180,13 +164,11 @@ export class SandCastingService {
     if (inserted.error.code !== "23505")
       throw new Error(`Could not queue the casting analysis: ${inserted.error.message}`);
 
-    // Lost a race with the same request arriving at the same moment: it is the existing row now.
     const raced = await this.find(admin, input.bomItemId, key);
     if (!raced) throw new Error("Could not read the existing casting analysis");
     return { analysis: raced, reused: true, created: false };
   }
 
-  /** Read as the user, so row-level security keeps other organizations' analyses invisible. */
   async get(id: string, token: string): Promise<CastingAnalysisRow> {
     const { data, error } = await this.database
       .getUserClient(token)
@@ -199,13 +181,8 @@ export class SandCastingService {
     return data as CastingAnalysisRow;
   }
 
-  /**
-   * The result of the newest finished analysis of the BOM item's current file made by the worker this backend was built for, or null. The file is
-   * identified by its path when the analysis was asked for (a replaced file has a new path), so no file is read to find it. Read as the user.
-   */
   async latestResult(bomItemId: string, sourcePath: string | null, token: string): Promise<{ result: unknown; workerVersion: string } | null> {
     if (!sourcePath) return null;
-    // The analysis the item's draw direction asks for: with an override, only an analysis along that axis answers it (never the automatic one).
     const config = configForAxis((await this.drawDirection(bomItemId, token, sourcePath)).axis);
     const { data, error } = await this.database
       .getUserClient(token)
@@ -224,10 +201,6 @@ export class SandCastingService {
     return row.result == null ? null : { result: row.result, workerVersion: row.worker_version };
   }
 
-  /**
-   * The statuses of the item's analyses of its current file made by the worker this backend was built for, along its current draw direction
-   * (the same rows latestResult picks from, finished or not). Empty means never requested. Read as the user.
-   */
   async currentStatuses(bomItemId: string, sourcePath: string | null, token: string): Promise<string[]> {
     if (!sourcePath) return [];
     const config = configForAxis((await this.drawDirection(bomItemId, token, sourcePath)).axis);
@@ -244,10 +217,6 @@ export class SandCastingService {
     return ((data ?? []) as { status: string }[]).map((r) => r.status);
   }
 
-  /**
-   * A short-lived signed URL for one 3D file of an analysis (its part mesh or its cores). The analysis is read as the user, so another organization's is
-   * not found; the name must be one the result lists; the file is fetched from the store by the browser, not through this process.
-   */
   async meshUrl(id: string, name: string, token: string): Promise<{ name: string; url: string; expiresInSeconds: number }> {
     const analysis = await this.get(id, token);
     const notFound = () => new NotFoundException({ code: 'mesh_not_found', message: 'This analysis has no such 3D file.' });
@@ -257,18 +226,12 @@ export class SandCastingService {
     return { name, url: await this.objects.signedGetUrl(CASTING_SOURCE_BUCKET, key, MESH_URL_SECONDS), expiresInSeconds: MESH_URL_SECONDS };
   }
 
-  /** The service-role client, only used after the BOM item was read as the user (row-level security decides whether it is theirs). */
   private admin(): AdminClient {
     return this.database.getPrivilegedClient(
       "casting analysis: queue and read analyses and store the draw-direction override after an RLS check of the BOM item",
     );
   }
 
-  /**
-   * The item's draw direction: the engineer's override with its reason, and whether it applies to the item's file now. It was chosen on the geometry of the file
-   * the item had then: after the file is replaced it applies only if the new file is the same geometry (override-binding.ts); otherwise it is held back (the part is
-   * analysed automatically) until the engineer confirms it or removes it. Read as the user.
-   */
   async drawDirection(bomItemId: string, token: string, knownPath?: string | null): Promise<DrawDirectionView> {
     const { data, error } = await this.database
       .getUserClient(token)
@@ -278,12 +241,9 @@ export class SandCastingService {
       .maybeSingle();
     if (error) throw new Error(`Could not read the draw direction: ${error.message}`);
     const row = data as { axis: unknown; reason: string; set_by: string; set_at: string; source_path: string | null; geometry: unknown } | null;
-    // An axis this backend does not know is no override: the part stays automatic rather than being run with a guess.
     if (!row || !isDrawAxis(row.axis)) return NO_DRAW_DIRECTION;
-    // The item's file now: the caller's when it already has it, else read.
     const currentPath = knownPath !== undefined ? knownPath : await this.currentFilePath(bomItemId, token);
     const replaced = currentPath != null && row.source_path !== currentPath;
-    // The new file's geometry is only looked for when there is something to compare it with.
     const current = replaced && row.geometry != null ? await this.automaticGeometry(bomItemId, currentPath, token) : null;
     const binding = overrideBinding({ override: { sourcePath: row.source_path, geometry: parseFingerprint(row.geometry) }, currentPath, current });
     return {
@@ -297,12 +257,10 @@ export class SandCastingService {
     };
   }
 
-  /** The item's 3D file path now. Read as the user. */
   private async currentFilePath(bomItemId: string, token: string): Promise<string | null> {
     return castingSourcePath(await this.readItem(bomItemId, token));
   }
 
-  /** The geometry of the item's file at `path` as its automatic analysis measured it, or null when none finished (geometry does not depend on the worker version). */
   private async automaticGeometry(bomItemId: string, path: string, token: string): Promise<GeometryFingerprint | null> {
     const { data, error } = await this.database
       .getUserClient(token)
@@ -318,19 +276,14 @@ export class SandCastingService {
     return fingerprintOf((data[0] as { result: unknown }).result);
   }
 
-  /**
-   * Fixes the draw axis of a BOM item (an engineer's choice, with the reason, who and when) and asks for the analysis along it. The
-   * automatic analysis stays. Audited.
-   */
   async setDrawDirection(
     input: CastingRequest,
     axis: DrawAxis,
     reason: string,
   ): Promise<{ drawDirection: DrawDirectionView; analysis: CastingAnalysisRow; reused: boolean }> {
-    const item = await this.readItem(input.bomItemId, input.token, input.organizationId); // not found for another organization's item
+    const item = await this.readItem(input.bomItemId, input.token, input.organizationId);
     const sourcePath = castingSourcePath(item);
     const previous = await this.drawDirection(input.bomItemId, input.token, sourcePath);
-    // Bound to this file and to its geometry as measured so far (none yet: then a later replacement can only be confirmed, never carried over).
     const geometry = sourcePath ? await this.automaticGeometry(input.bomItemId, sourcePath, input.token) : null;
     const { error } = await this.admin()
       .from("casting_draw_directions")
@@ -359,7 +312,6 @@ export class SandCastingService {
     return { drawDirection: await this.drawDirection(input.bomItemId, input.token, sourcePath), ...requested };
   }
 
-  /** Returns the part to the automatic draw direction. Audited. */
   async clearDrawDirection(input: CastingRequest): Promise<{ drawDirection: DrawDirectionView; analysis: CastingAnalysisRow; reused: boolean }> {
     const sourcePath = castingSourcePath(await this.readItem(input.bomItemId, input.token, input.organizationId));
     const previous = await this.drawDirection(input.bomItemId, input.token, sourcePath);
@@ -378,7 +330,6 @@ export class SandCastingService {
     return { drawDirection: await this.drawDirection(input.bomItemId, input.token, sourcePath), ...requested };
   }
 
-  /** The analyses of one BOM item, newest first. An empty list means "not requested", never "passed". */
   async listForItem(bomItemId: string, token: string): Promise<CastingAnalysisRow[]> {
     const { data, error } = await this.database
       .getUserClient(token)
@@ -390,10 +341,6 @@ export class SandCastingService {
     return (data ?? []) as CastingAnalysisRow[];
   }
 
-  /**
-   * Reads the item as the user. A write passes `organizationId` (the request header's): rows are stored under it, so an item of another
-   * organization that the user can also open is refused rather than analysed under the wrong one.
-   */
   private async readItem(
     bomItemId: string,
     token: string,
@@ -433,7 +380,6 @@ export class SandCastingService {
     return (data as CastingAnalysisRow | null) ?? null;
   }
 
-  /** A finished analysis of the same file, version and configuration made for any BOM item of this organization. */
   private async findFinished(
     admin: AdminClient,
     organizationId: string,

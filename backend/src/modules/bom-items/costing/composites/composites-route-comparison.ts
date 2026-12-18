@@ -1,21 +1,15 @@
-// A composite part's entries in the route comparison: one per layup route, each its cost summary priced on that route (the same lines, the
-// same totals, the same code path as the quote, so the comparison cannot disagree with it). Apply saves a route's lines as the item's process
-// records. Pure.
 import type { CostSummaryResponseDto } from '../../dto/cost-breakdown.dto';
 import type { RouteResultDto } from '../../dto/route-comparison.dto';
 import { findRouteDataGaps, unpricedReason } from '../shared/core/engine-kernel';
 import { COMPOSITES_ROUTES, type CompositesRouteKey } from './composites-route';
 
-/** The route id of a composites route ("composites-hand_layup"). */
 export const compositesRouteId = (key: string) => `composites-${key}`;
 export const COMPOSITES_ROUTE_IDS: readonly string[] = COMPOSITES_ROUTES.map((r) => compositesRouteId(r.key));
 
-/** The route of `key` from the summary priced on it; a summary that quotes another route (this one is not a route for the part) says why. */
 export function compositesRouteFor(key: CompositesRouteKey, summary: CostSummaryResponseDto): RouteResultDto {
   const composites = summary.composites;
   const label = COMPOSITES_ROUTES.find((r) => r.key === key)!.label;
   const isThis = composites?.route === key;
-  // Priced on a summary that priced nothing (no material grade): not feasible, and the missing input is the reason.
   const unpriced = unpricedReason(summary);
   const feasible = !unpriced && isThis && composites!.complete && summary.totalCost != null;
   const gaps = isThis ? findRouteDataGaps(summary.processLines) : [];

@@ -1,6 +1,5 @@
 import { benchStepsFor, isFerrousMaterial } from '../../../../../modules/bom-items/costing/machining/bench-steps';
 
-// memory/Machining variables: defaultIdentingTime 45 (Time, seconds), defaultSparkTestTime 2 (min).
 const STEPS = [
   { operation: 'Identing', sec: 45, source: 'variables defaultIdentingTime = 45 Time' },
   { operation: 'Spark Testing', sec: 120, source: 'variables defaultSparkTestTime = 2 min' },

@@ -1,6 +1,3 @@
-// The distinct-value lists (locations, process groups, ...) are one DISTINCT in the database (migration 986), not every machine-rate row downloaded and
-// deduplicated in JavaScript; and they are read once per user per few minutes, and forgotten when machine rates are written. This runs the real
-// service against a counted fake data API.
 import { InternalServerErrorException } from '@nestjs/common';
 
 import { type DatabaseService } from '../../../common/database/database.service';
@@ -84,7 +81,6 @@ describe('MHR distinct lists come from the database, once, and are cached', () =
     });
     const out = await service.getDistinctCategoriesWithClass(token('u1'));
     expect(calls).toEqual([{ fn: 'mhr_distinct_category_sources', args: undefined }]);
-    // the null placeholder for 'Inspection' is upgraded by the later row that carries the real class
     expect(out.find((c) => c.category === 'Inspection')).toEqual({ category: 'Inspection', machineClass: 'cmm' });
     expect(out.map((c) => c.category)).toEqual([...out.map((c) => c.category)].sort((a, b) => a.localeCompare(b)));
   });
@@ -98,8 +94,6 @@ describe('MHR distinct lists come from the database, once, and are cached', () =
 });
 
 describe('a failed read is never remembered', () => {
-  // Found live on 2026-11-12: right after migration 986 the data API did not know the new function yet, every list answered [] (as designed) and the cache
-  // kept those empty answers for five minutes. A failure must answer [] now and read again next time.
   it.each([
     ['locations', 'getDistinctLocations' as const],
     ['manufacturer countries', 'getDistinctManufacturerCountries' as const],
@@ -113,9 +107,9 @@ describe('a failed read is never remembered', () => {
 
     expect(await service[method](token('u1'))).toEqual([]);
     healthy = true;
-    expect(await service[method](token('u1'))).toEqual(['A', 'B']); // not stuck on the remembered failure
     expect(await service[method](token('u1'))).toEqual(['A', 'B']);
-    expect(rpc).toHaveBeenCalledTimes(2); // the failure, then one good read that the cache keeps
+    expect(await service[method](token('u1'))).toEqual(['A', 'B']);
+    expect(rpc).toHaveBeenCalledTimes(2);
   });
 
   it('categories too', async () => {
@@ -133,16 +127,11 @@ describe('a failed read is never remembered', () => {
 });
 
 describe('categories over the reduced sources equal categories over every row', () => {
-  // The database now returns, per combination of (first segment of the key, machine class, effective group), one entry in first-appearance order
-  // (migration 986). The service's rule depends only on the FIRST appearance of each such combination. Random tables prove it: the answer from every
-  // raw row must equal the answer from the reduced rows, for every group scope.
   interface Raw { benchmark_source_key: string | null; machine_class: string | null; process_group: string | null; commodity_code: string | null }
   interface Reduced { benchmark_source_key: string | null; machine_class: string | null; process_group: string | null }
   const pick = <T,>(seed: () => number, xs: T[]): T => xs[Math.floor(seed() * xs.length)];
   const lcg = (n: number) => () => ((n = (n * 1664525 + 1013904223) % 4294967296) / 4294967296);
 
-  // what the SQL does: key = text before the first ':' trimmed, NULL when empty; group = own group else commodity code, '' counting as missing.
-  // The `||` is deliberate: an empty string must count as missing, exactly as in the service's rule.
   /* eslint-disable @typescript-eslint/prefer-nullish-coalescing */
   const reduce = (r: Raw): Reduced => ({
     benchmark_source_key: r.benchmark_source_key === null ? null : r.benchmark_source_key.split(':')[0].trim() || null,

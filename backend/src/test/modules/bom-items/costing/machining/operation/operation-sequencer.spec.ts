@@ -1,12 +1,3 @@
-/**
- * Unit tests for the operation sequencer (Sprint 1 — Fix 3 + Fix 4 + Fix 5)
- *
- * Each test uses synthetic feature_graph_v2 data and verifies:
- *  - Correct operation names generated per feature type
- *  - Machinability factor scales total time appropriately
- *  - Drawing intelligence injection adds/modifies ops correctly
- */
-
 import {
   buildOperationSequence as buildWith,
   totalCycleTimeSec,
@@ -28,25 +19,17 @@ const FINISHING: Record<string, ReturnType<typeof cutter>> = {
   stainless: cutter(4, 61, 0.004), titanium: cutter(4, 46, 0.004), tool_steel: cutter(4, 46, 0.004),
 };
 
-// Every operation is timed by its stored calculator, so the sequencer is always given them (as production does):
-// the calculators of the spec unless a test passes its own.
-// The plan is timed on a test machine with a 10 000 rpm spindle, as each route times it on its own (timeOperations).
 const TEST_MACHINE = { 'Max Spindle Speed': { value: 10000, source: 'Machine: test spindle_speed_rpm' } };
 const buildOperationSequence = (features: Parameters<typeof buildWith>[0], options: SequenceOptions): OperationLine[] => {
   const full: SequenceOptions = {
     calculators: specAsCalculators(),
-    // The removal rate of the material class, as tblMillingRemovalRate stages it (migration 1036).
     removalRateMm3PerMin: REMOVAL_RATE[options.matClass] ?? null,
-    // The finishing cutter of the material class, as tblMillingFinishing stages it (migration 1039).
     finishing: FINISHING[options.matClass] ?? null,
-    // The machining workbook's cutting data (migration 1137): the workbook-form operations read their speeds and feeds from it.
     workbook: workbookFixture(),
     ...options,
   };
   return timeOperations(buildWith(features, full), full.calculators, TEST_MACHINE);
 };
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
 
 function tappedHoleFeature(count = 1, diamMm = 4, spec = 'M4'): object {
   return {
@@ -63,7 +46,6 @@ function tappedHoleFeature(count = 1, diamMm = 4, spec = 'M4'): object {
 }
 
 function pocketFeature(count = 1, removedMm3Each = 5000): object {
-  // A 10 mm deep pocket whose floor (25 mm long) holds the volume: its CAD floor box, as the analysis states it (extents_mm).
   return {
     feature_type: 'PocketV2', variant: 'default',
     diameter_mm: 0,
@@ -75,7 +57,6 @@ function pocketFeature(count = 1, removedMm3Each = 5000): object {
   };
 }
 
-// The stock model's facing of a 100 x 60 mm block with 2.5 mm on its top and its bottom (stock/stock-facing.ts).
 const FACING = { faces: 2, lengthMm: 100, widthMm: 60, depthMm: 2.5, volumeMm3: 100 * 60 * 5, basis: 'a 100 x 60 x 25 mm test block' };
 
 function throughHoleFeature(count = 1, diamMm = 6): object {
@@ -89,10 +70,6 @@ function throughHoleFeature(count = 1, diamMm = 6): object {
   };
 }
 
-// Real cad-engine shape (face_classification.py): PlanarFace/CurvedWall/
-// CurvedSurface regions carry a real classified area_mm2 per
-// occurrence, no diameter, material_removed_mm3 honestly 0.0 (classifying a
-// face does not reveal how much stock sat above it).
 function faceRegionFeature(ftype: 'PlanarFace' | 'CurvedWall' | 'CurvedSurface', areaMm2 = 2000): object {
   return {
     feature_type: ftype,
@@ -101,8 +78,6 @@ function faceRegionFeature(ftype: 'PlanarFace' | 'CurvedWall' | 'CurvedSurface',
   };
 }
 
-// Real cad-engine shape (Phase 5, detect_cutout_rings): a non-circular
-// through-opening, real total wall area_mm2 + side_count, no diameter.
 function cutoutFeature(areaMm2 = 1120, sideCount = 4): object {
   return {
     feature_type: 'Cutout', variant: 'default',
@@ -110,9 +85,6 @@ function cutoutFeature(areaMm2 = 1120, sideCount = 4): object {
   };
 }
 
-// Real cad-engine shape (Phase 5, _detect_multistep_holes): each real
-// occurrence carries its own steps[] of {diameter_mm, depth_mm}, strictly
-// decreasing diameter, NOT a single scalar diameter_mm/depth_mm.
 function multiStepHoleFeature(steps: Array<{ diameter_mm: number; depth_mm: number }>): object {
   return {
     feature_type: 'MultiStepHole', variant: 'stepped',
@@ -120,11 +92,6 @@ function multiStepHoleFeature(steps: Array<{ diameter_mm: number; depth_mm: numb
   };
 }
 
-// Real cad-engine shape: build_machining_feature_graph_v2 buckets toroidal features by major_diameter_mm (entry.diameter_mm),
-// material_removed_mm3 honestly 0.0 (never extracted for toroidal blends). Since geo_v89 (toroid_features.py) each occurrence states its
-// sweep, profile, the arc its tube's centre follows (path_length_mm = major radius x sweep) and whether it is concave: a convex blend is a
-// "round" (Edge:round, concave false), an inside fillet a concave Edge:round, a round-bottomed recess a groove (Slot:groove, with its
-// depth and chord width). `legacy` is an analysis from before geo_v89: none of those, only the radius.
 function toroidFeature(kind: 'round' | 'fillet' | 'groove', count = 1, majorDiamMm = 30, opts: { sweepDeg?: number; legacy?: boolean; radiusMm?: number } = {}): object {
   const [featureType, variant] = kind === 'groove' ? ['Slot', 'groove'] : ['Edge', 'round'];
   const sweepDeg = opts.sweepDeg ?? 90;
@@ -145,8 +112,6 @@ function toroidFeature(kind: 'round' | 'fillet' | 'groove', count = 1, majorDiam
     })),
   };
 }
-
-// ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe('buildOperationSequence', () => {
   it('returns empty array for null/empty feature list', () => {
@@ -188,7 +153,6 @@ describe('buildOperationSequence', () => {
     const names = ops.map((o) => o.name);
     expect(names).toContain('Center Drilling');
     expect(names).toContain('Drilling');
-    // No tap
     expect(names).not.toContain('Tapping');
   });
 
@@ -216,8 +180,6 @@ describe('buildOperationSequence', () => {
     const filletOps = buildOperationSequence([toroidFeature('fillet', 2, 30)], { matClass: 'aluminum', machinabilityFactor: 1.0 });
     const grooveOps = buildOperationSequence([toroidFeature('groove', 1, 18)], { matClass: 'aluminum', machinabilityFactor: 1.0 });
 
-    // A convex round is rounded with the end mill (Filleting); an inside fillet is finished by a ball nose of its radius (Concave Fillet
-    // Milling); a groove is milled by a ball nose (Groove Milling). Each its own operation, never one invented "Corner Round".
     const filletRound = roundOps.find((o) => o.name === 'Filleting')!;
     expect(filletRound).toBeDefined();
     expect(filletRound.cadFeatureType).toBe('Edge');
@@ -257,7 +219,6 @@ describe('buildOperationSequence', () => {
     expect(surface.cadFeatureType).toBe('CurvedSurface');
     expect(surface.timeSec).toBeGreaterThan(0);
 
-    // Larger real area -> more real time, not a flat constant.
     expect(face.timeSec).toBeGreaterThan(wall.timeSec);
   });
 
@@ -279,16 +240,11 @@ describe('buildOperationSequence', () => {
     const spotDrill = ops.find((o) => o.name === 'Center Drilling' && o.cadFeatureType === 'MultiStepHole')!;
     const drill = ops.find((o) => o.name === 'Drilling' && o.cadFeatureType === 'MultiStepHole')!;
     expect(spotDrill).toBeDefined();
-    // One spot per hole assembly, at its entry step (Ø16), on the workbook's Drilling sheet (1152): mild steel 13.8 m/min (9-25 at the
-    // Range Position 0.3), 0.33 mm/rev at Ø16 = 274.5 rpm; (16 / 2 + 10) / (0.33 x 274.5) min = 11.92 s -> 12 s.
     expect(spotDrill.diameterMm).toBe(16);
     expect(spotDrill.timeSec).toBe(12);
     expect(drill).toBeDefined();
     expect(drill.timeSec).toBeGreaterThan(0);
 
-    // Real per-step sum must exceed a single-step estimate at the largest
-    // diameter alone -- proving all 3 real steps actually contributed time,
-    // not just the first.
     const singleStepOps = buildOperationSequence(
       [multiStepHoleFeature([{ diameter_mm: 16, depth_mm: 8 }])],
       { matClass: 'mild_steel', machinabilityFactor: 1.0, workbook: workbookFixture(), calculators: specAsCalculators() },
@@ -323,12 +279,6 @@ describe('buildOperationSequence', () => {
   });
 
   it('a pocket roughs faster in aluminium than in mild steel: the workbook\'s milling conditions for each material', () => {
-    // A 40 x 25 x 10 pocket, roughed with the 12 mm end mill (the widest no wider than half the pocket) in one pass of its depth (the
-    // CAM planner's data: a cutter's own diameter deep): 2 width passes (ceil((25 - 6) / 10)), 1 depth pass. Mild steel at the Range
-    // Position 0.3: 78 m/min, 0.101 mm/tooth, 4 teeth: n = 2069.01 rpm; (40 + 10 + 6) / (0.101 x 4 x 2069.01) x 2 = 0.13399 min -> 9 s.
-    // Aluminium: 390 m/min holds the test machine's 10 000 rpm, 0.13 mm/tooth, 3 teeth: 56 / 3900 x 2 = 0.02872 min -> 2 s.
-    // The machinability
-    // factor no longer scales it: the workbook's speeds are the material's own.
     const features = [pocketFeature(1, 10_000)];
     const mild = buildOperationSequence(features, { matClass: 'mild_steel' }).find((o) => o.name === 'Rough Milling')!;
     const alu = buildOperationSequence(features, { matClass: 'aluminum' }).find((o) => o.name === 'Rough Milling')!;
@@ -341,7 +291,6 @@ describe('buildOperationSequence', () => {
     const ops = buildOperationSequence(features, { matClass: 'aluminum', facing: FACING });
     const names = ops.map((o) => o.name);
 
-    // Facing must precede pockets; Drilling before Tapping; Deburr at end
     const faceIdx = names.indexOf('Facing');
     const roughIdx = names.indexOf('Rough Milling');
     const drillIdx = names.lastIndexOf('Drilling');
@@ -382,7 +331,6 @@ describe('injectDrawingIntelligence', () => {
       surfaceFinishRa: { value: 0.8 },
     });
     const rough = result.find((o) => o.name === 'Rough Milling')!;
-    // The first Finish/Rough op gets +30%
     expect(rough.timeSec).toBeCloseTo(200 * 1.3, 1);
   });
 
@@ -391,7 +339,7 @@ describe('injectDrawingIntelligence', () => {
       surfaceFinishRa: { value: 3.2 },
     });
     const rough = result.find((o) => o.name === 'Rough Milling')!;
-    expect(rough.timeSec).toBe(200); // unchanged
+    expect(rough.timeSec).toBe(200);
   });
 
   it('adds Tapping for a drawing thread callout, priced from the workbook\'s tapping speed when the depth is known', () => {
@@ -399,7 +347,6 @@ describe('injectDrawingIntelligence', () => {
     const result = injectDrawingIntelligence(opsWithoutTap, {
       threads: [{ spec: 'M6', count: 2, depthMm: 12 }],
     }, 'AISI 1018', workbookFixture(), specAsCalculators());
-    // Planned before the machine is known; timed on the test machine, as a route times it.
     const tap = timeOperations(result, specAsCalculators(), TEST_MACHINE).find((o) => o.name === 'Tapping');
     expect(tap).toBeDefined();
     expect(tap!.timeSec).toBeGreaterThan(0);
@@ -437,13 +384,6 @@ describe('injectDrawingIntelligence', () => {
   });
 });
 
-// Root-caused 2026-09-16: Counterbore used a flat "count * 8 sec" constant
-// (no citation, no diameter or material sensitivity); Chamfer used a flat
-// "count * 5 sec" constant. Both now use real tblCounterboring/
-// tblChamfering physics when the caller resolves and passes them in
-// (bom-items.service.ts, via MachiningLookupService) — falling back to the
-// previous flat constants, disclosed as fallbacks, only when that data
-// isn't available.
 function counterboreFeature(count = 1, diamMm = 10): object {
   return {
     feature_type: 'MultiStepHole', variant: 'counterbore',
@@ -458,17 +398,10 @@ function counterboreFeature(count = 1, diamMm = 10): object {
 const COUNTERBORE_TABLE = [
   { tool_type: 'Counterbore', material_cut_code_name: '1.0', hardness: 125, hardness_system: 'Brinell', diameter_mm: 10, cutting_speed_m_min: 75.2, feed_mm_rev: 0.15, depth_max_mm: 38 },
   { tool_type: 'Counterbore', material_cut_code_name: '5.0', hardness: 275, hardness_system: 'Brinell', diameter_mm: 10, cutting_speed_m_min: 25.0, feed_mm_rev: 0.08, depth_max_mm: 38 },
-  // Real row copied verbatim from memory/Machining/lookup (tblCounterboring__rows.csv): the aluminum-range
-  // entry, so an aluminum part is inside the table's own hardness range.
   { tool_type: 'Counterbore', material_cut_code_name: '30.11', hardness: 60, hardness_system: 'Brinell', diameter_mm: 6.3, cutting_speed_m_min: 90.8, feed_mm_rev: 0.3, depth_max_mm: 38 },
   { tool_type: 'Counterbore', material_cut_code_name: '30.11', hardness: 60, hardness_system: 'Brinell', diameter_mm: 76.2, cutting_speed_m_min: 90.8, feed_mm_rev: 0.6, depth_max_mm: 38 },
 ];
 
-// A counterbore is the catalog's Step Drilling, timed as the machining workbook's Step Drilling sheet times it (calculator of
-// migration 1139; it replaces a tblCounterboring time and 8 s a hole when that had no row). Ø10 x 5 mm on the 10 000 rpm test machine:
-//   aluminium  85.5 m/min (75-110 at the Range Position 0.3), 0.2 mm/rev (the 10-13 mm band): n = 2721.5 rpm; (5 + 10) / (0.2 x 2721.5)
-//              = 1.65 s -> 2 s
-//   stainless  15.3 m/min (12-23), 0.15 mm/rev: n = 487.0 rpm; (5 + 10) / (0.15 x 487.0) = 12.32 s -> 13 s
 describe('Counterbore — Step Drilling on the workbook', () => {
   const step = (matClass: 'aluminum' | 'stainless', workbook = workbookFixture()) =>
     buildOperationSequence([counterboreFeature(1, 10)], { matClass, workbook }).find((o) => o.name === 'Step Drilling')!;
@@ -477,7 +410,6 @@ describe('Counterbore — Step Drilling on the workbook', () => {
     const op = step('aluminum');
     expect(op.timeSec).toBe(2);
     expect(op.calculator?.id).toBe('Machining - Step Drilling');
-    // the calculator itself prices no tool (migration 1187), and no cutting tool is costed on a machining line
     expect(op.trace!.find((s) => s.fieldName === 'Tool Cost per Part')).toBeUndefined();
     expect(op.trace!.find((s) => s.fieldName === 'Step Diameter')?.value).toBe(10);
   });
@@ -494,15 +426,11 @@ describe('Counterbore — Step Drilling on the workbook', () => {
 });
 
 
-// The edges, spots and countersinks on the workbook (migration 1152), worked out by hand on aluminium: the workbook's milling row
-// ALUMINUM ALLOY CAST AND WROUGHT is 300-600 m/min and 0.1-0.2 mm/tooth (390 and 0.13 at the Range Position 0.3); its drilling rows
-// 75-110 m/min (85.5) with a feed per diameter band. The material's end mill here is 10 mm, 3 teeth, on a 10 000 rpm test mill.
 const ALU_END_MILL = { toolDiameterMm: 10, teeth: 3, cuttingSpeedMPerMin: 183, feedPerToothPerDiameter: 0.008 };
 const TEST_MILL = { 'Max Spindle Speed': { value: 10000, source: 'Machine: test spindle_speed_rpm' } };
 const onMill = (features: object[]) => timeOperations(buildOperationSequence(features, {
   matClass: 'aluminum', machinabilityFactor: 1.0, calculators: specAsCalculators(), workbook: workbookFixture(), finishing: ALU_END_MILL,
 }), specAsCalculators(), TEST_MILL);
-// One pass of the end mill along an edge: 390 000 / (pi x 10) = 12 414 rpm, held to the mill's 10 000; feed 0.13 x 3 x 10 000 = 3900 mm/min.
 const edgeSec = (lengthMm: number) => Math.ceil(((lengthMm + 10 + 5) / 3900) * 60);
 
 describe('chamfers, fillets and grooves: one pass of the end mill along each edge (the workbook\'s End Milling sheet, 1152)', () => {
@@ -539,7 +467,6 @@ describe('chamfers, fillets and grooves: one pass of the end mill along each edg
   });
 
   it('a convex round is rounded along its measured arc (path_length_mm), not pi x its major diameter', () => {
-    // Ø30, a quarter turn: 15 x pi / 2 = 23.562 mm (pi x 30 = 94.2 mm was the old length).
     const round = onMill([toroidFeature('round', 2, 30)]).find((o) => o.name === 'Filleting')!;
     expect(round.missing).toBeUndefined();
     expect(round.timeSec).toBe(2 * edgeSec(23.562));
@@ -567,9 +494,6 @@ describe('chamfers, fillets and grooves: one pass of the end mill along each edg
   });
 });
 
-// Inside fillets and grooves on Haas's ball nose data (tblBallNoseCutData, migrations 1154-1155): a ball of the feature's radius along its
-// path. Aluminium, R4 = a Ø8 ball: Haas HSAM1 2 flute, Ø8 row 216 m/min, 0.093 mm/tooth; n = 216 000 / (pi x 8) = 8594.4 rpm (under the
-// test mill's 10 000); vf = 0.093 x 2 x 8594.4 = 1598.6 mm/min.
 const ballSec = (pathMm: number, ballMm = 8, row = { vc: 216, fz: 0.093, teeth: 2, d: 8 }) => {
   const n = Math.min(10000, (row.vc * 1000) / (Math.PI * ballMm));
   const fz = row.fz * Math.min(1, ballMm / row.d);
@@ -679,7 +603,6 @@ describe('spotting and countersinking on the workbook\'s Drilling sheet (1152)',
   });
 
   it('a countersink on a recognised hole is cut over that hole\'s diameter, and the hole is not drilled again', () => {
-    // CARRIAGE MOUNT: Ø4.0 countersinks on its four Ø2.2 holes: (4 - 2.2) / 2 = 0.9 mm deep, the CAD's own countersink depth.
     const XY: Array<[number, number]> = [[7.95, -2.75], [-7.95, -2.75], [7.95, 2.75], [-7.95, 2.75]];
     const ops = onMill([
       { feature_type: 'SimpleHole', variant: 'through', diameter_mm: 2.2, occurrences: XY.map(([x, y]) => ({ centroid: [x, y, 9.35], tool_axis: [0, 0, -1], depth_mm: 2.116 })) },
@@ -699,15 +622,12 @@ describe('spotting and countersinking on the workbook\'s Drilling sheet (1152)',
     const names = (features: object[], type: string) => onMill(features).filter((o) => o.cadFeatureType === type).map((o) => o.name);
 
     it('a Ø40 blind hole is spotted for the Ø38 drill that enters it, drilled at Ø38 and bored to Ø40: nothing is left unpriced', () => {
-      // LINEAR BRACKET (2026-11-25): its Ø40 x 4.597 hole was drilled and bored, but the spot before it was looked up at Ø40, which the
-      // drilling table does not reach, and that one step left the whole Drilling line "unresolved" at $0.
       const ops = onMill([{ feature_type: 'SimpleHole', variant: 'blind', diameter_mm: 40, occurrences: [{ depth_mm: 4.597 }] }]);
       expect(ops.filter((o) => o.missing)).toEqual([]);
       const of = (name: string) => ops.find((o) => o.name === name && o.cadFeatureType === 'SimpleHole')!;
       const spot = of('Center Drilling');
       expect(spot.trace!.find((t) => t.fieldName === 'Hole Diameter')!.value).toBe(38);
       expect(String(spot.trace!.find((t) => t.fieldName === 'Hole Diameter')!.source)).toContain('The largest drill, Ø38 mm: the Ø40 mm hole is wider than the drills reach');
-      // Spotted 38 / 2 = 19 mm deep at the Ø38 drilling speed and feed; drilled 4.597 mm deep with the Ø38 drill.
       expect(spot.timeSec).toBe(holeSec(19, 38));
       const drill = of('Drilling');
       expect(drill.trace!.find((t) => t.fieldName === 'Hole Diameter')!.value).toBe(38);
@@ -722,16 +642,13 @@ describe('spotting and countersinking on the workbook\'s Drilling sheet (1152)',
       const pattern = [{ feature_type: 'SimpleHole', variant: 'pcd_pattern', diameter_mm: 40, occurrences: [{ hole_count: 4, depth_mm: 12 }] }];
       expect(missingOf(pattern)).toEqual([]);
       expect(names(pattern, 'SimpleHole')).toEqual(['Center Drilling', 'Drilling', 'Boring']);
-      // An M52 x 5 thread: its tap drill (0.8 x 52 = 41.6 mm) is wider than the drills reach.
       const tapped = [{ feature_type: 'SimpleHole', variant: 'threaded', diameter_mm: 52, occurrences: [{ depth_mm: 30, spec: 'M52×5', tapped: true }] }];
       expect(missingOf(tapped)).toEqual([]);
       expect(names(tapped, 'SimpleHole')).toEqual(expect.arrayContaining(['Center Drilling', 'Drilling', 'Boring', 'Tapping']));
-      // A stepped hole whose first step is Ø45: that step is drilled at Ø38 and bored, the Ø20 step drilled as it is.
       const stepped = [{ feature_type: 'MultiStepHole', variant: 'stepped', diameter_mm: 0, occurrences: [{ steps: [{ diameter_mm: 45, depth_mm: 6 }, { diameter_mm: 20, depth_mm: 15 }, { diameter_mm: 10, depth_mm: 8 }] }] }];
       expect(missingOf(stepped)).toEqual([]);
       const steppedOps = onMill(stepped).filter((o) => o.cadFeatureType === 'MultiStepHole');
       expect(steppedOps.map((o) => o.name)).toEqual(['Center Drilling', 'Drilling', 'Boring']);
-      // The three steps are drilled with the Ø38, Ø20 and Ø10 drills; only the Ø45 step is bored (from Ø38).
       const stepDrills = steppedOps.find((o) => o.name === 'Drilling')!.trace!.filter((t) => t.fieldName.endsWith('Hole Diameter')).map((t) => t.value);
       expect(stepDrills).toEqual([38, 20, 10]);
       const stepBores = steppedOps.find((o) => o.name === 'Boring')!.trace!.filter((t) => /(Initial|Final) Diameter$/.test(t.fieldName)).map((t) => t.value);
@@ -739,20 +656,17 @@ describe('spotting and countersinking on the workbook\'s Drilling sheet (1152)',
     });
 
     it('a counterbore wider than the drills is bored out from the hole under it; a countersink that wide is chamfer milled round its mouth', () => {
-      // A Ø50 counterbore over its own Ø30 hole (0.6 x 50): the hole is spotted and drilled, the Ø50 step bored from Ø30.
       const counterbore = [{ feature_type: 'MultiStepHole', variant: 'counterbore', diameter_mm: 50, occurrences: [{ depth_mm: 8 }] }];
       expect(missingOf(counterbore)).toEqual([]);
       const cb = onMill(counterbore).filter((o) => o.cadFeatureType === 'MultiStepHole');
       expect(cb.map((o) => o.name)).toEqual(['Center Drilling', 'Drilling', 'Boring']);
       const bored = cb.find((o) => o.name === 'Boring')!;
       expect([bored.trace!.find((t) => t.fieldName === 'Initial Diameter')!.value, bored.trace!.find((t) => t.fieldName === 'Final Diameter')!.value]).toEqual([30, 50]);
-      // A Ø50 countersink with no hole of its own in the CAD: its Ø30 hole is drilled, its mouth milled as a chamfer of pi x 50 mm.
       const countersink = [{ feature_type: 'Edge', variant: 'countersink', diameter_mm: 50, occurrences: [{ depth_mm: 5 }] }];
       expect(missingOf(countersink)).toEqual([]);
       const cs = onMill(countersink).filter((o) => o.cadFeatureType === 'Edge');
       expect(cs.map((o) => o.name)).toEqual(['Center Drilling', 'Drilling', 'Chamfering']);
       expect(cs.find((o) => o.name === 'Chamfering')!.timeSec).toBe(edgeSec(Math.PI * 50));
-      // Up to the largest drill nothing changes: a Ø38 hole is spotted and drilled at its own diameter, with no boring.
       expect(names([{ feature_type: 'SimpleHole', variant: 'through', diameter_mm: 38, occurrences: [{ depth_mm: 10 }] }], 'SimpleHole')).toEqual(['Center Drilling', 'Drilling']);
     });
   });
@@ -765,11 +679,6 @@ describe('spotting and countersinking on the workbook\'s Drilling sheet (1152)',
   });
 });
 
-// ── Reference-vocabulary dispatch: hole shapes that previously had no case ───
-// Before the reference-vocabulary migration, "cross_hole" and
-// "pcd_hole_pattern" had no switch case: a cross hole fell to Bulk Milling of
-// its volume and a PCD pattern (material_removed_mm3 = 0) produced no op at
-// all, so every hole in a bolt circle was costed at zero.
 describe('buildOperationSequence — SimpleHole cross / pcd_pattern', () => {
   it('drills a cross hole like any other plain hole', () => {
     const ops = buildOperationSequence([
@@ -791,8 +700,6 @@ describe('buildOperationSequence — SimpleHole cross / pcd_pattern', () => {
     const three = buildOperationSequence(pattern(3), { matClass: 'aluminum' });
     const spot6 = six.find((o) => o.name === 'Center Drilling')!;
     const spot3 = three.find((o) => o.name === 'Center Drilling')!;
-    // Each hole spotted on the workbook's Drilling sheet (1152): aluminium 85.5 m/min, 0.13 mm/rev at Ø6 = 4536 rpm; (3 + 10) / (0.13 x
-    // 4536) min = 1.32 s -> 2 s a hole.
     expect(spot6.timeSec).toBe(6 * 2);
     expect(spot3.timeSec).toBe(3 * 2);
     expect(six.find((o) => o.name === 'Drilling')!.timeSec)
@@ -841,17 +748,12 @@ describe('OperationLine.featureIds', () => {
 describe('every milling operation is timed by its stored calculator', () => {
   const pocket = [{ feature_type: 'PocketV2', variant: 'default', diameter_mm: 0, occurrences: [{ material_removed_mm3: 6000 }, { material_removed_mm3: 6000 }] }];
 
-  // Two 40 x 25 x 10 mm pockets, walled all round, as the analysis states them (their floor box and measured depth).
   const sized = [{
     feature_type: 'PocketV2', variant: 'default', diameter_mm: 0,
     occurrences: [0, 1].map(() => ({ material_removed_mm3: 10000, depth_mm: 10, extents_mm: [40, 25, 0], width_confined: true, walled_fraction: 1 })),
   }];
 
   it('rough milling: the workbook\'s End Milling sheet over the pocket\'s length, width and depth, one run for the two', () => {
-    // Mild steel: 78 m/min and 0.101 mm/tooth (the workbook's 60 - 120 and 0.08 - 0.15 at the Range Position 0.3), the 12 mm 4-tooth
-    // end mill (the widest roughing end mill no wider than half the 25 mm pocket) cutting 12 mm deep a pass (the CAM planner's data):
-    // n = 78000 / (pi x 12) = 2069.01 rpm; width passes ceil((25 - 6) / 10) = 2, depth passes ceil(10 / 12) = 1;
-    // (40 + 10 + 6) / (0.101 x 4 x 2069.01) x 2 x 1 = 0.13399 min = 8.04 s -> 9 s a pocket, 18 s for the two.
     const rough = buildOperationSequence(sized, { matClass: 'mild_steel' }).filter((o) => o.name === 'Rough Milling');
     expect(rough).toHaveLength(1);
     expect(rough[0]!).toMatchObject({ timeSec: 18, count: 2 });
@@ -874,16 +776,11 @@ describe('every milling operation is timed by its stored calculator', () => {
   });
 
   it('facing: the workbook\'s Face Milling sheet over the stock model\'s faces, not a fixed time', () => {
-    // Mild steel, the sheet's 60 mm 6-tooth face mill: n = 78000 / (pi x 60) = 413.80 rpm; width passes max(1, ceil((60 - 30) / 58)) = 1,
-    // depth passes ceil(2.5 / 2) = 2; (100 + 10 + 30) / (0.101 x 6 x 413.80) x 1 x 2 = 1.11659 min = 67.00 s -> 67 s a face, 134 s for
-    // the two.
     const hole = [{ feature_type: 'SimpleHole', variant: 'through', diameter_mm: 6, occurrences: [{ depth_mm: 10 }, { depth_mm: 10 }] }];
     const ops = buildOperationSequence(hole, { matClass: 'mild_steel', machinabilityFactor: 1.0, materialGrade: 'AISI 1018', facing: FACING });
     const facing = ops.find((o) => o.name === 'Facing')!;
     expect(facing).toMatchObject({ timeSec: 134, count: 2 });
     expect(facing.trace!.find((st) => st.fieldName === 'Face Length')!.source).toBe('Stock: a 100 x 60 x 25 mm test block');
-    // Two Ø6 holes spotted on the workbook's Drilling sheet (1152): mild steel 13.8 m/min, 0.1 mm/rev = 732.1 rpm; (3 + 10) / (0.1 x 732.1)
-    // min = 10.65 s -> 11 s a hole.
     expect(ops.find((o) => o.name === 'Center Drilling')!.timeSec).toBe(22);
   });
 
@@ -896,7 +793,6 @@ describe('every milling operation is timed by its stored calculator', () => {
 });
 
 describe('the removal rate is data (tblMillingRemovalRate), not a table in the code', () => {
-  // The Bulk Milling of the stock around the part is the one volume operation left: 12 000 mm^3 of it.
   const hole = [{ feature_type: 'SimpleHole', variant: 'through', diameter_mm: 6, occurrences: [{ depth_mm: 10 }] }];
   const stockAround = { pieceMm3: 60000, partMm3: 48000, featureRemovedMm3: 0, facedMm3: 0, excessMm3: 12000, inconsistent: false };
 
@@ -908,8 +804,6 @@ describe('the removal rate is data (tblMillingRemovalRate), not a table in the c
 
   it('the rate it is given is the one it uses, and the trace names the table', () => {
     const bulk = buildWith(hole, { matClass: 'mild_steel', machinabilityFactor: 1.0, calculators: specAsCalculators(), removalRateMm3PerMin: 24000, stockAround }).find((o) => o.name === 'Bulk Milling')!;
-    // The rate reached on average is a quarter of the one given (migration 1208): 24 000 x 0.25 = 6000 mm^3/min. Roughing Share 0.9 (Otsuka
-    // et al. 1997, migration 1158), the rest at 0.4 of the rate: (1.8 + 0.5) min = 138 s.
     expect(bulk.trace!.find((st) => st.fieldName === 'Average Removal Rate')!.value).toBe(6000);
     expect(bulk.timeSec).toBeCloseTo((12000 * 0.9 / 6000 + 12000 * 0.1 / (6000 * 0.4)) * 60, 6);
     expect(bulk.timeSec).toBeCloseTo(138, 6);
@@ -917,8 +811,6 @@ describe('the removal rate is data (tblMillingRemovalRate), not a table in the c
   });
 
   it('countersinking is the workbook\'s Drilling sheet at the countersink\'s diameter (1152), not a set 6 s a hole', () => {
-    // Ø8 over its 4.8 mm hole: (8 - 4.8) / 2 = 1.6 mm deep; mild steel 13.8 m/min, 0.23 mm/rev at Ø8 = 549.1 rpm; (1.6 + 10) / (0.23 x
-    // 549.1) min = 5.51 s -> 6 s a hole, 12 s for the two.
     const csk = [{ feature_type: 'Edge', variant: 'countersink', diameter_mm: 8, occurrences: [{ depth_mm: 4 }, { depth_mm: 4 }] }];
     const op = buildOperationSequence(csk, { matClass: 'mild_steel', machinabilityFactor: 1.0, materialGrade: 'AISI 1018', workbook: workbookFixture() }).find((o) => o.name === 'Countersinking')!;
     expect(op.timeSec).toBe(12);
@@ -926,13 +818,11 @@ describe('the removal rate is data (tblMillingRemovalRate), not a table in the c
 });
 
 describe('finishing is a tool path at the cutter feed (tblMillingFinishing), not a share of the removal rate', () => {
-  // Mild steel: 76 m/min on a 10 mm cutter = 2419 rpm; x 4 teeth x (0.008 x 10 mm) = 774.1 mm/min.
   const feed = (76 * 1000 / (Math.PI * 10)) * 4 * 0.008 * 10;
   const pocketOf = (lengthMm: number, widthMm: number, depthMm: number) => ({ extents_mm: [lengthMm, widthMm, 0], material_removed_mm3: lengthMm * widthMm * depthMm });
   const pockets = (...occurrences: object[]) => [{ feature_type: 'PocketV2', variant: 'default', occurrences }];
   const finishOf = (features: object[]) => buildOperationSequence(features, { matClass: 'mild_steel' }).filter((o) => o.name === 'Fine Finish Milling');
 
-  // Floor stepover 0.95 x D (Autodesk Fusion's face default), wall step-down 1.5 x D (the Corrax side milling ap), migration 1158.
   it('a pocket wider than the cutter: floor at a 0.95-diameter stepover, walls 1.5 diameters per step-down, a lead-in and lead-out', () => {
     const [finish] = finishOf(pockets(pocketOf(60, 40, 12)));
     const path = (60 * 40) / (10 * 0.95) + (2 * (60 + 40) * 12) / (10 * 1.5) + 1 * 2 * 10;
@@ -943,13 +833,11 @@ describe('finishing is a tool path at the cutter feed (tblMillingFinishing), not
   it('a pocket narrower than the cutter is finished by a cutter of its width, walls included, on its own line', () => {
     const finish = finishOf(pockets(pocketOf(60, 40, 12), pocketOf(30, 4, 5), pocketOf(20, 4, 5)));
     expect(finish.map((o) => o.count)).toEqual([1, 2]);
-    // Ø4: 76 m/min is 6048 rpm, feed 4 x 0.008 x 4 mm per rev; floor only (the cutter fills the width).
     const narrowFeed = (76 * 1000 / (Math.PI * 4)) * 4 * 0.008 * 4;
     expect(finish[1]!.timeSec).toBeCloseTo(((30 * 4 + 20 * 4) / (4 * 0.95) + 2 * 2 * 4) / narrowFeed * 60, 6);
   });
 
   it('an open step narrower than the cutter is finished with the standard cutter: its floor, and its one wall at the measured depth', () => {
-    // 45 x 6 step, 4 deep, walled along one long side (45 of its 102 boundary): nothing confines the cutter to 6 mm.
     const step = { extents_mm: [45, 6, 0], material_removed_mm3: 1, depth_mm: 4, walled_fraction: 45 / 102, width_confined: false };
     const finish = finishOf(pockets(step));
     expect(finish).toHaveLength(1);
@@ -959,14 +847,12 @@ describe('finishing is a tool path at the cutter feed (tblMillingFinishing), not
 
   it('a small cutter is held to the spindle speed limit, so it feeds slower', () => {
     const [finish] = finishOf(pockets(pocketOf(20, 1, 1)));
-    // Ø1 would need 24192 rpm; the calculator's limit is 10000.
     expect(finish!.timeSec).toBeCloseTo(((20 * 1) / (1 * 0.95) + 2 * 1) / (10000 * 4 * 0.008 * 1) * 60, 6);
   });
 
   it('a free-form surface is stepped over at the scallop height, a wall by the cutter side: the surface takes longer per area', () => {
     const region = (type: string) => [{ feature_type: type, variant: 'default', occurrences: [{ area_mm2: 500 }] }];
     const timeOf = (type: string) => buildOperationSequence(region(type), { matClass: 'mild_steel' }).find((o) => o.name === 'Contouring')!.timeSec;
-    // Scallop height 0.0125 mm (Ra 3.2 um), wall step-down 1.5 x D (migration 1158).
     expect(timeOf('CurvedSurface')).toBeCloseTo((500 / Math.sqrt(4 * 10 * 0.0125) + 2 * 10) / feed * 60, 6);
     expect(timeOf('CurvedWall')).toBeCloseTo((500 / (10 * 1.5) + 2 * 10) / feed * 60, 6);
   });
@@ -980,8 +866,6 @@ describe('finishing is a tool path at the cutter feed (tblMillingFinishing), not
 });
 
 describe('a flat milled on a turned diameter: Rough Milling // Flat', () => {
-  // Two wrench flats 6 from the axis on a Ø16, 20 long, as the CAD engine's analysis of that shaft stores them: each cuts the circular
-  // segment 64 acos(0.75) - 6 sqrt(28) = 14.506 mm^2 off the round over its 20 mm, 290.12 mm^3.
   const flat = (faces: number[]) => ({
     face_ids: faces, material_removed_mm3: 290.12, depth_mm: 2, length_mm: 20, width_mm: 10.583, diameter_mm: 16, area_mm2: 211.66, walled_fraction: 0.346,
   });
@@ -996,8 +880,6 @@ describe('a flat milled on a turned diameter: Rough Milling // Flat', () => {
   });
 
   it('is roughed as the workbook\'s End Milling sheet times it, over each flat\'s CAD length, width and depth', () => {
-    // Aluminium: 390 m/min on the 10 mm 3-tooth end mill holds the test machine's 10 000 rpm, 0.13 mm/tooth; one width pass
-    // (ceil((10.583 - 5) / 8)), one depth pass (ceil(2 / 2)); (20 + 10 + 5) / (0.13 x 3 x 10000) = 0.00897 min = 0.54 s -> 1 s a flat.
     const [op] = flatOps([FLATS]);
     expect(op.timeSec).toBe(2);
     expect(op.calculator?.id).toBe('Machining - Rough Milling');
@@ -1020,7 +902,6 @@ describe('a flat milled on a turned diameter: Rough Milling // Flat', () => {
 });
 
 describe('an undercut (dovetail) groove', () => {
-  // As the CAD engine states one (machining/undercut_groove.py): a Slot of variant dovetail with its measured sizes and no removed volume.
   const DOVETAIL = {
     id: 'Slot-dovetail_c1', feature_type: 'Slot', variant: 'dovetail',
     occurrences: [{
@@ -1032,7 +913,6 @@ describe('an undercut (dovetail) groove', () => {
   it('adds no operation of its own: the CAM programs cut it with a dovetail mill (no calculator times one from the feature)', () => {
     const ops = buildOperationSequence([DOVETAIL], { matClass: 'aluminum', machinabilityFactor: 1.0 });
     expect(ops.filter((o) => o.source === 'feature')).toEqual([]);
-    // It is no plain slot to mill at a cutter's full width, and no volume for Bulk Milling.
     expect(ops.map((o) => o.name)).not.toEqual(expect.arrayContaining(['Slot Milling']));
     expect(ops.map((o) => o.name)).not.toEqual(expect.arrayContaining(['Bulk Milling']));
   });

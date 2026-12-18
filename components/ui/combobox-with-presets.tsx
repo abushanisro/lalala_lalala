@@ -8,13 +8,6 @@ import { ChevronsUpDown, Check } from '@/components/ui/icons';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 
-// Generic combobox: real API-sourced presets + free-form typing. Shared
-// across every form that needs a "pick a real value on file, or type a new
-// one" field (MHR machine records, Process Calculator Mappings) — extracted
-// from its original single-use home in MHRFormDialog.tsx so both consumers
-// get the same real dropdown UX instead of one falling back to a bare
-// native <input list>/<datalist> (no search, no click-to-select styling,
-// inconsistent across browsers).
 export function ComboboxWithPresets({
   value, onChange, presets, placeholder, typePlaceholder, heading,
 }: {
@@ -35,12 +28,6 @@ export function ComboboxWithPresets({
       open={open}
       onOpenChange={(o) => {
         setOpen(o);
-        // Start the search box empty on every open so the full preset list
-        // shows immediately — pre-loading it with the current value (as
-        // inputValue's own sync effect does) filtered the list down to
-        // near-nothing for any field that already had a value, hiding the
-        // rest of the real options (e.g. Category showing only itself
-        // instead of all real categories on file).
         if (o) setInputValue('');
       }}
     >
@@ -57,14 +44,6 @@ export function ComboboxWithPresets({
             onValueChange={v => { setInputValue(v); onChange(v); }}
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commit(inputValue); } }} />
           <CommandList
-            // The Dialog this combobox lives in scroll-locks the page (via
-            // react-remove-scroll) while open, and that lock only recognizes
-            // elements inside the Dialog's own DOM subtree as scrollable —
-            // this list is portalled to document.body by Popover, outside
-            // that subtree, so the lock swallows the wheel event before the
-            // browser's native scroll ever runs, and the list looks stuck.
-            // Scrolling it manually here bypasses that native scroll path
-            // entirely.
             onWheel={(e) => { e.currentTarget.scrollTop += e.deltaY; }}
           >
             {filtered.length === 0 && inputValue.trim() ? (

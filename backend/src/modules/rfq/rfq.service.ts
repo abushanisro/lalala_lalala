@@ -7,7 +7,6 @@ import { RfqTrackingService } from './services/rfq-tracking.service';
 
 const DEFAULT_RFQ_EMAILS_PER_ORG_PER_DAY = 200;
 
-/** RFQ emails one organization may send per UTC day (RFQ_EMAILS_PER_ORG_PER_DAY, default 200): the platform's one sender is shared. */
 export function rfqEmailsPerOrgPerDay(): number {
   const n = Number(process.env.RFQ_EMAILS_PER_ORG_PER_DAY);
   return Number.isInteger(n) && n >= 1 ? n : DEFAULT_RFQ_EMAILS_PER_ORG_PER_DAY;
@@ -36,10 +35,8 @@ export class RfqService {
       emailSubject
     } = createRfqDto;
 
-    // Generate RFQ number
     const rfqNumber = await this.generateRfqNumber(organizationId ?? null, accessToken);
 
-    // Validate BOM items and vendors exist
     await this.validateBomItems(bomItemIds, accessToken);
     await this.validateVendors(vendorIds, accessToken);
 
@@ -67,12 +64,10 @@ export class RfqService {
     if (error) {
       this.logger.error(`Error creating RFQ: ${error.message}`);
       
-      // Handle duplicate RFQ number constraint
       if (error.message.includes('duplicate key') && error.message.includes('rfq_number')) {
         throw new ConflictException('An RFQ with this number already exists. Please try again.');
       }
       
-      // Handle foreign key constraints
       if (error.message.includes('violates foreign key constraint')) {
         if (error.message.includes('project_id')) {
           throw new BadRequestException('The specified project does not exist or you do not have access to it.');
@@ -82,7 +77,6 @@ export class RfqService {
         }
       }
       
-      // Handle validation constraints
       if (error.message.includes('violates check constraint')) {
         if (error.message.includes('quote_deadline_future')) {
           throw new BadRequestException('Quote deadline must be set to a future date.');
@@ -125,7 +119,6 @@ export class RfqService {
     if (error) {
       this.logger.error(`Error fetching RFQs: ${error.message}`);
       
-      // Handle access permissions
       if (error.message.includes('row-level security policy')) {
         throw new ForbiddenException('You do not have permission to access these RFQs.');
       }
@@ -167,7 +160,6 @@ export class RfqService {
   async sendRfq(id: string, userId: string, accessToken?: string, organizationId?: string): Promise<void> {
     this.logger.log(`Sending RFQ ${id} for user ${userId}, accessToken provided: ${!!accessToken}`);
 
-    // First validate the RFQ exists and belongs to the user
     const rfq = await this.findOne(id, userId, accessToken);
     this.logger.log(`RFQ details: ${JSON.stringify({ id: rfq.id, projectId: rfq.projectId, status: rfq.status })}`);
 
@@ -181,7 +173,6 @@ export class RfqService {
       throw new BadRequestException(`RFQ status is '${rfq.status}' and cannot be sent. Only draft RFQs can be sent.`);
     }
     
-    // Validate RFQ has required data for sending
     if (!rfq.vendorIds || rfq.vendorIds.length === 0) {
       throw new BadRequestException('Cannot send RFQ without any vendors selected.');
     }
@@ -198,8 +189,6 @@ export class RfqService {
       throw new BadRequestException('Cannot send RFQ with a deadline that has already passed.');
     }
 
-    // One RFQ mails every vendor from the platform's own sender: count them against the organization's day before anything is sent
-    // or marked sent (migration 1262), so a refused RFQ stays a draft. Without an organization there is nothing to count against.
     if (!organizationId) {
       throw new BadRequestException('An organization is required to send an RFQ.');
     }
@@ -217,12 +206,10 @@ export class RfqService {
       );
     }
 
-    // Use the database function to mark as sent
     const { error } = await this.databaseService.getUserClient(accessToken)
       .rpc('send_rfq', { p_rfq_id: id, p_user_id: userId });
 
     if (error) {
-      // The RFQ was not sent: give the reserved emails back.
       await this.databaseService.getUserClient(accessToken)
         .rpc('release_rfq_emails', { p_organization_id: organizationId, p_count: emails })
         .then(undefined, (e: Error) => this.logger.warn(`Could not release ${emails} RFQ emails: ${e.message}`));
@@ -241,10 +228,8 @@ export class RfqService {
 
     this.logger.log(`RFQ ${id} marked as sent in database`);
 
-    // Send RFQ emails to all vendors
     await this.rfqEmailService.sendRfqEmails(rfq, accessToken);
 
-    // Create tracking record if access token provided
     if (accessToken) {
       try {
         this.logger.log(`Creating tracking record for RFQ ${rfq.id} in project ${rfq.projectId}`);
@@ -252,7 +237,6 @@ export class RfqService {
         this.logger.log(`RFQ tracking record created successfully for RFQ ${rfq.id} in project ${rfq.projectId}`);
       } catch (error) {
         this.logger.error(`Failed to create RFQ tracking record for RFQ ${rfq.id}: ${error.message}`, error.stack);
-        // Don't throw here to prevent blocking the RFQ send process
       }
     } else {
       this.logger.warn(`No access token provided for RFQ ${rfq.id} - tracking record will not be created`);
@@ -260,7 +244,6 @@ export class RfqService {
   }
 
   async closeRfq(id: string, userId: string, accessToken?: string): Promise<void> {
-    // Validate ownership first
     await this.findOne(id, userId, accessToken);
 
     const { error } = await this.databaseService.getUserClient(accessToken)
@@ -285,11 +268,6 @@ export class RfqService {
     }
   }
 
-  /**
-   * The next number of this month among the organization's RFQs (migration 942 makes rfq_number unique per organization),
-   * counted as the caller: RLS shows a member every RFQ of their organization and nothing of another. Two creates racing for
-   * the same number meet the unique constraint and the second gets a 409 to retry.
-   */
   private async generateRfqNumber(organizationId: string | null, accessToken?: string): Promise<string> {
     const date = new Date();
     const year = date.getFullYear();
@@ -313,8 +291,6 @@ export class RfqService {
   }
 
   private async validateBomItems(bomItemIds: string[], accessToken?: string): Promise<void> {
-    // RLS-scoped (not admin client): also validates the caller's org actually
-    // has access to these bom_items, not merely that the ids exist somewhere.
     const { count, error } = await this.databaseService.getUserClient(accessToken)
       .from('bom_items')
       .select('*', { count: 'exact', head: true })
@@ -402,18 +378,13 @@ export class RfqService {
     };
   }
 
-  /**
-   * Create RFQ tracking record
-   */
   private async createRfqTrackingRecord(rfq: RfqRecord, userId: string, accessToken: string, organizationId?: string): Promise<void> {
-    // Ensure project_id is set - critical for data isolation
     if (!rfq.projectId) {
       throw new BadRequestException(
         'This RFQ cannot be tracked as it is not associated with a project. Please ensure the RFQ is created within a project context.'
       );
     }
 
-    // Get vendor and BOM details
     const [vendorDetails, bomDetails] = await Promise.allSettled([
       this.getVendorDetails(rfq.vendorIds, accessToken),
       this.getBomItemDetails(rfq.bomItemIds, accessToken)
@@ -432,7 +403,6 @@ export class RfqService {
           process: 'Unknown Process'
         }));
 
-    // Create tracking record
     await this.rfqTrackingService.createTracking(userId, accessToken, organizationId, {
       rfqId: rfq.id,
       projectId: rfq.projectId,
@@ -444,9 +414,6 @@ export class RfqService {
   }
 
 
-  /**
-   * Get vendor details for tracking
-   */
   private async getVendorDetails(vendorIds: string[], accessToken: string): Promise<Array<{
     id: string;
     name: string;
@@ -469,9 +436,6 @@ export class RfqService {
     }));
   }
 
-  /**
-   * Get BOM item details for tracking
-   */
   private async getBomItemDetails(bomItemIds: string[], accessToken: string): Promise<Array<{
     id: string;
     partNumber: string;
@@ -497,7 +461,6 @@ export class RfqService {
     }
 
     return data.map(item => {
-      // Map item_type to process
       const processMapping: Record<string, string> = {
         'assembly': 'Assembly',
         'sub_assembly': 'Machining', 

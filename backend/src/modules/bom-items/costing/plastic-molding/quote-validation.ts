@@ -1,20 +1,13 @@
-// How far a plastic quote can be trusted, derived from the formula registry: which formulas the quote used, their validation states and assumptions,
-// and which parts of a real mold quote the model cannot compute yet. Pure. Nothing here changes a number.
 import { formulaById, weakestState, type ValidationState } from './formula-registry';
 
 export interface QuoteValidation {
-  /** The weakest state among the formulas the quote used (VALIDATED < ASSUMED). */
   state: ValidationState;
-  /** False when something a real quote needs is not computed (see `unsupported`): the quote is partial, whatever its formulas' states. */
   complete: boolean;
   formulas: Array<{ id: string; version: number; name: string; state: ValidationState }>;
-  /** Each ASSUMED formula's disclosed assumptions, prefixed with its id. */
   assumptions: string[];
-  /** What the model cannot compute yet and this quote therefore leaves out; the data staged for it is named. */
   unsupported: Array<{ id: string; name: string; stagedData: string }>;
 }
 
-/** `used`: the formula ids this quote computed. `unsupported`: the G-ids that apply to it. An unregistered id is a programming error and throws. */
 export function buildQuoteValidation(used: readonly string[], unsupported: readonly string[]): QuoteValidation {
   const entry = (id: string) => {
     const f = formulaById(id);

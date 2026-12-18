@@ -68,10 +68,8 @@ describe('a region\'s rates', () => {
   it('replace the rate columns a row was read with, and nothing else', () => {
     const row = { id: 'm1', machine_name: 'Mill', total_machine_hour_rate: 30, mhr_usd_per_hour: 30, manual_mhr_value: null, usd_lhr_total: 3, operators: 2, specs: { a: 1 } };
     expect(rowAtRegionRates(row, overlay)).toEqual({ ...row, total_machine_hour_rate: 10, mhr_usd_per_hour: 10, usd_lhr_total: 2 });
-    // A row read with other columns: only those it has; a hand-entered value follows where it was set.
     expect(rowAtRegionRates({ id: 'm1', mhr_usd_per_hour: 30, usd_labor_rate_per_hr: 3, manual_mhr_value: 30 }, overlay))
       .toEqual({ id: 'm1', mhr_usd_per_hour: 10, usd_labor_rate_per_hr: 2, manual_mhr_value: 10 });
-    // No labour in the region: the machine's own labour stays.
     expect(rowAtRegionRates({ id: 'm2', mhr_usd_per_hour: 30, usd_labor_rate_per_hr: 3 }, overlay)).toEqual({ id: 'm2', mhr_usd_per_hour: 5, usd_labor_rate_per_hr: 3 });
   });
 
@@ -100,7 +98,6 @@ describe('a what-if in another region', () => {
     await runAskingCostRegion('Hosur', async () => {
       await Promise.resolve();
       expect(askedCostRegion()).toEqual({ region: 'Hosur' });
-      // One inside another: the inner one is asked for, then the outer one again.
       runAskingCostRegion(null, () => { expect(askedCostRegion()).toEqual({ region: null }); });
       expect(askedCostRegion()).toEqual({ region: 'Hosur' });
     });

@@ -6,9 +6,6 @@ import { boundsOf, buildFaceIndex, trianglesOfFaces } from '@/lib/viewer/highlig
 import { buildDimensionAnnotations } from '@/lib/features/dimension-annotations';
 import part from '../../fixtures/dimension-annotations/sheet-metal-holes-bend.json';
 
-// The real STL of 830-002023-00 and the real face_map stored with its analysis. A callout is anchored
-// on the triangles of its faces; the engine's own hole centres (stored bbox-centred, which is the
-// frame the viewer draws in) must agree with that anchor, or a label would sit off its hole.
 function readBinaryStl(file: string): Float32Array {
   const buf = readFileSync(join(__dirname, '../../fixtures/dimension-annotations', file));
   const n = buf.readUInt32LE(80);

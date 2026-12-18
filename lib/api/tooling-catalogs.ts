@@ -1,8 +1,6 @@
 import { apiClient } from "./client";
 
-/** A priced tooling item from a domain's staged reference data (backend tooling-costs/catalog/tooling-catalog.ts). */
 export interface ToolingCatalogItem {
-  /** dataset:table:row */
   id: string;
   kind: string;
   name: string;
@@ -11,7 +9,6 @@ export interface ToolingCatalogItem {
   unit: "each" | "kg" | "cavity";
   typicalQuantity: number | null;
   source: { dataset: string; table: string; row: number };
-  /** The price as its table states it, when that is not in US dollars: unitCostUsd is this, converted with your budget rates. */
   listPrice?: { amount: number; currency: string };
 }
 
@@ -24,7 +21,6 @@ export interface ToolingCatalog {
   domain: string;
   label: string;
   items: ToolingCatalogItem[];
-  /** Rows with no name or price: a gap in the reference data, never costed at zero. */
   unpriced: Array<{ table: string; name: string }>;
   missingTables: string[];
 }

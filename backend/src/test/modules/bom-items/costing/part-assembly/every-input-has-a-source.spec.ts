@@ -1,6 +1,3 @@
-// Every calculator input on a Part Assembly line says where its value came from (SourceRef), so the eye beside it opens that source: this
-// guard runs the manual and robotic routes on the welded brackets of the engine tests (fillets ground and brushed, spots, a laser seam, a
-// bevelled groove) and lists any input with no ref, or a ref that opens nothing (source-ref-guard.ts).
 import { componentOf } from '../../../../../modules/bom-items/costing/assembly/assembly-joints';
 import { loadPartAssemblyCalculatorSpec, partAssemblyCalculatorsByName } from '../../../../../modules/bom-items/costing/part-assembly/calculators/part-assembly-calculator-spec';
 import { buildPartAssemblyRoutes, type PartAssemblyRouteInput } from '../../../../../modules/bom-items/costing/part-assembly/part-assembly-route';

@@ -1,7 +1,6 @@
 import { camSetupGroups, camSetupsOn, millAxesOf, plannedSides, setupResultOf, sideTimings, workPlaneOf, type EngineSetupTimes } from '../../../../../modules/bom-items/costing/cam/cam-setups';
 import { camTimeOn, GENERATED_PREFIX, type StoredNcProgram } from '../../../../../modules/bom-items/costing/cam/cam-time';
 
-// A made-up milled block planned from four sides: its top, its bottom, one side, and one face at an angle.
 const SIDES: { name: string; frame: string; axis: [number, number, number]; operations: [string, string, string][] }[] = [
   { name: 'TOP', frame: 'top', axis: [0, 0, 1], operations: [['ROUGH - END MILL D20', '1', 'Rough Milling'], ['FINISH - END MILL D10', '2', 'General Mill Finishing'], ['DRILL D8', '3', 'Drilling']] },
   { name: 'BOTTOM, FLIPPED', frame: 'bottom', axis: [0, 0, -1], operations: [['ROUGH - END MILL D20', '1', 'Rough Milling']] },
@@ -29,7 +28,6 @@ const rows = () => SIDES.map((_, at) => row(at));
 const FIVE = { machineClass: '5_axis_mill', maxTiltDeg: 120 };
 const THREE = { machineClass: '3_axis_mill', maxTiltDeg: null };
 
-/** The engine's answer for setups `groups`: each setup's operations run side after side, each taking `each` seconds, with `outside` seconds a program beside. */
 function answer(groups: number[][], each = 90, outside = 2): EngineSetupTimes {
   return {
     setups: groups.map((group, k) => {
@@ -58,7 +56,7 @@ describe("a milled part's planned sides", () => {
 
   it("are none for the shop's own programs, a lathe's, a drawing's, or a plan that does not state every side", () => {
     const shop: StoredNcProgram = { file_name: 'shop.nc', kind: 'mill', result: { total_s: 50, complete: true, operations: [] } };
-    expect(plannedSides([...rows(), shop])).toBeNull();                          // the shop's own program is what the part is costed by
+    expect(plannedSides([...rows(), shop])).toBeNull();
     expect(plannedSides(rows().map((r) => ({ ...r, kind: 'lathe' })))).toBeNull();
     expect(plannedSides(rows().map((r) => ({ ...r, file_name: r.file_name.replace(GENERATED_PREFIX, 'drawing-setup-') })))).toBeNull();
     const unstated = rows();
@@ -73,9 +71,7 @@ describe("a mill's setups for the planned sides", () => {
 
   it('are one a side on a 3 axis mill, and by its tilt on a 5 axis mill: every side in exactly one', () => {
     expect(camSetupGroups(approaches, THREE, 1)).toEqual([[0], [1], [2], [3]]);
-    // A table that tilts 120 degrees: held on a side, the part's top, bottom, other side and angled face are all reached in one clamping.
     expect(camSetupGroups(approaches, FIVE, 1)).toEqual([[0, 1, 2, 3]]);
-    // One that tilts 45 degrees reaches less from any hold: more clampings, and still every side in exactly one.
     const shallow = camSetupGroups(approaches, { machineClass: '5_axis_mill', maxTiltDeg: 45 }, 1);
     expect(shallow.length).toBeGreaterThan(1);
     expect(shallow.flat().sort()).toEqual([0, 1, 2, 3]);
@@ -101,11 +97,9 @@ describe("each side's time from the machine's setup programs", () => {
     const timings = sideTimings(counted(), answer(groups), machine)!;
     expect(timings.map((t) => t.setup?.number)).toEqual([1, 2, 1, 1]);
     expect(timings.every((t) => t.setup?.of === 2 && t.fingerprint === 'fp' && t.machineName === 'Test 5 Axis Mill')).toBe(true);
-    // 3, 1, 2 and 1 operations of 90 s; each setup's 2 s outside its operations is its first side's.
     expect(timings.map((t) => t.total_s)).toEqual([272, 92, 180, 90]);
     expect(timings.reduce((sum, t) => sum + t.total_s, 0)).toBe(answer(groups).setups!.reduce((sum, s) => sum + Number(s.times?.total_s), 0));
     expect(timings[0]!.operations.map((o) => o.label)).toEqual(SIDES[0]!.operations.map(([label]) => label));
-    // The setup's own program is kept with its first side only, without the machine the engine repeats.
     expect(timings.map((t) => !!t.setup?.program)).toEqual([true, true, false, false]);
     const program = timings[0]!.setup!.program!;
     expect(program.sides).toEqual([rows()[0]!.file_name, rows()[2]!.file_name, rows()[3]!.file_name]);
@@ -117,13 +111,12 @@ describe("each side's time from the machine's setup programs", () => {
   it('follows the run order the engine gives, whatever it is', () => {
     const mixed = answer([[0, 2, 3], [1]]);
     const first = mixed.setups![0]!;
-    // Roughing on both sides first, as the engine orders it: the operations are told apart by where they come from.
     const order = [0, 3, 1, 2, 4, 5];
     first.operations = order.map((r) => first.operations![r]!);
     first.times!.operations = order.map((r, at) => ({ ...first.times!.operations![r]!, total_s: 10 * (at + 1) }));
     first.times!.total_s = 210;
     const timings = sideTimings(counted(), mixed, machine)!;
-    expect(timings[0]!.operations.map((o) => o.total_s)).toEqual([10, 30, 40]);   // the top's three, in the top's own order
+    expect(timings[0]!.operations.map((o) => o.total_s)).toEqual([10, 30, 40]);
     expect(timings[2]!.operations.map((o) => o.total_s)).toEqual([20, 50]);
     expect(timings[0]!.setup!.program!.run).toEqual([[0, 0], [1, 0], [0, 1], [0, 2], [1, 1], [2, 0]]);
   });
@@ -136,8 +129,8 @@ describe("each side's time from the machine's setup programs", () => {
     const twice = answer([[0, 2, 3], [1]]);
     twice.setups![0]!.operations![1] = { side: 0, index: 0 };
     expect(sideTimings(counted(), twice, machine)).toBeNull();
-    expect(sideTimings(counted(), answer([[0, 2], [1]]), machine)).toBeNull();     // a side in no setup
-    expect(sideTimings(counted(), answer([[0, 2, 3], [1, 3]]), machine)).toBeNull(); // a side in two
+    expect(sideTimings(counted(), answer([[0, 2], [1]]), machine)).toBeNull();
+    expect(sideTimings(counted(), answer([[0, 2, 3], [1, 3]]), machine)).toBeNull();
     expect(sideTimings(counted(), {}, machine)).toBeNull();
   });
 });
@@ -186,19 +179,16 @@ describe("the part's setups on a machine, from what is kept with its sides", () 
     expect((on.millMin + on.drillMin + on.tapMin) * 60).toBeCloseTo(total, 6);
     expect(on.operations).toHaveLength(7);
     expect(on.machineName).toBe('Test 5 Axis Mill');
-    // Each operation still names the side program it is of: a line's setups are the ones that hold its programs.
     expect(new Set(on.operations.map((o) => o.program)).size).toBe(4);
     expect(on.operations.every((o) => o.timeSec === 90)).toBe(true);
   });
 
-  /** A value the test cannot go on without: named when it is missing. */
   const need = <T,>(value: T | null | undefined, what: string): T => {
     if (value == null) throw new Error(`the test has no ${what}`);
     return value;
   };
 
   it('each operation says which operation of which program it is, and where it runs in the setup that holds its side', () => {
-    // The setup's program runs by stage, not side after side: here the engine answers the first setup's operations in reverse.
     const groups = [[0, 2, 3], [1]];
     const reply = answer(groups);
     const first = need(reply.setups?.[0], 'first setup');
@@ -212,25 +202,20 @@ describe("the part's setups on a machine, from what is kept with its sides", () 
     expect(on.operations).toHaveLength(7);
     const located: string[] = [];
     for (const o of on.operations) {
-      // Its own program and place: the operation of that name there.
       const own = need(part.find((r) => r.file_name === o.program), 'own program');
       expect(own.result.operations?.[o.place]?.label).toBe(o.name);
-      // Its setup and place in the setup's run: the run there names this very side and place.
       const at = need(o.setup, 'setup of the operation');
       const setup = need(setups.find((x) => x.number === at.number), 'setup');
       const [side, place] = need(setup.run[at.index], 'place in the run');
       expect([setup.sides[side]?.file_name, place]).toEqual([o.program, o.place]);
       located.push(`${String(at.number)}#${String(at.index)}`);
     }
-    // Every operation of every setup is one line operation, once.
     expect(new Set(located).size).toBe(7);
     expect(located.filter((k) => k.startsWith('1#')).length).toBe(6);
-    // The top's first operation is the last of the reversed run.
     expect(on.operations[0]).toMatchObject({ program: part[0]?.file_name, place: 0, setup: { number: 1, index: 5 } });
   });
 
   it('an operation of a program run by itself names its place, and no setup', () => {
-    // Not timed in setups on this machine (a mill the setup rule does not group, the shop's own program): each program is its own run.
     const alone = rows().map((r) => ({
       ...r,
       result: { ...r.result, byMachine: { [ID]: { fingerprint: 'fp', machineName: 'A Mill', total_s: r.result?.total_s ?? 0, complete: true, spindleHeld: false, operations: r.result?.operations ?? [] } } },

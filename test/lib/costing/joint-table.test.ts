@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { missingMeasures, newRowId, prunedRow, tableOf, tablePatch, withRow, withoutRow, type RowVocabulary, type TableRow } from '@/lib/costing/joint-table';
 
-// A two-kind vocabulary: a seam needs a length and takes a leg; a spot needs a count.
 type F = 'count' | 'lengthMm' | 'sizeMm';
 const V: RowVocabulary<F> = {
   fields: ['count', 'lengthMm', 'sizeMm'],

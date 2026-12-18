@@ -98,7 +98,6 @@ export class SupplierNominationsController {
     @AccessToken() token: string,
     @Param('id') id: string
   ): Promise<SupplierNominationDto> {
-    // Secure logging - no sensitive data in production
     return this.supplierNominationsService.findOne(userId, id, token);
   }
 
@@ -215,7 +214,6 @@ export class SupplierNominationsController {
     return this.supplierNominationsService.remove(userId, id, token);
   }
 
-  // Ranking Factor Weights Management Endpoints
   @OrgRole('viewer')
   @Get(':nominationId/factor-weights')
   @ApiOperation({ summary: 'Get ranking factor weights for a nomination' })
@@ -280,7 +278,6 @@ export class SupplierNominationsController {
     return this.supplierNominationsService.getApprovedVendorsByBomPart(userId, bomPartId, projectId, token);
   }
 
-  // Cost Competency Analysis Endpoints
   @OrgRole('viewer')
   @Get(':id/cost-analysis')
   @ApiOperation({ summary: 'Get cost competency analysis data for nomination' })
@@ -298,7 +295,6 @@ export class SupplierNominationsController {
   }
 
 
-  // Capability Scoring Endpoints
   @OrgRole('viewer')
   @Get(':id/capability-scores')
   @ApiOperation({ summary: 'Get capability scoring data for nomination' })
@@ -370,10 +366,6 @@ export class SupplierNominationsController {
 
 
 
-
-  // =======================================
-  // Vendor Rating Matrix Endpoints (ENTERPRISE GRADE - CLEANED UP)
-  // =======================================
 
   @OrgRole('viewer')
   @Get(':nominationId/vendor-ratings/:vendorId')
@@ -498,10 +490,6 @@ export class SupplierNominationsController {
       token
     );
   }
-
-  // =======================================
-  // Part-wise Cost Analysis Endpoints (ENTERPRISE GRADE)
-  // =======================================
 
   @OrgRole('viewer')
   @Get(':nominationId/part-cost-analyses/:bomItemId')

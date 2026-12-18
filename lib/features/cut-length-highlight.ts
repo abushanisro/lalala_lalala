@@ -18,18 +18,10 @@ export interface CutLengthPart {
 }
 
 export interface CutLengthHighlight {
-  /** Every cut face: what "Cut Length" as a whole highlights. */
   all: FeatureNodeV2;
-  /** One row per measured category, each highlighting only its own faces. */
   parts: CutLengthPart[];
 }
 
-/**
- * The cut path the CAD engine measured (the Blank feature's per-category
- * occurrences, geo_v51+). Returns null for a part analysed before the cut
- * path carried its category, or with no cut faces: the row stays plain text
- * until the part is re-analysed.
- */
 export function cutLengthHighlight(features: readonly FeatureNodeV2[]): CutLengthHighlight | null {
   const blank = features.find(isBlankProfile);
   if (!blank) return null;

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { basisSources, basisWord, labourLine, machineRateLines, marketCheck, priceWorking, type MachineRateBasis } from '@/lib/mhr/rate-basis';
 
-// A small lathe as GET /machine-rates/:id/rate-basis gives it (figures of the rate function for these inputs).
 const basis: MachineRateBasis = {
   rated: true,
   machine: { id: 'm1', name: 'Small lathe', machineClass: '2_axis_lathe', processGroup: 'Machining', location: 'India', wageGrade: '5 - Metal', operators: 1, referencePriceUsd: 84900, lifeYears: 10, footprintM2: 3.42, ratedPowerKw: 10.2 },
@@ -46,7 +45,6 @@ describe('the working of a machine hour rate', () => {
     expect(line('depreciation').working).toBe('₹12,23,913 + 5% installation, less 5% resale value, over 10 years and 5,040 h a year');
     expect(line('interest').working).toBe('11% a year on the average money tied up in the machine, over 5,040 h');
     expect(line('maintenance').working).toBe('3% of ₹12,23,913 a year, over 5,040 h');
-    // 47.79 an hour at 13.10 a kWh is 3.65 kW; 5.69 an hour over 5,040 hours at 280 a square metre a month is 8.5 m2.
     expect(line('energy').working).toBe('3.65 kW drawn while running x ₹13.10/kWh');
     expect(line('space').working).toBe('8.5 m² charged (the machine stands on 3.4 m², with room around it up to 2.5 times) x ₹280/m² a month x 12, over 5,040 h');
     expect(line('indirect').working).toBe('12% of the direct rate');
@@ -75,7 +73,6 @@ describe('the price a rate starts from', () => {
     const press = { ...basis, classEconomics: { ...classEconomics, placement: 'price' as const, machinesInClass: 81, placeInClass: 0.42 } };
     expect(priceWorking(press)).toBe('Its reference price ($84,900) lies between the cheapest and the middle machine of the 81 of its class; its Indian price is read at the same place on the Indian price range: ₹6,50,000 (smallest), ₹17,50,000 (typical), ₹90,00,000 (largest)');
     expect(priceWorking({ ...press, classEconomics: { ...press.classEconomics, placeInClass: 0.8 } })).toMatch(/lies between the middle and the dearest machine of the 81 of its class/);
-    // The typical machine and a class bought abroad read as before, whatever the placement.
     expect(priceWorking({ ...press, classEconomics: { ...press.classEconomics, placeInClass: null } })).toMatch(/^The typical machine of its class/);
   });
 

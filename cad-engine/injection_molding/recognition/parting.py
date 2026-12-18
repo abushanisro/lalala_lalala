@@ -1,12 +1,3 @@
-"""
-The parting line: where the two mold halves meet, found as the ridge on the part where the surface turns from facing the pull direction to facing away.
-
-READING. The staged variables name "flat" and "non-flat" parting lines (they scale design hours) without defining them. Here a parting line is flat when all of
-its points lie in one plane square to the pull, to within FLAT_TOLERANCE_FRACTION of the part's extent along the pull; non-flat when they step or curve. A part
-whose walls are exactly along the pull (no draft) has no ridge between a face facing up and one facing down: it is reported as `indeterminate` with the reason,
-never given a line it does not show. Length is the tessellated edge length (it follows the mesh zig-zag, so it is an upper estimate). Only ridges on the OUTLINE of the part's projection along the pull count (the silhouette): a ridge inside the outline, such as a
-dome or dimple in a free-form face, is covered by material on one side and is not where the halves meet.
-"""
 from __future__ import annotations
 
 import math
@@ -31,7 +22,6 @@ def _basis(d: Vec) -> Tuple[Vec, Vec]:
 
 
 def _outline_cells(meshes: Sequence[FaceMesh], p: Vec) -> Tuple[set, Any]:
-    """Cells on the boundary of the part's projection along the pull, and the function that maps a point to its cell."""
     e1, e2 = _basis(p)
     pts = [(dot(v, e1), dot(v, e2)) for f in meshes for t in f.triangles for v in t.vertices]
     u0, u1, v0, v1 = min(x for x, _ in pts), max(x for x, _ in pts), min(y for _, y in pts), max(y for _, y in pts)

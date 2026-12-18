@@ -1,13 +1,3 @@
-// A plate part's three roughing techniques as the stock front end prices them (stock-machining-cost.service.ts priceStockMachining) and lays
-// them on a mill's quote (stock-machining-cost-summary.ts): All Bulk Milling (the data's default, unchanged), Perimeter Milling with
-// Drop-off and Plate Cutting with Drop-off, each priced beside the quoted one. On memory/Stock Maching's own values and materials; the plate
-// cutting prices are given, as the costing service gets them from the Sheet Metal engines. Expected values are worked out by hand.
-//
-// The part is STIFFNER 2 (R_M-0230-039), 159.5 x 42 x 8 mm, 15 208.37 mm³, forced to plate: 2.1 mm a side, a 1/2 in (12.7 mm) plate.
-//   The standard plate: 914.4 x 457.2 x 12.7 mm = 5 309 408.736 mm³ = 14.335404 kg of aluminium (2700 kg/m³).
-//   All Bulk Milling:   163.7 x 46.2 mm blanks a 0.889 mm kerf apart, 45 per plate; the blank 96 049.338 mm³.
-//   Perimeter Milling:  159.5 x 42 mm outlines, 10 mm apart and from the edge, 40 per plate; the piece 5058.6 x 12.7 = 64 244.22 mm³.
-//   Plate Cutting:      163.7 x 46.2 mm cut blanks; laser 13 mm apart 35 per plate, waterjet 5.08 mm apart 45; the piece 75 029.76 mm³.
 import { bandSaws, realStockMachiningReference, stockMaterial } from '../stock/stock-test-data';
 import { specAsCalculators } from '../../../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
 import { stockReference } from '../../../../../modules/bom-items/costing/stock/stock-reference';
@@ -39,12 +29,11 @@ const STIFFNER: StockPartInput = {
   machiningStock: measured({ version: 'plt_v1', normal: [0, 0, 1], thickness_mm: 8, outline: OUTLINE }),
   family: 'milled', box: { length: 159.5, width: 42, height: 8 }, volumeMm3: 15208.37,
 };
-/** The same part analysed before the plate outline was measured: its stock measurement has no plate block. */
 const NO_OUTLINE: StockPartInput = { ...STIFFNER, machiningStock: measured(undefined) };
 
 const PRICE = stockMaterial('Aluminum, ANSI 6061', 'Plate Cost Per KG (USD / kg)').pricePerKgUsd!;
 const AL: StockMachiningMaterialInput = { name: 'Aluminum, ANSI 6061', cutCode: 30.11, densityKgM3: 2700, scrapCostPercent: 9, pricePerKgUsd: { plate: PRICE, rectangular_bar: PRICE } };
-const PLATE_KG = (914.4 * 457.2 * 12.7 * 2700) / 1e9; // 14.335404 kg
+const PLATE_KG = (914.4 * 457.2 * 12.7 * 2700) / 1e9;
 
 const CUTTER: PerimeterCutter = {
   matClass: 'aluminum', finishing: { toolDiameterMm: 10, teeth: 3, cuttingSpeedMPerMin: 183, feedPerToothPerDiameter: 0.008 }, machinabilityFactor: 1,
@@ -57,7 +46,6 @@ const cutLine = (process: string, machineClass: string, totalCost: number, cycle
 const priced = (process: PlateCutPrice['process'], machineClass: string, cost: number, cycleTimeMin = 0.5): PlateCutPrice =>
   ({ process, lines: [cutLine(process === 'Laser Cut' ? 'Laser Cutting' : process, machineClass, cost, cycleTimeMin)], cost, machineClass, machineName: `${process} machine`, unavailable: null, warnings: [] });
 const listed = (process: PlateCutPrice['process'], unavailable: string): PlateCutPrice => ({ process, lines: [], cost: null, machineClass: null, machineName: null, unavailable, warnings: [] });
-// As the Sheet Metal engines price aluminium plate: the laser and the waterjet cut it, plasma and oxyfuel have no feed data for it.
 const CUTS: PlateCutPrice[] = [
   priced('Laser Cut', 'fiber_laser', 1.2), listed('Plasma Cut', 'sm_reference_data nestingCutRate PlasmaCut holds no feed data for Aluminum, ANSI 6061'),
   listed('Oxyfuel Cut', 'sm_reference_data nestingCutRate OxyFuelCut holds no feed data for Aluminum, ANSI 6061'), priced('Waterjet Cut', 'waterjet', 2.5, 1.5),
@@ -149,23 +137,19 @@ describe('every technique is priced beside the quoted one', () => {
   it('All Bulk Milling: 45 blanks a plate, sawn', () => {
     const o = option(plan({}, { sawCosted: true }), 'all_bulk_milling');
     expect(o).toMatchObject({ label: 'All Bulk Milling', chosen: true, unavailable: null, partsPerPlate: 45, processes: [] });
-    // 14.335404 kg / 45 = 0.318565 kg of plate a part.
     expect(o.materialCost).toBeCloseTo((PLATE_KG / 45) * PRICE, 9);
     expect(o.pieceVolumeMm3).toBeCloseTo(163.7 * 46.2 * 12.7, 6);
     expect(o.separation!.process).toBe('Band Saw');
     expect(o.separation!.cost).toBeGreaterThan(0);
     expect(o.separation!.timeSec).toBeGreaterThan(0);
-    // A part whose Process costs no sawing: the saw is named, not costed.
     expect(option(plan(), 'all_bulk_milling').separation).toEqual({ process: 'Band Saw', machineClass: 'band_saw', machineName: null, cost: null, timeSec: null });
   });
 
   it('Perimeter Milling with Drop-off: 40 outlines a plate, cut out by the mill in 35.00 s', () => {
     const o = option(plan(), 'perimeter_milling_dropoff');
     expect(o).toMatchObject({ label: 'Perimeter Milling with Drop-off', chosen: false, unavailable: null, partsPerPlate: 40, processes: [] });
-    // 14.335404 kg / 40 = 0.358385 kg a part: the 10 mm cut between parts makes fewer of them than the saw's 0.889 mm kerf.
     expect(o.materialCost).toBeCloseTo((PLATE_KG / 40) * PRICE, 9);
     expect(o.pieceVolumeMm3).toBeCloseTo(64244.22, 6);
-    // The mill's own operation: its time here, its cost at the rate of the mill that makes the part.
     expect(o.separation!.process).toBe('Perimeter Milling');
     expect(o.separation!.cost).toBeNull();
     expect(o.separation!.timeSec).toBeCloseTo(35.005, 2);
@@ -174,7 +158,6 @@ describe('every technique is priced beside the quoted one', () => {
   it('Plate Cutting with Drop-off: the cheapest part of the processes that are priced, the others listed with why', () => {
     const o = option(plan(), 'plate_cutting_dropoff');
     expect(o).toMatchObject({ label: 'Plate Cutting with Drop-off', chosen: false, unavailable: null });
-    // Laser: 35 a plate, 14.335404 / 35 x price + 1.20. Waterjet: 45 a plate, 14.335404 / 45 x price + 2.50. The laser's part is cheaper.
     const laser = (PLATE_KG / 35) * PRICE + 1.2;
     const waterjet = (PLATE_KG / 45) * PRICE + 2.5;
     expect(laser).toBeLessThan(waterjet);
@@ -192,7 +175,6 @@ describe('every technique is priced beside the quoted one', () => {
   });
 
   it('the cheapest is by the plate and the cut together: a dearer cut on a tighter nest can win', () => {
-    // The waterjet's cut at 1.30 is dearer than the laser's 1.20, but it nests 45 a plate against 35.
     const cuts = CUTS.map((c) => (c.process === 'Waterjet Cut' ? priced('Waterjet Cut', 'waterjet', 1.3, 1.5) : c));
     expect((PLATE_KG / 45) * PRICE + 1.3).toBeLessThan((PLATE_KG / 35) * PRICE + 1.2);
     const o = option(plan({}, { roughing: { cutter: CUTTER, cuts } }), 'plate_cutting_dropoff');
@@ -204,7 +186,6 @@ describe('every technique is priced beside the quoted one', () => {
   it('asks each process for its own cut: the grown outline plus its lead-in, one pierce, in the stock\'s plate', () => {
     const requests = plateCutRequests(choose());
     expect(requests.map((r) => r.process)).toEqual(['Laser Cut', 'Plasma Cut', 'Oxyfuel Cut', 'Waterjet Cut']);
-    // 411.0047 mm grown outline + 10 / 3.175 / 25 / 5 mm.
     expect(requests.map((r) => Math.round(r.cutLengthMm * 1e4) / 1e4)).toEqual([421.0047, 414.1797, 436.0047, 416.0047]);
     for (const r of requests) {
       expect(r.thicknessMm).toBe(12.7);
@@ -220,7 +201,6 @@ describe('every technique is priced beside the quoted one', () => {
     expect(option(inr, 'all_bulk_milling').materialCost).toBeCloseTo(option(usd, 'all_bulk_milling').materialCost! * 80, 6);
     expect(option(inr, 'perimeter_milling_dropoff').materialCost).toBeCloseTo(option(usd, 'perimeter_milling_dropoff').materialCost! * 80, 6);
     expect(inr.priced!.saw.materialCost).toBeCloseTo(usd.priced!.saw.materialCost! * 80, 6);
-    // A plate cutting price is given in the location's currency already (its engine's): it is not converted again.
     expect(option(inr, 'plate_cutting_dropoff').processes.map((x) => x.cutCost)).toEqual([1.2, null, null, 2.5]);
     expect(option(inr, 'plate_cutting_dropoff').processes[0]!.materialCost).toBeCloseTo((PLATE_KG / 35) * PRICE * 80, 6);
   });
@@ -239,7 +219,6 @@ describe('Perimeter Milling with Drop-off, quoted', () => {
     expect(chosen.stock.partsPerStock).toBe(40);
     expect(saw.materialCost).toBeCloseTo((PLATE_KG / 40) * PRICE, 9);
     expect(saw.quote!.material.pieceKg).toBeCloseTo((64244.22 * 2700) / 1e9, 9);
-    // The stock forms list names the quoted plate as it is quoted, with no saw.
     expect(saw.options.find((o) => o.chosen)).toMatchObject({ form: 'plate', sizeLabel: '1/2" plate, 159.5 x 42 mm outline', sawCost: null });
     expect(saw.options.find((o) => o.chosen)!.materialCost).toBeCloseTo((PLATE_KG / 40) * PRICE, 9);
   });
@@ -253,7 +232,6 @@ describe('Perimeter Milling with Drop-off, quoted', () => {
     expect(cost.warnings).toContain(DROPOFF_RULES_DISCLOSED);
     expect(cost.warnings).not.toContain(STOCK_RULES_DISCLOSED);
     expect(cost.warnings).not.toContain(SAW_NOT_COSTED);
-    // The plate over its 40 parts, not rounded to cents.
     expect(cost.materialCost).toBeCloseTo((PLATE_KG / 40) * PRICE, 10);
   });
 
@@ -266,7 +244,6 @@ describe('Perimeter Milling with Drop-off, quoted', () => {
     expect(blank.purchasedVolMm3).toBeCloseTo(5309408.736 / 40, 4);
     expect(blank.sizeLabel).toBe('1/2" plate, 159.5 x 42 mm outline');
     expect(stockEngineInput(p.choice, 'saw', { plate: PRICE }, p.priced)).toMatchObject({ blankResult: blank, stockCutOff: 'saw', materialCostPerKg: PRICE });
-    // With nothing priced the engines start from the stock as the model chose it: the sawn blank.
     expect(stockBlankResult(p.choice!, 'saw')!.billetVolMm3).toBeCloseTo(163.7 * 46.2 * 12.7, 6);
   });
 
@@ -290,7 +267,6 @@ describe('Plate Cutting with Drop-off, quoted', () => {
     expect(chosen.roughing).toMatchObject({ technique: 'plate_cutting_dropoff', process: 'Laser Cut' });
     expect(chosen.sizeLabel).toBe('1/2" plate, 163.7 x 46.2 mm cut blank');
     expect(saw.materialCost).toBeCloseTo((PLATE_KG / 35) * PRICE, 9);
-    // The line is the cutting engine's own: its process, its group, machine, time and rate. It is marked as a step of the stock.
     expect(saw.lines).toEqual(CUTS[0]!.lines.map((l) => ({ ...l, stockStep: true })));
     expect(saw.lines[0]).toMatchObject({ processGroup: 'Sheet Metal', stockStep: true });
     expect(saw.lines[0]).toMatchObject({ process: 'Laser Cutting', machineClass: 'fiber_laser', machineName: 'Laser Cutting machine', totalCost: 1.2, hourlyRate: 40 });
@@ -326,13 +302,10 @@ describe('a technique that cannot be used is listed with why, and All Bulk Milli
     expect(option(p, 'plate_cutting_dropoff')).toMatchObject({ unavailable: why, processes: [] });
     expect(roughingOf(p)).toMatchObject({ technique: 'all_bulk_milling', source: 'cost_guide' });
     expect(roughingOf(p).fallback).toBe(`The Cost Guide's roughing technique, Perimeter Milling with Drop-off, is not available: ${why}. All Bulk Milling is quoted.`);
-    // The quote is the sawn blank's, and says why.
     expect(p.priced!.saw.lines.map((l) => l.process)).toEqual(['Band Saw']);
     expect(p.priced!.saw.selection.chosen!.roughing).toBeUndefined();
     expect(withStockMachining(engineCost(), p, 'saw').warnings).toContain(roughingOf(p).fallback);
-    // No cut is asked of the cutting engines for a part with no outline.
     expect(plateCutRequests(choose({}, NO_OUTLINE))).toEqual([]);
-    // Unset, the same part is quoted as before, with no note.
     expect(roughingOf(plan({}, { part: NO_OUTLINE })).fallback).toBeNull();
   });
 
@@ -349,7 +322,6 @@ describe('a technique that cannot be used is listed with why, and All Bulk Milli
     expect(with_({ sequenced: false })).toContain('no feature graph');
     const { [PERIMETER_CUT_CALC]: _cut, ...without } = CALCS;
     expect(with_({}, without)).toContain('Stock Machining - Perimeter Cut, migration 1119');
-    // The stock itself is priced without that calculator: only the technique waits for it.
     expect(plan({}, { calculators: without }).priced!.saw.materialCost).toBeCloseTo((PLATE_KG / 45) * PRICE, 9);
   });
 
@@ -368,7 +340,6 @@ describe('a technique that cannot be used is listed with why, and All Bulk Milli
     const { choice } = chooseStockMachining({ ref, stock: stockReference(ref).reference!, location: 'USA', part: STIFFNER, overrides: { stockForm: 'plate' } });
     const stock = priceStockMachining({ choice: choice!, calculators: CALCS, sawCosted: false, saws: [], material: AL, location: 'USA', batchSize: 100, usdToLocal: 1, costContext: ZERO, roughing: ROUGHING });
     expect(stock.saw.roughing).toMatchObject({ technique: 'perimeter_milling_dropoff', source: 'default', defaultTechnique: 'perimeter_milling_dropoff', fallback: null });
-    // With no outline it falls back, and says the data's default could not be used.
     const { choice: noOutline } = chooseStockMachining({ ref, stock: stockReference(ref).reference!, location: 'USA', part: NO_OUTLINE, overrides: { stockForm: 'plate' } });
     const fallen = priceStockMachining({ choice: noOutline!, calculators: CALCS, sawCosted: false, saws: [], material: AL, location: 'USA', batchSize: 100, usdToLocal: 1, costContext: ZERO, roughing: ROUGHING });
     expect(fallen.saw.roughing!.technique).toBe('all_bulk_milling');
@@ -377,7 +348,6 @@ describe('a technique that cannot be used is listed with why, and All Bulk Milli
 });
 
 describe('the Cost Summary\'s roughing section', () => {
-  // The part's features are stated to remove 24 766.46 mm³; with the part's 15 208.37 mm³ that is 39 974.83 mm³ of every piece.
   const mill = { partMm3: 15208.37, featureRemovedMm3: 24766.46, facedFraction: 0, operationCost: (seconds: number) => Math.round(seconds * 0.02 * 100) / 100 };
 
   it('is absent for bar stock and for a route no mill makes', () => {
@@ -395,18 +365,15 @@ describe('the Cost Summary\'s roughing section', () => {
 
   it('states the bulk each technique leaves the mill: its piece less the part and what the features remove', () => {
     const section = stockMachiningBreakdown(plan(), 'saw', 100, mill)!.roughing!;
-    // 163.7 x 46.2 x 12.7 = 96 049.338 - 39 974.83 = 56 074.51;  64 244.22 - 39 974.83 = 24 269.39;  75 029.76 - 39 974.83 = 35 054.93 mm³.
     expect(section.options.map((o) => [o.technique, o.partsPerPlate, o.bulkVolumeMm3])).toEqual([
       ['all_bulk_milling', 45, 56074.51], ['perimeter_milling_dropoff', 40, 24269.39], ['plate_cutting_dropoff', 35, 35054.93],
     ]);
   });
 
   it('takes off each technique\'s piece the share the mill faces: every piece is the plate\'s 12.7 mm, faced down to the part\'s 8 mm', () => {
-    // Facing takes (12.7 - 8) / 12.7 of each piece off its top and bottom (stock-facing.ts); the bulk is the rest less the part and features.
     const facedFraction = (12.7 - 8) / 12.7;
     const section = stockMachiningBreakdown(plan(), 'saw', 100, { ...mill, facedFraction })!.roughing!;
     const bulk = (pieceMm3: number) => pieceMm3 * (1 - facedFraction) - 39974.83;
-    // 60 503.52 - 39 974.83 = 20 528.69;  40 468.80 - 39 974.83 = 493.97;  47 262.84 - 39 974.83 = 7288.01 mm³.
     expect(section.options.map((o) => o.bulkVolumeMm3)).toEqual([
       expect.closeTo(bulk(163.7 * 46.2 * 12.7), 1), expect.closeTo(bulk(64244.22), 1), expect.closeTo(bulk(75029.76), 1),
     ]);
@@ -414,11 +381,9 @@ describe('the Cost Summary\'s roughing section', () => {
 
   it('prices the perimeter cut at the quoted mill\'s rate, and leaves the saw and the cutting process at their own', () => {
     const section = stockMachiningBreakdown(plan(), 'saw', 100, mill)!.roughing!;
-    // 35.0047 s (2 passes a slotting depth of 1 x D apart, migration 1158) at the mill's 0.02 a second: 0.70.
     expect(section.options[1]!.separation).toEqual({ process: 'Perimeter Milling', machineClass: null, machineName: null, timeSec: 35.005, cost: 0.7 });
     expect(section.options[0]!.separation).toEqual({ process: 'Band Saw', machineClass: 'band_saw', machineName: null, cost: null, timeSec: null });
     expect(section.options[2]!.separation).toEqual({ process: 'Laser Cut', machineClass: 'fiber_laser', machineName: 'Laser Cut machine', cost: 1.2, timeSec: 30 });
-    // With no mill given (the quoted machine is not known), neither the bulk nor the cut's cost is stated.
     const bare = stockMachiningBreakdown(plan(), 'saw', 100)!.roughing!;
     expect(bare.options.map((o) => o.bulkVolumeMm3)).toEqual([null, null, null]);
     expect(bare.options[1]!.separation!.cost).toBeNull();
@@ -449,7 +414,6 @@ describe('the Cost Summary\'s roughing section', () => {
   });
 });
 
-/** A mill route's quote as the milling engine returns it: the mill at 1.00 and the inspection at 0.50. */
 function engineCost(): CostSummaryDto {
   const line = (process: string, totalCost: number, cycleTimeMin: number): ProcessLineCost => ({
     process, processGroup: 'Machining', processRoute: process, operation: process, setupCost: 0, runCost: totalCost, totalCost, cycleTimeMin, setupTimeMin: 0,

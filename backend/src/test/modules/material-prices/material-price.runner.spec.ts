@@ -9,7 +9,6 @@ const INDICES: PriceIndex[] = [
   { code: 'WB_COPPER', source: 'world_bank_pink_sheet', series: 'Copper' },
   { code: 'BLS_STEEL_MILL', source: 'bls_ppi', series: 'WPU1017' },
 ];
-// Months that are never in the future, whenever the test runs.
 const LAST = '2026-11-01';
 const BEFORE = '2026-10-01';
 
@@ -76,7 +75,6 @@ describe('MaterialPriceRunner', () => {
   it('does not store a series that fails its check, and says which and why', async () => {
     const { runner, store, saved, failures } = setup({
       sources: {
-        // Copper's column read where aluminium's was stored: more than a month's move from what is on file.
         world_bank_pink_sheet: new Map([['Aluminum', [{ period: LAST, value: 13109 }]]]),
         bls_ppi: new Map([['WPU1017', [{ period: BEFORE, value: 399.645 }]]]),
       },

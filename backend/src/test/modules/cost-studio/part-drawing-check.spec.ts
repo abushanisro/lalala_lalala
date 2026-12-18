@@ -1,11 +1,9 @@
 import { MAX_CHECK_ITEMS, partDrawingCheck } from '../../../modules/cost-studio/part-drawing-check';
 
-/** A model that draws faces 0 to 5 (face 9 is not drawn), with a thread feature of two holes. */
 const GRAPH = { feature_graph_v2: {
   metadata: { face_map: [0, 1, 2, 3, 4, 5].map(face_id => ({ face_id, tri_start: face_id, tri_count: 1 })) },
   features: [{ id: 'threads', feature_type: 'ThreadedHole', occurrences: [{ face_ids: [2] }, { face_ids: [3, 9] }] }],
 } };
-/** The model's holes as the tolerance engine keys them. */
 const INSTANCES = [
   { instance: { key: 'SimpleHole:1', featureType: 'SimpleHole', faceIds: [4] } }, { instance: { key: 'SimpleHole:2', featureType: 'SimpleHole', faceIds: [5, 9] } },
   { instance: { key: 'PlanarFace:1', featureType: 'PlanarFace', faceIds: [1] } }, { instance: { key: null, featureType: 'PlanarFace', faceIds: [0] } },
@@ -27,7 +25,6 @@ describe('a part\'s drawing against its 3D model, for the chat', () => {
     expect(check).toEqual({
       generalTolerance: null,
       items: [
-        // What does not agree comes first; face 9 is not one the model draws.
         { id: 'c1', what: 'Thread count', drawing: '4', model: '2', outcome: 'mismatch', why: 'Thread count: mismatch.', places: [[2], [3]] },
         { id: 'c2', what: 'Sheet thickness', drawing: '2 mm', model: '—', outcome: 'only_drawing', why: 'Sheet thickness: drawing_only.', places: [] },
         { id: 'c3', what: 'Bend count', drawing: '—', model: '2', outcome: 'only_model', why: 'Bend count: cad_only.', places: [] },
@@ -41,7 +38,6 @@ describe('a part\'s drawing against its 3D model, for the chat', () => {
       detected: [
         detected({}),
         detected({ stated: 'flatness 0.05', status: 'review', reason: 'Read from the drawing, which ties it to no feature of the model.', featureKeys: [], labels: [] }),
-        // What the model's own annotations state is not the drawing's, and a note that requires nothing has nothing to place.
         detected({ origin: 'model_pmi', stated: 'position 0.1' }),
         detected({ stated: '25 basic', status: 'not_a_requirement' }),
       ],
@@ -50,7 +46,6 @@ describe('a part\'s drawing against its 3D model, for the chat', () => {
     expect(check.generalTolerance).toBe('ISO 2768-m');
     expect(check.items).toEqual([
       { id: 'c1', what: 'flatness 0.05', drawing: 'flatness 0.05', model: 'not placed', outcome: 'to_place', why: 'Read from the drawing, which ties it to no feature of the model.', places: [] },
-      // The features it is on are named by kind, as the rest of the application names them.
       { id: 'c2', what: 'Ø8 ±0.01', drawing: 'Ø8 ±0.01', model: 'Simple holes (2)', outcome: 'placed', why: 'Two holes of 8 mm.', places: [[4], [5]] },
     ]);
     const note = partDrawingCheck([], { ...NOTHING, detected: [detected({ stated: 'Ra 1.6 µm', featureKeys: ['SimpleHole:1', 'PlanarFace:1', 'SimpleHole:2'] })] }, INSTANCES, GRAPH);

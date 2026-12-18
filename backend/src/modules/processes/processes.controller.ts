@@ -53,12 +53,7 @@ import { MAX_XLSX_UPLOAD_BYTES } from '../../common/archive/xlsx-limits';
 export class ProcessesController {
   constructor(private readonly processesService: ProcessesService, private readonly audit: AuditService) {}
 
-  // ============================================================================
-  // PROCESS CALCULATOR MAPPING ENDPOINTS (Must be before :id routes)
-  // Routes ordered: most specific -> general -> dynamic params
-  // ============================================================================
-
-  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // heavy: parses or analyses a file
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @OrgRole('admin')
   @Post('calculator-mappings/imports')
   @UseGuards(OrganizationContextGuard)
@@ -113,7 +108,6 @@ export class ProcessesController {
     @Query('key') key: string,
     @AccessToken() token: string,
   ) {
-    // A reference domain, or a table served like one (the plastic reference package, a costing table): served-reference-tables.ts.
     if (!isReferenceDomain(domain) && !isServedTableDomain(domain)) {
       throw new BadRequestException(`domain must be one of: ${Object.keys(REFERENCE_DOMAINS).join(', ')}`);
     }
@@ -176,10 +170,6 @@ export class ProcessesController {
   async deleteProcessCalculatorMapping(@Param('id') id: string, @AccessToken() token: string) {
     return this.processesService.deleteProcessCalculatorMapping(id, token);
   }
-
-  // ============================================================================
-  // PROCESS CRUD ENDPOINTS
-  // ============================================================================
 
   @OrgRole('viewer')
   @Get()
@@ -331,10 +321,6 @@ export class ProcessesController {
     return this.processesService.remove(id, user.id, token);
   }
 
-  // ============================================================================
-  // REFERENCE TABLES ENDPOINTS
-  // ============================================================================
-
   @OrgRole('viewer')
   @Get(':processId/reference-tables')
   @ApiOperation({ summary: 'Get all reference tables for a process' })
@@ -361,7 +347,6 @@ export class ProcessesController {
     @Body() createDto: CreateReferenceTableDto,
     @AccessToken() token: string,
   ) {
-    // Ensure processId from URL matches DTO
     createDto.processId = processId;
     return this.processesService.createReferenceTable(createDto, token);
   }
@@ -384,7 +369,6 @@ export class ProcessesController {
     @Body() createDto: CreateTableRowDto,
     @AccessToken() token: string,
   ) {
-    // Ensure tableId from URL matches DTO
     createDto.tableId = tableId;
     return this.processesService.createTableRow(createDto, token);
   }
@@ -398,7 +382,6 @@ export class ProcessesController {
     @Body() bulkDto: BulkUpdateTableRowsDto,
     @AccessToken() token: string,
   ) {
-    // Ensure tableId from URL matches DTO
     bulkDto.tableId = tableId;
     return this.processesService.bulkUpdateTableRows(bulkDto, token);
   }

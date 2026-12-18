@@ -1,14 +1,3 @@
-/**
- * Writes migration 1141 (the cutting machines' rapid traverse rates) from memory/:
- *   node scripts/generate-machining-rapid-traverse-migration.js
- *
- * A mill moves between the features it cuts at its rapid traverse rate. The milling line carried a flat 15 % "rapids and tool change"
- * allowance on its cutting time instead; the project owner's decision of 2026-11-24 replaces it with the rapids from data: each move is
- * the machining variables' rapidTransferDistanceFactor (0.5) x the part's box length, at the machine's own rapid traverse rate. The rate
- * is in memory/machining/machine/*.csv (rates.rapidTraverseRateMmPerMin and its spellings) but was never staged on mhr_records. Written
- * by machine class and name to every location's rows, as the specs key rapid_traverse_mm_per_min, for the machines migration 1136 gave
- * a spindle limit (the same sources).
- */
 const { writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
@@ -16,7 +5,6 @@ const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
 const MEMORY = join(__dirname, '../../memory');
 const OUT = join(__dirname, '../migrations/1141_machining_rapid_traverse_rates.sql');
 
-// Each source CSV, its name / class / rapid traverse columns. `classOf` maps the CSV's machine type to the HR Rates machine_class.
 const SOURCES = [
   {
     file: 'machining/machine/machiningusa.csv', name: 'name', rapid: 'rates.rapidTraverseRateMmPerMin',
@@ -48,7 +36,7 @@ const machines = new Map();
 for (const src of SOURCES) {
   for (const r of readCsv(join(MEMORY, src.file)).rows) {
     const machineClass = src.classOf(r);
-    if (!machineClass) continue; // bench cells, deburr cells and bevel gear cutters: not cutting machines a calculator times
+    if (!machineClass) continue;
     const name = String(r[src.name]).trim();
     const key = `${machineClass}\u0000${name}`;
     if (machines.has(key)) throw new Error(`${machineClass} ${name} listed twice`);

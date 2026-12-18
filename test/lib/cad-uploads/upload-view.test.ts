@@ -46,7 +46,6 @@ describe('describeFailure', () => {
 });
 
 describe('the files that are not read', () => {
-  /** The extensions a pattern of the server lists, as its own source writes it: `const NAME = /\\.(a|b|c)$/i;`. */
   const listed = (file: string, name: string): string[] => {
     const source = readFileSync(resolve(__dirname, '../../../backend/src', file), 'utf8');
     const at = source.indexOf(`const ${name} = /\\.(`);
@@ -57,13 +56,10 @@ describe('the files that are not read', () => {
 
   it('are the server\'s own lists: a format the server leaves out is one the page says so of, and no other', () => {
     expect(Object.keys(NATIVE_CAD_FORMATS).sort()).toEqual(listed('modules/cad-uploads/check-upload.ts', 'NATIVE_CAD'));
-    // a Parasolid file is read (the engine converts it): it is on the server's own list of those, and on neither list of what is not read
     expect([...PARASOLID_EXTENSIONS].sort()).toEqual(listed('modules/cad-uploads/check-upload.ts', 'PARASOLID'));
     for (const extension of PARASOLID_EXTENSIONS) expect(NATIVE_CAD_FORMATS[extension]).toBeUndefined();
-    // so is an STL mesh (the engine rebuilds its solid)
     expect([...MESH_EXTENSIONS].sort()).toEqual(listed('modules/cad-uploads/check-upload.ts', 'STL'));
     for (const extension of MESH_EXTENSIONS) expect(NATIVE_CAD_FORMATS[extension]).toBeUndefined();
-    // the server's list of archives has the zip in it, the one archive that is read
     expect([...PACKED_ARCHIVES, 'zip'].sort()).toEqual(listed('common/archive/expand-archive.ts', 'PACKED_ARCHIVE'));
   });
 
@@ -150,7 +146,6 @@ describe('madeLine', () => {
   it('says only what became of the drawings for a zip of drawings alone, which creates no item', () => {
     expect(madeLine({ items: 0, distinctParts: 0, drawings: 12, warnings: [] })).toBe('12 drawings kept with their parts');
     expect(madeLine({ items: 0, distinctParts: 0, drawings: 1, warnings: [] })).toBe('1 drawing kept with its part');
-    // None of its drawings found a part: the line says nothing was made, and the warnings say why each was left.
     expect(madeLine({ items: 0, distinctParts: 0, drawings: 0, warnings: [] })).toBe('0 BOM items created from 0 distinct parts');
   });
 
@@ -188,7 +183,6 @@ describe('a file converted to STEP on the way in', () => {
     expect(convertedLine(made)).toBe('Plastic Components/Front Top Cover.x_t was converted from Parasolid (SOLIDWORKS 2021): 595 faces, within 0.062 mm.');
     expect(convertedLine({ ...made, path: 'Strap Button LH.x_t', faces: 70, maxToleranceMm: 0.02626, filletsApproximated: 2 }))
       .toBe('Strap Button LH.x_t was converted from Parasolid (SOLIDWORKS 2021): 70 faces, within 0.026 mm, 2 fillets approximated.');
-    // a report the server could not read leaves the figures out, never a made-up one
     expect(convertedLine({ ...made, writtenBy: '', faces: null, maxToleranceMm: null })).toBe('Plastic Components/Front Top Cover.x_t was converted from Parasolid.');
   });
 
@@ -213,12 +207,10 @@ describe('an STL mesh rebuilt as a solid on the way in', () => {
     expect(convertedLine(made)).toBe('brackets/bracket.stl was rebuilt from its STL mesh (1,760 triangles, read as millimetres): 43 faces, 2 of them free-form.');
     expect(convertedLine({ ...made, faces: 1, mesh: { ...made.mesh, triangles: 1, freeFormFaces: 0 } })).toBe('brackets/bracket.stl was rebuilt from its STL mesh (1 triangle, read as millimetres): 1 face.');
     expect(convertedLine({ ...made, mesh: { ...made.mesh, unit: 'in', freeFormFaces: 0 } })).toBe('brackets/bracket.stl was rebuilt from its STL mesh (1,760 triangles, read as inches): 43 faces.');
-    // pieces of a curved face that stayed flat triangles are said, with what to do about them
     expect(convertedLine({ ...made, mesh: { ...made.mesh, piecesLeftFlat: 121 } })).toBe(
       'brackets/bracket.stl was rebuilt from its STL mesh (1,760 triangles, read as millimetres): 43 faces, 2 of them free-form. '
       + '121 small pieces of curved faces could not be rebuilt and stayed flat: check the features found there.',
     );
-    // a report the server could not read still says the one thing a mesh never does: its unit
     expect(convertedLine({ ...made, faces: null, mesh: { ...made.mesh, triangles: null } })).toBe('brackets/bracket.stl was rebuilt from its STL mesh (read as millimetres).');
   });
 

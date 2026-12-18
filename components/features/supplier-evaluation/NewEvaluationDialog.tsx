@@ -80,14 +80,11 @@ export function NewEvaluationDialog({
     mode: 'onChange',
   });
 
-  // Watch form values for dependent queries
   const selectedBomId = form.watch('bomId');
   const selectedBomItemIds = form.watch('bomItemIds');
 
-  // Search states
   const [bomSearch, setBomSearch] = React.useState('');
 
-  // Fetch data
   const { data: bomsData, isLoading: bomsLoading } = useBOMs({
     projectId: projectId
   });
@@ -96,13 +93,11 @@ export function NewEvaluationDialog({
     selectedBomId || undefined
   );
 
-  // Mutations
   const createEvaluationGroupMutation = useCreateSupplierEvaluationGroup();
 
   const boms = bomsData?.boms || [];
   const bomItems = bomItemsData?.items || [];
 
-  // Filter BOM items based on search
   const filteredBomItems = bomItems.filter(item => {
     if (!bomSearch) return true;
     const searchLower = bomSearch.toLowerCase();
@@ -115,10 +110,8 @@ export function NewEvaluationDialog({
 
   const onSubmit = async (data: EvaluationFormData) => {
     try {
-      // UUIDs are validated by Zod schema
       const sanitizedBomItemIds = data.bomItemIds;
 
-      // Prepare evaluation group data for database
       const evaluationGroupData = {
         projectId,
         name: data.supplierGroupName,
@@ -134,16 +127,13 @@ export function NewEvaluationDialog({
             quantity: item?.quantity || 1
           };
         }),
-        processes: [], // Empty array since process search was removed
+        processes: [],
       };
 
-      // Create evaluation group in database
       await createEvaluationGroupMutation.mutateAsync(evaluationGroupData);
 
-      // Show success message
       toast.success('Supplier evaluation created! Opening supplier dashboard.');
 
-      // Reset form and close dialog
       form.reset({
         supplierGroupName: '',
         bomId: '',
@@ -153,12 +143,10 @@ export function NewEvaluationDialog({
       onOpenChange(false);
       onSuccess?.();
 
-      // Navigate to supplier evaluation page
       router.push(`/projects/${projectId}/supplier-evaluation`);
     } catch (error) {
       toast.error('Failed to create supplier evaluation. Please try again.');
 
-      // Log errors in development only
       if (process.env.NODE_ENV === 'development') {
         console.error('Error creating supplier evaluation:', error);
         if (error instanceof Error && error.message.includes('UUID')) {
@@ -170,7 +158,6 @@ export function NewEvaluationDialog({
 
   const handleBomChange = (bomId: string) => {
     form.setValue('bomId', bomId);
-    // Reset dependent fields
     form.setValue('bomItemIds', []);
   };
 
@@ -204,7 +191,6 @@ export function NewEvaluationDialog({
           <div className="flex-1 overflow-y-auto pr-2">
             <Form {...form}>
               <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8 py-4">
-                {/* Supplier Group Name */}
                 <FormField
                   control={form.control}
                   name="supplierGroupName"
@@ -226,7 +212,6 @@ export function NewEvaluationDialog({
                   )}
                 />
 
-                {/* BOM Selection */}
                 <div className="space-y-4">
                   <div className="flex items-center gap-2 pb-2 border-b">
                     <h3 className="text-lg font-semibold">BOM Selection</h3>
@@ -266,7 +251,6 @@ export function NewEvaluationDialog({
                     )}
                   />
 
-                  {/* Multi-Select Parts */}
                   {selectedBomId && (
                     <FormField
                       control={form.control}
@@ -281,7 +265,6 @@ export function NewEvaluationDialog({
                               </CardDescription>
                             </CardHeader>
                             <CardContent>
-                              {/* Search Bar for BOM Items */}
                               <div className="mb-3">
                                 <div className="relative">
                                   <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
@@ -330,7 +313,6 @@ export function NewEvaluationDialog({
                                 </div>
                               </div>
 
-                              {/* Selected Parts Display */}
                               {selectedBomItemIds.length > 0 && (
                                 <div className="mt-3 pt-3 border-t">
                                   <div className="text-xs font-medium text-muted-foreground mb-2">
@@ -357,7 +339,6 @@ export function NewEvaluationDialog({
                   )}
                 </div>
 
-                {/* Notes */}
                 <FormField
                   control={form.control}
                   name="notes"

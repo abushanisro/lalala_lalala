@@ -12,7 +12,6 @@ import { compatRules } from '../../../modules/raw-materials/process-material-com
 import { AI_TEST_LIMITS, aiBudget, configOf, fakeAiDatabase, fakeAnthropic, type ScriptedTurn } from '../../support/ai-fakes';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
-/** Master Data in small, as the services under test are given it: the casting groups make metal, moulding makes plastics, machining both. */
 const RULES = compatRules(
   [
     { material_type: 'Aluminum', material_class: 'Non-Ferrous', material_group: 'Die Casting' }, { material_type: 'Aluminum', material_class: 'Non-Ferrous', material_group: 'Machining' },
@@ -27,7 +26,6 @@ const RULES = compatRules(
 const compat = { rules: jest.fn(() => Promise.resolve(RULES)) };
 const caller = { userId: 'u', organizationId: 'o', accessToken: 't' };
 
-/** What the page sends for a drawing of a flange given with its STEP file, whose sender wrote that it is machined. */
 const sent = (over: Record<string, unknown> = {}) => ({
   messages: [{ role: 'user', content: 'What would this part cost? It is made by machining.' }],
   part: {
@@ -37,7 +35,6 @@ const sent = (over: Record<string, unknown> = {}) => ({
   processGroups: ['Die Casting', 'Machining', 'Sand Casting'], locations: ['India', 'USA'], searchesUsed: 0, sources: [], webResearch: true, ...over,
 });
 const state = (over: Record<string, unknown> = {}): PlanState => planStateFrom(sent(over));
-/** The plan the model writes once everything is known. */
 const written = (over: Record<string, unknown> = {}) => ({
   name: 'Flange Boss', processGroup: 'machining', materialGrade: 'Aluminum, ANSI 6061', location: 'india', annualVolume: 1000.4, productionLifeYears: 5,
   understood: 'A machined aluminium flange with a bored boss. You want its cost at 1,000 a year in India.',
@@ -58,7 +55,6 @@ describe('the state of a plan', () => {
     const taken = state({ searchesUsed: 2.7, sources: [FOUND[0], { title: 'x', url: 'javascript:alert(1)' }, 'https://example.com'] });
     expect(taken.messages).toEqual([{ role: 'user', content: 'What would this part cost? It is made by machining.' }]);
     expect(taken.part).toMatchObject({ name: 'Flange Boss', model: 'flange-boss.step', sizeRead: 'Block 100 × 62 × 34 mm, 4 holes', stated: ['made by Machining'] });
-    // What a 3D model was once built from is not part of a plan's state, whatever a page sends.
     const older = planStateFrom(sent({ part: { ...sent().part, sketch: 'base plate, boss', proportions: '100 : 62 : 34' } }));
     expect(older.part).not.toHaveProperty('sketch');
     expect(older.part).not.toHaveProperty('proportions');
@@ -113,7 +109,7 @@ describe("what the planner did earlier in a plan, kept by the page and sent back
     });
     expect(taken.lookups).toHaveLength(1);
     expect(taken.lookups[0]?.found.length).toBeLessThanOrEqual(300);
-    expect(taken.lookups[0]?.found.endsWith('.')).toBe(true);              // cut where a sentence ends
+    expect(taken.lookups[0]?.found.endsWith('.')).toBe(true);
     expect(taken.searches).toEqual([{ query: 'Flange supports', found: 'Commonly 100 mm long.', pages: [{ title: 'Supports', url: 'https://example.com/s' }] }]);
   });
 
@@ -122,12 +118,11 @@ describe("what the planner did earlier in a plan, kept by the page and sent back
     expect(many.lookups).toHaveLength(MAX_KEPT_LOOKUPS);
     expect(many.lookups[0]).toEqual(lookup(8));
     expect(many.searches).toHaveLength(2);
-    // Over the size: lookups go first, oldest first; then the reports and pages of the oldest searches. A search's words always stay.
     const all = { lookups: [lookup(1), lookup(2), lookup(3)], searches: [search(1), search(2)] };
-    const fewer = workWithin(all, 800);                                   // room for the two searches and one lookup
+    const fewer = workWithin(all, 800);
     expect(fewer.lookups).toEqual([lookup(3)]);
     expect(fewer.searches).toEqual([search(1), search(2)]);
-    const small = workWithin(all, 450);                                   // room for one search's report only
+    const small = workWithin(all, 450);
     expect(JSON.stringify(small).length).toBeLessThanOrEqual(450);
     expect(small.lookups).toEqual([]);
     expect(small.searches).toEqual([{ query: search(1).query, found: '', pages: [] }, search(2)]);
@@ -159,12 +154,10 @@ describe('a question of the planner', () => {
     expect(planQuestionFrom(asked)).toEqual({ question: { text: 'Which aluminium is it?', why: 'It sets the price of the stock.', options: asked.options } });
     const many = { ...asked, options: Array.from({ length: 8 }, (_, i) => ({ label: `grade ${i}`, why: 'a reason' })) };
     expect((planQuestionFrom(many) as { question: { options: unknown[] } }).question.options).toHaveLength(5);
-    // The same answer twice is one answer.
     expect(planQuestionFrom({ ...asked, options: [...asked.options, { label: 'ALUMINUM, ansi 6061', why: 'again' }] })).toMatchObject({ question: { options: asked.options } });
   });
 
   it('never stops in the middle of a word: a long reason ends where a sentence does, else where a word does', () => {
-    // The reason the person saw end at "Master Data hol".
     const long = 'The file name says vacuum casting. Vacuum casting pours two-part polyurethane resin into silicone moulds under vacuum. RIM uses the same kind of two-part polyurethane, ' +
       'but in a harder mould and under pressure, so its tooling will differ from a silicone mould. Master Data holds two reaction injection machines and one polyurethane grade for it.';
     expect(long.length).toBeGreaterThan(300);
@@ -174,11 +167,9 @@ describe('a question of the planner', () => {
     const question = planQuestionFrom({ ...asked, options: [{ label: 'Plastic Molding: Reaction Injection Molding in polyurethane', why: long }, asked.options[1]] });
     expect((question as { question: { options: { why: string }[] } }).question.options[0]?.why).toBe(shown);
 
-    // One long sentence: cut at a word, and marked as cut.
     const one = `It rests on ${'a very long list of things '.repeat(20)}and more`;
     expect(sentences(one, 80)).toBe('It rests on a very long list of things a very long list of things a very long…');
     expect(sentences(one, 80).length).toBeLessThanOrEqual(80);
-    // A first sentence that would keep less than half is not what is kept.
     expect(sentences(`No. ${'x'.repeat(40)} ${'y'.repeat(40)}`, 60)).toBe(`No. ${'x'.repeat(40)}…`);
     expect(sentences('  Short   one. ', 300)).toBe('Short one.');
     expect(sentences(7, 300)).toBe('');
@@ -229,15 +220,11 @@ describe('a written plan', () => {
 
   it('may name the process of its group the request asked for, as the catalogue lists it, and no other', () => {
     const held = { processesOf: { Machining: ['Milling', 'Turning', 'No Cost Feature'], 'Sand Casting': [] } };
-    // Written in any case, kept as the catalogue spells it.
     expect(plannedProcess('turning', 'Machining', held)).toEqual({ process: 'Turning' });
-    // None named: the group's cost engine chooses.
     expect(plannedProcess(undefined, 'Machining', held)).toEqual({});
     expect(plannedProcess('  ', 'Machining', held)).toEqual({});
-    // One the group does not hold is refused with the processes it does hold; the row that is no process is not one of them.
     expect(plannedProcess('Vacuum Casting', 'Machining', held)).toEqual({ refused: '"Vacuum Casting" is not a process Machining holds. Its processes: Milling, Turning. Name one exactly as listed, or leave process out.' });
     expect(plannedProcess('No Cost Feature', 'Machining', held)).toMatchObject({ refused: expect.stringContaining('is not a process Machining holds') as string });
-    // A group whose processes were not read, or no catalogue at all: nothing to check against, so no process is kept.
     expect(plannedProcess('Green Sand', 'Sand Casting', held)).toEqual({});
     expect(plannedProcess('Turning', 'Machining', {})).toEqual({});
 
@@ -313,7 +300,6 @@ describe('what the planner is told the platform can cost', () => {
     'Plastic Molding': ['Compression Molding', 'Injection Molding', 'Reaction Injection Molding', 'Structural foam molding'],
   };
 
-  // A casting is costed with the machining it leaves: said, as the group's name and its rows do not.
   const MAKES = ['What a group costs, where its name does not say it:', '- Die Casting is casting plus machining: cast, then machined where the casting cannot hold the drawing'];
 
   it('says what a group costs where its rows do not: Stock Machining is the whole machining of a part, not a saw cut', () => {
@@ -325,9 +311,9 @@ describe('what the planner is told the platform can cost', () => {
   it('names the processes each group holds, so a process asked for under another name can be matched to the nearest one', () => {
     expect(groupsCard({ processGroups: groups, processesOf: held })).toEqual([
       "Process groups the platform can cost, each with the processes it holds. A part is planned by its group; the group's cost engine then chooses among its processes, unless the plan names one of them:",
-      '- Die Casting: Gravity Die Casting, High Pressure Die Casting, Melting, Trim',         // the row that is no process is left out
+      '- Die Casting: Gravity Die Casting, High Pressure Die Casting, Melting, Trim',
       '- Plastic Molding: Compression Molding, Injection Molding, Reaction Injection Molding, Structural foam molding',
-      '- Rapid Prototyping',                                                                 // a group whose processes were not read is still listed
+      '- Rapid Prototyping',
       ...MAKES,
     ]);
     expect(planCard({ ...state({ processGroups: groups }), processesOf: held })).toContain('- Plastic Molding: Compression Molding, Injection Molding, Reaction Injection Molding, Structural foam molding');
@@ -343,7 +329,7 @@ describe('what the planner is told the platform can cost', () => {
     const plain = ['Process groups the platform can cost: Die Casting, Plastic Molding, Rapid Prototyping', ...MAKES];
     expect(groupsCard({ processGroups: groups })).toEqual(plain);
     expect(groupsCard({ processGroups: groups, processesOf: {} })).toEqual(plain);
-    expect(groupsCard({ processGroups: groups, processesOf: { 'Sand Casting': ['Green Sand'] } })).toEqual(plain);   // of no listed group
+    expect(groupsCard({ processGroups: groups, processesOf: { 'Sand Casting': ['Green Sand'] } })).toEqual(plain);
     expect(planCard(state())).toContain('Process groups the platform can cost: Die Casting, Machining, Sand Casting');
   });
 
@@ -371,10 +357,6 @@ describe('IntakePlansService', () => {
       await service.stream(await service.prepare(JSON.stringify(sent(over)), file ?? undefined, caller), event => { events.push(event); }, signal);
       return events;
     };
-    /**
-     * A message of the conversation as a call was sent it. The conversation is one list that grows through the turn, so a message is
-     * read by its place: the person's is 0, and each call adds the model's and then the results.
-     */
     const message = (request: number, at: number) => (model.requests[request]?.messages as { role: string; content: unknown }[])[at];
     return { service, model, materials, run, message };
   }
@@ -389,10 +371,8 @@ describe('IntakePlansService', () => {
     expect(request.system[1].text).toContain("What the person's own words state: made by Machining");
     expect(request.system[1].text).toContain("The part's own 3D model: flange-boss.step");
     expect(request.messages[0].content[0]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG.toString('base64') } });
-    // The only message is the last, so it carries the cache breakpoint: the next call of the turn reads the drawing from the cache.
     expect(request.messages[0].content[1]).toEqual({ type: 'text', text: 'What would this part cost? It is made by machining.', cache_control: { type: 'ephemeral' } });
     expect(request.tools.map((tool: { name: string }) => tool.name)).toEqual([...PLAN_TOOLS.map(tool => tool.name), 'suggest_processes', 'search_web']);
-    // Searching is the planner's own tool: the model API's web search is not among the planner's tools.
     expect(request.tools.at(-1)).toEqual(SEARCH_WEB_TOOL);
     expect(JSON.stringify(request.tools)).not.toContain('web_search_2');
     expect(events).toContainEqual({ type: 'question', question: { text: question.question, why: question.why, options: question.options } });
@@ -418,7 +398,6 @@ describe('IntakePlansService', () => {
     const setting = planner([say('Hello')], { INTAKE_WEB_RESEARCH: 'off' });
     await setting.run();
     expect(names(setting.model.requests[0])).not.toContain('search_web');
-    // A plan that has made its searches keeps the tool, and the tool says they are used up: nothing is searched.
     const spent = planner([use('t1', 'search_web', { query: 'flange supports', wanted: 'Their usual sizes.' }), say('Going on with what I have.')]);
     const events = await spent.run({ searchesUsed: MAX_WEB_SEARCHES });
     expect(names(spent.model.requests[0])).toContain('search_web');
@@ -437,13 +416,10 @@ describe('IntakePlansService', () => {
       { type: 'step', id: 's1', tool: 'search_raw_materials', title: 'Looked up Raw Materials: "6061" in Machining, 2 records', state: 'done' },
     ]);
     expect((message(1, 2)?.content as unknown[])[0]).toMatchObject({ type: 'tool_result', tool_use_id: 't1' });
-    // The model's own reasoning is tied to the list of tools it was written with: every call of a turn has the same list.
     expect(model.requests[1]?.tools).toEqual(model.requests[0]?.tools);
-    // What it found is told to the page to keep, so the plan's next turn knows it without looking it up again.
     expect(events).toContainEqual({ type: 'work', work: { lookups: [{ looked: 'Raw Materials: "6061" in Machining, 2 records', found: 'Aluminum, ANSI 6061; Generic Aluminum, AA 380' }], searches: [] } });
   });
 
-  /** What the one call that makes a search answers: the API's own search, its pages, and the report written from them. */
   const searched = (report: string, over: Partial<ScriptedTurn> = {}): ScriptedTurn => ({
     stop_reason: 'end_turn',
     content: [
@@ -461,7 +437,6 @@ describe('IntakePlansService', () => {
   it('makes a search as one small call of its own that may search once, counts it, and gives the planner its report and its pages', async () => {
     const { model, run, message } = planner([use('t1', 'search_web', { query: 'Flange shaft support sizes', wanted: 'How long such supports usually are.' }), searched(REPORT, { usage: { input_tokens: 900, output_tokens: 60 } }), use('t2', 'write_plan', written())]);
     const events = await run({ searchesUsed: 1 });
-    // The call that searches: a smaller model, the API's web search allowed once, and nothing of the plan but the words and what is wanted.
     const call = model.requests[1] ?? {};
     expect(call.model).toBe(INTAKE_SEARCH_MODEL);
     expect(call.tools).toEqual([{ type: 'web_search_20260209', name: 'web_search', max_uses: 1 }]);
@@ -473,10 +448,8 @@ describe('IntakePlansService', () => {
     ]);
     expect(events).toContainEqual({ type: 'searches', used: 2, sources: FOUND });
     expect(events).toContainEqual({ type: 'work', work: { lookups: [], searches: [{ query: 'Flange shaft support sizes', found: REPORT, pages: FOUND }] } });
-    // The planner is given the report and the pages, not the pages' own text.
     expect(resultOf(message(2, 2))).toEqual({ query: 'Flange shaft support sizes', report: REPORT, pages: FOUND, searchesLeft: 3 });
     expect(events.find(event => event.type === 'plan')).toMatchObject({ plan: { part: { materialGrade: 'Aluminum, ANSI 6061', processGroup: 'Machining' }, sources: FOUND } });
-    // The search's own tokens are the turn's too.
     expect(events.at(-1)).toMatchObject({ type: 'done', usage: { inputTokens: 920, outputTokens: 70, iterations: 3 } });
   });
 
@@ -497,13 +470,12 @@ describe('IntakePlansService', () => {
   it('does not search the same words twice: a repeat is answered from what was found, in this turn and from an earlier one', async () => {
     const earlier = { query: 'flange shaft support sizes', found: 'Commonly 100 mm long.', pages: FOUND };
     const { model, run, message } = planner([
-      // the earlier turn's words in another order and case, with small words; then new words, twice
       { stop_reason: 'tool_use', content: [search('t1', 'Sizes of the flange-shaft SUPPORT'), search('t2', 'flange support alloy'), search('t3', 'Alloy for a flange support')] },
       searched('Usually 6061.'),
       use('t4', 'ask_person', question),
     ]);
     const events = await run({ searchesUsed: 1, sources: FOUND, work: { lookups: [], searches: [earlier] } });
-    expect(model.requests.map(request => request.model as string)).toEqual([INTAKE_PLAN_MODEL, INTAKE_SEARCH_MODEL, INTAKE_PLAN_MODEL]);      // one search was made, not three
+    expect(model.requests.map(request => request.model as string)).toEqual([INTAKE_PLAN_MODEL, INTAKE_SEARCH_MODEL, INTAKE_PLAN_MODEL]);
     expect(events.filter(event => event.type === 'step' && event.state !== 'running')).toMatchObject([
       { title: 'Searched before: not searched again', detail: 'flange shaft support sizes' },
       { title: 'Searched the web', detail: 'flange support alloy' },
@@ -525,7 +497,6 @@ describe('IntakePlansService', () => {
     const events = await run({ searchesUsed: 2 });
     expect(events).toContainEqual({ type: 'step', id: 's1', tool: 'search_web', title: 'The web search did not work', state: 'failed', detail: 'flange support length: the search service is busy just now. It is not counted.' });
     expect((message(2, 2)?.content as { content: string; is_error?: boolean }[])[0]).toMatchObject({ is_error: true, content: expect.stringContaining('It is not counted against the plan\'s searches (3 left)') as string });
-    // The same words again are a new try, not a repeat: the first was never made. Only the one that worked is counted.
     expect(events).toContainEqual({ type: 'step', id: 's2', tool: 'search_web', title: 'Searched the web', state: 'done', detail: 'flange support length' });
     expect(events.filter(event => event.type === 'searches').map(event => (event as { used: number }).used)).toEqual([3]);
   });
@@ -578,7 +549,6 @@ describe('IntakePlansService', () => {
     const result = (request: number) => (message(request, 2 * request)?.content as unknown[])[0] as { is_error?: boolean; content: string };
     expect(result(1)).toMatchObject({ is_error: true, content: JSON.stringify({ error: 'location must be one of: India, USA.' }) });
     expect(result(2).content).toContain('"Unobtainium\\" is not the name of a Raw Materials record');
-    // The grade is given to the page as the record writes it.
     expect(events.filter(event => event.type === 'plan')).toHaveLength(1);
     expect(events.find(event => event.type === 'plan')).toMatchObject({ plan: { part: { materialGrade: 'Aluminum, ANSI 6061', location: 'India' } } });
   });
@@ -588,7 +558,6 @@ describe('IntakePlansService', () => {
     expect(() => costedGroupsOf(['Sheet Plastic', 'Made Up'], ['Die Casting', 'Machining'])).toThrow(IntakePlanError);
 
     const { service } = planner([say('x')]);
-    // Sheet Plastic is in the process catalogue and has no cost engine: a part planned with it was created and never costed.
     const prepared = await service.prepare(JSON.stringify(sent({ processGroups: ['Die Casting', 'Machining', 'Sheet Plastic', 'Not A Group'] })), undefined, caller);
     expect(prepared.state.processGroups).toEqual(['Die Casting', 'Machining']);
     prepared.session.close();
@@ -629,7 +598,6 @@ describe('IntakePlansService', () => {
     const notes = (request: number) => (message(request, 2 * request)?.content as { type: string; text?: string }[]).filter(block => block.type === 'text').map(block => block.text);
     expect(notes(PLAN_ROUNDS_TO_LOOK_UP - 1)).toEqual([]);
     expect(notes(PLAN_ROUNDS_TO_LOOK_UP)).toEqual([PLAN_WRAP_UP]);
-    // The last call must be words: nothing more is looked up.
     expect(model.requests).toHaveLength(MAX_PLAN_ROUNDS);
     expect(model.requests.at(-1)?.tool_choice).toEqual({ type: 'none' });
     expect(events.filter(event => event.type === 'text')).toEqual([{ type: 'text', delta: 'Where is it made?' }]);
@@ -666,8 +634,7 @@ describe('IntakePlansService', () => {
     const catalogue = new Map([['Machining', ['Milling', 'Turning']], ['Sand Casting', ['Green Sand', 'No Bake']], ['Forging', ['Closed Die']]]);
     const asked: string[] = [];
     const read = await build({ processesByGroup: (token: string) => { asked.push(token); return Promise.resolve(catalogue); } }).prepare(JSON.stringify(sent()), undefined, caller);
-    expect(asked).toEqual(['t']);                                                          // read as the person
-    // The listed groups only, and plain Machining is no choice of its own: it is Stock Machining's route.
+    expect(asked).toEqual(['t']);
     expect(read.state.processesOf).toEqual({ 'Sand Casting': ['Green Sand', 'No Bake'] });
     for (const processes of [{ processesByGroup: () => Promise.reject(new Error('the database is away')) }, {}]) {
       const plain = await build(processes).prepare(JSON.stringify(sent()), undefined, caller);
@@ -688,8 +655,7 @@ describe('IntakePlansService', () => {
       const review = events.find(event => event.type === 'processes');
       expect(review).toMatchObject({ review: { suggestions: [{ part: 'Flange', refs: ['flange.pdf'], options: [{ processGroup: 'Stock Machining', available: false }, { processGroup: 'Forging', available: false }] }], sources: [] } });
       expect(kinds(events).at(-1)).toBe('done');
-      expect(model.requests).toHaveLength(1);                                                      // nothing more is asked of the model
-      // Forging is costed by the platform and not among the groups this plan was sent: the model is told so.
+      expect(model.requests).toHaveLength(1);
       expect(model.requests[0]?.system[1].text).toMatch(/Forging/);
     });
 
@@ -725,7 +691,6 @@ describe('IntakePlansService', () => {
 
 
 describe('the plan of a CAD file', () => {
-  /** A zip of a liner: a sleeve and a flange, read from the CAD with their true sizes. */
   const assembly = {
     file: 'liner.zip', partsTotal: 2,
     parts: [
@@ -762,12 +727,11 @@ describe('the plan of a CAD file', () => {
     expect(writtenAssemblyPlanFrom(plan({ parts: [{ key: '9:9', processGroup: 'Machining', materialGrade: 'X', why: '' }] }), cad(), [])).toEqual({ refused: expect.stringContaining('"9:9" is not one of the file\'s parts') });
     expect(writtenAssemblyPlanFrom(plan({ fallback: { processGroup: 'Welding', materialGrade: 'X' } }), cad(), [])).toEqual({ refused: expect.stringContaining('fallback is the processGroup') });
     expect(writtenAssemblyPlanFrom(plan({ costing: 'About $40 a part.' }), cad(), [])).toEqual({ refused: expect.stringContaining('no cost, price or rate') });
-    // A part, or the rest of them, may name the process of its group that was asked for; one the group does not hold is refused.
     const held = { ...cad(), processesOf: { Machining: ['Milling', 'Turning'] } };
     const named = writtenAssemblyPlanFrom(plan({ fallback: { processGroup: 'Machining', process: 'milling', materialGrade: 'X' }, parts: [{ key: '0:2', processGroup: 'Machining', process: 'Turning', materialGrade: 'X', why: 'A shaft.' }] }), held, []);
     expect(named).toMatchObject({ plan: { fallback: { processGroup: 'Machining', process: 'Milling' }, parts: [{ key: '0:2', process: 'Turning' }] } });
     expect(writtenAssemblyPlanFrom(plan({ parts: [{ key: '0:2', processGroup: 'Machining', process: 'Casting', materialGrade: 'X', why: '' }] }), held, [])).toEqual({ refused: expect.stringContaining('"Casting" is not a process Machining holds') as string });
-    expect(writtenAssemblyPlanFrom(plan(), state(), [])).toEqual({ refused: expect.stringContaining('write_plan') });   // a picture's plan
+    expect(writtenAssemblyPlanFrom(plan(), state(), [])).toEqual({ refused: expect.stringContaining('write_plan') });
   });
 
   it('is planned with the same lookups and question and its own end tool, and its grades are given back as the records write them', async () => {
@@ -798,7 +762,6 @@ describe('the plan of a CAD file', () => {
       'Choose one of them, or a grade Sand Casting can make.');
   });
 
-  /** The pack that was costed as an aluminium casting: two covers, each with a drawing that states polycarbonate. */
   const covers = {
     file: 'Vacuum Casting - RFQ.zip', partsTotal: 2,
     parts: [
@@ -816,7 +779,6 @@ describe('the plan of a CAD file', () => {
     expect(card).toContain('- [0:2] Front Cover: 1 per product, 126 × 95 × 31 mm, 32.6 cm³, in Front Cover_Inserts. Its drawing (FRONT CVR.pdf) states: material "POLY CARBONET(UL94 V0 CERTIFIED)"; finish "VDI 27"; weight 39 g; process indicated: plastic_molding: draft and ejector marks are noted; notes: 12 threaded inserts flush within 0.15 mm');
     expect(card).toContain('- [1:1] Speaker Cover: 1 per product, 40 × 35 × 9 mm, 1.9 cm³. Its drawing (SPEAKER COVER.pdf) states: material "POLY CARBONATE (PC 2805)"');
     expect(card).toContain("Its material is the one its drawing states: never one guessed from the name of the pack, a folder or a file.");
-    // A pack with no drawing read says nothing of drawings; a drawing that states nothing is not one.
     expect(planCard(cad())).not.toContain('Its drawing');
     expect(planCard(cad())).not.toContain("What a part's drawing states");
     const empty = cad({ assembly: { ...covers, parts: [{ ...covers.parts[0], drawing: { file: 'x.pdf', material: '  ', notes: [] } }, { key: '1:1', name: 'B', drawing: 'not a drawing' }] } });
@@ -838,7 +800,6 @@ describe('the plan of a CAD file', () => {
       const result = ((model.requests[1]?.messages as { content: unknown }[])[2]?.content as { content: string }[])[0];
       return (JSON.parse(result.content) as { error?: string }).error ?? '';
     };
-    // The pack was named "casting", so both covers were given a die casting in aluminium: each is refused by its own drawing's words.
     const named = await refusal(turn(
       [{ key: '0:2', processGroup: 'Die Casting', materialGrade: 'Generic Aluminum, AA 380', why: 'The pack is a casting RFQ.' }, { key: '1:1', processGroup: 'Die Casting', materialGrade: 'Generic Aluminum, AA 380', why: 'As the front cover.' }],
       { processGroup: 'Plastic Molding', materialGrade: 'Generic Polycarbonate' },
@@ -846,7 +807,6 @@ describe('the plan of a CAD file', () => {
     expect(named).toContain('0:2: The drawing states "POLY CARBONET(UL94 V0 CERTIFIED)", which is Polycarbonate. Die Casting makes non-ferrous metal parts; Polycarbonate is plastic or rubber.');
     expect(named).toContain('1:1: The drawing states "POLY CARBONATE (PC 2805)", which is Polycarbonate.');
     expect(named).toContain('Listed process groups that make plastic or rubber parts: Machining, Plastic Molding.');
-    // No part is named: both are made as the fallback says, and the fallback is a metal casting.
     const fallen = await refusal(turn([], { processGroup: 'Die Casting', materialGrade: 'Generic Aluminum, AA 380' }));
     expect(fallen).toContain('0:2 (made as the fallback): The drawing states "POLY CARBONET(UL94 V0 CERTIFIED)", which is Polycarbonate.');
     expect(fallen).toContain('1:1 (made as the fallback): The drawing states "POLY CARBONATE (PC 2805)", which is Polycarbonate.');

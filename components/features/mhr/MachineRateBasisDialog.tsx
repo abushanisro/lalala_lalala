@@ -13,10 +13,8 @@ import { dayLabel, formatPrice, formatRate } from '@/lib/mhr/hr-rates-display';
 import { basisSources, labourLine, machineRateLines, marketCheck, priceWorking } from '@/lib/mhr/rate-basis';
 
 interface MachineRateBasisDialogProps {
-  /** The machine whose rate is explained; null closes the view. */
   machineId: string | null;
   machineName: string | null;
-  /** The region chosen on the page; the location's default when none is. */
   region: string | null;
   onClose: () => void;
 }
@@ -27,10 +25,6 @@ const VERDICT = {
   below: 'below what job shops ask: an input is likely too low',
 } as const;
 
-/**
- * How a machine's hour rate is worked out, behind the eye on an HR Rates row: the price it starts from, every part of the machine
- * hour rate with its arithmetic, the operator's rate, the check against what job shops ask, and where each input was found.
- */
 export function MachineRateBasisDialog({ machineId, machineName, region, onClose }: MachineRateBasisDialogProps) {
   const { data: basis, isLoading, isError } = useMHRRateBasis(machineId, region);
   const rate = basis?.rate ?? null;
@@ -64,21 +58,18 @@ export function MachineRateBasisDialog({ machineId, machineName, region, onClose
 
         {basis?.rated && rate && (
           <div className="space-y-5 text-sm">
-            {/* The result */}
             <dl className="grid grid-cols-3 gap-3 rounded-md border bg-muted/40 px-3 py-2">
               <div><dt className="text-[11px] text-muted-foreground">Machine (MHR) / hr</dt><dd className="text-base font-semibold text-primary tabular-nums">{formatRate(rate.machineRate, code)}</dd></div>
               <div><dt className="text-[11px] text-muted-foreground">Operator (LHR) / hr</dt><dd className="text-base font-semibold text-green-600 tabular-nums">{formatRate(rate.labourRate, code)}</dd></div>
               <div><dt className="text-[11px] text-muted-foreground">{operators === 1 ? 'Together' : `With ${String(operators)} operators`} / hr</dt><dd className="text-base font-semibold tabular-nums">{formatRate(total, code)}</dd></div>
             </dl>
 
-            {/* The price it starts from */}
             <section>
               <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Machine price in {basis.region?.name}</h3>
               <p><span className="font-semibold tabular-nums">{formatPrice(rate.machinePrice, code)}</span></p>
               <p className="text-xs text-muted-foreground">{priceWorking(basis)}.</p>
             </section>
 
-            {/* The machine hour rate, part by part */}
             <section>
               <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Machine hour rate</h3>
               <table className="w-full text-xs">
@@ -97,7 +88,6 @@ export function MachineRateBasisDialog({ machineId, machineName, region, onClose
               </table>
             </section>
 
-            {/* The operator */}
             <section>
               <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Operator</h3>
               {labour ? (
@@ -115,7 +105,6 @@ export function MachineRateBasisDialog({ machineId, machineName, region, onClose
               )}
             </section>
 
-            {/* The check */}
             {check && basis.market && (
               <section>
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Check against the market</h3>
@@ -127,7 +116,6 @@ export function MachineRateBasisDialog({ machineId, machineName, region, onClose
               </section>
             )}
 
-            {/* The sources */}
             <section>
               <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Where the figures come from</h3>
               <ul className="space-y-2">

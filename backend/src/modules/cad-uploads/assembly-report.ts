@@ -2,15 +2,12 @@ import Ajv2020 from 'ajv8/dist/2020';
 
 import { ASSEMBLY_SCHEMA } from './assembly-schema.generated';
 
-// The cad-engine POST /analyze/assembly result (cad-engine/contract/assembly.schema.json, version 1).
 export interface AssemblyNode {
   definition: string;
   name: string;
-  /** specification: a product listed by name only (no solid, no surface): a specification or requirement line, with no file and no part. */
   kind: 'part' | 'assembly' | 'empty_assembly' | 'specification';
   quantity: number;
   file: string;
-  /** Where each instance sits in its parent: 12 numbers per instance (rotation row by row, then translation, mm). Absent in an older engine's answer. */
   placements?: number[][];
   children: AssemblyNode[];
 }
@@ -37,7 +34,6 @@ export interface AssemblyReport {
 
 const validate = new Ajv2020({ allErrors: true, strict: false }).compile(ASSEMBLY_SCHEMA);
 
-/** The engine's answer, checked against the contract; anything else is an engine bug, not a bad upload. */
 export function parseAssemblyReport(raw: unknown): AssemblyReport {
   if (!validate(raw)) {
     const first = (validate.errors ?? []).slice(0, 3).map((e) => `${e.instancePath || '/'} ${e.message}`);

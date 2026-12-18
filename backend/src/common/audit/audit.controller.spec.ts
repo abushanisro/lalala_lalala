@@ -1,6 +1,5 @@
 import { AuditController } from './audit.controller';
 
-/** A user-scoped client that records the filters it was given and answers with `rows`. */
 function setup(rows: { id: number }[]) {
   const calls: [string, ...unknown[]][] = [];
   const chain: any = new Proxy({}, {

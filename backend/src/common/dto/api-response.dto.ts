@@ -1,15 +1,5 @@
-/**
- * Standardized API Response DTOs
- *
- * Ensures consistent response format across all endpoints
- * Following industry best practices for API contract design
- */
-
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
-/**
- * Standard API response wrapper for single resources
- */
 export class ApiResponse<T> {
   @ApiProperty({ description: 'Response data' })
   data: T;
@@ -32,9 +22,6 @@ export class ApiResponse<T> {
 }
 
 
-/**
- * Helper to create successful single resource responses
- */
 export function createResponse<T>(data: T, correlationId?: string): ApiResponse<T> {
   return new ApiResponse(data, correlationId);
 }

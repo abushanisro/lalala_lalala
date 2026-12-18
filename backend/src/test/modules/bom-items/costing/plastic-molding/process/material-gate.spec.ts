@@ -1,9 +1,3 @@
-// The material gate in the injection molding engine, on the case the user hit: "Generic 18420 White", a stereolithography resin ($240/kg, no melt
-// or mold temperature, no injection pressure or flow length), chosen as the material of an injection-molded part. Before the gate the cost view
-// showed a dozen unrelated warnings (clamp force, cycle time, tool life, "no machine"...). Now it names the one cause.
-//
-// Run: npm run test -- material-gate
-
 import { computeInjectionMoldedCostSummary } from '../../../../../../modules/bom-items/costing/plastic-molding/process/cost-injection-molding-engine';
 import type { InjectionMoldingCostInput } from '../../../../../../modules/bom-items/costing/plastic-molding/process/cost-injection-molding-engine';
 import { realMaterialClamp, realPlasticReference, realPress, realResinInputs } from '../real-plastic-reference';
@@ -26,7 +20,6 @@ const base = (over: Partial<InjectionMoldingCostInput>): InjectionMoldingCostInp
   ...over,
 });
 
-// What the catalog holds for Generic 18420 White (raw_materials, local database).
 const SLA_RESIN: Partial<InjectionMoldingCostInput> = {
   materialGrade: 'Generic 18420 White', materialCostPerKg: 240, materialDensityKgM3: 1160, materialType: 'ProtoGen',
   materialStockForm: 'Liquid Resin (SLA)', materialMatlState: 'Photopolymer',

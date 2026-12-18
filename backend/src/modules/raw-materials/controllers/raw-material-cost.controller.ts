@@ -1,16 +1,3 @@
-/**
- * Raw Material Cost Controller
- *
- * Production-grade REST API controller for raw material costs
- * - RESTful endpoints with proper HTTP methods
- * - Authentication by the global RequestAuthGuard
- * - Request validation with DTOs
- * - Swagger API documentation
- *
- * @class RawMaterialCostController
- * @version 1.0.0
- */
-
 import {
   Controller,
   Get,
@@ -50,9 +37,6 @@ export class RawMaterialCostController {
     private readonly rawMaterialCostService: RawMaterialCostService,
   ) {}
 
-  /**
-   * Get all raw material costs with pagination and filtering
-   */
   @OrgRole('viewer')
   @Get()
   @ApiOperation({ summary: 'Get all raw material costs' })
@@ -69,9 +53,6 @@ export class RawMaterialCostController {
     return this.rawMaterialCostService.findAll(query, userId, accessToken);
   }
 
-  /**
-   * Create new raw material cost
-   */
   @Post()
   @UseGuards(OrganizationContextGuard)
   @ApiOperation({ summary: 'Create new raw material cost' })
@@ -90,9 +71,6 @@ export class RawMaterialCostController {
     return this.rawMaterialCostService.create(dto, userId, accessToken, organizationId);
   }
 
-  /**
-   * Update existing raw material cost
-   */
   @Put(':id')
   @ApiOperation({ summary: 'Update raw material cost' })
   @ApiResponse({
@@ -110,9 +88,6 @@ export class RawMaterialCostController {
     return this.rawMaterialCostService.update(id, dto, userId, accessToken);
   }
 
-  /**
-   * Delete raw material cost
-   */
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete raw material cost' })

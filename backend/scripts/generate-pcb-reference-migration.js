@@ -1,9 +1,3 @@
-/**
- * Writes migration 1130 (the sourced PCB fabrication reference: consumables, process times and yields) from memory/PCBA:
- *   node scripts/generate-pcb-reference-migration.js
- * Each file is staged whole as a lookup table of source version 2026-PCB, beside the stack-up tables migration 823 staged, so the PCB
- * engine reads it with the rest of the reference. Every row keeps its source (source_url, source_date, source_note).
- */
 const { writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');

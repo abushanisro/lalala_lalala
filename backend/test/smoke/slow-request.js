@@ -1,6 +1,3 @@
-// One request whose body arrives in two halves, <pause> ms apart: it is "in flight" for that long.
-//   node slow-request.js <port> <pause-ms>
-// Prints "sent" once the first half is out, then the HTTP status of the answer, or "cut" when the connection ended without one.
 const net = require('net');
 
 const [port, pauseMs] = process.argv.slice(2).map(Number);

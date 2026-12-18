@@ -2,7 +2,6 @@ import type { DrawingTolerance } from '@/lib/api/drawing-readings';
 import { noteGroups } from '@/lib/intake/plain-note';
 import { shapeSummary, type PlanPart } from '@/lib/intake/plan';
 
-/** One fact of a part: its name in a column of its own, so every value starts at the same place. */
 function Fact({ name, children }: { name: string; children: React.ReactNode }) {
   return (
     <>
@@ -12,17 +11,14 @@ function Fact({ name, children }: { name: string; children: React.ReactNode }) {
   );
 }
 
-/** A length in millimetres as it is read: three decimals at most, so a 0.0254 mm zone is not shown as 0.03. */
 const mm = (value: number): string => `${(Math.round(value * 1000) / 1000).toString()} mm`;
 
-/** What a tolerance controls, in words: the drawing's symbol is not needed to read it. */
 const CONTROLS: Record<string, string> = {
   flatness: 'Flatness', straightness: 'Straightness', circularity: 'Circularity', cylindricity: 'Cylindricity', perpendicularity: 'Perpendicularity',
   parallelism: 'Parallelism', angularity: 'Angularity', position: 'Position', concentricity: 'Concentricity', symmetry: 'Symmetry',
   profile_of_a_line: 'Profile of a line', profile_of_a_surface: 'Profile of a surface', circular_runout: 'Runout', total_runout: 'Total runout',
 };
 
-/** One tolerance as a row reads it: what it controls, the size it is on, the band it allows and how many features carry it. */
 export function toleranceRow(t: DrawingTolerance): { controls: string; on: string; within: string; count: number } {
   return {
     controls: t.kind === 'size' ? 'Size' : CONTROLS[t.characteristic ?? ''] ?? 'Geometric',
@@ -32,7 +28,6 @@ export function toleranceRow(t: DrawingTolerance): { controls: string; on: strin
   };
 }
 
-/** The tolerances with the tightest first: the ones a process has to be chosen for are read before the loose ones. */
 export function tightestFirst(tolerances: readonly DrawingTolerance[]): DrawingTolerance[] {
   return [...tolerances].sort((a, b) => (a.bandMm ?? Infinity) - (b.bandMm ?? Infinity));
 }
@@ -40,10 +35,6 @@ export function tightestFirst(tolerances: readonly DrawingTolerance[]): DrawingT
 const FOLD = 'rounded-lg border border-border';
 const FOLD_NAME = 'cursor-pointer select-none px-3 py-2 text-sm font-medium text-foreground hover:bg-muted/60';
 
-/**
- * The tolerances of a part as a table in words and millimetres, the tightest first, folded under their count and the tightest band.
- * A row the reader could not read clearly says so. The callout as the drawing writes it is the row's title.
- */
 function Tolerances({ tolerances }: { tolerances: readonly DrawingTolerance[] }) {
   if (tolerances.length === 0) return null;
   const rows = tightestFirst(tolerances);
@@ -83,7 +74,6 @@ function Tolerances({ tolerances }: { tolerances: readonly DrawingTolerance[] })
   );
 }
 
-/** One list of the reader's notes, each in full and in plain words. */
 function Notes({ name, notes }: { name: string; notes: readonly string[] }) {
   if (notes.length === 0) return null;
   return (
@@ -96,10 +86,6 @@ function Notes({ name, notes }: { name: string; notes: readonly string[] }) {
   );
 }
 
-/**
- * The reader's notes to check, folded under their count: first what the drawing does not give, then how the reader took what it
- * does give. Every note is there in full, in plain words (lib/intake/plain-note.ts).
- */
 function ToCheck({ points }: { points: readonly string[] }) {
   if (points.length === 0) return null;
   const { missing, assumed } = noteGroups(points);
@@ -112,10 +98,6 @@ function ToCheck({ points }: { points: readonly string[] }) {
   );
 }
 
-/**
- * What was read of one part of the plan, under its four fields: the short facts as an aligned list, then its tolerances as a table
- * and the points a person should check as two lists, both folded. Nothing of the reading is left out.
- */
 export function PlanPartFacts({ part }: { part: PlanPart }) {
   return (
     <div className="space-y-2">

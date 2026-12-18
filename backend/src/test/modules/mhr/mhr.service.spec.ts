@@ -1,9 +1,3 @@
-// Focused regression test for the removeAll() user-scoping bug fix: it
-// previously deleted every user's mhr_records (admin client, no user_id
-// filter) despite the log message already claiming "for user ${userId}" —
-// and unlike the sibling LHR bug, this one was reachable live via the
-// "Clear All" button on /hr-rates. Mocked-dependency pattern matches
-// bom-items.currency.spec.ts's established convention.
 import { MHRService } from '../../../modules/mhr/mhr.service';
 import { type Logger } from '../../../common/logger/logger.service';
 import { type DatabaseService } from '../../../common/database/database.service';
@@ -16,14 +10,6 @@ function makeLhrService(
   return { getEffectiveRate } as unknown as LHRService;
 }
 
-// ── Canonical MHR (2026-08-27): MHR = Total OH = Direct OH + Indirect OH ──
-// A chainable PostgREST client mock covering the three query shapes create()/update()
-// issue against mhr_records: insert().select().single(), select('*').eq().
-// single() (findOne), and update().eq().select().single(). `mode` latches on
-// whichever of insert/update fires first per .from() call so a fresh chain
-// (one per .from() invocation) always resolves .single() with the right
-// canned response, and two chains within the same update() (findOne's read,
-// then the write) never interfere with each other.
 function makeChainableDatabase(responses: { onSelect?: any; onInsert?: any; onUpdate?: any; onLookup?: any }) {
   let mode: 'select' | 'insert' | 'update' | null = null;
   const chain: any = {};
@@ -36,10 +22,6 @@ function makeChainableDatabase(responses: { onSelect?: any; onInsert?: any; onUp
     if (mode === 'update') return Promise.resolve(responses.onUpdate);
     return Promise.resolve(responses.onSelect);
   });
-  // Supports `await chain.select(...).eq(...)` with no terminal .single() —
-  // the shape lookupMachineLibraryBenchmark()'s sm_reference_data query uses.
-  // Only relevant when the chain's last real call was .eq() (not .single()),
-  // since .single() already returns a real Promise independent of this.
   chain.then = (resolve: any) => resolve(responses.onLookup ?? { data: null, error: null });
   return chain;
 }
@@ -79,7 +61,7 @@ describe('MHRService canonical MHR (Direct OH + Indirect OH)', () => {
       {
         machineName: 'Test Laser', location: 'USA', commodityCode: 'FL',
         directOverheadRate: 6.35, indirectOverheadRate: 14.60, usdLhrTotal: 36.30,
-        isManualEntry: true, manualMHRValue: 999, // deliberately wrong — must be overridden
+        isManualEntry: true, manualMHRValue: 999,
       } as any,
       'user-1',
       'token',
@@ -91,8 +73,6 @@ describe('MHRService canonical MHR (Direct OH + Indirect OH)', () => {
     expect(insertArg.manual_mhr_value).toBeCloseTo(20.95, 2);
   });
 
-  // The row-level rule of mhr_records accepts an insert only when the row names one of the caller's organizations. A machine
-  // written with the user alone was refused by the database, so nobody could add a machine of their own.
   it('create(): the new machine carries the caller\'s organization, and is priced at that organization\'s rates', async () => {
     const { service: databaseService, chains } = makeDatabaseService({
       onInsert: { data: { id: 'new-id', location: 'USA', currency: 'USD' }, error: null },
@@ -112,7 +92,6 @@ describe('MHRService canonical MHR (Direct OH + Indirect OH)', () => {
     const { service: databaseService, chains } = makeDatabaseService({
       onInsert: { data: { id: 'new-id', location: 'India', currency: 'INR' }, error: null },
     });
-    // convertStrict('INR', 'USD') = 0.012 => 1 INR = $0.012 => $1 = ~83.33 INR
     const service = new MHRService(databaseService, testLogger, makeExchangeRateService({ INR: 0.012 }), makeLhrService());
 
     await service.create(
@@ -127,7 +106,6 @@ describe('MHRService canonical MHR (Direct OH + Indirect OH)', () => {
     );
 
     const insertArg = chains[0].__insertArg;
-    // $20.95 / 0.012 = 1745.83 INR — never the raw USD figure (20.95) stored as if it were INR.
     expect(insertArg.total_machine_hour_rate).toBeCloseTo(1745.83, 1);
     expect(insertArg.manual_mhr_value).toBeCloseTo(1745.83, 1);
   });
@@ -147,7 +125,6 @@ describe('MHRService canonical MHR (Direct OH + Indirect OH)', () => {
     });
     const service = new MHRService(databaseService, testLogger, makeExchangeRateService({ USD: 1 }), makeLhrService());
 
-    // Only Indirect OH changes; Direct OH is untouched by this PATCH.
     await service.update(
       existingRow.id,
       { indirectOverheadRate: 20, isManualEntry: true, manualMHRValue: 999 } as any,
@@ -156,7 +133,7 @@ describe('MHRService canonical MHR (Direct OH + Indirect OH)', () => {
     );
 
     const updateArg = chains[1].__updateArg;
-    expect(updateArg.total_machine_hour_rate).toBeCloseTo(26.35, 2); // 6.35 + 20
+    expect(updateArg.total_machine_hour_rate).toBeCloseTo(26.35, 2);
     expect(updateArg.manual_mhr_value).toBeCloseTo(26.35, 2);
   });
 
@@ -175,7 +152,6 @@ describe('MHRService canonical MHR (Direct OH + Indirect OH)', () => {
     });
     const service = new MHRService(databaseService, testLogger, makeExchangeRateService({ USD: 1 }), makeLhrService());
 
-    // Unrelated edit — e.g. correcting the machine's operator count — touches neither overhead field.
     await service.update(
       existingRow.id,
       { operators: 2, isManualEntry: true, manualMHRValue: 1500 } as any,
@@ -189,14 +165,6 @@ describe('MHRService canonical MHR (Direct OH + Indirect OH)', () => {
   });
 });
 
-// Root-caused 2026-08-30: migration 568 intended mhr.service.ts to resolve
-// labor rate via LHRService.getEffectiveRate() (the same location/process-
-// group-aware, shop-average-then-benchmark precedence real quote costing
-// uses in bom-items.service.ts) instead of a generic, non-location-aware
-// per-machine-name catalog lookup — but this wiring was never done. These
-// tests prove the completed wiring and its fallback order: LHRService first,
-// generic catalog lookup only when LHRService has nothing on file, generic
-// zero-fallback only when neither has anything.
 describe('MHRService labor rate resolution (LHR wiring completion)', () => {
   it('create(): resolves labor rate via LHRService.getEffectiveRate (shop average) when usdLhrTotal is not explicitly provided', async () => {
     const { service: databaseService, chains } = makeDatabaseService({
@@ -208,7 +176,7 @@ describe('MHRService labor rate resolution (LHR wiring completion)', () => {
     await service.create(
       {
         machineName: 'Test Laser', location: 'USA', processGroup: 'Laser Cutting', commodityCode: 'FL',
-        directOverheadRate: 6.35, indirectOverheadRate: 14.60, // explicit, so only labor rate needs resolving
+        directOverheadRate: 6.35, indirectOverheadRate: 14.60,
         isManualEntry: true, manualMHRValue: 999,
       } as any,
       'user-1',
@@ -253,7 +221,6 @@ describe('MHRService labor rate resolution (LHR wiring completion)', () => {
   it('create(): labor rate resolves to null/no_rate — never a fabricated $0 — when neither LHRService nor the catalog have anything on file (direct/indirect overhead are unaffected, since they were explicitly provided)', async () => {
     const { service: databaseService, chains } = makeDatabaseService({
       onInsert: { data: { id: 'new-id', location: 'USA', currency: 'USD' }, error: null },
-      // No matching sm_reference_data row for this machine name.
       onLookup: { data: [], error: null },
     });
     const getEffectiveRate = jest.fn().mockResolvedValue({ rateUsdPerHr: null, source: 'none', sampleSize: 0 });
@@ -278,7 +245,6 @@ describe('MHRService labor rate resolution (LHR wiring completion)', () => {
   it('create(): refuses to persist a fabricated total_machine_hour_rate when neither direct nor indirect overhead has any real or benchmark value on file', async () => {
     const { service: databaseService } = makeDatabaseService({
       onInsert: { data: { id: 'new-id', location: 'USA', currency: 'USD' }, error: null },
-      // No matching sm_reference_data row for this machine name — no benchmark for direct/indirect either.
       onLookup: { data: [], error: null },
     });
     const service = new MHRService(databaseService, testLogger, makeExchangeRateService({ USD: 1 }), makeLhrService());
@@ -287,7 +253,6 @@ describe('MHRService labor rate resolution (LHR wiring completion)', () => {
       service.create(
         {
           machineName: 'Totally Unknown Machine', location: 'USA', processGroup: 'Laser Cutting', commodityCode: 'FL',
-          // directOverheadRate/indirectOverheadRate deliberately omitted, and no benchmark exists — nothing real on file.
           isManualEntry: true, manualMHRValue: 999,
         } as any,
         'user-1',
@@ -325,14 +290,7 @@ describe('MHRService.removeAll', () => {
   });
 });
 
-// Regression coverage for the "Inspection" category bug (confirmed live,
-// 2026-09-18): a real cmm-classed row's benchmark_source_key-derived display
-// category ("Inspection") carried no way back to its real machine_class, so
-// MHRFormDialog saved a NEW record under that category with the literal
-// string "Inspection" as machine_class — a value the rate resolvers'
-// `.eq('machine_class', 'cmm')` filter can never match.
 function makeCategoriesDatabase(rows: any[]) {
-  // Serves the database function (migration 986) that returns the distinct combinations of the four category columns, already deduplicated.
   const rpc = jest.fn().mockResolvedValue({ data: rows, error: null });
   return {
     service: { getClient: jest.fn().mockReturnValue({ rpc }) } as unknown as DatabaseService,

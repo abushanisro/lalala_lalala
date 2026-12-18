@@ -14,8 +14,6 @@ const workflow = loadYaml(fs.readFileSync(path.resolve(process.cwd(), '.github/w
 };
 
 describe('.github/workflows/ci.yml', () => {
-  // The compile-only build runs on pull requests and executes every dependency's build script: it gets public settings and
-  // placeholders, never a server credential (Next reads those at request time, not at build time).
   it('gives the frontend build no server API key', () => {
     const build = workflow.jobs.frontend?.steps.find((s) => s.run === 'npm run build');
     expect(build).toBeTruthy();

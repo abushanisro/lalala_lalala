@@ -9,8 +9,6 @@ import { BelongsToModule, OPTIONAL_MODULES, OptionalModuleGuard, parseDisabledMo
 @BelongsToModule('vave')
 class VaveController {}
 class OtherController {}
-// One route of a controller that stays can belong to an optional module (the processes controller's vendor lookups). The mark is put
-// on the route as the decorator on a method puts it: on the route's own function.
 const plainRoute = (): void => { /* a route with no mark of its own */ };
 const vendorsRoute = (): void => { /* a route of the vendors module, on a controller that stays */ };
 BelongsToModule('vendors')(OtherController.prototype, 'vendorsOfProcess', { value: vendorsRoute });
@@ -55,11 +53,8 @@ describe('optional modules', () => {
   });
 });
 
-// Every controller of a module that can be switched off carries its mark: one controller left unmarked keeps answering when its
-// module is off (the PDF processing controller of quality control and the project reports controller did).
 describe('the controllers of the optional modules', () => {
   const MODULES = join(__dirname, '../../modules');
-  /** The folder of each backend module that belongs to an optional module. */
   const FOLDERS: Readonly<Record<string, OptionalModule>> = {
     'benchmark-sessions': 'benchmarks',
     vave: 'vave',

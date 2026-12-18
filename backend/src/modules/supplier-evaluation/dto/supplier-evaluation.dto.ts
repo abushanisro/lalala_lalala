@@ -1,13 +1,3 @@
-/**
- * Supplier Evaluation DTOs
- *
- * Data Transfer Objects for Supplier Evaluation API
- * Contextual evaluation of vendors for specific parts/projects
- *
- * @author Manufacturing Cost Engineering Team
- * @version 1.0.0
- */
-
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsNumber,
@@ -21,9 +11,6 @@ import {
 } from 'class-validator';
 import { IsOptionalBoolean } from '../../../common/decorators/validation.decorators';
 
-/**
- * Evaluation status enum
- */
 export enum EvaluationStatus {
   DRAFT = 'draft',
   IN_PROGRESS = 'in_progress',
@@ -32,9 +19,6 @@ export enum EvaluationStatus {
   ARCHIVED = 'archived',
 }
 
-/**
- * Recommendation status enum
- */
 enum RecommendationStatus {
   RECOMMENDED = 'recommended',
   CONDITIONAL = 'conditional',
@@ -42,9 +26,6 @@ enum RecommendationStatus {
   PENDING = 'pending',
 }
 
-/**
- * DTO for creating a new supplier evaluation
- */
 export class CreateSupplierEvaluationDto {
   @ApiProperty({ description: 'Vendor ID from vendors table', example: 'uuid' })
   @IsUUID()
@@ -67,7 +48,6 @@ export class CreateSupplierEvaluationDto {
   @IsUUID()
   processId: string;
 
-  // Technical Evaluation Scores (0-100 each)
   @ApiPropertyOptional({ description: 'Material availability score (0-100)', example: 85, minimum: 0, maximum: 100 })
   @IsOptional()
   @IsNumber()
@@ -117,7 +97,6 @@ export class CreateSupplierEvaluationDto {
   @Max(100)
   leadTimeScore?: number;
 
-  // Cost competitiveness
   @ApiPropertyOptional({ description: 'Quoted cost from supplier', example: 125.50 })
   @IsOptional()
   @IsNumber()
@@ -137,7 +116,6 @@ export class CreateSupplierEvaluationDto {
   @Max(100)
   costCompetitivenessScore?: number;
 
-  // Vendor rating
   @ApiPropertyOptional({ description: 'Vendor rating score (0-100)', example: 80, minimum: 0, maximum: 100 })
   @IsOptional()
   @IsNumber()
@@ -145,7 +123,6 @@ export class CreateSupplierEvaluationDto {
   @Max(100)
   vendorRatingScore?: number;
 
-  // Metadata
   @ApiPropertyOptional({ description: 'Evaluation round number', example: 1, minimum: 1 })
   @IsOptional()
   @IsInt()
@@ -166,12 +143,7 @@ export class CreateSupplierEvaluationDto {
   recommendationStatus?: RecommendationStatus;
 }
 
-/**
- * DTO for updating an existing supplier evaluation
- * NOTE: Status transitions must use command endpoints (complete, approve), not PATCH
- */
 export class UpdateSupplierEvaluationDto {
-  // Technical Evaluation Scores
   @ApiPropertyOptional({ description: 'Material availability score (0-100)', minimum: 0, maximum: 100 })
   @IsOptional()
   @IsNumber()
@@ -221,7 +193,6 @@ export class UpdateSupplierEvaluationDto {
   @Max(100)
   leadTimeScore?: number;
 
-  // Cost competitiveness
   @ApiPropertyOptional({ description: 'Quoted cost from supplier' })
   @IsOptional()
   @IsNumber()
@@ -241,7 +212,6 @@ export class UpdateSupplierEvaluationDto {
   @Max(100)
   costCompetitivenessScore?: number;
 
-  // Vendor rating
   @ApiPropertyOptional({ description: 'Vendor rating score (0-100)', minimum: 0, maximum: 100 })
   @IsOptional()
   @IsNumber()
@@ -262,15 +232,8 @@ export class UpdateSupplierEvaluationDto {
   @IsEnum(RecommendationStatus)
   recommendationStatus?: RecommendationStatus;
 
-  // NOTE: Status is NOT included here - use command endpoints:
-  // POST /evaluations/:id/complete
-  // POST /evaluations/:id/approve
 }
 
-/**
- * DTO for querying supplier evaluations
- * TODO P1: Add pagination (limit, offset)
- */
 export class QuerySupplierEvaluationDto {
   @ApiPropertyOptional({ description: 'Filter by vendor ID' })
   @IsOptional()
@@ -312,13 +275,6 @@ export class QuerySupplierEvaluationDto {
   evaluationRound?: number;
 }
 
-/**
- * Response DTO for supplier evaluation
- *
- * NOTE: Approved evaluations must be accessed via snapshot APIs for nomination.
- * This DTO represents live evaluation state only.
- * Snapshots are internal audit primitives - clients should not reason about snapshot_hash.
- */
 export class SupplierEvaluationResponseDto {
   @ApiProperty({ description: 'Evaluation ID' })
   id: string;
@@ -344,7 +300,6 @@ export class SupplierEvaluationResponseDto {
   @ApiProperty({ description: 'Process name' })
   processName: string;
 
-  // Technical scores
   @ApiProperty({ description: 'Material availability score' })
   materialAvailabilityScore: number;
 
@@ -375,7 +330,6 @@ export class SupplierEvaluationResponseDto {
   @ApiProperty({ description: 'Technical percentage (0-100)' })
   technicalPercentage: number;
 
-  // Cost & vendor rating
   @ApiPropertyOptional({ description: 'Quoted cost' })
   quotedCost?: number;
 
@@ -397,7 +351,6 @@ export class SupplierEvaluationResponseDto {
   })
   weightedScoreAssumptions?: string[];
 
-  // Status
   @ApiProperty({ description: 'Evaluation status', enum: EvaluationStatus })
   status: EvaluationStatus;
 

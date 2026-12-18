@@ -1,16 +1,3 @@
-// Phase 1 (Press Brake) integration tests — REAL DatabaseService against the
-// dev project (`.env`), read-only, no mocks. Every expected value is read at
-// test time from the live tables or from memory/Sheetmetal/machine/
-// machine_library.csv (the roadmap source), never typed in here.
-//
-// Requirement → test traceability:
-//   R1.4  Time Per Stroke resolves on open; interpolation exposes the two
-//         real bracketing rows                     → "manual stroke table"
-//   R1.4  The selected machine's own bend cycle time wins over the table,
-//         same as the cost engine                  → "per-machine stroke"
-//   R1.3  SECC carries a real UTS for the calculator → "SECC UTS"
-//   R1.7  press_brake mhr_records carry the library bend length / thickness
-//         (migration 894)                          → "machine library backfill"
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
 import * as fs from 'fs';
@@ -19,7 +6,6 @@ import { DatabaseService } from '../src/common/database/database.service';
 import { SheetMetalLookupService } from '../src/modules/bom-items/costing/sheet-metal/lookup/sheet-metal-lookup.service';
 
 const REASON = 'e2e test: read-only reference data check';
-// Each test makes several round trips to the remote dev database.
 jest.setTimeout(30_000);
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -60,9 +46,8 @@ describe('[e2e] Phase 1 press brake — real DB, no mocks', () => {
     const db = database.getPrivilegedClient(REASON);
     const { data, error } = await db.from('sm_lookup_manual_stroke')
       .select('thickness_mm, tonnage, complexity, stroke_time_sec').eq('complexity', 'simple');
-    expect(error).toBeNull(); // a failure names the real database error, not "undefined"
+    expect(error).toBeNull();
     expect(data?.length).toBeGreaterThan(0);
-    // Pick a real tonnage class with two adjacent thickness rows, query halfway.
     const byTon = new Map<number, number[]>();
     for (const r of data!) byTon.set(Number(r.tonnage), [...(byTon.get(Number(r.tonnage)) ?? []), Number(r.thickness_mm)]);
     const [ton, ts] = [...byTon.entries()].find(([, t]) => new Set(t).size >= 2)!;
@@ -101,7 +86,6 @@ describe('[e2e] Phase 1 press brake — real DB, no mocks', () => {
     for (const r of data!) expect(Number(r.uts_mpa ?? r.ultimate_tensile_strength)).toBeGreaterThan(0);
   });
 
-  // Fails until migration 894 has been run against this database.
   it('machine library backfill: every matched press_brake row carries the library bend length and thickness', async () => {
     const db = database.getPrivilegedClient(REASON);
     const { data, error } = await db.from('mhr_records')

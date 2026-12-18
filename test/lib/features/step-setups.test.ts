@@ -15,7 +15,6 @@ describe('how many times the part is held for a step', () => {
     const turning = stepSetups({ machineClass: '3_axis_lathe' }, LATHE);
     expect(turning?.text).toBe('up to 2 setups');
     expect(turning?.why).toBe('The 3 Axis Lathe holds the part 2 times for all of its work. This step\'s features do not say how they are reached, so its own share of those setups is not split out.');
-    // An operation that runs on the route's machine is that machine's.
     expect(stepSetups({ machineClass: 'tapping', hostMachineClass: '3_axis_lathe' }, LATHE)?.text).toBe('up to 2 setups');
     expect(stepSetups({ machineClass: '5_axis_mill' }, [{ machineClass: '5_axis_mill', label: '5 Axis Mill', setups: 1 }])).toEqual({
       text: 'up to 1 setup',

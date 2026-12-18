@@ -19,22 +19,20 @@ import { LogisticsDialog } from './LogisticsDialog';
 interface PackagingLogisticsSectionProps {
   bomItemId: string;
   compact?: boolean;
-  currencySymbol?: string; // e.g. '₹', '$', '€' — default '$'
-  conversionRate?: number; // multiply stored USD values by this to get factory currency — default 1
+  currencySymbol?: string;
+  conversionRate?: number;
 }
 
 export function PackagingLogisticsSection({ bomItemId, compact, currencySymbol = '$', conversionRate = 1 }: PackagingLogisticsSectionProps) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editItemId, setEditItemId] = useState<string | null>(null);
 
-  // Fetch data from database
   const { data, isLoading } = usePackagingLogisticsCosts({
     bomItemId,
     isActive: true,
     limit: 100,
   });
 
-  // Mutations
   const createMutation = useCreatePackagingLogisticsCost();
   const updateMutation = useUpdatePackagingLogisticsCost();
   const deleteMutation = useDeletePackagingLogisticsCost();
@@ -55,7 +53,6 @@ export function PackagingLogisticsSection({ bomItemId, compact, currencySymbol =
   const handleDialogSubmit = async (formData: any) => {
     try {
       if (editItemId) {
-        // Update existing item
         await updateMutation.mutateAsync({
           id: editItemId,
           data: {
@@ -70,7 +67,6 @@ export function PackagingLogisticsSection({ bomItemId, compact, currencySymbol =
           },
         });
       } else {
-        // Create new item
         await createMutation.mutateAsync({
           bomItemId,
           costName: formData.costName,
@@ -96,9 +92,6 @@ export function PackagingLogisticsSection({ bomItemId, compact, currencySymbol =
     }
   };
 
-  // Returns a NUMBER, not a pre-rounded string — see RawMaterialsSection's
-  // fmtCurrency comment: rounding here before currency conversion collapses
-  // any sub-cent total to "0.00" regardless of the real value.
   const calculateTotal = () => {
     return logisticsItems.reduce((sum, item) => sum + item.totalCost, 0);
   };
@@ -106,7 +99,6 @@ export function PackagingLogisticsSection({ bomItemId, compact, currencySymbol =
   const fmtCurrency = (v: number): string =>
     v > 0 && v < 0.01 ? v.toFixed(4) : v.toFixed(2);
 
-  // Convert logistics type enum to display text
   const formatLogisticsType = (type: LogisticsType) => {
     const typeMap: Record<LogisticsType, string> = {
       [LogisticsType.PACKAGING]: 'Packaging',
@@ -117,7 +109,6 @@ export function PackagingLogisticsSection({ bomItemId, compact, currencySymbol =
     return typeMap[type] || type;
   };
 
-  // Convert cost basis enum to display text
   const formatCostBasis = (basis: CostBasis) => {
     const basisMap: Record<CostBasis, string> = {
       [CostBasis.PER_UNIT]: 'Per Unit',

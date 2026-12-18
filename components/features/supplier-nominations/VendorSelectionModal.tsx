@@ -30,7 +30,6 @@ export function VendorSelectionModal({
   const { data: vendorsData, isLoading } = useVendors();
   const vendors = vendorsData?.vendors || [];
 
-  // Filter vendors based on search term and exclude already selected ones
   const filteredVendors = vendors.filter(vendor => {
     const vendorLocation = [vendor.city, vendor.state].filter(Boolean).join(', ');
     const matchesSearch = vendor.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -83,7 +82,6 @@ export function VendorSelectionModal({
         </DialogHeader>
 
         <div className="space-y-4">
-          {/* Search */}
           <div className="relative">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
@@ -94,7 +92,6 @@ export function VendorSelectionModal({
             />
           </div>
 
-          {/* Selected vendors count */}
           {selectedIds.length > 0 && (
             <div className="flex items-center gap-2">
               <Badge variant="secondary" className="bg-brand-600 text-white">
@@ -103,7 +100,6 @@ export function VendorSelectionModal({
             </div>
           )}
 
-          {/* Vendors list */}
           <div className="max-h-96 overflow-y-auto border border-border rounded-lg">
             {isLoading ? (
               <div className="p-8 text-center text-muted-foreground">
@@ -151,7 +147,6 @@ export function VendorSelectionModal({
             )}
           </div>
 
-          {/* Actions */}
           <div className="flex justify-end gap-3 pt-4">
             <Button
               variant="outline"

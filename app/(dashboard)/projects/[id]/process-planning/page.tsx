@@ -34,7 +34,6 @@ import { useProcessPlanningSpecsByBomItem } from '@/lib/api/hooks/useProcessPlan
 import { ModelViewer } from '@/components/ui/model-viewer';
 import { PartDimensionViewer } from '@/components/ui/part-dimension-viewer';
 
-// Reset circuit breaker on page load if it's stuck
 if (typeof window !== 'undefined') {
   try {
     apiClient.resetCircuitBreaker();
@@ -51,9 +50,6 @@ import type { FeatureGroup } from '@/lib/utils/feature-colors';
 import { generateEMithranImage } from '@/lib/utils/generate-emithran-image';
 import { generateEMithranPdf } from '@/lib/utils/generate-emithran-pdf';
 import { WorkflowNavigation } from '@/components/features/workflow/WorkflowNavigation';
-
-// ── Dimension Validation Dialog ───────────────────────────────────────────────
-// Shows the actual 3D CAD model with live-extracted measurements (eMithran-style).
 
 function DimMetricCard({ label, value, unit, accent }: { label: string; value: string; unit?: string; accent?: string }) {
   return (
@@ -114,10 +110,8 @@ function DimensionValidationDialog({
 
         <div className="flex flex-col gap-0 overflow-y-auto" style={{ maxHeight: '85vh' }}>
 
-          {/* ── Part Envelope: full-width PartDimensionViewer ── */}
           <div className="relative bg-[#0d1520] border-b border-border flex justify-center overflow-hidden" style={{ height: 320 }}>
 
-            {/* Isometric thumbnail — top-right corner if screenshot available */}
             {screenshot && (
               <div className="absolute top-2 right-2 z-10 rounded overflow-hidden border border-[#1a2540]" style={{ width: 80, height: 60 }}>
                 <img src={screenshot} alt="iso" style={{ width: 80, height: 60, objectFit: 'cover', background: '#0d1117' }} />
@@ -125,7 +119,6 @@ function DimensionValidationDialog({
               </div>
             )}
 
-            {/* Depth badge — top-left */}
             {dims?.z != null && (
               <div className="absolute top-2 left-2 z-10 flex items-center gap-1 bg-[#0b0f1a]/90 border border-[#2a3f60] rounded px-2 py-1">
                 <span className="text-[8px] uppercase tracking-widest text-[#4a6080]">D</span>
@@ -135,7 +128,6 @@ function DimensionValidationDialog({
             )}
 
             {isStl && fileUrl ? (
-              /* STL — full-width orthographic render with auto-fitted model + projected dim arrows */
               <PartDimensionViewer
                 fileUrl={fileUrl}
                 {...(dims?.x != null ? { maxLength: dims.x } : {})}
@@ -158,7 +150,6 @@ function DimensionValidationDialog({
             )}
           </div>
 
-          {/* ── Metrics — 3 columns in one row ── */}
           <div className="px-5 py-4 grid grid-cols-3 gap-3 border-b border-border">
             <DimMetricCard label="Width (X)"    value={dims?.x ? dims.x.toFixed(2) : '—'} unit="mm" accent="#60a5fa" />
             <DimMetricCard label="Height (Y)"   value={dims?.y ? dims.y.toFixed(2) : '—'} unit="mm" accent="#34d399" />
@@ -192,11 +183,9 @@ function getMaterialDensityGcm3(material: string): number {
   if (m.includes('brass')) return 8.50;
   if (m.includes('copper') || /\bcu\b/.test(m)) return 8.96;
   if (m.includes('plastic') || m.includes('nylon') || m.includes('pom') || m.includes('abs') || m.includes('peek') || m.includes('ptfe') || m.includes('polymer')) return 1.20;
-  // steel (mild, EN8, EN24, EN31, alloy) — default
   return 7.85;
 }
 
-// ── Route badge chips ─────────────────────────────────────────────────────────
 function RouteBadge({ label, icon }: { label: string; icon: React.ReactNode }) {
   return (
     <span className="inline-flex items-center gap-1 rounded-full bg-card/15 px-2 py-0.5 text-[10px] font-semibold text-foreground/90">
@@ -206,7 +195,6 @@ function RouteBadge({ label, icon }: { label: string; icon: React.ReactNode }) {
   );
 }
 
-// ── Route card inside the dialog ──────────────────────────────────────────────
 function RouteCard({
   route,
   currencySymbol,
@@ -281,7 +269,6 @@ function RouteCard({
   );
 }
 
-// ── Route Selection Button + Dialog ──────────────────────────────────────────
 function RouteSelectionButton({ bomItemId, location }: { bomItemId: string | null; location: string }) {
   const [open, setOpen] = useState(false);
   const [applyingRouteId, setApplyingRouteId] = useState<string | null>(null);
@@ -404,12 +391,10 @@ function ProcessPlanningPageContent() {
   const [file3dUrl, setFile3dUrl] = useState<string | null>(null);
   const [file2dUrl, setFile2dUrl] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<string>(() => {
-    // Initialize tab from URL parameter, default to 'overview'
     const tabParam = searchParams.get('tab');
     return (tabParam && ['overview', 'process', 'costing'].includes(tabParam)) ? tabParam : 'overview';
   });
 
-  // Edit mode states for part details
   const [isEditingPartDetails, setIsEditingPartDetails] = useState(false);
   const [editablePartData, setEditablePartData] = useState({
     partNumber: '',
@@ -438,11 +423,9 @@ function ProcessPlanningPageContent() {
   const [cadDimensions, setCadDimensions] = useState<{ x: number; y: number; z: number } | null>(null);
   const [localScreenshot, setLocalScreenshot] = useState<string | null>(null);
   const [manufacturingFeatures, setManufacturingFeatures] = useState<any[]>([]);
-  // Why the feature list is empty, shown under the viewer; null when there is nothing to say.
   const [cadFeatureNote, setCadFeatureNote] = useState<string | null>(null);
   const [selectedFeature, setSelectedFeature] = useState<any | null>(null);
 
-  // Feature highlight state — hover is temporary, locked persists until toggled
   const [highlightFeature, setHighlightFeature] = useState<any | null>(null);
   const [highlightGroup, setHighlightGroup] = useState<FeatureGroup | null>(null);
   const [lockedFeature, setLockedFeature] = useState<any | null>(null);
@@ -462,7 +445,6 @@ function ProcessPlanningPageContent() {
     }
   };
 
-  // Active viewer feature: hover takes priority over lock
   const activeRawFeature = highlightFeature ?? lockedFeature;
   const activeGroup = highlightGroup ?? lockedGroup;
   const activeViewerFeat = toViewerFeature(activeRawFeature);
@@ -474,22 +456,18 @@ function ProcessPlanningPageContent() {
     if (data?.dimensions) setCadDimensions(data.dimensions);
   };
 
-  // Fetch data with loading and error states - force fresh data with higher limit
   const { data: bomsData, isLoading: bomsLoading, error: bomsError, refetch: refetchBOMs } = useBOMs({
     projectId,
-    limit: 50,  // Increase limit to ensure we get all BOMs
-    page: 1     // Ensure we start from page 1
+    limit: 50,
+    page: 1
   });
   const boms = bomsData?.boms || [];
 
 
-  // Force refetch on mount to ensure fresh data
   useEffect(() => {
-    // Clear any cached queries and refetch
     refetchBOMs();
   }, [projectId, refetchBOMs]);
 
-  // Auto-select first BOM when BOMs are loaded and no BOM is selected
   useEffect(() => {
     const firstBom = boms[0];
     if (firstBom && !selectedBomId) {
@@ -497,7 +475,6 @@ function ProcessPlanningPageContent() {
     }
   }, [boms, selectedBomId]);
 
-  // Sync activeTab with URL parameter changes
   useEffect(() => {
     const tabParam = searchParams.get('tab');
     if (tabParam && ['overview', 'process', 'costing'].includes(tabParam) && tabParam !== activeTab) {
@@ -505,13 +482,11 @@ function ProcessPlanningPageContent() {
     }
   }, [searchParams, activeTab]);
 
-  // Handler for tab changes - updates both state and URL
   const handleTabChange = (newTab: string) => {
     setActiveTab(newTab);
-    // Update URL with new tab parameter
     const newSearchParams = new URLSearchParams(searchParams.toString());
     if (newTab === 'overview') {
-      newSearchParams.delete('tab'); // Remove tab param for default tab
+      newSearchParams.delete('tab');
     } else {
       newSearchParams.set('tab', newTab);
     }
@@ -525,7 +500,6 @@ function ProcessPlanningPageContent() {
   const { data: exportAnalysis } = useBomItemCostAnalysis(selectedItem?.id);
 
   const handleScreenshotReady = useCallback(async (dataUrl: string) => {
-    // Keep a full-res copy locally for the Validation dialog overlay
     setLocalScreenshot(dataUrl);
 
     const itemId = selectedItem?.id;
@@ -533,7 +507,6 @@ function ProcessPlanningPageContent() {
     if (selectedItem?.thumbnailUrl && selectedItem.thumbnailUrl.length > 100) return;
 
     try {
-      // Resize to 256×256 JPEG to keep the stored value compact
       const img = new Image();
       await new Promise<void>((resolve, reject) => {
         img.onload = () => resolve();
@@ -591,7 +564,6 @@ function ProcessPlanningPageContent() {
         return;
       }
 
-      // Image: build a clean off-screen white HTML report, then capture it
       await generateEMithranImage(exportAnalysis, partInfo);
     } catch (e) {
       console.error('Export failed', e);
@@ -608,7 +580,6 @@ function ProcessPlanningPageContent() {
       setCadVolumeMm3(null);
       return;
     }
-    // Only the features the stored CAD analysis found are shown; none are assumed.
     setManufacturingFeatures([]);
     setCadFeatureNote('Loading CAD analysis…');
     setSelectedFeature(null);
@@ -633,10 +604,8 @@ function ProcessPlanningPageContent() {
       });
   }, [selectedItem?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Load process planning specifications for the selected BOM item
   const { data: processSpecs } = useProcessPlanningSpecsByBomItem(selectedItem?.id);
 
-  // Initialize editable data with BOM item data and process planning specifications
   useEffect(() => {
     if (selectedItem) {
       setEditablePartData({
@@ -653,7 +622,6 @@ function ProcessPlanningPageContent() {
         length: String(selectedItem.maxLength || selectedItem.length || ''),
         width: String(selectedItem.maxWidth || selectedItem.width || ''),
         height: String(selectedItem.maxHeight || selectedItem.height || ''),
-        // Use process planning specifications if available, otherwise fallback to defaults
         toleranceGrade: String(processSpecs?.toleranceGrade || 'IT8'),
         surfaceFinish: String(processSpecs?.surfaceFinish || 'Ra 3.2 μm'),
         heatTreatment: String(processSpecs?.heatTreatment || 'As Required'),
@@ -661,7 +629,6 @@ function ProcessPlanningPageContent() {
         manufacturingFamilyOverride: String((selectedItem as any).manufacturingFamilyOverride || ''),
       });
     } else {
-      // Initialize with default values if no item is selected
       setEditablePartData({
         partNumber: '',
         name: '',
@@ -685,12 +652,10 @@ function ProcessPlanningPageContent() {
     }
   }, [selectedItem?.id, processSpecs]);
 
-  // CAD-derived weight from STL volume (mm³ → cm³ → g → kg)
   const cadDerivedWeightKg = cadVolumeMm3 != null && editablePartData.material
     ? (cadVolumeMm3 / 1_000_000) * getMaterialDensityGcm3(editablePartData.material)
     : null;
 
-  // Auto-fill unit weight from CAD when BOM has no weight set
   useEffect(() => {
     if (cadDerivedWeightKg == null) return;
     const w = parseFloat(editablePartData.unitWeight);
@@ -699,7 +664,6 @@ function ProcessPlanningPageContent() {
     }
   }, [cadDerivedWeightKg]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Weight mismatch badge — warn when BOM weight differs from CAD estimate by >30%
   const bomWeightKg = parseFloat(editablePartData.unitWeight);
   const cadWeightDiffPct = cadDerivedWeightKg != null && cadDerivedWeightKg > 0 && !isNaN(bomWeightKg) && bomWeightKg > 0
     ? Math.round(Math.abs(bomWeightKg - cadDerivedWeightKg) / cadDerivedWeightKg * 100)
@@ -714,9 +678,6 @@ function ProcessPlanningPageContent() {
     setTypeFilter('all');
   };
 
-  // Quick Action handlers
-
-  // Navigation handlers
   const tabs = ['overview', 'process', 'costing'];
   const currentTabIndex = tabs.indexOf(activeTab);
 
@@ -734,7 +695,6 @@ function ProcessPlanningPageContent() {
     }
   };
 
-  // Handlers for part details editing
   const handleEditPartDetails = () => {
     setIsEditingPartDetails(true);
   };
@@ -743,7 +703,6 @@ function ProcessPlanningPageContent() {
     if (!selectedItem || !projectId) return;
 
     try {
-      // Prepare manufacturing specifications for database update
       const manufacturingSpecs = {
         bomItemId: selectedItem.id,
         projectId: projectId,
@@ -753,20 +712,14 @@ function ProcessPlanningPageContent() {
         hardness: editablePartData.hardness,
       };
 
-      // Save manufacturing specifications to database via Process Planning API
       await apiClient.post('/process-specifications', manufacturingSpecs);
 
-      // manufacturingFamilyOverride lives on the BOM item itself (resolveEffectiveFamily,
-      // bom-items.service.ts), not the process-planning specs table above — saved via
-      // the real BOM item update endpoint. Sent as null (not '') when cleared, matching
-      // the DTO's manufacturingFamilyOverride?: string | null.
       await apiClient.put(`/bom-items/${selectedItem.id}`, {
         manufacturingFamilyOverride: editablePartData.manufacturingFamilyOverride || null,
       });
 
       setIsEditingPartDetails(false);
       
-      // Show success message
       alert('Manufacturing specifications saved.');
       
     } catch (error) {
@@ -790,7 +743,6 @@ function ProcessPlanningPageContent() {
         length: String(selectedItem.maxLength || selectedItem.length || ''),
         width: String(selectedItem.maxWidth || selectedItem.width || ''),
         height: String(selectedItem.maxHeight || selectedItem.height || ''),
-        // Revert to saved process planning specifications
         toleranceGrade: String(processSpecs?.toleranceGrade || 'IT8'),
         surfaceFinish: String(processSpecs?.surfaceFinish || 'Ra 3.2 μm'),
         heatTreatment: String(processSpecs?.heatTreatment || 'As Required'),
@@ -801,7 +753,6 @@ function ProcessPlanningPageContent() {
     setIsEditingPartDetails(false);
   };
 
-  // Load file URLs — depend on stable IDs, not the full object reference
   useEffect(() => {
     if (!selectedItem) {
       setFile3dUrl(null);
@@ -844,24 +795,20 @@ function ProcessPlanningPageContent() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedItem?.id, selectedItem?.file3dPath, selectedItem?.file2dPath]);
 
-  // Transform BOM items to match BOMSelectionCard expected format
-  // Only transform the selected BOM with its items
   const transformedBoms = boms.map(bom => ({
     ...bom,
-    // A specification (a document listed in an assembly) has no process to plan.
     items: bom.id === selectedBomId ? bomItems.filter(item => item.itemType !== 'specification').map(item => ({
       id: item.id,
       partNumber: item.partNumber || item.id,
       description: item.name || item.description || '',
       itemType: (item.itemType || 'child_part') as 'assembly' | 'sub_assembly' | 'child_part',
-      status: 'pending' as const, // You can map this from your actual data if available
-    })) : [], // Empty array for non-selected BOMs
+      status: 'pending' as const,
+    })) : [],
   }));
 
   return (
     <div className="animate-fade-in">
       <div className="space-y-6">
-        {/* PAGE HEADER */}
         <div className="flex items-start gap-3">
           <Button
             variant="outline"
@@ -889,10 +836,8 @@ function ProcessPlanningPageContent() {
           </div>
         </div>
 
-        {/* Project sections: shared tab bar, Process Planning is the active tab */}
         <ProjectNav projectId={projectId} />
 
-        {/* TAB INTERFACE */}
         <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
           <div className="flex items-center justify-between">
             <TabsList className="grid grid-cols-3 h-10">
@@ -927,9 +872,7 @@ function ProcessPlanningPageContent() {
             </div>
           </div>
 
-          {/* TAB 1: PROJECT OVERVIEW - For OEM Engineers */}
           <TabsContent value="overview" className="space-y-6">
-            {/* Project Stats Cards - Compact */}
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               <Card>
                 <CardContent className="p-3">
@@ -960,21 +903,18 @@ function ProcessPlanningPageContent() {
               </Card>
             </div>
 
-            {/* Loading State */}
             {bomsLoading && (
               <div className="bg-card border border-border rounded-lg p-8 text-center">
                 <p className="text-muted-foreground">Loading BOMs...</p>
               </div>
             )}
 
-            {/* Error State */}
             {bomsError && (
               <div className="bg-destructive/10 border border-destructive rounded-lg p-4">
                 <p className="text-destructive">Error loading BOMs: {bomsError.message}</p>
               </div>
             )}
 
-            {/* BOM SELECTION CARD WITH FILTERS - HIGHLIGHTED */}
             {!bomsLoading && !bomsError && (
               <div className="border-2 border-primary/50 rounded-lg bg-primary/5 p-1">
                 <BOMSelectionCard
@@ -993,21 +933,18 @@ function ProcessPlanningPageContent() {
               </div>
             )}
 
-            {/* BOM Items Loading State */}
             {selectedBomId && bomItemsLoading && (
               <div className="bg-card border border-border rounded-lg p-8 text-center">
                 <p className="text-muted-foreground">Loading BOM items...</p>
               </div>
             )}
 
-            {/* BOM Items Error State */}
             {selectedBomId && bomItemsError && (
               <div className="bg-destructive/10 border border-destructive rounded-lg p-4">
                 <p className="text-destructive">Error loading BOM items: {bomItemsError.message}</p>
               </div>
             )}
 
-            {/* DETAILED BOM INFORMATION SECTION */}
             {selectedBomId && !bomItemsLoading && !bomItemsError && bomItems.length > 0 && (
               <Card className="mt-6">
                 <CardHeader>
@@ -1080,7 +1017,6 @@ function ProcessPlanningPageContent() {
                                   </div>
                                 )}
 
-                                {/* Additional Technical Details */}
                                 <div className="mt-3 pt-3 border-t border-border">
                                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                                     <div>
@@ -1135,11 +1071,9 @@ function ProcessPlanningPageContent() {
             )}
           </TabsContent>
 
-          {/* TAB 2: PROCESS PLANNING - For Process Engineers */}
           <TabsContent value="process" className="space-y-4">
             {selectedPartNumber && selectedItem ? (
               <>
-                {/* Selected Part Details Card - Compact & Editable */}
                 <Card className="overflow-hidden">
                   <CardHeader className="border-b bg-muted/40 py-2.5 px-3">
                     <div className="flex items-center justify-between">
@@ -1198,7 +1132,6 @@ function ProcessPlanningPageContent() {
                   </CardHeader>
                   <CardContent className="p-3">
 
-                    {/* Basic Information */}
                     <div className="mb-3">
                       <h4 className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wide">Basic Information</h4>
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
@@ -1259,7 +1192,6 @@ function ProcessPlanningPageContent() {
                       </div>
                     </div>
 
-                    {/* Technical Specifications */}
                     <div className="mb-3">
                       <h4 className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wide">Technical Specs</h4>
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
@@ -1348,7 +1280,6 @@ function ProcessPlanningPageContent() {
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {/* Dimensions */}
                       <div>
                         <h4 className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wide">Dimensions (mm)</h4>
                         <div className="grid grid-cols-2 gap-2">
@@ -1403,7 +1334,6 @@ function ProcessPlanningPageContent() {
                         </div>
                       </div>
 
-                      {/* Manufacturing */}
                       <div>
                         <h4 className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wide">Manufacturing</h4>
                         <div className="grid grid-cols-2 gap-2">
@@ -1473,7 +1403,6 @@ function ProcessPlanningPageContent() {
                       </div>
                     </div>
 
-                    {/* Bottom Row - Cost, Files */}
                     <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
                       <div>
                         <h4 className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wide">Cost</h4>
@@ -1520,7 +1449,6 @@ function ProcessPlanningPageContent() {
                       </div>
                     </div>
 
-                    {/* Description - Full Width */}
                     {(selectedItem?.description || isEditingPartDetails) && (
                       <div className="mt-3">
                         <label className="text-xs font-medium text-muted-foreground">Description</label>
@@ -1542,7 +1470,6 @@ function ProcessPlanningPageContent() {
                   </CardContent>
                 </Card>
 
-                {/* 3D MODEL VIEWER — full height with all tools */}
                 <div ref={modelViewerRef} className="border border-border rounded-lg overflow-hidden shadow-xs">
                   <div className="border-b bg-muted/40 p-3 flex items-center justify-between">
                     <h2 className="text-sm font-semibold text-foreground">3D Model Viewer</h2>
@@ -1586,7 +1513,6 @@ function ProcessPlanningPageContent() {
                   )}
                 </div>
 
-                {/* Dimension Validation Dialog — thumbnail + live measurements from the 3D viewer */}
                 <DimensionValidationDialog
                   open={validationDialogOpen}
                   onClose={() => setValidationDialogOpen(false)}
@@ -1603,7 +1529,6 @@ function ProcessPlanningPageContent() {
                   densityGcm3={getMaterialDensityGcm3(editablePartData.material)}
                 />
 
-                {/* 2D DRAWING VIEWER */}
                 {selectedItem.file2dPath && (
                   <div className="border border-border rounded-lg overflow-hidden shadow-xs">
                     <div className="border-b bg-muted/40 p-3">
@@ -1635,10 +1560,8 @@ function ProcessPlanningPageContent() {
                   </div>
                 )}
 
-                {/* Raw Materials Section */}
                 <RawMaterialsSection bomItemId={selectedItem.id} bomItem={selectedItem} location={location} />
 
-                {/* Manufacturing Process Section */}
                 <ManufacturingProcessSection
                   bomItemId={selectedItem.id}
                   bomItem={selectedItem}
@@ -1647,13 +1570,10 @@ function ProcessPlanningPageContent() {
                   onFeatureFocus={handleFeatureFocus}
                 />
 
-                {/* Packaging & Logistics Section */}
                 <PackagingLogisticsSection bomItemId={selectedItem.id} />
 
-                {/* Procured Parts Section */}
                 <ProcuredPartsSection bomItemId={selectedItem.id} />
 
-                {/* Tooling & Fixtures Section - Moved to last */}
                 <ToolingSection bomItemId={selectedItem.id} bomItem={selectedItem} />
               </>
             ) : (
@@ -1666,10 +1586,8 @@ function ProcessPlanningPageContent() {
             )}
           </TabsContent>
 
-          {/* TAB 3: COST ANALYSIS - For Cost Engineers */}
           <TabsContent value="costing" className="space-y-6">
 
-            {/* ── Export button ── */}
             <div className="flex justify-end">
               <div className="relative">
                 <button
@@ -1713,15 +1631,12 @@ function ProcessPlanningPageContent() {
 
             {boms.length > 0 ? (
               <div className="space-y-6">
-                {/* Show cost analysis for all BOMs or the selected one */}
                 {boms.map((bom, index) => {
-                  // Only show selected BOM if one is selected, otherwise show first BOM
                   const targetBom = selectedBomId ? (bom.id === selectedBomId ? bom : null) : (index === 0 ? bom : null);
                   if (!targetBom) return null;
 
                   return (
                     <div key={targetBom.id} id="cost-analysis-full-report" className="space-y-6">
-                      {/* Cost Analysis Engine - Cost Estimate Report */}
                       <CostAnalysisEngine
                         bomId={targetBom.id}
                         bomName={targetBom.name || "Assembly"}
@@ -1733,7 +1648,6 @@ function ProcessPlanningPageContent() {
                         {...(selectedItem?.material ? { material: selectedItem.material } : {})}
                       />
 
-                      {/* Detailed BOM Cost Report - Part-by-Part Breakdown */}
                       <div className="border-t border-border pt-6">
                         <div className="mb-4">
                           <h3 className="text-lg font-semibold text-foreground">Detailed BOM Cost Breakdown</h3>
@@ -1766,7 +1680,6 @@ function ProcessPlanningPageContent() {
           </TabsContent>
         </Tabs>
 
-        {/* WORKFLOW NAVIGATION */}
         <WorkflowNavigation
           currentModuleId={activeTab === 'overview' ? 'process' : activeTab === 'process' ? 'process-planning' : 'costing'}
           projectId={projectId}
@@ -1776,7 +1689,6 @@ function ProcessPlanningPageContent() {
   );
 }
 
-// Wrapper component with CostDataProvider
 export default function ProcessPlanningPage() {
   return (
     <CostDataProvider>

@@ -5,8 +5,6 @@ import { GlobalExceptionFilter } from '../../../common/filters/global-exception.
 import { CustomValidationPipe } from '../../../common/pipes/validation.pipe';
 import { CreateProjectDto } from '../../../modules/projects/dto/projects.dto';
 
-// BUG-07 (QA 2026-12-03): an invalid project name came back as "format is invalid", keyed by the message's first word, so the
-// form could only show a generic toast. The rule the DTO states must reach the client, keyed by the field's own name.
 const pipe = new CustomValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: false });
 const metadata: ArgumentMetadata = { type: 'body', metatype: CreateProjectDto, data: '' };
 

@@ -43,10 +43,6 @@ import { bomTotalCurrency } from '@/lib/bom/item-cost';
 import { BOMItemType } from '@/lib/types/bom.types';
 import { addAoaSheet, createWorkbook, downloadWorkbook, readWorkbookFile, worksheetToAoa } from '@/lib/utils/excel-browser';
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
 const IMPORT_BATCH_SIZE = 5;
 const IMPORT_RETRY_DELAY_MS = 1000;
 const IMPORT_MAX_RETRIES = 3;
@@ -85,10 +81,6 @@ const LEVEL_BY_ITEM_TYPE: Record<string, number> = {
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-
-// ---------------------------------------------------------------------------
-// Pure utility functions (no component state)
-// ---------------------------------------------------------------------------
 
 function buildTree(items: any[]): any[] {
   const map = new Map<string, any>();
@@ -227,17 +219,14 @@ function parseRowData(headers: string[], values: string[], rowIndex: number): an
     }
   });
 
-  // Infer hierarchy level from itemType if not provided by Level column
   if (item.hierarchyLevel === undefined && item.itemType) {
     item.hierarchyLevel = LEVEL_BY_ITEM_TYPE[item.itemType.toLowerCase()] ?? 3;
   }
 
-  // Default to child_part level if still unresolved
   if (item.hierarchyLevel === undefined) {
     item.hierarchyLevel = 3;
   }
 
-  // Enforce itemType/level consistency (DB constraint)
   const expectedType = ITEM_TYPE_BY_LEVEL[item.hierarchyLevel] ?? 'child_part';
   if (!item.itemType || item.itemType !== expectedType) {
     item.itemType = expectedType;
@@ -246,10 +235,6 @@ function parseRowData(headers: string[], values: string[], rowIndex: number): an
   return item;
 }
 
-
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
 
 interface Assembly3DState {
   modelUrl: string;
@@ -266,10 +251,6 @@ interface ImportSummary {
   errors: Array<{ item: string; error: string; index: number }>;
 }
 
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
-
 export default function BOMDetailPage() {
   const params = useParams();
   const router = useRouter();
@@ -280,60 +261,35 @@ export default function BOMDetailPage() {
   const { data: bomData, isLoading: bomLoading, isError: bomError } = useBOM(bomId);
   const { data: bomItemsData, refetch: refetchBOMItems } = useBOMItems(bomId);
 
-  // -------------------------------------------------------------------------
-  // Dialog / panel state
-  // -------------------------------------------------------------------------
   const [itemDialogOpen, setItemDialogOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<any>(null);
   const [parentItemId, setParentItemId] = useState<string | null>(null);
   const [defaultItemType, setDefaultItemType] = useState<BOMItemType | undefined>(undefined);
   const [viewingItem, setViewingItem] = useState<BOMItem | null>(null);
   const [preferredView, setPreferredView] = useState<'2d' | '3d'>('3d');
-  // The page's open tab, the list first.
   const [pageTab, setPageTab] = useState('items');
 
-  // -------------------------------------------------------------------------
-  // 3D viewer state
-  // -------------------------------------------------------------------------
   const [uploadedAssembly3D, setUploadedAssembly3D] = useState<Assembly3DState | null>(null);
-  // The 3D Assembly tab exists only while an assembly is loaded; after Re-upload its page falls back to the list.
   const bomTab = pageTab === 'cad' && !uploadedAssembly3D ? 'items' : pageTab;
   const [isExplodedView, setIsExplodedView] = useState(false);
   const [explodeDistance, setExplodeDistance] = useState(85);
 
-  // -------------------------------------------------------------------------
-  // BOM panel selection / hover
-  // -------------------------------------------------------------------------
   const [selectedBOMItems, setSelectedBOMItems] = useState<any[]>([]);
   const [hoveredBOMItem, setHoveredBOMItem] = useState<any | null>(null);
   const [showOnlySelected, setShowOnlySelected] = useState(false);
   const [detectedParts, setDetectedParts] = useState<any[]>([]);
 
-  // -------------------------------------------------------------------------
-  // Import state
-  // -------------------------------------------------------------------------
   const [isImporting, setIsImporting] = useState(false);
   const [importProgress, setImportProgress] = useState(0);
   const [importStatus, setImportStatus] = useState('');
   const [importSummary, setImportSummary] = useState<ImportSummary | null>(null);
   const [showImportSummary, setShowImportSummary] = useState(false);
 
-  // -------------------------------------------------------------------------
-  // Bulk delete state
-  // -------------------------------------------------------------------------
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
   const [isBulkDeleting, setBulkDeleting] = useState(false);
 
-  // -------------------------------------------------------------------------
-  // DFM analysis state
-  // -------------------------------------------------------------------------
   const [assemblyDFMData] = useState<any>(null);
 
-  // -------------------------------------------------------------------------
-  // Effects
-  // -------------------------------------------------------------------------
-
-  // Keep viewingItem in sync with latest data after mutations
   useEffect(() => {
     if (!viewingItem || !bomItemsData?.items) return;
     const updated = bomItemsData.items.find(item => item.id === viewingItem.id);
@@ -341,7 +297,6 @@ export default function BOMDetailPage() {
   }, [bomItemsData?.items]); // eslint-disable-line react-hooks/exhaustive-deps
 
 
-  // Load existing 3D assembly on mount (once, if not yet loaded)
   useEffect(() => {
     if (!bomItemsData?.items?.length || uploadedAssembly3D) return;
 
@@ -377,10 +332,6 @@ export default function BOMDetailPage() {
     loadExisting3DModel();
   }, [bomItemsData?.items]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // -------------------------------------------------------------------------
-  // Derived data
-  // -------------------------------------------------------------------------
-
   const bom = bomData ?? {
     id: bomId,
     name: 'Loading...',
@@ -390,10 +341,6 @@ export default function BOMDetailPage() {
   };
 
   const bomItems = buildTree(bomItemsData?.items ?? []);
-
-  // -------------------------------------------------------------------------
-  // Handlers — item CRUD
-  // -------------------------------------------------------------------------
 
   const handleAddItem = () => {
     setSelectedItem(null);
@@ -434,28 +381,21 @@ export default function BOMDetailPage() {
     setPreferredView(viewType ?? '3d');
   };
 
-  // Auto-assign parent based on item type hierarchy
   const getAutoParentForType = (type: BOMItemType): string | null => {
     const flat = bomItemsData?.items ?? [];
 
     if (type === BOMItemType.ASSEMBLY) return null;
 
-    // A specification is a document an assembly lists: added from the toolbar, it goes into the latest assembly, as a sub-assembly does.
     if (type === BOMItemType.SUB_ASSEMBLY || type === BOMItemType.SPECIFICATION) {
       const assemblies = flat.filter(i => i.itemType === 'assembly');
       return assemblies[assemblies.length - 1]?.id ?? null;
     }
 
-    // What is left is a child part: the latest sub-assembly, else the latest assembly.
     const subAssemblies = flat.filter(i => i.itemType === 'sub_assembly');
     if (subAssemblies.length > 0) return subAssemblies[subAssemblies.length - 1]?.id ?? null;
     const assemblies = flat.filter(i => i.itemType === 'assembly');
     return assemblies[assemblies.length - 1]?.id ?? null;
   };
-
-  // -------------------------------------------------------------------------
-  // Handlers — 3D viewer selection
-  // -------------------------------------------------------------------------
 
   const handleBOMItemSelect = (item: any) => {
     const isSelected = selectedBOMItems.some(s => s.id === item.id);
@@ -511,15 +451,6 @@ export default function BOMDetailPage() {
     setDetectedParts(enhanced);
   };
 
-  // -------------------------------------------------------------------------
-  // Handlers — DFM analysis
-  // -------------------------------------------------------------------------
-
-
-  // -------------------------------------------------------------------------
-  // Handlers — bulk delete
-  // -------------------------------------------------------------------------
-
   const handleBulkDeleteAll = async () => {
     const allItems = bomItemsData?.items ?? [];
     if (!allItems.length) {
@@ -529,7 +460,6 @@ export default function BOMDetailPage() {
 
     setBulkDeleting(true);
     try {
-      // Delete deepest hierarchy levels first to respect FK constraints
       const sortedItems = [...allItems].sort((a, b) => {
         const levelOf = (type: string) =>
           type === 'assembly' ? 1 : type === 'sub_assembly' ? 2 : 3;
@@ -551,7 +481,6 @@ export default function BOMDetailPage() {
           else failedCount++;
         });
 
-        // Rate-limit protection between batches
         if (i + IMPORT_BATCH_SIZE < sortedItems.length) {
           await new Promise(resolve => setTimeout(resolve, 500));
         }
@@ -571,10 +500,6 @@ export default function BOMDetailPage() {
       setShowBulkDeleteConfirm(false);
     }
   };
-
-  // -------------------------------------------------------------------------
-  // Handlers — export
-  // -------------------------------------------------------------------------
 
   const handleDownloadTemplate = async () => {
     try {
@@ -647,10 +572,6 @@ export default function BOMDetailPage() {
       toast.error('Failed to export BOM');
     }
   };
-
-  // -------------------------------------------------------------------------
-  // Handlers — import
-  // -------------------------------------------------------------------------
 
   const handleImport = () => {
     const input = document.createElement('input');
@@ -740,7 +661,6 @@ export default function BOMDetailPage() {
     const parentStack: { level: number; id: string; partNumber: string }[] = [];
     const failedItems: { item: any; error: string; index: number }[] = [];
 
-    // Process level 1 first, then 2, then 3 — preserving original order within each level
     const sorted = [...items].sort((a, b) =>
       a.hierarchyLevel !== b.hierarchyLevel
         ? a.hierarchyLevel - b.hierarchyLevel
@@ -829,7 +749,6 @@ export default function BOMDetailPage() {
 
       let parentItemId: string | null = null;
 
-      // Priority 1: Explicit parent reference column
       if (item.parentReference?.trim()) {
         const ref = item.parentReference.trim();
         const existingParent = bomItemsData?.items?.find(i => i.partNumber === ref);
@@ -841,7 +760,6 @@ export default function BOMDetailPage() {
         }
       }
 
-      // Priority 2: Parent stack (level-based)
       if (!parentItemId && item.hierarchyLevel > 1) {
         while (parentStack.length && parentStack[parentStack.length - 1]!.level >= item.hierarchyLevel) {
           parentStack.pop();
@@ -851,7 +769,6 @@ export default function BOMDetailPage() {
         }
       }
 
-      // Priority 3: Last created item at parent level
       if (!parentItemId && item.hierarchyLevel > 1) {
         const targetLevel = item.hierarchyLevel - 1;
         const candidateId = createdItems.get(`level-${targetLevel}`);
@@ -862,13 +779,9 @@ export default function BOMDetailPage() {
       const unitCostValue = validatePositiveNumber(item.unitCost);
       const validParentId = validateUUID(parentItemId);
 
-      // Build a CreateBOMItemDto-shaped object. Optional fields are omitted
-      // (not set to undefined) so the API never receives spurious keys.
       const payload: CreateBOMItemDto = {
         bomId: String(bomId).trim(),
         name: String(item.name).trim(),
-        // partNumber is required by CreateBOMItemDto; fall back to a
-        // generated value when the import row omits it.
         partNumber: item.partNumber?.trim()
           ? String(item.partNumber).trim()
           : `AUTO-${String(currentIndex + 1).padStart(4, '0')}`,
@@ -893,7 +806,6 @@ export default function BOMDetailPage() {
       if (payload.partNumber) createdItems.set(`part-${payload.partNumber}`, newId);
       createdItems.set(`level-${item.hierarchyLevel}`, newId);
 
-      // Maintain parent stack for subsequent children
       while (parentStack.length && parentStack[parentStack.length - 1]!.level >= item.hierarchyLevel) {
         parentStack.pop();
       }
@@ -912,7 +824,6 @@ export default function BOMDetailPage() {
     payload: CreateBOMItemDto,
     maxRetries = 2,
   ): Promise<any> => {
-    // Required field guard — belt-and-suspenders after compile-time typing
     if (!payload.bomId || !payload.name || !payload.itemType) {
       throw new Error('Missing required fields: bomId, name, itemType');
     }
@@ -924,7 +835,6 @@ export default function BOMDetailPage() {
         return await createBOMItem(payload);
       } catch (err: any) {
         lastError = err;
-        // 400 / validation errors are deterministic — retrying won't help
         if (err.status === 400 || err.message?.includes('validation')) {
           throw new Error(`Validation error: ${err.message}`);
         }
@@ -934,11 +844,6 @@ export default function BOMDetailPage() {
   };
 
 
-  // -------------------------------------------------------------------------
-  // Render
-  // -------------------------------------------------------------------------
-
-  // Gmail's round icon buttons: muted, a soft circle on hover.
   const iconAction = 'h-10 w-10 rounded-full text-muted-foreground hover:bg-foreground/10 hover:text-foreground';
   const gmailTab   = 'h-12 min-w-[11rem] justify-start gap-3 border-b-[3px] px-4 pb-0 pt-0 hover:bg-accent data-[state=active]:border-primary data-[state=active]:text-primary';
 
@@ -966,10 +871,6 @@ export default function BOMDetailPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      {/*
-        Gmail's top bar, part of the page (no box): back, the BOM's name with its project and dates; the page's actions as round icons at
-        the right, each named on hover and for screen readers.
-      */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-1">
           <Button
@@ -1034,7 +935,6 @@ export default function BOMDetailPage() {
         </div>
       </div>
 
-      {/* Import progress / summary banner */}
       {(isImporting || importSummary) && (
         <div className="space-y-3 rounded-lg border px-4 py-3">
             <div className="flex items-center justify-between text-sm">
@@ -1076,8 +976,6 @@ export default function BOMDetailPage() {
         </div>
       )}
 
-      {/* The CAD upload on top, above the list: a .zip of STEP files or an assembly becomes BOM items. Hidden once an assembly is loaded
-          (its 3D model has its own tab; Re-upload there brings this back). */}
       {!uploadedAssembly3D && (
         <section aria-labelledby="cad-pipeline-title" className="space-y-2">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -1095,9 +993,7 @@ export default function BOMDetailPage() {
         </section>
       )}
 
-      {/* The list (as Gmail's inbox), the tree view and, once an assembly is loaded, its 3D model. */}
       <Tabs value={bomTab} onValueChange={setPageTab} className="space-y-4">
-        {/* Gmail's tabs: wide, an icon and a name, the open one underlined in the brand colour. */}
         <TabsList className="h-auto w-full justify-start gap-0">
           <TabsTrigger value="items" className={gmailTab}>
             <FileSpreadsheet className="h-4 w-4" />
@@ -1161,7 +1057,6 @@ export default function BOMDetailPage() {
         </TabsContent>
 
         <TabsContent value="cad" className="mt-0">
-        {/* 3D Assembly viewer */}
         {uploadedAssembly3D && (
           <section className="space-y-4">
             <div className="flex flex-row items-start justify-between gap-4">
@@ -1184,7 +1079,6 @@ export default function BOMDetailPage() {
             <div>
               <div className="grid grid-cols-12 gap-6 min-h-[800px]">
 
-                {/* Left panel — BOM tree */}
                 <div className="col-span-3 border-r pr-6 space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="text-lg font-semibold">Assembly Parts</h3>
@@ -1224,7 +1118,6 @@ export default function BOMDetailPage() {
                     )}
                   </div>
 
-                  {/* Selection controls */}
                   <div className="flex flex-col gap-2 pt-4 border-t">
                     <div className="flex items-center justify-between">
                       <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">
@@ -1260,7 +1153,6 @@ export default function BOMDetailPage() {
                   </div>
                 </div>
 
-                {/* Right panel — 3D viewer */}
                 <div className="col-span-9 space-y-4">
                   <div className="h-[750px] rounded-lg overflow-hidden border">
                     <ModelViewer
@@ -1279,7 +1171,6 @@ export default function BOMDetailPage() {
                     />
                   </div>
 
-                  {/* View controls */}
                   <div className="flex flex-wrap items-center gap-4">
                     <Button
                       variant={isExplodedView ? 'default' : 'outline'}
@@ -1311,7 +1202,6 @@ export default function BOMDetailPage() {
                     </Button>
                   </div>
 
-                  {/* Assembly metadata */}
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-4 p-4 bg-muted/30 rounded-lg text-center">
                     <div>
                       <p className="text-sm text-muted-foreground">File Name</p>
@@ -1357,7 +1247,6 @@ export default function BOMDetailPage() {
         </TabsContent>
       </Tabs>
 
-      {/* Dialogs & panels */}
       <BOMItemDialog
         bomId={bomId}
         item={selectedItem}
@@ -1376,7 +1265,6 @@ export default function BOMDetailPage() {
         preferredView={preferredView}
       />
 
-      {/* Import summary dialog */}
       <Dialog open={showImportSummary} onOpenChange={setShowImportSummary}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
@@ -1452,7 +1340,6 @@ export default function BOMDetailPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Bulk delete confirmation dialog */}
       <Dialog open={showBulkDeleteConfirm} onOpenChange={setShowBulkDeleteConfirm}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>

@@ -43,7 +43,6 @@ describe('findForbiddenImports', () => {
     expect(specifiers('app/page.tsx', "import { supabase } from '@/lib/supabase/client';")).toEqual([
       '@/lib/supabase/client',
     ]);
-    // The case a plain regex over "lib/supabase" misses: lib/api/hooks/useProcessPlanGenerate.ts
     expect(specifiers('lib/api/hooks/useX.ts', "import { supabase } from '../../supabase/client';")).toEqual([
       '../../supabase/client',
     ]);

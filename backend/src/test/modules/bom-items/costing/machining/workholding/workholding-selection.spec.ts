@@ -1,6 +1,3 @@
-// The workholder a machined part is held in for each setup, chosen from the raw material's form and the part (the project owner's
-// decision of 2026-12-02): one worked example for each rule of tblWorkholdingRules, on the reference data as it is on file. A vise, a
-// chuck, a collet chuck and table clamps belong to the machine; the items made for the one part are named, to be charged.
 import { realWorkholdingReference } from './workholding-reference';
 import {
   COLLET_MAX_BAR_MM, selectWorkholding, workholdingMachineKind, type WorkholdingInput, type WorkholdingReference,
@@ -67,9 +64,7 @@ describe('a milled part', () => {
     expect(setups.map((s) => [s.rule, s.workholder, s.installMin, s.chargedItems])).toEqual([
       ['M5', 'Plain Milling Vise', 18, ['soft_jaws']], ['M1', 'Plain Milling Vise', 18, []],
     ]);
-    // a fixture already holds a cast blank by its own locators: no soft jaws beside it
     expect(held({ thinWall: true, nearNet: 'forging' })[0]).toMatchObject({ rule: 'M4', chargedItems: ['dedicated_fixture'] });
-    // a piece clamped to the table has no jaws to make soft: it stays clamped, and the summary says why nothing is made
     expect(held({ thinWall: true, stock: { form: 'plate', largestMm: 700, barDiameterMm: null, tubeIdMm: null } })[0]).toMatchObject({
       rule: 'M2', workholder: 'Table Clamping', chargedItems: [],
       notes: ['The part has thin walls, and it is clamped to the table: there are no jaws to make soft (rule M5 is for a piece held in the vise).'],
@@ -119,7 +114,6 @@ describe('a turned part', () => {
     expect(support(120)).toMatchObject({ support: 'tailstock centre' });
     expect(support(240)).toMatchObject({ support: 'tailstock centre' });
     expect(support(400)).toMatchObject({ support: 'steady rest' });
-    // past the published rule: said, not guessed
     expect(support(600)).toMatchObject({ support: null, notes: ['The part is 15.0 diameters long: past the published support rule, which ends at 12.'] });
   });
 });
@@ -129,7 +123,6 @@ describe('the other machines', () => {
     const ground = (cutCodeFamily: number | null, grade: string) => held({ machineClass: 'reciprocating_surface_grinder', material: { cutCodeFamily, grade } })[0];
     expect(ground(1, 'AISI 1018')).toMatchObject({ rule: 'G1', workholder: 'Magnetic chuck (the machine\'s own)', installTable: null, installMin: null, chargedItems: [] });
     expect(ground(30, 'Aluminum, ANSI 6061')).toMatchObject({ rule: 'G2', workholder: 'Mechanical clamping (the machine\'s own)' });
-    // the reference lists the stainless family as ferromagnetic; the austenitic grades are not
     expect(ground(5, 'Stainless Steel, AISI 304')).toMatchObject({ rule: 'G2' });
     expect(ground(5, 'Stainless Steel, AISI 430')).toMatchObject({ rule: 'G1' });
     expect(ground(null, 'unknown')).toMatchObject({ rule: 'G2', notes: ['The material\'s cut-code family is not on file: it was not checked against the ferromagnetic list.'] });

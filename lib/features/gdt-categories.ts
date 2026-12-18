@@ -1,9 +1,3 @@
-// The tolerance categories of the GD&T tab, in the order the Edit Tolerances
-// dialog lists them. `key` is the tblGtolProcessCapabilities GtolCategory the
-// backend stores and grades (costing/shared/tolerance/process-capability.ts
-// GTOL_CATEGORIES); everything else is display. Units follow the backend
-// convention: +/- value for coordinate and diameter tolerances, zone width
-// for geometric tolerances, um for roughness, degrees for bend angle.
 import type { GtolCategory, HeldTolerance } from '@/lib/api/hooks/useFeatureTolerances';
 
 export type GdtCategoryGroup = 'coordinate' | 'surface' | 'geometric';
@@ -14,7 +8,6 @@ export interface GdtCategoryMeta {
   unit: 'mm' | 'µm' | 'deg';
   symbol: string;
   group: GdtCategoryGroup;
-  /** Entered as a +/- value (the band is twice it). */
   plusMinus?: boolean;
   note?: string;
 }
@@ -42,51 +35,32 @@ export const GDT_CATEGORIES: readonly GdtCategoryMeta[] = [
 
 export const GDT_CATEGORY_BY_KEY: ReadonlyMap<GtolCategory, GdtCategoryMeta> = new Map(GDT_CATEGORIES.map((c) => [c.key, c]));
 
-/** "Diam Tolerance ±0.01 mm", "Flatness 0.05 mm", "Roughness Ra 3.2 µm". */
 export function formatRequirement(category: GtolCategory, value: number): string {
   const m = GDT_CATEGORY_BY_KEY.get(category);
   if (!m) return `${category} ${value}`;
   return `${m.label} ${m.plusMinus ? '±' : ''}${value} ${m.unit}`;
 }
 
-// ── What Auto amounts to ─────────────────────────────────────────────────────
-// Under the policy "the tolerance achieved by the feature's operation is sufficient", a category left on Auto requires nothing: the
-// feature comes out as its operation makes it. What that is, is what the backend states the process holds (machining-need `assumed`).
-// Nothing here is worked out but how a figure is written.
-
-/** A figure as it is written: at most four significant digits, no trailing zeros ("0.0375", "28.35", "6.3"). */
 const written = (value: number): string => String(Number(value.toPrecision(4)));
 
-/** What the process holds in one category, in words: "±0.0375 to ±0.24 mm (Drilling holds IT11 to IT15)". */
 export function heldText(meta: GdtCategoryMeta, held: HeldTolerance, process: string): string {
   const sign = meta.plusMinus ? '±' : '';
-  // The one value Auto assumes: the coarsest the process holds, which is what the feature is taken to come out as (heldStart).
   const assumed = `${sign}${written(held.worst)} ${meta.unit}`;
   const grade = held.grade ? `, IT${held.grade.worst}` : '';
   if (held.best === held.worst) return `${assumed} (${process}${grade})`;
   return `${assumed} (${process}${grade}; down to ${sign}${written(held.best)} needs no other operation)`;
 }
 
-/** What a Manual field starts from when it is chosen with nothing in it: the coarsest value the process holds, which is what Auto assumes. */
 export function heldStart(held: HeldTolerance): string {
   return written(held.worst);
 }
 
-/**
- * A typed requirement against what the process holds: 'finer' when it is finer than the finest the process holds, so a finishing
- * operation is called for; 'held' when the process holds it. Null while nothing usable is typed.
- */
 export function typedAgainstHeld(typed: string, held: HeldTolerance): 'held' | 'finer' | null {
   const value = typed.trim() === '' ? Number.NaN : Number(typed);
   if (!Number.isFinite(value) || value <= 0) return null;
   return value < held.best ? 'finer' : 'held';
 }
 
-/**
- * What a requirement finer than the process holds leads to, by how the part's process treats tolerances (backend process-profile.ts
- * `cost`): a finishing operation that is priced, or a listing for review. `rule` completes
- * "Choose Manual to require a value: one finer than it holds ..."; `typed` follows "Finer than <process> holds: ".
- */
 export function finerEffect(cost: 'priced' | 'none'): { rule: string; typed: string } {
   if (cost === 'priced') return { rule: 'selects a finishing operation, and the cost follows.', typed: 'a finishing operation is selected for this feature.' };
   return { rule: 'is listed for review. It adds no cost for this process yet.', typed: 'it is listed for review, and adds no cost yet.' };

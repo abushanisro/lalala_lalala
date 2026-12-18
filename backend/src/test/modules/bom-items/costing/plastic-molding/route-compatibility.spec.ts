@@ -10,7 +10,6 @@ const RULES = { maxNoCoreInsertDiameterMm: 3, slideEpsilonDeg: 30, lifterEpsilon
 const feature = (feature_type: string, extra: Partial<PlasticFeature> = {}): PlasticFeature =>
   ({ id: `${feature_type}-1`, feature_type, variant: null, occurrences: [{ face_ids: [1] }], ...extra });
 
-/** The whole chain on the real reference: the part's features -> the process's recognition -> the verdict. */
 function verdict(process: string, features: PlasticFeature[], notYetRecognized: string[] = []) {
   const catalogRaw = realOperationCatalog()[process]!;
   const operations = resolvePlasticCatalogOperations({ catalogRaw, features, rules: RULES });
@@ -61,7 +60,6 @@ describe('route compatibility', () => {
     });
 
     it('a type outside the process vocabulary is not the process\'s to warn about', () => {
-      // PartingLine is not in injection's vocabulary: no warning for it there
       expect(verdict('Injection Molding', [FACE], ['PartingLine'])?.warnings).toEqual([]);
     });
   });
@@ -89,7 +87,6 @@ describe('route compatibility', () => {
   });
 });
 
-// ── the recommendation: reads the verdict, never computes it ─────────────────────────────────
 function route(routeId: string, totalCost: number, compat?: 'compatible' | 'incompatible' | null, over: Partial<RouteResultDto> = {}): RouteResultDto {
   return {
     routeId, routeLabel: routeId, processFamily: 'cutting', toolingVolumeNote: null, autoRoutable: true, processLines: [], materialCost: 0, abrasiveCost: 0,
@@ -150,12 +147,10 @@ describe('molding badges follow the same gate', () => {
   });
 
   it('names the route that costs least with its tooling when every priced route states that cost, and the cheapest piece otherwise', () => {
-    // 50 pieces: the injection tier's piece is cheapest, its mold makes it the dearest part.
     const withTooling = [route('tier', 2.10, 'compatible', { costPerPartWithTooling: 602.10 }), route('casting', 19.33, 'compatible', { costPerPartWithTooling: 37.47 })];
     assignMoldingRouteBadges(withTooling);
     expect(withTooling.map((r) => r.badges.lowestCost)).toEqual([false, true]);
     expect(selectRecommendedRoute(withTooling)?.routeId).toBe('casting');
-    // The tier states no cost with tooling (no yearly quantity): the piece cost is compared for both.
     const mixed = [route('tier', 2.10, 'compatible'), route('casting', 19.33, 'compatible', { costPerPartWithTooling: 37.47 })];
     assignMoldingRouteBadges(mixed);
     expect(mixed.map((r) => r.badges.lowestCost)).toEqual([true, false]);

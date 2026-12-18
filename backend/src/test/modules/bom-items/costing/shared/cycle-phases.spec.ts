@@ -1,7 +1,6 @@
 import { cyclePhasesOf } from '../../../../../modules/bom-items/costing/shared/cycle-phases';
 import type { CalculationTraceStep } from '../../../../../modules/bom-items/dto/cost-breakdown.dto';
 
-// A line's cycle phases: the time-valued parts its stored calculator's Cycle Time (or Total Time) formula adds up, in formula order, with their values.
 const input = (fieldName: string, value: number, unit: string | null): CalculationTraceStep => ({ fieldName, displayLabel: fieldName, kind: 'input', value, unit });
 const calc = (fieldName: string, value: number, unit: string | null, formula: string): CalculationTraceStep => ({ fieldName, displayLabel: fieldName, kind: 'calculated', value, unit, formula });
 

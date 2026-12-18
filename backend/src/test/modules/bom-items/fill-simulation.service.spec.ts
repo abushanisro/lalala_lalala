@@ -1,4 +1,3 @@
-// The fill simulation relay: which file goes to the CAD engine, the request in the engine's names, and what each failure tells the user.
 import { BadRequestException, NotFoundException, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
 
 import { cadEngineHttp } from '../../../common/resilience/engine-http';
@@ -47,9 +46,8 @@ describe('FillSimulationService', () => {
       gate_mm: [1, 2, 3], fill_time_s: 1.2, melt_temp_c: 230, pull: [0, 0, 1], max_injection_pressure_mpa: 120,
       rheology: { n: 0.3, tau_pa: 25000, d1_pa_s: 1e12, d2_k: 263.15, a1: 25, a2_k: 51.6 },
     });
-    expect(engineParams({})).toEqual({}); // no gate: the engine answers with the mesh alone
+    expect(engineParams({})).toEqual({});
     expect(engineParams({ gateRadiusMm: 0 })).toEqual({ gate_radius_mm: 0 });
-    // no Cross-WLF constants: the grade's flow length ratio and the pressure available give the engine an estimate to work from
     expect(engineParams({ gateMm: [0, 0, 0], fillTimeS: 1, flowLengthRatio: 175, maxInjectionPressureMpa: 127.5 })).toEqual({
       gate_mm: [0, 0, 0], fill_time_s: 1, flow_length_ratio: 175, max_injection_pressure_mpa: 127.5,
     });
@@ -59,7 +57,7 @@ describe('FillSimulationService', () => {
     const { svc, findOne, resolveMoldingReference } = service({ materialGrade: ' ABS ', material: 'Plastic' });
     await expect(svc.recommendedInputs('item-1', 'user-1', 'token-1')).resolves.toEqual({
       materialGrade: 'ABS', referenceMaterial: 'ABS', meltTempC: 240, moldTempC: 70, injectionPressureMaxMpa: 150, flowLengthRatio: 175,
-      availablePressureMpa: { cold: 127.5, hot: 105 }, // 150 MPa less 15 % (cold runner) or 30 % (hot runner): the cost engine's clamp model
+      availablePressureMpa: { cold: 127.5, hot: 105 },
       notes: [],
     });
     expect(findOne).toHaveBeenCalledWith('item-1', 'user-1', 'token-1');
@@ -75,7 +73,6 @@ describe('FillSimulationService', () => {
     expect(unknown.notes).toEqual(['"Unobtainium" matches no material record, so nothing can be recommended for it.']);
     const partial = await service({ materialGrade: 'PEEK' }, undefined, { ...none, materialName: 'PEEK', meltingTempC: 380 }).svc.recommendedInputs('i', 'u', 't');
     expect(partial).toMatchObject({ meltTempC: 380, flowLengthRatio: null, availablePressureMpa: { cold: null, hot: null } });
-    // a pressure without a flow length ratio: the clamp model derives nothing from half its inputs, and neither does this
     const half = await service({ materialGrade: 'PMMA' }, undefined, { ...ABS, materialName: 'PMMA', flowLengthRatio: null }).svc.recommendedInputs('i', 'u', 't');
     expect(half).toMatchObject({ injectionPressureMaxMpa: 150, availablePressureMpa: { cold: null, hot: null } });
     expect(half.notes).toEqual(['The record of PMMA has no flow length ratio.']);
@@ -83,7 +80,6 @@ describe('FillSimulationService', () => {
     const noReference = await service({ materialGrade: 'ABS' }, undefined, ABS, null).svc.recommendedInputs('i', 'u', 't');
     expect(noReference.availablePressureMpa).toEqual({ cold: null, hot: null });
     expect(noReference.notes).toEqual(['The plastic reference data is not loaded, so the pressure after the runner is not known.']);
-    // the floor of the clamp model: a grade rated below it still has the model's minimum pressure
     const soft = await service({ materialGrade: 'TPE' }, undefined, { ...ABS, materialName: 'TPE', injectionPressureMaxMpa: 20 }).svc.recommendedInputs('i', 'u', 't');
     expect(soft.availablePressureMpa).toEqual({ cold: 27.58, hot: 27.58 });
   });

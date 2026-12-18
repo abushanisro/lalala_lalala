@@ -1,12 +1,4 @@
-/**
- * Vendors API - Comprehensive Vendor Management System
- */
-
 import { apiClient } from './client';
-
-// ============================================================================
-// TYPES
-// ============================================================================
 
 export type Vendor = {
   id: string;
@@ -20,18 +12,15 @@ export type Vendor = {
   countriesServed?: string;
   companyTurnover?: string;
 
-  // Services
   industries?: string[];
   process?: string[];
   materials?: string[];
 
-  // Quality
   certifications?: string[];
   inspectionOptions?: string;
   qmsMetrics?: string;
   qmsProcedures?: string;
 
-  // Facility
   manufacturingWorkshop?: string;
   warehouse?: boolean;
   packing?: boolean;
@@ -43,30 +32,24 @@ export type Vendor = {
   numWorkingDaysPerWeek?: number;
   inHouseMaterialTesting?: boolean;
 
-  // Staff
   numOperators?: number;
   numEngineers?: number;
   numProductionManagers?: number;
 
-  // Location
   city?: string;
   state?: string;
   country?: string;
 
-  // Documents
   companyProfileUrl?: string;
   machineListUrl?: string;
 
-  // Status
   status: 'active' | 'inactive' | 'pending';
   vendorType: 'supplier' | 'oem' | 'both';
 
-  // Metadata
   userId: string;
   createdAt?: string;
   updatedAt?: string;
 
-  // From view
   equipmentCount?: number;
   serviceCount?: number;
   primaryContacts?: VendorContact[];
@@ -148,18 +131,7 @@ export type CsvImportResult = {
   }>;
 };
 
-// ============================================================================
-// API METHODS
-// ============================================================================
-
 export const vendorsApi = {
-  // ============================================================================
-  // VENDOR CRUD
-  // ============================================================================
-
-  /**
-   * Get all vendors with comprehensive filtering
-   */
   getAll: async (query?: VendorQuery): Promise<VendorsResponse> => {
     const params = new URLSearchParams();
     if (query?.search) params.append('search', query.search);
@@ -186,97 +158,52 @@ export const vendorsApi = {
     );
   },
 
-  /**
-   * Get vendor by ID
-   */
   getById: async (id: string): Promise<Vendor> => {
     return apiClient.get<Vendor>(`/vendors/${id}`);
   },
 
-  /**
-   * Create new vendor
-   */
   create: async (data: CreateVendorData): Promise<Vendor> => {
     return apiClient.post<Vendor>('/vendors', data);
   },
 
-  /**
-   * Update vendor
-   */
   update: async (id: string, data: UpdateVendorData): Promise<Vendor> => {
     return apiClient.put<Vendor>(`/vendors/${id}`, data);
   },
 
-  /**
-   * Delete vendor
-   */
   delete: async (id: string): Promise<void> => {
     return apiClient.delete(`/vendors/${id}`);
   },
 
-  /**
-   * Delete all vendors
-   */
   deleteAll: async (): Promise<{ deleted: number }> => {
     return apiClient.delete<{ deleted: number }>('/vendors?confirm=delete-all');
   },
 
-  /**
-   * Upload vendors from CSV file
-   */
   uploadCsv: async (file: File): Promise<CsvImportResult> => {
     const formData = new FormData();
     formData.append('file', file);
-    // Use 5 minute timeout for large CSV files
     return apiClient.uploadFiles<CsvImportResult>('/vendors/imports', formData, { timeout: 300000 });
   },
 
-  // ============================================================================
-  // VENDOR EQUIPMENT
-  // ============================================================================
-
-  /**
-   * Get equipment for a vendor
-   */
   getEquipment: async (vendorId: string): Promise<VendorEquipment[]> => {
     return apiClient.get<VendorEquipment[]>(`/vendors/${vendorId}/equipment`);
   },
 
-  /**
-   * Add equipment to vendor
-   */
   createEquipment: async (data: Partial<VendorEquipment>): Promise<VendorEquipment> => {
     return apiClient.post<VendorEquipment>('/vendors/equipment', data);
   },
 
-  /**
-   * Update equipment
-   */
   updateEquipment: async (id: string, data: Partial<VendorEquipment>): Promise<VendorEquipment> => {
     return apiClient.put<VendorEquipment>(`/vendors/equipment/${id}`, data);
   },
 
-  /**
-   * Delete equipment
-   */
   deleteEquipment: async (id: string): Promise<void> => {
     return apiClient.delete(`/vendors/equipment/${id}`);
   },
 
-  // ============================================================================
-  // VENDOR CONTACTS
-  // ============================================================================
-
-  /**
-   * Get contacts for a vendor
-   */
   getContacts: async (vendorId: string): Promise<VendorContact[]> => {
     return apiClient.get<VendorContact[]>(`/vendors/${vendorId}/contacts`);
   },
 
-  /**
-   * Get vendor capabilities
-   */
   getCapabilities: async (): Promise<string[]> => {
     return apiClient.get<string[]>('/vendors/capabilities');
   },

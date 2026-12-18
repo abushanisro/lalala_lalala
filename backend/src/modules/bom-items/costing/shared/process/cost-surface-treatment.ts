@@ -1,14 +1,6 @@
 import type { SurfaceTreatmentDbRate } from '../core/default-rates.constants';
 import type { ProcessLineCost } from '../../../dto/cost-breakdown.dto';
 
-// Surface treatment process line for the drawing's treatment callout. The
-// callout has already been matched to a reference process from
-// memory/SurfaceTreatment and costed by the surface-treatment engine
-// (BomItemsService.resolveSurfaceTreatmentDbRate -> SecondaryProcessService):
-// a per-area price for plating/e-coat, or machine time x the reference
-// machine rate for the timed processes. This function only assembles the
-// ProcessLineCost shape. Nothing here chooses a rate: an unmatched callout or
-// a process the reference cannot cost is a warning, never a default price.
 export function computeSurfaceTreatmentLine(
   surfaceTreatment: string | null,
   surfaceAreaMm2: number,
@@ -34,8 +26,6 @@ export function computeSurfaceTreatmentLine(
 
   const base = {
     process: `Surface Treatment (${dbRate.label})`,
-    // No machine setup is charged here: a priced plating/e-coat service has
-    // none, and a timed process's setup is spread into its per-part cost.
     setupTimeMin: 0,
     setupTimeSource: 'none' as const,
     setupCost: 0,
@@ -62,7 +52,6 @@ export function computeSurfaceTreatmentLine(
     };
   }
 
-  // Per part, unrounded like every line of the quote it is on: money is rounded only where it is shown.
   const perPart = totalCost;
   return {
     ...base,

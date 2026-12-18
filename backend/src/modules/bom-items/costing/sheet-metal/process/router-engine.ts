@@ -10,20 +10,9 @@ export interface RouterInput {
   pierceCount: number;
   batchSize: number;
   routerRate?: MHRRateInput;
-  // Real process_calculator_mappings identity for the resolved machine class,
-  // resolved by the caller (BomItemsService.resolveProcessIdentities()) —
-  // never hardcoded here.
   processIdentity?: { processGroup: string; processRoute: string; operation: string };
-  // Linear feed rate along the cut (mm/min), resolved by the caller via
-  // SheetMetalLookupService.getRouterMachineParams() from the selected machine.
-  // Absent means no feed rate is on file for it, which is reported as a data gap
-  // on the line, never a guess. The source also has no plunge/pierce-time data at
-  // all — pierceCount is disclosed via a warning, never given a fabricated
-  // per-plunge time.
   cuttingSpeedMmPerMin?: number;
   setupMin?: number;
-  // eMithranTerms() inputs — see CuttingProcessContext's own doc comment for
-  // sourcing.
   dlrPerHr?: number;
   qairPerHr?: number;
   inspTimeMin?: number;
@@ -37,8 +26,6 @@ export interface RouterInput {
 interface RouterResult {
   processLines: ProcessLineCost[];
   cuttingMin: number;
-  // Always 0 — routing has no abrasive consumable. Kept only so this result
-  // shape satisfies the shared CuttingProcessResult contract.
   abrasiveCost: number;
   warnings: string[];
 }
@@ -53,10 +40,6 @@ export function computeRouterCost(input: RouterInput): RouterResult {
   } else if (input.cutLengthMm > 0) {
     warnings.push("2-Axis Router: no linear feed rate on file (the selected machine has no feedRate staged in sm_reference_data routerMachine:*) — cutting time is not priced");
   }
-  // Unpriced cutting is missing data, not a $0 operation: it would make the route
-  // look cheapest for work it leaves unpriced. See the same rule in the turret engine.
-  // A plunge is work the source does not price (no plunge time in any file), so a part with
-  // pierces is not fully costed: the route is a gap, never the cheapest by leaving plunging out.
   const cutGap = input.cutLengthMm > 0 && input.cuttingSpeedMmPerMin == null;
   const plungeGap = input.pierceCount > 0;
   const physicsGap: PhysicsGap | undefined = cutGap || plungeGap
@@ -73,9 +56,6 @@ export function computeRouterCost(input: RouterInput): RouterResult {
     warnings.push("2-Axis Router: plunge/pierce time is not modeled — no real plunge-time data on file, so only linear cutting time is charged");
   }
 
-  // Real setup time, most-specific real source first: this machine's own
-  // mhr_records.setup_time_hr, then the per-operation sm_lookup_op_setup_time
-  // row, then the cited class constant. See resolveSetupMinutes().
   const setup = resolveSetupMinutes({
     process: "Router Cutting",
     machineSetupTimeHr: rate.setupTimeHr,
@@ -119,8 +99,6 @@ export function computeRouterCost(input: RouterInput): RouterResult {
   return { processLines, cuttingMin, abrasiveCost: 0, warnings };
 }
 
-// Thin ManufacturingProcessEngine wrapper around the real formula above —
-// registered in manufacturing-process-registry.ts.
 export class RouterEngine extends BaseCuttingEngine {
   readonly machineClass = 'router_2axis';
   readonly processFamily = 'sheet_metal_cutting';

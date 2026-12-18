@@ -1,5 +1,3 @@
-// The real memory/Composites data as the staged rows, HR Rates machines and materials the engine reads, for the composites tests. Nothing is
-// copied into a test: everything is read from the folder.
 import { readdirSync } from 'fs';
 import { join } from 'path';
 import { resolveSandReference } from '../../../../../modules/bom-items/costing/casting/sand/sand-reference';
@@ -15,10 +13,6 @@ const stagedVariables = rows('composite_variables.csv').map((r) => ({ key: Strin
 const stagedLookups = readdirSync(join(DIR, 'Lookup')).filter((f) => f.endsWith('.csv')).map((f) => ({ key: f.replace(/\.csv$/, ''), raw: { rows: rows(`Lookup/${f}`) } }));
 export const realCompositesReference = () => resolveSandReference({ variables: stagedVariables, lookups: stagedLookups });
 
-/**
- * The hourly rate the HR Rates engine gives a machine with no overhead rates in its file (the hand layup clean rooms): in the app it prices
- * them from their price and footprint (MHRService.engineHourRate); here a fixed figure stands in, so a test reads times and structure, not it.
- */
 export const ENGINE_RATE_USD_PER_HR = 100;
 const TOP_LEVEL = new Set(['name', 'labor_rate_usd_per_hr', 'direct_overhead_rate_usd_per_hr', 'indirect_overhead_rate_usd_per_hr', 'number_of_operators', 'setup_time_hr', 'machine_power_kw']);
 function machines(file: string, machineClass: string): SandMachine[] {
@@ -45,7 +39,6 @@ export const allCompositesMachines = (): Record<string, SandMachine[]> => ({
   [COMPOSITES_CLASS.bench]: machines('machines_bench_operation.csv', COMPOSITES_CLASS.bench),
 });
 
-/** A material of memory/Composites/materials.csv with the price and properties the calculators read (migration 855's property keys). */
 export function compositeMaterial(name: string): CompositeMaterial {
   const r = rows('materials.csv').find((m) => m['Name'] === name);
   if (!r) throw new Error(`no composites material ${name}`);
@@ -57,7 +50,6 @@ export function compositeMaterial(name: string): CompositeMaterial {
     form: form === 'Ply' || form === 'Core' ? form : null,
     can: { hlu: yes(r['Can HLU']), atl: yes(r['Can ATL']), afp: yes(r['Can AFP']) },
     columns: {
-      // "Unit Cost (USD / kg)" holds the price per square metre: the Cost Units of every composites material is "Cost per Sq Meter".
       cost_per_m2: n('Unit Cost (USD / kg)'), cured_thickness: n('Cured Thickness (mm)'), areal_weight: n('Areal Weight (g / m^2)'),
       material_utilization: n('Material Utilization (%)'), material_width: n('Material Width (mm)'),
       cure_hold_temperature: n('Cure Hold Temperature (°C)'), cure_dwell_time: n('Cure Dwell Time (min)'),

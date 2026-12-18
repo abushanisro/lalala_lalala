@@ -124,7 +124,6 @@ export class ProductionLotResponseDto {
   createdAt: string;
   updatedAt: string;
   
-  // Related data
   bom?: {
     id: string;
     name: string;
@@ -169,7 +168,6 @@ export class LotVendorAssignmentResponseDto {
   qualityStatus: string;
   remarks?: string;
   
-  // Related data
   bomItem?: {
     id: string;
     partNumber: string;

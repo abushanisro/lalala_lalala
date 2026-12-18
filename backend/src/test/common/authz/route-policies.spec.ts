@@ -1,7 +1,3 @@
-// Route inventory: every HTTP route of the API declares who may call it (common/authz/authz-policy.ts). AuthzGuard refuses a
-// route without a policy at runtime; this test refuses it before merge, and its snapshot (__snapshots__/route-policies.spec.ts.snap)
-// is the reviewed table of every route and its policy, so a change of access shows up as a diff. After an intended change:
-//   npx jest src/test/common/authz/route-policies.spec.ts -u
 import * as fs from 'fs';
 import * as path from 'path';
 import { RequestMethod } from '@nestjs/common';
@@ -38,13 +34,11 @@ function routesOf(controller: Ctor): Array<{ route: string; policy: string }> {
       ? undefined
       : [Reflect.getMetadata(PATH_METADATA, handler)].flat();
     if (method === undefined || paths === undefined) continue;
-    // A version is a string, a list of them, or VERSION_NEUTRAL (a symbol: no version prefix); none means main.ts's default, 1.
     const versions = [Reflect.getMetadata(VERSION_METADATA, handler) ?? classVersion ?? '1'].flat()
       .map((v: unknown) => (typeof v === 'string' ? `v${v}` : undefined));
     const policy = describeAuthzPolicy(resolveAuthzPolicy(reflector, handler, controller));
     for (const v of versions) {
       for (const b of base) {
-        // the global prefix `api` (common/http/api-prefix.ts), except for the two liveness routes of AppController at the root
         for (const p of paths) rows.push({ route: `${RequestMethod[method]} ${controller.name === 'AppController' ? join(v, b, p) : join('api', v, b, p)}  ${controller.name}.${name}`, policy });
       }
     }

@@ -7,11 +7,8 @@ import {
 
 interface Props {
   pcb: PcbSummary | null | undefined;
-  /** The quoted route's stamping die, bed-of-nails fixture or flying-probe program, and the assembly's stencils and test tooling (USD): an investment each, spread over the job. */
   tooling?: { key: string; description: string; detail: string; costUsd: number | null; perPartUsd: number | null }[] | undefined;
-  /** The part's scenario overrides (unset keys: the board files or the reference decide). */
   overrides: Record<string, unknown> | null | undefined;
-  /** Writes one scenario key; null clears it. */
   onChange: (patch: Record<string, string | number | boolean | null>) => void;
 }
 
@@ -21,7 +18,6 @@ const controlClass = 'flex-1 min-w-0 text-xs border border-border rounded px-2 p
 const inputClass = 'w-16 border border-border rounded px-1 py-0.5 bg-background';
 const n = (v: number) => (Math.round(v * 100) / 100).toLocaleString('en-US');
 
-/** A board value with where it came from: measured values plain, others marked so a default is never read as measured. */
 function Fact({ fact, unit }: { fact: PcbFact | { value: string; basis: PcbFact['basis']; source: string } | null; unit?: string }) {
   if (!fact) return <span className="text-muted-foreground">not stated</span>;
   const measured = fact.basis === 'board_files' || fact.basis === 'cad_model';
@@ -33,12 +29,6 @@ function Fact({ fact, unit }: { fact: PcbFact | { value: string; basis: PcbFact[
   );
 }
 
-/**
- * The Cost Guide's PCB panel: the board the CAD engine measured from its files (each value with where it came from), what the files cannot
- * state (layers of a model-only board, thickness, copper, finish, test points), the stack-up and the panel nest, the laminates, the finishes
- * priced beside the specified one, the assembly (included automatically when the board has parts, with the processes it includes and the
- * soldering and test chosen), the tooling, and the four routes (the cheapest complete one quoted unless one is set here).
- */
 export function PcbSection({ pcb: p, tooling, overrides, onChange }: Props) {
   const forced = pcbRouteOf(overrides);
   const finish = typeof overrides?.[PCB_SCENARIO_KEYS.finish] === 'string' ? String(overrides[PCB_SCENARIO_KEYS.finish]) : '';

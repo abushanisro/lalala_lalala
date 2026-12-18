@@ -1,10 +1,3 @@
-/**
- * Writes migrations 1116 (the Stock Machining calculators), 1119 (the perimeter cut of Perimeter Milling with Drop-off) and 1144 (the scrap
- * credit with the scrap recovery) from the
- * calculator spec (src/modules/bom-items/costing/stock-machining/calculators/stock-machining-calculators.json). A migration that is applied
- * anywhere never changes: a calculator added or changed after it ships in a new migration, marked with that migration in the spec.
- *   npx ts-node --transpile-only scripts/generate-stock-machining-calculators-migration.ts
- */
 import { writeFileSync } from 'fs';
 import { join } from 'path';
 

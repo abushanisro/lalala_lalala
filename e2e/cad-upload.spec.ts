@@ -4,9 +4,6 @@ import { expect, test, type Route } from '@playwright/test';
 
 import { anyBomUrl } from './reference-parts';
 
-// The upload card in a real browser, against the running frontend. Only the two /cad-uploads calls are answered here (no
-// engine is needed and nothing is written); the payloads have the exact shape the backend returns, including its
-// camel-cased keys, wrapped as { success, data }. The backend side is covered by backend/test/cad-uploads.e2e-spec.ts.
 const FIXTURES = path.resolve(process.cwd(), 'backend/test/fixtures/cad');
 
 const node = (definition: string, name: string, kind: string, quantity: number, children: unknown[] = []) => ({ definition, name, kind, quantity, file: 'nested-assembly.step', children });
@@ -40,7 +37,6 @@ test('a zip / STEP upload shows real status, then the BOM tree, and a failed one
     if (request.method() === 'POST') {
       posts += 1;
       const failedId = '22222222-2222-4222-8222-222222222222';
-      // The first file is the assembly; the second one's job fails, and so does its first retry's... no: the retry succeeds.
       return ok(route, posts === 1 ? upload({ status: 'queued' }) : posts === 2 ? upload({ id: failedId, fileName: 'plate.step', status: 'queued' }) : upload({ id: '33333333-3333-4333-8333-333333333333', fileName: 'plate.step', status: 'queued' }), 201);
     }
     const id = request.url().split('/').pop() as string;
@@ -54,30 +50,25 @@ test('a zip / STEP upload shows real status, then the BOM tree, and a failed one
     return ok(route, seq[i]);
   });
 
-  await page.goto(await anyBomUrl(page)); // any BOM: the upload API is mocked below
-  await expect(page.getByText(/^Drop a \.zip of STEP/)).toBeVisible({ timeout: 120_000 }); // the wording grew Parasolid and STL
+  await page.goto(await anyBomUrl(page));
+  await expect(page.getByText(/^Drop a \.zip of STEP/)).toBeVisible({ timeout: 120_000 });
 
-  // 1. The assembly: real status in order, then the result.
   await page.locator('input[type=file]').setInputFiles(path.join(FIXTURES, 'nested-assembly.step'));
   const card = page.locator('div.rounded-lg.border', { hasText: 'nested-assembly.step' });
   await expect(card.getByText('Reading the CAD files')).toBeVisible({ timeout: 30_000 });
   await expect(card.getByText('5 BOM items created from 2 distinct parts')).toBeVisible({ timeout: 30_000 });
 
-  // The tree, with quantities, and a warning for the skipped file.
   for (const name of ['Top', 'Sub', 'Box', 'Cyl']) await expect(card.getByText(name, { exact: true }).first()).toBeVisible();
-  await expect(card.getByText('× 2')).toHaveCount(2); // Sub and Box
+  await expect(card.getByText('× 2')).toHaveCount(2);
   await expect(card.getByText('notes.txt was skipped (not a STEP file).')).toBeVisible();
 
-  // Collapsing Sub hides its parts but keeps the node; the loose Cyl under Top stays.
   const subRow = card.locator('div', { has: page.getByText('Sub', { exact: true }) }).filter({ has: page.getByRole('button', { name: 'Toggle' }) }).last();
   await subRow.getByRole('button', { name: 'Toggle' }).click();
   await expect(card.getByText('Box', { exact: true })).toHaveCount(0);
   await expect(card.getByText('Cyl', { exact: true })).toHaveCount(1);
 
-  // 2. A failed upload says why in plain words, and Retry sends it again.
   await page.locator('input[type=file]').setInputFiles(path.join(FIXTURES, 'plate.step'));
   const failed = page.locator('div.rounded-lg.border', { hasText: 'plate.step' });
-  // For no_step_files the server's detail is the whole message (describeFailure in lib/cad-uploads/upload-view.ts).
   await expect(failed.getByText('The archive holds no STEP files.')).toBeVisible({ timeout: 30_000 });
   await failed.getByRole('button', { name: 'Retry' }).click();
   await expect(failed.getByText('Reading the CAD files')).toBeVisible({ timeout: 30_000 });

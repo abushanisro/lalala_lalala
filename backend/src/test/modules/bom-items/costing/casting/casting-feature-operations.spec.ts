@@ -3,7 +3,6 @@ import { CASTING_NOT_FORMED_OPERATION, selectCastingOperations, topLevelCatalogR
 import { featureInstances } from '../../../../../modules/bom-items/costing/shared/tolerance/feature-tolerances';
 import type { MachiningNeedResult } from '../../../../../modules/bom-items/costing/shared/tolerance/machining-need';
 
-// Real data: the High Pressure Die Casting rows of memory/Die Casting/Processes/operations.csv.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { readCsv } = require('../../../../../../migrations/scripts/lib/memory-machine-seed.js');
 const allRows: string[] = readCsv(join(__dirname, '../../../../../../../memory/Die Casting/Processes/operations.csv')).rows

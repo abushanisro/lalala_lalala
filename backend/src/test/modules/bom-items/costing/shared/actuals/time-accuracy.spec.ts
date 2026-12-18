@@ -1,6 +1,5 @@
 import { accuracyBy, accuracyOf, accuracyStudy, appliedLineOf, deviationPct, type AppliedLine, type TimeMeasurement } from '../../../../../../modules/bom-items/costing/shared/actuals/time-accuracy';
 
-// Estimated cycle times against measured ones: what the recorded measurements show, and nothing more.
 const m = (operation: string, machineClass: string | null, estimatedSec: number, actualSec: number): TimeMeasurement => ({ operation, machineClass, estimatedSec, actualSec });
 
 describe('how far an estimate is from its measurement', () => {
@@ -12,7 +11,6 @@ describe('how far an estimate is from its measurement', () => {
 });
 
 describe('the accuracy of the estimates over a set of measurements', () => {
-  // Deviations: +10%, -20%, +5%, +50%.
   const rows = [m('3 Axis Mill', '3_axis_mill', 660, 600), m('3 Axis Mill', '3_axis_mill', 480, 600), m('Drilling', '3_axis_mill', 105, 100), m('Rough Turning', '2_axis_lathe', 300, 200)];
 
   it('says the mean deviation with its sign, the mean size of a deviation, and how many estimates are within 10% and 20%', () => {

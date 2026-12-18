@@ -1,6 +1,3 @@
-// Every calculator input on an additive (and Rapid Prototyping) line says where its value came from (SourceRef), so the eye beside it opens
-// that source: this guard runs every route of both domains on the tee of the route tests and lists any input with no ref, or a ref that opens
-// nothing (source-ref-guard.ts).
 import { additiveMaterial, allAdditiveMachines, realAdditiveReference } from './additive-test-data';
 import { allRapidPrototypingMachines, rapidPrototypingMaterial, realRapidPrototypingReference } from './rapid-prototyping-test-data';
 import { ADDITIVE, RAPID_PROTOTYPING } from '../../../../../modules/bom-items/costing/additive/additive-domain';
@@ -21,7 +18,6 @@ const FEATURES: CleaningFeature[] = [
   { id: 'void-1', type: 'ComplexHole', size: 40, depthMm: 15 },
   { id: 'void-2', type: 'Void', size: 3000, depthMm: 5 },
 ];
-// Upright (+z) the flange needs support; on its side (+y) none: the routes are costed both ways across the materials.
 const TEE: AdditivePart = {
   partVolumeMm3: 10 * 10 * 30 + 50 * 10 * 5, surfaceAreaMm2: 3400, measuredAxis: '+y', cleaningFeatures: FEATURES,
   candidates: {

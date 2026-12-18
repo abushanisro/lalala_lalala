@@ -69,7 +69,6 @@ describe('validateUpload', () => {
     });
   });
 
-  // Measuring an archive is the shared gate's job (application/validate-design-file.spec.ts); here a zip is only recognised.
   it('recognises an archive and an xlsx container by their zip signature', async () => {
     const bytes = await zipOf({ 'top.gtl': 'G04 gerber*\n', 'drill.drl': 'M48\n' });
     expect(validateUpload('gerbers.zip', bytes)).toEqual({ ok: true, format: 'zip' });

@@ -16,37 +16,21 @@ import { bomPath } from '@/lib/intake/run';
 
 const BOMItemThumbnail = dynamic(() => import('@/components/features/bom/BOMItemThumbnail').then(m => m.BOMItemThumbnail), { ssr: false });
 
-/** The tiles shown at once; the others are behind "Show all" and in the list under them. */
 const TILES_AT_ONCE = 8;
 
-/** Whether a part has a cost of its own. */
 const isCosted = (item: Pick<BOMItem, 'computedCost'>): boolean => typeof item.computedCost === 'number' && item.computedCost > 0;
 
-/** The files a part holds, as a few letters: "2D", "3D", "2D + 3D", or "No file". */
 export function filesOf(item: Pick<BOMItem, 'file2dPath' | 'file3dPath' | 'fileStepPath'>): string {
   const held = [item.file2dPath ? '2D' : null, item.file3dPath ?? item.fileStepPath ? '3D' : null].filter(Boolean);
   return held.length > 0 ? held.join(' + ') : 'No file';
 }
 
-/** Where a part stands, in a few words: its cost once it has one, else what is being done with it. */
 export function standing(item: Pick<BOMItem, 'computedCost' | 'computedCostCurrency' | 'file3dPath' | 'file2dPath'>, working: boolean): { text: string; busy: boolean } {
   if (typeof item.computedCost === 'number' && item.computedCost > 0) return { text: formatProjectMoney(item.computedCost, item.computedCostCurrency ?? 'USD'), busy: false };
-  // A part with only its 2D drawing is costed from the drawing: it has something to be costed from.
   if (!item.file3dPath && !item.file2dPath) return { text: working ? 'Importing' : 'No 3D model', busy: working };
   return { text: working ? 'Costing' : 'Not costed', busy: working };
 }
 
-/**
- * A build's parts in the chat, as they arrive (a CAD file's, or the parts costed from their 2D drawings): a small box per part with its 3D model's picture (the BOM page's own thumbnail),
- * a drawing badge when a 2D drawing is attached, its whole name, and its cost once the cost engines have one, then the list of every
- * part with its quantity and cost. Read from the BOM's rows, which the page reads again while the work goes on. A part opens beside the
- * chat (`onOpen`); its own page opens in a new tab. Every part that has no cost can be costed again (`onCostAgain`), one by one or all at
- * once, once the chat is not busy: one that failed, or one a reload or a stop left uncosted.
- *
- * The parts are the person's to choose among: each is ticked in the list, and the ticked ones are costed (those of them that have no
- * cost) or removed from the BOM (a bought part that came in with an assembly, a part that is not wanted). A removal is asked about
- * first: it deletes the part with its files and its cost. `onRemoved` tells the page which parts are gone.
- */
 export function ImportedPartsCard({ projectId, bomId, working, onOpen, onCostAgain, onRemoved }: {
   projectId: string; bomId: string; working: boolean; onOpen: (itemId: string) => void; onCostAgain?: (parts: readonly { id: string; name: string }[]) => void;
   onRemoved?: (itemIds: string[]) => void;
@@ -69,7 +53,6 @@ export function ImportedPartsCard({ projectId, bomId, working, onOpen, onCostAga
   const again = !working && onCostAgain ? onCostAgain : null;
   const shown = all ? parts : parts.slice(0, TILES_AT_ONCE);
   const page = (item: BOMItem) => `${bomPath({ projectId, bomId })}/items/${item.id}/manufacturing-intelligence`;
-  // What is ticked, of the parts that are in the BOM now (a part removed, or costed elsewhere, drops out by itself).
   const chosen = parts.filter(item => ticked.has(item.id));
   const chosenToCost = chosen.filter(item => !isCosted(item)).map(item => ({ id: item.id, name: item.name }));
   const tick = (ids: readonly string[], on: boolean) => {
@@ -79,8 +62,6 @@ export function ImportedPartsCard({ projectId, bomId, working, onOpen, onCostAga
     setRemoving(true);
     setNotRemoved(null);
     const gone: string[] = [], left: { name: string; why: string }[] = [];
-    // One after the other: the BOM's order and totals are worked out again after each. The server's own reason is kept (a part
-    // that is in a production lot of another member is not removed).
     for (const item of chosen) {
       await deleteBOMItem(item.id).then(() => { gone.push(item.id); },
         (error: unknown) => { left.push({ name: item.name, why: error instanceof Error && error.message ? error.message : 'The server did not answer.' }); });

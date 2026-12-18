@@ -1,7 +1,3 @@
-// The holes and threads of a machined part from the CAD engine's machining features (feature-holes.ts), on the hole features the recognizer
-// reported for the motor side gear shaft (FusionComponent, 14 x 25.5 x 14 mm): two radial Ø2.53 holes, two Ø4 holes off the axis, a bolt
-// circle of two M2 tapped Ø1.6 holes, and the Ø6 through bore. The bolt circle was neither drilled nor tapped: read like a single hole,
-// its diameter (hole_diameter_mm) and its thread (tap_spec) were not found.
 import { liveToolHoles } from '../../../../../modules/bom-items/costing/machining/capability/live-tooling';
 import { occurrenceByFace, occurrencesOfFaces } from '../../../../../modules/bom-items/costing/machining/feature-occurrences';
 import {
@@ -38,7 +34,6 @@ describe('holeGroupsOfFeatures', () => {
 
 describe('threadedHolesToCompare', () => {
   it('counts the threaded holes and names the part\'s own features they are, each once, by the faces they share', () => {
-    // Two small threaded holes that are one feature of the part's analysis, one larger threaded hole, and a plain hole.
     const byFace = occurrenceByFace([
       { id: 'SimpleHole-threaded_d2.5_c2', occurrences: [{ face_ids: [1, 11] }, { face_ids: [2, 12] }] },
       { id: 'SimpleHole-threaded_d6.8_c1', occurrences: [{ face_ids: [5, 15] }] },
@@ -62,7 +57,6 @@ describe('tappedHolesOfFeatures', () => {
   });
 
   it('taps a cross hole the recognizer found tapped (its thread a param, the hole still cross), radially with a live tool', () => {
-    // FusionComponent's two radial Ø2.529 holes as the recognizer now reports them: M3 tap drills, through the turning axis.
     const tappedCross = SHAFT.map((f) => (f.variant === 'cross' && f.params?.diameter_mm === 2.529
       ? { ...f, params: { ...f.params, spec: 'M3×0.5', detection: 'geometry_heuristic' } } : f));
     expect(tappedHolesOfFeatures(tappedCross, noOccurrences)).toEqual([
@@ -70,7 +64,6 @@ describe('tappedHolesOfFeatures', () => {
       { size: 'M3×0.5', count: 1, depthMm: 3.516, drillMm: 2.529, isThrough: false, occurrences: [], liveCount: 1 },
       { size: 'M2×0.4', count: 2, depthMm: 5.012, drillMm: 1.6, isThrough: false, occurrences: [], liveCount: 2 },
     ]);
-    // A cross hole with no thread found is drilled only.
     expect(tappedHolesOfFeatures(SHAFT, noOccurrences).map((t) => t.size)).toEqual(['M2×0.4']);
   });
 
@@ -81,8 +74,6 @@ describe('tappedHolesOfFeatures', () => {
 });
 
 describe('tappedHolesOfGraph: a part with no machining features', () => {
-  // As the CAD engine writes them (annotate_hole_threads): R_M-0230-021 MAIN CHASSIS (sheet metal) has Ø2.529 holes tapped M3 and two Ø3.2
-  // holes tapped M4 on one feature each; a casting's blind Ø2.53 holes carry their depth on the occurrence.
   const chassis = [
     { id: 'SimpleHole-through_d2.5_c3', feature_type: 'SimpleHole', variant: 'through', diameter_mm: 2.5, occurrences: [
       { face_ids: [2], tapped: true, spec: 'M3×0.5' }, { face_ids: [5], tapped: true, spec: 'M3×0.5' }, { face_ids: [7] },
@@ -143,7 +134,6 @@ describe('normalizeThreadSpecs', () => {
 
 describe('the shaft on a multi-spindle', () => {
   it('drills and taps the bolt circle with the live tool, and leaves nothing untimed', () => {
-    // Stand-in calculators: 1 s per mm of hole depth, 1.5 s per thread.
     const holes = timeHoleGroups({
       groups: holeGroupsOfFeatures(SHAFT, noOccurrences), liveHoles: liveToolHoles(SHAFT),
       drill: (_d, depth, n) => (depth == null ? { sec: null, missing: ['Drilling: Hole Depth'] } : { sec: depth * n, missing: [] }),
@@ -165,9 +155,6 @@ describe('the shaft on a multi-spindle', () => {
 });
 
 describe('mergeThreads: the drawing\'s threads and the CAD\'s tapped holes together, size by size', () => {
-  // R_M-0230-031 CANNULA END BEARING HOUSING: its drawing calls out "M3" once; the CAD tapped two M3 holes 24.018 mm deep, two 5.418 and two
-  // 6.418, and two M4 holes 2.773 deep, which the drawing's text does not name. The drawing alone left the M3s without a depth (the
-  // Tapping line was a gap) and the M4s out of the quote.
   const cad = [
     { size: 'M3×0.5', count: 2, depthMm: 24.018, occurrences: [{ featureId: 'h1', occurrenceIndex: 0 }] },
     { size: 'M3×0.5', count: 2, depthMm: 5.418 },
@@ -178,16 +165,13 @@ describe('mergeThreads: the drawing\'s threads and the CAD\'s tapped holes toget
   it('a size both name is the CAD\'s holes: their count, their depth, the holes to light', () => {
     const [m3, m4] = mergeThreads([{ size: 'M3', count: 1, pitchMm: 0.5 }], cad);
     expect(m3).toMatchObject({ size: 'M3', count: 6, pitchMm: 0.5, occurrences: [{ featureId: 'h1', occurrenceIndex: 0 }] });
-    // The depth averaged over the six holes: (2 x 24.018 + 2 x 5.418 + 2 x 6.418) / 6.
-    expect(m3!.depthMm).toBeCloseTo((24.018 + 5.418 + 6.418) / 3, 2); // kept to 0.01 mm (normalizeThreadSpecs)
-    // A size only the CAD tapped is in the quote too.
+    expect(m3!.depthMm).toBeCloseTo((24.018 + 5.418 + 6.418) / 3, 2);
     expect(m4).toMatchObject({ size: 'M4', count: 2, depthMm: 2.77, pitchMm: 0.7 });
   });
 
   it('the drawing\'s pitch is kept where the CAD states none; a size only the drawing names keeps the drawing\'s thread', () => {
     const [m3, m8] = mergeThreads([{ size: 'M3', count: 1, pitchMm: 0.35 }, { size: 'M8', count: 4 }], [{ size: 'M3', count: 2, depthMm: 6 }]);
     expect(m3).toMatchObject({ size: 'M3', count: 2, depthMm: 6, pitchMm: 0.35 });
-    // No CAD hole of the size: its depth is the tapping calculator's engagement rule (cost-machining-engine.ts THREAD_ENGAGEMENT).
     expect(m8).toMatchObject({ size: 'M8', count: 4 });
     expect(m8!.depthMm).toBeUndefined();
   });

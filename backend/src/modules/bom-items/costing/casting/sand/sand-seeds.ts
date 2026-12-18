@@ -1,26 +1,17 @@
-// Supplies a sand calculator's inputs from what its spec says each one is (the `source` of every input field,
-// calculators/sand-casting-calculators.json). One generic seeder instead of a hand-written seed list per step: the step names only how to
-// resolve each kind of source, and an input nobody can supply is reported by name, never filled in.
 import type { SourceRef } from '../../../dto/cost-breakdown.dto';
 import type { CadEvidenceKey } from '../../shared/cad-evidence';
 import type { DomainSpecCalculator } from '../../shared/calculators/domain-calculator-spec';
 import type { CalcSeed } from '../../shared/calculators/reference-calculator';
 import { stagedLookupKey, type SandReference } from './sand-reference';
 
-/** The reference-data domain of memory/Sand casting (processes/memory-reference-domains.json). */
 export const SAND_DOMAIN = 'sand_casting';
 
-/** The part's faces each CAD quantity of the sand calculators is measured over: all of them, for a volume, a modulus or a surface. */
 const CAD_EVIDENCE: Readonly<Record<string, CadEvidenceKey>> = {
   volume_mm3: 'part_volume',
   modulus_mm: 'part_volume',
   area_mm2: 'part_surface',
 };
 
-/**
- * Where an input of this kind and key was read, when the kind alone says it: a variable by its name, a lookup table's column ("tblX.Column")
- * with the row the provider matched, a CAD quantity's faces. Machines, materials and calculations name their record in the provider.
- */
 function refOf(kind: SourceKind, key: string, seed: CalcSeed): SourceRef | undefined {
   if (kind === 'variable') return { kind: 'variable', domain: SAND_DOMAIN, name: key };
   if (kind === 'lookup') {
@@ -34,14 +25,12 @@ function refOf(kind: SourceKind, key: string, seed: CalcSeed): SourceRef | undef
 
 export type SourceKind = 'cad' | 'material' | 'machine' | 'variable' | 'lookup' | 'scenario' | 'engine';
 
-/** Resolves one named source of a kind: a value with where it came from, or null when it cannot. */
 export type SeedProvider = (key: string) => CalcSeed | null | undefined;
 export type SeedProviders = Partial<Record<SourceKind, SeedProvider>>;
 
 const kindOf = (source: object): SourceKind => Object.keys(source)[0] as SourceKind;
 const keyOf = (source: object): string => Object.values(source)[0] as string;
 
-/** The seeds of one calculator, and the inputs that could not be supplied (as "Field (kind: key)"). */
 export function seedsFor(calc: DomainSpecCalculator, providers: SeedProviders): { seeds: Record<string, CalcSeed>; missing: string[] } {
   const seeds: Record<string, CalcSeed> = {};
   const missing: string[] = [];
@@ -59,7 +48,6 @@ export function seedsFor(calc: DomainSpecCalculator, providers: SeedProviders): 
   return { seeds, missing };
 }
 
-/** The `variable` provider: a numeric variable of memory/Sand casting. */
 export function variableProvider(ref: SandReference): SeedProvider {
   return (name) => {
     const value = ref.number(name);
@@ -71,13 +59,11 @@ export function variableProvider(ref: SandReference): SeedProvider {
   };
 }
 
-/** A numeric variable of memory/Sand casting as a seed the route supplies itself: its value, where it is, and the variable it opens. */
 export function sandVariableSeed(ref: SandReference, name: string, value: number = ref.number(name) ?? NaN, note = ''): CalcSeed {
   const seed = variableProvider(ref)(name);
   return { value, source: `${seed?.source ?? `Sand casting variable ${name}`}${note}`, ref: { kind: 'variable', domain: SAND_DOMAIN, name } };
 }
 
-/** A provider over values the caller already holds, each with its source text. */
 export function valuesProvider(values: Readonly<Record<string, CalcSeed | undefined>>): SeedProvider {
   return (key) => values[key] ?? null;
 }

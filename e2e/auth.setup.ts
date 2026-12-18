@@ -1,7 +1,5 @@
 import { test as setup, expect } from '@playwright/test';
 
-// Logs in once with the test account and stores the session for every test.
-// Sign-in is the identity provider's hosted page, reached from the app's "Sign In" link.
 setup('log in with the test account', async ({ page }) => {
   const email = process.env.E2E_EMAIL;
   const password = process.env.E2E_PASSWORD;
@@ -12,7 +10,6 @@ setup('log in with the test account', async ({ page }) => {
   await page.locator('a[href^="/auth/login"]').first().click();
   await page.locator('input[name="username"], input[name="email"]').first().fill(email);
   const passwordField = page.locator('input[name="password"]');
-  // Identifier-first login asks for the password on a second step.
   if (!(await passwordField.isVisible())) await page.locator('button[type="submit"]').first().click();
   await passwordField.fill(password);
   await page.locator('button[type="submit"]').first().click();

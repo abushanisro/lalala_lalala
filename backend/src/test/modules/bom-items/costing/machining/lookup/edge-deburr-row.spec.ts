@@ -1,11 +1,9 @@
 import { edgeDeburrRow } from '../../../../../../modules/bom-items/costing/machining/lookup/machining-lookup.service';
 import { readMachiningMemoryCsv } from '../real-reference-tables';
 
-// The reference deburring table itself (memory/Machining/lookup/tblDeburring__rows.csv): 13 tool types per material code.
 const ROWS = readMachiningMemoryCsv('lookup/tblDeburring__rows.csv').map((r) => ({
   ...r, hardness: Number(r['hardness']), linear_speed_mm_s: Number(r['linear_speed_mm_s']),
 }));
-// variables.csv: defaultExternalEdgeDeburrToolType.
 const DEFAULT_TOOL = 'Wire Wheel Brush';
 
 describe('edgeDeburrRow: the deburring tool is the reference default edge tool, not the first row of the table', () => {

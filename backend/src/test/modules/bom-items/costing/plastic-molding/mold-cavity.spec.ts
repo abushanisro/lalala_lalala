@@ -1,8 +1,6 @@
 import { moldCavityLookup } from '../../../../../modules/bom-items/costing/plastic-molding/process/mold-cavity';
 import { realPlasticReference } from './real-plastic-reference';
 
-// The cavity and core: machined at the hours per square inch of part surface the reference gives for the mold's complexity and the surface's size
-// (tblHrsPerSqInch{Simple,Average,Complex}), and polished to the default finish (defaultCavityFinishIM, SPIFinishes hours per square meter).
 const MB = realPlasticReference().moldBase;
 
 describe('the cavity reference', () => {

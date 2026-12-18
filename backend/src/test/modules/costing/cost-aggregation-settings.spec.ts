@@ -5,7 +5,6 @@ import type { ExchangeRateService } from '../../../common/exchange-rate/exchange
 
 const logger = { log: () => undefined, warn: () => undefined, error: () => undefined } as unknown as Logger;
 
-/** A query builder that resolves every chain to `result`. */
 function query(result: { data: unknown; error: unknown }) {
   const q: any = {
     select: () => q,

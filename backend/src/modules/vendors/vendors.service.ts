@@ -13,7 +13,6 @@ import { MatchVendorsDto, RankedVendor, RankedProcessGroup } from './dto/match-v
 import { validate as isValidUUID } from 'uuid';
 import { orIlikeContains } from '../../common/db/postgrest-filter';
 
-/** Upload bounds for the vendor import (file size, CSV rows, CSV line length). */
 export const VENDOR_IMPORT_MAX_BYTES = 10 * 1024 * 1024;
 export const VENDOR_IMPORT_MAX_ROWS = 20000;
 export const VENDOR_CSV_MAX_LINE_LENGTH = 20000;
@@ -25,44 +24,34 @@ export class VendorsService {
     private readonly logger: Logger,
   ) {}
 
-  // ============================================================================
-  // VENDOR CRUD
-  // ============================================================================
-
   async findAll(query: QueryVendorsDto, userId: string, accessToken: string) {
     this.logger.log('Fetching vendors for the caller\'s organization', 'VendorsService');
 
     const page = query.page || 1;
-    const limit = Math.min(query.limit || 20, 100); // Cap at 100 for performance
+    const limit = Math.min(query.limit || 20, 100);
     const from = (page - 1) * limit;
     const to = from + limit - 1;
 
-    // Org-scoped via RLS (migration 620) — every authenticated user in the
-    // caller's organization sees the same vendor list; no manual filter here.
     let queryBuilder = this.databaseService
       .getClient(accessToken)
       .from('vendor_summary')
       .select('*', { count: 'exact' })
       .order('created_at', { ascending: false });
 
-    // Apply search filter (search across name, city, state)
     if (query.search) {
       queryBuilder = queryBuilder.or(
         orIlikeContains(['name', 'city', 'state', 'supplier_code'], query.search)
       );
     }
 
-    // Apply status filter
     if (query.status) {
       queryBuilder = queryBuilder.eq('status', query.status);
     }
 
-    // Apply vendor type filter
     if (query.vendorType) {
       queryBuilder = queryBuilder.eq('vendor_type', query.vendorType);
     }
 
-    // Apply location filters
     if (query.city) {
       queryBuilder = queryBuilder.eq('city', query.city);
     }
@@ -73,22 +62,18 @@ export class VendorsService {
       queryBuilder = queryBuilder.eq('country', query.country);
     }
 
-    // Apply process filter (array overlap)
     if (query.process && query.process.length > 0) {
       queryBuilder = queryBuilder.overlaps('process', query.process);
     }
 
-    // Apply industries filter
     if (query.industries && query.industries.length > 0) {
       queryBuilder = queryBuilder.contains('industries', query.industries);
     }
 
-    // Apply certifications filter
     if (query.certifications && query.certifications.length > 0) {
       queryBuilder = queryBuilder.contains('certifications', query.certifications);
     }
 
-    // Pagination
     queryBuilder = queryBuilder.range(from, to);
 
     const { data, error, count } = await queryBuilder;
@@ -98,7 +83,6 @@ export class VendorsService {
       throw new InternalServerErrorException('Unable to retrieve vendors. Please try again later.');
     }
 
-    // If equipment filters are provided, filter vendors that have matching equipment
     let filteredData = data || [];
     if (query.equipmentType || query.minTonnage || query.maxTonnage || query.minBedLength || query.minBedWidth || query.minBedHeight) {
       const vendorIds = filteredData.map(v => v.id);
@@ -173,7 +157,7 @@ export class VendorsService {
 
     if (error) {
       this.logger.error(`Error filtering by equipment: ${error.message}`, 'VendorsService');
-      return vendorIds; // Return all if error to avoid blocking
+      return vendorIds;
     }
 
     return [...new Set(data?.map(e => e.vendor_id) || [])];
@@ -182,13 +166,11 @@ export class VendorsService {
   async findOne(id: string, userId: string, accessToken: string) {
     this.logger.log(`Fetching vendor: ${id}`, 'VendorsService');
 
-    // Validate UUID format
     if (!this.isValidUUID(id)) {
       this.logger.warn(`Invalid UUID format provided: ${id}`, 'VendorsService');
       throw new BadRequestException('Please provide a valid vendor ID.');
     }
 
-    // Query vendors table directly to ensure we get the company_email field
     const { data, error } = await this.databaseService
       .getClient(accessToken)
       .from('vendors')
@@ -201,13 +183,9 @@ export class VendorsService {
       throw new NotFoundException('The requested vendor could not be found.');
     }
 
-    // Convert snake_case to camelCase for frontend consumption
     return this.convertToCamelCase(data);
   }
 
-  /**
-   * Validate UUID format to prevent invalid queries
-   */
   private isValidUUID(id: string): boolean {
     try {
       return isValidUUID(id);
@@ -219,7 +197,6 @@ export class VendorsService {
   async create(createVendorDto: CreateVendorDto, userId: string, accessToken: string, organizationId: string) {
     this.logger.log('Creating vendor', 'VendorsService');
 
-    // Convert camelCase to snake_case for database
     const vendorData = this.convertToSnakeCase(createVendorDto);
 
     const { data, error } = await this.databaseService
@@ -235,7 +212,6 @@ export class VendorsService {
 
     if (error) {
       this.logger.error(`Error creating vendor: ${error.message}`, 'VendorsService');
-      // Check for specific database errors
       if (error.message.includes('duplicate key') && error.message.includes('vendors_supplier_code')) {
         throw new BadRequestException('This supplier code is already in use. Please use a different code.');
       }
@@ -251,10 +227,8 @@ export class VendorsService {
   async update(id: string, updateVendorDto: UpdateVendorDto, userId: string, accessToken: string) {
     this.logger.log(`Updating vendor: ${id}`, 'VendorsService');
 
-    // Verify vendor exists and is visible to the caller (org-scoped via RLS)
     await this.findOne(id, userId, accessToken);
 
-    // Convert camelCase to snake_case for database
     const vendorData = this.convertToSnakeCase(updateVendorDto);
 
     const { data, error } = await this.databaseService
@@ -267,7 +241,6 @@ export class VendorsService {
 
     if (error) {
       this.logger.error(`Error updating vendor: ${error.message}`, 'VendorsService');
-      // Check for specific database errors
       if (error.message.includes('duplicate key') && error.message.includes('vendors_supplier_code')) {
         throw new BadRequestException('This supplier code is already in use. Please use a different code.');
       }
@@ -283,7 +256,6 @@ export class VendorsService {
   async remove(id: string, userId: string, accessToken: string) {
     this.logger.log(`Deleting vendor: ${id}`, 'VendorsService');
 
-    // Verify vendor exists and is visible to the caller (org-scoped via RLS)
     await this.findOne(id, userId, accessToken);
 
     const { error } = await this.databaseService
@@ -294,7 +266,6 @@ export class VendorsService {
 
     if (error) {
       this.logger.error(`Error deleting vendor: ${error.message}`, 'VendorsService');
-      // Check for specific database errors
       if (error.message.includes('foreign key') || error.message.includes('violates')) {
         throw new BadRequestException('Cannot delete this vendor because it is referenced by other data (equipment, services, contacts, etc.). Please remove all related data first.');
       }
@@ -307,10 +278,6 @@ export class VendorsService {
   async removeAll(userId: string, accessToken: string, organizationId: string) {
     this.logger.log(`Deleting all vendors in organization ${organizationId}`, 'VendorsService');
 
-    // Count only this organization's vendors — RLS would already scope the
-    // delete below to the same set, but the explicit filter makes the
-    // blast radius of this bulk operation legible in the query itself
-    // rather than relying solely on the policy to save it from itself.
     const { count } = await this.databaseService
       .getClient(accessToken)
       .from('vendors')
@@ -334,14 +301,9 @@ export class VendorsService {
     };
   }
 
-  // ============================================================================
-  // VENDOR EQUIPMENT CRUD
-  // ============================================================================
-
   async findEquipment(vendorId: string, userId: string, accessToken: string) {
     this.logger.log(`Fetching equipment for vendor: ${vendorId}`, 'VendorsService');
 
-    // Verify vendor exists and is visible to the caller (org-scoped via RLS)
     await this.findOne(vendorId, userId, accessToken);
 
     const { data, error } = await this.databaseService
@@ -362,8 +324,6 @@ export class VendorsService {
   async createEquipment(createEquipmentDto: CreateVendorEquipmentDto, userId: string, accessToken: string) {
     this.logger.log(`Creating equipment for vendor: ${createEquipmentDto.vendorId}`, 'VendorsService');
 
-    // Verify vendor exists and is visible to the caller (org-scoped via RLS);
-    // also gives us the parent's organization_id to stamp onto the new row.
     const vendor = await this.findOne(createEquipmentDto.vendorId, userId, accessToken);
 
     const equipmentData = this.convertToSnakeCase(createEquipmentDto);
@@ -386,7 +346,6 @@ export class VendorsService {
   async updateEquipment(id: string, updateEquipmentDto: UpdateVendorEquipmentDto, userId: string, accessToken: string) {
     this.logger.log(`Updating equipment: ${id}`, 'VendorsService');
 
-    // Existence check only (org-scoped via RLS on the SELECT below)
     const { data: equipment, error: getError } = await this.databaseService
       .getClient(accessToken)
       .from('vendor_equipment')
@@ -419,7 +378,6 @@ export class VendorsService {
   async removeEquipment(id: string, userId: string, accessToken: string) {
     this.logger.log(`Deleting equipment: ${id}`, 'VendorsService');
 
-    // Existence check only (org-scoped via RLS on the SELECT below)
     const { data: equipment, error: getError } = await this.databaseService
       .getClient(accessToken)
       .from('vendor_equipment')
@@ -445,14 +403,9 @@ export class VendorsService {
     return { message: 'Equipment deleted successfully' };
   }
 
-  // ============================================================================
-  // VENDOR CONTACTS CRUD
-  // ============================================================================
-
   async findContacts(vendorId: string, userId: string, accessToken: string) {
     this.logger.log(`Fetching contacts for vendor: ${vendorId}`, 'VendorsService');
 
-    // Verify vendor exists and is visible to the caller (org-scoped via RLS)
     await this.findOne(vendorId, userId, accessToken);
 
     const { data, error } = await this.databaseService
@@ -470,21 +423,6 @@ export class VendorsService {
 
     return data || [];
   }
-
-  // ============================================================================
-  // FILE IMPORT (CSV + XLSX)
-  // ============================================================================
-
-  // Column mapping for VENDOR_DATABASE_ENTERPRISE_ENRICHED.xlsx (0-indexed, 1 header row):
-  // 0:S.No  1:Supplier Name  2:Full Address  3:Website  4:Company Phone
-  // 5:Industries Served  6:Process  7:Materials  8:Countries Served  9:Annual Turnover
-  // 10:Certifications  11:Inspection Options  12:QMS Metrics  13:QMS Procedures
-  // 14:Workshop/Facility  15:Warehouse  16:Packing  17:Logistics
-  // 18:Max Capacity  19:Avg Utilization  20:Shift Hours  21:Shifts/Day
-  // 22:Working Days/Wk  23:In-House Testing  24:Operators  25:Engineers  26:Prod. Managers
-  // 27:Contact 1  28:Title 1  29:Email 1  30:Phone 1
-  // 31:Contact 2  32:Title 2  33:Email 2  34:Phone 2
-  // 35:Company Profile  36:Machine List  37:LinkedIn URL (ignored)
 
   async importFromCsv(file: Express.Multer.File, userId: string, accessToken: string, organizationId: string) {
     this.logger.log('Importing vendors from file', 'VendorsService');
@@ -511,8 +449,6 @@ export class VendorsService {
         rows = this.parseCsvRows(file.buffer.toString('utf-8'));
       }
 
-      // Skip header row (row index 0 contains column names)
-      // col[0] = S.No (serial number, skip), col[1] = Supplier Name
       const dataRows = rows.slice(1).filter(row => row[1]?.trim());
 
       const results = {
@@ -530,7 +466,6 @@ export class VendorsService {
           const name = row[1]?.trim();
           if (!name) continue;
 
-          // Dedup check by name (case-insensitive)
           const { data: existingVendor, error: checkError } = await this.databaseService
             .getClient(accessToken)
             .from('vendors')
@@ -603,7 +538,6 @@ export class VendorsService {
 
           if (vendorError) {
             results.failed++;
-            // The row's error says what happened in plain words; the database's own words go to the log only.
             let errorMsg = `Could not save "${name}" just now.`;
             if (vendorError.message.includes('duplicate key')) errorMsg = `Vendor "${name}" already exists.`;
             else if (vendorError.message.includes('violates row-level security')) errorMsg = `Access denied for "${name}".`;
@@ -612,8 +546,6 @@ export class VendorsService {
             continue;
           }
 
-          // The row's contacts go in one statement, so both are saved or neither. If they cannot be saved the vendor is taken out
-          // again (its contacts cascade), so a row is never reported as imported while part of it was lost.
           const contacts = [
             { name: row[27], designation: row[28], email: row[29], phone: row[30], is_primary: true },
             { name: row[31], designation: row[32], email: row[33], phone: row[34], is_primary: false },
@@ -662,7 +594,6 @@ export class VendorsService {
         ...results,
       };
     } catch (error: any) {
-      // A deliberate answer (a rejected file, a busy server asking to retry) is passed on, not reported as a server error.
       if (error instanceof HttpException) throw error;
       this.logger.error(`File import failed: ${error.message}`, 'VendorsService');
       throw new InternalServerErrorException(`Failed to import file: ${error.message}`);
@@ -670,7 +601,7 @@ export class VendorsService {
   }
 
   private async parseExcelBuffer(buffer: Buffer): Promise<string[][]> {
-    const workbook = await readWorkbook(buffer); // gated and parsed in a heavy-work worker
+    const workbook = await readWorkbook(buffer);
     const worksheet = workbook.worksheets.at(0);
     if (!worksheet) throw new BadRequestException('The workbook has no worksheets.');
 
@@ -704,13 +635,7 @@ export class VendorsService {
     return lines.map(line => this.parseCSVLine(line));
   }
 
-  // ============================================================================
-  // HELPER METHODS
-  // ============================================================================
-
   private parseCSVLine(line: string): string[] {
-    // The line comes from an uploaded file and bounds the loop below: checked
-    // to be a string of bounded length before it is walked character by character.
     if (typeof line !== 'string' || line.length > VENDOR_CSV_MAX_LINE_LENGTH) {
       throw new BadRequestException(`A vendor file line exceeds ${VENDOR_CSV_MAX_LINE_LENGTH} characters`);
     }
@@ -743,7 +668,6 @@ export class VendorsService {
 
   private parseNumber(value: string): number | null {
     if (!value || value === 'NA') return null;
-    // Remove percentage signs, commas, and whitespace
     const cleaned = value.toString().trim().replace(/[%,]/g, '');
     const num = parseFloat(cleaned);
     return isNaN(num) ? null : num;
@@ -751,11 +675,9 @@ export class VendorsService {
 
   private parseInteger(value: string): number | null {
     if (!value || value === 'NA') return null;
-    // Remove percentage signs, commas, and whitespace
     const cleaned = value.toString().trim().replace(/[%,]/g, '');
     const num = parseFloat(cleaned);
     if (isNaN(num)) return null;
-    // Round to nearest integer to handle decimal inputs like "8.5" or "30.4"
     return Math.round(num);
   }
 
@@ -771,7 +693,6 @@ export class VendorsService {
 
   private extractCity(address: string): string | null {
     if (!address) return null;
-    // Extract city from address (typically before state/country)
     const parts = address.split(',');
     if (parts.length >= 3) {
       return parts[parts.length - 3].trim();
@@ -781,11 +702,9 @@ export class VendorsService {
 
   private extractState(address: string): string | null {
     if (!address) return null;
-    // Extract state from address
     const parts = address.split(',');
     if (parts.length >= 2) {
       const stateAndZip = parts[parts.length - 2].trim();
-      // Remove zip code if present
       return stateAndZip.replace(/\d+/g, '').trim();
     }
     return null;
@@ -793,7 +712,6 @@ export class VendorsService {
 
   private extractCountry(address: string): string {
     if (!address) return 'India';
-    // Extract country from address (typically last part)
     const parts = address.split(',');
     if (parts.length > 0) {
       const country = parts[parts.length - 1].trim();
@@ -826,17 +744,7 @@ export class VendorsService {
     return camelObj;
   }
 
-  // ============================================================================
-  // VENDOR MATCHING
-  // ============================================================================
-
-  // Maps process-plan operation names → vendor.process[] search terms + display category.
-  // IMPORTANT: terms[] is ordered MOST SPECIFIC first.
-  // terms[0] = primary discriminator (e.g. "CNC Milling" not "CNC Machining").
-  // The scoring engine uses tier-based capability: exact primary match = 35,
-  // secondary match = 27, category-level match = 18.
   private static readonly PROCESS_VENDOR_MAP: Record<string, { terms: string[]; category: string }> = {
-    // ── Sheet Metal ─────────────────────────────────────────────────────────
     'Fiber Laser Cutting':  { terms: ['Fiber Laser', 'Laser Cutting', 'Sheet Metal Fabrication', 'Sheet Metal'], category: 'Sheet Metal Fabrication' },
     'CO2 Laser Cutting':    { terms: ['Laser Cutting', 'CO2 Laser', 'Sheet Metal Fabrication', 'Sheet Metal'], category: 'Sheet Metal Fabrication' },
     'CNC Press Brake':      { terms: ['Press Brake', 'CNC Bending', 'Bending', 'Sheet Metal Fabrication'], category: 'Sheet Metal Fabrication' },
@@ -846,10 +754,8 @@ export class VendorsService {
     'Punching':             { terms: ['Punching', 'Turret Punch', 'Sheet Metal Fabrication'], category: 'Sheet Metal Fabrication' },
     'Riveting':             { terms: ['Riveting', 'Sheet Metal Fabrication', 'Assembly'], category: 'Sheet Metal Fabrication' },
     'Countersinking':       { terms: ['Countersinking', 'Sheet Metal Fabrication', 'CNC Machining'], category: 'Sheet Metal Fabrication' },
-    // Secondary ops — category must match their primary process for auto-merge
     'Deburring':            { terms: ['Deburring', 'CNC Machining', 'Sheet Metal Fabrication'], category: 'CNC Machining' },
     'Cleaning':             { terms: ['Cleaning', 'Passivation', 'Surface Treatment'], category: 'Surface Treatment' },
-    // ── CNC Machining ───────────────────────────────────────────────────────
     'CNC Machining':        { terms: ['CNC Machining', 'Machining', 'CNC'], category: 'CNC Machining' },
     'CNC Milling':          { terms: ['CNC Milling', 'Milling', 'CNC Machining', 'Machining'], category: 'CNC Machining' },
     'CNC Turning':          { terms: ['CNC Turning', 'Turning', 'CNC Machining', 'Machining'], category: 'CNC Machining' },
@@ -858,61 +764,45 @@ export class VendorsService {
     'Drilling':             { terms: ['Drilling', 'CNC Machining', 'Machining', 'Sheet Metal Fabrication'], category: 'CNC Machining' },
     'Grinding':             { terms: ['Grinding', 'Surface Grinding', 'CNC Machining', 'Machining'], category: 'CNC Machining' },
     'EDM':                  { terms: ['EDM', 'Electrical Discharge Machining', 'CNC Machining'], category: 'CNC Machining' },
-    // ── Surface Treatment ───────────────────────────────────────────────────
     'Powder Coating':       { terms: ['Powder Coating', 'Surface Treatment', 'Finishing'], category: 'Surface Treatment' },
     'Anodizing':            { terms: ['Anodizing', 'Anodising', 'Surface Treatment'], category: 'Surface Treatment' },
     'Zinc Plating':         { terms: ['Zinc Plating', 'Zinc Nickel', 'Plating', 'Surface Treatment'], category: 'Surface Treatment' },
     'Chrome Plating':       { terms: ['Hard Chrome', 'Chrome Plating', 'Plating', 'Surface Treatment'], category: 'Surface Treatment' },
     'Painting':             { terms: ['Painting', 'Liquid Painting', 'Wet Paint', 'Surface Treatment', 'Finishing'], category: 'Surface Treatment' },
-    // ── Welding & Assembly ──────────────────────────────────────────────────
     'MIG Welding':          { terms: ['MIG Welding', 'GMAW', 'Welding', 'Assembly'], category: 'Welding & Assembly' },
     'TIG Welding':          { terms: ['TIG Welding', 'GTAW', 'Welding', 'Assembly'], category: 'Welding & Assembly' },
     'Spot Welding':         { terms: ['Spot Welding', 'Resistance Welding', 'Welding', 'Assembly'], category: 'Welding & Assembly' },
     'Welding':              { terms: ['Welding', 'MIG Welding', 'TIG Welding', 'Assembly'], category: 'Welding & Assembly' },
     'Manual Assembly':      { terms: ['Manual Assembly', 'Assembly', 'Sub Assembly'], category: 'Assembly' },
     'Assembly':             { terms: ['Assembly', 'Manual Assembly', 'Sub Assembly'], category: 'Assembly' },
-    // ── Quality ─────────────────────────────────────────────────────────────
     'CMM Inspection':       { terms: ['CMM', 'CMM Inspection', 'Quality Inspection', 'Inspection'], category: 'Quality' },
     'Inspection':           { terms: ['Quality Inspection', 'Inspection', 'CMM', 'QC Inspection'], category: 'Quality' },
     'Quality Inspection':   { terms: ['Quality Inspection', 'CMM', 'Inspection'], category: 'Quality' },
-    // ── Heat Treatment ──────────────────────────────────────────────────────
     'Heat Treatment':       { terms: ['Heat Treatment', 'Hardening', 'Annealing', 'Stress Relieving'], category: 'Heat Treatment' },
     'Hardening':            { terms: ['Hardening', 'Case Hardening', 'Heat Treatment'], category: 'Heat Treatment' },
-    // ── Plastics ────────────────────────────────────────────────────────────
     'Injection Molding':    { terms: ['Injection Molding', 'Injection Moulding', 'Plastic Moulding', 'Plastic'], category: 'Injection Moulding' },
     'Injection Moulding':   { terms: ['Injection Moulding', 'Injection Molding', 'Plastic Moulding', 'Plastic'], category: 'Injection Moulding' },
-    // ── Casting ─────────────────────────────────────────────────────────────
     'Sand Casting':         { terms: ['Sand Casting', 'Casting'], category: 'Casting' },
     'Investment Casting':   { terms: ['Investment Casting', 'Casting'], category: 'Casting' },
     'Die Casting':          { terms: ['Die Casting', 'Pressure Die Casting', 'Casting'], category: 'Casting' },
-    // ── Forging ─────────────────────────────────────────────────────────────
     'Forging':              { terms: ['Forging', 'Drop Forging', 'Open Die Forging'], category: 'Forging' },
   };
 
-  // Secondary ops are always performed by the primary process vendor.
-  // They fold into an existing same-category group rather than creating a standalone one.
-  // If no same-category group exists, they are skipped.
   private static readonly SECONDARY_OPS = new Set([
     'Deburring', 'Cleaning', 'Passivation', 'Degreasing',
     'As Machined', 'As Finished', 'Visual Inspection', 'In-Process Inspection',
-    'Milling', 'Boring', 'Finishing',  // sub-operation labels from the tree
+    'Milling', 'Boring', 'Finishing',
   ]);
 
-  // Sheet metal primary ops — used to detect that the part is primarily a sheet metal part.
   private static readonly SHEET_METAL_PRIMARY_OPS = new Set([
     'Fiber Laser Cutting', 'CO2 Laser Cutting', 'Plasma Cutting',
     'Water Jet Cutting', 'Punching', 'CNC Press Brake', 'Bend Brake',
   ]);
 
-  // Ops performed by the sheet metal vendor when the part is primarily sheet metal.
-  // These fold into the Sheet Metal Fabrication group instead of spawning a CNC Machining group.
   private static readonly SHEET_METAL_SECONDARY_OPS = new Set([
     'Tapping', 'Deburring', 'Riveting', 'Countersinking', 'Drilling',
   ]);
 
-  // Clean search terms for sheet metal secondary ops — only op-specific terms + SM variants.
-  // Deliberately excludes broad fallback terms like 'CNC Machining' and 'Machining' that
-  // would pull generic CNC shops into the Sheet Metal Fabrication vendor group.
   private static readonly SHEET_METAL_SECONDARY_TERMS: Record<string, string[]> = {
     'Tapping':       ['Tapping', 'Threading', 'Sheet Metal Fabrication', 'Sheet Metal'],
     'Deburring':     ['Deburring', 'Sheet Metal Fabrication', 'Sheet Metal'],
@@ -924,9 +814,6 @@ export class VendorsService {
   async matchForPart(dto: MatchVendorsDto, userId: string, accessToken: string): Promise<RankedProcessGroup[]> {
     this.logger.log(`Matching vendors for processes: [${dto.processes.join(', ')}]`, 'VendorsService');
 
-    // Deduplicate by category: merge sibling ops into one group per category.
-    // Secondary ops (deburring, cleaning, etc.) fold into an existing same-category group
-    // rather than spawning a standalone group — they are handled by the primary vendor.
     const groupMap = new Map<string, {
       processName: string;
       mergedProcessNames: string[];
@@ -935,9 +822,6 @@ export class VendorsService {
       category: string;
     }>();
 
-    // Detect sheet metal part context: if any sheet metal primary op is in the route,
-    // ops like Tapping and Deburring are performed by the sheet metal vendor, not a
-    // separate CNC machining shop. They should fold into the Sheet Metal Fabrication group.
     const isPrimarilySheetMetal = dto.processes.some((p) =>
       VendorsService.SHEET_METAL_PRIMARY_OPS.has(p),
     );
@@ -951,10 +835,6 @@ export class VendorsService {
       const isSheetMetalContext =
         isPrimarilySheetMetal && VendorsService.SHEET_METAL_SECONDARY_OPS.has(proc);
 
-      // For sheet metal parts, secondary ops get reassigned to the SM category so they
-      // merge into the existing Sheet Metal Fabrication group rather than spawning a
-      // spurious CNC Machining group. Use clean terms that exclude broad fallbacks like
-      // 'CNC Machining' which would incorrectly pull generic CNC shops into SM results.
       const terms = isSheetMetalContext
         ? (VendorsService.SHEET_METAL_SECONDARY_TERMS[proc] ?? ['Sheet Metal Fabrication', 'Sheet Metal'])
         : (mapping?.terms ?? [proc]);
@@ -962,7 +842,6 @@ export class VendorsService {
       const isSecondary = VendorsService.SECONDARY_OPS.has(proc) || isSheetMetalContext;
 
       if (groupMap.has(category)) {
-        // Merge into existing same-category group
         const existing = groupMap.get(category)!;
         existing.mergedProcessNames.push(proc);
         existing.perOpTerms.push({ opName: proc, terms });
@@ -970,9 +849,6 @@ export class VendorsService {
           if (!existing.terms.includes(t)) existing.terms.push(t);
         }
       } else if (isSecondary) {
-        // Secondary op with no matching category group yet — skip standalone creation.
-        // It will be visible in the primary group once that group is built (if the op
-        // appears after the primary in the route, re-check existing groups).
         const existingGroup = [...groupMap.values()].find((g) =>
           terms.some((t) => g.terms.includes(t)) || g.category === category,
         );
@@ -983,7 +859,6 @@ export class VendorsService {
             if (!existingGroup.terms.includes(t)) existingGroup.terms.push(t);
           }
         }
-        // If truly no related group — omit this op (not worth a standalone vendor search)
       } else {
         groupMap.set(category, {
           processName: proc,
@@ -995,8 +870,6 @@ export class VendorsService {
       }
     }
 
-    // Pre-compute cross-category coverage map for the full part
-    // Key: category → union of search terms. Used to score each vendor's breadth.
     const categoryTermsMap = new Map<string, string[]>();
     for (const g of groupMap.values()) categoryTermsMap.set(g.category, g.terms);
     const allPartCategories = [...categoryTermsMap.keys()];
@@ -1004,7 +877,6 @@ export class VendorsService {
     const results: RankedProcessGroup[] = [];
 
     for (const group of groupMap.values()) {
-      // 1. Fetch vendors whose process[] overlaps this group's search terms (union)
       const { data: vendorRows, error } = await this.databaseService
         .getClient(accessToken)
         .from('vendor_summary')
@@ -1029,7 +901,6 @@ export class VendorsService {
         continue;
       }
 
-      // 2. Fetch rating aggregates for matched vendors
       const vendorIds = vendorRows.map((v: any) => v.id);
       const { data: ratingRows } = await this.databaseService
         .getClient(accessToken)
@@ -1040,7 +911,6 @@ export class VendorsService {
       const ratingMap = new Map<string, any>();
       for (const r of ratingRows ?? []) ratingMap.set(r.vendor_id, r);
 
-      // 3. Score each vendor with the specificity-weighted engine
       const scored: RankedVendor[] = vendorRows.map((v: any) => {
         const r = ratingMap.get(v.id) ?? null;
         const certs: string[] = v.certifications ?? [];
@@ -1051,12 +921,6 @@ export class VendorsService {
         const hasCert = (prefix: string) =>
           certs.some((c) => c.toLowerCase().includes(prefix.toLowerCase()));
 
-        // ── Capability: tier-based (avoids penalising vendors for how they label processes) ──
-        // Tier 1 — exact primary term match (e.g. "CNC Milling")  → 35
-        // Tier 2 — secondary specific term (e.g. "Milling")        → 27
-        // Tier 3 — category-level term (e.g. "CNC Machining")      → 18
-        // No match                                                  →  0 (blocked by overlaps filter)
-        // Best tier across all merged ops wins; extra matched terms accumulate label list.
         let bestTier = 0;
         const matchedTermLabels: string[] = [];
 
@@ -1071,19 +935,16 @@ export class VendorsService {
         }
         const capabilityScore = bestTier === 3 ? 35 : bestTier === 2 ? 27 : bestTier === 1 ? 18 : 0;
 
-        // ── Rating dimensions ──────────────────────────────────────────────────
         const qualityScore = r ? (r.quality_rating / 5) * 20 : 0;
         const deliveryScore = r ? (r.delivery_rating / 5) * 15 : 0;
         const costScore = r ? (r.cost_rating / 5) * 15 : 0;
 
-        // ── Certifications ────────────────────────────────────────────────────
         const certScore =
           (hasCert('ISO 9001') || hasCert('ISO9001') ? 3 : 0) +
           (hasCert('IATF') ? 3 : 0) +
           (hasCert('ISO 14001') || hasCert('ISO14001') ? 2 : 0) +
           (certs.length > 0 ? 2 : 0);
 
-        // ── Proximity ─────────────────────────────────────────────────────────
         const city = (v.city ?? '').toLowerCase();
         const country = (v.country ?? 'India').toLowerCase();
         const proximityScore =
@@ -1092,8 +953,6 @@ export class VendorsService {
 
         const base = capabilityScore + qualityScore + deliveryScore + costScore + certScore + proximityScore;
 
-        // ── Bonus points ──────────────────────────────────────────────────────
-        // exactTermMatch: vendor has tier-1 (most specific) term of any op in the group
         const exactTermMatch = bestTier === 3;
         const materialMatch = dto.material
           ? vendorMats.some(
@@ -1105,12 +964,10 @@ export class VendorsService {
         const isPreferred = r?.vendor_classification === 'preferred';
         const hasRatings = r != null;
 
-        // Cross-operation coverage: how many other part categories does this vendor cover?
         const coveredCategoriesCount = allPartCategories.filter((cat) => {
           const catTerms = categoryTermsMap.get(cat) ?? [];
           return catTerms.some((t) => vendorProcsLower.includes(t.toLowerCase()));
         }).length;
-        // Bonus: +2 per additional category covered beyond the first
         const coverageBonus = Math.min((coveredCategoriesCount - 1) * 2, 10);
 
         const bonus = Math.min(
@@ -1124,7 +981,6 @@ export class VendorsService {
 
         const overallScore = Math.min(Math.round(base + bonus), 100);
 
-        // ── Confidence ────────────────────────────────────────────────────────
         const processTermsMatched = group.terms.filter((t) =>
           vendorProcsLower.includes(t.toLowerCase()),
         );
@@ -1136,9 +992,7 @@ export class VendorsService {
           100,
         );
 
-        // ── whyBest bullets ───────────────────────────────────────────────────
         const whyBest: string[] = [];
-        // Show the specific matched terms (not generic category name)
         if (matchedTermLabels.length > 0) {
           whyBest.push(`Handles ${matchedTermLabels.slice(0, 2).join(' & ')}`);
         }

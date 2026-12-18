@@ -8,7 +8,6 @@ jest.mock('@/common/database/database.service', () => ({ DatabaseService: class 
 const MINE = 'lot-mine';
 const entries = (c: Call) => c.table === 'production_entries';
 
-/** The caller's user client sees only MINE through the owner policy on production_lots. */
 const db = (call: Call): Result => {
   if (call.table === 'production_lots') {
     const id = call.filters.find(([k]) => k === 'id')?.[1];

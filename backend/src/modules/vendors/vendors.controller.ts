@@ -44,10 +44,6 @@ import { OrgRole } from '../../common/authz/authz-policy';
 export class VendorsController {
   constructor(private readonly vendorsService: VendorsService, private readonly audit: AuditService) {}
 
-  // ============================================================================
-  // VENDOR ENDPOINTS
-  // ============================================================================
-
   @OrgRole('viewer')
   @Get()
   @ApiOperation({ summary: 'Get all vendors with advanced filtering' })
@@ -56,11 +52,7 @@ export class VendorsController {
     return this.vendorsService.findAll(query, user.id, token);
   }
 
-  // ============================================================================
-  // SPECIFIC ROUTES - Must come before parameterized routes
-  // ============================================================================
-
-  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // heavy: parses or analyses a file
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('imports')
   @UseGuards(OrganizationContextGuard)
   @ApiOperation({ summary: 'Upload vendors from CSV file' })
@@ -83,10 +75,6 @@ export class VendorsController {
   async matchForPart(@Body() dto: MatchVendorsDto, @CurrentUser() user: User, @AccessToken() token: string) {
     return this.vendorsService.matchForPart(dto, user.id, token);
   }
-
-  // ============================================================================
-  // PARAMETERIZED ROUTES - Must come after specific routes
-  // ============================================================================
 
   @OrgRole('viewer')
   @Get(':id')
@@ -143,10 +131,6 @@ export class VendorsController {
     return this.audit.purged('vendors', () => this.vendorsService.removeAll(user.id, token, organizationId));
   }
 
-  // ============================================================================
-  // VENDOR EQUIPMENT ENDPOINTS
-  // ============================================================================
-
   @OrgRole('viewer')
   @Get(':vendorId/equipment')
   @ApiOperation({ summary: 'Get equipment for a vendor' })
@@ -178,10 +162,6 @@ export class VendorsController {
   async removeEquipment(@Param('id') id: string, @CurrentUser() user: User, @AccessToken() token: string) {
     return this.vendorsService.removeEquipment(id, user.id, token);
   }
-
-  // ============================================================================
-  // VENDOR CONTACTS ENDPOINTS
-  // ============================================================================
 
   @OrgRole('viewer')
   @Get(':vendorId/contacts')

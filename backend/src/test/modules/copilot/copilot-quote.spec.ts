@@ -3,15 +3,12 @@ import { COPILOT_TOOLS, CopilotToolRunner, ResultCache, copilotTools, type ToolC
 
 import type { BomItemCostDto } from '../../../modules/costing/cost-aggregation.service';
 
-// The copilot's final quote: the saved manufacturing total as the part cost, plus what the viewed factory adds at the quote rates
-// the user's organization has for it. The rates come from QuoteRatesService; the model is given every line and works nothing out.
 const RATES = { materialOverheadPct: 2, processOverheadPct: 3, rejectionPct: 2, sgaPct: 10, profitPct: 10, packingPct: 3 };
 const FACTORIES = [
   { location: 'India', source: 'organization', rates: RATES, defaultRates: RATES, setBy: 'a@b.c', reason: 'FY rates', updatedAt: 't' },
   { location: 'USA', source: 'default', rates: { ...RATES, profitPct: 20 }, defaultRates: { ...RATES, profitPct: 20 }, setBy: null, reason: null, updatedAt: 't' },
 ];
 
-// Saved: 40 of material, one operation of 50 (1800 s at 100 an hour), 6 tooling, 3 packaging, 1 procured: a part cost of 100.
 const saved = {
   rawMaterialCost: 40, toolingCost: 6, packagingCost: 3, procuredPartCost: 1, materialLines: [],
   processLines: [{ opNbr: 10, operation: 'Turning', processGroup: 'Machining', machineName: 'Lathe', machineClass: 'turning', machineRate: 100, laborRate: 0, cycleTimeSec: 1800, setupTimeMin: 0,
@@ -51,7 +48,6 @@ describe('the copilot and the ex-works quote', () => {
       { name: 'Packing', ratePct: 3, of: 'part cost', ofAmount: 100, amount: 3 },
     ]);
     expect(quote['exWorksQuote'].exWorksQuote).toBeCloseTo(127.3, 9);
-    // The rates are read as the caller, for the caller's organization.
     expect(quoteRates.list).toHaveBeenCalledWith('t', 'org-1');
   });
 
@@ -70,7 +66,6 @@ describe('the copilot and the ex-works quote', () => {
   it('quotes each what-if at the rates of its own location, reading the rates once', async () => {
     const { run, quoteRates } = runner();
     const { scenarios } = await read(run, 'run_what_if', { scenarios: [{ label: 'as viewed' }, { label: 'in the USA', location: 'USA' }] });
-    // 100 with 40 of material and 60 of process: 0.8 + 1.8 + 25 at India's rates; the USA adds 20% profit instead of 10%.
     expect(scenarios[0].exWorksQuote).toMatchObject({ factory: 'India' });
     expect(scenarios[0].exWorksQuote.exWorksQuote).toBeCloseTo(127.6, 9);
     expect(scenarios[1].exWorksQuote).toMatchObject({ factory: 'USA', ratesAre: 'the default rates for this factory' });

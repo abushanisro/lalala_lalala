@@ -5,9 +5,8 @@ import {
   calculationOfLine, calculationOfRecord, runOfCalculator, seedOfCalculation, tracedLineOf, type LineCalculation,
 } from '@/lib/calculators/calculator-run';
 
-const CYCLE = 'b7c4e2a1-0d3f-4e5a-8b6c-1d2e3f4a5b6c'; // "Multi-Spindle Machining - Cycle"
+const CYCLE = 'b7c4e2a1-0d3f-4e5a-8b6c-1d2e3f4a5b6c';
 
-// The saved Simultaneous Turning line of the motor side gear shaft (Tsugami M08SY): its cycle is the slowest station plus the index.
 const MACHINE_REF = { kind: 'machine', machineId: 'm1', machineName: 'Tsugami M08SY', machineClass: 'simultaneous_turning', location: 'USA', column: 'index_time_s' } as const;
 const TRACE: CalculationTraceStep[] = [
   { kind: 'input', fieldName: 'Slowest Station', displayLabel: 'Slowest Station', value: 5.0825, unit: 's', source: 'Station 1: Rough Turning, the slowest of 2' },
@@ -69,7 +68,6 @@ describe('runOfCalculator: the dialog\'s run, saved with the cycle it gave', () 
     expect(run.trace[1]?.ref).toMatchObject({ column: 'index_time_s' });
     expect(run.trace[2]).not.toHaveProperty('source');
     expect(run.trace[3]).toMatchObject({ formula: '{Slowest Station} + {Drum Index Time} + {Transfer Time}' });
-    // Lookup rows only for inputs: a calculated field has none.
     expect(run.lookupMatches).toEqual({ 'Drum Index Time': { table: 'tblMultiSpindleIndex', row: { spindles: 2 } } });
   });
 

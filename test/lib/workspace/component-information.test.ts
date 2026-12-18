@@ -6,7 +6,6 @@ import { PartSummaryView } from "@/components/features/manufacturing-intelligenc
 import type { PartSummary } from "@/lib/api/hooks/useBOMItems";
 import { NO_FIGURE, componentInformation } from "@/lib/workspace/component-information";
 
-// The bracket of the person's own part: the figures they asked to see beside the chat.
 const BRACKET: PartSummary["component"] = { roughMassKg: 1.51, finishMassKg: 0.11, lengthMm: 83, widthMm: 66, heightMm: 65, surfaceAreaMm2: 19464.77, volumeMm3: 38354.17 };
 
 describe("the part's Component Information beside the chat", () => {

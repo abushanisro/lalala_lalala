@@ -1,9 +1,3 @@
-/**
- * The PCB assembly machines as migration 1133 seeds them (scripts/generate-pcba-assembly-migration.js has the why): memory/PCBA/Assembly's
- * new, priced SMT line, through-hole and test machines, each at the USA and India rates the reference's own overhead rule gives its price,
- * power and floor area, with the crew, setup and wage grade of the reference's analogous fabrication machine. Shared by the generator and the
- * PCB tests, so the engine is tested on exactly the machines the migration writes.
- */
 const { readdirSync } = require('fs');
 const { join } = require('path');
 const { readCsv } = require('../../migrations/scripts/lib/memory-machine-seed.js');
@@ -11,7 +5,6 @@ const { readCsv } = require('../../migrations/scripts/lib/memory-machine-seed.js
 const ASSEMBLY = 'PCBA/Assembly';
 
 function pcbaAssemblyMachines(MEMORY) {
-  // The assembly processes of the PCB catalog: machine class, the research's machine type, and the fabrication process whose machine is the analog.
   const PROCESSES = [
     { process: 'Stencil Print', line: true, cls: 'pcba_stencil_printer', type: 'printer', analog: 'Screen Printing', file: 'screen_printing_machines.csv' },
     { process: 'Solder Paste Inspection', line: true, cls: 'pcba_solder_paste_inspection', type: 'spi', analog: 'Automated Vision Inspection', file: 'avi_machines.csv' },
@@ -24,22 +17,17 @@ function pcbaAssemblyMachines(MEMORY) {
     { process: 'Assembly Flying Probe', cls: 'pcba_flying_probe', type: 'tester:flying_probe_assembly', analog: 'Flying Probe', file: 'flying_probe_machines.csv' },
     { process: 'Depanel Router', cls: 'pcba_depanel_router', type: 'depaneler', analog: 'Router', file: 'router_machines.csv' },
   ];
-  // Bench work (insertion, hand soldering) runs on the PCB benches HR Rates already holds (pcb_bench_operation, migrations 797 and 1129).
   const BENCH = [
     { process: 'THT Insertion', cls: 'pcb_bench_operation' },
     { process: 'Hand Solder', cls: 'pcb_bench_operation' },
   ];
-  // India labour by wage grade (USD/hr), as migration 1129: the rates the India rows of each grade carry in HR Rates.
   const INDIA_LABOUR = { '3 - Metal': 1.73, '4 - Metal': 2.3 };
-  // The reference's machine economics: every SMT machine takes them, as the fitted rule assumes.
   const ECONOMICS = { 'Machine Life (yr)': 10, 'Machine Uptime (%)': 80, 'Installation Factor (%)': 20, 'Annual Maintenance Factor (%)': 5, 'Footprint Allowance Factor': 1 };
 
   const num = (v) => { const n = Number(String(v ?? '').replace(/[$,\s]/g, '')); return String(v ?? '').trim() === '' || !Number.isFinite(n) ? null : n; };
   const r2 = (n) => Math.round(n * 100) / 100;
   const q = (s) => `$str$${s}$str$`;
 
-  // ── The reference's overhead rule, fitted per country ──────────────────────────────────────────────────────────────────────────────────
-  /** Least squares of y on [x..., 1] (normal equations, Gaussian elimination). */
   function fit(xs, ys) {
     const k = xs[0].length + 1;
     const a = Array.from({ length: k }, () => Array(k + 1).fill(0));
@@ -85,20 +73,17 @@ function pcbaAssemblyMachines(MEMORY) {
   const RULE = { USA: overheadRule('USA (memory/PCBA/Machine)', usaFab), India: overheadRule('India (India_XML_Data_.csv, PCB)', indiaFab) };
   const sayRule = (r) => `direct = ${r.direct[0].toExponential(4)} x price + ${r.direct[1].toFixed(4)} x kW + ${r.direct[2].toFixed(4)}; indirect = ${r.indirect[0].toFixed(5)} x m² + ${r.indirect[1].toFixed(4)}`;
 
-  // ── The analogs' crew, setup and labour ────────────────────────────────────────────────────────────────────────────────────────────────
   const grades = Object.fromEntries(readCsv(join(MEMORY, 'PCBA/wage_grade_associations (4).csv')).rows.map((g) => [g['Process Name'], g['Wage Grade Name']]));
   for (const p of PROCESSES) {
     const rows = readCsv(join(MEMORY, 'PCBA/Machine', p.file)).rows;
     if (!rows.length) throw new Error(`${p.file}: no machine`);
     p.operators = Math.min(...rows.map((r) => num(r['Number of Operators']) ?? 0));
-    // An SMT line machine has no setup of its own: the line's changeover, priced once per populated side (the SMT line changeover line), is it.
     p.setup = p.line ? 0 : num(rows[0]['Setup Time (hr)']) ?? 0;
     p.usaLabour = num(rows[0]['Labor Rate (USD / hr)']);
     p.grade = grades[p.analog];
     if (!p.grade || INDIA_LABOUR[p.grade] == null || p.usaLabour == null) throw new Error(`${p.process}: no wage grade or labour for its analog ${p.analog}`);
   }
 
-  // ── The machines ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   const placement = readCsv(join(MEMORY, ASSEMBLY, 'smt_placement_rates.csv')).rows;
   const ovens = readCsv(join(MEMORY, ASSEMBLY, 'reflow_ovens.csv')).rows;
   const ipcOfMax = readCsv(join(MEMORY, ASSEMBLY, 'assembly_rates.csv')).rows.find((r) => r.item_key === 'placement_ipc_pct_of_max');

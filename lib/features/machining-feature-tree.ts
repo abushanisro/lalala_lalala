@@ -1,12 +1,3 @@
-/**
- * Whole-part machining feature tree, built only from feature_graph_v2.
- *
- * Grouping is catalog feature type -> variant -> occurrence. The type names are
- * the reference catalog's own "//Feature" names (SimpleHole, MultiStepHole,
- * PocketV2, ...), which the CAD engine is gated to emit
- * (cad-engine/shared/reference_features.json) — so no display-name table is
- * kept here to drift from the catalog.
- */
 import type { FeatureNodeV2, FeatureOccurrence } from '@/lib/types/manufacturing';
 
 export interface MachiningVariantGroup {
@@ -48,7 +39,6 @@ export function groupFeaturesByType(features: readonly FeatureNodeV2[]): Machini
     .sort((a, b) => a.type.localeCompare(b.type));
 }
 
-/** Selection keys for the feature tree. One string so it fits the existing selection state. */
 export const featureSelectionKey = {
   all: 'v2:*',
   unclaimed: 'v2:unclaimed',
@@ -58,10 +48,6 @@ export const featureSelectionKey = {
   occurrence: (featureId: string, index: number) => `v2:occ:${featureId}#${index}`,
 };
 
-/**
- * Resolves a selection key to the exact faces to highlight, as one merged
- * FeatureNodeV2. Returns null for an unknown key or nothing to show.
- */
 export function resolveFeatureSelection(
   key: string,
   features: readonly FeatureNodeV2[],
@@ -109,11 +95,6 @@ export function resolveFeatureSelection(
   return null;
 }
 
-/**
- * The feature that owns a picked B-Rep face, and which of its occurrences —
- * for turning a 3D click into a tree selection. First owner wins; once Phase 1
- * face-coverage accounting lands every face has at most one owner.
- */
 export function findFeatureByFaceId(
   faceId: number,
   features: readonly FeatureNodeV2[],
@@ -125,11 +106,6 @@ export function findFeatureByFaceId(
   return null;
 }
 
-/**
- * B-Rep face id owning an STL triangle, from feature_graph_v2.metadata.face_map
- * (each face owns the contiguous triangle range [tri_start, tri_start+tri_count)).
- * Pass the face_map sorted by tri_start. Null when the triangle is in no range.
- */
 export function faceIdForTriangle(
   sortedFaceMap: readonly { face_id: number; tri_start: number; tri_count: number }[],
   triangleIndex: number,

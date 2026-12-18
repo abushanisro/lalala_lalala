@@ -4,9 +4,6 @@ import path from 'node:path';
 import * as yaml from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 
-// The branching model (docs/BRANCHING.md): `main` is production, `develop` is the default branch and what stage runs, topic branches are
-// short-lived. These tests keep the files that encode it in step, so one of them cannot be changed back alone.
-
 const ROOT = process.cwd();
 const read = (p: string) => fs.readFileSync(path.resolve(ROOT, p), 'utf8');
 type Trigger = { branches?: string[] };
@@ -107,8 +104,6 @@ describe('a push to a long-lived branch is never cancelled', () => {
       expect(text).not.toMatch(/cancel-in-progress: true/);
     });
 
-    // A concurrency group holds one running and ONE waiting run: with one group per branch, a third merge in a row cancelled the waiting
-    // run whatever cancel-in-progress said, and develop commits went unverified. A push gets a group of its own commit.
     it(`${file} gives every push its own concurrency group (its commit), so a later merge cannot cancel a waiting run`, () => {
       const text = read(`.github/workflows/${file}`);
       expect(text).toMatch(/group: [a-z]+-\$\{\{ github\.workflow \}\}-\$\{\{ github\.event_name == 'pull_request' && github\.ref \|\| github\.sha \}\}/);

@@ -1,6 +1,3 @@
-// The sheet thickness costing actually uses for a part: the engineer's
-// override, else the CAD-extracted thickness, else the stored column — the
-// same order as the backend's resolveEffectiveSheetThicknessMm.
 export function effectiveSheetThicknessMm(item: {
   scenarioOverrides?: Record<string, unknown> | null;
   featureGraph?: { summary?: { sheetThicknessMm?: number | null } | null } | null;

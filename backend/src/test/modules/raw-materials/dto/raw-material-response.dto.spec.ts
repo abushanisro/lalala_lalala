@@ -1,7 +1,6 @@
 import { RawMaterialResponseDto } from '../../../../modules/raw-materials/dto/raw-material-response.dto';
 
 describe('RawMaterialResponseDto.fromDatabase — currency labeling', () => {
-  // cost_india and cost hold USD per kg (material-location-price.ts): India's price of Aluminum AA 7003 is 2.72 dollars, not rupees.
   it('labels a cost_india-sourced value as USD, the currency the column holds', () => {
     const row = { id: '1', material: 'Generic Aluminum, AA 7003', cost_india: '2.72', cost: null, currency: null };
     const dto = RawMaterialResponseDto.fromDatabase(row);

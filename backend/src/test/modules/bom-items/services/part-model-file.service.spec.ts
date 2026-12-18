@@ -7,9 +7,6 @@ import { StepConverterService } from '../../../../modules/bom-items/services/ste
 import type { CADAnalysisService } from '../../../../modules/bom-items/services/cad-analysis.service';
 import type { FileStorageService } from '../../../../modules/bom-items/services/file-storage.service';
 
-// A part's model is read as STEP by everything downstream. An STL mesh or a Parasolid file put on one part is therefore converted by
-// the CAD engine first, and the part keeps the STEP made from it: what it shows, what it is analysed from and what it is costed from
-// are the same solid. The same conversion serves the places that read a dropped file before any part exists.
 const STL_REPORT = { format: 'stl', unit: 'mm', triangles: 120, faces: 7, faces_by_kind: { cylinder: 1, plane: 6 }, volume_mm3: 6898.41, mesh_volume_mm3: 6901.33, max_tolerance_mm: 0.00002, pieces_left_flat: 0 };
 const engineError = (status: number, body: unknown = {}) => Object.assign(new Error('engine'), { response: { status, data: Buffer.from(JSON.stringify(body)), headers: {} } });
 
@@ -58,7 +55,6 @@ describe('PartModelFileService', () => {
     expect(stored).toHaveLength(1);
     expect(stored[0]).toMatchObject({ originalname: 'Bracket.step', mimetype: 'application/step', size: 'ISO-10303-21; rebuilt'.length });
     expect(stored[0]!.buffer.toString()).toBe('ISO-10303-21; rebuilt');
-    // one file: shown and analysed from the same solid, so a feature lit in the viewer is the face it was found on
     expect(kept.file3dPath).toBe(kept.fileStepPath);
     expect(kept.fileStepPath).toMatch(/Bracket\.step$/);
     expect(warmed).toEqual(['Bracket.step']);
@@ -79,7 +75,6 @@ describe('PartModelFileService', () => {
     expect(model.name).toBe('bracket.step');
     expect(model.buffer.toString()).toBe('ISO-10303-21; rebuilt');
     expect(model.converted).toMatchObject({ from: 'stl', faces: 7, mesh: { triangles: 120, unit: 'mm', exactFaces: 7, freeFormFaces: 0, piecesLeftFlat: 0, volumeMm3: 6898.41, meshVolumeMm3: 6901.33 } });
-    // a STEP file is itself
     const step = file('bracket.step', 'ISO-10303-21;');
     expect(await service.asStep(step)).toEqual({ name: 'bracket.step', buffer: step.buffer });
   });

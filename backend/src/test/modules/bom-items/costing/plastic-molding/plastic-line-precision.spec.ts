@@ -2,9 +2,6 @@ import { plasticMoldingCalculatorsByName } from '../../../../../modules/bom-item
 import { computeInjectionMoldedCostSummary, type InjectionMoldingCostInput } from '../../../../../modules/bom-items/costing/plastic-molding/process/cost-injection-molding-engine';
 import { realMaterialClamp, realPlasticReference } from './real-plastic-reference';
 
-// A line is priced to the precision the database keeps (six decimals), not to the cent. Found by replaying an independent reference: every line was rounded to 0.01, which is
-// up to half a cent on each, 17 % of a 0.03 labor line, and the line's cycle was cut to 0.6 s steps (a 6.22 s cycle was saved as 6.0 s). Sized like a small molded cover in dollars.
-
 const YIELD = 0.95;
 const MACHINE_RATE = 19.84;
 const LABOUR_RATE = 34.48;
@@ -29,7 +26,7 @@ const cover = (over: Partial<InjectionMoldingCostInput> = {}) => computeInjectio
 describe('a molding line keeps the precision of the database, not of a cent', () => {
   const r = cover();
   const line = r.processLines[0]!;
-  const perPartMin = r.injectionMolding!.cycleTimeSec / 1 / YIELD / 60;          // the line's cycle: per part, per good part
+  const perPartMin = r.injectionMolding!.cycleTimeSec / 1 / YIELD / 60;
   const exactMachine = perPartMin * (MACHINE_RATE / 60);
   const exactLabor = perPartMin * ((LABOUR_RATE * OPERATORS) / 60);
   const exactSetup = (SETUP_HR * (MACHINE_RATE + LABOUR_RATE * OPERATORS)) / BATCH;
@@ -38,7 +35,6 @@ describe('a molding line keeps the precision of the database, not of a cent', ()
     expect(line.machineCostPerPart).toBeCloseTo(exactMachine, 5);
     expect(line.laborCostPerPart).toBeCloseTo(exactLabor, 5);
     expect(line.setupCost).toBeCloseTo(exactSetup, 5);
-    // and they are not cents: this line's labor is 0.0311, which a cent rounding made 0.03
     expect(line.laborCostPerPart).not.toBe(Math.round(line.laborCostPerPart! * 100) / 100);
   });
 

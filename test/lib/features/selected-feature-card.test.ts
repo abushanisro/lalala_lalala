@@ -30,10 +30,8 @@ describe('buildSelectedFeatureCard', () => {
     expect(card).toMatchObject({ title: 'Simple holes', variant: 'threaded', count: 2, faceCount: 4, operations: ['Tapping'] });
     const facts = Object.fromEntries((card?.facts ?? []).map((f) => [f.label, f.value]));
     expect(facts).toMatchObject({ 'Ø': '3.20 mm', Thread: 'M3×0.5', Depth: '6.00 – 8.00 mm', 'Min wall': '1.25 mm' });
-    // What follows from the diameter and the depth, and the tool's direction, say nothing the cost needs: not on the card.
     expect(facts).not.toHaveProperty('Depth : Ø');
     expect(facts).not.toHaveProperty('Tool axis');
-    // A hole's bounding box repeats its diameter: no length or width for it.
     expect(facts).not.toHaveProperty('Length');
     expect(card?.cost).toEqual({ timeSec: 20, cost: 0.2, allInstances: 2 });
   });
@@ -43,7 +41,6 @@ describe('buildSelectedFeatureCard', () => {
     const card = buildSelectedFeatureCard(picked, features, null, lines);
     expect(card).toMatchObject({ title: 'Simple hole', count: 1, faceCount: 2 });
     expect(card?.facts.find((f) => f.label === 'Depth')?.value).toBe('8.00 mm');
-    // The priced line names the whole entry, so its cost is that of both instances, and says so.
     expect(card?.cost?.allInstances).toBe(2);
   });
 
@@ -96,7 +93,6 @@ describe('shownPickedInstance', () => {
 });
 
 describe('buildFaceCard', () => {
-  // A turned shaft's faces, as the engine stores them (face_graph.face_attributes, indexed by face id).
   const faceGraph = {
     face_attributes: [
       { surface_type: 'cylinder', area_mm2: 31.324, centroid: [0, -9, 4.9715], reversed: true, axis: [0, 0, 1], radius_mm: 1.2645 },
@@ -126,7 +122,6 @@ describe('buildFaceCard', () => {
 });
 
 describe('buildFaceCard: round edges of a flat face', () => {
-  // The lead screw shaft's end face 5 and the chamfers it meets (cad-engine face_graph and feature_graph_v2, as stored).
   const faceGraph = {
     face_attributes: Object.assign([], {
       2: { surface_type: 'cone', area_mm2: 6.69, centroid: [0, -31.8766, -0.7042], reversed: true, axis: [0, -1, 0], radius_mm: 3.625 },
@@ -148,7 +143,6 @@ describe('buildFaceCard: round edges of a flat face', () => {
   it('the outer diameter with its radius, and every circular edge, from the features and cylinders it meets', () => {
     const facts = Object.fromEntries((buildFaceCard(5, faceGraph, chamfers)?.facts ?? []).map((f) => [f.label, f.value]));
     expect(facts['Outer Ø']).toBe('12.00 mm (R 6.00)');
-    // An off-centre cylinder through the face (a hole) is listed as an edge by its own radius, not taken for the outer size.
     expect(facts['Round edges']).toBe('Ø12.00 chamfer, Ø7.50 chamfer, Ø2.00 edge');
   });
 
@@ -160,7 +154,6 @@ describe('buildFaceCard: round edges of a flat face', () => {
 });
 
 describe('a hole\'s diameter on the card', () => {
-  // The entry's diameter is the hole's size group (0.1 mm); the instance states what was measured on it.
   const group = (diameters: (number | undefined)[]) => feat('h', 'SimpleHole', 'blind',
     diameters.map((d, i) => ({ face_ids: [50 + 2 * i, 51 + 2 * i], depth_mm: 7.008, ...(d === undefined ? {} : { diameter_mm: d }) })),
     { diameter_mm: 3.2, canonical_operation: 'Drilling // SimpleHole' });

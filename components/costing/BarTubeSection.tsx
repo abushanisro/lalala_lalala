@@ -6,11 +6,8 @@ import {
 
 interface Props {
   barTube: BarTubeSummary | null | undefined;
-  /** The quoted route's tools (USD): an investment each, spread over the job, kept out of the piece cost. */
   tooling?: { key: string; description: string; detail: string; costUsd: number | null; perPartUsd: number | null }[] | undefined;
-  /** The part's scenario overrides (unset keys: the engine decides). */
   overrides: Record<string, unknown> | null | undefined;
-  /** Writes one scenario key; null clears it. */
   onChange: (patch: Record<string, string | number | null>) => void;
 }
 
@@ -19,11 +16,6 @@ const labelClass = 'text-xs text-muted-foreground w-24 shrink-0';
 const controlClass = 'flex-1 min-w-0 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40';
 const n = (v: number) => (Math.round(v * 10) / 10).toLocaleString('en-US');
 
-/**
- * The Cost Guide's bar and tube panel: the stock the cad-engine read (form, section, length, parts per stock length), each bend with the
- * method that makes it, the end cuts, forms and openings, and the routes the engine compared (the cheapest complete one quoted unless one is
- * set here).
- */
 export function BarTubeSection({ barTube: b, tooling, overrides, onChange }: Props) {
   const forced = barTubeRouteOf(overrides);
   if (!b) return <p className="text-xs text-muted-foreground">Not costed as bar or tube yet: see the warning on the Cost tab.</p>;

@@ -1,6 +1,3 @@
-// Every calculator input on a Bar and Tube line says where its value came from (SourceRef), so the eye beside it opens that source: this
-// guard runs every route on the parts of the route tests (a bent, holed, notched and flared tube; a bent flat bar; a part cut from plate;
-// an extruded profile) and lists any input with no ref, or a ref that opens nothing (source-ref-guard.ts).
 import { buildBarTubeRoutes, type BarTubePart, type BarTubeRouteInput } from '../../../../../modules/bom-items/costing/bar-tube/bar-tube-route';
 import { barTubeCalculatorsByName, loadBarTubeCalculatorSpec } from '../../../../../modules/bom-items/costing/bar-tube/calculators/bar-tube-calculator-spec';
 import { runsAsLines, sourceGaps } from '../source-ref-guard';

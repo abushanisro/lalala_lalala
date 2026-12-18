@@ -1,39 +1,10 @@
-// Machine Economics provenance resolver — Phase 1 of the "Machine Economics"
-// architecture initiative (see docs/ENGINEERING.md, 2026-08-22). Mirrors this file's
-// own hydrateCapability() (selector.ts): DB row (real) -> reference/industry
-// benchmark (machine_library.json, promoted via migration 537) -> one
-// conservative generic fallback, never a per-location fabricated JS constant.
-//
-// This resolver serves mhr_records CRUD/display (mhr.service.ts, the Rate
-// Table) — it is NOT wired into bom-items.service.ts's resolveMHRRates/
-// resolveLHRRates (the real quote-costing engine), which already implement
-// their own, more sophisticated benchmark-fallback chain keyed by
-// (location, process_group). Reconciling the two is a deliberate, separate,
-// higher-risk follow-up — see the Phase 1 plan's "explicit non-goals".
-
-// 'lhr_shop_avg'/'lhr_benchmark' are labor-rate-only: resolved live from
-// lhr_records/lhr_benchmark_rates by (location, process_group) — the same
-// tables/precedence the real quote-costing engine uses (see
-// LHRService.getEffectiveRate) — never set for direct/indirect overhead.
-//
-// 'generic_fallback' is a LEGACY tag only — it may still appear on rows
-// persisted before 2026-08-30, when this resolver returned a fabricated
-// GENERIC_FALLBACK_*_USD_HR = 0 for "nothing on file". The resolver itself
-// never produces 'generic_fallback' anymore; every consumer must still
-// recognize it (alongside the new 'no_rate') for those historical rows,
-// since no data migration back-fills them. 'no_rate' is what the resolver
-// actually returns today for the same "nothing on file" case — value: null,
-// never a fabricated number (root-caused 2026-08-30, in direct response to
-// "remove all fallback, i want real without fabricated, all database driven").
 type EconomicsSource = 'shop_override' | 'imported' | 'benchmark' | 'generic_fallback' | 'no_rate' | 'lhr_shop_avg' | 'lhr_benchmark';
 type EconomicsConfidence = 'high' | 'medium' | 'low';
 
 interface ResolvedRate {
-  /** null means no real value and no benchmark exist — never a fabricated number. */
   value: number | null;
   source: EconomicsSource;
   confidence: EconomicsConfidence;
-  /** Human caveat, only set for 'benchmark' / 'no_rate' — mirrors selector.ts's reasons(). */
   reason: string | null;
 }
 
@@ -72,9 +43,6 @@ function resolveOneRate(
   fieldLabel: string,
 ): ResolvedRate {
   if (realValue != null) {
-    // Defensive default to 'imported', exactly like hydrateCapability's
-    // `row.capability_source ?? 'imported'` — a real numeric value on the
-    // row with no source tag predates this initiative and is still real data.
     const source = isRealSource(realSource) ? realSource : 'imported';
     return { value: realValue, source, confidence: 'high', reason: null };
   }
@@ -86,10 +54,6 @@ function resolveOneRate(
       reason: `${fieldLabel} from industry benchmark data (machine_library) — verify against this shop's actual cost`,
     };
   }
-  // Nothing real, nothing benchmarked — value stays null. Never fabricate a
-  // number here (was a hardcoded 0 through 2026-08-29); callers must treat
-  // this as a genuine data gap (block, warn, or preserve an existing value —
-  // never silently zero-fill).
   return {
     value: null,
     source: 'no_rate',

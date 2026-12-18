@@ -1,44 +1,21 @@
-/**
- * The processes each part could be made by, suggested for the person to review before anything is costed: for every part up to four
- * processes, the recommended one first, each with what in the part it rests on. One review per upload: Build and Plan show it before
- * their questions, Ask beside its answer; the person switches where they disagree and approves once, and the parts are then costed
- * with what they approved.
- *
- * The candidates are every process the platform has a cost engine for. One this installation does not cost may be among a part's
- * best four: it is shown as not available here, and cannot be chosen.
- *
- * A suggestion is never a decision and never a cost. Nothing the model writes is taken as it is: a process is one of those listed,
- * a part is one of those given, and a source is a page a search returned.
- *
- * Pure: no model call, no database.
- */
 import { MAX_REASON_CHARS, MONEY_FIGURE, groupsCard, sentences, sourceFrom, type PlanSource } from './intake-plan';
 
 import type { OptionDfm } from './process-dfm';
 import type Anthropic from '@anthropic-ai/sdk';
 
 export const SUGGEST_PROCESSES = 'suggest_processes';
-/** How many processes a part is offered at most: enough to compare, few enough to read. */
 export const MAX_PROCESS_OPTIONS = 4;
-/** How many entries one review holds: parts made alike share one, so a pack of many parts is still one short list. */
 export const MAX_REVIEW_ENTRIES = 30;
 export const MAX_UNDERSTOOD_CHARS = 400;
 const MAX_PART_CHARS = 120, MAX_REF_CHARS = 200, MAX_REFS = 80, MAX_SOURCES = 6;
 
-/** One process a part could be made by, and what in the part it rests on. `available`: this installation costs it, so it can be chosen. */
 export interface ProcessOption {
   processGroup: string; why: string; available: boolean;
-  /** What the part's drawing says of making it this way (process-dfm.ts), worked by code; absent when the part has no read drawing. */
   dfm?: OptionDfm;
 }
-/**
- * One part, or several made alike, with the processes that could make it, the recommended one first. `refs` name the parts as they
- * were given (a CAD file's part keys, or file names); `understood` is what the part is, from its drawing and its 3D model.
- */
 export interface ProcessSuggestion { part: string; refs: string[]; understood: string; options: ProcessOption[] }
 export interface ProcessReview { suggestions: ProcessSuggestion[]; sources: PlanSource[] }
 
-/** Every process a suggestion may name, each with the processes it holds when the catalogue was read, and those this installation costs. */
 export interface ProcessChoices { processGroups: string[]; costedHere: string[]; processesOf?: Record<string, string[]> }
 
 export const SUGGEST_PROCESSES_TOOL: Anthropic.Tool = {
@@ -81,12 +58,6 @@ export const SUGGEST_PROCESSES_TOOL: Anthropic.Tool = {
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const oneLine = (value: unknown, max: number): string => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
-/**
- * The review as the model gave it, checked. A process that is not listed is refused with the list, so the model gives it again with
- * one that is; a process named twice for a part counts once, and what is past the fourth is left out. `known`, when given, are the
- * parts the review may name (a CAD file's part keys): any other is refused, and a part named in two entries is the first one's.
- * `found` are the pages the searches returned: a source that is not one of them is left out.
- */
 export function processReviewFrom(raw: unknown, choices: ProcessChoices, found: readonly PlanSource[], known?: readonly string[]): { review: ProcessReview } | { refused: string } {
   const given = isRecord(raw) ? raw : {};
   const listed = new Map(choices.processGroups.map(group => [group.toLowerCase(), group]));
@@ -106,7 +77,7 @@ export function processReviewFrom(raw: unknown, choices: ProcessChoices, found: 
       taken.add(ref);
       refs.push(ref);
     }
-    if (known && refs.length === 0) continue;                                   // every part of it is in an earlier entry
+    if (known && refs.length === 0) continue;
     const options: ProcessOption[] = [];
     for (const option of Array.isArray(entry.options) ? entry.options : []) {
       const named = isRecord(option) ? oneLine(option.processGroup, 120) : '';
@@ -131,7 +102,6 @@ export function processReviewFrom(raw: unknown, choices: ProcessChoices, found: 
   return { review: { suggestions, sources } };
 }
 
-/** What the model is told it may suggest: every process the platform costs, each with the processes it holds, and which are costed here. */
 export function processChoicesCard(choices: ProcessChoices): string {
   const elsewhere = choices.processGroups.filter(group => !choices.costedHere.includes(group));
   return [
@@ -142,7 +112,6 @@ export function processChoicesCard(choices: ProcessChoices): string {
   ].join('\n');
 }
 
-/** How a suggestion is made: said the same to the call that only suggests (Build's review), to Ask and to the planner. */
 export const PROCESS_RULES = `- Understand each part first: what it is and what it is for; its form and features; its size, and how full its box is (its volume against its overall size says whether it is solid, hollow or thin-walled); its material; its tolerances and finish; how many are made. Read the drawing and the measurements of the 3D model together.
 - Search the web where the kind of part, its usual process or its usual material is not plain from what you were given, with general words about the kind of part, and name the page in the reason that rests on it. Do not search for what the files already settle. Never put a person's name, a company, a part number or a file name in a search.
 - Give every part its processes with ${SUGGEST_PROCESSES}, in one call: the ${MAX_PROCESS_OPTIONS} listed process groups that best make it, the one you recommend first. Fewer only when fewer could really make it; never add a process that could not make the part to fill the list. Parts that are made alike share one entry.
@@ -152,7 +121,6 @@ export const PROCESS_RULES = `- Understand each part first: what it is and what 
 - A process must suit the part's material: a metal casting process is no answer for a plastic part.
 - No cost, price, rate or estimate in a suggestion, not even a rough one.`;
 
-/** What the call that only suggests processes (the review of Build and Plan) is told. */
 export const PROCESS_OPTIONS_SYSTEM = `You help a manufacturing cost estimator decide how parts are made, before the platform costs them. You are given what was sent: drawings or pictures, what the 3D models measure (overall size, volume, surface of each part), what the drawing reader read, what the person wrote, and the process groups the platform has a cost engine for, each with the processes it holds. You suggest the processes that could make each part; the person reviews them and approves, and the platform's own cost engines then cost the parts.
 
 Rules

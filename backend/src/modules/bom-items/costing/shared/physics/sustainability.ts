@@ -1,21 +1,10 @@
-/**
- * The sustainability of a costed part from real factors: the grid of the part's location, the embodied carbon of its material class, and
- * each line's own machine power (mhr_records.machine_power_kw). Applied once to every cost summary (bom-item-costing.service.ts), after the
- * engine priced it: the engines keep the weights, scrap and waste they measured; the carbon, energy, score and advice are recomputed here.
- *
- * Pure: every factor comes in as data (sustainability-factors.constants.ts holds the published values with their sources).
- */
 import type { ProcessCO2, ProcessLineCost, SustainabilitySummaryDto } from '../../../dto/cost-breakdown.dto';
 import { DEFAULT_ENERGY_KWH_PER_HR, ENERGY_KWH_PER_HR } from './sustainability-factors.constants';
 
 export interface SustainabilityFactors {
-  /** The location's grid, kg CO2e per kWh consumed; null when the location has no published factor on file. */
   grid: { kgCo2ePerKwh: number; source: string } | null;
-  /** The material class's embodied carbon (cradle-to-gate) and end-of-life recycling rate; null when the material is not classified. */
-  material: { label: string; kgCo2ePerKg: number; /** End-of-life recycling rate, %; null when none is verified for the material. */ recyclingPct: number | null; source: string; lowerCarbonOption?: { label: string; kgCo2ePerKg: number } } | null;
-  /** The line's own machine power, kW (mhr_records.machine_power_kw); null when not on file. */
+  material: { label: string; kgCo2ePerKg: number; recyclingPct: number | null; source: string; lowerCarbonOption?: { label: string; kgCo2ePerKg: number } } | null;
   machinePowerKw: (line: Pick<ProcessLineCost, 'machineClass' | 'machineName'>) => number | null;
-  /** How the stock is made, for the advice: a sheet is nested, a bar or billet is sized, a casting or moulding is near-net already. */
   stock: 'sheet' | 'bar_or_billet' | 'near_net' | null;
   batchSize: number;
 }
@@ -47,7 +36,7 @@ export function applySustainabilityFactors(
   const totalProcessCo2Kg = r3(processCo2Breakdown.reduce((s, p) => s + p.co2Kg, 0));
   const totalCo2Kg = r3(materialCo2Kg + totalProcessCo2Kg);
   const co2PerKgPart = r3(netWeightKg > 0 ? totalCo2Kg / netWeightKg : 0);
-  const recyclabilityPct = f.material?.recyclingPct ?? 0; // not on file: no credit, and factorsSource says so
+  const recyclabilityPct = f.material?.recyclingPct ?? 0;
 
   const co2Contributors = [
     { label: 'Material Production', co2Kg: materialCo2Kg },
@@ -56,7 +45,6 @@ export function applySustainabilityFactors(
     .sort((a, b) => b.co2Kg - a.co2Kg)
     .map((c) => ({ label: c.label, co2Kg: r3(c.co2Kg), pct: r2(totalCo2Kg > 0 ? (c.co2Kg / totalCo2Kg) * 100 : 0) }));
 
-  // The score's scales are unchanged (the panel's 30/30/20/20): utilisation, carbon per kg of part, recycling, process energy.
   const matScore = (materialUtilizationPct / 100) * 30;
   const co2Score = Math.max(0, 30 - co2PerKgPart * 3);
   const recyclScore = (recyclabilityPct / 100) * 20;

@@ -10,20 +10,12 @@ import { useKeptChats } from '@/lib/intake/use-kept-chats';
 
 import { ChatMenu, ChatTitleEdit } from './ChatMenu';
 
-/** How many chats the list shows before "Show more". */
 const SHOWN = 5;
 
-/**
- * The person's kept chats in the sidebar, pinned ones first and then the newest: the first five, and the rest behind "Show more".
- * A chat opens on the New page as it was left; its three dots hold what else can be done with it (ChatMenu). While the open chat is
- * busy the others wait, as a build under way writes to the chat that is open. Nothing is shown until there is a chat, nor in the
- * narrow sidebar (a title does not fit an icon).
- */
 export function ChatList() {
   useKeptChats();
   const router = useRouter();
   const chats = useSyncExternalStore(intakeChats.subscribe, intakeChats.get, () => intakeChats.none);
-  // Read so the list follows the open chat: which one it is, and whether it is busy.
   const { working } = useSyncExternalStore(intakeDraft.subscribe, intakeDraft.get, () => intakeDraft.empty);
   const [all, setAll] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);

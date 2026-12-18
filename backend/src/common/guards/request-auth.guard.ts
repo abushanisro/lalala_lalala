@@ -17,13 +17,10 @@ import { SessionActivityService } from '../session/session-activity.service';
 @Injectable()
 export class RequestAuthGuard implements CanActivate {
   private adminUserId: string | null = null;
-  /** In-flight lookup, so concurrent requests share one round trip. */
   private adminUserIdLookup: Promise<string | null> | null = null;
-  /** The configured bypass account, for the identity this guard reports. */
   private get adminUserEmail(): string {
     return this.databaseService.getAdminFallbackEmail() ?? '';
   }
-  /** A login refused again and again is not looked at any more for the rest of the minute (refused-sign-ins.ts). */
   private readonly refused = new RefusedSignIns(refusedSignInLimit());
 
   constructor(
@@ -33,61 +30,18 @@ export class RequestAuthGuard implements CanActivate {
     private identity: IdentityService,
   ) {}
 
-  /**
-   * The development auth bypass needs an explicit opt-in (ALLOW_DEV_AUTH_BYPASS=true, default
-   * off) AND a non-production environment. It must never activate in production, regardless of
-   * whether ADMIN_FALLBACK_EMAIL happens to resolve to a real account. env.validation.ts
-   * already refuses to boot if that variable is set with NODE_ENV=production; this is the
-   * second, independent gate for the same rule, checked on every request rather than once
-   * at startup, so a request never authenticates as admin in production for any reason.
-   */
   private get bypassAllowed(): boolean {
     return this.databaseService.isDevAuthBypassEnabled();
   }
 
-  /**
-   * The real admin user's id, resolved once and awaited.
-   *
-   * This used to be kicked off in the constructor WITHOUT being awaited, so any
-   * request arriving before that lookup resolved received the literal string
-   * 'admin-fallback' as its user id. That string is not a uuid, so every write
-   * carrying it into a uuid column failed — confirmed live: an apply-route call
-   * failed with `invalid input syntax for type uuid: "admin-fallback"` after it
-   * had already deleted the item's existing rows. A startup race, not a
-   * dev-only quirk: the same window exists whenever the guard is constructed.
-   *
-   * Resolving lazily and awaiting removes the race. `null` here now means the
-   * bypass has no identity at all, which getAdminFallbackUser turns into a
-   * rejected request — the literal is gone entirely.
-   */
   private async resolveAdminUserId(): Promise<string | null> {
     if (this.adminUserId !== null) return this.adminUserId;
-    // Concurrent requests share one in-flight lookup.
     this.adminUserIdLookup ??= this.databaseService.getAdminUserId();
     this.adminUserId = await this.adminUserIdLookup;
-    // Only a resolved id is kept. A failed lookup (e.g. a transient DNS or
-    // network error reaching the database) returns null; keeping that promise
-    // would reject every later bypass request until the process restarted,
-    // so it is dropped and the next request looks the account up again.
     if (this.adminUserId === null) this.adminUserIdLookup = null;
     return this.adminUserId;
   }
 
-  /**
-   * The identity the development bypass acts as.
-   *
-   * Fails the request when no configured admin account resolves, instead of
-   * substituting the literal 'admin-fallback'. That literal is not a uuid, so it
-   * could never be persisted — it simply travelled until some write reached a
-   * uuid column and was rejected there, after that write had already begun.
-   * Confirmed live: an apply-route call died on
-   * `invalid input syntax for type uuid: "admin-fallback"` having already
-   * deleted the item's existing operations.
-   *
-   * Failing here is strictly earlier than any database mutation, and names the
-   * one setting that fixes it. Production is unaffected: a real bearer token
-   * goes through IdentityService and never reaches this path.
-   */
   private async getAdminFallbackUser() {
     const id = await this.resolveAdminUserId();
     if (!id) {
@@ -113,7 +67,6 @@ export class RequestAuthGuard implements CanActivate {
     const authHeader: unknown = request.headers.authorization;
     const token = typeof authHeader === 'string' && authHeader.startsWith('Bearer ') ? authHeader.substring(7) : null;
 
-    // Development fallback: no token at all → the configured bypass account. Never applies in production — see `bypassAllowed`.
     if (!token) {
       if (!this.bypassAllowed) {
         throw new UnauthorizedException('Authentication required');
@@ -124,20 +77,15 @@ export class RequestAuthGuard implements CanActivate {
       return true;
     }
 
-    // Auth0: an invalid token, an uninvited person or an unreachable key set is rejected outright (the bypass above only covers a
-    // request with no token at all). The inactivity timeout is enforced here so no client can skip it.
     const retryAfter = this.refused.retryAfterSeconds(token);
     if (retryAfter > 0) {
       context.switchToHttp().getResponse<{ setHeader(name: string, value: string): void }>().setHeader('Retry-After', String(retryAfter));
       throw new HttpException('This sign-in was refused too many times. Try again in a minute.', HttpStatus.TOO_MANY_REQUESTS);
     }
     const who = await this.identity.authenticate(token).catch((error: unknown) => {
-      // 401 and 403 are verdicts on this login and count against it; an outage (503) is not held against anyone.
       if (error instanceof UnauthorizedException || error instanceof ForbiddenException) this.refused.record(token);
       throw error;
     });
-    // An ended or idle-timed-out session is a refusal of this login like any other: counted per token, so a client that keeps sending
-    // it is answered 429 before the session row is read again. Only 401 counts (an outage, 503, is not held against anyone).
     await this.sessionActivity.assertActive(who.sessionId, who.user.id).catch((error: unknown) => {
       if (error instanceof UnauthorizedException) this.refused.record(token);
       throw error;

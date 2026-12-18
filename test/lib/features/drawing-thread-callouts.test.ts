@@ -23,7 +23,6 @@ describe('a thread called out on the drawing finds its holes in the model', () =
     { id: 'SimpleHole-threaded_d2.0_c2', occurrences: [{ tapped: true, spec: 'M2.5×0.45' }, { tapped: true, spec: 'M2.5×0.45' }] },
     { id: 'SimpleHole-threaded_d8.5_c1', occurrences: [{ tapped: true, spec: 'M10×1.5' }] },
     { id: 'SimpleHole-blind_d16.0_c1', occurrences: [{ tapped: false, spec: null }] },
-    // A hole of a tap drill's size that the analysis did not read as tapped is not one.
     { id: 'SimpleHole-through_d8.5_c1', occurrences: [{ tapped: false, spec: 'M10×1.5' }] },
   ];
 

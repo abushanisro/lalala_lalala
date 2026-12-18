@@ -35,24 +35,20 @@ export default function RFQPage() {
   const [selectedRfq, setSelectedRfq] = useState<string | null>(null);
   const [emailView, setEmailView] = useState<'overview' | 'compose' | 'history'>('overview');
 
-  // Fetch real data from APIs
   const { data: rfqs, isLoading: rfqsLoading } = useRfqs({ projectId });
   useRfqTrackingStats(projectId);
   const { data: trackingRecords, isLoading: trackingLoading } = useRfqTrackingRecords(projectId);
   useSupplierNominations(projectId);
   useVendors();
   
-  // Get project BOMs first, then get BOM items
   const { data: projectBOMs, isLoading: bomsLoading } = useBOMs({ projectId });
-  const primaryBomId = projectBOMs?.boms?.[0]?.id; // Use first BOM for now
+  const primaryBomId = projectBOMs?.boms?.[0]?.id;
   const { data: bomItems, isLoading: bomItemsLoading } = useBOMItems(primaryBomId);
 
-  // Calculate real statistics from data
   const activeRfqsCount = rfqs?.filter(rfq => ['draft', 'sent', 'in_progress'].includes(rfq.status || '')).length || 0;
   const totalSuppliersInvited = trackingRecords?.reduce((sum, record) => sum + (record.vendorCount || 0), 0) || 0;
   const totalResponses = trackingRecords?.reduce((sum, record) => sum + (record.responseCount || 0), 0) || 0;
   
-  // Calculate average response time from tracking records
   const calculateAvgResponseTime = () => {
     if (!trackingRecords) return 0;
     const responseTimes: number[] = [];
@@ -69,12 +65,10 @@ export default function RFQPage() {
 
   const avgResponseTime = calculateAvgResponseTime();
 
-  // File download function - industry standard approach  
   const handleFileDownload = async (bomItemId: string, fileType: '2d' | '3d', fileName: string, _partNumber?: string) => {
     try {
       const apiUrl = `${apiConfig.endpoints.api.v1}/bom-items/${bomItemId}/file-url/${fileType}`;
       
-      // The API checks access and returns a short-lived signed link.
       const response = await fetch(apiUrl, {
         headers: { 'Content-Type': 'application/json' },
       });
@@ -82,36 +76,32 @@ export default function RFQPage() {
       if (response.ok) {
         const responseData = await response.json();
         
-        // Try different possible response structures
         const url = responseData.url || 
                     responseData.downloadUrl || 
                     responseData.signedUrl || 
                     responseData.fileUrl ||
-                    responseData.data?.url ||  // Handle nested structure: {data: {url: "..."}}
+                    responseData.data?.url ||
                     responseData.data?.downloadUrl ||
                     responseData.data?.signedUrl;
         
         if (url) {
           
-          // Create temporary link for download
           const link = document.createElement('a');
           link.href = url;
           link.download = fileName;
-          link.target = '_blank'; // Fallback for some browsers
-          link.rel = 'noopener noreferrer'; // Security best practice
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
           
-          // Append to DOM, click, and remove (required for some browsers)
           document.body.appendChild(link);
           link.click();
           document.body.removeChild(link);
           
-          return; // Exit function after successful download
+          return;
         } else {
           console.error('❌ No download URL found in API response');
           console.error('Response data received:', responseData);
           console.error('Checked for these URL properties:', ['url', 'downloadUrl', 'signedUrl', 'fileUrl']);
           
-          // Check if it's an empty response (API endpoint exists but returns empty)
           if (Object.keys(responseData).length === 0) {
             alert('The file download service returned an empty response. This usually means:\n\n' +
                   '• The file may not exist in storage\n' +
@@ -133,34 +123,29 @@ export default function RFQPage() {
     }
   };
 
-  // Get BOM item details for parts
   const getBOMItemDetails = (partNumber: string) => {
     return bomItems?.items?.find(item => item.partNumber === partNumber) || null;
   };
 
-  // Get clean file name from path
   const getFileName = (filePath: string) => {
     if (!filePath) return null;
     const pathParts = filePath.split('/');
-    let fileName = pathParts[pathParts.length - 1] ?? filePath; // Get the last part (filename)
+    let fileName = pathParts[pathParts.length - 1] ?? filePath;
 
-    // Remove timestamp prefix if present (pattern: numbers_actualname.ext)
     const timestampMatch = fileName.match(/^\d+_(.+)$/);
     if (timestampMatch) {
       fileName = timestampMatch[1] ?? fileName;
     }
     
-    // Clean up the filename - replace underscores and hyphens with spaces, capitalize
     fileName = fileName
-      .replace(/\.[^/.]+$/, '') // Remove extension
-      .replace(/[-_]/g, ' ') // Replace - and _ with spaces
-      .replace(/\b\w/g, l => l.toUpperCase()) // Capitalize first letter of each word
+      .replace(/\.[^/.]+$/, '')
+      .replace(/[-_]/g, ' ')
+      .replace(/\b\w/g, l => l.toUpperCase())
       .trim();
       
     return fileName;
   };
 
-  // Get file extension
   const getFileExtension = (filePath: string) => {
     if (!filePath) return null;
     return filePath.split('.').pop()?.toLowerCase() || null;
@@ -169,7 +154,6 @@ export default function RFQPage() {
   return (
     <div className="animate-fade-in">
       <div className="space-y-6">
-        {/* Header */}
         <div className="flex items-start gap-3">
           <Button variant="outline" size="icon" className="mt-0.5 h-8 w-8 shrink-0" aria-label="Back to project" asChild>
             <Link href={`/projects/${projectId}`}>
@@ -191,10 +175,8 @@ export default function RFQPage() {
           </div>
         </div>
 
-        {/* Project sections: shared tab bar, RFQ is the active tab */}
         <ProjectNav projectId={projectId} />
 
-        {/* Overview cards */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
             { label: 'Active RFQs', icon: FileText, value: rfqsLoading ? '-' : activeRfqsCount, hint: 'Currently in process' },
@@ -217,9 +199,7 @@ export default function RFQPage() {
           ))}
         </div>
 
-        {/* MAIN CONTENT */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {/* ACTIVE RFQS - Real Data */}
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
@@ -305,7 +285,6 @@ export default function RFQPage() {
             </CardContent>
           </Card>
 
-          {/* SUPPLIER RESPONSES - Real Data */}
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
@@ -388,7 +367,6 @@ export default function RFQPage() {
           </Card>
         </div>
 
-        {/* BOM PARTS & EMAIL MANAGEMENT */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -401,7 +379,6 @@ export default function RFQPage() {
           </CardHeader>
           <CardContent>
             <div className="space-y-6">
-              {/* Email Management Tabs (shadcn Tabs: same emailView state, adds arrow-key navigation) */}
               <Tabs
                 value={emailView}
                 onValueChange={(value) => {
@@ -424,7 +401,6 @@ export default function RFQPage() {
                 </TabsList>
               </Tabs>
 
-              {/* Overview - RFQ with BOM Details */}
               {emailView === 'overview' && (
                 <div className="space-y-4">
                   {rfqs && rfqs.length > 0 ? (
@@ -456,7 +432,6 @@ export default function RFQPage() {
                             </div>
                           </div>
 
-                          {/* BOM Parts Details */}
                           {selectedRfq === rfq.id && trackingRecord && (
                             <div className="mt-4 pt-4 border-t">
                               <h5 className="font-medium mb-3 flex items-center gap-2">
@@ -500,7 +475,6 @@ export default function RFQPage() {
                                         </div>
                                       </div>
 
-                                      {/* File Attachments */}
                                       <div className="space-y-2">
                                         <p className="text-sm font-medium flex items-center gap-1">
                                           <Paperclip className="h-3 w-3" />
@@ -567,7 +541,6 @@ export default function RFQPage() {
                                         )}
                                       </div>
 
-                                    {/* Vendor Responses for this Part */}
                                     <div className="pt-2 border-t">
                                       <p className="text-sm font-medium mb-2">Vendor Responses</p>
                                       {trackingRecord.vendors?.filter(v => v.responded).length > 0 ? (
@@ -599,7 +572,6 @@ export default function RFQPage() {
                             </div>
                           )}
 
-                          {/* Vendor Communication Status */}
                           <div className="pt-3 border-t">
                             <div className="flex items-center justify-between mb-2">
                               <h5 className="text-sm font-medium">Supplier Email Status</h5>
@@ -637,7 +609,6 @@ export default function RFQPage() {
                 </div>
               )}
 
-              {/* Compose Email */}
               {emailView === 'compose' && (
                 <div className="space-y-4">
                   <div className="rounded-md border p-4">
@@ -704,12 +675,10 @@ export default function RFQPage() {
                 </div>
               )}
 
-              {/* Email History */}
               {emailView === 'history' && (
                 <div className="space-y-4">
                   <div className="rounded-md border p-4">
                     <h4 className="mb-4 font-medium">Email Communication History</h4>
-                    {/* Sent RFQs from /rfq/tracking — the only record of RFQ emails the backend keeps. */}
                     <div className="space-y-3">
                       {trackingLoading ? (
                         <p className="text-sm text-muted-foreground">Loading…</p>
@@ -744,7 +713,6 @@ export default function RFQPage() {
           </CardContent>
         </Card>
 
-        {/* RFQ TEMPLATES & MANAGEMENT */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -785,7 +753,6 @@ export default function RFQPage() {
         </Card>
 
 
-        {/* Workflow Navigation */}
         <WorkflowNavigation 
           currentModuleId="rfq" 
           projectId={projectId}

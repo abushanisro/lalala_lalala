@@ -15,20 +15,8 @@ import { designationUnits, matchStatedMaterial, type StatedMaterialMatch } from 
 import { MOLDING_PROCESS_GROUPS, moldingCostableFilter, moldingFeedstockFilter } from './material-moldability';
 import { ilikeContains } from '../../common/db/postgrest-filter';
 
-// Re-exported so existing importers (and the spelling spec) keep working;
-// the definitions live in material-search-spelling.ts so the search ranker
-// can use them without a circular import back into this service.
 export { MATERIAL_SEARCH_SPELLING_VARIANTS, expandSearchTermSpellingVariants };
 
-// Builds the real PostgREST OR-ILIKE clause across material/material_group/
-// material_grade for a search term, expanded across the real spelling
-// variants above. Quotes each pattern so literal commas/parentheses in a
-// real material name (e.g. "Generic Stainless Steel, Alloy (X10CrNi18-8)
-// Wrought/AM") are never misread as PostgREST filter-syntax tokens — the
-// same escaping the original single-block version of this search used; the
-// OTHER call site (getEnhancedMaterials, below) previously built its
-// OR-clause inline WITHOUT this escaping, a real latent bug this shared
-// helper closes for both call sites at once, not just the reported one.
 export function buildMaterialSearchOrClause(searchTerm: string): string {
   const variants = expandSearchTermSpellingVariants(searchTerm);
   const clauses = variants.flatMap((v) => {
@@ -45,10 +33,6 @@ export class RawMaterialsService {
     private readonly logger: Logger,
   ) {}
 
-  // Full alias list. The material picker no longer needs it (search is ranked
-  // server-side by findAll(), alias-aware); kept for any client that still
-  // does its own alias matching.
-  /** Stock-form prices (material_stock_prices, migration 833), optionally for one location. */
   async getStockPrices(accessToken: string, location?: string): Promise<Array<{
     referenceMaterial: string; rawMaterialName: string | null; stockForm: string; location: string;
     pricePerKg: number; currencyCode: string; source: string;
@@ -80,11 +64,6 @@ export class RawMaterialsService {
     return (data || []).map((r) => ({ aliasNormalized: r.alias_normalized, rawMaterialId: r.raw_material_id }));
   }
 
-  // Alias lookup: a drawing/search term like "AL6101" or "EN AW-6101" has no
-  // substring in common with the row it should match ("Generic Aluminum, ANSI
-  // 6101"), so ilike alone can never find it. Checked first, exact match only —
-  // no fuzzy/nearest-neighbour guessing (a wrong material silently substituted
-  // is worse than an honest "not found").
   private async resolveAliasId(searchTerm: string, accessToken?: string): Promise<string | null> {
     const normalized = searchTerm.toUpperCase().replace(/[\s-]/g, '');
     if (!normalized) return null;
@@ -105,7 +84,6 @@ export class RawMaterialsService {
       .from('raw_materials')
       .select('*', { count: 'exact' });
 
-    // Apply filters
     if (query.materialGroup) {
       queryBuilder = queryBuilder.eq('material_group', query.materialGroup);
     }
@@ -116,8 +94,6 @@ export class RawMaterialsService {
     if (query.processGroup) {
       processMaterialGroups = await this.materialGroupsForProcess(query.processGroup, accessToken);
       if (processMaterialGroups.length > 0) queryBuilder = queryBuilder.in('material_group', processMaterialGroups);
-      // A molding process offers molding feedstock only: its material group also holds 3D-printing resins and powders and stock shapes.
-      // Of those, only the grades the engine can cost (the catalog also holds older rows of the same grades with no reference data).
       if (MOLDING_PROCESS_GROUPS.has(query.processGroup)) queryBuilder = queryBuilder.or(moldingFeedstockFilter()).or(moldingCostableFilter());
     }
 
@@ -127,11 +103,6 @@ export class RawMaterialsService {
 
 
 
-    // Search across multiple fields.
-    // Wrap pattern in double quotes so PostgREST treats commas and parentheses
-    // inside the search term as literal characters, not filter-syntax tokens.
-    // e.g. "Generic Stainless Steel, Alloy (X10CrNi18-8) Wrought/AM" would
-    // otherwise split on the comma and be misread as nested grouping.
     let aliasId: string | null = null;
     if (query.search) {
       aliasId = await this.resolveAliasId(query.search, accessToken);
@@ -142,16 +113,11 @@ export class RawMaterialsService {
       }
     }
 
-    // Apply sorting
-    // The list sorts by the DB column; 'material' (the Name header's key) sorts the source name, as before.
     const SORT_COLUMN: Record<string, string> = { material: 'grade', material_grade: 'name' };
     const sortBy = SORT_COLUMN[query.sortBy || 'material'] ?? query.sortBy ?? 'grade';
     const sortOrder = query.sortOrder || 'asc';
     queryBuilder = queryBuilder.order(sortBy, { ascending: sortOrder === 'asc' });
 
-    // Pages are cut here, not left to the database default (1000 rows), so every
-    // page is reachable. A browse pages in the database; a search is ranked over
-    // its whole match set first, then paged in memory.
     const page = Math.max(1, query.page ?? 1);
     const limit = Math.min(1000, Math.max(1, query.limit ?? 100));
     const offset = (page - 1) * limit;
@@ -166,11 +132,6 @@ export class RawMaterialsService {
 
     const rows = data || [];
 
-    // A search is a recommendation problem, not just a filter: order by
-    // relevance (exact > alias > designation > cross-standard > prefix) so the
-    // grade the user meant is first, and say WHY each row matched. An explicit
-    // sortBy from the caller still wins -- relevance only replaces the
-    // default alphabetical order. Results are reordered, never dropped.
     if (query.search && !query.sortBy) {
       const ordered = orderByRelevance(
         query.search,
@@ -198,11 +159,6 @@ export class RawMaterialsService {
     };
   }
 
-  /**
-   * The database material a material is stated to be ("AL 6061-T6" on a drawing), among a process's materials (stated-material.ts): the
-   * one it is; or the ones it could be; or, when the database holds it for another process only, this process's materials closest to
-   * it by type and properties; or that the database does not hold it. The rest of the database is read only when the process has none of it.
-   */
   async matchStated(stated: string, processGroup: string, userId?: string, accessToken?: string): Promise<StatedMaterialMatch<RawMaterialResponseDto>> {
     const text = stated.trim().slice(0, 200);
     const ofProcess = (await this.findAll({ processGroup, limit: 1000 } as QueryRawMaterialsDto, userId, accessToken)).items;
@@ -220,7 +176,6 @@ export class RawMaterialsService {
     return matchStatedMaterial(text, ofProcess, all.filter((m) => !mine.has(m.id)), aliasRowIds);
   }
 
-  /** Every process group <-> material group link (process_material_groups, migration 879). */
   async processMaterialGroups(accessToken?: string): Promise<Array<{ processGroup: string; materialGroup: string }>> {
     const { data, error } = await this.databaseService
       .getUserClient(accessToken)
@@ -231,7 +186,6 @@ export class RawMaterialsService {
     return (data ?? []).map((r: { process_group: string; material_group: string }) => ({ processGroup: r.process_group, materialGroup: r.material_group }));
   }
 
-  /** The material groups linked to a process group (process_material_groups, migration 879). */
   private async materialGroupsForProcess(processGroup: string, accessToken?: string): Promise<string[]> {
     const { data, error } = await this.databaseService
       .getUserClient(accessToken)
@@ -242,8 +196,6 @@ export class RawMaterialsService {
     return (data ?? []).map((r: { material_group: string }) => r.material_group);
   }
 
-  // Adds how many stock forms each listed material has priced at a location (migration 864; USA unless the caller names
-  // another). The key is the one the costing uses: grade, falling back to the name.
   private async withStockCoverage<T extends { materialGrade?: string; material: string; stockFormsPriced?: number }>(
     items: T[],
     accessToken?: string,
@@ -259,12 +211,6 @@ export class RawMaterialsService {
     return items.map((i) => ({ ...i, stockFormsPriced: counts.get(i.materialGrade || i.material) ?? 0 }));
   }
 
-  /**
-   * The material class of each named material (raw_materials.material_class,
-   * migration 897), matched exactly on grade or name — the names a BOM item
-   * stores are picked from this table (migration 892). No match, or a name
-   * whose rows disagree on the class, is null: never a nearest guess.
-   */
   async materialClassesFor(names: readonly string[], accessToken?: string): Promise<Record<string, string | null>> {
     const wanted = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
     const out: Record<string, string | null> = Object.fromEntries(wanted.map((n) => [n, null]));
@@ -296,7 +242,6 @@ export class RawMaterialsService {
   }> {
     this.logger.log('Fetching filter options', 'RawMaterialsService');
 
-    // Every row: one request is capped at 1000 rows and the table is larger.
     const { data, error } = await readAllRows<{ material_group: string | null; material_class: string | null; grade: string | null; name: string | null }>(
       (from, to) => this.databaseService
         .getUserClient(accessToken)
@@ -311,7 +256,6 @@ export class RawMaterialsService {
       throw new InternalServerErrorException(`Failed to fetch filter options: ${error.message}`);
     }
 
-    // Extract unique values
     const distinct = (values: (string | null)[]): string[] =>
       [...new Set(values.filter((v): v is string => !!v))].sort();
     const materialGroups = distinct(data.map(m => m.material_group));
@@ -400,7 +344,6 @@ export class RawMaterialsService {
         cost_e_europe: createRawMaterialDto.costEEurope,
         cost_china: createRawMaterialDto.costChina,
         cost_mexico: createRawMaterialDto.costMexico,
-        // Additional properties
         density: createRawMaterialDto.density,
         ultimate_tensile_strength: createRawMaterialDto.ultimate_tensile_strength,
         yield_tensile_strength: createRawMaterialDto.yield_tensile_strength,
@@ -469,7 +412,6 @@ export class RawMaterialsService {
       cost_e_europe: dto.costEEurope,
       cost_china: dto.costChina,
       cost_mexico: dto.costMexico,
-      // Additional properties
       density: dto.density,
       ultimate_tensile_strength: dto.ultimate_tensile_strength,
       yield_tensile_strength: dto.yield_tensile_strength,
@@ -529,10 +471,6 @@ export class RawMaterialsService {
   async removeAll(userId: string, accessToken: string) {
     this.logger.log(`Deleting raw materials owned by the caller's organization`, 'RawMaterialsService');
 
-    // Org-scoped via RLS (migration 621) — the global catalog (organization_id
-    // IS NULL) is never matched by the UPDATE/DELETE policy, so this can only
-    // ever delete rows the caller's own organization created, never the
-    // shared reference catalog or another org's rows.
     const { count } = await this.databaseService
       .getClient(accessToken)
       .from('raw_materials')
@@ -582,7 +520,6 @@ export class RawMaterialsService {
   }> {
     this.logger.log('Fetching enhanced raw materials', 'RawMaterialsService');
 
-    // Use the reliable fallback approach directly
     this.logger.log('Using raw_materials table for enhanced materials', 'RawMaterialsService');
     
     let queryBuilder = this.databaseService
@@ -590,8 +527,6 @@ export class RawMaterialsService {
       .from('raw_materials')
       .select('*', { count: 'exact' });
 
-    // Apply filters to query
-    // Ferrous / Non-Ferrous / Plastic & Rubber (raw_materials.material_class, migration 897).
     if (query.materialClass) {
       queryBuilder = queryBuilder.eq('material_class', query.materialClass);
     }
@@ -606,11 +541,6 @@ export class RawMaterialsService {
       }
     }
 
-    // Apply pagination. A SEARCH must be ranked across the whole match set
-    // before it is paged (a DB range() over alphabetical order would put the
-    // best match on whichever page its name happens to fall on), so a search
-    // fetches its matches (capped) and pages the ranked list in memory; a
-    // plain browse still pages in the database.
     const offset = (query.page - 1) * query.limit;
     if (query.search) {
       queryBuilder = queryBuilder.order('grade', { ascending: true }).limit(1000);
@@ -639,9 +569,7 @@ export class RawMaterialsService {
       data = ordered.slice(offset, offset + query.limit).map((o) => o.item);
     }
 
-    // Transform data to match enhanced format with proper null handling
     const transformedData = (data || []).map(item => {
-      // Ensure we have valid material name
       const materialName = item.grade || 'Unknown Material';
       const materialGrade = item.name || '';
       
@@ -675,7 +603,6 @@ export class RawMaterialsService {
         leadTimeDays: item.lead_time_days || null,
         minimumOrderQuantity: item.minimum_order_quantity || null,
         qualityGrade: item.quality_grade || '',
-        // Add missing fields
         shape: item.shape || '',
         status: 'active',
         createdAt: item.created_at || new Date().toISOString(),
@@ -686,10 +613,6 @@ export class RawMaterialsService {
       };
     });
 
-    // Form-based ranking by manufacturing family — shared with the BOM costing
-    // material lookup so browse order and costing pick can never disagree.
-    // (A search already applied the family as a ranking tie-break above;
-    // re-sorting here would undo relevance order.)
     if (query.partFamily && !query.search) {
       const family = query.partFamily;
       transformedData.sort((a, b) => {

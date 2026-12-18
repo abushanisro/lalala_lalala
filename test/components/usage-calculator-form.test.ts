@@ -8,14 +8,12 @@ import type { MaterialUsageExplanation } from '@/lib/api/hooks/useMaterialUsage'
 const input = (displayLabel: string, value: number | string, unit: string | null, source: string) => ({ fieldName: displayLabel, displayLabel, kind: 'input' as const, value, unit, source });
 const result = (displayLabel: string, value: number, unit: string, formula: string) => ({ fieldName: displayLabel, displayLabel, kind: 'calculated' as const, value, unit, formula });
 
-// An investment casting: each figure is the result of a stored calculator.
 const investment: MaterialUsageExplanation = {
   netUsage: 0.0399, grossUsage: 0.044074, scrapPct: 9.47, source: 'casting_charge',
   net: { title: 'Investment Casting - Metal per casting', calculatorId: 'c1', calculatorVersion: 2, estimate: false, trace: [input('Part Volume', 5178.74, 'mm³', 'part volume (mm³)'), input('Density', 7700, 'kg/m³', 'ASTM A217 Grade CA15: density_kg_m3'), result('Net Weight', 0.0399, 'kg', '{Part Volume} * 1e-9 * {Density}')] },
   gross: { title: 'Investment Casting - Material cost', calculatorId: 'c2', calculatorVersion: 1, estimate: false, trace: [input('Net Weight', 0.0399, 'kg', 'metal per casting'), input('Furnace Yield', 0.95, null, 'machine Induction Furnace: yield'), result('Melt Loss', 0.0035, 'kg', '{Poured Weight} / {Furnace Yield} - {Poured Weight}'), result('Bought Weight', 0.044074, 'kg', '{Net Weight} + {Melt Loss}')] },
   scrap: { title: 'Share of the gross usage that is not in the part', calculatorId: null, calculatorVersion: null, estimate: false, trace: [result('Scrap', 9.47, '%', '({Gross Usage} − {Net Usage}) ÷ {Gross Usage} × 100')] },
 };
-// A machined part: no stored calculator, the engine's own rule.
 const machined: MaterialUsageExplanation = {
   ...investment, source: 'stock_blank',
   gross: { title: 'Weight of the stock the part is cut from', calculatorId: null, calculatorVersion: null, estimate: false, trace: [input('Stock Volume', 20000, 'mm³', 'volume of that stock'), result('Gross Usage', 0.154, 'kg', '{Stock Volume} × {Material Density} ÷ 1,000,000,000')] },

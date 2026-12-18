@@ -8,18 +8,11 @@ import { Globe, ChevronDown, ChevronRight, AlertCircle, RefreshCw } from '@/comp
 import { LocationMark } from '@/components/ui/location-mark';
 import { useLocationComparison, type LocationCostEntry } from '@/lib/api/hooks/useLocationComparison';
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
 const fmtUsd = (v: number) =>
   `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-// .toFixed(2), matching fmtUsd above and every other real rate display in
-// this codebase — .toFixed(0) rounds any rate under $1/hr to "$0/hr",
-// indistinguishable from a genuine no-rate-on-file zero.
 const fmtRate = (v: number) =>
   `$${v.toFixed(2)}/hr`;
-
-// ── BOM view: aggregate multiple bomItemIds ────────────────────────────────────
 
 interface BomLocationRow {
   location: string;
@@ -29,9 +22,6 @@ interface BomLocationRow {
   vsLowestPct: number;
 }
 
-// Client-aggregates results from multiple location-comparison calls.
-// We call the hook for a single bomItemId in the Part view.
-// For BOM view, the parent collects all results and passes them in.
 const BomAggregateView: React.FC<{ rows: BomLocationRow[] }> = ({ rows }) => {
   const sorted = [...rows].sort((a, b) => a.totalMfgCostUsd - b.totalMfgCostUsd);
   const max    = sorted[sorted.length - 1]?.totalMfgCostUsd ?? 1;
@@ -89,8 +79,6 @@ const BomAggregateView: React.FC<{ rows: BomLocationRow[] }> = ({ rows }) => {
   );
 };
 
-// ── Per-op accordion row ──────────────────────────────────────────────────────
-
 const LocationRow: React.FC<{
   entry: LocationCostEntry;
   rank: number;
@@ -103,7 +91,6 @@ const LocationRow: React.FC<{
 
   return (
     <>
-      {/* Summary row */}
       <tr
         onClick={onToggle}
         className="hover:bg-muted/20 cursor-pointer select-none group"
@@ -161,7 +148,6 @@ const LocationRow: React.FC<{
         </td>
       </tr>
 
-      {/* Expanded: per-operation rows */}
       {isExpanded && entry.processLines.map((pl, i) => (
         <tr key={i} className="bg-muted/30 text-[10px] text-muted-foreground">
           <td className="py-1.5 pl-11 pr-2">
@@ -188,13 +174,10 @@ const LocationRow: React.FC<{
   );
 };
 
-// ── Main panel ────────────────────────────────────────────────────────────────
-
 interface Props {
   bomItemId: string;
   bomId?: string;
   location?: string;
-  // BOM view: parallel results from sibling items (keyed by bomItemId)
   bomLocationData?: Map<string, { location: string; totalMfgCostUsd: number; sellingPriceUsd: number; currencySymbol: string }[]>;
 }
 
@@ -211,7 +194,6 @@ export const LocationComparisonPanel: React.FC<Props> = ({
   const handleToggle = (loc: string) =>
     setExpandedLoc(prev => (prev === loc ? null : loc));
 
-  // BOM aggregate: merge all bomLocationData across bomItemIds
   const bomRows = useMemo<BomLocationRow[]>(() => {
     if (!bomLocationData || bomLocationData.size === 0) return [];
     const totals = new Map<string, { totalMfgCostUsd: number; sellingPriceUsd: number; currencySymbol: string }>();
@@ -272,7 +254,6 @@ export const LocationComparisonPanel: React.FC<Props> = ({
 
       <CardContent className="px-0 pb-0">
 
-        {/* ── Loading ── */}
         {isLoading && view === 'part' && (
           <div className="py-8 text-center">
             <RefreshCw className="w-6 h-6 mx-auto text-primary animate-spin mb-2" />
@@ -280,7 +261,6 @@ export const LocationComparisonPanel: React.FC<Props> = ({
           </div>
         )}
 
-        {/* ── Error ── */}
         {error && view === 'part' && (
           <div className="py-8 text-center">
             <AlertCircle className="w-6 h-6 mx-auto text-muted-foreground mb-2" />
@@ -295,7 +275,6 @@ export const LocationComparisonPanel: React.FC<Props> = ({
           </div>
         )}
 
-        {/* ── Part view ── */}
         {!isLoading && !error && data && view === 'part' && (
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
@@ -336,7 +315,6 @@ export const LocationComparisonPanel: React.FC<Props> = ({
           </div>
         )}
 
-        {/* ── BOM view ── */}
         {view === 'bom' && hasBomView && bomRows.length > 0 && (
           <BomAggregateView rows={bomRows} />
         )}

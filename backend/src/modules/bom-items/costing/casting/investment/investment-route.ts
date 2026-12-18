@@ -1,11 +1,3 @@
-// The route of an investment casting (lost wax), built from memory/Casting Investment: the wax pattern, its finishing and the tree, the shell
-// (primary and secondary dips with their stucco coats), de-waxing, the shell's cleaning and inspection, burnout, preheat, the pour,
-// cooling, knockout, cut-off, gate grinding, finishing and inspection, each on the cheapest capable machine; then the metal bought and the
-// wax pattern die. Pure: the caller loads the reference data, the calculators, the machines and the part's measurements.
-//
-// Everything a tree shares (a dip, a furnace load, the pour) is divided by the patterns on the tree, which the Tree calculator decides.
-// Nothing is substituted: what the data or the measurements lack is named, and a step no machine can do is a named gap line, which makes the
-// route incomplete. Every number is computed by a calculator of calculators/investment-casting-calculators.json.
 import type { ProcessLineCost, SourceRef } from '../../../dto/cost-breakdown.dto';
 import type { DomainCalculatorSpec } from '../../shared/calculators/domain-calculator-spec';
 import { runReferenceCalculator, type CalcSeed, type ReferenceCalcRun, type ReferenceCalculatorDef } from '../../shared/calculators/reference-calculator';
@@ -26,30 +18,22 @@ export const PATTERN_TOOLING = CALC('Wax pattern tooling');
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r4 = (n: number) => Math.round(n * 10000) / 10000;
 
-/** The alloys that are melted and poured under vacuum: they react with air when molten. */
 const VACUUM_MELTED = new Set(['Titanium', 'Heat Resistant Super Alloys']);
 
 export interface InvestmentPart {
   volumeMm3: number;
   surfaceAreaMm2: number;
-  /** The bounding box, longest side first (mm). */
   dimsMm: readonly [number, number, number];
-  /** The thickest wall, else the nominal wall (mm); null when neither is measured. */
   wallMm: number | null;
-  /** Side actions of the wax pattern die (the part's slide bundles). */
   slides: number;
 }
 
 export interface InvestmentScenario {
   batchSize: number;
-  /** Cavities of the wax pattern die instead of the plant's default. */
   cavities: number | null;
-  /** USD per kWh: the Cost Guide's, else the location's sourced electricity price; null when neither exists (melt energy not charged). */
   energyPricePerKwh: number | null;
   energyPriceSource?: string | null;
-  /** The record it was read from (the location's electricity price row, or the Cost Guide entry), for the trace's eye. */
   energyPriceRef?: SourceRef | null;
-  /** Parts made over the die's life; null: the die is not costed (and said so), never spread over an assumed volume. */
   lifetimeVolume: number | null;
 }
 
@@ -57,11 +41,8 @@ export interface InvestmentRouteInput {
   ref: SandReference;
   spec: DomainCalculatorSpec;
   calculators: Readonly<Record<string, ReferenceCalculatorDef>>;
-  /** The alloy: its raw_materials columns and raw_material_properties, and `price_usd_per_kg`, the price of the location (see priceSource). */
   material: SandMaterial;
-  /** Where the alloy's price comes from (the location's price list, or the USA price). */
   priceSource: string;
-  /** The row or record the price was read from (alloyPrice); absent: the alloy's cost_usa column. */
   priceRef?: SourceRef;
   part: InvestmentPart;
   machinesByClass: Readonly<Record<string, readonly SandMachine[]>>;
@@ -82,17 +63,11 @@ export interface InvestmentTree {
 
 export interface InvestmentRoute {
   tree: InvestmentTree;
-  /** Route lines in order, costs per casting in USD. */
   lines: ProcessLineCost[];
-  /** boughtKg: net + melt loss + the gating not remelted; null when the metal is not costed. */
   material: { netKg: number; pouredKg: number; yieldPct: number; boughtKg: number | null; costUsd: number | null; runs: ReferenceCalcRun[] };
-  /** The wax pattern die; null when it is not costed (the warnings say why). */
   tooling: { tools: number; toolCostUsd: number; toolingCostUsd: number; perPartUsd: number; run: ReferenceCalcRun } | null;
-  /** The tree calculation, for the trace. */
   treeRun: ReferenceCalcRun;
-  /** The shell's drying time (not a cost line, see the warnings): hours per tree and the calculation; null when it could not be calculated. */
   drying: { hoursPerTree: number; run: ReferenceCalcRun } | null;
-  /** Material + process lines + tooling per part (USD); null while a line is a gap or the metal is not costed. */
   totalUsd: number | null;
   complete: boolean;
   warnings: string[];
@@ -100,7 +75,6 @@ export interface InvestmentRoute {
 
 type Row = Readonly<Record<string, unknown>>;
 
-/** A row of a reference table as a lookup provider: any of its columns, with the row it is (for the trace and the table viewer). */
 function rowProvider(table: string, row: Row, identity: readonly string[]): SeedProvider {
   const id = Object.fromEntries(identity.map((c) => [c, row[c] as string | number]));
   const label = identity.map((c) => `${c} ${row[c]}`).join(', ');
@@ -115,7 +89,6 @@ function rowProvider(table: string, row: Row, identity: readonly string[]): Seed
   };
 }
 
-/** The first row whose `column` is at or above `value` (rows ascending by it), else the last row: the heaviest band covers anything heavier. */
 function bandRow(rows: readonly Row[], column: string, value: number, filter: (r: Row) => boolean = () => true): Row | undefined {
   const sorted = rows.filter(filter).sort((a, b) => Number(a[column]) - Number(b[column]));
   return sorted.find((r) => Number(r[column]) >= value) ?? sorted[sorted.length - 1];
@@ -124,10 +97,6 @@ function bandRow(rows: readonly Row[], column: string, value: number, filter: (r
 const fail = (...reasons: string[]): StepOutcome => ({ ok: false, reasons });
 const isGap = (l: ProcessLineCost) => l.physicsGap != null;
 
-/**
- * The route of the part, or what keeps it from being built at all (a missing size class, table row or calculator input of the tree and the
- * metal, which every later step depends on). A step that cannot be costed is a gap line on a route that is then incomplete.
- */
 export function buildInvestmentRoute(input: InvestmentRouteInput): { route: InvestmentRoute | null; missing: string[] } {
   const { ref, part, scenario, material } = input;
   const none = (...missing: string[]) => ({ route: null, missing });
@@ -138,7 +107,6 @@ export function buildInvestmentRoute(input: InvestmentRouteInput): { route: Inve
   if (density == null || !(density > 0)) return none(`${material.name}: density_kg_m3`);
   const netKg = part.volumeMm3 * 1e-9 * density;
 
-  // The size classes the plant variables are kept by, each from its own pair of weight thresholds.
   const classOf = (lowName: string, highName: string): 'small' | 'medium' | 'large' | null => {
     const [low, high] = [num(lowName), num(highName)];
     return low == null || high == null ? null : netKg <= low ? 'small' : netKg <= high ? 'medium' : 'large';
@@ -158,7 +126,6 @@ export function buildInvestmentRoute(input: InvestmentRouteInput): { route: Inve
   const backupDips = num(named.backupDips)!;
   const totalDips = primaryDips + backupDips;
 
-  // The rows of the weight- and dip-based tables this part reads.
   const massRow = bandRow(ref.table('partMassBasedData'), 'Mass (kg)', netKg);
   const dipRow = bandRow(ref.table('dipCycleBasedData'), 'Total Number of Dip Cycles', totalDips);
   const waxRow = ref.table('tblWaxProperties')[0];
@@ -176,7 +143,6 @@ export function buildInvestmentRoute(input: InvestmentRouteInput): { route: Inve
   const lookup: SeedProvider = (key) => lookups[key.slice(0, key.indexOf('.'))]?.(key) ?? null;
   const gates = Number(massRow['Number of Gates']);
 
-  // A side of the part's bounding box, as the step it is: the box, and which of its sides is taken (and why).
   const box = `${r2(lengthMm)} x ${r2(widthMm)} x ${r2(heightMm)}`;
   const side = (value: number, source: string, name: string, which: string): CalcSeed => calculatedSeed(value, source, name, [
     inputStep('Part box', 'mm', box, "CAD: the part's bounding box, longest side first"),
@@ -199,7 +165,6 @@ export function buildInvestmentRoute(input: InvestmentRouteInput): { route: Inve
       ref: { kind: 'variable', domain: INVESTMENT_DOMAIN, name },
     };
   };
-  /** A plant variable of memory/Casting Investment as a seed the route supplies itself, opening the variable. */
   const ivar = (name: string, note = ''): CalcSeed => ({
     value: num(name) ?? NaN, source: `Investment casting variable ${name}${note}`, ref: { kind: 'variable', domain: INVESTMENT_DOMAIN, name },
   });
@@ -214,7 +179,6 @@ export function buildInvestmentRoute(input: InvestmentRouteInput): { route: Inve
     energy_price: energySeed(scenario),
   };
 
-  /** One calculator run: every input seeded from its declared source, or the inputs nobody could supply. */
   const run = (calculator: string, machine: SandMachine | null, engine: Record<string, CalcSeed>, output = 'Cycle Time'): { run: ReferenceCalcRun } | { reasons: string[] } => {
     const calc = input.spec.calculators.find((c) => c.name === calculator);
     if (!calc) return { reasons: [`${calculator} is not in the calculator spec`] };
@@ -242,10 +206,8 @@ export function buildInvestmentRoute(input: InvestmentRouteInput): { route: Inve
     return result.value == null ? { reasons: result.missing } : { run: result };
   };
 
-  // The tree and the metal: every later step is shared by the patterns of the tree.
   const cavitiesOfDie = scenario.cavities ?? num('defaultWaxPatternsNumCavities');
   if (cavitiesOfDie == null) return none('investment casting variable defaultWaxPatternsNumCavities');
-  // The tallest tree the plant builds (defaultMaxTreeBoxHeight) that every step can also take: a tank's working depth, a furnace bed, the knockout machine.
   const heightLimits: Array<{ limit: number; source: string; ref?: SourceRef }> = [];
   const treeLimit = num('defaultMaxTreeBoxHeight');
   if (treeLimit == null) return none('investment casting variable defaultMaxTreeBoxHeight');
@@ -301,8 +263,7 @@ export function buildInvestmentRoute(input: InvestmentRouteInput): { route: Inve
   const robotic = enabled('isEnabledAutomatedDipping');
   const vents = enabled('defaultEnableWaxVents') ? num('defaultNumWaxVentsPerTree') ?? 0 : 0;
 
-  // The tree as the shell machines hold it: the wax (patterns and gating) and the shell on it.
-  const shellPerArea = (num('primaryLayerShellMassPerArea') ?? 0) + (num('secondaryLayerShellMassPerArea') ?? 0); // g/cm²
+  const shellPerArea = (num('primaryLayerShellMassPerArea') ?? 0) + (num('secondaryLayerShellMassPerArea') ?? 0);
   const treeKg = patterns * (patternKg / num(named.gatingEfficiency)! + (part.surfaceAreaMm2 / 100) * shellPerArea / 1000);
 
   const step = (process: string, machineClass: string, evaluate: (m: SandMachine) => StepOutcome, criteria: string[], machines?: readonly SandMachine[]): CostedStep =>
@@ -315,7 +276,6 @@ export function buildInvestmentRoute(input: InvestmentRouteInput): { route: Inve
     return 'run' in r ? { ok: true, sec: r.run.value!, run: r.run, energyCostUsd: 0, notes: [] } : fail(...r.reasons);
   };
 
-  /** A bench operation: the bench with the crew the plant sets for that operation (the bench record carries none). */
   const bench = (process: string, calculator: string, operatorsVariable: string, engine: Record<string, CalcSeed> = {}): CostedStep => {
     const operators = num(operatorsVariable);
     const benches = (input.machinesByClass[INVESTMENT_CLASS.bench] ?? []).map((m) => ({ ...m, operators }));
@@ -337,12 +297,10 @@ export function buildInvestmentRoute(input: InvestmentRouteInput): { route: Inve
       return unfit.length ? fail(...unfit) : timed(CALC(calculator), m);
     }, ['The bed takes the tree (its width and height)']);
 
-  // ── The wax pattern ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   const chillAt = num('waxPatternChillMaxThicknessThreshold');
   const measuredWall = part.wallMm ?? (2 * part.volumeMm3) / part.surfaceAreaMm2;
   if (part.wallMm == null) warnings.push(`Wall thickness not measured: the wax cooling time uses 2 x volume / surface (${r2(measuredWall)} mm), the thickness of a plate of the part's volume and surface.`);
   const chilled = chillAt != null && measuredWall > chillAt;
-  // The wall the wax cools through, as measured (the casting analysis's thickest wall), else the plate of the part's volume and surface.
   const wallSeedOf: CalcSeed = part.wallMm != null
     ? calculatedSeed(measuredWall, 'thickest wall of the part (mm)', 'Thickest wall', [
       inputStep('Thickest wall', 'mm', measuredWall, 'CAD casting analysis: the wall thickness profile, rays cast inward from every face of the part, its thickest sample (else the nominal wall)', { kind: 'cad', evidence: 'part_surface' }),
@@ -380,7 +338,6 @@ export function buildInvestmentRoute(input: InvestmentRouteInput): { route: Inve
     });
   }, ['The platen takes the wax die (pattern with its forming and mold base margins)', 'The daylight takes the die and its opening stroke']);
 
-  // ── The shell ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   const dipTime = robotic ? 'slurryDipTimePerTreeRobotic' : gateClass === 'large' ? 'slurryDipTimePerTree_large' : 'slurryDipTimePerTree_small';
   const coatTime = robotic ? 'sandCoatTimePerTreeRobotic' : 'sandCoatTimePerTree';
   const coatGroup = (dips: CalcSeed): Record<string, CalcSeed> => ({
@@ -425,16 +382,12 @@ export function buildInvestmentRoute(input: InvestmentRouteInput): { route: Inve
       return payload < treeKg ? fail(`carries ${payload} kg, the shelled tree weighs ${r2(treeKg)} kg`) : timed(CALC('Robotic assist'), m, totalDipsSeed);
     }, ['The robot carries the tree with its shell'])] : []),
   ];
-  // Drying is hours per tree in a room that holds many trees at once, and the reference data gives the drying work centre no capacity: its rate
-  // for a tree's whole drying time would charge each tree the whole room. So drying is not a cost line: its time is calculated and reported.
   const dryingRun = run(CALC('Drying'), null, { ...perTree, ...totalDipsSeed });
   const dryingHoursPerTree = 'run' in dryingRun ? r2((dryingRun.run.value! * patterns) / 3600) : null;
 
-  // ── De-waxing to the pour ────────────────────────────────────────────────────────────────────────────────────────────────────────────
   const dewax = dewaxClass === INVESTMENT_CLASS.flashFire
     ? furnace('Flash Fire De-Waxing', 'Flash fire de-waxing', INVESTMENT_CLASS.flashFire)
     : furnace('Steam Autoclave De-Waxing', 'Steam autoclave de-waxing', INVESTMENT_CLASS.autoclave);
-  // A step the plant switches off (a variable not 'true'): 0, opening the switch.
   const off = (name: string, switchName: string, source: string): CalcSeed => calculatedSeed(0, source, name, [
     inputStep(switchName, null, ref.text(switchName) ?? 'none', `Investment casting variable ${switchName}`, { kind: 'variable', domain: INVESTMENT_DOMAIN, name: switchName }),
     resultStep(name, null, 0, `Off (${switchName} is not true): 0`),
@@ -466,7 +419,6 @@ export function buildInvestmentRoute(input: InvestmentRouteInput): { route: Inve
     };
   }, ['It reaches the pouring temperature', 'The crucible holds the metal of one tree', ...(needsVacuum ? [`A vacuum furnace (${material.materialType})`] : [])]);
 
-  // ── Cut-off and finishing: the machine while the casting is light enough for it, the bench above that ────────────────────────────────
   const [sawLimit, sandLimit] = [num('partMassBandSawAllowance'), num('partMassBeltSandAllowance')];
   const cutOff = sawLimit != null && netKg <= sawLimit
     ? step('Band Saw', INVESTMENT_CLASS.bandSaw, (m) => {
@@ -514,7 +466,6 @@ export function buildInvestmentRoute(input: InvestmentRouteInput): { route: Inve
   );
   if (material.materialType === 'Titanium') warnings.push('Chemical etching (alpha case removal on titanium) is not costed.');
 
-  // Metal bought: the melt loss of the chosen furnace; the gating returns to it (the remelt allowance).
   let materialCost: number | null = null;
   let boughtKg: number | null = null;
   const runs: ReferenceCalcRun[] = [metalRun.run];
@@ -533,7 +484,6 @@ export function buildInvestmentRoute(input: InvestmentRouteInput): { route: Inve
     } else warnings.push(`The metal is not costed: ${m.reasons.join('; ')}`);
   }
 
-  // The wax pattern die, over the lifetime volume; off when the data disables amortization.
   let tooling: InvestmentRoute['tooling'] = null;
   if (scenario.lifetimeVolume == null) warnings.push('The wax pattern die is not costed: it is amortised over annual volume x production life, and one of them is not set.');
   else {

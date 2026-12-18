@@ -1,27 +1,3 @@
-/**
- * Machining allowance of a casting: the stock left on a face that is machined after casting, so the finished size can be cut from it. It is
- * NOT pattern shrinkage (the pattern scaled for cooling); nothing here scales the part. Pure; display only, no cost uses it.
- *
- * Which features: those machining-need.ts says the casting leaves short (needs_machining), and those an engineer marked machined; an
- * undecided one is listed for review; one the engineer marked not machined is left out. Never "every face".
- *
- * Where each value comes from, the first source that has one (migration 1002):
- *   1 specified                 an engineer's recorded decision from the drawing, the CAD model's PMI or the customer's specification;
- *                               else the drawing's own allowance callout as printed (drawing_analyzer): part-wide, so it applies to
- *                               the machined features only, and only when it gives one millimetre value
- *   2 standard_derived          a LICENSED standard dataset (ISO 8062-3): the part's RMAG grade and the casting's largest dimension pick
- *                               one size band's value, exactly; no interpolation, no grade inferred
- *   3 foundry_profile_derived   an APPROVED foundry or customer profile: its most specific value for the material family and moulding
- *                               method at the casting's size
- *   4 estimated                 an engineer's recorded estimate, with its reason
- *   5 requires_review           otherwise, with what is missing
- * Two datasets or two profiles that disagree are not chosen between: requires_review. A decision made on an earlier file (another geometry
- * hash) counts for nothing.
- *
- * As cast: an internal feature (hole) is cast smaller, diameter - 2a; a planar face is offset a along its normal; an external dimension
- * machined on both sides grows 2a. The finished geometry is unchanged; validating the offset solid is the casting worker's (later).
- */
-
 export type AllowanceStatus = 'specified' | 'standard_derived' | 'foundry_profile_derived' | 'estimated' | 'requires_review';
 export type MouldingMethod = 'hand' | 'machine' | 'no_bake';
 type DecisionBasis = 'engineering_drawing' | 'cad_model_pmi' | 'customer_specification' | 'engineering_estimate' | 'not_machined';
@@ -33,12 +9,10 @@ export interface AllowanceFeature {
   faceIds: number[];
   featureId: string | null;
   occurrenceIndex: number;
-  /** The finished size (a hole's diameter), mm; null when not measured. */
   sizeMm: number | null;
   verdict: 'as_primary' | 'needs_machining' | 'undecided';
 }
 
-/** The current decision on a feature (bom_item_machining_allowances, superseded_at null). */
 export interface AllowanceDecision {
   id: string;
   featureKey: string;
@@ -61,7 +35,6 @@ export interface AllowanceDataset {
   values: Array<{ rmag: string; sizeOverMm: number; sizeUptoMm: number; allowanceMm: number }>;
 }
 
-/** An approved profile (its latest approved version). */
 export interface AllowanceProfile {
   id: string;
   name: string;
@@ -72,13 +45,10 @@ export interface AllowanceProfile {
   values: Array<{ materialFamily: string | null; mouldingMethod: MouldingMethod | null; sizeOverMm: number; sizeUptoMm: number; allowanceMm: number }>;
 }
 
-/** The drawing's machining allowance callout (bom_items.drawing_intelligence.machining_allowance), with the drawing it is on. */
 export interface DrawingAllowance {
   text: string;
-  /** mm per machined face; null when the drawing gives no single millimetre value. */
   allowanceMm: number | null;
   rmag: string | null;
-  /** The drawing, e.g. "drawing 4471 rev B". */
   ref: string;
 }
 
@@ -86,7 +56,6 @@ export interface AllowanceSource {
   level: 1 | 2 | 3 | 4 | 5;
   kind: 'decision' | 'drawing' | 'dataset' | 'profile' | 'none';
   id: string | null;
-  /** Human-readable provenance: the standard and licence, the profile and version, or the decision's basis. */
   ref: string | null;
   basis?: DecisionBasis;
   reason?: string;
@@ -102,9 +71,7 @@ export interface FeatureAllowance {
   featureId: string | null;
   occurrenceIndex: number;
   status: AllowanceStatus;
-  /** Per machined face, mm; null when requires_review. */
   allowanceMm: number | null;
-  /** Faces of the dimension that carry it: 2 = both sides of a diameter or a width. */
   sides: 1 | 2 | null;
   unit: 'mm';
   source: AllowanceSource;
@@ -115,7 +82,6 @@ export interface FeatureAllowance {
 export interface MachiningAllowanceResult {
   features: FeatureAllowance[];
   notMachined: Array<{ featureKey: string; label: string; reason: string; setBy: string | null }>;
-  /** Display only: no cost uses these values yet. */
   costed: false;
 }
 
@@ -123,7 +89,6 @@ const SPECIFIED: ReadonlySet<DecisionBasis> = new Set(['engineering_drawing', 'c
 const INTERNAL = new Set(['SimpleHole', 'MultiStepHole', 'Void']);
 const PLANAR = new Set(['PlanarFace']);
 
-/** The drawing's machining allowance callout from bom_items.drawing_intelligence; null when the drawing has none. */
 export function drawingAllowanceOf(drawingIntelligence: unknown): DrawingAllowance | null {
   const di = drawingIntelligence as Record<string, unknown> | null | undefined;
   const ma = di?.machining_allowance as Record<string, unknown> | null | undefined;
@@ -142,7 +107,6 @@ export function drawingAllowanceOf(drawingIntelligence: unknown): DrawingAllowan
   };
 }
 
-/** The moulding method of a sand moulding process (sand-route.ts MOULDING_PROCESSES); null when not one of them. */
 export function mouldingMethodOf(process: string | null | undefined): MouldingMethod | null {
   if (!process) return null;
   if (/automatic/i.test(process)) return 'machine';
@@ -153,7 +117,6 @@ export function mouldingMethodOf(process: string | null | undefined): MouldingMe
 const inBand = (size: number, v: { sizeOverMm: number; sizeUptoMm: number }) => size > v.sizeOverMm && size <= v.sizeUptoMm;
 const fmt = (n: number) => String(Math.round(n * 1000) / 1000);
 
-/** The licensed value: exactly one band of the part's grade, agreeing across datasets. */
 function fromDatasets(datasets: readonly AllowanceDataset[], rmag: string | null, size: number | null, notes: string[]) {
   if (datasets.length === 0) return null;
   if (!rmag) { notes.push('a licensed dataset is on file but no RMAG grade is set for the part'); return null; }
@@ -168,7 +131,6 @@ function fromDatasets(datasets: readonly AllowanceDataset[], rmag: string | null
   return { value: v.allowanceMm, source: { level: 2, kind: 'dataset', id: d.id, ref: `${d.standard} ${d.edition}, RMAG ${rmag}, licence ${d.licenceReference}` } as AllowanceSource };
 }
 
-/** Each approved profile's most specific value at the size; profiles that disagree are not chosen between. */
 function fromProfiles(profiles: readonly AllowanceProfile[], family: string | null, method: MouldingMethod | null, size: number | null, notes: string[]) {
   if (profiles.length === 0) return null;
   if (size == null) { notes.push('the casting\'s largest dimension is not measured: a profile size band cannot be chosen'); return null; }
@@ -201,10 +163,8 @@ function asCastOf(f: AllowanceFeature, a: number, sides: 1 | 2): FeatureAllowanc
 export function resolveMachiningAllowance(input: {
   features: readonly AllowanceFeature[];
   decisions: readonly AllowanceDecision[];
-  /** The part's current geometry hash (bom_items.geometry_hash); null = not analysed: no decision can be trusted. */
   geometryHash: string | null;
   largestDimensionMm: number | null;
-  /** The RMAG grade set for the part (A-K); the drawing's grade is used when none is set. */
   rmag: string | null;
   materialFamily: string | null;
   mouldingMethod: MouldingMethod | null;
@@ -251,7 +211,6 @@ export function resolveMachiningAllowance(input: {
       out('requires_review', null, null, none);
       continue;
     }
-    // 1. specified: the engineer's recorded decision, else the drawing's callout. On a hole the value is per side of the diameter.
     if (fresh && SPECIFIED.has(fresh.basis)) { out('specified', fresh.allowanceMm, fresh.sides, fromDecision(1, fresh)); continue; }
     const sides: 1 | 2 = INTERNAL.has(f.featureType) ? 2 : 1;
     if (drawing?.allowanceMm != null) {
@@ -260,7 +219,6 @@ export function resolveMachiningAllowance(input: {
     }
     if (drawing) notes.push(`${drawing.ref} says "${drawing.text}" but gives no single millimetre value`);
     if (rmagNote) notes.push(rmagNote);
-    // 2 and 3: a licensed dataset, else an approved profile
     const ds = fromDatasets(input.datasets, rmag, input.largestDimensionMm, notes);
     const pr = ds ? null : fromProfiles(input.profiles, input.materialFamily, input.mouldingMethod, input.largestDimensionMm, notes);
     const found = ds && ds !== 'conflict' ? ds : pr && pr !== 'conflict' ? pr : null;
@@ -270,9 +228,7 @@ export function resolveMachiningAllowance(input: {
       continue;
     }
     if (ds === 'conflict' || pr === 'conflict') { out('requires_review', null, null, none); continue; }
-    // 4. estimated
     if (fresh?.basis === 'engineering_estimate') { out('estimated', fresh.allowanceMm, fresh.sides, fromDecision(4, fresh)); continue; }
-    // 5.
     if (input.datasets.length === 0 && input.profiles.length === 0) notes.push('no drawing value, licensed dataset, approved profile or estimate');
     out('requires_review', null, null, none);
   }

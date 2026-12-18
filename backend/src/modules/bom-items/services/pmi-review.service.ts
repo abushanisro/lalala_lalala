@@ -13,7 +13,6 @@ export interface PmiReviewRequest {
   recordKey: string;
   scope?: PmiReviewScope;
   decision: 'approved' | 'rejected';
-  /** The fingerprint of the record the engineer was looking at; a changed record is refused as stale. */
   recordFingerprint: string;
   basis: string;
   notes?: string | undefined;
@@ -22,7 +21,6 @@ export interface PmiReviewRequest {
 export interface PmiRecordsView {
   records: PmiRecord[];
   fileSha256: string | null;
-  /** The caller's organization role and whether it may approve or reject (enforced again on write). */
   role: string | null;
   canReview: boolean;
   bases: readonly string[];
@@ -30,12 +28,6 @@ export interface PmiRecordsView {
 
 const MAX_NOTES = 2000;
 
-/**
- * Engineer review of PMI values the CAD engine could only decode from drawn glyphs (migration 908).
- * Native PMI needs no review. The decision is written by review_pmi_record(), which re-checks the role,
- * staleness and eligibility atomically; this service checks the same things first so the caller gets a
- * precise error, and it never trusts the browser for who may review or what a record says.
- */
 @Injectable()
 export class PmiReviewService {
   constructor(private readonly database: DatabaseService) {}

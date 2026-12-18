@@ -1,7 +1,5 @@
 import { partFeatures } from '../../../../modules/bom-items/services/secondary-process.service';
 
-// The features a feature-counting secondary operation (CMM probe touches) reads, for a molded part and for any other.
-
 const plasticGraph = {
   summary: {
     plasticFeatureGraph: {

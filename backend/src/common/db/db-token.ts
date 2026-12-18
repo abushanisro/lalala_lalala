@@ -1,11 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-/**
- * The tokens the BACKEND signs for PostgREST. PostgREST trusts exactly one secret (DB_JWT_SECRET) and nothing from the outside world:
- * the backend has already authenticated the caller (Auth0), so it re-states who they are in the one form the database understands:
- * `sub` = the internal user uuid (what auth.uid() returns), `role` = the Postgres role to switch to. HS256 with Node's own crypto: no
- * dependency, and PostgREST accepts it directly.
- */
 export type DbRole = 'authenticated' | 'service_role';
 
 export interface DbClaims {
@@ -36,7 +30,6 @@ export class DbTokenMinter {
     if (!Number.isInteger(ttlSeconds) || ttlSeconds < 60 || ttlSeconds > 3600) throw new Error('the database token lifetime must be 60 to 3600 seconds');
   }
 
-  /** For a signed-in user: RLS sees `userId` through auth.uid(). */
   forUser(userId: string, extra: { email?: string; sessionId?: string } = {}): string {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) throw new Error('a database token needs the internal user uuid');
     return this.issue(`user:${userId}:${extra.email ?? ''}:${extra.sessionId ?? ''}`, {
@@ -47,13 +40,6 @@ export class DbTokenMinter {
     });
   }
 
-  /**
-   * The current token for the user `token` was minted for, asked on every database call of a request: the token itself while it has
-   * more than 30 s left, then a fresh one with the same user, email and session. A request holds its token for as long as it runs, and
-   * one that waits minutes (a large part's CAD analysis) outlived it: its save failed with "JWT expired" after the work was done.
-   * Only a user token this backend signed is renewed, and only as the same user: anything else is given back as it is, and fails as it
-   * would have.
-   */
   renewing(token: string): () => string {
     let claims: DbClaims & { exp?: number };
     try {
@@ -71,7 +57,6 @@ export class DbTokenMinter {
     return () => (expiresAtMs - REFRESH_BEFORE_EXPIRY_MS > this.now() ? token : this.forUser(userId, extra));
   }
 
-  /** For the backend's own privileged work (bypasses RLS: callers must justify it, see getPrivilegedClient). */
   forService(): string {
     return this.issue('service', { role: 'service_role' });
   }
@@ -81,20 +66,17 @@ export class DbTokenMinter {
     const cached = this.cache.get(cacheKey);
     if (cached && cached.expiresAtMs - REFRESH_BEFORE_EXPIRY_MS > nowMs) return cached.token;
 
-    // No `iat`: PostgREST rejects a token issued "in the future", which happens whenever the database's clock trails the backend's
-    // (a laptop's Docker VM after sleep). The lifetime is bounded by `exp` alone.
     const exp = Math.floor(nowMs / 1000) + this.ttlSeconds;
     const head = encode({ alg: 'HS256', typ: 'JWT' });
     const body = encode({ ...claims, iss: ISSUER, exp });
     const token = `${head}.${body}.${sign(this.secret, `${head}.${body}`)}`;
 
-    if (this.cache.size >= MAX_CACHED) this.cache.delete(this.cache.keys().next().value as string); // oldest first
+    if (this.cache.size >= MAX_CACHED) this.cache.delete(this.cache.keys().next().value as string);
     this.cache.set(cacheKey, { token, expiresAtMs: exp * 1000 });
     return token;
   }
 }
 
-/** What PostgREST does with a token, for tests and tooling: the claims when the signature and lifetime hold, otherwise an error. */
 export function verifyDbToken(token: string, secret: string, nowMs: number = Date.now()): DbClaims {
   const [head, body, signature, ...extra] = token.split('.');
   if (!head || !body || !signature || extra.length > 0) throw new Error('not a JWT');

@@ -8,10 +8,6 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RunFillSimulationDto } from './dto/fill-simulation.dto';
 import { FillSimulationService, type FillSimulationInputs } from './services/fill-simulation.service';
 
-/**
- * Injection fill simulation of a part: how the melt fills the cavity from a gate the engineer places. A simulation is run, not
- * stored: the same call without a gate returns the fill mesh, to show where a gate can go.
- */
 @ApiTags('Plastic molding')
 @ApiBearerAuth()
 @OrgRole('member')
@@ -27,8 +23,8 @@ export class BomItemFillSimulationController {
   }
 
   @Post('fill-simulations')
-  @HttpCode(HttpStatus.OK) // a computation, answered in full: nothing is created
-  @Throttle({ default: { limit: 20, ttl: 60_000 } }) // heavy: the CAD engine meshes and simulates
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @ApiOperation({ summary: "Run an injection fill simulation of the part's 3D model (or, without a gate, return its fill mesh)." })
   async run(
     @Param('id', ParseUUIDPipe) id: string,

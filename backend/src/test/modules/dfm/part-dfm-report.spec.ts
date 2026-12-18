@@ -83,18 +83,14 @@ describe('a part\'s report from its drawing and its model', () => {
     expect(model).toBe(MODEL);
     expect(report.inputs).toEqual({ drawing: true, model: true });
     expect(report.process).toBe('Stock Machining');
-    // The drawing's tolerance against the process stays (2D); the hole depth is the model's (3D) only.
     expect(report.findings.find((f) => f.check === 'ToleranceCapability')?.path).toBe('2d');
     expect(report.findings.filter((f) => f.check === 'HoleDepthToDiameter').map((f) => f.path)).toEqual(['3d']);
-    // With the model present nothing is "unavailable": the solid answers.
     expect(report.checks.some((c) => c.status === 'unavailable')).toBe(false);
   });
 
   it('a drawing-only part: the 2D path alone, the solid\'s checks unavailable', async () => {
-    // Its feature graph is the drawing's measure (drawing-measure.ts), not an analysis of a solid.
     const { report, model } = await service({ featureGraph: { classification: { family: 'milled', source: 'drawing' } }, familyClassification: 'milled' }, VIEW, MODEL).partReport('I1', caller);
     expect(model).toBeNull();
-    // The machining route group is judged as Stock Machining, whose capability the table holds.
     expect(report.process).toBe('Stock Machining');
     expect(report.inputs).toEqual({ drawing: true, model: false });
     expect(report.checks.filter((c) => c.status === 'unavailable').map((c) => c.check)).toEqual(expect.arrayContaining(['ThinWall', 'ToolAccess', 'Undercut', 'Interference']));

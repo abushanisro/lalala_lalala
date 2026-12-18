@@ -144,10 +144,10 @@ describe('IdentityService', () => {
     await b.service.authenticate('t');
     b.advance(9_999);
     await b.service.authenticate('t');
-    expect(b.rpc).toHaveBeenCalledTimes(2); // link + account email, once
+    expect(b.rpc).toHaveBeenCalledTimes(2);
     b.advance(1);
     b.rpc.mockImplementation(async (fn: string) => (fn === 'identity_user_email' ? { data: null, error: null } : { data: USER, error: null }));
-    await expect(b.service.authenticate('t')).rejects.toBeInstanceOf(ForbiddenException); // deactivated: refused at the next check
+    await expect(b.service.authenticate('t')).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('asks the database on every request when the cache is off (lifetime 0)', async () => {

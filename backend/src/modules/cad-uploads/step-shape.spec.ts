@@ -6,8 +6,6 @@ import { stepHoldsNoShape } from './step-shape';
 const FIXTURES = join(__dirname, '../../../test/fixtures/cad');
 const fixture = (name: string) => readFileSync(join(FIXTURES, name), 'utf8');
 
-// The part file the import used to write for a product listed by name only: its shape representation is a placement and nothing else
-// (as NX writes a specification item, and as the kernel writes a product with an empty shape).
 const NAME_ONLY = `ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION(('Open CASCADE Model'),'2;1');

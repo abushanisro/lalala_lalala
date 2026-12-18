@@ -14,7 +14,6 @@ export class ProjectReportsService {
 
   constructor(private readonly databaseService: DatabaseService) {}
 
-  /** The caller must be able to open the project through the user client (the projects policy decides); else it reads as not found. */
   private async assertProjectVisible(projectId: string): Promise<void> {
     const { data, error } = await this.databaseService
       .getUserClient()
@@ -25,7 +24,6 @@ export class ProjectReportsService {
     if (error || !data) throw new NotFoundException('Project not found');
   }
 
-  /** The diagram's project must be one the caller can open. */
   private async assertDiagramVisible(diagramId: string): Promise<void> {
     const { data, error } = await this.databaseService
       .getUserClient()
@@ -221,7 +219,6 @@ export class ProjectReportsService {
 
       const { data: inspectionData, error: inspectionError } = await database
         .from('quality_inspections')
-        // quality_inspection_results has no bom_item_id, so it cannot embed bom_items: PostgREST failed the whole query on it.
         .select(`
           *,
           quality_inspection_results (*)
@@ -256,7 +253,6 @@ export class ProjectReportsService {
         for (const inspection of inspectionData) {
           if (inspection.quality_inspection_results) {
             for (const result of inspection.quality_inspection_results) {
-              // Only what the inspection recorded: no tolerance, value or reading is assumed when a result doesn't carry one.
               const tolerance = typeof result.tolerance === 'number' ? result.tolerance : 0;
               inspectionDetails.push({
                 s_no: serialNumber++,
@@ -275,9 +271,6 @@ export class ProjectReportsService {
         }
       }
 
-      // BUG (QA 2026-12-07): with no completed inspection the report used to invent two readings (LENGTH 40.04, WIDTH 33.58), an
-      // inspector and an approver, and fill missing project fields with sample values ('Camera Holder', 'Aluminium 6061-T6', ...).
-      // A report is a quality record, so anything not recorded is left empty and the page shows that it is.
       const latestInspection = [...(inspectionData || [])].sort((a, b) =>
         String(b.actual_end_date || b.updated_at || '').localeCompare(String(a.actual_end_date || a.updated_at || '')),
       )[0];
@@ -292,8 +285,6 @@ export class ProjectReportsService {
         material: projectData.material || '',
         surface_treatment: projectData.surface_treatment || '',
         inspection_date: (inspectedOn ? new Date(inspectedOn) : new Date()).toLocaleDateString('en-GB'),
-        // No notes are recorded for a project: the same four sample notes were printed on every report as if they were the
-        // drawing's. A part's own drawing notes belong to that part, not to a project-wide report, so none are filled in.
         general_notes: [],
         inspection_details: inspectionDetails,
         raw_material: projectData.material || '',
@@ -322,7 +313,6 @@ export class ProjectReportsService {
           part_name: inspectionReport.part_name,
           drawing_no: inspectionReport.drawing_no,
           general_notes: inspectionReport.general_notes,
-          // No section view is recorded; "A–A" was printed on every report.
           section: '',
         },
         final_inspection_report: inspectionReport,

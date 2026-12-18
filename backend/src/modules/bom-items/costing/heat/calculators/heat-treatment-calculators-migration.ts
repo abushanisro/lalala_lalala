@@ -3,7 +3,6 @@ import { loadHeatTreatmentCalculatorSpec } from './heat-treatment-calculator-spe
 
 export const HEAT_TREATMENT_CALCULATORS_MIGRATION = 907;
 
-/** The SQL of migrations/907_heat_treatment_calculators.sql, built from the spec. */
 export function buildHeatTreatmentCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadHeatTreatmentCalculatorSpec(), {
     number: HEAT_TREATMENT_CALCULATORS_MIGRATION,

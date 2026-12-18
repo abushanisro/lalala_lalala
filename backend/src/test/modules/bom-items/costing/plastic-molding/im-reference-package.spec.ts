@@ -2,13 +2,8 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { dryerModels, dryingConditionFor, equipmentEconomics, readReferenceCsv, steelTreatment, weightCheckReference } from '../../../../../modules/bom-items/costing/plastic-molding/reference/im-reference';
 
-// The injection-molding reference package (plastic-molding/reference/*.csv): the costing engineer's open-source research, kept as cited data
-// before the cost model reads any of it. Every row says how far it can be trusted (source_backed / engineering_estimate / provisional /
-// unresolved), where it came from, whether its source was checked here, and whether it needs review. Nothing is labelled verified: the
-// values were relayed, not read from the datasheets here; a row whose source is not checked must be marked for review.
 const DIR = join(__dirname, '../../../../../modules/bom-items/costing/plastic-molding/reference');
 
-/** RFC 4180: quoted fields, "" for a quote inside one. */
 function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -49,9 +44,7 @@ describe('injection-molding reference package', () => {
       expect(['true', 'false']).toContain(r.source_checked);
       expect(['true', 'false']).toContain(r.review_required);
       expect(r.retrieved).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-      // a value with a confidence other than unresolved names its source
       if (r.confidence !== 'unresolved') expect(r.source_name).not.toBe('');
-      // a source not checked here is reviewed before use; a checked one has a link, or is a file of this repository (memory/ or backend/)
       if (r.source_checked === 'false') expect(r.review_required).toBe('true');
       else expect(r.source_url !== '' || /^(memory|backend)\//.test(r.source_name!)).toBe(true);
       if (r.source_url) expect(r.source_url).toMatch(/^https:\/\//);

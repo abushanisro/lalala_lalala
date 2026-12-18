@@ -1,7 +1,5 @@
 import { GEOMETRY_STATES, SAME_PART_SIZE_ALLOWANCE, anotherPartBySize, geometryStateOf, modelAgainstDrawing, statedSizeMm } from '../../../modules/drawing-readings/geometry-state';
 
-// Where a part's geometry comes from follows from its own files and nothing else: no solid is built from a drawing, so a part with
-// only a drawing is always "drawing only".
 describe("a part's geometry state", () => {
   it("is native for the customer's own CAD model, whichever file holds it", () => {
     expect(geometryStateOf({ file3dPath: 'org/part.stl' })).toEqual({ state: 'native', says: "The customer's own CAD model." });
@@ -44,7 +42,6 @@ describe('whether a part\'s 3D model is of the part its drawing draws', () => {
   });
 
   it('does not call the right model another part: a model with its pins and inserts fitted is a little larger than the size the drawing states', () => {
-    // Found 2026-12-16: a housing drawn 584.2 x 584.2 x 416.56 mm, its model with dowels and pins fitted, and the plate uploaded by mistake.
     const drawn: [number, number, number] = [416.56, 584.2, 584.2];
     expect(anotherPartBySize(drawn, [448.31, 596.9, 605.79])).toBe(false);
     expect(anotherPartBySize(drawn, [416.57, 584.2, 584.2])).toBe(false);
@@ -56,16 +53,13 @@ describe('whether a part\'s 3D model is of the part its drawing draws', () => {
     expect(anotherPartBySize([12, 200, 300], [37, 200, 300])).toBe(false);
     expect(anotherPartBySize([12, 200, 300], [12, 200, 340])).toBe(true);
     expect(anotherPartBySize([12, 200, 300], [20, 240, 300])).toBe(true);
-    // A model in inches where the drawing is in millimetres.
     expect(anotherPartBySize([16, 80, 120], [16 / 25.4, 80 / 25.4, 120 / 25.4])).toBe(true);
-    // The allowance is a tenth of the drawing's size.
     expect(SAME_PART_SIZE_ALLOWANCE).toBe(0.1);
     expect(anotherPartBySize([100, 100, 100], [100, 100, 110])).toBe(false);
     expect(anotherPartBySize([100, 100, 100], [100, 100, 110.1])).toBe(true);
   });
 
   it('takes the drawing\'s size from the form its reading states, before the size its first reading kept', () => {
-    // The first reading kept no size (zeros): the form the newer reading states is the drawing's size.
     const unread = { ...part([375, 375, 12], null), drawingIntelligence: { dimensions_mm: { L: 0, W: 0, H: 0 } } };
     expect(modelAgainstDrawing(unread)).toBeNull();
     expect(modelAgainstDrawing(unread, { kind: 'block', lengthMm: 584.2, widthMm: 584.2, heightMm: 416.56 })).toMatchObject({ agrees: false, drawingMm: [416.56, 584.2, 584.2], modelMm: [12, 375, 375] });

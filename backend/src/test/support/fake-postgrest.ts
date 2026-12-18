@@ -1,7 +1,6 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-/** One request as PostgREST received it. */
 export interface Seen {
   method: string;
   path: string;
@@ -12,10 +11,6 @@ export interface Seen {
 
 type Reply = { status?: number; rows: unknown };
 
-/**
- * A stand-in PostgREST on a real port: the service's own client sends real HTTP, so these tests pin the requests the API makes
- * (table, filters, token) the same way they will reach the database.
- */
 export class FakePostgrest {
   readonly seen: Seen[] = [];
   private readonly replies = new Map<string, Reply[]>();
@@ -53,7 +48,6 @@ export class FakePostgrest {
     const queue = this.replies.get(`${method} ${url.pathname}`) ?? [];
     const next = queue.shift() ?? { status: 200, rows: [] };
     if (next.status && next.status >= 400) return { status: next.status, body: next.rows };
-    // .single() / .maybeSingle() ask for one object; PostgREST answers 406 when there is not exactly one row.
     if ((req.headers.accept ?? '').includes('vnd.pgrst.object') && Array.isArray(next.rows)) {
       return next.rows.length === 1
         ? { status: 200, body: next.rows[0] }

@@ -32,7 +32,6 @@ import { castingPartView } from "@/lib/casting/result-view";
 import { thicknessField } from "@/lib/casting/thickness-field";
 import { THICKNESS_RAMP_CSS, thicknessMap } from "@/lib/casting/thickness-map";
 
-/** What colours the mesh: a design check (draft, thin walls) or the measured wall thickness itself. */
 type ViewOverlay = OverlayKind | "thickness";
 
 const SEVERITY_CLASS: Record<DfmFinding["severity"], string> = {
@@ -41,11 +40,6 @@ const SEVERITY_CLASS: Record<DfmFinding["severity"], string> = {
   Minor: "bg-brand-500/15 text-brand-600 border-brand-500/30",
 };
 
-/**
- * The Features of a sand-cast part, from its casting analysis: the worker's own mesh with the selected feature, the features grouped as the
- * die-casting tree groups them, and the design-for-casting checks. Until there is a finished analysis, `fallback` (the cad-engine's features) is
- * shown, labelled as such, with the request button; an unmeasured part is never shown as having passed.
- */
 export function SandCastingFeaturesPanel({
   itemId,
   fallback,
@@ -56,13 +50,9 @@ export function SandCastingFeaturesPanel({
 }: {
   itemId: string;
   fallback: ReactNode;
-  /** The designed gating system and risers from the cost summary: drawn around the part as a schematic. */
   gating?: SandGatingLayout | null;
-  /** The moulding machine's flask from the cost summary: the mould (cope and drag) is drawn around the part in it. */
   flask?: FlaskSize | null;
-  /** The route's lines (process and cycle time), for the stages of making the casting. */
   routeLines?: readonly StageLine[] | null;
-  /** The moulding process the route costs (its line is the "make the mould" stage). */
   mouldingProcess?: string | null;
 }) {
   const list = useCastingAnalyses(itemId);
@@ -133,12 +123,10 @@ export function SandCastingFeaturesPanel({
   }
 
   const groups = groupCastingFeatures(part.features);
-  // The designed system is laid out in the part's own coordinates (its box, draw axis and parting height from the same analysis), then into the viewer's frame.
   const gatingPart =
     gating && part.box && part.drawAxis
       ? gatingSolids(gating, part.box.min, part.box.max, part.drawAxis, part.partingHeight)
       : [];
-  // The mould: the machine's flask split at the parting plane; opening it lifts the cope, and the sprue and risers with it.
   const stages = processStages(routeLines, mouldingProcess);
   const stage = stages.find((s) => s.key === stageKey) ?? null;
   const mould =
@@ -159,11 +147,9 @@ export function SandCastingFeaturesPanel({
       : gatingPart
   ).map(toGlbShape);
   const mouldShapes = mould ? [mould.cope, mould.drag, mould.partingPlane].map(toGlbShape) : [];
-  // A feature picked in the tree, or the faces of a design finding picked in the list (a finding about faces, such as a draft angle, has no feature).
   const selected = part.features.find((f) => f.id === selectedId) ?? null;
   const highlighted =
     selected ?? (selectedFaces ? { id: "faces", faces: selectedFaces, edges: [] } : null);
-  // An overlay: each measured face coloured by what the design check found about it (draft angle, thin wall); nothing until the checks are read.
   const measuredBy: Record<OverlayKind, number[]> = {
     draft: part.draftFaces,
     wall: part.wallFaces,
@@ -172,9 +158,7 @@ export function SandCastingFeaturesPanel({
   const overlays = checkResult
     ? (Object.keys(OVERLAYS) as OverlayKind[]).filter((k) => measuredBy[k].length > 0)
     : [];
-  // The measured thickness needs no design check: it is the worker's own number on a continuous ramp.
   const thickness = thicknessMap(part.wallThickness);
-  // Worker 0.17.0 and later also give the rays: the thickness is then drawn smoothly over each face, on the worker's own thin-to-thick range.
   const field = overlay === "thickness" ? thicknessField(part.wallRays, part.wallRange) : null;
   const thicknessRange = field?.range ?? thickness?.range ?? null;
   const faceColors =
@@ -512,7 +496,6 @@ function DfmGroup({
   failed: boolean;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
-  /** The faces of the finding picked in the list, for a finding about faces (a draft angle) that has no feature. */
   selectedFaces: number[] | null;
   onSelectFaces: (faces: number[] | null) => void;
 }) {
@@ -554,7 +537,6 @@ function DfmGroup({
       <div className="space-y-1">
         {findings.map((f, i) => {
           const featureId = f.featureIds[0] ?? null;
-          // A finding is about a feature, or (a draft angle) about a face with no feature: either can be shown on the model.
           const facesKey =
             featureId == null && f.faces.length > 0 ? f.faces.join(",") : null;
           const isSelected =

@@ -37,8 +37,6 @@ describe('computeLaserCuttingCost — direct-labor cost (Track B Phase 1 bug fix
     expect(line.setupCost).toBeCloseTo(expectedSetupCost, 5);
     expect(line.runCost).toBeCloseTo(expectedRunCost, 5);
     expect(line.labourRate).toBe(rateWithLabor.labourRate);
-    // Before this fix, laser's cost never included a labor term at all — pin
-    // that the run cost is now strictly greater than machine-rate-only cost.
     const machineOnlyRunCost = Math.round(((input.cuttingSecFromCalculator! / 3600) * rateWithLabor.rate) * 100) / 100;
     expect(line.runCost).toBeGreaterThan(machineOnlyRunCost);
   });
@@ -58,8 +56,6 @@ describe('computeLaserCuttingCost — direct-labor cost (Track B Phase 1 bug fix
   it('does not cost setup, and says so, when no real setup time resolved', () => {
     const input = baseInput({ laserRate: rateWithLabor, setupMin: undefined });
     const result = computeLaserCuttingCost(input);
-    // Disclosed because NEITHER real source resolved: no per-machine
-    // setup_time_hr on this rate and no sm_lookup_op_setup_time row.
     expect(result.warnings.some((w) => w.startsWith('Laser Cutting: setup not costed'))).toBe(true);
     expect(result.processLines[0]!.setupTimeMin).toBe(0);
     expect(result.processLines[0]!.setupTimeSource).toBe('none');
@@ -72,16 +68,6 @@ describe('computeLaserCuttingCost — direct-labor cost (Track B Phase 1 bug fix
   });
 });
 
-// ── CO2 laser: the gap must be reported for its real, documented reason ──
-//
-// Migration 457 deliberately seeded ZERO co2 rows into sm_lookup_laser_cut (no
-// published CO2 cutting-speed/pierce-time table met the sourcing bar), so
-// co2_laser has no cycle-time source and must fail closed. Before this fix the
-// route-comparison caller handed cuttingSecFromCalculator AND physicsGap to
-// fiber_laser only; co2_laser got neither, so the engine fell through to its
-// defensive branch and warned "no calculator result and no reported gap
-// (unexpected; check resolvePhysicsQuantity)" -- reporting a phantom resolver
-// bug in place of a real recorded data gap.
 describe('Co2LaserCuttingEngine — reports the real CO2 data gap, never a phantom resolver bug', () => {
   const co2Rate: MHRRateInput = {
     rate: 30.13,
@@ -92,7 +78,6 @@ describe('Co2LaserCuttingEngine — reports the real CO2 data gap, never a phant
     labourRate: 9,
   };
 
-  // The exact gap bom-items.service.ts now supplies for co2_laser.
   const co2Gap: UnsupportedOperationGap = {
     gapType: 'unsupported_operation',
     process: 'Laser Cutting',
@@ -118,7 +103,6 @@ describe('Co2LaserCuttingEngine — reports the real CO2 data gap, never a phant
     expect(gapWarning).toBeDefined();
     expect(gapWarning).toContain('sm_lookup_laser_cut is fiber-only by design');
     expect(gapWarning).toContain('migration 457');
-    // The point of the fix: the misleading defensive message must be gone.
     expect(gapWarning).not.toContain('unexpected');
     expect(gapWarning).not.toContain('resolvePhysicsQuantity');
   });
@@ -130,14 +114,11 @@ describe('Co2LaserCuttingEngine — reports the real CO2 data gap, never a phant
       cuttingSecFromCalculator: undefined,
       physicsGap: co2Gap,
     }));
-    // Fails closed: zero cutting minutes, and no run cost invented for it.
     expect(result.cuttingMin).toBe(0);
     expect(result.processLines[0]!.cycleTimeMin).toBe(0);
   });
 
   it('still hits the honest gap path when driven through the registered engine', () => {
-    // Guards the wiring, not just the formula: the registered co2_laser engine
-    // must forward the caller gap into the shared formula unchanged.
     const engine = new Co2LaserCuttingEngine();
     expect(engine.machineClass).toBe('co2_laser');
 
@@ -159,13 +140,6 @@ describe('Co2LaserCuttingEngine — reports the real CO2 data gap, never a phant
   });
 });
 
-// ── One operation for the profile and its compatible through-holes ────────────
-//
-// A laser pierces and cuts every through-hole in the same pass that cuts the
-// outer profile. The engine is handed the combined cut length and the pierce
-// count and must emit exactly ONE process line for the whole blank — adding a
-// second, separate hole-making operation on top would charge the same holes
-// twice.
 describe('computeLaserCuttingCost — profile and through-holes in one operation', () => {
   it('emits a single Laser Cutting line covering profile plus pierces', () => {
     const result = computeLaserCuttingCost(baseInput({
@@ -183,23 +157,6 @@ describe('computeLaserCuttingCost — profile and through-holes in one operation
   });
 });
 
-// ── laser_3d: a real, separately-specced Digital Factory pool ────────────
-//
-// Root-caused 2026-09-10, confirmed by real machine_library.json schemas:
-// "3D Laser Cutting Machine" uniquely carries bed_height_mm (a real Z-axis
-// dimension) — a structurally different real machine category from flat-
-// sheet fiber/CO2 laser cutting. Reuses the exact same real cost formula
-// (computeLaserCuttingCost has no technology-specific assumption baked in)
-// — only the registered machineClass differs, so route comparison can find
-// this real pool through its own class.
-//
-// "Laser Cutting Machine" (24 machines, e.g. "Cincinnati CL 850") was
-// briefly given its own 'laser_cut' class + LaserCutEngine the same day,
-// before memory/sheetmetal/machine/india_base.json's independent "CO2 Laser
-// Cutter" category (the same 24 machines, confirmed name-for-name) showed
-// that split was wrong — those machines resolve through the existing
-// Co2LaserCuttingEngine/co2_laser class instead (see default-rates.
-// constants.ts's co2_laser entry and Co2LaserCuttingEngine's own test above).
 describe('ThreeDLaserCuttingEngine — real, separate machine class', () => {
   it('ThreeDLaserCuttingEngine is registered on laser_3d, not fiber_laser', () => {
     const engine = new ThreeDLaserCuttingEngine();

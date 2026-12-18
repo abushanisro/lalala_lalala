@@ -3,8 +3,6 @@ import { BadRequestException, NotFoundException, ServiceUnavailableException, Un
 import { cadEngineHttp } from '../../../../common/resilience/engine-http';
 import { BlankModelService, type BlankComparison } from '../../../../modules/bom-items/services/blank-model.service';
 
-// A part can carry the model of the blank it is machined from (a near-net forging or casting). The service keeps the file, has the
-// CAD engine compare the two solids, and keeps the comparison with the part. It decides nothing about cost.
 const COMPARISON: BlankComparison = {
   comparison_version: 'near-net-1', aligned: true, misalignment: null, target_volume_mm3: 320_000, source_volume_mm3: 357_120,
   removed_volume_mm3: 37_120, allowance_mm: { min: 2, mean: 3.14, max: 6 }, allowance_volume_mm3: 35_200, other_removed_volume_mm3: 1_920,
@@ -17,7 +15,6 @@ const COMPARISON: BlankComparison = {
 };
 const FILE = { fieldname: 'file', originalname: 'Forging.STEP', mimetype: 'application/octet-stream', size: 5, buffer: Buffer.from('blank') } as Express.Multer.File;
 
-/** The part's row, the file store and the part lookup, each recording what was asked of it. */
 function setup(row: Record<string, unknown> = {}, item: Record<string, unknown> = { id: 'item-1', bomId: 'bom-1', fileStepPath: 'u/p/bom-items/item-1/3d/part.step' }) {
   const state = { blank_model_path: null, blank_model_name: null, blank_comparison: null, blank_compared_at: null, ...row } as Record<string, unknown>;
   const updates: Record<string, unknown>[] = [];
@@ -57,14 +54,12 @@ describe('the blank a part is machined from', () => {
     const t = setup();
     const result = await t.service.attach('item-1', FILE, 'user-1', 'token');
 
-    // both models went to the engine: the part's own as the target, the upload as the source
     const [url, form] = post.mock.calls[0] as [string, { getBuffer(): Buffer }];
     expect(url).toMatch(/\/analyze\/near-net$/);
     const sent = form.getBuffer().toString();
     expect(sent).toContain('name="target"; filename="part.step"');
     expect(sent).toContain('name="source"; filename="Forging.STEP"');
 
-    // the file is stored as a blank of this part, and the row names it with the comparison
     expect(t.files.uploadFile).toHaveBeenCalledWith(expect.objectContaining({ originalname: 'Forging.STEP' }), 'blank', 'user-1', 'p', 'item-1');
     expect(t.updates[0]).toMatchObject({ blank_model_path: 'u/p/bom-items/item-1/blank/1_forging.step', blank_model_name: 'Forging.STEP', blank_comparison: COMPARISON });
     expect(typeof t.updates[0]?.blank_compared_at).toBe('string');

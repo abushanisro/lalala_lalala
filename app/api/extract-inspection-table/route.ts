@@ -5,14 +5,12 @@ import { refuseCrossOrigin } from '@/lib/server/bff/origin';
 import { boundDimensionText, MAX_ITEMS_PER_BALLOON } from '@/lib/server/dimension-text-bounds';
 import { readFormDataBody } from '@/lib/server/read-body';
 
-// The PDF arrives as a binary multipart file (field "pdf"), not a JSON number array, and the whole body is capped.
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
 const MAX_BODY_BYTES = MAX_PDF_BYTES + 1024 * 1024;
 const MAX_BALLOONS = 500;
 
 interface BalloonCoordinate { number: number; x: number; y: number }
 
-/** The optional "balloonCoordinates" field: a JSON array of {number, x, y}; null when absent, 'invalid' when malformed. */
 function parseBalloons(raw: FormDataEntryValue | null): BalloonCoordinate[] | null | 'invalid' {
   if (raw === null || raw === '') return null;
   if (typeof raw !== 'string') return 'invalid';
@@ -29,7 +27,6 @@ function parseBalloons(raw: FormDataEntryValue | null): BalloonCoordinate[] | nu
 }
 
 export async function POST(request: NextRequest) {
-  // Parses an uploaded PDF on the server: signed-in users only.
   const refused = refuseCrossOrigin(request);
   if (refused) return refused;
   const auth = await requireUserWithinLimit('extract-inspection-table');
@@ -53,13 +50,10 @@ export async function POST(request: NextRequest) {
     }
     const buffer = Buffer.from(await pdf.arrayBuffer());
 
-    // If balloon coordinates are provided, extract dimensions at those exact locations
     if (balloonCoordinates) {
       const dimensionData = await extractDimensionsAtCoordinates(buffer, balloonCoordinates, fileName);
       return NextResponse.json(dimensionData);
     }
-
-    // Otherwise, extract text for potential manual selection (but don't auto-extract dimensions)
 
     if (buffer.length < 100) {
       return NextResponse.json(
@@ -68,7 +62,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Extract text for display/reference only - NO automatic dimension extraction
     let textContent = '';
     
     try {
@@ -114,14 +107,13 @@ export async function POST(request: NextRequest) {
       throw new Error(`Failed to parse PDF: ${parseError instanceof Error ? parseError.message : 'Unknown error'}`);
     }
 
-    // Return empty table structure - user must manually add balloons
     return NextResponse.json({
       fileName,
-      sampleCount: 5, // Max 5 samples
+      sampleCount: 5,
       inspectionRows: [],
       extractionMethod: 'manual-balloon-selection',
       message: 'PDF loaded successfully. Please manually add balloons to select dimensions for inspection.',
-      textContent: textContent.substring(0, 1000) // First 1000 chars for reference
+      textContent: textContent.substring(0, 1000)
     });
 
   } catch (error) {
@@ -139,7 +131,6 @@ async function extractDimensionsAtCoordinates(buffer: Buffer, balloonCoordinates
   
   let pdfData: any = null;
   
-  // Extract PDF structure with coordinates
   try {
     const PDFParser = require('pdf2json');
     const pdfParser = new PDFParser();
@@ -163,35 +154,28 @@ async function extractDimensionsAtCoordinates(buffer: Buffer, balloonCoordinates
 
   const inspectionRows = [];
   
-  // Process each balloon coordinate
   for (const balloon of balloonCoordinates) {
     
-    // Try multiple coordinate mapping approaches for better accuracy
     let dimensionText = '';
     
-    // Method 1: Direct coordinates with small radius
     dimensionText = findTextNearCoordinates(pdfData, balloon.x, balloon.y, 15);
     
-    // Method 2: If no text found, try scaled coordinates
     if (!dimensionText) {
-      const scaledX = balloon.x * 0.75; // Try 75% scaling
+      const scaledX = balloon.x * 0.75;
       const scaledY = balloon.y * 0.75;
       dimensionText = findTextNearCoordinates(pdfData, scaledX, scaledY, 20);
     }
     
-    // Method 3: If still no text found, try larger radius with original coordinates
     if (!dimensionText) {
       dimensionText = findTextNearCoordinates(pdfData, balloon.x, balloon.y, 40);
     }
     
     if (dimensionText) {
-      // Extract the actual dimension from the found text
       const dimension = extractDimensionFromText(dimensionText, balloon.number, balloonCoordinates.length);
       
       if (dimension) {
         inspectionRows.push(dimension);
       } else {
-        // If no dimension found, mark as failed with reason
         inspectionRows.push({
           slNo: balloon.number.toString(),
           specification: 'Failed',
@@ -199,7 +183,7 @@ async function extractDimensionsAtCoordinates(buffer: Buffer, balloonCoordinates
           plusTol: 'N/A',
           minusTol: 'N/A',
           method: 'N/A',
-          samples: Array(Math.min(5, balloonCoordinates.length)).fill('FAILED'), // Max 5 samples
+          samples: Array(Math.min(5, balloonCoordinates.length)).fill('FAILED'),
           remarks: `Extraction failed - No dimension pattern found near balloon ${balloon.number}`,
           balloonNumber: balloon.number,
           coordinates: { x: balloon.x, y: balloon.y },
@@ -209,7 +193,6 @@ async function extractDimensionsAtCoordinates(buffer: Buffer, balloonCoordinates
         });
       }
     } else {
-      // No text found near coordinates - mark as failed
       inspectionRows.push({
         slNo: balloon.number.toString(),
         specification: 'Failed',
@@ -217,7 +200,7 @@ async function extractDimensionsAtCoordinates(buffer: Buffer, balloonCoordinates
         plusTol: 'N/A',
         minusTol: 'N/A',
         method: 'N/A',
-        samples: Array(Math.min(5, balloonCoordinates.length)).fill('FAILED'), // Max 5 samples
+        samples: Array(Math.min(5, balloonCoordinates.length)).fill('FAILED'),
         remarks: `Extraction failed - No text found near balloon ${balloon.number} coordinates`,
         balloonNumber: balloon.number,
         coordinates: { x: balloon.x, y: balloon.y },
@@ -227,7 +210,6 @@ async function extractDimensionsAtCoordinates(buffer: Buffer, balloonCoordinates
     }
   }
 
-  // Sort by balloon number
   inspectionRows.sort((a, b) => (a.balloonNumber || 0) - (b.balloonNumber || 0));
 
   const successfulExtractions = inspectionRows.filter(row => row.status !== 'failed').length;
@@ -235,7 +217,7 @@ async function extractDimensionsAtCoordinates(buffer: Buffer, balloonCoordinates
 
   return {
     fileName,
-    sampleCount: Math.min(5, balloonCoordinates.length), // Max 5 samples
+    sampleCount: Math.min(5, balloonCoordinates.length),
     inspectionRows,
     extractionMethod: 'coordinate-based-balloon-extraction',
     balloonsProcessed: balloonCoordinates.length,
@@ -256,26 +238,20 @@ function findTextNearCoordinates(pdfData: any, targetX: number, targetY: number,
   
   if (!pdfData.Pages || pdfData.Pages.length === 0) return '';
   
-  // Search through all pages
   for (const page of pdfData.Pages) {
     if (!page.Texts) continue;
     
     for (const textObj of page.Texts) {
-      // Convert PDF coordinates - try different scaling approaches
       let textX, textY;
       
-      // Method 1: Direct coordinate mapping (PDF units to drawing units)
       textX = (textObj.x || 0);
       textY = (textObj.y || 0);
       
-      // Calculate distance from balloon to text
       const distance = Math.sqrt(Math.pow(textX - targetX, 2) + Math.pow(textY - targetY, 2));
       
       if (distance <= radius) {
-        // Extract text content
         const text = textObj.R?.map((run: any) => decodeURIComponent(run.T)).join('') || '';
         if (text.trim()) {
-          // Filter out non-dimensional text (a callout is short: a longer run is cut before it is matched)
           const cleanText = boundDimensionText(text);
           if (isDimensionalText(cleanText)) {
             nearbyText.push({
@@ -283,7 +259,7 @@ function findTextNearCoordinates(pdfData: any, targetX: number, targetY: number,
               distance: distance,
               x: textX,
               y: textY,
-              priority: getPriorityScore(cleanText) // Add priority scoring
+              priority: getPriorityScore(cleanText)
             });
           }
         }
@@ -291,7 +267,6 @@ function findTextNearCoordinates(pdfData: any, targetX: number, targetY: number,
     }
   }
   
-  // Sort by priority first (higher priority = main dimensions), then by distance
   nearbyText.sort((a, b) => {
     if (b.priority !== a.priority) return b.priority - a.priority;
     return a.distance - b.distance;
@@ -304,43 +279,34 @@ function findTextNearCoordinates(pdfData: any, targetX: number, targetY: number,
 }
 
 function getPriorityScore(text: string): number {
-  // Priority scoring: higher score = more likely to be main dimension
   let score = 0;
   
-  // High priority: Main dimensional values (multi-digit or significant decimal)
   if (/\d{2,}(?:\.\d+)?|\d+\.\d+/.test(text)) {
     const value = parseFloat(text.match(/\d+(?:\.\d+)?/)?.[0] || '0');
-    if (value >= 1.0) score += 100; // Main dimensions are typically >= 1.0
-    if (value >= 10.0) score += 50;  // Even higher for larger dimensions
+    if (value >= 1.0) score += 100;
+    if (value >= 10.0) score += 50;
   }
   
-  // High priority: Diameter symbols
   if (/[⌀∅øØΦφ]/.test(text)) score += 80;
   
-  // Medium-high priority: Complex toleranced dimensions
   if (/\d+(?:\.\d+)?\s*[+]\s*\d+(?:\.\d+)?\s*[-−]\s*\d+(?:\.\d+)?/.test(text)) score += 70;
   
-  // Medium priority: Bilateral tolerances
   if (/\d+(?:\.\d+)?\s*[±]/.test(text)) score += 60;
   
-  // Medium priority: Chamfer/angular
   if (/\d+(?:\.\d+)?\s*[xX×]\s*\d+(?:\.\d+)?\s*[°◦]/.test(text)) score += 60;
   
-  // Lower priority: Small tolerance values (likely GD&T tolerances)
   if (/^0\.[0-9]{1,2}$/.test(text)) {
     const value = parseFloat(text);
-    if (value <= 0.1) score -= 50; // Penalize small tolerance values
-    if (value <= 0.05) score -= 100; // Heavy penalty for very small tolerances
+    if (value <= 0.1) score -= 50;
+    if (value <= 0.05) score -= 100;
   }
   
-  // Very low priority: Pure small decimals without context
   if (/^0\.0[0-9]$/.test(text)) score -= 150;
   
   return score;
 }
 
 function isDimensionalText(text: string): boolean {
-  // Filter out non-dimensional text
   const nonDimensionalPatterns = [
     /^(SHEET|DWG|TITLE|SCALE|REVISION|DATE|MATERIAL|FINISH|SIGNATURE|NAME)$/i,
     /^(A4|A3|A2|A1)$/i,
@@ -351,30 +317,27 @@ function isDimensionalText(text: string): boolean {
     /^(UNLESS|OTHERWISE|SPECIFIED|DIMENSIONS|ARE|IN|MILLIMETERS)$/i,
     /^(SURFACE|TOLERANCES|LINEAR|ANGULAR|DRAWN|CHK'D|APPV'D|MFG|Q\.A)$/i,
     /^(HARISH|SRIDHAR|VENKAT)$/i,
-    /^\d{2}-\d{2}-\d{2}$/,  // Dates like 28-04-21
-    /^[A-Z]$/,              // Single letters like A, B, C, D
-    /^\d+$/ // Pure numbers without decimal or tolerance (could be drawing numbers)
+    /^\d{2}-\d{2}-\d{2}$/,
+    /^[A-Z]$/,
+    /^\d+$/
   ];
   
-  // Check if text matches non-dimensional patterns
   for (const pattern of nonDimensionalPatterns) {
     if (pattern.test(text)) {
       return false;
     }
   }
   
-  // Look for dimensional indicators
   const dimensionalIndicators = [
-    /\d+\.?\d*\s*[±]\s*\d+\.?\d*/,  // Toleranced dimensions
-    /[⌀∅øØΦφ]\s*\d+\.?\d*/,        // Diameter symbols
-    /R\s*\d+\.?\d*/,               // Radius
-    /\d+\.?\d*\s*[xX×]\s*\d+\.?\d*\s*[°◦]/, // Chamfer
-    /\d+\.?\d*\s*[°◦]/,            // Angular
-    /\d+\.?\d*\s*[+]\s*\d+\.?\d*\s*\/?\s*[-−]\s*\d+\.?\d*/, // Complex tolerance
-    /^\d+\.?\d*$/                  // Simple decimal numbers
+    /\d+\.?\d*\s*[±]\s*\d+\.?\d*/,
+    /[⌀∅øØΦφ]\s*\d+\.?\d*/,
+    /R\s*\d+\.?\d*/,
+    /\d+\.?\d*\s*[xX×]\s*\d+\.?\d*\s*[°◦]/,
+    /\d+\.?\d*\s*[°◦]/,
+    /\d+\.?\d*\s*[+]\s*\d+\.?\d*\s*\/?\s*[-−]\s*\d+\.?\d*/,
+    /^\d+\.?\d*$/
   ];
   
-  // Check if text contains dimensional indicators
   return dimensionalIndicators.some(pattern => pattern.test(text));
 }
 
@@ -390,10 +353,7 @@ interface ExtractedDimension {
 
 function extractDimensionFromText(text: string, balloonNumber: number, totalBalloons: number = 5): any | null {
 
-  // Enhanced dimension patterns based on engineering drawing standards
-  // Sorted by priority: main dimensions first, then tolerances
   const patterns = [
-    // Diameter with complex tolerance: "∅20 +0.10/-0.05", "∅21.5 +0.05/-0.10"
     {
       regex: /[⌀∅øØΦφ]\s*(\d+(?:\.\d+)?)\s*(?:mm|cm|in|")?\s*\+\s*(\d+(?:\.\d+)?)\s*\/?\s*[-−]\s*(\d+(?:\.\d+)?)/,
       priority: 100,
@@ -412,7 +372,6 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
         };
       }
     },
-    // Linear complex toleranced dimensions: "20 +0.10 -0.05" (spaces between + and -)
     {
       regex: /(\d+(?:\.\d+)?)\s*(?:mm|cm|in|")?\s*\+\s*(\d+(?:\.\d+)?)\s*[-−]\s*(\d+(?:\.\d+)?)/,
       priority: 95,
@@ -431,7 +390,6 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
         };
       }
     },
-    // Diameter with tolerance: "∅18 ±0.1", "∅15 ±0.05"
     {
       regex: /[⌀∅øØΦφ]\s*(\d+(?:\.\d+)?)\s*(?:mm|cm|in|")?\s*[±]\s*(\d+(?:\.\d+)?)/,
       priority: 90,
@@ -449,7 +407,6 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
         };
       }
     },
-    // Basic diameter: "∅35"
     {
       regex: /[⌀∅øØΦφ]\s*(\d+(?:\.\d+)?)/,
       priority: 85,
@@ -464,7 +421,6 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
         };
       }
     },
-    // Chamfer/surface profile: "0.30 X 45°"
     {
       regex: /(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)\s*[°◦]/,
       priority: 80,
@@ -483,7 +439,6 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
         };
       }
     },
-    // Linear dimension with tolerance: "1.5 ±0.05", "18 ±0.1"
     {
       regex: /(\d+(?:\.\d+)?)\s*(?:mm|cm|in|")?\s*[±]\s*(\d+(?:\.\d+)?)/,
       priority: 75,
@@ -501,7 +456,6 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
         };
       }
     },
-    // Radius: "R5.2"
     {
       regex: /R\s*(\d+(?:\.\d+)?)/,
       priority: 65,
@@ -516,7 +470,6 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
         };
       }
     },
-    // Angular only: "45°"
     {
       regex: /(\d+(?:\.\d+)?)\s*[°◦]/,
       priority: 60,
@@ -533,7 +486,6 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
         };
       }
     },
-    // Surface finish: "Ra 3.2"
     {
       regex: /(?:Ra|Rz)\s*(\d+(?:\.\d+)?)/,
       priority: 55,
@@ -550,7 +502,6 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
         };
       }
     },
-    // Multi-digit or significant dimensions (prioritize over small tolerance values)
     {
       regex: /(\d{2,}(?:\.\d+)?|\d+\.\d+)/,
       priority: 50,
@@ -558,7 +509,6 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
         const value = match[1];
         if (!value) return null;
         const val = parseFloat(value);
-        // Only accept if it's a reasonable dimension (not a small tolerance like 0.05)
         if (val >= 1.0) {
           return {
             value,
@@ -570,7 +520,6 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
         return null;
       }
     },
-    // Small precision values (tolerance/GD&T) - LOWEST PRIORITY
     {
       regex: /(0\.\d+)/,
       priority: 10,
@@ -587,15 +536,12 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
     }
   ];
 
-  // Sort patterns by priority (highest first) to prioritize main dimensions over tolerances
   patterns.sort((a, b) => (b.priority || 0) - (a.priority || 0));
 
-  // Try each pattern in priority order
   for (const pattern of patterns) {
     const match = text.match(pattern.regex);
     if (match) {
       const extracted = pattern.extract(match);
-      // Skip if extraction returned null (e.g., dimension too small)
       if (!extracted) continue;
       
       
@@ -606,7 +552,7 @@ function extractDimensionFromText(text: string, balloonNumber: number, totalBall
         plusTol: extracted.plusTol || '+0.1',
         minusTol: extracted.minusTol || '-0.1',
         method: extracted.method || 'Caliper',
-        samples: Array(Math.min(5, totalBalloons)).fill(''), // Max 5 samples
+        samples: Array(Math.min(5, totalBalloons)).fill(''),
         remarks: `Successfully extracted from balloon ${balloonNumber}: ${extracted.type}`,
         balloonNumber: balloonNumber,
         extractedText: text,

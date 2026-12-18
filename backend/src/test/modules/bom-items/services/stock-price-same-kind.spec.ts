@@ -1,9 +1,3 @@
-/**
- * A machined part's material where the location's stock prices do not hold it (India holds 71 to 90 materials per stock form of the USA's
- * 105). It borrows the stock price of its closest material only when that material is of the same kind (the same grade, a variant, the
- * same material type). A material merely near in density is another metal: Brass CW617N borrowed Inconel 625's stock price (both 8440
- * kg/m³). With nothing of its kind priced as stock, the material is priced from its own raw_materials price at the location.
- */
 import { LOCATION_INFO } from '../../../../modules/bom-items/costing/shared/core/default-rates.constants';
 import { MaterialResolutionService } from '../../../../modules/bom-items/services/material-resolution.service';
 
@@ -24,8 +18,6 @@ const RATES: RateSnapshot = {
   organizationId: null,
 };
 
-// The general catalog's rows as the local database holds them (Ferrous & Non-Ferrous): the part's brass, with its own India price, and
-// the Inconel and aluminium India prices stock of. India prices no brass as stock.
 const BRASS = {
   id: 'brass', name: 'Brass, CW617N', grade: 'Generic Brass, CW617N', material_group: 'Ferrous & Non-Ferrous', material_type: 'Brass',
   density_kg_m3: 8440, cost_usa: 10.73, cost_india: 5.27, cost: 5.27,
@@ -37,7 +29,6 @@ const STOCK = [
   { raw_material_name: 'Generic Aluminum, ANSI 7020', stock_form: 'round_bar', location: 'India', price_per_kg: 2.91, currency_code: 'USD', source: 'csv' },
 ];
 
-/** A data API holding `part` (the grade's own row), the stock prices above, and the rows of the materials they price. */
 function client(part: Record<string, unknown>) {
   return {
     from: (table: string) => {

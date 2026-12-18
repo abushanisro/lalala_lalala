@@ -1,11 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-// Run by src/telemetry/telemetry.integration.spec.ts in a plain Node child process (OpenTelemetry patches
-// http/undici through require hooks, which Jest's module registry bypasses). Starts REAL telemetry with
-// in-memory exporters, boots a small Nest app on the real interceptor/loggers, makes it call an echo server
-// through axios and through global fetch, and prints one RESULT line of JSON for the test to assert on.
-process.env.NODE_ENV = 'production'; // winston: console transport only, no log files
+process.env.NODE_ENV = 'production';
 process.env.LOG_LEVEL = 'info';
-// argv: <sampling ratio, default 1> <flags of the incoming traceparent, default 01>
 const RATIO = process.argv[2] ?? '1';
 const INCOMING_FLAGS = process.argv[3] ?? '01';
 
@@ -25,7 +20,6 @@ const handle = startTelemetry({
 });
 if (!handle) throw new Error('telemetry did not start');
 
-// Everything below is loaded AFTER startTelemetry(), as in main.ts.
 const http = require('http') as typeof import('http');
 const axios = require('axios').default as typeof import('axios').default;
 const { Controller, Get, Module, Param, UseGuards, ForbiddenException, Logger: NestLogger } = require('@nestjs/common') as typeof import('@nestjs/common');
@@ -55,7 +49,6 @@ const nestLogger = new NestLogger('FixtureController');
 const costing = new CostingStub();
 let echoBase = '';
 
-// Rejects before any interceptor runs, like the real auth/throttle guards.
 class DenyGuard {
   canActivate(): boolean {
     throw new ForbiddenException();
@@ -96,7 +89,6 @@ async function main() {
   await app.listen(0, '127.0.0.1');
   const base = `http://127.0.0.1:${(app.getHttpServer().address() as import('net').AddressInfo).port}`;
 
-  // 1) an upstream trace arrives with a traceparent; 2) a request with none starts a new root trace.
   const upstreamTrace = '0af7651916cd43dd8448eb211c80319c';
   await fetch(`${base}/parts/item-aaa-111?token=QUERY-SECRET`, { headers: { traceparent: `00-${upstreamTrace}-b7ad6b7169203331-${INCOMING_FLAGS}` } });
   const afterFirst = seen.length;

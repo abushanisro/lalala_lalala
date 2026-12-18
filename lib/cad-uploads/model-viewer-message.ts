@@ -1,9 +1,5 @@
 import type { BOMItem } from '@/lib/api/hooks/useBOMItems';
 
-/**
- * What the 3D viewer says when it has no model to draw. A CAD upload gives every part its own model and an assembly none (the assembly is
- * the grouping, not a solid), so an assembly without a file is expected and must not read as a failed upload.
- */
 export function modelViewerMessage(item: Pick<BOMItem, 'itemType' | 'file3dPath'>, urlError: string | null): string {
   if (!item.file3dPath) {
     if (item.itemType === 'specification') return 'This is a specification listed in the assembly (a document, such as an anodizing or coating spec): it has no 3D body.';

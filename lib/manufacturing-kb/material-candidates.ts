@@ -1,7 +1,7 @@
 export interface MaterialSuggestion {
   name: string;
   reason: string;
-  score: number; // relative ranking score — not a probability; higher = more likely match
+  score: number;
 }
 
 const UNSPECIFIED = new Set(['Unknown', 'Not Specified', 'Not specified', 'None', '']);
@@ -24,17 +24,14 @@ export function suggestMaterialCandidates(
   const notesUpper = (drawingNotes ?? '').toUpperCase();
   const isSheetMetal = (sheetThicknessMm ?? 0) > 0;
 
-  // Part-name signals
   const hasStructural = /FRAME|BRACKET|MOUNT|CHASSIS|SUPPORT|BACKFRAME|FRONTFRAME|PANEL|ENCLOSURE|COVER|DOOR/.test(nameUpper);
   const hasHygienic   = /FOOD|PHARMA|MEDICAL|SANITARY|HYGIENE|STERILE|SURGICAL/.test(nameUpper);
 
-  // Coating signals (field + drawing notes)
   const hasPowderCoat  = coatingLow.includes('powder') || notesUpper.includes('POWDER COAT');
   const hasZinc        = coatingLow.includes('zinc') || coatingLow.includes('galv') || notesUpper.includes('ZINC') || notesUpper.includes('GALVANIS');
   const hasPhosphating = notesUpper.includes('PHOSPHAT');
   const hasAnodize     = coatingLow.includes('anodiz') || notesUpper.includes('ANODIZ');
 
-  // Notes signals
   const hasOutdoor   = /OUTDOOR|EXTERNAL|WEATHER|EXTERIOR/.test(notesUpper);
   const hasCorrosion = /CORROSION|FOOD GRADE|FOOD-GRADE|HYGIENIC|FOOD CONTACT/.test(notesUpper);
 
@@ -78,7 +75,6 @@ export function suggestMaterialCandidates(
     ].sort((a, b) => b.score - a.score);
   }
 
-  // CNC machined bar stock
   let en8Score   = 40;
   let alScore    = 30;
   let ss304Score = 15;
@@ -110,7 +106,6 @@ export function suggestMaterialCandidates(
   ].sort((a, b) => b.score - a.score);
 }
 
-// Scores are relative rankings, not probabilities — cap at 90 to avoid misleading display.
 function cap(v: number): number {
   return Math.min(90, Math.max(0, v));
 }

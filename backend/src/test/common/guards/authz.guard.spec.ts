@@ -1,5 +1,3 @@
-// AuthzGuard: default deny. A route without a declared policy is refused; organization roles and platform admins are read from the
-// database as the caller (AccessService), whose answers are faked here at the database client.
 import { Controller, ExecutionContext, ForbiddenException, Get, Logger, Post } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 

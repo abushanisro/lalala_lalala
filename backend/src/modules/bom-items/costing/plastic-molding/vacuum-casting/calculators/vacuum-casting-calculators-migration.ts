@@ -3,7 +3,6 @@ import { buildDomainCalculatorsMigrationSql } from '../../../shared/calculators/
 
 export const VACUUM_CASTING_CALCULATORS_MIGRATION = 1182;
 
-/** The SQL of migrations/1182_vacuum_casting_calculators.sql, built from the spec. */
 export function buildVacuumCastingCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadVacuumCastingCalculatorSpec(), {
     number: VACUUM_CASTING_CALCULATORS_MIGRATION,

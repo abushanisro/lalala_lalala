@@ -1,17 +1,3 @@
-/**
- * A short-lived cache of read results, kept per CALLER.
- *
- * Why per caller: the database decides what each user may see (row-level security), so two users asking the same question can get different
- * answers. The key therefore contains the caller's identity (the `sub` claim of the access token, which the auth guard has already verified); a
- * token whose identity cannot be read is never cached, and one caller can never be served another caller's entry.
- *
- * Why it exists: some reference lists (the distinct currencies, locations and process groups of the machine rates) were computed by downloading
- * every row (PostgREST answers 1,000 rows at most, so 7 sequential round trips for 6,472 rows) and removing duplicates in JavaScript, for every
- * request. The data changes rarely and is identical between page loads; on a small server that was most of the work of the Machine Rates page.
- *
- * Behaviour: entries live `ttlMs`; callers that arrive while a load is running share it (one database read, not ten); a failed load is not
- * kept; the map is bounded and drops the oldest entry first; `clear()` (or the ClearsCallerCache decorator on writers) empties it.
- */
 export class CallerTtlCache {
   private readonly entries = new Map<string, { at: number; value: Promise<unknown> }>();
 
@@ -21,7 +7,6 @@ export class CallerTtlCache {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** The caller named by the token's `sub` claim, or null when the token cannot be read (such a call bypasses the cache). */
   static callerOf(accessToken: string): string | null {
     const part = accessToken.split('.')[1];
     if (!part) return null;
@@ -45,7 +30,7 @@ export class CallerTtlCache {
     try {
       return await value;
     } catch (error) {
-      if (this.entries.get(key)?.value === value) this.entries.delete(key); // a failed read is never remembered
+      if (this.entries.get(key)?.value === value) this.entries.delete(key);
       throw error;
     }
   }
@@ -55,7 +40,6 @@ export class CallerTtlCache {
   }
 }
 
-/** Empties the named CallerTtlCache field of the instance after the method finishes, whether it succeeded or not: a write may have partly happened. */
 export function ClearsCallerCache(field: string): MethodDecorator {
   return (_target, _key, descriptor: PropertyDescriptor) => {
     const original = descriptor.value as (...args: unknown[]) => Promise<unknown>;

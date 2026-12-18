@@ -9,7 +9,6 @@ import {
 
 import type { FeatureInstance, ResolvedRequirement } from '../../../../../../modules/bom-items/costing/shared/tolerance/feature-tolerances';
 
-/** The rows migration 1269 stages, read from the migration itself: a changed figure there shows here. */
 function stagedCheckTimes(): CheckTimeRow[] {
   const sql = fs.readFileSync(path.join(__dirname, '../../../../../../../migrations/1269_inspection_check_times.sql'), 'utf8');
   const start = sql.indexOf(`'{"table_name": "inspection_check_times"`);
@@ -131,7 +130,6 @@ describe('the tolerances a drawing states that no feature of the model carries',
 
   it('a tight diameter whose side the model does not show takes the more capable of the two instruments', () => {
     if (!rule) throw new Error('the rule is staged');
-    // 0.03 mm on a 10 mm diameter: an outside micrometer if it is a boss (rank 2), a three-point internal micrometer if a bore (rank 2).
     const [only] = drawingOnlyChecks([stated({ stated: 'Ø10 ±0.015', bandMm: 0.03, count: 1 })], [], instruments, rule);
     expect(['Outside micrometer', 'Three-point internal micrometer']).toContain(only.instrument);
   });

@@ -1,20 +1,3 @@
-"""
-Typed engineering records from a STEP's PMI: one record per annotation, from the best source available.
-
-  1. NATIVE semantic PMI (DIMENSIONAL_SIZE + PLUS_MINUS_TOLERANCE, geometric tolerance entities):
-     authoritative. validation.status 'verified'.
-  2. DECODED graphics (shared/pmi_glyphs.py): only for what has no native value: a Width callout's
-     tolerance, the datum references of a frame, a frame that has no entity. Always flagged: it is never
-     'verified' and never automation-ready until a person confirms it.
-        'decoded_cross_checked'  every glyph recognised, orientation unambiguous, and an independent value
-                                 agrees (the callout's own label for the nominal; the native zone for a frame)
-        'decoded_unverified'     every glyph recognised but nothing independent to compare with
-  3. Anything else is 'unresolved' with the reason; the original graphics stay the only source.
-  'conflict': native and decoded disagree. The native value is kept, the record is not automation-ready.
-
-`automation_ready` is true ONLY for verified native values: no decoded value drives costing or a
-manufacturing decision.
-"""
 from __future__ import annotations
 
 import hashlib
@@ -43,12 +26,6 @@ def _digest(payload: Any) -> str:
 
 
 def record_fingerprint(rec: Dict[str, Any]) -> str:
-    """
-    What an engineer's approval is bound to: the annotation, the values it states, how they were obtained and
-    which model faces they are tied to. Any change to one of these changes the fingerprint, so an approval
-    given to the old content can never be read as an approval of the new (the backend and the database compare
-    it at approval time and at read time). The STEP file itself is bound separately (pmi.source.file_sha256).
-    """
     decode = (rec.get("provenance") or {}).get("decode") or {}
     return _digest({
         "annotation_ref": rec.get("annotation_ref"), "record_type": rec.get("record_type"),
@@ -61,7 +38,6 @@ def record_fingerprint(rec: Dict[str, Any]) -> str:
 
 
 def datum_refs_fingerprint(rec: Dict[str, Any]) -> str:
-    """The same, for the datum references of a frame whose zone is native: a separate reviewable claim."""
     decode = (rec.get("provenance") or {}).get("decode") or {}
     return _digest({
         "annotation_ref": rec.get("annotation_ref"), "zone": rec.get("zone"), "datum_refs": rec.get("datum_refs"),
@@ -94,7 +70,6 @@ def _label_nominal(label: Optional[str]):
 
 
 class _Decoder:
-    """Decodes a callout once, on demand."""
 
     def __init__(self, graphics: Sequence[Dict[str, Any]], templates):
         self._by_name = {g["callout"]: g for g in graphics}
@@ -121,7 +96,6 @@ def _trace(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _readable(d: Optional[Dict[str, Any]]) -> Optional[str]:
-    """None when the decode can be used; otherwise why not."""
     if d is None:
         return "no drawn text to decode"
     if d.get("ambiguous_orientation"):
@@ -135,8 +109,6 @@ def _validation(status: str, reasons: List[str], checks: List[str]) -> Dict[str,
     return {"status": status, "automation_ready": status == "verified", "requires_review": status != "verified",
             "checks": checks, "reasons": reasons}
 
-
-# ── Dimensions ───────────────────────────────────────────────────────────────
 
 def _native_dimension(item: Dict[str, Any], dec: _Decoder) -> Dict[str, Any]:
     nominal = item["nominal_mm"]
@@ -210,8 +182,6 @@ def _label_only_dimension(item: Dict[str, Any], dec: _Decoder) -> Dict[str, Any]
     return record
 
 
-# ── GD&T ─────────────────────────────────────────────────────────────────────
-
 def _frame(characteristic: str, label: Optional[str], zone: Optional[float], native: bool, dec: _Decoder,
            cad_feature: Optional[str]) -> Dict[str, Any]:
     record: Dict[str, Any] = {
@@ -255,8 +225,6 @@ def _frame(characteristic: str, label: Optional[str], zone: Optional[float], nat
         else:
             reasons.append("datum references are not available as data: see the PMI graphics")
     record["validation"] = _validation(status, reasons, checks)
-    # The native zone (when there is one) is authoritative on its own. The datum references are a separate
-    # field with their own, weaker status: decoded from glyphs, never automation-ready.
     record["validation"]["applies_to"] = ["zone"] if native else ["zone", "datum_refs"]
     if record["datum_refs"] is not None:
         record["datum_refs_validation"] = {
@@ -289,10 +257,7 @@ def _datum(item: Dict[str, Any], dec: _Decoder) -> Dict[str, Any]:
     return record
 
 
-# ── Association with the engine's features ───────────────────────────────────
-
 def engine_features(machining_features: Optional[Sequence[Dict[str, Any]]]) -> List[Dict[str, Any]]:
-    """The engine's features that have a radius, diameter or width, as {id, kind, size_mm, face_ids}."""
     out: List[Dict[str, Any]] = []
     for f in machining_features or []:
         p, faces = f.get("params") or {}, list(f.get("face_ids") or [])
@@ -335,10 +300,6 @@ def _associate(kind: str, size: float, features: Sequence[Dict[str, Any]]) -> Di
 def build_pmi_records(
     pmi: Dict[str, Any], features: Optional[Sequence[Dict[str, Any]]] = None, templates=None, decode: bool = True,
 ) -> Dict[str, Any]:
-    """
-    {'records': [...], 'summary': {...}} from the reader's output (items, graphics). `features` is
-    engine_features(...). `decode=False` skips all glyph work (every decoded field then stays unresolved).
-    """
     graphics = (pmi.get("graphics") or []) if decode else []
     dec = _Decoder(graphics, templates if templates is not None else default_templates())
     items = pmi.get("items") or []
@@ -360,7 +321,6 @@ def build_pmi_records(
         covered.add(item.get("label"))
         records.append(rec)
 
-    # callouts the semantic list does not cover: frames drawn without a tolerance entity
     for g in graphics:
         name = g["callout"]
         if name in covered:
@@ -370,7 +330,6 @@ def build_pmi_records(
         if characteristic:
             records.append(_frame(characteristic, name, None, False, dec, None))
 
-    # engine features: by kind and size for dimensions; GD&T through the dimensions of the same CAD feature
     feats = list(features or [])
     by_cad_feature: Dict[str, Dict[str, Any]] = {}
     for rec in records:

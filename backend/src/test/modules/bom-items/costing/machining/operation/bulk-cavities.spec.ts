@@ -23,7 +23,7 @@ describe('withoutBulkCavities', () => {
     const r = withoutBulkCavities(features);
     expect(r.cavities).toBe(2);
     expect(r.cavityMm3).toBe(98_034_000);
-    expect(r.kept).toHaveLength(2); // the Ø654 feature has no occurrence left
+    expect(r.kept).toHaveLength(2);
   });
 
   it('keeps a wide cavity that states no volume or no width, and leaves features without occurrences alone', () => {

@@ -1,6 +1,5 @@
 import { referenceCuttingOf, type ReferenceCuttingTables } from '../../../../../modules/bom-items/costing/cam/reference-cutting';
 
-// Made-up rows of the workbook's shape: one class with every table, one with the milling table only.
 const tables: ReferenceCuttingTables = {
   tblCuttingMaterialGroup: [
     { MaterialClass: 'mild_steel', DrillReamMaterial: 'STEEL A', HssGroup: 'Mild steels', MillingMaterial: 'STEEL A' },
@@ -33,10 +32,8 @@ describe("the reference workbook's cutting data for a material", () => {
     expect(referenceCuttingOf(tables, 'mild_steel')).toEqual({
       material_class: 'mild_steel',
       milling: { material: 'STEEL A', vc_min: 60, vc_max: 120, fz_min: 0.08, fz_max: 0.15 },
-      // Drilling rows only, by diameter; a reaming row and another material's row are not among them.
       drilling: { material: 'STEEL A', vc_min: 9, vc_max: 25, feeds: [[3, 0.1], [6, 0.1], [9, 0.23]] },
       tapping: { group: 'Mild steels', vc_min: 11, vc_max: 12 },
-      // A row that states no diameter is left out, and the rows are in the order of their diameters.
       ball_nose: [{ teeth: 4, d_min: 0, d_max: 4.76, vc: 161.5, fz: 0.0254 }, { teeth: 4, d_min: 4.76, d_max: 12, vc: 150, fz: 0.05 }],
     });
   });

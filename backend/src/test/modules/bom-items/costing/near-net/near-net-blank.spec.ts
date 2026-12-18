@@ -4,7 +4,6 @@ import { blankBoreStock, blankCostComparisonOf, blankTurningStock, nearNetBlankO
 import type { CostSummaryDto } from '../../../../../modules/bom-items/dto/cost-breakdown.dto';
 import type { BlankComparison } from '../../../../../modules/bom-items/services/blank-model.service';
 
-// A part machined from its own near-net blank: what the machining engines take from the CAD engine's comparison of the two models.
 const face = (id: number, state: 'as_supplied' | 'allowance' | 'cut_from_solid' | 'not_read', allowance: number | null = null) => ({
   face_id: id, stable_face_id: `s${id}`, surface: 'plane', area_mm2: 1000, state,
   allowance_mm: allowance == null ? null : { min: allowance, mean: allowance, max: allowance }, stock_mm: state === 'cut_from_solid' ? 10 : null,
@@ -15,7 +14,6 @@ const COMPARISON: BlankComparison = {
   faces: [face(0, 'allowance', 2), face(1, 'allowance', 6), face(2, 'as_supplied'), face(3, 'as_supplied'), face(4, 'cut_from_solid'), face(5, 'not_read')],
 };
 const item = (over: Partial<BlankComparison> = {}) => ({ blankComparison: { ...COMPARISON, ...over }, blankModelName: 'forging.step' });
-/** The part's usable blank; a comparison that gives none fails the test that asked for one. */
 const usableBlank = (over: Partial<BlankComparison> = {}) => {
   const blank = nearNetBlankOf(item(over));
   if (!blank) throw new Error('the comparison gives no usable blank');
@@ -26,7 +24,6 @@ describe('the near-net blank a part is machined from', () => {
   it('is the blank of a part whose two models were compared in one frame', () => {
     const blank = nearNetBlankOf(item());
     expect(blank?.fileName).toBe('forging.step');
-    // the faces the blank already made, by the numbering of the part's own analysis: these are not machined
     expect(blank?.asSuppliedFaceIds).toEqual([2, 3]);
   });
 
@@ -46,10 +43,8 @@ describe('the near-net blank a part is machined from', () => {
     expect(piece).toEqual({
       form: 'near_net_blank', sizeLabel: 'near-net blank (forging.step)', billetVolMm3: 357_120, utilizationPct: 89.6,
       sizeSource: "The part's blank model, compared with the part's own model",
-      // A part with no turned diameter: nothing for a lathe to turn down from the blank.
       turningStock: { radialStockMm: {}, notReadRingIds: [], endStockMm: null, source: "The part's blank model, compared with the part's own model" },
     });
-    // nothing of a bar: no diameter to turn down from, no end allowance, no facing of the stock
     expect(Object.keys(piece)).not.toEqual(expect.arrayContaining(['barDiameterMm', 'endAllowanceMm', 'facing', 'purchasedVolMm3']));
   });
 
@@ -70,7 +65,6 @@ describe('the near-net blank a part is machined from', () => {
       '1 face(s) could not be read against the blank and are planned as machined.',
       'The blank is priced by weight at the plate price.',
     ]);
-    // the quote's own figures are not touched here: the engine priced the blank's weight and the work
     expect(priced.materialCost).toBe(10);
   });
 
@@ -89,7 +83,6 @@ describe('the near-net blank a part is machined from', () => {
   });
 });
 
-// The same part machined from its blank and machined from stock, put side by side from its two quotes.
 describe('a part machined from its blank compared with the same part machined from stock', () => {
   const quote = (over: Partial<CostSummaryDto>) => ({
     materialCost: 0, totalProcessCost: 0, totalCost: 0, grossWeightKg: 0, cycleTimes: { totalMin: 0 }, currency: 'INR', currencySymbol: '₹', ...over,
@@ -138,13 +131,11 @@ describe('a part machined from its blank compared with the same part machined fr
   });
 });
 
-// What a lathe is told of the blank: the stock over each turned diameter and on the part's two ends.
 describe('the stock a near-net blank leaves for a lathe', () => {
   const round = (id: number, state: 'as_supplied' | 'allowance' | 'cut_from_solid' | 'not_read', stock: { min: number; mean: number; max: number } | null = null, solid: number | null = null) => ({
     face_id: id, stable_face_id: `s${id}`, surface: 'cylinder', area_mm2: 1000, state, allowance_mm: stock, stock_mm: solid,
   });
   const ring = (id: string, diameterMm: number, faceIds: number[]) => ({ id, diameterMm, lengthMm: 40, faceIds });
-  // A shaft along X: 120 long, 40 across. The blank runs 2 mm past one end and 3.5 mm past the other.
   const shaft = (over: Partial<BlankComparison> = {}) => usableBlank({
     face_tolerance_mm: 0.05, target_bbox: [0, -20, -20, 120, 20, 20], source_bbox: [-2, -23, -23, 123.5, 23, 23],
     faces: [round(0, 'allowance', { min: 1.8, mean: 2.4, max: 3 }), round(1, 'allowance', { min: 2, mean: 2, max: 2 }), round(2, 'as_supplied'), round(3, 'not_read'), round(4, 'cut_from_solid', null, 6)],
@@ -184,7 +175,6 @@ describe('the stock a near-net blank leaves for a lathe', () => {
   });
 
   it('nothing is said of the ends when the turning axis cannot be told from the part\'s box', () => {
-    // As long as it is wide: every axis fits. Turned about no model axis: none fits. No box: nothing to read.
     expect(blankTurningStock(shaft({ target_bbox: [0, -20, -20, 40, 20, 20] }), [ring('od_0', 40, [0])]).endStockMm).toBeNull();
     expect(blankTurningStock(shaft({ target_bbox: [0, -30, -20, 120, 30, 20] }), [ring('od_0', 40, [0])]).endStockMm).toBeNull();
     expect(blankTurningStock(shaft({ target_bbox: undefined }), [ring('od_0', 40, [0])]).endStockMm).toBeNull();
@@ -199,8 +189,6 @@ describe('the stock a near-net blank leaves for a lathe', () => {
 });
 
 describe('the holes a near-net blank already carries', () => {
-  // Face 0 carries 2 mm, face 1 carries 6 mm, faces 2 and 3 are as the blank made them, face 4 bounds a cut the blank does not have,
-  // face 5 was not read.
   const blank = usableBlank();
   const stock = (faceIds: number[], diameterMm = 60) => blankBoreStock(blank, [{ key: 'bore#0', diameterMm, faceIds }])['bore#0'];
 
@@ -211,13 +199,11 @@ describe('the holes a near-net blank already carries', () => {
 
   it('a hole the blank made to size carries none, and is still the blank\'s', () => {
     expect(stock([2, 3])).toBe(0);
-    // Its wall carries stock and its bottom is as forged: the wall is bored.
     expect(stock([0, 2])).toBe(2);
   });
 
   it('a hole the blank is solid at is not the blank\'s: it is drilled as from any stock', () => {
     expect(stock([4])).toBeUndefined();
-    // One face that bounds a cut the blank does not have is enough: the hole is not there in the blank.
     expect(stock([0, 4])).toBeUndefined();
   });
 
@@ -232,7 +218,6 @@ describe('the holes a near-net blank already carries', () => {
   });
 
   it('stock as deep as the bore\'s radius is no bore in the blank: the blank has no opening there, and the hole is drilled', () => {
-    // 6 mm read on the wall of a Ø12 hole (or of a smaller one) is the blank's skin beyond a hole it does not have.
     expect(stock([1], 12)).toBeUndefined();
     expect(stock([1], 8)).toBeUndefined();
     expect(stock([1], 12.5)).toBe(6);
@@ -249,14 +234,12 @@ describe('the holes a near-net blank already carries', () => {
     const hole = (key: string, faceIds: number[]) => ({ key, diameterMm: 60, faceIds });
     expect(blankTurningStock(blank, [], [hole('a#0', [0]), hole('b#0', [1])]).throughBoreStockMm).toBe(6);
     expect(blankTurningStock(blank, [], [hole('a#0', [0])]).throughBoreStockMm).toBe(2);
-    // solid at one of them, or no bore on the axis at all: the blank is not said to be open
     expect(blankTurningStock(blank, [], [hole('a#0', [0]), hole('b#0', [4])]).throughBoreStockMm).toBeUndefined();
     expect(blankTurningStock(blank, [], []).throughBoreStockMm).toBeUndefined();
   });
 });
 
 describe('the bores of a part a near-net blank is asked about', () => {
-  // The machining analysis says of each hole how far it lies from the turning axis; the feature graph names the instance its faces light.
   const fg = {
     machining_features: { features: [
       { id: 'bore_1', type: 'SimpleHole', variant: 'blind', face_ids: [5, 6], params: { diameter_mm: 62, distance_from_axis_mm: 0 } },

@@ -10,7 +10,6 @@ import { calculatorRunEntries, variableOfSource, type CalculatorRun } from '@/li
 
 const fieldClass = 'text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40';
 
-/** Set this part's own value for a plant variable (with the reason), or return it to the plant value. */
 function VariableEditor({ bomItemId, variable, current }: { bomItemId: string; variable: string; current: SandVariableOverride | undefined }) {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState('');
@@ -60,10 +59,6 @@ function VariableEditor({ bomItemId, variable, current }: { bomItemId: string; v
   );
 }
 
-/**
- * The trace input renderer that lets a plant variable be set for this part: under each input read from a sand-casting plant variable, its
- * editor. Used for the route lines' traces and the calculator runs' traces alike.
- */
 export function useSandVariableInput(bomItemId: string): { renderInput: (step: CalculationTraceStep) => ReactNode; ownValues: string[] } {
   const overrides = useSandVariableOverrides(bomItemId);
   const byVariable = new Map((overrides.data?.overrides ?? []).map((o) => [o.variable, o]));
@@ -76,7 +71,6 @@ export function useSandVariableInput(bomItemId: string): { renderInput: (step: C
   };
 }
 
-/** The calculator runs behind the sand-casting cost (metal, risers, gating, core sand, core boxes): the formula, each input and where it came from. */
 export function SandCalculatorRuns({ bomItemId, runs }: { bomItemId: string; runs: Record<string, CalculatorRun> | undefined }) {
   const { renderInput, ownValues } = useSandVariableInput(bomItemId);
   const entries = calculatorRunEntries(runs);
@@ -118,7 +112,6 @@ export function SandCalculatorRuns({ bomItemId, runs }: { bomItemId: string; run
   );
 }
 
-/** A sand route line's trace, with the editor under each input read from a plant variable. */
 export function SandLineTrace({ bomItemId, line }: { bomItemId: string; line: Parameters<typeof CalculationTracePanel>[0]['line'] }) {
   const { renderInput } = useSandVariableInput(bomItemId);
   return <CalculationTracePanel line={line} renderInput={renderInput} />;

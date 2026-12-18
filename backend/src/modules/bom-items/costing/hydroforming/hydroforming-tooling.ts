@@ -1,6 +1,3 @@
-// The tooling a hydroformed part needs (memory/Sheetmetal Hydroforming): the hydroform tool, costed by its calculator from the data's hours and
-// the tool's steel, and spread over the job; the offline blanking die, listed and not costed (the data's die model is a transfer die's: the
-// user's decision 2026-11-21 leaves it to a later change). Pure: the tool shop's rates and tool steel come in from the caller.
 import { formAreaMm2, type HydroformPart } from './hydroforming-part';
 
 import type { SandReference } from '../casting/sand/sand-reference';
@@ -8,27 +5,18 @@ import type { ToolShop } from '../casting/tool-shop';
 import type { CalcSeed, ReferenceCalcRun } from '../shared/calculators/reference-calculator';
 import type { KitRow, RouteKit } from '../shared/calculators/route-kit';
 
-/** The tool shop the tool is built in (the Digital Factory USA Default shop, CastingReferenceService.getToolShop): its rates and tool steel. */
 export type HydroformToolShop = ToolShop;
 
-/** A tool the route needs: an investment kept out of the piece cost, spread over the job (null when it is not costed, with why in `detail`). */
 export interface HydroformingTool {
   key: string;
   description: string;
   detail: string;
-  /** One tool, USD; null when not costed. */
   costUsd: number | null;
-  /** The tools the job wears out (one tool x copies x sets), USD; null when not costed or the job has no volume. */
   investmentUsd: number | null;
-  /** The tools the job uses (copies x sets) spread over its parts, USD per part; null when not costed or the job has no volume. */
   perPartUsd: number | null;
-  /** Parts the investment is spread over (annual volume x production life); null when not costed or the job has no volume. */
   amortizationParts: number | null;
-  /** Tools one set holds (a deep draw tool per draw; a fluid cell form block per part on the tray). */
   copies: number;
-  /** Sets the job wears out (its parts over the tool's life); null when not costed or the job has no volume. */
   sets: number | null;
-  /** Parts one tool forms; null when not costed. */
   toolLife: number | null;
   run: ReferenceCalcRun | null;
 }
@@ -44,35 +32,24 @@ export interface ToolingInput {
   partsPerTray: number;
   toolShop: HydroformToolShop | null;
   intensifier: boolean;
-  /** Parts the tooling is spread over (annual volume x production life); null when the scenario has no volume. */
   amortizationParts: number | null;
-  /** The blank's area with its addendum (mm²), from the Blank calculator. */
   blankAreaMm2: number;
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const text = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().toLowerCase() : '');
 
-/** tblToolLife's material types for a material type a raw material may be filed under with another spelling. */
 const TOOL_LIFE_TYPE: Readonly<Record<string, string>> = { 'galv. steel': 'galvanized steel', 'heat resistant': 'heat resistant super alloys' };
 
-/** The first row of a step table whose `key` column is at or above `value` (the data's breakpoint tables), sorted by that column. */
 export function stepRow(rows: readonly KitRow[], key: string, value: number): KitRow | null {
   return [...rows].filter((r) => Number.isFinite(Number(r[key]))).sort((a, b) => Number(a[key]) - Number(b[key])).find((r) => Number(r[key]) >= value) ?? null;
 }
 
-/** A material above highStrengthMatlThreshold (its UTS): the data's high-strength rules (derated draws, coating, longer tryout) apply. */
 export function isHighStrength(ref: SandReference, utsMpa: number | null): boolean {
   const threshold = ref.number('highStrengthMatlThreshold');
   return utsMpa != null && threshold != null && utsMpa > threshold;
 }
 
-/**
- * The tool's steel (kg, at steelDensity): a deep draw punch over the formed region to its depth, and the draw ring around the opening
- * (drawRingWidth wide, drawRingThickness thick); a fluid cell form block (the plan, to the part's depth) and the hydroform holder around it
- * (hydroformHolderGap and thicknessOfHydroformHolder on each side, hydroformHolderBaseDepth under it, hydroformHolderHeightAddendum over the
- * part's depth). The data gives these dimensions, not the tool's volume: the volume is this geometry, stated on the calculator's field.
- */
 function steelKg(ref: SandReference, routeKey: ToolingInput['routeKey'], part: HydroformPart): { kg: number; basis: string } | null {
   const density = ref.number('steelDensity');
   if (density == null) return null;
@@ -102,7 +79,6 @@ function steelKg(ref: SandReference, routeKey: ToolingInput['routeKey'], part: H
   };
 }
 
-/** The tools of a route: the hydroform tool (costed when the tool shop is on file) and the offline blanking die (listed, not costed). */
 export function hydroformTooling(inp: ToolingInput): { tools: HydroformingTool[]; warnings: string[] } {
   const { kit, ref, part, material } = inp;
   const warnings: string[] = [];
@@ -174,7 +150,6 @@ export function hydroformTooling(inp: ToolingInput): { tools: HydroformingTool[]
   const toolLife = 'run' in life && life.sec > 0 ? life.sec : null;
   const cost = tool.sec;
   const parts = inp.amortizationParts;
-  // Each tool forms every part that passes it: a deep draw tool per draw sees every part; a fluid cell form block forms its share of the tray.
   const perTool = parts != null && parts > 0 ? (inp.routeKey === 'deep-draw' ? parts : parts / Math.max(1, inp.partsPerTray)) : null;
   const sets = perTool != null && toolLife != null ? Math.max(1, Math.ceil(perTool / toolLife)) : null;
   const perPart = sets != null && parts != null ? (cost * copies * sets) / parts : null;
@@ -191,10 +166,6 @@ export function hydroformTooling(inp: ToolingInput): { tools: HydroformingTool[]
   };
 }
 
-/**
- * Capping tools: a hole the rubber or fluid must be kept out of, on the main surface, takes one when it lies at least
- * holeToMainSurfaceEdgeProximityThreshold from the main surface's edge (the variable's own note: the minimum distance for a capping tool).
- */
 export function cappingTools(ref: SandReference, part: HydroformPart): number {
   const min = ref.number('holeToMainSurfaceEdgeProximityThreshold') ?? 0;
   return part.holes.filter((h) => h.inFlat && h.onMainSurface && h.edgeDistanceMm != null && h.edgeDistanceMm >= min).length;

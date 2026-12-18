@@ -14,8 +14,6 @@ import {
   buildHrRatesIndex,
 } from '@/lib/processCatalog/hr-rates-process-selection';
 
-// A real mhr_records row: process_group is often unset and the group lives in
-// commodity_code; the human category comes from benchmark_source_key.
 function row(overrides: Record<string, unknown> = {}) {
   return {
     machineClass: 'roll_bending_3',
@@ -53,7 +51,6 @@ describe('buildHrRatesIndex process groups', () => {
     expect(groups).toEqual(['Machining', 'Sheet Metal']);
   });
 
-  // The displayed group falls back to commodity_code when process_group is empty.
   it('does not lose a group that only ever appears in commodity_code', () => {
     const groups = buildHrRatesIndex([row({ processGroup: undefined, commodityCode: 'Sheet Metal' })]).processGroups;
     expect(groups).toEqual(['Sheet Metal']);
@@ -87,8 +84,6 @@ describe('matchesProcessAndCategory', () => {
     expect(matchesProcessAndCategory(row(), 'Sheet Metal', '2 Roll Bender')).toBe(false);
   });
 
-  // Category names are not globally unique — "Inspection" exists under more
-  // than one process group — so category alone would leak across groups.
   it('rejects a same-named category belonging to another process group', () => {
     const machiningInspection = row({
       benchmarkSourceKey: 'Inspection:CMM-1',
@@ -124,8 +119,6 @@ describe('categoryMachineClassesOf', () => {
     expect([...classes]).toEqual(['roll_bending_3']);
   });
 
-  // migration 569 maps several real categories onto one class, so a category
-  // spanning more than one class is normal and must not be collapsed.
   it('keeps every class a category legitimately spans', () => {
     const classes = categoryMachineClassesOf(
       [
@@ -161,8 +154,6 @@ describe('calculator resolution by machine class', () => {
     expect(unambiguousMapping([rollBend])).toBe(rollBend);
   });
 
-  // press_brake covers both bending and progressive-die stamping, priced by
-  // genuinely different formulas — picking one silently would mis-cost the part.
   it('refuses to pick one when the class maps to several operations', () => {
     expect(unambiguousMapping([bendBrake, progDie])).toBeUndefined();
   });
@@ -171,16 +162,12 @@ describe('calculator resolution by machine class', () => {
     expect(unambiguousMapping([])).toBeUndefined();
   });
 
-  // drill_press covers Counterboring, Countersinking and Drill Press: a saved
-  // Counterboring line is the Counterboring row, with nothing to choose.
   it('resolves an ambiguous class by the line\'s own operation', () => {
     const rows = [{ operation: 'Counterboring' }, { operation: 'Countersinking' }, { operation: 'Drill Press' }];
     expect(unambiguousMapping(rows, 'counterboring')).toBe(rows[0]);
     expect(unambiguousMapping(rows, 'Reaming')).toBeUndefined();
   });
 
-  // A "3 Axis Mill" line moved to a 5 axis mill: the class has Drilling, Reaming, Tapping and its own
-  // station row; the machine's own line is the station row, and only for a station line.
   it('resolves a machine\'s own line to the new class\'s station row', () => {
     const rows = [
       { operation: '5 Axis Mill', processRoute: '5 Axis Mill' },
@@ -209,7 +196,6 @@ describe('optionsKeepingSelection', () => {
 });
 
 describe('selectionForMachineClass', () => {
-  // Real USA CMM rows (migration 806): class cmm, group Other Secondary Processes.
   const cmm = (name: string) => row({
     machineClass: 'cmm', processGroup: 'Other Secondary Processes', commodityCode: undefined,
     benchmarkSourceKey: `CMM Inspection:${name}`,
@@ -266,7 +252,6 @@ describe('buildHrRatesIndex', () => {
 });
 
 describe('identityMappings (the route and operation a line saves as)', () => {
-  // Live catalog 2026-10-09: Black Oxide's only row is inactive (no calculator wired).
   const blackOxide = { processRoute: 'Black Oxide', operation: 'Black Oxide', isActive: false };
 
   it('a class whose only row has no calculator still has its route', () => {

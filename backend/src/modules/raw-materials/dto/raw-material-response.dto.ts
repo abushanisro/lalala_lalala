@@ -8,7 +8,6 @@ export class RawMaterialResponseDto {
   @ApiProperty()
   materialGroup: string;
 
-  /** Ferrous | Non-Ferrous | Plastic & Rubber, from material_type (migration 897); null = unclassified. */
   @ApiProperty({ nullable: true })
   materialClass: string | null;
 
@@ -40,7 +39,6 @@ export class RawMaterialResponseDto {
   @ApiProperty({ required: false })
   currency?: string;
 
-  // Regional costs
   @ApiProperty({ required: false })
   costFrance?: number;
 
@@ -80,7 +78,6 @@ export class RawMaterialResponseDto {
   @ApiProperty({ required: false })
   costMexico?: number;
 
-  // Material properties
   @ApiProperty({ required: false, description: 'Material density in g/cm³' })
   density?: number;
 
@@ -173,8 +170,6 @@ export class RawMaterialResponseDto {
   @ApiProperty({ required: false })
   thermalConductivityWMk?: number;
 
-  // Plastic-specific properties
-
   @ApiProperty({ required: false })
   regrinding?: string;
 
@@ -210,11 +205,6 @@ export class RawMaterialResponseDto {
 
   static fromDatabase(row: any): RawMaterialResponseDto {
     const costValue = row.cost_india ?? (row.cost ? parseFloat(row.cost) : undefined);
-    // `cost` and every location price (cost_india, ...) are USD per kg
-    // (material-location-price.ts; migration 069's "per unit in INR" comment
-    // is not what the columns hold). row.currency wins where a row records
-    // one. Leave undefined (not a guessed default) when there's no cost value
-    // to label at all.
     const currency = row.currency || (costValue !== undefined ? RAW_MATERIAL_PRICE_CURRENCY : undefined);
 
     return {
@@ -230,7 +220,6 @@ export class RawMaterialResponseDto {
       cost: costValue ? parseFloat(String(costValue)) : undefined,
       unitCost: costValue ? parseFloat(String(costValue)) : undefined,
       currency,
-      // Regional costs
       costFrance: row.cost_france ? parseFloat(row.cost_france) : undefined,
       costGermany: row.cost_germany ? parseFloat(row.cost_germany) : undefined,
       costWEurope: row.cost_w_europe ? parseFloat(row.cost_w_europe) : undefined,
@@ -244,7 +233,6 @@ export class RawMaterialResponseDto {
       costEEurope: row.cost_e_europe ? parseFloat(row.cost_e_europe) : undefined,
       costChina: row.cost_china ? parseFloat(row.cost_china) : undefined,
       costMexico: row.cost_mexico ? parseFloat(row.cost_mexico) : undefined,
-      // Material properties
       density: row.density ? parseFloat(row.density) : undefined,
       ultimateTensileStrength: row.ultimate_tensile_strength ? parseFloat(row.ultimate_tensile_strength) : undefined,
       yieldTensileStrength: row.yield_tensile_strength ? parseFloat(row.yield_tensile_strength) : undefined,
@@ -270,7 +258,6 @@ export class RawMaterialResponseDto {
       elongationPct: row.elongation_pct ? parseFloat(row.elongation_pct) : undefined,
       electricalConductivityIacsPct: row.electrical_conductivity_iacs_pct ? parseFloat(row.electrical_conductivity_iacs_pct) : undefined,
       thermalConductivityWMk: row.thermal_conductivity_w_mk ? parseFloat(row.thermal_conductivity_w_mk) : undefined,
-      // Plastic-specific properties
       regrinding: row.regrinding,
       regrindingPercentage: row.regrinding_percentage ? parseFloat(row.regrinding_percentage) : undefined,
       clampingPressureMpa: row.clamping_pressure_mpa ? parseFloat(row.clamping_pressure_mpa) : undefined,
@@ -293,9 +280,6 @@ export class RawMaterialListResponseDto {
   @ApiProperty()
   total: number;
 
-  // Set when the list was asked for one process group: the material groups it
-  // was limited to. Empty when that process group has no material group linked
-  // (the list is then the whole database, and the UI says so).
   @ApiPropertyOptional({ type: [String] })
   processMaterialGroups?: string[];
 }

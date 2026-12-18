@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { filterTree, highlightParts, matchesQuery, visibleTreeRows } from '@/lib/bom/tree-rows';
 
-// The BOM tree of the liner: an assembly, two sub-assemblies, their child parts.
 interface N { id: string; children: N[] }
 const n = (id: string, ...children: N[]): N => ({ id, children });
 const TREE = [n('liner', n('cannula', n('carriage'), n('housing')), n('chassis', n('rail')))];
@@ -14,11 +13,9 @@ describe('the rows of the BOM tree and the lines each draws', () => {
     expect(rows(ALL)).toEqual([
       { id: 'liner', depth: 0, guides: [], isLast: true },
       { id: 'cannula', depth: 1, guides: [], isLast: false },
-      // cannula has a sibling below (chassis), so its line runs past its own children.
       { id: 'carriage', depth: 2, guides: [true], isLast: false },
       { id: 'housing', depth: 2, guides: [true], isLast: true },
       { id: 'chassis', depth: 1, guides: [], isLast: true },
-      // chassis is the last sub-assembly: nothing runs past its child.
       { id: 'rail', depth: 2, guides: [false], isLast: true },
     ]);
   });
@@ -32,13 +29,11 @@ describe('the rows of the BOM tree and the lines each draws', () => {
 describe('the line colours: each row knows the ancestors its lines come down from', () => {
   it('a guide column is drawn by the ancestor whose trunk it is, the connector by the parent', () => {
     const housing = visibleTreeRows(TREE, ALL).find((r) => r.node.id === 'housing')!;
-    // liner's trunk runs past cannula's children (green), cannula's connects housing (blue).
     expect(housing.path.map((p) => p.id)).toEqual(['liner', 'cannula']);
     expect(visibleTreeRows(TREE, ALL)[0]!.path).toEqual([]);
   });
 });
 
-// The real liner BOM's names and part numbers.
 interface Item { id: string; name: string; partNumber: string; children: Item[] }
 const it_ = (id: string, name: string, partNumber: string, ...children: Item[]): Item => ({ id, name, partNumber, children });
 const BOM = [it_('liner', 'liner', 'LINER-305c86-1',

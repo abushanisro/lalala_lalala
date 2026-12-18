@@ -3,10 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { FACES_IN_NO_FEATURE_COLOR, facesInNoFeature, facesInNoFeatureHighlight, facesInNoFeatureShare } from '@/lib/features/faces-in-no-feature';
 import type { FeatureGraph } from '@/lib/types/manufacturing';
 
-/** A face map of `count` faces, two triangles each, as the engine stores it. */
 const faceMap = (count: number) => Array.from({ length: count }, (_, faceId) => ({ face_id: faceId, tri_start: faceId * 2, tri_count: 2 }));
 
-/** A made-up bracket: eight faces, a through hole on faces 2 and 3 and a pocket on faces 4, 5 and 6. */
 const bracket = {
   feature_graph_v2: {
     metadata: { face_map: faceMap(8) },
@@ -62,7 +60,6 @@ describe('facesInNoFeature', () => {
 
   it('an analysis that extracted no feature leaves every face out', () => {
     expect(facesInNoFeature({ feature_graph_v2: { metadata: { face_map: faceMap(4) }, features: [] } })).toEqual({ faceIds: [0, 1, 2, 3], count: 4, total: 4, share: 1 });
-    // A feature stored without its occurrences or their faces (an older analysis) owns none.
     expect(facesInNoFeature({ feature_graph_v2: { metadata: { face_map: faceMap(2) }, features: [{}, { occurrences: [{}] }] } })?.count).toBe(2);
   });
 
@@ -90,7 +87,6 @@ describe('facesInNoFeatureHighlight', () => {
   });
 
   it('is painted in a colour no selected feature uses', () => {
-    // The viewer's own colours for a selected group and a selected occurrence (components/ui/edrawings-viewer.tsx).
     expect(['#d97706', '#f97316']).not.toContain(FACES_IN_NO_FEATURE_COLOR);
   });
 });

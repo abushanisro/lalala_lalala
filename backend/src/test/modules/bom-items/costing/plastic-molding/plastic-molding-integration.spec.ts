@@ -1,8 +1,3 @@
-// A representative part through the real calculators end to end: press pool from
-// machine/injection_molding_machines.csv -> tier selection (clamp, shot,
-// tie-bar) -> the cost engine with the staged reference. No mocks of any
-// calculator; only the press rows and material rows come from memory/.
-
 import { selectIMmachinesByTier } from '../../../../../modules/bom-items/costing/plastic-molding/machine/machine-selector-im';
 import { computeInjectionMoldedCostSummary } from '../../../../../modules/bom-items/costing/plastic-molding/process/cost-injection-molding-engine';
 import type { InjectionMoldingCostInput } from '../../../../../modules/bom-items/costing/plastic-molding/process/cost-injection-molding-engine';
@@ -18,7 +13,6 @@ const POOL: MachineCandidate[] = PRESSES.map((p) => ({
   capability: { maxTonnage: p.maxTonnage, shotCapacityGrams: p.shotCapacityGrams, tieBarXMm: p.tieBarXMm, tieBarYMm: p.tieBarYMm, minMoldHeightMm: null, maxMoldHeightMm: null },
 } as unknown as MachineCandidate));
 
-// PA66 housing: 120 x 80 x 30 mm bbox, 45,000 mm3, 2.5 mm wall, 9,600 mm2 footprint.
 const PART = { volume: 45_000, wall: 2.5, lengthMm: 120, widthMm: 80, densityKgM3: 1346, costPerKg: 4.363 };
 const AREA = PART.lengthMm * PART.widthMm;
 const CLAMP = realMaterialClamp('Nylon, Type 66');
@@ -58,14 +52,12 @@ describe('plastic molding: representative PA66 part through the real calculators
     const { smallest, capable } = pick();
     expect(capable.length).toBeGreaterThan(0);
     const ev = smallest;
-    // Nylon 66: pressure x flow class -> clamp must be derivable and within the press.
     expect(ev.clampRequiredT).not.toBeNull();
     expect(ev.clampUtil!).toBeLessThanOrEqual(1);
     expect(ev.shotUtil!).toBeLessThanOrEqual(1);
     const cap = ev.candidate.capability;
     const reqL = PART.lengthMm + 45, reqW = PART.widthMm + 45;
     expect((reqL <= cap.tieBarXMm! && reqW <= cap.tieBarYMm!) || (reqL <= cap.tieBarYMm! && reqW <= cap.tieBarXMm!)).toBe(true);
-    // Every smaller press is rejected, each with a reason.
     for (const e of pick().tiers.flatMap((t) => t.candidates)) {
       if (!e.capable) expect(e.blockReasons.length).toBeGreaterThan(0);
       if (e.candidate.capability.maxTonnage! < cap.maxTonnage!) expect(e.capable).toBe(false);
@@ -90,7 +82,6 @@ describe('plastic molding: representative PA66 part through the real calculators
     for (const n of nums) { expect(Number.isFinite(n)).toBe(true); expect(n).toBeGreaterThanOrEqual(0); }
     expect(r.totalCost).toBeGreaterThan(0);
     expect(r.tooling!.moldCostUsd).toBeGreaterThan(0);
-    // Material: net 60.57 g + 8% runner = 65.42 g x 4.363.
     expect(r.materialCost).toBeCloseTo((PART.volume / 1e9) * PART.densityKgM3 * 1.08 * PART.costPerKg, 2);
   });
 

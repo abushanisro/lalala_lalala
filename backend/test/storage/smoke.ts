@@ -53,7 +53,6 @@ async function main(): Promise<void> {
   await check('remove deletes, and removing a missing key is fine', async () => {
     await store.remove('bom-files', ['dir/one', 'dir/two', 'dir/sub/deep', 'never-existed']);
     for (const key of ['dir/one', 'dir/two', 'dir/sub/deep']) must(!(await store.exists('bom-files', key)), `${key} still exists`);
-    // (SeaweedFS may still list the now-empty folder name `sub`; S3 has no folders. The objects are what matters.)
     must(!(await store.list('bom-files', 'dir')).some((n) => n === 'one' || n === 'two'), 'removed files are still listed');
   });
   await check('a signed URL downloads the object with plain HTTP and no credentials', async () => {
@@ -71,7 +70,6 @@ async function main(): Promise<void> {
     must((await store.get('bom-files', 'big.bin'))?.length === big.length, 'size differs');
   });
 
-  // The readiness check (GET /api/health/ready) rests on this: a ping must fail for a store that cannot serve files.
   await check('ping answers for the bucket, and fails for a missing bucket, a wrong secret and an address nothing listens on', async () => {
     await store.ping();
     const status = (e: unknown) => (e as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;

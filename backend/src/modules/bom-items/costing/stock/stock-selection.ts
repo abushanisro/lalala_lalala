@@ -1,90 +1,54 @@
-// The stock a machined part is cut from, by memory/Stock Maching's rules (stock-reference.ts): which form (round, hex, square or rectangular
-// bar, plate, round tube), its size (the part plus an allowance on each side, snapped to a preferred size), the piece cut for one part, and
-// what the whole bar or plate yields. Pure.
-//
-// The data states the allowance, snapping and plate rules as variables; it has no formula for the piece, the yield or the choice of form.
-// Those are the engine's own (agreed with the user 2026-11-22), each said on the quote:
-// - the ends are faced: the piece is the part's length plus the allowance on each end;
-// - a bar makes floor((bar length - bar end) / (piece + cut width)) parts, and each part carries its share of the whole bar;
-// - plate blanks are cut in a grid on the standard plate, a kerf apart, in the better of the two orientations;
-// - Auto follows the part's shape (autoStockForm); every other form that holds the part is offered beside it.
 import { gridNest } from './plate-nest';
 import { allowancePerSideMm, barSectionAreaMm2, circumscribedDiameterMm, partingWidthMm, snapUp, type PreferredSize, type UnitSystem } from './stock-sizing';
 
 import type { DropoffStock } from './plate-roughing';
 import type { StockReference } from './stock-reference';
 
-/** The forms the reference prices stock in (memory/Stock Maching materials), plus billet: a block cut to the part's own size from plate. */
 export type StockForm = 'round_bar' | 'hex_bar' | 'rectangular_bar' | 'square_bar' | 'plate' | 'round_tube' | 'billet';
 export const STOCK_FORMS: readonly StockForm[] = ['round_bar', 'hex_bar', 'rectangular_bar', 'square_bar', 'plate', 'round_tube', 'billet'];
 export const STOCK_FORM_LABEL: Readonly<Record<StockForm, string>> = {
   round_bar: 'round bar', hex_bar: 'hex bar', rectangular_bar: 'rectangular bar', square_bar: 'square bar', plate: 'plate', round_tube: 'round tube', billet: 'billet',
 };
 
-/** A machined part as the stock model takes it: its envelope along the axis the stock runs. */
 export interface StockPart {
-  /** Measured by the cad-engine (machining/stock_envelope.py), or read off the bounding box of an analysis made before that measurement. */
   source: 'measured' | 'bounding box';
   family: 'milled' | 'turned' | 'mill_turn';
   lengthMm: number;
-  /** The smallest circle round the part seen along its length. */
   roundOdMm: number;
-  /** The smallest rectangle round it, widthMm >= heightMm. */
   widthMm: number;
   heightMm: number;
-  /** Its width across flats when it is a hexagon seen along its length. */
   hexAcrossFlatsMm: number | null;
-  /** The smallest diameter of a hole through its whole length on its axis. */
   boreMm: number | null;
   volumeMm3: number;
 }
 
 export interface StockSettings {
   unitSystem: UnitSystem;
-  /** What parts a bar into pieces: the band saw (its kerf between two parts) or a bar-fed lathe's parting tool (its ring width). */
   cutOff: 'saw' | 'parting';
-  /** The end of a bar that makes no part (mm). */
   remnantMm: number;
-  /** The Cost Guide's stock on each side (mm), replacing the rule; null for the rule. */
   allowanceMm: number | null;
-  /** The Cost Guide's snap to preferred sizes, replacing snapStockSize / hexSnapStockSize; null for the data's. */
   snap: boolean | null;
 }
 
 export interface StockOption {
   form: StockForm;
   sizeLabel: string;
-  /** The section as bought (mm). a: diameter, width across flats, side, width, plate thickness, tube OD. b: height, tube ID; null otherwise. */
   aMm: number;
   bMm: number | null;
-  /** What the part needed before snapping. */
   requiredAMm: number;
   requiredBMm: number | null;
-  /** The stock left on each side of the section, and on each end. */
   allowancePerSideMm: number;
   endAllowanceMm: number;
   snapped: boolean;
-  /** The bar's metal cross-section (mm²); null for plate. */
   sectionAreaMm2: number | null;
-  /** The circle round the bar's corners: what a lathe turns down from. Null for plate. */
   circumscribedMm: number | null;
-  /** The piece cut for one part, which the machine starts from. */
   blank: { lengthMm: number; widthMm: number | null; thicknessMm: number | null; volumeMm3: number };
-  /** The stock lost between two parts (mm): the saw's kerf, or a parting tool's width. */
   cutWidthMm: number;
-  /** The stock as bought, and the parts one bar or plate makes. `virtual`: a plate cut to the blank, when the blank is larger than the standard plate. */
   stock: { lengthMm: number; widthMm: number | null; partsPerStock: number; virtual: boolean };
-  /** The stock bought per part: the whole bar or plate over its parts (its end, the cuts and the nest's gaps shared). */
   purchasedVolumeMm3: number;
   utilizationPct: number;
-  /** The saw's cut for one part: the area cut, and the stock's width and height in the vise (a plate lies flat: its thickness is the height). */
   saw: { cutAreaMm2: number; widthMm: number; heightMm: number };
-  /** What else the quote says of this stock (a virtual plate, an override). */
   notes: string[];
-  /**
-   * Set on a plate option a drop-off roughing technique has replaced the sawn blank of (plate-roughing.ts roughedOption): the piece, the
-   * plate's yield and the stock bought are then the technique's. Absent for All Bulk Milling, and for every bar.
-   */
   roughing?: DropoffStock;
 }
 export interface StockUnavailable { form: StockForm; unavailable: string }
@@ -95,12 +59,6 @@ const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const mm = (n: number) => `${r3(n)} mm`;
 const isTurned = (part: StockPart) => part.family === 'turned' || part.family === 'mill_turn';
 
-/**
- * The form the part's shape asks for (the data's plate rule, and the shape itself): a hexagon takes hex bar; a turned part, or one a round
- * bar holds in less stock than a rectangle, round bar; a wide, thin part plate (at least minPlateTriggerWidth wide and no thicker than
- * maxPlateTriggerHeightOverWidth of its width); any other a rectangular bar. A tube is never the shape's own choice: it costs more per kg and
- * is offered beside the bar when the part has a bore through it.
- */
 export function autoStockForm(part: StockPart, ref: StockReference): { form: StockForm; basis: string } {
   if (part.hexAcrossFlatsMm != null) return { form: 'hex_bar', basis: `the part is a hexagon ${mm(part.hexAcrossFlatsMm)} across flats` };
   if (isTurned(part)) return { form: 'round_bar', basis: `a turned part, ${mm(part.roundOdMm)} at its largest diameter` };
@@ -118,14 +76,12 @@ export function autoStockForm(part: StockPart, ref: StockReference): { form: Sto
   return { form: 'rectangular_bar', basis: `its section is ${r3(part.widthMm)} x ${r3(part.heightMm)} mm` };
 }
 
-/** A size as bought: snapped up to the next preferred size, or the size needed itself when the form is not snapped. Null when no preferred size is that large. */
 function sized(requiredMm: number, snap: boolean, sizes: readonly PreferredSize[]): { sizeMm: number; label: string; snapped: boolean } | null {
   if (!snap) return { sizeMm: requiredMm, label: mm(requiredMm), snapped: false };
   const s = snapUp(sizes, requiredMm);
   return s ? { sizeMm: s.sizeMm, label: s.label, snapped: true } : null;
 }
 
-/** The largest preferred size at or below a size (a tube's bore must stay inside the part's). */
 function sizedDown(limitMm: number, snap: boolean, sizes: readonly PreferredSize[]): { sizeMm: number; label: string } | null {
   if (!snap) return limitMm > 0 ? { sizeMm: limitMm, label: mm(limitMm) } : null;
   const fits = sizes.filter((s) => s.sizeMm <= limitMm + 1e-9);
@@ -138,7 +94,6 @@ const noSize = (form: StockForm, requiredMm: number, settings: StockSettings, si
   unavailable: `no ${settings.unitSystem === 'US' ? 'inch' : 'metric'} preferred size of at least ${mm(requiredMm)} in tblPreferredSizes (largest ${sizes.at(-1)?.sizeMm ?? 0} mm)`,
 });
 
-/** The pieces a bar of this section makes, each part's share of it, and the saw's cut; or why the part does not come out of a bar. */
 function fromBar(
   part: StockPart, ref: StockReference, settings: StockSettings,
   bar: { sectionAreaMm2: number; circumscribedMm: number; widthMm: number; heightMm: number; endAllowanceMm: number },
@@ -162,8 +117,6 @@ function fromBar(
   };
 }
 
-/** Said of a blank the standard plate cannot hold. */
-/** The three sizes (mm) of the piece cut for one part: a plate's length, width and thickness, or a bar's section then its length. */
 export function blankSizesMm(option: Pick<StockOption, 'blank' | 'saw'>): [number, number, number] {
   const { blank, saw } = option;
   return blank.widthMm != null && blank.thicknessMm != null ? [blank.lengthMm, blank.widthMm, blank.thicknessMm] : [saw.widthMm, saw.heightMm, blank.lengthMm];
@@ -173,10 +126,6 @@ export function virtualPlateNote(blank: { lengthMm: number; widthMm: number }, r
   return `The ${r3(blank.lengthMm)} x ${r3(blank.widthMm)} mm blank is larger than the standard ${ref.plate.lengthMm} x ${ref.plate.widthMm} mm plate: priced as a plate cut to the blank.`;
 }
 
-/**
- * Blanks of a plate, a kerf apart, in the better of the two orientations on the standard plate; a blank the standard plate cannot hold is cut
- * from a plate of its own size (the variables' note: the standard sizes are those of a virtual stock).
- */
 function fromPlate(part: StockPart, ref: StockReference, blank: { lengthMm: number; widthMm: number; thicknessMm: number }): Pick<StockOption, 'blank' | 'cutWidthMm' | 'stock' | 'purchasedVolumeMm3' | 'utilizationPct' | 'saw' | 'notes'> {
   const k = ref.kerfMm;
   const nested = gridNest(ref.plate, blank, k, 0).partsPerPlate;
@@ -191,14 +140,11 @@ function fromPlate(part: StockPart, ref: StockReference, blank: { lengthMm: numb
     stock,
     purchasedVolumeMm3,
     utilizationPct: purchasedVolumeMm3 > 0 ? Math.min(100, (part.volumeMm3 / purchasedVolumeMm3) * 100) : 0,
-    // The saw frees a blank along two of its edges (its neighbours' cuts free the other two), through the plate's thickness; it crosses the
-    // plate's width, which is what the vise must take and the width its cutting rate is read at.
     saw: { cutAreaMm2: blank.thicknessMm * (blank.lengthMm + blank.widthMm), widthMm: Math.min(stock.lengthMm, stock.widthMm), heightMm: blank.thicknessMm },
     notes: virtual ? [virtualPlateNote(blank, ref)] : [],
   };
 }
 
-/** One form's stock for the part, or why that form is not offered. */
 export function stockOption(form: StockForm, part: StockPart, ref: StockReference, settings: StockSettings): StockOptionResult {
   const sizes = ref.preferredSizes[settings.unitSystem];
   const snap = settings.snap ?? ref.snap;
@@ -207,7 +153,6 @@ export function stockOption(form: StockForm, part: StockPart, ref: StockReferenc
     ...(settings.allowanceMm != null ? [`Stock on each side set in the Cost Guide: ${mm(settings.allowanceMm)}.`] : []),
     ...(settings.snap != null ? [`Snapping to preferred sizes set in the Cost Guide: ${settings.snap ? 'on' : 'off'}.`] : []),
   ];
-  // `endAllowance`: the stock faced off each end; the section's own allowance unless the form says otherwise (hex bar).
   const bar = (o: {
     aMm: number; bMm: number | null; requiredAMm: number; requiredBMm: number | null; allowance: number; endAllowance?: number; snapped: boolean; label: string;
     sectionAreaMm2: number; circumscribedMm: number; widthMm: number; heightMm: number;
@@ -240,14 +185,12 @@ export function stockOption(form: StockForm, part: StockPart, ref: StockReferenc
   }
 
   if (form === 'hex_bar') {
-    // A hex part's own flats; any other part must fit inside the hexagon's inscribed circle (its width across flats).
     const outside = part.hexAcrossFlatsMm ?? part.roundOdMm;
     const allowance = allow(ref.hexAllowance, outside);
     const required = outside + 2 * allowance;
     const af = sized(required, settings.snap ?? ref.hexSnap, sizes);
     if (!af) return noSize(form, required, settings, sizes);
     const corners = circumscribedDiameterMm('hex', af.sizeMm);
-    // The flats may be used as supplied (no allowance); the sawn ends are faced like any bar's, by the general rule on the bar's corners.
     return bar({ aMm: af.sizeMm, bMm: null, requiredAMm: required, requiredBMm: null, allowance, endAllowance: allow(ref.allowance, part.roundOdMm), snapped: af.snapped, label: `${af.label} A/F`,
       sectionAreaMm2: barSectionAreaMm2('hex', af.sizeMm), circumscribedMm: corners, widthMm: corners, heightMm: af.sizeMm });
   }
@@ -272,7 +215,6 @@ export function stockOption(form: StockForm, part: StockPart, ref: StockReferenc
       sectionAreaMm2: w.sizeMm * h.sizeMm, circumscribedMm: Math.hypot(w.sizeMm, h.sizeMm), widthMm: w.sizeMm, heightMm: h.sizeMm });
   }
 
-  // Plate, and a billet: a block of the part's own size (not snapped to a plate thickness), cut from plate.
   const thickness = sized(requiredH, form === 'plate' ? snap : false, sizes);
   if (!thickness) return noSize(form, requiredH, settings, sizes);
   const blank = { lengthMm: part.lengthMm + 2 * allowance, widthMm: requiredW, thicknessMm: thickness.sizeMm };
@@ -288,21 +230,12 @@ export function stockOption(form: StockForm, part: StockPart, ref: StockReferenc
 }
 
 export interface StockSelection {
-  /** The stock the quote prices; null only when no form, not even a billet, holds the part (a part with no size). */
   chosen: StockOption | null;
-  /** What the part's shape asks for, and why. */
   rule: { form: StockForm; basis: string };
-  /** Why the chosen stock is not the rule's or the Cost Guide's form, when it is not. */
   fallback: string | null;
-  /** Every form, each with its stock or why it is not offered. */
   options: StockOptionResult[];
 }
 
-/**
- * The part's stock: the Cost Guide's form when one is set, else the form its shape asks for; a rectangular bar whose two sides snap to the
- * same size is a square bar. A form that cannot hold the part (no preferred size that large, a part longer than the bar, a tube for a part
- * with no bore) falls back to a billet, and says so. Every form is returned, for the quote to offer the others.
- */
 export function selectStock(part: StockPart, ref: StockReference, settings: StockSettings, forcedForm: StockForm | null = null): StockSelection {
   const options = STOCK_FORMS.map((form) => stockOption(form, part, ref, settings));
   const of = (form: StockForm) => options.find((o) => o.form === form)!;

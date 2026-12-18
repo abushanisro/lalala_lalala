@@ -1,13 +1,8 @@
 import type Anthropic from '@anthropic-ai/sdk';
 
-/**
- * A report Ask writes beside its spoken answer (a design-for-manufacturing review, a tooling and fixture plan): the person opens it
- * in a panel, copies it and downloads it. It is data the page draws as text and a table, never as HTML, so nothing in it can run.
- */
 export interface AskReport {
   title: string;
   sections: { heading: string; paragraphs: string[]; table?: { columns: string[]; rows: string[][] } }[];
-  /** Pages the report's figures come from (https only). */
   sources: { title: string; url: string }[];
 }
 
@@ -43,7 +38,6 @@ export const WRITE_REPORT_TOOL: Anthropic.Tool = {
 
 const text = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 
-/** The report the model wrote, cut to what the page shows, or null when it holds nothing to show. Anything else it wrote is left out. */
 export function reportFrom(raw: unknown): AskReport | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const input = raw as Record<string, unknown>;

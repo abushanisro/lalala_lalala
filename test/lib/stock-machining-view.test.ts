@@ -22,7 +22,6 @@ describe('the Stock Machining Cost Guide', () => {
     expect(isStockMachiningItem(part({ scenarioOverrides: { processGroup: 'Stock Machining' } }))).toBe(true);
     expect(isStockMachiningItem(part({ scenarioOverrides: { processGroup: 'Machining' } }))).toBe(true);
     expect(isStockMachiningItem(part({ familyClassification: 'turned' }))).toBe(true);
-    // Another machining Process has its own start, and another family is not machined.
     expect(isStockMachiningItem(part({ familyClassification: 'turned', scenarioOverrides: { processGroup: 'Multi-Spindle Machining' } }))).toBe(false);
     expect(isStockMachiningItem(part({ familyClassification: 'sheet_metal' }))).toBe(false);
     expect(isStockMachiningItem(null)).toBe(false);
@@ -94,9 +93,7 @@ describe('the Stock Machining Cost Guide', () => {
     expect(roughingCostLine(BULK, '$')).toBe('$2.37 plate + $0.44 Band Saw');
     expect(roughingCostLine(MILLED, '$')).toBe('$2.67 plate + $2.85 Perimeter Milling');
     expect(roughingCostLine(CUT, '$')).toBe('$2.37 plate + $1.46 Waterjet Cut');
-    // A saw the part's Process does not cost is left out, not shown at 0.
     expect(roughingCostLine({ ...BULK, separation: { process: 'Band Saw', machineClass: 'band_saw', machineName: null, cost: null, timeSec: null } }, '$')).toBe('$2.37 plate');
-    // A technique that cannot be used has no price.
     expect(roughingCostLine(techniqueOf(STIFFNER_NO_OUTLINE, 'perimeter_milling_dropoff'), '$')).toBeNull();
   });
 
@@ -134,7 +131,6 @@ describe('the Stock Machining Cost Guide', () => {
     const cut = { ...STIFFNER_PLATE_STOCK, ...STIFFNER_PLATE_CUT.stock };
     expect(yieldLine(cut, 'plate_cutting_dropoff')).toBe('45 cut blanks per 914.4 × 457.2 mm plate');
     expect(lossLine(cut, 'plate_cutting_dropoff')).toBe('5.08 mm between cut parts');
-    // A sawn blank reads as it did, with or without the technique named.
     expect(yieldLine(STIFFNER_PLATE_STOCK, null)).toBe(yieldLine(STIFFNER_PLATE_STOCK));
     expect(lossLine(STIFFNER_PLATE_STOCK, null)).toBe('0.89 mm saw kerf between pieces');
   });

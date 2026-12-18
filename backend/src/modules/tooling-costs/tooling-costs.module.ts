@@ -1,13 +1,3 @@
-/**
- * Tooling Costs Module
- *
- * NestJS module for tooling cost management
- * Provides controllers, services, and dependencies
- *
- * @module ToolingCostsModule
- * @version 1.0.0
- */
-
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../../common/database/database.module';
 import { ExchangeRateModule } from '../../common/exchange-rate/exchange-rate.module';
@@ -18,8 +8,8 @@ import { ToolingCatalogService } from './services/tooling-catalog.service';
 
 @Module({
   imports: [
-    DatabaseModule, // For database access
-    ExchangeRateModule, // The catalog converts a price a table states in another currency
+    DatabaseModule,
+    ExchangeRateModule,
   ],
   controllers: [
     ToolingCostController,
@@ -30,7 +20,7 @@ import { ToolingCatalogService } from './services/tooling-catalog.service';
     ToolingCatalogService,
   ],
   exports: [
-    ToolingCostService, // Export for use in other modules
+    ToolingCostService,
   ],
 })
 export class ToolingCostsModule {}

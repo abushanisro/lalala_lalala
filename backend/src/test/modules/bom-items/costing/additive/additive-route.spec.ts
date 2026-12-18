@@ -14,8 +14,6 @@ const angles = (overhang: number, support: number, contact: number, regions: num
   30: { overhangAreaMm2: overhang, overhangProjectedAreaMm2: overhang, supportVolumeMm3: support, plateContactAreaMm2: contact, overhangRegions: regions },
   45: { overhangAreaMm2: overhang, overhangProjectedAreaMm2: overhang, supportVolumeMm3: support, plateContactAreaMm2: contact, overhangRegions: regions },
 });
-// The tee of the cad-engine tests (test_additive_measurements.py): a 10 x 10 x 30 stem under a 50 x 10 x 5 flange. Upright (+z) its flange
-// hangs 400 mm² over the plate, 30 mm up; on its side (+y) it needs no support and is 10 mm tall.
 const TEE: AdditivePart = {
   partVolumeMm3: 10 * 10 * 30 + 50 * 10 * 5, surfaceAreaMm2: 3400, measuredAxis: '+y', cleaningFeatures: null,
   candidates: {
@@ -64,7 +62,6 @@ describe('the routes on the real memory/Additive Manufacturing data', () => {
     expect(processes(r)).toEqual(['Powder Loading', 'Metal Sintering', 'Sieving', 'Power Tool Base Removal', 'Cleaning']);
     expect(r.complete).toBe(true);
     expect(r.build).toMatchObject({ axis: '+y', selfSupportingDeg: 30 });
-    // Built on its side the plate takes the 650 mm² face under a 10 mm support base: the only supports.
     expect(r.material.supportVolumeMm3).toBeCloseTo(650 * 10, 6);
     expect(r.partsPerBuild).toBeGreaterThan(1);
     expect(r.material.costUsd).toBeGreaterThan(0);
@@ -137,7 +134,6 @@ describe('the cost summary and the route comparison', () => {
     expect(summary.totalCost).toBeCloseTo(route!.totalUsd!, 2);
     expect(summary.additive).toMatchObject({ route: 'metal_sintering', buildDirection: '+y', selfSupportingDeg: 30, complete: true });
     expect(summary.additive!.options.map((o) => o.route)).toEqual(['metal_sintering', 'laser_sintering', 'printing', 'resin_curing']);
-    // Apply records what is bought for the part (its supports, the powder lost and trapped), not the part with a stock allowance.
     expect(summary.castingMetal!.partKg).toBeCloseTo((TEE.partVolumeMm3 * 7770) / 1e9, 3);
     expect(summary.castingMetal!.chargedKg).toBeCloseTo(route!.material.massKg, 6);
     expect(summary.castingMetal!.chargedKg).toBeGreaterThan(summary.castingMetal!.partKg);

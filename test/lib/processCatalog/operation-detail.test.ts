@@ -22,7 +22,6 @@ describe('hasOperationDetail', () => {
   });
 
   it('THE REPORTED BUG: an inactive seeded process that is its own canonical row shows its operations', () => {
-    // Additive Manufacturing / Laser Sintering, seeded inactive by migration 790.
     expect(hasOperationDetail({ isActive: false, operation: 'Laser Sintering', taxonomy: hint() })).toBe(true);
   });
 

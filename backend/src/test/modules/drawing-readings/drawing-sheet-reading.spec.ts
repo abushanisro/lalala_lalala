@@ -22,7 +22,6 @@ const page = (n: number, kind: DrawingPageClass = 'vector', size: readonly [numb
 });
 const document = (...pages: DrawingDocumentPage[]) => ({ version: 'doc_v1', sha256: 'c'.repeat(64), pageCount: pages.length, classed: pages.length, pages });
 
-/** One hole callout as the model reports it on a sheet. */
 const callout = (over: Record<string, unknown> = {}) => ({
   stated: '4X Ø6.6 THRU', mark: '', diameterMm: 6.6, depthMm: 0, through: true, count: 4, thread: '', face: 'top', view: 'TOP VIEW', reference: false, unsure: false, ...over,
 });
@@ -50,7 +49,6 @@ describe('which drawings are read sheet by sheet', () => {
 
   it('every sheet of a drawing of several is read, whatever it is, except a blank one', () => {
     expect(sheetsToRead(document(page(1, 'bitmap'), page(2, 'blank'), page(3, 'vector', A4), page(4, 'text_only', A4)))).toEqual([1, 3, 4]);
-    // What is left of a two-page file with a blank page is one small sheet: a whole reading.
     expect(sheetsToRead(document(page(1, 'vector', A4), page(2, 'blank', A4)))).toBeNull();
   });
 
@@ -215,7 +213,6 @@ describe('a drawing read sheet by sheet', () => {
   let engine: jest.SpyInstance;
   afterEach(() => { engine.mockRestore(); });
 
-  /** The engine answers the page record and each page's pictures; the model answers each sheet, then the whole. */
   function setup(given: { document: unknown; noPictures?: number[]; sheet?: (n: number) => unknown }) {
     engine = jest.spyOn(cadEngineHttp, 'post').mockImplementation(async (url: string, body?: unknown) => {
       if (url.endsWith('/drawing/document')) return { data: given.document } as never;
@@ -253,7 +250,6 @@ describe('a drawing read sheet by sheet', () => {
     expect(joined.messages[0]?.content[1]?.text).toContain('"sheet":2');
     expect(result.reading.holes).toEqual([{ diameterMm: 6.35, depthMm: null, count: 13, thread: '1/4-20 insert', face: 'top' }]);
     expect(result.sheets?.map(sheet => sheet.page)).toEqual([1, 2]);
-    // Its dimensions are the two sheets' own counts added up: no call of its own counts them again.
     expect(result.reading.dimensionCount).toBe(18);
     expect(said).toEqual(['Reading sheets 1, 2 of 2 at full sharpness.\n', 'Joining the 2 sheet readings into one reading of the part.\n']);
     expect(s.close).toHaveBeenCalledTimes(1);
@@ -286,7 +282,6 @@ describe('a drawing read sheet by sheet', () => {
   it('when no sheet could be read apart the drawing is read as a whole, as before', async () => {
     const s = setup({ document: document(page(1), page(2)), noPictures: [1, 2] });
     const result = await s.readings.read({ buffer: PDF, originalname: 'housing.pdf' }, caller);
-    // The reading, then the count of its dimensions in a call of its own (no sheet counted them).
     expect(s.stream).toHaveBeenCalledTimes(2);
     expect(s.joined()!.output_config.effort).toBe('high');
     expect(s.joined()!.messages[0]?.content[1]?.text).toBe('Read this drawing.');
@@ -304,7 +299,7 @@ describe('a drawing read sheet by sheet', () => {
     const small = setup({ document: document(page(1, 'vector', A4)) });
     await small.readings.read({ buffer: PDF, originalname: 'plate.pdf' }, caller);
     expect(small.open).toHaveBeenCalledWith(caller, 'drawing_extraction');
-    expect(small.stream).toHaveBeenCalledTimes(2);   // the reading and the count of its dimensions
+    expect(small.stream).toHaveBeenCalledTimes(2);
     expect(small.joined()!.output_config.effort).toBe('high');
     engine.mockRestore();
 

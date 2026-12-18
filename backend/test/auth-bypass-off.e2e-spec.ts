@@ -1,10 +1,3 @@
-// With ALLOW_DEV_AUTH_BYPASS=false (the default) the real app must answer 401 to a missing or a
-// forged bearer token, on electronics routes and on an unrelated module. Real AppModule, real guard;
-// nothing mocked. (A real Auth0 sign-in is covered by e2e/auth.setup.ts.)
-//
-// The flag is set before AppModule is imported: ConfigModule is evaluated once per process, so
-// the "on" case lives in auth-bypass-on.e2e-spec.ts. ADMIN_FALLBACK_EMAIL stays configured on
-// purpose: having it must not be enough to get in.
 process.env.ALLOW_DEV_AUTH_BYPASS = 'false';
 
 import { ConfigService } from '@nestjs/config';

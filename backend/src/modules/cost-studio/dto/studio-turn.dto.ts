@@ -13,11 +13,6 @@ export class StudioMessageDto {
   content!: string;
 }
 
-/**
- * What the person has selected in the part's 3D model when they send the message: ids from GET /cost-studio-features, and the one
- * occurrence that is zoomed in on. The server reads what they are from the part's own analysis. `label` is what the selection is
- * called where it was chosen (the title of an entry of a card in the chat): it is quoted to the chat as a name, nothing more.
- */
 export class StudioAboutDto {
   @ApiProperty({ type: [String] }) @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MAX_SELECTED) @IsString({ each: true }) @Matches(/^(f\d{1,3}|s:[a-z]{2,12})$/, { each: true })
   ids!: string[];
@@ -31,7 +26,6 @@ export class StudioAboutDto {
   label?: string;
 }
 
-/** One turn of the chat beside a part: the part, and what was said so far, ending with the person's message. */
 export class StudioTurnDto {
   @ApiProperty() @IsUUID()
   bomItemId!: string;

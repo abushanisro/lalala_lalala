@@ -19,8 +19,6 @@ import { useBenchmarkSessions, useCreateBenchmarkSession } from '@/lib/api/hooks
 
 import { BenchmarkSessionDetail } from './components/BenchmarkSessionDetail';
 
-// ─── Constants ────────────────────────────────────────────────────────────────
-
 const STATUS_LABELS: Record<BenchmarkSession['status'], string> = {
   draft: 'Draft',
   active: 'Active',
@@ -47,8 +45,6 @@ function isThisMonth(dateString: string): boolean {
   return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
 }
 
-// ─── Page ─────────────────────────────────────────────────────────────────────
-
 export default function BenchmarkPage() {
   const searchParams = useSearchParams();
   const projectIdFromUrl = searchParams?.get('projectId') ?? null;
@@ -64,12 +60,10 @@ export default function BenchmarkPage() {
 
   const sessions: BenchmarkSession[] = (sessionsRaw as BenchmarkSession[]) ?? [];
 
-  // Stats
   const activeSessions = sessions.filter((s) => s.status === 'active').length;
   const totalBOMsCompared = sessions.reduce((sum, s) => sum + (s.bomCount ?? 0), 0);
   const sessionsThisMonth = sessions.filter((s) => isThisMonth(s.updatedAt)).length;
 
-  // Auto-open if URL has a sessionId matching a session
   useEffect(() => {
     // For now, projectIdFromUrl is stored in state to pass down to the detail component.
     // If there's only one session or the URL encodes a sessionId, we could auto-open.
@@ -93,7 +87,6 @@ export default function BenchmarkPage() {
     }
   };
 
-  // ── Detail view ──────────────────────────────────────────────────────────────
   if (step === 'detail' && selectedSessionId) {
     return (
       <BenchmarkSessionDetail
@@ -107,7 +100,6 @@ export default function BenchmarkPage() {
     );
   }
 
-  // ── List view ────────────────────────────────────────────────────────────────
   const kpis = [
     { label: 'Active Sessions', icon: Activity, value: activeSessions },
     { label: 'Total BOMs Compared', icon: Layers, value: totalBOMsCompared },
@@ -126,7 +118,6 @@ export default function BenchmarkPage() {
         </Button>
       </PageHeader>
 
-      {/* Stats */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         {kpis.map(({ label, icon: Icon, value }) => (
           <Card key={label}>
@@ -143,7 +134,6 @@ export default function BenchmarkPage() {
         ))}
       </div>
 
-      {/* Session cards */}
       {isLoading ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3].map((i) => (
@@ -229,7 +219,6 @@ export default function BenchmarkPage() {
         </div>
       )}
 
-      {/* Create dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-md" style={{ background: 'hsl(var(--popover))' }}>
           <DialogHeader>

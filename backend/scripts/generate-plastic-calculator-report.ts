@@ -1,9 +1,3 @@
-/**
- * Writes docs/plastic-modeling/cycle-time-calculators.md: the plastic-molding cycle-time calculators with each process's feature lookup table and the
- * calculation behind every cycle time. Reads the calculator spec, memory/Plastic Modeling (the operation catalog and the fill-factor table) and the formula
- * registry. Re-run after changing any of them:
- *   npx ts-node --transpile-only scripts/generate-plastic-calculator-report.ts
- */
 import { readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { buildPlasticCalculatorReport } from '../src/modules/bom-items/costing/plastic-molding/calculators/plastic-calculator-report';

@@ -13,23 +13,17 @@ export type IdlePhase = 'active' | 'warning' | 'expired';
 export interface IdleSnapshot {
   phase: IdlePhase;
   remainingMs: number;
-  /** A protected CAD/BOM flow is running in this or another tab. */
   jobRunning: boolean;
 }
 
-/** `enforced: false` means the server does not end idle sessions (switched off, or the development bypass). */
 export type ServerResult = { ok: true; policy?: unknown; enforced?: boolean | undefined } | { ok: false; idle: boolean };
 
 export interface IdleControllerDeps {
   now: () => number;
   storage: IdleStorage;
-  /** GET /auth/session: policy, never counts as activity. */
   status: () => Promise<ServerResult>;
-  /** POST /auth/session/activity. */
   beat: (kind: 'user' | 'job') => Promise<ServerResult>;
-  /** Signs out and leaves the page. Called at most once. */
   onExpire: () => void | Promise<void>;
-  /** Protected flows running in THIS tab. */
   localJobCount: () => number;
 }
 
@@ -42,17 +36,6 @@ const SESSION_FIELDS: SharedField[] = [
   'expiredSession',
 ];
 
-/**
- * The browser half of the inactivity timeout, one per tab, all tabs sharing
- * state through IdleStorage. Drives the header countdown and the warning, and
- * signs out at the deadline. The server enforces the same deadline on its own,
- * so this is the user-facing half, not the security boundary.
- *
- * Keeping the two in step: the client's last-activity time is never reported
- * later than it happened, and a job only extends the client's deadline from
- * the moment its heartbeat was SENT, so the server (which stamps on receipt)
- * always has a deadline at least as late as the one shown here.
- */
 export class SessionIdleController {
   private policy: SessionIdlePolicy = DEFAULT_SESSION_IDLE_POLICY;
   private expired = false;
@@ -69,7 +52,6 @@ export class SessionIdleController {
   start(): IdleSnapshot {
     const { storage, now } = this.deps;
     if (storage.get('sessionId') !== this.sessionId) {
-      // A new sign-in, by any method, or a different user: its clock starts now.
       for (const f of SESSION_FIELDS) storage.remove(f);
       storage.set('sessionId', this.sessionId);
       storage.set('lastActivityAt', String(now()));
@@ -81,8 +63,6 @@ export class SessionIdleController {
       void this.expire();
       return this.snapshot(now());
     }
-    // A session already past its deadline (e.g. a tab restored the next
-    // morning) is ended here; otherwise opening the page is itself activity.
     const first = this.tick();
     if (first.phase === 'active') this.recordActivity();
     void this.deps.status().then((r) => { this.handle(r); });
@@ -94,7 +74,6 @@ export class SessionIdleController {
     this.unsubscribe = null;
   }
 
-  /** Real user input. Ignored once the warning is up: only "Stay signed in" counts then. */
   recordActivity(): void {
     if (this.expired || !this.owns()) return;
     const now = this.deps.now();
@@ -104,7 +83,6 @@ export class SessionIdleController {
     setMax(this.deps.storage, 'lastActivityAt', now);
   }
 
-  /** The warning's explicit "Stay signed in". Reported to the server straight away. */
   staySignedIn(): void {
     if (this.expired || !this.owns()) return;
     const now = this.deps.now();
@@ -117,7 +95,6 @@ export class SessionIdleController {
     void this.sendUserBeat(now);
   }
 
-  /** The server reported this session as ended for inactivity. */
   serverReportedIdle(): void {
     void this.expire();
   }
@@ -126,7 +103,6 @@ export class SessionIdleController {
     void this.expire();
   }
 
-  /** Call about once a second. */
   tick(): IdleSnapshot {
     const now = this.deps.now();
     if (this.expired || !this.owns()) return this.snapshot(now);
@@ -140,7 +116,6 @@ export class SessionIdleController {
 
   private snapshot(now: number): IdleSnapshot {
     if (this.expired) return { phase: 'expired', remainingMs: 0, jobRunning: false };
-    // Another tab signed in as a different session; this one is stale and will be replaced.
     if (!this.owns()) return { phase: 'active', remainingMs: this.policy.idleTimeoutMs, jobRunning: false };
     const remainingMs = Math.max(0, this.deadline() - now);
     const jobBeat = getNumber(this.deps.storage, 'jobBeatSentAt');
@@ -158,7 +133,6 @@ export class SessionIdleController {
     const { storage, now } = this.deps;
     let lastActivityAt = getNumber(storage, 'lastActivityAt');
     if (lastActivityAt === null) {
-      // Storage was cleared mid-session; restart the clock rather than guess.
       lastActivityAt = now();
       storage.set('lastActivityAt', String(lastActivityAt));
     }
@@ -185,13 +159,11 @@ export class SessionIdleController {
     const s = this.deps.storage;
     const previousCovers = s.get('userBeatCovers');
     const covers = s.get('lastActivityAt') ?? String(now);
-    // Claimed before sending, so other tabs don't send the same heartbeat.
     s.set('userBeatSentAt', String(now));
     s.set('userBeatCovers', covers);
     try {
       const result = await this.deps.beat('user');
       if (!result.ok && !result.idle && s.get('userBeatCovers') === covers) {
-        // Not delivered: let the next heartbeat carry it.
         if (previousCovers === null) s.remove('userBeatCovers');
         else s.set('userBeatCovers', previousCovers);
       }

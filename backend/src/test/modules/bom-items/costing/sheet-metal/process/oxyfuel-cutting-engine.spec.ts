@@ -1,8 +1,5 @@
 import { computeOxyfuelCost, type OxyfuelInput } from '../../../../../../modules/bom-items/costing/sheet-metal/process/oxyfuel-cutting-engine';
 
-// Real Steel 6mm row from sm_reference_data's 'nestingCutRate:1:OxyFuelCut:Steel:200:6'
-// (memory/sheetmetal/lookuptable/sheet_metal_nesting_cut_rate_combined.json,
-// staged live by migration 492): feedRateLargeFeaturesMmPerMin: 603, pierceTimeS: 13.
 function baseInput(overrides: Partial<OxyfuelInput> = {}): OxyfuelInput {
   return {
     sheetThicknessMm: 6,

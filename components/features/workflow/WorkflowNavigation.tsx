@@ -45,15 +45,12 @@ export const WorkflowNavigation: React.FC<WorkflowNavigationProps> = ({
 }) => {
   const router = useRouter();
   
-  // The steps this deployment offers: those of switched-off modules are not shown and never the next or previous step.
   const modules = offeredWorkflow();
   const nextModule = getNextModule(currentModuleId, modules);
   const previousModule = getPreviousModule(currentModuleId, modules);
   const progress = getModuleProgress(currentModuleId, modules);
   const currentModule = modules.find(m => m.id === currentModuleId);
   
-  // Check if workflow is completed (at the last module with 100% progress). The "from BOM to delivery" message belongs to the last
-  // step of the whole workflow; the last step a trimmed deployment offers shows the ordinary strip with its "Workflow Complete" badge.
   const isWorkflowComplete = !nextModule && progress >= 100 && isLastWorkflowModule(currentModuleId);
 
   const handleModuleNavigation = (module: WorkflowModule) => {
@@ -134,13 +131,11 @@ export const WorkflowNavigation: React.FC<WorkflowNavigationProps> = ({
     );
   }
 
-  // Show celebration when workflow is complete
   if (isWorkflowComplete) {
     return (
       <Card className="mb-6">
         <CardContent className="p-4">
           <div className="flex items-center justify-between">
-            {/* Back Button */}
             <div className="flex items-center gap-4">
               {previousModule && (
                 <Button
@@ -155,7 +150,6 @@ export const WorkflowNavigation: React.FC<WorkflowNavigationProps> = ({
               )}
             </div>
 
-            {/* Celebration Content */}
             <div className="flex-1 mx-6">
               <div className="text-center space-y-4">
                 <div>
@@ -179,7 +173,6 @@ export const WorkflowNavigation: React.FC<WorkflowNavigationProps> = ({
               </div>
             </div>
 
-            {/* Complete Badge */}
             <div>
               <Badge variant="secondary" className="flex items-center gap-1">
                 <CheckCircle className="w-3 h-3" />

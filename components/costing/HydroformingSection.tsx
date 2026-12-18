@@ -7,11 +7,8 @@ import {
 
 interface Props {
   hydroforming: HydroformingSummary | null | undefined;
-  /** The quoted route's hydroform tool and the offline blanking die (USD): investments spread over the job, kept out of the piece cost. */
   tooling?: HydroformingTooling | undefined;
-  /** The part's scenario overrides (unset keys: the engine decides). */
   overrides: Record<string, unknown> | null | undefined;
-  /** Writes one scenario key; null clears it. */
   onChange: (patch: Record<string, string | number | boolean | null>) => void;
 }
 
@@ -20,11 +17,6 @@ const labelClass = 'text-xs text-muted-foreground w-24 shrink-0';
 const controlClass = 'flex-1 min-w-0 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40';
 const n = (v: number) => (Math.round(v * 10) / 10).toLocaleString('en-US');
 
-/**
- * The Cost Guide's Sheet Metal - Hydroforming panel: the route (memory's depth / width rule unless one is set here), the draws, the blank and
- * its nest on sheet stock, the press and its forming time, the parts formed a cycle on a fluid cell tray, the hand adjusting and the holes
- * pierced after forming, the hydroform tool and the blanking die (not costed), and both routes compared.
- */
 export function HydroformingSection({ hydroforming: h, tooling, overrides, onChange }: Props) {
   const forced = hydroformRouteOf(overrides);
   const tray = partsPerTrayOf(overrides);

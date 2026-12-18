@@ -1,13 +1,5 @@
 import type { ReactNode, SVGProps } from 'react';
 
-/**
- * Two-tone icon set: a light cyan back shape with a deeper indigo front shape
- * offset over it, flat fills and rounded corners. Every icon is a 24×24 SVG
- * that takes a className, so it scales to whatever size the surrounding
- * control already sets (size-4, h-5 w-5, …). Presentation only.
- */
-
-// Brand teal (back) and brand navy/deep teal (front), set per theme in globals.css.
 const BACK = 'fill-(--duo-back)';
 const FRONT = 'fill-(--duo-front)';
 const FRONT_ALT = 'fill-(--duo-front)';
@@ -41,7 +33,6 @@ export function DuoDashboard(props: DuoProps) {
   );
 }
 
-/** New: a sheet with a plus over its corner. */
 export function DuoNew(props: DuoProps) {
   return (
     <Svg {...props}>

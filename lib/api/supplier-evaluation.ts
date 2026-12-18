@@ -1,13 +1,4 @@
-/**
- * Supplier Evaluation API
- * Handles vendor evaluation for specific parts/projects
- */
-
 import { apiClient } from './client';
-
-// ============================================================================
-// TYPES
-// ============================================================================
 
 export type EvaluationStatus = 'draft' | 'in_progress' | 'completed' | 'approved' | 'archived';
 
@@ -20,10 +11,9 @@ export type SupplierEvaluation = {
   vendorName: string;
   projectId?: string;
   bomItemId?: string;
-  processId: string; // REQUIRED: Manufacturing process context
+  processId: string;
   processName: string;
 
-  // Technical scores (0-100 each)
   materialAvailabilityScore: number;
   equipmentCapabilityScore: number;
   processFeasibilityScore: number;
@@ -32,25 +22,21 @@ export type SupplierEvaluation = {
   capacityScore: number;
   leadTimeScore: number;
 
-  // Calculated technical scores
   technicalTotalScore: number;
   technicalMaxScore: number;
   technicalPercentage: number;
 
-  // Cost & vendor rating
   quotedCost?: number;
   marketAverageCost?: number;
   costCompetitivenessScore?: number;
   vendorRatingScore?: number;
   overallWeightedScore?: number;
 
-  // Status
   status: EvaluationStatus;
   evaluationRound: number;
   evaluatorNotes?: string;
   recommendationStatus?: RecommendationStatus;
 
-  // Metadata
   isFrozen: boolean;
   approvedAt?: string;
   approvedBy?: string;
@@ -70,9 +56,6 @@ export type SupplierEvaluationQuery = {
   evaluationRound?: number;
 };
 
-/**
- * Get all supplier evaluations with optional filtering
- */
 export async function getSupplierEvaluations(
   query?: SupplierEvaluationQuery
 ): Promise<SupplierEvaluation[]> {
@@ -82,8 +65,4 @@ export async function getSupplierEvaluations(
   );
   return response || [];
 }
-
-// ============================================================================
-// VENDOR PROCESS CAPABILITIES (Industry-standard)
-// ============================================================================
 

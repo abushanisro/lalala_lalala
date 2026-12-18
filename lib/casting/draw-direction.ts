@@ -1,7 +1,3 @@
-/**
- * The engineer's draw direction in words and the checks before it is sent. Pure, so it is tested. The backend checks again (axis x, y or z;
- * a reason of 3 to 500 characters) and the database constraints below that; this only saves a round trip and says what is wrong.
- */
 import type {
   CastingAnalysisSummary,
   CastingDrawDirection,
@@ -13,18 +9,15 @@ export const DRAW_AXES: readonly DrawAxis[] = ["x", "y", "z"];
 export const REASON_MIN = 3;
 export const REASON_MAX = 500;
 
-/** The analyses made along `direction`: an automatic analysis never answers an override, nor the other way round. */
 export function analysesForDirection<
   T extends Pick<CastingAnalysisSummary, "drawDirection">,
 >(list: readonly T[], direction: DrawDirection): T[] {
   return list.filter((a) => a.drawDirection === direction);
 }
 
-/** The direction the item asks for: the engineer's axis, else automatic. */
 export const directionOf = (d: CastingDrawDirection | undefined): DrawDirection =>
   d?.axis ?? "auto";
 
-/** What is wrong with the input, or null when it can be sent. */
 export function drawDirectionError(
   input: { axis: string; reason: string },
   current: DrawAxis | null,
@@ -41,11 +34,6 @@ export function drawDirectionError(
   return null;
 }
 
-/** One line for the current state; `autoAxis` is the axis the worker chose, when an automatic analysis is shown. */
-/**
- * An engineer's choice that does not apply to the item's file now (it was replaced by a file that is a different geometry, or one not yet compared): the axis
- * they chose, why it is held back, and whether it can be confirmed for the new file. Null when there is none or it applies.
- */
 export function heldBack(
   d: CastingDrawDirection | undefined,
 ): { axis: DrawAxis; notice: string; pending: boolean } | null {

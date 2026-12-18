@@ -8,8 +8,6 @@ const status = (over: Partial<AnalysisStatus> = {}): AnalysisStatus => ({
 const needsCad = { cad: 'stale', ready: false, missing: ['cad_features'] } as const;
 const needsCasting = { ready: false, missing: ['casting_analysis'] } as const;
 
-// The analysis starts by itself: a run is started only in the `needed` phase, so these phases are what keeps it from never starting and from
-// starting again and again.
 describe('analysisPhase', () => {
   it('is loading until the backend has answered', () => {
     expect(analysisPhase(undefined)).toBe('loading');
@@ -41,9 +39,7 @@ describe('analysisPhase', () => {
     const busy = status({ ...needsCad, failure: 'The CAD engine is not answering.', retryable: true });
     expect(analysisPhase(busy)).toBe('waiting');
     expect(analysisActivity(busy)).toBe('Waiting for the CAD engine…');
-    // The part is not ready, so Apply waits; it is not sent to a Retry that is not there.
     expect(applyGate(busy)).toMatchObject({ kind: 'wait' });
-    // A failure running again would not change stays failed, whatever else is said.
     expect(analysisPhase(status({ ...needsCad, failure: 'The model has no solid.', retryable: false }))).toBe('failed');
   });
 
@@ -71,12 +67,10 @@ describe('what the status says is going on', () => {
   });
 });
 
-// Apply never starts an analysis. It runs on an analysed part, waits while the part is analysed, and after a failed analysis points at the status.
 describe('applyGate', () => {
   it('lets Apply run on an analysed part, and while the status is still loading (the backend refuses an unanalysed part anyway)', () => {
     expect(applyGate(status())).toEqual({ kind: 'ok' });
     expect(applyGate(undefined)).toEqual({ kind: 'ok' });
-    // The features are current and only the drawing is still being read: nothing Apply needs is missing.
     expect(applyGate(status({ running: true }))).toEqual({ kind: 'ok' });
   });
 
@@ -95,8 +89,6 @@ describe('applyGate', () => {
   });
 });
 
-// While a run is going the chip says how far it is. The percent and the time left are the engine's estimate and may be absent (the first
-// analysis of a kind has nothing to estimate from): then only what is known is said.
 describe('the progress of a run', () => {
   const progress = { step: 'Measuring the geometry', percent: 40, elapsedSeconds: 35, remainingSeconds: 52 };
 
@@ -136,7 +128,6 @@ describe('a machined part\'s CAM programs (user decisions 2026-12-09)', () => {
   it('never hold Apply back once their run has ended: Apply generates them itself, or costs the part without its cutting', () => {
     expect(applyGate(status(needsCam))).toEqual({ kind: 'ok' });
     expect(applyGate(status({ ...needsCam, failure: 'Its CAM programs could not be generated (no overall size), so its cutting is not costed.' }))).toEqual({ kind: 'ok' });
-    // While they are being generated, Apply waits for them, so the quote is of them.
     expect(applyGate(status({ ...needsCam, running: true }))).toMatchObject({ kind: 'wait' });
   });
 });

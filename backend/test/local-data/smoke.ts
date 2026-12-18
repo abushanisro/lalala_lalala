@@ -1,4 +1,3 @@
-/** Against the REAL local stack that local:load built: migrations ran, the data API answers with a token the backend signs, files round-trip. */
 import * as fs from 'fs';
 import { parseEnv } from 'util';
 
@@ -31,7 +30,6 @@ async function main(): Promise<void> {
   });
   await check('migration 984 restored the counterbore, countersink, PEM and tapping catalog rows, each bound to its calculator', async () => {
     const rows = await (await api('/process_calculator_mappings?machine_class=in.(drill_press,pem_press,tapping)&select=operation,calculator_id', minter.forService())).json() as { operation: string; calculator_id: string | null }[];
-    // The five rows 984 restores. The class holds other calculator rows too (migration 1030 gives the Drill Press its own), so only these are counted.
     const restored = new Set(['Counterboring', 'Countersinking', 'PEM Insertion', 'Tapping']);
     const bound = rows.filter((r) => r.calculator_id !== null && restored.has(r.operation)).map((r) => r.operation).sort();
     must(JSON.stringify(bound) === JSON.stringify(['Counterboring', 'Countersinking', 'PEM Insertion', 'Tapping', 'Tapping']), `rows ${JSON.stringify(rows)}`);
@@ -102,7 +100,6 @@ async function main(): Promise<void> {
     const mill = (location: string) => rows.find((r) => r.location === location && r.machine_name === 'Bradbury 2.5" Shaft Diameter 12 stand');
     must(rows.filter((r) => r.location === 'India').length === 125, `India rows ${rows.filter((r) => r.location === 'India').length}`);
     must(Number(mill('USA')?.mhr_usd_per_hour) === 40.01 && Number(mill('USA')?.usd_labor_rate_per_hr) === 43.21, `USA mill ${JSON.stringify(mill('USA'))}`);
-    // The India twin was rated at 19.23 by 1112; migration 1236 rates it from Indian prices (the typical mill of its class here).
     must(Number(mill('India')?.mhr_usd_per_hour) === 3.6596 && Number(mill('India')?.usd_labor_rate_per_hr) === 2.3, `India mill ${JSON.stringify(mill('India'))}`);
     const groups = await (await api(`/process_material_groups?process_group=eq.${q}&select=material_group`, minter.forService())).json() as { material_group: string }[];
     must(groups.length === 1 && groups[0]?.material_group === 'Sheet Metal Roll Forming', `material groups ${JSON.stringify(groups)}`);
@@ -153,11 +150,9 @@ async function main(): Promise<void> {
     const bob = await (await api('/projects?select=name', minter.forUser('22222222-2222-4222-8222-222222222222'))).json() as { name: string }[];
     must(alice.length === 1 && bob.length === 0, `alice ${alice.length}, bob ${bob.length}`);
   });
-  // The PCB catalog's assembly processes (migration 1133).
   const PCB_ASSEMBLY = ['Stencil Print', 'Solder Paste Inspection', 'Pick and Place', 'Reflow Solder', 'Assembly AOI', 'Wave Solder', 'Selective Solder', 'In-Circuit Test',
     'Assembly Flying Probe', 'Depanel Router', 'THT Insertion', 'Hand Solder'];
   await check('migration 1129 twinned the 98 PCB fabrication machines in India at the 3 - Metal / 4 - Metal India labour, and 1130 staged the sourced PCB reference', async () => {
-    // The fabrication machines (migration 1133 adds the assembly ones, classes pcba_*, beside them).
     const india = (await (await api('/mhr_records?process_group=eq.PCB&location=eq.India&select=machine_class,machine_name,usd_labor_rate_per_hr', minter.forService())).json() as
       { machine_class: string; machine_name: string; usd_labor_rate_per_hr: number | string | null }[]).filter((r) => !r.machine_class.startsWith('pcba_'));
     must(india.length === 98, `India PCB rows ${india.length}`);
@@ -179,7 +174,6 @@ async function main(): Promise<void> {
     const at = (loc: string) => machines.filter((m) => m.location === loc);
     must(at('USA').length === 24 && at('India').length === 24, `USA ${at('USA').length}, India ${at('India').length}`);
     must(machines.every((m) => Number(m.mhr_usd_per_hour) > 0), 'every assembly machine has its machine hour rate');
-    // The India twins carried the reference's 1.73 / 2.30; migration 1241 rates them and writes Pune's pay for wage grades 3 and 4.
     must(at('India').every((m) => [1.0621, 1.1261].includes(Number(m.usd_labor_rate_per_hr))), `India labour ${JSON.stringify([...new Set(at('India').map((m) => m.usd_labor_rate_per_hr))])}`);
     const staged = await (await api('/machining_reference_data?source_version=eq.2026-PCB&category=eq.lookup_table&key=in.(assembly_rates,assembly_costs)&select=key,value', minter.forService())).json() as { key: string; value: string | null }[];
     must(staged.length === 2 && staged.every((r) => Number(r.value) > 0), `staged ${JSON.stringify(staged)}`);
@@ -193,7 +187,6 @@ async function main(): Promise<void> {
       { location: string; machine_name: string; mhr_usd_per_hour: number | string; usd_lhr_total: number | string }[];
     const at = (loc: string) => rows.find((r) => r.location === loc);
     must(rows.length === 2, `rows ${JSON.stringify(rows)}`);
-    // India in rupees at the stub's USD -> INR budget rate (93.93).
     must(at('India')?.machine_name === 'XRF-0000-0001P' && Number(at('India')?.mhr_usd_per_hour) === 0.9752 && Number(at('India')?.usd_lhr_total) === 1.0235, `India ${JSON.stringify(at('India'))}`);
     must(Number(at('USA')?.mhr_usd_per_hour) === 15.2794 && Number(at('USA')?.usd_lhr_total) === 43.21, `USA ${JSON.stringify(at('USA'))}`);
   });
@@ -206,22 +199,17 @@ async function main(): Promise<void> {
       return r ? [r.direct_overhead_rate, r.indirect_overhead_rate, r.mhr_usd_per_hour, r.usd_labor_rate_per_hr].map(Number).join(' ') : 'missing';
     };
     must(rows.length === 16 && rows.every((r) => r.country_code === 'IN'), `rows ${JSON.stringify(rows.map((r) => [r.machine_class, r.machine_name, r.country_code]))}`);
-    // The reference's own figures: direct, indirect, their sum as the machine hour rate, and the labour rate. A class bought abroad
-    // whose machine has no reference price is not rated by migration 1225, so the twin keeps them.
     must(rates('jig_bore', 'Virtual CNC Jig Bore') === '19.51 1.09 20.6 1.65', `jig bore ${rates('jig_bore', 'Virtual CNC Jig Bore')}`);
   });
   await check('migration 1227 staged India\'s tool room beside the reference\'s where the reference\'s is staged, under keys of its own', async () => {
     type Staged = { key: string; source_region: string; raw: { rows: Record<string, unknown>[] } };
     const staged = await (await api('/machining_reference_data?source_version=eq.2026-Plastic&category=eq.lookup_table&key=like.digital_factory_*&select=key,source_region,raw&order=key', minter.forService())).json() as Staged[];
-    // India's tables are made from the reference's: a database without the reference's tool shop (this stack stages none of the
-    // plastic reference) gets none, never a half-made one. Where the reference's are staged, India's stand beside them.
     if (staged.length === 0) return;
     must(staged.map((x) => `${x.key}:${x.source_region}`).join() === 'digital_factory_settings_india:India,digital_factory_settings_usa:USA,digital_factory_tool_materials_india:India,digital_factory_tool_materials_usa:USA',
       `the four tables ${JSON.stringify(staged.map((x) => [x.key, x.source_region]))}`);
     const profile = (key: string) => staged.find((x) => x.key === key)?.raw.rows.find((r) => r.name === 'Default');
     const india = profile('digital_factory_settings_india');
     const usa = profile('digital_factory_settings_usa');
-    // Rs 750 and Rs 600 an hour at 92.6882; a field with no researched figure is the reference's.
     must(Number(india?.machiningRateUsdPerHr) === 8.0916 && Number(india?.designRateUsdPerHr) === 6.4733 && india?.markUpRate === usa?.markUpRate && Number(usa?.machiningRateUsdPerHr) === 100.55,
       `the rates ${JSON.stringify({ india, usa }).slice(0, 400)}`);
     const steel = (key: string, name: string) => Number(staged.find((x) => x.key === key)?.raw.rows.find((r) => r.name === name)?.materialCostUsdPerKg);
@@ -233,13 +221,9 @@ async function main(): Promise<void> {
     const rows = await (await api(`/mhr_records?process_group=eq.Machining&location=eq.India&machine_class=in.(${classes})&select=id,machine_class,machine_name,direct_overhead_rate,indirect_overhead_rate,mhr_usd_per_hour,usd_labor_rate_per_hr,mhr_source,specs`, minter.forService())).json() as
       { id: string; machine_class: string; machine_name: string; direct_overhead_rate: number | string; indirect_overhead_rate: number | string; mhr_usd_per_hour: number | string; usd_labor_rate_per_hr: number | string; mhr_source: string; specs: Record<string, unknown> | null }[];
     const row = (cls: string, name: string) => rows.find((x) => x.machine_class === cls && x.machine_name === name);
-    // The one coordinate measuring machine of its class is the typical Indian one (Rs 32 lakh): depreciation, interest, maintenance and
-    // insurance over its 1,500 hours, 2.5 kW at Maharashtra's tariff and consumables are Rs 447.31 an hour (5% installation and 3% maintenance since migration 1228), plus 12% shop overhead, at
-    // the stub's 93.93 rupees a dollar.
     const cmm = row('special_inspection', 'Default');
     must(!!cmm && [cmm.direct_overhead_rate, cmm.indirect_overhead_rate, cmm.mhr_usd_per_hour].map(Number).join(' ') === '4.7622 0.5715 5.3337', `special inspection ${JSON.stringify(cmm)}`);
     must(Number(cmm?.specs?.machine_price_local) === 3200000 && Number(cmm?.specs?.machine_rate_local) === 500.99 && cmm?.specs?.rate_currency === 'INR', `its rupee figures ${JSON.stringify(cmm?.specs)}`);
-    // Every rated machine says which state it is rated for and how, and its rate is its direct and indirect overheads.
     for (const [cls, name] of [['special_inspection', 'Default'], ['stock_prep_mill', 'Stand-in Mill'], ['4_axis_mill', 'Stand-in 4 Axis Mill']] as const) {
       const r = row(cls, name);
       must(!!r && r.mhr_source === 'calculated' && r.specs?.rate_region === 'Maharashtra' && String(r.specs?.rate_basis ?? '').startsWith('Calculated from Indian inputs for Maharashtra'), `${cls} basis ${JSON.stringify(r)}`);
@@ -248,8 +232,6 @@ async function main(): Promise<void> {
     const states = await (await api(`/machine_region_rates?machine_id=eq.${cmm?.id}&select=region,machine_rate,currency&order=region`, minter.forService())).json() as { region: string; machine_rate: number | string; currency: string }[];
     must(states.length === 11 && states.every((x) => x.currency === 'INR' && Number(x.machine_rate) > 450) && Number(states.find((x) => x.region === 'Maharashtra')?.machine_rate) === 500.99
       && Number(states.find((x) => x.region === 'Punjab')?.machine_rate) < 500.99, `the machine in each region (Coimbatore since migration 1226), cheaper where power is ${JSON.stringify(states)}`);
-    // What the HR Rates page reads, as a signed-in person: the regions with their inputs, and one region's machines with the rupees
-    // in a dollar their stored figures were worked out at (the request the backend's region lookups send).
     const person = minter.forUser('11111111-1111-4111-8111-111111111111');
     const regions = await (await api('/cost_regions?select=location,region,name,state,cluster,is_default&location=eq.India', person)).json() as { region: string; is_default: boolean }[];
     must(regions.length === 11 && regions.filter((x) => x.is_default).map((x) => x.region).join() === 'Maharashtra', `the regions a person reads ${JSON.stringify(regions)}`);
@@ -268,14 +250,12 @@ async function main(): Promise<void> {
     const nameOf = (region: string) => regions.find((x) => x.region === region)?.name;
     must(nameOf('Maharashtra') === 'Pune (Maharashtra)' && nameOf('Coimbatore') === 'Coimbatore (Tamil Nadu)' && nameOf('Karnataka') === 'Bengaluru (Karnataka)', `the regions by city ${JSON.stringify(regions)}`);
     const labour = await (await api('/region_labour_rates?select=wage_grade,rate_per_hour&region=eq.Coimbatore&order=wage_grade', person)).json() as { rate_per_hour: number | string }[];
-    // 21,500 a month over 208 paid hours (migration 1228: the labour hour rate is the pay over the hours, no on-costs).
     must(labour.length === 6 && Number(labour[5]?.rate_per_hour) === 103.37, `Coimbatore's labour ${JSON.stringify(labour)}`);
     const power = await (await api('/location_electricity_prices?select=location,price_per_kwh,currency&location=eq.India', minter.forService())).json() as { price_per_kwh: number | string; currency: string }[];
     must(power.length === 1 && Number(power[0]?.price_per_kwh) === 13.1 && power[0]?.currency === 'INR', `India's electricity price ${JSON.stringify(power)}`);
     const market = await (await api('/process_market_prices?select=process,material,price_kind&location=eq.India', person)).json() as unknown[];
     must(Array.isArray(market) && market.length === 15, `the market ranges a person reads ${JSON.stringify(market).slice(0, 200)}`);
     const groups = await (await api('/location_cost_parameters?select=rated_process_groups&location=eq.India', person)).json() as { rated_process_groups: string[] }[];
-    // Later migrations add groups after these five: the list begins with them.
     must(groups[0]?.rated_process_groups.slice(0, 5).join() === 'Machining,Stock Machining,Forging,Sand Casting,Die Casting', `the groups India rates ${JSON.stringify(groups)}`);
   });
   await check('migration 1228 set India\'s rates to a small job shop: labour is the pay over 208 hours, machines work 5,040 hours', async () => {
@@ -399,11 +379,9 @@ async function main(): Promise<void> {
       { location: string; machine_class: string; mhr_usd_per_hour: number | string; usd_labor_rate_per_hr: number | string; operators: number | string; specs: Record<string, unknown> }[];
     const rate = (loc: string, cls: string) => Number(rows.find((r) => r.location === loc && r.machine_class === cls)?.mhr_usd_per_hour);
     must(rows.length === 6, `rows ${JSON.stringify(rows.map((r) => [r.location, r.machine_class]))}`);
-    // The machine's price is 4,50,000 INR at the stub's USD -> INR budget rate (93.93): 4,790.80 USD, in both locations.
     must(rate('USA', 'vacuum_casting_machine') === 14.4169 && rate('India', 'vacuum_casting_machine') === 1.3011, `machine ${rate('USA', 'vacuum_casting_machine')} / ${rate('India', 'vacuum_casting_machine')}`);
     must(rate('USA', 'vacuum_casting_oven') === 14.3191 && rate('India', 'vacuum_casting_oven') === 0.923, `oven ${rate('USA', 'vacuum_casting_oven')} / ${rate('India', 'vacuum_casting_oven')}`);
     must(rate('USA', 'vacuum_casting_bench') === 14.32 && rate('India', 'vacuum_casting_bench') === 1.1, `bench ${rate('USA', 'vacuum_casting_bench')} / ${rate('India', 'vacuum_casting_bench')}`);
-    // Only the USA machine's price is an estimate, and its record says so.
     must(rows.filter((r) => r.specs?.price_basis === 'estimate').map((r) => `${r.location} ${r.machine_class}`).join() === 'USA vacuum_casting_machine', 'the one estimated price');
     const staged = await (await api('/machining_reference_data?source_version=eq.2026-VacuumCasting&category=eq.variable&select=key,value,raw', minter.forService())).json() as { key: string; value: string | null; raw: Record<string, unknown> }[];
     const estimates = staged.filter((r) => r.raw?.basis === 'estimate');
@@ -428,7 +406,6 @@ async function main(): Promise<void> {
   await check('migration 1159 priced the tap from the machining workbook: Rs 100 at the INR budget rate, 300 parts, each with its source', async () => {
     const rows = await (await api('/calculator_fields?calculator_id=eq.fe42139c-5675-4a82-94d5-7f2d440ae9bf&field_name=in.(%22Tool%20Cost%22,%22Tool%20Life%22)&select=field_name,default_value,input_config&order=field_name', minter.forService())).json() as { field_name: string; default_value: string; input_config: { source?: string } }[];
     const [cost, life] = rows;
-    // 100 / 93.93 = 1.0646 -> 1.06 US dollars.
     must(rows.length === 2 && cost?.default_value === '1.06' && life?.default_value === '300'
       && /Threading sheet C10/.test(cost?.input_config.source ?? '') && /Threading sheet C11/.test(life?.input_config.source ?? ''), `rows ${JSON.stringify(rows)}`);
   });

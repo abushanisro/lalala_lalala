@@ -34,18 +34,14 @@ describe('the machine\'s own line: the row that names no operation beyond the ma
     expect(isMachineOwnLine({ processRoute: '5 Axis Mill', operation: null })).toBe(true);
     expect(isMachineOwnLine({ processRoute: '5 Axis Mill', operation: 'Drilling' })).toBe(false);
     expect(isMachineOwnLine({ processRoute: '5 Axis Mill', operation: 'Part Setup' })).toBe(false);
-    // A row with no category has nothing to be the own line of.
     expect(isMachineOwnLine({ operation: '' })).toBe(false);
   });
 
   it('is found once for a run of two or more, wherever it stands in the run, and never for a row on its own', () => {
-    // saw | mill: setup, the mill's own line, drilling, tapping | bench
     const runs = machineRuns(['saw', 'mill', 'mill', 'mill', 'mill', 'bench']);
     const own = [true, false, true, false, false, true];
     expect([...ownLineOfRuns(runs, (at) => own[at] ?? false)]).toEqual([[1, 2]]);
-    // A machine whose operations are all named (the catalog's own operations) has no line of its own: it gets a header.
     expect(ownLineOfRuns(machineRuns(['mill', 'mill', 'mill']), () => false).size).toBe(0);
-    // Two rows that both name no operation: the first is the top, the other stays a row under it.
     expect([...ownLineOfRuns(machineRuns(['mill', 'mill']), () => true)]).toEqual([[0, 0]]);
   });
 });

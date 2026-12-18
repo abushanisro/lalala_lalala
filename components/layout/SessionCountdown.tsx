@@ -5,7 +5,6 @@ import { cn } from '@/lib/utils';
 
 import { formatRemaining, useSessionIdle } from './SessionIdleProvider';
 
-/** Header countdown to the inactivity sign-out. */
 export function SessionCountdown() {
   const { snapshot } = useSessionIdle();
   if (!snapshot || snapshot.phase === 'expired') return null;

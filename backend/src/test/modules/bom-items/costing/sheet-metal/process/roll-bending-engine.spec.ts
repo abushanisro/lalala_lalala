@@ -1,13 +1,9 @@
 import { computeRollBendingCost, RollBendingEngine } from '../../../../../../modules/bom-items/costing/sheet-metal/process/roll-bending-engine';
 import type { MHRRateInput } from '../../../../../../modules/bom-items/costing/shared/core/cost-engine';
 
-// Real staged values for "2 Roll Bender - 1400mm Roll Length x 300mm Roll
-// Diameter" (machine_library.json's "2 Roll Bender" category, 2026-09-01).
-// rolling_speed_mm_s=110; 2-Roll machines carry no prebend_time_s field at
-// all in the real source data (a genuine physical distinction, not a gap).
 function realRoll2Rate(overrides: Partial<MHRRateInput> = {}): MHRRateInput {
   return {
-    rate: 4.33 + 14.91, // direct_overhead_rate_usd_hr + indirect_overhead_rate_usd_hr
+    rate: 4.33 + 14.91,
     source: 'mhr_database',
     machineClass: 'roll_bending_2',
     machineName: '2 Roll Bender - 1400mm Roll Length x 300mm Roll Diameter',
@@ -16,9 +12,6 @@ function realRoll2Rate(overrides: Partial<MHRRateInput> = {}): MHRRateInput {
   };
 }
 
-// Real staged values for "4 Roll Bender - 12200mm Roll Length x 84mm Roll
-// Diameter": rolling_speed_mm_s=75, prebend_time_s=90 (real per-machine
-// pre-bend pass, present for 3/4-Roll machines).
 function realRoll4Rate(overrides: Partial<MHRRateInput> = {}): MHRRateInput {
   return {
     rate: 253.29 + 36.31,
@@ -34,7 +27,7 @@ describe('computeRollBendingCost — real rolling-speed-derived cycle time', () 
   it('computes cycle time as rollFeedLengthMm / real rollingSpeedMmPerSec for a 2-Roll machine (no prebend step)', () => {
     const result = computeRollBendingCost('2 Roll Bending', 'roll_bending_2', {
       rollFeedLengthMm: 2200,
-      batchSize: 5, yieldPct: 0.98, // every input on file, yield included: no warnings
+      batchSize: 5, yieldPct: 0.98,
       rollBendingRate: realRoll2Rate(),
       rollingSpeedMmPerSec: 110,
       setupMin: 30,

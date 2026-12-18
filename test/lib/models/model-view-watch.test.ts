@@ -18,7 +18,7 @@ describe('mergeModelViews', () => {
     expect(merged[0]).toEqual({ id: 'a', name: 'Bracket', file3dPath: STL, fileStepPath: STEP, thumbnailUrl: PICTURE });
     expect(merged[1]).toBe(list[1]);
     expect(merged[2]).toBe(list[2]);
-    expect(list[0]).toEqual({ id: 'a', name: 'Bracket', file3dPath: STEP }); // the list in memory is not changed in place
+    expect(list[0]).toEqual({ id: 'a', name: 'Bracket', file3dPath: STEP });
   });
 
   it('hands the same list back when nothing changed, so nothing is drawn again', () => {
@@ -39,7 +39,6 @@ describe('mergeModelViews', () => {
   });
 });
 
-/** A watcher on a clock the test turns by hand. */
 function setup(fetchViews: (ids: string[]) => Promise<ModelViewRow[] | null>) {
   const pending: { run: () => void; ms: number }[] = [];
   const apply = vi.fn();
@@ -49,7 +48,6 @@ function setup(fetchViews: (ids: string[]) => Promise<ModelViewRow[] | null>) {
     schedule: (run, ms) => { const entry = { run, ms }; pending.push(entry); return entry; },
     cancel: (handle) => { const at = pending.indexOf(handle as (typeof pending)[number]); if (at >= 0) pending.splice(at, 1); },
   });
-  /** Lets the scheduled look happen and waits for it to finish. */
   const turn = async () => { pending.shift()?.run(); await new Promise((resolve) => setTimeout(resolve, 0)); };
   return { watcher, apply, fetched, pending, turn };
 }
@@ -61,21 +59,21 @@ describe('ModelViewWatcher', () => {
     const { watcher, apply, fetched, pending, turn } = setup(() => Promise.resolve([row]));
     watcher.watch('a');
     watcher.watch('b');
-    expect(pending).toHaveLength(1); // one loop for both rows
+    expect(pending).toHaveLength(1);
     expect(pending[0]?.ms).toBe(4_000);
     await turn();
     expect(fetched).toHaveBeenCalledWith(['a', 'b']);
     expect(apply).toHaveBeenCalledWith([row]);
-    expect(pending).toHaveLength(1); // and it looks again while rows wait
+    expect(pending).toHaveLength(1);
   });
 
   it('stops when no row is waiting any more, and starts again with the next one', async () => {
     const { watcher, fetched, pending, turn } = setup(() => Promise.resolve([]));
     const stopA = watcher.watch('a');
-    const stopAgain = watcher.watch('a'); // the same part shown twice (list and tree)
+    const stopAgain = watcher.watch('a');
     stopA();
     expect(watcher.size).toBe(1);
-    stopA(); // said twice: counted once
+    stopA();
     expect(watcher.size).toBe(1);
     stopAgain();
     expect(watcher.size).toBe(0);

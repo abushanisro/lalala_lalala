@@ -8,11 +8,6 @@ import type { WorkspacePart } from '@/lib/workspace/workspace';
 
 const HEAD = 'text-xs font-semibold uppercase tracking-wider text-muted-foreground';
 
-/**
- * The bill of material beside a chat: the parts the conversation made in the shown part's BOM, listed under the 3D model and above
- * the cost. A press on a part shows it (its model above, its Component Information and cost below). The BOM's own page opens in a new tab; what
- * else the BOM holds (parts imported from CAD files) is counted, and is on that page.
- */
 export function PartsList({ parts, shown, onChoose }: { parts: readonly WorkspacePart[]; shown: WorkspacePart; onChoose?: ((itemId: string) => void) | undefined }) {
   const { data } = useBOMItems(shown.bomId);
   const bill = billOf(parts, shown.bomId, data?.items);

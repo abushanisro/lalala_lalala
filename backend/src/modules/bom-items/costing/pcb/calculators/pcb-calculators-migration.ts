@@ -4,7 +4,6 @@ import { loadPcbCalculatorSpec } from './pcb-calculator-spec';
 export const PCB_CALCULATORS_MIGRATION = 1132;
 export const PCB_ASSEMBLY_CALCULATORS_MIGRATION = 1134;
 
-/** The SQL of migrations/1132_pcb_calculators.sql, built from the spec: the calculators 1132 created (a later one is marked with its migration). */
 export function buildPcbCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadPcbCalculatorSpec(), {
     number: PCB_CALCULATORS_MIGRATION,
@@ -21,7 +20,6 @@ export function buildPcbCalculatorsMigrationSql(): string {
   }, (c) => c.migration == null);
 }
 
-/** The SQL of migrations/1134_pcba_assembly_calculators.sql: the PCB assembly calculators. */
 export function buildPcbAssemblyCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadPcbCalculatorSpec(), {
     number: PCB_ASSEMBLY_CALCULATORS_MIGRATION,

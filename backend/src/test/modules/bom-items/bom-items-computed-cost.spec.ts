@@ -4,7 +4,6 @@ import type { MaterialResolutionService } from '../../../modules/bom-items/servi
 
 type Rows = Record<string, unknown>[];
 
-/** A PostgREST client that answers bom_items with `items` and bom_item_costs with `costs` (or an error). */
 function service(items: Rows, costs: Rows | { error: string }, exchangeRates?: unknown) {
   const answer = (table: string) => {
     const result = table === 'bom_items'
@@ -35,7 +34,7 @@ describe('BOMItemsService.findAll computedCost', () => {
 
   it('gives no cost to an item whose total was refused: what its row still holds is an older figure under a default currency', async () => {
     const list = await service([row('molded', 0), row('machined', 0), row('never', 0)], [
-      { bom_item_id: 'molded', total_cost: '0.3557', currency_code: 'INR', currency_integrity: 'unverified' },      // 0.3557 US dollars of a partial total, labelled INR
+      { bom_item_id: 'molded', total_cost: '0.3557', currency_code: 'INR', currency_integrity: 'unverified' },
       { bom_item_id: 'machined', total_cost: '30.41', currency_code: 'USD', currency_integrity: 'consistent' },
       { bom_item_id: 'never', total_cost: '0', currency_code: 'INR', currency_integrity: null },
     ]).findAll('b1');

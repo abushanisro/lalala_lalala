@@ -1,8 +1,5 @@
 import { html, SafeHtml } from '@/lib/utils/escape-html';
 
-// The printable Gantt chart ScheduleView opens in a new window. Operator, task, part and lot names are user-editable, so the
-// page is built only through `html`, which escapes every interpolated value: none can turn into markup in the app's origin.
-
 export type GanttViewMode = 'weekly' | 'daily' | 'monthly';
 
 export interface GanttPrintBomItem {
@@ -26,7 +23,6 @@ export interface GanttPrintSubTask {
 export interface GanttPrintInput {
   lotId: string;
   viewMode: GanttViewMode;
-  /** Sections in display order, each with its sub-tasks. */
   sections: { name: string; subTasks: GanttPrintSubTask[] }[];
   hasProcesses: boolean;
   showBom: boolean;
@@ -61,7 +57,6 @@ function dateLabel(viewMode: GanttViewMode, today: Date, i: number): string {
   return `${d.toLocaleDateString('en-US', { month: 'short' })} (Month ${i + 1})`;
 }
 
-/** One timeline cell per column; `active(i)` decides whether the cell is filled and with what class and text. */
 function timelineCells(columns: number, fontSize: string, active: (i: number) => { cls: string; text: string } | null): SafeHtml[] {
   return Array.from({ length: columns }, (_, i) => {
     const a = active(i);
@@ -187,7 +182,6 @@ export function buildGanttPrintHtml(input: GanttPrintInput): string {
     </html>`.value;
 }
 
-// Static markup: no values in it.
 const LEGEND = new SafeHtml(`
       <div class="legend">
         <div style="font-weight: 600; margin-right: 20px;">BOM Status Colors:</div>

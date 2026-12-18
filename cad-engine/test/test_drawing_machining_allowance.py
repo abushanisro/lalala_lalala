@@ -1,4 +1,3 @@
-"""Machining allowance callouts in the drawing analyzer (text only): what the drawing prints, never an ISO table value."""
 from shared.drawing_analyzer import _extract_machining_allowance as read
 
 

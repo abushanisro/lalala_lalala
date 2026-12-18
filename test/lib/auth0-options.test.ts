@@ -10,7 +10,6 @@ import type { Auth0ClientOptions, SessionData } from '@auth0/nextjs-auth0/types'
 const constructed: Auth0ClientOptions[] = [];
 vi.mock('@auth0/nextjs-auth0/server', async (importOriginal) => ({
   ...(await importOriginal<typeof Auth0Server>()),
-  // Records the options instead of building a real client, which would need a full Auth0 configuration.
   Auth0Client: vi.fn(function record(options: Auth0ClientOptions) {
     constructed.push(options);
   }),
@@ -35,19 +34,14 @@ describe('Auth0 client options', () => {
     expect((await options()).enableAccessTokenEndpoint).toBe(false);
   });
 
-  // A rolling session re-writes the session cookie on every request. API calls still in flight when someone clicks "Log out" then
-  // answered after the logout and wrote the cookie back, so they stayed signed in. Idle sign-out is the app's own (30 minutes, server side).
   it('does not re-write the session cookie on ordinary requests, so a late response cannot undo a logout', async () => {
     expect((await options()).session?.rolling).toBe(false);
   });
 
-  // Decision 2026-11-12: a sign-in lasts at most one working day (8 hours), however active the person is; then they sign in again.
   it('ends every sign-in after 8 hours at most', async () => {
     expect((await options()).session?.absoluteDuration).toBe(8 * 60 * 60);
   });
 
-  // The session cookie carries only what the app reads: the person's name and picture (auth0-auth-provider) and the sign-in's id the idle
-  // timer keys on (session-source), plus sub, the identity. Email and role come from the backend (/me), so the rest is weight in every request.
   it("keeps only the profile fields the app reads, with the sign-in's own id instead of the token's sid", async () => {
     const { beforeSessionSaved } = await options();
     if (!beforeSessionSaved) throw new Error('beforeSessionSaved is not set');
@@ -72,13 +66,10 @@ describe('Auth0 client options', () => {
   });
 });
 
-// Auth0 keeps its session id (sid) for as long as its own cookies live in a browser: across sign-ins, days, even people. The server
-// restarts its idle clock at every sign-in (POST /auth/sign-ins); the browser's timer keeps its state under the id from the profile.
 describe('the id the idle timer keys on', () => {
   const HOUR = 3600;
   const MONDAY_9AM = Date.parse('2026-11-30T09:00:00Z') / 1000;
 
-  /** The id the browser is told after a sign-in made at `createdAt`, in a browser whose Auth0 session id stays `auth0Sid`. */
   async function signInId(createdAt: number, auth0Sid = 'kept-by-auth0'): Promise<string> {
     const { beforeSessionSaved } = await options();
     if (!beforeSessionSaved) throw new Error('beforeSessionSaved is not set');
@@ -101,11 +92,9 @@ describe('the id the idle timer keys on', () => {
 
   it('is new for every sign-in, so what the last visit left in the browser cannot sign the next one out', async () => {
     const browser = memoryIdleStorage();
-    // Monday: signed in, worked, closed the tab without logging out. Auth0's session lives on.
     const monday = tab(await signInId(MONDAY_9AM), browser, MONDAY_9AM);
     monday.controller.start();
     monday.controller.stop();
-    // Tuesday: signs in again in the same browser. Auth0 answers with the same sid.
     const tuesday = tab(await signInId(MONDAY_9AM + 24 * HOUR), browser, MONDAY_9AM + 24 * HOUR);
     expect(tuesday.controller.start()).toMatchObject({ phase: 'active', remainingMs: 30 * 60_000 });
     expect(tuesday.onExpire).not.toHaveBeenCalled();

@@ -1,6 +1,5 @@
 import { MAX_DFM_ISSUES, dfmEngineOf, dfmOfChecks, dfmOfRules } from '../../../modules/cost-studio/part-dfm';
 
-/** A block with three holes and two pockets, on a model that draws faces 0 to 9 (face 10 is not drawn). */
 const GRAPH = {
   feature_graph_v2: {
     metadata: { face_map: Array.from({ length: 10 }, (_, face_id) => ({ face_id, tri_start: face_id, tri_count: 1 })) },
@@ -35,7 +34,6 @@ describe('the findings of the machining and the forging checks', () => {
     } }, GRAPH);
     expect(dfm).toEqual({
       engine: 'machining', judged: true, passed: 2, notJudged: [{ check: 'Wall', why: 'The analysis measures no walls.' }], notes: [],
-      // Every check by its rule (here its name: the fixture's checks carry none), for the unified DFM report.
       outcomes: [
         { rule: 'Hole depth', name: 'Hole depth', status: 'failed', detail: '' }, { rule: 'Drill size', name: 'Drill size', status: 'passed', detail: '' },
         { rule: 'Corner radius', name: 'Corner radius', status: 'failed', detail: '' }, { rule: 'Wall', name: 'Wall', status: 'not_evaluated', detail: 'The analysis measures no walls.' },
@@ -43,7 +41,6 @@ describe('the findings of the machining and the forging checks', () => {
       ],
       issues: [
         { id: 'd1', rule: 'SharpCorner', severity: 'critical', issue: '2 pockets: inside corner 0.5 mm', limit: 'at least 1 mm', advice: '', places: [[6], [4, 5]] },
-        // Face 10 is not one the model draws: it is left out of the second hole.
         { id: 'd2', rule: 'DeepHole', severity: 'major', issue: '2 of 3 holes: depth over diameter 7.5', limit: 'at most 5', advice: 'Shorten the hole or widen it.', places: [[1], [2]] },
         { id: 'd3', rule: 'PartSize', severity: 'minor', issue: 'The part is long for its section.', limit: '', advice: 'Shorten the hole or widen it.', places: [] },
       ],
@@ -67,7 +64,6 @@ describe('the findings of the machining and the forging checks', () => {
     const many = Array.from({ length: MAX_DFM_ISSUES + 3 }, (_, index) => finding({ rule: `Rule${index}`, severity: index === MAX_DFM_ISSUES + 2 ? 'critical' : 'minor' }));
     const dfm = dfmOfChecks('machining', { status: 'ok', reasons: [], result: { findings: many, checks: [] } }, GRAPH);
     expect(dfm.issues).toHaveLength(MAX_DFM_ISSUES);
-    // The critical one was last in the engine's list: it is read first.
     expect(dfm.issues[0]).toMatchObject({ id: 'd1', rule: `Rule${MAX_DFM_ISSUES + 2}`, severity: 'critical' });
     expect(dfm.notes).toEqual(['3 more findings of lower severity are not listed.']);
   });

@@ -1,8 +1,5 @@
 import { AutoFillService } from '../../../../modules/bom-items/services/auto-fill.service';
 
-// The fixed-threshold plastic warnings and checks are gone from the analysis: the rule-based engine (plastic-molding/dfm/plastic-dfm.ts) judges draft and wall against the
-// staged thresholds of the material. The rules no data defines yet (undercut, wall variation, parting, ribs, inserts) are still written.
-
 type Priv = { buildDFMWarnings: (geo: unknown, cad: unknown) => Array<{ id: string }>; buildValidationChecks: (geo: unknown, family: string | null, cad: unknown) => Array<{ id: string }> };
 const svc = Object.create(AutoFillService.prototype) as unknown as Priv;
 

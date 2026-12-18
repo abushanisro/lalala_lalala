@@ -1,10 +1,3 @@
-/**
- * The longest single bend line on the part, in mm, from the CAD analysis, or
- * null when the analysis carries no per-bend lengths (the caller then uses the
- * flat-pattern dimension as a labelled proxy). Same rule as the backend's
- * costing/shared/bend-lengths.ts: the engine's list first, else the lengths on
- * the bend features themselves.
- */
 interface BendSource {
   summary?: { bendLengths?: unknown } | null;
   feature_graph_v2?: { features?: { feature_type?: unknown; occurrences?: { bend_length_mm?: unknown }[] }[] } | null;

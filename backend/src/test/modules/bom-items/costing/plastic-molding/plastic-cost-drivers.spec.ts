@@ -1,8 +1,5 @@
 import { plasticCostDrivers, type PlasticCostDriverFacts } from '../../../../../modules/bom-items/costing/plastic-molding/plastic-cost-drivers';
 
-// The Cost Drivers panel of a molded part: the CAD quantities the molding cost model reads, and what it does with each. The part is the Back cover (18,673.86 mm3, 170.5 x
-// 93.6 x 48.3 mm, 1.5 mm nominal wall) as its analysis reported it.
-
 const graph = (items: Array<{ feature_type: string }>) => ({ schema: 'plastic_feature_graph_v1', items, not_yet_recognized: ['SharpEdge'] }) as never;
 const facts = (over: Partial<PlasticCostDriverFacts['summary']> = {}): PlasticCostDriverFacts => ({
   volumeMm3: 18_673.86, surfaceAreaMm2: 25_670.66, boundingBox: { length: 93.6, width: 170.5, height: 48.3 },
@@ -20,7 +17,6 @@ describe('plasticCostDrivers', () => {
     const d = by(plasticCostDrivers(facts()));
     expect(d['Part volume']).toMatchObject({ value: 18_673.86, unit: 'mm³', use: 'priced', evidence: 'part_volume', group: 'Material and shot' });
     expect(d['Nominal wall thickness']).toMatchObject({ value: 1.5, use: 'priced', evidence: 'wall_thickness', group: 'Cycle time' });
-    // the footprint of the two longest sides, whichever way the box is given
     expect(d['Footprint (two longest sides)']).toMatchObject({ value: 170.5 * 93.6, use: 'priced', group: 'Press and mold' });
     expect(d['Parting complexity']).toMatchObject({ value: 0.5, use: 'priced' });
   });

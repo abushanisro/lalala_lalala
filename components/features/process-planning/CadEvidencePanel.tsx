@@ -9,35 +9,25 @@ import { ModelViewer } from '@/components/ui/model-viewer';
 import type { FieldHighlight } from '@/lib/features/field-highlight';
 import type { FaceMapEntry } from '@/lib/types/manufacturing';
 
-/** The faces this field counted; nothing else is colored. */
 const USED_COLOR = '#22c55e';
 
 export interface CadEvidence {
   fieldLabel: string;
-  /** null when this analysis did not record the CAD faces for the value: the part needs re-analysis. */
   highlight: FieldHighlight | null;
 }
 
 interface CadEvidencePanelProps {
   evidence: CadEvidence;
-  /** null while the page has no signed URL for the model (still loading, or it failed). */
   fileUrl: string | null;
-  /** Why the page has no URL, when it failed (otherwise it is still being fetched). */
   modelError?: string | null;
   fileName: string;
   fileType: string;
   faceMap: FaceMapEntry[] | null;
   sheetThickness?: number;
-  /** Real setup-axis directions, when the engine proved any. */
   axes?: Array<[number, number, number]>;
   onClose: () => void;
 }
 
-/**
- * A small window beside the calculator (same slot as the reference-table panel)
- * showing the part with only the faces a calculator input was measured on.
- * Read-only; face ids are only ever indices into this part's own face_map.
- */
 export function CadEvidencePanel({
   evidence, fileUrl, modelError, fileName, fileType, faceMap, sheetThickness, axes, onClose,
 }: CadEvidencePanelProps) {
@@ -92,7 +82,6 @@ export function CadEvidencePanel({
         {fileType.toLowerCase() === 'stl' ? (
           <CadFeatureViewer fileUrl={fileUrl} faceMap={faceMap} faceIds={faceIds} {...(highlight.style === 'edges' ? { initialMode: 'edge' as const } : {})} {...(axes ? { axes } : {})} />
         ) : (
-          // STEP/other models need the main viewer's server-side conversion.
           <ModelViewer
             key={fileUrl}
             fileUrl={fileUrl}

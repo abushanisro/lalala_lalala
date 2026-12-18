@@ -72,7 +72,6 @@ describe("buildApplyScenarioRequest", () => {
     expect(built({ routePickKey: "dieCastingProcess", scenarioPatch: { scenarioCurrency: "EUR" } }).scenarioPatch).toEqual({ processRouting: "auto", dieCastingProcess: null, scenarioCurrency: "EUR" });
   });
 
-  // Every family that quotes the cheapest of its complete routes keeps the one picked in the Workflow Builder under its own key.
   it.each([
     ["forgingRoute", "forging-closed_die_hammer", "closed_die_hammer"],
     ["compositesRoute", "composites-atl", "atl"],

@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { GatingSolid } from "@/lib/casting/gating-layout";
 import { gatingWhenOpen, mouldSolids, sectionAxisFor } from "@/lib/casting/mould-layout";
 
-// A part 100 x 60 x 40 mm with its parting plane at z = 20, a runner beside it, in a flask 400 x 300 x 200 mm.
 const part = { partMin: [0, 0, 0] as const, partMax: [100, 60, 40] as const };
 const runner: GatingSolid = { name: "Runner", box: { min: [-20, 60, 14], max: [100, 80, 20] } };
 const base = {
@@ -27,7 +26,6 @@ describe("the mould around the part", () => {
   });
 
   it("centres the flask on the footprint of the part and its gating, the flask's longer side along the footprint's longer side", () => {
-    // footprint: x -20..100 (120), y 0..80 (80): x is longer, so the 400 mm side lies along x, centred on x = 40, y = 40.
     const m = mouldSolids(base)!;
     expect(box(m.cope)!.min[0]).toBe(40 - 200);
     expect(box(m.cope)!.max[0]).toBe(40 + 200);
@@ -54,7 +52,6 @@ describe("the mould around the part", () => {
     const riser: GatingSolid = { name: "Riser", cylinder: { base: [50, 30, 40], axis: 2, radius: 25, length: 30 } };
     const m = mouldSolids({ ...base, gating: [riser], partingHeight: null })!;
     expect(box(m.cope)!.min[2]).toBe(20);
-    // footprint x 0..100, y 0..60 (riser 25..75 inside the part's): fits
     expect(m.fits).toBe(true);
   });
 });

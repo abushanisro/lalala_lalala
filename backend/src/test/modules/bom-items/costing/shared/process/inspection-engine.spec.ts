@@ -10,15 +10,6 @@ function rate(value: number, overrides: Partial<MHRRateInput> = {}): MHRRateInpu
   return { rate: value, source: 'mhr_database', machineClass: 'cmm', machineName: 'Test CMM', commodityCode: null, ...overrides };
 }
 
-// Manufacturing Physics Calculator architecture: production resolves the
-// final cycle time via the real "Sheet Metal - Inspection" DB calculator
-// (resolvePhysicsQuantity) — these unit tests have no DB access, so this
-// helper sums planInspection()'s resolved fields the exact same way that
-// calculator's real 'Total Time' formula does, then runs the same
-// finalizeInspectionLine() cost-math/line-assembly production uses. Tests
-// below exercise planInspection's real sampling/method-escalation logic
-// through this helper; a dedicated describe block further down tests
-// finalizeInspectionLine's gap-reporting path directly.
 function computeInspectionLine(input: InspectionInput): InspectionResult {
   const plan = planInspection(input);
   const cycleTimeSec = plan.visualPassBaseSec
@@ -84,9 +75,6 @@ describe('computeInspectionLine — Level 1 (CAD only)', () => {
 
   it('never fabricates a bend angle — angleDeg stays absent even when holes/bends are present', () => {
     const result = computeInspectionLine(baseInput({ bends: [{ lengthMm: 50 }] }));
-    // No throw, no NaN — the engine must tolerate an undefined angleDeg rather
-    // than require it (bend angle isn't extracted anywhere in the sheet-metal
-    // pipeline today — see class-level comment in inspection-engine.ts).
     expect(Number.isFinite(result.processLines[0]!.cycleTimeMin)).toBe(true);
   });
 });
@@ -101,16 +89,14 @@ describe('computeInspectionLine — sampling strategy (not raw feature count)', 
 
   it('sampling uses the real AQL fraction, not the raw count', () => {
     const result = computeInspectionLine(baseInput({ holes: manyHoles, inspectionStrategy: 'sampling', samplingRate: 0.08 }));
-    expect(result.featuresInspected.holes).toBe(8); // ceil(100 * 0.08)
+    expect(result.featuresInspected.holes).toBe(8);
     expect(result.featuresInspected.holes).toBeLessThan(100);
   });
 
   it('first_article inspects exactly one unit and amortizes cost across the batch', () => {
     const fullBatch = computeInspectionLine(baseInput({ holes: manyHoles, inspectionStrategy: '100pct', batchSize: 500 }));
     const firstArticle = computeInspectionLine(baseInput({ holes: manyHoles, inspectionStrategy: 'first_article', batchSize: 500 }));
-    expect(firstArticle.featuresInspected.holes).toBe(100); // still checks every feature on that ONE unit
-    // But the resulting per-unit cost is amortized over the batch, so it should
-    // be far cheaper per unit than inspecting the feature set on every unit.
+    expect(firstArticle.featuresInspected.holes).toBe(100);
     expect(firstArticle.processLines[0]!.totalCost).toBeLessThan(fullBatch.processLines[0]!.totalCost);
   });
 
@@ -192,11 +178,6 @@ describe('computeInspectionLine — Level 3 (GD&T, dormant until real extraction
   });
 
   it('reports a genuine gap (never the bench rate) when escalated to cmm but no dedicated cmmRate is on file', () => {
-    // Method and resource are separate decisions — a tight-tolerance hole
-    // correctly escalates the METHOD to cmm regardless of what resource
-    // rate happens to be on file. Substituting the "Manual Inspection
-    // Bench" rate here would bill CMM-precision work at a bench rate — the
-    // exact conflation this test used to encode as correct behavior.
     const result = computeInspectionLine(baseInput({
       holes: [{ diameterMm: 5, toleranceMm: 0.02 }],
       rate: rate(450, { machineName: 'Manual Inspection Bench' }),
@@ -216,17 +197,6 @@ describe('computeInspectionLine — Level 3 (GD&T, dormant until real extraction
   });
 });
 
-// Root-caused live (2026-09-18): this engine deliberately charged $0 setup
-// for EVERY inspection method ("Inspection charges NO setup" — a first-
-// article pass amortised into cycle time instead). That's genuinely correct
-// for visual/caliper/height_gauge (no offline-programming step exists), but
-// wrong for cmm — a real, unavoidable per-batch program recall + fixture +
-// datum-alignment event. cost-machining-engine.ts's own separate Inspection line
-// (which always assumes CMM) DID charge this, so the two engines diverged —
-// not because one was duplicated from the other, but because this shared
-// engine's blanket $0 rule didn't distinguish by method. Fixed by charging
-// a real, resolveSetupMinutes()-sourced CMM setup ONLY when the escalated
-// method is 'cmm'; visual/caliper/height_gauge remain unchanged at $0.
 describe('finalizeInspectionLine — CMM setup cost (method-aware, not a blanket charge)', () => {
   it('still charges $0 setup for a non-CMM method — genuinely correct, unchanged', () => {
     const result = computeInspectionLine(baseInput({ generalTolerances: 'ISO 2768-fH' }));
@@ -236,7 +206,7 @@ describe('finalizeInspectionLine — CMM setup cost (method-aware, not a blanket
   });
 
   it('charges a real per-machine CMM setup cost, sourced from mhr_records.setup_time_hr, once escalated to cmm', () => {
-    const dedicatedCmmRate = rate(1200, { machineName: 'Real CMM Machine', setupTimeHr: 0.4 }); // 24 min
+    const dedicatedCmmRate = rate(1200, { machineName: 'Real CMM Machine', setupTimeHr: 0.4 });
     const result = computeInspectionLine(baseInput({
       holes: [{ diameterMm: 5, toleranceMm: 0.02 }],
       cmmRate: dedicatedCmmRate,
@@ -244,14 +214,14 @@ describe('finalizeInspectionLine — CMM setup cost (method-aware, not a blanket
     }));
     expect(result.inspectionMethod).toBe('cmm');
     const line = result.processLines[0]!;
-    expect(line.setupTimeMin).toBe(24); // 0.4hr * 60
+    expect(line.setupTimeMin).toBe(24);
     expect(line.setupTimeSource).toBe('machine');
     expect(line.setupCost).toBeCloseTo((24 / 60) * 1200 / 48, 5);
     expect(line.totalCost).toBeCloseTo(line.setupCost! + line.runCost, 5);
   });
 
   it('does not cost CMM setup, and says so, when the real CMM has no setup_time_hr on file', () => {
-    const dedicatedCmmRate = rate(1200, { machineName: 'Real CMM Machine' }); // no setupTimeHr
+    const dedicatedCmmRate = rate(1200, { machineName: 'Real CMM Machine' });
     const result = computeInspectionLine(baseInput({
       holes: [{ diameterMm: 5, toleranceMm: 0.02 }],
       cmmRate: dedicatedCmmRate,
@@ -270,7 +240,7 @@ describe('finalizeInspectionLine — CMM setup cost (method-aware, not a blanket
     }));
     const line = result.processLines[0]!;
     expect(line.rateSource).toBe('no_db_rate');
-    expect(line.setupCost).toBe(0); // no dedicated CMM rate and no real setup time — nothing to charge
+    expect(line.setupCost).toBe(0);
   });
 });
 
@@ -278,19 +248,10 @@ describe('computeInspectionLine — disclosed fallback', () => {
   it('warns when a feature+method combo has no seeded row', () => {
     const result = computeInspectionLine(baseInput({ operationDefaults: [], holes: [{ diameterMm: 4 }] }));
     expect(result.warnings.some((w: string) => w.includes('inspection_operation_defaults'))).toBe(true);
-    // Still produces a real, non-zero line from the disclosed fallback constants —
-    // never a silent $0/zero-time line just because the table isn't seeded yet.
     expect(result.processLines[0]!.cycleTimeMin).toBeGreaterThan(0);
   });
 
   it('visual inspection charges the caller-resolved generic bench resource, never the dedicated cmmRate', () => {
-    // baseInput() has no tight tolerances/GD&T escalation, so this resolves
-    // to 'visual'. input.rate here stands in for what
-    // BOMItemsService.resolveGenericInspectionRate resolves in production —
-    // a real, non-CMM-named bench/gauge resource that genuinely exists per
-    // location. A separate cmmRate is also supplied to prove visual never
-    // reaches for it — that would be exactly the machine/method conflation
-    // this refactor removed.
     const result = computeInspectionLine(baseInput({
       rate: rate(5, { machineName: 'Manual Inspection Bench' }),
       cmmRate: rate(1200, { machineName: 'Real CMM Machine' }),
@@ -298,7 +259,6 @@ describe('computeInspectionLine — disclosed fallback', () => {
     expect(result.inspectionMethod).toBe('visual');
     expect(result.processLines[0]!.hourlyRate).toBe(5);
     expect(result.processLines[0]!.machineName).toBe('Manual Inspection Bench');
-    // Cycle time is real regardless of which costing resource priced it.
     expect(result.processLines[0]!.cycleTimeMin).toBeGreaterThan(0);
   });
 
@@ -351,11 +311,8 @@ describe('finalizeInspectionLine — Manufacturing Physics Calculator gap report
   });
 });
 
-// Migration 1163 (user decisions 2026-11-25): the visual method's check times are the BasicMOST measure values of the instrument each check implies,
-// each row with its source; the engine's fallback for a missing row takes the same values, and the trace says where each time comes from.
 describe('the visual check times and their sources (migration 1163)', () => {
   const migration = readFileSync(join(__dirname, '../../../../../../../migrations/1163_inspection_check_times_sourced.sql'), 'utf8');
-  /** The visual row's time migration 1163 writes for a feature (visual_base is kept at 423's 5 s). */
   const written = (feature: string): number => {
     const m = new RegExp(`SET cycle_time_sec = ([0-9.]+)(?:(?!UPDATE).)*?WHERE feature = '${feature}' AND method = 'visual'`, 's').exec(migration);
     return m ? Number(m[1]) : 5;
@@ -380,7 +337,6 @@ describe('the visual check times and their sources (migration 1163)', () => {
     expect(plan.thicknessCheckSec).toBe(15.12);
     expect(inspectionSeedProvenance(plan)['Thickness Check Time'])
       .toBe('inspection_operation_defaults — thickness check time for visual method: BasicMOST measure M42, micrometer < 4 in, outside diameter, 420 TMU = 15.12 s');
-    // A row with no source still names its row.
     expect(inspectionSeedProvenance(plan)['Dimension Check Time']).toBe('inspection_operation_defaults — dimension check time for visual method');
   });
 });

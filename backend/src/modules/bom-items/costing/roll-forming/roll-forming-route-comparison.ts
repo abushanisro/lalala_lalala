@@ -1,6 +1,3 @@
-// A roll formed part's entries in the route comparison: the Scissor Cut-Off and the Blade Cut-Off line, each its cost summary priced on that
-// route (the same lines, the same totals, the same code path as the quote, so the comparison cannot disagree with it). Apply saves a route's
-// lines as the item's process records. Pure.
 import { ROLL_FORMING_NOT_COSTED } from './roll-forming-cost-summary';
 import { ROLL_FORMING_ROUTE_LABEL, ROLL_FORMING_ROUTES, type RollFormingRouteKey } from './roll-forming-route';
 import { findRouteDataGaps, unpricedReason } from '../shared/core/engine-kernel';
@@ -8,16 +5,13 @@ import { findRouteDataGaps, unpricedReason } from '../shared/core/engine-kernel'
 import type { CostSummaryResponseDto } from '../../dto/cost-breakdown.dto';
 import type { RouteResultDto } from '../../dto/route-comparison.dto';
 
-/** The route id of a roll forming route ("roll-forming-scissor", "roll-forming-blade"). */
 export const rollFormingRouteId = (key: string) => `roll-forming-${key}`;
 export const ROLL_FORMING_ROUTE_IDS: readonly string[] = ROLL_FORMING_ROUTES.map((r) => rollFormingRouteId(r.key));
 
-/** The route of `key` from the summary priced on it; a summary whose route could not be built, or is not feasible, says why. */
 export function rollFormingRouteFor(key: RollFormingRouteKey, summary: CostSummaryResponseDto): RouteResultDto {
   const rf = summary.rollForming;
   const label = ROLL_FORMING_ROUTE_LABEL[key];
   const isThis = rf?.route === key;
-  // Priced on a summary that priced nothing (no material grade): not feasible, and the missing input is the reason.
   const unpriced = unpricedReason(summary);
   const feasible = !unpriced && isThis && rf.complete;
   const gaps = isThis ? findRouteDataGaps(summary.processLines) : [];

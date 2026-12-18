@@ -6,7 +6,6 @@ import { UserDirectory } from '../../common/database/user-directory';
 
 import type { CreateOrganizationDto, InviteMemberDto, UpdateOrganizationDto, WorkspaceDto } from './dto/organization.dto';
 
-/** Rows go back as stored; the global TransformInterceptor turns snake_case columns into the camelCase the client reads. */
 export type OrganizationRow = { id: string; name: string; owner_id: string } & Record<string, unknown>;
 export type WorkspaceRow = { id: string; organization_id: string } & Record<string, unknown>;
 type MemberRow = { id: string; user_id: string | null; invited_email: string | null } & Record<string, unknown>;
@@ -39,7 +38,6 @@ function columnsOf(dto: UpdateOrganizationDto): Record<string, unknown> {
   return row;
 }
 
-/** Postgres refusals keep their meaning at the edge: an RLS denial is 403, a duplicate is 409, anything else is a server error. */
 function fail(error: PostgrestError): never {
   if (error.code === '42501') throw new ForbiddenException('Not allowed for this organization');
   if (error.code === '23505') throw new ConflictException(error.message);
@@ -54,13 +52,8 @@ function exactlyOne<T>(rows: T[] | null, what: string): T {
   return row;
 }
 
-/**
- * Organizations, members and workspaces for the signed-in user. Every query runs with the caller's own token, so the RLS policies of
- * migration 125 decide what each person may read or change; this service adds no privileged access.
- */
 @Injectable()
 export class OrganizationsService {
-  /** Set on an installation for one customer: there the organization is given, so none can be created and it cannot be deleted. */
   constructor(
     private readonly database: DatabaseService,
     private readonly directory: UserDirectory,
@@ -77,10 +70,6 @@ export class OrganizationsService {
     return data;
   }
 
-  /**
-   * Organization, owner membership, then default workspace. PostgREST cannot wrap the three in one transaction, so each step stops on
-   * error and the owner can still reach (and delete) an organization whose later steps failed; the Kysely port makes it atomic.
-   */
   async create(userId: string, dto: CreateOrganizationDto, token: string): Promise<OrganizationRow> {
     const client = this.database.getClient(token);
     const { data, error } = await client
@@ -91,7 +80,6 @@ export class OrganizationsService {
     if (error) fail(error);
     const organization = exactlyOne(data, 'Organization');
 
-    // Membership writes go through functions that check the caller (migration 942); 921 closed the table to signed-in users.
     const member = await client.rpc('add_organization_owner_membership', { p_organization_id: organization.id });
     if (member.error) fail(member.error);
 
@@ -147,8 +135,6 @@ export class OrganizationsService {
   }
 
   async invite(organizationId: string, dto: InviteMemberDto, token: string): Promise<void> {
-    // invite_organization_member (migration 942) refuses a caller who is not an owner or admin of the organization and records
-    // the caller as invited_by.
     const { error } = await this.database.getClient(token).rpc('invite_organization_member', {
       p_organization_id: organizationId,
       p_email: dto.email.trim().toLowerCase(),
@@ -158,7 +144,6 @@ export class OrganizationsService {
   }
 
   async removeMember(organizationId: string, memberId: string, token: string): Promise<void> {
-    // remove_organization_member (migration 942): owner/admin only, never the owner row, 404 for a row of another organization.
     const { error } = await this.database
       .getClient(token)
       .rpc('remove_organization_member', { p_organization_id: organizationId, p_member_id: memberId });

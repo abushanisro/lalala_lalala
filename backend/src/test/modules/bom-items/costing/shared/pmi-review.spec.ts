@@ -1,9 +1,3 @@
-/**
- * Review semantics of decoded PMI values, on the REAL records the CAD engine produced for RMP-00015
- * (src/test/fixtures/rmp15-pmi-records.json, with the engine's content fingerprints and the STEP file hash).
- * Pure logic, no database: the database function enforcing the same rules is exercised in
- * test/pmi-review.e2e-spec.ts against the real database once migration 908 is applied.
- */
 import * as fixture from '../../../../fixtures/rmp15-pmi-records.json';
 import {
   automationReadyRecords, canReviewPmi, engineerApprovedRecords, nativeVerifiedRecords, pmiFileSha256,
@@ -61,7 +55,7 @@ describe('approval', () => {
     const r = rec(resolvePmiRecords(graph, [row()]), SLOT);
     expect(r).toMatchObject({ reviewState: 'approved', automationReady: true, automationBasis: 'engineer_approved', requiresReview: false });
     expect(r.review).toMatchObject({ decision: 'approved', reviewerId: 'u-owner', basis: 'engineering_drawing' });
-    expect(r.limits).toEqual({ lowerMm: -0.25, upperMm: 0.25, minMm: 14.75, maxMm: 15.25 }); // the values approved, with provenance intact
+    expect(r.limits).toEqual({ lowerMm: -0.25, upperMm: 0.25, minMm: 14.75, maxMm: 15.25 });
     expect(r.source).toBe('decoded_graphics');
   });
 
@@ -105,11 +99,11 @@ describe('stale approvals', () => {
       const g = clone();
       const raw = g.pmi.records.find((r: any) => r.id === SLOT);
       mutate(raw);
-      raw.fingerprint = 'f'.repeat(64); // the engine recomputes the fingerprint of changed content
+      raw.fingerprint = 'f'.repeat(64);
       const r = rec(resolvePmiRecords(g, [row()]), SLOT);
       expect(r.reviewState).toBe('stale');
       expect(r.automationReady).toBe(false);
-      expect(r.review?.decision).toBe('approved'); // the old decision is kept for the audit view, but counts for nothing
+      expect(r.review?.decision).toBe('approved');
     }
   });
 

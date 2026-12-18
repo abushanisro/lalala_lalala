@@ -1,15 +1,3 @@
-"""
-The area of a solid's cross-section at stations along an axis.
-
-A forging starts as a length of bar, and the bar has to hold the most metal where the part does: the largest cross-section across the bar's axis
-sets the bar size, and how the area changes along the axis says how far the metal must be moved (a shaft with one head is an upset; a part whose
-section rises and falls needs the stock gathered first). The bounding box says none of this.
-
-Method: the axis extent of the solid is cut into equal slabs and the solid is intersected with a plane through the middle of each slab; the area
-of that intersection is exact (it is the area of B-Rep faces, not of a mesh). Because each station is the middle of its slab, the areas times the
-slab length add up to the volume, to within how much the section changes inside a slab: `volume_from_profile_mm3` is reported so a caller can
-compare it with the solid's own volume. A station whose intersection could not be built has no area (None) and is counted, never guessed.
-"""
 from __future__ import annotations
 
 import math
@@ -43,7 +31,6 @@ def section_area_profile(shape: Any, axis: Sequence[float], stations: int = DEFA
                 "min_area_mm2": None, "volume_from_profile_mm3": None, "failed_stations": 0}
     along = [_dot(p, n) for p in points]
     lo, hi = min(along), max(along)
-    # The cutting face only has to be wider than the solid in every direction across the axis.
     reach = 2.0 * max(math.dist(p, points[0]) for p in points) + 1.0
     centre = points[0]
     slab = (hi - lo) / stations

@@ -1,5 +1,3 @@
-/** React Query hooks for the tooling catalogs: reference data, the same for every organization, so cached for the session. */
-
 import { useQuery } from "@tanstack/react-query";
 
 import { toolingCatalogsApi } from "../tooling-catalogs";

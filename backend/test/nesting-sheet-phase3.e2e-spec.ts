@@ -1,12 +1,3 @@
-// Phase 3 (Nest sheet / kerf / edge margin) integration tests — REAL
-// DatabaseService against the dev project (`.env`), read-only, no mocks.
-// Expected values come from memory/Sheetmetal (machine_library.csv,
-// sheet_metal_variables.csv), never typed in here.
-//
-// Requirement → test traceability:
-//   R3.1  The nesting sheet is the selected laser's nominal sheet  → "laser sheet"
-//   R3.1  With no laser sheet, the reference standard sheet        → "standard sheet"
-//   R3.2  Kerf comes from the part-spacing table for the thickness  → "kerf"
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
 import * as fs from 'fs';
@@ -62,7 +53,7 @@ describe('[e2e] Phase 3 nesting sheet — real DB, no mocks', () => {
     for (const t of [1.5, 1.6]) {
       const kerf = computePartAllowanceMm(table, t);
       expect(kerf).not.toBeNull();
-      expect(kerf!).toBeGreaterThanOrEqual(t); // Fiber Laser spacing rows are >= the sheet thickness
+      expect(kerf!).toBeGreaterThanOrEqual(t);
     }
   });
 });

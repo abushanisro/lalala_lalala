@@ -9,55 +9,19 @@ import { groupRouteNodes, maxRouteCost, ROUTE_SORT_MODES, sortRouteNodes, type R
 import type { RouteNode } from '@/lib/routing/route-tree';
 import { cn } from '@/lib/utils';
 
-// The Workflow Builder's route COMPARISON surface — one job only: pick a route.
-//
-// Deliberately not an accordion. Nielsen Norman Group's data-table research
-// (the four major user tasks) is explicit that when the task is "view or edit
-// a single record", accordions "encourage clutter and impair access to nearby
-// records", and the recommended shape is a side panel that keeps the record
-// being edited visible ALONGSIDE the surrounding rows. The previous build put
-// the entire step editor inside the selected row's expanded region, so the
-// controls moved every time selection changed and the rows you were comparing
-// against got pushed off screen. Editing now lives in RouteStepEditor, in a
-// persistent pane beside this list.
-//
-// Comparison itself follows NN/g's three rules for comparison tables —
-// simplicity (one row shape, no nested chrome), consistency (every row shows
-// the same fields in the same columns, aligned and tabular), and scannability
-// (a frozen column header, real numeric alignment, and a relative cost bar).
-//
-// Dumb by design: no fetching, no sorting policy, no route-application logic.
-// Ordering/grouping come from the pure helpers in lib/routing/route-sort.ts.
-
 export interface RouteCompareListProps {
   nodes: RouteNode[];
   selectedId: string | null;
   onSelect: (node: RouteNode) => void;
-  /**
-   * Up to the top 3 real routes for this part (selectTopRoutes — cheapest
-   * among capable/feasible/fully-costed candidates), most-recommended first.
-   * Empty when no candidate qualifies. Always pinned to the top of their
-   * respective group in 'recommended' sort mode.
-   */
   recommendedIds: readonly string[];
   sortMode: RouteSortMode;
   onSortModeChange: (mode: RouteSortMode) => void;
   currencySymbol: string;
-  /** The route comparison is a real 8-18s backend computation (see
-   *  useRouteComparison's own timeout note) — long enough that an empty list
-   *  would otherwise be read as "this part has no routes" for most of the wait. */
   isLoading?: boolean;
-  /** Real error from the comparison request, so a failure is not shown as an empty result. */
   errorMessage?: string | null;
-  /** See groupRouteNodes's own doc comment — honest per-family group copy for
-   *  a caller whose 'cutting'-tagged routes are not Sheet Metal's cutting
-   *  methods (e.g. Injection Molding's real molding-process alternatives). */
   cuttingGroupMeta?: { title: string; description: string };
-  /** The same for a caller whose own routes are 'forming'-tagged (a hydroformed part's Deep Draw and Fluid Cell routes). */
   formingGroupMeta?: { title: string; description: string };
-  /** Badge on the first recommended route. Sheet metal's is its CAD-based pick; a family whose recommendation is the cheapest capable route says so. */
   topRecommendedLabel?: string;
-  /** Shown above the list when every route is incompatible (the backend's own message). No route is recommended or pre-selected then. */
   noCompatibleMessage?: string | null;
 }
 
@@ -83,7 +47,6 @@ export function RouteCompareList({
   const groupId = useId();
   const listRef = useRef<HTMLDivElement>(null);
 
-  // Routes that can be used come first in every group; the ones that cannot stay listed below, muted, with the reason.
   const groups = groupRouteNodes(sortRouteNodes(nodes, sortMode, recommendedIds), cuttingGroupMeta, formingGroupMeta).map((g) => ({
     ...g,
     nodes: [...g.nodes.filter((n) => n.feasible && !n.incompatible), ...g.nodes.filter((n) => !n.feasible || n.incompatible)],
@@ -91,8 +54,6 @@ export function RouteCompareList({
   const costScale = maxRouteCost(nodes);
   const selectableIds = groups.flatMap((g) => g.nodes.filter((n) => n.selectable).map((n) => n.id));
 
-  // Roving arrow-key selection across the whole radiogroup, groups included —
-  // the list is one choice, so Up/Down must not stop at a group boundary.
   function handleKeyDown(e: React.KeyboardEvent) {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
@@ -112,7 +73,6 @@ export function RouteCompareList({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Toolbar — the one place sorting is decided, above the frozen header */}
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 px-4 py-2.5">
         <div className="min-w-0">
           <h3 className="text-sm font-semibold leading-tight">Manufacturing route</h3>
@@ -149,8 +109,6 @@ export function RouteCompareList({
         </div>
       )}
 
-      {/* Frozen column header — NN/g: keep the labels for numeric columns in
-          view while the rows scroll, so a figure is never read unlabelled */}
       <div className="flex shrink-0 items-center gap-3 border-b border-border/60 bg-muted/30 px-4 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
         <span className="flex-1">Route</span>
         <span className="w-[68px] shrink-0 text-right">Cost</span>
@@ -206,8 +164,6 @@ export function RouteCompareList({
                       recommendedRank === 0 && !isSelected && 'bg-primary/5',
                     )}
                   >
-                    {/* Selected marker as a full-height rail — reads at a glance
-                        from anywhere in the row, unlike a 3px dot */}
                     <span
                       aria-hidden
                       className={cn('absolute inset-y-0 left-0 w-[3px]', isSelected ? 'bg-brand-500' : 'bg-transparent')}
@@ -235,7 +191,6 @@ export function RouteCompareList({
                         {node.badges.fastest && <Badge tone="violet">Fastest</Badge>}
                         {node.badges.bestQuality && <Badge tone="amber">Best quality</Badge>}
                         {node.incompatible && <Badge tone="red">Incompatible</Badge>}
-                        {/* A route the engine rules out that manual routing can still set is not "not usable": it is not recommended. */}
                         {!node.feasible && <span className="inline-flex items-center rounded-full border border-border px-1.5 py-px text-[10px] font-medium leading-4 text-muted-foreground">{node.selectable ? 'Not recommended' : 'Not usable'}</span>}
                       </div>
 
@@ -244,11 +199,8 @@ export function RouteCompareList({
                           {node.machineName}
                         </p>
                       )}
-                      {/* How many times the part is clamped on this route, and on which machine: what a 4 or 5 axis mill saves, in plain sight. */}
                       {setups && <p className="mt-0.5 text-[11px] leading-tight tabular-nums text-muted-foreground">{setups}</p>}
 
-                      {/* Relative cost bar — pure scannability aid over the same
-                          real totals already printed in the Cost column */}
                       {barPct !== null && (
                         <div aria-hidden className="mt-1.5 h-[3px] w-full overflow-hidden rounded-full bg-muted/50">
                           <div
@@ -264,12 +216,6 @@ export function RouteCompareList({
                           <ConciseNote as="span" text={node.infeasibleReason} />
                         </p>
                       )}
-                      {/* Why a visible, priced route cannot be picked here, or
-                          what picking a route the engine does not recommend means.
-                          Shown inline rather than in a `title` tooltip: the
-                          constraint has to be readable before the click, and
-                          a tooltip is invisible to touch and to anyone who
-                          never hovers a row they assumed was disabled-looking. */}
                       {node.selectionNote && (!node.selectable || !node.feasible || node.incompatible) && !node.infeasibleReason?.includes(node.selectionNote) && (
                         <p className="mt-1.5 flex items-start gap-1 text-[11px] leading-snug text-muted-foreground">
                           <Info className="mt-px h-3 w-3 shrink-0" />
@@ -328,8 +274,6 @@ export function RouteCompareList({
 
         {nodes.length === 0 && (
           isLoading ? (
-            // Skeleton rows in the real row shape, so the wait reads as
-            // "results are coming" rather than "there is nothing here".
             <div className="space-y-px p-4" aria-live="polite" aria-busy="true">
               <span className="sr-only">Pricing routes…</span>
               {[0, 1, 2, 3, 4].map((i) => (

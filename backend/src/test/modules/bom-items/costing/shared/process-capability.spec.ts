@@ -9,8 +9,6 @@ import {
   resolveIsoTable,
 } from '../../../../../modules/bom-items/costing/shared/tolerance/process-capability';
 
-// Real data only: memory/Standards (ISO 286-1) and memory/Machining
-// tblGtolProcessCapabilities, read with the CSV reader the staging uses.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { readCsv } = require('../../../../../../migrations/scripts/lib/memory-machine-seed.js');
 const MEM = join(__dirname, '../../../../../../../memory');
@@ -28,7 +26,7 @@ describe('ISO 286-1 grade of a tolerance band', () => {
   });
   it('the size range includes its upper bound (30 mm is in 18-30)', () => {
     expect(requiredItGrade(0.021, 30, iso)).toBe(7);
-    expect(requiredItGrade(0.021, 30.01, iso)).toBe(6); // 30-50: IT6 = 16, IT7 = 25
+    expect(requiredItGrade(0.021, 30.01, iso)).toBe(6);
   });
   it('finer than IT1 or beyond 3150 mm is undecidable', () => {
     expect(requiredItGrade(0.0001, 25, iso)).toBeNull();
@@ -41,7 +39,6 @@ describe('process capability (tblGtolProcessCapabilities)', () => {
   const reamBest = Number(row('Reaming', 'diamTolerance')['Best Achievable']);
 
   it('a hole toleranced finer than HPDC holds is not held by HPDC, and is by reaming', () => {
-    // 10 mm hole, +/-0.009 -> band 18 um; in 6-10 mm IT7 = 15 um fits, IT8 = 22 um does not: IT7.
     const req = { category: 'diamTolerance' as const, value: 0.009 };
     expect(requiredItGrade(0.018, 10, iso)).toBe(7);
     expect(7).toBeLessThan(hpdcBest);
@@ -89,7 +86,6 @@ describe('what a process holds on a feature (processAchieves)', () => {
 });
 
 describe("the company's rule in place of the grade: what a machining centre and a lathe hold in mm (migration 1195)", () => {
-  // The table's rows as the migration stages them: milling, fine milling, reaming, boring and turning hold from 0.005 mm; the grinding tier is validated nowhere.
   const migration = readFileSync(join(__dirname, '../../../../../../migrations/1195_company_tolerance_capability.sql'), 'utf8');
   const staged = JSON.parse(migration.slice(migration.indexOf('{"table_name"'), migration.indexOf("}'::jsonb") + 1).replace(/''/g, "'")) as { rows: Array<Record<string, unknown>> };
   const company = resolveCompanyCapability(staged.rows);
@@ -107,25 +103,21 @@ describe("the company's rule in place of the grade: what a machining centre and 
   });
 
   it("holds a tolerance of 0.005 mm or coarser whatever its grade is at the feature's size", () => {
-    // +/-0.01 mm on a 50 mm face is IT6: beyond fine milling by the reference (IT7 at best), held by the company's rule.
     expect(processHolds('Milling Fine', req('tolerance', 0.01), 50, capability, iso).held).toBe(false);
     expect(processHolds('Milling Fine', req('tolerance', 0.01), 50, ruled, iso))
       .toEqual({ held: true, detail: "tolerance 0.01 mm is no finer than the 0.005 mm Milling Fine holds by the company's rule" });
     for (const process of ['Milling', 'Milling Fine', 'Reaming', 'Boring', 'Turning']) {
       expect(processHolds(process, req('tolerance', 0.005), 400, ruled, iso).held).toBe(true);
-      // A geometric tolerance is a requirement in mm too: its zone is compared the same way.
       expect(processHolds(process, req('positionTolerance', 0.008), 120, ruled, iso).held).toBe(true);
       expect(processHolds(process, req('flatness', 0.006), 200, ruled, iso).held).toBe(true);
     }
   });
 
   it('does not hold a finer one, even where the grade would: finer than 0.005 mm goes to a process the rule does not name', () => {
-    // Reaming a 4 mm hole to +/-0.003 mm: IT5 by the reference (held), finer than the rule's 0.005 mm (not held).
     expect(processHolds('Reaming', req('diamTolerance', 0.003), 4, capability, iso).held).toBe(true);
     expect(processHolds('Reaming', req('diamTolerance', 0.003), 4, ruled, iso))
       .toEqual({ held: false, detail: "diamTolerance 0.003 mm is finer than the 0.005 mm Reaming holds by the company's rule" });
     expect(processHolds('Milling Fine', req('tolerance', 0.0045), 20, ruled, iso).held).toBe(false);
-    // Grinding is graded by the reference as before: +/-0.0045 mm at 20 mm is IT5, which surface grinding holds.
     expect(processHolds('Surface Grinding', req('tolerance', 0.0045), 20, ruled, iso)).toEqual(processHolds('Surface Grinding', req('tolerance', 0.0045), 20, capability, iso));
     expect(processHolds('Surface Grinding', req('tolerance', 0.0045), 20, ruled, iso).held).toBe(true);
   });
@@ -143,7 +135,6 @@ describe("the company's rule in place of the grade: what a machining centre and 
       const reference = processAchieves('Milling Fine', 'tolerance', sizeMm, capability, iso)!;
       expect(processAchieves('Milling Fine', 'tolerance', sizeMm, ruled, iso)).toEqual({ ...reference, best: 0.005 });
     }
-    // A 4 mm reamed hole: +/-0.0025 mm by the grade, 0.005 mm by the rule.
     expect(processAchieves('Reaming', 'diamTolerance', 4, capability, iso)!.best).toBe(0.0025);
     expect(processAchieves('Reaming', 'diamTolerance', 4, ruled, iso)!.best).toBe(0.005);
     expect(processAchieves('Milling Fine', 'roughness', 50, ruled, iso)).toEqual(processAchieves('Milling Fine', 'roughness', 50, capability, iso));
@@ -170,7 +161,6 @@ describe("the company's rule names the other operations of a machining centre an
   });
 
   it('a bore finer than 0.005 mm is no longer held by gun drilling, which the reference alone grades IT5', () => {
-    // +/-0.004 mm on a 16 mm hole is IT5: held by gun drilling by the grade, and so it was before this migration.
     expect(processHolds('Gun Drilling', req('diamTolerance', 0.004), 16, before, iso).held).toBe(true);
     expect(processHolds('Gun Drilling', req('diamTolerance', 0.004), 16, ruled, iso))
       .toEqual({ held: false, detail: "diamTolerance 0.004 mm is finer than the 0.005 mm Gun Drilling holds by the company's rule" });
@@ -184,13 +174,10 @@ describe("the company's rule names the other operations of a machining centre an
     for (const process of ['Cylindrical Grinding', 'Surface Grinding', 'Honing', 'Lapping', 'Jig Grind', 'Wire EDM', 'Drilling', 'Jig Boring']) {
       expect(ruled.filter((r) => r.process === process)).toEqual(before.filter((r) => r.process === process));
     }
-    // The bore of 16 mm at +/-0.004 mm is held by internal grinding (IT4 by the reference), with no tier.
     expect(processHolds('Cylindrical Grinding', req('diamTolerance', 0.004), 16, ruled, iso).held).toBe(true);
   });
 
   it('names every cutting capability an operation is linked to that the reference grades finer than 0.005 mm at some size', () => {
-    // The capabilities operations of a machining centre or a lathe are linked to (operation_capability_process), without the abrasive
-    // and spark processes. One the reference grades IT7 or finer falls under 0.005 mm on a small feature (IT7 to 3 mm is +/-0.005 mm).
     const cutting = ['Boring', 'Drilling', 'Gun Drilling', 'Jig Boring', 'Milling', 'Milling Fine', 'Plunging', 'Polygon Turning', 'Reaming', 'Rotary Broaching', 'Shaping', 'Tapping'];
     const finer = cutting.filter((process) => capability.some((r) => r.process === process && r.system === 'IT' && r.best < 7 && !['roughness', 'roughnessRz', 'bendAngleTolerance'].includes(r.category)));
     const named = new Set([...resolveCompanyCapability([...first, ...added])].filter(([, rule]) => rule.heldFromMm != null).map(([process]) => process));
@@ -201,10 +188,8 @@ describe("the company's rule names the other operations of a machining centre an
 describe('the ultra-precision grinding tier: 0.002 mm, only where the shop is validated to it (migration 1195)', () => {
   const migration = readFileSync(join(__dirname, '../../../../../../migrations/1195_company_tolerance_capability.sql'), 'utf8');
   const staged = JSON.parse(migration.slice(migration.indexOf('{"table_name"'), migration.indexOf("}'::jsonb") + 1).replace(/''/g, "'")) as { rows: Array<Record<string, unknown>> };
-  // The table as staged, and the same table once surface grinding is validated in one location.
   const validatedIn = (location: string) => staged.rows.map((r) => (r['Process'] === 'Surface Grinding' ? { ...r, 'Validated In': [location] } : r));
   const table = (rows: Array<Record<string, unknown>>, location?: string) => resolveCapabilityTable(capRows, resolveCompanyCapability(rows, location));
-  // +/-0.004 mm on a 32 mm face is IT4: finer than the mill's 0.005 mm, and than the IT5 the reference grades surface grinding.
   const tight = { category: 'tolerance', value: 0.004 } as never;
 
   it('is staged as validated nowhere: no grinder is assumed to hold it, in any location', () => {
@@ -220,7 +205,6 @@ describe('the ultra-precision grinding tier: 0.002 mm, only where the shop is va
     const reference = processHolds('Surface Grinding', tight, 32, capability, iso);
     expect(reference).toEqual({ held: false, detail: 'tolerance 0.004 mm at 32 mm = IT4; Surface Grinding best is IT5' });
     expect(unvalidated).toEqual({ held: false, detail: `${reference.detail}; within the 0.002 mm ultra-precision tier of Surface Grinding, which is not validated for this location` });
-    // What the reference holds is held as before, with nothing said of the tier; and a requirement finer than the tier is not within it.
     expect(processHolds('Surface Grinding', { category: 'tolerance', value: 0.0045 } as never, 20, table(staged.rows, 'India'), iso))
       .toEqual(processHolds('Surface Grinding', { category: 'tolerance', value: 0.0045 } as never, 20, capability, iso));
     expect(processHolds('Surface Grinding', { category: 'tolerance', value: 0.001 } as never, 32, table(staged.rows, 'India'), iso))
@@ -240,7 +224,6 @@ describe('the ultra-precision grinding tier: 0.002 mm, only where the shop is va
   it('adds to the reference and never takes from it: what the grade holds finer than the tier is still held, and roughness is untouched', () => {
     const rows = staged.rows.map((r) => ('Validated In' in r ? { ...r, 'Validated In': ['India'] } : r));
     const validated = table(rows, 'India');
-    // Cylindrical grinding a 2 mm diameter: IT4 is +/-0.0015 mm by the reference, finer than the tier.
     const fine = { category: 'diamTolerance', value: 0.0015 } as never;
     expect(processHolds('Cylindrical Grinding', fine, 2, capability, iso).held).toBe(true);
     expect(processHolds('Cylindrical Grinding', fine, 2, validated, iso)).toEqual(processHolds('Cylindrical Grinding', fine, 2, capability, iso));

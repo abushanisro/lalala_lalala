@@ -9,13 +9,10 @@ export interface AuditEventInput {
   targetId?: string;
   outcome?: AuditOutcome;
   meta?: Record<string, unknown>;
-  /** The organization the change belongs to, when the request itself did not resolve one (e.g. read from the row being deleted). */
   organizationId?: string;
-  /** Override who did it: the upload runner acts as the system on behalf of a user. */
   actor?: { kind: AuditActorKind; userId?: string };
 }
 
-/** What the current request knows (common/request-context). */
 export interface AuditContext {
   userId?: string;
   organizationId?: string;
@@ -23,7 +20,6 @@ export interface AuditContext {
   requestId?: string;
 }
 
-/** The arguments of the record_audit_event() database function (migration 919). */
 export interface AuditRowArgs {
   p_org: string | null;
   p_actor: string | null;
@@ -38,10 +34,8 @@ export interface AuditRowArgs {
 }
 
 const MAX_TEXT = 120;
-// A value shaped like a credential is dropped even under an allowed key: a JWT, a Supabase key, or a bearer header.
 const SECRET_SHAPED = /eyJ[\w-]{10,}\.[\w-]{10,}|sb_(secret|publishable)_|\bbearer\s+\S{10,}|sk-ant-|AIza[\w-]{20,}/i;
 
-/** Keeps only the keys this action lists, with plain bounded values. Anything else (objects, arrays, long text, secrets) is dropped. */
 export function sanitizeMeta(action: AuditAction, meta: Record<string, unknown> | undefined): AuditRowArgs['p_meta'] {
   const allowed: readonly string[] = AUDIT_ACTIONS[action];
   const clean: AuditRowArgs['p_meta'] = {};

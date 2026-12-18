@@ -1,4 +1,3 @@
-// Gate trimming (formula registry F-38): each edge gate cut at manualTrimRate, the gate width by Pye's rule w = n x sqrt(A) / 30.
 import { gateWidthConstant } from '../../../../../modules/bom-items/costing/plastic-molding/reference/im-reference';
 import { runGateTrimmingTime } from '../../../../../modules/bom-items/costing/plastic-molding/calculators/plastic-cycle-time';
 import { plasticMoldingCalculatorsByName } from '../../../../../modules/bom-items/costing/plastic-molding/calculators/plastic-molding-calculator-spec';

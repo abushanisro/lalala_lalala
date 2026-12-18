@@ -3,9 +3,6 @@ import { driverImpacts } from '../../../../../modules/bom-items/costing/plastic-
 import { computeInjectionMoldedCostSummary, type InjectionMoldingCostInput } from '../../../../../modules/bom-items/costing/plastic-molding/process/cost-injection-molding-engine';
 import { realMaterialClamp, realPlasticReference, realPress, realResinInputs } from './real-plastic-reference';
 
-// What a driver is worth: the engine run again with only that driver moved one step. The expected relations are physical (a thicker wall cools longer, so the machine line
-// costs more; more volume is more material), and a driver the engine does not read must come out as exactly zero.
-
 const PRESS = realPress('Arburg Allrounder 420 C 1300 - 350');
 const rate = (machineClass: string, usd: number, name: string | null) => ({ rate: usd, labourRate: 34.48, operators: 0.5, source: 'mhr_database' as const, machineClass, machineName: name, commodityCode: null });
 const input = (over: Partial<InjectionMoldingCostInput> = {}): InjectionMoldingCostInput => ({

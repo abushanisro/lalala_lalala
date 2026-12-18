@@ -12,9 +12,6 @@ export class PartWiseCostAnalysisService {
 
   constructor(private readonly databaseService: DatabaseService) {}
 
-  /**
-   * Get part-wise cost analysis data for a nomination and BOM item
-   */
   async getPartWiseCostAnalysis(
     userId: string,
     nominationId: string,
@@ -27,7 +24,6 @@ export class PartWiseCostAnalysisService {
     const client = this.databaseService.getClient(accessToken);
 
     try {
-      // Get cost analysis data for all vendors for this part
       const { data: costAnalysisData, error: costAnalysisError } = await client
         .from('part_wise_cost_analysis')
         .select('*')
@@ -40,7 +36,6 @@ export class PartWiseCostAnalysisService {
         throw new BadRequestException(`Failed to fetch cost analysis: ${costAnalysisError.message}`);
       }
 
-      // Get base data for this part
       const { data: baseData, error: baseError } = await client
         .from('part_wise_cost_base_data')
         .select('*')
@@ -48,7 +43,7 @@ export class PartWiseCostAnalysisService {
         .eq('bom_item_id', bomItemId)
         .single();
 
-      if (baseError && baseError.code !== 'PGRST116') { // PGRST116 = no rows found
+      if (baseError && baseError.code !== 'PGRST116') {
         this.logger.error('Failed to fetch part-wise base data', baseError);
         throw new BadRequestException(`Failed to fetch base data: ${baseError.message}`);
       }
@@ -63,9 +58,6 @@ export class PartWiseCostAnalysisService {
     }
   }
 
-  /**
-   * Initialize cost analysis for a specific BOM part with all vendors from the nomination
-   */
   async initializePartWiseCostAnalysis(
     userId: string,
     nominationId: string,
@@ -75,7 +67,6 @@ export class PartWiseCostAnalysisService {
     const client = this.databaseService.getClient(accessToken);
 
     try {
-      // Get all vendors from the nomination
       const { data: vendorEvaluations, error: vendorsError } = await client
         .from('vendor_nomination_evaluations')
         .select('vendor_id')
@@ -91,7 +82,6 @@ export class PartWiseCostAnalysisService {
         return;
       }
 
-      // Create cost analysis records for each vendor
       const costAnalysisRecords = vendorEvaluations.map(evaluation => ({
         nomination_id: nominationId,
         bom_item_id: bomItemId,
@@ -111,7 +101,6 @@ export class PartWiseCostAnalysisService {
         throw new BadRequestException(`Failed to initialize cost analysis: ${insertError.message}`);
       }
 
-      // Create base data record if it doesn't exist
       const { error: baseInsertError } = await client
         .from('part_wise_cost_base_data')
         .upsert({
@@ -138,9 +127,6 @@ export class PartWiseCostAnalysisService {
     }
   }
 
-  /**
-   * Bulk update part-wise cost analysis data
-   */
   async bulkUpdatePartWiseCostAnalysis(
     userId: string,
     nominationId: string,
@@ -154,7 +140,6 @@ export class PartWiseCostAnalysisService {
     const client = this.databaseService.getClient(accessToken);
 
     try {
-      // Update base data if provided
       if (updateDto.baseData) {
         const baseDataToUpdate = {
           base_raw_material_cost: updateDto.baseData.baseRawMaterialCost,
@@ -188,7 +173,6 @@ export class PartWiseCostAnalysisService {
         }
       }
 
-      // Update vendor cost data
       if (updateDto.vendorCostData && updateDto.vendorCostData.length > 0) {
         const vendorDataToUpdate = updateDto.vendorCostData.map(data => ({
           nomination_id: nominationId,
@@ -218,10 +202,8 @@ export class PartWiseCostAnalysisService {
         }
       }
 
-      // Recalculate rankings
       await this.recalculateRankings(nominationId, bomItemId, accessToken);
 
-      // Return updated data
       return this.getPartWiseCostAnalysis(userId, nominationId, bomItemId, accessToken);
     } catch (error) {
       this.logger.error('Error in bulkUpdatePartWiseCostAnalysis', error);
@@ -229,9 +211,6 @@ export class PartWiseCostAnalysisService {
     }
   }
 
-  /**
-   * Recalculate rankings for a specific part
-   */
   private async recalculateRankings(
     nominationId: string,
     bomItemId: string,

@@ -29,7 +29,6 @@ describe('a stored model file', () => {
     expect(meshPathFor(STEP)).toBe(STL);
     expect(posterPathFor(STEP)).toBe(POSTER);
     expect(posterPathFor(STL)).toBe(POSTER);
-    // the same file always gives the same paths: a retry writes over what an earlier attempt left
     expect(meshPathFor(STEP)).toBe(meshPathFor(STEP));
     expect(fileNameOf(STL)).toBe('rmp-00223-b_flare_bp.stl');
   });
@@ -41,7 +40,6 @@ describe('a failed attempt', () => {
       const failure = classifyFailure(engineError(status, { detail: 'File content does not match STEP format.' }), 1);
       expect(failure).toEqual({ code: 'engine_rejected', detail: 'File content does not match STEP format.', retryInSeconds: null });
     }
-    // the engine's reason arrives as bytes when a file was asked for
     expect(classifyFailure(engineError(422, Buffer.from('{"detail":"Conversion failed"}')), 1).detail).toBe('Conversion failed');
     expect(classifyFailure(engineError(422, Buffer.from('<html>')), 1).detail).toBe('The CAD engine answered 422.');
     expect(classifyFailure(engineError(422, { detail: 'Conversion failed: STEP file contains no solid geometry' }), 1)).toMatchObject({ code: 'no_geometry', retryInSeconds: null });
@@ -107,7 +105,6 @@ describe('what a viewer is told', () => {
   it('a mesh is drawn as it is, with its poster when one was made', () => {
     expect(previewStateOf(STL, null)).toEqual({ status: 'ready', meshPath: STL });
     expect(previewStateOf(STL, row({ status: 'ready', mesh_path: STL, poster_path: POSTER }))).toEqual({ status: 'ready', meshPath: STL, posterPath: POSTER });
-    // its picture is still being drawn, or could not be: the mesh is shown all the same
     expect(previewStateOf(STL, row({ source_path: STL, kind: 'mesh', status: 'running' }))).toEqual({ status: 'ready', meshPath: STL });
     expect(previewStateOf(STL, row({ source_path: STL, kind: 'mesh', status: 'failed', error_code: 'source_missing' }))).toEqual({ status: 'ready', meshPath: STL });
   });

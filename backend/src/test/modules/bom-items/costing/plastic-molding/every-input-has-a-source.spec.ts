@@ -1,9 +1,3 @@
-// Every calculator input on a plastic-molding line says where its value came from (SourceRef), so the calculator dialog's eye beside it opens
-// that source: the staged variable or lookup row, the press's or loader's HR Rates record, the resin's Raw Materials record, the reference
-// package row (plastic-molding/reference/*.csv), the location's electricity price, the CAD faces, the part's costing inputs, or the
-// calculation it was worked out by. This guard runs every plastic-molding engine and route on rich fixtures (injection with every secondary
-// operation and slides, structural foam, LSR, compression, reaction injection, the three insert-molding load methods, a two-shot part with
-// components) and lists every input with no ref, and every ref that opens nothing.
 import { readdirSync } from 'fs';
 import { join } from 'path';
 
@@ -52,7 +46,6 @@ const ABS = { id: 'rm-abs', name: 'ABS' };
 const USA_POWER = electricityUsd({ pricePerKwh: 0.0851, currency: 'USD', basis: 'U.S. EIA Electric Power Monthly, Table 5.3', location: 'USA' }, 'USA', () => null);
 const rate = (machineClass: string, usd: number, name: string | null) => ({ rate: usd, labourRate: 34.48, operators: 1, source: 'mhr_database' as const, machineClass, machineName: name, commodityCode: null });
 
-// An ABS part with a parting line, two slides, inserts and both secondary checks: every secondary operation the injection route has.
 const part = (over: Partial<InjectionMoldingCostInput> = {}): InjectionMoldingCostInput => ({
   volume: 50_000, surfaceArea: 40_000, wallThicknessNominalMm: 2, materialGrade: 'ABS', materialCostPerKg: 3.046, materialDensityKgM3: 1040, materialSource: 'db',
   batchSize: 250, family: 'plastic_molded', mhrRate: { ...rate('injection_molding', PRESS.mhrUsd, PRESS_NAME), setupTimeHr: 2 },
@@ -68,14 +61,12 @@ const part = (over: Partial<InjectionMoldingCostInput> = {}): InjectionMoldingCo
   ...over,
 });
 
-/** A quote's lines and its mold tooling run (shown with the same eyes on the Invest tab), as one more line. */
 const withTooling = (s: CostSummaryDto): ProcessLineCost[] => [
   ...s.processLines,
   ...(s.tooling?.calculationTrace?.length ? [{ process: 'Mold Tooling', calculationTrace: s.tooling.calculationTrace } as ProcessLineCost] : []),
 ];
 const im = (over: Partial<InjectionMoldingCostInput> = {}) => withTooling(computeInjectionMoldedCostSummary(part(over)));
 
-// Insert molding: the real memory/Assembly molding reference and loaders, on the insert press (a rotary table).
 const INSERT_DIR = join(MEMORY, 'Assembly molding');
 const insertRef = staged(INSERT_DIR, 'variables_extract.csv');
 const insertLoaders: SandMachine[] = csvRows(join(INSERT_DIR, 'Machines/machines_insert_pick_and_place.csv')).map((r, i) => sandMachineFromRow({
@@ -104,7 +95,6 @@ const insertRoutes = priceInsertRoutes({
   }]).result,
 });
 
-// Multi-shot: a PC substrate overmolded with TPE on the real memory/Assembly plastic molding presses, with a component loaded every shot.
 const MS_DIR = join(MEMORY, 'Assembly plastic molding');
 const msRef = staged(MS_DIR, 'plastic_molding_variables.csv');
 const india = new Map(csvRows(join(MEMORY, 'Countries data/India_XML_Data_.csv')).filter((r) => r['Commodity'] === 'Assembly Plastic Molding' && r['Machine Type'] === 'Multi-Shot Molding').map((r) => [String(r['name']), r]));
@@ -211,10 +201,8 @@ describe('every plastic-molding calculator input says where its value came from'
       'Reaction Injection Molding - Cycle Time', 'Injection Molding - Deflashing', 'Injection Molding - Gate Trimming', 'Injection Molding - Visual Inspection',
       'Injection Molding - Weight Check', 'Injection Molding - Insert Pull Test',
     ]));
-    // The loaders' lines (run by the assembly-molding calculators) and the steps grouped into the molding line.
     const processes = new Set(lines.map((l) => l.process));
     for (const p of ['Insert Pick and Place', 'Pick and Place', 'Insert Injection Molding', 'Multi-Shot Molding', 'Mold Tooling']) expect(processes.has(p)).toBe(true);
-    // Every route that prices a mold carries its tooling run.
     for (const [name, ls] of routes) {
       if (/insert molding|multi-shot|every secondary|Cost Guide|hot runner/.test(name)) expect({ name, tooling: ls.some((l) => l.process === 'Mold Tooling') }).toEqual({ name, tooling: true });
     }
@@ -258,7 +246,6 @@ describe('what the plastic eyes open', () => {
   });
 
   it('the cavity count opens how it was chosen: the cheapest layout, the Cost Guide\'s count, or the reference default', () => {
-    // Priced on the press (costMoldOnPresses, as the insert routes are): every reference layout, the cheapest per part with the mold kept.
     const priced = insertRoutes[0]!.summary.processLines.find((l) => l.process === 'Insert Injection Molding')!.calculationTrace!;
     expect(priced.find((t) => t.fieldName === 'Slide Movement · Cavities per Mold')!.ref).toMatchObject({ kind: 'calculation', name: 'Cavities per Mold: the layout of the lowest cost per part' });
     const set = computeInjectionMoldedCostSummary(part({ cavityCountOverride: 2 })).processLines[0]!.calculationTrace!.find((t) => t.fieldName === 'Slide Movement · Cavities per Mold')!;

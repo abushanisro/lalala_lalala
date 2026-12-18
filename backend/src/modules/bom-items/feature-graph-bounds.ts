@@ -1,18 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
 
-/**
- * Most entries of any one list of a stored feature graph (features, occurrences of a feature, face ids, additive holes and voids). Far above
- * any real part, and what keeps the costing work for a graph written by a client bounded.
- */
 export const MAX_FEATURE_GRAPH_LIST = 10_000;
 
-/**
- * Most holes or bends one part can be given (the BOM item's holeCount and bendCount, and the feature graph's summary of them). Far above any
- * real part; costing builds one inspection record per hole and bend, so the count sizes an allocation.
- */
 export const MAX_PART_FEATURE_COUNT = 10_000;
 
-/** A client-written hole or bend count as a safe integer for an allocation: whole, never negative, never above the limit. */
 export const boundedFeatureCount = (n: unknown): number => {
   const v = Math.floor(Number(n));
   return Number.isFinite(v) && v > 0 ? Math.min(v, MAX_PART_FEATURE_COUNT) : 0;
@@ -38,7 +29,6 @@ function checkFeatures(features: unknown, where: string): void {
   }
 }
 
-/** Refuses a client-written feature graph whose lists are longer than any real part's, before it is stored. */
 export function assertFeatureGraphBounds(graph: unknown): void {
   const g = obj(graph);
   if (!g) return;

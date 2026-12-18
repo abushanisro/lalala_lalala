@@ -1,8 +1,5 @@
-// The cylinders a lathe turns from a bar (turned-diameters.ts): each turned diameter the analysis recognised (a Ring) that is smaller
-// than the bar, on its own diameter and length; a Ring at the bar's diameter is left as supplied; a part with no Rings is one cylinder.
 import { cylindersToTurn, turnedRings, type TurnedPart, type TurnedRing } from '../../../../../../modules/bom-items/costing/machining/process/turned-diameters';
 
-// A stepped shaft as the cad-engine reports it: Ø14 in the middle, a Ø12 step at each end.
 const FEATURES = [
   { id: 'od_0', type: 'Ring', variant: 'outer_diameter', params: { diameter_mm: 14, length_mm: 8, position_along_axis_mm: -12 }, face_ids: [9] },
   { id: 'od_1', type: 'Ring', variant: 'outer_diameter', params: { diameter_mm: 12, length_mm: 18, position_along_axis_mm: -22.75 }, face_ids: [17] },

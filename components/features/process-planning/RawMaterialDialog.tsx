@@ -37,17 +37,12 @@ import { CalculationTracePanel } from './CalculationTracePanel';
 import { ReferenceTable } from './ReferenceTable';
 import { UsageCalculatorForm } from './UsageCalculatorForm';
 
-/**
- * Every field inside the dialog's two panes at one compact size (inputs, the group select, the material picker), set once on the
- * panes rather than on each field.
- */
 const DENSE_FIELDS = [
   '[&_input]:h-8 [&_input]:rounded-sm [&_input]:px-2.5 [&_input]:text-xs',
   '[&_[role=combobox]]:h-8 [&_[role=combobox]]:rounded-sm [&_[role=combobox]]:px-2.5 [&_[role=combobox]]:text-xs',
 ].join(' ');
 
 
-// Static lookup — defined outside component so it is never recreated on re-render
 const CALCULATOR_PROPERTY_MAPPINGS: Record<string, string> = {
   meltingTempCelsius: 'meltingTempC',
   densityKgM3: 'densityKgM3',
@@ -90,21 +85,6 @@ const CALCULATOR_PROPERTY_MAPPINGS: Record<string, string> = {
   jisStandard: 'jisStandard',
 };
 
-// The unit cost a material gives at a pricing location is worked out in one place,
-// materialUnitCostUsd (lib/costing/material-location-price.ts), for the live
-// preview and both submit paths. They were once three copies that drifted apart:
-// the edit path kept saving $0 for a material priced only by location while the
-// preview showed its real cost. Every price on a material record is USD per kg,
-// so the figure is used and saved as it is; it is converted only to be shown,
-// by the cost summary's usdToDisplayRate.
-
-// Substitutes every {Field Name} token in a calculator_fields.default_value
-// formula string with the actual value that produced this result -- the
-// real DB formula (documentation-only once physics_key drives the value,
-// but genuinely the same formula the backend function implements, verified
-// field-by-field), never a re-derived or approximated caption. Prose-only
-// default_value strings (e.g. "evaluated across every viable standard
-// sheet...") have no {tokens} to replace and pass through unchanged.
 function formatFormulaWithValues(
   formula: string | null | undefined,
   results: Record<string, any>,
@@ -119,7 +99,7 @@ function formatFormulaWithValues(
       return fixed || '0';
     }
     if (typeof val === 'string' && val !== '') return val;
-    return `{${name}}`; // unresolved — keep the token visible rather than silently dropping it
+    return `{${name}}`;
   });
 }
 
@@ -130,9 +110,8 @@ interface RawMaterialDialogProps {
   estimateId?: string;
   editData?: any;
   bomItemData?: any;
-  location?: string; // pre-selects pricing region (India / USA / Germany …)
-  batchSize?: number; // order quantity — drives nesting sheetsRequired disclosure
-  /** The batch to REQUEST for the cost summary; see RawMaterialsSection. */
+  location?: string;
+  batchSize?: number;
   costBatchSize?: number;
 }
 
@@ -146,54 +125,17 @@ export function RawMaterialDialog({
   batchSize,
   costBatchSize,
 }: RawMaterialDialogProps) {
-  // Real nesting result for this BOM item, if one exists — the single source
-  // of truth for sheet-metal Gross Usage (see sheet-metal-nesting.engine.ts).
-  // Gated on `open` so the always-mounted dialog doesn't fire this on every
-  // parent render. `partsPerSheet` presence (not just blankSpec existing) is
-  // the reliable "did nesting run at all" signal — it's only ever set in the
-  // backend's `if (smNestingResult)` branch, never the volume-fallback one.
   const nestingItemId = open ? (bomItemData?.id as string | undefined) : undefined;
   const { data: nestingCostSummary } = useCostSummary(nestingItemId, costBatchSize, location);
   const nestingBlankSpec = nestingCostSummary?.blankSpec;
-  // What the cost engine calculates as this part's usage, with the working behind each figure (every process family). Fetched while the dialog is open.
   const { data: materialUsage } = useMaterialUsage(nestingItemId, costBatchSize, location);
   const usageIsCalculated = !!materialUsage && materialUsage.source !== 'none';
   const hasRealNesting = nestingBlankSpec?.form === 'sheet' && typeof nestingBlankSpec.partsPerSheet === 'number';
-  // "Nesting ran" is not the same as "nesting is trustworthy": when the true
-  // unfolded flat-pattern rectangle couldn't be resolved, the engine falls
-  // back to packing the part's FOLDED 3D bounding box instead (disclosed via
-  // nestingDimensionConfidence: 'fallback') — for a bent part that box is
-  // much smaller than the real flat blank, so parts/sheet is systematically
-  // OVERCOUNTED (confirmed live: 3640 parts/sheet, 94.5% util on a fallback
-  // result — physically implausible). Only a 'verified' result (packed
-  // against the real CAD-derived flat pattern) is trustworthy enough to lock
-  // Gross Usage to. A fallback result is still disclosed to the user (see
-  // JSX below) but must NOT silently drive a read-only field.
   const nestingIsTrustworthy = hasRealNesting && nestingBlankSpec.nestingDimensionConfidence === 'verified';
-  // True whenever this BOM item is sheet metal at all (flat-pattern area,
-  // thickness, and density all resolved server-side) -- set on BOTH backend
-  // blankSpec branches (real nesting result AND its own volumetric-fallback
-  // branch), so this is true even when nesting itself didn't run. For any
-  // sheet-metal item, the net÷(1−scrap%) formula must NEVER auto-populate
-  // Gross Usage -- that formula is a guess, and guessing is exactly what
-  // this whole fix exists to stop doing for sheet metal. When nesting isn't
-  // trustworthy, Gross Usage requires real manual entry instead (see JSX):
-  // no computed number, honest empty/gap state. Non-sheet-metal material
-  // records (round bar, billet, casting, ...) are untouched by this rule --
-  // out of scope for the nesting engine, so the pre-existing manual formula
-  // remains their only costing path.
   const isSheetMetalItem = nestingBlankSpec?.form === 'sheet';
-  // Machining: the blank optimizer selected a real stock (round bar / hex /
-  // rectangular / billet / extrusion) and material density resolved, so the
-  // stock's own weight IS Gross Usage -- the same figure the engine prices
-  // material on. net/(1-scrap%) is only a fallback for when no real stock
-  // exists (see deriveMaterialUsage).
   const stockDriven = isStockDrivenBlank(nestingBlankSpec);
-  // Gross Usage is a derived (engine-owned) value, not a typed input.
   const grossIsDerived = nestingIsTrustworthy || stockDriven;
   const derivedGrossKg: number | null = grossIsDerived ? (nestingBlankSpec?.grossWeightKg ?? null) : null;
-  // Sheet metal and machining stock: the scrap is what of the gross usage is not in the part, so the three figures are one
-  // relation. The Scrap box shows that share, and a scrap typed there is the gross usage that gives it (scrapPctOf, grossForScrap).
   const usageIsLinked = isSheetMetalItem || stockDriven;
   const [materialGroup, setMaterialGroup] = useState<string>('');
   const [country, setCountry] = useState<string>('');
@@ -204,24 +146,13 @@ export function RawMaterialDialog({
   const [scrap, setScrap] = useState<number | ''>('');
   const [overhead, setOverhead] = useState<number | ''>('');
   const [manualUnitCost, setManualUnitCost] = useState<number>(0);
-  // Digital Factory's own live scenario currency + FX — reuses nestingCostSummary
-  // (already fetched above for the same location/batchSize), never a hardcoded
-  // '$'/USD table. manualUnitCost itself is always stored in USD internally
-  // (matches materialUnitCostUsd's convention, which every downstream
-  // consumer — submit payload, preview calc — already assumes); only the
-  // FIELD the engineer types into is shown/edited in the real display
-  // currency, converted both ways through usdToDisplay.
   const displaySymbol = nestingCostSummary?.currencySymbol;
   const usdToDisplay = nestingCostSummary?.usdToDisplayRate;
   const hasDisplayCurrency = !!displaySymbol && usdToDisplay != null;
   const [reclaimRate, setReclaimRate] = useState<number | ''>(0);
-  // The record being edited is costed at its own saved price until a material is chosen or a price typed in this dialog
-  // (lib/costing/material-record-edit.ts): opening a record shows the record, it does not re-price it.
   const [recordPriceInUse, setRecordPriceInUse] = useState(false);
-  // true when netUsage was auto-derived from CAD volume × material density
   const [cadFilled, setCadFilled] = useState(false);
 
-  // Calculator state
   const [calculatorOpen, setCalculatorOpen] = useState<boolean>(false);
   const [calculatorTarget, setCalculatorTarget] = useState<'grossUsage' | 'netUsage' | null>(null);
   const [selectedCalculatorId, setSelectedCalculatorId] = useState<string>('');
@@ -229,19 +160,11 @@ export function RawMaterialDialog({
   const [calculatorResults, setCalculatorResults] = useState<Record<string, any> | null>(null);
   const [calculatorWarnings, setCalculatorWarnings] = useState<string[]>([]);
 
-  // A gross usage typed over a calculated one. `grossUsageOverridden` is true once the Gross Usage box holds a figure typed by hand
-  // that is not the calculated one: the auto-sync effect below then stops writing the calculated figure over it on every refetch,
-  // and the record is saved as overridden. The box is typed in directly; a reason is kept only where a record already has one.
   const [grossUsageOverridden, setGrossUsageOverridden] = useState(false);
   const [grossUsageOverrideReason, setGrossUsageOverrideReason] = useState('');
-  // What is being typed in the Scrap box of a part whose scrap follows its usages, until the box is left: the box then shows the
-  // share the usages give again. Typed text is kept as typed, so a figure can be typed digit by digit.
   const [scrapDraft, setScrapDraft] = useState<string | null>(null);
 
-  // Net Usage, Gross Usage and Scrap % from the engine's calculation: what the calculator buttons and "Use calculated values" do. A manual gross
-  // override is dropped, since the point of the action is to return to the calculated figures.
   const applyCalculatedUsage = (usage: MaterialUsageExplanation) => {
-    // Four decimals of a kg: what the record stores, and what this dialog's own gross field is kept to.
     const kg = (v: number) => parseFloat(v.toFixed(4));
     setNetUsage(kg(usage.netUsage));
     setScrap(usage.scrapPct);
@@ -250,9 +173,6 @@ export function RawMaterialDialog({
     setGrossUsageOverridden(false);
     setGrossUsageOverrideReason('');
   };
-  // The calculator buttons beside Net and Gross Usage, for a part whose usage the cost engine calculates (every family but sheet metal, which has
-  // its own reference calculators here): the calculator panel opens on the engine's own working of that figure, with a button that puts the
-  // calculated figures in the fields.
   const showUsageCalculation = (target: 'netUsage' | 'grossUsage') => {
     setCalculatorTarget(target);
     setCalculatorResults(null);
@@ -260,7 +180,6 @@ export function RawMaterialDialog({
     setCalculatorOpen(true);
   };
   const calculatorShowsEngineUsage = !isSheetMetalItem && usageIsCalculated;
-  // A new record starts from the calculated usage once a material is chosen, instead of from empty fields. Once per open: it never overwrites typing.
   const usageAutoFilledRef = useRef(false);
   useEffect(() => { if (!open) usageAutoFilledRef.current = false; }, [open]);
   useEffect(() => {
@@ -271,22 +190,14 @@ export function RawMaterialDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, editData, selectedMaterialId, materialUsage]);
 
-  // Lookup table state
   const [selectedLookupField, setSelectedLookupField] = useState<any>(null);
   const [showLookupTable, setShowLookupTable] = useState<boolean>(false);
   const [lookupTableData, setLookupTableData] = useState<any>(null);
 
-  // Fetch calculators
   const { data: calculatorsData } = useCalculators();
   const { data: selectedCalculator } = useCalculator(selectedCalculatorId, { enabled: !!selectedCalculatorId });
   const executeCalculator = useExecuteCalculator();
 
-  // The two global (user_id NULL, is_public) sheet-metal material-usage
-  // calculators seeded by migrations 057/058 -- looked up by name, never a
-  // hardcoded UUID (same "no hardcoded identity" discipline as the seed
-  // migrations themselves). Absent until those migrations are applied on
-  // this DB, in which case the calculator icon falls back to the generic
-  // any-calculator picker exactly as it always has.
   const grossUsageCalculator = calculatorsData?.calculators?.find(
     (c: any) => c.name === 'Sheet Metal - Gross Material Usage (Nesting)',
   );
@@ -294,15 +205,6 @@ export function RawMaterialDialog({
     (c: any) => c.name === 'Sheet Metal - Net Material Usage',
   );
 
-  // Explicit, honest auto-population for the two sheet-metal usage
-  // calculators -- deliberately separate from autoPopulateFromBOM below
-  // (which maps calculator fields to bomItemData properties by name/label
-  // heuristics). Only sets a field when this dialog genuinely has the real
-  // value in scope. bomItemData.sheetThicknessMm and .flatPatternAreaMm2 are
-  // real, stored CAD-analysis fields (backend/src/modules/bom-items/dto/
-  // bom-item-response.dto.ts) -- not derived/estimated here. Shear Strength
-  // comes straight from the selected material's own shearingStrength
-  // property (lib/api/hooks/useRawMaterials.ts).
   const autoPopulateUsageCalculatorInputs = (target: 'grossUsage' | 'netUsage') => {
     const materialLabel = selectedMaterial ? (selectedMaterial.materialGrade || selectedMaterial.material || '') : '';
     const thicknessMm = bomItemData?.sheetThicknessMm;
@@ -328,18 +230,15 @@ export function RawMaterialDialog({
     }
   };
 
-  // Auto-populate calculator inputs from BOM data
   const autoPopulateFromBOM = () => {
     if (!bomItemData || !selectedCalculator) return;
 
     const bomFieldMapping: Record<string, any> = {
-      // Weight mappings
       'weight': bomItemData.weight || bomItemData.unitWeight,
       'unitWeight': bomItemData.unitWeight || bomItemData.weight,
       'Weight': bomItemData.weight || bomItemData.unitWeight,
       'Weight(kg)': bomItemData.weight || bomItemData.unitWeight,
       
-      // Dimension mappings
       'length': bomItemData.length || bomItemData.maxLength,
       'maxLength': bomItemData.maxLength || bomItemData.length,
       'Length': bomItemData.length || bomItemData.maxLength,
@@ -358,7 +257,6 @@ export function RawMaterialDialog({
       'Max Height': bomItemData.maxHeight || bomItemData.height,
       'Max Height(mm)': bomItemData.maxHeight || bomItemData.height,
       
-      // Surface area mapping
       'surfaceArea': bomItemData.surfaceArea,
       'Surface Area': bomItemData.surfaceArea,
       'Surface Area(mm²)': bomItemData.surfaceArea,
@@ -372,7 +270,6 @@ export function RawMaterialDialog({
         const fieldName = field.fieldName;
         const displayName = field.displayLabel || field.displayName;
 
-        // Try to match by field name or display name
         const bomValue = bomFieldMapping[fieldName] || bomFieldMapping[displayName];
         
         if (bomValue !== undefined && bomValue !== null && bomValue !== '') {
@@ -383,29 +280,24 @@ export function RawMaterialDialog({
     setCalculatorInputs(newInputs);
   };
 
-  // Auto-populate when calculator or BOM data changes
   useEffect(() => {
     if (selectedCalculator && bomItemData) {
       autoPopulateFromBOM();
     }
   }, [selectedCalculator?.id, bomItemData?.id, calculatorTarget]);
 
-  // Also auto-populate when dialog opens with calculator already selected
   useEffect(() => {
     if (open && selectedCalculatorId && bomItemData) {
-      // Small delay to ensure calculator data is loaded
       setTimeout(autoPopulateFromBOM, 100);
     }
   }, [open, selectedCalculatorId, bomItemData?.id]);
 
-  // Handle calculator value selection
   const handleUseCalculatorValue = (value: number) => {
     if (calculatorTarget === 'grossUsage') {
       setGrossUsage(value);
     } else if (calculatorTarget === 'netUsage') {
       setNetUsage(value);
     }
-    // Close calculator when "Use" button is clicked
     setCalculatorOpen(false);
     setCalculatorResults(null);
     setCalculatorWarnings([]);
@@ -413,7 +305,6 @@ export function RawMaterialDialog({
     setSelectedCalculatorId('');
   };
 
-  // Handle calculator execution
   const handleExecuteCalculator = async () => {
     if (!selectedCalculatorId) return;
 
@@ -432,21 +323,17 @@ export function RawMaterialDialog({
     }
   };
 
-  // Handle viewing lookup table
   const handleViewLookupTable = async (field: any) => {
     setSelectedLookupField(field);
 
     try {
-      // Case 1: Raw Materials database lookup
       if (field.dataSource === 'raw_materials') {
         const { apiClient } = await import('@/lib/api/client');
         
         try {
-          // Every material, with its real class (Ferrous / Non-Ferrous / Plastic & Rubber).
           const response = await apiClient.get('/raw-materials/enhanced', { params: { limit: 500 } });
           
           if (response?.items) {
-            // Transform raw materials data into lookup table format
             const fieldPropertyMap: Record<string, string> = {
               'meltingTempCelsius': 'Melting Temp (°C)',
               'densityKgM3': 'Density (kg/m³)',
@@ -461,14 +348,12 @@ export function RawMaterialDialog({
               'moldTempCelsiusMax': 'Max Mold Temp (°C)',
             };
 
-            // Create column definitions based on available properties
             const columns = [
               { name: 'materialName', key: 'materialName', label: 'Material Name', dataType: 'text' },
               { name: 'materialGrade', key: 'materialGrade', label: 'Grade', dataType: 'text' },
               { name: 'materialClass', key: 'materialClass', label: 'Class', dataType: 'text' }
             ];
 
-            // Add the specific property column being looked up
             if (field.sourceProperty && fieldPropertyMap[field.sourceProperty]) {
               columns.push({
                 name: field.sourceProperty,
@@ -478,11 +363,9 @@ export function RawMaterialDialog({
               });
             }
 
-            // Transform materials into rows
             const materialItems: Array<Record<string, unknown>> = response.items;
             const rows = materialItems
               .filter((material) => {
-                // Filter by property availability
                 if (field.sourceProperty) {
                   const v = material[field.sourceProperty];
                   return v != null && Number(v) > 0;
@@ -515,10 +398,8 @@ export function RawMaterialDialog({
         }
       }
 
-      // Case 2: Process reference tables (existing logic)
       const { processesApi } = await import('@/lib/api/processes');
 
-      // sourceField is set — fetch by table ID directly
       if (field.sourceField) {
         let tableId = field.sourceField;
         if (field.sourceField.startsWith('from_')) {
@@ -544,7 +425,6 @@ export function RawMaterialDialog({
         }
       }
 
-      // Case 2: Find reference table by matching field label
       const processId: string | undefined =
         (selectedCalculator as any)?.associatedProcessId ||
         (selectedCalculator as any)?.processId;
@@ -557,11 +437,9 @@ export function RawMaterialDialog({
         let matched = tables.find((t: any) => {
           const tableName = (t.tableName || '').toLowerCase();
           
-          // Direct matches
           if (tableName.includes(fieldLabel) || fieldLabel.includes(tableName)) return true;
           if (tableName.includes(fieldName) || fieldName.includes(tableName)) return true;
           
-          // Special cases for common field types
           if (fieldName.includes('viscosity') && tableName.includes('viscosity')) return true;
           if (fieldName.includes('gross') && tableName.includes('weight')) return true;
           if (fieldName.includes('usage') && tableName.includes('weight')) return true;
@@ -595,17 +473,14 @@ export function RawMaterialDialog({
     }
   };
 
-  // Reset calculator when closed
   useEffect(() => {
     if (!calculatorOpen) {
       setSelectedCalculatorId('');
       setCalculatorInputs({});
       setCalculatorResults(null);
-      // Don't auto-close lookup table - let user control it independently
     }
   }, [calculatorOpen]);
 
-  // Control page scroll when calculator is open
   useEffect(() => {
     if (calculatorOpen) {
       document.body.classList.add('overflow-hidden');
@@ -618,15 +493,8 @@ export function RawMaterialDialog({
     };
   }, [calculatorOpen]);
 
-  // Fetch raw materials from API
-  // The selected group's whole list. The endpoint pages at 100 rows by default and the library holds far more, so an unscoped read left most materials
-  // out: a saved record's own material was then missing from the picker ("Select material", "Material has no cost data"). Before a group is known
-  // (a record saved without one) the first page is still read, as before, to find the record's material by name.
   const { data: rawMaterialsData, isLoading } = useRawMaterials(materialGroup ? { materialGroup, limit: 1000 } : undefined);
   const { data: filterOptions, isLoading: isLoadingOptions } = useRawMaterialFilterOptions();
-  // Regional/shorthand designations (e.g. "AL6101" for "Generic Aluminum, ANSI
-  // 6101") that don't appear in a material's own name -- without these, typing
-  // the CAD-detected grade into the material search can't find its own row.
   const { data: materialAliases } = useMaterialAliases();
   const aliasesByMaterialId = useMemo(() => {
     const map = new Map<string, string[]>();
@@ -637,30 +505,21 @@ export function RawMaterialDialog({
     });
     return map;
   }, [materialAliases]);
-  // Reverse of the above: alias -> the one real row it resolves to. Used to
-  // re-find a saved line's material when it was stored under a shorthand
-  // grade (e.g. "AL6101") that has no direct field match on its own row.
   const materialIdByAliasNormalized = useMemo(() => {
     const map = new Map<string, string>();
     (materialAliases ?? []).forEach((a) => map.set(a.aliasNormalized, a.rawMaterialId));
     return map;
   }, [materialAliases]);
 
-  // Debug logging
-
-  // Get unique material groups
   const materialGroups = useMemo(() => {
     return filterOptions?.materialGroups || [];
   }, [filterOptions]);
 
-  // Get materials filtered by selected group only.
-  // Pricing location (country) only affects which cost column is shown — it does NOT filter the list.
   const materials = useMemo(() => {
     if (!rawMaterialsData?.items || !materialGroup) return [];
     return rawMaterialsData.items.filter(m => m.materialGroup === materialGroup);
   }, [rawMaterialsData, materialGroup]);
 
-  // Get selected material details
   const selectedMaterial = useMemo(() => {
     if (!selectedMaterialId || !materials.length) return null;
     return materials.find(m => m.id === selectedMaterialId);
@@ -678,9 +537,6 @@ export function RawMaterialDialog({
     'Flat Pattern Outline': 'Resolved server-side from CAD wire-walk extraction — not user-enterable',
   };
 
-  // Combobox options -- alias keywords let a search for "AL6101" (or any other
-  // regional/shorthand designation from material_aliases) find its real row
-  // even though that text never appears in the row's own displayed label.
   const materialOptions: ComboboxOption[] = useMemo(() => materials.map((material) => ({
     value: material.id,
     label: `${material.material}${material.materialType ? ` (${material.materialType})` : ''}${material.country ? ` - ${material.country}` : ''}`,
@@ -691,57 +547,37 @@ export function RawMaterialDialog({
     ].filter(Boolean),
   })), [materials, aliasesByMaterialId]);
 
-  // ── Smart Fill ──────────────────────────────────────────────────────────────
-  // Derives net usage directly from CAD volume × material density without going
-  // through the DB-driven calculator template system.
   const cadVolumeMm3   = bomItemData?.volume         ?? null;
   const matDensityKgM3 = selectedMaterial?.densityKgM3 ?? null;
   const smartFillAvailable = cadVolumeMm3 != null && cadVolumeMm3 > 0 && matDensityKgM3 != null && matDensityKgM3 > 0;
 
   const handleSmartFill = () => {
     if (!cadVolumeMm3 || !matDensityKgM3) return;
-    // mass_kg = volume_mm³ × density_kg/m³ / 1,000,000,000
     const net = parseFloat(((cadVolumeMm3 * matDensityKgM3) / 1e9).toFixed(6));
     setNetUsage(net);
     setCadFilled(true);
   };
 
-  // Auto-trigger Smart Fill when material is selected for the first time on a new
-  // entry and the user has not manually typed a net usage yet.
   useEffect(() => {
     if (!editData && open && smartFillAvailable && !cadFilled && (netUsage === 0 || netUsage === '')) {
       handleSmartFill();
     }
-    // Only on material selection or dialog open — not on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedMaterialId, open]);
 
-  // Finds a material by name OR grade (grade match covers auto-created records where
-  // materialName = "IS2062 E250 CRCA" but DB has material.material = "CRCA Steel").
   const findMaterialByEditData = (pool: RawMaterial[] | null | undefined, ed: any) => {
     if (!pool || !ed) return undefined;
-    // The record's own row first: several groups carry a material of the same name (an alloy listed under Sand Casting, Die Casting, ...), and a name
-    // match alone could pick another group's row, with another price.
     const direct = pool.find(m => m.id === ed.materialId) ?? pool.find(m =>
       m.material === ed.materialName ||
       (m as any).materialName === ed.materialName ||
       m.materialGrade === ed.materialName,
     );
     if (direct) return direct;
-    // Alias fallback: a saved line's materialName can be a shorthand/regional
-    // grade (e.g. "AL6101") that has no substring/field match anywhere on its
-    // real row ("Generic Aluminum, ANSI 6101") -- same root cause as the
-    // backend costing resolver's alias gap (bom-items.service.ts), just for
-    // this dialog's own re-lookup when reopening a saved line.
     const normalized = String(ed.materialName ?? '').toUpperCase().replace(/[\s-]/g, '');
     const aliasedId = normalized ? materialIdByAliasNormalized.get(normalized) : undefined;
     return aliasedId ? pool.find(m => m.id === aliasedId) : undefined;
   };
 
-  // The form is seeded from the saved line (or reset for a new one) ONCE per open. These effects also
-  // depend on the loaded material lists, which a background refetch replaces with a new array: seeding
-  // on every change put the saved values back over whatever the engineer had just picked or typed (the
-  // material they chose "did not select"). The refs remember what this open has already seeded.
   const seededKeyRef = useRef<string | null>(null);
   const materialSeededRef = useRef(false);
   useEffect(() => {
@@ -749,7 +585,6 @@ export function RawMaterialDialog({
   }, [open]);
   const seedKey = (editData as any)?.id ?? (editData ? `edit:${editData.materialName ?? ''}` : 'new');
 
-  // Load edit data first (wait for data to be loaded AND options to be available)
   useEffect(() => {
     if (editData && open && !isLoading && !isLoadingOptions && materialGroups.length > 0) {
       if (seededKeyRef.current === seedKey) return;
@@ -759,14 +594,6 @@ export function RawMaterialDialog({
 
       if (materialToUse) {
         setMaterialGroup(materialToUse.materialGroup || '');
-        // Digital Factory (location prop) always wins — same rule as
-        // ProcessCostDialog's location field: reopening a material saved
-        // under a stale country (or a raw_materials catalog row whose own
-        // metadata `country` has nothing to do with THIS item's costing
-        // location) must never silently re-price against the wrong country.
-        // Confirmed live: a SECC record kept pricing against 'USA' after the
-        // Digital Factory was set to India, because materialToUse.country
-        // ('USA', catalog metadata) outranked the current location here.
         setCountry(location || editData.country || (materialToUse as any).country || '');
       } else {
         setMaterialGroup(editData.materialGroup || '');
@@ -780,16 +607,10 @@ export function RawMaterialDialog({
       setManualUnitCost(saved.unitCostUsd);
       setReclaimRate(saved.reclaimRateUsd);
       setRecordPriceInUse(saved.priceIsTheRecords);
-      // A gross usage typed by hand stays the record's: set before the saved gross below, so the calculated one is not put over it.
       setGrossUsageOverridden(saved.grossIsTyped);
       setGrossUsageOverrideReason(saved.grossTypedReason);
       setSelectedQuarter(saved.quarter);
 
-      // Seed net/gross from CAD weight when the auto-created record has zero usage.
-      // Gross Usage itself is no longer seeded here with a guessed scrap% divide —
-      // when a real nesting result exists, the dedicated effect below is the sole
-      // writer of grossUsage; when it doesn't, savedGross (or 0) is kept as-is and
-      // the user enters it manually.
       const savedNet = Number(editData.netUsage ?? 0);
       const savedGross = Number(editData.grossUsage ?? 0);
       const cadWeight = Number(bomItemData?.weight ?? 0);
@@ -804,7 +625,6 @@ export function RawMaterialDialog({
     } else if (!editData && open) {
       if (seededKeyRef.current === seedKey) return;
       seededKeyRef.current = seedKey;
-      // Reset for new entry — pre-select pricing location from parent context
       setMaterialGroup('');
       setCountry(location || '');
       setSelectedQuarter('q1');
@@ -822,7 +642,6 @@ export function RawMaterialDialog({
     }
   }, [editData, open, isLoading, isLoadingOptions, materialGroups, rawMaterialsData]);
 
-  // Set selected material ID after material group filter is applied (separate effect for edit mode)
   useEffect(() => {
     if (editData && open && !isLoading && !isLoadingOptions && materials.length > 0 && materialGroup && !materialSeededRef.current) {
       materialSeededRef.current = true;
@@ -832,23 +651,17 @@ export function RawMaterialDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, materials, materialGroup]);
 
-  // Reset material selection when material group changes (pricing location change does not reset)
   useEffect(() => {
     if (!editData) {
       setSelectedMaterialId('');
     }
   }, [materialGroup, editData]);
 
-  // The saved record's own price (USD per kg) while it is the one in use; zero for a new line and once it is not.
   const recordUnitCostUsd = editData && recordPriceInUse ? fieldsOfRecord(editData as SavedMaterialRecord).unitCostUsd : 0;
 
-  // ── Live cost preview ────────────────────────────────────────────────────
   const { previewCost, previewBreakdown } = useMemo(() => {
     const zero = { previewCost: 0, previewBreakdown: null as null | Record<string, number> };
     if (!((selectedMaterial || editData) && (Number(grossUsage) > 0 || (netUsage as number) > 0))) return zero;
-    // The record's price is USD per kg already, so no exchange rate is
-    // needed here. 0 means no price on file for this location and falls
-    // through to manualUnitCost below.
     const finalUnitCost = unitCostInUseUsd({ recordUsd: recordUnitCostUsd, databaseUsd: materialUnitCostUsd(selectedMaterial, country), typedUsd: manualUnitCost });
     if (!finalUnitCost) return zero;
 
@@ -857,15 +670,6 @@ export function RawMaterialDialog({
     const overheadPct = typeof overhead  === 'number' ? overhead  : 0;
     const reclaimPct  = typeof reclaimRate === 'number' ? reclaimRate : 0;
 
-    // gross: from the real nesting engine ONLY when its result is trustworthy
-    // (packed against the verified true flat-pattern rectangle, not the
-    // folded-3D-bbox fallback — see nestingIsTrustworthy's doc comment).
-    // For sheet-metal items without a trustworthy result, NEVER compute a
-    // guessed number — use only what the user actually typed into Gross
-    // Usage. The net÷(1−scrap%) formula remains solely for genuinely
-    // non-sheet-metal material records (out of scope for the nesting fix).
-    // A figure typed in the Gross Usage box replaces the derived value in
-    // the preview exactly as it does in what gets submitted.
     const gross = grossIsDerived && !grossUsageOverridden && derivedGrossKg !== null
       ? derivedGrossKg
       : (isSheetMetalItem || grossIsDerived)
@@ -876,12 +680,9 @@ export function RawMaterialDialog({
 
     const grossMaterialCost = gross * finalUnitCost;
     const scrapAmount       = gross - net;
-    // reclaimRate must not exceed unitCost — same rule the backend validates
     const reclaimRateInvalid = reclaimPct > finalUnitCost;
-    // clamp so preview never goes negative even on bad input
     const reclaimValue    = Math.min(scrapAmount * reclaimPct, grossMaterialCost);
     const netMaterialCost = grossMaterialCost - reclaimValue;
-    // no scrapAdjustment — scrap% is already encoded in the gross/net ratio
     const overheadCost    = netMaterialCost * (overheadPct / 100);
     const totalCostVal    = Math.max(0, netMaterialCost + overheadCost);
 
@@ -896,11 +697,6 @@ export function RawMaterialDialog({
 
   const totalCost = previewCost;
 
-  // Auto-derive Gross Usage from Net Usage + Scrap % for display — ONLY for
-  // genuinely non-sheet-metal material records. Sheet-metal items must never
-  // get an auto-computed Gross Usage from this formula, trustworthy nesting
-  // or not — see isSheetMetalItem's doc comment. When trustworthy nesting
-  // exists, the dedicated effect below is the sole writer of grossUsage.
   useEffect(() => {
     if (usageIsLinked) return;
     const net = typeof netUsage === 'number' ? netUsage : 0;
@@ -910,28 +706,12 @@ export function RawMaterialDialog({
     }
   }, [netUsage, scrap, usageIsLinked]);
 
-  // Gross Usage from the real nesting engine's theoretical per-part yield —
-  // the sole writer of grossUsage whenever a TRUSTWORTHY nesting result
-  // exists (verified true flat pattern, not the folded-bbox fallback),
-  // regardless of new entry / edit-with-zero-usage / edit-with-stale-saved-
-  // value. Always wins over any manually-entered or previously-saved figure,
-  // since a manual override would silently diverge from the real cut plan --
-  // UNLESS the user has typed their own figure in the Gross Usage box
-  // (grossUsageOverridden), in which case their entry is the whole point and
-  // must not be silently clobbered on the next refetch.
-  // `open`/`editData` are deps so that re-opening the dialog (whose load
-  // effect above seeds the SAVED gross) re-asserts the derived value even
-  // when the cached derived number itself hasn't changed.
   useEffect(() => {
     if (grossIsDerived && !grossUsageOverridden && derivedGrossKg !== null) {
       setGrossUsage(derivedGrossKg);
     }
   }, [grossIsDerived, derivedGrossKg, grossUsageOverridden, open, editData]);
 
-  // Machining stock: Scrap % is derived from real gross/net (shown read-only
-  // below), so the SUBMITTED scrap must be that same derived figure -- not
-  // whatever stale/zero value the form state was seeded with. Follows
-  // grossUsage so a manual override stays consistent too.
   useEffect(() => {
     if (!stockDriven) return;
     const g = typeof grossUsage === 'number' ? grossUsage : 0;
@@ -939,16 +719,9 @@ export function RawMaterialDialog({
     if (g > 0) setScrap(parseFloat((((g - n) / g) * 100).toFixed(2)));
   }, [stockDriven, grossUsage, netUsage]);
 
-  // Real, server-built audit trail for Gross Usage -- once
-  // "Sheet Metal - Gross Material Usage (Nesting)" calculator's mapping is
-  // resolvable (see bom-items.service.ts's resolvePhysicsQuantity), blankSpec
-  // carries the SAME calculationTrace/confidence/calculatorId shape as any
-  // Laser/Bend process line, sourced from the real true-shape nest -- no
-  // client-side approximation needed anymore.
   const grossUsageTrace: CalculationTraceStep[] = nestingBlankSpec?.calculationTrace ?? [];
   const grossUsageConfidence: ConfidenceLevel | undefined = nestingBlankSpec?.confidence;
 
-  // Auto-populate calculator fields when material is selected
   useEffect(() => {
     if (!selectedMaterial || !selectedCalculator) return;
     const updatedInputs = { ...calculatorInputs };
@@ -976,9 +749,7 @@ export function RawMaterialDialog({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
-    // For editing, we can submit even if selectedMaterial is not loaded yet
     if (editData) {
-      // Use editData information if selectedMaterial is not available
       const materialInfo = selectedMaterial || {
         id: editData.materialId,
         material: editData.material,
@@ -997,41 +768,13 @@ export function RawMaterialDialog({
         material: materialInfo.material,
         materialType: materialInfo.materialType || '',
         materialDescription: materialInfo.materialDescription || '',
-        // Same fix as unitCost below — the persisted `country` must reflect
-        // the price actually used (this dialog's own live `country` state,
-        // tracking the Digital Factory), never the catalog row's unrelated
-        // metadata. Otherwise the raw material record's own staleness check
-        // (autoAddMaterialCost's staleAgainstLocation) would keep comparing
-        // against the wrong stored country too.
         country: country || materialInfo.country || '',
         quarter: selectedQuarter,
-        // Freshly-resolved live price first -- editData.unitCost is whatever
-        // was last SAVED, often stale $0 from before this material's regional
-        // cost column existed. Preferring it here (as this used to) meant
-        // every edit just re-persisted the old $0 forever, even once the
-        // live preview above was already showing the real resolved cost.
-        //
-        // `country` (this dialog's own live state -- defaults to, and tracks,
-        // the current Digital Factory; see the load-edit-data effect above)
-        // must always win over materialInfo.country -- when selectedMaterial
-        // has loaded, materialInfo IS selectedMaterial, and .country there is
-        // just the raw_materials catalog row's own metadata (e.g. wherever
-        // this SECC entry happened to be tagged from), completely unrelated
-        // to which Digital Factory the part is actually being costed under.
-        // Checking it first silently re-priced an India-scenario edit against
-        // China (or whatever the catalog tag was) even though the dialog's
-        // own price matrix was showing India selected the whole time.
-        //
-        // The figure is the record's USD per kg, saved as it is: unit_cost on
-        // a raw material cost record is USD, whatever currency it is shown in.
-        // The record's own price while it is still the one in use (the record opened and saved as it is keeps its price);
-        // then the freshly resolved database price, as below.
         unitCost: unitCostInUseUsd({ recordUsd: recordUnitCostUsd, databaseUsd: materialUnitCostUsd(selectedMaterial, country || materialInfo.country), typedUsd: manualUnitCost })
           || editData.unitCost
           || 0,
         grossUsage,
         netUsage,
-        // Where the scrap follows the usages, the one they give: what the Scrap box shows.
         scrap: usageIsLinked ? scrapPctOf(Number(grossUsage) || 0, Number(netUsage) || 0) ?? scrap : scrap,
         overhead,
         reclaimRate: Number(reclaimRate) || 0,
@@ -1040,7 +783,6 @@ export function RawMaterialDialog({
         ...(grossUsageOverridden && { grossUsageOverrideReason }),
       });
     } else {
-      // For new material, require selectedMaterial
       if (!materialGroup) {
         return;
       }
@@ -1051,7 +793,6 @@ export function RawMaterialDialog({
         return;
       }
       
-      // The unit cost in USD for the selected country, as the record states it.
       const materialUnitCost = materialUnitCostUsd(selectedMaterial, country);
 
       if (!materialUnitCost && !manualUnitCost) {
@@ -1059,7 +800,6 @@ export function RawMaterialDialog({
         return;
       }
       
-      // Additional validation for total cost
       if (totalCost <= 0) {
         console.error('Total cost validation failed:', {
           totalCost,
@@ -1085,7 +825,6 @@ export function RawMaterialDialog({
         unitCost: finalUnitCost,
         grossUsage,
         netUsage,
-        // Where the scrap follows the usages, the one they give: what the Scrap box shows.
         scrap: usageIsLinked ? scrapPctOf(Number(grossUsage) || 0, Number(netUsage) || 0) ?? scrap : scrap,
         overhead,
         reclaimRate: Number(reclaimRate) || 0,
@@ -1095,7 +834,6 @@ export function RawMaterialDialog({
       });
     }
 
-    // Reset form
     setMaterialGroup('');
     setCountry(location || '');
     setSelectedQuarter('q1');
@@ -1116,7 +854,6 @@ export function RawMaterialDialog({
       open={open} 
       modal={false}
       onOpenChange={(openState) => {
-        // Prevent closing if calculator is open
         if (!openState && calculatorOpen) {
           return;
         }
@@ -1134,10 +871,8 @@ export function RawMaterialDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-          {/* One column: the fields, then under them (with the same gap as between the fields) the unit cost and the cost they make. */}
           <div className={`min-h-0 flex-1 overflow-y-auto ${DENSE_FIELDS}`}>
             <div className="space-y-4 px-5 pt-4">
-              {/* Loading State */}
               {(isLoading || isLoadingOptions) && (
                 <div className="flex items-center justify-center py-8">
                   <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -1147,7 +882,6 @@ export function RawMaterialDialog({
 
               {!isLoading && !isLoadingOptions && (
                 <>
-                  {/* Info Banner - Show when no data available */}
                   {materialGroups.length === 0 && (
                     <Card className="rounded-sm border-border bg-muted/40 shadow-none">
                       <CardContent className="pt-4 pb-4">
@@ -1168,10 +902,8 @@ export function RawMaterialDialog({
                     </Card>
                   )}
 
-                  {/* Material first: its group and the material itself, side by side at the top of the pane. */}
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
                   <div className="space-y-1.5">
-                    {/* Material Group */}
                     <label className="block text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Material Group</label>
                     <Select value={materialGroup} onValueChange={setMaterialGroup}>
                       <SelectTrigger>
@@ -1191,13 +923,8 @@ export function RawMaterialDialog({
                         )}
                       </SelectContent>
                     </Select>
-                    {/* Pricing location is now chosen from the "Price data available
-                        for this material" matrix below (click a location to use its
-                        price) once a material is selected -- this standalone dropdown
-                        duplicated that and could disagree with it, so it's removed. */}
                   </div>
 
-                  {/* Material Selection */}
                   <div className="space-y-1.5">
                     <label className="block text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                       Material
@@ -1221,7 +948,6 @@ export function RawMaterialDialog({
                 </>
               )}
 
-              {/* Manual Unit Cost Input (when material has no cost) */}
               {(selectedMaterialId || editData) && (!selectedMaterial ||
                 (!selectedMaterial.unitCost && !selectedMaterial.cost)) && (
                 <div className="space-y-1.5">
@@ -1235,12 +961,6 @@ export function RawMaterialDialog({
                         type="number"
                         step="0.01"
                         disabled={!hasDisplayCurrency}
-                        // Typed and shown in the live Digital Factory currency;
-                        // stored internally as USD (manualUnitCost's own
-                        // convention — matches materialUnitCostUsd and
-                        // every other cost this dialog computes) via the same
-                        // real FX rate used everywhere else on this page, never
-                        // a second hardcoded table.
                         value={manualUnitCost === 0 ? '' : hasDisplayCurrency ? manualUnitCost * usdToDisplay! : manualUnitCost}
                         onChange={(e) => {
                           const val = e.target.value;
@@ -1260,14 +980,12 @@ export function RawMaterialDialog({
                 </div>
               )}
 
-              {/* Usage and Cost Fields */}
               {!selectedMaterialId && !editData && (
                 <div className="rounded-sm border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
                   Select a material above to enable usage and cost fields
                 </div>
               )}
 
-              {/* Net Usage + Gross Usage */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <label className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
@@ -1295,7 +1013,6 @@ export function RawMaterialDialog({
                       type="button" variant="outline" size="icon" className="h-8 w-8 shrink-0 rounded-sm"
                       onClick={(e) => {
                         e.preventDefault(); e.stopPropagation(); e.nativeEvent?.stopImmediatePropagation?.();
-                        // Every family but sheet metal (which has its own reference calculators here): the button fills the fields from the engine's calculation.
                         if (calculatorShowsEngineUsage) { showUsageCalculation('netUsage'); return; }
                         setCalculatorTarget('netUsage');
                         setCalculatorResults(null);
@@ -1331,8 +1048,6 @@ export function RawMaterialDialog({
                         const val = e.target.value;
                         const typed = val === '' ? '' : parseFloat(val) || 0;
                         setGrossUsage(typed);
-                        // A figure typed over a calculated one is the part's own from then on: the calculated one no longer writes
-                        // over it. Typing the calculated figure itself goes back to it.
                         if (grossIsDerived) setGrossUsageOverridden(typed !== derivedGrossKg);
                       }}
                       placeholder={isSheetMetalItem && !nestingIsTrustworthy ? 'Enter gross usage — nesting unavailable/unverified' : 'Enter gross usage'}
@@ -1376,10 +1091,6 @@ export function RawMaterialDialog({
                       </p>
                     ) : null
                   ) : hasRealNesting ? (
-                    // Nesting ran but only on the folded-3D-bbox fallback (true flat
-                    // pattern unresolved) — disclosed honestly, but NOT trusted to
-                    // auto-fill anything: for a bent part that box overcounts
-                    // capacity (see nestingIsTrustworthy's doc comment).
                     <p className="text-[11px] text-warning">
                       Nesting ran on an unverified fallback ({nestingBlankSpec.sheetWidthMm}×{nestingBlankSpec.sheetLengthMm}mm sheet, {nestingBlankSpec.partsPerSheet} parts/sheet — folded 3D bounding box, not the true flat pattern) — this typically overcounts capacity for a bent part. Not used to fill Gross Usage; enter the real value manually.
                     </p>
@@ -1394,7 +1105,6 @@ export function RawMaterialDialog({
                 </div>
               </div>
 
-              {/* Scrap, Reclaim Rate, Overhead */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <label className="block text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
@@ -1411,8 +1121,6 @@ export function RawMaterialDialog({
                       setScrap(typed);
                       if (!usageIsLinked) return;
                       setScrapDraft(v);
-                      // A scrap typed here is the gross usage that gives it for this net usage: typed over a calculated gross
-                      // usage it makes the figure the part's own, as typing in the Gross Usage box does.
                       const gross = typed === '' ? null : grossForScrap(Number(netUsage) || 0, typed);
                       if (gross === null) return;
                       setGrossUsage(gross);
@@ -1430,8 +1138,6 @@ export function RawMaterialDialog({
                   </label>
                   <Input
                     type="number" step="0.001"
-                    // Typed and shown in the live Digital Factory currency, kept in USD per kg like every other price of this
-                    // dialog (rateInDisplay / rateFromDisplay): the same rate as the unit cost and the breakdown beside it.
                     value={reclaimRate === '' ? '' : hasDisplayCurrency ? rateInDisplay(reclaimRate, usdToDisplay) : reclaimRate}
                     onChange={(e) => {
                       const v = e.target.value;
@@ -1466,22 +1172,13 @@ export function RawMaterialDialog({
             </div>
 
             <aside className="space-y-4 px-5 py-4">
-              {/* The unit cost of the chosen material, at the Digital Factory's price (single guard) */}
               {selectedMaterial && (() => {
-                // ── Rate calculations ──────────────────────────────────────────────
-                // Every price on the record is USD per kg, whichever location it
-                // is for (lib/costing/material-location-price.ts). It is converted
-                // once, to the Digital Factory display currency, to be shown; the
-                // stored dollar figure is written beside it wherever the two differ.
                 const { usdPerKg: databasePrice, isLocationPrice: hasRegionalCost } = shownUnitPrice(selectedMaterial, country);
-                // The record being edited is costed at its own price: that is the price shown, with the database's beside it
-                // when it is another.
                 const usdPrice = recordUnitCostUsd || databasePrice;
                 const showStoredPrice = nestingCostSummary?.currency !== MATERIAL_PRICE_CURRENCY;
 
                 return (
                   <div className="space-y-4">
-                    {/* Unit Cost */}
                     <div className="space-y-1.5">
                       <label className="block text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Unit Cost</label>
                       <div className="space-y-1.5 rounded-sm border border-border bg-background p-3">
@@ -1518,7 +1215,6 @@ export function RawMaterialDialog({
                 );
               })()}
 
-              {/* Nothing chosen yet: the pane says what it will hold, rather than standing empty. */}
               {!selectedMaterial && (
                 <div className="space-y-1.5">
                   <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Unit Cost</p>
@@ -1528,15 +1224,9 @@ export function RawMaterialDialog({
                 </div>
               )}
 
-              {/* ── Live 8-Step Cost Breakdown — always visible ───────────────── */}
               {(() => {
                 const b = previewBreakdown;
                 const dim = 'text-muted-foreground/40';
-                // b's own fields (grossMaterialCost, totalCostVal, ...) are USD
-                // internally, same as everywhere else in this dialog — convert
-                // to the live Digital Factory display currency here, never a
-                // hardcoded '$'. When the rate hasn't loaded yet, show '—'
-                // rather than a guessed symbol/number.
                 const sym = hasDisplayCurrency ? displaySymbol! : null;
                 const dsp = (n: number) => (usdToDisplay ?? 0) * n;
                 const val = (n: number | undefined, d = 4) => (b && sym) ? `${sym}${dsp(n ?? 0).toFixed(d)}` : '—';
@@ -1546,7 +1236,6 @@ export function RawMaterialDialog({
                 const reclaimRateDisplay = (b && sym) ? `${sym}${dsp(Number(reclaimRate || 0)).toFixed(3)}/kg` : '—';
                 return (
                   <div className="overflow-hidden rounded-sm border border-border bg-background">
-                    {/* header */}
                     <div className="flex items-center justify-between border-b border-border px-3 py-2">
                       <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Live Cost Breakdown</span>
                       <span className={`font-mono text-lg font-semibold tabular-nums ${b ? 'text-foreground' : dim}`}>
@@ -1554,10 +1243,8 @@ export function RawMaterialDialog({
                       </span>
                     </div>
 
-                    {/* rows */}
                     <div className="space-y-1.5 px-3 py-2.5 text-xs">
 
-                      {/* Gross material cost */}
                       <div className={`flex items-baseline justify-between gap-4 ${b ? 'text-foreground' : dim}`}>
                         <span className="shrink-0">Gross material cost</span>
                         <span className={`font-mono text-muted-foreground text-[11px] flex-1 text-right truncate`}>
@@ -1566,7 +1253,6 @@ export function RawMaterialDialog({
                         <span className="tabular-nums font-mono shrink-0">{val(b?.grossMaterialCost)}</span>
                       </div>
 
-                      {/* Reclaim value */}
                       <div className={`flex items-baseline justify-between gap-4 ${b && (b.reclaimValue ?? 0) > 0 ? 'text-success' : dim}`}>
                         <span className="shrink-0">− Reclaim value</span>
                         <span className="font-mono text-[11px] flex-1 text-right truncate">
@@ -1577,7 +1263,6 @@ export function RawMaterialDialog({
                         </span>
                       </div>
 
-                      {/* Net material cost */}
                       <div className={`flex items-baseline justify-between gap-4 ${b ? 'text-foreground' : dim}`}>
                         <span className="shrink-0">= Net material cost</span>
                         <span className="font-mono text-[11px] flex-1 text-right text-muted-foreground/60">
@@ -1586,7 +1271,6 @@ export function RawMaterialDialog({
                         <span className="tabular-nums font-mono shrink-0">{val(b?.netMaterialCost)}</span>
                       </div>
 
-                      {/* Overhead */}
                       <div className={`flex items-baseline justify-between gap-4 ${b && (b.overheadCost ?? 0) > 0 ? 'text-foreground' : dim}`}>
                         <span className="shrink-0">+ Overhead</span>
                         <span className="font-mono text-[11px] flex-1 text-right text-muted-foreground/60">
@@ -1597,7 +1281,6 @@ export function RawMaterialDialog({
                         </span>
                       </div>
 
-                      {/* Total */}
                       <div className="border-t border-border mt-1 pt-2 flex items-baseline justify-between font-bold">
                         <span>Total cost</span>
                         <span className={`tabular-nums font-mono text-sm ${b ? 'text-foreground' : dim}`}>
@@ -1605,7 +1288,6 @@ export function RawMaterialDialog({
                         </span>
                       </div>
 
-                      {/* Efficiency row */}
                       <div className={`flex gap-6 pt-0.5 text-[11px] ${b ? 'text-muted-foreground' : dim}`}>
                         <span>
                           Utilization:{' '}
@@ -1652,12 +1334,9 @@ export function RawMaterialDialog({
           </form>
       </DialogContent>
 
-      {/* Calculator Side Panel */}
       <Sheet open={calculatorOpen} onOpenChange={(open) => {
         
         if (!open) {
-          // Its X always closes it, and its reference table with it: a guard that ignored the X while the table was open made it look
-          // dead, and the next click fell through this non-modal panel onto the dialog under it.
           setShowLookupTable(false);
           setSelectedLookupField(null);
           setLookupTableData(null);
@@ -1673,11 +1352,9 @@ export function RawMaterialDialog({
           </SheetHeader>
 
           {calculatorShowsEngineUsage && materialUsage ? (
-            // The usage of this part is calculated by the cost engine: the calculator behind the figure as a form, filled with the engine's values.
             <UsageCalculatorForm usage={materialUsage} target={calculatorTarget === 'netUsage' ? 'netUsage' : 'grossUsage'} onUse={(u) => { applyCalculatedUsage(u); setCalculatorOpen(false); }} />
           ) : (
           <div className="mt-6 space-y-6">
-            {/* Calculator Selector */}
             <div className="space-y-2">
               <Label>Select Calculator</Label>
               <Select
@@ -1701,7 +1378,6 @@ export function RawMaterialDialog({
               </Select>
             </div>
 
-            {/* Auto-populate from BOM button */}
             {bomItemData && (
               <div className="space-y-2">
                 <Button
@@ -1721,7 +1397,6 @@ export function RawMaterialDialog({
               </div>
             )}
 
-            {/* Calculator Inputs */}
             {selectedCalculator && (
               <>
                 <Card>
@@ -1729,9 +1404,6 @@ export function RawMaterialDialog({
                     <CardTitle className="text-lg">Input Values</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-4">
-                    {/* Resolved Geometry — required by the real evaluation, but not a
-                        calculator-form scalar. Rendered read-only/greyed, distinct from
-                        the genuinely editable Input Values below, never an <Input>. */}
                     {selectedCalculator.fields
                       ?.filter((field: any) => field.fieldName === 'Flat Pattern Outline')
                       .map((field: any) => (
@@ -1756,20 +1428,10 @@ export function RawMaterialDialog({
                     {selectedCalculator.fields
                       ?.filter((field: any) => field.fieldType !== 'calculated' && field.fieldName !== 'Flat Pattern Outline')
                       .map((field: any) => {
-                        // Only show eye button for fields that are likely to have lookup tables
                         const isLookupTableField =
-                          // Show for database lookup fields with processes data source
                           (field.fieldType === 'database_lookup' && field.dataSource === 'processes') ||
-                          // Show for fields with sourceField starting with 'from_' (linked to reference tables)
                           (field.sourceField && field.sourceField.startsWith('from_')) ||
-                          // Note: Raw materials fields now auto-populate, no eye icon needed --
-                          // except the two sheet-metal usage calculators' own raw_materials
-                          // fields, where seeing/verifying the matched material row was
-                          // explicitly requested.
                           field.fieldName === 'Shear Strength' || field.fieldName === 'Material Density';
-                        // These two fields' calculator_fields rows don't carry a
-                        // source_property column (seeded generically) -- map it here
-                        // instead of guessing a DB column that was never set.
                         const rawMaterialSourceProperty: Record<string, string> = {
                           'Shear Strength': 'shearingStrength',
                           'Material Density': 'densityKgM3',
@@ -1788,37 +1450,30 @@ export function RawMaterialDialog({
                                   {(() => {
                                     const sourceProperty = field.sourceProperty || field.sourceField;
                                     
-                                    // Property display mappings for better UI labels
                                     const propertyDisplayNames: Record<string, string> = {
-                                      // Basic Material Info
                                       'material': 'Material Name',
                                       'materialGrade': 'Material Grade',
                                       'materialGroup': 'Material Group',
                                       'materialType': 'Material Type',
                                       'materialDescription': 'Material Description',
                                       
-                                      // Physical Properties
                                       'density': 'Density (kg/m³)',
                                       'densityKgM3': 'Density (kg/m³)',
                                       
-                                      // Mechanical Properties
                                       'ultimateTensileStrength': 'Ultimate Tensile Strength (MPa)',
                                       'yieldTensileStrength': 'Yield Tensile Strength (MPa)',
                                       'shearingStrength': 'Shearing Strength (MPa)',
                                       
-                                      // Thermal Properties
                                       'meltingTempC': 'Melting Temperature (°C)',
                                       'moldTempC': 'Mold Temperature (°C)',
                                       'ejectDeflectionTempC': 'Heat Deflection Temperature (°C)',
                                       'thermalConductivityMelt': 'Thermal Conductivity (W/mK)',
                                       'specificHeatMelt': 'Specific Heat (J/gK)',
                                       
-                                      // Processing Properties
                                       'clampingPressureMpa': 'Clamping Pressure (MPa)',
                                       'regrindingPercentage': 'Regrinding Percentage (%)',
                                       'regrinding': 'Regrinding Allowed',
                                       
-                                      // Commercial Properties
                                       'cost': 'Cost per Unit',
                                       'unitCost': 'Unit Cost',
                                       'currency': 'Currency',
@@ -1826,13 +1481,11 @@ export function RawMaterialDialog({
                                       'country': 'Country of Origin',
                                       'shape': 'Material Shape',
                                       
-                                      // Standards
                                       'astmStandard': 'ASTM Standard',
                                       'dinStandard': 'DIN Standard',
                                       'enStandard': 'EN Standard',
                                       'jisStandard': 'JIS Standard',
                                       
-                                      // Legacy mappings
                                       'meltingTempCelsius': 'Melting Temperature (°C)',
                                       'costPerKg': 'Cost per kg',
                                       'costPerUnit': 'Cost per Unit',
@@ -1855,7 +1508,6 @@ export function RawMaterialDialog({
                             </Label>
 
                             {isLookupTableField ? (
-                              // Input field WITH eye icon for lookup table fields
                               <div className="flex gap-2">
                                 <Input
                                   id={field.fieldName}
@@ -1899,7 +1551,6 @@ export function RawMaterialDialog({
                                 placeholder={`Enter ${field.displayLabel || field.fieldName}`}
                               />
                             ) : (
-                              // Regular input field only
                               <Input
                                 id={field.fieldName}
                                 type="number"
@@ -1934,7 +1585,6 @@ export function RawMaterialDialog({
                   </CardContent>
                 </Card>
 
-                {/* Calculator Results */}
                 {calculatorWarnings.length > 0 && (
                   <Card className="border-warning/40">
                     <CardContent className="p-3 space-y-1">
@@ -1964,21 +1614,12 @@ export function RawMaterialDialog({
                           const result = calculatorResults[field.fieldName];
                           const value = result?.value !== undefined ? result.value : result;
                           if (value === undefined) return null;
-                          // For the two sheet-metal usage calculators, only the field
-                          // that actually feeds this dialog's target usage input gets
-                          // a "Use" button -- showing it on every calculated field
-                          // (Parts Per Sheet, Sheet Weight, ...) would let a click
-                          // silently overwrite Gross/Net Usage with the wrong number.
                           const isUsageCalculator = selectedCalculator.name === 'Sheet Metal - Gross Material Usage (Nesting)'
                             || selectedCalculator.name === 'Sheet Metal - Net Material Usage';
                           const isPrimaryOutput = calculatorTarget === 'grossUsage'
                             ? field.fieldName === 'Gross Weight Per Part'
                             : field.fieldName === 'Net Usage';
                           const showUseButton = !isUsageCalculator || isPrimaryOutput;
-                          // The real DB formula string (calculator_fields.default_value)
-                          // with every {Field Name} token substituted for the actual
-                          // value that produced this result -- the same real backend
-                          // logic (physics_key), not a re-derived/approximated caption.
                           const formulaLine = formatFormulaWithValues(field.default_value, calculatorResults, calculatorInputs);
 
                           return (
@@ -2036,11 +1677,9 @@ export function RawMaterialDialog({
       </Sheet>
 
 
-      {/* Lookup Table Panel */}
       {showLookupTable && lookupTableData && (() => {
         return (
           <>
-            {/* Backdrop */}
             <div 
               className="fixed inset-0 bg-black/20 z-59" 
               onClick={(e) => {
@@ -2053,7 +1692,6 @@ export function RawMaterialDialog({
               }}
             />
             
-            {/* Lookup Table */}
             <div
               className="fixed top-0 left-0 h-screen w-[500px] bg-background border-r border-border shadow-xl z-60 flex flex-col"
               style={{ pointerEvents: 'auto' }}
@@ -2091,7 +1729,6 @@ export function RawMaterialDialog({
                 rows={lookupTableData.rows}
                 fieldLabel={lookupTableData.fieldLabel}
                 note={selectedMaterial ? <span>The material selected in this dialog is marked ★.</span> : undefined}
-                // The row of the material selected in this dialog: where the auto-filled value came from.
                 isCurrent={(row) => !!selectedMaterial && (
                   (!!row.materialGrade && row.materialGrade === selectedMaterial.materialGrade) ||
                   (!!row.materialName && row.materialName === selectedMaterial.material)
@@ -2099,7 +1736,6 @@ export function RawMaterialDialog({
                 currentTitle="The material selected in this dialog"
                 onPick={(value) => {
                   if (selectedLookupField) setCalculatorInputs((prev: Record<string, any>) => ({ ...prev, [selectedLookupField.fieldName]: value }));
-                  // Close only the reference table, after the input update has been queued.
                   setTimeout(() => {
                     setShowLookupTable(false);
                     setSelectedLookupField(null);

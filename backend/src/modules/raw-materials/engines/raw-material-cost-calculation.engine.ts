@@ -1,120 +1,64 @@
-/**
- * Raw Material Cost Calculation Engine (INR-Native)
- *
- * Implements accurate material cost calculations for Indian manufacturing:
- * - Gross/Net usage tracking
- * - Scrap material recovery (reclaim value)
- * - Additional scrap/waste percentage
- * - Overhead application
- * - All costs in INR (₹)
- *
- * This engine follows cost accounting principles for material costing
- *
- * @author Manufacturing Cost Engineering Team
- * @version 2.0.0 (INR-Native)
- */
-
 import { RAW_MATERIAL_COST_CONSTANTS } from '../constants/raw-material-cost-calculation.constants';
 
-/**
- * Input parameters for raw material cost calculation
- * All monetary values in INR (₹)
- */
 export interface RawMaterialCostInput {
-  // Material Information
   materialId?: string;
   materialName?: string;
   materialCategory?: string;
   materialType?: string;
 
-  // Cost Information (All in INR)
   materialCostId?: string;
   costName?: string;
-  unitCost: number;               // Cost per unit of material (₹/unit)
-  reclaimRate?: number;           // Recovery value for scrap (₹/unit)
-  uom?: string;                   // Unit of measure (KG, LB, M, etc.)
+  unitCost: number;
+  reclaimRate?: number;
+  uom?: string;
 
-  // Usage Parameters
-  grossUsage: number;             // Total material required (including scrap)
-  netUsage: number;               // Actual material in finished part
-  scrap: number;                  // Additional scrap/waste percentage (0-100)
-  overhead: number;               // Overhead percentage (0-100)
+  grossUsage: number;
+  netUsage: number;
+  scrap: number;
+  overhead: number;
 }
 
-/**
- * Detailed cost breakdown result
- * All monetary values in INR (₹)
- */
 interface RawMaterialCostResult {
-  // Input Summary
   materialName: string;
   costName: string;
   uom: string;
 
-  // Material Costs (INR)
-  unitCost: number;               // ₹/unit
-  reclaimRate: number;            // ₹/unit
-  grossUsage: number;             // units
-  netUsage: number;               // units
-  scrapAmount: number;            // Gross - Net (units)
+  unitCost: number;
+  reclaimRate: number;
+  grossUsage: number;
+  netUsage: number;
+  scrapAmount: number;
 
-  // Cost Calculations (INR)
-  grossMaterialCost: number;      // Gross Usage × Unit Cost (₹)
-  reclaimValue: number;           // Scrap Amount × Reclaim Rate (₹)
-  netMaterialCost: number;        // Gross Cost - Reclaim Value (₹)
+  grossMaterialCost: number;
+  reclaimValue: number;
+  netMaterialCost: number;
 
-  // Adjustments (INR)
-  scrapPercentage: number;        // Additional waste % (0-100)
-  scrapAdjustment: number;        // Additional waste cost (₹)
-  subtotalBeforeOverhead: number; // Net + Scrap Adjustment (₹)
+  scrapPercentage: number;
+  scrapAdjustment: number;
+  subtotalBeforeOverhead: number;
 
-  overheadPercentage: number;     // Overhead % (0-100)
-  overheadCost: number;           // Overhead amount (₹)
+  overheadPercentage: number;
+  overheadCost: number;
 
-  // Total Cost (INR)
-  totalCost: number;              // Final total cost (₹)
-  totalCostPerUnit: number;       // Total / Gross Usage (₹/unit)
+  totalCost: number;
+  totalCostPerUnit: number;
 
-  // Efficiency Metrics
-  materialUtilizationRate: number;  // Net / Gross × 100 (%)
-  scrapRate: number;                 // (Gross - Net) / Gross × 100 (%)
-  effectiveCostPerUnit: number;      // Total / Net Usage (₹/unit)
-  materialCostPercentage: number;    // Material as % of total
-  reclaimPercentage: number;         // Reclaim as % of gross cost
-  overheadPercentage_ofTotal: number;// Overhead as % of total
+  materialUtilizationRate: number;
+  scrapRate: number;
+  effectiveCostPerUnit: number;
+  materialCostPercentage: number;
+  reclaimPercentage: number;
+  overheadPercentage_ofTotal: number;
 }
 
-/**
- * Raw Material Cost Calculation Engine (INR-Native)
- *
- * Formula (all calculations in INR):
- * 1. Gross Material Cost = Gross Usage × Unit Cost
- * 2. Scrap Amount = Gross Usage - Net Usage
- * 3. Reclaim Value = Scrap Amount × Reclaim Rate
- * 4. Net Material Cost = Gross Material Cost - Reclaim Value
- * 5. Scrap Adjustment = Net Material Cost × (Scrap% / 100)
- * 6. Subtotal = Net Material Cost + Scrap Adjustment
- * 7. Overhead Cost = Subtotal × (Overhead% / 100)
- * 8. Total Cost = Subtotal + Overhead Cost
- */
 export class RawMaterialCostCalculationEngine {
   private readonly precision = RAW_MATERIAL_COST_CONSTANTS.PRECISION;
 
-  /**
-   * Main calculation method for raw material costing
-   * All calculations performed in INR
-   *
-   * @param input Raw material cost input parameters
-   * @returns Complete raw material cost calculation result in INR
-   */
   calculate(input: RawMaterialCostInput): RawMaterialCostResult {
-    // Validate input
     this.validateInput(input);
 
-    // Normalize input with defaults
     const normalized = this.normalizeInput(input);
 
-    // Step 1: Calculate material costs
     const materialCosts = this.calculateMaterialCosts(
       normalized.grossUsage,
       normalized.netUsage,
@@ -122,24 +66,19 @@ export class RawMaterialCostCalculationEngine {
       normalized.reclaimRate
     );
 
-    // scrapAdjustment is intentionally skipped: scrap% derives gross from net,
-    // applying it again as a cost multiplier would double-count the yield loss.
     const scrapAdjusted = { scrapAdjustment: 0, subtotal: materialCosts.netMaterialCost };
 
-    // Step 3: Apply overhead
     const withOverhead = this.applyOverhead(
       scrapAdjusted.subtotal,
       normalized.overhead
     );
 
-    // Step 4: Calculate per-unit costs
     const perUnit = this.calculatePerUnitCosts(
       withOverhead.totalCost,
       normalized.netUsage,
       normalized.grossUsage
     );
 
-    // Step 5: Calculate efficiency metrics
     const metrics = this.calculateEfficiencyMetrics(
       normalized.grossUsage,
       normalized.netUsage,
@@ -149,7 +88,6 @@ export class RawMaterialCostCalculationEngine {
       withOverhead.totalCost
     );
 
-    // Build and return final result
     return this.buildResult(
       normalized,
       materialCosts,
@@ -160,9 +98,6 @@ export class RawMaterialCostCalculationEngine {
     );
   }
 
-  /**
-   * Validate input parameters
-   */
   private validateInput(input: RawMaterialCostInput): void {
     const validation = RAW_MATERIAL_COST_CONSTANTS.VALIDATION;
 
@@ -187,9 +122,6 @@ export class RawMaterialCostCalculationEngine {
     }
   }
 
-  /**
-   * Normalize input values with defaults
-   */
   private normalizeInput(input: RawMaterialCostInput) {
     return {
       materialId: input.materialId ?? '',
@@ -208,28 +140,18 @@ export class RawMaterialCostCalculationEngine {
     };
   }
 
-  /**
-   * Calculate material costs with reclaim value
-   *
-   * The difference between gross and net usage represents scrap material
-   * that can potentially be recovered/recycled at the reclaim rate
-   */
   private calculateMaterialCosts(
     grossUsage: number,
     netUsage: number,
     unitCost: number,
     reclaimRate: number
   ) {
-    // Total material cost based on gross usage (₹)
     const grossMaterialCost = grossUsage * unitCost;
 
-    // Calculate scrap amount (material that doesn't end up in finished part)
     const scrapAmount = grossUsage - netUsage;
 
-    // Reclaim value — clamped to gross cost so net never goes negative
     const reclaimValue = Math.min(scrapAmount * reclaimRate, grossMaterialCost);
 
-    // Net material cost after reclaim (₹)
     const netMaterialCost = grossMaterialCost - reclaimValue;
 
     return {
@@ -240,11 +162,6 @@ export class RawMaterialCostCalculationEngine {
     };
   }
 
-  /**
-   * Apply scrap adjustment for additional waste/defects
-   *
-   * This is waste beyond the gross/net difference (e.g., defects, handling loss)
-   */
   private applyScrapAdjustment(
     netMaterialCost: number,
     scrapPercentage: number
@@ -258,11 +175,6 @@ export class RawMaterialCostCalculationEngine {
     };
   }
 
-  /**
-   * Apply overhead percentage
-   *
-   * Overhead covers material handling, storage, purchasing, etc.
-   */
   private applyOverhead(
     subtotal: number,
     overheadPercentage: number
@@ -276,18 +188,13 @@ export class RawMaterialCostCalculationEngine {
     };
   }
 
-  /**
-   * Calculate per-unit costs
-   */
   private calculatePerUnitCosts(
     totalCost: number,
     netUsage: number,
     grossUsage: number
   ) {
-    // Cost per unit of gross usage (₹/unit)
     const totalCostPerUnit = grossUsage > 0 ? totalCost / grossUsage : 0;
 
-    // Effective cost per unit of net usage - finished part (₹/unit)
     const effectiveCostPerUnit = netUsage > 0 ? totalCost / netUsage : 0;
 
     return {
@@ -296,9 +203,6 @@ export class RawMaterialCostCalculationEngine {
     };
   }
 
-  /**
-   * Calculate efficiency metrics
-   */
   private calculateEfficiencyMetrics(
     grossUsage: number,
     netUsage: number,
@@ -307,13 +211,10 @@ export class RawMaterialCostCalculationEngine {
     overheadCost: number,
     totalCost: number
   ) {
-    // Material utilization rate (how much of gross material ends up in part)
     const materialUtilizationRate = grossUsage > 0 ? (netUsage / grossUsage) * 100 : 0;
 
-    // Scrap rate (how much material is wasted)
     const scrapRate = grossUsage > 0 ? ((grossUsage - netUsage) / grossUsage) * 100 : 0;
 
-    // Cost breakdowns
     const materialCostPercentage = totalCost > 0 ? (grossMaterialCost / totalCost) * 100 : 0;
     const reclaimPercentage = grossMaterialCost > 0 ? (reclaimValue / grossMaterialCost) * 100 : 0;
     const overheadPercentage_ofTotal = totalCost > 0 ? (overheadCost / totalCost) * 100 : 0;
@@ -327,9 +228,6 @@ export class RawMaterialCostCalculationEngine {
     };
   }
 
-  /**
-   * Build final calculation result
-   */
   private buildResult(
     normalized: ReturnType<typeof this.normalizeInput>,
     materialCosts: ReturnType<typeof this.calculateMaterialCosts>,
@@ -339,24 +237,20 @@ export class RawMaterialCostCalculationEngine {
     metrics: ReturnType<typeof this.calculateEfficiencyMetrics>
   ): RawMaterialCostResult {
     return {
-      // Input Summary
       materialName: normalized.materialName,
       costName: normalized.costName,
       uom: normalized.uom,
 
-      // Material Costs
       unitCost: this.round(normalized.unitCost, this.precision.RATE),
       reclaimRate: this.round(normalized.reclaimRate, this.precision.RATE),
       grossUsage: this.round(normalized.grossUsage, this.precision.USAGE),
       netUsage: this.round(normalized.netUsage, this.precision.USAGE),
       scrapAmount: materialCosts.scrapAmount,
 
-      // Cost Calculations
       grossMaterialCost: materialCosts.grossMaterialCost,
       reclaimValue: materialCosts.reclaimValue,
       netMaterialCost: materialCosts.netMaterialCost,
 
-      // Adjustments
       scrapPercentage: this.round(normalized.scrap, this.precision.PERCENTAGE),
       scrapAdjustment: scrapAdjusted.scrapAdjustment,
       subtotalBeforeOverhead: scrapAdjusted.subtotal,
@@ -364,11 +258,9 @@ export class RawMaterialCostCalculationEngine {
       overheadPercentage: this.round(normalized.overhead, this.precision.PERCENTAGE),
       overheadCost: withOverhead.overheadCost,
 
-      // Total Cost
       totalCost: withOverhead.totalCost,
       totalCostPerUnit: perUnit.totalCostPerUnit,
 
-      // Efficiency Metrics
       materialUtilizationRate: metrics.materialUtilizationRate,
       scrapRate: metrics.scrapRate,
       effectiveCostPerUnit: perUnit.effectiveCostPerUnit,
@@ -378,9 +270,6 @@ export class RawMaterialCostCalculationEngine {
     };
   }
 
-  /**
-   * Round number to specified decimal places
-   */
   private round(value: number, decimals: number): number {
     const multiplier = Math.pow(10, decimals);
     return Math.round(value * multiplier) / multiplier;

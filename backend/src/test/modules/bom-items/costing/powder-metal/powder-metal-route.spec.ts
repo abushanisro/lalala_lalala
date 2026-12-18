@@ -9,8 +9,6 @@ import { buildPowderMetalCalculatorsMigrationSql } from '../../../../../modules/
 import { findRouteDataGaps } from '../../../../../modules/bom-items/costing/shared/core/engine-kernel';
 import { allPowderMetalMachines, powderMetalMaterial, realPowderMetalReference } from './powder-metal-test-data';
 
-// The press-and-sinter route on the real memory/Powder metal data. The part: a bushing 30 mm outside, 15 mm bore, 20 mm high, pressed
-// along its axis, in F-0005 (iron + graphite), in batches of 1,000.
 const ZERO = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
 const AREA = (Math.PI / 4) * (30 ** 2 - 15 ** 2);
 const BUSHING: PowderMetalPart = { volumeMm3: AREA * 20, projectedAreaMm2: AREA, heightMm: 20, planLengthMm: 30, planWidthMm: 30, holes: [] };
@@ -24,7 +22,6 @@ const routeOf = (over: Partial<PowderMetalRouteInput> = {}) => {
   if (!route) throw new Error(`no route: ${missing.join('; ')}`);
   return route;
 };
-// F-0005's compaction curve (raw_materials.csv): A 1575.3, B -21148, C 71379, at its green density 7.02 g/cm³.
 const curve = (gcc: number) => 1575.3 * gcc ** 2 - 21148 * gcc + 71379;
 
 describe('powder metal: compaction', () => {
@@ -82,7 +79,6 @@ describe('powder metal: sintering', () => {
     expect(route.belt!.partsAcross).toBe(Math.floor((width - 2 * 6.35 + 1.5875) / (30 + 1.5875)));
     const perMetre = Math.min((route.belt!.partsAcross * 1000) / (30 + 1.5875), 100 / route.material.partKg);
     expect(route.belt!.partsPerMetre).toBeCloseTo(perMetre, 0);
-    // The line stores its cycle time rounded in minutes: to a tenth of a second here.
     expect(sinter.cycleTimeMin * 60).toBeCloseTo(60 / ((route.belt!.speedMmPerMin / 1000) * perMetre), 1);
   });
 
@@ -116,7 +112,6 @@ describe('powder metal: the route', () => {
   it('its Cost Summary gives the powder\'s price with its source: the raw_materials row the route priced it from', () => {
     const summary = (built: PowderMetalRoute | null) => buildPowderMetalCostSummary({
       powderMetal: { route: built, missing: built ? [] : ['HR Rates has no powder metal machines for India'], warnings: [] },
-      // The material resolution's own result, as when it found no row for the grade.
       materialGrade: 'F-0005', materialCostPerKg: 0, materialSource: 'default', batchSize: 1000, warnings: [], ratesSource: 'test',
     });
     expect(summary(route)).toMatchObject({ materialSource: 'db', materialCostPerKg: route.material.costPerKgUsd });

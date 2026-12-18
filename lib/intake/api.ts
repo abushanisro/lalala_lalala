@@ -1,5 +1,3 @@
-// The intake's steps as calls to the app's existing endpoints. Nothing here is intake-only on the server: a part made by the box
-// is a part like any other.
 import { aiSubject, aiSubjectHeaders } from "@/lib/ai/subject";
 import { spendingAi } from "@/lib/ai/usage-events";
 import type { AnalysisRunResult, AnalysisStatus } from "@/lib/analysis/analysis-status";
@@ -14,14 +12,8 @@ import { projectsApi } from "@/lib/api/projects";
 import type { EarlierPart } from "./plan";
 import type { IntakeApi, Made } from "./run";
 
-/** How often a run in progress is asked where it is. */
 const FOLLOW_MS = 3000;
 
-/**
- * Makes a part's analysis current and answers when its run has ended. The run is started and then followed with one short request at a
- * time: a large part's run takes minutes (its CAM programs), longer than one request may stay open, and the server goes on with it
- * whether or not anyone waits. The server also tries again by itself when the CAD engine was busy or did not answer.
- */
 export async function analysed(
   itemId: string, wait: (ms: number) => Promise<void> = ms => new Promise(resolve => { setTimeout(resolve, ms); }),
 ): Promise<{ status: AnalysisStatus }> {
@@ -37,8 +29,6 @@ export const intakeApi: IntakeApi = {
   createProject: (name, description) => projectsApi.create({ name, ...(description ? { description } : {}) }),
   createBom: async (projectId, name) => {
     const bom = await bomApi.create({ name, projectId });
-    // What the chat has spent on AI so far (reading the drawing, its questions) was spent on this BOM: said the moment it exists, so
-    // the BOM and its project show it. The build does not wait for it, and goes on if it cannot be said.
     const { chatId } = aiSubject();
     if (chatId) void aiUsageApi.linkChat(chatId, bom.id).catch(() => undefined);
     return bom;
@@ -51,18 +41,14 @@ export const intakeApi: IntakeApi = {
     return apiClient.uploadFiles(`/bom-items/${itemId}/files`, form);
   },
   keepDrawingReading: (itemId, reading) => apiClient.put(`/bom-items/${itemId}/drawing-reading`, reading, { retry: false }),
-  // A dense drawing takes the reader up to three minutes; the part is then measured again with what was read.
   readMachining: itemId => spendingAi(apiClient.post<{ features: number; questions: number }>(`/drawing-readings/parts/${itemId}/machining`, undefined, { timeout: 300_000, retry: false, headers: aiSubjectHeaders() })),
-  // Answers at once: the build runs on the server, and the part's preview follows it.
   setProcessGroup: (itemId, processGroup) => apiClient.patch(`/bom-items/${itemId}/scenario-overrides`, { processGroup }),
   keepScenario: (itemId, scenario) => apiClient.put(`/bom-items/${itemId}/scenario`, scenario, { retry: false }),
-  // The run ends with the part's CAM programs (a large machined part's take minutes): followed to its end, so the cost uses them.
   analyse: itemId => analysed(itemId),
   applyScenario: (itemId, request) => apiClient.post(`/bom-items/${itemId}/scenario-applications`, request, { timeout: 240_000, retry: false }),
   importCad: (bomId, file) => cadUploadsApi.start(bomId, file),
   cadUpload: uploadId => cadUploadsApi.get(uploadId),
   approveCad: (uploadId, bomId) => cadUploadsApi.approve(uploadId, bomId),
-  // What a part holds that a cost is worked out with: costing it again from the chat uses it as it is.
   readItem: async itemId => {
     const item = await apiClient.get<BOMItem>(`/bom-items/${itemId}`);
     const overrides = item.scenarioOverrides ?? {};
@@ -83,11 +69,6 @@ export const intakeApi: IntakeApi = {
   setProjectVolume: (projectId, annualVolume) => projectsApi.update(projectId, { estimatedAnnualVolume: annualVolume }),
 };
 
-/**
- * The project and BOM a chat made before, when that BOM is still there. A chat outlives what it made: the person may have deleted the
- * project since, and a part made next must then start a new project, not be put in a BOM that is gone. Only "not found" means gone:
- * any other failure is thrown, so a lost connection never makes a second project.
- */
 export async function madeStillThere(made: Made | undefined): Promise<Made | undefined> {
   if (!made) return undefined;
   try {
@@ -99,7 +80,6 @@ export async function madeStillThere(made: Made | undefined): Promise<Made | und
   }
 }
 
-/** The parts a chat made before, as their BOM holds them, with what each was costed with: 3D models sent later are matched to them. */
 export async function earlierPartsOf(bomId: string): Promise<EarlierPart[]> {
   const { items } = await apiClient.get<{ items: BOMItem[] }>(`/bom-items?bomId=${encodeURIComponent(bomId)}&limit=${BOM_ITEMS_PAGE_MAX}`);
   const text = (value: unknown): string | null => (typeof value === "string" && value.trim() !== "" ? value : null);

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { convertToInr, inrRatesFromUsdTable } from '@/lib/api/hooks/useExchangeRates';
 
-/** Rows as GET /fx/exchange-rates returns them: 1 USD = rate CCY (migration 803). */
 const row = (currency: string, rate: number) => ({
   currency,
   name: null,

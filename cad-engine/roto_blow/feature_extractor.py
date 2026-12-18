@@ -1,24 +1,3 @@
-"""
-What a blow molded or rotomolded part's cost rests on, measured from the solid.
-
-Both processes make a hollow shell: a blow mold closes two halves on a parison and inflates it; a rotational mold tumbles powder in a heated
-mold until it coats the walls. So the measures are a shell's (memory/Roto & blow molding):
-
-  pull / parting   the direction the two mold halves open along (injection_molding.recognition.pull_direction), the parting line where they meet
-                   (its length: the flash a blow mold pinches off, the clamps a roto mold is closed with) and the part's outline on that plane
-                   (shared.casting_geometry.parting_plane_silhouette: its perimeter, the mold's footprint).
-  envelope         the part's extents across the parting plane and along the pull: the mold size (cavities on a blow mold's platen, molds on a
-                   carousel arm).
-  wall             the shell's thickness, nominal (area weighted), min and max (injection_molding.recognition.wall_thickness).
-  inside           the air the shell closes in (additive.voids, the largest void, open through one opening or enclosed): its volume (the air a
-                   blow mold inflates) and faces. A part with none is not a hollow part.
-  spout            a bore through the wall from the outside into the inside: the blow hole or fill opening (its diameter and length).
-  features         the holes (SimpleHole, MultiStepHole), the other voids (Void, ComplexHole), the spout, the parting line and perimeter, and the
-                   faces (PlanarFace, CurvedWall, CurvedSurface), as the catalog names them: each is molded, cored, inserted, trimmed, routed
-                   or sawn by the backend's rules.
-
-These are measurements only. Which operation each feature takes, the cycle and the cost are decided in the backend from the staged reference.
-"""
 from __future__ import annotations
 
 import logging
@@ -40,9 +19,7 @@ from shared.stable_face_id import build_stable_face_id_map
 logger = logging.getLogger(__name__)
 
 VERSION = "roto-blow-1"
-# A face within this of parallel to the pull is a side wall (the plastic analysis's own threshold, injection_molding/feature_extractor.py).
 UNDRAFTED_DEG = 0.3
-# A recognised "bore" whose volume is this share of the inside or more is the inside's own round wall (a bottle's body), not a hole.
 BODY_SHARE = 0.25
 _FACE_TYPES = {"PlanarFace", "CurvedWall", "CurvedSurface"}
 
@@ -53,7 +30,6 @@ def _stable_occ(occ: Dict[str, Any], stable: Dict[int, str]) -> Dict[str, Any]:
 
 
 def wall_summary(wall: Dict[str, Any], meshes: Sequence[FaceMesh]) -> Dict[str, Optional[float]]:
-    """The shell's wall: the area-weighted median of the faces' thickness (nominal), the thinnest and the thickest."""
     area = {f.index: f.area for f in meshes}
     faces = [(float(f["thickness_mm"]), area.get(f["face_id"], 0.0), float(f["min_mm"])) for f in wall.get("faces", []) if f.get("thickness_mm")]
     if not faces:
@@ -74,11 +50,6 @@ def _step_volume(s: Dict[str, Any]) -> float:
 
 
 def without_body(holes: Sequence[Dict[str, Any]], inside_volume: float) -> List[Dict[str, Any]]:
-    """
-    The holes with the inside's own round wall taken out. The hole recogniser stacks a bottle's body and its neck into one stepped bore; a step
-    holding BODY_SHARE of the inside or more is the body. What is left of a stack (the neck) is a bore of its own, open into the inside, so
-    through; a stack that is all body is no hole.
-    """
     if inside_volume <= 0:
         return list(holes)
     out: List[Dict[str, Any]] = []
@@ -102,7 +73,6 @@ def without_body(holes: Sequence[Dict[str, Any]], inside_volume: float) -> List[
 
 
 def find_spouts(holes: Sequence[Dict[str, Any]], inside_id: Optional[str], void_at: Any, cell: float) -> List[Dict[str, Any]]:
-    """The bores through the wall from the outside into the inside: one end leads into the inside void, the other into open air."""
     if not inside_id:
         return []
     out: List[Dict[str, Any]] = []
@@ -137,10 +107,9 @@ class RotoBlowFeatureExtractor:
         stable: Dict[int, str] = {}
         try:
             stable = build_stable_face_id_map(shape)
-        except Exception as e:  # the ids only serve highlighting
+        except Exception as e:
             logger.warning(f"[RotoBlow] stable_face_id build failed: {e}")
 
-        # The inside first, with no hole masked: a bottle's round body would otherwise read as a "hole" and hide the air it holds.
         holes_all = recognize_holes(meshes, p)["holes"]
         try:
             unmasked = find_voids(shape, meshes, [])
@@ -149,7 +118,6 @@ class RotoBlowFeatureExtractor:
             unmasked = {"voids": [], "cell_mm": None, "void_at": lambda q: None}
         inside_volume = max((v["volume_mm3"] for v in unmasked["voids"] if v["feature_type"] == "Void" or v["feature_type"] == "Ring"), default=0.0)
         holes = without_body(holes_all, inside_volume)
-        # Then every void with the real holes masked: the inside (the largest), and the pockets and cut-outs beside it.
         try:
             found = find_voids(shape, meshes, holes)
         except Exception as e:
@@ -170,7 +138,6 @@ class RotoBlowFeatureExtractor:
             silhouette = {}
         parting = parting_line(meshes, p, UNDRAFTED_DEG)
         perimeter = round(float(silhouette["parting_perimeter_mm"]), 3) if silhouette.get("parting_perimeter_mm") else None
-        # The parting line where the halves meet; on walls with no draft the geometry does not show it, and the outline on the parting plane is it.
         parting_length = parting.get("length_mm") if parting.get("status") == "found" else perimeter
         extents = sorted([float(x) for x in silhouette.get("footprint_mm", [0.0, 0.0])], reverse=True)
         depth = float(silhouette.get("pull_extent_mm") or 0.0)

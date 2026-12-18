@@ -10,11 +10,6 @@ import { PlasticDfmService } from '../bom-items/costing/plastic-molding/dfm/plas
 
 type Item = Record<string, unknown> & { featureGraph?: unknown };
 
-/**
- * A part's design-for-manufacturing findings for the chat beside it: the engine of the part's own process judges it (the same one,
- * with the same inputs, as the part's own page asks), and its result is read as one list of issues (part-dfm.ts). Read as the person
- * who is chatting, so another organization's part is not found. Evaluated when asked: nothing is stored.
- */
 @Injectable()
 export class PartDfmService {
   constructor(
@@ -41,7 +36,6 @@ export class PartDfmService {
       return dfmOfRules(engine, view, item.featureGraph, true);
     }
     if (engine === 'sand casting') return dfmOfRules(engine, await this.costing.getSandDfm(bomItemId, caller.userId, caller.accessToken), item.featureGraph, false);
-    // The part's measured size and weight as they are stored, exactly as its own page hands them to the engine.
     const stored = (key: string): number | null | undefined => item[key] as number | null | undefined;
     const view = await this.machining.evaluate({ featureGraph: item.featureGraph, grade, part: { dimensionsMm: [stored('maxLength'), stored('maxWidth'), stored('maxHeight')], weightKg: stored('weight') } });
     return dfmOfChecks(engine, view, item.featureGraph);

@@ -14,7 +14,6 @@ const graph: FeatureGraphV2 = {
       ],
     },
     { id: 'bend_r1', feature_type: 'StraightBend', occurrences: [{ centroid: [1, 1, 1], face_ids: [8, 9] }] },
-    // Real Rtp2 shape: one node per diameter, one occurrence per hole.
     { id: 'hole_d2.5', feature_type: 'SimpleHole', variant: 'through', diameter_mm: 2.5, occurrences: [
       { centroid: [0, 0, 0], face_ids: [20, 21] }, { centroid: [0, 0, 0], face_ids: [22, 23] }, { centroid: [0, 0, 0], face_ids: [24, 25] } ] },
     { id: 'hole_d4.0', feature_type: 'SimpleHole', variant: 'through', diameter_mm: 4, occurrences: [{ centroid: [0, 0, 0], face_ids: [30, 31] }] },
@@ -106,7 +105,7 @@ describe('molding calculator inputs', () => {
 });
 
 describe('checkAgainstInput', () => {
-  const base = resolveFieldHighlight('cut_length', graph)!; // measures 331.4 mm
+  const base = resolveFieldHighlight('cut_length', graph)!;
 
   it('agrees when the input holds the measured value within rounding', () => {
     expect(checkAgainstInput(base, 331.4).reconciles).toBe(true);

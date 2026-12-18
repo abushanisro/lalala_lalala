@@ -1,7 +1,6 @@
 import { ncWireMachineOf, NC_WIRE_RAPID_DEFAULT } from '../../../../../modules/bom-items/costing/cam/nc-machine';
 import { recordedWireOf, sameWireSlot, wirePassesOf, wirePlanOf, wireSlotKey, isWireProgram, WIRE_PREFIX, type KeptWireProgram } from '../../../../../modules/bom-items/costing/cam/wire-program';
 
-// One group of slots as its time was worked out: a 46.85 mm outline through a 6 mm wall at 24 mm2/min, one skim at half the feed.
 const group = { label: '20 mm slot x 6 mm through 6 mm', areaRate: 24, thicknessMm: 6, pathMm: 46.85, skimS: [(46.85 / 2) * 60] };
 
 describe("a wire EDM program's plan", () => {
@@ -63,8 +62,8 @@ describe('what a kept wire program recorded', () => {
     const planned = { thicknessMm: 6, passes: [{ name: 'rough', feedMmMin: 4 }, { name: 'skim 1', feedMmMin: 2 }] };
     const kept = { thicknessMm: 6.02, passes: [{ name: 'rough', feedMmMin: 4 }, { name: 'skim 1', feedMmMin: 2 }] };
     expect(sameWireSlot(kept, planned)).toBe(true);
-    expect(sameWireSlot({ ...kept, passes: [{ name: 'rough', feedMmMin: 4.4 }, { name: 'skim 1', feedMmMin: 2.2 }] }, planned)).toBe(false);   // another machine's table
-    expect(sameWireSlot({ ...kept, passes: [{ name: 'rough', feedMmMin: 4 }] }, planned)).toBe(false);                                         // another finish: a skim less
+    expect(sameWireSlot({ ...kept, passes: [{ name: 'rough', feedMmMin: 4.4 }, { name: 'skim 1', feedMmMin: 2.2 }] }, planned)).toBe(false);
+    expect(sameWireSlot({ ...kept, passes: [{ name: 'rough', feedMmMin: 4 }] }, planned)).toBe(false);
     expect(sameWireSlot({ ...kept, thicknessMm: 12 }, planned)).toBe(false);
   });
 });

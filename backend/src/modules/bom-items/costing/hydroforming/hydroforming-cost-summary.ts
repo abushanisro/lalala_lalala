@@ -1,5 +1,3 @@
-// Cost Summary of a hydroformed part, from its route (hydroforming-route.ts) in the location's currency. Pure. A part that could not be priced
-// is one named, uncosted line saying why; never priced as plain sheet metal in its place.
 import { HYDRO_CALC, HYDROFORMING_PROCESS_GROUP } from './hydroforming-route';
 import { runView } from '../casting/casting-calculator-seeds';
 import { computeSustainability } from '../shared/core/cost-engine';
@@ -11,7 +9,6 @@ import type { CostSummaryDto, ProcessLineCost } from '../../dto/cost-breakdown.d
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
-/** The sentence a summary that could not be costed starts its warning with (the route comparison reads it). */
 export const HYDROFORMING_NOT_COSTED = `${HYDROFORMING_PROCESS_GROUP} cannot be costed`;
 
 function uncosted(reason: string): ProcessLineCost {
@@ -31,7 +28,6 @@ export function buildHydroformingCostSummary(input: {
   batchSize: number;
   warnings: string[];
   ratesSource: string;
-  /** The Cost Guide's parts per tray (null: the data's default) and intensifier, for the section. */
   scenario: { partsPerTray: number | null; intensifier: boolean };
 }): CostSummaryDto {
   const { route, part, rule, nest } = input.hydroforming;
@@ -53,7 +49,6 @@ export function buildHydroformingCostSummary(input: {
     materialGrade: input.materialGrade ?? 'Unknown',
     grossWeightKg: r3(grossKg),
     materialCostPerKg: perKg,
-    // The route priced the material from the part's own raw_materials row (the resolution's row, its price per kg).
     materialSource: route ? 'db' : input.materialSource,
     processLines,
     totalProcessCost: r2(totalProcessCost),
@@ -65,7 +60,6 @@ export function buildHydroformingCostSummary(input: {
     warnings: warnings.filter(Boolean),
     ratesSource: input.ratesSource,
     ...(Object.keys(calculatorRuns).length ? { calculatorRuns } : {}),
-    // The sheet the blank is nested on: what Apply's material record holds (gross: the sheet over its blanks; net: the part).
     ...(route && nest ? {
       blankSpec: {
         form: 'sheet' as const,
@@ -73,12 +67,10 @@ export function buildHydroformingCostSummary(input: {
         grossWeightKg: r3(grossKg), netWeightKg: r3(partKg), utilizationPct: r2(nest.utilizationPct),
         wasteKg: r3(Math.max(0, grossKg - partKg)), wasteCost: r2(Math.max(0, grossKg - partKg) * perKg),
         sheetLengthMm: nest.sheetLengthMm, sheetWidthMm: nest.sheetWidthMm, partsPerSheet: nest.partsPerSheet,
-        // The Nest view starts from the quote's own setup and ranks these sheets.
         ...(nest.kerfMm != null ? { kerfMm: nest.kerfMm } : {}), ...(nest.kerfSource ? { kerfSource: nest.kerfSource } : {}), ...(nest.edgeMarginMm != null ? { edgeMarginMm: nest.edgeMarginMm } : {}),
         ...(nest.sheetSource ? { sheetSource: nest.sheetSource } : {}), ...(nest.candidateSheets?.length ? { candidateSheets: nest.candidateSheets } : {}),
       },
     } : {}),
-    // The hydroform tool and the blanking die (USD): listed in the Cost Guide's tooling and written on Apply, not in the piece cost.
     ...(route?.tooling.length ? {
       hydroformingTooling: route.tooling.map((t) => ({
         key: t.key, description: t.description, detail: t.detail, costUsd: t.investmentUsd, toolCostUsd: t.costUsd, perPartUsd: t.perPartUsd, amortizationParts: t.amortizationParts,

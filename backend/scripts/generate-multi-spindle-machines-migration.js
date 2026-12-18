@@ -1,14 +1,3 @@
-/**
- * Writes migration 1093 (the multi-spindle machines' limits and slide layout, the inputs Multi-Spindle Machining sizes and times a part with)
- * from memory/:
- *   node scripts/generate-multi-spindle-machines-migration.js
- *
- * The 15 Simultaneous Turning machines (memory/Machining/machine/simultaneous_turning_usa.csv: CNC multi-spindles with 6 or 8 spindles and
- * twin-spindle turning centers) were seeded for USA (migration 738) and India (829) with their rates, setup and index times (788) only. Their
- * limits and slide layout stayed in the CSV, so no part could be checked against a machine's bar capacity or length, and no station plan
- * could be laid out on its spindles. Written by machine name to both locations' rows: the typed max_diameter_mm / max_length_mm the machine
- * selector reads (as migration 755 did for the lathes), and the rest as specs keys.
- */
 const { writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
@@ -24,7 +13,6 @@ const num = (v) => {
   if (String(v ?? '').trim() === '' || !Number.isFinite(n)) throw new Error(`not a number: "${v}"`);
   return n;
 };
-/** "1, 1, 2, 2" -> [1, 1, 2, 2]: each listed spindle has one slide of the kind (a spindle listed twice has two). */
 const spindles = (v) => {
   const list = String(v ?? '').split(',').map((s) => s.trim()).filter(Boolean).map(num);
   if (list.length === 0) throw new Error(`no spindles in "${v}"`);
@@ -62,7 +50,6 @@ const machines = readCsv(join(MEMORY, SOURCE)).rows.map((r) => {
     approachDepartMm: num(r['other.approach_depart_distance_mm']),
     canGunDrill: bool(r['other.can_gun_drill']),
   };
-  // A slide on a spindle the machine does not have, or back work on none of them, is a broken row: stop rather than write it.
   const outside = [...m.od, ...m.end, ...m.live, ...m.back].filter((s) => s < 1 || s > m.spindleCount);
   if (outside.length) throw new Error(`${m.name}: spindle(s) ${outside.join(', ')} outside 1..${m.spindleCount}`);
   return m;

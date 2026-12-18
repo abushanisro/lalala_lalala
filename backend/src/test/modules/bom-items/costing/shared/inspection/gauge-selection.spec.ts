@@ -3,7 +3,6 @@ import {
   accuracyAt, measureKindOf, resolveGaugeRule, resolveInstruments, selectGauge, toleranceUm,
 } from '../../../../../../modules/bom-items/costing/shared/inspection/gauge-selection';
 
-// Which instrument checks a tolerance, from the catalogue migration 1204 stages and the 10 to 1 rule staged with it.
 const instruments = resolveInstruments(stagedRows('inspection_instruments'));
 const rule = resolveGaugeRule(stagedRows('inspection_gauge_rule'));
 if (!rule) throw new Error('the staged gauge rule did not resolve');
@@ -57,12 +56,10 @@ describe('what a requirement asks to be measured, and the tolerance an instrumen
 
 describe('the instrument that checks a tolerance', () => {
   it('a loose size is checked with a caliper: the simplest instrument that is fine enough', () => {
-    // +/-0.1 mm on a 40 mm boss: a band of 200 um against a caliper's 20 um is exactly 10 to 1.
     expect(pick('outside_size', 200, 40)).toMatchObject({ verdict: 'recommended', instrument: 'Digital caliper', accuracyUm: 20, ratio: 10 });
   });
 
   it('a tighter outside diameter moves to a micrometer', () => {
-    // +/-0.01 mm on a 40 mm diameter: 20 um against the micrometer's 1 um.
     expect(pick('outside_size', 20, 40)).toMatchObject({ verdict: 'recommended', instrument: 'Outside micrometer', accuracyUm: 1, ratio: 20 });
   });
 
@@ -76,7 +73,6 @@ describe('the instrument that checks a tolerance', () => {
   });
 
   it('a bore held to +/-0.005 mm needs an air gauge: a bore gauge reaches only 5 to 1', () => {
-    // A band of 10 um: the bore gauge's 2 um is 5 to 1, the air gauge's 0.5 um is 20 to 1.
     const choice = pick('inside_size', 10, 50);
     expect(choice).toMatchObject({ verdict: 'recommended', instrument: 'Air gauge', accuracyUm: 0.5, ratio: 20 });
     expect(choice.reason).toBe('Air gauge is accurate to 0.5 um, the tolerance is 10 um: 20 to 1. The rule asks 10 to 1.');
@@ -96,9 +92,7 @@ describe('the instrument that checks a tolerance', () => {
   });
 
   it('position and form go to the coordinate measuring machine, at its accuracy for the feature\'s size', () => {
-    // 1.7 + 3 x 200 / 1000 = 2.3 um at 200 mm.
     expect(pick('position_form', 50, 200)).toMatchObject({ verdict: 'recommended', instrument: 'Coordinate measuring machine', accuracyUm: 2.3, ratio: 21.7 });
-    // A position of 0.01 mm at 200 mm is 4.3 to 1: usable with a study, not recommended.
     expect(pick('position_form', 10, 200)).toMatchObject({ verdict: 'review', instrument: 'Coordinate measuring machine' });
   });
 
@@ -113,7 +107,6 @@ describe('the instrument that checks a tolerance', () => {
   });
 
   it('a size no instrument on file takes is said, never measured by one that does not reach it', () => {
-    // An inside diameter of 400 mm: beyond the bore gauges; the air gauge is not limited by its source.
     expect(pick('inside_size', 20, 400)).toMatchObject({ verdict: 'recommended', instrument: 'Air gauge' });
     expect(pick('position_form', 50, 2000)).toMatchObject({ verdict: 'not_covered', instrument: null, reason: 'No instrument on file measures this at a size of 2000 mm.' });
   });

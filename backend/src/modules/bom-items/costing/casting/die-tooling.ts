@@ -1,84 +1,3 @@
-// High pressure die casting die (tooling) cost, amortised over die life.
-// Pure: the caller loads the staged rows (CastingReferenceService.getDieToolingReference)
-// and the HPDC result; nothing here holds a reference value.
-//
-// Sources (user decisions 2026-10-04: H13 die steel; cavity machining table
-// chosen from the part feature count):
-//   memory/Die Casting variables
-//     defaultMoldConstruction            Standard / Custom base design column
-//     partingLineBaseDesignTime, partingLineDesignTimePerSlide   design hours
-//     projAreaPerEjectorPin, ejectorPinsCost, ejPinsAssTimePerTool  ejector pins
-//     densityH13, machinabilityMultiplierH13ToolSteel                die steel
-//     percentTuning, percentSGandA, percentProfit                    on the die
-//     defaultToolLife                    shots per die for a type tblToolLife lacks
-//   memory/Die Casting lookups
-//     tblEdgeMoldBorderX / Y             die border each side, by press force
-//     tblCavityPlateDepthBorder / tblCorePlateDepthBorder  plate depth border (in), by press force
-//     tblMoldBaseDesignTime              design hours by cavities and die width
-//     tblHrsPerSqInchSimple / Average / Complex  cavity machining hours per in2 of part surface
-//     tblToolLife                        shots per die by alloy material type
-//   the Digital Factory USA "Default" tool shop (memory/Plastic Modeling/process,
-//   named by memory/Die Casting/Processes/processDefaults.csv Default Tool Shop Name)
-//     digital_factory_settings_usa       design / machining / assembly USD/hr
-//     digital_factory_tool_materials_usa AISI H13 materialCostUsdPerKg
-//
-// The die:
-//   borders       High Pressure Die Casting: by the selected machine clamping
-//                 force (the die runs in it), tblEdgeMoldBorderX / Y and
-//                 tblCavityPlateDepthBorder + tblCorePlateDepthBorder
-//                 (pressDieBorders). Gravity Die Casting (a permanent mould, no
-//                 clamp): edgeBorderPM each side and depthBorderPM below each
-//                 half's cavity (permanentMoldBorders)
-//   die X x Y     cavity layout footprint (longer side on X) + 2 x edge border X / Y
-//   die depth     part extent along the pull axis + the two depth borders
-//   steel         X x Y x depth x densityH13 x H13 price
-//   design hr     tblMoldBaseDesignTime (first row with cavities >= n and width
-//                 >= the die short side) base + per slide x slides,
-//                 + partingLineBaseDesignTime + partingLineDesignTimePerSlide x slides
-//   machining hr  tblHrsPerSqInch[complexity] (first row whose surface area bound
-//                 is at or above the part area) x part area (in2) x n
-//                 x machinabilityMultiplierH13ToolSteel
-//   ejector pins  ceil(n x projected area (in2) / projAreaPerEjectorPin);
-//                 cost x ejectorPinsCost, assembly x ejPinsAssTimePerTool
-//   die cost      (steel + pins + hours x tool shop rates) x (1 + tuning + SG&A + profit)
-//   dies          ceil(lifetime shots / shots per die); a replacement die is the
-//                 die cost without its design hours (the design is reused)
-//   per part      all dies / (annual volume x production life)
-//
-// Complexity (cavity machining table): the part feature count against the
-// thresholds memory gives in the notes of lowComplexityFactor (< 1000 features),
-// mediumComplexityFactor (1000-2000) and highComplexityFactor (> 2000); low ->
-// Simple, medium -> Average, high -> Complex.
-//
-//   heat treat    die steel kg x stdHeatTreatCostPerMass x compHeatTreatCost (the
-//                 calibration dial, read as a multiplier)
-//   guide pins    numGuidePins x the smallest componentStandardCosts guidePinAssy
-//                 (memory has no size rule; the smallest, as the progressive die
-//                 does); assembly numGuidePins x guidePinsAssTimePerTool
-//   coating       none: memory names a default tooling coating only for
-//                 high-strength part materials (highStrengthMatlToolingCoatingType)
-//   sprue         pressure die: one sprue bushing, one sprue spreader and
-//                 locatingRings locating rings (memory gives their cost and
-//                 assembly time per piece, no count: one each per die)
-//   cooling       numRowsWaterChCavHoles + numRowsWaterChCoreHoles gun-drilled
-//                 channels, each across the die length: drill gunDrillSetup +
-//                 length / waterlineDrillSpeed, tap gunTapSetup + gunTapTime and
-//                 counterbore cboreSetup + cboreTime per channel, design
-//                 max(minWaterChannelDesignTime, channels x waterChannelDesignTime)
-//   slides        per slide bundle, by its width against
-//                 small/mediumSlideBundleWidthThreshold: small/medium/large
-//                 SlideVolume of H13 (+ heat treat), its SlideDesignTime +
-//                 slideCutterPathTimePerTool, CNC slideCNCMachRate x volume +
-//                 slideSetup, pocket slidesCNCRate x volume + slidePocketSetup,
-//                 assembly slideAssTimePerTool, spotting spotSlidesTimePerTool,
-//                 inspection slideInspectTimePerTool (+ slideInspectSetup once)
-//
-// Not modelled, and said so: cooling baffles, hoses, manifolds, fittings and
-// quick disconnects (die-casting memory gives each piece cost and assembly
-// time but no count).
-// The tool shop rates are USA only: anywhere else the hours are reported, not priced.
-
-
 import type { CalculatorRunDto, SourceRef } from '../../dto/cost-breakdown.dto';
 import { calculationRef, inputStep, resultStep } from './casting-source-refs';
 import { runReferenceCalculator, type CalcSeed, type ReferenceCalculators } from '../shared/calculators/reference-calculator';
@@ -87,9 +6,6 @@ import { castingSeed, runView, SeedSet } from './casting-calculator-seeds';
 const MM_PER_IN = 25.4;
 const MM2_PER_IN2 = MM_PER_IN * MM_PER_IN;
 
-/** Feature-count complexity thresholds, from the notes of the memory/Die Casting
- *  variables lowComplexityFactor ("less than 1000 features") and
- *  highComplexityFactor ("more than 2000 features"). */
 export const COMPLEXITY_FEATURE_THRESHOLDS = { lowBelow: 1000, highAbove: 2000 } as const;
 
 type DieComplexity = 'Simple' | 'Average' | 'Complex';
@@ -107,7 +23,6 @@ export const DIE_TOOLING_VARIABLE_KEYS = [
   'slideCNCMachRate', 'slideSetup', 'slidesCNCRate', 'slidePocketSetup', 'slideAssTimePerTool', 'spotSlidesTimePerTool',
   'slideInspectSetup', 'slideInspectTimePerTool',
 ] as const;
-/** String-valued variable: 'Standard Mold Base' or 'Custom Mold Base'. */
 export const DIE_TOOLING_TEXT_VARIABLE_KEYS = ['defaultMoldConstruction'] as const;
 
 export const DIE_TOOLING_LOOKUP_KEYS = [
@@ -116,11 +31,9 @@ export const DIE_TOOLING_LOOKUP_KEYS = [
   'componentStandardCosts',
 ] as const;
 
-/** The tool shop tables, staged with the Plastic Modeling domain (migration 823). */
 export const TOOL_SHOP_LOOKUP_KEYS = ['digital_factory_settings_usa', 'digital_factory_tool_materials_usa'] as const;
 const TOOL_SHOP_NAME = 'Default';
 const DIE_STEEL = 'AISI H13';
-/** The tool shop tables (digital_factory_*_usa) are staged with memory/plastic modeling (2026-Plastic), the injection_molding reference domain. */
 const TOOL_SHOP_DOMAIN = 'injection_molding';
 
 export interface DieToolingReference {
@@ -133,10 +46,7 @@ export interface DieToolingReference {
   designTime: Array<{ cavities: number; widthMm: number; standardHr: number; customHr: number; perSlideHr: number }>;
   hrsPerSqIn: Record<DieComplexity, Array<{ maxAreaIn2: number; hrPerIn2: number }>>;
   toolLifeShotsByType: Map<string, number>;
-  /** componentStandardCosts guidePinAssy, the smallest catalogued size. */
   guidePin: { model: string; sizeMm: number; costUsd: number };
-  /** Default tool shop, USD. */
-  /** `location`: whose tool shop the rates are (the costing location's own where one is staged, else the reference's, USA). */
   toolShop: { designUsdPerHr: number; machiningUsdPerHr: number; assemblyUsdPerHr: number; h13UsdPerKg: number; location: string };
 }
 
@@ -144,7 +54,6 @@ export interface DieToolingRows {
   variables: ReadonlyArray<{ key: string; value: string | number | null }>;
   lookups: Readonly<Record<string, ReadonlyArray<Record<string, unknown>> | undefined>>;
   toolShop: Readonly<Record<string, ReadonlyArray<Record<string, unknown>> | undefined>>;
-  /** Whose tool shop `toolShop` is (toolShopRowsFor); absent: the reference's (USA). */
   toolShopLocation?: string;
 }
 
@@ -235,10 +144,8 @@ export function complexityOfFeatureCount(featureCount: number): DieComplexity {
   return 'Average';
 }
 
-/** Die borders around the cavity layout (each an input of the Die Size calculator, with its source). */
 export interface DieBorders { x: CalcSeed; y: CalcSeed; cavityDepth: CalcSeed; coreDepth: CalcSeed; source: string }
 
-/** HPDC: borders by the press the die runs in (tblEdgeMoldBorderX/Y, tblCavity/CorePlateDepthBorder). */
 export function pressDieBorders(ref: DieToolingReference, pressForceKn: number): { borders: DieBorders } | { reason: string } {
   const bx = firstAtOrAbove(ref.borderX, (r) => r.maxKn, pressForceKn);
   const by = firstAtOrAbove(ref.borderY, (r) => r.maxKn, pressForceKn);
@@ -261,7 +168,6 @@ export function pressDieBorders(ref: DieToolingReference, pressForceKn: number):
   };
 }
 
-/** GDC: the permanent-mould borders (edgeBorderPM each side, depthBorderPM below each half). */
 export function permanentMoldBorders(ref: DieToolingReference): { borders: DieBorders } {
   const e = ref.v.edgeBorderPM;
   const d = ref.v.depthBorderPM;
@@ -274,37 +180,29 @@ export function permanentMoldBorders(ref: DieToolingReference): { borders: DieBo
   };
 }
 
-/** Most slide bundles sized, one calculator run each: far above any real die. */
 export const MAX_DIE_SLIDE_BUNDLES = 50;
 
 export interface DieToolingInput {
   reference: DieToolingReference;
-  /** The die-casting calculators (database), keyed by calculator key. */
   calculators: ReferenceCalculators | null;
   borders: DieBorders;
-  /** The die-casting machine clamping force (kN); null for a gravity machine. */
   pressForceKn: number | null;
-  /** The die layout; `ref`, how its count was decided (HpdcCavities.ref), when the casting line says. */
   cavities: { count: number; lengthWise: number; widthWise: number; ref?: SourceRef };
   footprintMm: [number, number];
   pullExtentMm: number | null;
   projectedAreaMm2: number;
   surfaceAreaMm2: number | null;
-  /** Part feature occurrences (feature_graph_v2 counts). */
   featureCount: number;
   slideCount: number;
-  /** Width (mm) of each slide bundle, cad-engine SlideBundle extent; null when not measured. */
   slideWidthsMm: ReadonlyArray<number | null>;
   materialType: string | null;
   annualVolume: number | null;
   productionLifeYears: number | null;
-  /** Tool shop rates exist for USA only. */
   location: string;
 }
 
 export interface DieToolingResult {
   ok: boolean;
-  /** Why the die could not be costed (ok false). */
   reason: string | null;
   dieSizeMm: [number, number, number] | null;
   pressForceKn: number | null;
@@ -317,17 +215,14 @@ export interface DieToolingResult {
   assemblyHr: number | null;
   ejectorPins: number | null;
   ejectorPinsUsd: number | null;
-  /** Hours x tool shop rates; null outside USA. */
   labourUsd: number | null;
   markupPct: number;
-  /** One die, all-in (null when part of it cannot be priced). */
   dieCostUsd: number | null;
   shotsPerDie: number | null;
   diesRequired: number | null;
   totalToolingUsd: number | null;
   perPartUsd: number | null;
   trace: Array<{ label: string; value: string }>;
-  /** The calculators behind the die (Die Size, Slide n, Die Build, Die Cost, Die Life). */
   runs: Record<string, CalculatorRunDto>;
   warnings: string[];
 }
@@ -359,13 +254,11 @@ export function computeDieTooling(input: DieToolingInput): DieToolingResult {
     return r;
   };
 
-  // ── Die Size ────────────────────────────────────────────────────────────
   if (!(input.pullExtentMm && input.pullExtentMm > 0)) return fail('part depth along the pull axis not measured (re-run analysis as a casting process).');
   const [fa, fb] = [...input.footprintMm].sort((a, b) => b - a) as [number, number];
   const layoutA = Math.max(input.cavities.lengthWise * fa, input.cavities.widthWise * fb);
   const layoutB = Math.min(input.cavities.lengthWise * fa, input.cavities.widthWise * fb);
   const layout = `${input.cavities.lengthWise} × ${input.cavities.widthWise} cavity layout of ${r2(fa)} × ${r2(fb)} mm parts`;
-  // The cavity count of the die (how it was decided, when the casting line says) and the layout's sides worked out from it.
   const cavitiesRef: SourceRef = input.cavities.ref ?? calculationRef('Cavities per die', [resultStep('Cavities', null, n, 'The count of the costed die layout')]);
   const layoutSide = (value: number, which: 'longer' | 'shorter'): SourceRef => calculationRef(`Layout ${which === 'longer' ? 'Length' : 'Width'}`, [
     inputStep('Cavities length-wise', null, input.cavities.lengthWise, 'The die layout (layoutNumCav)', cavitiesRef),
@@ -390,7 +283,6 @@ export function computeDieTooling(input: DieToolingInput): DieToolingResult {
   const dieZ = size.outputs['Die Depth']!;
   trace.push({ label: 'Die size', value: `${r2(dieX)} × ${r2(dieY)} × ${r2(dieZ)} mm, ${r2(size.value)} kg H13 (Die Size calculator; ${b.source})` });
 
-  // ── Slides, one per slide bundle, sized by the bundle width ─────────────
   const slideTotals = { kg: 0, design: 0, machining: 0, assembly: 0 };
   const unsized: number[] = [];
   const slideWidthsMm = input.slideWidthsMm.slice(0, MAX_DIE_SLIDE_BUNDLES);
@@ -428,7 +320,6 @@ export function computeDieTooling(input: DieToolingInput): DieToolingResult {
       resultStep(what, null, value, sized ? 'The sum over the sized slides (one Slide calculator run each)' : 'No sized slide: 0'),
     ]));
 
-  // ── Die Build ───────────────────────────────────────────────────────────
   const width = Math.min(dieX, dieY);
   const design = ref.designTime.find((r) => r.cavities >= n && r.widthMm >= width);
   if (!design) return fail(`tblMoldBaseDesignTime has no row for ${n} cavities and a ${r2(width)} mm wide die.`);
@@ -500,8 +391,6 @@ export function computeDieTooling(input: DieToolingInput): DieToolingResult {
   };
   trace.push({ label: 'Die build', value: `design ${r2(o['Design Hours']!)} h, machining ${r2(o['Machining Hours']!)} h, assembly ${r2(o['Assembly Hours']!)} h, components $${r2(o['Component Cost']!)} (Die Build calculator)` });
   warnings.push('Die tooling excludes cooling baffles, hoses, manifolds and fittings (die-casting memory gives their piece cost and assembly time but no count).');
-  // Priced at the costing location's own tool shop, or at the reference's for a part made there. A location with no tool shop of its
-  // own is not priced at another's rates.
   if (input.location !== ref.toolShop.location) {
     warnings.push(`Die tooling: ${r2(o['Design Hours']! + o['Machining Hours']! + o['Assembly Hours']!)} toolmaker hours are not priced: the tool shop rates on file are ${ref.toolShop.location}'s, none for ${input.location}.`);
     return result;
@@ -510,7 +399,6 @@ export function computeDieTooling(input: DieToolingInput): DieToolingResult {
     trace.push({ label: 'Tool shop', value: `${ref.toolShop.location}'s tool room: its researched rates and tool steel prices; a figure it has none for is the reference tool shop's (USA)` });
   }
 
-  // ── Die Cost ────────────────────────────────────────────────────────────
   const shop = ref.toolShop;
   const shopRow = { name: TOOL_SHOP_NAME };
   const cost = run('Die Cost', 'Die Casting - Die Cost', 'Die Cost', {
@@ -536,7 +424,6 @@ export function computeDieTooling(input: DieToolingInput): DieToolingResult {
   trace.push({ label: 'Die cost', value: `$${r2(cost.value)} (steel $${r2(cost.outputs['Steel Cost']!)} + heat treat $${r2(cost.outputs['Heat Treat Cost']!)} + components $${r2(o['Component Cost']!)} + tool shop $${r2(cost.outputs['Labour Cost']!)}) × ${cost.outputs['Markup']} (Die Cost calculator)` });
   trace.push({ label: 'Coating', value: 'none: memory names a default tooling coating only for high-strength part materials (highStrengthMatlToolingCoatingType)' });
 
-  // ── Die Life ────────────────────────────────────────────────────────────
   const lifeRow = input.materialType ? ref.toolLifeShotsByType.get(input.materialType) : undefined;
   if (lifeRow == null) warnings.push(`No tblToolLife row for material type ${input.materialType ?? '(none)'}: die life is defaultToolLife (${v.defaultToolLife} shots).`);
   const shots = lifeRow != null

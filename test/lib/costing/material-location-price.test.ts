@@ -9,16 +9,9 @@ import {
   type MaterialPrices,
 } from '@/lib/costing/material-location-price';
 
-// The Material Cost dialog used to read each location's price in that location's own currency: the India price as rupees, the China
-// price as yuan, the German price as euros. Every price on a material record is US dollars per kg, so a part made in India and shown
-// in rupees read "2.50 rupees per kg" for a 2.50 USD/kg material, and saving wrote a unit cost divided by the rupee rate.
-
-// Made-up materials and prices. The general price (unitCost / cost) is what the API sends for a record: its India price, or its own
-// `cost` where it has no India price.
 const SAMPLE_ALLOY: MaterialPrices = { unitCost: 2.5, cost: 2.5, costIndia: 2.5, costUsa: 3.1, costChina: 2.2, costGermany: 3.6, costMexico: 2.9 };
 const SAMPLE_RESIN: MaterialPrices = { unitCost: 1.8, cost: 1.8, costUsa: 1.9 };
 
-// Made-up rate: one dollar in the display currency of a part shown in rupees.
 const RUPEES_PER_DOLLAR = 80;
 
 describe('materialUnitCostUsd — the price a location gives, USD per kg', () => {
@@ -69,7 +62,6 @@ describe('materialUnitCostUsd — the price a location gives, USD per kg', () =>
   it('is the figure that is saved: the stored dollars, whatever currency the part is shown in', () => {
     const saved = materialUnitCostUsd(SAMPLE_ALLOY, 'India');
     expect(saved).toBe(SAMPLE_ALLOY.costIndia);
-    // The same record shown in rupees and in dollars: the display changes, the saved figure does not.
     expect(priceInDisplayCurrency(saved, RUPEES_PER_DOLLAR)).toBe(200);
     expect(priceInDisplayCurrency(saved, 1)).toBe(2.5);
   });

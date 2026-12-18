@@ -1,8 +1,3 @@
-/**
- * chemical-milling-engine.ts on the real memory/Machining reference: the four
- * station CSVs (Etch Cell, Mask Cure, DeMask, Scribe), the chem-mill lookup
- * tables and variables, and the processes.csv default machines.
- */
 import {
   computeChemicalMilling, chemicalMillingCallout, splitChemicallyMilledPockets,
   type ChemMillPartFacts,
@@ -64,10 +59,9 @@ describe('chemical milling (memory/Machining reference)', () => {
   it('Etch Cell: deepest pocket / aluminium etch rate plus rinse, dry and desmut per tank load, plus pocket peeling', () => {
     const etch = line(computeChemicalMilling(part(), 'CHEM MILL', REF, MACHINES), 'Etch Cell');
     expect(etch.status).toBe('costed');
-    expect(etch.machine!.name).toBe('Etch Cell - 1.8m x 1.0m x 1.2m Tank Size'); // processes.csv default
-    // 400 x 300 x 20 box in the 1800 x 1050 x 1200 tank fits far more than the batch of 50.
+    expect(etch.machine!.name).toBe('Etch Cell - 1.8m x 1.0m x 1.2m Tank Size');
     const perLoadMin = 1.5 / 0.0381 + 25 + 25 + 10 + 10;
-    const peelSec = (2 * 100 * 80) / 4166; // part area 280 000 mm2 -> the 1 000 000 mm2 row
+    const peelSec = (2 * 100 * 80) / 4166;
     const beforeYield = (perLoadMin * 60) / 50 + peelSec;
     const yieldFrac = etch.machine!.goodPartYield;
     expect(etch.cycleTimeSec!).toBeCloseTo(yieldFrac > 0 ? beforeYield / yieldFrac : beforeYield, 1);

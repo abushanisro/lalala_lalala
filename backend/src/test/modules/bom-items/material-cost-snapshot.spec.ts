@@ -43,7 +43,6 @@ describe('MaterialCostSnapshotService.ensure', () => {
   });
 
   describe('the engine\'s price per kg has moved since it priced the record', () => {
-    // The record was written at the engine's 2 USD/kg; today the engine prices the grade at 4.
     it('writes the record again at today\'s price: the applied material cost is the quoted one', async () => {
       const { svc, costRecords } = build([record({ engineUnitCostUsd: 2 })], { id: 'new', unitCost: 0 });
       expect((await svc.ensure(input(summary()))).action).toBe('replaced');
@@ -64,7 +63,6 @@ describe('MaterialCostSnapshotService.ensure', () => {
 
     it('keeps the record while the price is within 1% (a day\'s exchange rate), and reads it in USD', async () => {
       expect((await build([record({ unitCost: 3.97, engineUnitCostUsd: 3.97 })]).svc.ensure(input(summary()))).action).toBe('kept');
-      // 376 in the display currency at 94 to the dollar is 4 USD: the record at 2 USD is stale, the one at 4 is not.
       const rupees = summary({ materialCostPerKg: 376, usdToDisplayRate: 94 });
       expect((await build([record({ unitCost: 4, engineUnitCostUsd: 4 })]).svc.ensure(input(rupees))).action).toBe('kept');
       expect((await build([record({ engineUnitCostUsd: 2 })], { id: 'new', unitCost: 0 }).svc.ensure(input(rupees))).action).toBe('replaced');
@@ -112,7 +110,6 @@ describe('MaterialCostSnapshotService.ensure', () => {
   });
 
   it('carries the engine\'s price per kg when it differs from the service\'s: the price the quote used (a Bar and Tube part\'s bar stock)', async () => {
-    // The engine priced the 24 x 22 rectangular bar at 7.011 USD/kg (material_stock_prices); the lookup found 5.38, the Die Casting row's.
     const { svc, costRecords } = build([], { id: 'new', unitCost: 5.38 });
     await svc.ensure(input(summary({ materialCostPerKg: 7.011, materialSource: 'db' })));
     expect(costRecords.update).toHaveBeenCalledWith('new', {
@@ -123,7 +120,6 @@ describe('MaterialCostSnapshotService.ensure', () => {
   it('keeps the service\'s price when the engine agrees, or took only a default', async () => {
     const same = build([], { id: 'new', unitCost: 4 });
     await same.svc.ensure(input(summary({ materialSource: 'db' })));
-    // The price is not changed; that it is the engine's own is recorded, so a later Apply knows whose it is.
     expect(same.costRecords.update.mock.calls).toEqual([['new', {}, 'u', 't', undefined, 4]]);
     const fallback = build([], { id: 'new', unitCost: 3.2 });
     await fallback.svc.ensure(input(summary({ materialSource: 'default' })));
@@ -131,7 +127,6 @@ describe('MaterialCostSnapshotService.ensure', () => {
   });
 
   describe('the record totals the engine\'s material cost, wherever it carries the engine\'s price', () => {
-    // 0.25 kg bought at 4 USD/kg is 1.00; the part keeps 0.05 kg, so 0.2 kg is scrap.
     const bar = (over: Record<string, unknown> = {}) => input(
       summary({ grossWeightKg: 0.25, blankSpec: { grossWeightKg: 0.25, netWeightKg: 0.05, form: 'square_bar' }, materialSource: 'db', ...over }),
       { item: { id: 'i1', volume: 18_500, weight: 0.05, featureGraph: { classification: { family: 'milled' } } } },
@@ -141,13 +136,11 @@ describe('MaterialCostSnapshotService.ensure', () => {
       const { svc, costRecords } = build([], { id: 'new', unitCost: 4 });
       await svc.ensure(bar({ materialCost: 1 }));
       expect(costRecords.create.mock.calls[0]![0]).toMatchObject({ grossUsage: 0.25, netUsage: 0.05, overhead: 0, reclaimRate: 0 });
-      // Gross at the price is the engine's cost already: nothing of the usage is written again, only that the price is the engine's.
       expect(costRecords.update.mock.calls).toEqual([['new', {}, 'u', 't', undefined, 4]]);
     });
 
     it('carries what the engine credits for the scrap as the record\'s reclaim, per kg of scrap', async () => {
       const { svc, costRecords } = build([], { id: 'new', unitCost: 4 });
-      // The engine's material cost is 0.94: the 1.00 of bar less 0.06 for 0.2 kg of chips, which is 0.30 a kg.
       await svc.ensure(bar({ materialCost: 0.94 }));
       expect(costRecords.update).toHaveBeenCalledTimes(1);
       expect(costRecords.update).toHaveBeenCalledWith('new', { grossUsage: 0.25, scrap: 80, reclaimRate: 0.3 }, 'u', 't', undefined, 4);
@@ -155,14 +148,12 @@ describe('MaterialCostSnapshotService.ensure', () => {
 
     it('takes the gross from the engine\'s cost where the summary only rounded the weight to the gram', async () => {
       const { svc, costRecords } = build([], { id: 'new', unitCost: 4 });
-      // The engine bought 0.2496 kg (0.9984) and states 0.25 kg: under a gram's worth apart, so it is no credit.
       await svc.ensure(bar({ materialCost: 0.9984 }));
       expect(costRecords.update).toHaveBeenCalledWith('new', { grossUsage: 0.2496, scrap: 79.97, reclaimRate: 0 }, 'u', 't', undefined, 4);
     });
 
     it('fits the usage at the engine\'s price when that replaced the looked-up one, in the display currency\'s terms', async () => {
       const { svc, costRecords } = build([], { id: 'new', unitCost: 3 });
-      // Shown in a currency worth half a dollar: 8 a kg is 4 USD, and a material cost of 1.88 is 0.94 USD.
       await svc.ensure(bar({ materialCostPerKg: 8, materialCost: 1.88, usdToDisplayRate: 2 }));
       expect(costRecords.update.mock.calls.map((c) => c[1])).toEqual([
         { unitCost: 4, notes: expect.stringContaining('the cost engine\'s price per kg (4.0000 USD)') }, { grossUsage: 0.25, scrap: 80, reclaimRate: 0.3 },
@@ -182,7 +173,6 @@ describe('MaterialCostSnapshotService.ensure', () => {
       expect(withOverhead.costRecords.update).toHaveBeenCalledWith('r1', { isActive: false }, 'u', 't');
       const withoutCredit = kept({});
       expect((await withoutCredit.svc.ensure(bar({ materialCost: 0.94 }))).action).toBe('replaced');
-      // Within 1% it is the same cost, and a record at another price is not the engine's to judge.
       expect((await kept({ totalCost: 1.004 }).svc.ensure(bar({ materialCost: 1 }))).action).toBe('kept');
       expect((await kept({ unitCost: 3.2, totalCost: 0.8 }).svc.ensure(bar({ materialCost: 1 }))).action).toBe('kept');
     });
@@ -239,7 +229,6 @@ describe('MaterialCostSnapshotService.explain', () => {
     const s = summary({ family: 'plastic_molded', grossWeightKg: 0.1134, blankSpec: undefined, injectionMolding: { runnerSystemType: 'cold' } });
     const item = { id: 'i1', volume: 100000, weight: 0.5, featureGraph: { classification: { family: 'plastic_molded' } } } as never;
     const explained = await svc.explain(item, 'ABS', s as never, 'u', 't');
-    // 100,000 mm³ of ABS at 1050 kg/m³ is 0.105 kg; the molding engine charges 0.1134 kg (the part plus its 8 % cold-runner allowance).
     expect(explained).toMatchObject({ source: 'molding_allowance', netUsage: 0.105, grossUsage: 0.1134, scrapPct: 7.41 });
     expect(explained.gross.trace.map((t) => `${t.displayLabel}=${t.value}`)).toEqual(['Net Usage=0.105', 'Runner Allowance=8', 'Gross Usage=0.1134']);
     expect(costRecords.create).not.toHaveBeenCalled();
@@ -251,7 +240,6 @@ describe('MaterialCostSnapshotService.explain', () => {
 
   describe('a 2-Model Machining part', () => {
     const source = { itemId: 's1', name: 'Housing casting', basis: 'fully_burdened', materialCost: 166, processCost: 83, toolingCost: 41.5, totalCost: 290.5, asSuppliedFeatures: 4, removedVolumeMm3: 900 };
-    // The summary as the engine returns it: the source's mass as the weights (castingMetal), money in the display currency (INR at 83).
     const twoModel = (over: Record<string, unknown> = {}) => summary({ family: 'two_model', grossWeightKg: 2, blankSpec: undefined, castingMetal: { partKg: 1.6, chargedKg: 2 }, materialCostPerKg: 145.25, usdToDisplayRate: 83, sourceComponent: source, ...over });
 
     it('records the source component as one piece at its cost in USD, not the grade\'s stock by the kg', async () => {

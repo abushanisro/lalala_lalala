@@ -70,7 +70,6 @@ describe('pouringCoefficient (by the section in inches or the pounds poured, per
     expect(pouringCoefficient(ref, null, 20, 0.3)).toEqual({ missing: expect.stringContaining('no Material Type') });
   });
 
-  // 48 of the 117 sand materials are none of the four listed families (web research 2026-11-20, sand-pouring-research.ts).
   it('a copper alloy pours by the published rule t = K cbrt(W kg): the coefficient gives that time at the weight poured', () => {
     const brass = pouringCoefficient(ref, 'Brass', 20, 0.3);
     expect(brass).toMatchObject({ source: expect.stringContaining('copper-alloy rule t = 1.9 x cbrt(W kg)') });
@@ -113,10 +112,10 @@ describe('designGating on a gray iron casting (real sand data, the calculators o
 
   it('pours in the time the coefficient gives, and the choke area is what that time and head let through (Bernoulli)', () => {
     const s = system!;
-    const pounds = (8 + s.risersKg + s.gatingKg) / 0.45359237; // one cavity: the metal per mould is the casting + its risers + its gating
-    expect(s.pourTimeS).toBeCloseTo(0.5 * Math.sqrt(pounds), 9); // gray iron below 1000 lb: coefficient 0.50
+    const pounds = (8 + s.risersKg + s.gatingKg) / 0.45359237;
+    expect(s.pourTimeS).toBeCloseTo(0.5 * Math.sqrt(pounds), 9);
     const poured = 8 + s.risersKg + s.gatingKg;
-    const expectedChoke = (poured / (7100 * s.pourTimeS * 0.9 * Math.sqrt((2 * 9.81 * 200) / 1000))) * 1e6; // efficiency 0.90 (1:2:2)
+    const expectedChoke = (poured / (7100 * s.pourTimeS * 0.9 * Math.sqrt((2 * 9.81 * 200) / 1000))) * 1e6;
     expect(s.chokeAreaMm2).toBeCloseTo(expectedChoke, 6);
   });
 
@@ -126,8 +125,6 @@ describe('designGating on a gray iron casting (real sand data, the calculators o
     expect(s.ingateHeightMm * s.ingateWidthMm).toBeCloseTo(s.ingateAreaMm2 / 2, 6);
   });
 
-  // At the choke the metal moves at the efficiency times sqrt(2 g H) (Bernoulli, by construction of the choke area): 0.90 x sqrt(2 x 9.81 x 0.200) = 1.7828 m/s.
-  // The 1:2:2 ratio makes the runner and the ingates twice the choke area (one cavity), so the metal is half as fast there: 0.8914 m/s.
   it('the metal moves at 0.90 sqrt(2 g H) = 1.7828 m/s at the choke and half that through the 1:2:2 runner and ingates', () => {
     const s = system!;
     expect(s.chokeVelocityMs).toBeCloseTo(0.9 * Math.sqrt(2 * 9.81 * 0.2), 9);
@@ -139,7 +136,7 @@ describe('designGating on a gray iron casting (real sand data, the calculators o
   it('the velocity is the flow over the area: the mould\'s metal over its pouring time, through the ingates together', () => {
     const s = system!;
     const poured = 8 + s.risersKg + s.gatingKg;
-    const flow = poured / (7100 * s.pourTimeS); // m3/s
+    const flow = poured / (7100 * s.pourTimeS);
     expect(s.runs.gating.outputs['Flow Rate']).toBeCloseTo(flow, 12);
     expect(s.ingateVelocityMs).toBeCloseTo(flow / (s.ingateAreaMm2 * 1e-6), 9);
   });
@@ -150,7 +147,7 @@ describe('designGating on a gray iron casting (real sand data, the calculators o
   });
 
   it('the gating weight has settled: it is the weight of the system designed for the metal it itself adds', () => {
-    const again = designGating({ ...input, netKg: 8 }); // the design is deterministic
+    const again = designGating({ ...input, netKg: 8 });
     expect(again.system!.gatingKg).toBeCloseTo(system!.gatingKg, 12);
     expect(system!.gatingKg).toBeGreaterThan(0);
     expect(system!.risersKg).toBeGreaterThan(0);

@@ -3,8 +3,6 @@ import { appliedCastingFamily, costedProcessGroups } from '../../../../modules/b
 import { MaterialResolutionService } from '../../../../modules/bom-items/services/material-resolution.service';
 import type { BOMItemResponseDto } from '../../../../modules/bom-items/dto/bom-item-response.dto';
 
-// Which process a part is costed as. The Back cover defect: Process set to Die Casting, a plastic left as its material,
-// and the cost came back as an injection moulding route under a "Die Casting" heading.
 const service = new MaterialResolutionService(null as never);
 const resolveWith = (resolver: MaterialResolutionService, item: Partial<BOMItemResponseDto>, grade: string | null, geometryFamily?: string) =>
   resolver.resolveEffectiveFamily({
@@ -61,7 +59,6 @@ describe('the process a part is costed as', () => {
     expect(resolve({ scenarioOverrides: { processGroup: 'Assembly' } }, null, 'milled')).toEqual({ family: 'assembly', familySource: 'process', warning: null });
     expect(resolve({ itemType: 'assembly' as never }, null)).toEqual({ family: 'assembly', familySource: 'process', warning: null });
     expect(resolve({ itemType: 'sub_assembly' as never }, null)).toEqual({ family: 'assembly', familySource: 'process', warning: null });
-    // A Process the engineer chose wins: an assembly set to Part Assembly is costed as its welding, one set to an uncosted Process says so.
     expect(resolve({ itemType: 'assembly' as never, scenarioOverrides: { processGroup: 'Part Assembly' } }, null)).toEqual({ family: 'part_assembly', familySource: 'process', warning: null });
     expect(resolve({ itemType: 'assembly' as never, scenarioOverrides: { processGroup: 'Sheet Plastic' } }, null).family).toBe('unknown');
     expect(resolve({ itemType: 'child_part' as never }, null, 'milled').family).toBe('milled');
@@ -81,7 +78,6 @@ describe('the process a part is costed as', () => {
     expect(resolve(stock, 'Aluminum, ANSI 6061', 'turned')).toEqual({ family: 'turned', familySource: 'process', warning: null });
     expect(resolve(stock, 'Aluminum, ANSI 6061', 'mill_turn').family).toBe('mill_turn');
     expect(resolve(stock, 'Aluminum, ANSI 6061', 'milled').family).toBe('milled');
-    // Last analysed as another process (a sheet-metal part moved to Stock Machining), or a plastic grade: still a machined part.
     expect(resolve(stock, 'Aluminum, AA 7003', 'sheet_metal').family).toBe('milled');
     expect(resolve(stock, 'Generic ABS, Fittings', 'plastic_molded').family).toBe('milled');
   });
@@ -106,8 +102,6 @@ describe('the process a part is costed as', () => {
     expect(resolve({ scenarioOverrides: { processGroup: 'Forging' } }, 'Steel, AISI 4140, Medium-Carbon', 'die_cast')).toEqual({ family: 'forged', familySource: 'process', warning: null });
   });
 
-  // The Back cover part again: Process set to Casting (the generic casting process). It is analysed as a die casting, the casting family whose
-  // feature catalog is the widest, and priced by every casting process (casting-process-choice.ts).
   it('a Casting part is a casting family: the one it was analysed as, else die casting', () => {
     const casting = { scenarioOverrides: { processGroup: 'Casting' } };
     expect(resolve(casting, 'ASTM A148 Grade 80-40', 'milled')).toEqual({ family: 'die_cast', familySource: 'process', warning: null });
@@ -119,8 +113,6 @@ describe('the process a part is costed as', () => {
     expect(resolve({ scenarioOverrides: { processGroup: 'Sheet Metal Roll Forming' } }, 'SPCC', 'milled')).toEqual({ family: 'sheet_metal', familySource: 'process', warning: null });
   });
 
-  // Cannula Holder bottom: Process Casting, analysed as a die casting, quoted and applied as investment casting. Its Design Guidance read the
-  // die-casting limits (none for a steel) and the die's cores.
   it('a Casting part is made by the casting process its saved operations are in', () => {
     expect(appliedCastingFamily(['Casting Investment', 'Machining'])).toBe('investment_cast');
     expect(appliedCastingFamily(['Sand Casting'])).toBe('sand_cast');
@@ -130,8 +122,6 @@ describe('the process a part is costed as', () => {
   });
 });
 
-// A customer's own server that costs Machining and Forging only (PROCESS_GROUPS). Every costing path asks this one function, so a part
-// that points anywhere else, by a stored Process, its material or its shape, is not costed, and is never priced as another process.
 describe('the process a part is costed as, where the deployment costs Machining and Forging only', () => {
   let limited: MaterialResolutionService;
   const resolveLimited = (item: Partial<BOMItemResponseDto>, grade: string | null, geometryFamily?: string) => resolveWith(limited, item, grade, geometryFamily);
@@ -169,7 +159,6 @@ describe('the process a part is costed as, where the deployment costs Machining 
     const r = resolveLimited({}, 'Generic ABS, Fittings', 'milled');
     expect(r).toMatchObject({ family: 'unknown', familySource: 'material' });
     expect(r.warning).toContain('is a Plastic Molding part by its material');
-    // set to Machining by the engineer, the same plastic part is costed as a machined part
     expect(resolveLimited({ scenarioOverrides: { processGroup: 'Machining' } }, 'Generic ABS, Fittings', 'milled')).toEqual({ family: 'milled', familySource: 'process', warning: null });
   });
 
@@ -198,8 +187,6 @@ describe('the process a part is costed as, where the deployment costs Machining 
     expect(resolveLimited({}, 'Aluminium 6061')).toEqual(resolve({}, 'Aluminium 6061'));
   });
 
-  // A cost run can name the family itself: a route comparison (forged, die cast), or each casting process of a part set to the generic
-  // Casting. Those never asked the part's own family, so the same rule is applied to the family they name.
   it('prices a named family only when the deployment costs it, and the generic Casting only with every casting process', () => {
     const own = { family: 'milled', familySource: 'geometry' as const, warning: null };
     expect(limited.familyToPrice(undefined, own)).toBe(own);
@@ -208,7 +195,6 @@ describe('the process a part is costed as, where the deployment costs Machining 
     const refused = limited.familyToPrice('die_cast', own);
     expect(refused).toMatchObject({ family: 'unknown', familySource: 'geometry' });
     expect(refused.warning).toBe(`This installation does not cost Die Casting, so this part is not costed as it. It costs: ${OFFERED}.`);
-    // a part that is already "not costed" keeps its own reason
     const already = { family: 'unknown', familySource: 'process' as const, warning: 'its own reason' };
     expect(limited.familyToPrice('sand_cast', already)).toEqual(already);
 

@@ -10,11 +10,6 @@ const STATE_CLASS = {
   UNSUPPORTED: "border-destructive/40 text-destructive",
 } as const;
 
-/**
- * How far a plastic quote can be trusted: the weakest validation state among the formulas it used, whether it is complete, and (opened) the
- * assumptions it rests on and what a real quote needs that the model cannot compute yet. Renders nothing for a quote without a validation (other
- * families, or a part that cannot be molded). The numbers above it are unchanged: this only says how much weight they bear.
- */
 export function QuoteValidationNote({ validation }: { validation: QuoteValidation | undefined }) {
   if (!validation) return null;
   const { state, complete, formulas, assumptions, unsupported } = validation;

@@ -1,15 +1,5 @@
-/**
- * "Ask" on the intake page: a question about a drawing or a picture of a part, about making a part, or about what the
- * organization's Master Data holds, answered in words. Nothing is created from an answer. It may quote a figure the Master Data
- * holds (a material's stored price, a machine's hour rate) when a lookup returned it, naming the record (owner's decision,
- * 2026-11-29); it never works out a part's cost, price or cycle time: the cost engines compute those from the part's model.
- *
- * Pure: no model call, no database.
- */
-
 import { TIME_UNITS_RULE } from '../../common/ai/time-units';
 export const MAX_QUESTION_CHARS = 2000;
-/** An answer is a few paragraphs; anything longer is cut here, so a page never has to render a wall of text. */
 export const MAX_ANSWER_CHARS = 8000;
 
 export const INTAKE_ANSWER_SYSTEM = `You are EMITHRAN AI, the assistant of EMITHRAN, a manufacturing intelligence platform that costs parts and finds ways to make them better. You talk with manufacturing and sourcing engineers on the intake page, the way a sharp colleague at the next desk would: plain, spoken, direct. No corporate phrasing, no filler, no repeating the question.
@@ -31,7 +21,6 @@ ${TIME_UNITS_RULE}
 
 export class IntakeQuestionError extends Error {}
 
-/** The question as it is sent to the model: a non-empty string of at most MAX_QUESTION_CHARS, trimmed. Throws IntakeQuestionError otherwise. */
 export function questionFrom(raw: unknown): string {
   if (typeof raw !== 'string' || raw.trim() === '') throw new IntakeQuestionError('Type a question to ask.');
   const question = raw.trim();
@@ -39,7 +28,6 @@ export function questionFrom(raw: unknown): string {
   return question;
 }
 
-/** The answer's text from the model's content blocks (thinking and anything else is left out); null when it wrote none. */
 export function answerFrom(content: readonly { type: string; text?: string }[]): string | null {
   const text = content.flatMap(block => (block.type === 'text' && typeof block.text === 'string' ? [block.text] : [])).join('').trim();
   return text === '' ? null : text.slice(0, MAX_ANSWER_CHARS);

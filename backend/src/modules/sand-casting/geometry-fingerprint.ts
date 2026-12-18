@@ -1,26 +1,17 @@
-// A part's geometry as the casting analysis measured it, to tell whether two analyses are of the same part. An engineer's draw direction is chosen on the
-// geometry in front of them; when the item's file is replaced, the choice may only carry over to the same geometry. Pure.
-
 export interface GeometryFingerprint {
   solids: number;
   faces: number;
   edges: number;
   volumeMm3: number;
   areaMm2: number;
-  /** The extents along the part's own x, y and z (mm): a draw axis is one of these, so a part turned in its file is not the same part for this purpose. */
   boxMm: [number, number, number];
 }
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
-/**
- * Two exports of one part differ by the tolerance of the exporter, not by the shape: volume and area to a ten-thousandth, the extents to 0.01 mm plus a
- * ten-thousandth. A real change (a hole, a rib, a different size) moves the face and edge counts or the volume by far more than that.
- */
 export const RELATIVE_TOLERANCE = 1e-4;
 export const EXTENT_TOLERANCE_MM = 0.01;
 
-/** The fingerprint of an analysis of one part, or null when it holds none (not one part, or a measurement is missing). */
 export function fingerprintOf(result: unknown): GeometryFingerprint | null {
   const parts = (result as { parts?: unknown[] } | null)?.parts;
   if (!Array.isArray(parts) || parts.length !== 1) return null;
@@ -31,7 +22,6 @@ export function fingerprintOf(result: unknown): GeometryFingerprint | null {
   return { solids, faces, edges, volumeMm3, areaMm2, boxMm: size as [number, number, number] };
 }
 
-/** The fingerprint as stored (a jsonb column), or null when it is not one. */
 export function parseFingerprint(raw: unknown): GeometryFingerprint | null {
   const g = raw as Partial<GeometryFingerprint> | null;
   if (!g || typeof g !== 'object') return null;
@@ -43,7 +33,6 @@ export function parseFingerprint(raw: unknown): GeometryFingerprint | null {
 
 const close = (a: number, b: number, absolute = 0) => Math.abs(a - b) <= absolute + RELATIVE_TOLERANCE * Math.max(Math.abs(a), Math.abs(b));
 
-/** Whether two fingerprints are of one part, and if not, what differs (in words, with both values). */
 export function compareGeometry(a: GeometryFingerprint, b: GeometryFingerprint): { same: boolean; differences: string[] } {
   const differences: string[] = [];
   if (a.solids !== b.solids) differences.push(`solids ${a.solids} to ${b.solids}`);

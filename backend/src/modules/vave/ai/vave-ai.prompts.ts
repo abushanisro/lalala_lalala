@@ -1,14 +1,7 @@
 import { modelData, modelText } from '../../../common/ai/model-text';
 import type { VaveBomItemResponseDto, VaveShouldCostResponseDto } from '../dto/vave.dto';
 
-/**
- * The VAVE prompts, built on the server. Project prompts read the project's own rows (vave_bom, vave_should_costs) through the
- * caller's client; the benchmark prompt takes structured metrics, validated by VaveBomAnalysisDto. No prompt text ever comes from
- * the browser, and every stored string goes through the model-text sanitizer.
- */
-
 const TEXT = 200;
-/** Structured data for the model: plain one-line strings, as indented JSON. */
 const data = (value: unknown) => JSON.stringify(modelData(value, TEXT), null, 2);
 
 export const COST_ANALYSIS_TOP_ITEMS = 30;
@@ -58,7 +51,6 @@ Return this exact JSON structure:
 }`;
 }
 
-/** The top-spend parts as focus areas (what the browser used to compute and send). */
 export function focusAreas(items: readonly VaveBomItemResponseDto[]): string[] {
   return bySpend(items)
     .slice(0, IDEATION_FOCUS_AREAS)

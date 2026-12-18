@@ -1,4 +1,3 @@
-// The cases of the material usage rule, moved from the web app's copy (deleted: the backend writes the material record).
 import {
   deriveMaterialUsage,
   isStockDrivenBlank,
@@ -6,8 +5,6 @@ import {
 } from '../../../modules/bom-items/costing/shared/material-usage';
 import type { BlankSpecDto } from '../../../modules/bom-items/dto/blank-spec.dto';
 
-// Mirrors how the backend builds a machining blankSpec (bom-items.service.ts):
-// gross = stock volume x density, both rounded to 3 dp.
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 function machiningBlank(
   form: BlankSpecDto['form'],
@@ -38,9 +35,7 @@ const none = {
 } as const;
 
 describe('deriveMaterialUsage — machining stock drives Gross Usage', () => {
-  // The reported part: Aluminum ANSI 6061 (2700 kg/m3), 86 x 66 x 31 mm billet,
-  // 48,000 mm3 finished part (0.1296 kg).
-  const stock = 86 * 66 * 31; // 175,956 mm3
+  const stock = 86 * 66 * 31;
   const blank = machiningBlank('billet', stock, 2700, 48_000);
 
   it('uses the selected stock weight, not net / (1 - 10%)', () => {
@@ -50,7 +45,6 @@ describe('deriveMaterialUsage — machining stock drives Gross Usage', () => {
     expect(r.source).toBe('stock_blank');
     expect(r.grossUsage).toBeCloseTo(0.475, 3);
     expect(r.netUsage).toBeCloseTo(0.13, 3);
-    // The old wrong answer for this same part.
     expect(r.grossUsage).not.toBeCloseTo(0.144, 2);
   });
 
@@ -62,7 +56,6 @@ describe('deriveMaterialUsage — machining stock drives Gross Usage', () => {
   });
 
   it('gives a different gross for a different stock size and material', () => {
-    // Round bar of 304 stainless (8073 kg/m3): pi/4 * 40^2 * 100 mm.
     const bar = machiningBlank('round_bar', (Math.PI / 4) * 40 * 40 * 100, 8073, 60_000);
     const a = deriveMaterialUsage({ ...none, blankSpec: blank });
     const b = deriveMaterialUsage({ ...none, blankSpec: bar });
@@ -135,7 +128,6 @@ describe('deriveMaterialUsage — sheet metal path is unchanged', () => {
 
 describe('deriveMaterialUsage -- die casting', () => {
   it('records the part metal as net and the charged metal as gross, not the scrap allowance', () => {
-    // AA 3105 part, 144138 mm3 at 2720 kg/m3, charged with a 1.05 Yield Loss Factor.
     const partKg = (144138.18 / 1e9) * 2720;
     const r = deriveMaterialUsage({
       blankSpec: null, isSheetMetal: false, engineGrossKg: 0.43, engineNetKg: null,

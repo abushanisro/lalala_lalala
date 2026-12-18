@@ -30,7 +30,6 @@ export class CreateRfqDto {
     if (Array.isArray(value)) {
       return value;
     }
-    // Handle single string case by converting to array
     if (typeof value === 'string') {
       return [value];
     }
@@ -49,7 +48,6 @@ export class CreateRfqDto {
     if (Array.isArray(value)) {
       return value;
     }
-    // Handle single string case by converting to array
     if (typeof value === 'string') {
       return [value];
     }

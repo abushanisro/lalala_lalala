@@ -1,24 +1,3 @@
-"""
-Tests for sheet_metal.features.lance -- the paired base-panel-enclosure
-recognition test that promotes lance.py stage 1's candidates past
-'ambiguous'. See that module's docstring for the full reasoning.
-
-Real B-Rep throughout for the core topological primitive
-(_bend_borders_inner_wire_of): a hole cut in the INTERIOR of a plate produces
-a genuine inner wire, sharing an edge with the drilling cylinder's own wall
-face -- exactly the enclosure signature a real lance's hinge produces at its
-base panel. A notch cut so it merges into the plate's OUTER boundary produces
-no inner wire at all -- exactly the signature an ordinary edge/corner tab
-produces.
-
-HONEST, DISCLOSED GAP (same as lance.py stage 1's own docstring): running
-`detect_lances` end-to-end against a genuine fused, tilted lance solid was
-not attempted here -- constructing a guaranteed-manifold fused solid of that
-shape is itself nontrivial OCC boolean-operation work, independent of
-whether this module's classification logic (verified below) is sound. This
-file verifies the real topological primitive the promotion decision rests
-on, not the full pipeline against a literal lance shape.
-"""
 import pytest
 
 pytest.importorskip("OCC")
@@ -70,11 +49,7 @@ def _find_cylindrical_wall_face(shape):
 
 
 def test_a_hole_cut_in_the_interior_produces_a_real_inner_wire_enclosure():
-    """The exact signature a real lance's hinge produces at its base panel:
-    a genuine hole (inner wire) fully surrounded by material, sharing an
-    edge with the cavity wall face."""
     plate = BRepPrimAPI_MakeBox(PLATE, PLATE, THICKNESS).Shape()
-    # Well inside the plate -- 50mm from every edge on a 100mm plate.
     drill = BRepPrimAPI_MakeCylinder(
         gp_Ax2(gp_Pnt(50.0, 50.0, -1.0), gp_Dir(0, 0, 1)), 10.0, THICKNESS + 2.0,
     ).Shape()
@@ -88,12 +63,7 @@ def test_a_hole_cut_in_the_interior_produces_a_real_inner_wire_enclosure():
 
 
 def test_a_notch_merged_into_the_outer_boundary_has_no_inner_wire():
-    """The exact signature an ordinary edge/corner tab produces: the cavity
-    is positioned so it overlaps the plate's own edge, merging into the
-    OUTER boundary instead of creating a separate interior hole."""
     plate = BRepPrimAPI_MakeBox(PLATE, PLATE, THICKNESS).Shape()
-    # Centered ON the plate's own edge (x=0) -- half the cylinder falls
-    # outside the plate, so cutting it produces an edge notch, not a hole.
     drill = BRepPrimAPI_MakeCylinder(
         gp_Ax2(gp_Pnt(0.0, 50.0, -1.0), gp_Dir(0, 0, 1)), 10.0, THICKNESS + 2.0,
     ).Shape()
@@ -107,15 +77,10 @@ def test_a_notch_merged_into_the_outer_boundary_has_no_inner_wire():
 
 
 def test_unrelated_faces_never_falsely_report_an_enclosure():
-    """Two real faces from a plain box, sharing no cavity relationship at
-    all, must never be reported as an enclosure -- proves this isn't a
-    permissive/always-true check."""
     plate = BRepPrimAPI_MakeBox(PLATE, PLATE, THICKNESS).Shape()
     top_face = _find_top_face(plate)
     assert top_face is not None
 
-    # The plate's own outer wire has no inner wires at all, so any real
-    # neighbor face shares nothing with an inner wire that doesn't exist.
     exp = TopExp_Explorer(plate, TopAbs_FACE)
     other_face = None
     while exp.More():

@@ -1,17 +1,4 @@
 #!/usr/bin/env ts-node
-/**
- * Should-cost calibration, operator-run (it is not reachable over HTTP). Sets the global BENCHMARK mhr_records rates of each
- * (process_family, location) cell to baseline × the cell's calibrated multiplier (src/modules/should-cost/calibration.ts), logs the
- * run in rate_calibration_history, and marks the pairs it used as consumed (migration 941) — in ONE transaction. A pair is applied at
- * most once, a cell needs pairs from at least SHOULD_COST_CALIBRATION_MIN_ORGANIZATIONS organizations (default 2), and rates are
- * computed from mhr_records.baseline_mhr (migration 953), never from the current rate, so a re-run changes nothing.
- *
- *   npm run should-cost:calibrate -- --env stage --dry-run     show what would change
- *   npm run should-cost:calibrate -- --env stage               apply
- *   npm run should-cost:calibrate -- --env prd --confirm       production needs the flag
- *
- * Connects with the service database URL of env/<env>.env (MIGRATE_DATABASE_URL, as db:migrate does), or --env-file.
- */
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseEnv } from 'util';
@@ -21,7 +8,7 @@ import { caCertificate, databaseClientConfig } from '../src/common/migrations/db
 import { targetProblems } from '../src/common/migrations/migration-plan';
 import { cellKey, MIN_SAMPLES, minOrganizationsSetting, planCalibration, type CalibrationPair } from '../src/modules/should-cost/calibration';
 
-const ADVISORY_LOCK = 727_002; // one calibration at a time per database
+const ADVISORY_LOCK = 727_002;
 
 function option(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -40,7 +27,6 @@ function loadSettings(env: string): Record<string, string | undefined> {
   return { ...parseEnv(fs.readFileSync(file, 'utf8')) };
 }
 
-// What the run reads and writes; a database without one of these has not had migrations 941, 952 and 953.
 const REQUIRED_COLUMNS: [table: string, column: string][] = [
   ['should_cost_actuals', 'calibration_consumed_at'],
   ['should_cost_predictions', 'organization_id'],
@@ -86,7 +72,6 @@ async function main(): Promise<void> {
       actualId: r.id, actualTotalCostUsd: r.actual, predictedTotalCostUsd: r.predicted, processFamily: r.family, location: r.location,
       organizationId: r.organization, consumed: false,
     }));
-    // Each cell's multiplier over its baseline after its last run; a cell never calibrated against a baseline is at 1.
     const previous = new Map(
       (await client.query<{ family: string; location: string; m: string }>(
         `SELECT DISTINCT ON (process_family, lower(location)) process_family AS family, location, baseline_multiplier AS m
@@ -110,7 +95,6 @@ async function main(): Promise<void> {
         console.log(`  would ×${cell.multiplier.toFixed(4)} (baseline ×${cell.baselineMultiplier.toFixed(4)}) ${label}: ${cell.sampleCount} pairs from ${cell.organizationCount} organizations, ${count[0].n} benchmark rows`);
         continue;
       }
-      // A benchmark row loaded after migration 953 has no baseline yet: its current (uncalibrated) rate is its baseline.
       const { rows: updated } = await client.query<{ id: string }>(
         `UPDATE public.mhr_records
             SET baseline_mhr = COALESCE(baseline_mhr, total_machine_hour_rate),

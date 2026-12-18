@@ -1,22 +1,16 @@
-// A weldment's entries in the route comparison: one per route (manual, robotic welding), each its cost summary priced on that route (the
-// same lines, the same totals, the same code path as the quote, so the comparison cannot disagree with it). Apply saves a route's lines as
-// the weldment's process records. Pure.
 import { PART_ASSEMBLY_ROUTES, type PartAssemblyRouteKey } from './part-assembly-route';
 import { findRouteDataGaps, unpricedReason } from '../shared/core/engine-kernel';
 
 import type { CostSummaryResponseDto } from '../../dto/cost-breakdown.dto';
 import type { RouteResultDto } from '../../dto/route-comparison.dto';
 
-/** The route id of a Part Assembly route ("partassembly-manual"). */
 export const partAssemblyRouteId = (key: string) => `partassembly-${key}`;
 export const PART_ASSEMBLY_ROUTE_IDS: readonly string[] = PART_ASSEMBLY_ROUTES.map((r) => partAssemblyRouteId(r.key));
 
-/** The route of `key` from the summary priced on it; a summary that quotes another route (this one is not a route for the weldment) says why. */
 export function partAssemblyRouteFor(key: PartAssemblyRouteKey, summary: CostSummaryResponseDto): RouteResultDto {
   const pa = summary.partAssembly;
   const label = PART_ASSEMBLY_ROUTES.find((r) => r.key === key)?.label ?? key;
   const isThis = pa?.route === key;
-  // Priced on a summary that priced nothing (no material grade): not feasible, and the missing input is the reason.
   const unpriced = unpricedReason(summary);
   const feasible = !unpriced && isThis && pa.complete;
   const gaps = isThis ? findRouteDataGaps(summary.processLines) : [];

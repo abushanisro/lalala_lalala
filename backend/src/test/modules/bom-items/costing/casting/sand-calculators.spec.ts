@@ -10,8 +10,6 @@ import {
 import { runReferenceCalculator, type CalcSeed } from '../../../../../modules/bom-items/costing/shared/calculators/reference-calculator';
 import { normalizeFieldName } from '../../../../../modules/calculators/calculator-formula-evaluator';
 
-// Real data only: every source a calculator names is checked against memory/Sand casting and the seed migrations, so a name that does
-// not exist fails here, not at quote time.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { readCsv } = require('../../../../../../migrations/scripts/lib/memory-machine-seed.js');
 const ROOT = join(__dirname, '../../../../../../..');
@@ -115,9 +113,6 @@ describe('sand calculators run through the shared evaluator on hand-worked input
     expect(runReferenceCalculator(byOperation, 'Shakeout', seeds({ 'Shakeout Time': 2, Cavities: 4 })).value).toBeCloseTo(30, 9);
   });
 
-  // The hot box calculator on hand-worked inputs. Sand (staged variables): density 1600 kg/m3, specific heat 1170 J/(kg K), conductivity 0.52 W/(m K),
-  // so alpha = 0.52 / (1600 x 1170) = 2.7778e-7 m2/s. Box 245 C, binder cures at 150 C, sand starts at 20 C: theta = (245 - 150) / (245 - 20) = 0.42222,
-  // erfinv(theta) = 0.3936. A cured depth d takes t = d^2 / (4 alpha 0.3936^2): 2 mm 23.2 s, 3 mm 52.3 s, 6.35 mm 234.3 s (docs/design/sand-casting-hotbox-gating.md).
   const hotBox = (over: Record<string, number> = {}) =>
     runReferenceCalculator(byOperation, 'Hot Box', seeds({
       'Core Sand': 6, 'Blowing Rate': 12, 'Core Section': 60, 'Sand Density': 1600, 'Sand Specific Heat': 1170, 'Sand Conductivity': 0.52,
@@ -150,16 +145,13 @@ describe('sand calculators run through the shared evaluator on hand-worked input
     expect(hotBox({ 'Core Section': 200 }).outputs['Cured Depth']).toBe(3);
   });
 
-  // The sand's sensible heat to the cure temperature: 6 kg x 1170 J/(kg K) x (150 - 20) K = 912 600 J = 0.2535 kWh; at 0.10 USD/kWh that is 0.02535 USD a core.
   it('hot box energy: the sand\'s heat from 20 to 150 C, 6 kg: 912 600 J = 0.2535 kWh, 0.02535 USD at 0.10 USD/kWh', () => {
     const run = hotBox();
     expect(run.outputs['Sand Heat']).toBeCloseTo(912600, 6);
     expect(run.outputs['Energy']).toBeCloseTo(0.2535, 9);
     expect(run.outputs['Energy Cost']).toBeCloseTo(0.02535, 9);
-    // twice the price, twice the cost; no price, none
     expect(hotBox({ 'Energy Price': 0.2 }).outputs['Energy Cost']).toBeCloseTo(0.0507, 9);
     expect(hotBox({ 'Energy Price': 0 }).outputs['Energy Cost']).toBe(0);
-    // a cooler binder needs less heat: 100 C is 6 x 1170 x 80 = 561 600 J
     expect(hotBox({ 'Cure Temperature': 100 }).outputs['Sand Heat']).toBeCloseTo(561600, 6);
   });
 
@@ -180,7 +172,6 @@ describe('sand calculators run through the shared evaluator on hand-worked input
 
   it('pour: a 10 kg mould, 250 kg ladle (25 moulds), coefficient 1.2, 1 min transport, 2 cavities: 4.0172 s', () => {
     const run = runReferenceCalculator(byOperation, 'Pour', seeds({ 'Poured per Mould': 10, 'Pouring Coefficient': 1.2, 'Ladle Capacity': 250, 'Ladle Transport Time': 1, Cavities: 2 }));
-    // 1.2 x sqrt(10 / 0.45359237) + 1 x 60 / 25 = 8.0344; per cavity 4.0172
     expect(run.value).toBeCloseTo(4.017204543, 6);
   });
 
@@ -192,8 +183,6 @@ describe('sand calculators run through the shared evaluator on hand-worked input
 
   it('risers (a helper, found by name): modulus 5 mm, 1e6 mm³, 7200 kg/m³, 5 % shrinkage, 2 risers: Ø75.15 x 112.73 mm, 7.20 kg of risers', () => {
     const run = runReferenceCalculator(byName, 'Sand Casting - Risers', seeds({ 'Casting Modulus': 5, 'Casting Volume': 1e6, Density: 7200, Risers: 2, 'Shrinkage (estimate)': 5 }), 'Riser Weight');
-    // by modulus: 5 x 1.2 = 6; D = 6 x (4 x 1.5 + 1) / 1.5 = 28. by feeding (version 2, migration 1160: Foseco's 10 % for a natural feeder, was 14 %):
-    // V = 5 x 1e6 / (10 - 5) / 2 = 500000; D = (4V / (pi x 1.5))^(1/3) = 75.1501. The larger wins. (At 14 %: Ø61.78 x 92.67 mm, 4.00 kg.)
     expect(run.outputs['Riser Diameter']).toBeCloseTo(75.15011012, 6);
     expect(run.outputs['Riser Height']).toBeCloseTo(112.72516518, 6);
     expect(run.value).toBeCloseTo(7.2, 9);
@@ -212,8 +201,6 @@ describe('sand calculators run through the shared evaluator on hand-worked input
     expect(defaults.find((d) => d.field === 'Feed Efficiency (natural feeder)')).toMatchObject({ value: 10, unit: '%', source: expect.stringMatching(/Foseco/) });
   });
 
-  // A small iron casting: plausible values for every input name the sand calculators have, so each formula is run on physically consistent
-  // numbers (a flask that holds the metal, a mould rate above its reduction per core, ...). Not reference data: only to prove the formulas run.
   const SMALL_IRON_CASTING: Record<string, number> = {
     'Casting Modulus': 8, 'Casting Volume': 5e5, Density: 7200, Risers: 2, 'Shrinkage (estimate)': 5, 'Poured per Mould': 12, Cavities: 1,
     'Pouring Coefficient': 1.2, 'Cope Height': 200, 'Casting Height in Cope': 100, 'Part Length': 150, Ingates: 2, 'Sprue Multiplier': 1,
@@ -236,8 +223,6 @@ describe('sand calculators run through the shared evaluator on hand-worked input
   };
 
   it('the refractory coat: coat time is the surface times the coats over the rate, the coating used is the surface times the method\'s output over its rate times the density, the slurry preparation shared by the batch', () => {
-    // 0.2 m2, 2 coats, 5 m2/min, 6 L/min, 3250 kg/m3, 0.25 h per batch of 100:
-    // coat 0.2 * 2 / 5 * 60 = 4.8 s; preparation 0.25 * 3600 / 100 = 9 s; 6 / 5 = 1.2 L/m2; 0.2 * 2 * 1.2 = 0.48 L; 0.48 / 1000 * 3250 = 1.56 kg.
     const run = runReferenceCalculator(byName, 'Sand Casting - Refractory coat', seeds({ 'Coated Area': 2e5, Coats: 2, 'Application Rate': 5, 'Output Volume': 6, 'Coating Density': 3250, 'Preparation Time': 0.25, 'Batch Size': 100 }), 'Cycle Time');
     expect(run.outputs['Coat Time']).toBeCloseTo(4.8, 9);
     expect(run.outputs['Preparation per Casting']).toBeCloseTo(9, 9);
@@ -248,8 +233,6 @@ describe('sand calculators run through the shared evaluator on hand-worked input
   });
 
   it('the refractory drying: the load is the bed less racking over the item\'s volume, the time and the oven energy are shared by the castings a load makes', () => {
-    // 1 m3 bed x 0.8 over a 600 x 500 x 300 flask (9e7 mm3): floor(8.888) = 8 flasks; a flask is half a casting's worth (2 cavities, 0.5 per casting):
-    // 16 castings a load; 20 min over 16 = 75 s; preparation 0.25 * 3600 / 100 = 9 s; 22.56 kW for 20 min over 16 = 0.47 kWh.
     const run = runReferenceCalculator(byName, 'Sand Casting - Refractory drying', seeds({
       'Drying Time': 20, 'Item Volume': 9e7, 'Items per Casting': 0.5, 'Bed Length': 1000, 'Bed Width': 1000, 'Bed Height': 1000, 'Available Factor': 0.8,
       'Preparation Time': 0.25, 'Batch Size': 100, Power: 22.56,

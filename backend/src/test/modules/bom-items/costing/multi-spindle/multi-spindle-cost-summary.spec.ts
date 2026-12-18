@@ -1,5 +1,3 @@
-// The Cost Summary of a Multi-Spindle Machining part (multi-spindle-cost-summary.ts), its route comparison entries
-// (multi-spindle-route-comparison.ts), its route ids on Apply and its process group.
 import { multiSpindleMachinesFromMemory, splitRulesFromMemory, stockReferenceFromMemory } from './multi-spindle-fixtures';
 import { loadMultiSpindleCalculatorSpec, multiSpindleCalculatorsByName } from '../../../../../modules/bom-items/costing/multi-spindle/calculators/multi-spindle-calculator-spec';
 import { buildMultiSpindleCostSummary } from '../../../../../modules/bom-items/costing/multi-spindle/multi-spindle-cost-summary';
@@ -21,7 +19,6 @@ const turning = (process: string, minutes: number): ProcessLineCost => ({ ...deb
 const part = { lengthMm: 32, volumeMm3: (Math.PI / 4) * 14 ** 2 * 32 };
 const bar = (): SelectedBar => selectBar({ outsideMm: 14, form: 'round', lengthMm: 32 }, multiSpindleStockReference(stockReferenceFromMemory()).reference!, 'US') as SelectedBar;
 
-/** The result MultiSpindleCostService returns for the Ø14 x 32 mm part, priced on `chosen` (the cheapest when null). */
 function priced(chosen: string | null): MultiSpindleCostResult {
   const quote = quoteMultiSpindle({
     ref: stockReferenceFromMemory(), spec: loadMultiSpindleCalculatorSpec(), calculators: multiSpindleCalculatorsByName(),
@@ -44,7 +41,6 @@ describe('buildMultiSpindleCostSummary', () => {
     expect(s.family).toBe('turned');
     expect(s.processLines).toBe(q.route!.lines);
     expect(s.materialCost).toBe(Math.round(q.stock.cost! * 100) / 100);
-    // Each of the three is rounded to the cent on its own, so the shown sum can differ from the shown total by a cent.
     expect(Math.abs(s.totalCost - (s.materialCost + s.totalProcessCost))).toBeLessThanOrEqual(0.01 + 1e-9);
     expect(s.blankSpec).toMatchObject({ form: 'round_bar', sizeLabel: '5/8" round bar', grossWeightKg: Math.round(q.stock.massPerPartKg! * 1000) / 1000 });
     expect(s.blankSpec!.netWeightKg).toBeLessThan(s.blankSpec!.grossWeightKg);

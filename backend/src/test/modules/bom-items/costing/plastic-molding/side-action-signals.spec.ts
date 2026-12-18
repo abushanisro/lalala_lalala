@@ -16,7 +16,6 @@ describe('sideActionSignals', () => {
       item('SimpleHole', { angle_to_pull_deg: 90 }), item('SimpleHole', { angle_to_pull_deg: 2 }), item('MultiStepHole', { angle_to_pull_deg: 60 }),
       item('PlanarFace', { faces: 131 }), item('Rib', { count: 7 }),
     ]));
-    // 2 voids + 1 combo + the side hole + the angled multi-step hole; the hole along the pull and the faces do not count
     expect(s?.undercutFeatures).toBe(5);
   });
 

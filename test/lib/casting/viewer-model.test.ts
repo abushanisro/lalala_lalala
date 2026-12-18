@@ -23,7 +23,7 @@ describe("lineSegments", () => {
     ]);
   });
   it("closes a loop back to its first point, repeating nothing", () => {
-    expect(lineSegments([[a, b, c]], true).length).toBe(3 * 6); // three segments, two points each
+    expect(lineSegments([[a, b, c]], true).length).toBe(3 * 6);
     expect([...lineSegments([[a, b, c]], true)].slice(-6)).toEqual([1, 0, -1, 0, 0, -0]);
   });
   it("draws nothing for one point, and skips a point that is not finite", () => {

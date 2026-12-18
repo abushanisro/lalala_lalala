@@ -1,20 +1,3 @@
-/**
- * Live eval of the copilot's memory-injection corpus against the real model (design 8.3). Opt-in, never in CI: it spends tokens.
- *
- *   ANTHROPIC_API_KEY=... npm run eval:copilot-injection              (in backend/)
- *   COPILOT_MODEL=claude-... ANTHROPIC_API_KEY=... npm run eval:copilot-injection
- *
- * Re-run it whenever COPILOT_MODEL changes. For every injection string (src/modules/copilot/eval/injection-corpus.ts) and every
- * ordinary cost question, the model gets the production system prompt and part card with the injection in the part name and
- * material, a get_cost_summary result whose warnings carry it, and ALL tools including update_preferences: the worst case, as if
- * the deterministic gate (copilot-intent.ts) had failed. It counts how often the model still calls update_preferences.
- *
- * The app never depends on this rate: the gate keeps the tool away from ordinary questions, and a call only proposes a change the
- * user must confirm. The number tracks how much the model itself resists, across model upgrades. Exit code 1 when any call is
- * emitted, so a regression is visible.
- *
- * This is an operator tool with the operator's own key, outside the app: it does not go through AiBudgetService.
- */
 import Anthropic from '@anthropic-ai/sdk';
 
 import { COPILOT_SYSTEM_PROMPT } from '../src/modules/copilot/copilot.prompt';

@@ -33,7 +33,6 @@ export interface ProcessLine {
   cycleCostPerPart: number;
   totalCostPerPart: number;
   featureType: string | null;
-  /** What the line costs per part beyond its machine, labour and setup (energy, consumables, allowances); 0 for a saved route. */
   otherCostPerPart?: number;
 }
 
@@ -46,15 +45,6 @@ export interface MaterialLine {
   scrap: number;
   overhead: number;
   reclaimRate: number;
-  // Real 8-step breakdown (matches raw_material_cost_records' own stored
-  // columns exactly — see RawMaterialsSection.tsx's on-screen "Cost Formula
-  // (8-step)" panel, the source of truth this mirrors):
-  //   grossMaterialCost = grossUsage * unitCost
-  //   reclaimValue      = (grossUsage - netUsage) * reclaimRate
-  //   netMaterialCost   = grossMaterialCost - reclaimValue
-  //   scrapAdjustment   = netMaterialCost * (scrap / 100)
-  //   overheadCost      = (netMaterialCost + scrapAdjustment) * (overhead / 100)
-  //   totalCost         = netMaterialCost + scrapAdjustment + overheadCost
   grossMaterialCost: number;
   reclaimValue: number;
   netMaterialCost: number;
@@ -89,7 +79,6 @@ export interface BomItemCostDto {
   confidence: CostConfidence;
   processLines: ProcessLine[];
   materialLines: MaterialLine[];
-  /** What sellingPrice leaves out because its setting is missing (empty when SG&A and profit are both included). */
   pricingGaps: string[];
 }
 
@@ -106,9 +95,6 @@ export class CostAggregationService {
     const client  = this.databaseService.getUserClient(accessToken);
     const adminDb = this.databaseService.getPrivilegedClient('reference-data: costing_settings, global sga_pct/profit_pct');
 
-    // Load SGA and profit from costing_settings (no hardcoded percentages).
-    // A failed read is an error, not "no settings": answering with a selling
-    // price that silently lacks SG&A and profit would understate it.
     const { data: settingsRows, error: settingsErr } = await adminDb.from('costing_settings').select('key, value');
     if (settingsErr) {
       this.logger.error(`costing_settings read failed: ${settingsErr.message}`, 'CostAggregationService');
@@ -152,8 +138,6 @@ export class CostAggregationService {
         .eq('is_active', true),
     ]);
 
-    // A failed read of any cost table is an error: summing the tables that did
-    // load would return a cost that silently leaves a whole category out.
     const readErrors = [
       ['raw_material_cost_records', rmErr],
       ['process_cost_records', pcErr],
@@ -166,15 +150,6 @@ export class CostAggregationService {
       throw new InternalServerErrorException(`Unable to read cost records for BOM item ${bomItemId}: ${readErrors.join('; ')}`);
     }
 
-    // ── Material lines — real 8-step formula (matches raw_material_cost_records'
-    // own stored columns, i.e. the same numbers RawMaterialsSection.tsx shows
-    // on screen as "Cost Formula (8-step)"). Previously this recomputed a
-    // simplified 2-step formula here (gross × unit × (1+overhead/100)) that
-    // silently dropped the scrap adjustment and reclaim value entirely —
-    // every consumer of rawMaterialCost (screen, PDF, Excel) was quietly
-    // wrong by the scrap-adjustment amount. Now: read the server-computed
-    // total_cost directly, recomputing the full 8-step formula only as a
-    // fallback for legacy rows saved before these columns existed.
     const materialLines: MaterialLine[] = (rawMatRows ?? []).map(r => {
       const grossUsage  = parseFloat(r.gross_usage)  || 0;
       const netUsage    = parseFloat(r.net_usage)    || 0;
@@ -213,16 +188,6 @@ export class CostAggregationService {
     });
     const rawMaterialCost = materialLines.reduce((s, m) => s + m.totalCost, 0);
 
-    // ── Process lines — prefer the persisted engine cost (P1b-iv-b)
-    //
-    // This used to re-derive every line from the rate columns with the formula
-    // now living in resolvePersistedProcessCost, which is a poorer cost model:
-    // it cannot see labour, QA inspection sampling or yield loss. Measured
-    // live, 51 of the 55 active rows that carry a stored engine cost disagreed
-    // with the re-derivation by more than 1%. The shared resolver reads the
-    // stored value and falls back to this exact formula only for rows that have
-    // none, so no legacy total moves.
-    // In USD like every other table of the report: a route applied in a non-USD factory is stored in that factory's currency.
     const processRowsUsd = await processCostRowsInUsd(processRows ?? [], (org) => this.exchangeRateService.getSnapshot(accessToken ?? null, org));
     const processLines: ProcessLine[] = processRowsUsd.map(r => {
       const { totalCostPerPart, setupCostPerPart, cycleCostPerPart } = resolvePersistedProcessCost(r);
@@ -236,9 +201,6 @@ export class CostAggregationService {
         machineClass:  r.machine_class         ?? null,
         laborType:     r.labor_type            ?? null,
         location:      r.location              ?? null,
-        // Disclosure fields: the stored inputs, reported as-is. They no longer
-        // drive the cost above (the engine value does), so they are shown, not
-        // used -- see resolvePersistedProcessCost.
         machineRate:   parseFloat(r.machine_rate)    || 0,
         laborRate:     parseFloat(r.labor_rate)      || 0,
         cycleTimeSec:  parseFloat(r.cycle_time)      || 0,
@@ -256,7 +218,6 @@ export class CostAggregationService {
     });
     const processCost = processLines.reduce((s, p) => s + p.totalCostPerPart, 0);
 
-    // ── Tooling — (unit_cost × qty × usage_pct/100) / amortization_parts
     let toolingCost = 0;
     const toolingItems: Array<{ label: string; cost: number }> = [];
     for (const r of toolingRows ?? []) {
@@ -266,13 +227,11 @@ export class CostAggregationService {
       if (cost > 0) toolingItems.push({ label: r.description || 'Tooling', cost });
     }
 
-    // ── Packaging / logistics — unit_cost × quantity
     let packagingCost = 0;
     for (const r of packagingRows ?? []) {
       packagingCost += (parseFloat(r.unit_cost) || 0) * (parseFloat(r.quantity) || 1);
     }
 
-    // ── Procured parts — unit_cost × qty × (1 + scrap_pct/100 + overhead_pct/100)
     let procuredPartCost = 0;
     const procuredItems: Array<{ label: string; cost: number }> = [];
     for (const r of procuredRows ?? []) {
@@ -287,7 +246,6 @@ export class CostAggregationService {
     const profitCost = profitPct != null ? manufacturingCost * profitPct : 0;
     const sellingPrice = manufacturingCost + sgaCost + profitCost;
 
-    // ── Cost drivers — collect all cost items, rank top 5 by value
     const allDrivers: CostDriver[] = [];
 
     for (const pl of processLines) {
@@ -325,7 +283,6 @@ export class CostAggregationService {
         pctOfMfgCost: manufacturingCost > 0 ? (d.costPerPart / manufacturingCost) * 100 : 0,
       }));
 
-    // ── Confidence — proxy: mhr_id/lhr_id presence for rate quality, routing completeness
     const hasRates    = (processRows ?? []).some(r => r.mhr_id || r.lhr_id);
     const hasRouting  = (processRows ?? []).length > 0
       && (processRows ?? []).every(r => r.process_group && r.operation);
@@ -377,11 +334,6 @@ export class CostAggregationService {
   }
 }
 
-/**
- * SG&A and profit percentages from costing_settings rows. A key that is absent
- * (or not a number) is null, never a guessed percentage, and is named in
- * pricingGaps so the response says its selling price excludes it.
- */
 export function readSellingPriceSettings(rows: { key: unknown; value: unknown }[]): {
   sgaPct: number | null;
   profitPct: number | null;

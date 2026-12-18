@@ -1,8 +1,3 @@
-/**
- * Surface treatment, run against the REAL reference files in
- * memory/SurfaceTreatment/ (the files migrations 819/820 stage), parsed at
- * test time. No rate, time or table row is typed into this spec.
- */
 import * as fs from 'fs';
 import * as path from 'path';
 import { maxPartsInBox, partsPerLoad, type SecondaryMachine, type SecondaryPartFacts, type SecondaryReference } from '../../../../../modules/bom-items/costing/secondary/secondary-process-engine';
@@ -37,7 +32,6 @@ const val = (v: string | undefined): unknown => {
   if (v === 'false') return false;
   return Number.isFinite(Number(v)) ? Number(v) : v;
 };
-// Same key rule as gen_820 (specKey).
 const specKey = (col: string) => col
   .replace(/\(([^)]*)\)/g, (_, u: string) => ' ' + u.replace(/\^2/g, '2').replace(/\^3/g, '3').replace(/\s*\/\s*/g, ' per ').replace(/%/g, 'pct').replace(/µ/g, 'u'))
   .toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
@@ -126,8 +120,6 @@ describe('surface treatment on the reference data', () => {
   });
 });
 
-// Phase 9: the batch-load processes, on the real memory/ machine rows.
-// Expected values are worked by hand from those rows, not from the engine.
 const one = (part: SecondaryPartFacts, process: string) => {
   const r = computeSurfaceTreatments(part, reference, pool).find((x) => x.process === process);
   if (!r) throw new Error(`${process} is not a surface process`);
@@ -138,7 +130,6 @@ const block: SecondaryPartFacts = { ...plate, bboxMm: { length: 100, width: 50, 
 
 describe('partsPerLoad', () => {
   it('spaces each part by factor x its size and packs the best orientation', () => {
-    // 100x50x20 at factor 0.5 -> 150x75x30 in 457.2 x 304.8 x 254: 3 x 4 x 8 = 96
     expect(partsPerLoad({ partMm: [100, 50, 20], windowMm: [457.2, 304.8, 254], spacingFactor: 0.5 })).toEqual({ count: 96, governedBy: 'window' });
   });
   it('the weight limit and the surface-area limit cap the count, and say so', () => {
@@ -158,10 +149,10 @@ describe('passivation (passivationTreatments + tank window)', () => {
   it('uses the shortest listed treatment and loads the default tank', () => {
     const r = one(stainless, 'Passivation');
     expect(r.status).toBe('costed');
-    expect(r.machine?.name).toBe('Best Technology 188P'); // surface_treatment_processes.csv default
-    expect(step(r, 'Immersion time')).toBe(25);           // hot bath; the 60 min cold bath is shown
+    expect(r.machine?.name).toBe('Best Technology 188P');
+    expect(step(r, 'Immersion time')).toBe(25);
     expect(step(r, 'Parts per tank load')).toBe(96);
-    expect(step(r, 'Tank loads')).toBe(2);                 // ceil(100 / 96)
+    expect(step(r, 'Tank loads')).toBe(2);
     expect(r.warnings.join(' ')).toMatch(/60 min/);
   });
   it('a machined part takes the machined treatment', () => {
@@ -181,11 +172,11 @@ describe('anodize (one loadbar per Load Window Time)', () => {
     expect(r.machine?.name).toMatch(/^Type II Line/);
     const line = parseCsv('Machine/anodizing_machines.csv').find((m) => m.Name === r.machine?.name);
     const cap = Number(line?.['Loadbar Max Load Surface Area (m^2)']);
-    expect(step(r, 'Parts per loadbar')).toBe(Math.floor(cap / 0.04)); // 200x100 plate, both faces = 0.04 m²
+    expect(step(r, 'Parts per loadbar')).toBe(Math.floor(cap / 0.04));
   });
   it('a small batch is charged the line minimum batch cost', () => {
     const r = one({ ...typeII, batchSize: 1 }, 'Anodize');
-    expect(r.costPerPartUsd).toBe(250); // Min Batch Cost (USD) on every line
+    expect(r.costPerPartUsd).toBe(250);
   });
   it('reads every reference type name from a callout', () => {
     expect(['type I', 'TYPE IB', 'Type IC', 'type 2', 'Type III'].map(anodizeTypeFromCallout))
@@ -194,7 +185,6 @@ describe('anodize (one loadbar per Load Window Time)', () => {
   });
 });
 
-// A part's time on a loadbar line is its share of the load window and the two handlings that hang it on the loadbar and take it off.
 describe('loadbar lines: racking, unracking and the time in the line', () => {
   const adj = Number(reference.variables.get('cycleTimeAdjustmentFactor') ?? 1);
   const eff = Number(reference.variables.get('defaultMachineEfficiency') ?? 1);
@@ -207,7 +197,6 @@ describe('loadbar lines: racking, unracking and the time in the line', () => {
 
   it('an anodized part is hung on the loadbar and taken off it: two handlings for its weight, added to its share of the window', () => {
     const r = one(typeII, 'Anodize');
-    // tblHandlingTimes: a part of up to 1 kg is handled by hand in 2 s.
     expect(step(r, 'Racking and unracking')).toBe(4);
     expect(source(r, 'Racking and unracking')).toMatch(/2 s a handling \(by hand, ≤ 1 kg\)/);
     const share = (Number(step(r, 'Load window time')) * 3600) / Number(step(r, 'Parts per loadbar'));
@@ -218,7 +207,7 @@ describe('loadbar lines: racking, unracking and the time in the line', () => {
 
   it('a heavier part takes the handling time of its weight', () => {
     const r = one({ ...typeII, weightKg: 12 }, 'Anodize');
-    expect(step(r, 'Racking and unracking')).toBe(60); // up to 15 kg: 30 s a handling
+    expect(step(r, 'Racking and unracking')).toBe(60);
   });
 
   it('a part with no weight is timed by its share of the window alone, and the line says the racking is not in it', () => {
@@ -231,13 +220,12 @@ describe('loadbar lines: racking, unracking and the time in the line', () => {
 
   it('the wet coat line racks its parts the same way', () => {
     const r = one({ ...plate, weightKg: 3 }, 'Wet Coat Line');
-    expect(step(r, 'Racking and unracking')).toBe(20); // up to 5 kg: 10 s a handling
+    expect(step(r, 'Racking and unracking')).toBe(20);
     expect(beforeAdjustments(r)).toBeCloseTo(Number(step(r, 'Share of the load window')) + 20, 2);
   });
 
   it('Type II is 144 min in the line: the stage times on file and a bath of 48 min by the 720 rule', () => {
     const r = one(typeII, 'Anodize');
-    // clean 10 + etch 1 + deoxidize 5 + ramp to 50 V 10 + bath 0.8 mil x 720 / 12 A/ft2 = 48 + seal 40 + dry 30.
     expect(step(r, 'Time in the line')).toBe(144);
     expect(source(r, 'Time in the line')).toMatch(/anodizing bath 48 min/);
     expect(source(r, 'Time in the line')).toMatch(/0\.80 mil .* × 720 \/ 12 A\/ft²/);
@@ -250,7 +238,7 @@ describe('loadbar lines: racking, unracking and the time in the line', () => {
 
   it('a chromic acid type has no bath time by that rule: its figure is the stages on file, and says the bath is not in it', () => {
     const r = one({ ...typeII, surfaceCallout: 'Anodize Type I' }, 'Anodize');
-    expect(step(r, 'Time in the line')).toBe(86); // clean 10 + etch 1 + deoxidize 5 + seal 40 + dry 30
+    expect(step(r, 'Time in the line')).toBe(86);
     expect(source(r, 'Time in the line')).toMatch(/the anodizing bath is not in it/);
   });
 
@@ -260,7 +248,6 @@ describe('loadbar lines: racking, unracking and the time in the line', () => {
   });
 });
 
-// Hard anodizing in India: the line's row carries a researched market price per area (migration 1194), and a part is never charged less.
 describe('anodize: a market price per area on the line is a floor', () => {
   const FLOOR = {
     market_floor_price_per_m2: 2325, market_floor_currency: 'INR', market_floor_low_per_m2: 1550, market_floor_high_per_m2: 3100,
@@ -273,14 +260,13 @@ describe('anodize: a market price per area on the line is a floor', () => {
     if (!r) throw new Error('no Anodize result');
     return r;
   };
-  // The 200 x 100 plate has 0.04 m2 of surface; a rupee rate of 90 per dollar is the rate the result is shown with.
   const hard: SecondaryPartFacts = { ...plate, surfaceCallout: 'Hard anodize, Type III', batchSize: 2500, localCurrency: { code: 'INR', perUsd: 90 } };
 
   it('charges the area at the market price when the reference figure is lower, and says the price is researched', () => {
     const reference = anodize(hard, null);
-    expect(reference.costPerPartUsd).toBe(0.1); // the line minimum batch cost of 250 USD over 2,500 parts
+    expect(reference.costPerPartUsd).toBe(0.1);
     const r = anodize(hard);
-    expect(r.costPerPartUsd).toBeCloseTo((0.04 * 2325) / 90, 4); // 93 INR, shown as 93 INR at the same rate
+    expect(r.costPerPartUsd).toBeCloseTo((0.04 * 2325) / 90, 4);
     expect(r.provisional).toBe(true);
     expect(r.reason).toMatch(/^Provisional estimate, not reference data/);
     expect(step(r, 'Market price per area (floor)')).toBe(2325);
@@ -312,26 +298,24 @@ describe('wet coat line (one loadbar per Load Window Time + paint)', () => {
     const r = one(plate, 'Wet Coat Line');
     expect(r.status).toBe('costed');
     expect(r.machine?.name).toBe('WetCoatLine01');
-    expect(step(r, 'Parts per loadbar')).toBe(575);                   // 300x150 spaced, one layer, in 7620 x 3505.2
-    expect(r.cycleTimeSec).toBeCloseTo((0.25 * 3600) / 575, 3);       // 0.25 h window, yield 1
-    expect(r.materialUsdPerPart).toBeCloseTo((0.04 / 7.36) * 10.04, 4); // area / coverage x USD per L
+    expect(step(r, 'Parts per loadbar')).toBe(575);
+    expect(r.cycleTimeSec).toBeCloseTo((0.25 * 3600) / 575, 3);
+    expect(r.materialUsdPerPart).toBeCloseTo((0.04 / 7.36) * 10.04, 4);
   });
 });
 
 describe('performance', () => {
   it('costs every surface process for a part well inside the request budget', () => {
-    // The fastest of several batches: a busy machine (200 suites in parallel) slows some batches, never the best one.
     const perPart = Array.from({ length: 5 }, () => {
       const t0 = performance.now();
       for (let i = 0; i < 20; i++) computeSurfaceTreatments({ ...block, materialCutCode: 15.11, isMachined: false, surfaceCallout: 'Type II' }, reference, pool);
       return (performance.now() - t0) / 20;
     });
-    expect(Math.min(...perPart)).toBeLessThan(process.platform === 'win32' ? 50 : 20); // ms per part
+    expect(Math.min(...perPart)).toBeLessThan(process.platform === 'win32' ? 50 : 20);
   });
 });
 
 describe('migration 821 matches the engine', () => {
-  // The catalog marks production exactly the processes the engine can cost.
   const sql = fs.readFileSync(path.resolve(__dirname, '../../../../../../migrations/821_surface_treatment_catalog_on_reference_engine.sql'), 'utf-8');
   const block = sql.slice(sql.indexOf('WITH ref'), sql.indexOf('UPDATE process_taxonomy'));
   const rows = [...block.matchAll(/\(\$str\$([^$]+)\$str\$, \$str\$([^$]+)\$str\$, (true|false)\)/g)]
@@ -341,8 +325,6 @@ describe('migration 821 matches the engine', () => {
     expect(rows.map((r) => [r.process, r.cls]).sort()).toEqual(SURFACE_PROCESSES.map((p) => [p.process, p.machineClass]).sort());
   });
 
-  // The catalog flags of the processes modeled after 898 are reference data: a migration may not write them (common/migrations/reference-data.spec.ts), so they
-  // are owed to the reference-data package. What can be proven here is the direction that matters: the catalog never calls modeled a process the engine does not cost.
   it('never marks modeled a process the engine does not cost (821, then 898)', () => {
     const text = fs.readFileSync(path.resolve(__dirname, '../../../../../../migrations/898_surface_treatment_batch_load_processes.sql'), 'utf-8');
     const block = text.slice(text.indexOf('WITH ref'), text.indexOf('UPDATE process_taxonomy'));
@@ -353,8 +335,6 @@ describe('migration 821 matches the engine', () => {
   });
 });
 
-// The six provisional models: machines and variables from memory/, one rule or published figure each.
-// Every expected number is worked by hand from those rows and the figure in provisional-reference.ts.
 describe('provisional surface models', () => {
   const provPool: SecondaryMachine[] = [
     ...machines('oven_cure_machines.csv', 'Oven Cure', [null, null, null]),
@@ -382,7 +362,6 @@ describe('provisional surface models', () => {
       expect(r.warnings.join(' ')).toMatch(/Provisional/);
       expect([p, r.costPerPartUsd]).toEqual([p, expect.any(Number)]); expect(r.costPerPartUsd).toBeGreaterThan(0);
     }
-    // the reason (the tooltip of the option) says the price is an estimate, and names the figure
     expect(run('Oven Cure').reason).toMatch(/^Provisional estimate, not reference data: Provisional: the cure dwell/);
     expect(run('Shot Blast').reason).toMatch(/allowances are not applied/);
     expect(run('Oven Cure').warnings.join(' ')).toMatch(/published range 10-45 min/);
@@ -397,12 +376,10 @@ describe('provisional surface models', () => {
 
   it('oven cure: parts per load from the oven and the powder-coat spacing factor, one dwell per load', () => {
     const r = run('Oven Cure');
-    // part 200x100x50 + 50 % on each size = 300x150x75 in the oven's own box
     const m = provPool.find((x) => x.name === r.machine!.name)!;
     expect(step(r, 'Parts per oven load').value).toBe(maxPartsInBox([300, 150, 75], [m.specs.oven_length_mm, m.specs.oven_width_mm, m.specs.oven_height_mm].map(Number).sort((a, b) => b - a) as [number, number, number]));
     expect(step(r, 'Oven loads').value).toBe(1);
     expect(step(r, 'Cure dwell per load').value).toBe(15);
-    // 1 load x 15 min over 100 parts = 9 s a part before the reference cycle adjustment, efficiency and yield
     const adj = Number(reference.variables.get('cycleTimeAdjustmentFactor') ?? 1);
     const eff = Number(reference.variables.get('defaultMachineEfficiency') ?? 1);
     expect(r.cycleTimeSec! * r.machine!.goodPartYield * eff / adj).toBeCloseTo(9, 1);
@@ -438,7 +415,7 @@ describe('provisional surface models', () => {
     const light = Number(step(run('Black Oxide'), 'Parts per bath load').value);
     const heavy = Number(step(run('Black Oxide', { ...block, weightKg: 100 }), 'Parts per bath load').value);
     expect(heavy).toBeLessThan(light);
-    expect(heavy).toBeLessThanOrEqual(5);   // 500 kg limit / 100 kg
+    expect(heavy).toBeLessThanOrEqual(5);
   });
 
   it('vibratory finishing: container volume x fill over the part and its media (ratio), the part taken as its bounding box', () => {
@@ -458,7 +435,6 @@ describe('provisional surface models', () => {
     expect(step(r, 'Parts per hanger load').value).toBe(Number(m.specs.number_hanger_positions));
     expect(step(r, 'Blast cycle').value).toBe(Number(m.specs.blast_cycle_time_s));
     expect(r.warnings.join(' ')).toMatch(/allowances are not applied/);
-    // 100 kg parts against a 2000 kg capacity: 20 would fit, the hangers (2) still govern
     expect(step(run('Shot Blast', { ...block, weightKg: 1500 }), 'Parts per hanger load').value).toBe(1);
   });
 
@@ -467,7 +443,6 @@ describe('provisional surface models', () => {
     const m = provPool.find((x) => x.name === r.machine!.name)!;
     expect(step(r, 'Line speed').value).toBe(Number(m.specs.conveyor_speed_limit_mm_per_s));
     const wide = run('Degrease', { ...block, bboxMm: { length: 700, width: 700, height: 50 } });
-    // 700 x 700 is wider than most washer windows but one on file takes it (it is priced, on that washer); a part no window takes is a gap
     const none = run('Degrease', { ...block, bboxMm: { length: 700, width: 1500, height: 1500 } });
     expect(none.status).toBe('gap');
     expect(none.costPerPartUsd).toBeNull();
@@ -574,7 +549,6 @@ describe('provisional rules for what the drawing does not state', () => {
   });
 
   it('mask spray on a machined part: each hole is masked to its own measured depth, with no wall thickness needed', () => {
-    // Cannula Holder Left: tapped holes of three sizes, each with the depth the analysis measured; a solid part has no wall thickness.
     const holes = [
       { id: 'h1', feature_type: 'SimpleHole', diameter_mm: 3.2, occurrences: [{ depth_mm: 6 }, { depth_mm: 6 }] },
       { id: 'h2', feature_type: 'SimpleHole', diameter_mm: 2.5, occurrences: [{ depth_mm: 4.5 }] },
@@ -612,9 +586,7 @@ describe('provisional rules for what the drawing does not state', () => {
   });
 });
 
-// The three processes that were never costed on a metal part (Cannula Holder Left, a stainless casting).
 describe('laser engraving and conveyor conversion coating on a metal part', () => {
-  // The washers have no file in memory/SurfaceTreatment/Machine: migration 1048 seeds them from the country exports, and this reads one from it.
   const seed = fs.readFileSync(path.join(__dirname, '../../../../../../migrations/1048_conveyor_conversion_coating_machines.sql'), 'utf8');
   const washerSpecs = JSON.parse(/\$str\$10 Stage Conveyor Pretreatment Washer - 2\.1m x 1\.5m\$str\$.*\$jsonb\$(\{.*?\})\$jsonb\$/.exec(seed)![1]!) as Record<string, number>;
   const washer: SecondaryMachine = {
@@ -633,7 +605,6 @@ describe('laser engraving and conveyor conversion coating on a metal part', () =
   it('laser engraving is costed on stainless steel: the table lists the materials the process is NOT used on', () => {
     const r = run('Laser Engraving');
     expect(r.status).toBe('costed');
-    // 10 mm wide at a 0.15 mm step is 67 scan lines of 50 mm, one pass, at 600 mm/s: 5.58 s before efficiency and yield.
     expect(r.trace.find((t) => t.label === 'Scan lines')?.value).toBe(Math.ceil(v('defaultLaserEngravingWidth') / v('defaultLaserEngravingStepInterval')));
   });
 
@@ -646,7 +617,6 @@ describe('laser engraving and conveyor conversion coating on a metal part', () =
   it('conveyor conversion coating runs at the speed its rinse and drain times allow, one part per pitch', () => {
     const r = run('Conveyor Conversion Coating');
     expect(r.status).toBe('costed');
-    // Rinse stage 1800 mm / 120 s = 15 mm/s; drain zone 1590 mm / 120 s = 13.25 mm/s: the slower.
     const speed = Math.min(washerSpecs['rinse_stage_length_mm']! / v('conversionCoatingMinRinseTime'), washerSpecs['drain_zone_length_mm']! / v('conversionCoatingMinDrainTime'));
     expect(speed).toBeCloseTo(13.25, 2);
     expect(r.trace.find((t) => t.label === 'Line speed')?.value).toBeCloseTo(speed, 3);
@@ -656,7 +626,6 @@ describe('laser engraving and conveyor conversion coating on a metal part', () =
   });
 
   it('conveyor conversion coating does not apply to a material that takes neither coat, and is a gap with no washer on file', () => {
-    // No row of tblConversionCoating has both coats false, so the rule is shown on a row with one coat: bronze takes chromate only.
     expect(run('Conveyor Conversion Coating', { ...casting, materialTypeName: 'Bronze' }).trace.find((t) => t.label === 'Coat the material takes')?.value).toBe('Chromate');
     const none = computeSurfaceTreatments(casting, reference, lasers).find((x) => x.process === 'Conveyor Conversion Coating')!;
     expect(none.status).toBe('gap');
@@ -664,8 +633,6 @@ describe('laser engraving and conveyor conversion coating on a metal part', () =
   });
 });
 
-// Hard chrome plating in India: the line's row carries a researched market price per area (migration 1243), and the plated area is never
-// charged less. The mechanism is the plating line's, whichever metal: it is shown here on the zinc line the reference files give.
 describe('plating: a market price per area on the line is a floor', () => {
   const FLOOR = {
     market_floor_price_per_m2: 5425, market_floor_currency: 'INR', market_floor_low_per_m2: 3100, market_floor_high_per_m2: 10850,

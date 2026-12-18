@@ -1,11 +1,6 @@
 import { z } from 'zod';
 
-/**
- * MHR Form Validation Schema
- * Implements comprehensive business rules and constraints for Machine Hour Rate calculations
- */
 export const mhrFormSchema = z.object({
-  // Basic Information
   machineName: z.string()
     .min(1, 'Machine name is required')
     .max(100, 'Machine name must be less than 100 characters'),
@@ -36,11 +31,6 @@ export const mhrFormSchema = z.object({
     .optional()
     .or(z.literal('')),
 
-  // Operational Parameters — the detailed capex-amortization calculator these
-  // once drove (Operation/Costs/Utilities/Margins tabs) was removed in favor
-  // of Manual MHR Entry as the only machine-rate input path (see
-  // MHRFormDialog.tsx); kept optional, not deleted, only for legacy records
-  // that still carry a value from before that change.
   shiftsPerDay: z.number()
     .min(0.5, 'Shifts per day must be at least 0.5')
     .max(4, 'Shifts per day cannot exceed 4')
@@ -66,7 +56,6 @@ export const mhrFormSchema = z.object({
     .max(100, 'Capacity utilization cannot exceed 100%')
     .optional(),
 
-  // Capital & Financial Parameters
   landedMachineCost: z.number()
     .positive('Landed machine cost must be greater than zero')
     .max(1000000000, 'Landed machine cost seems unreasonably high')
@@ -102,7 +91,6 @@ export const mhrFormSchema = z.object({
     .max(20, 'Maintenance cost cannot exceed 20%')
     .optional(),
 
-  // Physical & Utility Parameters
   machineFootprintSqm: z.number()
     .min(0, 'Machine footprint cannot be negative')
     .max(10000, 'Machine footprint seems unreasonably large')
@@ -123,7 +111,6 @@ export const mhrFormSchema = z.object({
     .max(100, 'Electricity cost seems unreasonably high')
     .optional(),
 
-  // Margins
   adminOverheadPercentage: z.number()
     .min(0, 'Admin overhead cannot be negative')
     .max(50, 'Admin overhead cannot exceed 50%')
@@ -134,7 +121,6 @@ export const mhrFormSchema = z.object({
     .max(100, 'Profit margin cannot exceed 100%')
     .optional(),
 
-  // India 2026 extended fields (all optional)
   machineClass: z.string().optional().or(z.literal('')),
   automationLevel: z.string().optional().or(z.literal('')),
   wageGrade: z.string().optional().or(z.literal('')),
@@ -150,9 +136,6 @@ export const mhrFormSchema = z.object({
   directOverheadRate: z.number().min(0).optional(),
   indirectOverheadRate: z.number().min(0).optional(),
 
-  // Machine capability (migration 324/339) — the same real fields
-  // machine-selection/selector.ts reads for ranking, previously settable only
-  // via Excel import or a raw SQL migration, never through this dialog.
   maxXMm: z.number().min(0).optional(),
   maxYMm: z.number().min(0).optional(),
   maxZMm: z.number().min(0).optional(),

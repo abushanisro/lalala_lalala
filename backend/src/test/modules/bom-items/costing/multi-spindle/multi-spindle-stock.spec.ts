@@ -1,5 +1,3 @@
-// The bar of a Multi-Spindle Machining part (multi-spindle-stock.ts) on memory/Multi-Spindle Maching's own rules and tables. The expected
-// sizes are the next size of tblPreferredSizes.csv at or above what the part needs, read from the file by hand.
 import { stockReferenceFromMemory } from './multi-spindle-fixtures';
 import { resolveSandReference } from '../../../../../modules/bom-items/costing/casting/sand/sand-reference';
 import {
@@ -26,7 +24,6 @@ describe('the Multi-Spindle stock rules of memory/Multi-Spindle Maching', () => 
     });
     expect([r.barLengthMm, r.facingStockMm]).toEqual([4500, 0.79375]);
     expect(r.partingRings).toEqual([{ diameterMm: 25, ringWidthMm: 2.5 }, { diameterMm: 50, ringWidthMm: 5 }, { diameterMm: 110, ringWidthMm: 8 }]);
-    // The "both" rows are the two systems together: each system keeps its own sizes.
     expect(r.preferredSizes.US.find((s) => s.sizeMm === 15.875)).toEqual({ sizeMm: 15.875, label: '5/8"' });
     expect(r.preferredSizes.US.some((s) => s.sizeMm === 16)).toBe(false);
     expect(r.preferredSizes.metric.find((s) => s.sizeMm === 16)).toEqual({ sizeMm: 16, label: '16 mm' });
@@ -66,14 +63,14 @@ describe('selectBar', () => {
     const b = bar(selectBar({ outsideMm: 21, form: 'hex', lengthMm: 10 }, ref(), 'US'));
     expect(b).toMatchObject({ sizeMm: 21, sizeLabel: '21 mm hex bar', snapped: false, allowancePerSideMm: 0 });
     expect(b.circumscribedMm).toBeCloseTo(42 / Math.sqrt(3), 9);
-    expect(b.partingWidthMm).toBe(2.5); // corners 24.2 mm: the Ø25 tool
+    expect(b.partingWidthMm).toBe(2.5);
     expect(b.sectionAreaMm2).toBeCloseTo((Math.sqrt(3) / 2) * 21 ** 2, 9);
   });
 
   it('square bar is snapped to the location\'s next size: a 20 mm side is 7/8" in USA and 20 mm in India', () => {
     expect(bar(selectBar({ outsideMm: 20, form: 'square', lengthMm: 10 }, ref(), 'US'))).toMatchObject({ sizeMm: 22.225, sizeLabel: '7/8" square bar' });
     const b = bar(selectBar({ outsideMm: 20, form: 'square', lengthMm: 10 }, ref(), 'metric'));
-    expect(b).toMatchObject({ sizeMm: 20, partingWidthMm: 5 }); // corners 28.3 mm: the Ø50 tool
+    expect(b).toMatchObject({ sizeMm: 20, partingWidthMm: 5 });
     expect(b.circumscribedMm).toBeCloseTo(20 * Math.SQRT2, 9);
   });
 

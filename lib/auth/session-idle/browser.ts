@@ -5,7 +5,6 @@ import { isSessionIdleBody } from './policy';
 
 import type { ServerResult } from './controller';
 
-/** The backend's response envelope, as far as these calls read it. */
 type SessionResponse = {
   error?: { code?: string };
   data?: { policy?: unknown; enforced?: boolean };
@@ -13,11 +12,6 @@ type SessionResponse = {
 
 const NOTICE_KEY = 'emithran.sessionIdle.signedOutNotice';
 
-/**
- * Calls the session endpoints with plain fetch rather than apiClient: a
- * heartbeat must not be retried, cached, queued behind the circuit breaker, or
- * turned into a global sign-out by the generic 401 handling.
- */
 async function call(method: 'GET' | 'POST', path: string, body?: unknown): Promise<ServerResult> {
   try {
     const res = await fetch(`${apiConfig.endpoints.api.v1}/auth/session${path}`, {
@@ -38,11 +32,6 @@ async function call(method: 'GET' | 'POST', path: string, body?: unknown): Promi
 export const fetchSessionStatus = () => call('GET', '');
 export const sendSessionHeartbeat = (kind: 'user' | 'job') => call('POST', '/activity', { kind });
 
-/**
- * Ends this session for inactivity: remembers the page so login returns to it
- * (AppLayout restores sessionStorage.redirectAfterAuth), ends only THIS
- * device's session, then fully reloads into /auth so no previous data stays in memory.
- */
 export async function signOutForInactivity(): Promise<void> {
   try {
     const here = window.location.pathname + window.location.search;
@@ -59,7 +48,6 @@ export async function signOutForInactivity(): Promise<void> {
   window.location.replace('/auth');
 }
 
-/** True once, after an inactivity sign-out, so the login page can say why. */
 export function consumeInactivitySignOutNotice(): boolean {
   try {
     if (sessionStorage.getItem(NOTICE_KEY) !== '1') return false;

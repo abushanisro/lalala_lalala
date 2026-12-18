@@ -1,20 +1,12 @@
-// Splits a migration into top-level statements and says what each one does, without a SQL parser: comments, quoted strings,
-// quoted identifiers and dollar-quoted bodies (functions, DO blocks) are skipped as opaque, so an INSERT inside a function body or
-// a ';' inside a string never counts. Good enough to tell schema changes from data, which is all it is for.
-
 export type StatementKind = 'schema' | 'data' | 'procedural' | 'other';
 
 export interface Statement {
   kind: StatementKind;
-  /** For data statements: the table written (schema-qualified as written, lower-cased, quotes removed). */
   table?: string;
-  /** For data statements: INSERT, COPY, UPDATE, DELETE or TRUNCATE. */
   verb?: string;
-  /** For INSERT ... VALUES: how many row tuples it carries (0 for INSERT ... SELECT). */
   rows?: number;
 }
 
-/** The statements of `sql`, with comments removed and bodies kept opaque. A trailing statement without ';' is included. */
 export function splitStatements(sql: string): string[] {
   const out: string[] = [];
   let current = '';
@@ -40,7 +32,6 @@ export function splitStatements(sql: string): string[] {
       continue;
     }
     if (c === "'" || c === '"') {
-      // '' and "" escape the quote; E'...' backslash escapes are handled by skipping the escaped character.
       const escapes = c === "'" && /[eE]$/.test(current);
       let j = i + 1;
       while (j < n) {
@@ -79,9 +70,7 @@ export function splitStatements(sql: string): string[] {
 const IDENT = String.raw`((?:"[^"]+"|[A-Za-z_][\w$]*)(?:\s*\.\s*(?:"[^"]+"|[A-Za-z_][\w$]*))?)`;
 const normalise = (name: string) => name.replace(/"/g, '').replace(/\s+/g, '').toLowerCase();
 
-/** What one statement (from splitStatements) does. Psql meta-commands and SET/BEGIN/COMMIT are 'other'. */
 export function classifyStatement(statement: string): Statement {
-  // A leading WITH (CTE) is skipped to the verb that follows it.
   const text = statement.replace(/^\s*with\s+[\s\S]*?\)\s*(?=(insert|update|delete)\b)/i, '');
   let m: RegExpExecArray | null;
   if ((m = new RegExp(String.raw`^insert\s+into\s+${IDENT}`, 'i').exec(text))) {
@@ -97,7 +86,6 @@ export function classifyStatement(statement: string): Statement {
   return { kind: 'other' };
 }
 
-/** Top-level parenthesised tuples in a VALUES list: `(1,'a'),(2,'b')` is 2. Nested parentheses are inside a tuple. */
 function countTuples(valuesList: string): number {
   let depth = 0;
   let tuples = 0;
@@ -106,7 +94,7 @@ function countTuples(valuesList: string): number {
       if (depth === 0) tuples++;
       depth++;
     } else if (c === ')') depth = Math.max(0, depth - 1);
-    else if (depth === 0 && /[A-Za-z]/.test(c)) break; // ON CONFLICT, RETURNING: the list is over
+    else if (depth === 0 && /[A-Za-z]/.test(c)) break;
   }
   return tuples;
 }

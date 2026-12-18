@@ -1,6 +1,5 @@
 import { POLYMER_SYMBOL_NAMES, polymerNamesIn, polymerSymbolVariants } from '../../../modules/raw-materials/material-polymer-symbols';
 
-// A drawing names a plastic by its ISO 1043-1 symbol; the reference data names it in words. Pure functions, no database.
 describe('ISO 1043-1 polymer symbols, as the words the reference data uses', () => {
   it('a symbol is written as each of the reference data\'s names for its polymer, the rest of the grade kept', () => {
     expect(polymerSymbolVariants('PA66')).toEqual(['Nylon, Type 66']);

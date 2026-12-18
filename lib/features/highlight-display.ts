@@ -1,18 +1,10 @@
-// What the 3D viewer shows for a highlighted feature, and which triangles it paints. Pure, so both are tested.
-
 export interface HighlightFeature {
   feature_type: string;
-  /** The highlight's own name, when it is not one catalog feature (what the chat beside a part shows: "Simple holes Ø6.6 mm"). */
   label?: string;
   diameter_mm?: number;
   radius_mm?: number;
 }
 
-/**
- * The viewer's label for a highlighted feature type. Only a hole is a diameter and only a bend is a radius: every other type
- * (SharpEdge, PlanarFace, CurvedWall, ...) shows its own name, never "R?mm bend". A hole row of several sizes (a sand casting's
- * "SimpleHole ×12") has no one diameter: it shows its type, not "Ø?mm".
- */
 export function highlightLabel(feature: HighlightFeature): string {
   if (feature.label) return feature.label;
   if (feature.feature_type === 'SimpleHole' && feature.diameter_mm != null) return `Ø${feature.diameter_mm.toFixed(1)}mm`;
@@ -25,11 +17,6 @@ export interface FaceTriangles {
   tri_count: number;
 }
 
-/**
- * The triangles to paint for a set of occurrences, each triangle once. Occurrences share faces (the faces beside a sharp edge
- * belong to every edge of those faces), so listing them per occurrence repeated the same triangles many times.
- * `skip` is the one occurrence painted separately as the selected one.
- */
 export function uniqueOccurrenceTriangles(
   occurrences: readonly ({ face_ids?: readonly number[] } | undefined)[],
   faces: ReadonlyMap<number, FaceTriangles>,
@@ -52,13 +39,6 @@ export function uniqueOccurrenceTriangles(
 
 type Xyz = [number, number, number];
 
-/**
- * Where each occurrence is, from its own triangles on the loaded mesh: the area-weighted centre of its faces, and the box of all of
- * them in x and y (what the viewer zooms to). For a highlight whose source knows the faces but not their position (a sand-casting
- * analysis's features, found on the cad-engine's mesh by face key): measured from the mesh the viewer shows, so it is where the
- * faces are drawn. `positions` are the mesh's vertex positions in the viewer's centred frame, `index` its triangle indices if indexed.
- * An occurrence with no triangles keeps the centroid it came with.
- */
 export function withFaceCentroids<H extends { occurrences: { centroid: Xyz; face_ids?: readonly number[] }[] }>(
   highlight: H,
   positions: ArrayLike<number>,

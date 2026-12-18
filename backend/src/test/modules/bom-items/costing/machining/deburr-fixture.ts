@@ -1,5 +1,3 @@
-// What a deburring line is timed with besides the part's edges and the brush's speed, for the specs: the reference's own variables
-// (memory/Machining/variables.csv: one pass over an edge, one deburring setup, no burr from 150 degrees) and a made-up loading table.
 export const DEBURR = {
   passes: 1,
   setups: 1,

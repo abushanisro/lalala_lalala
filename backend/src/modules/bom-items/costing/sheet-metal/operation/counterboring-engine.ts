@@ -7,16 +7,12 @@ import type { MachineCapability } from '../../shared/capability/machine-selectio
 import type { ManufacturingProcessEngine } from '../../shared/core/manufacturing-process.types';
 import { eMithranTerms, resolveSetupMinutes } from '../../shared/core/engine-kernel';
 
-// Extracted verbatim from cost-engine.ts's inline Counterboring block
-// (Platform Architecture Remediation Phase 1 — engine registry unification,
-// Rule 8).
 interface CounterboringInput {
   counterboreCount: number;
   batchSize: number;
-  rate: MHRRateInput; // drill_press
+  rate: MHRRateInput;
   processIdentity?: { processGroup: string; processRoute: string; operation: string };
   cycleTimeSecFromCalculator?: number;
-  /** Real sm_lookup_op_setup_time minutes for this operation, when a row exists. */
   operationSetupMin?: number | null;
   calculatorId?: string | null;
   calculatorVersion?: number | null;
@@ -54,9 +50,6 @@ export function computeCounterboringCost(input: CounterboringInput): Counterbori
     warnings.push('Counterboring cycle time unavailable — no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).');
   }
 
-  // Real setup time, most-specific real source first — this machine own
-  // mhr_records.setup_time_hr, then the per-operation lookup, then the
-  // cited class constant. See resolveSetupMinutes().
   const setup = resolveSetupMinutes({
     process: 'Counterboring',
     machineSetupTimeHr: input.rate.setupTimeHr,

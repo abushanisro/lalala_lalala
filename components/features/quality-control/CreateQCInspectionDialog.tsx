@@ -65,12 +65,10 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
   const { data: productionLots = [], isLoading: loadingLots, error: lotsError } = useProductionLots({ projectId });
   const createInspectionMutation = useCreateQualityInspection();
 
-  // Backend already filters lots by projectId — use directly
   const filteredProductionLots = productionLots || [];
 
 
 
-  // Load BOMs for the project
   useEffect(() => {
     const loadBOMs = async () => {
       if (!projectId) return;
@@ -83,7 +81,6 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
     loadBOMs();
   }, [projectId]);
 
-  // Load only the BOM items specifically assigned to this production lot and ensure BOM details are resolved
   const loadBOMItemsForLot = async (lotId: string, bomIdFromLot?: string) => {
     try {
       const items = await apiClient.get<any[]>(`/production-lots/${lotId}/bom-items`);
@@ -97,7 +94,6 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
         setCustomChecklists([]);
       }
 
-      // If selectedBOM is missing details, fetch the exact lot and BOM name
       if (bomIdFromLot) {
         try {
           const bomData = await bomApi.getById(bomIdFromLot);
@@ -143,7 +139,6 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
     const checklist: InspectionChecklistItem[] = [];
 
     items.forEach((item, index) => {
-      // Create basic inspection requirements for each selected item
       checklist.push({
         id: `inspection-${item.id}-${index}`,
         category: 'dimensional',
@@ -168,7 +163,6 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
 
     setSelectedItems(newSelectedItems);
 
-    // Auto-generate checklist when items are selected
     if (newSelectedItems.length > 0) {
       const selectedBOMItems = bomItems.filter(item => newSelectedItems.includes(item.id));
       const generatedChecklist = generateStandardChecklist(selectedBOMItems, selectedStandards);
@@ -179,7 +173,6 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
   };
 
   const handleCreateInspection = async () => {
-    // Enhanced validation with specific error messages
     if (!inspectionName.trim()) {
       toast.error('Inspection name is required. Please enter a descriptive name for your quality inspection.');
       return;
@@ -220,8 +213,6 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
     }
 
     try {
-      // Create quality inspection using real API
-
       const lotId = selectedLot || undefined;
       const apiPayload = {
         name: inspectionName,
@@ -250,7 +241,6 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
 
       toast.success('Quality inspection created successfully! Opening report dialog...');
 
-      // Reset form
       setInspectionName('');
       setInspectionDescription('');
       setSelectedBOM(null);
@@ -262,7 +252,6 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
       setInspector('');
       setPlannedDate('');
 
-      // Close dialog
       setOpen(false);
     } catch (error: any) {
       let errorMessage = 'Failed to create quality inspection. Please try again.';
@@ -313,9 +302,7 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
           </DialogDescription>
         </DialogHeader>
 
-        {/* Create Quality Inspection Report Form */}
         <div className="space-y-6">
-          {/* Inspection Basic Info */}
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
@@ -397,7 +384,6 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
                         } else {
                           setSelectedBOM({ id: bomId || lotId, name: 'Loading…' } as BOM);
                         }
-                        // Load items and resolve exact BOM details
                         loadBOMItemsForLot(lotId, bomId);
                       }
                     }}
@@ -457,7 +443,6 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
               </div>
 
 
-              {/* Enhanced BOM Parts Selection */}
               {selectedLot && bomItems.length === 0 && (
                 <div className="p-4 border rounded-lg text-center text-sm text-muted-foreground">
                   No BOM items found for this production lot. Add items to the lot first in Production Planning.
@@ -474,7 +459,6 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
                         onClick={() => {
                           const allIds = bomItems.map(item => item.id);
                           setSelectedItems(allIds);
-                          // Auto-generate checklist for all items
                           const generatedChecklist = generateStandardChecklist(bomItems, selectedStandards);
                           setCustomChecklists(generatedChecklist);
                         }}
@@ -588,7 +572,6 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
             </CardContent>
           </Card>
 
-          {/* Create Button */}
           <div className="flex justify-end">
             <Button
               onClick={handleCreateInspection}

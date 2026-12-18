@@ -1,8 +1,3 @@
-// Focused regression test for the removeAll() user-scoping bug fix: it
-// previously deleted every user's lhr_records (admin client, no user_id
-// filter) despite being documented and routed as "delete current user's
-// records only". Mocked-dependency pattern matches
-// bom-items.currency.spec.ts's established convention.
 import { LHRService } from '../../../modules/lhr/lhr.service';
 import { type Logger } from '../../../common/logger/logger.service';
 import { type DatabaseService } from '../../../common/database/database.service';
@@ -34,12 +29,6 @@ describe('LHRService.removeAll', () => {
   });
 });
 
-// getEffectiveRate() backs the MHR form's live "Skill Rate" preview and
-// mhr.service.ts's own snapshot-on-save — it must mirror the same
-// shop-average-then-benchmark precedence bom-items.service.ts's
-// resolveLHRRates()/pickLHR() already use for real quote costing, and must
-// never default to 0 (a preview that lies about "no data" is worse than one
-// that says so plainly).
 describe('LHRService.getEffectiveRate', () => {
   function makeShopQuery(shopRows: any[] | null) {
     const eq2 = jest.fn().mockResolvedValue({ data: shopRows, error: null });

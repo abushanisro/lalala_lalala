@@ -1,8 +1,3 @@
-// Every calculator input on a machining line, and on the Inspection, Deburring and Tapping lines every part carries, says where its value
-// came from (SourceRef), so the calculator dialog's eye beside it opens that source: the reference-table row, the machine or material
-// record, the CAD faces or features it was measured on, the calculation it was worked out by, the part's costing inputs, or the
-// calculator's own table of input defaults with the source of each (calculatorField). An input with no ref has no eye: this guard runs the
-// machining engines on rich fixtures and lists every input step that has none.
 import { DEBURR } from './deburr-fixture';
 import { splitExternalThreads } from '../../../../../modules/bom-items/costing/machining/external-threads';
 import { specAsCalculators } from '../../../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
@@ -31,7 +26,6 @@ const ALUMINIUM: MillingFinishingRow = { toolDiameterMm: 10, teeth: 3, cuttingSp
 const rate = (r: number, extra: Partial<MHRRateInput> = {}): MHRRateInput =>
   ({ rate: r, source: 'mhr_database', machineClass: 'x', machineName: 'M', commodityCode: null, mhrRecordId: 'mhr-1', ...extra } as MHRRateInput);
 
-// A part with one of every feature the sequencer plans an operation for, each with its feature_graph_v2 id and faces.
 const occ = (face: number, extra: Record<string, unknown>) => ({ face_ids: [face, face + 1], ...extra });
 const FEATURES = [
   { id: 'PocketV2-default_c2', feature_type: 'PocketV2', variant: 'default', occurrences: [occ(1, { extents_mm: [30, 20, 0], depth_mm: 5, material_removed_mm3: 3000 }), occ(3, { extents_mm: [30, 4, 0], depth_mm: 5, material_removed_mm3: 600 })] },
@@ -93,7 +87,6 @@ function milled(over: Partial<MachiningCostInput> = {}): MachiningCostInput {
   };
 }
 
-// A stepped shaft from round bar: turned diameters, a groove, a thread, a cross hole, parted off.
 function turned(over: Partial<MachiningCostInput> = {}): MachiningCostInput {
   return {
     ...milled(),
@@ -115,8 +108,6 @@ function turned(over: Partial<MachiningCostInput> = {}): MachiningCostInput {
   };
 }
 
-// The stock model's round bar for a Ø14 x 32 shaft (memory/Stock Maching, inch sizes): its blank carries how the bar's diameter and end
-// allowance were arrived at, as the engines take it.
 const STOCK_REF = realStockMachiningReference();
 const STOCK = stockReference(STOCK_REF).reference!;
 const SHAFT_PART: StockPart = { source: 'measured', family: 'mill_turn', lengthMm: 32, roundOdMm: 14, widthMm: 14, heightMm: 14, hexAcrossFlatsMm: null, boreMm: null, volumeMm3: 4000 };
@@ -131,7 +122,6 @@ const bandSaw = buildStockMachiningQuote({
 }).lines;
 const stockChoice = { selection: { saw: { chosen: BAR }, parting: { chosen: BAR } }, part: SHAFT_PART, settings: SETTINGS } as never;
 
-// A drawing's M12 x 1.75 thread on the Ø12 journal (turned), and an M5 the CAD did not find tapped (tapped at its engagement depth).
 const EXTERNAL = splitExternalThreads([{ size: 'M12', count: 1, pitchMm: 1.75 }], [{ id: 'od_1', diameterMm: 12, lengthMm: 18, faceIds: [17] }], []).external;
 
 const SHARED = new Set(['Inspection', 'Deburring', 'Tapping']);
@@ -163,9 +153,6 @@ describe('every machining calculator input says where its value came from', () =
   });
 });
 
-// The stock model's own runs, as the cost summary shows them under calculatorRuns ("Stock Machining stock size", "Stock Machining stock",
-// "Stock Machining scrap credit"): a bar sawn and parted off with the scrap credit on, a hex bar, and a plate for a block, the material's
-// Raw Materials record known or not.
 describe('every input of the stock model\'s runs says where its value came from', () => {
   const BLOCK: StockPart = { source: 'bounding box', family: 'milled', lengthMm: 100, roundOdMm: 128, widthMm: 80, heightMm: 20, hexAcrossFlatsMm: null, boreMm: null, volumeMm3: 120000 };
   const HEX: StockPart = { ...SHAFT_PART, hexAcrossFlatsMm: 12 };

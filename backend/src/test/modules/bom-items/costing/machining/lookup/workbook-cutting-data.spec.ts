@@ -1,5 +1,3 @@
-// The machining workbook's cutting data (migration 1137, memory/machining/workbook/*.csv) and the cutting machines' spindle limits
-// (migration 1136), and the resolvers the workbook-form calculators read them through.
 import { execFileSync } from 'child_process';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -102,7 +100,6 @@ describe('the cutting machines spindle limits (migration 1136)', () => {
     expect(sql).toContain('($str$3_axis_lathe$str$, $str$Daewoo Puma MX 2000/2500S$str$,');
     expect(sql).toMatch(/\$str\$Daewoo Puma MX 2000\/2500S\$str\$, \d+, 10000\)/);
     expect(sql).not.toMatch(/m\.location/);
-    // bench cells, deburr cells and bevel gear cutters have no spindle a calculator times
     expect(sql).not.toContain('Manual Bench Cell');
     expect(sql).not.toContain('Gleason');
   });
@@ -123,7 +120,6 @@ describe('the cutting machines rapid traverse rates (migration 1141)', () => {
     expect(sql).toContain('198 machines in 16 classes');
     expect(sql).not.toMatch(/m\.location/);
     expect(sql).not.toContain('Manual Bench Cell');
-    // Every machine of those classes must end with one: the migration stops otherwise.
     expect(sql).toContain('Cutting machines still without a rapid traverse rate');
   });
 });
@@ -149,7 +145,6 @@ describe('the machine pool and line rate carry the spindle limits (mhr_records.s
     expect([bare.maxSpindleRpm, bare.liveToolingMaxRpm]).toEqual([null, null]);
     const rate = mhrRateFromCandidate(haas, '3_axis_bar_feed_lathe_with_sub_spindle', 1);
     expect([rate.maxSpindleRpm, rate.liveToolingMaxRpm]).toEqual([4000, 3000]);
-    // The rapid traverse rate (migration 1141) the same way; none staged is none.
     expect([haas.rapidTraverseMmPerMin, bare.rapidTraverseMmPerMin, rate.rapidTraverseMmPerMin]).toEqual([12000, null, 12000]);
   });
 });
@@ -185,7 +180,7 @@ describe('the resolvers, on the workbook rows', () => {
   it('drill and ream data: one band per hole diameter across the workbook gaps (1-3, 4-6, 6-9 ...)', () => {
     const al = 'ALUMINUM ALLOY CAST AND WROUGHT';
     expect(drillReamData(drillReam, al, 'Drilling', 6.5)).toEqual({ speed: { min: 75, max: 110 }, feedMmPerRev: 0.18, band: { min: 6, max: 9 } });
-    expect(drillReamData(drillReam, al, 'Drilling', 3.5)!.feedMmPerRev).toBe(0.13); // in the gap 3-4: the band above
+    expect(drillReamData(drillReam, al, 'Drilling', 3.5)!.feedMmPerRev).toBe(0.13);
     expect(drillReamData(drillReam, al, 'Drilling', 6)!.band).toEqual({ min: 4, max: 6 });
     expect(drillReamData(drillReam, al, 'Reaming', 20)!.feedMmPerRev).toBe(0.41);
     expect(drillReamData(drillReam, al, 'Drilling', 40)).toBeNull();

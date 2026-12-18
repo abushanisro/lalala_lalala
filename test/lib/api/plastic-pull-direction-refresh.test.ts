@@ -14,7 +14,7 @@ describe("refreshAfterPullDirectionChange", () => {
         return name === "cost-summary" ? costRefetch : Promise.resolve();
       },
     };
-    await refreshAfterPullDirectionChange(queryClient as never, "i1"); // resolves although the cost refetch is still pending
+    await refreshAfterPullDirectionChange(queryClient as never, "i1");
     expect(started).toEqual(expect.arrayContaining(["cost-summary", "route-comparison", "dfm-scores", "plastic-pull-direction"]));
     releaseCost();
   });

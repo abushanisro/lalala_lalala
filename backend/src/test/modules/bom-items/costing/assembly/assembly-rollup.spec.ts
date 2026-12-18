@@ -4,7 +4,6 @@ const part = (id: string, weight: number | null, size: [number, number, number],
   ({ id, itemType: 'child_part', quantity, weight, maxLength: size[0], maxWidth: size[1], maxHeight: size[2] });
 const assembly = (id: string, extra: Partial<RollupItem> = {}): RollupItem => ({ id, itemType: 'sub_assembly', quantity: 1, ...extra });
 
-/** `tree` maps an assembly id to the items directly below it. */
 const below = (tree: Record<string, RollupItem[]>) => (id: string) => Promise.resolve(tree[id] ?? []);
 
 describe('withRolledUpMass', () => {

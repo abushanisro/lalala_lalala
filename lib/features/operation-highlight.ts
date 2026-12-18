@@ -36,7 +36,6 @@ export function computeOperationVisual(
     return merge('op-tapping',
       v2Features.filter((f) => isPlainHole(f) && (f.diameter_mm ?? 99) <= 6.0), '#f26822');
   if (l.includes('deburr')) {
-    // Phase 2: replace with true edge highlight (EdgeHighlight component exists in EDrawingsViewer)
     return merge('op-deburr',
       v2Features.filter((f) => isPlainHole(f) || isBend(f)), '#06b6d4');
   }
@@ -47,52 +46,39 @@ export function computeOperationVisual(
   if (l.includes('inspection')) {
     return merge('op-inspection', v2Features, '#e2e8f0');
   }
-  // Drilling (the mill's Drilling line, a lathe's): the holes it drills, plain and stepped.
   if (l.includes('drilling'))
     return merge('op-drilling', v2Features.filter((f) => f.feature_type === 'SimpleHole' || f.feature_type === 'MultiStepHole'), '#8b5cf6');
   if (l.includes('turning') || l.includes('milling') || l.includes('machining'))
     return merge('op-all', v2Features, '#64748b');
-  // ── Injection molding operations ──
-  // Real, confirmed live gap (2026-09-11): this section only ever matched
-  // 'injection mould(ing)'/'injection mold(ing)' — the OLD coarse single-
-  // recommendation label. The real per-step operations now populating the
-  // tree (cost-injection-molding-engine.ts's own makeLine labels: 'Mold
-  // Setup', 'Injection', 'Packing/Holding', 'Cooling', 'Ejection', 'Weight
-  // Check') don't contain that substring, so clicking any of them produced
-  // no highlight at all — confirmed live, the exact "no process-level
-  // highlight" gap reported alongside the missing feature nodes. Each real
-  // step gets the whole-part tint (none of these individual steps has its
-  // own distinct face-level geometry beyond the undercut/undraft/parting
-  // detail already handled by computeFeatureNodeVisual's feat_im_* nodes).
   if (l.includes('material drying') || l.includes('drying'))
-    return null; // Pre-process — no part geometry involved yet
+    return null;
   if (l === 'mold setup' || l === 'mould setup') {
     const hl = buildFullModelHL('op-mold-setup', faceMap);
-    return hl ? { highlight: hl, color: '#94a3b8' } : null; // slate — tooling/machine setup
+    return hl ? { highlight: hl, color: '#94a3b8' } : null;
   }
   if (l.includes('injection mould') || l.includes('injection mold') || l === 'injection') {
     const hl = buildFullModelHL('op-injection', faceMap);
-    return hl ? { highlight: hl, color: '#f97316' } : null; // orange — molten cavity fill
+    return hl ? { highlight: hl, color: '#f97316' } : null;
   }
   if (l.includes('packing') || l.includes('holding')) {
     const hl = buildFullModelHL('op-packing', faceMap);
-    return hl ? { highlight: hl, color: '#fb923c' } : null; // amber-orange — pack/hold pressure
+    return hl ? { highlight: hl, color: '#fb923c' } : null;
   }
   if (l === 'cooling') {
     const hl = buildFullModelHL('op-cooling', faceMap);
-    return hl ? { highlight: hl, color: '#38bdf8' } : null; // sky blue — cooling
+    return hl ? { highlight: hl, color: '#38bdf8' } : null;
   }
   if (l === 'ejection') {
     const hl = buildFullModelHL('op-ejection', faceMap);
-    return hl ? { highlight: hl, color: '#94a3b8' } : null; // slate — part release
+    return hl ? { highlight: hl, color: '#94a3b8' } : null;
   }
   if (l.includes('weight check')) {
     const hl = buildFullModelHL('op-weight-check', faceMap);
-    return hl ? { highlight: hl, color: '#e2e8f0' } : null; // light — quality overlay
+    return hl ? { highlight: hl, color: '#e2e8f0' } : null;
   }
   if (l.includes('gate trimming') || l.includes('degating') || l.includes('deflashing')) {
     const hl = buildFullModelHL('op-gate-trim', faceMap);
-    return hl ? { highlight: hl, color: '#eab308' } : null; // yellow — secondary bench op
+    return hl ? { highlight: hl, color: '#eab308' } : null;
   }
   return null;
 }
@@ -106,15 +92,11 @@ export function computeFeatureNodeVisual(
     const hl = mergeFeaturesToHL(id, feats);
     return hl ? { highlight: hl, color } : null;
   };
-  // Real canonical-operation CNC feature nodes (v2feat_*, built from
-  // feature_graph_v2 entries the backend already classified) — match by the
-  // exact feature id tagged at build time, never by re-deriving from label.
   if (node.v2FeatureId != null) {
     const exact = v2Features.find((f) => f.id === node.v2FeatureId);
     return exact ? merge(`hl-${node.v2FeatureId}`, [exact], '#f97316') : null;
   }
   if (node.faceOccurrences?.length) {
-    // The faces are known, their positions are not: the viewer measures each occurrence's centre from its own triangles.
     const featureType = node.label.split(/[\s×]/)[0] ?? node.label;
     return {
       highlight: {
@@ -144,41 +126,20 @@ export function computeFeatureNodeVisual(
     const hl = buildFullModelHL(`hl-${node.id}`, faceMap);
     return hl ? { highlight: hl, color: '#22d3ee' } : null;
   }
-  // Individual hole-diameter-group rows ("Ø1.6 × 24") nested under Flat
-  // Pattern — previously fell through every branch above to `return null`,
-  // so clicking one never highlighted anything at all. Match by diameter
-  // (tagged on the node at build time) rather than parsing the label.
   if (node.holeDiameterMm != null) {
-    // Round both sides to 1dp before comparing — summary.holeGroups and
-    // feature_graph_v2.features are computed by two separate backend calls
-    // that both round to 1dp with the same formula, but comparing raw floats
-    // risks a spurious mismatch from binary floating-point representation
-    // (e.g. 1.6 stored as 1.5999999999999999 on one side).
     const targetD = Math.round(node.holeDiameterMm * 10) / 10;
     const matches = v2Features.filter(
       (f) => isPlainHole(f) && f.diameter_mm != null && Math.round(f.diameter_mm * 10) / 10 === targetD,
     );
     const hl = mergeFeaturesToHL(`hl-hole-${targetD}`, matches);
     if (hl) return { highlight: hl, color: '#3b82f6' };
-    // No v2 occurrence matched this diameter (e.g. stale/out-of-sync feature
-    // graph data) — fall back to the full-model tint rather than nothing,
-    // same convention Flat Pattern's own highlight below uses.
     const full = buildFullModelHL(`hl-hole-${targetD}`, faceMap);
     return full ? { highlight: full, color: '#3b82f6' } : null;
   }
   if (node.label === 'Flat Pattern') {
-    // The complete laser-cutting operation: every hole (every diameter group
-    // — "symmetric" repeats — and any one-off/ungrouped "asymmetric" hole
-    // alike) TOGETHER WITH every real cut boundary's side-wall faces
-    // ('cut_profile' — every panel's outer perimeter AND any cutout in it,
-    // whatever shape it is — what the laser actually cuts along, not the
-    // flat panel surface itself), merged into one highlight. Falls back to
-    // the full-model tint only when the part has neither (e.g.
-    // feature_graph_v2 not yet computed for this part), so clicking Flat
-    // Pattern always shows something.
     const cutFeatures = v2Features.filter((f) => isPlainHole(f) || isBlankProfile(f));
     const holeHl = mergeFeaturesToHL('hl-flat-pattern', cutFeatures);
-    if (holeHl) return { highlight: holeHl, color: '#38bdf8' }; // sky blue — unfolded blank
+    if (holeHl) return { highlight: holeHl, color: '#38bdf8' };
     const hl = buildFullModelHL('hl-flat-pattern', faceMap);
     return hl ? { highlight: hl, color: '#38bdf8' } : null;
   }
@@ -199,7 +160,7 @@ export function getVizLabel(node: ProcessTreeNode): string | null {
     if (l.includes('inspection')) return 'Holes & bends (geometric features)';
     if (l.includes('injection mould') || l.includes('injection mold')) return 'Cavity + core faces — full mold geometry';
     if (l.includes('gate trimming')) return 'Gate vestige — bench degating operation';
-    if (l.includes('material drying')) return null; // pre-process, no geometry
+    if (l.includes('material drying')) return null;
   }
   return null;
 }

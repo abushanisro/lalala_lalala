@@ -1,5 +1,3 @@
-// The real memory/Powder metal data as the staged rows and HR Rates machines the engine reads, for the powder metal tests. Never a copy of
-// reference values in a test: everything is read from the folder.
 import { readdirSync } from 'fs';
 import { join } from 'path';
 import { resolveSandReference } from '../../../../../modules/bom-items/costing/casting/sand/sand-reference';
@@ -7,7 +5,6 @@ import { sandMachineFromRow, type SandMachine } from '../../../../../modules/bom
 import type { SandMaterial } from '../../../../../modules/bom-items/costing/casting/sand/sand-steps';
 import { POWDER_METAL_CLASS } from '../../../../../modules/bom-items/costing/powder-metal/powder-metal-route';
 
-// The seed's own key rule, the one the machines were stored with.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { readCsv, specKey } = require('../../../../../../migrations/scripts/lib/memory-machine-seed.js');
 const DIR = join(__dirname, '../../../../../../../memory/Powder metal');
@@ -36,7 +33,6 @@ export const allPowderMetalMachines = (): Record<string, SandMachine[]> => ({
   [POWDER_METAL_CLASS.furnace]: machines('machines_furnace_sintering.csv', POWDER_METAL_CLASS.furnace),
 });
 
-/** A powder of raw_materials.csv with the price and the properties the calculators read (as raw_material_properties stores them). */
 export function powderMetalMaterial(name: string): SandMaterial {
   const r = rows('Raw material/raw_materials.csv').find((m) => m['Name'] === name)!;
   const n = (h: string) => (r[h] == null || r[h] === '' ? null : Number(r[h]));

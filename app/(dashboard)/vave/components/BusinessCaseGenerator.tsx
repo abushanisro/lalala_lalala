@@ -20,15 +20,12 @@ interface Props {
   projectId: string;
 }
 
-// ── Helpers ────────────────────────────────────────────────────────────────────
-
 function formatUSD(n: number) {
   if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
   if (n >= 1_000) return `$${(n / 1_000).toFixed(1)}K`;
   return `$${n.toFixed(0)}`;
 }
 
-// rate is a fraction (0.08 = 8%); the caller passes the user's rate, there is no built-in default.
 function calcNPV(annualSavings: number, investment: number, years: number, rate: number) {
   let npv = -investment;
   for (let t = 1; t <= years; t++) {
@@ -80,8 +77,6 @@ function getBarStyle(idea: VaveIdea): { bar: string; text: string; border: strin
   };
 }
 
-// ── Section 2: A3 Business Case Report ────────────────────────────────────────
-
 interface A3Props {
   ideas: VaveIdea[];
   annualSavings: number;
@@ -107,7 +102,6 @@ function A3Report({
 
   return (
     <div className="rounded-xl border-2 border-border overflow-hidden text-sm">
-      {/* A3 Header */}
       <div className="flex items-center justify-between px-5 py-3 bg-primary/10 border-b border-primary/30">
         <div>
           <p className="font-bold text-base tracking-wide text-foreground">VAVE A3 BUSINESS CASE</p>
@@ -119,7 +113,6 @@ function A3Report({
         </div>
       </div>
 
-      {/* Row 1: Problem Statement | Current State */}
       <div className="grid grid-cols-2 border-b border-border">
         <div className="px-4 py-3 border-r border-border">
           <p className="text-[10px] font-bold text-primary uppercase tracking-widest mb-1.5">Problem Statement</p>
@@ -142,7 +135,6 @@ function A3Report({
         </div>
       </div>
 
-      {/* Row 2: Target | Analysis Summary */}
       <div className="grid grid-cols-2 border-b border-border">
         <div className="px-4 py-3 border-r border-border">
           <p className="text-[10px] font-bold text-primary uppercase tracking-widest mb-1.5">Target</p>
@@ -172,7 +164,6 @@ function A3Report({
         </div>
       </div>
 
-      {/* Row 3: Selected Initiatives Table (full width) */}
       <div className="border-b border-border">
         <div className="px-4 pt-3 pb-2">
           <p className="text-[10px] font-bold text-primary uppercase tracking-widest mb-2">Selected Initiatives</p>
@@ -222,7 +213,6 @@ function A3Report({
         </div>
       </div>
 
-      {/* Row 4: Financial Summary | Implementation Notes */}
       <div className="grid grid-cols-2">
         <div className="px-4 py-3 border-r border-border">
           <p className="text-[10px] font-bold text-primary uppercase tracking-widest mb-2">Financial Summary</p>
@@ -260,8 +250,6 @@ function A3Report({
   );
 }
 
-// ── Section 3: Implementation Gantt ───────────────────────────────────────────
-
 function ImplementationGantt({ ideas }: { ideas: VaveIdea[] }) {
   const ideasWithMonths = ideas.map((idea) => ({
     ...idea,
@@ -273,12 +261,11 @@ function ImplementationGantt({ ideas }: { ideas: VaveIdea[] }) {
   const gridMonths = Math.max(maxMonths, 12);
   const monthCols = Array.from({ length: gridMonths }, (_, i) => i + 1);
 
-  // Phase markers
   const phases = [
     { label: 'Design Review', month: 2,                        color: 'text-primary' },
     { label: 'ECO',           month: Math.round(maxMonths / 2), color: 'text-warning' },
     { label: 'Production',    month: maxMonths,                 color: 'text-success' },
-  ].filter((p, i, arr) => arr.findIndex((x) => x.month === p.month) === i); // deduplicate
+  ].filter((p, i, arr) => arr.findIndex((x) => x.month === p.month) === i);
 
   return (
     <div className="space-y-3">
@@ -293,7 +280,6 @@ function ImplementationGantt({ ideas }: { ideas: VaveIdea[] }) {
       </div>
 
       <div className="rounded-xl border border-border overflow-hidden">
-        {/* Phase markers */}
         <div className="flex border-b border-border bg-muted/60">
           <div className="w-[200px] shrink-0 px-3 py-1.5 text-[9px] font-semibold text-muted-foreground uppercase tracking-wider">
             Initiative
@@ -309,7 +295,6 @@ function ImplementationGantt({ ideas }: { ideas: VaveIdea[] }) {
                 </div>
               ))}
             </div>
-            {/* Phase labels */}
             {phases.map((phase) => (
               <div
                 key={phase.label}
@@ -324,7 +309,6 @@ function ImplementationGantt({ ideas }: { ideas: VaveIdea[] }) {
           </div>
         </div>
 
-        {/* Idea rows */}
         <div className="divide-y divide-border/30">
           {ideasWithMonths.map((idea) => {
             const { text: barTextColor, border: barBorder, bg: barBg } = getBarStyle(idea);
@@ -339,7 +323,6 @@ function ImplementationGantt({ ideas }: { ideas: VaveIdea[] }) {
                   <p className="text-[9px] text-muted-foreground mt-0.5">{idea.framework}</p>
                 </div>
                 <div className="flex-1 relative py-3" style={{ height: '52px' }}>
-                  {/* Grid */}
                   <div
                     className="absolute inset-0 grid pointer-events-none"
                     style={{ gridTemplateColumns: `repeat(${gridMonths}, minmax(0, 1fr))` }}
@@ -349,7 +332,6 @@ function ImplementationGantt({ ideas }: { ideas: VaveIdea[] }) {
                     ))}
                   </div>
 
-                  {/* Bar */}
                   <div
                     className={`absolute top-1/2 -translate-y-1/2 h-6 rounded-md flex items-center px-2 ${
                       idea.isDefault
@@ -363,7 +345,6 @@ function ImplementationGantt({ ideas }: { ideas: VaveIdea[] }) {
                     </span>
                   </div>
 
-                  {/* Phase tick markers */}
                   {phases.map((phase) => (
                     <div
                       key={phase.label}
@@ -378,7 +359,6 @@ function ImplementationGantt({ ideas }: { ideas: VaveIdea[] }) {
         </div>
       </div>
 
-      {/* Legend */}
       <div className="flex items-center gap-4 flex-wrap text-[10px] text-muted-foreground">
         <span className="font-medium">Color by:</span>
         {(['QuickWin', 'Strategic', 'FillIn', 'Avoid'] as const).map((q) => {
@@ -407,13 +387,10 @@ function ImplementationGantt({ ideas }: { ideas: VaveIdea[] }) {
   );
 }
 
-// ── Main Component ─────────────────────────────────────────────────────────────
-
 export function BusinessCaseGenerator({ projectId }: Props) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [investmentOverride, setInvestmentOverride] = useState('');
   const [years, setYears] = useState(3);
-  // NPV discount rate in percent, shown and editable next to the analysis period.
   const [discountRatePct, setDiscountRatePct] = useState(8);
 
   const { data: ideas } = useVaveIdeas(projectId);
@@ -425,7 +402,6 @@ export function BusinessCaseGenerator({ projectId }: Props) {
   );
   const selectedIdeas = approvedIdeas.filter((i) => selectedIds.has(i.id));
 
-  // Financials
   const annualSavings = selectedIdeas.reduce((s, i) => s + i.estSavingsUsd, 0);
   const autoInvestment = selectedIdeas.reduce((s, i) => s + i.estInvestmentUsd, 0);
   const investment = parseFloat(investmentOverride) || autoInvestment;
@@ -434,7 +410,6 @@ export function BusinessCaseGenerator({ projectId }: Props) {
   const irr = calcIRR(annualSavings, investment, years);
   const roi = investment > 0 ? ((annualSavings * years - investment) / investment) * 100 : null;
 
-  // Total spend from should-costs (for A3 current state)
   const totalSpend = (shouldCosts as { actualCost: number }[] | undefined)
     ?.reduce((s, sc) => s + (sc.actualCost ?? 0), 0) ?? 0;
 
@@ -447,8 +422,6 @@ export function BusinessCaseGenerator({ projectId }: Props) {
   };
   const selectAll = () => setSelectedIds(new Set(approvedIdeas.map((i) => i.id)));
   const clearAll = () => setSelectedIds(new Set());
-
-  // ── Actions ──────────────────────────────────────────────────────────────────
 
   const handlePrint = () => window.print();
 
@@ -600,18 +573,14 @@ export function BusinessCaseGenerator({ projectId }: Props) {
     }
   };
 
-  // ── Render ────────────────────────────────────────────────────────────────────
-
   return (
     <div className="space-y-8">
-      {/* ── Section 1: ROI Calculator ── */}
       <div className="space-y-1">
         <h3 className="text-sm font-semibold text-foreground">ROI Calculator</h3>
         <p className="text-xs text-muted-foreground">Select approved ideas to compute return metrics.</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Left: Idea selector */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
@@ -670,7 +639,6 @@ export function BusinessCaseGenerator({ projectId }: Props) {
           )}
         </div>
 
-        {/* Right: ROI metrics */}
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
@@ -774,7 +742,6 @@ export function BusinessCaseGenerator({ projectId }: Props) {
         </div>
       </div>
 
-      {/* ── Section 2: A3 Business Case Report ── */}
       {selectedIdeas.length > 0 && (
         <div className="print-scope space-y-3">
           <div className="flex items-center justify-between flex-wrap gap-2">
@@ -813,7 +780,6 @@ export function BusinessCaseGenerator({ projectId }: Props) {
         </div>
       )}
 
-      {/* ── Section 3: Implementation Gantt ── */}
       {selectedIdeas.length > 0 && (
         <div className="space-y-3">
           <div>

@@ -1,11 +1,3 @@
-/**
- * Writes migration 1129 (the PCB fabrication machines at India rates, and the machine classes of the PCB catalog rows) from memory:
- *   node scripts/generate-pcb-machines-migration.js
- * Each India row is its USA twin (migration 797, same machine class and exact name) with the India direct and indirect overhead rates of the
- * export (memory/Countries data/India_XML_Data_.csv, commodity PCB) and the India rate of its process's wage grade
- * (memory/PCBA/wage_grade_associations (4).csv). The catalog rows of process_taxonomy and process_calculator_mappings (migration 790) get the
- * machine class migration 797 gave each process, so the PCB calculators can activate them.
- */
 const { writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
@@ -13,7 +5,6 @@ const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
 const MEMORY = join(__dirname, '../../memory');
 const OUT = join(__dirname, '../migrations/1129_pcb_machines_india_and_classes.sql');
 
-// The machine class migration 797 gave each PCB process (memory/PCBA/processes.csv). No Cost Feature and User-Defined Process have no machine.
 const CLASS = {
   'Apply Photo Resist': 'apply_photo_resist',
   'Automated Optical Inspection': 'automated_optical_inspection',
@@ -48,14 +39,8 @@ const CLASS = {
   'Tack Dry Solder Mask': 'tack_dry_solder_mask',
   'Wet Film Solder Mask': 'wet_film_solder_mask',
 };
-// Machine types the India export still carries from an older split of the plating lines. memory/PCBA/processes.csv has no such process and the
-// USA seed has no such class: their lines are the same machines as Copper Plate and Tin Coat / Desmear and Plate Through Holes, which are copied.
 const LEGACY_TYPES = new Set(['Copper Plate', 'Tin Coat', 'Desmear', 'Plate Through Holes']);
-// The India export spells one machine differently from the USA seed (memory/PCBA/Machine): the India row is the USA machine of this name.
 const USA_NAME = { 'Tamprinter PCB Drying Oven': 'Tampprinter PCB Drying Oven' };
-// India labour by wage grade (USD/hr): the rates the India rows of each grade carry in HR Rates
-// (SELECT DISTINCT wage_grade, usd_labor_rate_per_hr FROM mhr_records WHERE location = 'India' AND wage_grade LIKE '% - Metal'):
-// 3 - Metal 1.73, 4 - Metal 2.30 (also memory/database/Combined_All_Countries_Database.json, India). Material Stock (0 - Metal) carries none.
 const INDIA_LABOUR = { '0 - Metal': 0, '3 - Metal': 1.73, '4 - Metal': 2.3 };
 
 const grades = Object.fromEntries(readCsv(join(MEMORY, 'PCBA/wage_grade_associations (4).csv')).rows

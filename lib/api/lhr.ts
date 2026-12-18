@@ -12,7 +12,6 @@ export interface LHREntry {
   lhr: number;
   reference?: string;
   location: string;
-  // India 2026 extended fields
   processGroup?: string;
   machineName?: string;
   machineDescription?: string;
@@ -47,7 +46,6 @@ export interface CreateLHRDto {
   lhr: number;
   reference?: string;
   location?: string;
-  // India 2026 extended fields
   processGroup?: string;
   machineName?: string;
   machineDescription?: string;
@@ -83,7 +81,7 @@ export interface BenchmarkLHREntry {
   labourCode: string;
   labourType: string;
   description: string;
-  lhr: number;           // USD/hr (already converted)
+  lhr: number;
   location: string;
   processGroup: string;
   currency: 'USD';
@@ -109,7 +107,6 @@ export const lhrApi = {
     return response ?? { records: [], total: 0 };
   },
 
-  /** How many LHR records exist, without downloading them. */
   getCount: async (): Promise<number> => {
     const response = await apiClient.get<{ total: number }>('/labour-rates/count', { silent: true, retry: false });
     return response?.total ?? 0;
@@ -157,9 +154,6 @@ export const lhrApi = {
     return response ?? [];
   },
 
-  // The real cost-engine-aligned Skill Rate preview for a (location,
-  // process_group) — same precedence bom-items.service.ts's resolveLHRRates()
-  // already uses for real quote costing (LHRService.getEffectiveRate).
   getEffectiveRate: async (location: string, processGroup: string): Promise<EffectiveLHRRate> => {
     const response = await apiClient.get<EffectiveLHRRate>('/labour-rates/effective-rate', {
       params: { location, processGroup },

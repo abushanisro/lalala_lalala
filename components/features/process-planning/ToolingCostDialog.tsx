@@ -51,16 +51,13 @@ interface ToolingCostDialogProps {
   bomItem?: any;
   selectedProcess?: string | null;
   selectedSubProcess?: string | null;
-  /** The part's process group: a new item opens on the matching tooling catalog, so its items are listed straight away. */
   partProcessGroup?: string | null;
 }
 
-/** A Machining operation (process_calculator_mappings): the only sub-processes with real data. */
 interface SubProcessDefinition {
   label: string;
 }
 
-/** What the dialog reads of the record it edits, beside the form's own fields. */
 interface SavedOrigin { isCustom?: boolean; catalogSource?: string | null; fromAppliedRoute?: boolean; manufacturingProcess?: string | null }
 
 export function ToolingCostDialog({
@@ -89,13 +86,10 @@ export function ToolingCostDialog({
     notes: '',
   });
 
-  // The item picked: a catalog row's id, CUSTOM_ITEM for an item not in the catalog, ROUTE_ITEM for the tool the applied route's
-  // engine worked out (no catalog row holds a mold or a die), '' for none yet.
   const [catalogItemId, setCatalogItemId] = useState<string>('');
   const saved = (initialData ?? null) as SavedOrigin | null;
   const amortizationDefault = defaultAmortization((bomItem as Partial<BOMItem> | undefined)?.resolvedCostingInputs);
 
-  // Calculator state
   const [calculatorOpen, setCalculatorOpen] = useState<boolean>(false);
   const [calculatorTarget, setCalculatorTarget] = useState<string | null>(null);
   const [selectedCalculatorId, setSelectedCalculatorId] = useState<string>('');
@@ -121,11 +115,9 @@ export function ToolingCostDialog({
         leadTime: initialData.leadTime?.toString() || '',
         notes: initialData.notes || '',
       });
-      // A saved record opens on what it is: its catalog row, the route's own tool, or a custom item.
       setCatalogItemId(savedItemChoice(initialData as SavedOrigin));
     } else {
       setCatalogItemId('');
-      // Reset form for new tooling
       setFormData({
         manufacturingProcess: selectedProcess || '',
         subProcess: selectedSubProcess || '',
@@ -145,7 +137,6 @@ export function ToolingCostDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset on open; the default is read from the part as it is then
   }, [initialData, open, selectedProcess, selectedSubProcess]);
 
-  // Calculate total cost per part
   const calculateTotalCost = () => {
     const unitCost = parseFloat(formData.unitCost) || 0;
     const quantity = parseFloat(formData.quantity) || 1;
@@ -163,18 +154,10 @@ export function ToolingCostDialog({
 
   const { totalToolingCost, costPerPart } = calculateTotalCost();
 
-  // Calculator API hooks
   const { data: calculatorsData } = useCalculators();
   const { data: selectedCalculator } = useCalculator(selectedCalculatorId);
   const executeCalculator = useExecuteCalculator();
 
-  // Real Machining operations (process_calculator_mappings, processGroup=
-  // 'Machining') — replaces the hardcoded turning/milling/drilling/grinding/
-  // boring/threading sub-process list. Fetched with both active and
-  // inactive rows (same convention as the Process Catalog page): every one
-  // of Machining's 43 real categories has no calculator wired yet
-  // (is_active=false), so filtering to active-only would show nothing.
-  // Only fetched while this dialog is open.
   const { data: machiningMappingsData } = useProcessCalculatorMappings(
     { processGroup: 'Machining', limit: 1000 },
     { enabled: open },
@@ -191,7 +174,6 @@ export function ToolingCostDialog({
     return ops.sort((a, b) => a[0].localeCompare(b[0]));
   }, [machiningMappingsData]);
 
-  // Processes with a tooling catalog, and the items of the one chosen (staged memory/ reference data).
   const { data: catalogDomains = [] } = useToolingCatalogDomains(open);
   const { data: catalog, isLoading: catalogLoading } = useToolingCatalog(open && formData.manufacturingProcess ? formData.manufacturingProcess : undefined);
   const catalogItemsByKind = useMemo(() => {
@@ -201,8 +183,6 @@ export function ToolingCostDialog({
   }, [catalog]);
   const pickedItem = catalog?.items.find((i) => i.id === catalogItemId) ?? null;
 
-  // A new item opens on the part's own process (its tooling catalog), once the catalogs are known; the user can still pick another.
-  // So does a tool the applied route wrote before its process was stored with it: it is the part's own process's tool.
   const partDomain = domainForProcessGroup(partProcessGroup, catalogDomains);
   const routeToolWithoutProcess = saved?.fromAppliedRoute === true && !saved.manufacturingProcess;
   useEffect(() => {
@@ -212,12 +192,9 @@ export function ToolingCostDialog({
   }, [open, initialData, selectedProcess, partDomain, routeToolWithoutProcess]);
   const isCustom = catalogItemId === CUSTOM_ITEM;
   const isRouteItem = catalogItemId === ROUTE_ITEM;
-  // A catalog row's and a route tool's facts come from the database: they are shown, not typed. A custom item's are typed.
   const fromDatabase = !isCustom && catalogItemId !== '';
-  // A record saved before the catalog has nothing chosen: its fields stay typed, as they were.
   const typed = isCustom || (catalogItemId === '' && !!initialData);
   const showDetails = fromDatabase || typed;
-  // The saved record's catalog row, when the catalog (as loaded) no longer lists it: kept as a choice so the record still shows what it is.
   const savedSourceGone = !!catalog && !!saved?.catalogSource && !catalog.items.some((i) => i.id === saved.catalogSource) ? saved.catalogSource : null;
   const typeOptions = toolingTypeOptions(catalog?.items, formData.toolingType);
 
@@ -228,10 +205,8 @@ export function ToolingCostDialog({
     else if (id === CUSTOM_ITEM) setFormData((prev) => ({ ...prev, isCustom: true }));
   };
 
-  // Lookup table state (matching raw material pattern)
   const [lookupTableData, setLookupTableData] = useState<any>(null);
 
-  // Reset calculator when dialog closes
   useEffect(() => {
     if (!open) {
       setCalculatorOpen(false);
@@ -244,7 +219,6 @@ export function ToolingCostDialog({
     }
   }, [open]);
 
-  // Auto-populate calculator inputs from BOM data
   const autoPopulateFromBOM = () => {
     if (!bomItem || !selectedCalculator) return;
 
@@ -304,7 +278,6 @@ export function ToolingCostDialog({
     }
   };
 
-  // Handle viewing lookup table (matching raw material pattern)
   const handleViewLookupTable = async (field: any) => {
     setSelectedLookupField(field);
     setLookupTableOpen(true);
@@ -312,7 +285,6 @@ export function ToolingCostDialog({
     try {
       const { processesApi } = await import('@/lib/api/processes');
       
-      // Case 1: sourceField is set — fetch by table ID directly
       if (field.sourceField) {
         let tableId = field.sourceField;
         if (field.sourceField.startsWith('from_')) {
@@ -336,7 +308,6 @@ export function ToolingCostDialog({
         }
       }
       
-      // Case 2: Find reference table by matching field label
       const processId: string | undefined =
         (selectedCalculator as any)?.associatedProcessId ||
         (selectedCalculator as any)?.processId;
@@ -349,11 +320,9 @@ export function ToolingCostDialog({
         let matched = tables.find((t: any) => {
           const tableName = (t.tableName || '').toLowerCase();
           
-          // Direct matches
           if (tableName.includes(fieldLabel) || fieldLabel.includes(tableName)) return true;
           if (tableName.includes(fieldName) || fieldName.includes(tableName)) return true;
           
-          // Special cases for common field types
           if (fieldName.includes('viscosity') && tableName.includes('viscosity')) return true;
           if (fieldName.includes('temperature') && tableName.includes('temp')) return true;
           if (fieldName.includes('pressure') && tableName.includes('pressure')) return true;
@@ -393,10 +362,8 @@ export function ToolingCostDialog({
     e.preventDefault();
 
     const submitData = {
-      // Blank is "none" (the columns refuse blank text).
       manufacturingProcess: formData.manufacturingProcess || null,
       subProcess: formData.subProcess || null,
-      // The catalog row the price came from: the item picked; a custom item and a tool the route worked out itself have none.
       catalogSource: fromDatabase && !isRouteItem ? catalogItemId : null,
       toolingType: formData.toolingType,
       description: formData.description,
@@ -405,22 +372,19 @@ export function ToolingCostDialog({
       quantity: parseInt(formData.quantity) || 1,
       amortizationParts: parseInt(formData.amortizationParts) || 1,
       usagePercentage: parseFloat(formData.usagePercentage) || 100,
-      // An item with a catalog row is never custom (the database refuses it); the route's own tool keeps the flag the apply gave it.
       isCustom: fromDatabase && !isRouteItem ? false : isCustom || isRouteItem || formData.isCustom,
       supplier: formData.supplier,
       leadTime: parseInt(formData.leadTime) || 0,
       notes: formData.notes,
-      totalCost: costPerPart, // Cost per part
-      totalToolingInvestment: totalToolingCost, // Total investment
+      totalCost: costPerPart,
+      totalToolingInvestment: totalToolingCost,
     };
 
     onSubmit(submitData);
   };
 
   const isMachiningSelected = formData.manufacturingProcess === 'machining';
-  // Only Machining has real sub-processes (its operations); the other processes have none on file, so none are offered.
   const availableSubProcesses = isMachiningSelected ? machiningOperations : [];
-  // A record saved before the catalog may name a process without one: it stays selectable so editing keeps it.
   const processOptions = formData.manufacturingProcess && !catalogDomains.some((d) => d.key === formData.manufacturingProcess)
     ? [...catalogDomains, { key: formData.manufacturingProcess, label: processLabel(formData.manufacturingProcess, catalogDomains) }]
     : catalogDomains;
@@ -446,7 +410,6 @@ export function ToolingCostDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Where the tool belongs: its process, its operation (Machining) and the item. All three are lists read from the database. */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 bg-secondary/20 rounded-lg">
             <div className={availableSubProcesses.length > 0 || formData.subProcess ? 'space-y-2' : 'space-y-2 md:col-span-2'}>
               <Label htmlFor="manufacturingProcess">Manufacturing Process</Label>
@@ -470,7 +433,6 @@ export function ToolingCostDialog({
               </Select>
             </div>
 
-            {/* Only Machining has operations on file: a process with none shows no empty list. */}
             {(availableSubProcesses.length > 0 || formData.subProcess) && (
               <div className="space-y-2">
                 <Label htmlFor="subProcess">Sub-Process</Label>
@@ -482,7 +444,6 @@ export function ToolingCostDialog({
                     <SelectValue placeholder="Any operation" />
                   </SelectTrigger>
                   <SelectContent>
-                    {/* A saved operation the list no longer holds stays selectable, so editing keeps it. */}
                     {formData.subProcess && !availableSubProcesses.some(([key]) => key === formData.subProcess) && (
                       <SelectItem value={formData.subProcess}>{formData.subProcess}</SelectItem>
                     )}
@@ -496,7 +457,6 @@ export function ToolingCostDialog({
               </div>
             )}
 
-            {/* The item: picking one fills its type, description, details and unit cost from the reference data. */}
             <div className="space-y-2 md:col-span-2">
               <Label htmlFor="catalogItem">Tooling Item *</Label>
               <Select value={catalogItemId} onValueChange={pickCatalogItem} disabled={!formData.manufacturingProcess} required={!initialData}>
@@ -524,7 +484,6 @@ export function ToolingCostDialog({
                       ))}
                     </div>
                   ))}
-                  {/* A tool the route wrote is the route's: a custom tool is added as an item of its own. */}
                   {!saved?.fromAppliedRoute && (
                     <>
                       <div className="border-t" />
@@ -547,7 +506,6 @@ export function ToolingCostDialog({
             </div>
           </div>
 
-          {/* What the item is. From the database it is shown, not typed. */}
           {fromDatabase && (
             <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 rounded-lg border bg-muted/20 p-4 text-sm">
               <dt className="text-muted-foreground">Tooling type</dt>
@@ -567,7 +525,6 @@ export function ToolingCostDialog({
             </dl>
           )}
 
-          {/* A custom item (or a record saved before the catalog): its facts are typed. */}
           {typed && (
             <>
               {isCustom && (
@@ -652,7 +609,6 @@ export function ToolingCostDialog({
             </>
           )}
 
-          {/* How much of it this part carries: these are the part's own, whatever the item. */}
           {showDetails && (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="space-y-2">
@@ -699,7 +655,6 @@ export function ToolingCostDialog({
             </div>
           )}
 
-          {/* Cost Calculation Summary */}
           {showDetails && formData.unitCost && formData.amortizationParts && (
             <div className="bg-muted/30 p-4 rounded-lg border">
               <div className="grid grid-cols-2 gap-4 text-sm">
@@ -719,7 +674,6 @@ export function ToolingCostDialog({
             </div>
           )}
 
-          {/* Form Actions */}
           <div className="flex justify-end space-x-2 pt-4 border-t">
             <Button
               type="button"
@@ -734,7 +688,6 @@ export function ToolingCostDialog({
           </div>
         </form>
 
-        {/* Calculator Sheet */}
         <Sheet open={calculatorOpen} onOpenChange={(open) => {
           if (!open && lookupTableOpen) {
             return;
@@ -769,7 +722,6 @@ export function ToolingCostDialog({
                 pointerEvents: 'auto'
               }}
             >
-              {/* Calculator Selection */}
               <div className="space-y-2">
                 <Label>Select Calculator</Label>
                 <Select
@@ -793,7 +745,6 @@ export function ToolingCostDialog({
                 </Select>
               </div>
 
-              {/* Auto-populate from BOM button */}
               {bomItem && (
                 <div className="space-y-2">
                   <Button
@@ -813,7 +764,6 @@ export function ToolingCostDialog({
                 </div>
               )}
 
-              {/* Calculator Inputs */}
               {selectedCalculator && (
                 <>
                   <Card>
@@ -908,7 +858,6 @@ export function ToolingCostDialog({
                     )}
                   </Button>
 
-                  {/* Calculator Results */}
                   {calculatorResults && (
                     <Card>
                       <CardHeader>
@@ -954,7 +903,6 @@ export function ToolingCostDialog({
           </SheetContent>
         </Sheet>
 
-        {/* Lookup Table Sheet */}
         <Sheet open={lookupTableOpen} onOpenChange={setLookupTableOpen} modal={false}>
           <SheetContent side="left" className="w-[800px] sm:w-[900px]" style={{ overflowY: 'auto' }}>
             <SheetHeader>

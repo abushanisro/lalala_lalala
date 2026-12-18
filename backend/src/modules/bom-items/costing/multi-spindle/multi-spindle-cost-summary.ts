@@ -1,5 +1,3 @@
-// Cost Summary of a Multi-Spindle Machining part, from its quote (multi-spindle-quote.ts) in the location's currency. Pure. A part that could
-// not be priced is one named, uncosted line saying why; never priced as another process.
 import { BAR_REMNANT_MM } from './multi-spindle-research';
 import { MULTI_SPINDLE_CALC, MULTI_SPINDLE_MACHINE_CLASS, MULTI_SPINDLE_PROCESS_GROUP, MULTI_SPINDLE_ROUTES } from './multi-spindle-route';
 import { runView } from '../casting/casting-calculator-seeds';
@@ -21,7 +19,6 @@ function uncosted(reason: string): ProcessLineCost {
   };
 }
 
-/** Why a route has no machine for the part: its Simultaneous Turning line's gap. */
 const routeReason = (r: MultiSpindleRouteQuote): string | null => {
   const g = r.lines[0]?.physicsGap;
   return r.complete ? null : g && 'reason' in g ? g.reason : 'no machine of the route can make the part';
@@ -67,8 +64,6 @@ export function buildMultiSpindleCostSummary(input: {
     warnings: [...new Set(warnings.filter(Boolean))],
     ratesSource: input.ratesSource,
     ...(Object.keys(calculatorRuns).length ? { calculatorRuns } : {}),
-    // The bar as the Cost tab's blank stock and the material Apply records (material-usage.ts stock_blank): the bar bought per part (its
-    // share of a whole bar) and the part's own mass.
     ...(bar && grossKg > 0 ? {
       blankSpec: {
         form: `${bar.form}_bar` as const, sizeLabel: bar.sizeLabel, grossWeightKg: r3(grossKg), netWeightKg: r3(partKg),

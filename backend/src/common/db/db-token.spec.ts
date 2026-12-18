@@ -45,7 +45,7 @@ describe('DbTokenMinter', () => {
     const first = minter.forUser(USER);
     now += 200_000;
     expect(minter.forUser(USER)).toBe(first);
-    now += 80_000; // 280 s: inside the last 30 s
+    now += 80_000;
     const renewed = minter.forUser(USER);
     expect(renewed).not.toBe(first);
     expect(() => verifyDbToken(renewed, SECRET, now)).not.toThrow();
@@ -74,11 +74,11 @@ describe('DbTokenMinter', () => {
       const token = minter.forUser(USER, { email: 'a@example.com', sessionId: 's1' });
       const current = minter.renewing(token);
       expect(current()).toBe(token);
-      now += 280_000; // a long analysis: 280 s in, inside the last 30 s of the token's 300
+      now += 280_000;
       const fresh = current();
       expect(fresh).not.toBe(token);
       expect(verifyDbToken(fresh, SECRET, now)).toMatchObject({ sub: USER, role: 'authenticated', email: 'a@example.com', session_id: 's1' });
-      now += 10 * 60_000; // long after the request's own token died
+      now += 10 * 60_000;
       expect(() => verifyDbToken(current(), SECRET, now)).not.toThrow();
     });
 

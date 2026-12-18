@@ -6,11 +6,8 @@ import {
 
 interface Props {
   rotoBlow: RotoBlowSummary | null | undefined;
-  /** The quoted route's molds and trim tooling (USD): an investment each, spread over the job, kept out of the piece cost. */
   tooling?: { key: string; description: string; detail: string; costUsd: number | null; perPartUsd: number | null }[] | undefined;
-  /** The part's scenario overrides (unset keys: the engine decides). */
   overrides: Record<string, unknown> | null | undefined;
-  /** Writes one scenario key; null clears it. */
   onChange: (patch: Record<string, string | number | boolean | null>) => void;
 }
 
@@ -19,11 +16,6 @@ const labelClass = 'text-xs text-muted-foreground w-24 shrink-0';
 const controlClass = 'flex-1 min-w-0 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40';
 const n = (v: number) => (Math.round(v * 10) / 10).toLocaleString('en-US');
 
-/**
- * The Cost Guide's Roto & Blow Molding panel: the shell the cad-engine measured (envelope, wall, the air it closes in, its spouts), each
- * feature with the operation it takes, the parts per shot or per carousel arm, the molds and trim tooling, the routes compared (the cheapest
- * complete one quoted unless one is set here), and what the part is made with (colorant, labels, inserts, the oven time).
- */
 export function RotoBlowSection({ rotoBlow: r, tooling, overrides, onChange }: Props) {
   const forced = rotoBlowRouteOf(overrides);
   const colored = overrides?.[ROTO_BLOW_SCENARIO_KEYS.colored] === true || overrides?.[ROTO_BLOW_SCENARIO_KEYS.colored] === 'true';

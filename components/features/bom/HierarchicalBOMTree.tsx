@@ -36,27 +36,22 @@ export function HierarchicalBOMTree({
 }: HierarchicalBOMTreeProps) {
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
 
-  // Build hierarchy from flat list
   const buildHierarchy = (flatItems: BOMTreeItem[]): BOMTreeItem[] => {
     const itemMap = new Map<string, BOMTreeItem>();
     const rootItems: BOMTreeItem[] = [];
 
-    // First pass: create map and add children arrays
     flatItems.forEach(item => {
       itemMap.set(item.id, { ...item, children: [], level: 0, expanded: expandedNodes.has(item.id) });
     });
 
-    // Second pass: build hierarchy
     flatItems.forEach(item => {
       const treeItem = itemMap.get(item.id)!;
       
       if (item.parentItemId && itemMap.has(item.parentItemId)) {
-        // This is a child item
         const parent = itemMap.get(item.parentItemId)!;
         parent.children!.push(treeItem);
         treeItem.level = (parent.level || 0) + 1;
       } else {
-        // This is a root item
         rootItems.push(treeItem);
       }
     });
@@ -126,14 +121,12 @@ export function HierarchicalBOMTree({
           onMouseLeave={() => onItemHover(null)}
         >
           <div className="flex items-center gap-2 p-2" style={indentStyle}>
-            {/* Tree connection lines */}
             {level > 0 && (
               <div className="flex items-center">
                 <div className="w-4 h-px bg-border"></div>
               </div>
             )}
             
-            {/* Expand/collapse button */}
             {hasChildren ? (
               <Button
                 size="sm"
@@ -155,7 +148,6 @@ export function HierarchicalBOMTree({
             )}
 
 
-            {/* Item content */}
             <div className="flex-1 min-w-0 flex items-center gap-2">
               <div className="flex-1 min-w-0">
                 <div className="font-medium text-sm">
@@ -202,7 +194,6 @@ export function HierarchicalBOMTree({
                     className="h-6 w-6 p-0 opacity-0 group-hover:opacity-100 transition-opacity text-primary hover:text-primary hover:bg-primary/10"
                     onClick={(e) => {
                       e.stopPropagation();
-                      // TODO: Implement DFM analysis for specific part
                     }}
                     title="Run DFM Analysis"
                   >
@@ -214,7 +205,6 @@ export function HierarchicalBOMTree({
           </div>
         </div>
         
-        {/* Render children */}
         {hasChildren && isExpanded && (
           <div className="mt-1 space-y-1">
             {item.children!.map(child => renderTreeNode(child))}

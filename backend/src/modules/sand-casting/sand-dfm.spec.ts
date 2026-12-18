@@ -1,6 +1,5 @@
 import { type DfmReference, analysedPartOf, evaluateSandDfm } from "./sand-dfm";
 
-// Rows exactly as the published rule data has them (Lookup/lookupTables_Component_manufacturabilitySeverity.csv, adviceRules.csv).
 const row = (o: Record<string, string>) => ({ "Rule Name": "", "Threshold Name": "", "Process Name": "", "Material Type": "", "Rule Type": "", Critical: "", Major: "", Minor: "", Units: "", Notes: "", ...o });
 const SEVERITY = [
   row({ "Rule Name": "InsufficientHoleDiameter", "Threshold Name": "Insufficient Hole Diameter", "Rule Type": "<", Critical: "4.8", Units: "mm", Notes: "hole too small" }),
@@ -22,7 +21,6 @@ const feature = (id: string, type: string, parameters: Record<string, number>, f
 const result = (over: { wall?: unknown; features?: unknown[]; draft?: unknown } = {}) => ({
   parts: [{ casting: { wall_mm: over.wall === undefined ? { min: 5, nominal: 10, max: 50, samples: 9 } : over.wall, draft: over.draft ?? null }, features: over.features ?? [] }],
 });
-/** A wall measurement with the thinnest wall seen from each face (worker 0.15.0). */
 const wallWith = (...faces: Array<[number, number]>) => ({ min: 5, nominal: 10, max: 50, samples: 9, faces: faces.map(([face, min]) => ({ face, min, samples: 4 })) });
 const evaluate = (r: unknown, material: string | null = "Aluminum") => {
   const out = evaluateSandDfm(r, material, REF);
@@ -86,7 +84,6 @@ describe("evaluateSandDfm: thin walls found where they are (per face)", () => {
   });
 
   it("the faces judge the part where they are present, whatever the part's overall figure says; without them the part's figure judges", () => {
-    // overall 5th percentile 1 mm (thin) but every face measured over 3: the faces rule
     const thinOverall = { min: 1, nominal: 10, max: 50, samples: 9 };
     expect(evaluate(result({ wall: { ...thinOverall, faces: [{ face: 0, min: 4, samples: 2 }] } }), "Aluminum").findings.some((f) => f.rule === "ThinSection")).toBe(false);
     const whole = evaluate(result({ wall: thinOverall }), "Aluminum").findings.filter((f) => f.rule === "ThinSection");

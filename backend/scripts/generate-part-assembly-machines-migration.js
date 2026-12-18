@@ -1,9 +1,3 @@
-/**
- * Writes migration 1098 (the Part Assembly machines: the specs their calculators read, the robotic spot welders' crew, and the India twins)
- * from memory/Part Assembly/Machine and memory/Countries data/India_XML_Data_.csv:
- *   node scripts/generate-part-assembly-machines-migration.js
- * Every value is read from those files; a machine or value the files do not have stops the generator instead of being guessed.
- */
 const { readFileSync, writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv, sqlStr, sqlNum, sqlJsonb, twinMachinesSql } = require('../migrations/scripts/lib/memory-machine-seed.js');
@@ -14,16 +8,13 @@ const EXPORT = 'Countries data/India_XML_Data_.csv';
 const OUT = join(__dirname, '../migrations/1098_part_assembly_machines.sql');
 const GROUP = 'Part Assembly';
 
-// The HR Rates machine class of each Part Assembly process (migrations 795, 827).
 const CLASS = {
   'Bevel Cutting': 'bevel_cutting', 'Finish Grinding': 'finish_grinding', Grinding: 'grinding', 'Laser Seam Welding': 'laser_seam_welding',
   'Manual MIG Welding': 'part_assembly_manual_mig_welding', 'Manual Spot Welding': 'part_assembly_manual_spot_welding',
   'Robotic MIG Welding': 'part_assembly_robotic_mig_welding', 'Robotic Spot Welding': 'part_assembly_robotic_spot_welding',
   'Wire Brushing': 'wire_brushing',
 };
-// The India labour rate of each wage grade (USD/hr): the rate the India rows of that grade carry in HR Rates, as migration 1075 used.
 const INDIA_GRADE_RATE = { '2 - Metal': 1.65, '5 - Metal': 2.75, '6 - Metal': 3.52 };
-// The export spells one robotic spot welder differently from HR Rates (migration 795): its twin takes the HR Rates name.
 const EXPORT_NAME_TO_USA = { 'PerformArc 52 (Pansonic)': 'PerformArc 52 (Panasonic)' };
 
 const num = (v) => {
@@ -39,8 +30,6 @@ const exportRows = readCsv(join(MEMORY, EXPORT)).rows
   .filter((r) => r['Commodity'] === GROUP)
   .map((r) => ({ ...r, name: EXPORT_NAME_TO_USA[r['name']] ?? r['name'] }));
 
-// The specs each welder's calculator reads, by key: from its USA machine file, or (a value that file does not have) from the machine's row
-// of the country export. Those are the machine's own parameters (wire, density, tacks), the same in every country export.
 const WELDERS = [
   {
     process: 'Manual MIG Welding', file: 'manual_mig_weld_machines.csv',
@@ -102,7 +91,6 @@ for (const w of WELDERS) {
   }
 }
 
-// The laser seam welder's index time: memory gives "Index Time, 15" with no unit, beside "Load Time, 30, s" and "Unload Time, 15, s".
 const laser = Object.fromEntries(
   readFileSync(join(MEMORY, DIR, 'laser_seam_weld_machine.csv'), 'utf8').split(/\r?\n/).slice(1).filter(Boolean)
     .map((l) => l.split(',')).map(([p, v]) => [p, v]),
@@ -113,11 +101,9 @@ specRows.push({
   cls: CLASS['Laser Seam Welding'], name: laser['Name'],
   specs: { index_time_s: indexS, index_time_unit: 'memory gives no unit; read as seconds, as its Load Time (30 s) and Unload Time (15 s)' }, operators: null,
 });
-// The wire brushing speed under the key its calculator reads (migration 864 wrote it as wire_brushing_speed_mm_s).
 const brush = readCsv(join(MEMORY, DIR, 'wire_brushing_machine.csv')).rows[0];
 specRows.push({ cls: CLASS['Wire Brushing'], name: brush['name'], specs: { wire_brushing_speed_mm_per_s: num(brush['wire_brushing_speed_mm_s']) }, operators: null });
 
-// The India twins: each machine's overhead (USD/hr, to cents) from its row of the export, labour at the India rate of its process's wage grade.
 const byProcess = {};
 const twins = exportRows.map((r) => {
   const process = r['Machine Type'];

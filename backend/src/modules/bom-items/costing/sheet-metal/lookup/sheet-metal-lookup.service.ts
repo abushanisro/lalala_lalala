@@ -8,22 +8,8 @@ import { SELECTION_POLICY_KEYS } from '../../shared/capability/machine-selection
 import { pressForceKnOf, pressForceTonnes, turretNibbleMmPerMin } from './turret-reference-tables';
 import type { TurretPunchMachineParams } from '../../shared/core/manufacturing-process.types';
 
-// No fallback constants in this file. Every lookup below returns
-// `dataFound: false` (with a neutral 0/empty value that is never priced —
-// see each caller's own `...(result.dataFound ? {...} : {})` gate) when its
-// real DB table has no row for the request, instead of substituting a
-// hardcoded number. A missing row is a real, reportable gap — "add this row
-// to the table" — never a guess dressed up as a lookup result.
-
-// ── Normalise material names to match the seeded sm_lookup_laser_cut values ───
-/** A cast iron's grade, by its name or its designation (EN-GJL/GJS/GJM, DIN GG/GGG, ASTM A48/A536, IS FG/SG). */
 const CAST_IRON = /CAST\s*IRON|GR[AE]Y\s*IRON|DUCTILE|NODULAR|MALLEABLE|EN-?GJ[LSM]|\bGJ[LSM]\b|\bGGG?\s?-?\d|ASTM\s*A\s?(48|536)\b|\bFG\s?\d{3}|\bSG\s?IRON/;
 
-/**
- * The material a grade is cut as in the thermal cutting data (the plasma and oxyfuel rows of sm_reference_data name Steel, Stainless Steel
- * and Cast Iron): a cast iron its own rows, a stainless steel its own, an aluminium or a copper alloy none (the data holds no rows of a
- * non-ferrous metal, and its plasma cut is not a steel's), any other grade the steel rows, as before.
- */
 export function thermalCutMaterial(grade: string | null | undefined): 'Steel' | 'Stainless Steel' | 'Cast Iron' | null {
   if (CAST_IRON.test((grade ?? '').toUpperCase())) return 'Cast Iron';
   const family = classifyLaserMaterial(grade ?? null);
@@ -32,38 +18,17 @@ export function thermalCutMaterial(grade: string | null | undefined): 'Steel' | 
   return 'Steel';
 }
 
-/** The machining workbook's plasma curve (tblThermalCutFeed, migration 1137): its feed and kerf by plate thickness, the same for every material. */
 export const WORKBOOK_PLASMA = { table: 'tblThermalCutFeed', machine: 'Plasma Cutting Machine', sourceVersion: '2026-03' } as const;
 
 export function normaliseLaserMaterial(grade: string | null | undefined): string {
   const g = (grade ?? '').toUpperCase();
-  // classifyLaserMaterial is the capability gate's classifier and reads bare
-  // designations the patterns below miss ("SUS304", "304", "316L", "SS 201");
-  // both must agree or the cut-speed row and the power gate pick different materials.
   const family = classifyLaserMaterial(grade ?? null);
   if (family === 'AL' || /ALUMIN|AL\s*\d{4}|AA\s*\d{4}|6061|6063|5052|5754|7075|2024/.test(g)) return 'Aluminium';
   if (family === 'SS' || /STAINLESS|SS\s*3\d{2}|SS\s*4\d{2}|AISI\s*3\d{2}|17-4|SS304|SS316/.test(g)) return 'Stainless Steel';
   if (/BRASS|CUZ|CW/.test(g)) return 'Brass';
-  // Default: CRCA, IS2062, mild, HR, DC01, E250, MS → Carbon Steel
   return 'Carbon Steel';
 }
 
-// Real commercial press brakes are only ever sold in these rated tonnage
-// classes (Baileigh 42T, Amada 40T, Trumpf 40T, ... — confirmed no real
-// machine exists below ~30-40T). A machine's REAL capacity, once converted
-// from a kN name via precise SI physics (kN / 9.80665 — see
-// machine-selection/selector.ts's parseTonnageFromName), almost never lands
-// on a round class ("800kN" -> 81.6t), even though "800kN" branded brakes
-// are conventionally the SAME real machine size sm_lookup_manual_stroke
-// calls "80T" (1500kN/2500kN -> 153t/255t confirms this is a unit-
-// convention artifact, not evidence of a genuinely different/uncovered
-// machine). Rounding to the nearest class, but ONLY within 10% relative
-// difference (tight enough to never silently substitute a meaningfully
-// different machine), lets a real, exact-matching row resolve instead of
-// gapping purely on float noise from the kN conversion. Every caller of
-// getManualStrokeTime shares this rounding rather than each reimplementing
-// it — this table's own resolver is the single place that knows how its
-// tonnage column is actually classed.
 const STANDARD_PRESS_BRAKE_TONNAGE_CLASSES = [
   10, 20, 30, 50, 80, 100, 150, 200, 250, 300, 350, 400, 500, 800, 1000, 1500, 2000,
 ];
@@ -74,18 +39,6 @@ export function resolveNearestStandardTonnageClass(tonnage: number): { tonnage: 
     (best, c) => Math.abs(c - tonnage) < Math.abs(best - tonnage) ? c : best,
     STANDARD_PRESS_BRAKE_TONNAGE_CLASSES[0],
   );
-  // Root-caused live 2026-08-31: real USA "11010 (Heller-hydraulic)" bend
-  // brake is 1096kN -> 111.76t (SI conversion, machine_library.json's own
-  // press_force_kn), 10.52% from its clearly-intended 100T class — just over
-  // the previous 10% cutoff, so it fell through to "no data" for every real
-  // part instead of using the real 100T stroke-time curve. Checked the FULL
-  // real Bend Press Brake category (16 machines) before widening: there is a
-  // clean, evidenced gap between machines clearly meant to fit a class
-  // (≤10.85% away — e.g. this Heller unit, and "HG-2204 (Amada)" at 1843.4kN
-  // aka 224.34t/10.85% from 200T, same bug) and genuinely different-sized
-  // real machines (13.15%+ away — e.g. "HG-1303 (Amada)"/"SPH-60C (Amada)")
-  // that must NOT be force-matched to a distant class. 11% captures exactly
-  // the first group, unchanged for everything else.
   const withinTolerance = Math.abs(nearestClass - tonnage) / tonnage <= 0.11;
   return withinTolerance && nearestClass !== tonnage
     ? { tonnage: nearestClass, roundedFrom: tonnage }
@@ -97,23 +50,12 @@ function nearestKey(value: number, keys: number[]): number {
   return keys.reduce((best, k) => Math.abs(k - value) < Math.abs(best - value) ? k : best, keys[0]);
 }
 
-// A theoretical required-force estimate (no real machine selected) never
-// lands on one of the standard classes above — a real shop always runs the
-// job on the smallest REAL machine whose rated capacity meets or exceeds the
-// requirement (never a smaller one), so round UP rather than to the nearest.
-// Contrast resolveNearestStandardTonnageClass: that one corrects unit-naming
-// noise for an ALREADY-KNOWN real machine's capacity (round to nearest,
-// tightly bounded) — a fundamentally different situation from "no machine
-// picked yet, what capacity would this actually need."
 export function roundUpToStandardTonnageClass(requiredTonnage: number): number {
   if (!Number.isFinite(requiredTonnage) || requiredTonnage <= 0) return requiredTonnage;
   const adequate = STANDARD_PRESS_BRAKE_TONNAGE_CLASSES.find((c) => c >= requiredTonnage);
   return adequate ?? STANDARD_PRESS_BRAKE_TONNAGE_CLASSES[STANDARD_PRESS_BRAKE_TONNAGE_CLASSES.length - 1];
 }
 
-// ── Public interfaces ──────────────────────────────────────────────────────────
-
-/** The sm_lookup_* row a value was read from, by the columns that identify it (the calculator dialog outlines this row). */
 export type LookupRowKeys = Record<string, string | number>;
 
 export interface LaserCutParams {
@@ -121,7 +63,6 @@ export interface LaserCutParams {
   pierceTimeMin: number;
   kerfMm: number;
   dataFound: boolean;
-  /** sm_lookup_laser_cut row the values were read from; absent when none was found. */
   row?: LookupRowKeys;
 }
 
@@ -130,7 +71,6 @@ interface WaterjetCutParams {
   pierceTimeMin: number;
   kerfMm: number;
   dataFound: boolean;
-  /** sm_lookup_waterjet_cut row the values were read from; absent when none was found. */
   row?: LookupRowKeys;
 }
 
@@ -156,7 +96,6 @@ export interface PlasmaCutParams {
   feedRateLargeFeaturesMmPerMin: number;
   pierceTimeSec: number;
   dataFound: boolean;
-  /** Where the feed came from, when not the plasma cut data (a material the data holds no rows of): said on the line's warnings. */
   source?: string;
 }
 
@@ -164,7 +103,6 @@ export interface PlasmaPunchParams {
   feedRateLargeFeaturesMmPerMin: number;
   pierceTimeSec: number;
   dataFound: boolean;
-  /** Where the feed came from, when not the plasma cut data (a material the data holds no rows of): said on the line's warnings. */
   source?: string;
 }
 
@@ -174,32 +112,15 @@ interface RollBendingMachineParams {
   dataFound: boolean;
 }
 
-// No fallback constants for waterjet: unlike laser (which had years of prior
-// hardcoded defaults to migrate from), there is no pre-existing waterjet
-// speed table anywhere in this codebase to fall back to. If
-// sm_lookup_waterjet_cut (migration 398) has no row for a material/
-// thickness, dataFound:false is returned with a null-safe zero rather than a
-// fabricated number — the caller must surface that as a real gap.
-
 @Injectable()
 export class SheetMetalLookupService {
   constructor(private readonly database: DatabaseService) {}
 
-  /**
-   * The client the lookup tables are read with. They are global reference data shared by every organisation, with no tenant rows, so they
-   * are read past row-level security. New readers take the client from here, so the privileged-read budget does not grow with them.
-   */
   private referenceClient() {
     return this.database.getPrivilegedClient('reference-data: sheet-metal lookup tables, global shared');
   }
 
-  // sm_reference_data machine rows whose raw name equals `machineName`
-  // (case-insensitive), filtered in the database. The per-machine lookups
-  // below used to download every machine row (the whole library's JSON) and
-  // filter in JS on each call; callers still apply their own exact-name and
-  // ambiguity checks to what comes back.
   private machineReferenceRowsNamed(machineName: string) {
-    // ILIKE wildcards (% _) and the escape character itself match literally.
     const pattern = machineName.trim().replace(/[\\%_]/g, (c) => '\\' + c);
     return this.database
       .getPrivilegedClient('reference-data: sheet-metal lookup tables, global shared')
@@ -209,17 +130,6 @@ export class SheetMetalLookupService {
       .ilike('raw->>name', pattern);
   }
 
-  // lookup_table_policy (migration 427) was seeded but never actually read —
-  // every call site below hardcoded 'EXACT_MATCH'/'INTERPOLATE' as a TS
-  // literal, matching the DB row by convention only. This reads the real row
-  // (cached in-process — these classifications don't change mid-request, and
-  // rarely change at all) so the admin-declared policy genuinely governs the
-  // label a caller sees, falling back to `fallback` (today's literal) only
-  // when a table has no row yet — no behavior change for any already-
-  // classified table. Deliberately NOT used to gate the thickness-
-  // interpolation branch inside getManualStrokeTime below — that's a real,
-  // always-on per-FIELD behavior (see its own doc comment), not the table-
-  // level switch this column represents.
   private policyCache = new Map<string, 'EXACT_MATCH' | 'INTERPOLATE' | 'RANGE' | 'FORMULA'>();
   async resolveLookupPolicy(
     tableName: string,
@@ -237,16 +147,9 @@ export class SheetMetalLookupService {
     }
   }
 
-  // ── Nesting part spacing (tblPartSpacing, migration 518): every row, cached.
-  // A read error is not cached; an absent table is remembered as null.
   private partSpacing: PartSpacingRow[] | null | undefined;
   async getPartSpacingTable(): Promise<PartSpacingRow[] | null> {
     if (this.partSpacing !== undefined) return this.partSpacing;
-    // tblPartSpacing is staged two ways from the same memory CSV
-    // (lookuptable/digital_factory_lookup_tables__tblPartSpacing.csv): one
-    // row per entry (migration 518, key 'tblPartSpacing:...') and one row
-    // for the whole table (migration 830, raw.rows). A database may carry
-    // either — the live dev DB has only the whole-table row — so both are read.
     const { data, error } = await this.database.getPrivilegedClient('reference-data: sheet-metal lookup tables, global shared')
       .from('sm_reference_data')
       .select('raw')
@@ -260,16 +163,11 @@ export class SheetMetalLookupService {
       thicknessMm: Number(r?.['Thickness (mm)']),
       spacingMm: Number(r?.['Part Spacing (mm)']),
     })).filter((r) => r.process && Number.isFinite(r.thicknessMm) && Number.isFinite(r.spacingMm))
-      // the same entry staged both ways is one row
       .filter((r) => { const k = `${r.process}|${r.thicknessMm}`; if (seen.has(k)) return false; seen.add(k); return true; });
     this.partSpacing = rows.length ? rows : null;
     return this.partSpacing;
   }
 
-  // (thickness, power) rows of sm_lookup_laser_cut with a cutting speed, per
-  // material + technology. Cached in-process like the part-spacing table:
-  // global reference data, read on every cost summary. A read error is not
-  // cached.
   private laserPowerRowsCache = new Map<string, { t: number; w: number }[]>();
   private async laserPowerRows(material: string, technology: 'fiber' | 'co2'): Promise<{ t: number; w: number }[] | null> {
     const key = `${technology}|${material}`;
@@ -287,12 +185,6 @@ export class SheetMetalLookupService {
     return rows;
   }
 
-  // Lowest laser power that can cut this material at this thickness, from
-  // sm_lookup_laser_cut: a power with no row for the material/thickness
-  // cannot cut it. The part's thickness rounds UP to the next tabulated
-  // thickness, so the requirement is never understated. Returns null when the
-  // table has no rows for this material at all (copper, titanium, ... — only
-  // the families the table actually carries are mapped, never defaulted).
   async getMinLaserPowerRequirement(
     grade: string | null | undefined,
     thicknessMm: number,
@@ -317,15 +209,6 @@ export class SheetMetalLookupService {
     return { material, tableThicknessMm, requiredW };
   }
 
-  /**
-   * What a cutting process's feed table holds for a material: the table's own name for the material and the thicknesses it lists it at.
-   * `material` is null when the table has no rows for the material (plasma and oxyfuel list steels only, the CO2 laser no aluminium).
-   *
-   * The feed getters of this service read the row NEAREST a thickness, whatever the distance, and price every grade that is not
-   * stainless at the steel rows: right for sheet, whose thicknesses the tables cover. A caller pricing a cut the tables may not reach (a
-   * machined part's plate, far thicker than sheet, of any material) asks this first, and does not price what the table does not hold.
-   * The material is named as getMinLaserPowerRequirement names it: only the families a table carries, never a default.
-   */
   async getCutFeedCoverage(
     machineClass: 'fiber_laser' | 'co2_laser' | 'waterjet' | 'plasma_cut' | 'oxyfuel_cut',
     grade: string | null | undefined,
@@ -352,8 +235,6 @@ export class SheetMetalLookupService {
       const { data } = await db.from('sm_lookup_waterjet_cut').select('thickness_mm').eq('material', named).not('cutting_speed_mm_per_min', 'is', null);
       thicknesses = (data ?? []).map((r: { thickness_mm: unknown }) => Number(r.thickness_mm));
     } else {
-      // The plasma and oxyfuel rows name their materials Steel, Cast Iron and Stainless Steel (thermalCutMaterial). A non-ferrous plate
-      // has no rows: plasma cuts it at the machining workbook's curve, the same for every material; oxyfuel does not cut it.
       const thermal = thermalCutMaterial(grade);
       if (thermal == null) {
         if (machineClass !== 'plasma_cut') return none;
@@ -367,8 +248,6 @@ export class SheetMetalLookupService {
       material = thermal;
       const { data } = await db.from('sm_reference_data').select('raw').eq('category', 'lookup_table').like('key', `nestingCutRate:%:${cut}:%`);
       thicknesses = (data ?? []).filter((r: any) => r.raw?.materialTypeName === material).map((r: any) => Number(r.raw?.thicknessMm));
-      // Plasma cuts plate thinner than the data's thinnest row at the machining workbook's curve (getPlasmaCutRateParams): it holds
-      // those thicknesses too.
       if (machineClass === 'plasma_cut' && thicknesses.length > 0) {
         const curve = await this.workbookPlasmaRows();
         const below = curve.map((r) => r.thicknessMm).filter((t) => t < Math.min(...thicknesses));
@@ -385,12 +264,6 @@ export class SheetMetalLookupService {
     return listed.length ? { table, material, minThicknessMm: Math.min(...listed), maxThicknessMm: Math.max(...listed) } : none;
   }
 
-  // ── Table 5: Laser cutting params ─────────────────────────────────────────
-  // technology is required, not optional: fiber (~1.06um) and co2 (10.6um)
-  // cutting speed/pierce time genuinely differ and must never cross-match —
-  // see migration 457. Every row seeded so far is 'fiber'; a co2-classed
-  // machine (e.g. AMADA Quattro) correctly gets dataFound:false until real
-  // co2-specific data is sourced, regardless of what power it reports.
   @ReferenceMemo()
   async getLaserParams(
     grade: string | null | undefined,
@@ -401,7 +274,6 @@ export class SheetMetalLookupService {
     const material = normaliseLaserMaterial(grade);
     const db = this.database.getPrivilegedClient('reference-data: sheet-metal lookup tables, global shared');
 
-    // First: try exact thickness + nearest available power for this material
     const { data, error } = await db
       .from('sm_lookup_laser_cut')
       .select('cutting_speed_m_per_min, pierce_time_min, kerf_mm, laser_power_w, thickness_mm')
@@ -416,14 +288,12 @@ export class SheetMetalLookupService {
       return noData;
     }
 
-    // Find nearest thickness available for this material
     const thicknesses = [...new Set(data.map((r) => Number(r.thickness_mm)))].sort((a, b) => a - b);
     const nearestThick = nearestKey(thicknessMm, thicknesses);
     const rowsAtThick = data.filter((r) => Number(r.thickness_mm) === nearestThick);
 
     if (!rowsAtThick.length) return noData;
 
-    // Among rows at that thickness, pick nearest power that has non-null speed
     const powers = rowsAtThick.map((r) => Number(r.laser_power_w));
     const nearestPwr = nearestKey(powerW, powers);
     const row = rowsAtThick.find((r) => Number(r.laser_power_w) === nearestPwr);
@@ -433,18 +303,6 @@ export class SheetMetalLookupService {
     }
 
     const pierceTimeMin = row.pierce_time_min != null ? Number(row.pierce_time_min) : null;
-    // pierce_time_min gates completeness — it is real, load-bearing data
-    // (deriveFeatureOpsFromLaserParams uses it directly to time every pierce).
-    // kerf_mm does NOT gate completeness: confirmed by direct read that no
-    // real caller anywhere reads LaserCutParams.kerfMm (cost/cycle time comes
-    // entirely from cuttingSpeedMPerMin + pierceTimeMin) — it used to sit
-    // here as an extra require-all-columns check with no consumer behind it,
-    // silently rejecting an otherwise-complete, usable row (real cutting
-    // speed + real pierce time) whenever a source table's kerf column simply
-    // wasn't populated for that row (root-caused 2026-09-10 wiring real CO2
-    // laser data — memory/sheetmetal/lookuptable/sheet_metal_nesting_cut_
-    // rate_combined.json's real 'Laser Cut' rows have no kerf column at all).
-    // 0 here matches the existing noData sentinel below, not a guess.
     if (pierceTimeMin == null) {
       return noData;
     }
@@ -458,9 +316,6 @@ export class SheetMetalLookupService {
     };
   }
 
-  // ── Waterjet cutting params (migration 398) ───────────────────────────────
-  // No power/pressure axis — see migration 398 for why (this app's real
-  // waterjet machine names don't carry a consistently parseable pump rating).
   @ReferenceMemo()
   async getWaterjetParams(
     grade: string | null | undefined,
@@ -496,31 +351,13 @@ export class SheetMetalLookupService {
     };
   }
 
-  // ── OxyFuel Cut params (2026-09-01, sm_reference_data 'nestingCutRate:*:
-  // OxyFuelCut:*' rows — migration 492, real "USA reference export" data,
-  // 278 rows covering Steel/Cast Iron/Stainless Steel, 3mm-305mm, all at
-  // powerWatts=200 — every one of the 18 real Oxyfuel machines in
-  // machine_library.json reports power_watts=200 too, so this single tier
-  // covers all of them; a genuinely different tier would honestly gap via
-  // the nearest-power fallback below, same as getLaserParams' nearest-
-  // power logic). materialCutCodeFamily is dropped after filtering by
-  // materialTypeName — same simplification getWaterjetParams/getLaserParams
-  // already make (their tables don't carry that axis at all).
   @ReferenceMemo()
   async getOxyfuelParams(
     grade: string | null | undefined,
     thicknessMm: number,
   ): Promise<OxyfuelCutParams> {
     const noData: OxyfuelCutParams = { feedRateLargeFeaturesMmPerMin: 0, pierceTimeSec: 0, dataFound: false };
-    const material = normaliseLaserMaterial(grade); // 'Aluminium'|'Stainless Steel'|'Brass'|'Carbon Steel' — see below for the OxyFuel-specific remap
-    // The real OxyFuel dataset's material axis is 'Steel'/'Cast Iron'/
-    // 'Stainless Steel' — a different vocabulary from normaliseLaserMaterial's
-    // laser-specific set (which has no 'Cast Iron' at all, and calls plain
-    // carbon steel 'Carbon Steel' not 'Steel'). Remapped here rather than
-    // widening normaliseLaserMaterial itself, which every laser/waterjet
-    // caller also depends on staying exactly as-is.
-    // A cast iron its own rows (thermalCutMaterial); a non-ferrous grade keeps the steel rows it was read at before (oxyfuel does not
-    // cut it: the route is the caller's to refuse, getCutFeedCoverage).
+    const material = normaliseLaserMaterial(grade);
     const oxyfuelMaterial = thermalCutMaterial(grade) ?? 'Steel';
 
     const db = this.database.getPrivilegedClient('reference-data: sheet-metal lookup tables, global shared');
@@ -545,18 +382,6 @@ export class SheetMetalLookupService {
     return { feedRateLargeFeaturesMmPerMin: feedRate, pierceTimeSec: pierceTimeS, dataFound: true };
   }
 
-  // ── Laser Punch per-machine physics (2026-09-01, sm_reference_data
-  // 'laserPunchMachine:<machine name>' rows staged from machine_library.json's
-  // "Laser Punch / Punch Press" category, all 26 real machines). Unlike
-  // getWaterjetParams/getOxyfuelParams/getRouterMachineParams above (resolved ONCE
-  // from material+thickness before machine selection), this is keyed by the
-  // SPECIFIC machine name mhrRates.laserPunch resolved to — these combo
-  // laser+punch machines report punch/nibble rate as a per-unit spec, not a
-  // shared material/thickness table. nibbleMmPerMin is derived here from the
-  // real nibble_rate_cycles_min × (nibble_tool_diameter_mm −
-  // nibble_tool_overlap_mm) — the standard nibbling step-per-cycle geometry
-  // (each cycle advances less than the full tool diameter so the cut edge
-  // stays continuous), not a fabricated speed.
   @ReferenceMemo()
   async getLaserPunchMachineParams(machineName: string | null | undefined): Promise<LaserPunchMachineParams> {
     const noData: LaserPunchMachineParams = { punchRateCyclesPerMin: 0, nibbleMmPerMin: 0, toolChangeSec: 0, dataFound: false };
@@ -595,17 +420,6 @@ export class SheetMetalLookupService {
     };
   }
 
-  // ── Turret Punch per-machine physics (2026-09-02, sm_reference_data
-  // 'turretPunchMachine:<machine name>' rows staged from machine_library.json's
-  // "Turret Press (Punch Press)" category, all 21 real machines). Replaces
-  // sm_lookup_turret_punch's fabricated thickness-vs-speed table for the
-  // nibbling/tool-change half of the formula — see TurretPunchMachineParams'
-  // own doc comment for why there's no punchRateCyclesPerMin here (no real
-  // per-machine punch/hit-rate data exists anywhere in the source).
-  // Stroke rate factor of Lookup Table 1 (staged by migration 902 as
-  // 'strokeRateFactor:<tonnage>' rows): the share of the machine stroke rate that is
-  // reached in production, by machine tonnage and part complexity. The row nearest to
-  // the machine tonnage is used (the table steps 10, 20, 30, 50 t ...).
   @ReferenceMemo()
   async getStrokeRateFactor(tonnageT: number, complexity: 'simple' | 'inter' | 'complex'): Promise<{ factor: number; tonnageT: number; column: 'simple' | 'intermediate' | 'complex' } | null> {
     if (!(tonnageT > 0)) return null;
@@ -653,8 +467,6 @@ export class SheetMetalLookupService {
     const toolChangeSec = raw.tool_change_time_s;
     if (nibbleMmPerMin == null || typeof toolChangeSec !== 'number') return noData;
 
-    // The punch rate sits on the same row (migration 902). The machine tonnage the
-    // factor is looked up for comes from the machine library row (press force, kN).
     const punchRate = typeof raw.punch_rate_cycles_min === 'number' && raw.punch_rate_cycles_min > 0
       ? raw.punch_rate_cycles_min : 0;
     let machineTonnageT: number | null = null;
@@ -685,16 +497,6 @@ export class SheetMetalLookupService {
     };
   }
 
-  // ── Plasma Cut / Plasma Punch (2026-09-01) ────────────────────────────────
-  // Unlike OxyFuel (uniform 200W across all real machines, so no power axis
-  // needed), real Plasma Cut (100W-100,000W across 13 machines) and Plasma
-  // Punch (30W-400W across 12 machines) span a genuine power range that
-  // materially changes the real feed rate — so both resolvers first look up
-  // the SELECTED machine's own real power_watts (staged per-machine, same
-  // pattern as getLaserPunchMachineParams), then nearest-power + nearest-
-  // thickness match against the shared nestingCutRate table. Material vocab
-  // ('Steel'/'Cast Iron'/'Stainless Steel') is the same non-laser vocabulary
-  // OxyFuel uses — same remap, not normaliseLaserMaterial's output directly.
   @ReferenceMemo()
   private async getPlasmaMachinePowerWatts(sourceKeyPrefix: 'plasmaCutMachine' | 'plasmaPunchMachine', machineName: string | null | undefined): Promise<number | null> {
     if (!machineName) return null;
@@ -719,8 +521,6 @@ export class SheetMetalLookupService {
   ): Promise<{ feedRateLargeFeaturesMmPerMin: number; pierceTimeSec: number; dataFound: boolean; source?: string }> {
     const noData = { feedRateLargeFeaturesMmPerMin: 0, pierceTimeSec: 0, dataFound: false };
     const plasmaMaterial = thermalCutMaterial(grade);
-    // A non-ferrous plate (aluminium, a copper alloy): the plasma data holds no rows of it, and it was fed at a steel's rate. The machining
-    // workbook's plasma curve states one feed for every material, by thickness: the first of its thicknesses that holds the plate.
     if (plasmaMaterial == null) {
       const curve = await this.workbookPlasmaRows();
       const row = curve.find((r) => r.thicknessMm >= thicknessMm);
@@ -750,9 +550,6 @@ export class SheetMetalLookupService {
     if (!rowsAtPower.length) return noData;
 
     const thicknesses = [...new Set(rowsAtPower.map((r: any) => Number(r.raw?.thicknessMm)))].sort((a, b) => a - b);
-    // Plate thinner than the data's thinnest row (6.4 mm): fed at the machining workbook's plasma curve, which covers 3 to 6.35 mm (user
-    // decision 2026-11-25; the thinnest row's speed priced 5 mm steel 1.4 to 2.3 x slower than the workbook). Its pierce time is the
-    // thinnest row's: the workbook times plasma by its feed alone and states none.
     const thinnest = thicknesses[0];
     if (thinnest !== undefined && thicknessMm < thinnest - 1e-9) {
       const curve = await this.workbookPlasmaRows();
@@ -761,8 +558,6 @@ export class SheetMetalLookupService {
       const pierce = thinRow?.pierceTimeS;
       const thinFeed = Number(thinRow?.feedRateLargeFeaturesMmPerMin);
       if (fed && typeof pierce === 'number' && Number.isFinite(thinFeed) && thinFeed > 0) {
-        // Thinner plate never cuts slower on one machine than thicker plate: a heavy machine whose data starts thicker and faster than the
-        // workbook's thin-plate feed (a 1000 A table's 12.7 mm row, 3,068 mm/min) keeps that row's feed.
         const atCurve = fed.feedMmPerMin >= thinFeed;
         const feed = atCurve ? fed.feedMmPerMin : thinFeed;
         const name = machineTypeKeyFragment === 'PlasmaCut' ? 'Plasma Cut' : 'Plasma Punch';
@@ -788,7 +583,6 @@ export class SheetMetalLookupService {
     return { feedRateLargeFeaturesMmPerMin: feedRate, pierceTimeSec: pierceTimeS, dataFound: true };
   }
 
-  /** The machining workbook's plasma curve (tblThermalCutFeed), ascending by thickness; empty when it is not staged. */
   @ReferenceMemo()
   async workbookPlasmaRows(): Promise<Array<{ thicknessMm: number; feedMmPerMin: number; kerfMm: number }>> {
     const { data, error } = await this.referenceClient()
@@ -822,13 +616,6 @@ export class SheetMetalLookupService {
     return this.getPlasmaCutRateParams('PlasmaPunch', powerWatts, grade, thicknessMm);
   }
 
-  // ── 2/3/4 Roll Bending per-machine physics (2026-09-01, sm_reference_data
-  // 'rollBenderMachine:<machine name>' rows staged from machine_library.json's
-  // "2/3/4 Roll Bender" categories — real machine names confirmed non-
-  // overlapping across all 3 categories, so no category prefix is needed in
-  // the key). prebendTimeSec is real per-machine data for 3/4-Roll machines
-  // and genuinely absent (0) for 2-Roll machines — a real physical
-  // distinction in the source data, not a gap.
   @ReferenceMemo()
   async getRollBendingMachineParams(machineName: string | null | undefined): Promise<RollBendingMachineParams> {
     const noData: RollBendingMachineParams = { rollingSpeedMmPerSec: 0, prebendTimeSec: 0, dataFound: false };
@@ -854,15 +641,6 @@ export class SheetMetalLookupService {
     };
   }
 
-  // ── Progressive Die Press per-machine setup time (2026-09-02, hardcoded-
-  // fallback audit finding). Standard/Tandem Press's real setup_time_hr IS
-  // genuinely uniform (0.5hr/30min) — but
-  // Progressive Die's varies 0.47-0.72hr (28.2-43.2min) across the 14 safe
-  // (non-contaminated) real machines, correlating with press-force tier.
-  // Staged from machine_library.json's "Progressive Die Press" category,
-  // real per-machine setup_time_hr only for the 14 safe machines (the 12
-  // cross-category-contaminated ones are never staged here — same
-  // exclusion as their press_cycle_time_s backfill, migration 608/2026-09-01).
   @ReferenceMemo()
   async getProgressiveDieMachineSetupMin(machineName: string | null | undefined): Promise<number | null> {
     if (!machineName) return null;
@@ -878,22 +656,6 @@ export class SheetMetalLookupService {
     return typeof setupTimeHr === 'number' && setupTimeHr > 0 ? setupTimeHr * 60 : null;
   }
 
-  // ── Forming-route tooling-economics thresholds (2026-09-04) ────────────────
-  // Real, licensed USA-region sm_reference_data 'variable' rows (migration
-  // 479): progDieAnnualVolumeLimit ("Annual volume limit for a progressive
-  // die operation. Below this value, a progressive die operation is not
-  // economical...") and stageToolingAnnualVolumeLimit (same shape, for
-  // Tandem Press's hard tooling — "stage tooling" is the real reference-data
-  // term for it; migration 500/609's processDefaultMachine:Tandem Press ->
-  // tool_shop_name 'StageDiemaker1' confirms the link). Queried live rather
-  // than baked into a TS constant, unlike WATERJET_LEAD_IN_MM's pattern
-  // above, because this value directly drives a real per-quote economic
-  // verdict shown to the user — a future reference-data correction must take
-  // effect without a redeploy. Standard Press / Roll Bending 2/3/4 have no
-  // such sourced threshold anywhere in the real reference data — none is
-  // fabricated for them; callers must treat those two as the ONLY gated
-  // classes.
-  /** Sheet Metal's machine selection variables (usePreferredMachines), as staged: what selection-policy.ts narrows the capable machines by. */
   @ReferenceMemo()
   async getMachineSelectionVariables(): Promise<Array<{ key: string; value: string | null }>> {
     const { data } = await this.referenceClient()
@@ -902,9 +664,6 @@ export class SheetMetalLookupService {
     return ((data ?? []) as Array<{ key: string; value: unknown }>).map((r) => ({ key: r.key, value: r.value == null ? null : String(r.value) }));
   }
 
-  // Numeric sheet-metal variables (sm_reference_data category 'variable',
-  // migration 479), by key. A key absent or non-numeric is absent from the
-  // map: the caller decides what an unknown value means, never a default here.
   @ReferenceMemo()
   async getNumericVariables(keys: readonly string[]): Promise<Map<string, number>> {
     const { data, error } = await this.database.getPrivilegedClient('reference-data: sheet-metal lookup tables, global shared')
@@ -921,10 +680,6 @@ export class SheetMetalLookupService {
     return result;
   }
 
-  // ── Stock sheet for nesting ─────────────────────────────────────────────────
-  // The nominal sheet a specific laser cuts from (machine library
-  // nominal_sheet_size_length_mm/width_mm, staged in sm_reference_data).
-  // Same exact-name, non-ambiguous discipline as the other per-machine lookups.
   @ReferenceMemo()
   async getNominalSheetForMachine(machineName: string | null | undefined): Promise<{ widthMm: number; lengthMm: number } | null> {
     if (!machineName?.trim()) return null;
@@ -938,9 +693,6 @@ export class SheetMetalLookupService {
     return sheets.length === 1 ? sheets[0]! : null;
   }
 
-  // Every distinct nominal sheet size the machine library's fiber lasers cut
-  // from (nominal_sheet_size_*). The Nest view's candidate stock sheets.
-  // Cached in-process: global reference data.
   private laserSheetSizesCache: { widthMm: number; lengthMm: number }[] | null = null;
   async getLaserNominalSheetSizes(): Promise<{ widthMm: number; lengthMm: number }[]> {
     if (this.laserSheetSizesCache) return this.laserSheetSizesCache;
@@ -961,9 +713,6 @@ export class SheetMetalLookupService {
     return this.laserSheetSizesCache;
   }
 
-  // Each Deslag machine's own time per mm of cut (burr) edge —
-  // perimeter_allowance_s_per_mm in the machine library ("Deslag Machine").
-  // Keyed by lower-cased machine name. Cached in-process: reference data.
   private deslagAllowanceCache: Record<string, number> | null = null;
   async getDeslagSecPerMmByMachine(): Promise<Record<string, number>> {
     if (this.deslagAllowanceCache) return this.deslagAllowanceCache;
@@ -984,9 +733,6 @@ export class SheetMetalLookupService {
     return out;
   }
 
-  // Default stock sheet when no machine sheet is known: standardSheetWidth /
-  // standardSheetLength ("Default standard sheet ... if no stock is
-  // available for computed utilization", migration 479).
   @ReferenceMemo()
   async getStandardSheet(): Promise<{ widthMm: number; lengthMm: number } | null> {
     const db = this.database.getPrivilegedClient('reference-data: sheet-metal lookup tables, global shared');
@@ -1019,14 +765,6 @@ export class SheetMetalLookupService {
     };
   }
 
-  // ── Progressive Die / Tandem Press hard-tooling cost inputs (2026-09-10) ────
-  // Real, licensed sm_reference_data 'variable' rows (migration 479) that
-  // progressive-die-tooling-engine.ts needs to price the real die build — the
-  // same source these process-side threshold variables already come from
-  // (getToolingAnnualVolumeThresholds, above). Every value here is real; the
-  // caller must still supply the one thing this file cannot: what the die
-  // actually looks like (station count, feature counts), which it derives
-  // from real, already-extracted CAD features.
   async getProgressiveDieToolingVariables(): Promise<{
     dieBlockThicknessMm: number | null;
     dieBlockLengthAllowanceMm: number | null;
@@ -1035,12 +773,6 @@ export class SheetMetalLookupService {
     toolingMarkupPct: number | null;
     sgAndAPct: number | null;
     profitPct: number | null;
-    // Real per-die-block build-hour figures + design/assembly/debug/rework
-    // percentages (sm_reference_data, migration 479) — consumed by
-    // progressive-die-tooling-engine.ts's estimateToolBuildHours to compute a
-    // real, disclosed, UNPRICED toolmaker-hours estimate (no toolroom labor
-    // rate exists anywhere in this platform to convert them to a dollar
-    // figure — see that file's own doc comment for why).
     dbCncSetupHrs: number | null;
     dbMillingHrs: number | null;
     dbCncHrsPerPocket: number | null;
@@ -1052,7 +784,6 @@ export class SheetMetalLookupService {
     assemblyHoursPct: number | null;
     debugHoursPct: number | null;
     reworkHoursPct: number | null;
-    /** assyHrsCompProgDie — Progressive-Die-only dial; no equivalent exists for Tandem Press. */
     progDieAssemblyDial: number | null;
   }> {
     const keys = [
@@ -1083,13 +814,6 @@ export class SheetMetalLookupService {
       const v = byKey.get(k);
       return typeof v === 'number' && Number.isFinite(v) ? v : null;
     };
-    // orMarkupPercent/orDesignPercent/orAssemblyPercent/orDebugPercent/
-    // orReworkPercent are all seeded as whole numbers ('10' meaning 10%);
-    // percentSGandA/percentProfit are seeded as fractions ('.1' meaning
-    // 10%) — real, sourced, and genuinely stored in two different
-    // conventions (verified directly against migration 479's own seeded
-    // values). Normalised to fractions here, once, so every caller
-    // multiplies the same way.
     const pct = (k: string) => { const v = num(k); return v === null ? null : v / 100; };
     return {
       dieBlockThicknessMm: num('dieBlockThickness'),
@@ -1114,13 +838,6 @@ export class SheetMetalLookupService {
     };
   }
 
-  /**
-   * Real per-component progressive-die / stage-tooling BOM costs — staged
-   * verbatim from the licensed reference dataset (migration 720,
-   * memory/sheetmetal/lookuptable/component_standard_costs.json). One row per
-   * (component, model) pair actually on file; `model` is null for
-   * single-variant components.
-   */
   @ReferenceMemo()
   async getToolingComponentCosts(): Promise<Array<{
     componentName: string; model: string | null; sizeMm: number | null;
@@ -1140,13 +857,6 @@ export class SheetMetalLookupService {
     }));
   }
 
-  /**
-   * Real per-kg tooling coating cost for one (toolMaterial, coatingType) pair
-   * — staged verbatim (migration 721,
-   * memory/sheetmetal/lookuptable/coating_cost_table.json). Returns null when
-   * this exact pair has no real seeded rate; never substitutes a different
-   * pair's rate.
-   */
   @ReferenceMemo()
   async getToolingCoatingCostPerKg(toolMaterial: string, coatingType: string): Promise<number | null> {
     const db = this.database.getPrivilegedClient('reference-data: sheet-metal lookup tables, global shared');
@@ -1161,12 +871,6 @@ export class SheetMetalLookupService {
     return Number.isFinite(v) ? v : null;
   }
 
-  // ── 2-Axis Router feed, per selected machine ─────────────────────────────
-  // sm_reference_data 'routerMachine:<name>' rows (migration 906) hold the
-  // machine feedRate from memory/Countries data, taken as mm/s (owner decision
-  // 2026-10-14; the export states no unit). The cutter surface speed in
-  // sm_lookup_router_cut is not a table feed and is not used. Plunge time is
-  // not on file and stays a disclosed gap in the engine.
   @ReferenceMemo()
   async getRouterMachineParams(machineName: string | null | undefined): Promise<RouterCutParams> {
     const noData: RouterCutParams = { cuttingSpeedMmPerMin: 0, dataFound: false };
@@ -1183,7 +887,6 @@ export class SheetMetalLookupService {
     return { cuttingSpeedMmPerMin: feedMmPerSec * 60, dataFound: true };
   }
 
-  // ── Table 2: Handling time (min) for given weight kg ───────────────────────
   @ReferenceMemo()
   async getHandlingTime(weightKg: number): Promise<{ minutes: number; dataFound: boolean; row?: LookupRowKeys }> {
     const db = this.database.getPrivilegedClient('reference-data: sheet-metal lookup tables, global shared');
@@ -1195,8 +898,6 @@ export class SheetMetalLookupService {
       .limit(1);
 
     if (!data?.length) {
-      // Weight exceeds table max — use the last (heaviest) row; this is real DB
-      // data extrapolated at the boundary, not a fallback.
       const { data: last } = await db
         .from('sm_lookup_handling_time')
         .select('weight_max_kg, handling_min')
@@ -1209,8 +910,6 @@ export class SheetMetalLookupService {
     return { minutes: Number(data[0].handling_min), dataFound: true, row: { weight_max_kg: Number(data[0].weight_max_kg) } };
   }
 
-  // ── Table 3A/B: Tool setup time (min) ─────────────────────────────────────
-  // type='press' → keyValue = tonnage; type='brake' → keyValue = tool length mm
   @ReferenceMemo()
   async getToolSetupTime(type: 'press' | 'brake', keyValue: number): Promise<{ minutes: number; dataFound: boolean; row?: LookupRowKeys }> {
     const db = this.database.getPrivilegedClient('reference-data: sheet-metal lookup tables, global shared');
@@ -1232,28 +931,6 @@ export class SheetMetalLookupService {
     return { minutes: best.t, dataFound: true, row: { setup_type: type, key_value: best.kv } };
   }
 
-  // ── Table 4: Manual stroke time (sec) ─────────────────────────────────────
-  // Mixed granularity, per real machine physics: TONNAGE and COMPLEXITY are
-  // EXACT_MATCH (migration 427) — a real machine either IS this tonnage
-  // class or it isn't; there's no "in-between" 45-ton press to interpolate
-  // toward between a real 30T and 50T machine, and substituting one would be
-  // exactly the "fabricated value dressed as a lookup" this architecture
-  // exists to remove (confirmed live: the Press Brake calculator crashed
-  // because a separate round-down-only query had no such safety net).
-  // THICKNESS interpolates (real, disclosed INTERPOLATE policy, same
-  // convention as sm_lookup_laser_cut's cutting-speed curve) once tonnage and
-  // complexity are pinned to a real row — confirmed live: the source spec
-  // this table was seeded from (memory/sheetmetal/Lookup_Table_4_Manual_
-  // Stroke_Time.md) only has whole-mm thickness rows (1,2,3,4,5,6,8,10,12,
-  // 14,16), yet stroke time visibly varies SMOOTHLY with thickness within a
-  // fixed tonnage/complexity (e.g. tonnage=10,simple: 1mm→1.00s, 2mm→1.11s)
-  // — a real physical dwell-time relationship for one real machine, not a
-  // guess across different machines. A common real gauge like 1.5mm sheet
-  // has no exact row at any tonnage, which is a genuine, disclosed
-  // INTERPOLATE case, never presented as an exact hit. Extrapolating beyond
-  // the seeded thickness range (below 1mm or above 16mm) for a given
-  // tonnage/complexity is still a real gap, not interpolation — rule 4 of
-  // this architecture's own policy definitions.
   @ReferenceMemo()
   async getManualStrokeTime(
     thicknessMm: number,
@@ -1262,11 +939,6 @@ export class SheetMetalLookupService {
   ): Promise<{ secondsPerBend: number; dataFound: boolean; resolution: LookupResolution; roundedFromTonnage: number | null }> {
     const table = 'sm_lookup_manual_stroke';
     const exactPolicy = await this.resolveLookupPolicy(table, 'EXACT_MATCH');
-    // Round the incoming (real, exact) tonnage to this table's own standard
-    // classes before querying — see resolveNearestStandardTonnageClass's doc
-    // comment. Every caller (backend cost engine, route comparison, the
-    // standalone interactive calculator dialog) shares this single rounding
-    // rule instead of each reimplementing it or gapping on float noise.
     const { tonnage: roundedTonnage, roundedFrom: roundedFromTonnage } = resolveNearestStandardTonnageClass(tonnage);
     tonnage = roundedTonnage;
     const queryParams: LookupQueryParam[] = [
@@ -1302,11 +974,8 @@ export class SheetMetalLookupService {
       totalDimensions: 3,
     });
 
-    // Small epsilon for float storage/rounding, not a nearest-DIFFERENT-
-    // value search.
     const EPS = 0.01;
 
-    // Exact hit on all three dimensions — the common, cheap case.
     const exactRow = rows.find((r) =>
       Math.abs(r.thickness_mm - thicknessMm) < EPS &&
       Math.abs(r.tonnage - tonnage) < EPS,
@@ -1320,10 +989,6 @@ export class SheetMetalLookupService {
       };
     }
 
-    // Tonnage is EXACT_MATCH — no real row at this exact tonnage class means
-    // a real gap regardless of thickness, disclosing the closest real
-    // candidates across the whole table (unchanged from the original
-    // EXACT_MATCH-only behavior).
     const tonnageRows = rows.filter((r) => Math.abs(r.tonnage - tonnage) < EPS);
     if (tonnageRows.length === 0) {
       const thicknesses = rows.map((r) => r.thickness_mm);
@@ -1346,10 +1011,6 @@ export class SheetMetalLookupService {
       };
     }
 
-    // Tonnage (and complexity) are pinned to a real machine class — now
-    // interpolate thickness between the two real bracketing rows for THAT
-    // exact tonnage. Requesting a thickness outside the seeded range for
-    // this tonnage is extrapolation, not interpolation — still a real gap.
     const sortedByThickness = [...tonnageRows].sort((a, b) => a.thickness_mm - b.thickness_mm);
     const lower = [...sortedByThickness].reverse().find((r) => r.thickness_mm <= thicknessMm);
     const upper = sortedByThickness.find((r) => r.thickness_mm >= thicknessMm);
@@ -1377,16 +1038,6 @@ export class SheetMetalLookupService {
       };
     }
 
-    // Requested thickness falls outside this tonnage/complexity's real
-    // seeded range — no bracketing pair, so the interpolation above can't
-    // run. When at least two real rows exist on the near side, extend the
-    // SAME linear relationship already trusted for interpolation one step
-    // further (the local slope between the two nearest real rows), clearly
-    // disclosed as extrapolated rather than an exact or bracketed-interpolated
-    // hit — e.g. 0.5mm at a tonnage/complexity whose smallest real row is
-    // 1mm. This is a deliberate, disclosed exception to "extrapolation is
-    // always a gap" for exactly this situation, not a general reopening of
-    // it — a genuine gap (fewer than 2 real rows on the near side, or a
     // negative extrapolated result) still falls through to the report below.
     const sortedForExtrapolation = sortedByThickness;
     if (sortedForExtrapolation.length >= 2) {
@@ -1425,9 +1076,6 @@ export class SheetMetalLookupService {
       }
     }
 
-    // Fewer than two real rows on the near side (or a nonsensical negative
-    // result) — a real gap, disclosing the closest real same-tonnage rows on
-    // file.
     const nearestRows: LookupTableRow[] = [...tonnageRows]
       .sort((a, b) => Math.abs(a.thickness_mm - thicknessMm) - Math.abs(b.thickness_mm - thicknessMm))
       .slice(0, 3)
@@ -1440,11 +1088,6 @@ export class SheetMetalLookupService {
     };
   }
 
-  // ── Real per-machine bend cycle time, for the SPECIFIC selected press
-  // brake ── machine_library.json carries a real bend_cycle_time_s for all
-  // 16 named "Bend Press Brake" machines. Same exact-name, non-ambiguous
-  // matching discipline as getWaterjetAbrasiveRateForMachine/
-  // getWaterjetAbrasiveRateForMachine.
   @ReferenceMemo()
   async getBendCycleTimeForMachine(machineName: string | null | undefined): Promise<{ secondsPerBend: number | null; dataFound: boolean }> {
     const empty = { secondsPerBend: null, dataFound: false };
@@ -1454,22 +1097,6 @@ export class SheetMetalLookupService {
     if (error || !data) return empty;
 
     const nameLower = machineName.trim().toLowerCase();
-    // Root-caused live 2026-09-11: migration 594 seeded a per-location RATE
-    // row (IND/CHN/MEX/FRA — {category,name,direct,indirect,labor} only, no
-    // physics fields) under the SAME canonical `name` as the one real
-    // physics-spec row migration 506 staged ('World Average'). Matching on
-    // name alone then always finds ≥2 rows for any machine 594 touched
-    // (which is effectively the whole catalog), so the uniqueness guard
-    // below silently returned "no data" for every real per-machine
-    // bend_cycle_time_s on file — the generic thickness/tonnage/complexity
-    // curve then had to carry every press brake alone, including tonnage
-    // classes (e.g. Default Bend Brake's real 7.6T) that curve never had a
-    // row for, surfacing as a hard apply-blocking gap instead of using the
-    // real value that was on file the whole time. Narrowing to rows that
-    // actually carry this field first restores the original intent —
-    // exactly one REAL physics-carrying row wins — without weakening the
-    // ambiguity guard itself (two genuinely different physics rows sharing
-    // a name would still correctly refuse to pick one).
     const matches = data.filter((r: any) =>
       String(r.raw?.name ?? '').trim().toLowerCase() === nameLower &&
       typeof r.raw?.bend_cycle_time_s === 'number',
@@ -1481,18 +1108,6 @@ export class SheetMetalLookupService {
     return { secondsPerBend: val, dataFound: true };
   }
 
-  // ── Bend stroke time, preferring the SPECIFIC selected press brake's own
-  // real cycle time over the generic thickness/tonnage/complexity curve —
-  // per explicit product decision (same "prefer it outright" rule applied to
-  // Turret Punch's rate/tool-change time). A drop-in replacement for
-  // getManualStrokeTime() at every one of its Bend Brake call sites — a
-  // single composed method rather than each call site re-implementing the
-  // same merge, so a future call site can't independently drift out of sync
-  // (this codebase has been bitten by exactly that class of bug before, with
-  // labour-rate resolution — see bom-items.service.ts's resolveLHRRates
-  // comment). `resolution`/`roundedFromTonnage` are passed through from the
-  // generic curve unchanged (still useful audit-trail context) even when the
-  // real per-machine value wins on secondsPerBend/dataFound.
   @ReferenceMemo()
   async getManualStrokeTimeForPressBrake(
     thicknessMm: number,
@@ -1508,8 +1123,6 @@ export class SheetMetalLookupService {
     return { ...generic, secondsPerBend: real.secondsPerBend, dataFound: true, fromMachineSpec: true };
   }
 
-  // ── Table 6: Sampling rate (fraction) for given lot size ──────────────────
-  // Returns sample_qty_l2 / lotSize as a fraction.
   @ReferenceMemo()
   async getSamplingRate(lotSize: number): Promise<{ rate: number; dataFound: boolean }> {
     if (lotSize <= 0) return { rate: 0, dataFound: false };
@@ -1528,11 +1141,6 @@ export class SheetMetalLookupService {
     return { rate: Math.min(1, Number(data[0].sample_qty_l2) / lotSize), dataFound: true };
   }
 
-  // ── Table 7: Per-piece inspection time (min) by complexity tier ───────────
-  // Previously a flat 0.5min CostEngineInput default parameter that NO caller
-  // ever overrode — silently baked into every sheet-metal process line's
-  // inspection cost with zero DB backing (see migration <N>_sm_lookup_
-  // inspection_time.sql). Mirrors getSamplingRate's structure exactly.
   @ReferenceMemo()
   async getInspectionTime(complexity: 'simple' | 'inter' | 'complex'): Promise<{ minutes: number; dataFound: boolean }> {
     const db = this.database.getPrivilegedClient('reference-data: sheet-metal lookup tables, global shared');
@@ -1548,15 +1156,6 @@ export class SheetMetalLookupService {
     return { minutes: Number(data[0].inspection_min), dataFound: true };
   }
 
-  // ── Per-batch setup/changeover time (min) by operation ────────────────────
-  // See migration 416 — replaces the 11 separate *_SETUP_MIN constants that
-  // used to live directly in default-rates.ts with zero DB backing.
-  // Bulk: one query for the whole (small, 11-row) table — callers typically
-  // need several operations' setup times per request (e.g. getRouteComparison
-  // needs laser/turret_punch/waterjet/press_brake; getCostSummary needs
-  // tapping/counterbore/countersink/pem_insertion/burring/ream), so this
-  // avoids N round trips the way getCounterboreCycleTimes already does for
-  // its own bulk lookup.
   @ReferenceMemo()
   async getOpSetupTimes(): Promise<{ minutes: Map<string, number>; dataFound: Set<string> }> {
     const db = this.database.getPrivilegedClient('reference-data: sheet-metal lookup tables, global shared');
@@ -1574,36 +1173,11 @@ export class SheetMetalLookupService {
     return { minutes, dataFound };
   }
 
-  // Resolves one operation's setup time from an already-fetched getOpSetupTimes()
-  // result. No fallback constant when the table has no row yet for this
-  // operation — callers disclose the gap (dataFound:false) and must not price
-  // a fabricated setup time; 0 here is a neutral placeholder, never charged.
-  /**
-   * The real per-operation setup minutes, or `null` when this operation has no
-   * sm_lookup_op_setup_time row.
-   *
-   * A miss used to return `minutes: 0`, and callers pass `.minutes` straight
-   * into engines. Sixteen engines survived that only because
-   * resolveSetupMinutes rejects 0 as "the column was never populated"; the one
-   * that had its own chain (PressStrokeEngine) accepted it via `!= null` and
-   * charged $0.00 setup on every Standard Press, Tandem Press, Progressive Die
-   * and Shearing line -- while the machine carried a real setup_time_hr. That
-   * table has 11 rows and none of them is a press class, so the miss was the
-   * normal case there, not an edge one.
-   *
-   * `null` makes the absence unrepresentable as a quantity.
-   */
   resolveOpSetupMin(resolved: { minutes: Map<string, number>; dataFound: Set<string> }, operation: string): { minutes: number | null; dataFound: boolean } {
     if (resolved.dataFound.has(operation)) return { minutes: resolved.minutes.get(operation)!, dataFound: true };
     return { minutes: null, dataFound: false };
   }
 
-  // ── Per-feature, per-method inspection cycle time (sec) ───────────────────
-  // See migration 423 — feeds costing/inspection-engine.ts's general-purpose
-  // Inspection process line. Bulk: one query for the whole (small, ~21-row)
-  // table, same convention as getOpSetupTimes() above — the caller passes the
-  // full array straight through to computeInspectionLine, which does its own
-  // feature+method lookup and disclosed fallback.
   @ReferenceMemo()
   async getInspectionOperationDefaults(): Promise<import('../../shared/process/inspection-engine').InspectionOperationDefaultRow[]> {
     const db = this.database.getPrivilegedClient('reference-data: sheet-metal lookup tables, global shared');
@@ -1616,14 +1190,10 @@ export class SheetMetalLookupService {
       cycle_time_sec: Number(r.cycle_time_sec),
       sampling_default: r.sampling_default ?? null,
       equipment: r.equipment ?? null,
-      // Where the time comes from (migration 1163); absent on a database that has not run it.
       source: typeof r.source === 'string' && r.source.trim() ? r.source.trim() : null,
     }));
   }
 
-  // ── Waterjet abrasive (garnet) consumption rate ────────────────────────────
-  // See migration 415 — replaces WATERJET_ABRASIVE_KG_PER_MIN, which used to
-  // live directly in default-rates.ts.
   @ReferenceMemo()
   async getWaterjetAbrasiveRate(pumpTier = '50hp_60kpsi'): Promise<{ kgPerMin: number; dataFound: boolean }> {
     const db = this.database.getPrivilegedClient('reference-data: sheet-metal lookup tables, global shared');
@@ -1639,19 +1209,6 @@ export class SheetMetalLookupService {
     return { kgPerMin: Number(data[0].abrasive_kg_per_min), dataFound: true };
   }
 
-  // ── Waterjet abrasive rate for the SPECIFIC selected machine, not a generic
-  // pump tier ── machine_library.json (staged into sm_reference_data,
-  // category='machine') carries a real abrasive_flow_rate_kg_min for every
-  // named waterjet machine — this shop's actual selected machine's own real
-  // consumption rate, when it happens to be one of those 281 named units.
-  // Same exact-name, non-ambiguous matching discipline as
-  // mhr.service.ts's lookupMachineLibraryBenchmark() — never guesses, never
-  // fuzzy-matches. Preferred by the caller over the generic pump-tier row
-  // above when found (real machine data beats a generic class average);
-  // falls back to that pump-tier lookup, and ultimately to
-  // WATERJET_ABRASIVE_KG_PER_MIN, exactly as before this method existed —
-  // this only ADDS a higher-priority real source, it doesn't remove the
-  // existing fallback chain.
   async getWaterjetAbrasiveRateForMachine(machineName: string | null | undefined): Promise<{ kgPerMin: number; dataFound: boolean }> {
     const empty = { kgPerMin: 0, dataFound: false };
     if (!machineName?.trim()) return empty;
@@ -1660,10 +1217,6 @@ export class SheetMetalLookupService {
     if (error || !data) return empty;
 
     const nameLower = machineName.trim().toLowerCase();
-    // See getBendCycleTimeForMachine's doc comment above (root-caused
-    // 2026-09-11) — narrow to rows that actually carry this field before
-    // the uniqueness check, since migration 594's per-location rate-only
-    // rows reuse the same canonical `name` as the real physics-spec row.
     const matches = data.filter((r: any) =>
       String(r.raw?.name ?? '').trim().toLowerCase() === nameLower &&
       typeof r.raw?.abrasive_flow_rate_kg_min === 'number',
@@ -1675,9 +1228,6 @@ export class SheetMetalLookupService {
     return { kgPerMin: rate, dataFound: true };
   }
 
-  // ── Waterjet pierce time of the SPECIFIC selected machine ── the machine library carries a
-  // real nozzle_delay_s for every named waterjet (the time the head dwells to pierce the
-  // material). Same exact-name, non-ambiguous matching as getWaterjetAbrasiveRateForMachine.
   async getWaterjetNozzleDelaySec(machineName: string | null | undefined): Promise<number | null> {
     if (!machineName?.trim()) return null;
     const { data, error } = await this.machineReferenceRowsNamed(machineName);
@@ -1689,8 +1239,6 @@ export class SheetMetalLookupService {
     return typeof delay === 'number' && Number.isFinite(delay) && delay > 0 ? delay : null;
   }
 
-  // Focusing (mixing) tube diameter of the named waterjet, from the machine library.
-  // The cut speed scales with it (waterjetSpeedFactor).
   async getWaterjetMixingTubeMm(machineName: string | null | undefined): Promise<number | null> {
     if (!machineName?.trim()) return null;
     const { data, error } = await this.machineReferenceRowsNamed(machineName);
@@ -1702,29 +1250,6 @@ export class SheetMetalLookupService {
     return typeof tube === 'number' && Number.isFinite(tube) && tube > 0 ? tube : null;
   }
 
-  // ── Roll Bending (3/4-Roll) real per-machine cycle time ────────────────────
-  // machine_library.json (staged into sm_reference_data, category='machine')
-  // carries real per-machine roll-bending physics for every "3 Roll Bender"/
-  // "4 Roll Bender" machine (migration 569 links these to process_route
-  // 'Bending/Floating /Forming', machine_class 'roll_forming') — same
-  // exact-name, non-ambiguous matching discipline as
-  // getWaterjetAbrasiveRateForMachine above.
-  //
-  // Formula (single-pass only): the developed (flattened) length of the
-  // rolled shell divided by the machine's real rolling_speed_mm_s, plus TWO
-  // real prebend_time_s passes — one per sheet end. Pre-bending both leading
-  // and trailing edges before rolling is standard 3/4-roll bending practice
-  // (an un-prebent end stays flat since the roll arrangement can't curve
-  // material right at the entry/exit nip); this dataset carries a real
-  // prebend_time_s for both 3-roll AND 4-roll machines, so it's applied
-  // uniformly rather than assumed 3-roll-only from bending theory.
-  //
-  // Multi-pass is a genuine, currently-unmodeled gap: the number of passes
-  // needed depends on target curvature vs. roll diameter and springback,
-  // which isn't derivable from any field this dataset carries. Rather than
-  // guess a pass count, a part that only qualifies as multi-pass-capable
-  // returns capable:true with secondsPerPart:null and an explicit
-  // gapReason — an honest, reportable gap, not a fabricated number.
   async getRollBendingCycleTime(
     machineName: string | null | undefined,
     developedLengthMm: number,
@@ -1745,10 +1270,6 @@ export class SheetMetalLookupService {
     if (error || !data) return empty;
 
     const nameLower = machineName.trim().toLowerCase();
-    // See getBendCycleTimeForMachine's doc comment above (root-caused
-    // 2026-09-11) — narrow to rows that actually carry this field before
-    // the uniqueness check, since migration 594's per-location rate-only
-    // rows reuse the same canonical `name` as the real physics-spec row.
     const matches = data.filter((r: any) =>
       String(r.raw?.name ?? '').trim().toLowerCase() === nameLower &&
       typeof r.raw?.rolling_speed_mm_s === 'number',
@@ -1796,15 +1317,6 @@ export class SheetMetalLookupService {
     };
   }
 
-  // ── Material handling allowance by weight (Turret Press only today) ───────
-  // See migration 530 (closeout Plan Phase 2a) -- real USD-by-weight-bracket
-  // data, currently seeded for machine_class='turret_punch' only (the other
-  // process-specific curves staged alongside it have no live consumer to
-  // wire into). Nearest-upper-bound-bracket resolution, same semantics as
-  // default-rates.ts's resolveBracket() -- kept here rather than importing
-  // that helper since this one needs an async DB round trip first to build
-  // the bracket array, unlike every other resolveBracket() caller which
-  // works off a compile-time table.
   @ReferenceMemo()
   async getHandlingAllowanceUsd(machineClass: string, partWeightKg: number): Promise<{ allowanceUsd: number; dataFound: boolean }> {
     const db = this.database.getPrivilegedClient('reference-data: sheet-metal lookup tables, global shared');
@@ -1822,16 +1334,6 @@ export class SheetMetalLookupService {
     return { allowanceUsd: Number(row.allowance_usd), dataFound: true };
   }
 
-  // ── Waterjet nozzle-wear cost per hour ─────────────────────────────────────
-  // tblWaterjetAbrasiveNozzle: what a nozzle costs (USD) and how long it lasts (hours), per grade.
-  // It is staged two ways from the same reference file, as tblPartSpacing is: one row per grade
-  // (migration 514, key 'tblWaterjetAbrasiveNozzle:...') and one row for the whole table
-  // (migration 830, raw.rows). A database may carry either, so both are read. The table migration
-  // 531 promoted these rows into is in no database built from the baseline: reading it priced no
-  // nozzle wear anywhere.
-  // Defaults to the 'Mid-Life Composite Carbide' grade, the middle of the three, until a per-shop
-  // nozzle grade setting exists. The rate is in USD an hour: the caller converts it to the quote's
-  // currency. A grade that is not on file is reported (dataFound), never substituted.
   @ReferenceMemo()
   async getWaterjetNozzleCostPerHr(nozzleGrade = 'Mid-Life Composite Carbide'): Promise<{ costPerHr: number; dataFound: boolean }> {
     const { data } = await this.database.getPrivilegedClient('reference-data: sheet-metal lookup tables, global shared')
@@ -1847,12 +1349,6 @@ export class SheetMetalLookupService {
     return { costPerHr: costUsd / lifeHours, dataFound: true };
   }
 
-  // ── Manual deburring cycle-time rate ──────────────────────────────────────
-  // See migration 413 — replaces DEBURR_SEC_PER_METRE/DEBURR_SEC_PER_PIERCE,
-  // which used to live directly in default-rates.ts. Real per-material/
-  // thickness data does not exist in the industry literature (researched —
-  // see migration 413's comment), so this resolves a single honest default
-  // row rather than a fabricated material-keyed curve.
   @ReferenceMemo()
   async getDeburrRate(materialFamily = '__default__'): Promise<{ secPerMetre: number; secPerPierce: number; dataFound: boolean }> {
     const db = this.database.getPrivilegedClient('reference-data: sheet-metal lookup tables, global shared');
@@ -1868,10 +1364,6 @@ export class SheetMetalLookupService {
     return { secPerMetre: Number(data[0].sec_per_metre), secPerPierce: Number(data[0].sec_per_pierce), dataFound: true };
   }
 
-  // ── Counterbore cycle time (sec/hit) by diameter ──────────────────────────
-  // Bulk: one query for the whole (small) table, matched in memory per diameter —
-  // a part can have dozens of distinct hole-diameter groups, and firing one query
-  // per group here previously pushed cost-summary past the client request timeout.
   async getCounterboreCycleTimes(diametersMm: number[]): Promise<Map<number, { seconds: number; dataFound: boolean }>> {
     const result = new Map<number, { seconds: number; dataFound: boolean }>();
     if (diametersMm.length === 0) return result;
@@ -1894,7 +1386,6 @@ export class SheetMetalLookupService {
     return result;
   }
 
-  // ── Countersink cycle time (sec/hit) by entry diameter ────────────────────
   async getCountersinkCycleTimes(diametersMm: number[]): Promise<Map<number, { seconds: number; dataFound: boolean }>> {
     const result = new Map<number, { seconds: number; dataFound: boolean }>();
     if (diametersMm.length === 0) return result;
@@ -1917,11 +1408,6 @@ export class SheetMetalLookupService {
     return result;
   }
 
-  // ── PEM hardware match: hole diameter + sheet thickness → part spec ──────
-  // Recognition-only match (nearest within tolerance) — not a geometric detector.
-  // Bulk: one query for the whole (small) table, matched in memory per hole group.
-  // A hole diameter with no match is just a plain through-hole, not a false PEM guess.
-  // A database failure answers with every diameter unmatched, so only an answer with at least one match is kept.
   @ReferenceMemo({ cacheable: (v) => [...(v as Map<number, unknown>).values()].some((m) => m !== null) })
   async getPemMatches(
     holeDiametersMm: number[],
@@ -1949,7 +1435,6 @@ export class SheetMetalLookupService {
       result.set(d, match
         ? {
           partSpec: match.pem_part_spec, insertionCycleSec: Number(match.insertion_cycle_sec) || 0,
-          // The row it was read from (its keys), for the calculator input's eye.
           row: { hole_diameter_mm: Number(match.hole_diameter_mm), sheet_thickness_mm: Number(match.sheet_thickness_mm), pem_part_spec: match.pem_part_spec },
         }
         : null);

@@ -178,19 +178,8 @@ import {
   DuoUsers,
 } from '@/components/ui/duotone-icons';
 
-/**
- * Platform icon set. Every decorative icon is a duotone: a brand-teal shape
- * behind a stroked glyph (or, for the common ones, a hand-drawn teal + navy
- * pair from duotone-icons.tsx). Components import icons from here instead of
- * 'lucide-react', with the same names and props, so sizes and colour classes
- * set at the call site keep working. Control glyphs (chevrons, check, close,
- * spinner, arrows, grips, menu dots) stay as plain strokes.
- */
-
 export type { LucideIcon, LucideProps };
 
-// A semantic colour class (destructive, success, …) tints the backing shape to
-// match instead of using brand teal.
 const TINTED = /(?:^|\s)(?:[\w-]+:)*text-(?:destructive|red|rose|green|emerald|success|amber|yellow|orange|warning|blue|sky|info)\b/;
 
 function duo(Glyph: LucideIcon, displayName: string): LucideIcon {
@@ -222,7 +211,6 @@ function duo(Glyph: LucideIcon, displayName: string): LucideIcon {
   return DuoGlyph as unknown as LucideIcon;
 }
 
-// Hand-drawn pair unless a semantic colour class asks for a tinted glyph.
 function hand(Drawn: (props: LucideProps) => React.JSX.Element, Fallback: LucideIcon, displayName: string): LucideIcon {
   function HandDrawn(props: LucideProps) {
     if (TINTED.test(props.className ?? '')) return <Fallback {...props} />;
@@ -390,6 +378,5 @@ export const Zap: LucideIcon = duo(LucideZap, 'Zap');
 export const ZoomIn: LucideIcon = duo(LucideZoomIn, 'ZoomIn');
 export const ZoomOut: LucideIcon = duo(LucideZoomOut, 'ZoomOut');
 export const Star: LucideIcon = duo(LucideStar, 'Star');
-/** The star toggle's glyph (a control: a plain stroke, filled when on), as Gmail's star on each message. */
 export const StarGlyph: LucideIcon = LucideStar;
 export const Smile: LucideIcon = duo(LucideSmile, 'Smile');

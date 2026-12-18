@@ -3,7 +3,6 @@ import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsIn, IsNumber, IsPos
 
 import { GTOL_CATEGORIES } from '../costing/shared/tolerance/process-capability';
 
-/** A person's confirmation of a callout of the drawing's reading (PUT /bom-items/:id/drawing-reading/confirmations). */
 export class ConfirmReadingDto {
   @ApiProperty({ description: "The callout as the drawing's reading states it (GET /bom-items/:id/feature-tolerances, detection.detected[].stated)." })
   @IsString() @MinLength(1) @MaxLength(300)

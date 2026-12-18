@@ -1,8 +1,3 @@
-/**
- * React Query hooks for ZIP / STEP assembly upload. One canonical key per upload; polling stops as soon as the job
- * has settled (done or failed), and a missing upload (404) is not polled at all.
- */
-
 import { useMutation, useQuery } from '@tanstack/react-query';
 
 import { isInFlight } from '@/lib/cad-uploads/upload-view';
@@ -18,7 +13,6 @@ const cadUploadKeys = {
 
 const POLL_MS = 2000;
 
-/** A query only runs when its id is present (`enabled`); this keeps the type honest without an assertion. */
 function required(id: string | null): string {
   if (!id) throw new Error('This query needs an id');
   return id;
@@ -31,10 +25,10 @@ export function useCadUpload(uploadId: string | null) {
     enabled: !!uploadId,
     refetchInterval: (query) => {
       const data: CadUpload | undefined = query.state.data;
-      const wait = pollDelay(POLL_MS, query.state.status === 'error', query.state.errorUpdateCount); // slows down while the API is failing
+      const wait = pollDelay(POLL_MS, query.state.status === 'error', query.state.errorUpdateCount);
       if (data) return isInFlight(data.status) ? wait : false;
       const error = query.state.error;
-      return error instanceof ApiError && error.status === 404 ? false : wait; // a network blip must not end polling
+      return error instanceof ApiError && error.status === 404 ? false : wait;
     },
     retry: false,
     refetchOnWindowFocus: false,

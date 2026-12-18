@@ -103,7 +103,6 @@ export class CreateRawMaterialDto {
   @IsEnum(Currency)
   currency?: Currency;
 
-  // Regional costs (USD/kg)
   @ApiPropertyOptional({ example: 2.03 })
   @IsOptional()
   @IsNumber()
@@ -158,7 +157,6 @@ export class CreateRawMaterialDto {
   @IsEnum(MaterialShape)
   shape?: MaterialShape;
 
-  // Material Properties
   @ApiPropertyOptional({ example: 7.85, description: 'Density in g/cm³' })
   @IsOptional()
   @IsNumber()
@@ -183,7 +181,6 @@ export class CreateRawMaterialDto {
   @Min(0)
   shearing_strength?: number;
 
-  // Material Standards
   @ApiPropertyOptional({ example: 'ASTM A240' })
   @IsOptional()
   @IsString()
@@ -306,14 +303,11 @@ export class QueryRawMaterialsDto {
   @IsString()
   materialGroup?: string;
 
-  // Ferrous | Non-Ferrous | Plastic & Rubber (raw_materials.material_class, migration 897).
   @ApiPropertyOptional({ enum: MATERIAL_CLASSES })
   @IsOptional()
   @IsIn(MATERIAL_CLASSES)
   materialClass?: MaterialClass;
 
-  // The part's process group: only the material groups linked to it
-  // (process_material_groups, migration 879) are listed.
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

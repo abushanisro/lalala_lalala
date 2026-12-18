@@ -84,10 +84,8 @@ function SupplierNominationsGlobalContent({
         </Button>
       </PageHeader>
 
-      {/* Global KPIs */}
       <GlobalNominationsSummary projects={projects} />
 
-      {/* Toolbar: search and category filter */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative w-full sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -123,7 +121,6 @@ function SupplierNominationsGlobalContent({
         </div>
       </div>
 
-      {/* Project Nominations Grid */}
       {isLoadingProjects ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3].map((i) => (
@@ -164,7 +161,6 @@ function SupplierNominationsGlobalContent({
 }
 
 function GlobalNominationsSummary({ projects }: { projects: any[] }) {
-  // We compute total projects count and summarize display
   const tiles = [
     { label: 'Active Projects', icon: Layers, value: String(projects.length), hint: 'groups' },
     { label: 'Vendor Allocation', icon: Users, value: 'Multi-OEM', hint: 'network' },

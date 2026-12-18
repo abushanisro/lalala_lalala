@@ -5,9 +5,6 @@ import {
 import { KEYWAY_MILLING } from '../../../../../../modules/bom-items/costing/machining/operation/operation-sequencer';
 import { isReferenceOperation } from '../../../../../../modules/bom-items/costing/shared/reference-features.generated';
 
-// canonical-operation.ts verifies every pairing against the generated
-// reference catalog at import time; these tests pin the resolved labels and
-// the catalog check itself.
 describe('resolveCanonicalOperation', () => {
   it('labels plain, cross and patterned holes as Drilling // SimpleHole', () => {
     for (const variant of ['through', 'blind', 'cross', 'pcd_pattern']) {
@@ -39,8 +36,6 @@ describe('resolveCanonicalOperation', () => {
     for (const family of ['milling', 'turning'] as const) {
       expect(resolveCanonicalOperation('Flat', 'default', family)).toBe('Rough Milling // Flat');
     }
-    // The catalog gives it only as a step of the machine's setup ("3 Axis Lathe:Setup:Rough Milling//Flat"): the vocabulary's name for the
-    // operation carries the step, the label does not.
     expect(isReferenceOperation('machining', 'Flat', 'Setup:Rough Milling')).toBe(true);
     expect(isReferenceOperation('machining', 'Flat', 'Rough Milling')).toBe(false);
   });

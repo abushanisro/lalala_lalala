@@ -23,32 +23,24 @@ import type { SandReference } from '../casting/sand/sand-reference';
 
 const SOURCE_VERSION = '2026-PartAssembly';
 
-/** The Cost Guide key of the Part Assembly route. */
 export const PART_ASSEMBLY_ROUTE_KEY = 'partAssemblyRoute';
 
 export interface PartAssemblyCostRequest {
   client: DbClient;
   accessToken: string;
   location: string;
-  /** The weldment's BOM row: its material and plate thickness when its parts give none, its own mass when it has no parts. */
   item: Pick<BOMItemResponseDto, 'id' | 'name' | 'maxLength' | 'maxWidth' | 'maxHeight' | 'weight' | 'volume' | 'materialGrade' | 'featureGraph' | 'sheetThicknessMm'>;
-  /** Its direct children in the BOM: the components welded together. */
   children: readonly BOMItemResponseDto[];
-  /** A material's density (kg/m³), or null: a component with no weight is weighed by its volume at it. */
   densityOf?: (grade: string) => Promise<number | null>;
-  /** A route to price instead of the chosen one (the route comparison prices each). */
   forceRoute?: string;
   overrides: Record<string, unknown> | null | undefined;
   batchSize: number;
-  /** USD -> the location's currency. */
   usdToLocal: number;
   costContext: CostContext;
 }
 
 export interface PartAssemblyCostResult {
-  /** Its components are its BOM children, so its material is theirs (each in the BOM roll-up); false when it is its own one component. */
   materialOfParts: boolean;
-  /** The quoted route in the location's currency; null when none can be built (see `missing`). */
   route: PartAssemblyRoute | null;
   routes: PartAssemblyRoute[];
   gaps: PartAssemblyRouteGap[];
@@ -62,7 +54,6 @@ export interface PartAssemblyCostResult {
   warnings: string[];
 }
 
-/** One route in the location's currency (it is built in USD, the units of HR Rates and the reference data). */
 function routeToLocal(route: PartAssemblyRoute, usdToLocal: number): PartAssemblyRoute {
   if (usdToLocal === 1) return route;
   return {
@@ -73,10 +64,6 @@ function routeToLocal(route: PartAssemblyRoute, usdToLocal: number): PartAssembl
   };
 }
 
-/**
- * The plate thickness a weld that states none is made at: the components' sheet thickness when they all give the same one, else the
- * weldment's own; with where it came from. Components of different gauges leave it to each weld.
- */
 export function weldmentThickness(item: { sheetThicknessMm?: number | undefined }, children: readonly { name: string; sheetThicknessMm?: number | undefined }[]): { mm: number | null; source: string } {
   const gauges = [...new Set(children.map((c) => c.sheetThicknessMm).filter((t): t is number => t != null && t > 0))];
   if (gauges.length === 1) return { mm: gauges[0], source: `the components' sheet thickness, ${gauges[0]} mm` };
@@ -85,17 +72,12 @@ export function weldmentThickness(item: { sheetThicknessMm?: number | undefined 
   return { mm: null, source: 'no sheet thickness on the weldment or its parts: set each weld\'s thickness' };
 }
 
-/** The weldment's material: its own, else its components' when they all share one. */
 export function weldmentMaterial(item: { materialGrade?: string | undefined }, components: readonly AssemblyComponent[]): string | null {
   if (item.materialGrade?.trim()) return item.materialGrade.trim();
   const materials = [...new Set(components.map((c) => c.material?.trim()).filter((m): m is string => !!m))];
   return materials.length === 1 ? materials[0] : null;
 }
 
-/**
- * Prices a weldment's welding: loads the Part Assembly reference data, the calculators (from the database) and the machines of the
- * location, reads its components and weld table, builds every route (part-assembly-route.ts) and returns them in the location's currency.
- */
 @Injectable()
 export class PartAssemblyCostService {
   constructor(
@@ -106,7 +88,6 @@ export class PartAssemblyCostService {
 
   private cached: SandReference | null = null;
 
-  /** The staged memory/Part Assembly variables and lookup tables (read once; a read error is reported and not cached). */
   async reference(): Promise<{ reference: SandReference | null; missing: string[] }> {
     if (this.cached) return { reference: this.cached, missing: [] };
     const read = await readStagedReference(this.database, SOURCE_VERSION, PART_ASSEMBLY_PROCESS_GROUP, 823);
@@ -114,7 +95,6 @@ export class PartAssemblyCostService {
     return read;
   }
 
-  /** The cut code of a material (raw_materials, by name or grade; preferredCutCode across the groups listing it), or null. */
   private async cutCodeOf(client: DbClient, material: string | null): Promise<number | null> {
     const g = material?.trim();
     if (!g) return null;
@@ -131,7 +111,6 @@ export class PartAssemblyCostService {
 
   async price(req: PartAssemblyCostRequest): Promise<PartAssemblyCostResult> {
     const o = req.overrides ?? {};
-    // A part set to Part Assembly with no parts under it in the BOM is the one component: it is loaded and its welds made.
     const self = req.children.length === 0;
     const parts = self ? [{ ...req.item, quantity: 1 }] : req.children;
     const components = await componentsOf(parts, req.densityOf);

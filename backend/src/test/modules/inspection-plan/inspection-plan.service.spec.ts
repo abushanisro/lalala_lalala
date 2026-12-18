@@ -5,8 +5,6 @@ import { stagedRows } from '../bom-items/costing/shared/inspection/staged-instru
 import type { DatabaseService } from '../../../common/database/database.service';
 import type { FeatureToleranceService } from '../../../modules/bom-items/services/feature-tolerance.service';
 
-// The inspection plan of a part: for every tolerance its features carry, the instrument that checks it, from the catalogue and the
-// rule migration 1204 stages. The part's tolerances are the tolerance editor's own (FeatureToleranceService).
 const instance = (label: string, featureType: string, sizeMm: number | null, faceIds: number[] = []) =>
   ({ key: `k-${label}`, featureId: null, occurrenceIndex: 0, featureType, variant: null, label, faceIds, stableFaceIds: [], sizeMm, sizeSource: null });
 const need = (category: string, value: number, source = 'manual') => ({ category, value, source });
@@ -57,7 +55,6 @@ describe('the inspection plan of a part', () => {
   it('lists the instruments the part needs, the one that checks the most first, and counts the verdicts', async () => {
     const plan = await service().plans.plan('item-1', 'token');
     expect(plan.instruments.map((i) => i.instrument)).toEqual(['Air gauge', 'Coordinate measuring machine', 'Outside micrometer', 'Roundness measuring machine', 'Surface roughness tester']);
-    // The tolerance no instrument reaches does not put its "finest on file" on the list of instruments to use.
     expect(plan.instruments.find((i) => i.instrument === 'Air gauge')).toEqual({ instrument: 'Air gauge', checks: 1, needsStudy: 0 });
     expect(plan.summary).toEqual({ recommended: 5, review: 0, none: 1, notCovered: 1 });
     expect(plan.rule).toMatchObject({ recommended: 10, review: 4 });

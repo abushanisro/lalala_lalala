@@ -64,11 +64,9 @@ export function SupplierNominationsDashboard({
   const { data: rawNominations = [], isLoading } = useSupplierNominations(projectId) as { data: SupplierNominationSummary[], isLoading: boolean };
   const deleteNominationMutation = useDeleteSupplierNomination();
 
-  // Fetch BOMs for the project for BOM selection
   const { data: bomsData } = useBOMs({ projectId });
   const boms = bomsData?.boms || [];
 
-  // Deduplicate nominations by ID
   const nominations = useMemo(() => {
     const seen = new Set();
     return rawNominations.filter((nomination: SupplierNominationSummary) => {
@@ -80,7 +78,6 @@ export function SupplierNominationsDashboard({
     });
   }, [rawNominations]);
 
-  // Filter nominations
   const filteredNominations = useMemo(() => {
     return nominations.filter((nomination: SupplierNominationSummary) => {
       const matchesSearch = nomination.nominationName?.toLowerCase().includes(searchTerm.toLowerCase());
@@ -89,7 +86,6 @@ export function SupplierNominationsDashboard({
     });
   }, [nominations, searchTerm, selectedType]);
 
-  // Calculate dashboard stats
   const stats = useMemo(() => {
     const total = nominations.length;
     const completed = nominations.filter(n => n.status === NominationStatus.COMPLETED || n.status === NominationStatus.APPROVED).length;
@@ -141,7 +137,6 @@ export function SupplierNominationsDashboard({
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex items-start gap-3">
         <Button
           variant="outline"
@@ -165,10 +160,8 @@ export function SupplierNominationsDashboard({
         </div>
       </div>
 
-      {/* Project sections: shared tab bar, Nomination is the active tab */}
       <ProjectNav projectId={projectId} />
 
-      {/* Currently selected BOM */}
       {selectedBomId && (
         <div className="flex items-center justify-between gap-3 rounded-md border border-primary/30 bg-primary/5 p-3">
           <div className="flex items-center gap-3">
@@ -191,7 +184,6 @@ export function SupplierNominationsDashboard({
         </div>
       )}
 
-      {/* KPI strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {kpis.map(({ label, icon: Icon, value, hint }) => (
           <Card key={label}>
@@ -215,7 +207,6 @@ export function SupplierNominationsDashboard({
         ))}
       </div>
 
-      {/* Toolbar: search and category filter */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative w-full sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -251,7 +242,6 @@ export function SupplierNominationsDashboard({
         </div>
       </div>
 
-      {/* Nominations grid */}
       {filteredNominations.length === 0 ? (
         <Card>
           <CardContent>
@@ -308,7 +298,6 @@ export function SupplierNominationsDashboard({
         </Card>
       )}
 
-      {/* Dialogs */}
       <CreateNominationDialog
         open={createDialogOpen}
         onOpenChange={setCreateDialogOpen}

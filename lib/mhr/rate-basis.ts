@@ -1,8 +1,3 @@
-/**
- * How a machine's hour rate in a region is worked out, as the HR Rates page shows it behind the eye on a row: every part of the
- * rate with the arithmetic it comes from, the operator's rate, and where each input was found. Pure: built from what
- * GET /machine-rates/:id/rate-basis returns. The stored result is what is shown; the arithmetic beside it is the rate function's.
- */
 import { formatPrice, formatRate } from '@/lib/mhr/hr-rates-display';
 
 export interface Sourced { basis: string | null; source: string | null; asOf: string | null }
@@ -26,7 +21,6 @@ export interface MachineRateBasis {
     machineClass: string; priceBasis: string; priceLow: number | null; priceTypical: number | null; priceHigh: number | null;
     runningKwLow: number | null; runningKwTypical: number | null; runningKwHigh: number | null; loadFactor: number;
     consumablesPerHour: number; energyInRate: boolean; footprintM2: number | null; labourGrade: number | null;
-    /** How a machine is placed in the class: by its rank among the machines, or by its price between the cheapest, the middle and the dearest. */
     placement?: 'rank' | 'price';
     machinesInClass: number; placeInClass: number | null;
   }) | null;
@@ -38,10 +32,8 @@ export interface MachineRateBasis {
   market: (Sourced & { rateLow: number; rateTypical: number; rateHigh: number; marginPct: number }) | null;
 }
 
-/** One line of the working: what it is, the arithmetic in words and numbers, and the amount an hour. */
 export interface BasisLine { key: string; label: string; working: string; amount: number | null }
 
-/** An input with where it was found. */
 export interface BasisSource { label: string; value: string; how: string | null; source: string | null; asOf: string | null }
 
 const HOW: Record<string, string> = { listed: 'Read on a price or tariff page', derived: 'Worked out from published figures', estimate: 'An estimate: no published figure was found' };
@@ -51,7 +43,6 @@ const pct = (n: number) => `${String(n)}%`;
 const hours = (n: number) => `${n.toLocaleString('en-IN')} h`;
 const trim = (n: number, digits = 2) => String(Math.round(n * 10 ** digits) / 10 ** digits);
 
-/** How the machine's price in the region was reached, in words. */
 export function priceWorking(basis: MachineRateBasis): string {
   const { classEconomics: c, parameters: p, machine, rate } = basis;
   if (!c || !p || !rate) return '';
@@ -61,7 +52,6 @@ export function priceWorking(basis: MachineRateBasis): string {
   }
   const range = `${formatPrice(c.priceLow, code)} (smallest), ${formatPrice(c.priceTypical, code)} (typical), ${formatPrice(c.priceHigh, code)} (largest)`;
   if (c.placeInClass == null) return `The typical machine of its class. Indian price range: ${range}`;
-  // A class that spans very different sizes: the machine keeps its own size, by its reference price between the class's ends.
   if (c.placement === 'price') {
     const where = c.placeInClass <= 0.5 ? 'between the cheapest and the middle machine' : 'between the middle and the dearest machine';
     return `Its reference price ($${(machine.referencePriceUsd ?? 0).toLocaleString('en-US')}) lies ${where} of the ${String(c.machinesInClass)} of its class; its Indian price is read at the same place on the Indian price range: ${range}`;
@@ -70,7 +60,6 @@ export function priceWorking(basis: MachineRateBasis): string {
   return `Its place among the ${String(c.machinesInClass)} machines of its class by reference price (${String(below)} are cheaper), read on the Indian price range: ${range}`;
 }
 
-/** The parts of the direct rate, the shop overhead and the totals, each with its arithmetic. */
 export function machineRateLines(basis: MachineRateBasis): BasisLine[] {
   const { rate, parameters: p, classEconomics: c, region: r, machine } = basis;
   if (!rate || !p || !c || !r) return [];
@@ -107,7 +96,6 @@ export function machineRateLines(basis: MachineRateBasis): BasisLine[] {
   ];
 }
 
-/** The operator's hour rate with its arithmetic; null when the region has no labour rate for the machine's grade. */
 export function labourLine(basis: MachineRateBasis): BasisLine | null {
   const { labour, rate } = basis;
   if (!labour || !rate) return null;
@@ -119,7 +107,6 @@ export function labourLine(basis: MachineRateBasis): BasisLine | null {
   };
 }
 
-/** Machine + operator(s) for an hour, and that with a job shop's margin set against what shops ask. */
 export function marketCheck(basis: MachineRateBasis): { total: number; withMargin: number; verdict: 'within' | 'above' | 'below' } | null {
   const { rate, market, machine } = basis;
   if (rate?.labourRate == null) return null;
@@ -130,7 +117,6 @@ export function marketCheck(basis: MachineRateBasis): { total: number; withMargi
   return { total, withMargin, verdict: withMargin < market.rateLow ? 'below' : withMargin > market.rateHigh ? 'above' : 'within' };
 }
 
-/** Every input with how it was found and its source, in the order the working uses them. */
 export function basisSources(basis: MachineRateBasis): BasisSource[] {
   const { rate, classEconomics: c, region: r, parameters: p, labour, market } = basis;
   if (!rate || !c || !r || !p) return [];

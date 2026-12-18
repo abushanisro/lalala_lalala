@@ -1,9 +1,3 @@
-// What the migrations hold: for every migration file, whether it changes the schema, writes data, or both, and which tables
-// receive rows from migrations at all. The tables that migrations fill are where eMithran's reference data lives today; this is
-// the inventory step 4 of the on-premises plan starts from (docs/ENGINEERING.md).
-//
-//   npm run migrations:inventory                 summary on stdout
-//   npm run migrations:inventory -- --json FILE  the full inventory as JSON
 import * as fs from 'fs';
 import * as path from 'path';
 

@@ -8,7 +8,6 @@ jest.mock('../../../common/resilience/engine-http', () => ({
 }));
 const post = cadEngineHttp.post as jest.Mock;
 
-// A made-up milled part on a made-up mill. Every database read answers from `tables`; every write is recorded.
 const MILL = { machine_name: 'Test Mill', machine_class: '3_axis_mill', location: 'India', specs: { rapid_traverse_mm_per_min: 30000, spindle_speed_rpm: 8000 } };
 const LATHE = { ...MILL, machine_name: 'Test Lathe', machine_class: '2_axis_lathe' };
 
@@ -26,7 +25,6 @@ function fakeDb(tables: Record<string, unknown>, writes: { table: string; op: st
     const answer = () => {
       if (op !== 'select') writes.push({ table, op, value });
       if (op === 'insert') return { data: { id: `new-${writes.length}`, file_name: (value as { file_name: string }).file_name, kind: 'mill', machine: {}, result: (value as { result: unknown }).result, total_s: 10, created_at: 'now' }, error: null };
-      // A table given by id answers the row asked for (mhr_records: the machine of the line chosen).
       const t = tables[table] as { byId?: Record<string, unknown> } | undefined;
       if (t?.byId) return { data: t.byId[String(id)] ?? null, error: null };
       return { data: tables[table] ?? null, error: null };
@@ -72,7 +70,6 @@ const GENERATION = {
 };
 const input = { id: 'item-1', userId: 'user-1', organizationId: 'org-1', token: 'token' };
 
-/** The engine's answer to /cam/nc-times: every program sent, timed as `result` on every machine asked for. */
 function timesAnswer(form: unknown, result: Record<string, unknown>) {
   const text = (form as { getBuffer?: () => Buffer } | undefined)?.getBuffer?.().toString('latin1') ?? '';
   const programs = (text.match(/name="programs"/g) ?? []).length;
@@ -92,7 +89,6 @@ describe('NC programs generated from a part\'s 3D model', () => {
     const inserts = writes.filter((w) => w.op === 'insert').map((w) => w.value as { file_name: string; result: { generated: Record<string, unknown> } });
     expect(inserts.map((r) => r.file_name)).toEqual([`${GENERATED_PREFIX}1-top.nc`, `${GENERATED_PREFIX}2-bottom-flipped.nc`]);
     expect(inserts[0].result.generated).toMatchObject({ setup: 'SETUP 1 - TOP', setupIndex: 1, setups: 2, materialGroup: 'aluminium', unreachedPct: 2.5 });
-    // What the planner states of each operation is kept with its own program; a program that states none keeps none.
     expect(inserts[0].result.generated).toMatchObject({ operations: [{ operation: 'Rough Milling', faces: [] }, { operation: 'Drilling', faces: [4, 6] }] });
     expect(inserts[1].result.generated).toMatchObject({ operations: null });
     expect(inserts[0].result.generated.assumptions).toContain("spindle held to Test Mill's 8,000 rpm (machine record: spindle_speed_rpm)");
@@ -118,7 +114,7 @@ describe('NC programs generated from a part\'s 3D model', () => {
     const [first, second] = await Promise.all([svc.generate(input), svc.generate({ ...input, token: 'another' })]);
     expect(second).toBe(first);
     expect(post.mock.calls.filter((c) => (c[0] as string).endsWith('/cam/generate'))).toHaveLength(1);
-    await svc.generate(input);                                                                     // the first is over: a new one runs
+    await svc.generate(input);
     expect(post.mock.calls.filter((c) => (c[0] as string).endsWith('/cam/generate'))).toHaveLength(2);
   });
 
@@ -175,11 +171,11 @@ describe('NC programs generated from a part\'s 3D model', () => {
       return Promise.resolve(url.endsWith('/cam/generate') ? { data: GENERATION } : timesAnswer(form, { total_s: 10 }));
     });
     const drawingIntelligence = { threads: [
-      { size: 'M6', count: 4 },                                   // pitch not written: ISO 261 coarse, 1.0
+      { size: 'M6', count: 4 },
       { size: 'M10x1.25', pitch: 1.25, count: 2, lengthMm: 12 },
-      { size: '1/4-20', count: 1 },                               // unified: 25.4 / 20 = 1.27
-      { size: 'M20', count: 1, threadKind: 'external' },          // a thread on a shaft is not tapped
-      { size: 'G 1/4', count: 1 },                                // a pipe thread size this cannot read
+      { size: '1/4-20', count: 1 },
+      { size: 'M20', count: 1, threadKind: 'external' },
+      { size: 'G 1/4', count: 1 },
     ] };
     const { svc, writes } = service({ item: { drawingIntelligence }, machine: { ...MILL, specs: { ...MILL.specs, spindle_power_kw: 11 } } });
     await svc.generate(input);
@@ -213,10 +209,10 @@ describe('NC programs generated from a part\'s 3D model', () => {
     });
     const hole = (id: string, diameter: number, spec: string, variant = 'threaded') => ({ id, type: 'SimpleHole', variant, params: { diameter_mm: diameter, spec, depth_mm: 10 } });
     const featureGraph = { machining_features: { features: [
-      hole('b1', 4.976, 'M6×1.0'), hole('b2', 4.976, 'M6×1.0'),       // M6 at its tap drill
-      hole('b3', 6.502, 'M6×1.0'),                                    // M6 thread insert: 6.5 mm
+      hole('b1', 4.976, 'M6×1.0'), hole('b2', 4.976, 'M6×1.0'),
+      hole('b3', 6.502, 'M6×1.0'),
       hole('b4', 8.382, 'M10×1.5'),
-      hole('b5', 12, '', 'blind'),                                     // a plain hole is not tapped
+      hole('b5', 12, '', 'blind'),
     ] } };
     await service({ item: { featureGraph } }).svc.generate(input);
     const threads: unknown = JSON.parse(/name="threads"\r\n\r\n(.*)\r\n/.exec(forms[0])?.[1] ?? 'null');
@@ -249,7 +245,6 @@ describe('NC programs generated from a part\'s 3D model', () => {
       forms.push(form.getBuffer ? form.getBuffer().toString('latin1') : '');
       return url.endsWith('/cam/generate') ? { data: GENERATION } : timesAnswer(form, { total_s: 10 });
     });
-    // As Apply writes the route: every line notes it, and the route is named by its lathe's class.
     const notes = 'auto_fill_from_route:2_axis_lathe';
     const { svc, writes } = service({
       item: { familyClassification: 'turned' },
@@ -306,7 +301,6 @@ describe('NC programs generated from a part\'s 3D model', () => {
     await svc.generate(input);
     expect(camMachineOf).toHaveBeenCalledWith('item-1', 'user-1', 'token', undefined);
     expect(writes.filter((w) => w.table === 'bom_item_nc_programs' && w.op === 'insert')).toHaveLength(2);
-    // With no route to take a machine from either (no place the part is made in), there is still nothing to time on.
     camMachineOf.mockResolvedValueOnce(null as never);
     await expect(svc.generate(input)).rejects.toThrow("this part's applied route has no CNC mill or lathe");
   });
@@ -317,16 +311,13 @@ describe('NC programs generated from a part\'s 3D model', () => {
       if (url.endsWith('/cam/generate')) asked.push(/name="kind"\r\n\r\n(\w+)/.exec(form.getBuffer ? form.getBuffer().toString('utf8') : '')?.[1] ?? '');
       return Promise.resolve(url.endsWith('/cam/generate') ? { data: GENERATION } : timesAnswer(form, { total_s: 10 }));
     });
-    // Its saved cost lines are a lathe's (it was costed as a turned part); the route an Apply would write now is a mill's.
     const { svc } = service({ lines: [{ mhr_id: 'mhr-lathe', machine_name: 'Old Lathe', machine_class: LATHE.machine_class, cycle_time: 10 }], machines: { 'mhr-lathe': LATHE, 'mhr-route': MILL } });
     const camMachineOf = jest.fn(async () => 'mhr-route');
     Object.assign(svc, { moduleRef: { get: () => ({ camStockOf: async () => null, camMachineOf }) } });
     await svc.generateOnNewRoute(input);
     expect(asked).toEqual(['mill']);
-    // Left to its saved lines, it is planned on the lathe they name.
     await svc.generate(input);
     expect(asked).toEqual(['mill', 'lathe']);
-    // With no route to take a machine from, the saved lines' machine is all there is.
     camMachineOf.mockResolvedValue(null as never);
     await svc.generateOnNewRoute(input);
     expect(asked).toEqual(['mill', 'lathe', 'lathe']);
@@ -350,7 +341,6 @@ describe('NC programs generated from a part\'s 3D model', () => {
     Object.assign(svc, { moduleRef: { get: () => ({ camStockOf: async () => null, getCapabilityRules }) } });
     await svc.generate(input);
     const sent = JSON.parse(/name="precision"\r\n\r\n(.*)\r\n/.exec(forms[0] ?? '')?.[1] ?? 'null') as unknown;
-    // The hole with no band is not sent; 0.04 is within the Reaming rule (above the jig-boring limit, within 0.05).
     expect(sent).toEqual({ ra_um: 0.8, tightest_mm: 0.04, holes: [{ diameter: 8, span: 0.02 }], ream_smallest: true });
     forms.length = 0;
     const plain = service({});
@@ -395,11 +385,9 @@ describe("the wire EDM program of the slots a part's route cuts by wire", () => 
     post.mockImplementation(answers(WIRE_GENERATION, forms));
     const { svc, writes } = withWork(WORK);
     await svc.generateWire(input);
-    // The engine is given each slot's faces, wall and passes as the costing planned them, and the wire's size.
     const sent = JSON.parse(/name="slots"\r\n\r\n(.*)\r\n/.exec(forms['generate-wire'] ?? '')?.[1] ?? '[]') as unknown[];
     expect(sent).toEqual([{ key: 'slot-1#0', label: '20 mm slot x 6 mm through 6 mm', faces: [11, 12, 13, 14], thickness_mm: 6, passes: [{ name: 'rough', feed_mm_min: 4 }, { name: 'skim 1', feed_mm_min: 2 }] }]);
     expect(forms['generate-wire']).toMatch(/name="wire_mm"\r\n\r\n0.25\r\n/);
-    // Timed as a wire program, on the wire EDM's own limits: its threading time, no tool change.
     expect(forms['nc-times']).toMatch(/name="kind"\r\n\r\nwire\r\n/);
     const machines = JSON.parse(/name="machines"\r\n\r\n(.*)\r\n/.exec(forms['nc-times'] ?? '')?.[1] ?? '[]') as { limits: Record<string, number> }[];
     expect(machines[0]?.limits).toMatchObject({ thread_s: 15, tool_change_s: 0 });
@@ -505,7 +493,6 @@ describe("a milled part's planned sides timed in each machine's own setups", () 
   const THREE_ID = '33333333-3333-4333-8333-333333333333';
   const FIVE = { id: FIVE_ID, machine_name: 'Test 5 Axis Mill', machine_class: '5_axis_mill', location: 'India', specs: { rapid_traverse_mm_per_min: 30000, index_time_s: 1.1, max_tilt_angle_deg: 120 } };
   const THREE = { id: THREE_ID, machine_name: 'Test 3 Axis Mill', machine_class: '3_axis_mill', location: 'India', specs: { rapid_traverse_mm_per_min: 24000, index_time_s: 2 } };
-  // A made-up block planned from its top, its bottom and one side: two operations a side.
   const AXES: [string, string, number[]][] = [['TOP', 'top', [0, 0, 1]], ['BOTTOM, FLIPPED', 'bottom', [0, 0, -1]], ['SIDE +X', 'side +X', [1, 0, 0]]];
   const side = (at: number, byMachine?: Record<string, unknown>) => ({
     id: `p-${String(at + 1)}`, file_name: `${GENERATED_PREFIX}${String(at + 1)}-side.nc`, kind: 'mill', storage_path: `stored/side-${String(at + 1)}.nc`,
@@ -521,7 +508,6 @@ describe("a milled part's planned sides timed in each machine's own setups", () 
   });
   type Kept = { result: { byMachine?: Record<string, { fingerprint: string; total_s: number; setup?: { number: number; of: number; program?: { sides: string[]; run: number[][] } }; operations: { total_s: number }[] }> } };
 
-  /** The engine's answer to /cam/setup-times: each machine's setups as it was sent them, roughing every side then drilling every side, 60 s an operation. */
   function setupTimes(form: unknown) {
     const text = (form as { getBuffer: () => Buffer }).getBuffer().toString('latin1');
     const machines = JSON.parse(/name="machines"\r\n\r\n(.*)\r\n/.exec(text)?.[1] ?? '[]') as { key: string; setups: number[][] }[];
@@ -538,7 +524,6 @@ describe("a milled part's planned sides timed in each machine's own setups", () 
     const writes: { table: string; op: string; value?: unknown }[] = [];
     const files = { download: jest.fn((path: string) => Promise.resolve(Buffer.from(`(${path})`))) };
     const byId = Object.fromEntries((machines as { id: string }[]).map((m) => [m.id, m]));
-    // mhr_records answers a list when several are asked for (timeOn) and the row asked for by id (the part's own machine).
     const db = fakeDb({ bom_item_nc_programs: rows, mhr_records: machines, process_cost_records: lines }, writes);
     const one = fakeDb({ bom_item_nc_programs: rows, mhr_records: { byId }, process_cost_records: lines }, writes);
     const client = { from: (table: string) => {
@@ -561,14 +546,12 @@ describe("a milled part's planned sides timed in each machine's own setups", () 
     expect(url.endsWith('/cam/setup-times')).toBe(true);
     const text = form.getBuffer().toString('latin1');
     const sent = JSON.parse(/name="machines"\r\n\r\n(.*)\r\n/.exec(text)?.[1] ?? '[]') as { key: string; setups: number[][]; limits: { index_s: number } }[];
-    // The 5 axis mill reaches all three sides in one clamping; the 3 axis mill clamps once a side. Each turns its table in its own index time.
     expect(sent.map((m) => [m.key, m.setups, m.limits.index_s])).toEqual([[FIVE_ID, [[0, 1, 2]], 1.1], [THREE_ID, [[0], [1], [2]], 2]]);
-    // What the planner states of each side's operations goes with the programs: the order is by stage, then by tool.
     expect(JSON.parse(/name="stated"\r\n\r\n(.*)\r\n/.exec(text)?.[1] ?? '[]')).toHaveLength(3);
     expect(files.download).toHaveBeenCalledTimes(3);
 
     const five = rows.map((r) => r.result.byMachine![FIVE_ID]!);
-    expect(five.map((t) => [t.setup?.number, t.setup?.of, t.total_s])).toEqual([[1, 1, 121], [1, 1, 120], [1, 1, 120]]);   // 361 s in all: the one setup's program
+    expect(five.map((t) => [t.setup?.number, t.setup?.of, t.total_s])).toEqual([[1, 1, 121], [1, 1, 120], [1, 1, 120]]);
     expect(five[0]!.setup!.program).toMatchObject({ sides: rows.map((_, at) => `${GENERATED_PREFIX}${String(at + 1)}-side.nc`), run: [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]] });
     const three = rows.map((r) => r.result.byMachine![THREE_ID]!);
     expect(three.map((t) => [t.setup?.number, t.setup?.of, t.total_s, !!t.setup?.program])).toEqual([[1, 3, 121, true], [2, 3, 121, true], [3, 3, 121, true]]);
@@ -584,7 +567,6 @@ describe("a milled part's planned sides timed in each machine's own setups", () 
     await again.svc.timeOn('item-1', 'token', [FIVE_ID, THREE_ID]);
     expect(post).not.toHaveBeenCalled();
     expect(again.files.download).not.toHaveBeenCalled();
-    // The 5 axis mill's record now states a table that tilts 30 degrees: it no longer reaches every side in one clamping.
     const changed = timer(rows, [{ ...FIVE, specs: { ...FIVE.specs, max_tilt_angle_deg: 30 } }, THREE]);
     await changed.svc.timeOn('item-1', 'token', [FIVE_ID, THREE_ID]);
     expect(post).toHaveBeenCalledTimes(1);

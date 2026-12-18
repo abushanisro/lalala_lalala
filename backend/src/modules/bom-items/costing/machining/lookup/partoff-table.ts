@@ -1,19 +1,6 @@
 import type { MaterialClass } from '../process/cost-machining-engine';
 import { MACHINING_MATERIAL, nearestByHardness } from './machining-material-hardness';
 
-/**
- * Real part-off (parting) cutting data — tblVirtualPartoffInsertCutData
- * (machining_reference_data, migrations 739-751): one row per material cut
- * code (with its real Brinell hardness) × insert width (LengthMm), each with
- * its real cutting speed, feed and the maximum cut depth (DepthMaxMm) that
- * insert can reach.
- *
- * Selection: the rows of the material nearest this part's hardness, then the
- * narrowest insert whose DepthMaxMm reaches the required cut depth (a wider
- * insert than needed removes more material for nothing). When no insert
- * reaches that depth, there is no real parameter set — null, not the deepest
- * row stretched past its limit.
- */
 interface PartoffParams {
   cuttingSpeedMPerMin: number;
   feedMmPerRev: number;

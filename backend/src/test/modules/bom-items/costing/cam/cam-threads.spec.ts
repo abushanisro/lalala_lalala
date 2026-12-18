@@ -10,7 +10,6 @@ describe('the threads a part\'s programs are planned with', () => {
     });
   });
 
-  // The engine refuses the whole request for one thread outside what it takes, and the part then has no programs and no cutting cost.
   it('leaves a misread thread unread, and still sends the others: one bad thread does not stop the part\'s programs', () => {
     const got = camThreadsOf(drawing([{ size: 'M8', count: 16, pitch: 1.25 }, { size: 'M65', count: 1, pitch: 14 }, { size: 'M6', count: 2, pitch: 0.05 }]));
     expect(got?.threads).toEqual([{ size: 'M8', nominal_mm: 8, pitch_mm: 1.25, count: 16 }]);

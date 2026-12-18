@@ -24,7 +24,6 @@ describe('the written report escapes a table cell completely (CodeQL js/incomple
       key: 'injection', name: 'Injection Molding - Cycle Time', description: 'd', operations: ['Injection Molding'],
       fields: [{ name: 'Wall', unit: 'mm', source: { cad: 'a|b\\c' } }, { name: 'Cycle Time', unit: 's', formula: '{Wall} + 1' }],
     }, {
-      // the report shows the LSR variant after the injection calculator
       key: 'injection_lsr', name: 'Injection Molding - LSR Cycle Time', description: 'd', operations: [], helper: true,
       fields: [{ name: 'Wall', unit: 'mm', source: { cad: 'w' } }, { name: 'Cycle Time', unit: 's', formula: '{Wall} + 2' }],
     }],
@@ -36,9 +35,7 @@ describe('the written report escapes a table cell completely (CodeQL js/incomple
   });
 
   it('escapes a backslash, so it cannot cancel the escape of a pipe after it', () => {
-    // a backslash then a pipe: the backslash is doubled and the pipe escaped, three backslashes before the pipe in all
     expect(report('a\\|b')).toContain('a\\\\\\|b');
-    // a backslash alone is doubled
     expect(report('x\\y')).toContain('x\\\\y');
   });
 
@@ -61,7 +58,6 @@ describe('a stored calculator must be in the database and be the version the eng
     const old = { ...CALCULATORS, [RIM]: { ...CALCULATORS[RIM]!, version: 1 } };
     const r = requirePlasticCalculator(old, RIM);
     expect('problem' in r && r.problem).toContain('is version 1, and this engine needs version 2');
-    // a current one is accepted, and so is every other calculator at version 1
     expect('def' in requirePlasticCalculator(CALCULATORS, RIM)).toBe(true);
     expect('def' in requirePlasticCalculator(CALCULATORS, INJECTION)).toBe(true);
   });

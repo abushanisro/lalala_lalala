@@ -1,24 +1,8 @@
-/**
- * Packaging & Logistics Cost DTOs
- *
- * Data Transfer Objects following 2026 best practices
- * - Proper validation with class-validator
- * - Clear separation of concerns
- * - API documentation with Swagger
- *
- * @module PackagingLogisticsCostDTO
- * @version 1.0.0
- */
-
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsString, IsNumber, IsOptional, IsBoolean, IsUUID, IsEnum, Min, Max, IsObject } from 'class-validator';
 import { PAGE_LIMIT_PICKER_MAX } from '../../../common/dto/page-query';
 import { Type } from 'class-transformer';
 import { IsOptionalBoolean } from '../../../common/decorators/validation.decorators';
-
-// ============================================================================
-// ENUMS
-// ============================================================================
 
 enum LogisticsType {
   PACKAGING = 'packaging',
@@ -33,10 +17,6 @@ enum CostBasis {
   PER_KG = 'per_kg',
   PER_KM = 'per_km',
 }
-
-// ============================================================================
-// CREATE DTO
-// ============================================================================
 
 export class CreatePackagingLogisticsCostDto {
   @ApiProperty({ description: 'BOM item ID (UUID)' })
@@ -100,10 +80,6 @@ export class CreatePackagingLogisticsCostDto {
   @IsBoolean()
   isActive?: boolean;
 }
-
-// ============================================================================
-// UPDATE DTO
-// ============================================================================
 
 export class UpdatePackagingLogisticsCostDto {
   @ApiPropertyOptional({ description: 'Cost name/description' })
@@ -169,10 +145,6 @@ export class UpdatePackagingLogisticsCostDto {
   isActive?: boolean;
 }
 
-// ============================================================================
-// QUERY DTO
-// ============================================================================
-
 export class QueryPackagingLogisticsCostsDto {
   @ApiPropertyOptional({ description: 'Filter by BOM item ID' })
   @IsOptional()
@@ -208,10 +180,6 @@ export class QueryPackagingLogisticsCostsDto {
   @Max(PAGE_LIMIT_PICKER_MAX)
   limit?: number;
 }
-
-// ============================================================================
-// RESPONSE DTOs
-// ============================================================================
 
 export class PackagingLogisticsCostResponseDto {
   @ApiProperty() id: string;

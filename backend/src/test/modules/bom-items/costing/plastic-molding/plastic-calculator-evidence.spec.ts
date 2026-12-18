@@ -9,9 +9,6 @@ import type { MHRRateInput } from '../../../../../modules/bom-items/costing/shar
 import { ProcessesService } from '../../../../../modules/processes/processes.service';
 import { realFillFactorRows, realMaterialClamp, realPlasticReference, realPress, realResinInputs } from './real-plastic-reference';
 
-// "Show me where it came from": a calculator input measured on the CAD model carries the evidence key the cost dialog resolves to faces; an input read from a reference
-// table carries the table and the row, which the dialog's eye opens and outlines.
-
 const CALCULATORS = plasticMoldingCalculatorsByName();
 const PRESS = realPress('Arburg Allrounder 420 C 1300 - 350');
 const rate = (machineClass: string, usd: number, name: string | null) => ({ rate: usd, labourRate: 34.48, operators: 0.5, source: 'mhr_database' as const, machineClass, machineName: name, commodityCode: null });
@@ -30,7 +27,6 @@ describe('the evidence key of a calculator input measured on the CAD model', () 
     expect(cadEvidenceKey('Nominal Wall Thickness', 'CAD nominal wall thickness')).toBe('wall_thickness');
     expect(cadEvidenceKey('Shot Melt Volume', 'CAD part volume x cavities + runner, at the material melt density')).toBe('part_volume');
     expect(cadEvidenceKey('Part Volume', 'CAD net part volume (mm3)')).toBe('part_volume');
-    // typed by hand, or read from a table or the material: not measured on these faces
     expect(cadEvidenceKey('Nominal Wall Thickness', 'Entered in the calculator')).toBeUndefined();
     expect(cadEvidenceKey('Melt Temperature', 'Material reference (raw_materials): melting temperature')).toBeUndefined();
   });
@@ -39,7 +35,6 @@ describe('the evidence key of a calculator input measured on the CAD model', () 
     const trace = moldingLine().calculationTrace!;
     const withEvidence = trace.filter((t) => t.evidence).map((t) => `${t.fieldName}=${t.evidence}`).sort();
     expect(withEvidence).toEqual(['Nominal Wall Thickness=wall_thickness', 'Shot Melt Volume=part_volume']);
-    // the engine-supplied, machine, material, variable and lookup inputs are not CAD faces
     for (const name of ['Press Injection Rate', 'Melt Temperature', 'Fill Factor for Cavities', 'Cycle Time Adjustment Factor']) {
       expect(trace.find((t) => t.fieldName === name)?.evidence).toBeUndefined();
     }
@@ -63,7 +58,6 @@ describe('the lookup row an injection line used', () => {
   });
 
   it('is the bracket the value falls in: 4 cavities use the row up to 5', () => {
-    // the cavity count is the engine's choice (press sizing); an override beyond what the press holds is refused, so read it from the trace
     const line = moldingLine({ cavityCountOverride: 4, machineClampTonnes: 5000, machineShotCapacityG: 5000, pressTiming: { injectionRateMm3PerS: 400_000, dryCycleTimeS: 2 } });
     const m = line.lookupMatches?.['Fill Factor for Cavities'];
     if (m) expect(m.row).toEqual({ attribute: 'Cavities Per Mold', number: 5 });
@@ -124,11 +118,9 @@ describe('the lookup-table endpoint serves the plastic reference tables the calc
     expect(calls).toContainEqual(['source_version', PLASTIC_REFERENCE_SOURCE_VERSION]);
     expect(calls).toContainEqual(['key', 'injectionTimeAdjustmentFactors']);
     expect(table.rows).toHaveLength(realFillFactorRows().length);
-    // the output column is last, and the matched row's keys are columns of the table
     expect(table.columnDefinitions.map((c: { name: string }) => c.name).slice(-1)).toEqual(['adjustment_factor']);
     const columns = table.columnDefinitions.map((c: { name: string }) => c.name);
     for (const m of Object.values(moldingLine().lookupMatches ?? {})) for (const key of Object.keys(m.row)) expect(columns).toContain(key);
-    // and the row the engine named is among the rows
     const used = moldingLine().lookupMatches!['Fill Factor for Cavities']!.row;
     expect(table.rows.some((r: Record<string, unknown>) => r.attribute === used.attribute && r.number === used.number)).toBe(true);
   });

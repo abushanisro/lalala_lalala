@@ -1,12 +1,6 @@
 #!/usr/bin/env node
 'use strict';
 
-/**
- * Validates memory/Electronics against its format (scripts/lib/electronics-memory-format.js):
- * exact headers, numeric and enum columns, a source URL and ISO date on every row, no duplicate keys.
- * Header-only files pass. Run from backend/:  npm run check:electronics-memory
- */
-
 const path = require('path');
 const { validateDirectory } = require('./lib/electronics-memory-format');
 

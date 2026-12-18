@@ -1,17 +1,3 @@
-// A machined part's stock front end on a machining route's quote: the stock model's choice as the blank the machining engines start from,
-// the stock's material cost on the route, a Stock Machining part's Band Saw line, and the Cost Summary's section. Pure: the cost service
-// chooses and prices the stock (stock-machining-cost.service.ts); the machining engines price the cutting of the part.
-//
-// One stock model for every machined part (user decision 2026-11-22): a part whose Process is Machining buys the stock a Stock Machining
-// part buys, at the same price. Sawing it to pieces is what the Stock Machining Process adds, so only its quote has the Band Saw line
-// (StockMachiningPlan.sawCosted); any other quote says the sawing is not costed.
-//
-// What cannot be chosen or priced never stops the quote (the user's decision 2026-11-20: Apply never fails): it is a named, uncosted line,
-// which Apply writes as a $0 No Cost Feature with its reason. Nothing is estimated in its place.
-//
-// A part cut from plate has three roughing techniques on a mill's route (stock/plate-roughing.ts; user decision 2026-11-22). The quoted
-// one is data of the priced stock (PricedStock.selection.chosen and .roughing): the piece the engines start from, the lines before the
-// machining, the mill's perimeter cut and the summary's section are all read from there, as the stock form is.
 import { PERIMETER_MILLING } from './perimeter-cut';
 import { STOCK_MACHINING_CALC, STOCK_MACHINING_CLASS, STOCK_MACHINING_PROCESS_GROUP, type StockCutOff } from './stock-machining-route';
 import { runView } from '../casting/casting-calculator-seeds';
@@ -30,61 +16,41 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const isPlate = (o: StockOption) => o.form === 'plate' || o.form === 'billet';
 
-/** What chose the stock, for the source of a calculation that reads its size. */
 export const STOCK_SIZE_SOURCE = 'Stock Machining stock (tblPreferredSizes)';
 
-/** Said on a route whose lathe parts the piece off the bar. */
 export const PARTED_OFF = 'A bar-fed lathe takes the whole bar and parts each piece off: no band saw cuts it.';
 
-/** Said on a route that starts from a sawn piece whose sawing the part's Process does not cost. A note, not a gap: the route is complete. */
 export const SAW_NOT_COSTED = 'Sawing the stock to pieces is not costed: the machine is loaded with a piece cut to length. Set the part\'s Process to '
   + 'Stock Machining to cost the band saw.';
 
-/** Said on a route whose part a drop-off technique cuts out of the plate: there is no blank to saw, whatever the part's Process. */
 export const PLATE_NOT_SAWN: Readonly<Record<'perimeter_milling_dropoff' | 'plate_cutting_dropoff', string>> = {
   perimeter_milling_dropoff: 'The plate is loaded on the mill whole and the mill cuts each part out of it: no band saw cuts it.',
   plate_cutting_dropoff: 'A plate cutting process cuts each part out of the plate: no band saw cuts it.',
 };
 
-/** The engine's own rules of the drop-off techniques, which the reference data does not state, said once on a quote that uses one. */
 export const DROPOFF_RULES_DISCLOSED = 'Disclosed (the engine\'s rules, agreed 2026-11-22; the data names the roughing techniques and has no formula for '
   + 'them): the parts are nested as their outlines\' rectangles in a grid; the mill\'s perimeter cut is a slot through the plate in passes of the keyway\'s '
   + 'slotting depth, each pass the outline plus one cutter diameter; a plate cutting process cuts the outline grown by the stock allowance (perimeter + 2πa, '
   + 'area + perimeter x a + πa²) from one pierce; the mill then removes what is left inside the cut round the part.';
 
-/** The engine's own rules, which the reference data does not state, said once on the quote. */
 export const STOCK_RULES_DISCLOSED = 'Disclosed (the engine\'s rules, agreed 2026-11-22; the data states the allowance, snapping and plate rules and has none for '
   + 'these): the ends are faced (the piece is the part\'s length plus the allowance on each end); a bar makes floor((bar length - bar end) / (piece + cut '
   + 'width)) parts and each part carries its share of the whole bar; plate blanks are cut in a grid on the standard plate, a kerf apart; the saw\'s cut '
   + 'time is the area cut over the cutting rate, a bundle cut as one section.';
 
-/** A machined part's stock as its quote needs it: the choice, its pricing, and what kept either from being made. */
 export interface StockMachiningPlan {
-  /** Whether the quote costs the band saw: only a Stock Machining part's does. Every other machined part buys the same stock with no Band Saw line. */
   sawCosted: boolean;
-  /** Null when the stock could not be chosen (the reference is not staged, the part has no size). */
   choice: StockMachiningChoice | null;
-  /** Null when the chosen stock could not be priced (the calculators are not in the database). */
   priced: Readonly<Record<StockCutOff, PricedStock>> | null;
-  /** The material's Scrap Cost Percent as the reference lists it. */
   scrapCostPercent: number | null;
   missing: string[];
   warnings: string[];
 }
 
-/**
- * The stock the quote prices for a cut-off: the priced stock's (a plate under a drop-off technique is that technique's), else the stock
- * model's own choice when nothing is priced.
- */
 export function quotedStock(choice: StockMachiningChoice, cutOff: StockCutOff, priced?: Readonly<Record<StockCutOff, PricedStock>> | null): StockOption | null {
   return (priced?.[cutOff].selection ?? choice.selection[cutOff]).chosen;
 }
 
-/**
- * The stock model's choice as the blank the machining engines start from: the piece cut for one part (what is machined away, and the bar a
- * lathe turns down from: the circle round a bar's corners), with the stock bought per part beside it (what the material is priced on).
- * `priced` gives the roughing technique's piece for a plate part. Null when no form holds the part.
- */
 export function stockBlankResult(choice: StockMachiningChoice, cutOff: StockCutOff, priced?: Readonly<Record<StockCutOff, PricedStock>> | null): BlankResult | null {
   const selection = choice.selection[cutOff];
   const o = quotedStock(choice, cutOff, priced);
@@ -103,7 +69,6 @@ export function stockBlankResult(choice: StockMachiningChoice, cutOff: StockCutO
   };
 }
 
-/** The Stock Machining reference data (memory/Stock Maching): its preferred sizes and its stock allowance variables. */
 const STOCK_DOMAIN = 'stock_machining';
 const step = (label: string, unit: string | null, value: number | string, source: string, ref?: SourceRef): CalculationTraceStep => ({
   fieldName: label, displayLabel: unit ? `${label} (${unit})` : label, kind: 'input', value: typeof value === 'number' ? r3(value) : value, unit, source,
@@ -113,11 +78,6 @@ const result = (label: string, unit: string | null, value: number, formula: stri
   fieldName: label, displayLabel: unit ? `${label} (${unit})` : label, kind: 'calculated', value: r3(value), unit, formula, stepType: 'physics',
 });
 
-/**
- * How the stock model arrived at a bar's diameter and its end allowance, each as the calculation the eye opens: the section the part needs
- * (its size plus the stock allowance on each side, percentStockAllowance within min/maxStockAllowance, or the Cost Guide's), the preferred
- * size it snaps up to (tblPreferredSizes), and, for a bar with corners, the circle round them.
- */
 export function stockSizeRefs(o: StockOption): { barDiameter: SourceRef; endAllowance: SourceRef } {
   const allowanceRef: SourceRef = { kind: 'variable', domain: STOCK_DOMAIN, name: 'percentStockAllowance' };
   const sizeRef: SourceRef | undefined = o.snapped ? { kind: 'lookup', domain: STOCK_DOMAIN, table: 'tblPreferredSizes', column: 'sizeMm', row: { sizeMm: o.aMm } } : undefined;
@@ -141,11 +101,6 @@ export function stockSizeRefs(o: StockOption): { barDiameter: SourceRef; endAllo
   return { barDiameter, endAllowance };
 }
 
-/**
- * What a route's machining engine takes from the part's stock: the piece it starts from, what cut it off (a lathe loaded with a piece cut
- * to length prices no Parting; a bar-fed lathe parts it off the bar) and the price per kg of the stock's form, in the currency the route
- * is priced in. Empty when no stock is chosen: the engine then has no stock to price or cut, and the quote names the gap.
- */
 export function stockEngineInput(
   choice: StockMachiningChoice | null, cutOff: StockCutOff, pricesPerKg: Partial<Record<StockPriceForm, number>>,
   priced?: Readonly<Record<StockCutOff, PricedStock>> | null,
@@ -157,7 +112,6 @@ export function stockEngineInput(
   return { blankResult: blank, stockCutOff: cutOff, ...(perKg != null ? { materialCostPerKg: perKg } : {}) };
 }
 
-/** A step of the stock front end that is not costed, named with why. */
 function uncosted(process: 'Material Stock' | 'Band Saw', reason: string): ProcessLineCost {
   const machineClass = process === 'Band Saw' ? STOCK_MACHINING_CLASS.saw : STOCK_MACHINING_CLASS.stock;
   return {
@@ -168,11 +122,6 @@ function uncosted(process: 'Material Stock' | 'Band Saw', reason: string): Proce
   };
 }
 
-/**
- * The lines the stock puts before a route's machining: the Band Saw of a Stock Machining part (none when the lathe parts the piece off),
- * the plate cutting of a part a drop-off technique cuts out of the plate, or what is not costed. A part with no stock has no material
- * either: nothing is estimated in the stock's place.
- */
 function frontLines(plan: StockMachiningPlan, cutOff: StockCutOff): ProcessLineCost[] {
   const why = plan.missing.join('; ');
   if (!plan.choice?.selection[cutOff].chosen) {
@@ -185,16 +134,10 @@ function frontLines(plan: StockMachiningPlan, cutOff: StockCutOff): ProcessLineC
   return [uncosted('Band Saw', `The band saw is not costed: ${why || 'the stock is not priced'}.`)];
 }
 
-/**
- * A machining route's quote with its stock front end: a Stock Machining part's Band Saw line before the machining lines, and the stock
- * bought per part (less the scrap credit when it is on) as the material cost. The route's own material cost (the engine's, on the same
- * stock) stands when the stock's calculators did not price it. `cutOff` is the route's machine's (stockCutOffOf).
- */
 export function withStockMachining<T extends CostSummaryDto>(cost: T, plan: StockMachiningPlan, cutOff: StockCutOff): T {
   const priced = plan.priced?.[cutOff] ?? null;
   const quote = priced?.quote ?? null;
   const processLines = [...frontLines(plan, cutOff), ...cost.processLines];
-  // Money unrounded, as the machining engines leave it: the total is the sum of the lines, and money is rounded only where it is shown.
   const materialCost = priced?.materialCost ?? cost.materialCost;
   const totalProcessCost = processLines.reduce((s, l) => s + l.totalCost, 0);
   const runs = quote ? {
@@ -202,7 +145,6 @@ export function withStockMachining<T extends CostSummaryDto>(cost: T, plan: Stoc
     ...(quote.material.run ? { 'Stock Machining stock': runView(isPlate(priced!.selection.chosen!) ? STOCK_MACHINING_CALC.plate : STOCK_MACHINING_CALC.bar, 'Material Cost', quote.material.run) } : {}),
     ...(quote.material.creditRun ? { 'Stock Machining scrap credit': runView(STOCK_MACHINING_CALC.scrap, 'Scrap Credit', quote.material.creditRun) } : {}),
   } : {};
-  // A drop-off technique's stock: nothing is sawn, so the saw notes give way to the technique's own.
   const dropoff = priced?.selection.chosen?.roughing ?? null;
   const warnings = [
     ...cost.warnings, ...plan.warnings, ...(plan.choice?.notes ?? []),
@@ -227,7 +169,6 @@ export function withStockMachining<T extends CostSummaryDto>(cost: T, plan: Stoc
   };
 }
 
-/** The stock as the material record names it: 5/8" round bar, 33.59 mm piece, 172 per 6096 mm bar. A drop-off technique's plate names what cuts it. */
 export function stockLabelOf(o: StockOption): string {
   if (!isPlate(o)) return `${o.sizeLabel}, ${r2(o.blank.lengthMm)} mm piece, ${o.stock.partsPerStock} per ${r2(o.stock.lengthMm)} mm bar`;
   const plate = o.stock.virtual
@@ -236,31 +177,18 @@ export function stockLabelOf(o: StockOption): string {
   return o.roughing ? `${plate}, ${o.roughing.process ?? 'perimeter milled'}` : plate;
 }
 
-/** What a plate part's roughing techniques are stated with on the quoted mill, beyond the stock's own pricing. */
 export interface RoughingOnMill {
-  /** The part's volume and what its features remove (mm³): the bulk a technique leaves is its piece less both (stock-excess.ts). */
   partMm3: number;
   featureRemovedMm3: number;
-  /**
-   * The share of a piece the mill faces off (stock/stock-facing.ts: the plate's thickness less the part's height, over the thickness).
-   * Every technique's piece is the plate's thickness, so each faces the same share of its own volume. 0 when nothing is faced.
-   */
   facedFraction: number;
-  /** What a milling operation of this many seconds costs on the quoted mill, in the location's currency; null when it cannot be priced. */
   operationCost: (seconds: number) => number | null;
 }
 
-/**
- * The Cost Summary's stock section (stockMachining) for the quoted route's cut-off; undefined when no stock was chosen. Money in the
- * location's currency. `mill` is the quoted mill, for a plate part's roughing techniques (the bulk each leaves, and what the perimeter cut
- * costs at that mill's rate).
- */
 export function stockMachiningBreakdown(plan: StockMachiningPlan, cutOff: StockCutOff, batchSize: number, mill?: RoughingOnMill): StockMachiningBreakdown | undefined {
   const { choice } = plan;
   if (!choice) return undefined;
   const selection = choice.selection[cutOff];
   const priced = plan.priced?.[cutOff] ?? null;
-  // The stock the quote prices; and the stock as the model chose it, whose own allowance says which faces are left as supplied.
   const o = quotedStock(choice, cutOff, plan.priced);
   const base = selection.chosen;
   const quote = priced?.quote ?? null;
@@ -284,14 +212,12 @@ export function stockMachiningBreakdown(plan: StockMachiningPlan, cutOff: StockC
     fallback: selection.fallback,
     options: priced?.options
       ?? selection.options.map((x) => ({ form: x.form, sizeLabel: 'sizeLabel' in x ? x.sizeLabel : null, unavailable: 'unavailable' in x ? x.unavailable : null, materialCost: null, sawCost: null, chosen: x === base })),
-    // A plate part's roughing techniques, the quoted one and every other beside it. Absent for bar stock, which has one.
     ...(roughing ? {
       roughing: {
         technique: roughing.technique, label: ROUGHING_TECHNIQUE_LABEL[roughing.technique], source: roughing.source, defaultTechnique: roughing.defaultTechnique,
         fallback: roughing.fallback,
         options: roughing.options.map((x) => ({
           technique: x.technique, label: x.label, chosen: x.chosen, unavailable: x.unavailable, partsPerPlate: x.partsPerPlate, materialCost: x.materialCost,
-          // The mill's own perimeter cut costs its time at the quoted mill's rate; the saw and a plate cutting process are priced on their own machines.
           separation: x.separation && x.separation.process === PERIMETER_MILLING && x.separation.timeSec != null
             ? { ...x.separation, timeSec: r3(x.separation.timeSec), cost: mill?.operationCost(x.separation.timeSec) ?? null }
             : x.separation ? { ...x.separation, timeSec: x.separation.timeSec != null ? r3(x.separation.timeSec) : null } : null,

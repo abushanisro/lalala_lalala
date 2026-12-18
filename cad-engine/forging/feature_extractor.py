@@ -1,27 +1,3 @@
-"""
-What a closed-die forging's cost and manufacturability rest on, measured from the solid.
-
-A closed-die forging is pressed between two die halves that close along one direction (the die direction). Everything here follows from that
-direction:
-
-  die_direction         the direction the dies close along: the one that leaves the least surface covered from its own die half (an undercut cannot
-                        be forged), and of equal ones the one with the larger projected area. The engineer's own direction is used when given.
-  projected_area_mm2    the part's outline on the parting plane: with the flow stress it sets the forging load.
-  parting_perimeter_mm  the length of that outline: flash forms along it, and the trim die shears along it.
-  die_depth_mm          the part's extent along the die direction: how deep the two impressions are together.
-  plan                  the long and cross directions of the part in the parting plane and its extent along each: the bar lies along the long one.
-  section_profile       the cross-section area at stations along the long direction (shared.section_profile): the bar size and how the metal has
-                        to be distributed before the finishing blow.
-  draft                 per face, the angle its wall makes with the die direction, and how much of it is covered (undercut).
-  section_thickness     per face, the thickness of the metal behind it (largest ball that fits): thin webs and ribs chill and do not fill.
-  holes                 holes with their angle to the die direction: one along it can be pierced, any other is machined.
-  radii                 fillets (inside corners) and corners (outside corners) with their radius, and the sharp edges that have none.
-  trapped_volumes       air closed in by metal on both sides along the die direction: no die half can form it.
-
-These are measurements only. Which draft, radius or thickness is acceptable, what can be pierced and what the forging costs are decided in the
-backend from the staged forging reference data; this module holds no such limit. Every number comes from functions the molding and casting
-analyses already use; nothing is re-implemented here except the plan directions and the radii.
-"""
 from __future__ import annotations
 
 import logging
@@ -47,16 +23,10 @@ from die_casting.features.surfaces import classify_surfaces
 logger = logging.getLogger(__name__)
 
 VERSION = "forging_measurements_v1"
-# Geometric, not a design rule: a surface within this of parallel to the die direction is a side wall (it is neither facing a die half nor covered).
-# The same number the molding and casting analyses use for the same question.
 SIDE_WALL_DEG = 0.3
 
 
 def hole_features(holes: Sequence[Dict[str, Any]], stable_face_ids: Dict[int, str]) -> List[Dict[str, Any]]:
-    """
-    Each hole as a feature_graph_v2 hole feature (SimpleHole, or MultiStepHole for a stepped bore), one occurrence each, with its diameter, depth,
-    axis, angle to the die direction and faces, and the faces' stable ids where every face has one.
-    """
     out: List[Dict[str, Any]] = []
     for h in holes:
         occ: Dict[str, Any] = {
@@ -68,8 +38,6 @@ def hole_features(holes: Sequence[Dict[str, Any]], stable_face_ids: Dict[int, st
         stable = [stable_face_ids.get(f) for f in h["face_ids"]]
         if stable and all(stable):
             occ["source_face_stable_ids"] = stable
-        # A stepped bore is the catalog's MultiStepHole "stepped" (as the machining and die casting analyses emit it): its through/blind
-        # (the recogniser's variant) does not name a MultiStepHole operation, and with it machining after forging priced no operation.
         variant = "stepped" if h["feature_type"] == "MultiStepHole" else h["variant"]
         out.append({"id": h["id"], "feature_type": h["feature_type"], "variant": variant, "occurrences": [occ]})
     return out
@@ -78,13 +46,6 @@ def hole_features(holes: Sequence[Dict[str, Any]], stable_face_ids: Dict[int, st
 def face_features(
     shape: Any, bbox_dims: Sequence[float], die: Vec, hole_face_ids: Sequence[int], stable_face_ids: Dict[int, str], voids: bool = True,
 ) -> List[Dict[str, Any]]:
-    """
-    Every other face of the part as a feature, for the process tree and the 3D highlight: the voids a die closing along `die` leaves (pockets,
-    cavities), then the planar faces, curved walls, curved surfaces and sharp edges, each occurrence with its faces. Recognised as a die casting's
-    are (die_casting/features: combo_void, surfaces): a closed die forms the same shapes, and the forging reference data has no feature catalog of
-    its own. The faces the holes claimed are not listed again. voids=False: the caller recognised its own voids (their faces are in
-    hole_face_ids), so no die-direction voids are looked for.
-    """
     out: List[Dict[str, Any]] = []
 
     def stable(occ: Dict[str, Any]) -> Dict[str, Any]:
@@ -119,7 +80,6 @@ def face_features(
 
 
 def solid_volume(shape: Any) -> Optional[float]:
-    """The solid's volume (mm³), or None when OCC cannot measure it."""
     try:
         from OCC.Core.BRepGProp import brepgprop  # type: ignore
         from OCC.Core.GProp import GProp_GProps  # type: ignore
@@ -132,10 +92,6 @@ def solid_volume(shape: Any) -> Optional[float]:
 
 
 def extreme_faces(meshes: Sequence[FaceMesh], axis: Vec, tol: float) -> List[int]:
-    """
-    The faces the part's extent along `axis` is measured between: at each end, the faces lying at that extreme (every point within tol of
-    it, a flat end); when no face lies there (a domed or pointed end), the faces reaching it. A side wall that only touches an end is not one.
-    """
     a = unit(axis)
     spans = {f.index: [dot(v, a) for t in f.triangles for v in t.vertices] for f in meshes if f.triangles}
     if not spans:
@@ -152,16 +108,9 @@ def extreme_faces(meshes: Sequence[FaceMesh], axis: Vec, tol: float) -> List[int
 def die_measurements(
     meshes: Sequence[FaceMesh], silhouette: Dict[str, Any], die: Vec, plan: Dict[str, Any], volume_mm3: Optional[float], tol: float,
 ) -> Dict[str, Any]:
-    """
-    The faces behind each number the forging and powder metal costs read, as feature_graph_v2 measurements (the calculator dialog's eye
-    highlights them): the projected area (the faces seen along the die direction), the parting line (the faces reaching the silhouette's
-    outer boundary), the die depth and the plan length and width (the faces at the part's two extremes along each direction), and the
-    volume (every face). `reconciles` is False when the faces cannot account for the number: shown, never hidden.
-    """
     d = unit(die)
     every = sorted(f.index for f in meshes)
     seen = silhouette.get("silhouette_face_ids") or []
-    # The faces seen along the die direction cover the silhouette exactly when nothing overhangs: their projected area is then the number.
     projected = sum(t.area * max(0.0, dot(t.normal, d)) for f in meshes if f.index in set(seen) for t in f.triangles)
     area = silhouette["area_mm2"]
     out: Dict[str, Any] = {
@@ -184,11 +133,6 @@ def die_measurements(
 
 
 def plan_directions(meshes: Sequence[FaceMesh], die: Vec) -> Dict[str, Any]:
-    """
-    The part's long and cross directions in the parting plane (the principal directions of its surface, area-weighted, seen along the die direction)
-    and its extent along each. A part as long as it is wide (a disc, a square) has no long direction: the two extents are then equal and either
-    direction serves.
-    """
     die = unit(die)
     helper = (1.0, 0.0, 0.0) if abs(die[0]) < 0.9 else (0.0, 1.0, 0.0)
     e1 = unit(cross(die, helper))
@@ -202,7 +146,7 @@ def plan_directions(meshes: Sequence[FaceMesh], die: Vec) -> Dict[str, Any]:
     suu = sum((dot(t.centroid, e1) - mu) ** 2 * t.area for t in tris)
     svv = sum((dot(t.centroid, e2) - mv) ** 2 * t.area for t in tris)
     suv = sum((dot(t.centroid, e1) - mu) * (dot(t.centroid, e2) - mv) * t.area for t in tris)
-    theta = 0.5 * math.atan2(2.0 * suv, suu - svv)  # the direction of largest spread
+    theta = 0.5 * math.atan2(2.0 * suv, suu - svv)
     a = unit((e1[0] * math.cos(theta) + e2[0] * math.sin(theta), e1[1] * math.cos(theta) + e2[1] * math.sin(theta), e1[2] * math.cos(theta) + e2[2] * math.sin(theta)))
     b = cross(die, a)
 
@@ -219,7 +163,6 @@ def plan_directions(meshes: Sequence[FaceMesh], die: Vec) -> Dict[str, Any]:
 
 
 def _torus_radii(shape: Any, meshes: Sequence[FaceMesh]) -> List[Dict[str, Any]]:
-    """Each torus face (a blend swept round a curved edge) with its tube radius, and whether the metal is inside the tube (a corner) or outside it (a fillet)."""
     from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
 
     torus_meshes = {f.index: f for f in meshes if f.surface == "torus"}
@@ -240,7 +183,6 @@ def _torus_radii(shape: Any, meshes: Sequence[FaceMesh]) -> List[Dict[str, Any]]
             m = math.sqrt(dot(radial, radial))
             if m < 1e-9:
                 continue
-            # The centre of the tube nearest this triangle: the point of the torus's centre circle in the triangle's own radial direction.
             ring = scale(radial, major / m)
             tube_centre = (origin[0] + ring[0], origin[1] + ring[1], origin[2] + ring[2])
             outward += dot(t.normal, sub(t.centroid, tube_centre)) * t.area
@@ -249,10 +191,6 @@ def _torus_radii(shape: Any, meshes: Sequence[FaceMesh]) -> List[Dict[str, Any]]
 
 
 def measure_radii(shape: Any, meshes: Sequence[FaceMesh]) -> List[Dict[str, Any]]:
-    """
-    The rounded edges of the part: a partial cylinder (a blend along a straight edge) or a torus (a blend round a curved edge). `fillet` is an inside
-    corner (the metal is outside the round), `corner` an outside one. A cylinder that wraps nearly all the way round is a hole or a boss, not a blend.
-    """
     arcs = [
         {"kind": "fillet" if c.concave else "corner", "radius_mm": round(c.radius_mm, 3), "surface": "cylinder", "face_ids": list(c.face_ids)}
         for c in cylinders(meshes) if c.kind == "cylinder" and c.sweep_deg < FULL_SWEEP_DEG
@@ -261,11 +199,6 @@ def measure_radii(shape: Any, meshes: Sequence[FaceMesh]) -> List[Dict[str, Any]
 
 
 def _section_thickness(meshes: Sequence[FaceMesh], wall: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    The part's thinnest, usual (area-weighted median) and thickest section. A face's thickness is the largest ball found behind it: near any outside
-    edge of the face a ball is squeezed to nothing by the neighbouring face, so the smallest ball of a face says where its edge is, not how thick the
-    metal is, and is not reported.
-    """
     area = {f.index: f.area for f in meshes}
     faces = [{"face_id": f["face_id"], "thickness_mm": f["thickness_mm"]} for f in wall["faces"]]
     if not faces:
@@ -293,7 +226,6 @@ def _sharp_edges(shape: Any) -> Dict[str, Any]:
         "internal_count": len(internal), "internal_length_mm": round(sum(e["length_mm"] for e in internal), 3),
         "external_count": len(external), "external_length_mm": round(sum(e["length_mm"] for e in external), 3),
         "unknown_count": len(edges) - len(internal) - len(external),
-        # An inside corner with no radius is where a die would need a knife edge: the faces are kept so it can be shown.
         "internal_edges": [{"length_mm": round(e["length_mm"], 3), "face_ids": e["face_ids"]} for e in internal],
     }
 
@@ -312,7 +244,6 @@ class ForgingFeatureExtractor:
         meshes = tessellate_faces(shape, linear_deflection=deflection)
         die = choose_pull_direction(meshes, SIDE_WALL_DEG, die_direction_override)
         silhouette = parting_plane_silhouette(shape, die.vector, deflection, with_faces=True)
-        # 90 deg as the upper limit: every wall is reported with its angle, none is set aside as "too much draft" (that is a molding notion).
         draft = analyze_draft(meshes, die.vector, SIDE_WALL_DEG, 90.0)
         wall = measure_wall_thickness(meshes, deflection)
         holes = recognize_holes(meshes, die.vector)
@@ -323,11 +254,10 @@ class ForgingFeatureExtractor:
         stable_face_ids: Dict[int, str] = {}
         try:
             stable_face_ids = build_stable_face_id_map(shape)
-        except Exception as e:  # the ids only serve highlighting; a part that cannot be hashed is still measured
+        except Exception as e:
             logger.warning(f"[Forging] stable_face_id build failed: {e}")
         features = hole_features(holes["holes"], stable_face_ids)
         features += face_features(shape, bbox_dims, die.vector, [f for h in holes["holes"] for f in h["face_ids"]], stable_face_ids)
-        # Nominal size for ISO 286 grading of the tolerances on non-hole features, as every other analysis gives it.
         try:
             annotate_occurrence_extents(shape, features)
         except Exception as e:
@@ -373,9 +303,6 @@ class ForgingFeatureExtractor:
             "radii": measure_radii(shape, meshes),
             "sharp_edges": _sharp_edges(shape),
             "trapped_volumes": {"count": trapped["core_count"], "volumes": trapped["cores"]},
-            # The holes as hole features, in the form every other analysis gives them, so the tolerances on them and the machining after
-            # forging (a hole too small to pierce, or across the die direction, is drilled) are read the same way; then every other face as a
-            # feature (face_features), so each step of the process tree lists them and a click highlights them.
             "feature_graph_v2": {
                 "metadata": {"face_map": face_map or [], "stl_tri_total": face_map_tri_total or None, "stable_face_ids": stable_face_ids},
                 "features": features,

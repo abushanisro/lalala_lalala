@@ -1,11 +1,4 @@
-// Writes the OpenAPI document of the real app to ../openapi/openapi.json, or with --check compares it to the committed file.
-//   npm run openapi         regenerate (commit the result with the API change)
-//   npm run openapi:check   fail if the committed file is out of date (CI)
-// No database, no credentials: the app is built, never started, and nothing is connected to. The configuration is fixed
-// below (placeholders), so the environment of the machine cannot change the output.
 process.env.ALLOW_DEV_AUTH_BYPASS = 'false';
-// The app refuses to build without its configuration (config/env.validation.ts). Placeholders satisfy that; none is ever
-// contacted or used to sign anything, and they are set unconditionally so neither CI secrets nor a developer's .env matter.
 Object.assign(process.env, {
   POSTGREST_URL: 'http://postgrest.invalid',
   DB_JWT_SECRET: 'openapi-generation-placeholder-not-a-secret',
@@ -28,7 +21,6 @@ import { createOpenApiDocument } from '../src/common/http/openapi';
 
 const FILE = path.resolve(__dirname, '../../openapi/openapi.json');
 
-/** Keys sorted at every level, so the order Nest happens to register things in never shows up as a diff. */
 function sorted(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sorted);
   if (value && typeof value === 'object') {

@@ -22,11 +22,6 @@ import {
 } from "@/lib/features/machining-allowance-ui";
 import { featureSelectionKey } from "@/lib/features/machining-feature-tree";
 
-/**
- * The machining allowance of a sand-cast part: each machined feature with its value, where the value comes from and the as-cast size; the
- * engineer marks a feature machined or not and records a value with its source and reason; the part's RMAG grade picks a licensed dataset
- * value. Selecting a row highlights the feature in the 3D view. Shown only: no cost uses it.
- */
 export function MachiningAllowancePanel({
   itemId,
   allowance,
@@ -36,7 +31,6 @@ export function MachiningAllowancePanel({
 }: {
   itemId: string;
   allowance: MachiningAllowanceSummary | null | undefined;
-  /** The part's Cost Guide overrides: its RMAG grade is machiningAllowanceRmag, when set. */
   scenarioOverrides: Record<string, unknown> | null | undefined;
   selectedKey: string | null;
   onSelect?: (key: string | null) => void;
@@ -140,7 +134,6 @@ export function MachiningAllowancePanel({
   );
 }
 
-/** Records the engineer's decision on one feature: machined with a value, its source and reason, or not machined with the reason. */
 function DecisionEditor({ itemId, featureKey, start }: { itemId: string; featureKey: string; start: DecisionForm }) {
   const decide = useDecideMachiningAllowance(itemId);
   const [form, setForm] = useState<DecisionForm>(start);

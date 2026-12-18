@@ -27,7 +27,6 @@ import {
 } from '@/components/ui/table';
 import type { InspectionReport, InspectionDetail } from '@/lib/api/project-reports';
 
-/** A field the report has no recorded value for shows a dash, not a blank or a sample value. */
 function orDash(value: string | undefined | null): string {
   return value && value.trim() !== '' ? value : '—';
 }
@@ -80,7 +79,6 @@ function BalloonDrawingSection({ report }: { report: InspectionReport }) {
           ) : (
             <p className="text-sm text-muted-foreground">No general notes recorded.</p>
           )}
-          {/* No section view is recorded for a report: "A–A" used to be printed on every one. */}
           <div className="mt-4 p-3 bg-muted rounded">
             <strong>Section:</strong> —
           </div>

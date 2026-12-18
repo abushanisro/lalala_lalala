@@ -2,7 +2,6 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import type { PartSpacingRow } from '../../../../../modules/bom-items/costing/sheet-metal/machine/sheet-metal-nesting.engine';
 
-/** tblPartSpacing, every row, read from the file migration 518 staged. */
 export function realPartSpacingTable(): PartSpacingRow[] {
   const text = readFileSync(
     join(__dirname, '../../../../../../../memory/sheetmetal/lookuptable/digital_factory_lookup_tables__tblPartSpacing.csv'), 'utf-8',

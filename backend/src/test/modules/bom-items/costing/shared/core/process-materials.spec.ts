@@ -2,7 +2,6 @@ import {
   closestProcessMaterial, enginePrices, isMaterialNamed, ownMaterialGroup, pricedGradeFor, PROCESS_OWN_MATERIAL_GROUP, type OwnMaterial, type ProcessMaterial,
 } from '../../../../../../modules/bom-items/costing/shared/core/process-materials';
 
-// Rows as raw_materials holds them for the Bar and Tube Fabrication group (names, types and densities from the local data).
 const BAR_TUBE: ProcessMaterial[] = [
   { name: 'Steel, Cold Drawn, AISI 1018', grade: 'Generic Steel, Cold Drawn, AISI 1018', materialType: 'Steel', densityKgM3: 7870 },
   { name: 'Aluminum, ANSI 6061', grade: 'Generic Aluminum, ANSI 6061', materialType: 'Aluminum', densityKgM3: 2700 },
@@ -31,30 +30,23 @@ describe('the grade a process prices (Apply never fails on a material the proces
     expect(closestProcessMaterial([steelSheet], BAR_TUBE)).toEqual({ material: BAR_TUBE[0], by: 'material type' });
     const sameName: OwnMaterial = { ...steelSheet, name: 'Titanium, Grade 2', materialType: 'Steel' };
     expect(closestProcessMaterial([sameName], BAR_TUBE)).toEqual({ material: BAR_TUBE[3], by: 'grade' });
-    // "Aluminum, ANSI 6061" with a qualifier is a variant of it: closer than the same type ("Aluminum, ANSI 1100") at the same density.
     const variant: OwnMaterial = { ...steelSheet, name: 'Aluminum, ANSI 6061', materialType: 'Aluminum', densityKgM3: 2710 };
     const withVariant = [...BAR_TUBE.slice(1), { name: 'Aluminum, ANSI 6061 (LD30)', grade: null, materialType: 'Aluminum', densityKgM3: 2770 }];
     expect(closestProcessMaterial([variant], withVariant.filter((m) => m.name !== 'Aluminum, ANSI 6061'))?.by).toBe('variant');
-    // Not a variant: the name must end at a word ("Type 6" is no variant's base of "Type 66").
     const nylon6: OwnMaterial = { name: 'Nylon, Type 6', grade: null, materialGroup: null, materialType: null, densityKgM3: null };
     expect(closestProcessMaterial([nylon6], [{ name: 'Nylon, Type 66', grade: null, materialType: 'Nylon', densityKgM3: 1140 }])?.by).toBe('unplaced');
     expect(closestProcessMaterial([petg], [])).toBeNull();
-    // The grade with a bracketed designation is the same alloy: "Generic Aluminum, ANSI 6061 (LD30)" is forged as 6061, not as 7020 of the same type.
     const ld30: OwnMaterial = { name: 'Aluminum, ANSI 6061 (LD30)', grade: 'Generic Aluminum, ANSI 6061 (LD30)', materialGroup: 'Ferrous & Non-Ferrous', materialType: 'Aluminum', densityKgM3: 2770 };
     const forging = [
       { name: 'Aluminum, ANSI 7020', grade: 'Aluminum, ANSI 7020', materialType: 'Aluminum', densityKgM3: 2780 },
       { name: 'Aluminum, ANSI 6061', grade: 'Aluminum, ANSI 6061', materialType: 'Aluminum', densityKgM3: 2700 },
     ];
     expect(closestProcessMaterial([ld30], forging)).toEqual({ material: forging[1], by: 'variant' });
-    // Words after the name change the material: a 30 % glass-filled grade is not the unfilled one.
     const gf: OwnMaterial = { ...ld30, name: 'Nylon, Type 66 30% GF', grade: null, materialType: 'Nylon', densityKgM3: 1370 };
     expect(closestProcessMaterial([gf], [{ name: 'Nylon, Type 66', grade: null, materialType: 'Nylon', densityKgM3: 1140 }])?.by).toBe('material type');
   });
 
-  // Was: "a grade the search cannot place ... the first material by name, so it is still priced". The first by name said nothing of the
-  // grade and in Plastic & Rubber was a printing resin at 240 USD/kg. Still priced and flagged (Apply never fails), but as the median.
   it('a grade nothing places is priced as the process\'s material of median density, whose weight is the least off on average, not the first by name', () => {
-    // Bar and tube densities 2700, 2710, 4510, 7870: the lower median is 2710, Aluminum, ANSI 1100 (also first by name, so check another order).
     expect(closestProcessMaterial([], BAR_TUBE)).toEqual({ material: BAR_TUBE[2], by: 'unplaced' });
     const heavyFirst: ProcessMaterial[] = [
       { name: 'A Lead', grade: null, materialType: 'Lead', densityKgM3: 11340 },
@@ -62,7 +54,6 @@ describe('the grade a process prices (Apply never fails on a material the proces
       { name: 'C Aluminum', grade: null, materialType: 'Aluminum', densityKgM3: 2700 },
     ];
     expect(closestProcessMaterial([], heavyFirst)).toEqual({ material: heavyFirst[1], by: 'unplaced' });
-    // No densities at all: the first by name.
     expect(closestProcessMaterial([], heavyFirst.map((m) => ({ ...m, densityKgM3: null })))?.material.name).toBe('A Lead');
   });
 
@@ -102,8 +93,6 @@ describe('the grade a process prices (Apply never fails on a material the proces
   });
 });
 
-// Plastic & Rubber rows as the local database holds them (name, type, density, stock form, state and the injection values the molding engine
-// reads). The group also holds 3D-printing resins, machining stock and molding grades with no injection data on file.
 const molding = (stockForm: string | null, matlState: string | null, ip: number | null, fl: number | null, mt: number, mo: number, dm: number | null, cure: number | null = null) =>
   ({ stockForm, matlState, injectionPressureMaxMpa: ip, flowLengthRatio: fl, meltingTempC: mt, moldTempC: mo, densityOfMeltKgM3: dm, cureTimeMin: cure });
 const resin = (name: string, materialType: string, densityKgM3: number, m: ProcessMaterial['molding']): ProcessMaterial => ({ name, grade: name, materialType, densityKgM3, molding: m });
@@ -128,7 +117,6 @@ describe('a molded part\'s stand-in material is one the molding engine can price
       'Generic Acetal, Copolymer', 'Generic Acetal, Homopol', 'Generic Nylon, Type 66', 'Generic Nylon, Type 6 30% Glass', 'Generic Polypropylene G-P H',
       'Generic Polycarbonate 30% Glass', 'Generic PET, Injection',
     ]);
-    // A silicone is molded by its cure time, so it is priced with one and not without (material-moldability.ts).
     const lsr = (cure: number | null) => resin('Generic LSR, 50 Shore A', 'Silicone', 1120, molding(null, null, null, null, 0, 0, null, cure));
     expect(enginePrices('plastic_molded', lsr(2))).toBe(true);
     expect(enginePrices('plastic_molded', lsr(null))).toBe(false);
@@ -138,14 +126,12 @@ describe('a molded part\'s stand-in material is one the molding engine can price
 
   it('a grade nothing places is priced as the median-density moldable material, never the printing resin first by name, and the note says so', () => {
     const r = priced('XYZ-123 TBD', []);
-    // Moldable densities 910, 1346, 1370, 1410, 1410, 1420, 2100: the median is 1410, the acetals, the copolymer first by name.
     expect(r.grade).toBe('Generic Acetal, Copolymer');
     expect(r.note).toBe('No material on file matches "XYZ-123 TBD", so its material type and density are unknown: priced as "Generic Acetal, Copolymer", '
       + 'the Plastic Molding material of median density (1410 kg/m³), whose weight is the least off on average. Choose a Plastic Molding material in Material Grade to price another.');
   });
 
   it('PA66, which the search finds in 3 rows of different density, is priced as the moldable nylon 66 among them', () => {
-    // The rows "PA66" (as "Nylon, Type 66", ISO 1043-1) fits equally: Roto & Blow's and Assembly Plastic Molding's at 1140 kg/m3, Plastic & Rubber's at 1346.
     const own = [
       row('Generic Nylon, Type 66', 'Generic Nylon, Type 66', 'Plastic & Rubber', 'Nylon', 1346),
       row('Nylon, Type 66', 'Generic Nylon, Type 66', 'Assembly Plastic Molding', 'Nylon', 1140),
@@ -191,7 +177,6 @@ describe('a molded part\'s stand-in material is one the molding engine can price
         + 'its closest Plastic Molding material (the same material type, Nylon). Choose a Plastic Molding material in Material Grade to price another.',
     });
     expect(priced('Generic Nylon, Type 66 30% GF', [])).toEqual({ grade: 'Generic Nylon, Type 66 30% GF', note: null });
-    // A grade placed on a moldable row of the group is the engine's own and is found again by the engine's ranked search.
     expect(priced('PP', [row('Generic Polypropylene G-P H', 'Generic Polypropylene G-P H', 'Plastic & Rubber', 'Polypropylene', 910)])).toEqual({ grade: 'PP', note: null });
   });
 });

@@ -1,5 +1,3 @@
-// The routes of a Multi-Spindle Machining part (multi-spindle-route.ts) on the 15 machines of memory/machining (Simultaneous Turning), with
-// the cycle calculator of migration 1095 and tblMultiSpindleOpSplitting.
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -14,7 +12,6 @@ const MIGRATIONS = join(__dirname, '../../../../../../migrations');
 const ZERO_CONTEXT = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
 const INDEX_COLUMNS = ['drum_index_time_s', 'transfer_time_s', 'stock_feed_time_s', 'speed_synchronization_time_s'];
 
-// A Ø14 x 32 mm part on 5/8" bar: rough turning that removes mostly the ring, and a hole 30 of its 32 mm deep.
 const work = (over: Partial<MultiSpindleWork> = {}): MultiSpindleWork => ({
   ops: [
     { name: 'Rough Turning', seconds: 30, slide: 'od', splitBy: { feature: 'Ring', operation: 'Rough Turning', ratio: 0.9, what: 'ring removed volume / total removed volume' } },
@@ -53,7 +50,6 @@ describe('the multi-spindle routes on the machines of memory/', () => {
       expect(r.cycleSec).toBeCloseTo(r.plan!.slowest.seconds + index, 9);
       expect(r.line.cycleTimeMin).toBeCloseTo(r.cycleSec! / 60, 3);
     }
-    // memory: 0.7 s drum index on a 6-spindle, 1.2 s on an 8-spindle, none on a twin-spindle center; transfer 1, feed 2.5, sync 1.5 s
     expect(build().map((r) => Math.round(r.indexSec! * 10) / 10)).toEqual([5.7, 6.2, 5]);
   });
 
@@ -75,7 +71,6 @@ describe('the multi-spindle routes on the machines of memory/', () => {
     expect(capacityReasons(machine('Index MS32-6'), { barCircumscribedMm: 40, lengthPerPartMm: 150 })).toEqual([
       'takes bar up to Ø32 mm, the bar is Ø40 mm across its corners', 'takes parts up to 100 mm long, each part takes 150 mm of bar',
     ]);
-    // Ø40 bar: of the 6-spindles only the large one (90 mm) takes it.
     expect(build(work({ barCircumscribedMm: 40 }))[0].machine!.name).toBe('Virtual CNC Multi-Spindle, 6 Spindles, Large');
   });
 
@@ -85,7 +80,7 @@ describe('the multi-spindle routes on the machines of memory/', () => {
     expect(routes[0].line.physicsGap).toMatchObject({ reason: expect.stringContaining('no Simultaneous Turning machine fits') });
     expect(routes[0].line.totalCost).toBe(0);
     const near = build(work({ barCircumscribedMm: 85 }));
-    expect(near.map((r) => r.complete)).toEqual([true, true, false]); // 90 mm multi-spindles; the largest twin-spindle center takes 82 mm
+    expect(near.map((r) => r.complete)).toEqual([true, true, false]);
   });
 
   it('a machine without a slide an operation needs is not capable', () => {

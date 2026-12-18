@@ -4,26 +4,21 @@ import type { RowVocabulary, TableRow } from '@/lib/costing/joint-table';
 export type PartAssemblySummary = NonNullable<CostSummaryDto['partAssembly']>;
 export type WeldView = PartAssemblySummary['welds'][number];
 
-/** The scenario keys of a weldment (backend part-assembly-cost.service.ts PART_ASSEMBLY_ROUTE_KEY, part-assembly-welds.ts PART_ASSEMBLY_WELDS_KEY). */
 export const PART_ASSEMBLY_SCENARIO_KEYS = {
   route: 'partAssemblyRoute',
   welds: 'partAssemblyWelds',
 } as const;
 
-/** A measure a weld can carry, as the weld table stores it (backend part-assembly-welds.ts parseWeldRow). */
 export type WeldField = 'operation' | 'feature' | 'count' | 'lengthMm' | 'sizeMm' | 'thicknessMm' | 'areaMm2' | 'depthMm' | 'bevel' | 'grind' | 'finishGrind' | 'wireBrush';
 export type WeldRow = TableRow<WeldField>;
 
-/** The joint shape the engine gives a MIG operation (backend weld-geometry.ts JOINT_TYPE), as far as what the weld needs goes. */
 type Shape = 'fillet' | 'groove' | 'by_area' | 'plug' | 'tack';
 
-/** memory/Part Assembly's MIG operations (backend part-assembly-welds.ts WELD_OPERATIONS) and the shape of each. */
 const MIG_OPERATIONS: Readonly<Record<string, Shape>> = {
   'Bevel Groove Welding': 'groove', 'Fillet Welding': 'fillet', 'Flared Bevel Groove Welding': 'by_area', 'Flared V-Groove Welding': 'by_area',
   'Groove Welding': 'by_area', 'J-Groove Welding': 'by_area', 'Other Welding': 'by_area', 'Plug Welding': 'plug', 'Square Groove Welding': 'groove',
   'Tack Welding': 'tack', 'U-Groove Welding': 'by_area', 'V-Groove Welding': 'groove', 'Wrap Tie Welding': 'fillet',
 };
-/** The feature a spot weld or a laser seam is made on (memory has each on a Blank and on an Edge; the cost is the same). */
 const FEATURES = ['Blank', 'Edge'] as const;
 const FINISH: readonly WeldField[] = ['bevel', 'grind', 'finishGrind', 'wireBrush'];
 const FIELDS: readonly WeldField[] = ['operation', 'feature', 'count', 'lengthMm', 'sizeMm', 'thicknessMm', 'areaMm2', 'depthMm', ...FINISH];
@@ -37,11 +32,6 @@ const KINDS = [
 const isSet = (v: unknown) => v != null && v !== '' && (typeof v !== 'number' || v > 0);
 const shapeOf = (row: WeldRow): Shape | null => (typeof row.operation === 'string' ? MIG_OPERATIONS[row.operation] ?? null : null);
 
-/**
- * What a weld needs and takes (backend weld-geometry.ts): a seam its length, and its area when the engine has no default shape for its joint
- * (J, U and flared grooves, Groove and Other); a plug or a tack its count; spots their count, or the length they run along; a laser seam its
- * length. The plate thickness is needed where the joint is measured from it and the weldment gives none.
- */
 function measures(row: WeldRow, plateMm: number | null): { required: WeldField[]; optional: WeldField[] } {
   const has = (f: WeldField) => isSet(row[f]);
   const plate = (needed: boolean): { required: WeldField[]; optional: WeldField[] } =>
@@ -62,7 +52,6 @@ function measures(row: WeldRow, plateMm: number | null): { required: WeldField[]
         case 'fillet': return join(['operation', 'count', 'lengthMm'], ['sizeMm', 'areaMm2', ...FINISH], plate((!has('sizeMm') && !has('areaMm2')) || finish));
         case 'groove': return join(['operation', 'count', 'lengthMm'], ['areaMm2', ...FINISH], plate(!has('areaMm2') || finish));
         case 'by_area': return join(['operation', 'count', 'lengthMm', 'areaMm2'], [...FINISH], plate(finish));
-        // A plug is filled to the plate's depth; a tack is a fillet of the machine's tack length. Neither runs along a seam to finish.
         case 'plug': return join(['operation', 'count'], ['sizeMm', 'areaMm2'], plate(true));
         case 'tack': return join(['operation', 'count'], ['sizeMm', 'areaMm2'], plate(!has('sizeMm') && !has('areaMm2')));
       }
@@ -70,7 +59,6 @@ function measures(row: WeldRow, plateMm: number | null): { required: WeldField[]
   }
 }
 
-/** The weld table's vocabulary for a weldment whose plate (the components' sheet thickness) is `plateMm`, null when it has none. */
 export function weldVocabulary(plateMm: number | null): RowVocabulary<WeldField> {
   return {
     fields: FIELDS,
@@ -107,7 +95,6 @@ export function weldVocabulary(plateMm: number | null): RowVocabulary<WeldField>
       }
     },
     flags: new Set(FINISH),
-    // A weld of another kind keeps its name and count; a MIG weld starts as a fillet, the commonest.
     rekind: (row, process) => ({
       id: row.id, process, ...(row.label ? { label: row.label } : {}), count: typeof row.count === 'number' ? row.count : 1,
       ...(process === 'MIG Welding' ? { operation: 'Fillet Welding' } : {}),
@@ -115,10 +102,6 @@ export function weldVocabulary(plateMm: number | null): RowVocabulary<WeldField>
   };
 }
 
-/**
- * A weld's measures as one line ("2 x 300 mm, 5 mm leg, 3 mm plate, grind"). Spots are counted, not run: their count when given (the engine
- * then ignores a length), else the length they are spread along (backend weld-geometry.ts spotsOf).
- */
 export function weldMeasures(w: Pick<WeldView, 'operation' | 'count' | 'lengthMm' | 'sizeMm' | 'thicknessMm' | 'areaMm2' | 'depthMm' | 'bevel' | 'grind' | 'finishGrind' | 'wireBrush'>): string {
   const n = w.count ?? 1;
   const finish = [w.bevel ? 'bevel' : null, w.grind ? 'grind' : null, w.finishGrind ? 'finish grind' : null, w.wireBrush ? 'wire brush' : null].filter(Boolean);
@@ -134,7 +117,6 @@ export function weldMeasures(w: Pick<WeldView, 'operation' | 'count' | 'lengthMm
   ].filter(Boolean).join(', ');
 }
 
-/** Whether an item is costed as a weldment (backend material-resolution.service.ts resolveEffectiveFamily): its Process is Part Assembly. */
 export function isPartAssemblyItem(item: Pick<BOMItem, 'scenarioOverrides'> | null | undefined): boolean {
   return item?.scenarioOverrides?.processGroup === 'Part Assembly';
 }

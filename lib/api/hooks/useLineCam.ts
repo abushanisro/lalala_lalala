@@ -5,41 +5,30 @@ import { hasModelMillPlan, setupsFollow, type CamSetupPlan, type Toolpath } from
 import { lineToolpath, locateOperations, type LineCamOperation, type LocatedOperation } from '@/lib/cam/operation-playback';
 
 export interface LineCam {
-  /** Each row of the line, found in the program that times it; null for a row that cannot be found. */
   located: (LocatedOperation | null)[];
-  /** Whether the programs that time the rows are still being read. */
   locating: boolean;
-  /** The line's own operations as one toolpath, once `play` asks for it and its programs' paths are read. */
   toolpath: Toolpath | null;
   reading: boolean;
   error: unknown;
-  /** True when the paths are read and there is nothing to play: the programs are drawn in coordinates that cannot be joined. */
   cannotPlay: boolean;
 }
 
-/**
- * A cost line's CAM operations in the programs that time them, and (with `play`) their toolpath by themselves. The programs, the
- * machine's setups and their toolpaths are the CAM tab's own queries: read once, whichever tab asks first.
- */
 export function useLineCam(
   itemId: string, rows: readonly LineCamOperation[],
   route: { machines: readonly { label: string }[] | null | undefined; plan: CamSetupPlan | null | undefined }, play: boolean,
 ): LineCam {
   const programs = useNcPrograms(itemId);
   const every = programs.data;
-  // The machine's setups are of its milling programs: a wire EDM's program, kept beside them, is none of them (as on the CAM tab).
   const kept = useMemo(() => every?.filter((p) => p.kind !== 'wire'), [every]);
   const inSetups = rows.some((r) => r.setup !== undefined);
   const follows = setupsFollow(kept, route.machines, route.plan);
   const setups = useNcSetups(itemId, follows, inSetups && hasModelMillPlan(kept));
   const located = useMemo(() => locateOperations(rows, setups.data?.setups, every), [rows, setups.data, every]);
 
-  // The paths of every program a row runs in, in the order the programs are listed.
   const setupIds = useMemo(() => (setups.data?.setups ?? []).map((s) => s.id), [setups.data]);
   const wantsSetups = play && located.some((l) => l?.of === 'setup');
   const programIds = useMemo(() => [...new Set(located.flatMap((l) => (l?.of === 'program' ? [l.programId] : [])))], [located]);
   const setupPaths = useNcSetupToolpaths(itemId, wantsSetups ? setupIds : [], follows);
-  // One kept program is read by itself (the shop's own is in no other answer); several are the part's generated programs, read together.
   const single = play && programIds.length === 1 ? programIds[0] ?? null : null;
   const onePath = useNcToolpath(itemId, single);
   const manyPaths = useNcToolpaths(itemId, play && programIds.length > 1 ? programIds : []);

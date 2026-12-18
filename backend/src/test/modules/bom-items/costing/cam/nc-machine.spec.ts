@@ -30,7 +30,6 @@ describe('the machine an NC program is timed on', () => {
   it("the table's turn to another side takes the record's tool index time as an assumption, and an assumed 5 s when it states none", () => {
     const stated = ncMachineOf(record({ rapid_traverse_mm_per_min: 24000, index_time_s: 1.1 }));
     expect(stated?.limits.index_s).toBe(1.1);
-    // The record's index time is its tool index: for the table it is a stand-in, and says so.
     expect(stated?.sources.index_s).toMatchObject({ value: 1.1, assumed: true, basis: 'assumption' });
     expect(stated?.sources.index_s.source).toContain('no table index time');
     const unstated = ncMachineOf(record({ rapid_traverse_mm_per_min: 24000 }));
@@ -71,7 +70,6 @@ describe('the machine an NC program is timed on', () => {
     const inSetups = ncMachineFingerprint(m, [[0, 2], [1]]);
     expect(inSetups).toContain(`"order":"${CAM_SETUP_ORDER}"`);
     expect(inSetups).not.toBe(alone);
-    // Other setups for the same sides, another index time, another top speed: each is another time.
     expect(ncMachineFingerprint(m, [[0], [1], [2]])).not.toBe(inSetups);
     expect(ncMachineFingerprint({ ...m, limits: { ...m.limits, index_s: 2 } }, [[0, 2], [1]])).not.toBe(inSetups);
     expect(ncMachineFingerprint({ ...m, spindleLimitRpm: 6000 }, [[0, 2], [1]])).not.toBe(inSetups);
@@ -79,7 +77,6 @@ describe('the machine an NC program is timed on', () => {
   });
 
   it("the timing model and the setup order a kept time carries are the CAD engine's own, as its planner lock records them", () => {
-    // A step there with none here would leave every kept time as it is: timed by the old model, or in the old order.
     const engine = join(__dirname, '../../../../../../../cad-engine/cam');
     const lock = JSON.parse(readFileSync(join(engine, 'planner.lock.json'), 'utf8')) as Record<string, { version: string } | undefined>;
     expect(lock['cam.nc_time']?.version).toBe(NC_TIMING_VERSION);

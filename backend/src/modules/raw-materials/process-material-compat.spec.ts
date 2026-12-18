@@ -4,7 +4,6 @@ import {
 
 const row = (material_type: string | null, material_class: string | null, material_group: string | null): MaterialRow => ({ material_type, material_class, material_group });
 
-/** Master Data in small: the classes, types and groups as the real one writes them. */
 const ROWS: MaterialRow[] = [
   row('Polycarbonate', 'Plastic & Rubber', 'Plastic & Rubber'), row('ABS', 'Plastic & Rubber', 'Plastic & Rubber'), row('ABS - Extrusion', 'Plastic & Rubber', 'Sheet Plastic'),
   row('Nylon', 'Plastic & Rubber', 'Plastic & Rubber'), row('Polypropylene', 'Plastic & Rubber', 'Plastic & Rubber'), row('PP - Extrusion Sheet', 'Plastic & Rubber', 'Sheet Plastic'),
@@ -13,7 +12,6 @@ const ROWS: MaterialRow[] = [
   row('Zinc-Aluminum', 'Non-Ferrous', 'Die Casting'), row('Magnesium', 'Non-Ferrous', 'Die Casting'), row('Lead', 'Non-Ferrous', 'Casting'),
   row('Steel', 'Ferrous', 'Casting'), row('Stainless Steel', 'Ferrous', 'Casting'), row('Gray Iron', 'Ferrous', 'Sand Casting'), row('Galv. Steel', 'Ferrous', 'Ferrous & Non-Ferrous'),
   row('Aluminum', 'Non-Ferrous', 'Ferrous & Non-Ferrous'), row('ABS', 'Plastic & Rubber', 'Ferrous & Non-Ferrous'),
-  // rows that say nothing: no class, no type, and a type recorded under two classes
   row('Carbon Fibre', null, 'Composites'), row(null, 'Ferrous', 'Forging'), row('Bronze', 'Non-Ferrous', 'Casting'), row('Bronze', 'Ferrous', 'Casting'),
 ];
 const LINKS = [
@@ -30,18 +28,18 @@ describe('what Master Data says a process group can make', () => {
     expect([...(rules.classesOf.get('Die Casting') ?? [])]).toEqual(['Non-Ferrous']);
     expect([...(rules.classesOf.get('Plastic Molding') ?? [])]).toEqual(['Plastic & Rubber']);
     expect([...(rules.classesOf.get('Machining') ?? [])].sort()).toEqual(['Ferrous', 'Non-Ferrous', 'Plastic & Rubber']);
-    expect(rules.classesOf.get('Composites')?.size).toBe(0);          // its materials have no class: nothing is known
+    expect(rules.classesOf.get('Composites')?.size).toBe(0);
   });
 
   it('knows each material type by its plain name, and leaves out what cannot say a class', () => {
     expect(rules.kinds.get('polycarbonate')).toEqual({ type: 'Polycarbonate', materialClass: 'Plastic & Rubber' });
-    expect(rules.kinds.get('abs')).toEqual({ type: 'ABS', materialClass: 'Plastic & Rubber' });       // "ABS - Extrusion" is ABS
+    expect(rules.kinds.get('abs')).toEqual({ type: 'ABS', materialClass: 'Plastic & Rubber' });
     expect(rules.kinds.get('pp')).toEqual({ type: 'PP', materialClass: 'Plastic & Rubber' });
     expect(rules.kinds.get('zinc aluminum')?.materialClass).toBe('Non-Ferrous');
     expect(rules.kinds.get('galv steel')?.materialClass).toBe('Ferrous');
-    expect(rules.kinds.has('bronze')).toBe(false);                    // recorded under two classes
-    expect(rules.kinds.has('thermoplastic')).toBe(false);             // names no material
-    expect(rules.kinds.has('carbon fibre')).toBe(false);              // no class
+    expect(rules.kinds.has('bronze')).toBe(false);
+    expect(rules.kinds.has('thermoplastic')).toBe(false);
+    expect(rules.kinds.has('carbon fibre')).toBe(false);
   });
 });
 
@@ -69,7 +67,7 @@ describe('the material a text states', () => {
   it('reads a spelling within two letters of exactly one type, and no shorter word that way', () => {
     expect(stated('POLYPROPELENE')).toMatchObject({ type: 'Polypropylene', by: 'spelling' });
     expect(stated('magnesum alloy')).toMatchObject({ type: 'Magnesium', by: 'spelling' });
-    expect(stated('stell')).toBeNull();                               // five letters: near too many words to trust
+    expect(stated('stell')).toBeNull();
   });
 
   it('says nothing when the text names no material, or materials of two classes', () => {

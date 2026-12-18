@@ -50,7 +50,6 @@ describe("what the 3D model beside the chat shows", () => {
     expect(isShown(holes, { ...shownFrom(holes), occurrence: 2 })).toBe(true);
     expect(isShown(bends, shownFrom(holes))).toBe(false);
     expect(isShown(holes, null)).toBe(false);
-    // Several features shown together by the chat are none of the list's.
     expect(isShown(holes, { label: "Simple holes Ø6.6 mm, Flat faces", faces: [...holes.occurrences, [0]], occurrence: null, ids: ["f1", "s:plane"] })).toBe(false);
   });
 
@@ -58,8 +57,6 @@ describe("what the 3D model beside the chat shows", () => {
     expect(aboutOf(shownFrom(holes))).toEqual({ ids: ["f1"], occurrence: null, label: "Simple holes Ø6.6 mm" });
     expect(aboutOf({ ...shownFrom(holes), occurrence: 1 })).toEqual({ ids: ["f1"], occurrence: 1, label: "Simple holes Ø6.6 mm" });
     expect(aboutOf({ ...shownFrom(holes), occurrence: 9 })).toEqual({ ids: ["f1"], occurrence: null, label: "Simple holes Ø6.6 mm" });
-    // An entry of a card in the chat: it goes with the name it has there. When it lights up only some of the feature's occurrences,
-    // the one zoomed in on counts among those, so no occurrence is sent: it would name another hole of the feature.
     const entry = { label: "Small holes", faces: [[3], [5]], occurrence: 1, ids: ["f1"], partial: true as const };
     expect(aboutOf(entry)).toEqual({ ids: ["f1"], occurrence: null, label: "Small holes" });
     expect(aboutWords(entry)).toBe("Small holes, 2 of 2");
@@ -67,7 +64,6 @@ describe("what the 3D model beside the chat shows", () => {
     expect(aboutOf({ ...shownFrom(holes), label: "  " })).toEqual({ ids: ["f1"], occurrence: null });
     expect(aboutWords(shownFrom(holes))).toBe("Simple holes Ø6.6 mm");
     expect(aboutWords({ ...shownFrom(holes), occurrence: 1 })).toBe("Simple holes Ø6.6 mm, 2 of 4");
-    // Nothing shown, or shown with no ids to send: the message is about the part.
     expect(aboutOf(null)).toBeNull();
     expect(aboutOf({ label: "", faces: [], occurrence: null, ids: [] })).toBeNull();
     expect(aboutOf({ label: "Old", faces: [[1]], occurrence: null, ids: [] })).toBeNull();
@@ -79,16 +75,11 @@ describe("what the 3D model beside the chat shows", () => {
     const round: PartFeature = { id: "s:cylinder", kind: "surface", label: "Cylindrical faces", occurrences: [[2], [3], [4], [5]] };
     const pocket: PartFeature = { id: "f3", kind: "feature", label: "Pockets", occurrences: [[2, 7, 8, 9]] };
     const list = [holes, bends, pocket, flat, round];
-    // A face of a hole: the hole it is (a recognised feature before the kind of surface, the single face before the pocket's four).
     expect(pickedFeature(list, 3, null)).toEqual({ label: "Simple holes Ø6.6 mm", faces: holes.occurrences, occurrence: 1, ids: ["f1"] });
     expect(pickedFeature(list, 2, null)?.ids).toEqual(["f1"]);
-    // A face that is only a kind of surface: that surface, that face.
     expect(pickedFeature(list, 1, null)).toEqual({ label: "Flat faces", faces: flat.occurrences, occurrence: 1, ids: ["s:plane"] });
-    // While the cylindrical faces are shown, a click on one of them steps to it and does not jump to the hole.
     expect(pickedFeature(list, 3, shownFrom(round))).toEqual({ ...shownFrom(round), occurrence: 1 });
-    // A click elsewhere selects what is there; a face no entry has selects nothing.
     expect(pickedFeature(list, 9, shownFrom(round))?.ids).toEqual(["f3"]);
-    // A face two features have goes to the one with fewer faces there: the bend's two before the pocket's four.
     expect(pickedFeature(list, 8, shownFrom(round))?.ids).toEqual(["f2"]);
     expect(pickedFeature(list, 99, shownFrom(round))).toBeNull();
     expect(pickedFeature([], 1, null)).toBeNull();

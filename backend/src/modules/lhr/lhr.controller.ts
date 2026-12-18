@@ -155,7 +155,7 @@ export class LHRController {
     return this.LHRService.bulkCreate(data, user.id, token);
   }
 
-  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // heavy: parses or analyses a file
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @OrgRole('admin')
   @Post('imports')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_XLSX_UPLOAD_BYTES, files: 1 } }))

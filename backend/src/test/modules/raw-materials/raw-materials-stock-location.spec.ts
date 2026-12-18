@@ -3,7 +3,6 @@ import { MaterialStockPricesService } from '../../../modules/raw-materials/servi
 
 const logger = { log: () => undefined, error: () => undefined, warn: () => undefined } as never;
 
-// One catalog row, and a coverage function that answers per location: India prices six forms of it, the USA thirteen.
 function listClient() {
   const asked: { p_keys: string[]; p_location: string }[] = [];
   const row = { id: 'm1', material_group: 'Ferrous & Non-Ferrous', grade: 'Generic Aluminum, ANSI 6061', name: 'Aluminum, ANSI 6061', cost_india: '4.6392' };

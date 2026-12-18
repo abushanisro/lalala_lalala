@@ -10,20 +10,14 @@ import {
   resolveBomItemFileUrl,
 } from '@/lib/utils/storage-file-url';
 
-// Resolved per request: localhost only outside production.
 const cadEngineUrl = () =>
   settingWithDevDefault(process.env.CAD_ENGINE_URL ?? process.env.NEXT_PUBLIC_CAD_ENGINE_URL, 'CAD_ENGINE_URL', 'http://localhost:5055');
 const CAD_ENGINE_API_KEY = process.env.CAD_ENGINE_API_KEY ?? '';
 
-// The same 15 MiB image limit as a fetched drawing, as base64 (4/3 larger), plus room for the other fields.
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 const MAX_IMAGE_BASE64_CHARS = Math.ceil(MAX_IMAGE_BYTES / 3) * 4;
 const MAX_BODY_BYTES = MAX_IMAGE_BASE64_CHARS + 256 * 1024;
 
-/**
- * Thin proxy — all drawing analysis logic (PDF rendering, Groq vision) lives
- * in the CAD engine's POST /drawing/analyze endpoint.
- */
 export async function POST(request: NextRequest) {
   const refused = refuseCrossOrigin(request);
   if (refused) return refused;
@@ -45,9 +39,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'imageBase64 must be a base64 string of at most 15 MiB of image data' }, { status: 413 });
     }
 
-    // If caller passed a URL instead of base64, fetch and convert here.
-    // VAVE items store either a trusted storage URL or the BOM item's storage
-    // path; a path is signed by the backend under the caller's permissions.
     if (typeof body.imageUrl === 'string' && body.imageUrl && !body.imageBase64) {
       const imageRef = body.imageUrl;
       let fileUrl: string;
@@ -74,7 +65,6 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      // Trusted host only, and a trusted host must not redirect us anywhere.
       let imgRes: Response;
       try {
         imgRes = await fetchTrustedFile(fileUrl, { maxRedirects: 0 });

@@ -17,7 +17,6 @@ const stored = (over: Partial<CadUploadRow> = {}): CadUploadRow => ({
   result: null, created_item_ids: [], created_at: '', started_at: null, finished_at: null, source_deleted_at: null, ...over,
 });
 
-/** A fake service-role client that remembers what was stored, inserted and updated. `existing` is the row already in the table. */
 function setup(existing: CadUploadRow | null, options: { raceOnInsert?: boolean; liveItems?: string[] } = {}) {
   let row: CadUploadRow | null = existing;
   const calls = { storage: [] as string[], inserts: 0, updates: [] as Record<string, unknown>[] };
@@ -28,7 +27,7 @@ function setup(existing: CadUploadRow | null, options: { raceOnInsert?: boolean;
         single: async () => {
           calls.inserts += 1;
           if (options.raceOnInsert) {
-            row = stored({ status: 'queued' }); // the same upload won the race
+            row = stored({ status: 'queued' });
             return { data: null, error: { code: '23505', message: 'duplicate key' } };
           }
           row = stored(values as Partial<CadUploadRow>);
@@ -48,7 +47,6 @@ function setup(existing: CadUploadRow | null, options: { raceOnInsert?: boolean;
       }),
     }),
   };
-  // bom_items: which of the asked ids still exist
   const items = { select: () => ({ in: (_column: string, ids: string[]) => ({ limit: async () => ({ data: ids.filter((id) => (options.liveItems ?? []).includes(id)).slice(0, 1).map((id) => ({ id })), error: null }) }) }) };
   const admin = {
     from: (name: string) => (name === 'bom_items' ? items : table),
@@ -84,12 +82,11 @@ describe('CadUploadsService.create', () => {
   });
 
   it.each(['queued', 'running', 'done'] as const)('answers the same bytes with the existing %s upload and touches neither storage nor the table', async (status) => {
-    // a finished upload still has what it created in the BOM
     const { service, calls, runner } = setup(stored({ status, created_item_ids: ['i1'] }), { liveItems: ['i1'] });
     const { upload, duplicate } = await service.create(input);
     expect(duplicate).toBe(true);
     expect(upload.id).toBe('up-1');
-    expect(calls).toEqual({ storage: [], inserts: 0, updates: [] }); // a repeat costs nothing (it used to re-upload the whole file)
+    expect(calls).toEqual({ storage: [], inserts: 0, updates: [] });
     expect(runner.wake).not.toHaveBeenCalled();
   });
 
@@ -122,7 +119,7 @@ describe('CadUploadsService.create', () => {
     const { service, calls, runner } = setup(stored({ status: 'done', created_item_ids: ['i1', 'i2'], materialize_attempts: 1, source_deleted_at: '2026-11-05T00:00:00Z' }), { liveItems: [] });
     const { upload, duplicate } = await service.create(input);
     expect(duplicate).toBe(false);
-    expect(calls.storage).toEqual([`cad-uploads/org-1/${SHA}.step`]); // its original was removed after the first import
+    expect(calls.storage).toEqual([`cad-uploads/org-1/${SHA}.step`]);
     expect(calls.updates).toEqual([expect.objectContaining({ status: 'queued', attempts: 0, materialize_attempts: 0, source_deleted_at: null })]);
     expect(upload.status).toBe('queued');
     expect(runner.wake).toHaveBeenCalled();
@@ -139,7 +136,7 @@ describe('CadUploadsService.create', () => {
   it('looks for surviving items in batches, so a large upload does not make a request line too long', async () => {
     const ids = Array.from({ length: 450 }, (_, i) => `item-${i}`);
     const { service } = setup(stored({ status: 'done', created_item_ids: ids }), { liveItems: ['item-449'] });
-    expect((await service.create(input)).duplicate).toBe(true); // found in the last batch
+    expect((await service.create(input)).duplicate).toBe(true);
   });
 
   it('treats losing a race with an identical upload as a duplicate, not an error', async () => {
@@ -204,10 +201,6 @@ describe('CadUploadsService.create with the Rust core (CAD_CORE=rust), which rea
   });
 });
 
-/**
- * An in-memory cad_uploads table for the held-upload paths: each query's filters (eq, is, neq) are applied to the rows, so what a
- * query finds is what its filters say. Row-level security is not modelled (the user client reads the same rows).
- */
 function heldWorld(rows: CadUploadRow[] = []) {
   const storage: string[] = [];
   const query = (op: 'select' | 'update' | 'insert', payload?: Record<string, unknown>) => {
@@ -253,8 +246,7 @@ describe('CadUploadsService: a held upload (read before it is put in a BOM)', ()
     expect(world.runner.wake).toHaveBeenCalledTimes(1);
     const again = await world.service.create({ ...input, bomId: undefined, held: true });
     expect(again).toMatchObject({ duplicate: true, upload: { id: first.upload.id } });
-    expect(world.storage).toHaveLength(1);                     // stored and read once
-    // Someone else dropping the same file has their own.
+    expect(world.storage).toHaveLength(1);
     const other = await world.service.create({ ...input, bomId: undefined, held: true, userId: 'user-2' });
     expect(other.upload.id).not.toBe(first.upload.id);
   });
@@ -266,7 +258,6 @@ describe('CadUploadsService: a held upload (read before it is put in a BOM)', ()
     expect(world.bomItems.getProjectIdForBOM).toHaveBeenCalledWith('bom-7', 'user-1', 't');
     expect(world.runner.wake).toHaveBeenCalledTimes(1);
     expect(world.audit.recordBestEffort).toHaveBeenCalledWith(expect.objectContaining({ action: 'upload.approved', meta: { fileName: 'part.step', bomId: 'bom-7' } }));
-    // A retried request is the same approval; another BOM is refused.
     await expect(world.service.approve('held-1', 'bom-7', 'user-1', 't')).resolves.toMatchObject({ bom_id: 'bom-7' });
     await expect(world.service.approve('held-1', 'bom-8', 'user-1', 't')).rejects.toMatchObject({ response: { code: 'upload_already_approved' } });
   });

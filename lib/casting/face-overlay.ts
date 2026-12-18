@@ -1,13 +1,7 @@
-/**
- * The overlays that colour the worker's mesh face by face: each measured face by what a design check found about it (its draft angle, its wall thickness). Pure,
- * so it is tested. The thresholds are the published rules' (the severity table, applied by the backend); this only maps a finding's severity to a colour, and a
- * measured face with no finding to "ok".
- */
 import type { DfmFinding, DfmSeverity } from "@/lib/api/casting-analyses";
 
 export type OverlayKind = "draft" | "wall";
 
-/** What each overlay shows: the design check whose findings colour the faces, and the words for the control. */
 export const OVERLAYS: Record<
   OverlayKind,
   { rule: string; label: string; title: string }
@@ -35,10 +29,6 @@ export const OVERLAY_COLORS: Record<DfmSeverity | "ok", string> = {
 
 const RANK: Record<DfmSeverity, number> = { Critical: 0, Major: 1, Minor: 2 };
 
-/**
- * Face number to colour for one overlay. Every face that was measured is "ok" unless a finding of the overlay's rule names it; a face with several findings takes
- * the most severe. Without the design checks (not yet read, or no analysis) there is nothing to colour, so the map is empty rather than painting faces green unchecked.
- */
 export function overlayFaceColors(
   kind: OverlayKind,
   findings: readonly DfmFinding[] | null | undefined,

@@ -1,8 +1,3 @@
-/**
- * Formula Function Library
- * Built-in functions for calculator formulas
- */
-
 export type FormulaFunction = {
   name: string;
   description: string;
@@ -14,7 +9,6 @@ export type FormulaFunction = {
 };
 
 export const FORMULA_FUNCTIONS: FormulaFunction[] = [
-  // Mathematical Functions
   {
     name: 'SUM',
     description: 'Add multiple values together',
@@ -120,7 +114,6 @@ export const FORMULA_FUNCTIONS: FormulaFunction[] = [
     example: 'LOG({volume})',
   },
 
-  // Logical Functions
   {
     name: 'IF',
     description: 'Conditional logic',
@@ -147,7 +140,6 @@ export const FORMULA_FUNCTIONS: FormulaFunction[] = [
     example: 'IF(OR({status} == "urgent", {priority} > 5), "High", "Normal")',
   },
 
-  // Statistical Functions
   {
     name: 'COUNT',
     description: 'Count number of values',
@@ -167,16 +159,10 @@ export const FORMULA_FUNCTIONS: FormulaFunction[] = [
 ];
 
 
-/**
- * Get function by name
- */
 export function getFunction(name: string): FormulaFunction | undefined {
   return FORMULA_FUNCTIONS.find(f => f.name.toLowerCase() === name.toLowerCase());
 }
 
-/**
- * Get all function names for autocomplete
- */
 export function getFunctionNames(): string[] {
   return FORMULA_FUNCTIONS.map(f => f.name);
 }

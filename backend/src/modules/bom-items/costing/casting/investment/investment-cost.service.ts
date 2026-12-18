@@ -14,9 +14,7 @@ import type { SourceRef } from '../../../dto/cost-breakdown.dto';
 import { InvestmentReferenceService } from './investment-reference.service';
 import { buildInvestmentRoute, type InvestmentPart, type InvestmentRoute } from './investment-route';
 
-/** The alloy's physical properties the route reads (raw_material_properties keys of the investment casting alloys). */
 const PROPERTY_KEYS = ['heat_of_fusion', 'specific_heat_rt', 'liquidus_temp', 'pour_temp'] as const;
-/** The Cost Guide keys of an investment casting, shared with the other casting routes: all optional. */
 const SCENARIO_KEYS = { energyPrice: 'energyPriceUsdPerKwh', cavities: 'cavityCount' } as const;
 
 const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -30,27 +28,22 @@ export interface InvestmentCostRequest {
   accessToken: string;
   location: string;
   grade: string | null;
-  /** The part as the cad-engine measured it. */
   measurements: { volumeMm3: number | null; surfaceAreaMm2: number | null; bboxMm: readonly number[]; wallMaxMm: number | null; wallNominalMm: number | null; slides: number };
   overrides: Record<string, unknown> | null | undefined;
   batchSize: number;
   annualVolume: number | null;
   productionLifeYears: number | null;
-  /** USD -> the location's currency. */
   usdToLocal: number;
-  /** An amount in a currency -> USD with the app's exchange rates; null when there is no rate (prices the location's electricity). */
   toUsd: (value: number, currency: string) => number | null;
   costContext: CostContext;
 }
 
 export interface InvestmentCostResult {
-  /** The route in the location's currency; null when it cannot be built (see `missing`). */
   route: InvestmentRoute | null;
   missing: string[];
   warnings: string[];
 }
 
-/** The part as the route takes it, or what the measurements lack. */
 export function investmentPart(m: InvestmentCostRequest['measurements']): { part: InvestmentPart | null; missing: string[] } {
   const missing: string[] = [];
   if (!(m.volumeMm3 != null && m.volumeMm3 > 0)) missing.push('the part volume');
@@ -64,13 +57,8 @@ export function investmentPart(m: InvestmentCostRequest['measurements']): { part
   };
 }
 
-/**
- * The alloy's price for the location in USD per kg: India's from the staged India price list of the investment casting alloys, else the USA
- * price, said to be that when the location is not the USA.
- */
 export function alloyPrice(ref: SandReference, material: SandMaterial, location: string): { usdPerKg: number | null; source: string; warning: string | null; ref: SourceRef } {
   const usa = material.columns['cost_usa'] ?? null;
-  // Where each price is read: the alloy's Raw Materials record (cost_usa), or its row of the India price list.
   const usaRef: SourceRef = { kind: 'material', materialId: material.id, materialName: material.name, column: 'cost_usa' };
   if (location === 'USA') return { usdPerKg: usa, source: 'cost_usa (USA price)', warning: null, ref: usaRef };
   if (location === 'India') {
@@ -86,7 +74,6 @@ export function alloyPrice(ref: SandReference, material: SandMaterial, location:
   return { usdPerKg: usa, source: 'cost_usa (USA price)', warning: `${material.name} has no ${location} price in the investment casting data: the metal is priced at its USA price.`, ref: usaRef };
 }
 
-/** One route in the location's currency (it is built in USD, the units of HR Rates and the reference data). The wax pattern die stays in USD, as every tool investment of a summary is. */
 function routeToLocal(route: InvestmentRoute, usdToLocal: number): InvestmentRoute {
   if (usdToLocal === 1) return route;
   const k = (v: number) => Math.round(v * usdToLocal * 100) / 100;
@@ -98,10 +85,6 @@ function routeToLocal(route: InvestmentRoute, usdToLocal: number): InvestmentRou
   };
 }
 
-/**
- * Prices an investment casting: loads the reference data, the calculators (from the database), the machines of the location and the alloy,
- * builds the route (investment-route.ts) and returns it in the location's currency.
- */
 @Injectable()
 export class InvestmentCostService {
   constructor(
@@ -110,7 +93,6 @@ export class InvestmentCostService {
     private readonly catalog: CalculatorCatalogService,
   ) {}
 
-  /** The investment casting alloy whose name or grade equals the BOM item's material grade, case-insensitively; null when the grade is not one. */
   async getMaterial(client: DbClient, grade: string | null): Promise<SandMaterial | null> {
     const g = (grade ?? '').trim();
     if (!g) return null;

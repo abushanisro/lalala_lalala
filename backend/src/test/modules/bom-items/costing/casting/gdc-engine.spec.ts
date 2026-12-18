@@ -13,8 +13,6 @@ import { HPDC_PROCESS } from '../../../../../modules/bom-items/costing/casting/h
 import { buildCastingCostSummary } from '../../../../../modules/bom-items/costing/casting/casting-cost-summary';
 import { chooseDieCastingProcess, resolveScenarioDieCastingProcess } from '../../../../../modules/bom-items/costing/casting/die-casting-process-choice';
 
-// Real data only: memory/Die Casting variables, lookups, alloys and the
-// gravity die casting machines (shaped as migration 845 stores them).
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { readCsv } = require('../../../../../../migrations/scripts/lib/memory-machine-seed.js');
 const DIR = join(__dirname, '../../../../../../../memory/Die Casting');
@@ -46,9 +44,7 @@ const machines: HpdcMachine[] = csv('Machine/gravity_die_casting_machines.csv').
 }));
 const { reference } = resolveCastingReference(rows);
 const ref = reference!;
-// The die-casting calculators exactly as migration 893 stores them.
 const calculators = dieCastingSpecAsCalculators();
-/** Gravity metal yield with n cavities, from the memory variables. */
 const metalYield = (n: number) => variable('materialYieldGravityDieCasting') / 100 + Math.min(variable('numCavitiesMaterialYieldAdd') * n, variable('cavityCeiling'));
 const geometry = { projectedAreaMm2: 8000, footprintMm: [100, 80] as [number, number], wallNominalMm: 3, wallMaxMm: 6, partVolumeMm3: 30_000 };
 const costContext = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
@@ -108,7 +104,6 @@ describe('gravity die casting cycle (memory/Die Casting)', () => {
     const two = run({ cavityCountOverride: 2 });
     expect(two.cavities!.count).toBe(2);
     expect(two.processLines[0]!.physicsGap).toBeUndefined();
-    // 2 cores x coreLoadTimeGravityDieCasting per part, however many cavities share the shot.
     expect(coreLoad(one)).toBeCloseTo(2 * variable('coreLoadTimeGravityDieCasting'), 6);
     expect(coreLoad(two)).toBeCloseTo(2 * variable('coreLoadTimeGravityDieCasting'), 6);
     expect(two.processLines[0]!.calculationTrace!.find((t) => t.fieldName === 'Core Load')!.value).toBeCloseTo(4 * variable('coreLoadTimeGravityDieCasting'), 6);
@@ -154,7 +149,6 @@ describe('HPDC / GDC feasibility and choice', () => {
   it('wall feasibility reads the process tblWallThickness row', () => {
     const gdcMin = Number(limit(GDC_PROCESS)['Minimum Wall Thickness (mm)']);
     const hpdcMin = Number(limit(HPDC_PROCESS)['Minimum Wall Thickness (mm)']);
-    // A wall thinner than gravity can fill but thick enough for HPDC.
     const thin = (gdcMin + hpdcMin) / 2;
     expect(wallFeasibility(ref, GDC_PROCESS, 'Aluminum', thin, thin).feasible).toBe(false);
     expect(wallFeasibility(ref, HPDC_PROCESS, 'Aluminum', thin, thin).feasible).toBe(true);

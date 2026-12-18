@@ -2,7 +2,6 @@ import { BadRequestException, InternalServerErrorException, NotFoundException, U
 import { ProductionPlanningService } from '../../../modules/production-planning/production-planning.service';
 import { fakeClient, type Call, type Result } from '../../support/fake-db-client';
 
-// The service imports through the '@/' path alias, which this Jest setup does not map: point each at the real file.
 jest.mock('@/common/database/database.service', () => ({ DatabaseService: class {} }), { virtual: true });
 jest.mock('@/common/validators/uuid.validator', () => jest.requireActual('../../../common/validators/uuid.validator'), { virtual: true });
 jest.mock('@/common/decorators/validate-input.decorator',
@@ -11,7 +10,6 @@ jest.mock('@/common/decorators/validate-input.decorator',
 const OWNER = 'owner-1';
 const service = (client: unknown) => new ProductionPlanningService({ getUserClient: () => client } as any);
 
-/** A database with one process in one lot whose BOM belongs to OWNER. */
 const ownedProcess = (call: Call): Result => {
   if (call.table === 'production_processes' && call.op === 'select') return { data: { id: 'proc-1', production_lot_id: 'lot-1' }, error: null };
   if (call.table === 'production_lots' && call.op === 'select') {
@@ -22,7 +20,6 @@ const ownedProcess = (call: Call): Result => {
 };
 
 describe('ProductionPlanningService process ownership', () => {
-  // Adding a subtask goes through the process ownership check before anything is written.
   const subtask = { productionProcessId: 'proc-1', taskName: 'Deburr', taskSequence: 1 } as any;
   const writes = (calls: Call[]) => calls.filter(c => c.op === 'insert' || c.op === 'update' || c.op === 'delete');
 
@@ -89,7 +86,6 @@ describe('ProductionPlanningService.createProcessSubtask', () => {
     const { client, calls } = fakeClient(withSubtask({ data: null, error: null }));
     await expect(service(client).createProcessSubtask(dto, OWNER)).resolves.toEqual({ id: 'sub-1' });
     const saved = calls.find(c => c.table === 'subtask_bom_requirements' && c.op === 'insert');
-    // a part with no quantity is not a requirement
     expect(saved?.payload).toEqual([
       { subtask_id: 'sub-1', bom_item_id: 'item-1', required_quantity: 3, unit: 'pcs', requirement_status: 'PENDING', created_by: OWNER },
     ]);

@@ -18,17 +18,12 @@ export class FxController {
     private readonly exchangeRateService: ExchangeRateService,
   ) {}
 
-  /** The caller's organization's effective budget rates with their provenance — the Process page Exchange Rates panel. */
   @Get('exchange-rates')
   @UseGuards(OrganizationContextGuard)
   listExchangeRates(@AccessToken() accessToken: string | null, @CurrentOrganization() organizationId: string) {
     return this.exchangeRateService.listRates(accessToken, organizationId);
   }
 
-  /**
-   * Sets the caller's organization's own budget rate for one currency; the replaced rate is kept as history. Other organizations
-   * and the global default are not affected. An organization-wide setting, so admins only (the database agrees, migration 944).
-   */
   @Put('exchange-rates/:currency')
   @OrgRole('admin')
   @UseGuards(OrganizationContextGuard)
@@ -58,7 +53,6 @@ export class FxController {
     return this.fxService.listCurrencies(accessToken);
   }
 
-  /** A budget rate is the caller's organization's effective rate, so this route resolves the organization. */
   @Get('exchange-rates/effective')
   @UseGuards(OrganizationContextGuard)
   async getRate(
@@ -82,7 +76,6 @@ export class FxController {
     });
   }
 
-  /** Fetches from the reference provider and writes the shared snapshot every organization reads: a platform-wide action. */
   @Post('exchange-rates/refresh')
   @PlatformAdmin()
   async refresh(@Body() body: { base?: string; quote?: string }) {

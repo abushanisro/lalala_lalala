@@ -1,9 +1,3 @@
-/**
- * Writes migrations/956_sand_casting_calculators.sql, 958, 959, 964 and 1160 from the sand-casting
- * calculator spec (src/modules/bom-items/costing/casting/sand/calculators/
- * sand-casting-calculators.json). Re-run after editing the spec:
- *   npx ts-node --transpile-only scripts/generate-sand-casting-calculators-migration.ts
- */
 import { writeFileSync } from 'fs';
 import { join } from 'path';
 import { buildSandCastingCalculatorsMigrationSql, buildSandGatingVelocityMigrationSql, buildSandHotBoxPhysicsMigrationSql, buildSandRefractoryMigrationSql, buildSandRiserFeedEfficiencyMigrationSql } from '../src/modules/bom-items/costing/casting/sand/calculators/sand-casting-calculators-migration';

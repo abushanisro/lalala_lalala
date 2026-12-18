@@ -1,7 +1,6 @@
 import type { FeatureRules } from '../../../../../modules/bom-items/costing/plastic-molding/plastic-reference';
 import { resolvePlasticCatalogOperations, type PlasticFeature } from '../../../../../modules/bom-items/costing/plastic-molding/operation/plastic-catalog-operation-resolver';
 
-// Rows as staged in process_taxonomy_operations.
 const INJECTION = [
   'Injection Molding:As Molded//SimpleHole', 'Injection Molding:HoleLifter//SimpleHole', 'Injection Molding:HoleNoCore//SimpleHole',
   'Injection Molding:HoleSideCore//SimpleHole', 'Injection Molding:HoleUnscrewMandrel//SimpleHole',

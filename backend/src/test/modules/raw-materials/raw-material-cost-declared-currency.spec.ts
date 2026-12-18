@@ -1,5 +1,3 @@
-// RawMaterialCostService.update with a declared currency: the unit cost a caller states the currency of (Apply's material record, carrying the
-// cost engine's USD price per kg) is recorded with that provenance (migration 708), not left undeclared.
 import { RawMaterialCostService } from '../../../modules/raw-materials/services/raw-material-cost.service';
 
 const existing = {

@@ -1,12 +1,9 @@
-// The station plan of a multi-spindle (multi-spindle-stations.ts): the optimal partition checked against every partition, and the plans
-// on the real machines' slide layouts (memory/machining/machine/simultaneous_turning_usa.csv).
 import { multiSpindleMachinesFromMemory } from './multi-spindle-fixtures';
 import { layoutOf } from '../../../../../modules/bom-items/costing/multi-spindle/multi-spindle-route';
 import {
   partitionOps, planStations, slideMakespan, type PlannedOp, type SpindleLayout, type StationPlan,
 } from '../../../../../modules/bom-items/costing/multi-spindle/multi-spindle-stations';
 
-/** A deterministic pseudo-random sequence (mulberry32), so the cases are the same on every run. */
 function random(seed: number) {
   let a = seed;
   return () => {
@@ -17,7 +14,6 @@ function random(seed: number) {
   };
 }
 
-/** The best slowest station over every way of cutting `durations` (in order) into `slides.length` contiguous, possibly empty, runs. */
 function bruteForce(durations: number[], slides: number[], lastTakesTail: boolean): number {
   let best = Infinity;
   const station = new Array<number>(durations.length).fill(0);
@@ -112,11 +108,9 @@ describe('planStations on the machines of memory/', () => {
     expect(layout('Index MS32-6')).toEqual({ spindles: 6, od: [1, 2, 3, 4, 5, 6], end: [1, 2, 3, 4, 5, 6], live: [1, 2, 3, 4, 5, 6], back: [6] });
     const p = plan(planStations(ops, layout('Index MS32-6'), times));
     expect(p.stations.map((s) => s.spindle)).toEqual([1, 2, 3, 4, 5, 6]);
-    // Rough turning in two passes of 10 s, each with the 0.9 s tool positioning, on successive stations.
     expect(p.stations.flatMap((s) => s.ops.map((o) => o.name))).toEqual(expect.arrayContaining(['Rough Turning (1/2)', 'Rough Turning (2/2)']));
     expect(p.stations[4].ops.map((o) => o.name)).toContain('Parting');
     expect(p.stations[5]).toEqual({ spindle: 6, back: true, ops: [], seconds: 1 });
-    // The slowest is the drilling station: 15 + 0.9 s; every station is at most that.
     expect(p.slowest.seconds).toBeCloseTo(15.9, 9);
     expect(p.slowest.ops.map((o) => o.name)).toContain('Drilling');
     expect(Math.max(...p.stations.map((s) => s.seconds))).toBeCloseTo(15.9, 9);
@@ -133,7 +127,6 @@ describe('planStations on the machines of memory/', () => {
     expect(layout('HAAS DS-30Y')).toEqual({ spindles: 2, od: [1, 1, 2, 2], end: [1, 2], live: [1, 2], back: [2] });
     const p = plan(planStations(ops.map(({ split: _split, ...o }) => o), layout('HAAS DS-30Y'), times));
     expect(p.stations.map((s) => [s.spindle, s.back])).toEqual([[1, false], [2, true]]);
-    // OD on two turrets: {rough 20.9} and {finish 8.9 + parting 6.9 = 15.8} -> 20.9; end on one slide: 15.9 + 5.9 = 21.8.
     expect(p.stations[0].seconds).toBeCloseTo(21.8, 9);
     expect(p.slowest.spindle).toBe(1);
   });

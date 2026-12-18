@@ -4,7 +4,6 @@ import { appliedRouteForTree } from '@/lib/features/applied-route-for-tree';
 
 const routes = [
   { routeId: 'additive-printing', processLines: [{ process: 'Printing' }, { process: 'Breakoff' }] },
-  // Applied on a resin, the part is now in a jetting material: the resin route is in the comparison with no lines.
   { routeId: 'additive-resin_curing', processLines: [] },
 ];
 

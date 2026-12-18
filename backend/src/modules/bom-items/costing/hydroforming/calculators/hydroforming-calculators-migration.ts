@@ -3,7 +3,6 @@ import { buildDomainCalculatorsMigrationSql } from '../../shared/calculators/dom
 
 export const HYDROFORMING_CALCULATORS_MIGRATION = 1110;
 
-/** The SQL of migrations/1110_hydroforming_calculators.sql, built from the spec. */
 export function buildHydroformingCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadHydroformingCalculatorSpec(), {
     number: HYDROFORMING_CALCULATORS_MIGRATION,

@@ -16,7 +16,6 @@ import { cutCodeFamilyOf } from '../shared/core/cut-code';
 
 const SOURCE_VERSION = '2026-BarTube';
 
-/** The Cost Guide key of a bar and tube part: the route set by hand (saw, laser). */
 export const BAR_TUBE_ROUTE_KEY = 'barTubeRoute';
 
 const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -25,7 +24,6 @@ const positive = (v: unknown): number | null => {
   return n != null && n > 0 ? n : null;
 };
 
-/** The geometry as auto-fill promotes it (barTubeGeometry, from cad-engine bar_tube/feature_extractor.py). */
 export interface BarTubeGeometrySummary {
   extractionVersion?: string | null;
   stockForm?: string | null;
@@ -38,25 +36,16 @@ export interface BarTubeGeometrySummary {
   cutouts?: Array<Record<string, unknown>> | null;
   ends?: Array<Record<string, unknown>> | null;
   forms?: Array<Record<string, unknown>> | null;
-  /** A flat part cut from plate (cad-engine plate_measurements). */
   plate?: Record<string, unknown> | null;
 }
 
-/** The part's bounding box sides (mm, any order) and its volume (mm3): what a part that is not a length of stock is priced from. */
 export interface BarTubeEnvelope {
   sidesMm: readonly number[];
   volumeMm3: number | null;
 }
 
-/** Sides this close (mm) make a square bar. */
 const SQUARE_BAR_TOLERANCE_MM = 0.5;
 
-/**
- * The bar that encloses a part that is not a length of stock: the box's two shorter sides as its section (a square bar when they are equal,
- * else a rectangular bar) and its longest as the length. Bar and Tube Fabrication saws it to length; the shape the part has within it is
- * not one of its operations, a No Cost Feature (bar-tube-route.ts). Never fails on a measured part (the user's decision 2026-11-20). Null
- * when the box is not measured.
- */
 export function enclosingBar(envelope: BarTubeEnvelope, reason: string): BarTubePart | null {
   const [length = 0, width = 0, height = 0] = [...envelope.sidesMm].sort((a, b) => b - a);
   if (!(length > 0 && width > 0 && height > 0)) return null;
@@ -68,10 +57,6 @@ export function enclosingBar(envelope: BarTubeEnvelope, reason: string): BarTube
   };
 }
 
-/**
- * The part as the routes take it, or what keeps it from being priced as a bar or tube (not measured, cut from plate without its
- * measurements). A measured part that is not a length of stock is priced as the bar that encloses it (enclosingBar).
- */
 export function barTubePart(g: BarTubeGeometrySummary | null | undefined, envelope?: BarTubeEnvelope | null): { part: BarTubePart | null; missing: string[] } {
   if (!g?.extractionVersion) return { part: null, missing: ['the bar and tube measurements: the part is measured as a bar or tube by its analysis, which starts by itself'] };
   if (!g.stockForm) {
@@ -131,21 +116,16 @@ export interface BarTubeCostRequest {
   location: string;
   grade: string | null;
   geometry: BarTubeGeometrySummary | null | undefined;
-  /** The part's bounding box and volume: a part that is not a length of stock is priced as the bar that encloses it. */
   envelope?: BarTubeEnvelope | null;
-  /** A route to price instead of the chosen one (the route comparison prices each). */
   forceRoute?: string;
   overrides: Record<string, unknown> | null | undefined;
   batchSize: number;
-  /** Parts the route's tooling is spread over (annual volume x production life); null when the scenario gives none. */
   amortizationParts?: number | null;
-  /** USD -> the location's currency. */
   usdToLocal: number;
   costContext: CostContext;
 }
 
 export interface BarTubeCostResult {
-  /** The quoted route in the location's currency; null when none can be built (see `missing`). */
   route: BarTubeRoute | null;
   routes: BarTubeRoute[];
   gaps: BarTubeRouteGap[];
@@ -165,10 +145,6 @@ function routeToLocal(route: BarTubeRoute, usdToLocal: number): BarTubeRoute {
   };
 }
 
-/**
- * Prices a bar, tube or profile part: loads the bar and tube reference data, the calculators (from the database), the machines of the location,
- * the material and the price of its stock form there, builds every route (bar-tube-route.ts) and returns them in the location's currency.
- */
 @Injectable()
 export class BarTubeCostService {
   constructor(
@@ -179,7 +155,6 @@ export class BarTubeCostService {
 
   private cached: SandReference | null = null;
 
-  /** The staged memory/Bar and tube fab variables and lookup tables (read once; a read error is reported and not cached). */
   async reference(): Promise<{ reference: SandReference | null; missing: string[] }> {
     if (this.cached) return { reference: this.cached, missing: [] };
     const read = await readStagedReference(this.database, SOURCE_VERSION, BAR_TUBE_PROCESS_GROUP, 863);
@@ -187,7 +162,6 @@ export class BarTubeCostService {
     return read;
   }
 
-  /** The bar and tube material whose name or grade equals `name`, with the price of `stockForm` at `location`; null when it is not one. */
   async getMaterial(client: DbClient, ref: SandReference, name: string | null, stockForm: string, location: string): Promise<BarTubeMaterial | null> {
     const g = (name ?? '').trim();
     if (!g) return null;

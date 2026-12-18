@@ -23,11 +23,8 @@ interface Props {
   multiProjectMode: boolean;
   selectedProjects: SelectedProject[];
   selectedBOMs: SelectedBOM[];
-  // Single-project boms
   boms: any[]; // eslint-disable-line @typescript-eslint/no-explicit-any
-  // Multi-project boms
   multiProjectBoms: MultiProjectBOM[];
-  // Item counts per selected BOM index
   bomItemCounts: number[];
   onBack: () => void;
   onBomToggle: (bom: any) => void; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -67,7 +64,6 @@ export function BOMSelection({
       </div>
 
       <div className="w-full max-w-4xl mx-auto">
-        {/* Hero */}
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center h-12 w-12 rounded-xl bg-primary/10 mb-4">
             <Package className="h-6 w-6 text-primary" />
@@ -83,7 +79,6 @@ export function BOMSelection({
           )}
         </div>
 
-        {/* Selected BOMs */}
         {selectedBOMs.length > 0 && (
           <div className="mb-6">
             <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-3">
@@ -116,7 +111,6 @@ export function BOMSelection({
           </div>
         )}
 
-        {/* Available BOMs */}
         <div className="mb-8">
           <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-3">
             Available BOMs
@@ -199,7 +193,6 @@ export function BOMSelection({
           </div>
         </div>
 
-        {/* Compare button */}
         <div className="flex justify-center">
           <Button
             className="gap-2 px-8"

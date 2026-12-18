@@ -4,15 +4,6 @@ import {
   MATERIAL_SEARCH_SPELLING_VARIANTS,
 } from '../../../modules/raw-materials/raw-materials.service';
 
-// Pure functions, zero database dependency — no mocking needed or used,
-// per this project's standing rule against mocked-database spec files.
-//
-// Root-caused live (2026-09-18): searching "aluminium" (or "ALUMINIUM") in
-// the Material Database returned 0 results even though every real
-// aluminum-family row exists — spelled "Aluminum" throughout in the real
-// staged source data. A plain ILIKE substring match can never bridge this:
-// "aluminium" and "aluminum" diverge right after their shared "alumin"
-// prefix, so neither is a substring of the other.
 describe('expandSearchTermSpellingVariants', () => {
   it('returns just the original term when it contains no known spelling variant', () => {
     expect(expandSearchTermSpellingVariants('titanium')).toEqual(['titanium']);
@@ -25,21 +16,12 @@ describe('expandSearchTermSpellingVariants', () => {
   });
 
   it('expands the reported live bug in ALL CAPS: "ALUMINIUM" also searches for "aluminum"', () => {
-    // The exact original term is always preserved (so an exact-case hit
-    // still works unmodified); the generated variant is lowercase, which
-    // is sufficient because both real consumers (ILIKE, and the frontend's
-    // already-lowercased comparison) are case-insensitive — see this
-    // function's own doc comment for why case is deliberately not
-    // preserved on rewritten words.
     const variants = expandSearchTermSpellingVariants('ALUMINIUM');
     expect(variants).toContain('ALUMINIUM');
     expect(variants).toContain('aluminum');
   });
 
   it('works in the other direction too: "aluminum" also searches "aluminium"', () => {
-    // Bidirectional by design — a future row spelled the British way (or a
-    // user who happens to type the American spelling for a British-named
-    // alloy like a real "Aluminium Bronze" row) must also be found.
     const variants = expandSearchTermSpellingVariants('aluminum');
     expect(variants).toContain('aluminum');
     expect(variants).toContain('aluminium');
@@ -72,9 +54,6 @@ describe('expandSearchTermSpellingVariants', () => {
   });
 
   it('is documented as verified against real staged data, not an invented generic list', () => {
-    // Guards against silent expansion of the curated list with an
-    // unverified pair later — each addition must cite real data (see the
-    // module-level comment in raw-materials.service.ts).
     expect(MATERIAL_SEARCH_SPELLING_VARIANTS).toEqual([
       ['aluminum', 'aluminium'],
       ['fiber', 'fibre'],
@@ -103,9 +82,6 @@ describe('buildMaterialSearchOrClause', () => {
   });
 
   it('escapes double quotes on every expanded variant, not just the original term', () => {
-    // Closes a real latent gap the OLD getEnhancedMaterials() search block
-    // had before this shared helper existed: it built its OR-clause inline
-    // with NO quote escaping at all.
     const clause = buildMaterialSearchOrClause('"aluminium"');
     const parts = clause.split(',');
     expect(parts.every((p) => !p.includes('%"aluminium"%') || p.includes('\\"aluminium\\"'))).toBe(true);

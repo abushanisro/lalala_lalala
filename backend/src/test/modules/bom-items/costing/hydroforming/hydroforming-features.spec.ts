@@ -4,8 +4,6 @@ import { hydroformFeatures, hydroformingCatalogOperations } from '../../../../..
 import type { HydroformPart } from '../../../../../modules/bom-items/costing/hydroforming/hydroforming-part';
 
 
-// The rows each step lists in the process tree, from memory's own catalog and the part's features. Cannula Holder bottom's numbers: its
-// feature graph's Blank and three bends; the hydroform measurement's holes (faces 17, 21: 1.62 mm; 18, 22: 5 mm; 90: the 18.4 mm bore).
 const hole = (diameterMm: number, faceIds: number[], inFlat = true) => ({
   featureType: 'SimpleHole', diameterMm, perimeterMm: Math.PI * diameterMm, areaMm2: 0, inFlat, onMainSurface: true, edgeDistanceMm: null, faceIds,
 });

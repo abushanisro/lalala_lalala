@@ -56,13 +56,11 @@ export function DatabaseRecordPicker({
   const [showReferenceTableEditor, setShowReferenceTableEditor] = useState(false);
   const [currentProcess, setCurrentProcess] = useState<any>(null);
 
-  // Handle popover close
   const handleClose = () => {
     setOpen(false);
-    setSearch(''); // Clear search when closing
+    setSearch('');
   };
 
-  // Fetch records based on data source
   useEffect(() => {
     const fetchRecords = async () => {
       setIsLoading(true);
@@ -71,13 +69,10 @@ export function DatabaseRecordPicker({
       const sourceKey = `${dataSource}:${associatedProcessId || 'none'}`;
 
       try {
-        // Special handling for processes - fetch reference tables if associatedProcessId provided
         if (dataSource === 'processes') {
           if (associatedProcessId) {
-            // First get the process by its string ID, then fetch reference tables
             const { apiClient } = await import('@/lib/api/client');
             try {
-              // Step 1: Get all processes and find the matching one by UUID
               const processesResponse = await apiClient.get('/processes');
               const processes = processesResponse.processes || [];
               
@@ -87,7 +82,6 @@ export function DatabaseRecordPicker({
                 throw new Error(`Process with ID ${associatedProcessId} not found`);
               }
               
-              // Step 2: Fetch reference tables for this process using its UUID
               const response = await apiClient.get(`/processes/${matchingProcess.id}/reference-tables`);
               
               const referenceTableRecords: DatabaseRecord[] = (response.tables || []).map((table: any) => ({
@@ -121,7 +115,6 @@ export function DatabaseRecordPicker({
               return;
             }
           } else {
-            // Fallback to basic process list when no associatedProcessId - fetch from database
             const { apiClient } = await import('@/lib/api/client');
             try {
               const processesResponse = await apiClient.get('/processes');
@@ -200,21 +193,17 @@ export function DatabaseRecordPicker({
 
         const response = await apiClient.get<any>(endpoint);
 
-        // Handle different response structures
-        // MHR/LHR return { records: [], total, page, limit }
-        // Others may return { items: [], total } or flat array
         let data: any[] = [];
 
         if (Array.isArray(response)) {
           data = response;
         } else if (response?.records && Array.isArray(response.records)) {
-          data = response.records; // MHR response structure
+          data = response.records;
         } else if (response?.items && Array.isArray(response.items)) {
-          data = response.items; // Raw materials response structure
+          data = response.items;
         } else if (response?.processes && Array.isArray(response.processes)) {
-          data = response.processes; // Processes response structure
+          data = response.processes;
         } else if (response?.data) {
-          // Fallback: check if data is an array or has nested structure
           if (Array.isArray(response.data)) {
             data = response.data;
           } else if (response.data.records) {
@@ -252,14 +241,12 @@ export function DatabaseRecordPicker({
       }
     };
 
-    // Fetch records when dataSource or associatedProcessId changes (skip empty string)
     const sourceKey = `${dataSource}:${associatedProcessId || 'none'}`;
     if (dataSource && typeof dataSource === 'string' && dataSource.length > 0 && sourceKey !== lastFetchedSource) {
       fetchRecords();
     }
   }, [dataSource, associatedProcessId, lastFetchedSource]);
 
-  // Find selected record by value
   useEffect(() => {
     if (value && records.length > 0) {
       const found = records.find(r => r.id === value);
@@ -278,7 +265,7 @@ export function DatabaseRecordPicker({
       <Popover open={open} onOpenChange={(newOpen) => {
         setOpen(newOpen);
         if (!newOpen) {
-          setSearch(''); // Clear search when closing
+          setSearch('');
         }
       }}>
         <PopoverTrigger asChild>
@@ -404,7 +391,6 @@ export function DatabaseRecordPicker({
                         value={record.displayLabel.toLowerCase()}
                         onSelect={() => {
 
-                          // Toggle selection: if already selected, deselect
                           const isSelected = value === record.id;
 
                           try {
@@ -417,7 +403,6 @@ export function DatabaseRecordPicker({
                             console.error('[DatabaseRecordPicker] Error in onSelect:', err);
                           }
 
-                          // Force close popover with multiple methods
                           handleClose();
                         }}
                       >
@@ -448,7 +433,6 @@ export function DatabaseRecordPicker({
         </PopoverContent>
       </Popover>
 
-      {/* Reference Table Editor Modal */}
       {showReferenceTableEditor && currentProcess && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-card rounded-lg max-w-4xl w-full max-h-[90vh] overflow-y-auto">
@@ -472,9 +456,7 @@ export function DatabaseRecordPicker({
                   try {
                     const { apiClient } = await import('@/lib/api/client');
                     
-                    // Create each reference table
                     for (const table of tables) {
-                      // Create the table
                       const tableResponse = await apiClient.post(`/processes/${currentProcess.id}/reference-tables`, {
                         tableName: table.table_name,
                         tableDescription: table.table_description,
@@ -483,7 +465,6 @@ export function DatabaseRecordPicker({
                         displayOrder: 0
                       });
                       
-                      // Add rows to the table
                       if (table.rows && table.rows.length > 0) {
                         for (let i = 0; i < table.rows.length; i++) {
                           await apiClient.post(`/processes/reference-tables/${tableResponse.id}/rows`, {
@@ -494,14 +475,10 @@ export function DatabaseRecordPicker({
                       }
                     }
                     
-                    // Success feedback
-                    
-                    // Close modal and refresh
                     setShowReferenceTableEditor(false);
-                    setLastFetchedSource(null); // Trigger re-fetch
+                    setLastFetchedSource(null);
                   } catch (error) {
                     console.error('Failed to save reference tables:', error);
-                    // Could add toast notification here
                   }
                 }}
               />

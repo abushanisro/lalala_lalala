@@ -1,6 +1,3 @@
-// Migration 905 makes the waterjet calculator compute cut time, pierce time and total time from the
-// part and the machine. The formulas stored in the migration are run through the real formula
-// evaluator, with the real reference values (variables and a machine from the machine library).
 import * as fs from 'fs';
 import * as path from 'path';
 import { evaluateCalculatorFormulas } from '../../modules/calculators/calculator-formula-evaluator';
@@ -17,8 +14,6 @@ const fields = [
   calc('Total Time', '({Cutting Time} + {Piercing Time}) * 60', 9),
 ];
 
-// Real references: lead-in 5 mm and adjustment 1.4 (sheet metal variables), nozzle delay 4 s
-// (Flow Mach 2 1313b). A part with 1000 mm of cut and 2 starts at 500 mm/min.
 const real = {
   'Cutting Length': 1000, 'No Of Starts': 2, 'Cutting Speed': 500,
   'Lead In Per Start': 5, 'Cut Time Adjustment Factor': 1.4, 'Pierce Delay Per Start': 4,

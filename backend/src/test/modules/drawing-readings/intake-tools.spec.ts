@@ -3,7 +3,6 @@ import { NotFoundException } from '@nestjs/common';
 import { INTAKE_TOOLS, IntakeToolRunner, MAX_PICKED, MAX_ROWS, pickedCard, pickedFrom, type IntakeToolServices } from '../../../modules/drawing-readings/intake-tools';
 
 const caller = { userId: 'u', accessToken: 't' };
-/** The five services, each answering from what the test gives it and recording what it was asked. */
 function services(over: Partial<Record<keyof IntakeToolServices, Record<string, jest.Mock>>> = {}) {
   const none = { findAll: jest.fn().mockResolvedValue({}), findOne: jest.fn().mockResolvedValue({}) };
   return { materials: none, rates: none, vendors: none, processes: none, calculators: none, ...over } as unknown as IntakeToolServices & Record<string, Record<string, jest.Mock>>;
@@ -33,7 +32,6 @@ describe('the Master Data tools', () => {
   });
 
   it('says a process group is not one with materials, and gives none, when the search names a group no material is linked to', async () => {
-    // The search itself drops a filter it cannot apply and answers with every material on record: the model took those for the group's.
     const materials = {
       findAll: jest.fn().mockResolvedValue({ total: 1925, processMaterialGroups: [], items: [{ id: 'm1', material: 'Aluminum, ANSI 1050A' }] }),
       processMaterialGroups: jest.fn().mockResolvedValue([
@@ -45,7 +43,6 @@ describe('the Master Data tools', () => {
     expect(read(out.content)).toEqual({ error: 'No materials are on record for a process group named "Vacuum Casting", so nothing was searched. Process groups with materials: Die Casting, Plastic Molding.' });
     expect(out.looked).toBe('Raw Materials: "polyurethane" in Vacuum Casting, not a process group with materials');
 
-    // A group that has materials is searched as before, whatever the search finds.
     const known = { findAll: jest.fn().mockResolvedValue({ total: 0, processMaterialGroups: ['Plastic & Rubber'], items: [] }), processMaterialGroups: jest.fn() };
     const found = await new IntakeToolRunner(services({ materials: known }), caller).run('search_raw_materials', { search: 'unobtainium', processGroup: 'Plastic Molding' });
     expect(found.isError).toBeUndefined();
@@ -72,7 +69,6 @@ describe('the Master Data tools', () => {
 
   describe('the Process lookup', () => {
     const row = (processGroup: string, process: string, active = true) => ({ processGroup, process, active });
-    /** The catalogue as the Process page shows it. The old lookup read another table, which held 2 rows for "casting". */
     const CATALOGUE = [
       row('Die Casting', 'High Pressure Die Casting'), row('Die Casting', 'Gravity Die Casting'), row('Sand Casting', 'Pour'), row('Casting', 'PM Molding', false),
       row('Plastic Molding', 'Injection Molding'), row('Plastic Molding', 'Reaction Injection Molding'), row('Composites', 'Vacuum Bag'), row('Sheet Plastic', 'Single Station Thermoforming', false),
@@ -179,7 +175,7 @@ describe('the work the person picked to compare with', () => {
     expect(w.boms.findOne).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', 'u', 't');
     const bracket = { name: 'LINEAR BRACKET', partNumber: 'LB-9', itemType: 'child_part', quantity: 2, annualVolume: 5000, processGroup: 'Machining', materialGrade: 'Generic Aluminum, AA 380',
       sizeMm: [90.1, 41.2, 30], unitCost: 30.41, currency: 'USD', hasModel: true };
-    expect(read(bom.content)).toMatchObject({ bom: { name: 'Liner Archive', totalCost: 412.7 }, parts: [bracket] });   // the assembly is made of its parts
+    expect(read(bom.content)).toMatchObject({ bom: { name: 'Liner Archive', totalCost: 412.7 }, parts: [bracket] });
     expect(bom.looked).toBe('Your work: BOM Liner Archive, 1 record');
     const part = await runner.run('read_your_work', { id: PART });
     expect(read(part.content)).toMatchObject({ part: bracket });

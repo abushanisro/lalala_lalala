@@ -1,13 +1,3 @@
-// A turned part's external threads are single-point turned on their turned diameters and its knurls rolled on theirs (user decisions
-// 2026-11-25), each timed by its workbook calculator (migration 1138): before, a drawn external thread was a Tapping line at the tapping
-// calculator's thread-engagement depth. Every expected time below is worked out by hand from the Machining calculator workbook:
-//
-//   Threading sheet: n = min(machine's limit, 5 m/min x 1000 / (pi D)); time = ceil((L + 4) / (pitch x n) x 4 passes x 60) s per thread
-//   Knurling sheet:  n = min(machine's limit, 6 m/min x 1000 / (pi D)); time = ceil((L + 4) / (feed x n) x 4 passes x 60) s,
-//                    the feed the Turning cutting conditions' Carbide finishing band (aluminium: 0.05-0.2 mm/rev -> 0.125)
-//
-// The part: the stepped shaft of turning-each-diameter.spec.ts, aluminium on the Haas DS-30 (4000 rpm), from a Ø16 bar: a Ø14 x 8.145
-// collar and an M12 x 1.75 journal turned to Ø12 x 18.329.
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -64,7 +54,6 @@ const lineOf = (lines: ProcessLineCost[], process: string) => lines.find((l) => 
 const sec = (l: ProcessLineCost | undefined) => (l ? l.cycleTimeMin * 60 : null);
 
 
-// The drawing calls "M12x1.75" (a drawing analysed before the class was read: no class), the CAD taps no M12 hole.
 const DRAWN_M12 = [{ size: 'M12', count: 1, pitchMm: 1.75 }];
 
 describe('an M12 x 1.75 external thread on the Ø12 x 18.329 journal', () => {
@@ -76,20 +65,15 @@ describe('an M12 x 1.75 external thread on the Ø12 x 18.329 journal', () => {
     expect(split.internal).toEqual([]);
     expect(threading).toBeDefined();
     expect(lineOf(result.processLines, 'Tapping')).toBeUndefined();
-    // Before: the same callout tapped as a hole, at the tapping calculator's engagement depth.
     expect(lineOf(cost(shaft({ threads: DRAWN_M12 })).processLines, 'Tapping')).toBeDefined();
-    // Nothing is charged for the tap: no cutting tool is costed on a machining line (owner decision 2026-12-17).
     expect(lineOf(cost(shaft({ threads: DRAWN_M12 })).processLines, 'Tapping')!.otherCostPerPart).toBeUndefined();
   });
 
   it('timed as the Threading sheet times it, with the thread turning tool\'s wear', () => {
-    // n = 5000 / (pi x 12) = 132.63 rpm; (18.329 + 4) / (1.75 x 132.63) x 4 = 0.3848 min = 23.09 s -> 24 s, one thread.
     expect(sec(threading)).toBeCloseTo(24, 4);
     expect(threading.calculatorId).toBe('Machining - Thread Turning');
-    // The calculator prices no tool since migration 1187: the threading insert's wear is costed by its minutes in cut (the next example).
     expect(threading.otherCostPerPart).toBeUndefined();
     expect(threading.totalCost).toBeCloseTo((24 * 900) / 3600, 6);
-    // The lathe's setup is on its facing.
     expect(threading.setupCost).toBe(0);
     expect(lineDataGap(threading)).toBeNull();
     expect(threading.featureBreakdown).toEqual([
@@ -107,7 +91,6 @@ describe('an M12 x 1.75 external thread on the Ø12 x 18.329 journal', () => {
     expect(steps.find((s) => s.fieldName === 'Pitch')).toMatchObject({ value: 1.75, source: 'Drawing: pitch of the M12 x 1.75 callout' });
     expect(steps.find((s) => s.fieldName === 'Threads')).toMatchObject({ value: 1, source: 'Drawing: one M12 thread on this turned diameter' });
     expect(steps.find((s) => s.fieldName === 'Max Spindle Speed')).toMatchObject({ value: 4000 });
-    // The calculator's own value, with where it comes from (the workbook's Threading sheet) and its table of defaults to open.
     expect(steps.find((s) => s.fieldName === 'Approach Length')).toMatchObject({
       value: 4, source: expect.stringMatching(/Threading sheet: the length of cut plus 4 mm/), ref: { kind: 'calculatorField', field: 'Approach Length' },
     });
@@ -116,13 +99,11 @@ describe('an M12 x 1.75 external thread on the Ø12 x 18.329 journal', () => {
   it('an external thread by its class with no Ring: 1.5 x its nominal diameter long, stated as the assumption it is', () => {
     const [m20] = splitExternalThreads([{ size: 'M20', count: 1, pitchMm: 2.5, pitchStated: true, threadKind: 'external', toleranceClass: '6g' }], RINGS, []).external;
     const line = lineOf(cost(shaft({ externalThreads: [m20!] })).processLines, 'Thread Turning')!;
-    // n = 5000 / (pi x 20) = 79.58 rpm; (30 + 4) / (2.5 x 79.58) x 4 = 0.6836 min = 41.02 s -> 42 s.
     expect(sec(line)).toBeCloseTo(42, 4);
     expect(line.confidence).toBe('derived');
     expect(calculatorInputSteps(line.calculationTrace!).find((s) => s.fieldName === 'Thread Length')).toMatchObject({
       value: 30, source: expect.stringMatching(/^Assumption: 1\.5 x the 20 mm nominal diameter/),
     });
-    // No Ring is cut: nothing to list or light.
     expect(line.featureBreakdown).toBeUndefined();
   });
 });
@@ -141,8 +122,6 @@ describe('a knurl on the Ø14 x 8.145 collar', () => {
   });
 
   it('timed as the Knurling sheet times it, fed the knurl\'s pitch (25.4 / TPI); the knurling tool is not costed', () => {
-    // The note states no pitch: the sheet's example, 32 TPI (Knurling!G11), a feed of 25.4 / 32 = 0.79375 mm a rev (G13).
-    // n = 6000 / (pi x 14) = 136.42 rpm; (8.145 + 4) / (0.79375 x 136.42) x 4 = 0.4486 min = 26.92 s -> 27 s.
     expect(sec(knurling)).toBeCloseTo(27, 4);
     expect(calculatorInputSteps(knurling.calculationTrace!).find((s) => s.fieldName === 'TPI')).toMatchObject({
       value: 32, ref: { kind: 'calculatorField', calculator: 'Machining - Knurling', field: 'TPI' }, source: expect.stringContaining('Knurling!G11'),
@@ -156,14 +135,12 @@ describe('a knurl on the Ø14 x 8.145 collar', () => {
   });
 
   it('a knurl callout that states its pitch is fed that pitch: 30 TPI, or 0.8 mm as 25.4 / 0.8 TPI', () => {
-    // 30 TPI: feed 25.4 / 30 = 0.84667; 12.145 / (0.84667 x 136.42) x 4 = 0.4206 min = 25.24 s -> 26 s.
     const [tpi30] = knurlsOnRings([{ pattern: 'straight', tpi: 30, text: 'STRAIGHT KNURL 30 TPI' }], RINGS);
     const byTpi = lineOf(cost(shaft({ knurls: [tpi30!] })).processLines, 'Knurling')!;
     expect(sec(byTpi)).toBeCloseTo(26, 4);
     expect(calculatorInputSteps(byTpi.calculationTrace!).find((s) => s.fieldName === 'TPI')).toMatchObject({
       value: 30, source: 'Drawing: the knurl callout "STRAIGHT KNURL 30 TPI" states 30 TPI',
     });
-    // 0.8 mm: feed 0.8; 12.145 / (0.8 x 136.42) x 4 = 0.4451 min = 26.71 s -> 27 s; the TPI is worked out from the pitch, shown as such.
     const [metric] = knurlsOnRings([{ pattern: 'diamond', pitchMm: 0.8, text: 'DIAMOND KNURL 0.8' }], RINGS);
     expect(metric).toMatchObject({ tpi: expect.closeTo(31.75, 9), pitchMm: 0.8 });
     const byPitch = lineOf(cost(shaft({ knurls: [metric!] })).processLines, 'Knurling')!;
@@ -221,7 +198,6 @@ describe('on a multi-spindle', () => {
   });
 });
 
-// The Cost tab and the route comparison read the part's threads and knurls through one method, so both price the same lines.
 describe('the costing service', () => {
   const source = readFileSync(join(__dirname, '..', '..', '..', '..', '..', '..', 'modules', 'bom-items', 'bom-item-costing.service.ts'), 'utf8');
   const methodOf = (signature: string) => {
@@ -233,7 +209,6 @@ describe('the costing service', () => {
     const costInput = source.slice(source.indexOf('const baseCncInput: Omit<MachiningCostInput'), source.indexOf('// ── Multi-Spindle Machining'));
     expect(costInput).toContain('isTurnedFamily(family) ? this.resolveTurnedThreading(item, fg)');
     expect(methodOf('private async buildTurnedRoutes(')).toContain('...this.resolveTurnedThreading(item, fg),');
-    // The multi-spindle times the cost summary's input (req.turning), threads and knurls with it.
     expect(source).toContain('turning: baseCncInput,');
   });
 });

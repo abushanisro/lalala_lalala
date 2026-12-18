@@ -6,18 +6,9 @@ import { MAX_REQUEST_BODY_BYTES } from '@/lib/server/body-limits';
 import { readFormDataBody } from '@/lib/server/read-body';
 import { settingWithDevDefault } from '@/lib/utils/required-setting';
 
-// Resolved per request: localhost only outside production.
 const cadEngineUrl = () => settingWithDevDefault(process.env.CAD_ENGINE_URL, 'CAD_ENGINE_URL', 'http://localhost:5055');
 const CAD_ENGINE_API_KEY = process.env.CAD_ENGINE_API_KEY ?? '';
 
-/**
- * Server-side proxy for CAD engine /convert/step-to-stl-base64.
- *
- * The CAD engine requires X-API-Key which is a server secret and must never
- * be exposed to the browser. The frontend calls POST /api/cad and this route
- * forwards the multipart body with the key attached. The body is capped at the
- * upload limit (the engine refuses larger files anyway).
- */
 export async function POST(req: NextRequest) {
   try {
     const refused = refuseCrossOrigin(req);

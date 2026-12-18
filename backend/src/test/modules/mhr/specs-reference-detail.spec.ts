@@ -29,8 +29,6 @@ describe('specsReferenceDetail', () => {
 });
 
 describe('pickRegionalReferenceRow', () => {
-  // Migration 836 staged India/China/Mexico/France rows under the same
-  // "<Category>:<Name>" key as the USA machine_library row.
   const key = '2-Axis Router:Multicam 103';
   const rows = ['USA', 'IND', 'CHN', 'MEX', 'FRA'].map((source_region) => ({ key, source_region }));
 

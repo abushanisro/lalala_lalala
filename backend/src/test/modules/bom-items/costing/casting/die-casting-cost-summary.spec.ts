@@ -11,8 +11,6 @@ import { dieCastingSpecAsCalculators } from '../../../../../modules/bom-items/co
 import { castingSeed } from '../../../../../modules/bom-items/costing/casting/casting-calculator-seeds';
 import { runReferenceCalculator } from '../../../../../modules/bom-items/costing/shared/calculators/reference-calculator';
 
-// A representative aluminium HPDC part through the Cost Summary with the real
-// calculators and the real memory/Die Casting data (no mocks).
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { readCsv } = require('../../../../../../migrations/scripts/lib/memory-machine-seed.js');
 const MEM = join(__dirname, '../../../../../../../memory');
@@ -72,7 +70,6 @@ const furnaces = DC('Machine/melting_furnaces.csv').map((r, i): FinishingMachine
 }));
 const diConversion = Number(csv('Casting/Machine/pmmelting_machines.csv').find((r) => r['Name'] === 'Induction - DI')!['Conversion Cost (USD/kg)']);
 
-// A 160 x 110 x 40 mm housing, 120 cm3 of aluminium.
 const part = {
   volumeMm3: 120_000, surfaceAreaMm2: 60_000, projectedAreaMm2: 14_000, footprintMm: [160, 110] as [number, number],
   wallNominalMm: 3, wallMaxMm: 8, perimeterMm: 520, pullExtentMm: 40, lengthMm: 160, featureCount: 300,
@@ -136,28 +133,24 @@ describe('die-cast part through the Cost Summary (real calculators, memory data)
   describe('hand calculation, AA 380.0 housing: 14 000 mm2 projected, 3 / 8 mm walls, 120 cm3, 160 mm long', () => {
     it('required clamp = 14 000 mm2 x 48 MPa x 1.5 / 1000 = 1008 kN, and the shot is parts x (1 + 0.10) + runner', () => {
       expect(r.line.requiredClampKn).toBeCloseTo(1008, 9);
-      // tblOverflowDim row 2.5 mm, quality 3 -> Low 0.10; runner (8 + 1.5)^2 x 2 = 180.5 mm2 x 2 ingates x 152.4 mm.
       expect(r.line.shotVolumeMm3!).toBeCloseTo(120_000 * 1.1 + 180.5 * 2 * 152.4, 6);
     });
 
     it('the casting cycle = dry + ladle 3 + lube + eject (x 2.45) + fill + 0.47 s/mm x 8 mm, per part with one cavity', () => {
-      // lube 2.72 + 0.0000511 x 2 x 14 000 = 4.1508 s; fill 0.034 x (690 - 643 + 25 x 3.8) / (643 - 220) x 3 mm = 0.034241 s.
       const dry = r.line.machine!.dryCycleTimeS!;
       const shotS = dry + 3 + 4.1508 + 4.1508 * 2.45 + 0.034241 + 0.47 * 8;
-      expect(line('High Pressure Die Casting').cycleTimeMin).toBeCloseTo(shotS / 60, 3); // minutes, rounded to 3 places
+      expect(line('High Pressure Die Casting').cycleTimeMin).toBeCloseTo(shotS / 60, 3);
     });
 
     it('metal: part 0.348 kg charged at 5.515 USD/kg; the overflow and runner (0.5424 - 0.348 kg) are remelted, not charged', () => {
       expect(r.net).toBeCloseTo(0.348, 9);
       expect(s.materialCost).toBeCloseTo(0.348 * 5.515, 2);
-      // The metal the material record is written from is the calculators' own result, not the gram-rounded figure the breakdown displays.
       expect(s.castingMetal!.partKg).toBeCloseTo(r.net, 9);
       expect(s.castingMetal!.partKg).toBeCloseTo(s.dieCasting!.metal.partKg, 3);
       expect(s.castingMetal!.chargedKg).toBeCloseTo(s.dieCasting!.metal.chargedKg, 3);
       expect(s.dieCasting!.metal.partKg).toBeCloseTo(0.348, 3);
       expect(s.dieCasting!.metal.meltedKg!).toBeCloseTo(0.54235, 3);
       expect(s.dieCasting!.metal.returnedKg!).toBeCloseTo(0.19435, 3);
-      // melting 0.54235 kg x Induction - DI conversion x regionConvFactor 1
       expect(line('Melting').totalCost).toBeCloseTo(0.54235 * diConversion, 2);
     });
 

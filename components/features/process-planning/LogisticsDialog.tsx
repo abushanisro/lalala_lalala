@@ -44,11 +44,8 @@ export function LogisticsDialog({
   const [quantity, setQuantity] = useState<number>(0);
   const [totalCost, setTotalCost] = useState<number>(0);
 
-  // Real region-pair freight reference rates — click-to-fill suggestion only,
-  // never auto-applied. See migration 389/487.
   const { data: freightRateBenchmarks } = useFreightRateBenchmarks();
 
-  // Load edit data
   useEffect(() => {
     if (editData && open) {
       setCostName(editData.costName || '');
@@ -60,7 +57,6 @@ export function LogisticsDialog({
       setQuantity(editData.quantity || 0);
       setTotalCost(editData.totalCost || 0);
     } else if (!editData && open) {
-      // Reset for new entry
       setCostName('');
       setLogisticsType('');
       setModeOfTransport('');
@@ -72,7 +68,6 @@ export function LogisticsDialog({
     }
   }, [editData, open]);
 
-  // Calculate total cost
   useEffect(() => {
     const total = unitCost * quantity;
     setTotalCost(total);
@@ -105,7 +100,6 @@ export function LogisticsDialog({
       totalCost,
     });
 
-    // Reset form
     setCostName('');
     setLogisticsType('');
     setModeOfTransport('');
@@ -131,7 +125,6 @@ export function LogisticsDialog({
 
         <form onSubmit={handleSubmit}>
           <div className="space-y-4">
-            {/* Cost Name */}
             <div className="space-y-2">
               <Label>Cost Name</Label>
               <Input
@@ -143,7 +136,6 @@ export function LogisticsDialog({
               />
             </div>
 
-            {/* Logistics Type & Mode of Transport */}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Logistics Type</Label>
@@ -179,7 +171,6 @@ export function LogisticsDialog({
               </div>
             </div>
 
-            {/* Cost Basis */}
             <div className="space-y-2">
               <Label>Cost Basis</Label>
               <Select value={costBasis} onValueChange={setCostBasis}>
@@ -195,7 +186,6 @@ export function LogisticsDialog({
               </Select>
             </div>
 
-            {/* Parameters */}
             <div className="space-y-2">
               <Label>Parameters</Label>
               <Input
@@ -206,7 +196,6 @@ export function LogisticsDialog({
               />
             </div>
 
-            {/* Unit Cost & Quantity */}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Unit Cost ($)</Label>
@@ -253,7 +242,6 @@ export function LogisticsDialog({
               </div>
             </div>
 
-            {/* Total Cost Display */}
             <Card className="bg-primary/10 border border-primary/20">
               <CardContent className="pt-4 pb-4">
                 <Label className="block mb-2">Total Cost</Label>

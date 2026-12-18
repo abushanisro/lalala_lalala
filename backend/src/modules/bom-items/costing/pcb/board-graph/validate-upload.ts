@@ -1,12 +1,3 @@
-// Upload validation for customer design files (Gerber, BOM, XY, photos, wire lists).
-// Pure: bytes in, verdict out. A file is judged by its content, never by its name alone
-// (magic number). Files are customer IP: nothing here logs or echoes content.
-// A .zip or .xlsx is only recognised here; it is measured by the shared archive gate (common/archive, through
-// application/validate-design-file.ts) before anything extracts it.
-
-// Per file. Uploads are held in memory while validated, so the worst case per request is
-// MAX_FILES_PER_UPLOAD x MAX_UPLOAD_BYTES (controller): keep both small. A Gerber archive, a BOM
-// or a board photo is well under this. An entry of an archive is held to the same per-file limit.
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 export const MAX_ARCHIVE_ENTRIES = 5000;
 export const MAX_ARCHIVE_RATIO = 100;
@@ -16,7 +7,6 @@ import { FILE_ROLES, type FileRole } from './lookups/file-roles.generated';
 export type UploadFormat = 'zip' | 'xlsx' | 'pdf' | 'png' | 'jpeg' | 'text';
 
 export type UploadVerdict =
-  // role: the board-file role of a Gerber, drill or report file (from the file-role table), when it has one.
   | { ok: true; format: UploadFormat; role?: string }
   | { ok: false; code: UploadRejection; message: string };
 
@@ -26,14 +16,10 @@ export type UploadRejection =
   | 'unsupported_extension'
   | 'magic_mismatch';
 
-// Plain text and tabular formats. Board files (Gerber layers, drill data, drill reports) are not listed
-// here: their extensions and roles come from the file-role table (memory/Electronics/gerber_file_roles.csv).
 const TEXT_EXTENSIONS = new Set(['csv', 'txt', 'json', 'xml', 'tsv']);
 
 const ROLE_BY_EXTENSION = new Map<string, FileRole>(FILE_ROLES.map((r) => [r.extension, r]));
 
-// What an upload may contain, for the screen that offers the file picker: the board files and their roles come from the
-// file-role table; the rest are the general formats the validator accepts.
 export function acceptedFormats() {
   return {
     boardFiles: FILE_ROLES.map((r) => ({ extension: r.extension, role: r.role, family: r.family, sourceUrl: r.sourceUrl })),
@@ -81,8 +67,6 @@ export function validateUpload(fileName: string, bytes: Buffer): UploadVerdict {
   if (ext === 'pdf') return startsWith(bytes, [0x25, 0x50, 0x44, 0x46, 0x2d]) ? { ok: true, format: 'pdf' } : mismatch;
   if (ext === 'png') return startsWith(bytes, [0x89, 0x50, 0x4e, 0x47]) ? { ok: true, format: 'png' } : mismatch;
   if (ext === 'jpg' || ext === 'jpeg') return startsWith(bytes, [0xff, 0xd8, 0xff]) ? { ok: true, format: 'jpeg' } : mismatch;
-  // A board file is judged by its content: a Gerber layer must carry its format statement, and a drill
-  // file must be Excellon. A .txt that is not Excellon is just text.
   const role = ROLE_BY_EXTENSION.get(ext);
   if (role && looksLikeText(bytes)) {
     const text = head(bytes);

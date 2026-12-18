@@ -1,24 +1,8 @@
-/**
- * Procured Parts Cost DTOs
- *
- * Production-grade Data Transfer Objects
- * - Input validation with class-validator
- * - API documentation with Swagger decorators
- * - Type safety with TypeScript
- *
- * @module ProcuredPartsCostDTO
- * @version 1.0.0
- */
-
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsString, IsNumber, IsOptional, IsBoolean, IsUUID, Min, Max, IsObject, IsInt } from 'class-validator';
 import { PAGE_LIMIT_PICKER_MAX } from '../../../common/dto/page-query';
 import { Type } from 'class-transformer';
 import { IsOptionalBoolean } from '../../../common/decorators/validation.decorators';
-
-// ============================================================================
-// CREATE DTO
-// ============================================================================
 
 export class CreateProcuredPartsCostDto {
   @ApiProperty({ description: 'BOM item ID (UUID)' })
@@ -120,10 +104,6 @@ export class CreateProcuredPartsCostDto {
   isActive?: boolean;
 }
 
-// ============================================================================
-// UPDATE DTO
-// ============================================================================
-
 export class UpdateProcuredPartsCostDto {
   @ApiPropertyOptional({ description: 'Part name' })
   @IsOptional()
@@ -223,10 +203,6 @@ export class UpdateProcuredPartsCostDto {
   isActive?: boolean;
 }
 
-// ============================================================================
-// QUERY DTO
-// ============================================================================
-
 export class QueryProcuredPartsCostsDto {
   @ApiPropertyOptional({ description: 'Filter by BOM item ID' })
   @IsOptional()
@@ -262,10 +238,6 @@ export class QueryProcuredPartsCostsDto {
   @Max(PAGE_LIMIT_PICKER_MAX)
   limit?: number;
 }
-
-// ============================================================================
-// RESPONSE DTOs
-// ============================================================================
 
 export class ProcuredPartsCostResponseDto {
   @ApiProperty() id: string;

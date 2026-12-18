@@ -19,7 +19,6 @@ const clean = (h: string) => h.replace(/^\uFEFF/, '');
 const variables: Record<string, number> = Object.fromEntries(
   readCsv(join(DIR, 'digital_factory_variables.csv')).rows.map((r) => [clean(r['Variable Name'] ?? r['\uFEFFVariable Name'] ?? ''), Number(r['String Value'])]),
 );
-/** Runs a calculator on `values` (by field name); every variable input is seeded from memory/Assembly/digital_factory_variables.csv. */
 function run(name: string, values: Record<string, number>) {
   const def = byName[name];
   const spec = all.find((c) => c.name === name);
@@ -78,7 +77,7 @@ describe('assembly calculator spec', () => {
         if (cols[0] === 'Field') for (const r of t.rows) keys.add(specKey(clean(r.Field ?? r['\uFEFFField'] ?? '')));
         else for (const h of cols) keys.add(specKey(h));
       }
-      keys.add('wire_cost_usd_per_kg'); // migration 864 backfilled the welders' wire cost into their specs
+      keys.add('wire_cost_usd_per_kg');
       expect(of('machine').filter((s) => !keys.has(s.key))).toEqual([]);
     });
   });

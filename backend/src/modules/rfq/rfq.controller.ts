@@ -96,10 +96,6 @@ export class RfqController {
   }
 
 
-  // ============================================================================
-  // STANDARD RFQ ENDPOINTS
-  // ============================================================================
-
   @OrgRole('viewer')
   @Get(':id')
   @ApiOperation({ summary: 'Get RFQ details by ID' })

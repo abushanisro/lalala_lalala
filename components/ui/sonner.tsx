@@ -16,7 +16,6 @@ const Toaster = ({ ...props }: ToasterProps) => {
         classNames: {
           toast:
             "group toast group-[.toaster]:rounded-lg group-[.toaster]:border group-[.toaster]:border-border group-[.toaster]:bg-popover group-[.toaster]:px-4 group-[.toaster]:py-3 group-[.toaster]:text-sm group-[.toaster]:text-popover-foreground group-[.toaster]:shadow-md " +
-            // A thin status-coloured edge on the left; the surface stays neutral.
             "data-[type=success]:border-l-[3px] data-[type=success]:border-l-success " +
             "data-[type=error]:border-l-[3px] data-[type=error]:border-l-destructive " +
             "data-[type=warning]:border-l-[3px] data-[type=warning]:border-l-warning " +

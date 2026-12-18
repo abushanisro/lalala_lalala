@@ -11,11 +11,8 @@ import {
 
 interface Props {
   multiShot: MultiShotSummary | null | undefined;
-  /** The part's scenario overrides. */
   overrides: Record<string, unknown> | null | undefined;
-  /** Writes scenario keys; null clears one. */
   onChange: (patch: Record<string, unknown>) => void;
-  /** The page of a BOM child (a shot or a component), to open it. */
   hrefOf?: (itemId: string) => string;
 }
 
@@ -35,13 +32,8 @@ function Row({ label, children, title }: { label: ReactNode; children: ReactNode
   );
 }
 
-/**
- * The extra shots' editor: a moldable grade and a share of the part per shot. Saved the moment the shots are complete (a grade picked, a share
- * left), never held for a second button: Apply prices what is saved, so a picked grade waiting on "Save shots" was a shot Apply never saw.
- */
 function ShotEntriesForm({ start, onSave, onCancel }: { start: ShotEntry[]; onSave: (entries: ShotEntry[]) => void; onCancel?: (() => void) | undefined }) {
   const [entries, setEntries] = useState<ShotEntry[]>(start.length > 0 ? start : [{ grade: '', volumePct: 30 }]);
-  // The grades a multi-shot part can mold (the backend offers only molding feedstock for this process).
   const { data } = useRawMaterials({ processGroup: MULTI_SHOT_PROCESS_GROUP, limit: 1000 });
   const grades = useMemo(() => [...new Set((data?.items ?? []).map((m) => m.materialGrade ?? m.material).filter(Boolean))].sort(), [data]);
   const problem = shotEntriesProblem(entries);
@@ -78,22 +70,14 @@ function ShotEntriesForm({ start, onSave, onCancel }: { start: ShotEntry[]; onSa
   );
 }
 
-/**
- * The Cost Guide's multi-shot inputs: the shots (the part's moldable BOM children, else the part and the extra materials entered here, read-only
- * with Edit and Delete) and the components loaded every shot. The press and the cycle the engine chose are in the Cost tab (MultiShotCycle); the
- * press orientations are the routes in the Workflow Builder.
- */
 export function MultiShotSection({ multiShot: ms, overrides, onChange, hrefOf }: Props) {
   const [editing, setEditing] = useState(false);
-  // What was just saved, shown until the part's overrides come back with it.
   const [local, setLocal] = useState<ShotEntry[] | null>(null);
   useEffect(() => { setLocal(null); }, [overrides]);
   if (!ms) return <p className="text-xs text-muted-foreground">Costing the multi-shot molding…</p>;
 
   const fromBom = ms.shots.length > 0 && ms.shots.every((s) => s.source === 'bom');
   const entries = local ?? shotEntriesOf(overrides);
-  // One shot is not a multi-shot part: until the engine costs two, the panel keeps the shot form open (with what is saved, if anything), so the
-  // place to add the material never hides behind a saved-but-not-costed state.
   const asking = !fromBom && ms.shots.length < 2 && !editing;
   const save = (next: ShotEntry[]) => { onChange(shotEntriesPatch(next)); setLocal(next); setEditing(false); };
   const action = 'text-brand-600 hover:underline';
@@ -153,7 +137,6 @@ export function MultiShotSection({ multiShot: ms, overrides, onChange, hrefOf }:
   );
 }
 
-/** The Cost tab's multi-shot cycle: the press the engine chose, each shot's cycle, the index and the cycle they make. */
 export function MultiShotCycle({ multiShot: ms }: { multiShot: MultiShotSummary }) {
   if (ms.shots.length < 2) return <p className="text-xs text-amber-600">Not timed yet: a multi-shot part needs a second shot (Cost Guide).</p>;
   if (!ms.press.name) return <p className="text-xs text-amber-600">{ms.press.reasons[0] ?? 'No multi-shot press molds the shots.'}</p>;

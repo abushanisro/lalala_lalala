@@ -1,7 +1,3 @@
-// Every input of every roll forming line says where its value came from (SourceRef), so the calculator dialog's eye beside it opens that
-// source: the roll forming variable or lookup row, the line machine or material record, the CAD measurement, the calculation that derived
-// it (the stations, the line speed, the coil), the part's costing inputs or the Cost Guide setting. This guard runs both routes on the real
-// memory/Sheet metal roll forming data and lists any input with no ref, or a ref that opens nothing.
 import { realRollFormingCatalog, realRollFormingReference, rollFormingMachines, rollFormingMaterial } from './roll-forming-test-data';
 import { loadRollFormingCalculatorSpec, rollFormingCalculatorsByName } from '../../../../../modules/bom-items/costing/roll-forming/calculators/roll-forming-calculator-spec';
 import { rollFormPart, ROLL_FORM_EXTRACTION_VERSION, type RollFormPart } from '../../../../../modules/bom-items/costing/roll-forming/roll-forming-part';
@@ -10,11 +6,6 @@ import { realToolShop } from '../hydroforming/hydroforming-test-data';
 import { sourceGaps } from '../source-ref-guard';
 import type { CalculationTraceStep } from '../../../../../modules/bom-items/dto/cost-breakdown.dto';
 
-/**
- * Every calculator run a route holds besides its lines' (what the cost summary shows as calculatorRuns, with the eye beside each input), as a
- * line named by where it sits, so its inputs are checked the same way. The tools' runs are not among them: the summary lists the tools
- * without their runs.
- */
 function runsOf(route: object): Array<{ process: string; calculationTrace: CalculationTraceStep[] }> {
   const out: Array<{ process: string; calculationTrace: CalculationTraceStep[] }> = [];
   const seen = new Set<object>();
@@ -51,7 +42,6 @@ const partOf = (g: Record<string, unknown>): RollFormPart => {
   if (!part) throw new Error(missing.join('; '));
   return part;
 };
-// A C channel 2 m long with four holes along it; a closed square tube welded along its seam.
 const CHANNEL_G = measured({
   lengthMm: 2000, section: { height_mm: 36.5, width_mm: 53, area_mm2: 181.2, perimeter_mm: 244, closed: false, stock_form: 'GENERIC_EXTRUSION' },
   stripWidthMm: 120.8, stripWidthNeutralMm: 120, stripWidthCheck: { flats_mm: 113.7, bend_arcs_mm: 7.07, agrees: true },

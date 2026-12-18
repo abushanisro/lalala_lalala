@@ -23,7 +23,6 @@ describe("workerInputs", () => {
   });
 
   it("uses the name the worker image's adapter looks for", () => {
-    // casting-worker/host-adapter.sh reads exactly this input; the two must stay equal.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const adapter = require("node:fs").readFileSync(
       require.resolve("../../../../casting-worker/host-adapter.sh"),

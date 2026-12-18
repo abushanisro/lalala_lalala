@@ -1,11 +1,3 @@
-// The four tool-path milling calculators cap their spindle at the selected machine's own top speed (migration 1150), as every other milling
-// calculator does, not at a flat 10 000 rpm: Fine Finish Milling, Contouring, Perimeter Milling and Obround Slot Milling.
-//
-// Spindle Speed = min(Max Spindle Speed, Cutting Speed x 1000 / (pi x D)): with a 10 mm cutter, 300 m/min asks 9549.3 rpm and 600 m/min
-// 19 098.6 rpm. The feed is that speed x teeth x feed per tooth per diameter x D, so the time goes as one over the speed.
-//
-// Run: npm run test -- milling-spindle-from-machine
-
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { runMachiningCalculator, type CalcSeed } from '../../../../../../modules/bom-items/costing/machining/calculators/machining-calculator';
@@ -20,14 +12,10 @@ const cutter = (cuttingSpeed: number): Record<string, CalcSeed> => ({
   'Teeth': seed(3), 'Cutting Speed': seed(cuttingSpeed), 'Feed per Tooth per Diameter': seed(0.008),
 });
 
-// Each calculator on one face or keyway of a 10 mm cutter, and the path its formulas give it (mm).
 const CASES: Array<{ operation: string; seeds: Record<string, CalcSeed>; pathMm: number; passes?: number }> = [
-  // 1000 mm2 of floor at a 0.95 stepover = 105.26 mm, plus 2 x 10 mm of lead.
   { operation: 'Fine Finish Milling', seeds: { 'Floor Area': seed(1000), 'Wall Area': seed(0), 'Faces': seed(1), 'Tool Diameter': seed(10) }, pathMm: 1000 / 9.5 + 20 },
-  // 1000 mm2 of wall at 1.5 diameters a step = 66.67 mm, plus 20 mm of lead.
   { operation: 'Contouring', seeds: { 'Wall Area': seed(1000), 'Surface Area': seed(0), 'Faces': seed(1), 'Tool Diameter': seed(10) }, pathMm: 1000 / 15 + 20 },
   { operation: 'Perimeter Milling', seeds: { 'Wall Area': seed(1000), 'Surface Area': seed(0), 'Faces': seed(1), 'Tool Diameter': seed(10) }, pathMm: 1000 / 15 + 20 },
-  // A 40 x 10 x 13.9 mm keyway: 2 passes (13.9 / (1 x 10)), each 30 + 6.95 mm; the cutter is the keyway's width.
   { operation: 'Obround Slot Milling', seeds: { 'Keyway Length': seed(40), 'Keyway Width': seed(10), 'Keyway Depth': seed(13.9), 'Keyways': seed(1) }, pathMm: 36.95, passes: 2 },
 ];
 
@@ -57,7 +45,6 @@ describe('the tool-path milling calculators read the machine\'s spindle limit (1
       const r = run(c, 600, 15000);
       expect(spindle(r)).toBe(15000);
       expect(r.sec).toBeCloseTo(secAt(c, 15000), 6);
-      // Quicker than the flat 10 000 rpm the calculator had.
       expect(r.sec!).toBeLessThan(secAt(c, 10000));
     });
 

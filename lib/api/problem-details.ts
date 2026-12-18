@@ -1,8 +1,3 @@
-/**
- * The public API (/api/v1) answers errors as RFC 9457 problem details (Content-Type application/problem+json): status, title, detail,
- * instance and a stable `code`. The client works with one error shape, so a problem body is turned into it here: detail becomes the
- * message, code stays the code, and a validation list (`errors`) becomes the details.
- */
 export interface ProblemDetails {
   type?: string;
   title?: string;

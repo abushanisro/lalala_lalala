@@ -5,7 +5,6 @@ import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-// Runs infra/auth0/apply-session-policy.sh against the fake `auth0` CLI (test/auth0/fixtures/auth0) and checks what it would send.
 function run(env: Record<string, string> = {}) {
   const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'auth0-policy-')), 'writes.log');
   fs.writeFileSync(log, '');

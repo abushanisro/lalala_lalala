@@ -11,8 +11,6 @@ import type {
   CreateVaveShouldCost,
 } from '../vave';
 
-// ─── Query Keys ───────────────────────────────────────────────────────────────
-
 const vaveKeys = {
   all: ['vave'] as const,
   projects: () => [...vaveKeys.all, 'projects'] as const,
@@ -21,8 +19,6 @@ const vaveKeys = {
   ideas: (projectId: string) => [...vaveKeys.project(projectId), 'ideas'] as const,
   shouldCosts: (projectId: string) => [...vaveKeys.project(projectId), 'should-costs'] as const,
 };
-
-// ─── Query Hooks ──────────────────────────────────────────────────────────────
 
 export function useVaveProjects() {
   const { user, loading: authLoading } = useAuth();
@@ -78,8 +74,6 @@ export function useVaveShouldCosts(projectId: string | null) {
     enabled: !authLoading && !!user && !!projectId,
   });
 }
-
-// ─── Mutation Hooks ───────────────────────────────────────────────────────────
 
 export function useCreateVaveProject() {
   const queryClient = useQueryClient();

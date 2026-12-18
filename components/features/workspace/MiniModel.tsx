@@ -15,22 +15,10 @@ import { highlightOf, occurrenceOf, pickedFeature } from '@/lib/workspace/featur
 import { MiniDrawing } from './MiniDrawing';
 import { UploadModelPrompt } from './UploadModelPrompt';
 
-/**
- * The part's 3D model in the preview: its own CAD file, the solid the cost is computed from, in the app's own viewer. No model is ever
- * made from a drawing or a picture: a part with only a drawing shows its drawing.
- *
- * The model's file is read through a signed link, asked for again when the part's file changes. `shown` is lit up and zoomed to (all
- * of it, or the one occurrence it names). A click on a face of the model selects the feature of the part's list (`features`) that has
- * the face; a click on the empty space around the model clears the selection.
- *
- * A part with a 2D drawing attached has a second view, its drawing, in a bar under the model. A lit feature turns the preview back
- * to the model, and turning to the drawing lets go of it.
- */
 export function MiniModel({ item, features, shown, onShown }: { item: BOMItem; features: PartFeature[]; shown: ShownFeatures | null; onShown: (shown: ShownFeatures | null) => void }) {
   const [chosen, setChosen] = useState<'model' | 'drawing' | null>(null);
   const hasDrawing = !!item.file2dPath;
   const lit = !!shown && shown.faces.length > 0;
-  // Until the person chooses, a part with a model opens on the model; a part with only a drawing opens on the drawing.
   const opensOnModel = !!item.file3dPath;
   const drawingShown = hasDrawing && (chosen ?? (opensOnModel ? 'model' : 'drawing')) === 'drawing' && !lit;
   const choose = (next: string) => {
@@ -57,7 +45,6 @@ export function MiniModel({ item, features, shown, onShown }: { item: BOMItem; f
   );
 }
 
-/** The solid the cost is computed from, in the app's own viewer. */
 function CostedModel({ item, features, shown, onShown }: { item: BOMItem; features: PartFeature[]; shown: ShownFeatures | null; onShown: (shown: ShownFeatures | null) => void }) {
   const highlight = useMemo(() => highlightOf(shown), [shown]);
   const path = item.file3dPath ?? '';
@@ -77,7 +64,6 @@ function CostedModel({ item, features, shown, onShown }: { item: BOMItem; featur
         onBrepFacePick={faceId => { const picked = pickedFeature(features, faceId, shown); if (picked) onShown(picked); }} onEmptySpaceClick={() => { if (shown) onShown(null); }} />
     );
   }
-  // A part with only its drawing: its own model can be uploaded here, and it is then costed from it.
   if (path === '' && item.itemType === 'child_part' && item.file2dPath) return <UploadModelPrompt itemId={item.id} />;
   return (
     <div className="flex h-full flex-col items-center justify-center gap-2 bg-muted/30 p-6 text-center text-sm text-muted-foreground">

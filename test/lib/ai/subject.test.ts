@@ -16,7 +16,7 @@ describe("what an AI call is spent on", () => {
     let made: string | null = null;
     provideAiSubject(() => ({ chatId: CHAT, bomId: made }));
     expect(aiSubjectHeaders()).toEqual({ [AI_CHAT_HEADER]: CHAT });
-    made = BOM;                                            // read at each call, never kept
+    made = BOM;
     expect(aiSubjectHeaders()).toEqual({ [AI_CHAT_HEADER]: CHAT, [AI_BOM_HEADER]: BOM });
   });
 

@@ -3,7 +3,6 @@ import { buildDomainCalculatorsMigrationSql } from '../../../shared/calculators/
 
 export const ASSEMBLY_MOLDING_CALCULATORS_MIGRATION = 1081;
 
-/** The SQL of migrations/1081_assembly_molding_calculators.sql, built from the spec. */
 export function buildAssemblyMoldingCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadAssemblyMoldingCalculatorSpec(), {
     number: ASSEMBLY_MOLDING_CALCULATORS_MIGRATION,

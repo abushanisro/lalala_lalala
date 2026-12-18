@@ -6,15 +6,10 @@ import { setupInterceptors } from '@/lib/api/interceptors';
 const addressOf = (input: RequestInfo | URL): string => (typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
 const json = (data: unknown) => new Response(JSON.stringify({ success: true, data }), { status: 200, headers: { 'content-type': 'application/json' } });
 
-/**
- * Reads of the same address that overlap share one request. A write ends that sharing: a read issued after a write has settled
- * is a new request, never the answer of a read that began before the write. The real client, only fetch replaced.
- */
 describe('the API client: a read after a write', () => {
   beforeEach(() => { setupInterceptors(apiClient); });
   afterEach(() => vi.unstubAllGlobals());
 
-  /** A server whose BOM total is 0 until a recalculation is asked for, and whose first read of the BOM is slow. */
   function server() {
     let total = 0;
     let releaseSlowRead: () => void = () => undefined;
@@ -22,7 +17,7 @@ describe('the API client: a read after a write', () => {
     const fetched = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = addressOf(input), method = init?.method ?? 'GET';
       if (method === 'POST') { total = 279.14; return Promise.resolve(json({ message: 'recalculated' })); }
-      const seen = total;                                   // what the server holds when the read arrives
+      const seen = total;
       reads.push(url);
       if (reads.length === 1) return new Promise<Response>(resolve => { releaseSlowRead = () => { resolve(json({ totalCost: seen })); }; });
       return Promise.resolve(json({ totalCost: seen }));
@@ -43,14 +38,14 @@ describe('the API client: a read after a write', () => {
 
   it('asks again after a write, and is not handed the answer of a read that began before it', async () => {
     const { reads, release } = server();
-    const before = apiClient.get<{ totalCost: number }>('/boms/b1');           // slow: still on its way when the costs change
+    const before = apiClient.get<{ totalCost: number }>('/boms/b1');
     await vi.waitFor(() => { expect(reads).toHaveLength(1); });
     await apiClient.post('/boms/b1/cost-recalculations', {});
     const after = await apiClient.get<{ totalCost: number }>('/boms/b1');
     expect(after).toEqual({ totalCost: 279.14 });
     expect(reads).toHaveLength(2);
     release();
-    await expect(before).resolves.toEqual({ totalCost: 0 });                    // whoever asked before the write still gets its answer
+    await expect(before).resolves.toEqual({ totalCost: 0 });
   });
 
   it('ends the sharing after a write that failed too: what the server did with it is not known', async () => {

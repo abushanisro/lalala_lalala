@@ -10,10 +10,6 @@ export enum RfqTrackingStatus {
   CANCELLED = 'cancelled',
 }
 
-// ============================================================================
-// Nested DTOs
-// ============================================================================
-
 class RfqTrackingVendorDto {
   @ApiProperty({ description: 'Vendor UUID' })
   @IsUUID()
@@ -63,10 +59,6 @@ class RfqTrackingPartDto {
   file3dPath?: string;
 }
 
-// ============================================================================
-// Request DTOs
-// ============================================================================
-
 export class CreateRfqTrackingDto {
   @ApiProperty({ description: 'RFQ ID to track' })
   @IsUUID()
@@ -113,10 +105,6 @@ export class UpdateTrackingStatusDto {
   @IsEnum(RfqTrackingStatus)
   status: RfqTrackingStatus;
 }
-
-// ============================================================================
-// Response DTOs
-// ============================================================================
 
 class RfqTrackingVendorResponseDto {
   @ApiProperty({ description: 'Vendor UUID' })

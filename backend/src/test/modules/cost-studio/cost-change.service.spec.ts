@@ -11,35 +11,25 @@ import type { CostRow, CostTable } from '../../../modules/bom-items/costing/shar
 const caller = { userId: 'user-1', organizationId: 'org-1', token: 'token' };
 const row = (id: string, parentId: string | null, kind: CostRow['kind'], name: string, values: CostRow['values']): CostRow => ({ id, parentId, kind, name, status: 'ok', values });
 
-/**
- * One part as the services under the change see it: its fields, its scenario settings, its own calculator values, and a stored cost
- * that follows its inputs as the engines would make it (the mold spread over the parts made in its life).
- */
 function world() {
   const state = {
     item: { id: 'I1', annualVolume: 10_000 as number | null, materialGrade: 'ABS, High Impact', materialSource: 'drawing',
       file3dPath: 'u/p/bom-items/I1/3d/1_cover.stl' as string | null, fileStepPath: 'u/p/bom-items/I1/3d/1_cover.step' as string | null,
       scenarioOverrides: { location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, appliedScenario: { revision: 3, status: 'applied' } } as Record<string, unknown> },
     rows: [] as CalculatorFieldOverrideRow[],
-    /** The tolerances entered on the part's features. */
     entered: [] as KeptTolerance[],
     applies: [] as Record<string, unknown>[],
     audits: [] as { action: string; meta?: Record<string, unknown> }[],
     checkpoints: [] as (Checkpoint & { organizationId: string })[],
     failApply: null as Error | null,
-    /** The route the part's operations were written from, and whether a person built it by hand. */
     route: { routeId: 'im-standard-200t' as string | null, custom: false },
-    /** What was done, in order: the process set, the part analysed, an Apply. */
     order: [] as string[],
-    /** True: neither the reference rates nor the budget rates have a rate for what is asked. */
     noRate: false,
   };
-  // The organization's budget rate: 83.5 rupees to the dollar. The live reference rate (below) is 89.9.
   const budget = { convertStrict: (from: string, to: string) => (from === to ? 1 : from === 'USD' && to === 'INR' ? 83.5 : 1 / 83.5) };
   const table = (): CostTable => {
     const life = Number(state.item.scenarioOverrides['productionLifeYears'] ?? 5), tooling = 27_500 / ((state.item.annualVolume ?? 1) * life);
     const cooling = Number(state.rows.find(r => r.field_name === 'coolingTime')?.value ?? 20), process = 0.6 + cooling * 0.015;
-    // A hole required finer than the process holds is finished by a finer operation, as the engines price it.
     const reamed = state.entered.filter(t => t.category === 'diamTolerance' && t.value < 0.02).length;
     return { currency: 'USD', columns: [], quote: null, display: costDisplayOf(state.item.scenarioOverrides, budget), rows: [
       row('part:I1', null, 'part', 'Cover', { pieceCost: 0.412 + process + reamed * 0.08 + tooling, materialCost: 0.412, processCost: process + reamed * 0.08, tooling }),
@@ -72,7 +62,6 @@ function world() {
         ...(request['productionLifeYears'] !== undefined ? { productionLifeYears: request['productionLifeYears'] } : {}), ...(request.scenarioPatch ?? {}) };
       for (const [key, value] of Object.entries(patch)) { if (value === null) delete state.item.scenarioOverrides[key]; else state.item.scenarioOverrides[key] = value; }
       state.item.scenarioOverrides['appliedScenario'] = { revision: revision + 1, status: 'applied' };
-      // The route the operations are written from: the one asked for by id, or the engine's own for the part's process.
       if (request.route?.mode === 'route') state.route = { routeId: request.route.routeId ?? null, custom: false };
       if (request.route?.mode === 'auto') state.route = { routeId: state.item.scenarioOverrides['processGroup'] === 'Machining' ? 'cnc-3axis' : 'im-standard-200t', custom: false };
       return Promise.resolve({ scenario: { revision: revision + 1, status: 'applied' }, warnings: [] });
@@ -99,7 +88,6 @@ function world() {
     markRestoredFrom: jest.fn((_item: string, createdAt: string) => { for (const c of state.checkpoints) if (c.createdAt >= createdAt && c.restoredAt === null) c.restoredAt = 'restored'; return Promise.resolve(); }),
   };
   const costTables = { forItem: jest.fn(() => Promise.resolve(table())) };
-  // The part's entered tolerances as their own service keeps them: all of a write or none, and only on a feature the part has.
   const tolerances = {
     entered: jest.fn(() => Promise.resolve(structuredClone(state.entered))),
     setEntered: jest.fn((_id: string, entries: { featureKey: string; category: string; value: number | null }[]) => {
@@ -114,9 +102,7 @@ function world() {
   };
   const audit = { recordBestEffort: jest.fn((event: { action: string; meta?: Record<string, unknown> }) => { state.audits.push(event); return Promise.resolve(); }) };
   jest.spyOn(CalculatorFieldOverridesService, 'rows').mockImplementation(() => Promise.resolve(state.rows));
-  // The part's analysis as the change sees it: made current for the process the part is made by.
   const analysis = { analyse: jest.fn(() => { state.order.push('analyse'); return Promise.resolve(); }) };
-  // The exchange rates as the application takes them: the factory's own currency to the one asked for, the reference rate first.
   const factoryCurrency = (location: string): string => (location === 'India' ? 'INR' : 'USD');
   const currency = {
     known: jest.fn((code: string) => Promise.resolve(['INR', 'EUR', 'USD'].includes(code.trim().toUpperCase()) ? code.trim().toUpperCase() : null)),
@@ -167,11 +153,9 @@ describe('CostChangeService.change', () => {
     const result = await service.change('I1', { reason: 'it is machined, not molded', processGroup: 'Machining' }, caller);
     expect(state.order).toEqual(['settings:processGroup', 'analyse', 'apply']);
     expect(analysis.analyse).toHaveBeenCalledWith('I1', caller);
-    // No grade is sent: it was not changed, and the Apply writes the material record for the grade the part is costed as either way.
     expect(state.applies[0]).toEqual({ location: 'USA', expectedRevision: 3, route: { mode: 'auto' }, scenarioPatch: {} });
     expect(state.item.scenarioOverrides['processGroup']).toBe('Machining');
     expect(result.revision).toBe(4);
-    // The checkpoint keeps the process and the route the part had.
     expect(state.checkpoints[0]?.snapshot).toMatchObject({ scenario: { processGroup: 'Plastic Molding' }, routeId: 'im-standard-200t' });
     expect(state.audits[0]?.meta).toMatchObject({ fields: 'processGroup' });
   });
@@ -220,7 +204,6 @@ describe('CostChangeService.change', () => {
     expect(tolerances.setEntered.mock.invocationCallOrder[0]).toBeLessThan(scenarios.apply.mock.invocationCallOrder[0] ?? 0);
     expect(state.checkpoints[0]?.snapshot.tolerances).toEqual([{ featureKey: 'SimpleHole:2', category: 'diamTolerance', value: 0.05 }, { featureKey: 'PlanarFace:1', category: 'flatness', value: 0.1 }]);
     expect(state.entered).toEqual([{ featureKey: 'SimpleHole:2', category: 'diamTolerance', value: 0.05 }, { featureKey: 'SimpleHole:1', category: 'diamTolerance', value: 0.01 }]);
-    // The route is kept, and the cost is what the engines make of the tolerance: the operation that holds it is a row that was not there.
     expect(state.applies[0]).toMatchObject({ route: { mode: 'keep' } });
     expect(result.rows).toEqual([expect.objectContaining({ kind: 'process', name: 'Reaming', before: null, after: 0.08 })]);
     expect(state.audits[0]).toMatchObject({ action: 'cost_studio.change_applied', meta: { fields: 'tolerance.diamTolerance, tolerance.flatness' } });
@@ -245,7 +228,7 @@ describe('CostChangeService.change', () => {
     expect(store.insert).not.toHaveBeenCalled();
     expect(scenarios.apply).not.toHaveBeenCalled();
     expect(fields.set).not.toHaveBeenCalled();
-    await service.change('I1', { reason: 'made in India', scenario: { location: 'India' } }, caller);       // the place can be the change itself
+    await service.change('I1', { reason: 'made in India', scenario: { location: 'India' } }, caller);
     expect(state.applies[0]).toMatchObject({ location: 'India' });
   });
 
@@ -254,14 +237,11 @@ describe('CostChangeService.change', () => {
     state.item.scenarioOverrides['location'] = 'India';
     await service.change('I1', { reason: 'cost it in Hosur', scenario: { region: 'Hosur' } }, caller);
     expect(state.applies[0]).toMatchObject({ location: 'India', route: { mode: 'keep' }, scenarioPatch: { costRegion: 'Hosur' } });
-    // null returns the part to the country's default region.
     await service.change('I1', { reason: 'the default region', scenario: { region: null } }, caller);
     expect(state.applies[1]).toMatchObject({ location: 'India', scenarioPatch: { costRegion: null } });
-    // Another input alone leaves the region as it is: nothing is written for it.
     state.item.scenarioOverrides['costRegion'] = 'Hosur';
     await service.change('I1', { reason: 'more parts', scenario: { annualVolume: 20_000 } }, caller);
     expect(state.applies[2]?.['scenarioPatch']).toEqual({});
-    // Moved to the USA: Hosur is no region of it. Moved with a region of the new country: that one is written.
     await service.change('I1', { reason: 'make it in the USA', scenario: { location: 'USA' } }, caller);
     expect(state.applies[3]).toMatchObject({ location: 'USA', scenarioPatch: { costRegion: null } });
     await service.change('I1', { reason: 'make it in Chennai', scenario: { location: 'India', region: 'Tamil Nadu' } }, caller);
@@ -271,10 +251,10 @@ describe('CostChangeService.change', () => {
   it('puts the inputs back and keeps no checkpoint when the Apply fails after a value was written', async () => {
     const { service, state, scenarios } = world();
     const refused = new ConflictException({ code: 'analysis_not_ready' });
-    scenarios.apply.mockImplementationOnce(() => Promise.reject(refused));                  // only the change's own Apply: the one that puts the inputs back goes through
+    scenarios.apply.mockImplementationOnce(() => Promise.reject(refused));
     await expect(service.change('I1', { reason: 'cooling 12', calculatorInputs: [{ calculator: 'Injection Cycle', field: 'coolingTime', value: 12 }] }, caller)).rejects.toMatchObject({ response: { code: 'analysis_not_ready' } });
-    expect(state.rows).toEqual([]);                                                         // the value that was written is cleared again
-    expect(state.checkpoints).toEqual([]);                                                  // nothing to undo
+    expect(state.rows).toEqual([]);
+    expect(state.checkpoints).toEqual([]);
     expect(state.audits).toEqual([]);
   });
 
@@ -355,7 +335,7 @@ describe('CostChangeService.restore', () => {
 
     const undone = await service.restore('C1', caller);
     expect(state.item).toMatchObject({ annualVolume: 10_000, materialGrade: 'ABS, High Impact', materialSource: 'drawing' });
-    expect(state.item.scenarioOverrides).toEqual({ location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, appliedScenario: { revision: 5, status: 'applied' } });   // the added setting is gone
+    expect(state.item.scenarioOverrides).toEqual({ location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, appliedScenario: { revision: 5, status: 'applied' } });
     expect(state.rows).toEqual([]);
     expect(state.applies[1]).toMatchObject({ location: 'USA', expectedRevision: 4, route: { mode: 'keep' }, annualVolume: 10_000, materialGrade: 'ABS, High Impact', batchSize: null, productionLifeYears: 5, scenarioPatch: { cavityCount: null } });
     expect(undone).toMatchObject({ checkpointId: 'C1', revision: 5 });
@@ -389,8 +369,8 @@ describe('CostChangeService.restore', () => {
     await service.restore(made.checkpointId, caller);
     expect(state.order).toEqual(['settings:processGroup', 'analyse', 'apply']);
     expect(state.applies.at(-1)).toMatchObject({ route: { mode: 'route', routeId: 'im-standard-200t' } });
-    expect(state.applies.at(-1)).not.toHaveProperty('materialGrade');                         // the grade is the same one
-    expect(state.applies.at(-1)?.['scenarioPatch']).not.toHaveProperty('processGroup');       // set before the analysis, not again by the Apply
+    expect(state.applies.at(-1)).not.toHaveProperty('materialGrade');
+    expect(state.applies.at(-1)?.['scenarioPatch']).not.toHaveProperty('processGroup');
     expect(state.item.scenarioOverrides['processGroup']).toBe('Plastic Molding');
     expect(state.route.routeId).toBe('im-standard-200t');
   });
@@ -403,7 +383,6 @@ describe('CostChangeService.restore', () => {
     expect(state.applies.at(-1)).toMatchObject({ route: { mode: 'route', routeId: 'im-standard-200t' } });
     expect(analysis.analyse).not.toHaveBeenCalled();
     expect(state.route.routeId).toBe('im-standard-200t');
-    // A change that left the route alone is undone on the route as it is: nothing asks for a route by id.
     const quantity = await service.change('I1', { reason: 'more parts', scenario: { annualVolume: 20_000 } }, caller);
     await service.restore(quantity.checkpointId, caller);
     expect(state.applies.at(-1)).toMatchObject({ route: { mode: 'keep' } });
@@ -425,7 +404,7 @@ describe('CostChangeService.restore', () => {
   it('refuses when the part was changed elsewhere since, and discards that change too only when told to', async () => {
     const { service, state } = world();
     await service.change('I1', { reason: 'more parts', scenario: { annualVolume: 50_000 } }, caller);
-    state.item.scenarioOverrides['appliedScenario'] = { revision: 6, status: 'applied' };   // an Apply on the part's own page, in another tab
+    state.item.scenarioOverrides['appliedScenario'] = { revision: 6, status: 'applied' };
     state.item.scenarioOverrides['location'] = 'India';
     await expect(service.restore('C1', caller)).rejects.toMatchObject({ response: { code: 'checkpoint_superseded' } });
     expect(state.item.annualVolume).toBe(50_000);
@@ -449,7 +428,7 @@ describe('the currency the cost is shown in', () => {
     expect(store.insert).not.toHaveBeenCalled();
     expect(state.item.scenarioOverrides['appliedScenario']).toEqual({ revision: 3, status: 'applied' });
     expect(shown).toMatchObject({ asked: 'INR', display: { currency: 'INR', symbol: '₹', fromUsd: 89.9, note: '1 USD = 89.90 INR, the reference rate of 2026-12-02' } });
-    expect(shown.totals.total).toBeCloseTo(0.412 + 0.9 + 0.55, 9);          // the cost itself is the stored one, in USD
+    expect(shown.totals.total).toBeCloseTo(0.412 + 0.9 + 0.55, 9);
   });
 
   it('refuses a word that is no currency, and a part with no place it is made in, before anything is written', async () => {
@@ -468,10 +447,8 @@ describe('the currency the cost is shown in', () => {
     expect(currency.settingsFor).toHaveBeenCalledWith('India', 'INR', { accessToken: 'token', organizationId: 'org-1' }, 'reference');
     expect(state.applies[0]).toMatchObject({ location: 'India', scenarioPatch: { fxSnapshot: { factoryCurrency: 'INR', scenarioCurrency: 'INR', rate: 1 } } });
     expect(state.item.scenarioOverrides['scenarioCurrency']).toBe('INR');
-    // Before: dollars to rupees at the reference rate taken for the USA. After: the factory's own rupees, the dollar at the budget rate.
     expect(result.display.before).toMatchObject({ currency: 'INR', fromUsd: 89.9 });
     expect(result.display.after).toMatchObject({ currency: 'INR', fromUsd: 83.5, note: "1 USD = 83.50 INR, the organization's budget rate" });
-    // The checkpoint keeps the inputs, not how they were shown.
     expect(state.checkpoints[0]?.snapshot.scenario).toEqual({ location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5 });
   });
 

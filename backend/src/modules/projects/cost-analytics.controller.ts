@@ -9,7 +9,6 @@ import { OrganizationContextGuard } from '../../common/guards/organization-conte
 
 import type { CostAnalytics } from './cost-analytics';
 
-/** The organization's should-cost in figures the dashboard charts. Read-only: it totals saved cost records and recalculates nothing. */
 @ApiTags('Cost analytics')
 @ApiBearerAuth()
 @OrgRole('viewer')

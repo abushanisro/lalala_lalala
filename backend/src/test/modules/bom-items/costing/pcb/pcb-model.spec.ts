@@ -1,5 +1,3 @@
-// A printed circuit board priced from its 3D model when it has no board files (cad-engine pcb/feature_extractor.py, summary.pcbModelGeometry):
-// what the model states (outline, thickness, holes, the bodies on it) and what it does not (layers, copper, plating, parts), each said.
 import type { PcbModelGeometry } from '../../../../../modules/bom-items/costing/pcb/board-graph/pcb-geometry';
 import { loadPcbCalculatorSpec, pcbCalculatorsByName } from '../../../../../modules/bom-items/costing/pcb/calculators/pcb-calculator-spec';
 import { pcbMeasuredFrom, pcbMeasuredFromModel } from '../../../../../modules/bom-items/costing/pcb/pcb-cost.service';
@@ -8,7 +6,6 @@ import { buildPcbRoutes, choosePcbRoute } from '../../../../../modules/bom-items
 import { allPcbMachines, pcbLaminates, realPcbReference } from './pcb-test-data';
 
 const DEFAULTS = { thicknessMm: 1.6, copperOz: 1, soldermaskSides: 2, viaPlugging: false };
-// The 100 x 80 x 1.6 mm board of cad-engine test/test_pcb_step_measurements.py: 4 holes of 3.2 mm, 6 of 0.8 mm, a 20 x 4 mm slot.
 const MODEL: PcbModelGeometry = {
   extractionVersion: 'pcb-step-1',
   board: { thickness_mm: 1.6, length_mm: 100, width_mm: 80, area_mm2: 8000, perimeter_mm: 360 },
@@ -25,7 +22,6 @@ describe('a PCB from its 3D model', () => {
     expect(part!.perimeterMm.source).toBe('board.step: the outline and its 1 internal cutout(s), routed with it');
     expect(part!.holes.source).toMatch(/a model does not say which are plated: each is taken as plated/);
     expect(part!.layers).toMatchObject({ value: 2, basis: 'cost_guide' });
-    // A model states no solder mask, legend or nets: the reference default, and no test points.
     expect(part!.soldermaskSides.basis).toBe('reference_default');
     expect(part!.testPoints).toBeNull();
   });
@@ -55,7 +51,6 @@ describe('a PCB from its 3D model', () => {
     const quoted = choosePcbRoute(bare.routes, bare.gaps, null).route!;
     expect(quoted.complete).toBe(true);
     expect(bare.assembly!.included).toBe(false);
-    // The 10 holes are drilled, all taken as plated.
     expect(quoted.lines.some((l) => l.process === 'Desmear and Plate Through Holes')).toBe(true);
     const populated = build({ ...MODEL, components: { top: 12, bottom: 3 } });
     expect(populated.assembly!.basis).toBe('Assembly included automatically: the 3D model shows 15 part(s) on the board (12 on the top, 3 on the bottom)');

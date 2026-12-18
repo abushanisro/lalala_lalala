@@ -5,7 +5,6 @@ import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-// Runs the real setup script against a fake `auth0` CLI (test/auth0/fixtures/auth0) and checks what it would send to Auth0.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'auth0-setup-'));
 const log = path.join(dir, 'writes.log');
 const bin = path.dirname(path.resolve('test/auth0/fixtures/auth0'));

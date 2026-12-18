@@ -3,7 +3,6 @@ import { loadInvestmentCastingCalculatorSpec } from './investment-casting-calcul
 
 export const INVESTMENT_CASTING_CALCULATORS_MIGRATION = 1046;
 
-/** The SQL of migrations/1046_investment_casting_calculators.sql, built from the spec. */
 export function buildInvestmentCastingCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadInvestmentCastingCalculatorSpec(), {
     number: INVESTMENT_CASTING_CALCULATORS_MIGRATION,

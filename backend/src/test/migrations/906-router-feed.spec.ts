@@ -1,5 +1,3 @@
-// Migration 906 stages each router machine feed from the Countries data export. The values in the
-// migration are checked against that export, and the unit decision (mm/s) against a real cut.
 import * as fs from 'fs';
 import * as path from 'path';
 

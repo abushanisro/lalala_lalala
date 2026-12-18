@@ -33,8 +33,6 @@ import { calculateMetrics } from '../utils';
 
 import type { SelectedProject, SelectedBOM, BOMMetricEntry } from '../types';
 
-// ─── Constants ─────────────────────────────────────────────────────────────────
-
 const STATUS_LABELS: Record<BenchmarkSession['status'], string> = {
   draft: 'Draft',
   active: 'Active',
@@ -46,8 +44,6 @@ const STATUS_COLORS: Record<BenchmarkSession['status'], string> = {
   active: 'bg-primary/10 text-primary border-primary/30',
   archived: 'bg-muted/60 text-muted-foreground/60 border-border',
 };
-
-// ─── Component ─────────────────────────────────────────────────────────────────
 
 interface Props {
   sessionId: string;
@@ -81,7 +77,6 @@ export function BenchmarkSessionDetail({ sessionId, onBack }: Props) {
   const { data: processesData } = useProcesses();
   const processes = (processesData as any)?.processes ?? [];
 
-  // Initialize local state from session once loaded
   useEffect(() => {
     if (!session || initialized) return;
 
@@ -110,7 +105,6 @@ export function BenchmarkSessionDetail({ sessionId, onBack }: Props) {
     setInitialized(true);
   }, [session, initialized]);
 
-  // Fetch BOMs for each selected project (for ProjectSelection and BOMSelection)
   const bomQueries = useQueries({
     queries: selectedProjects.map((project) => ({
       queryKey: ['bom', 'list', { projectId: project.id }],
@@ -119,7 +113,6 @@ export function BenchmarkSessionDetail({ sessionId, onBack }: Props) {
     })),
   });
 
-  // Fetch BOM items for each selected BOM (for ComparisonView metrics)
   const bomItemQueries = useQueries({
     queries: selectedBOMs.map((bom) => ({
       queryKey: ['bom-items', 'list', bom.id],
@@ -131,13 +124,11 @@ export function BenchmarkSessionDetail({ sessionId, onBack }: Props) {
     })),
   });
 
-  // BOMs for single-project BOMSelection
   const singleProjectBoms = useMemo(() => {
     if (multiProjectMode || bomQueries.length === 0) return [];
     return (bomQueries[0]?.data as BOMsResponse)?.boms ?? [];
   }, [multiProjectMode, bomQueries]);
 
-  // BOMs per project for multi-project BOMSelection
   const multiProjectBoms = useMemo(() => {
     if (!multiProjectMode) return [];
     return selectedProjects.map((project, idx) => ({
@@ -147,13 +138,11 @@ export function BenchmarkSessionDetail({ sessionId, onBack }: Props) {
     }));
   }, [multiProjectMode, selectedProjects, bomQueries]);
 
-  // Item counts per selected BOM (for BOMSelection display)
   const bomItemCounts = useMemo(
     () => selectedBOMs.map((_, idx) => bomItemQueries[idx]?.data?.length ?? 0),
     [selectedBOMs, bomItemQueries],
   );
 
-  // Computed BOM metrics for ComparisonView
   const bomMetrics: BOMMetricEntry[] = useMemo(
     () =>
       selectedBOMs.map((bom, idx) => ({
@@ -163,8 +152,6 @@ export function BenchmarkSessionDetail({ sessionId, onBack }: Props) {
       })),
     [selectedBOMs, bomItemQueries],
   );
-
-  // ── Handlers ──────────────────────────────────────────────────────────────────
 
   const handleProjectSelect = (project: any) => {
     const sp: SelectedProject = {
@@ -291,8 +278,6 @@ export function BenchmarkSessionDetail({ sessionId, onBack }: Props) {
     onBack();
   };
 
-  // ── Render ────────────────────────────────────────────────────────────────────
-
   if (sessionLoading) {
     return (
       <div className="animate-fade-in">
@@ -324,7 +309,6 @@ export function BenchmarkSessionDetail({ sessionId, onBack }: Props) {
 
   return (
     <div className="animate-fade-in space-y-4">
-      {/* Header */}
       <div className="flex items-start gap-3">
         <Button variant="outline" size="icon" className="mt-0.5 h-8 w-8 shrink-0" aria-label="Back to sessions" onClick={onBack}>
           <ArrowLeft className="h-4 w-4" />
@@ -357,7 +341,6 @@ export function BenchmarkSessionDetail({ sessionId, onBack }: Props) {
         </div>
       </div>
 
-      {/* Stats row */}
       <div className="flex items-center gap-6 text-sm border rounded-lg px-4 py-3 bg-muted/30">
         <div>
           <span className="font-semibold">{selectedProjects.length}</span>{' '}
@@ -384,7 +367,6 @@ export function BenchmarkSessionDetail({ sessionId, onBack }: Props) {
         )}
       </div>
 
-      {/* Tabs */}
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as typeof activeTab)}>
         <TabsList className="grid w-full grid-cols-3">
           <TabsTrigger value="projects">1. Select Projects</TabsTrigger>
@@ -439,7 +421,6 @@ export function BenchmarkSessionDetail({ sessionId, onBack }: Props) {
         </TabsContent>
       </Tabs>
 
-      {/* Edit dialog */}
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent className="sm:max-w-md" style={{ background: 'hsl(var(--popover))' }}>
           <DialogHeader>
@@ -492,7 +473,6 @@ export function BenchmarkSessionDetail({ sessionId, onBack }: Props) {
         </DialogContent>
       </Dialog>
 
-      {/* Delete confirmation */}
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <DialogContent className="sm:max-w-sm" style={{ background: 'hsl(var(--popover))' }}>
           <DialogHeader>

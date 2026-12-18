@@ -71,7 +71,6 @@ export default function QualityControlPage() {
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
   const [resetTarget, setResetTarget] = useState<any>(null);
 
-  // Wait for auth to initialize before making API calls
   useEffect(() => {
     const timer = setTimeout(() => {
       setAuthInitialized(true);
@@ -88,12 +87,10 @@ export default function QualityControlPage() {
   const rejectInspection = useRejectQualityInspection();
   const resetInspection = useResetInspectionStatus();
 
-  // Handle the API response format
   const qualityInspections = Array.isArray(qualityInspectionsResponse)
     ? qualityInspectionsResponse
     : (qualityInspectionsResponse as any)?.data || [];
 
-  // Filter inspections based on search
   const filteredInspections = qualityInspections.filter((inspection: any) =>
     inspection.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
     inspection.type?.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -106,7 +103,6 @@ export default function QualityControlPage() {
   };
 
   const openReportDialog = (inspection: any) => {
-    // Navigate to the dedicated inspection page instead of opening dialog
     router.push(`/projects/${projectId}/quality-control/${inspection.id}`);
   };
 
@@ -195,7 +191,6 @@ export default function QualityControlPage() {
 
   return (
     <div className="animate-fade-in space-y-6">
-      {/* Header */}
       <div className="flex items-start gap-3">
         <Button
           variant="outline"
@@ -222,10 +217,8 @@ export default function QualityControlPage() {
         </div>
       </div>
 
-      {/* Project sections: shared tab bar, Quality is the active tab */}
       <ProjectNav projectId={projectId} />
 
-      {/* Search */}
       <div className="relative w-full sm:max-w-sm">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
         <Input
@@ -237,7 +230,6 @@ export default function QualityControlPage() {
         />
       </div>
 
-      {/* Inspections */}
       {filteredInspections.length === 0 ? (
         <Card>
           <CardContent>
@@ -361,7 +353,6 @@ export default function QualityControlPage() {
                           Open Report
                         </Button>
 
-                        {/* Approve/Reject: any inspection not already approved/rejected */}
                         {inspection.status !== 'approved' && inspection.status !== 'rejected' && (
                           <>
                             <Button
@@ -400,7 +391,6 @@ export default function QualityControlPage() {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            {/* Undo: only for approved/rejected */}
                             {(inspection.status === 'approved' || inspection.status === 'rejected') && (
                               <DropdownMenuItem
                                 onClick={() => setResetTarget(inspection)}
@@ -426,7 +416,6 @@ export default function QualityControlPage() {
                     </TableCell>
                   </TableRow>
 
-                  {/* Decision details */}
                   {inspection.status === 'rejected' && (
                     <TableRow className="hover:bg-transparent">
                       <TableCell colSpan={8} className="bg-destructive/5 px-4 py-2.5">
@@ -477,7 +466,6 @@ export default function QualityControlPage() {
         </Card>
       )}
 
-      {/* Approve confirmation dialog */}
       <AlertDialog open={!!approveTarget} onOpenChange={(open) => !open && setApproveTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -505,7 +493,6 @@ export default function QualityControlPage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Reject dialog with reason input */}
       <Dialog open={!!rejectTarget} onOpenChange={(open) => !open && setRejectTarget(null)}>
         <DialogContent>
           <DialogHeader>
@@ -543,7 +530,6 @@ export default function QualityControlPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Undo (reset) confirmation dialog */}
       <AlertDialog open={!!resetTarget} onOpenChange={(open) => !open && setResetTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -576,7 +562,6 @@ export default function QualityControlPage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Delete confirmation dialog */}
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>

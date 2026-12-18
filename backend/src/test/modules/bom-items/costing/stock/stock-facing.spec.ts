@@ -1,6 +1,3 @@
-// What a mill faces off the stock piece before the part's features (stock-facing.ts), on the stock model's own pieces (stock-selection.ts,
-// memory/Stock Maching's rules): a block's top and bottom with the piece's thickness less the part's height between them, a bar's two sawn
-// ends with the end allowance. The workbook's Face Milling sheet times each face from these; Bulk Milling takes only what is left.
 import { realStockMachiningReference } from './stock-test-data';
 import { stockReference } from '../../../../../modules/bom-items/costing/stock/stock-reference';
 import { isStockOption, stockOption, type StockForm, type StockOption, type StockPart, type StockSettings } from '../../../../../modules/bom-items/costing/stock/stock-selection';
@@ -14,9 +11,7 @@ const option = (form: StockForm, part: StockPart): StockOption => {
   return o;
 };
 
-// R_M-0230-039 STIFFNER 2: a 159.5 x 42 plate, 8 high with its bosses.
 const STIFFENER: StockPart = { source: 'measured', family: 'milled', lengthMm: 159.5, roundOdMm: Math.hypot(42, 8), widthMm: 42, heightMm: 8, hexAcrossFlatsMm: null, boreMm: null, volumeMm3: 15209 };
-// The Lead Screw side shaft: Ø14 at its largest, 32 long.
 const SHAFT: StockPart = { source: 'measured', family: 'mill_turn', lengthMm: 32, roundOdMm: 14, widthMm: 14, heightMm: 14, hexAcrossFlatsMm: null, boreMm: null, volumeMm3: 2646 };
 
 describe('the facing of a block: its top and bottom', () => {
@@ -27,7 +22,6 @@ describe('the facing of a block: its top and bottom', () => {
     expect(facing).toMatchObject({ faces: 2, lengthMm: o.blank.lengthMm, widthMm: o.blank.widthMm });
     expect(facing.depthMm).toBeCloseTo((thickness - 8) / 2, 9);
     expect(facing.volumeMm3).toBeCloseTo(o.blank.lengthMm * o.blank.widthMm! * (thickness - 8), 6);
-    // It is inside the stock around the part: never more than the piece less the part.
     expect(facing.volumeMm3).toBeLessThan(o.blank.volumeMm3 - STIFFENER.volumeMm3);
     expect(facing.basis).toContain('top and bottom');
   });

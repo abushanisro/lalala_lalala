@@ -9,7 +9,6 @@ import {
 import { CastingAnalysisRunner } from "./casting-analysis-runner";
 import { type HostOutput, WorkerRunError } from "./worker-host-client";
 
-// The schema itself is checked against the worker's own output by casting-worker/check.sh; here the runner's decisions are.
 jest.mock("./casting-result", () => ({
   parseCastingResult: (raw: { bad?: boolean }) => {
     if (raw.bad) throw new Error("outside its contract");
@@ -70,9 +69,7 @@ function setup(
     path?: string | null;
     stepPath?: string | null;
     bytes?: Buffer | null;
-    /** An analysis of the same file that finished while this one waited (null: none). */
     twin?: CastingAnalysisRow | null;
-    /** The twin look-up fails. */
     twinError?: boolean;
   } = {},
 ) {
@@ -143,7 +140,7 @@ describe("CastingAnalysisRunner", () => {
       output_prefix: "casting-analyses/org-1/ca-1",
       error_code: null,
     });
-    expect(t.updates[0].where).toEqual({ id: "ca-1", status: "running" }); // only a row it still holds
+    expect(t.updates[0].where).toEqual({ id: "ca-1", status: "running" });
   });
 
   it("stores a partial result as partial", async () => {
@@ -185,7 +182,7 @@ describe("CastingAnalysisRunner", () => {
       status: "queued",
       error_code: "worker_killed",
     });
-    expect(t.queue).toHaveLength(1); // the second analysis was not started
+    expect(t.queue).toHaveLength(1);
     expect(t.audit.recordBestEffort).not.toHaveBeenCalled();
   });
 
@@ -361,7 +358,6 @@ describe("CastingAnalysisRunner: one file is analysed once", () => {
 });
 
 describe("CastingAnalysisRunner: a queue of duplicates (design step S9)", () => {
-  // 150 BOM items whose files are only 30 distinct ones, all queued before any is analysed: the worker runs 30 times, the other 120 analyses adopt a result.
   const ITEMS = 150;
   const FILES = 30;
   const bytesOf = (k: number) => Buffer.from(`ISO-10303-21; part ${k}`);
@@ -420,7 +416,6 @@ describe("CastingAnalysisRunner: a queue of duplicates (design step S9)", () => 
     await runner.tick();
     expect(runner.configs).toHaveLength(FILES);
     expect(rows.every((r) => r.status === "succeeded")).toBe(true);
-    // each adopted row points at the files of the analysis that ran: one prefix per distinct file, shared by its duplicates
     const prefixes = new Set(rows.map((r) => r.output_prefix));
     expect(prefixes.size).toBe(FILES);
     for (let k = 0; k < FILES; k++) {

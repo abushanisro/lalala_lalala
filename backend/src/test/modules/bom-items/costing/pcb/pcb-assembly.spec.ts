@@ -1,5 +1,3 @@
-// PCB assembly on the real memory/PCBA/Assembly data: what is included and why, the SMT line per populated side, through-hole insertion and
-// the cheapest soldering, the test over the job, depanel, the stencils and test tooling, the region's prices, and the calculators' migration.
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { loadPcbCalculatorSpec, pcbCalculatorsByName } from '../../../../../modules/bom-items/costing/pcb/calculators/pcb-calculator-spec';
@@ -15,8 +13,6 @@ const ZERO = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMa
 const DEFAULTS = { thicknessMm: 1.6, copperOz: 1, soldermaskSides: 2, viaPlugging: false };
 const AUTO: PcbAssemblyChoice = { mode: 'auto', thtSolder: null, test: null };
 
-// The DC-DC converter's PCBA (memory/PCBA/Reference: 64 x 50 mm, 2 layers, HASL): 57 surface-mount parts, 14 on the top and 43 on the
-// bottom, 3 through-hole parts on the top.
 const DCDC: PcbMeasured = {
   source: 'board_files', sourceName: 'dcdc-board-set.zip', outline: { lengthMm: 64, widthMm: 50, areaMm2: 3200 }, layers: 2,
   holes: [{ diameterMm: 0.4, plated: true, count: 40 }, { diameterMm: 1.0, plated: true, count: 8 }],
@@ -70,11 +66,8 @@ describe('the DC-DC converter PCBA', () => {
   });
 
   it('times the SMT line from the files and the sourced rates, per array of 16 boards', () => {
-    // 57 placements at the YSM20R's IPC rate (60 % of its rated 95,000 cph) x the 60 % a line achieves: 57 / 34,200 x 3600 = 6 s.
     expect(sec(r, 'Pick and Place')).toBe(6);
-    // The printer's core cycle (6-12 s, midpoint 9 s) for each of the 2 sides, shared by the 16 boards of the 279.4 x 215.9 mm array.
     expect(sec(r, 'Stencil Print')).toBeCloseTo((9 * 2) / 16, 1);
-    // The array through the Kait oven at the middle of its 300-2000 mm/min conveyor, both sides: 279.4 / 1150 x 60 x 2 / 16.
     expect(sec(r, 'Reflow Solder')).toBeCloseTo((279.4 / 1150) * 60 * 2 / 16, 1);
     expect(line(r, 'Reflow Solder')!.machineName).toBe('Kait KTE-1000');
   });
@@ -85,16 +78,13 @@ describe('the DC-DC converter PCBA', () => {
     const others = smt.filter((l) => l.process !== 'Pick and Place');
     const placer = rate(smt[2]!);
     const otherSec = Math.max(...others.map((l) => (l.cycleTimeMin * 60) / 2));
-    // Placement takes 14 / 34,200 x 3600 = 1.47 s on the top and 4.53 s on the bottom; the other machines at most otherSec a side.
     const takt = (n: number) => Math.max(otherSec, (14 / 34200) * 3600 / n) + Math.max(otherSec, (43 / 34200) * 3600 / n);
     const cost = (n: number) => takt(n) * (others.reduce((t, l) => t + rate(l), 0) + n * placer) / 3600;
-    // Of 1 to 3 placers in series (the line studies run 1-3), three make the line cheapest.
     expect(a.smtLine).toMatchObject({ placers: 3, maxPlacers: 3 });
     expect(cost(3)).toBeLessThan(Math.min(cost(1), cost(2)));
     expect(a.smtLine!.taktSec).toBeCloseTo(takt(3), 1);
     const busy = smt.reduce((t, l) => t + l.runCost, 0);
     expect(line(r, 'SMT Line Balance')!.totalCost).toBeCloseTo(cost(3) - busy, 2);
-    // The changeover: (45 min x 2 sides + 1.67 min x 8 feeders) at the line's rate (3 placers), over the batch of 500.
     const changeover = line(r, 'SMT Line Changeover')!;
     expect(changeover.runCost).toBe(0);
     expect(changeover.setupCost).toBeCloseTo(((45 * 2 + 1.67 * 8) / 60) * (others.reduce((t, l) => t + rate(l), 0) + 3 * placer) / 500, 2);
@@ -107,7 +97,6 @@ describe('the DC-DC converter PCBA', () => {
     expect(wave.reason).toMatch(/bottom side carries 43 surface-mount part/);
     const priced = a.thtSolder!.options.filter((o) => o.perBoardUsd != null);
     expect(Math.min(...priced.map((o) => o.perBoardUsd!))).toBe(a.thtSolder!.options.find((o) => o.key === 'selective')!.perBoardUsd);
-    // 3 parts at 300 an hour (200-400) by hand; 8 joints at 2.5 s (1.5-3.5).
     expect(sec(r, 'THT Insertion')).toBeCloseTo(36, 1);
     expect(sec(r, 'Selective Solder')).toBeCloseTo(20, 1);
   });
@@ -117,7 +106,6 @@ describe('the DC-DC converter PCBA', () => {
     expect(r.tooling.map((t) => t.key)).toEqual(expect.arrayContaining(['smt-stencils', 'ict-fixture', 'pcba-test-program']));
     const fixture = r.tooling.find((t) => t.key === 'ict-fixture')!;
     expect(fixture.costUsd).toBe(5000);
-    // 42 nets is at or under 500: the 500-net time (2-5 s, midpoint 3.5 s).
     expect(sec(r, 'In-Circuit Test')).toBeCloseTo(3.5, 1);
     const short = build(DCDC, AUTO, { annualVolume: 500, amortizationParts: 500 }).assembly!;
     expect(short.test!.chosen).toBe('flying_probe');
@@ -128,9 +116,7 @@ describe('the DC-DC converter PCBA', () => {
 
   it('routes the boards out of their array and prices the paste the populated sides print', () => {
     expect(line(r, 'Depanel Router')!.machineName).toBe('Indus Robotics PCB depaneling router');
-    // The 228 mm outline at the router's 1-100 mm/s (midpoint 50.5).
     expect(sec(r, 'Depanel Router')).toBeCloseTo(228 / 50.5, 1);
-    // 260 mm² of openings x 0.1 mm stencil x 4.14 g/cm³ = 0.108 g, at the USA SAC305 price (233.19-341.40 USD/kg).
     expect(line(r, 'Solder Paste')!.totalCost).toBeCloseTo(0.10764 * ((233.185 + 341.4) / 2) / 1000, 4);
   });
 

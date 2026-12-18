@@ -42,7 +42,6 @@ export const TOOLTIP_STYLE = {
 
 export const AXIS_TICK = { fill: 'hsl(var(--muted-foreground))', fontSize: 12 };
 
-// Semrush-style axis title, rotated along a Y axis.
 function axisTitle(value: string, side: 'left' | 'right') {
   return {
     value,
@@ -52,18 +51,15 @@ function axisTitle(value: string, side: 'left' | 'right') {
   };
 }
 
-// recharts 3 draws a grid only against a Y axis it names; a chart with several Y axes passes the one the grid follows.
 function grid(yAxisId?: string) {
   return yAxisId === undefined
     ? <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
     : <CartesianGrid yAxisId={yAxisId} vertical={false} stroke="hsl(var(--border))" />;
 }
 
-// recharts 3 sorts tooltip rows by name; a constant key keeps them in the order the series are declared.
 const keepSeriesOrder = () => 0;
 
 const LEGEND_PROPS = {
-  // recharts 3 sorts legend items too; null keeps the declared order.
   itemSorter: null,
   verticalAlign: 'top' as const,
   align: 'left' as const,
@@ -182,7 +178,6 @@ export function StatusPieChart({ statusDistribution }: StatusPieChartProps) {
               {dataWithPercentage.map((_, index) => (
                 <Cell
                   key={`cell-${index}`}
-                  // The index is always inside the palette; recharts 3 no longer takes an undefined fill.
                   fill={CHART_COLORS[index % CHART_COLORS.length] ?? ''}
                 />
               ))}
@@ -195,7 +190,6 @@ export function StatusPieChart({ statusDistribution }: StatusPieChartProps) {
                 boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
               }}
               formatter={(value, name) => [`${String(value)} projects`, name]}
-              // recharts 3 colours a pie's tooltip row like its slice; it was black before.
               itemStyle={{ color: '#000' }}
             />
           </PieChart>
@@ -227,15 +221,11 @@ export function StatusPieChart({ statusDistribution }: StatusPieChartProps) {
   );
 }
 
-// New comprehensive analytics charts
 export function ProjectTrendChart({ projects }: { projects: any[] }) {
-  // recharts 3 replays the area's animation whenever it is handed a new data array, even one with the same values.
-  // The rows are therefore rebuilt only when the projects change.
   const trend = useMemo(() => projectTrend(projects), [projects]);
 
   return (
     <>
-      {/* The period follows the projects (30 days, 12 months, or since the first one), so the chart names it here. */}
       <div className="mb-4 flex items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">Project creation trends and volume</p>
         <Badge variant="outline" className="shrink-0 whitespace-nowrap">{trend.period}</Badge>
@@ -267,7 +257,6 @@ export function ProjectTrendChart({ projects }: { projects: any[] }) {
                 name="New Projects"
                 dot={false}
                 activeDot={{ r: 4 }}
-                // recharts 3 draws the hover line over the area; recharts 2 drew it behind.
                 zIndex={DefaultZIndexes.cursorLine + 1}
               />
             </AreaChart>
@@ -279,14 +268,13 @@ export function ProjectTrendChart({ projects }: { projects: any[] }) {
 }
 
 
-// Manufacturing Analytics Dashboard Charts
 export function ManufacturingPerformanceChart({ modules }: { modules: any[] }) {
   const performanceData = modules.map(module => ({
     name: module.title.replace(' Management', '').replace(' & ', ' '),
     active: module.stats.active,
     total: module.stats.total,
     efficiency: ((module.stats.active / module.stats.total) * 100) || 0,
-    value: module.stats.value == null ? null : module.stats.value / 100000, // Preserve unresolved values
+    value: module.stats.value == null ? null : module.stats.value / 100000,
   }));
 
   return (
@@ -335,7 +323,6 @@ export function ManufacturingPerformanceChart({ modules }: { modules: any[] }) {
 }
 
 export function CostSavingsChart({ projects }: { projects: any[] }) {
-  // Always show chart with available data, even if incomplete
   const savingsData = projects
     .map(p => {
       const targetPrice = Number(p.targetPrice) || 0;
@@ -357,7 +344,6 @@ export function CostSavingsChart({ projects }: { projects: any[] }) {
     .slice(0, 6);
 
 
-  // If no projects with cost data, show projects with placeholder data
   if (savingsData.length === 0 && projects.length > 0) {
     const placeholderData = projects.slice(0, 6).map((p, index) => ({
       name: p.name?.substring(0, 12) || `Project ${index + 1}`,
@@ -453,7 +439,6 @@ export function CostSavingsChart({ projects }: { projects: any[] }) {
               }
               return [`$${Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, name];
             }}
-            // recharts 3 types the label as any React node, so it is placed as a child rather than turned into a string.
             labelFormatter={(label) => <>Project: {label}</>}
           />
           <Bar 

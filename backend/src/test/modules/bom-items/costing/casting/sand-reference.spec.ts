@@ -8,13 +8,11 @@ import {
 } from '../../../../../modules/bom-items/costing/casting/sand/sand-reference';
 import { SandReferenceService } from '../../../../../modules/bom-items/costing/casting/sand/sand-reference.service';
 
-// Real data only, read from memory/ with the staging CSV reader (the same rows migration 853 stages).
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { readCsv } = require('../../../../../../migrations/scripts/lib/memory-machine-seed.js');
 const SAND_DIR = join(__dirname, '../../../../../../../memory/Sand casting');
 const rowsOf = (rel: string): Array<Record<string, any>> => readCsv(join(SAND_DIR, rel)).rows;
 
-// Staged as text: machining_reference_data.value is TEXT, so a number in the CSV arrives as its string.
 const variableRows = rowsOf('sand_casting_variables.csv').map((r) => ({
   key: String(r['Variable Name']),
   value: r['String Value'] == null ? null : String(r['String Value']),
@@ -38,7 +36,7 @@ describe('resolveSandReference (memory/Sand casting)', () => {
     expect(reference.unit('finishAllowance')).toBe('Length');
     expect(reference.number('partPatternAllowance')).toBe(25.4);
     expect(reference.text('autoCoreboxCalcMode')).toBe('Opportunistic');
-    expect(reference.number('autoCoreboxCalcMode')).toBeNull(); // an enum is not a number
+    expect(reference.number('autoCoreboxCalcMode')).toBeNull();
   });
 
   it('gives a table\'s rows as staged', () => {
@@ -95,7 +93,7 @@ describe('SandReferenceService', () => {
     await svc.get();
     expect(first.missing).toEqual([]);
     expect(first.reference!.number('finishAllowance')).toBe(0.5);
-    expect(calls).toHaveLength(2); // variables and lookups, once
+    expect(calls).toHaveLength(2);
     expect(calls.every((c) => c['source_version'] === SAND_CASTING_SOURCE_VERSION)).toBe(true);
   });
 

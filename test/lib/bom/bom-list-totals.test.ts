@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { bomsTotalLabel, bomTotalCurrency, moneyOf } from '@/lib/bom/item-cost';
 
-// The BOM list wrote every total with a dollar sign and toLocaleString(): a BOM made in India, whose total the server reports in rupees
-// (496.72067415 INR), showed as "$496.721", and the Total Value card added rupees to dollars. Each total now carries its own currency.
 describe('BOM list totals', () => {
   it('writes a BOM total in the currency the server reports it in, to two decimals', () => {
     const bom = { totalCost: 496.72067415, totalCostCurrency: 'INR' };

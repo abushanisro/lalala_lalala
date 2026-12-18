@@ -2,23 +2,15 @@
 
 import type { SelectedFeatureCard as Card } from '@/lib/features/selected-feature-card';
 
-/** PMI lines shown on the card; the rest are in the Selected tab. */
 const CARD_PMI_LINES = 5;
 
-/** "24 s", "1.4 min". */
 function fmtTime(sec: number): string {
   return sec < 60 ? `${Math.round(sec)} s` : `${(sec / 60).toLocaleString('en-US', { maximumFractionDigits: 1 })} min`;
 }
 
-/**
- * The CAD engine's extraction of the feature picked on the model, drawn over the viewer's top left corner, so a costing engineer can check
- * it against the part where they are looking. Read-only; the viewer lets it be dragged off the part. The full instance table, the
- * operations and why a selection has no PMI stay in the Geometric Cost Drivers panel's Selected tab. Figures only: no closing line.
- */
 export function SelectedFeatureCard({ card, currencySymbol, action }: {
   card: Card;
   currencySymbol: string;
-  /** Offered under the counts: selecting the rest of the feature's instances. */
   action?: { label: string; title: string; onClick: () => void };
 }) {
   return (
@@ -101,7 +93,6 @@ export function SelectedFeatureCard({ card, currencySymbol, action }: {
   );
 }
 
-/** Shown beside a click on the model that has no extracted feature to show, saying why: so a click never silently does nothing. */
 export function SelectionNotice({ title, detail }: { title: string; detail: string }) {
   return (
     <div

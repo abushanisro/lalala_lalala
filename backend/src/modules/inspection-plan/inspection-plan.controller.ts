@@ -5,7 +5,6 @@ import { InspectionPlanService } from './inspection-plan.service';
 import { OrgRole } from '../../common/authz/authz-policy';
 import { AccessToken } from '../../common/decorators/access-token.decorator';
 
-/** The measuring instrument for every tolerance of a part: read by anyone who can see the part; nothing is written. */
 @ApiTags('BOM Items')
 @ApiBearerAuth()
 @OrgRole('viewer')

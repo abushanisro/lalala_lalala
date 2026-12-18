@@ -22,7 +22,7 @@ describe('per-request trace identity', () => {
     expect(headers.traceparent).toBe(`00-${trace.traceId}-${SPAN_ID}-00`);
     expect(headers['x-request-id']).toBe(trace.requestId);
     expect(trace.requestId).toMatch(/^[0-9a-f-]{36}$/);
-    expect(Object.keys(headers).sort()).toEqual(['traceparent', 'x-request-id']); // nothing else, in particular no tracestate
+    expect(Object.keys(headers).sort()).toEqual(['traceparent', 'x-request-id']);
   });
 
   it('gives every request its own trace and request id, never the session-wide one', () => {
@@ -55,7 +55,7 @@ describe('TraceManager span retention', () => {
     const manager = new TraceManager();
     const span = manager.startSpan('GET /x', {}, 'a'.repeat(32));
     expect(span.traceId).toBe('a'.repeat(32));
-    expect(manager.startSpan('GET /y').traceId).toBe(manager.getCurrentContext()?.traceId); // unchanged default
+    expect(manager.startSpan('GET /y').traceId).toBe(manager.getCurrentContext()?.traceId);
   });
 
   it('keeps at most MAX_RETAINED_SPANS spans, dropping the oldest, so a long-lived tab does not grow without bound', () => {

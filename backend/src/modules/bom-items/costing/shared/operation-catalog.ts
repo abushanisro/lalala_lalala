@@ -1,13 +1,6 @@
 import type { DbClient } from '../../../../common/db/postgrest-client';
 
-/**
- * The operation names of a process group's catalog (process_taxonomy_operations raw_compound_string), shown beside a route (costing does not
- * change). The rows are of two kinds: the shared ones (organization_id IS NULL), the same for everyone, kept once read; and the caller's
- * organization's own (row-level security shows a caller only its own organizations'), read on every call and never kept, so one
- * organization's rows can never reach another.
- */
 export interface SharedOperationCatalog {
-  /** The shared rows once read; an empty or failed read is not kept. */
   shared: string[] | null;
 }
 
@@ -19,9 +12,7 @@ const namesOf = (rows: OperationRows[]) =>
   rows.flatMap((r) => (r.process_taxonomy_operations ?? []).map((o) => o.raw_compound_string ?? '').filter(Boolean));
 
 export async function readOperationCatalog(args: {
-  /** The shared rows are read with this client (reference data, no user context). */
   shared: () => DbClient;
-  /** The caller's own client: its RLS scope decides which organization's rows come back. */
   client: DbClient;
   group: string;
   processNames?: readonly string[];

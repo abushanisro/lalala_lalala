@@ -1,24 +1,5 @@
 import { loadMachiningCalculatorSpec } from '../calculators/machining-calculator-spec';
 
-/**
- * The machining reference tables the machining calculators read
- * (machining_reference_data, staged by migrations 739-751), flattened into
- * plain rows for the calculator dialog's lookup-table viewer. The stored
- * shapes differ — a flat row array, an object with `rows`, or a `materials`
- * array with values nested per diameter breakpoint / per operation — so each
- * nested shape is flattened to one row per (material, breakpoint|operation),
- * with the same column names the engine's lookup matches use
- * (CalcSeed.match / ProcessLineCost.lookupMatches), so a used row can be
- * outlined exactly.
- */
-/**
- * The machining_reference_data source_version staged from memory/Machining
- * (migrations 639, 739-751, 785, 809-814). The same table key can also exist
- * under another folder's version — memory/Multi-Spindle Maching stages
- * tblPartingRingWidth and tblPreferredSizes as '2026-Multi-Spindle' with
- * different values — so every machining read pins this version rather than
- * picking whichever copy a key-only query returns first.
- */
 export const MACHINING_REFERENCE_SOURCE_VERSION = '2026-03';
 
 interface FlatLookupTable {
@@ -26,7 +7,6 @@ interface FlatLookupTable {
   rows: Array<Record<string, string | number | boolean | null>>;
 }
 
-/** Tables a machining calculator field reads — the only ones this module serves. */
 export function machiningLookupTableNames(): string[] {
   const names = new Set<string>();
   for (const c of loadMachiningCalculatorSpec().calculators) {
@@ -44,7 +24,6 @@ function flatRows(rows: any[]): FlatLookupTable['rows'] {
   return rows.map((r) => Object.fromEntries(Object.entries(r ?? {}).filter(([, v]) => scalar(v)))) as FlatLookupTable['rows'];
 }
 
-/** One record with nested objects spread into dotted columns and arrays kept as JSON text. */
 function flattenRecord(o: any, prefix = '', out: Record<string, string | number | boolean | null> = {}) {
   for (const [k, v] of Object.entries(o ?? {})) {
     const col = prefix ? `${prefix}.${k}` : k;
@@ -57,14 +36,6 @@ function flattenRecord(o: any, prefix = '', out: Record<string, string | number 
 
 const isRecordArray = (v: unknown): v is any[] => Array.isArray(v) && v.length > 0 && v.every((x) => x && typeof x === 'object' && !Array.isArray(x));
 
-/**
- * A table staged as a document (e.g. { units, materials: [...] } or
- * { sizes: [...] } or { series: { name: [...] } }) rather than a row array:
- * its rows are the largest array of records in it, or, when the records are
- * grouped under an object ({ group: [...] }), every group's records with the
- * group name as the first column. Nothing is invented; a document with no
- * record array has no rows.
- */
 function documentRows(raw: any): FlatLookupTable['rows'] {
   if (!raw || typeof raw !== 'object') return [];
   const arrays = Object.entries(raw).filter(([, v]) => isRecordArray(v)) as Array<[string, any[]]>;
@@ -83,7 +54,6 @@ function documentRows(raw: any): FlatLookupTable['rows'] {
       }
     }
   }
-  // Records one level down ({ materials: { rows: [...] }, notes: { rows: [...] } }).
   const nested = Object.values(raw)
     .filter((v): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v))
     .flatMap((v) => Object.values(v).filter(isRecordArray)) as any[][];
@@ -125,7 +95,6 @@ export function flattenMachiningLookupTable(table: string, raw: any): FlatLookup
   return { columns, rows };
 }
 
-/** The machining variables (machining_reference_data category 'variable') as a table. */
 export function variablesAsTable(records: Array<{ key: string; value: string | null; unit_type: string | null; notes: string | null }>): FlatLookupTable {
   const rows = records.map((r) => ({
     key: r.key,

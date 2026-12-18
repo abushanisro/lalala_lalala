@@ -1,7 +1,6 @@
 import { HealthCheckError } from '@nestjs/terminus';
 import { DatabaseHealthIndicator } from './database.health';
 
-/** A PostgREST client whose query answers with the given results, one per call. */
 function indicatorAnswering(...answers: Array<{ error: { message: string } | null } | 'throw'>) {
   const calls = { n: 0 };
   const query = {

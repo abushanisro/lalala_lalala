@@ -99,10 +99,6 @@ export class ProjectsController {
     return this.projectsService.getCostAnalysis(id, user.id, token);
   }
 
-  // ============================================================================
-  // TEAM MEMBER ENDPOINTS
-  // ============================================================================
-
   @OrgRole('viewer')
   @Get(':id/team')
   @ApiOperation({ summary: 'Get project team members' })

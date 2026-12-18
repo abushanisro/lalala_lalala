@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { processesForMaterialGroups } from '@/lib/features/process-group';
 
-// The links as migration 879 seeds them (process_material_groups).
 const links = [
   { processGroup: 'Die Casting', materialGroup: 'Die Casting' },
   { processGroup: 'Sand Casting', materialGroup: 'Sand Casting' },

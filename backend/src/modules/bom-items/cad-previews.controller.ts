@@ -13,19 +13,12 @@ import { OrganizationContextGuard } from '../../common/guards/organization-conte
 import { MAX_CAD_FILE_BYTES } from '../../common/upload-limits';
 import { MeshTooLargeError, StepConverterService } from './services/step-converter.service';
 
-/** What a STEP file starts with (ISO 10303-21): a file that does not is no STEP file, whatever its name says. */
 const STEP_HEADER = 'ISO-10303-21;';
 
-/** A file meant to be previewed as a STEP model: by its name, and by its first bytes. */
 export function isStepUpload(name: string, bytes: Buffer): boolean {
   return /\.(step|stp)$/i.test(name) && bytes.subarray(0, 64).toString('latin1').trimStart().startsWith(STEP_HEADER);
 }
 
-/**
- * A 3D model to look at before anything is created: a STEP file added to the New page's prompt, made into the triangle mesh a browser
- * draws (binary STL) by the CAD engine, and answered at once. Nothing is stored and no part is made; the file is only read. It is the
- * same conversion a part's own model goes through (StepConverterService), so the preview is what the part will show.
- */
 @ApiTags('CAD previews')
 @ApiBearerAuth()
 @OrgRole('member')
@@ -37,8 +30,8 @@ export class CadPreviewsController {
   constructor(private readonly converter: StepConverterService) {}
 
   @Post()
-  @HttpCode(HttpStatus.OK) // the mesh, answered in full; nothing is created
-  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // heavy: the CAD engine reads and meshes the whole model
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: MAX_CAD_FILE_BYTES } }))
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'The 3D mesh (binary STL) of a STEP file, to preview it before anything is created. Nothing is stored.' })
@@ -56,7 +49,6 @@ export class CadPreviewsController {
     } catch (error) {
       if (error instanceof MeshTooLargeError) throw new PayloadTooLargeException({ code: 'mesh_too_large', message: 'This model is too large to preview in the browser.' });
       const status = isAxiosError(error) ? error.response?.status : undefined;
-      // A verdict on the file itself is final; anything else (the engine down, busy or slow) may pass on a second try.
       if (status !== undefined && status >= 400 && status < 500) {
         throw new UnprocessableEntityException({ code: 'unreadable_step', message: 'The CAD engine could not read this STEP file.' });
       }

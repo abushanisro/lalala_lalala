@@ -17,22 +17,20 @@ import { ProcuredPartDialog } from './ProcuredPartDialog';
 interface ProcuredPartsSectionProps {
   bomItemId: string;
   compact?: boolean;
-  currencySymbol?: string; // e.g. '₹', '$', '€' — default '$'
-  conversionRate?: number; // multiply stored USD values by this to get factory currency — default 1
+  currencySymbol?: string;
+  conversionRate?: number;
 }
 
 export function ProcuredPartsSection({ bomItemId, compact, currencySymbol = '$', conversionRate = 1 }: ProcuredPartsSectionProps) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editItemId, setEditItemId] = useState<string | null>(null);
 
-  // Fetch data from database
   const { data, isLoading } = useProcuredPartsCosts({
     bomItemId,
     isActive: true,
     limit: 100,
   });
 
-  // Mutations
   const createMutation = useCreateProcuredPartsCost();
   const updateMutation = useUpdateProcuredPartsCost();
   const deleteMutation = useDeleteProcuredPartsCost();
@@ -53,7 +51,6 @@ export function ProcuredPartsSection({ bomItemId, compact, currencySymbol = '$',
   const handleDialogSubmit = async (formData: any) => {
     try {
       if (editItemId) {
-        // Update existing part
         await updateMutation.mutateAsync({
           id: editItemId,
           data: {
@@ -65,7 +62,6 @@ export function ProcuredPartsSection({ bomItemId, compact, currencySymbol = '$',
           },
         });
       } else {
-        // Create new part
         await createMutation.mutateAsync({
           bomItemId,
           partName: formData.part,
@@ -97,18 +93,10 @@ export function ProcuredPartsSection({ bomItemId, compact, currencySymbol = '$',
     return base * (1 + scrap / 100 + overhead / 100);
   };
 
-  // Returns a NUMBER, not a pre-rounded string — rounding here (as this used
-  // to, via .toFixed(2)) collapsed any sub-cent total to "0.00" BEFORE the
-  // currency conversion at each display site even ran. Precision is applied
-  // once, at final display, via fmtCurrency below.
   const calculateTotal = () => {
     return procuredParts.reduce((sum, p) => sum + computePartCost(p), 0);
   };
 
-  // Same small-value-aware precision used across the other cost sections
-  // (RawMaterialsSection's fmtCurrency) — a cheap procured part can total
-  // under a cent, which rounds to "0.00" at a flat 2 decimal places even
-  // though the real value is non-zero.
   const fmtCurrency = (v: number): string =>
     v > 0 && v < 0.01 ? v.toFixed(4) : v.toFixed(2);
 

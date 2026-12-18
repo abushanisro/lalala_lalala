@@ -9,7 +9,6 @@ import { Box, Download, FileText, Image as ImageIcon, Loader2 } from '@/componen
 import { cadPreviewsApi } from '@/lib/api/cad-previews';
 import { fileFacts, intakeFileKind, isPicture } from '@/lib/intake/plan';
 
-/** How a file is shown: a PDF in the browser's own viewer, a picture as it is, a STEP as its 3D model, a zip as what it holds. */
 export type PreviewKind = 'pdf' | 'picture' | 'step' | 'pack';
 export function previewKind(name: string): PreviewKind {
   if (/\.pdf$/i.test(name)) return 'pdf';
@@ -18,7 +17,6 @@ export function previewKind(name: string): PreviewKind {
   return 'pack';
 }
 
-/** The browser's own address for the file's bytes, made while the preview is open and given back when it closes. */
 function useObjectUrl(file: File | null): string | null {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -30,7 +28,6 @@ function useObjectUrl(file: File | null): string | null {
   return url;
 }
 
-/** A STEP file's 3D model: meshed by the CAD engine on the first look (cad-previews; nothing is stored), then kept for this tab. */
 function StepPreview({ file }: { file: File }) {
   const [mesh, setMesh] = useState<{ bytes: ArrayBuffer } | { error: string } | null>(null);
   useEffect(() => {
@@ -48,14 +45,9 @@ function StepPreview({ file }: { file: File }) {
     );
   }
   if ('error' in mesh) return <p className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground" role="alert">{mesh.error}</p>;
-  // The bytes are handed over as they are: the page's content policy lets no fetch read a blob: address.
   return <MeshViewer url={`preview:${file.name}:${file.size}`} bytes={mesh.bytes} />;
 }
 
-/**
- * A file added to the prompt, or sent with a message, opened to look at: a PDF in the browser's own viewer (its pages, zoom, print),
- * a picture at its size, a STEP file as its 3D model, a zip as what it is and what sending it does. Every one can be downloaded.
- */
 export function FilePreview({ file, onClose }: { file: File | null; onClose: () => void }) {
   const url = useObjectUrl(file);
   const kind = file ? previewKind(file.name) : 'pack';

@@ -2,11 +2,6 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { BOM_ITEM_DTO_COLUMNS, BOMItemResponseDto } from '../../../modules/bom-items/dto/bom-item-response.dto';
 
-/**
- * findAll/findOne select BOM_ITEM_DTO_COLUMNS instead of '*'. A column
- * fromDatabase starts reading but the list leaves out would silently arrive as
- * undefined, so the two must match exactly.
- */
 describe('BOM_ITEM_DTO_COLUMNS', () => {
   const selected = BOM_ITEM_DTO_COLUMNS.split(',');
 

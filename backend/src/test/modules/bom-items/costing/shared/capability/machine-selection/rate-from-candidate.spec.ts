@@ -31,7 +31,6 @@ describe('mhrRateFromCandidate', () => {
   });
 
   it('an India machine (HR Rates holds it in USD, as every location) is in rupees with its labour: not its USD number read as rupees', () => {
-    // Makino V22, India: 9.69 USD/hr machine, 2.75 USD/hr labour; 1 USD = 64.3455 INR.
     const rate = mhrRateFromCandidate({ ...press, hourlyRate: 9.69, laborRateUsdHr: 2.75 }, '3_axis_mill', 64.3455);
     expect(rate.rate).toBeCloseTo(623.51, 2);
     expect(rate.labourRate).toBeCloseTo(176.95, 2);
@@ -50,7 +49,7 @@ describe('mhrRateFromCandidate', () => {
     expect(rate.selection!.alternatives[0]!.hourlyRate).toBe(24);
     expect(rate.selection!.ranking![0]!.hourlyRate).toBe(20);
     expect(rate.selection!.ranking![0]!.costPerPart).toBe(1);
-    expect(selection.balanced.candidate.hourlyRate).toBe(10); // the selection given is not changed
+    expect(selection.balanced.candidate.hourlyRate).toBe(10);
     expect(mhrRateFromCandidate(cand('a', 10), 'injection_molding', 1, selection).selection).toBe(selection);
     expect(convertSelectionRates(undefined, (v) => v * 2)).toBeUndefined();
   });

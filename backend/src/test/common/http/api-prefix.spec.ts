@@ -1,4 +1,3 @@
-// The one spelling of a path: /api/v1/<resource>. Booted with the same configuration main.ts uses (common/http/api-prefix.ts).
 import { BadRequestException, Controller, Get, type INestApplication, VERSION_NEUTRAL } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';

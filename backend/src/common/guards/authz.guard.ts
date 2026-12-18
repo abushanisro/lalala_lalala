@@ -6,13 +6,6 @@ import { AccessService } from '../authz/access.service';
 import { resolveAuthzPolicy } from '../authz/authz-policy';
 import { satisfiesOrgRole } from '../authz/org-role';
 
-/**
- * Default-deny authorization, registered app-wide right after RequestAuthGuard (which has established who is calling).
- *
- * Every route must declare a policy (common/authz/authz-policy.ts). A route without one is refused with 403 and logged as an
- * error, so a forgotten declaration fails closed in production as well as in the route inventory test. Refusals for a missing
- * role are recorded in the audit trail (auth.forbidden), de-duplicated per person and reason.
- */
 @Injectable()
 export class AuthzGuard implements CanActivate {
   private readonly logger = new Logger(AuthzGuard.name);
@@ -54,7 +47,6 @@ export class AuthzGuard implements CanActivate {
 
   private async refuse(reason: string, userId: string, route: string, message: string, organizationId?: string): Promise<never> {
     this.logger.warn(`${route} refused for ${userId}: ${reason}`);
-    // The request interceptor has not run yet, so the actor is named here.
     await this.audit.recordDenied(reason, userId, { actor: { kind: 'user', userId }, ...(organizationId ? { organizationId } : {}) });
     throw new ForbiddenException(message);
   }

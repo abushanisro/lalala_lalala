@@ -26,7 +26,6 @@ describe('the edges of a machined part that carry a burr', () => {
     const read = burrEdgesOf(edges);
     if (!read) throw new Error('the analysis states its burr edges');
     expect(burrEdgeLength(read, 150)).toEqual({ deburredMm: 455, bluntMm: 50, insideMm: 150 });
-    // A band is taken whole: one that reaches above the cut-off is left out.
     expect(burrEdgeLength(read, 100)).toEqual({ deburredMm: 405, bluntMm: 100, insideMm: 150 });
     expect(burrEdgeLength(read, 180)).toEqual({ deburredMm: 505, bluntMm: 0, insideMm: 150 });
   });

@@ -28,16 +28,12 @@ import type { SandMachine } from '../casting/sand/sand-machines';
 
 const SOURCE_VERSION = '2026-Multi-Spindle';
 
-/** The Cost Guide key of a Multi-Spindle Machining part: the route set by hand (6, 8, twin). */
 export const MULTI_SPINDLE_ROUTE_KEY = 'multiSpindleRoute';
 
-/** The scenario stock forms a multi-spindle's bar feeder takes, as the bar's form. */
 export const BAR_FORM_OF_STOCK: Readonly<Record<string, BarForm>> = { round_bar: 'round', hex_bar: 'hex', square_bar: 'square' };
 
-/** A hole diameter of the hole groups and of the live-tool holes is the same hole within this (mm): both are the CAD engine's, rounded alike. */
 const SAME_DIAMETER_MM = 0.05;
 
-/** The part's size across its turning axis the bar is sized from: the turned diameter; for hex bar the across flats, for square bar the side (the box's sides across the axis). */
 export function partOutsideMm(form: BarForm, turned: { diameterMm: number; lengthMm: number }, boxSidesMm: readonly number[]): number {
   if (form === 'round') return turned.diameterMm;
   const axis = boxSidesMm.reduce((best, d, i) => (Math.abs(d - turned.lengthMm) < Math.abs(boxSidesMm[best] - turned.lengthMm) ? i : best), 0);
@@ -45,11 +41,6 @@ export function partOutsideMm(form: BarForm, turned: { diameterMm: number; lengt
   return across.length ? (form === 'hex' ? Math.min(...across) : Math.max(...across)) : 0;
 }
 
-/**
- * The part's hole groups, each timed by the drilling calculator (computeDrillCycle, as the turning engine times them): its holes a live tool
- * drills (cross and off-axis, by diameter) apart from those drilled on the turning axis. The holes drilled are the groups', as the turning
- * engine's: the live-tool holes only say which slide drills them.
- */
 export function timeHoleGroups(input: {
   groups: MachiningCostInput['holeGroups'];
   liveHoles: readonly LiveToolHole[];
@@ -77,10 +68,6 @@ export function timeHoleGroups(input: {
   });
 }
 
-/**
- * The part's threads, each size timed by the tapping calculator (computeTapCycle, as the turning engine taps them): those off the turning
- * centreline (liveCount, feature-holes.ts) with a live tool, the others from an end slide.
- */
 export function timeThreadGroups(input: {
   threads: MachiningCostInput['threads'];
   tap: (thread: MachiningCostInput['threads'][number], count: number) => { sec: number | null; missing: string[] };
@@ -98,26 +85,20 @@ export interface MultiSpindleCostRequest {
   client: DbClient;
   accessToken: string;
   location: string;
-  /** The turning engine's input for the part (the machining branch's); this service sets its bar. */
   turning: Omit<MachiningCostInput, 'mhrRate' | 'tappingRate'>;
-  /** The rates the operation times are run with (the machine's own rates price the route; these only time the operations). */
   turningRate: MHRRateInput;
   tappingRate: MHRRateInput;
-  /** The holes a live tool drills (live-tooling.ts liveToolHoles). */
   liveHoles: readonly LiveToolHole[];
   form: BarForm;
   material: MultiSpindleMaterial;
-  /** A route to price instead of the chosen one (the route comparison prices each). */
   forceRoute?: string;
   overrides: Record<string, unknown> | null | undefined;
   batchSize: number;
-  /** USD -> the location's currency. */
   usdToLocal: number;
   costContext: CostContext;
 }
 
 export interface MultiSpindleCostResult {
-  /** The routes and the quoted one, in the location's currency; null when the part cannot be priced (see `missing`). */
   quote: MultiSpindleQuote | null;
   bar: SelectedBar | null;
   part: MultiSpindlePart | null;
@@ -125,10 +106,6 @@ export interface MultiSpindleCostResult {
   warnings: string[];
 }
 
-/**
- * Prices a Multi-Spindle Machining part: loads the staged bar stock data, the calculators (from the database), the location's multi-spindles
- * and the op-splitting rules, picks the bar, times the operations with the turning engine on it and prices every route (multi-spindle-quote.ts).
- */
 @Injectable()
 export class MultiSpindleCostService {
   constructor(
@@ -141,7 +118,6 @@ export class MultiSpindleCostService {
   private cached: SandReference | null = null;
   private rules: SplitRules | null = null;
 
-  /** The staged memory/Multi-Spindle Maching variables and lookup tables (read once; a read error is reported and not cached). */
   async reference(): Promise<{ reference: SandReference | null; missing: string[] }> {
     if (this.cached) return { reference: this.cached, missing: [] };
     const read = await readStagedReference(this.database, SOURCE_VERSION, MULTI_SPINDLE_PROCESS_GROUP, 787);
@@ -149,7 +125,6 @@ export class MultiSpindleCostService {
     return read;
   }
 
-  /** The tblMultiSpindleOpSplitting rules for the routes' spindle counts (read once). */
   async splitRules(): Promise<SplitRules> {
     if (this.rules) return this.rules;
     const pairs = [['Ring', 'Rough Turning'], ['SimpleHole', 'Drilling']] as const;
@@ -189,9 +164,6 @@ export class MultiSpindleCostService {
     const bar = selectBar({ outsideMm, form: req.form, lengthMm: part.lengthMm }, stockRef, unitSystemFor(req.location));
     if ('missing' in bar) return none(null, part, bar.missing);
 
-    // The operation times, as a machine does them: the turning engine on this bar, raw (the station plan replaces its split, the cycle
-    // calculator its index line), with the holes and threads, all timed on that machine's own spindle and live-tool limits (a cutting
-    // calculator caps its spindle speed there, and the multi-spindles' run 3500 to 10 000 rpm). Timed once for each pair of limits.
     const matClass = detectMaterialClass(req.turning.materialGrade);
     const timeOn = (rate: MHRRateInput) => {
       const engine = computeTurningCostSummary({
@@ -217,7 +189,6 @@ export class MultiSpindleCostService {
     };
     const timings = new Map<string, ReturnType<typeof timeOn>>();
     const timingFor = (m: SandMachine | null) => {
-      // The machine's own limits (mhr_records.specs, migration 1093), on its own record; with none, the turning rate's.
       const spindleRpm = m ? Number(m.specs.spindle_speed_rpm) : NaN;
       const liveRpm = m ? Number(m.specs.live_tooling_speed_rpm) : NaN;
       const rate: MHRRateInput = m && Number.isFinite(spindleRpm) && spindleRpm > 0 ? {
@@ -242,13 +213,10 @@ export class MultiSpindleCostService {
     const keyOf = (v: unknown): MultiSpindleRouteKey | null => MULTI_SPINDLE_ROUTES.find((r) => r.key === v)?.key ?? null;
     const quote = quoteMultiSpindle({
       ref: reference, spec, calculators, machines, rules, bar, part, material: req.material,
-      // The cylinders the engine turned from this bar: the same rule on the same bar (turned-diameters.ts). Its milling lines are the
-      // operations on the part's keyways and slots, which a live tool mills. Each machine's timed on its own spindles.
       engineFor,
       chosen: keyOf(req.forceRoute) ?? keyOf(req.overrides?.[MULTI_SPINDLE_ROUTE_KEY]),
       batchSize: req.batchSize, costContext: req.costContext, usdToLocal: req.usdToLocal,
     });
-    // The engine's warnings on the quoted route's machine.
     return { quote, bar, part, missing: [], warnings: [...new Set([...timingFor(quote.route?.machine ?? null).engine.warnings, ...quote.warnings])] };
   }
 }

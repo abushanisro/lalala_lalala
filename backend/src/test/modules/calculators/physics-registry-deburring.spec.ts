@@ -1,6 +1,5 @@
 import { PHYSICS_REGISTRY } from '../../../modules/calculators/physics-registry';
 
-// Deslag calculator (migration 896): Total Time = Burr Edge Length x Deburr Time Per mm.
 describe('PHYSICS_REGISTRY.deburring', () => {
   const run = PHYSICS_REGISTRY.deburring!;
 

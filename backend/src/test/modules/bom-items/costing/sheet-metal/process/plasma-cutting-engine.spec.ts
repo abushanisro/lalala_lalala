@@ -1,10 +1,5 @@
 import { computePlasmaCutCost, type PlasmaCutInput } from '../../../../../../modules/bom-items/costing/sheet-metal/process/plasma-cutting-engine';
 
-// Real Steel 6.4mm / 100W row from sm_reference_data's
-// 'nestingCutRate:1:PlasmaCut:NoGas:Steel:100:6.4'
-// (memory/sheetmetal/lookuptable/sheet_metal_nesting_cut_rate_combined.json):
-// feedRateLargeFeaturesMmPerMin: 1037, pierceTimeS: 7. Matches the real
-// "Vulcan 3100D" machine's power_watts: 100.
 function baseInput(overrides: Partial<PlasmaCutInput> = {}): PlasmaCutInput {
   return {
     sheetThicknessMm: 6.4,

@@ -1,8 +1,3 @@
-// Costing golden snapshots (plan P0-21). Costing outputs must stay byte-identical unless a change to them is intended, reviewed and
-// recorded. Each file in cases/ names an engine and its input; the engine's output, serialised as JSON, must equal the committed file
-// in __snapshots__/ byte for byte. Nothing is rounded or normalised: a one-cent difference anywhere fails.
-//
-// An intended change to costing output: GOLDEN_UPDATE=1 npx jest src/test/golden, then review and commit the snapshot diff with it.
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -16,18 +11,12 @@ import { allForgingMachines, forgingMaterial, realForgingReference } from '../mo
 import { realCapabilityRules, realGroovingTable, realPartoffTable } from '../modules/bom-items/costing/machining/real-reference-tables';
 import { workbookFixture } from '../modules/bom-items/costing/machining/workbook-fixture';
 
-/**
- * A machined part and the machine rates it is priced at. The reference data the engine needs beside them is the repository's own
- * (the machining calculators, the capability rules, the workbook's cutting tables and the part-off and grooving inserts), read here and not written into a case: a
- * change to that reference data is a change of the costs, and must show as a snapshot difference.
- */
 interface MachiningCase {
   operation: 'milling' | 'turning';
   machineClass: string;
   part: Omit<MachiningCostInput, 'machiningCalculators' | 'capabilityRules' | 'workbook' | 'partoffTable' | 'groovingTable'>;
 }
 
-/** A forged part, its material by the name the forging reference uses, and the batch. The routes, machines and dies are the reference's. */
 interface ForgingCase {
   material: string;
   part: ForgingPart;
@@ -51,7 +40,6 @@ function machining(input: MachiningCase): unknown {
   return price(full, input.machineClass as MachineClassId);
 }
 
-/** The same three steps the forging service takes: every route, the one to quote, the summary. In US dollars, as the reference is. */
 function forging(input: ForgingCase): unknown {
   const { routes, gaps, missing } = buildForgingRoutes({
     ref: realForgingReference(),
@@ -99,7 +87,6 @@ const serialise = (output: unknown): string => `${JSON.stringify(output, null, 2
 function run(golden: GoldenCase): string {
   const engine = ENGINES[golden.engine];
   if (!engine) throw new Error(`Unknown engine "${golden.engine}"; add it to ENGINES in golden.spec.ts`);
-  // A fresh copy each time, so an engine that mutated its input could not change what the next run sees.
   return serialise(engine(structuredClone(golden.input) as never));
 }
 

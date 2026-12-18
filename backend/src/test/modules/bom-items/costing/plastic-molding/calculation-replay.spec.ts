@@ -9,10 +9,6 @@ import { fingerprintRows } from '../../../../../modules/bom-items/costing/plasti
 import { realMaterialClamp, realPlasticReference, realPress, realReferenceRows, realResinInputs } from './real-plastic-reference';
 import { plasticMoldingCalculatorsByName } from '../../../../../modules/bom-items/costing/plastic-molding/calculators/plastic-molding-calculator-spec';
 
-// A saved calculation is reconstructable from what is persisted alone: the snapshot JSON as the database returns it, and the stored reference rows.
-// Nothing below touches the live reference object, the part or the press: it all goes through JSON, as it does through process_cost_records and
-// reference_data_snapshots.
-
 const REF = realPlasticReference();
 const ROWS = canonicalReferenceRows(realReferenceRows());
 const PRESS = realPress('Arburg Allrounder 420 C 1300 - 350');
@@ -26,7 +22,6 @@ const part = (over: Partial<InjectionMoldingCostInput> = {}): InjectionMoldingCo
   ...over,
 });
 
-/** What the database holds after an apply: the line's money and its snapshot, both as JSON. */
 function saveLine(input: InjectionMoldingCostInput) {
   const line = computeInjectionMoldedCostSummary(input).processLines.find((l) => l.calculationSnapshot)!;
   const saved = JSON.parse(JSON.stringify({ setupCost: line.setupCost, runCost: line.runCost, totalCost: line.totalCost, machineCostPerPart: line.machineCostPerPart, laborCostPerPart: line.laborCostPerPart }));
@@ -60,13 +55,11 @@ describe('replaying a saved plastic calculation from what is persisted', () => {
 
   it('still reproduces the OLD number after the live reference data and the engine inputs have moved on (what identifying by fingerprint alone could not do)', () => {
     const { saved, snapshot } = saveLine(part());
-    // today's data differs: a changed clamp-model variable gives a different fingerprint and, run live, a different cost
     const moved = { ...ROWS, variables: ROWS.variables.map((v) => (v.key === 'cycleTimeAdjustmentFactor' ? { ...v, value: Number(v.value) * 1.5 } : v)) };
     expect(fingerprintRows(moved)).not.toBe(snapshot.referenceData.fingerprint);
     const movedReference = resolvePlasticReference({ variables: moved.variables, lookups: moved.lookups, ...(moved.gppsMaterial ? { gppsMaterial: moved.gppsMaterial } : {}) }).reference!;
     const nowLive = computeInjectionMoldedCostSummary(part({ plasticReference: movedReference }));
     expect(nowLive.processLines.find((l) => l.calculationSnapshot)!.totalCost).not.toBe(saved.totalCost);
-    // the replay uses the stored rows, not today's: the saved number comes back
     expect(replayPlasticLine(snapshot, storedRows(), saved).reproduced).toBe(true);
   });
 

@@ -1,17 +1,3 @@
-"""
-Draft-angle / pull-axis geometry — shared, family-agnostic OCC analysis.
-
-Extracted verbatim from injection_molding/feature_extractor.py's
-_analyze_draft_angles (2026-10 Die Casting Phase 1 prerequisite refactor): the
-pull-axis-by-dominant-planar-area detection and per-wall-face draft-angle
-measurement are pure B-Rep geometry with no thermoplastic-specific assumption
-except the two threshold VALUES, which are now parameters instead of hardcoded
-constants. Injection Molding's own call site passes its existing 0.3°/5.0°
-values, so its behavior is unchanged byte-for-byte. Die Casting calls the same
-function with its own real, sourced per-material thresholds
-(memory/Die Casting/Lookup/tblDraftAngle.csv) instead of guessing new ones.
-"""
-
 import logging
 import math
 from typing import Any, Dict, List, Optional, Tuple
@@ -26,37 +12,6 @@ def analyze_draft_angles(
     undercut_threshold_deg: float = 5.0,
     forced_axis_idx: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """
-    Measure per-face draft angles on "wall faces" — planar faces whose normal
-    is roughly perpendicular to the mold/die pull direction.
-
-    Pull direction = the canonical axis (x/y/z) with the most planar face area
-    aligned to it (the parting-surface normal), falling back to the shortest
-    bounding-box dimension when no clearly dominant axis exists. Pass
-    forced_axis_idx to measure draft against a SPECIFIC candidate axis instead
-    (used by Die Casting's base_properties.py to evaluate every candidate pull
-    axis, not just the single auto-picked one).
-
-    For a wall face with unit normal n and pull unit vector p:
-      draft_angle = arcsin(|dot(n, p)|)
-      (When dot = 0: face is exactly perpendicular to pull -> 0 degree draft.
-       When dot = sin(2 deg): face has 2 degree draft.)
-
-    Classification:
-      undrafted:   draft_angle < undrafted_threshold_deg — straight-pull surface, ejection risk
-      drafted:     undrafted_threshold_deg <= angle <= undercut_threshold_deg
-      overdrafted: angle > undercut_threshold_deg
-      undercut:    dot(n, p) < -sin(undercut_threshold_deg) — face normal opposes
-                   pull direction; requires a slide/lifter/core or redesign
-
-    parting_complexity (0-1): ratio of undrafted + undercut faces to total wall
-    faces, undercut weighted fully, undrafted weighted at half.
-
-    Confidence is 0.65 — a V1 heuristic on a single-body assumption. Molds/dies
-    with multiple parting surfaces or unsupported side actions may show false
-    undrafts on the action faces. Tune against real parts before raising
-    confidence.
-    """
     _FALLBACK = {
         "undrafted_face_count": 0,
         "drafted_face_count": 0,
@@ -81,7 +36,6 @@ def analyze_draft_angles(
         logger.warning("[draft_angle_geometry] OCC unavailable for draft analysis")
         return _FALLBACK
 
-    # ── Pull axis: dominant planar face normal (or forced_axis_idx) ───────────
     pull_axis_names = ["x", "y", "z"]
     if forced_axis_idx is not None:
         pull_axis_idx = forced_axis_idx
@@ -96,7 +50,7 @@ def analyze_draft_angles(
                     _n = _adp.Plane().Axis().Direction()
                     _comps = [abs(float(_n.X())), abs(float(_n.Y())), abs(float(_n.Z()))]
                     _dom = max(range(3), key=lambda i: _comps[i])
-                    if _comps[_dom] >= 0.70:  # clearly aligned to one axis
+                    if _comps[_dom] >= 0.70:
                         _gp = GProp_GProps()
                         brepgprop.SurfaceProperties(_f, _gp)
                         axis_area[_dom] += _gp.Mass()
@@ -115,9 +69,7 @@ def analyze_draft_angles(
         1.0 if pull_axis_idx == 2 else 0.0,
     )
 
-    # Wall faces: normal roughly perpendicular to pull -> |dot(n, pull)| < cos(75deg).
-    # Base/top/parting faces (normal ~= pull) are excluded — they don't need draft.
-    WALL_FACE_COS_THRESHOLD = 0.259  # cos(75 deg)
+    WALL_FACE_COS_THRESHOLD = 0.259
     MIN_FACE_AREA_MM2 = 10.0
 
     undercut_neg_dot_threshold = -math.sin(math.radians(undercut_threshold_deg))
@@ -129,14 +81,8 @@ def analyze_draft_angles(
     undercut_count = 0
     draft_angles: List[float] = []
 
-    # Collect wall face plane equations for reuse (e.g. Injection Molding's rib
-    # detection): (nx, ny, nz, plane_offset, area, cx, cy, cz, lo, hi), lo..hi the
-    # face's extent along the pull, from its vertices (a rib's height is the overlap
-    # of its two walls' extents).
     wall_face_planes: List[Tuple] = []
 
-    # DFM face groups for 3D highlighting: face_index = global OCC ordinal,
-    # matching the face_map ordinal every other detector in this codebase uses.
     undercut_dfm: List[Dict[str, Any]] = []
     undrafted_dfm: List[Dict[str, Any]] = []
 
@@ -234,7 +180,6 @@ def analyze_draft_angles(
         "pull_axis": pull_axis_names[pull_axis_idx],
         "pull_axis_idx": pull_axis_idx,
         "draft_confidence": 0.65,
-        # Internal: reused by Injection Molding's rib detection to avoid a second face scan.
         "_wall_face_planes": wall_face_planes,
         "_pull_axis_idx": pull_axis_idx,
         "_dfm_face_groups": {

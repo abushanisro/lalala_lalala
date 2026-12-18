@@ -94,7 +94,6 @@ function VendorCard({
       'rounded border p-2 mb-1.5 text-[10px] transition-colors',
       selected ? 'border-primary/60 bg-primary/20' : 'border-border/60 bg-card/40',
     )}>
-      {/* Row 1: name + code + classification */}
       <div className="flex items-center gap-1.5 mb-1">
         <input
           type="checkbox"
@@ -109,7 +108,6 @@ function VendorCard({
         {classificationChip(vendor.classification)}
       </div>
 
-      {/* Row 2: score bar + confidence dots + coverage */}
       <div className="flex items-center gap-2 mb-1">
         <div className="flex-1 min-w-0">
           <ScoreBar score={vendor.overallScore} />
@@ -136,7 +134,6 @@ function VendorCard({
         )}
       </div>
 
-      {/* Row 3: why best bullets */}
       {vendor.whyBest.length > 0 && (
         <div className="flex flex-col gap-0.5 mb-1">
           {vendor.whyBest.slice(0, 3).map((why, i) => (
@@ -145,7 +142,6 @@ function VendorCard({
         </div>
       )}
 
-      {/* Row 4: ratings + location + view link */}
       <div className="flex items-center justify-between gap-1">
         <RatingTrio q={vendor.qualityRating} d={vendor.deliveryRating} c={vendor.costRating} />
         {(vendor.city || vendor.country) && (
@@ -186,7 +182,6 @@ function ProcessGroup({
           <span className="text-[9px] text-muted-foreground tabular-nums shrink-0">{group.totalFound} vendors</span>
         </div>
       </div>
-      {/* Show all merged operation names */}
       {group.mergedProcessNames.length > 0 && (
         <div className="flex flex-wrap gap-1 mb-1.5">
           {group.mergedProcessNames.map((op) => (
@@ -316,7 +311,6 @@ export function VendorNetworkPanel({
     const today = new Date().toISOString().slice(0, 10);
     let step: 'evaluation' | 'nomination' | 'rfq' = 'evaluation';
     try {
-      // Step 1: create evaluation group — gives vendors a workspace to manage the RFQ
       const evalGroup = await createEvaluationGroup.mutateAsync({
         projectId,
         name: `${itemName} – Evaluation – ${today}`,
@@ -327,11 +321,10 @@ export function VendorNetworkPanel({
           quantity: batchSize || 1,
           ...(material ? { material } : {}),
         }],
-        processes: [], // user adds processes from the evaluation group page
+        processes: [],
       });
       step = 'nomination';
 
-      // Step 2: create nomination linked to the evaluation group
       await createNomination.mutateAsync({
         nominationName,
         nominationType: NominationType.MANUFACTURER,
@@ -348,7 +341,6 @@ export function VendorNetworkPanel({
       });
       step = 'rfq';
 
-      // Step 3: create RFQ
       await createRfq.mutateAsync({
         rfqName: `RFQ – ${itemName} – ${today}`,
         projectId,
@@ -359,7 +351,6 @@ export function VendorNetworkPanel({
         emailBody: buildRfqEmailBody(itemName, processNames, material, batchSize),
       });
 
-      // Force-refresh both lists so data is ready when user navigates
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: supplierNominationKeys.list(projectId),
@@ -394,7 +385,6 @@ export function VendorNetworkPanel({
     }
   };
 
-  // Show all unique process names as chips at the top
   const processChips = useMemo(() => [...new Set(processNames)], [processNames]);
 
   if (processNames.length === 0) {
@@ -409,7 +399,6 @@ export function VendorNetworkPanel({
 
   return (
     <div className="flex flex-col min-h-0">
-      {/* Process chips */}
       <div className="flex flex-wrap gap-1 px-2 pt-2 pb-1.5">
         {processChips.map((p) => (
           <span key={p} className="text-[8px] bg-card text-foreground/80 border border-border rounded px-1.5 py-0.5">
@@ -455,7 +444,6 @@ export function VendorNetworkPanel({
         ))}
       </div>
 
-      {/* Sticky RFQ footer */}
       <div className="shrink-0 border-t border-border/60 bg-background px-2 py-2">
         <div className="text-[9px] text-muted-foreground mb-1.5">
           {itemName} · {material ?? 'material TBD'} · {processChips.length} operation{processChips.length !== 1 ? 's' : ''}
@@ -481,7 +469,6 @@ export function VendorNetworkPanel({
         </div>
       </div>
 
-      {/* Confirmation dialog */}
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent>
           <DialogHeader>

@@ -23,7 +23,6 @@ import type { CostContext } from '../casting/casting-finishing';
 import type { SandReference } from '../casting/sand/sand-reference';
 
 const SOURCE_VERSION = '2026-Hydroform';
-/** The summary key the true-shape nest of a hydroform blank is cached under (its own: the flat pattern's nest is trueNestCostingCache). */
 export const HYDROFORM_NEST_CACHE_KEY = 'hydroformNestCostingCache';
 
 export interface HydroformingCostRequest {
@@ -35,23 +34,18 @@ export interface HydroformingCostRequest {
   material: HydroformingMaterial;
   thicknessMm: number;
   geometry: HydroformGeometrySummary | null | undefined;
-  /** The part's volume (mm³): how much of it is the sheet measured (sheetMeasure). */
   partVolumeMm3?: number | null;
-  /** The part's feature graph features (feature_graph_v2.features): what each step's catalog rows name and highlight. */
   graphFeatures?: readonly HydroformGraphFeature[];
-  /** The part's feature_graph.summary: where the blank's nest is cached. */
   summary: Record<string, unknown>;
   forceRoute?: string;
   overrides: Record<string, unknown> | null | undefined;
   batchSize: number;
   amortizationParts: number | null;
-  /** USD -> the location's currency. */
   usdToLocal: number;
   costContext: CostContext;
 }
 
 export interface HydroformingCostResult {
-  /** The quoted route in the location's currency; null when none can be built (see `missing`). */
   route: HydroformingRoute | null;
   routes: HydroformingRoute[];
   rule: HydroformingRule | null;
@@ -65,7 +59,6 @@ export interface HydroformingCostResult {
 const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-/** One route in the location's currency (it is built in USD, the units of HR Rates and the reference data); its tooling stays in USD. */
 function routeToLocal(route: HydroformingRoute, usdToLocal: number): HydroformingRoute {
   if (usdToLocal === 1) return route;
   return {
@@ -76,10 +69,6 @@ function routeToLocal(route: HydroformingRoute, usdToLocal: number): Hydroformin
   };
 }
 
-/**
- * The blanks a sheet holds when they are nested as rectangles (each the blank's length and width), in the better orientation: the fallback
- * when the true-shape nest cannot run (no outline, or the nester unavailable), disclosed.
- */
 export function rectangleNest(sheet: { lengthMm: number; widthMm: number }, blank: { lengthMm: number; widthMm: number }, kerfMm: number, edgeMm: number): number {
   const fit = (room: number, size: number) => Math.max(0, Math.floor((room - 2 * edgeMm + kerfMm) / (size + kerfMm)));
   return Math.max(
@@ -88,11 +77,6 @@ export function rectangleNest(sheet: { lengthMm: number; widthMm: number }, blan
   );
 }
 
-/**
- * Prices a hydroformed sheet-metal part: loads the staged memory/Sheetmetal Hydroforming reference, the calculators (from the database), the
- * machines of the location and the tool shop, nests the blank on the standard sheet, builds both routes (hydroforming-route.ts) and returns
- * them in the location's currency.
- */
 @Injectable()
 export class HydroformingCostService {
   constructor(
@@ -106,11 +90,6 @@ export class HydroformingCostService {
   private cached: SandReference | null = null;
   private readonly sharedOperations: SharedOperationCatalog = { shared: null };
 
-  /**
-   * Memory's catalog of the Offline Blank and the Hydroform (process_taxonomy_operations, staged from memory/Sheetmetal Hydroforming/
-   * operations): the operation each step performs on each feature. The shared rows are kept once read, the caller's organization's own are read each time; a failed or empty read is not kept (the rows are then
-   * not shown, and costing is unchanged).
-   */
   private async operationCatalog(client: DbClient): Promise<string[]> {
     return readOperationCatalog({
       shared: () => this.database.getPrivilegedClient('reference-data: process_taxonomy operations, shared rows'),
@@ -118,7 +97,6 @@ export class HydroformingCostService {
     });
   }
 
-  /** The staged memory/Sheetmetal Hydroforming variables and lookup tables (read once; a read error is reported and not cached). */
   async reference(): Promise<{ reference: SandReference | null; missing: string[] }> {
     if (this.cached) return { reference: this.cached, missing: [] };
     const read = await readStagedReference(this.database, SOURCE_VERSION, HYDROFORMING_PROCESS_GROUP, 823);
@@ -126,11 +104,6 @@ export class HydroformingCostService {
     return read;
   }
 
-  /**
-   * The blank nested on memory's standard sheet (standardSheetLength x standardSheetWidth), true-shape as defaultUtilizationMethod TRUE_PART
-   * asks: blanks defaultSheetStockPartSpacing apart and defaultEdgeMarginWidthMultiplier x t from the edge; the addendum grows each outline,
-   * which is the spacing and the margin grown by it. A rectangular nest when the true-shape one cannot run, said.
-   */
   private async nest(req: HydroformingCostRequest, ref: SandReference, part: HydroformPart): Promise<HydroformingNest | null> {
     const density = req.material.densityKgM3;
     const length = ref.number('standardSheetLength');
@@ -142,7 +115,6 @@ export class HydroformingCostService {
     const kerfMm = spacing + 2 * addendum;
     const edgeMarginMm = edge + addendum;
     const sheet = { lengthMm: length, widthMm: width };
-    // The setup the Nest view starts from (the same the quote nests with), and the stock sheets it ranks beside memory's.
     const sheetSource = `memory/Sheetmetal Hydroforming standard sheet (standardSheetLength ${length} x standardSheetWidth ${width} mm)`;
     const candidateSheets = await this.nesting.resolveNestCandidateSheets(undefined, { widthMm: width, lengthMm: length, source: sheetSource }).catch(() => []);
     const kerfSource = `defaultSheetStockPartSpacing ${spacing} mm${addendum > 0 ? ` + 2 x the blank's ${addendum} mm addendum` : ''}`;
@@ -181,7 +153,6 @@ export class HydroformingCostService {
     const { part, missing: partMissing } = hydroformPart(req.geometry);
     if (!part) return none(null, ...partMissing);
     for (const what of part.unmeasured) warnings.push(`The cad-engine could not measure ${what}.`);
-    // A part that is not one sheet (a machined block) is not hydroformed: said before its blank is nested.
     const sheet = sheetMeasure(part, req.thicknessMm, req.partVolumeMm3);
     if (sheet?.refuse) return none(part, sheet.refuse);
     if (sheet?.warn) warnings.push(sheet.warn);

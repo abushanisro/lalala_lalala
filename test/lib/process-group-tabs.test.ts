@@ -8,11 +8,11 @@ describe('the Calculators page tabs, one per process group', () => {
   const calculators = [
     calc('a', 'Machining - Drilling', ['Machining', 'Sheet Metal']),
     calc('b', 'Machining - Milling', ['Machining']),
-    calc('c', 'Machining - Tool life'), // a helper: goes with the other Machining calculators
+    calc('c', 'Machining - Tool life'),
     calc('d', 'Rapid Prototyping - Cleaning', ['Rapid Prototyping']),
     calc('e', 'Rapid Prototyping - Feature cleaning'),
-    calc('f', 'Press Brake Time Calculator', [], 'sheet_metal'), // no mapping, no family: its category's group
-    calc('g', 'Shot Weight Calculator', [], 'tooling'), // nothing to go on: Other
+    calc('f', 'Press Brake Time Calculator', [], 'sheet_metal'),
+    calc('g', 'Shot Weight Calculator', [], 'tooling'),
   ];
   const groups = calculatorProcessGroups(calculators);
 

@@ -1,13 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { resolveBendRadiusMinFactor, resolveMinHoleDiameterRatio } from '../costing/shared/core/default-rates.constants';
 
-// Real, sourced minimum hole-to-bend distance factor (radius/thickness) —
-// see sm_reference_data category='lookup_table',
-// key='InsufficientHoleToBendDistance'. Single threshold replaces a
-// previous two-tier 1.0x/2.0x split that predated this reconciliation and
-// had no citation of its own; this is also the same factor
-// scoreSheetMetalHole() uses from the hole's own perspective, so both
-// checks agree on one real number instead of two different uncited ones.
 const HOLE_TO_BEND_MIN_FACTOR = 1.5;
 
 interface FeatureOccurrence {
@@ -17,21 +10,12 @@ interface FeatureOccurrence {
   local_feature_density?: number | null;
   bend_angle_deg?: number | null;
   edge_to_bend_distance_mm?: number | null;
-  // Real per-occurrence bend length, already computed by the cad-engine
-  // (feature_extractors.py) and already present on every bend occurrence —
-  // was simply never declared/read here until the InsufficientBendLength
-  // check below was added.
   bend_length_mm?: number | null;
-  // CNC fields
   ld_ratio?: number | null;
   tapped?: boolean | null;
   spec?: string | null;
 }
 
-// Real, sourced minimum bend length for a press-brake bend (mm) — below
-// this, the brake's own tooling/gripping geometry can't reliably form the
-// bend. See sm_reference_data category='lookup_table',
-// key='InsufficientBendLength:Bend Brake'.
 const MIN_BEND_LENGTH_MM = 10;
 
 interface RiskFactor {
@@ -58,12 +42,6 @@ export interface FeatureDFMScores {
 export class DFMScoringService {
   score(
     features: any[],
-    // null/undefined means "not extracted" — distinct from 0, which is the
-    // existing CNC-part signal (isCNC below). Previously both a missing
-    // value and a CNC part collapsed onto the same `sheetThicknessMm > 0 ?
-    // ... : 1` fallback, so a sheet-metal part with a genuinely unknown
-    // thickness got scored against a silently fabricated 1mm with no trace
-    // of that assumption anywhere in the result.
     sheetThicknessMm: number | null | undefined,
     materialGrade?: string | null,
     utsMpa?: number | null,
@@ -78,8 +56,6 @@ export class DFMScoringService {
         const missing: string[] = [];
         if (!isCNC && !thicknessKnown) missing.push('sheet thickness');
 
-        // Reference catalog feature types (cad-engine/shared/reference_features.json):
-        // SimpleHole covers sheet-metal and machining round holes alike.
         if (f.feature_type === 'SimpleHole') {
           const diameterKnown = typeof f.diameter_mm === 'number' && f.diameter_mm > 0;
           if (!diameterKnown) missing.push('hole diameter');
@@ -101,11 +77,6 @@ export class DFMScoringService {
     }));
   }
 
-  // Real geometry is missing for this occurrence — the score below was
-  // still computed (using a documented placeholder) so the UI has
-  // *something* to render, but every such result carries an explicit
-  // marker instead of looking identical to a score computed from real
-  // measured geometry. Never silently substitute without this flag.
   private flagIncompleteGeometry(result: OccurrenceScore, missing: string[]): OccurrenceScore {
     return {
       ...result,
@@ -183,10 +154,6 @@ export class DFMScoringService {
       factors.push({ code: 'PUNCH_INTERFERENCE', label: `Holes close: ${occ.nearest_hole_distance_mm.toFixed(2)} mm (< 2× diameter)` });
     }
 
-    // Real punch-tooling physics — see resolveMinHoleDiameterRatio's own doc
-    // comment for sourcing. Only checked when UTS is actually known (never
-    // guessed): an unresolved material silently skips this check rather than
-    // assuming a ratio.
     if (utsMpa != null && utsMpa > 0) {
       const minRatio = resolveMinHoleDiameterRatio(utsMpa);
       if (diameter < minRatio * t) {
@@ -203,10 +170,6 @@ export class DFMScoringService {
     let score = 0;
     const factors: RiskFactor[] = [];
 
-    // Real, per-material, per-thickness-bracket minimum radius factor — see
-    // resolveBendRadiusMinFactor's own doc comment for sourcing. Previously
-    // a flat, uncited 0.8t applied to every material at every thickness,
-    // which only happened to be correct for mild steel at <=6mm.
     const minFactor = resolveBendRadiusMinFactor(materialGrade, t);
     if (radius < minFactor * t) {
       score += 60;

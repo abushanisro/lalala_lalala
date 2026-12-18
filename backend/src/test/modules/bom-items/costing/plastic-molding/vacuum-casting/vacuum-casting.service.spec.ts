@@ -7,7 +7,6 @@ import { INR_PER_USD, insertReference, referenceRows, resinPropertyRows, resinRo
 
 import type { RateSnapshot } from '../../../../../../common/exchange-rate/exchange-rate.service';
 
-// The other domains' staged references the route reads a figure of (a master's print, an insert's load time): the real folders.
 jest.mock('../../../../../../modules/bom-items/costing/casting/sand/sand-reference.service', () => {
   const actual = jest.requireActual('../../../../../../modules/bom-items/costing/casting/sand/sand-reference.service');
   return { ...actual, readStagedReference: jest.fn() };
@@ -15,7 +14,6 @@ jest.mock('../../../../../../modules/bom-items/costing/casting/sand/sand-referen
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { readStagedReference } = require('../../../../../../modules/bom-items/costing/casting/sand/sand-reference.service') as { readStagedReference: jest.Mock };
 
-/** A data client that answers the three tables the service reads, and records what it was asked. */
 function fakeClient(over: { reference?: unknown[]; resins?: Record<string, unknown>[] } = {}) {
   const asked: { table: string; filters: string[] }[] = [];
   const from = (table: string) => {
@@ -77,16 +75,13 @@ describe('the vacuum casting route of a molded part', () => {
     expect(route.isFeasible).toBe(true);
     expect(route.vacuumCasting?.resin).toMatchObject({ name: 'Vacuum Casting PU, PC-like (PX 520)', imitates: 'Generic Polycarbonate' });
     expect(route.warnings[0]).toContain('A vacuum casting is polyurethane, not Generic Polycarbonate.');
-    // Only casting resins are searched, by the mapped resin's name.
     const resinQuery = asked.find((a) => a.table === 'raw_materials')!;
     expect(resinQuery.filters).toContain('ilike:stock_form=%vacuum casting%');
     expect(resinQuery.filters.find((f) => f.startsWith('or:'))).toContain('Vacuum Casting PU, PC-like (PX 520)');
-    // A casting's price is its resin and its lines; the tooling is apart, in USD.
     expect(route.totalCost).toBe(Math.round((route.materialCost + route.totalProcessCost) * 100) / 100);
     expect(route.processLines.map((l) => l.process)).toEqual(['Insert Placing', 'Vacuum Casting', 'Oven Cure', 'Demould and Trim']);
     expect(route.vacuumCasting?.tooling.map((t) => t.key)).toEqual(['master-pattern', 'silicone-moulds']);
     expect(route.vacuumCasting?.costPerPartWithTooling).toBeGreaterThan(route.totalCost!);
-    // the route states it too, so it is ranked beside the molding routes with their tooling
     expect(route.costPerPartWithTooling).toBe(route.vacuumCasting?.costPerPartWithTooling);
     expect(route.warnings).toContain('a warning of the comparison');
   });
@@ -95,7 +90,6 @@ describe('the vacuum casting route of a molded part', () => {
     const { client } = fakeClient();
     const route = await service().route(request(client, { item: { ...request(client).item, material: 'POLYCARBONATE, UL94 V0 CERTIFIED' } }));
     expect(route.vacuumCasting?.resin.name).toBe('Vacuum Casting PU, Flame Retardant V-0 (SikaBiresin PX331)');
-    // Hard on silicone: 18 castings a cavity, and the 2.3 mm wall takes the sheet's longer 75 minutes.
     expect(route.vacuumCasting).toMatchObject({ mouldComplexity: 'Complex', castingsPerMould: 18, timeInMouldMin: 75, cavities: 3, moulds: 1, quantity: 50, quantitySource: 'batch' });
     expect(route.vacuumCasting?.costPerPartWithTooling).toBeCloseTo(39.74, 1);
   });
@@ -113,9 +107,9 @@ describe('the vacuum casting route of a molded part', () => {
     const { client } = fakeClient();
     const estimates = (await service().route(request(client))).vacuumCasting!.estimates.join(' | ');
     expect(estimates).toContain('The minutes of each manual step');
-    expect(estimates).toContain('its price. Estimate: the middle of the published range');          // the resin's USA price
-    expect(estimates).toContain('Vacuum Casting Machine, Automatic: its price is an estimate');      // the USA machine
-    expect(estimates).toContain('its chamber size is an estimate');                                  // the USA oven
+    expect(estimates).toContain('its price. Estimate: the middle of the published range');
+    expect(estimates).toContain('Vacuum Casting Machine, Automatic: its price is an estimate');
+    expect(estimates).toContain('its chamber size is an estimate');
     const india = (await service().route(request(fakeClient().client, { location: 'India', usdToLocal: INR_PER_USD }))).vacuumCasting!.estimates.join(' | ');
     expect(india).not.toContain('its price is an estimate');
     expect(india).not.toContain('its price. Estimate');
@@ -125,7 +119,6 @@ describe('the vacuum casting route of a molded part', () => {
     const { client } = fakeClient();
     const route = await service().route(request(client, { location: 'India', usdToLocal: INR_PER_USD }));
     expect(route.isFeasible).toBe(true);
-    // The resin: 3,000 INR a kg.
     expect(route.materialCost).toBeCloseTo(route.vacuumCasting!.resin.perCastingKg * 3000, 0);
     expect(route.processLines.find((l) => l.process === 'Oven Cure')?.machineName).toBe('Hot Air Oven, 100 L');
     const moulds = route.vacuumCasting!.tooling.find((t) => t.key === 'silicone-moulds')!;

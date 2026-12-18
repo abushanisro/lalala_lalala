@@ -1,10 +1,3 @@
-/**
- * Writes migration 1191 (the heat treatment and surface treatment machines at India rates) from memory/Countries data/India_XML_Data_.csv:
- *   node scripts/generate-heat-surface-india-machines-migration.js
- * Each India row is its USA twin (migrations 826 and 820, same machine class and exact name) with the India direct and indirect overhead
- * rates of the export and the India rate of its process's wage grade (memory/Heat treatment/wage_grade_associations.csv,
- * memory/SurfaceTreatment/surface_treatment_wage_grades.csv). The method of migrations 1049 (forging) and 1063 (composites).
- */
 const { writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
@@ -12,7 +5,6 @@ const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
 const MEMORY = join(__dirname, '../../memory');
 const OUT = join(__dirname, '../migrations/1191_heat_and_surface_treatment_india_machines.sql');
 
-// The machine class migrations 826 and 820 gave each process.
 const HEAT_CLASS = {
   'Additional Temper': 'heat_treat_additional_temper', Age: 'heat_treat_age', 'Atmosphere Oil Harden': 'heat_treat_atmosphere_oil_harden',
   Carbonitride: 'heat_treat_carbonitride', Carburize: 'heat_treat_carburize', Certification: 'heat_treat_certification',
@@ -22,10 +14,7 @@ const HEAT_CLASS = {
   'Standard Anneal': 'heat_treat_standard_anneal', 'Standard Temper': 'heat_treat_standard_temper', Straighten: 'heat_treat_straighten',
   'Vacuum Air Harden': 'heat_treat_vacuum_air_harden', 'Vacuum Temper': 'heat_treat_vacuum_temper',
 };
-// Processes of the export with no machine row of their own in the USA either: the heat treatment engine prices each through another
-// process's machine (heat-treatment-engine.ts), so there is no USA row to clone and none is needed.
 const HEAT_PRICED_THROUGH_ANOTHER = ['Induction Harden', 'Stainless Steel Harden', 'Stress Relief', 'Vacuum Air Harden with High Temper'];
-// The India export writes this one name with a capital first letter; the USA row (migration 826) has it in lower case.
 const USA_NAME = { DefaultAtmosphericOilHarden: 'defaultAtmosphericOilHarden' };
 
 const SURFACE_CLASS = {
@@ -42,8 +31,6 @@ const SURFACE_CLASS = {
   'Zinc Plating': 'surface_zinc_plating',
 };
 
-// The India labour rate of each wage grade (USD/hr): the value every India row of that grade already carries in HR Rates
-// (SELECT wage_grade, usd_labor_rate_per_hr FROM mhr_records WHERE location = 'India'), as migrations 1049 and 1063 used.
 const INDIA_GRADE_RATE = { '2 - Metal': 1.65, '4 - Metal': 2.3, '5 - Metal': 2.75 };
 
 const india = readCsv(join(MEMORY, 'Countries data/India_XML_Data_.csv')).rows;
@@ -55,7 +42,6 @@ function family({ commodity, classOf, gradesFile, skip = [] }) {
   const rows = india.filter((r) => r['Commodity'] === commodity && !skip.includes(r['Machine Type'])).map((r) => {
     const process = r['Machine Type'];
     const cls = classOf[process];
-    // The export calls the painting line "Paint"; the wage grade file calls the same process "Painting".
     const grade = grades[process] ?? grades[{ Paint: 'Painting' }[process]];
     const labour = INDIA_GRADE_RATE[grade];
     if (!cls) throw new Error(`no machine class for ${commodity} process ${process}`);
@@ -72,7 +58,6 @@ const surface = family({ commodity: 'Surface Treatment', classOf: SURFACE_CLASS,
 
 const counts = (f) => Object.entries(f.byProcess).sort().map(([p, n]) => `--   ${p.padEnd(30)}${n} machine(s)`).join('\n');
 
-/** One DO block: every row of the family cloned from its USA twin, at the India rates. */
 const block = (f, tag) => `DO $${tag}$
 DECLARE
   cols text; sel text; r record; usa_id uuid; n integer := 0; missing text[] := '{}';
@@ -168,7 +153,6 @@ ${block(heat, 'india_heat_treatment')}
 ${block(surface, 'india_surface_treatment')}
 NOTIFY pgrst, 'reload schema';
 `;
-// Run as a script it writes the migration; required, it only gives its maps (generate-heat-surface-india-cost-values-migration.js).
 if (require.main === module) {
   writeFileSync(OUT, sql);
   console.log(`wrote ${OUT} (${heat.rows.length} heat treatment + ${surface.rows.length} surface treatment machines)`);

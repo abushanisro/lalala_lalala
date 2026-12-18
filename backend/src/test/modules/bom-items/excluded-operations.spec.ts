@@ -1,8 +1,6 @@
 import { EXCLUDED_OPERATIONS_KEY, excludedOperationsOf, operationKey, withOperationChanges, withoutExcluded } from '../../../modules/bom-items/excluded-operations';
 import { RouteApplicationService } from '../../../modules/bom-items/services/route-application.service';
 
-// An operation a person removed from a part's cost is one of the part's scenario settings, and the one place that writes a route's
-// lines as the part's cost leaves it out. It came back with every Apply before, since the engines derive the route again.
 describe('the operations removed from a part', () => {
   it('are read from the scenario settings as names, each once whatever its case or spacing', () => {
     expect(excludedOperationsOf({ [EXCLUDED_OPERATIONS_KEY]: ['Tapping', ' tapping ', 'Face  Milling', '', 7, null] })).toEqual(['Tapping', 'Face Milling']);
@@ -31,7 +29,6 @@ describe('the operations removed from a part', () => {
 });
 
 describe('a route written as the part\'s cost lines', () => {
-  /** A database that answers every read with the same rows and keeps what the one write is given. */
   function database(rows: Record<string, unknown>[]) {
     const written: { rows: Record<string, unknown>[] }[] = [];
     const query: Record<string, unknown> = {};
@@ -70,7 +67,6 @@ describe('a route written as the part\'s cost lines', () => {
   it('leaves out an operation removed from the part, on every write', async () => {
     const overrides = { location: 'USA', [EXCLUDED_OPERATIONS_KEY]: ['Tapping'] };
     expect((await write(overrides)).map(r => r.operation)).toEqual(['Face Milling', 'Drilling']);
-    // Applied again (a recalculation, a restart): the setting is the part's, so the operation is still left out.
     expect((await write(overrides)).map(r => r.operation)).toEqual(['Face Milling', 'Drilling']);
   });
 

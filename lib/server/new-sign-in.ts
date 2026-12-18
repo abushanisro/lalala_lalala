@@ -1,10 +1,5 @@
 import { apiConfig } from '@/lib/api/config';
 
-/**
- * Tells the API a sign-in just completed (POST /auth/sign-ins, server to server), with the new access token and the sign-in's ID
- * token, so it restarts the inactivity clock of the Auth0 session (Auth0 keeps the session id across a sign-in). Never blocks the
- * sign-in: a failure is logged and the person goes on (at worst they meet the old behaviour, one extra sign-in). Returns whether it took.
- */
 export async function reportNewSignIn(accessToken: string | undefined, idToken: string | undefined, fetcher: typeof fetch = fetch): Promise<boolean> {
   if (!accessToken || !idToken) return false;
   try {

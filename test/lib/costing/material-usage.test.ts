@@ -4,7 +4,6 @@ import { grossForScrap, isStockDrivenBlank, scrapPctOf } from '@/lib/costing/mat
 
 const blank = (form: string, grossWeightKg: number, netWeightKg: number) => ({ form, grossWeightKg, netWeightKg }) as Parameters<typeof isStockDrivenBlank>[0];
 
-// The derivation itself is the backend's (backend/src/test/modules/bom-items/material-usage-cases.spec.ts).
 describe('isStockDrivenBlank', () => {
   it('a real bar or billet at least as heavy as the part drives Gross Usage', () => {
     expect(isStockDrivenBlank(blank('round_bar', 0.4, 0.13))).toBe(true);
@@ -26,7 +25,6 @@ describe('scrap and gross usage are one relation around the net usage', () => {
     expect(scrapPctOf(40, 12.5)).toBe(68.75);
     expect(scrapPctOf(36, 12.5)).toBe(65.28);
     expect(scrapPctOf(12.5, 12.5)).toBe(0);
-    // No gross usage: nothing to take a share of.
     expect(scrapPctOf(0, 12.5)).toBeNull();
   });
 

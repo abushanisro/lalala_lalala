@@ -32,19 +32,11 @@ interface BomItemHeaderFields {
   thumbnail_url: string | null;
 }
 
-/** The currency a workbook is written in: its ISO code, the symbol the labels carry, and the cell number format. */
 interface Money { code: string; symbol: string; fmt: string }
 function moneyOf(code: string, symbol: string): Money {
   return { code, symbol, fmt: `"${symbol}"#,##0.00` };
 }
 
-/**
- * The cost the screen shows, in the shape Sheet 1 is built from. A line's machine, labour and setup follow the engine's own rule
- * (labour = cycle x labour rate x operators; setup = setup time x (machine rate + labour rate x operators) / batch), and what the line
- * costs beyond those (energy, consumables, allowances) goes in its own row, so the sheet's total is the line's total exactly.
- * Tooling, packaging and procured parts are stored in USD and are converted at the scenario's rate; the SG&A and profit rates are the
- * saved ones. Amounts are in the scenario's currency.
- */
 export function reportCostFromLive(saved: BomItemCostDto, live: CostSummaryDto, netKg?: number | null): { cost: BomItemCostDto; money: Money; source: 'live' } {
   const money = moneyOf(live.currency ?? 'USD', live.currencySymbol ?? '$');
   const fx = live.usdToDisplayRate ?? 1;
@@ -98,20 +90,14 @@ export function reportCostFromLive(saved: BomItemCostDto, live: CostSummaryDto, 
   };
 }
 
-// ── Style constants ─────────────────────────────────────────────────────────
 const HEADER_FILL: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1A1A1A' } };
 const SECTION_FILL: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3F4F6' } };
-// Editable-input cells get a light-blue fill + blue font — the standard
-// financial-modeling convention (blue = you can type here, black = formula).
-// Every cell using this fill is a genuine input the formulas below read from;
-// nothing is decorated as an input that isn't actually wired into a formula.
 const INPUT_FILL: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF6FF' } };
 const INPUT_FONT: Partial<ExcelJS.Font> = { color: { argb: 'FF1D4ED8' } };
 const HEADER_FONT: Partial<ExcelJS.Font> = { bold: true, color: { argb: 'FFFFFFFF' } };
 const TITLE_FONT: Partial<ExcelJS.Font> = { bold: true, size: 16 };
 const SECTION_FONT: Partial<ExcelJS.Font> = { bold: true, size: 10 };
 const LABEL_FONT: Partial<ExcelJS.Font> = { bold: true, color: { argb: 'FF4B5563' } };
-// All cost figures render at 2 decimal places — one consistent format everywhere.
 const THIN_BORDER: Partial<ExcelJS.Borders> = {
   top: { style: 'thin', color: { argb: 'FFE5E7EB' } },
   bottom: { style: 'thin', color: { argb: 'FFE5E7EB' } },
@@ -141,15 +127,6 @@ export class ExcelReportService {
       this.fetchItemHeaderFields(bomItemId, accessToken),
     ]);
 
-    // Live CAD-driven recompute — the SAME engine (computeCostSummary via
-    // BOMItemsService.getCostSummary) that powers the on-screen Direct Process
-    // Costs panel, including per-process feature breakdowns and calculation
-    // traces. Sheet 1 above is built from the saved/applied route
-    // (process_cost_records); this is a fresh live computation from CAD
-    // geometry, so it can legitimately differ if the applied route was
-    // manually edited/overridden after costing — the detail sheet says so
-    // explicitly rather than presenting two silently-differing numbers as
-    // if they were one.
     const batchSize = batchSizeParam ?? cost.processLines[0]?.batchSize ?? 1;
     const location = locationParam ?? cost.processLines.find((l) => l.location)?.location ?? '';
     let liveSummary: CostSummaryDto | null = null;
@@ -168,10 +145,8 @@ export class ExcelReportService {
     wb.creator = 'EMITHRAN';
     wb.created = new Date();
 
-    // Sheet 1 is the cost the screen shows: built from the live computation when there is one, else from the saved route (said on the sheet).
     const ready = liveSummary != null && liveSummary.scenarioReady !== false && (liveSummary.processLines?.length ?? 0) > 0;
     const report = ready ? reportCostFromLive(cost, liveSummary!, Number(item.weight) > 0 ? Number(item.weight) : null) : { cost, money: moneyOf('USD', '$'), source: 'saved' as const };
-    // The ex-works quote the screen shows: this factory's rates, applied to this cost (ex-works-quote.ts). A factory with none has no quote.
     const quote = location ? await this.quoteRates.forFactory(accessToken, organizationId ?? null, location).catch(() => null) : null;
     this.buildReportSheet(wb, item, report.cost, report.money, report.source, quote);
     this.buildCalculationDetailSheet(wb, item, liveSummary, liveSummaryError, report.money);
@@ -201,10 +176,6 @@ export class ExcelReportService {
     return data as unknown as BomItemHeaderFields;
   }
 
-  // Parses a `data:image/jpeg;base64,...` thumbnail into the {base64, extension}
-  // shape exceljs' workbook.addImage() needs. Returns null for anything else
-  // (missing thumbnail, or a non-data-URI value) — the sheet lays out cleanly
-  // without the image rather than guessing at a placeholder.
   private parseThumbnail(dataUri: string | null): { base64: string; extension: 'jpeg' | 'png' } | null {
     if (!dataUri) return null;
     const match = dataUri.match(/^data:image\/(jpeg|jpg|png);base64,(.+)$/);
@@ -213,17 +184,14 @@ export class ExcelReportService {
     return { base64: dataUri, extension };
   }
 
-  // ── Sheet 1: Part Cost Report — fully formula-driven ─────────────────────────
   private buildReportSheet(wb: ExcelJS.Workbook, item: BomItemHeaderFields, cost: BomItemCostDto, money: Money, source: 'live' | 'saved', quote: FactoryQuoteRates | null) {
     const CURRENCY_FMT = money.fmt;
     const ws = wb.addWorksheet('Part Cost Report');
     const lines = cost.processLines.slice().sort((a, b) => a.opNbr - b.opNbr);
-    const colCount = 3 + lines.length; // Cost Element | Part Total | Material Stock | one per process
+    const colCount = 3 + lines.length;
     ws.columns = [{ width: 30 }, { width: 18 }, { width: 18 }, ...lines.map(() => ({ width: 20 }))];
     const colLetter = (n: number) => ws.getColumn(n).letter;
 
-    // ── Letterhead: 3D thumbnail top-left, title + key identifiers beside it,
-    // deliberate gap row before the report body ─────────────────────────────
     const IMAGE_ROWS = 8;
     for (let i = 1; i <= IMAGE_ROWS; i++) ws.getRow(i).height = 20;
 
@@ -285,15 +253,11 @@ export class ExcelReportService {
     labelValue(r, 5, 'Currency', money.code);
     r = Math.max(r + 1, IMAGE_ROWS + 2);
 
-    ws.getRow(r).height = 8; // deliberate gap
+    ws.getRow(r).height = 8;
     r += 2;
 
-    // ── Part Geometry — the real physical drivers behind the cycle-time/cost
-    // numbers below (why a laser-cut line costs what it does: cut length,
-    // pierce count; why a bend line costs what it does: bend count, thickness).
     const envelope = [item.max_length, item.max_width, item.max_height].every((v) => v != null)
       ? `${item.max_length} × ${item.max_width} × ${item.max_height}` : null;
-    // Only the drivers this part has: a machined part has no sheet thickness, bends or pierces, and a zero says nothing.
     const drivers: [string, ExcelJS.CellValue][] = ([
       ['Sheet Thickness (mm)', item.sheet_thickness_mm], ['Cut Length (mm)', item.cut_length_mm], ['Bend Count', item.bend_count],
       ['Hole Count', item.hole_count], ['Pierce Count', item.pierce_count], ['Flat Pattern Area (mm²)', item.flat_pattern_area_mm2],
@@ -314,7 +278,6 @@ export class ExcelReportService {
       r++;
     }
 
-    // ── Machine route ─────────────────────────────────────────────────────────
     const route = lines.map((l) => l.machineName ?? l.operation ?? l.processGroup ?? '?').filter((m, i, all) => i === 0 || m !== all[i - 1]).join('  >  ');
     ws.getCell(r, 1).value = 'Machine Route';
     ws.getCell(r, 1).font = LABEL_FONT;
@@ -323,10 +286,6 @@ export class ExcelReportService {
     ws.getCell(r, 2).alignment = { wrapText: true };
     r += 2;
 
-    // ── Material Lines — formula-driven 8-step (real raw_material_cost_records
-    // formula: gross → reclaim → net → scrap adj → overhead → total). Placed
-    // before the process table so its Total Cost cells exist and can be
-    // referenced by the Raw Material Cost row below. ────────────────────────
     let matTotalRange: string | null = null;
     if (cost.materialLines.length > 0) {
       ws.mergeCells(r, 1, r, colCount);
@@ -348,7 +307,6 @@ export class ExcelReportService {
         const label = m.materialDescription ? `${m.materialName} (${m.materialDescription})` : m.materialName;
         ws.getCell(r, 1).value = label;
 
-        // Inputs (editable, blue)
         const inputCell = (col: number, value: number, fmt: string) => {
           const cell = ws.getCell(r, col);
           cell.value = value; cell.numFmt = fmt; cell.fill = INPUT_FILL; cell.font = INPUT_FONT;
@@ -360,19 +318,18 @@ export class ExcelReportService {
         inputCell(6, m.reclaimRate, CURRENCY_FMT);
         inputCell(7, m.overhead, '0.00"%"');
 
-        // Formulas (black) — real 8-step chain, each referencing the row above
         const B = colLetter(2), C = colLetter(3), D = colLetter(4), E = colLetter(5), F = colLetter(6), G = colLetter(7);
         const H = colLetter(8), I = colLetter(9), J = colLetter(10), K = colLetter(11), L = colLetter(12);
         const formulaCell = (col: number, formula: string, fmt: string) => {
           const cell = ws.getCell(r, col);
           cell.value = { formula } as ExcelJS.CellFormulaValue; cell.numFmt = fmt;
         };
-        formulaCell(8,  `${C}${r}*${B}${r}`, CURRENCY_FMT);                          // Gross Material Cost
-        formulaCell(9,  `(${C}${r}-${D}${r})*${F}${r}`, CURRENCY_FMT);               // Reclaim Value
-        formulaCell(10, `${H}${r}-${I}${r}`, CURRENCY_FMT);                          // Net Material Cost
-        formulaCell(11, `${J}${r}*(${E}${r}/100)`, CURRENCY_FMT);                    // Scrap Adjustment
-        formulaCell(12, `(${J}${r}+${K}${r})*(${G}${r}/100)`, CURRENCY_FMT);         // Overhead Cost
-        formulaCell(13, `${J}${r}+${K}${r}+${L}${r}`, CURRENCY_FMT);                 // Total Cost
+        formulaCell(8,  `${C}${r}*${B}${r}`, CURRENCY_FMT);
+        formulaCell(9,  `(${C}${r}-${D}${r})*${F}${r}`, CURRENCY_FMT);
+        formulaCell(10, `${H}${r}-${I}${r}`, CURRENCY_FMT);
+        formulaCell(11, `${J}${r}*(${E}${r}/100)`, CURRENCY_FMT);
+        formulaCell(12, `(${J}${r}+${K}${r})*(${G}${r}/100)`, CURRENCY_FMT);
+        formulaCell(13, `${J}${r}+${K}${r}+${L}${r}`, CURRENCY_FMT);
         ws.getCell(r, 13).font = { bold: true };
 
         if (i % 2 === 1) { for (let c = 1; c <= 13; c++) if (!ws.getCell(r, c).fill) ws.getCell(r, c).fill = SECTION_FILL; }
@@ -383,7 +340,6 @@ export class ExcelReportService {
       r++;
     }
 
-    // ── Cost Summary by Process — formula-driven ─────────────────────────────────
     ws.mergeCells(r, 1, r, colCount);
     ws.getCell(r, 1).value = 'Cost Summary by Process (editable — change any blue cell)';
     ws.getCell(r, 1).font = SECTION_FONT;
@@ -391,9 +347,6 @@ export class ExcelReportService {
     for (let c = 2; c <= colCount; c++) ws.getCell(r, c).fill = SECTION_FILL;
     r++;
 
-    // Process name row sits ABOVE the machine row — same convention as the
-    // on-screen Direct Process Costs panel ("Laser Cut" as the primary label,
-    // "Salvagnini L3-40 3KW Fiber" as the specific machine underneath it).
     const processRow = r;
     ws.getCell(processRow, 1).value = 'Process';
     ws.getCell(processRow, 1).font = HEADER_FONT; ws.getCell(processRow, 1).fill = HEADER_FILL;
@@ -429,8 +382,6 @@ export class ExcelReportService {
       r++;
     };
 
-    // Row-index tracker — captures each row number as it's written so later
-    // formula rows can reference it by cell address (e.g. `${col}${rows.cycleTimeHr}`).
     const rows: Record<string, number> = {};
 
     const inputRow = (key: string, label: string, value: (l: ProcessLine) => number, fmt: string, sumTotal = true) => {
@@ -502,26 +453,18 @@ export class ExcelReportService {
       r++;
     }
 
-    // Labour Cost = CycleTimeHr × LaborRate × Heads / PartsPerCycle
     formulaRow('laborCost', 'Labour Cost', (c) =>
       `${c}${rows.cycleTimeHr}*${c}${rows.laborRate}*${c}${rows.heads}/${c}${rows.partsPerCycle}`, CURRENCY_FMT);
-    // Machine/Direct Cost = CycleTimeHr × MachineRate / PartsPerCycle
     formulaRow('machineCost', 'Machine / Direct Cost', (c) =>
       `${c}${rows.cycleTimeHr}*${c}${rows.machineRate}/${c}${rows.partsPerCycle}`, CURRENCY_FMT);
-    // Amortized Batch Setup = SetupTimeHr × (MachineRate + LaborRate × SetupManning) / BatchSize
     formulaRow('setupCost', 'Amortized Batch Setup', (c) =>
       `${c}${rows.setupTimeHr}*(${c}${rows.machineRate}+${c}${rows.laborRate}*${c}${rows.setupManning})/${c}${rows.batchSize}`, CURRENCY_FMT);
-    // Scrap/Yield Adjustment = (Labour + Machine + Setup) × Scrap%
     formulaRow('scrapAdj', 'Scrap / Yield Adjustment', (c) =>
       `(${c}${rows.laborCost}+${c}${rows.machineCost}+${c}${rows.setupCost})*(${c}${rows.scrapPct}/100)`, CURRENCY_FMT);
-    // Total Process Cost = labour + machine + setup + scrap adjustment + the line's other costs per part
     formulaRow('totalProcessCost', 'Total Process Cost / part', (c) =>
       `${c}${rows.laborCost}+${c}${rows.machineCost}+${c}${rows.setupCost}+${c}${rows.scrapAdj}+${c}${rows.otherCost}`, CURRENCY_FMT, { bold: true });
     r++;
 
-    // Part-level rollups — tooling/packaging/procured parts aren't broken into
-    // per-process editable components in this engine, so these stay as real
-    // static pass-through totals (not a fabricated per-process split).
     const staticRow = (label: string, value: number, bold = false) => {
       ws.getCell(r, 1).value = label;
       ws.getCell(r, 2).value = value; ws.getCell(r, 2).numFmt = CURRENCY_FMT;
@@ -532,12 +475,7 @@ export class ExcelReportService {
     staticRow('Packaging & Logistics Cost', cost.packagingCost);
     staticRow('Procured Parts Cost', cost.procuredPartCost);
 
-    // Addresses of the three static rows just written, for the Manufacturing
-    // Cost formula below.
     const toolingAddr = `B${r - 3}`, packagingAddr = `B${r - 2}`, procuredAddr = `B${r - 1}`;
-    // No material lines on this part → omit that term entirely rather than
-    // falling back to "this row's own address", which would create a
-    // self-referential (circular) formula once rows.manufacturingCost is set below.
     const rawMaterialTerm = rows.rawMaterialCost != null ? `B${rows.rawMaterialCost}+` : '';
 
     rows.manufacturingCost = r;
@@ -550,7 +488,6 @@ export class ExcelReportService {
     r++;
 
     if (quote) {
-      // The ex-works quote as the screen builds it (ex-works-quote.ts): each rate on its own base, nothing compounding. Rates are inputs.
       const baseAddr: Record<string, string> = {
         material: rows.rawMaterialCost != null ? `B${rows.rawMaterialCost}` : '0',
         process: `B${rows.totalProcessCost}`,
@@ -580,21 +517,9 @@ export class ExcelReportService {
       r++;
     }
 
-    // Freeze columns only — see prior note: freezing rows anchored this far
-    // down the sheet pins a region tall enough to break scrolling entirely.
     ws.views = [{ state: 'frozen', xSplit: 3, ySplit: 0 }];
   }
 
-  // ── Sheet 2: Process Calculation Detail — live CAD-driven verification ──────
-  // One block per process: real feature breakdown (cut length, pierce count,
-  // bend count, tap specs, inspection checks — whatever the CAD geometry
-  // actually produced) and the full calculation trace (real inputs with
-  // provenance, then formula steps with the real DB formula string), straight
-  // from the same computeCostSummary() the on-screen panel renders. This is a
-  // reference/audit sheet, not a second formula-editable model — cycle time
-  // here comes from physics calculators that can't be reduced to a spreadsheet
-  // formula, which is exactly why this exists: so the number can be verified
-  // against its real inputs instead of taken on faith.
   private buildCalculationDetailSheet(
     wb: ExcelJS.Workbook,
     item: BomItemHeaderFields,
@@ -630,7 +555,6 @@ export class ExcelReportService {
 
     const lines = liveSummary.processLines ?? [];
     for (const line of lines) {
-      // ── Process header bar ────────────────────────────────────────────────
       ws.mergeCells(r, 1, r, 5);
       const head = ws.getCell(r, 1);
       head.value = `${line.operation ?? line.process}  —  ${line.machineName ?? line.machineClass}  ·  `
@@ -639,7 +563,6 @@ export class ExcelReportService {
       for (let c = 2; c <= 5; c++) ws.getCell(r, c).fill = HEADER_FILL;
       r++;
 
-      // Rate/confidence strip
       ws.getCell(r, 1).value = 'Machine Rate';
       ws.getCell(r, 2).value = line.hourlyRate; ws.getCell(r, 2).numFmt = money.fmt;
       ws.getCell(r, 3).value = 'Labour Rate';
@@ -647,7 +570,6 @@ export class ExcelReportService {
       ws.getCell(r, 5).value = line.confidence ? `Confidence: ${line.confidence}` : '';
       r++;
 
-      // ── Feature breakdown — real per-feature time contributors ──────────────
       const features: FeatureOp[] = line.featureBreakdown ?? [];
       if (features.length > 0) {
         ws.getCell(r, 1).value = 'Feature Breakdown';
@@ -667,8 +589,6 @@ export class ExcelReportService {
         }
       }
 
-      // ── Calculation trace — real inputs (with provenance) then formula
-      // steps (with the real DB formula string), in evaluation order ─────────
       const trace: CalculationTraceStep[] = line.calculationTrace ?? [];
       if (trace.length > 0) {
         ws.getCell(r, 1).value = 'Calculation Trace';
@@ -700,7 +620,7 @@ export class ExcelReportService {
         r++;
       }
 
-      r += 2; // gap between process blocks
+      r += 2;
     }
   }
 }

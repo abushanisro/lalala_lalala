@@ -5,8 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { PartSummaryView, uncostedBanner } from '@/components/features/manufacturing-intelligence/PartSummaryTab';
 import type { PartSummary } from '@/lib/api/hooks/useBOMItems';
 
-// The Part Summary tab, rendered from the summary the backend returned for the real Back cover (nylon, injection molding, mold tooling).
-
 const BACK_COVER: PartSummary = {
   currency: 'USD', basis: 'applied',
   component: { roughMassKg: 0.0296, finishMassKg: 0.0266, lengthMm: 170.5171, widthMm: 95.0861, heightMm: 51.8351, surfaceAreaMm2: 25695.5501, volumeMm3: 18844.74 },
@@ -56,7 +54,7 @@ describe('PartSummaryView: the six panels of the Part Summary', () => {
 
   it('the bars are coloured by category, the same colour in the stacked bar and its row, and the stock is a line of the panel', () => {
     const markup = html({ ...BACK_COVER, material: { ...BACK_COVER.material, stock: '59×50×49 billet' } });
-    expect(markup.split('background-color:#ec4899').length - 1).toBe(3); // stacked segment, swatch, row bar
+    expect(markup.split('background-color:#ec4899').length - 1).toBe(3);
     expect(markup).toContain('flex-basis:78.4%');
     expect(text(markup)).toContain('Stock:|59×50×49 billet');
   });
@@ -89,8 +87,6 @@ describe('the banner about what failed to cost', () => {
     expect(uncostedBanner(BACK_COVER, ['Gate Trimming'])).toBe('Part has an operation that failed to cost: Gate Trimming. The Cost tab lists the warning for each.');
   });
 
-  // R_M-0230-032 Lead Nut Housing: every operation of its sand route costed, and the banner said one had failed, because the route's scope note
-  // reads "Patterns, core coating and core gluing are not costed". The banner now counts the operations the cost names, never the warnings' words.
   it('counts each failed operation once, by name, from both lists', () => {
     expect(uncostedBanner({ ...BACK_COVER, uncosted: ['Deflashing'] }, ['Gate Trimming', 'Deflashing']))
       .toBe('Part has 2 operations that failed to cost: Deflashing, Gate Trimming. The Cost tab lists the warning for each.');

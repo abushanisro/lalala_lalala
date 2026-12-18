@@ -25,7 +25,7 @@ describe('copilot tool calls per reply', () => {
     await service.stream(dto, await service.prepare(dto, caller), () => undefined, new AbortController().signal);
 
     const last = model.requests[1].messages.at(-1) as { content: Array<{ tool_use_id: string; content: string; is_error?: boolean }> };
-    expect(last.content).toHaveLength(9); // every tool_use gets its result
+    expect(last.content).toHaveLength(9);
     const notRun = last.content.filter((r) => r.content.startsWith('Not run'));
     expect(notRun).toHaveLength(9 - MAX_TOOL_CALLS_PER_TURN);
     expect(notRun.every((r) => r.is_error)).toBe(true);

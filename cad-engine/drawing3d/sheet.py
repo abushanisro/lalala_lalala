@@ -1,39 +1,3 @@
-"""Stage 1 of the drawing-to-solid reconstruction: what one sheet of a vector PDF drawing holds, as numbered pieces.
-
-Nothing is interpreted and nothing is guessed here. The sheet's own strokes become lines, arcs and circles, its text
-becomes tokens, and every piece gets an id (`s12`, `t7`, `v2`, `d3`) that the later stages point at: the AI names the
-views and the features by id and never writes a size, the solver takes each size from a token's printed value, and the
-verifier lays the built solid's edges over these very segments.
-
-What is read, in sheet coordinates (PDF points on the page as it is shown, origin top left, y down):
-
-  segments    lines, arcs and circles. A CAD program writes a circle as Béziers or as many short chords: both are
-              flattened to chords and a circle is fitted to each run of chords that bends evenly and no chord of
-              which spans more than a corner may turn (a chamfered corner is three lines). A segment's style is
-              `visible` (the thick pen), `thin` (dimension, extension and leader lines), `hidden` (dashed), `centre`
-              (chain) or `phantom` (chain with two short dashes), from its dash pattern and from the sheet's own two
-              pen widths. Dashes that the program wrote out as separate short strokes are joined back into one line.
-  frame       the border, the title block and every table joined to it: found as the strokes that touch the border,
-              so the part's views are whatever does not.
-  views       clusters of visible segments (a hole inside an outline belongs to it).
-  tokens      each line of text with its box, and what it reads as: a length, a diameter, a radius, an angle, a thread,
-              or a geometric tolerance (a value in a feature control frame's cell, which sizes nothing). Every length
-              `value` is in millimetres; a number printed in inches keeps it as `printed` (units.py).
-  units       what unit the drawing's numbers are printed in, what on the sheet says so (a note, or the title block's
-              scale against the dimensions), and whether that can be trusted. The one record every later stage reads.
-  dimensions  a token joined to the two arrowheads of its dimension line: the span between the tips is what the token
-              measures on the sheet. Printed value over span is the scale that dimension implies.
-  leaders     a token joined to the single arrowhead of its leader, and the segment the arrowhead touches.
-  pictures    the boxes of images placed on the page (a shaded view, a logo): nothing in a picture is read, and a
-              view drawn only as a picture has no lines to check.
-  sections    a cutting-plane line: two arrowheads that point the same way at the ends of one straight line drawn
-              right across a view, the same letter beside each. The view it cuts, where, and the direction of sight
-              (the arrows' way): what the verifier cuts the solid with for the section view of that letter.
-  scale       millimetres per point for each view: the title block's stated scale when the view's dimensions agree
-              with it, their median when they do not. A dimension that disagrees is flagged, never dropped.
-
-`not_vector`: the page has no text or no strokes (a scan, or text turned into outlines). There is nothing to point at.
-"""
 from __future__ import annotations
 
 import ctypes
@@ -49,53 +13,44 @@ import pypdfium2.raw as pdfium_c
 from drawing3d import units as unit_contract
 from shared.pdf_text import PDFIUM_LOCK, TextLine, blocks_of, page_as_shown, page_lines, shown_frame
 
-# The ids (s, t, v, d) are the same for the same PDF on every read: segments are numbered by view and then by place on
-# the page, views by place, tokens in the order the page draws its text, dimensions by their token. What the AI
-# answered about a sheet is stored by these ids with this version: raise it whenever a change can move an id.
-# sheet_v2: a chamfered corner is no longer read as an arc (segment ids after it move; token and view ids do not).
-# sheet_v3: the sheet carries its unit (`units`) and every length value is in millimetres (no id moves).
 SHEET_VERSION = "sheet_v3"
 MM_PER_POINT = 25.4 / 72.0
 
 Point = tuple[float, float]
 Box = tuple[float, float, float, float]
 
-# Sheet tolerances, in points (1 pt = 0.35 mm on paper). They say when two drawn things are one thing on the sheet;
-# no size of the part comes from them.
-_JOIN = 0.75  # two ends this close meet: about one pen width
-_ON_CIRCLE = 0.06  # a chord end this far from a fitted circle is not on it (plus _ON_CIRCLE_SHARE of its radius)
+_JOIN = 0.75
+_ON_CIRCLE = 0.06
 _ON_CIRCLE_SHARE = 0.002
-_STRAIGHT_DEG = 0.3  # chords that turn less than this are one straight line
-_BEND_MAX_DEG = 50.0  # a turn sharper than this is a corner, not a curve
-_EVEN_BEND = 0.3  # chords are one arc while their curvature stays within this share of the run's
+_STRAIGHT_DEG = 0.3
+_BEND_MAX_DEG = 50.0
+_EVEN_BEND = 0.3
 _BEZIER_CHORDS = 8
-_DASH_ON_CIRCLE = 0.15  # written-out dashes are cut from coarser chords than a whole circle is
-_DASH_TURN_DEG = 30.0  # from one dash to the next along a dashed circle
+_DASH_ON_CIRCLE = 0.15
+_DASH_TURN_DEG = 30.0
 _ARC_MIN_CHORDS = 3
-_BORDER_SHARE = 0.6  # a border line runs at least this share of the page ...
-_BORDER_EDGE_SHARE = 0.15  # ... within this share of the page from its edge
-_PEN_SHARE = 0.03  # a pen width counts when it draws at least this share of the sheet's stroke length
-_PEN_STEP = 1.2  # the thick pen is at least this many times the thin one
-_ARROW_MAX = 20.0  # an arrowhead is a filled triangle no longer than this
-_TABLE_MIN = 15.0  # a table is at least this wide and high
+_BORDER_SHARE = 0.6
+_BORDER_EDGE_SHARE = 0.15
+_PEN_SHARE = 0.03
+_PEN_STEP = 1.2
+_ARROW_MAX = 20.0
+_TABLE_MIN = 15.0
 _VIEW_MIN = 5.0
-_VIEW_GAP = 2.0  # clusters of visible lines closer than this are one view
-_CELL = 16.0  # the lookup grid's cell
-# More chords than a part drawing holds (the largest readable benchmark sheet holds about 6,000): a guard for the
-# engine's memory, not a reading rule.
+_VIEW_GAP = 2.0
+_CELL = 16.0
 MAX_CHORDS = 100_000
 
 
 @dataclass
 class Segment:
-    kind: str  # line | arc | circle
+    kind: str
     width: float
     dash: tuple[float, ...]
-    a: Point = (0.0, 0.0)  # line and arc: its ends. An arc runs from `a` to `b` with its angle growing.
+    a: Point = (0.0, 0.0)
     b: Point = (0.0, 0.0)
     centre: Optional[Point] = None
     radius: float = 0.0
-    a0: float = 0.0  # degrees, atan2 in the sheet frame (y down)
+    a0: float = 0.0
     a1: float = 0.0
     style: str = ""
     frame: bool = False
@@ -110,7 +65,7 @@ class Segment:
         if self.kind == "circle":
             return (cx - self.radius, cy - self.radius, cx + self.radius, cy + self.radius)
         xs, ys = [self.a[0], self.b[0]], [self.a[1], self.b[1]]
-        for quarter in range(4):  # the arc's own extreme points, where it crosses an axis direction
+        for quarter in range(4):
             if _angle_within(quarter * 90.0, self.a0, self.a1):
                 xs.append(cx + self.radius * math.cos(math.radians(quarter * 90.0)))
                 ys.append(cy + self.radius * math.sin(math.radians(quarter * 90.0)))
@@ -126,7 +81,7 @@ class Segment:
 @dataclass
 class Arrow:
     tip: Point
-    direction: Point  # unit vector from its base to its tip
+    direction: Point
     length: float
     corners: tuple[Point, Point, Point]
 
@@ -136,11 +91,11 @@ class Token:
     id: str
     text: str
     box: Box
-    kind: str  # linear | diameter | radius | angle | depth | thread | geometric | note
-    value: Optional[float] = None  # millimetres (or degrees): the printed number, converted when it is in inches
-    decimals: int = 0               # of the number as printed
-    printed: Optional[float] = None  # the number as printed, when `value` was converted from it
-    per_unit: float = 1.0           # millimetres for one of the unit the number is printed in
+    kind: str
+    value: Optional[float] = None
+    decimals: int = 0
+    printed: Optional[float] = None
+    per_unit: float = 1.0
     count: Optional[int] = None
     thread: Optional[str] = None
     tolerance: Optional[dict[str, Any]] = None
@@ -149,7 +104,6 @@ class Token:
 
     @property
     def size(self) -> float:
-        """The text's height, whichever way it is turned."""
         w, h = self.box[2] - self.box[0], self.box[3] - self.box[1]
         return min(w, h) if len(self.text) >= 3 else max(w, h)
 
@@ -171,10 +125,6 @@ class _Sheet:
     notes: list[str] = field(default_factory=list)
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The page's strokes and filled triangles
-# ---------------------------------------------------------------------------------------------------------------------
-
 _IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 _MAX_FORM_DEPTH = 15
 
@@ -186,14 +136,12 @@ def _matrix_of(obj: Any) -> tuple[float, ...]:
 
 
 def _then(first: tuple[float, ...], second: tuple[float, ...]) -> tuple[float, ...]:
-    """The matrix that applies `first` and then `second`."""
     a, b, c, d, e, f = first
     A, B, C, D, E, F = second
     return (a * A + b * C, a * B + b * D, c * A + d * C, c * B + d * D, e * A + f * C + E, e * B + f * D + F)
 
 
 def _painted(get_colour: Callable[..., Any], obj: Any) -> bool:
-    """Whether the colour shows on white paper: a white or clear stroke is a mask, not a line."""
     r, g, b, alpha = ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint()
     if not get_colour(obj, r, g, b, alpha):
         return True
@@ -283,7 +231,6 @@ def _read_page(page: pdfium.PdfPage) -> tuple[list[_Stroke], list[tuple[Point, P
             elif kind == pdfium_c.FPDF_PAGEOBJ_IMAGE:
                 corners = [_then(_matrix_of(obj), outer)]
                 a, b, c, d, e, f = corners[0]
-                # An image is drawn into the unit square its matrix places: its corners on the page.
                 shown = [to_shown(a * x + c * y + e, b * x + d * y + f) for x, y in ((0, 0), (1, 0), (0, 1), (1, 1))]
                 pictures.append((min(p[0] for p in shown), min(p[1] for p in shown), max(p[0] for p in shown), max(p[1] for p in shown)))
             elif kind == pdfium_c.FPDF_PAGEOBJ_FORM and depth < _MAX_FORM_DEPTH:
@@ -294,17 +241,11 @@ def _read_page(page: pdfium.PdfPage) -> tuple[list[_Stroke], list[tuple[Point, P
     return strokes, triangles, pictures
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Chords to lines, arcs and circles
-# ---------------------------------------------------------------------------------------------------------------------
-
 def _angle_within(angle: float, a0: float, a1: float) -> bool:
-    """Whether `angle` (degrees) lies on the arc that runs from a0 up to a1."""
     return (angle - a0) % 360.0 <= (a1 - a0) + 1e-9
 
 
 def _fit_circle(points: list[Point]) -> tuple[Point, float, float]:
-    """The least-squares circle through the points (Kåsa's algebraic fit): its centre, radius and the worst miss."""
     p = np.asarray(points, dtype=float)
     mean = p.mean(axis=0)
     q = p - mean
@@ -323,9 +264,6 @@ def _arc(points: list[Point], grows: bool, width: float, dash: tuple[float, ...]
     centre, radius, miss = _fit_circle(points)
     if miss > _ON_CIRCLE + _ON_CIRCLE_SHARE * radius:
         return None
-    # A curve written as chords turns at each point by about what its chords span; a chord that spans more than a
-    # corner may turn is a straight edge, and the run a corner cut by a chamfer (two long edges either side of a short
-    # one bend as evenly as an arc does, and their four ends can lie on one circle).
     for p, q in zip(points, points[1:]):
         if math.dist(p, q) > 2.0 * radius * math.sin(math.radians(_BEND_MAX_DEG) / 2.0):
             return None
@@ -338,7 +276,6 @@ def _arc(points: list[Point], grows: bool, width: float, dash: tuple[float, ...]
 
 
 def _pieces(stroke: _Stroke) -> list[Segment]:
-    """One stroke's chords as lines and arcs: an arc is a run of chords that keeps bending the same way, evenly."""
     points = [stroke.points[0]]
     for p in stroke.points[1:]:
         if math.dist(p, points[-1]) > 1e-3:
@@ -348,8 +285,8 @@ def _pieces(stroke: _Stroke) -> list[Segment]:
         return []
     chord = [(points[i + 1][0] - points[i][0], points[i + 1][1] - points[i][1]) for i in range(n)]
     length = [math.hypot(*v) for v in chord]
-    turn = [_turn(chord[i], chord[i + 1]) for i in range(n - 1)]  # at the point between chord i and chord i + 1
-    bend = [math.radians(turn[i]) / ((length[i] + length[i + 1]) / 2.0) for i in range(n - 1)]  # curvature there
+    turn = [_turn(chord[i], chord[i + 1]) for i in range(n - 1)]
+    bend = [math.radians(turn[i]) / ((length[i] + length[i + 1]) / 2.0) for i in range(n - 1)]
 
     out: list[Segment] = []
 
@@ -362,7 +299,7 @@ def _pieces(stroke: _Stroke) -> list[Segment]:
 
     i = 0
     while i < n:
-        j = i  # chords i..j bend one way and evenly
+        j = i
         total = 0.0
         while j < n - 1:
             t = turn[j]
@@ -384,7 +321,6 @@ def _pieces(stroke: _Stroke) -> list[Segment]:
 
 
 def _join_arcs(segments: list[Segment]) -> list[Segment]:
-    """Arcs of one circle that meet end to end become one arc, or the whole circle (a circle written as four Béziers)."""
     cells: dict[tuple[int, int], list[Segment]] = {}
     out: list[Segment] = []
     for seg in segments:
@@ -395,7 +331,7 @@ def _join_arcs(segments: list[Segment]) -> list[Segment]:
         key = (int(cx // _JOIN), int(cy // _JOIN))
         tol = _ON_CIRCLE + _ON_CIRCLE_SHARE * seg.radius
         joined = True
-        while joined:  # a joined arc may now meet a third
+        while joined:
             joined = False
             for dx in (-1, 0, 1):
                 for dy in (-1, 0, 1):
@@ -430,10 +366,6 @@ def _arcs_joined(p: Segment, q: Segment) -> Optional[Segment]:
     return None
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Lookup grid and union-find
-# ---------------------------------------------------------------------------------------------------------------------
-
 class _Groups:
     def __init__(self, n: int) -> None:
         self.parent = list(range(n))
@@ -461,7 +393,6 @@ def _cells_of(box: Box, margin: float) -> Iterable[tuple[int, int]]:
 
 
 def _line_cells(a: Point, b: Point) -> Iterable[tuple[int, int]]:
-    """The grid cells a line passes (a long diagonal's own cells, not its whole box)."""
     steps = max(1, int(math.dist(a, b) // (_CELL / 2.0)) + 1)
     seen: set[tuple[int, int]] = set()
     for k in range(steps + 1):
@@ -474,7 +405,6 @@ def _line_cells(a: Point, b: Point) -> Iterable[tuple[int, int]]:
 
 
 def _to_line(p: Point, a: Point, b: Point) -> float:
-    """The distance from point p to the line piece a-b."""
     vx, vy = b[0] - a[0], b[1] - a[1]
     span = vx * vx + vy * vy
     t = 0.0 if span == 0.0 else max(0.0, min(1.0, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / span))
@@ -482,7 +412,6 @@ def _to_line(p: Point, a: Point, b: Point) -> float:
 
 
 def _touching(lines: list[Segment]) -> _Groups:
-    """Lines grouped by touch: an end of one lies on the other (a corner or a T, as a table's rules meet)."""
     groups = _Groups(len(lines))
     grid: dict[tuple[int, int], list[int]] = {}
     for i, seg in enumerate(lines):
@@ -514,12 +443,7 @@ def _middle(box: Box) -> Point:
     return ((box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0)
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Arrowheads, frame, pens, dashes
-# ---------------------------------------------------------------------------------------------------------------------
-
 def _arrow(corners: tuple[Point, Point, Point]) -> Optional[Arrow]:
-    """A filled triangle as an arrowhead: its tip is the corner opposite its short side, when its long sides match."""
     best = None
     for k in range(3):
         tip, p, q = corners[k], corners[(k + 1) % 3], corners[(k + 2) % 3]
@@ -536,7 +460,6 @@ def _arrow(corners: tuple[Point, Point, Point]) -> Optional[Arrow]:
 
 
 def _without_arrow_outlines(segments: list[Segment], arrows: list[Arrow]) -> list[Segment]:
-    """A program that fills an arrowhead often strokes its outline too: those three short lines are not geometry."""
     corners: dict[tuple[int, int], list[int]] = {}
     for at, arrow in enumerate(arrows):
         for c in arrow.corners:
@@ -555,7 +478,6 @@ def _without_arrow_outlines(segments: list[Segment], arrows: list[Arrow]) -> lis
 
 
 def _once(segments: list[Segment]) -> list[Segment]:
-    """A line that the program drew twice is one line."""
     seen: set[tuple[Any, ...]] = set()
     out = []
     for s in segments:
@@ -570,7 +492,6 @@ def _once(segments: list[Segment]) -> list[Segment]:
 
 
 def _mark_frame(sheet: _Sheet) -> None:
-    """The border, and everything drawn onto it: the title block and the tables. What is left is the part's views."""
     lines = [s for s in sheet.segments if s.kind == "line" and not s.dash]
 
     def border(s: Segment) -> bool:
@@ -592,7 +513,6 @@ def _mark_frame(sheet: _Sheet) -> None:
             s.frame = True
             if i not in borders:
                 inner.append(s)
-    # The frame without its border lines falls apart into the title block, the tables and the zone ticks.
     tables = _touching(inner)
     for members in tables.members().values():
         box = _union_box(inner[i].box for i in members)
@@ -605,7 +525,6 @@ def _in_table(sheet: _Sheet, box: Box) -> bool:
 
 
 def _thick_from(sheet: _Sheet) -> Optional[float]:
-    """The width from which a stroke is the thick (visible) pen, or None when the sheet draws with one pen."""
     drawn: dict[float, float] = {}
     for s in sheet.segments:
         if not s.frame and not _in_table(sheet, s.box):
@@ -621,8 +540,6 @@ def _thick_from(sheet: _Sheet) -> Optional[float]:
 
 
 def _dash_style(dash: tuple[float, ...]) -> str:
-    """ISO 128 line types by their pattern: dashed is hidden, one short dash in the chain is a centre line, two is
-    a phantom line."""
     if len(dash) >= 6:
         return "phantom"
     if len(dash) >= 4 and max(dash[0::2]) >= 2.5 * min(dash[0::2]):
@@ -631,8 +548,6 @@ def _dash_style(dash: tuple[float, ...]) -> str:
 
 
 def _dash_strokes(sheet: _Sheet) -> list[Segment]:
-    """The thin lines that can be written-out dashes: not the frame's, and not a dimension or leader line (those end
-    at an arrowhead)."""
     tips: dict[tuple[int, int], list[Arrow]] = {}
     for arrow in sheet.arrows:
         for cell in _cells_of((arrow.tip[0], arrow.tip[1], arrow.tip[0], arrow.tip[1]), _ARROW_MAX):
@@ -647,9 +562,6 @@ def _dash_strokes(sheet: _Sheet) -> list[Segment]:
 
 
 def _join_written_dashes(sheet: _Sheet, views: list[dict[str, Any]]) -> None:
-    """Thin strokes that lie on one line with even gaps are one dashed line that the program wrote out dash by dash.
-    Three dashes or more are a dashed line anywhere; two are one only inside a view, where they are alike and the gap
-    is shorter than a dash (two extension lines of one edge are also two strokes on one line, across the view)."""
     rows: dict[tuple[int, int], list[Segment]] = {}
     for s in _dash_strokes(sheet):
         angle = math.degrees(math.atan2(s.b[1] - s.a[1], s.b[0] - s.a[0])) % 180.0
@@ -698,16 +610,13 @@ def _join_written_dashes(sheet: _Sheet, views: list[dict[str, Any]]) -> None:
 
 
 def _join_written_arc_dashes(sheet: _Sheet) -> None:
-    """Dashes written out along a circle: short thin chords that follow one another, each a little turned from the
-    last, across the gaps. One dash is too short to fit a circle to; the whole chain of them is not."""
     chords = [s for s in _dash_strokes(sheet) if s.length <= _ARROW_MAX]
-    ends: dict[tuple[int, int], list[tuple[int, int]]] = {}  # cell -> (chord, which end)
+    ends: dict[tuple[int, int], list[tuple[int, int]]] = {}
     for i, s in enumerate(chords):
         for which, p in enumerate((s.a, s.b)):
             ends.setdefault((int(p[0] // _CELL), int(p[1] // _CELL)), []).append((i, which))
 
     def onward(i: int, which: int) -> Optional[tuple[int, int]]:
-        """The chord that carries on from this end of chord i, and the end it starts at."""
         s = chords[i]
         p, back = (s.b, s.a) if which == 1 else (s.a, s.b)
         heading = ((p[0] - back[0]) / s.length, (p[1] - back[1]) / s.length)
@@ -734,7 +643,7 @@ def _join_written_arc_dashes(sheet: _Sheet) -> None:
     for i in range(len(chords)):
         for which in (0, 1):
             nxt = onward(i, which)
-            if nxt is not None and onward(nxt[0], nxt[1]) == (i, which):  # each is the other's nearest way on
+            if nxt is not None and onward(nxt[0], nxt[1]) == (i, which):
                 chains.union(i, nxt[0])
     gone: set[int] = set()
     made: list[Segment] = []
@@ -746,7 +655,7 @@ def _join_written_arc_dashes(sheet: _Sheet) -> None:
         centre, radius, miss = _fit_circle(points)
         far = max(points, key=lambda p: math.dist(p, points[0]))
         bulge = max(_to_line(p, points[0], far) for p in points)
-        if miss > _DASH_ON_CIRCLE + _ON_CIRCLE_SHARE * radius or bulge <= _DASH_ON_CIRCLE:  # no circle, or a straight line
+        if miss > _DASH_ON_CIRCLE + _ON_CIRCLE_SHARE * radius or bulge <= _DASH_ON_CIRCLE:
             continue
         arcs = []
         for s in dashes:
@@ -759,7 +668,7 @@ def _join_written_arc_dashes(sheet: _Sheet) -> None:
         open_gaps = [(nxt[0] - (cur[0] + cur[1])) % 360.0 for cur, nxt in zip(arcs, arcs[1:] + arcs[:1])]
         drawn = sum(arc[1] for arc in arcs)
         widest = max(open_gaps)
-        if sum(1 for g in open_gaps if g > 0.5) < _ARC_MIN_CHORDS:  # one stroke with no gaps in it is not dashed
+        if sum(1 for g in open_gaps if g > 0.5) < _ARC_MIN_CHORDS:
             continue
         if widest <= 3.0 * drawn / max(1, sum(1 for g in open_gaps if g > 0.5)):
             made.append(Segment("circle", dashes[0].width, (), centre=centre, radius=radius, a0=0.0, a1=360.0, style="hidden"))
@@ -782,13 +691,7 @@ def _set_styles(sheet: _Sheet) -> None:
             s.style = "visible" if thick is None or s.width >= thick else "thin"
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Views
-# ---------------------------------------------------------------------------------------------------------------------
-
 def _views(sheet: _Sheet) -> list[dict[str, Any]]:
-    """Clusters of visible segments. Segments that meet are one chain; chains whose boxes meet are one view (a hole
-    drawn inside an outline touches no line of it, but lies in its box)."""
     drawn = [s for s in sheet.segments if s.style == "visible" and not s.frame and not _in_table(sheet, s.box)]
     chains = _Groups(len(drawn))
     grid: dict[tuple[int, int], list[int]] = {}
@@ -822,7 +725,6 @@ def _views(sheet: _Sheet) -> list[dict[str, Any]]:
 
 
 def _place_in_views(sheet: _Sheet, views: list[dict[str, Any]]) -> None:
-    """A view's hidden, centre and phantom lines are the ones that lie in its box."""
     for s in sheet.segments:
         if s.view is None and not s.frame and s.style in ("hidden", "centre", "phantom"):
             for view in views:
@@ -831,20 +733,12 @@ def _place_in_views(sheet: _Sheet, views: list[dict[str, Any]]) -> None:
                     break
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Text tokens
-# ---------------------------------------------------------------------------------------------------------------------
-
 _NUMBER = r"\d+(?:[.,]\d+)?|[.,]\d+"
 _COUNT = r"(?:(?P<count>\d+)\s*[xX×]\s*)?"
 _DIAMETER_SIGNS = "Ø⌀∅øΦφ"
-# A metric thread, an inch thread by fraction or number ("1/4-20", "#10-32"), or a decimal one that says UN (a bare
-# "4.30-4.35" is a pair of limits, not a thread).
 _THREAD = re.compile(
     rf"^{_COUNT}(?P<thread>M\s*(?:{_NUMBER})(?:\s*[xX×]\s*(?:{_NUMBER}))?"
     rf"|(?:\d+/\d+|#\d+)\s*-\s*\d+(?:\s*UN[A-Z]*)?|\d*\.\d+\s*-\s*\d+\s*UN[A-Z]*)(?P<rest>.*)$")
-# A size's count is written "6X" or "6 x", or, before a diameter sign only, "238-Ø12" (a bare "10-32" is a thread or a range).
-# A depth is written "DP 0.5", "DEPTH 0.5" or with the depth sign "↧0.5".
 _SIZED_COUNT = rf"(?:(?P<count>\d+)\s*(?:[xX×]\s*|-\s*(?=[{_DIAMETER_SIGNS}])))?"
 _SIZED = re.compile(
     rf"^(?P<open>\()?{_SIZED_COUNT}(?P<depth>(?:DP|DEPTH)\.?\s*|↧\s*)?"
@@ -857,7 +751,6 @@ _TOLERANCE = re.compile(
 
 
 def _ruled(thin: list[Segment], at: float, lo: float, hi: float, horizontal: bool) -> bool:
-    """Whether thin lines rule the span lo..hi along `at` (a row's y, or a column's x): pieces that meet count as one."""
     pieces = []
     for s in thin:
         (x0, y0), (x1, y1) = s.a, s.b
@@ -874,17 +767,13 @@ def _ruled(thin: list[Segment], at: float, lo: float, hi: float, horizontal: boo
 
 
 def _cell_around(thin: list[Segment], box: Box, text: float) -> Optional[Box]:
-    """The closed box of thin lines that holds a text box of text height `text`: snug above and below (a frame's row is
-    sized to its text), with room beside the text (a value cell leaves space for a Ø or a modifier). None if none."""
     x0, y0, x1, y1 = box
 
     def nearest(at: float, outward: float, horizontal: bool) -> Optional[float]:
         margin = (1.0 if horizontal else 4.0) * text + 2.0 * _JOIN
-        # The rule just outside the text's side (the text may reach half a pen width over it).
         found = set()
         for s in thin:
             (ax, ay), (bx, by) = s.a, s.b
-            # Only a rule that runs past the text: a line at that height elsewhere on the sheet is not this cell's.
             if horizontal and abs(ay - by) <= _JOIN and min(ax, bx) <= x0 and max(ax, bx) >= x1:
                 where = (ay + by) / 2.0
             elif not horizontal and abs(ax - bx) <= _JOIN and min(ay, by) <= y0 and max(ay, by) >= y1:
@@ -906,10 +795,6 @@ def _cell_around(thin: list[Segment], box: Box, text: float) -> Optional[Box]:
 
 
 def _mark_tolerance_frames(sheet: _Sheet, tokens: list[Token]) -> None:
-    """A feature control frame is a row of boxed cells: the characteristic's symbol (drawn as lines), the tolerance
-    value, then any datum letters. A value in such a cell is a geometric tolerance (flatness 0.05, position Ø0.1): it
-    sizes nothing, so it must never be read as a length or a diameter. A value boxed alone is a basic (theoretically
-    exact) dimension and stays a size: only a cell with a closed cell of the same height beside it is a frame's."""
     thin = [s for s in sheet.segments if s.kind == "line" and s.style == "thin" and not s.frame]
     walls = sorted({round((s.a[0] + s.b[0]) / 2.0, 3) for s in thin if abs(s.a[0] - s.b[0]) <= _JOIN})
     for token in tokens:
@@ -940,7 +825,7 @@ def _number(text: str) -> tuple[float, int]:
 
 def _token(at: int, line: TextLine) -> Token:
     text = " ".join(line.text.split())
-    token = Token(f"t{at}", line.text, (line.x0, line.y0, line.x1, line.y1), "note")  # the text as it is printed
+    token = Token(f"t{at}", line.text, (line.x0, line.y0, line.x1, line.y1), "note")
     thread = _THREAD.match(text)
     if thread:
         token.kind, token.thread = "thread", " ".join(thread.group("thread").split())
@@ -958,7 +843,7 @@ def _token(at: int, line: TextLine) -> Token:
     sign = sized.group("sign")
     token.kind = ("depth" if sized.group("depth") else "angle" if sized.group("degrees") else "linear" if not sign
                   else "radius" if sign.endswith("R") else "diameter")
-    if tolerance.group("both"):  # the two deviations from the printed value, each with its sign
+    if tolerance.group("both"):
         token.tolerance = {"upper": _number(tolerance.group("both"))[0], "lower": -_number(tolerance.group("both"))[0]}
     elif tolerance.group("first"):
         both = (_signed(tolerance.group("first")), _signed(tolerance.group("second")))
@@ -975,8 +860,6 @@ _PROJECTION = re.compile(r"\b(?P<angle>FIRST|1ST|THIRD|3RD)[\s-]*ANGLE", re.IGNO
 
 
 def _stated(lines: list[TextLine]) -> tuple[Optional[dict[str, Any]], Optional[str]]:
-    """The title block's own words: its scale ("SCALE 2:1": 2 on paper is 1 on the part) and its projection angle.
-    The scale is written after its label on one line, or in the label's cell: the ratio nearest the label then."""
     found = None
     projection: Optional[str] = None
     labels = []
@@ -1005,12 +888,7 @@ def _stated(lines: list[TextLine]) -> tuple[Optional[dict[str, Any]], Optional[s
     return scale, projection
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Dimensions and leaders
-# ---------------------------------------------------------------------------------------------------------------------
-
 def _box_to_line(box: Box, a: Point, b: Point) -> float:
-    """The distance between a text box and a line piece (0 when the piece passes through the box)."""
     corners = [(box[0], box[1]), (box[2], box[1]), (box[2], box[3]), (box[0], box[3])]
     if _inside(a, box) or _inside(b, box):
         return 0.0
@@ -1030,8 +908,6 @@ def _cross_each_other(a: Point, b: Point, c: Point, d: Point) -> bool:
 
 
 def _arrow_pairs(arrows: list[Arrow]) -> list[tuple[int, int]]:
-    """Two arrowheads of one dimension line: they point opposite ways along the line through both tips, and no third
-    tip of that line lies between them (dimensions in a chain share the line)."""
     pairs = []
     for i, p in enumerate(arrows):
         for j in range(i + 1, len(arrows)):
@@ -1057,21 +933,14 @@ def _arrow_pairs(arrows: list[Arrow]) -> list[tuple[int, int]]:
 
 
 def _half_step(decimals: int) -> float:
-    """A printed value stands for anything that rounds to it."""
     return 0.5 * 10.0 ** (-decimals)
 
 
 def _agrees(value: float, decimals: int, on_sheet: float, mm_per_pt: float, per_unit: float = 1.0) -> bool:
-    """A printed value agrees with a span at a scale when the span at that scale is the value, within what the printing
-    rounded away and what the pen can show. `per_unit`: millimetres for one of the unit the number was printed in (its
-    decimals are of that unit)."""
     return abs(on_sheet * mm_per_pt - value) <= _half_step(decimals) * per_unit + 2.0 * _ON_CIRCLE * mm_per_pt + 1e-6 * value
 
 
 def _dimensions(sheet: _Sheet, tokens: list[Token], stated: Optional[dict[str, Any]] = None) -> tuple[list[dict[str, Any]], set[int]]:
-    """Each length or diameter token with the arrow pair nearest to it. Nearest first, each arrowhead used once. Then,
-    at the title's scale, a token whose pair is not its size takes a free pair that is, when a token left without a
-    pair is the size of the one it gives up (a value written nearer to its neighbour's arrows than to its own)."""
     pairs = _arrow_pairs(sheet.arrows)
     wanted = [t for t in tokens if t.kind in ("linear", "diameter") and not t.in_table and t.value]
     candidates = []
@@ -1134,8 +1003,6 @@ def _near_segment(sheet: _Sheet, p: Point) -> Optional[Segment]:
 
 
 def _leaders(sheet: _Sheet, tokens: list[Token], used: set[int]) -> list[dict[str, Any]]:
-    """A single arrowhead, the thin line that runs back from it (and that line's shoulder, if it has one), and the
-    token at the far end. The arrowhead's tip names the segment the token is about."""
     thin = [s for s in sheet.segments if s.kind == "line" and s.style == "thin" and not s.frame]
     callouts = [t for t in tokens if not t.in_table]
     out = []
@@ -1154,7 +1021,7 @@ def _leaders(sheet: _Sheet, tokens: list[Token], used: set[int]) -> list[dict[st
         if end is None:
             continue
         ends = [end]
-        for s in thin:  # the shoulder: a second thin line from the leader's far end
+        for s in thin:
             for near, far in ((s.a, s.b), (s.b, s.a)):
                 if math.dist(near, end) <= _JOIN and math.dist(far, arrow.tip) > math.dist(end, arrow.tip):
                     ends.append(far)
@@ -1168,7 +1035,6 @@ def _leaders(sheet: _Sheet, tokens: list[Token], used: set[int]) -> list[dict[st
         token = best[1]
         target = _near_segment(sheet, arrow.tip)
         leader: dict[str, Any] = {"token": token.id, "tip": arrow.tip, "target": target}
-        # Only a whole circle: a short arc's fitted radius moves with the last digit of its points.
         if target is not None and target.kind == "circle" and token.value and token.kind in ("diameter", "radius"):
             leader["mmPerPt"] = token.value / (target.radius * (2.0 if token.kind == "diameter" else 1.0))
         out.append(leader)
@@ -1176,15 +1042,12 @@ def _leaders(sheet: _Sheet, tokens: list[Token], used: set[int]) -> list[dict[st
 
 
 _SECTION_LETTER = re.compile(r"^[A-Z]{1,2}$")
-_PARALLEL = 0.9999  # cosine: two directions this close are one direction (about 0.8 degree)
-_SQUARE = 0.01  # cosine: a line this close to square across a direction is square to it
-_CUT_COVER = 0.5  # a chain line is at least this much ink between its arrows
+_PARALLEL = 0.9999
+_SQUARE = 0.01
+_CUT_COVER = 0.5
 
 
 def _stem(arrow: Arrow, sight: Point, lines: list[Segment]) -> tuple[float, float]:
-    """How far along its axis an arrowhead reaches with the straight stem drawn behind or in front of it: the span of
-    depths (along `sight`, the direction of the pair it is one of) its head and every line on its axis that joins it
-    cover."""
     across = (-sight[1], sight[0])
     side = arrow.tip[0] * across[0] + arrow.tip[1] * across[1]
     hi = arrow.tip[0] * sight[0] + arrow.tip[1] * sight[1]
@@ -1210,10 +1073,6 @@ def _stem(arrow: Arrow, sight: Point, lines: list[Segment]) -> tuple[float, floa
 
 def _sections(sheet: _Sheet, tokens: list[Token], views: list[dict[str, Any]], used: set[int],
               leaders: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Cutting-plane lines. Two arrowheads that point the same way (the direction of sight, ASME Y14.3 and ISO 128-44)
-    at the two ends of one straight line drawn square across them, each with the same letter beside it, the line
-    running right across one view: that view is cut along the line and seen along the arrows. A stepped or bent
-    cutting line, or one that stops inside the view, is not read (its section stays unchecked)."""
     letters = [t for t in tokens if not t.in_table and _SECTION_LETTER.match(t.text.strip())]
     if not letters:
         return []
@@ -1225,7 +1084,6 @@ def _sections(sheet: _Sheet, tokens: list[Token], views: list[dict[str, Any]], u
         for q in free[i + 1:]:
             if p.direction[0] * q.direction[0] + p.direction[1] * q.direction[1] < _PARALLEL:
                 continue
-            # The pair's mean direction: a head's own is only as good as its three corners (a few tenths of a degree).
             mean = (p.direction[0] + q.direction[0], p.direction[1] + q.direction[1])
             sight = (mean[0] / math.hypot(*mean), mean[1] / math.hypot(*mean))
             across = (-sight[1], sight[0])
@@ -1233,7 +1091,6 @@ def _sections(sheet: _Sheet, tokens: list[Token], views: list[dict[str, Any]], u
             if sides[1] - sides[0] <= 2.0 * _ARROW_MAX:
                 continue
             stems = [_stem(a, sight, lines) for a in (p, q)]
-            # The lines square across the arrows' axes, between the two of them (the cutting line), by depth.
             square: list[tuple[float, float, float]] = []
             for s in lines:
                 dx, dy = s.b[0] - s.a[0], s.b[1] - s.a[1]
@@ -1263,7 +1120,6 @@ def _sections(sheet: _Sheet, tokens: list[Token], views: list[dict[str, Any]], u
             if len(cuts) != 1:
                 continue
             depth = cuts[0]
-            # Seen square to the cutting line itself (its longest piece): the line is drawn, the heads only marked.
             longest = max((s for s in lines if abs((s.b[0] - s.a[0]) * sight[0] + (s.b[1] - s.a[1]) * sight[1]) <= _SQUARE * s.length
                            and abs((s.a[0] + s.b[0]) * sight[0] / 2.0 + (s.a[1] + s.b[1]) * sight[1] / 2.0 - depth) <= _JOIN),
                           key=lambda s: s.length)
@@ -1283,14 +1139,12 @@ def _sections(sheet: _Sheet, tokens: list[Token], views: list[dict[str, Any]], u
                 named.append(near[0][1] if near else None)
             if None in named or named[0] is named[1] or named[0].text.strip() != named[1].text.strip():
                 continue
-            # A full section's line runs right across the view it cuts: both its ends outside the view's box.
             crossed = [v["id"] for v in views if _crosses(ends[0], ends[1], v["box"])
                        and not any(_inside(e, v["box"]) for e in ends)]
             if len(crossed) != 1:
                 continue
             found.append({"letter": named[0].text.strip(), "view": crossed[0], "a": ends[0], "b": ends[1], "sight": sight,
                           "tokens": sorted((named[0].id, named[1].id), key=lambda tid: int(tid[1:])), "arrows": (id(p), id(q))})
-    # An arrowhead or a letter in two readings is no reading.
     out = []
     for f in found:
         others = [g for g in found if g is not f]
@@ -1304,7 +1158,6 @@ def _sections(sheet: _Sheet, tokens: list[Token], views: list[dict[str, Any]], u
 
 
 def _crosses(a: Point, b: Point, box: Box) -> bool:
-    """Whether the straight line from a to b runs through the inside of a box (clipped, Liang-Barsky)."""
     t0, t1 = 0.0, 1.0
     dx, dy = b[0] - a[0], b[1] - a[1]
     for p, q in ((-dx, a[0] - box[0]), (dx, box[2] - a[0]), (-dy, a[1] - box[1]), (dy, box[3] - a[1])):
@@ -1324,9 +1177,6 @@ def _crosses(a: Point, b: Point, box: Box) -> bool:
 
 def _set_scales(views: list[dict[str, Any]], dims: list[dict[str, Any]], leaders: list[dict[str, Any]],
                 tokens: dict[str, Token], stated: Optional[dict[str, Any]]) -> None:
-    """Each view's millimetres per point. A dimension agrees with a scale when its span at that scale is its printed
-    value, within what the printing rounded away and what the pen can show. The stated scale is the view's when most
-    of its dimensions agree with it; else their median is."""
     agrees = _agrees
 
     def box_distance(p: Point, box: Box) -> float:
@@ -1365,18 +1215,10 @@ def _set_scales(views: list[dict[str, Any]], dims: list[dict[str, Any]], leaders
             leader["agrees"] = agrees(token.value, token.decimals, on_sheet, mm_per_pt, token.per_unit)  # type: ignore[arg-type]
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The drawing's unit
-# ---------------------------------------------------------------------------------------------------------------------
-
-# The kinds whose value is a length. An angle is degrees and a thread is read from its own callout.
 _LENGTHS = ("linear", "diameter", "radius", "depth", "geometric")
 
 
 def _set_units(sheet: _Sheet, tokens: list[Token], lines: list[TextLine], stated: Optional[dict[str, Any]]) -> dict[str, Any]:
-    """The sheet's unit record (units.py), and the one conversion: when the drawing's numbers are inches, every length
-    value becomes millimetres here, before a dimension is laid against a scale or anything is sized from it. The
-    number as printed stays on the token."""
     texts = [(t.id, t.text, t.box) for t in tokens]
     blocks = [(b.text, (b.x0, b.y0, b.x1, b.y1)) for b in blocks_of(lines)]
     as_printed, _ = _dimensions(sheet, tokens, stated)
@@ -1397,10 +1239,6 @@ def _set_units(sheet: _Sheet, tokens: list[Token], lines: list[TextLine], stated
         record["converted"] = True
     return record
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# The sheet
-# ---------------------------------------------------------------------------------------------------------------------
 
 def _r(value: float) -> float:
     return round(value, 3)
@@ -1436,10 +1274,6 @@ def not_vector(reason: str, pages: int = 0) -> dict[str, Any]:
 
 
 def read_sheet(pdf_bytes: bytes, page_index: int = 0) -> dict[str, Any]:
-    """One page of a PDF drawing as numbered segments, tokens, views, dimensions and leaders (see the module's words).
-    Raises ValueError for a file that is no PDF or has no such page."""
-    # Everything that is read from PDFium is read here, one sheet at a time: PDFium is not thread-safe (PDFIUM_LOCK).
-    # What follows the lock works on plain numbers and holds nothing of the document.
     with PDFIUM_LOCK:
         try:
             doc = pdfium.PdfDocument(pdf_bytes)
@@ -1494,7 +1328,7 @@ def read_sheet(pdf_bytes: bytes, page_index: int = 0) -> dict[str, Any]:
     if all(token.kind == "note" for token in tokens):
         return not_vector("The page has no size written as text: its dimensions were turned into outlines.", pages)
     stated, projection = _stated(lines)
-    units = _set_units(sheet, tokens, lines, stated)  # every length value is in millimetres from here on
+    units = _set_units(sheet, tokens, lines, stated)
     dims, used = _dimensions(sheet, tokens, stated)
     leaders = _leaders(sheet, tokens, used)
     sections = _sections(sheet, tokens, views, used, leaders)

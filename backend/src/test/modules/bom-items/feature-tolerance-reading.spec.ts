@@ -5,7 +5,6 @@ import { fakeClient } from '../../support/fake-db-client';
 
 import type { DatabaseService } from '../../../common/database/database.service';
 
-/** A tolerance as the page sends it: a reading's own, already checked once (absent values are null). */
 const hole = { kind: 'size', stated: '2X Ø8 ±0.01', characteristic: null, nominalMm: 8, diameter: true, bandMm: 0.02, fit: null, count: 2, unsure: false };
 
 describe("what the reading of a part's drawing states of its tolerances, kept with the part", () => {
@@ -18,7 +17,6 @@ describe("what the reading of a part's drawing states of its tolerances, kept wi
   it('is kept on the part as the person who made it, with the reader it is of, each tolerance checked again', async () => {
     const { db, tolerances } = service();
     const answer = await tolerances.keepDrawingReading('item-1', { tolerances: [hole, { ...hole, bandMm: 9 }, 'Ø8'], generalTolerance: '  ISO 2768-mK ' }, 'their-token');
-    // A band wider than its dimension, and a thing that is no tolerance, are left out and counted.
     expect(answer).toEqual({ kept: 1, leftOut: 2 });
     const update = db.calls.find((call) => call.op === 'update')!;
     expect(update).toMatchObject({ table: 'bom_items', filters: [['id', 'item-1']] });
@@ -55,7 +53,6 @@ describe("what the reading of a part's drawing states of its tolerances, kept wi
 
   it('refuses a machining reading for a part whose drawing was never read', async () => {
     const { db, tolerances } = service({ id: 'item-1', organization_id: 'org-1', drawing_reading: null });
-    // Nor was a pack's drawing paired with it read.
     jest.spyOn(tolerances as unknown as { latestReading: () => Promise<null> }, 'latestReading').mockResolvedValue(null);
     await expect(tolerances.keepMachiningReading('item-1', { features: [], questions: [] }, 'their-token')).rejects.toMatchObject({ response: { code: 'drawing_not_read' } });
     expect(db.calls.some((call) => call.op === 'update')).toBe(false);
@@ -97,7 +94,6 @@ describe("what the reading of a part's drawing states of its tolerances, kept wi
     const plate = { kind: 'block', lengthMm: 100, widthMm: 50, heightMm: 10 };
     await restated.tolerances.keepDrawingReading('item-1', { tolerances: [], shape: plate, unsure: [] }, 'their-token');
     expect(restated.db.calls.find((call) => call.op === 'update')!.payload).toMatchObject({ drawing_reading: { shape: plate, unsure: [] } });
-    // A part that never had a form stays without one: nothing is made up.
     const none = service();
     await none.tolerances.keepDrawingReading('item-1', { tolerances: [], shape: null }, 'their-token');
     expect(none.db.calls.find((call) => call.op === 'update')!.payload).toMatchObject({ drawing_reading: { shape: null, unsure: [] } });

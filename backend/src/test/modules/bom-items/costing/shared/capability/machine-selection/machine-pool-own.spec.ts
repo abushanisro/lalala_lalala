@@ -1,15 +1,9 @@
 import { invalidateMachinePools } from '../../../../../../../modules/bom-items/costing/shared/capability/machine-selection/pool-cache';
 import { fetchMachinePool } from '../../../../../../../modules/bom-items/costing/shared/capability/machine-selection/selector';
 
-// The machine pool is every machine a caller may choose from at a location: the shared reference machines and the machines of the
-// caller's own organization. Row-level security decides what a caller's database client is shown, so the two kinds are read apart:
-// the reference machines (the same for everyone) are cached by location, an organization's own machines never are. Cached together
-// under the location alone, one organization's machines were handed to the next caller for a minute, and a machine just added was
-// missing for its owner for as long.
 const row = (id: string, name: string) => ({ id, machine_name: name, machine_class: '3_axis_mill', process_group: 'Machining', total_machine_hour_rate: 40 });
 const REFERENCE = [row('ref-1', 'Reference mill A'), row('ref-2', 'Reference mill B')];
 
-/** A caller's database client: it sees the reference machines and the own machines given, and counts each kind of read. */
 function clientOf(own: ReturnType<typeof row>[]) {
   const reads = { own: 0, reference: 0 };
   const page = (rows: unknown[]) => ({ order: () => ({ range: (from: number) => Promise.resolve({ data: from === 0 ? rows : [], error: null }) }) });

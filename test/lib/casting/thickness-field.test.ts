@@ -16,7 +16,7 @@ describe("the wall thickness over the surface", () => {
       { min: 8, max: 24 },
     )!;
     expect([...f.byFace.keys()]).toEqual([2, 5]);
-    expect(f.byFace.get(2)![0]!.p).toEqual([1, 3, -2]); // (x, y, z) mm -> (x, z, -y) m
+    expect(f.byFace.get(2)![0]!.p).toEqual([1, 3, -2]);
     expect(f.byFace.get(5)).toHaveLength(1);
     expect(thicknessField([], { min: 8, max: 24 })).toBeNull();
     expect(thicknessField([{ face: 0, at: [0, 0, 0], mm: 5 }], null)).toBeNull();
@@ -39,7 +39,6 @@ describe("the wall thickness over the surface", () => {
       { p: [0, 0, 0] as const, mm: 10 },
       { p: [4, 0, 0] as const, mm: 20 },
     ];
-    // at x = 1: d² 1 and 9, weights 1 and 1/9: (10 + 20/9) / (1 + 1/9) = 11
     expect(vertexThickness([1, 0, 0], samples)[0]).toBeCloseTo(11, 5);
   });
 

@@ -1,6 +1,5 @@
 import { readOperationCatalog, type SharedOperationCatalog } from '../../../../../modules/bom-items/costing/shared/operation-catalog';
 
-/** A client whose reads are answered by `answer(table, filters)`; every call is recorded. */
 function fake(answer: (table: string, filters: string[]) => unknown[]) {
   const calls: string[] = [];
   const client = {
@@ -33,7 +32,7 @@ describe('readOperationCatalog', () => {
     expect(await read(orgA.client)).toEqual(['shared op', 'org A private op']);
     expect(await read(orgB.client)).toEqual(['shared op']);
     expect(keep.shared).toEqual(['shared op']);
-    expect(shared.calls).toHaveLength(1); // the shared read is made once
+    expect(shared.calls).toHaveLength(1);
   });
 
   it('reads the shared rows with the organization filter on both tables, and the own rows only where organization_id is set', async () => {

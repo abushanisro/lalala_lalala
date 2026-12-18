@@ -6,10 +6,6 @@ import { useClearPlasticPullDirection, usePlasticPullDirection, useSetPlasticPul
 import type { PullAxis } from "@/lib/api/plastic-pull-direction";
 import { PULL_AXES, REASON_MAX, describePullDirection, heldBack, pullDirectionError } from "@/lib/plastic/pull-direction";
 
-/**
- * The part's pull (mold-opening) direction: what it is now, and the engineer's way to fix it to an axis (with the reason, which is kept in the audit
- * trail) or to return to the automatic choice. Changing it analyses the part again along the new axis, so the features and the cost follow.
- */
 export function PullDirectionControl({ itemId }: { itemId: string }) {
   const direction = usePlasticPullDirection(itemId);
   const set = useSetPlasticPullDirection(itemId);

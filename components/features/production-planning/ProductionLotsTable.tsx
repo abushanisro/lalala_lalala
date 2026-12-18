@@ -87,7 +87,6 @@ export function ProductionLotsTable({ lots, isLoading }: ProductionLotsTableProp
   };
 
   const handleEditLot = (lot: ProductionLot) => {
-    // There is no separate edit page: a lot is managed on its own page.
     router.push(`/production-planning/${lot.id}`);
   };
 

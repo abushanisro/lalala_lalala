@@ -7,18 +7,12 @@ import { Info } from '@/components/ui/icons';
 import { type DesignGuidance, type DesignGuidanceItem, type DesignGuidanceRange, useDesignGuidance } from '@/lib/api/hooks/useBOMItems';
 import type { FeatureNodeV2 } from '@/lib/types/manufacturing';
 
-// The Validation tab (Design Guidance): what in the part's design drives its cost, panel by panel (cost drivers, material, thickness, special mold tooling, machining, tolerances,
-// setups, holes and fillets, slow operations). Every number is the backend's projection of the CAD analysis, the staged reference data and the applied cost; a value
-// none of them holds shows a dash and says why on hover. Review opens the instances behind a number, and choosing one lights it on the model.
-
 const number = (n: number | null | undefined, digits = 2): string =>
   n == null || !Number.isFinite(n) ? '—' : n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const count = (n: number | null | undefined): string => (n == null ? '—' : n.toLocaleString('en-US'));
 
-/** An operation of the live cost, as the Slow Operations panel reads it. */
 export interface GuidanceOperation { operation: string; process: string; timeSec: number; count: number }
 
-/** The node the viewer highlights for an item: its feature instances when the analysis has them, its faces otherwise; null when it points at nothing. */
 export function guidanceHighlight(item: DesignGuidanceItem, features: readonly FeatureNodeV2[]): FeatureNodeV2 | null {
   const byId = new Map(features.map((f) => [f.id, f]));
   const hit = item.occurrences.flatMap((ref) => {
@@ -34,17 +28,12 @@ export function guidanceHighlight(item: DesignGuidanceItem, features: readonly F
   return { id: `guidance_${item.label}`, feature_type: 'Blank', occurrences: [{ centroid: [0, 0, 0], face_ids: item.faces }] };
 }
 
-/**
- * Where a value sits between the least and the greatest of the comparable materials, 0 to 1. The scale is logarithmic: prices and densities of a material library span
- * orders of magnitude (a commodity steel to a precious alloy), and on a linear scale every common material would sit in the first segment.
- */
 export function rangePosition(r: DesignGuidanceRange): number | null {
   if (r.value == null || r.min == null || r.max == null || r.value <= 0 || r.min <= 0 || r.max <= r.min) return null;
   const p = (Math.log(r.value) - Math.log(r.min)) / (Math.log(r.max) - Math.log(r.min));
   return Math.max(0, Math.min(1, p));
 }
 
-/** Ten steps from green (the least of the range) to red (the greatest). */
 const SEGMENTS = ['#16a34a', '#4ade80', '#84cc16', '#a3e635', '#facc15', '#fbbf24', '#fb923c', '#f97316', '#ef4444', '#dc2626'];
 
 function RangeBar({ range, digits, label }: { range: DesignGuidanceRange; digits: number; label: string }) {
@@ -64,8 +53,6 @@ function RangeBar({ range, digits, label }: { range: DesignGuidanceRange; digits
     </div>
   );
 }
-
-// ── Help ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 type Topic = 'costDrivers' | 'material' | 'thickness' | 'moldTooling' | 'machining' | 'tolerances' | 'setups' | 'holesAndFillets' | 'slowOperations';
 
@@ -142,7 +129,6 @@ const HELP: Record<Topic, { title: string; body: { heading?: string; text: strin
   },
 };
 
-// A side view of a part with a side hole in a tool that opens upward: the hole is the undercut, and the slide is what forms it.
 function UndercutFigure() {
   return (
     <svg viewBox="0 0 320 130" className="mx-auto my-2 h-28 w-full max-w-sm" role="img" aria-label="A part with a side hole: the tool opens upward, so a slide moving sideways forms the hole">
@@ -161,8 +147,6 @@ function UndercutFigure() {
     </svg>
   );
 }
-
-// ── Panels ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const SEVERITY_DOT: Record<string, string> = { critical: 'bg-red-500', major: 'bg-amber-500', minor: 'bg-brand-500' };
 

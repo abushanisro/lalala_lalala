@@ -1,7 +1,3 @@
-// Org-scoped tenancy Phase 2 (the internal plan):
-// proves create() writes organization_id from the resolved org context
-// instead of leaving it unset, mirroring the established mocked-dependency
-// pattern from mhr.service.spec.ts / bom-items.currency.spec.ts.
 import { BOMsService } from '../../../modules/boms/boms.service';
 import { type Logger } from '../../../common/logger/logger.service';
 import { type DatabaseService } from '../../../common/database/database.service';

@@ -12,7 +12,7 @@ describe('a STEP file previewed before anything is created', () => {
   it('is told by its name and its first bytes', () => {
     expect(isStepUpload('Back cover.STEP', STEP)).toBe(true);
     expect(isStepUpload('part.stp', Buffer.concat([Buffer.from('\n  '), STEP]))).toBe(true);
-    expect(isStepUpload('part.step', Buffer.from('%PDF-1.7'))).toBe(false);          // a PDF named .step
+    expect(isStepUpload('part.step', Buffer.from('%PDF-1.7'))).toBe(false);
     expect(isStepUpload('part.pdf', STEP)).toBe(false);
   });
 

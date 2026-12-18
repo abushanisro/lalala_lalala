@@ -1,9 +1,3 @@
-"""Builds a candidate board feature graph (contract 1.1) from a set of customer board files.
-
-Every field the files state is measured; every field a person or document states arrives as `supplied`; a field that is
-neither stays unresolved. Nothing is estimated. All lookup data (file roles, placement layer names, footprint classes)
-is passed in; the engine holds none of its own.
-"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -25,11 +19,8 @@ PARSER_VERSION = "0.3.0"
 CONTRACT_VERSION = "1.3"
 
 PLACEMENT_MARKER = "Designator"
-# Files without a board-file role that can hold a table (a Pick Place file, a BOM workbook). Any other role-less file in the
-# set (a drawing PDF, a photo, a requirements document) travels with the board as reference and is never parsed as a table.
 TABULAR_EXTENSIONS = (".csv", ".tsv", ".txt", ".xlsx", ".xlsm")
 COPPER_ROLES = ("copper_top", "copper_bottom")
-# Roles that are recognised files but are not measured yet.
 REFERENCE_ROLES = (
     "pad_master_top",
     "pad_master_bottom",
@@ -39,7 +30,7 @@ REFERENCE_ROLES = (
 
 
 class ExtractionError(ValueError):
-    """The set cannot produce a graph (for example: no outline layer)."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -52,19 +43,18 @@ class InputFile:
 @dataclass(frozen=True)
 class PackageEntry:
     package_class: str | None
-    mount_type: str  # smd | tht | mark
+    mount_type: str
     pin_count: int | None
 
 
 @dataclass(frozen=True)
 class Lookups:
-    placement_layers: dict[str, str]  # lower-case layer name -> top | bottom
-    packages: dict[str, PackageEntry]  # exact footprint name -> entry
+    placement_layers: dict[str, str]
+    packages: dict[str, PackageEntry]
 
 
 @dataclass(frozen=True)
 class Supplied:
-    """A fact stated by a person or a document, with who said it."""
 
     value: Any
     note: str
@@ -82,7 +72,6 @@ def _finding(findings: list, severity: str, message: str, field_name: str | None
 
 
 def read_tabular(file: InputFile) -> tuple[str, Table]:
-    """('placement', table) when the file has a Designator column, else ('table', table) for a workbook."""
     is_sheet = file.name.lower().endswith((".xlsx", ".xlsm"))
     try:
         table = read_sheet_table(file.data, PLACEMENT_MARKER) if is_sheet else read_csv_table(file.data, PLACEMENT_MARKER)
@@ -141,7 +130,6 @@ def extract_board(
         if source.name not in used:
             used.append(source.name)
 
-    # ---- outline -------------------------------------------------------------------------------------------
     outline_file = one("board_outline")
     if outline_file is None:
         raise ExtractionError("the set has no board outline layer, so the board size cannot be measured")
@@ -172,7 +160,6 @@ def extract_board(
     else:
         unresolved.append({"field": "outline.thicknessMm", "reason": "board thickness is not in a Gerber set; it comes from the fabrication drawing"})
 
-    # ---- layers --------------------------------------------------------------------------------------------
     copper = [f for role in COPPER_ROLES for f in by_role.get(role, [])]
     if not copper:
         raise ExtractionError("the set has no copper layer")
@@ -185,10 +172,8 @@ def extract_board(
     if stated and stated.value != len(copper):
         _finding(findings, "warning", f"{stated.note} states {stated.value} layers; the set has {len(copper)} copper layer file(s)", "layers")
 
-    # ---- fabrication facts ---------------------------------------------------------------------------------
     fabrication: dict[str, Any] = {}
 
-    # ---- holes ---------------------------------------------------------------------------------------------
     drill_file = one("drill_data")
     drilled: list = []
     if drill_file is None:
@@ -211,7 +196,6 @@ def extract_board(
             fabrication["minHoleMm"] = smallest
             measured("fabrication.minHoleMm", drill_file, "high" if matched else "medium", "smallest tool diameter in the drill file")
 
-    # ---- paste ---------------------------------------------------------------------------------------------
     paste: dict[str, float] = {}
     paste_files: list[InputFile] = []
     for side in ("top", "bottom"):
@@ -234,7 +218,6 @@ def extract_board(
             "source": {"file": paste_files[0].name, "reference": "sum of the flashed paste openings per side"},
         }
 
-    # ---- soldermask, silkscreen, narrowest trace -------------------------------------------------------------
     for feature in ("soldermask", "silkscreen"):
         present: dict[str, bool] = {}
         layer_files: list[InputFile] = []
@@ -273,9 +256,8 @@ def extract_board(
             _finding(findings, "info", f"{skipped_strokes} copper stroke(s) use a non-circular aperture and are not in the narrowest-trace measurement", "fabrication.minTraceWidthMm")
     else:
         unresolved.append({"field": "fabrication.minTraceWidthMm", "reason": "the copper layers hold no circular-aperture strokes to measure"})
-    graph["fabrication"] = fabrication  # removed again at the end when nothing was measured
+    graph["fabrication"] = fabrication
 
-    # ---- placements ----------------------------------------------------------------------------------------
     placement_tables: list[tuple[InputFile, Table]] = []
     for f in tabular:
         kind, table = read_tabular(f)
@@ -295,7 +277,7 @@ def extract_board(
         try:
             components = read_components(table, lookups.placement_layers)
         except PlacementError:
-            components = None  # positions missing: placements are still counted, pins cannot be traced
+            components = None
         try:
             groups_pp, duplicates = group_placements(table, lookups.placement_layers)
         except PlacementError as error:
@@ -342,13 +324,11 @@ def extract_board(
             graph["sidesPopulated"] = [s for s in ("top", "bottom") if s in paste]
             provenance["sidesPopulated"] = {"basis": "derived", "confidence": "low", "derivedFrom": ["pasteAreaMm2"]}
 
-    # ---- copper reverse engineering: nets, pins, mount type, chains, spacing ------------------------------------
     _analyse_copper(graph, provenance, unresolved, findings, used, copper, by_role, drilled, components, outline_file, drill_file, pp_used)
 
     unresolved.append({"field": "uniquePartNumbers", "reason": "the BOM lists no designators, so its lines cannot be matched to the placements"})
     unresolved.append({"field": "testPoints", "reason": "no netlist or test point layer in the set"})
 
-    # ---- supplied panel ------------------------------------------------------------------------------------
     up = supplied.get("panel.boardsPerPanel")
     if up:
         graph["panel"] = {
@@ -358,7 +338,6 @@ def extract_board(
         }
         provenance["panel"] = {"basis": "supplied", "confidence": "high", "source": {"note": up.note}}
 
-    # ---- file report ---------------------------------------------------------------------------------------
     for f in files:
         if not f.role:
             continue
@@ -369,7 +348,6 @@ def extract_board(
     if not graph.get("fabrication"):
         graph.pop("fabrication", None)
     else:
-        # Every present top-level field needs its own provenance entry; each fabrication fact keeps its dotted one.
         first = next(provenance[k] for k in provenance if k.startswith("fabrication."))
         provenance["fabrication"] = {
             "basis": "measured",

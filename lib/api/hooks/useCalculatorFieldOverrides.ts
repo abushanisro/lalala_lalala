@@ -1,5 +1,3 @@
-/** React Query hooks for a part's own calculator field values. A change recalculates the cost, so the cost and the route comparison are read again. */
-
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { calculatorFieldOverridesApi } from "../calculator-field-overrides";

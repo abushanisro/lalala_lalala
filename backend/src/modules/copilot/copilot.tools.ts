@@ -19,7 +19,6 @@ import type { BlankModelService } from '../bom-items/services/blank-model.servic
 import type { TimeActualsService } from '../bom-items/services/time-actuals.service';
 import type { InspectionPlanService } from '../inspection-plan/inspection-plan.service';
 
-/** Hard ceiling on one tool result. Past this, lists are halved and `truncated` is set, never cut mid-JSON. */
 export const TOOL_RESULT_MAX_CHARS = 12_000;
 const WARNING_MAX_CHARS = 400;
 const MAX_WARNINGS = 15;
@@ -28,7 +27,6 @@ export const MAX_WHAT_IF_SCENARIOS = 4;
 
 const NO_INPUT = { type: 'object' as const, properties: {}, additionalProperties: false as const };
 
-// Order and text are part of the cached prompt prefix: change deliberately.
 export const COPILOT_TOOLS: Anthropic.Tool[] = [
   {
     name: 'get_saved_quote',
@@ -117,24 +115,19 @@ export const COPILOT_TOOLS: Anthropic.Tool[] = [
 ];
 
 export interface ToolContext {
-  /** The item prepare() already read through the user's token. */
   item: BOMItemResponseDto;
   bomItemId: string;
   userId: string;
-  /** The organization the request runs in: its own quote rates apply, else each factory's default. */
   organizationId: string | null;
   accessToken: string;
   location: string;
   batchSize?: number;
   productionLifeYears?: number;
-  /** The conversation and user turn a memory proposal is bound to. */
   conversationId: string;
   turn: number;
-  /** True only when the user's own latest message asked to remember or forget something (copilot-intent.ts). */
   memoryWritesAllowed: boolean;
 }
 
-/** What the part's own page reads beside the cost, from the services that page asks: its near-net blank, its measured times, its inspection plan. */
 export interface PartReadServices {
   blankModels: Pick<BlankModelService, 'get'>;
   timeActuals: Pick<TimeActualsService, 'forItem' | 'study' | 'camPrograms'>;
@@ -144,33 +137,19 @@ export interface PartReadServices {
 export interface ToolOutcome {
   content: string;
   isError: boolean;
-  /** Set when update_preferences stored a proposal, so the caller can ask the user to confirm it. */
   memoryProposal?: MemoryProposal;
 }
 
-/**
- * The tools offered for one request. update_preferences (the only write) is
- * offered only when the user's latest message asked for it; otherwise the
- * model never sees it. Its position last keeps the read tools' prefix stable.
- */
 export function copilotTools(memoryWritesAllowed: boolean): Anthropic.Tool[] {
   return memoryWritesAllowed ? COPILOT_TOOLS : COPILOT_TOOLS.filter((t) => t.name !== 'update_preferences');
 }
 
-/** A value too large to embed is replaced by an explicit, valid-JSON marker instead of being cut mid-structure. */
 function clipField(value: unknown, n = DETAIL_FIELD_MAX_CHARS): unknown {
   if (value === undefined || value === null) return value;
   const json = JSON.stringify(value);
   return json.length <= n ? value : { truncated: true, preview: json.slice(0, n) };
 }
 
-/**
- * Every tool result the model reads goes through here: database text (part
- * names, materials, machine names, warnings) is made plain one-line text
- * (common/ai/model-text), then the result is kept under TOOL_RESULT_MAX_CHARS
- * by halving the longest top-level list until it fits. Every time in it is written by the time rule (common/ai/time-units). The model is told
- * (`truncated: true`) when that happened.
- */
 export function fitToBudget(result: Record<string, unknown>): string {
   let out = timesInWords(modelData(result)) as Record<string, unknown>;
   for (let i = 0; i < 20; i++) {
@@ -207,14 +186,6 @@ function compactLine(line: ProcessLineCost, index: number) {
   };
 }
 
-/**
- * The Cost Guide's own rule (lib/costing/stored-process-lines.ts, mirrored here
- * because frontend and backend are separate builds): a saved row keeps its
- * machine and rates, setup is re-amortised over the batch being viewed, and the
- * cycle time is the engine's current one for the same machine class and
- * operation when there is one, because a saved cycle goes stale as geometry
- * logic improves. Without a live match the saved cycle is used.
- */
 export function compactSavedQuote(
   q: BomItemCostDto,
   liveLines: readonly ProcessLineCost[],
@@ -289,11 +260,9 @@ export function compactCostSummary(cs: CostSummaryResponseDto): Record<string, u
     totalCost: cs.totalCost,
     batchSize: cs.batchSize,
     ...setupsOf(cs),
-    // Set when the part is machined from its near-net blank (a forging or a casting): get_blank_comparison gives it against stock.
     ...(cs.nearNetBlank ? { machinedFromItsBlank: cs.nearNetBlank.fileName ?? true } : {}),
     resolvedInputs: cs.resolvedInputs,
     drawingCadConsistency: clipField(cs.drawingCadConsistency, 1_500),
-    // What the quote leaves uncosted, not every engine note on where a figure came from (user decision 2026-12-09).
     costGaps: compactWarnings(cs.costGaps ?? costGapsOf(cs)),
     lines: (cs.processLines ?? []).map(compactLine),
   };
@@ -391,7 +360,6 @@ interface WhatIfScenario {
   productionLifeYears?: number;
 }
 
-/** The tool schema is advisory to the model; the limits are enforced here. */
 export function parseScenarios(input: unknown): WhatIfScenario[] | string {
   const list = (input as { scenarios?: unknown } | null)?.scenarios;
   if (!Array.isArray(list) || list.length < 1 || list.length > MAX_WHAT_IF_SCENARIOS) {
@@ -413,7 +381,6 @@ export function parseScenarios(input: unknown): WhatIfScenario[] | string {
   return out;
 }
 
-/** Only HTTP errors below 500 carry a message that is safe to show the model; anything else is an internal failure. */
 function toolErrorMessage(err: unknown): string {
   if (err instanceof HttpException && err.getStatus() < 500) {
     return err.getStatus() === 404 ? 'This part was not found or you do not have access to it.' : err.message;
@@ -424,13 +391,6 @@ function toolErrorMessage(err: unknown): string {
 const RESULT_CACHE_TTL_MS = 45_000;
 const RESULT_CACHE_MAX_ENTRIES = 50;
 
-/**
- * Short-lived cache of the platform's slow cost computations. The key must carry
- * the user (row-level security decides what each user sees) and every costing
- * input. A cost edited within the TTL is not reflected until it expires; that
- * bounded staleness is what makes follow-up questions fast. Failures are never
- * cached, and concurrent callers share one in-flight computation.
- */
 export class ResultCache {
   private readonly entries = new Map<string, { at: number; value: Promise<unknown> }>();
 
@@ -450,11 +410,6 @@ export class ResultCache {
   }
 }
 
-/**
- * One instance per chat request: the cost summary and route comparison are
- * computed at most once per request however many times the model asks, and
- * every call goes through the user's own token (RLS decides what is visible).
- */
 export class CopilotToolRunner {
   private costSummary?: Promise<CostSummaryResponseDto>;
   private routeComparison?: Promise<RouteComparisonResponseDto>;
@@ -517,13 +472,10 @@ export class CopilotToolRunner {
       case 'run_what_if':
         return this.runWhatIf(input);
       case GET_BLANK_COMPARISON: {
-        // Both sides are priced with the inputs being viewed; figures are numbers in the comparison's own currency, as every tool's here.
         const [comparison, attached] = await Promise.all([this.getBlankComparison(), this.reads.blankModels.get(this.ctx.bomItemId, this.ctx.userId, this.ctx.accessToken)]);
         return fitToBudget(blankComparisonForModel(comparison, attached, (value) => value));
       }
       case GET_MEASURED_TIMES: {
-        // The study is of every measured part: when it cannot be read, the part's own times are still told.
-        // So are its CAM programs' times: when those cannot be read, it is told as a part with none.
         const [part, study, cam] = await Promise.all([
           this.reads.timeActuals.forItem(this.ctx.bomItemId, this.ctx.accessToken), this.reads.timeActuals.study(this.ctx.accessToken).catch(() => null),
           this.reads.timeActuals.camPrograms(this.ctx.bomItemId, this.ctx.accessToken).catch(() => []),
@@ -539,13 +491,6 @@ export class CopilotToolRunner {
     }
   }
 
-  /**
-   * Proposes a memory change; writes nothing. Refused unless the user's own
-   * latest message asked to remember or forget something: the tool is not even
-   * offered otherwise, and this check holds if a model emits it anyway. The
-   * change is saved only when the user presses Save on the confirmation
-   * (POST /copilot/memory/proposals/:id/confirm).
-   */
   private async updatePreferences(input: unknown): Promise<ToolOutcome> {
     const error = (message: string): ToolOutcome => ({ content: JSON.stringify({ error: message }), isError: true });
     if (!this.ctx.memoryWritesAllowed) {
@@ -575,7 +520,6 @@ export class CopilotToolRunner {
     }
   }
 
-  /** Each scenario goes through the same cost-summary resolver the UI uses; nothing is persisted. One failing scenario does not hide the others. */
   private async runWhatIf(input: unknown): Promise<string> {
     const scenarios = parseScenarios(input);
     if (typeof scenarios === 'string') return JSON.stringify({ error: scenarios });
@@ -612,13 +556,11 @@ export class CopilotToolRunner {
     return fitToBudget({ scenarios: results });
   }
 
-  /** The organization's effective quote rates for every factory, read once per request. */
   private rates(): Promise<FactoryQuoteRates[]> {
     this.factoryRates ??= this.quoteRates.list(this.ctx.accessToken, this.ctx.organizationId);
     return this.factoryRates;
   }
 
-  /** The ex-works quote of the given totals at one factory's rates, as a tool result states it; says so when that factory has no rates on file. */
   private async exWorksQuote(bases: QuoteBases, location: string): Promise<Record<string, unknown>> {
     const factory = (await this.rates()).find((f) => f.location === location);
     if (!factory) return { unavailable: `No quote rates are on file for the factory "${location}", so there is no ex-works quote.` };

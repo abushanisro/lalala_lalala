@@ -25,19 +25,12 @@ const BAND_CLASS: Record<DeviationLabel["band"], string> = {
   far: "text-destructive",
 };
 
-/** A deviation in its colour, with what its sign means on hover. Nothing for a line nobody has measured. */
 function Deviation({ pct }: { pct: number | null | undefined }) {
   const label = deviationLabel(pct);
   if (!label) return null;
   return <span className={cn("font-medium tabular-nums", BAND_CLASS[label.band])} title={label.meaning}>{label.text}</span>;
 }
 
-/**
- * The Cost Guide's panel for measured cycle times: each applied cost line of the part with its estimate, the latest time measured
- * for it on the shop floor and how far apart they are; a measured time is recorded against a line here. Under them, what this
- * part's measurements show, every measurement with who would remove it, and what all the company's measurements show, by machine.
- * No figure here is a target: it is what was recorded.
- */
 export function TimeActualsSection({ itemId }: { itemId: string }) {
   const times = useItemTimeActuals(itemId);
   const remove = useRemoveTimeActual(itemId);
@@ -144,7 +137,6 @@ export function TimeActualsSection({ itemId }: { itemId: string }) {
   );
 }
 
-/** One measurement: the day, the operation, the measured time against the estimate of that day, how it was measured, and its removal. */
 function MeasurementRow({ measured, removing, onRemove }: { measured: MeasuredTime; removing: boolean; onRemove: () => void }) {
   const details = [
     TIME_SOURCE_LABELS[measured.source],
@@ -173,7 +165,6 @@ function MeasurementRow({ measured, removing, onRemove }: { measured: MeasuredTi
   );
 }
 
-/** The accuracy of each group, the one with the most measurements first: how many, which way the estimates lean, how far off, how many within 20%. */
 function AccuracyGroups({ title, groups, labelOf }: { title: string; groups: readonly TimeAccuracyGroup[]; labelOf: (key: string) => string }) {
   if (groups.length === 0) return null;
   return (
@@ -202,10 +193,6 @@ function GroupRow({ label, group }: { label: string; group: TimeAccuracyGroup })
   );
 }
 
-/**
- * Records one measured time against an applied line: the time and its unit, how it was measured, the day, and optionally on how many
- * parts, on which machine of the shop, and a note. The estimate it is compared with is the line's own, read by the server.
- */
 function RecordDialog({ itemId, line, onClose }: { itemId: string; line: LineTimes; onClose: () => void }) {
   const record = useRecordTimeActual(itemId);
   const [time, setTime] = useState("");

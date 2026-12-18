@@ -1,10 +1,3 @@
-"""The board-file requests (POST /extract/board, /render/board): the manifest, the file limits and the refusal shape.
-
-A board set is several files (Gerber layers, drill file, drill report, Pick Place, BOM workbook) described by a JSON
-manifest: each file's role from the platform's file-role table, the lookup tables the extraction needs (placement layer
-names, footprint classes) and the facts a person supplied. The engine holds no lookup data of its own. Customer files are
-never logged (counts only).
-"""
 from __future__ import annotations
 
 import json
@@ -23,8 +16,6 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class Refusal:
-    """The request itself is refused (manifest, file count, file size) before any file is read as a board layer. A value,
-    not an exception: its fixed message is what the caller sees."""
 
     code: str
     message: str
@@ -36,7 +27,7 @@ class Refusal:
 
 @dataclass(frozen=True)
 class Manifest:
-    roles: dict[str, str | None]  # file name -> board-file role (None: a table or a document)
+    roles: dict[str, str | None]
     lookups: Lookups
     supplied: dict[str, Supplied]
     tier: str
@@ -75,8 +66,6 @@ async def read_board_files(files: list[UploadFile], roles: dict[str, str | None]
 
 
 def refused(code: str, message: str, request_id: str) -> JSONResponse:
-    """A 422 for the exception being handled. Its text (library internals, file content) goes only to the log, with the
-    traceback, under a fresh error id; the caller gets the code, a fixed message and that id."""
     error_id = uuid.uuid4().hex
     log.warning("%s (error %s, request %s)", code, error_id, request_id, exc_info=True)
     return JSONResponse(status_code=422, content={"code": code, "message": f"{message} (error {error_id})", "errorId": error_id})

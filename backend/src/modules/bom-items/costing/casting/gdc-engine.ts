@@ -1,30 +1,3 @@
-// Gravity Die Casting: cycle time, machine choice and the casting line. Pure.
-// Same inputs and result shape as hpdc-engine.ts (HpdcResult), so the cost
-// summary, die tooling and the HPDC/GDC choice treat both alike.
-//
-// Model (user decisions 2026-10-04), memory/Die Casting variables:
-//   n            cavities: Cost Guide count when a layoutNumCav layout, else
-//                defaultNumCavitiesGravityDieCasting; one above largePartThreshold
-//   metal yield  materialYieldGravityDieCasting % + numCavitiesMaterialYieldAdd
-//                per cavity, the addition capped at cavityCeiling; melted metal
-//                per part = part / yield (gating and risers return to the furnace)
-//   dry          the machine Dry Cycle Time (s)
-//   ladle        ladleFillTimeGravityDieCasting (fixed, as for HPDC)
-//   lube         lubeTimeConstant + lubeTimeCoefficient x 2 x n x projected area
-//   fill         melted metal per shot (mm3) / moldFillRateGravityDieCasting (mm3/s)
-//   solidify     coolTimeConstantGravityDieCasting (s per mm) x thickest wall (mm)
-//   eject        gravityDropTime (memory default ejection method: Gravity)
-//   cores        coreLoadTimeGravityDieCasting x the sand cores loaded per
-//                shot: the part's measured cores (cad-engine shared/
-//                core_geometry.py) x n, every cavity takes its own set
-//   shot (s)     (sum) x cycleTimeAdjustmentFactor / the machine Mold Efficiency
-//                (rule, user decision 2026-10-04: memory gives the efficiency
-//                but no formula; dividing makes 0.95 add the 5% of each cycle
-//                that is not productive); per part = shot / n
-// A gravity machine has no clamp: it is capable when the cavity layout fits
-// between its tie bars and it has a rate and dry cycle on file. The cheapest
-// per part is chosen.
-
 import type { FeatureOp } from '../../dto/cost-breakdown.dto';
 import { eMithranTerms, type EMithranTermsArgs } from '../shared/core/engine-kernel';
 import type { CastingMaterial, CastingReference } from './casting-reference';
@@ -42,7 +15,6 @@ export const GDC_MACHINE_CLASS_ID = 'die_casting_gravity_die_casting';
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
-/** Calculator key (calculators/die-casting-calculators.json): pour time and metal yield. */
 const GDC_CALCULATOR = 'Gravity Die Casting';
 
 export function computeGdc(input: {
@@ -51,11 +23,9 @@ export function computeGdc(input: {
   material: CastingMaterial | null;
   materialGrade: string | null;
   geometry: CastingGeometry;
-  /** The die-casting calculators (database), keyed by calculator key. */
   calculators: ReferenceCalculators | null;
   machines: readonly HpdcMachine[];
   batchSize: number;
-  /** Sand cores measured on the part (cad-engine core_geometry); null when not measured. */
   coreCount: number | null;
   cavityCountOverride?: number | null;
   costContext: Omit<EMithranTermsArgs, 'mhrPerHr' | 'dlrPerHr' | 'setupNDL' | 'cycleNDL' | 'cycleTimeMin' | 'setupTimeMin'>;
@@ -113,7 +83,6 @@ export function computeGdc(input: {
     `Tie bars clear the ${cav.cavities.lengthWise} × ${cav.cavities.widthWise} cavity layout of ${g.footprintMm.map(r2).join(' × ')} mm parts (either way round); a gravity machine has no clamp to check`,
     'Machine hour rate, labour rate, crew, Dry Cycle Time and Mold Efficiency on file',
   ];
-  // `chosenFrom`: the preferred machines the cheapest was taken from, when the folder's usePreferredMachines narrowed the capable ones.
   const gdcChoice = (priced: ReadonlyArray<{ m: HpdcMachine; shotS: number; terms: { total: number } }> | null, chosen: string | null, chosenFrom: readonly HpdcMachine[] | null = null) => machineChoice({
     rule: `Technical first, then cost: only the machines that meet every criterion below${chosenFrom ? ", of them the plant's preferred machines (usePreferredMachines)," : ','} then the cheapest cost per part (each with its own dry cycle and Mold Efficiency, machine + crew rate and setup over the batch)`,
     criteria,
@@ -122,7 +91,6 @@ export function computeGdc(input: {
       if (!priced) return { name: c.machine.name, reasons: [], cost: null };
       const p = priced.find((x) => x.m === c.machine);
       if (!p) return { name: c.machine.name, reasons: [c.machine.dryCycleTimeS == null ? 'no Dry Cycle Time on file' : 'no Mold Efficiency on file'] };
-      // A capable machine outside the preferred ones stays counted as capable, listed after them and said to be outside.
       return chosenFrom != null && !chosenFrom.includes(c.machine)
         ? { name: c.machine.name, reasons: [], cost: p.terms.total, note: 'capable, not a preferred machine (usePreferredMachines)', rank: 1e12 + p.terms.total }
         : { name: c.machine.name, reasons: [], cost: p.terms.total, note: `dry cycle ${c.machine.dryCycleTimeS} s, Mold Efficiency ${c.machine.moldEfficiency}, shot ${r2(p.shotS)} s` };
@@ -183,7 +151,6 @@ export function computeGdc(input: {
     })
     .sort((a, b) => a.terms.total - b.terms.total);
   if (priced.length === 0) return gapLine('No capable Gravity Die Casting machine has a Dry Cycle Time and a Mold Efficiency on file.', selection.capable[0]);
-  // Technical first (the capable machines), then the reference data's order (its preferred machines first), then the cheapest per part.
   const { pool, narrowed } = preferredFirst(priced, ref.usePreferredMachines);
   const best = pool[0]!;
   choice = gdcChoice(priced, best.m.name, narrowed ? pool.map((p) => p.m) : null);
@@ -206,7 +173,6 @@ export function computeGdc(input: {
       runCost: r2(best.terms.total - best.terms.setupCost),
       totalCost: r2(best.terms.total),
       cycleTimeMin: r3(best.run.value! / 60),
-      // A machine with no setup time on file leaves it unset, so the route is a data gap; 0 minutes would read as a real, free setup.
       ...(best.m.setupTimeHr != null ? { setupTimeMin: r3(best.m.setupTimeHr * 60) } : {}),
       setupTimeSource: best.m.setupTimeHr != null ? 'machine' : 'none',
       operators: best.m.operators,

@@ -1,17 +1,3 @@
-// A bar, tube or profile part's routes, priced on the staged memory/Bar and tube fab data (2026-BarTube) and the bar and tube calculators
-// (migration 1091). Pure.
-//
-// The part is measured by cad-engine bar_tube/feature_extractor.py: its stock form and section (or, cut from plate, its thickness, outline and
-// blank), the centreline's developed length, the bends (CLR, angle, clock angle), the holes, complex holes and cutouts through the wall, each
-// end's cut (square, angled, notch, slot) and the end forms (flare, flange, expansion, reduction, flattening). The routes, compared and the
-// cheapest complete one quoted (user decisions 2026-11-19):
-//   Saw + punch   the stock cut to length on a saw (the saws saw_routing_evaluation allows for the stock form) or a shear, the openings
-//                 punched, the notched and slotted ends on their own machines
-//   Tube laser    the cut, the openings and the end profiles in one setup on a tube laser (feed and pierce: process_cut_rate)
-//   Extrusion     a generic profile: the billet preheated and extruded, cut off, its openings punched
-//   Plate laser, plasma, oxyfuel   a flat part cut from plate
-// End forms on their own machines on either stock route. Each bend on the cheapest method that can make it (rotary draw, compression, roll,
-// bend brake; a profile's on the profile benders). Each step on the cheapest capable machine of the location.
 import type { ProcessLineCost } from '../../dto/cost-breakdown.dto';
 import type { DomainCalculatorSpec } from '../shared/calculators/domain-calculator-spec';
 import { runReferenceCalculator, type CalcSeed, type ReferenceCalcRun, type ReferenceCalculatorDef } from '../shared/calculators/reference-calculator';
@@ -29,14 +15,12 @@ import { LASER_SPEED_SOURCE, extrusionDieUsd, laserChartOf, laserMaterialFactor,
 export const BAR_TUBE_DOMAIN = 'bar_tube';
 export const BAR_TUBE_PROCESS_GROUP = 'Bar and Tube Fabrication';
 
-/** The HR Rates machine class of each catalog process (migrations 862, 1089). */
 export const barTubeClass = (process: string) => `bar_tube_fab_${process.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
 
 const SAWS = ['Band Saw', 'Circular Saw', 'Reciprocating Saw'] as const;
 type Saw = (typeof SAWS)[number];
 const SAW_KERF: Record<Saw, string> = { 'Band Saw': 'bandSawKerf', 'Circular Saw': 'circSawKerf', 'Reciprocating Saw': 'recipSawKerf' };
 const SAW_BUNDLE: Record<Saw, string> = { 'Band Saw': 'maxPartsPerBundleBandSaw', 'Circular Saw': 'maxPartsPerBundleCircSaw', 'Reciprocating Saw': 'maxPartsPerBundleRecipSaw' };
-/** The end forms the cad-engine names (Form variants) and the end cuts that are their own operation (End variants), and their processes. */
 const FORM_PROCESS: Readonly<Record<string, string>> = {
   flare: 'Flaring', flange: 'Flanging', expansion: 'Expansion', reduction: 'Reduction', flattening: 'Flattening', knurl: 'Knurling',
 };
@@ -48,7 +32,6 @@ const PLATE_CUTTING = [
   { key: 'plate_plasma', process: 'Sheet Plasma Cut', machineType: 'Plasma Cut' },
   { key: 'plate_oxyfuel', process: 'Sheet OxyFuel Cut', machineType: 'OxyFuel Cut' },
 ] as const;
-/** The temperature a billet is extruded at (the Billet preheat calculator's billet_temp_c, 480 °C: aluminium extrusion). */
 const BILLET_TEMP_C = 480;
 
 export const BAR_TUBE_ROUTES = [
@@ -61,7 +44,6 @@ export const BAR_TUBE_ROUTES = [
 ] as const;
 export type BarTubeRouteKey = (typeof BAR_TUBE_ROUTES)[number]['key'];
 
-/** The stock forms bought as a length of stock, and their material_stock_prices form. */
 export const STOCK_PRICE_FORM: Readonly<Record<string, string>> = {
   ROUND_TUBE: 'round_tube', SQUARE_TUBE: 'square_tube', RECTANGULAR_TUBE: 'rectangular_tube', ROUND_BAR: 'round_bar', SQUARE_BAR: 'square_bar',
   RECTANGULAR_BAR: 'rectangular_bar', HEX_BAR: 'hex_bar', ANGLE_BAR: 'angle_bar', CHANNEL_BAR: 'channel_bar', I_BEAM: 'i_beam', T_BEAM: 't_beam',
@@ -92,20 +74,16 @@ export interface BarTubeSection {
   heightMm: number;
   outerPerimeterMm: number;
   odMm: number | null;
-  /** A tube's wall, or a profile's thickness; null for a solid bar. */
   wallMm: number | null;
   circumscribingDiameterMm: number | null;
-  /** A profile's voids (cad-engine section hollows): a hollow extrusion needs a porthole die. */
   hollows?: number | null;
 }
 export interface BarTubeBend { clrMm: number; angleDeg: number; clockAngleDeg?: number | null; arcLengthMm?: number | null }
 export interface BarTubeHole { featureType: string; diameterMm: number; stationMm: number | null }
 export interface BarTubeOpening { perimeterMm: number; stationMm: number | null }
 export interface BarTubeEnd { end: 'start' | 'end'; variant: string; cutAngleDeg: number | null; cutPerimeterMm: number | null }
-/** A flat part cut from plate (cad-engine plate_measurements). */
 export interface BarTubePlate { thicknessMm: number; cutLengthMm: number; pierces: number; blankLengthMm: number; blankWidthMm: number; faceAreaMm2: number }
 
-/** The part as the routes take it (cad-engine bar_tube/feature_extractor.py, via auto-fill's barTubeGeometry). */
 export interface BarTubePart {
   stockForm: string;
   section: BarTubeSection;
@@ -116,32 +94,22 @@ export interface BarTubePart {
   cutouts: readonly BarTubeOpening[];
   ends: readonly BarTubeEnd[];
   forms: ReadonlyArray<{ end: 'start' | 'end'; variant: string }>;
-  /** Set for a part cut from plate (stock form PLATE). */
   plate?: BarTubePlate | null;
-  /**
-   * Set when the part is not a length of stock and is priced as the bar that encloses it (bar-tube-cost.service enclosingBar): why it is not
-   * stock, and its own volume (its net mass; the bar is what is bought and sawn).
-   */
   enclosing?: { reason: string; partVolumeMm3: number | null } | null;
 }
 
-/** A bar and tube material: its cut code (saw and laser rates), properties and the price of its stock form at the location. */
 export interface BarTubeMaterial {
   id: string;
   name: string;
-  /** The Material Cut Code Family the cut-rate lookups list for it ("1", "30"); null when they list none. */
   cutCodeFamily: string | null;
   cutCode: number | null;
   materialType?: string | null;
   densityKgM3: number | null;
   utsMpa?: number | null;
   yieldMpa?: number | null;
-  /** The material's own price (cost_usa): an extrusion's billet is bought as the alloy, not as a stock form. */
   costPerKgUsd?: number | null;
   specificHeatJKgK?: number | null;
-  /** The fastest exit speed the alloy is extruded at (migration 1090); null for an alloy that is not extruded. */
   exitSpeedMaxMmS?: number | null;
-  /** USD/kg of the part's stock form at the location (material_stock_prices); null when none is on file. */
   stockPricePerKgUsd: number | null;
   stockPriceSource: string | null;
 }
@@ -149,11 +117,9 @@ export interface BarTubeMaterial {
 export interface BarTubeScenario {
   batchSize: number;
   route: BarTubeRouteKey | null;
-  /** Parts the route's tooling is spread over (annual volume x production life); null when the scenario gives none. */
   amortizationParts?: number | null;
 }
 
-/** A tool a route needs for this part (an extrusion die, a bend die set): an investment kept out of the piece cost, spread over the job. */
 export interface BarTubeTool { key: string; description: string; detail: string; costUsd: number | null; perPartUsd: number | null }
 
 export interface BarTubeRouteInput {
@@ -167,17 +133,14 @@ export interface BarTubeRouteInput {
   costContext: CostContext;
 }
 
-/** How a bend is made: its method, its tool key (rotary draw: bending_difficulty_factor) and whether it needs a mandrel. */
 export interface BarTubeBendPlan { index: number; clrMm: number; angleDeg: number; method: string | null; toolKey: string | null; mandrel: boolean; reason: string | null }
 
 export interface BarTubeRoute {
   key: BarTubeRouteKey;
   label: string;
   lines: ProcessLineCost[];
-  /** The stock bought per part: its mass (the part's share of a stock length, a sheet or a billet) and the part's own mass. */
   material: { costUsd: number | null; massKg: number; partKg: number; partsPerStock: number | null; run: ReferenceCalcRun | null; missing: string | null };
   bendPlan: BarTubeBendPlan[];
-  /** The tools the route needs for this part; costUsd null for one no source prices (named, not priced). */
   tooling: BarTubeTool[];
   totalUsd: number | null;
   complete: boolean;
@@ -185,10 +148,6 @@ export interface BarTubeRoute {
 }
 export interface BarTubeRouteGap { key: BarTubeRouteKey; label: string; reason: string }
 
-/**
- * A rotary draw bender's largest tube, from its name (the machine files carry no diameter column): "Rotary Draw Bender - 150mm Max Tube
- * Diameter", "Silfax SE 32" (32 mm), "Pines Model 1 1/4" (a Pines model number is its largest tube OD in inches). Null when the name says none.
- */
 export function rotaryDrawCapacityMm(name: string): number | null {
   const mm = /(\d+(?:\.\d+)?)\s*mm\s*Max Tube Diameter/i.exec(name);
   if (mm) return Number(mm[1]);
@@ -202,13 +161,11 @@ export function rotaryDrawCapacityMm(name: string): number | null {
   return null;
 }
 
-/** The machine processes the part's routes may run, by class (the service loads exactly these). */
 export const BAR_TUBE_ROUTE_CLASSES: readonly string[] = [
   ...SAWS, 'Shear', 'Punching', 'Tube Laser', ...Object.values(FORM_PROCESS), ...Object.values(END_CUT_PROCESS),
   ...STOCK_BENDING, ...PROFILE_BENDING, ...PLATE_CUTTING.map((p) => p.process), 'Extrusion', 'Billet Preheat', 'Die Preheat',
 ].map(barTubeClass);
 
-/** Every route of the part (each complete or with its gaps), the routes it cannot take and why, and what keeps any route from being built. */
 export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeRoute[]; gaps: BarTubeRouteGap[]; missing: string[] } {
   const { ref, part, scenario, material } = input;
   const none = (...missing: string[]) => ({ routes: [], gaps: [], missing });
@@ -220,7 +177,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
   const diagonal = sec.circumscribingDiameterMm ?? (ROUND.has(part.stockForm) ? outsideSize : Math.hypot(sec.widthMm, sec.heightMm));
   const thickness = sec.wallMm ?? Math.min(sec.widthMm, sec.heightMm);
 
-  // ── Seeding: every input from its declared source; the key before a " (" note is the value's name ──────────────────────────────────
   const cadSeed = (value: number, source: string, evidence: CadEvidenceKey): CalcSeed => ({ value, source, ref: { kind: 'cad', evidence } });
   const cad: Record<string, CalcSeed | undefined> = {
     developed_length: cadSeed(part.developedLengthMm, 'the centreline: straights and bend arcs, end to end (mm)', 'developed_length'),
@@ -262,7 +218,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
     return result.value == null ? { reasons: result.missing } : { run: result };
   };
   const seed = (value: number, source: string): CalcSeed => ({ value, source });
-  // A count or length the engine reads off the measured part (its bends, openings, ends): each item it counted, with the rule it applied.
   const CAD_BT = 'CAD: the part measured along its centreline (cad-engine bar and tube measurements)';
   const listSeed = (value: number, source: string, name: string, items: ReadonlyArray<readonly [string, string | number, (string | null)?]>, formula: string, unit: string | null = null): CalcSeed =>
     derivedSeed(value, source, name, [...items.map(([l, v, u]) => inputStep(l, u ?? null, v, CAD_BT)), resultStep(name, unit, value, formula)]);
@@ -287,7 +242,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
     const r = run(calculator, m, engine, lookups);
     return 'run' in r ? { ok: true, sec: r.run.value!, run: r.run, energyCostUsd: 0, notes: [], ...extra } as StepOutcome : fail(...r.reasons);
   };
-  /** The stock fits the machine: its outside size within the machine's max stock diameter (and width and height when it lists them). */
   const fitsStock = (m: SandMachine): string | null => {
     const maxD = machineValue(m, 'max_stock_diameter_mm');
     if (maxD != null && diagonal > maxD + 1e-6) return `takes stock up to ${maxD} mm across, the section is ${r2(diagonal)} mm`;
@@ -302,9 +256,7 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
   const partKg = part.plate
     ? (part.plate.faceAreaMm2 * part.plate.thicknessMm * material.densityKgM3) / 1e9
     : (part.developedLengthMm * sec.areaMm2 * material.densityKgM3) / 1e9;
-  /** The part's own mass: a part priced as its enclosing bar weighs its volume, the bar is what is bought and handled. */
   const netKg = part.enclosing?.partVolumeMm3 != null ? (part.enclosing.partVolumeMm3 * material.densityKgM3) / 1e9 : partKg;
-  /** What Bar and Tube Fabrication does not make on a part priced as its enclosing bar: its shape, a No Cost Feature on every route. */
   const enclosedShape = part.enclosing
     ? [noCostFeatureLine({
       reason: `The part's shape within the ${r2(sec.widthMm)} x ${r2(sec.heightMm)} mm ${part.stockForm.toLowerCase().replace(/_/g, ' ')} it is sawn from: `
@@ -312,7 +264,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
       processGroup: BAR_TUBE_PROCESS_GROUP,
     })]
     : [];
-  /** The material_handling row of a process for the part's weight: the first band at or above it. */
   const handling = (process: string): Record<string, CalcSeed | undefined> => {
     const row = ref.table('material_handling').filter((r) => r['Process Name'] === process)
       .sort((a, b) => Number(a['Weight (kg)']) - Number(b['Weight (kg)'])).find((r) => Number(r['Weight (kg)']) >= partKg - 1e-9);
@@ -324,7 +275,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
     };
   };
 
-  // ── The part's openings and ends ───────────────────────────────────────────────────────────────────────────────────────────────────
   const roundHoles = part.holes;
   const openings = roundHoles.length + part.complexHoles.length + part.cutouts.length;
   const stations = [...roundHoles, ...part.complexHoles, ...part.cutouts].map((o) => o.stationMm).filter((s): s is number => s != null);
@@ -335,8 +285,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
   const forms = part.forms.filter((f) => FORM_PROCESS[f.variant]);
   const unknownForms = part.forms.filter((f) => !FORM_PROCESS[f.variant]).map((f) => f.variant);
 
-  /** The stock per part for a cut of `kerfMm` (Bar and Tube - Stock per part); the material cost needs the stock form's price. */
-  // The stock form's price (material_stock_prices at the location: a table no viewer serves, so its row is shown as what it is).
   const stockPriceSeed = (): CalcSeed => {
     const price = material.stockPricePerKgUsd;
     return derivedSeed(price ?? 0, price != null ? `${material.stockPriceSource ?? 'material_stock_prices'} (USD/kg)` : 'no stock price on file', 'Stock price', [
@@ -346,7 +294,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
       resultStep('Price per kg', 'USD/kg', price ?? 0, price != null ? 'the location\'s price of the form' : 'not priced'),
     ]);
   };
-  /** The stock per part for a cut whose kerf is a variable (a saw's) or none (a laser, a shear). */
   const stockFor = (kerfMm: number, kerfSource: string, kerfVariable: string | null = null): { run: ReferenceCalcRun | null; reasons: string[] } => {
     const r = run(BAR_TUBE_CALC.stock, null, {
       price_per_kg: stockPriceSeed(),
@@ -357,7 +304,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
     return 'run' in r ? { run: r.run, reasons: [] } : { run: null, reasons: r.reasons };
   };
 
-  // ── Steps the stock routes share: the end forms ───────────────────────────────────────────────────────────────────────────────────
   const formSteps = (): CostedStep[] => {
     const byProcess = new Map<string, number>();
     for (const f of forms) byProcess.set(FORM_PROCESS[f.variant]!, (byProcess.get(FORM_PROCESS[f.variant]!) ?? 0) + 1);
@@ -370,9 +316,7 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
     }, ['The stock fits its diameter range']));
   };
 
-  // ── Bending: each bend on the cheapest method that can make it ─────────────────────────────────────────────────────────────────────
   const difficulty = ref.table('bending_difficulty_factor');
-  /** A tube bend's tool key: the bending_difficulty_factor row at the wall factor (OD / wall, rounded up) and D of bend (CLR / OD, rounded down). */
   const toolKeyOf = (b: BarTubeBend): { key: string | null; reason: string | null } => {
     if (!tube || sec.wallMm == null) return { key: null, reason: null };
     const wf = outsideSize / sec.wallMm;
@@ -386,8 +330,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
     return { key: String(row['Tool Key']), reason: null };
   };
   const needsMandrel = (key: string | null) => key != null && key.slice(1) !== '0';
-  // Draw bending (rotary draw, compression) covers the bends bending_difficulty_factor lists, 0.75 to 12 D (CLR / outside size); a larger
-  // radius is rolled. The reference's own range divides the methods: a roll bender has no small-radius limit on file, a draw bender no large.
   const tableD = difficulty.map((r) => Number(r['D Of Bend'])).filter((d) => d > 0);
   const maxDrawD = tableD.length ? Math.max(...tableD) : null;
   const dOf = (b: BarTubeBend) => b.clrMm / outsideSize;
@@ -408,7 +350,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
   const rotationsOf = (bends: readonly BarTubeBend[]) => bends.filter((b, i) => i > 0 && Math.abs(b.clockAngleDeg ?? 0) > 0.5).length;
   const aluminium = /alumin/i.test(material.materialType ?? material.name);
 
-  /** One bending method's step for a set of bends (each feasible on the machine or the machine is not capable). */
   const bendStep = (process: string, bends: readonly BarTubeBend[]): CostedStep => {
     const n = bends.length;
     const keys = bends.map(toolKeyOf);
@@ -428,7 +369,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
     };
     switch (process) {
       case 'Rotary Draw Bending': return step(process, (m) => {
-        // Tube and round, square or hex bar; a flat or angle bar is bent in a bend brake (or rolled).
         if (!(tube || ['ROUND_BAR', 'SQUARE_BAR', 'HEX_BAR'].includes(part.stockForm))) return fail(`a rotary draw bender bends tube and round, square or hex bar, not ${part.stockForm.toLowerCase().replace(/_/g, ' ')}`);
         const range = drawRange(bends);
         if (range) return fail(range);
@@ -527,10 +467,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
       }, ['Its rollers open to the section']);
     }
   };
-  /**
-   * Each bend's method: the cheapest one that can make it alone (its line's cost for that bend); then the bends of each method on one line.
-   * A profile is bent on the profile benders only (profileBendExtrusionsOnlyRoutingPreference).
-   */
   const bendingSteps = (methods: readonly string[]): { steps: CostedStep[]; plan: BarTubeBendPlan[] } => {
     const plan: BarTubeBendPlan[] = part.bends.map((b, index) => {
       const tk = toolKeyOf(b);
@@ -547,13 +483,11 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
     return { steps, plan };
   };
 
-  // ── The saw route's cut-off: the saws the reference allows for the stock form, or a shear ────────────────────────────────────────────
   const sawRouting = ref.table('saw_routing_evaluation').find((r) => r['Stock Form'] === part.stockForm);
   const allowedSaws = SAWS.filter((s) => String(sawRouting?.[s] ?? '').toLowerCase() === 'true');
   const sawRates = ref.table('saw_cut_rate');
   const cutArea = sec.areaMm2 / Math.cos((maxCutAngle * Math.PI) / 180);
   const cutsPerPart = part.ends.length >= 2 && part.ends.every((e) => (e.cutAngleDeg ?? 0) > 0.5) ? 2 : 1;
-  /** `partsPerStock`: the parts one length of the stock makes at this saw's kerf, which says how many bars the batch needs (null: unknown). */
   const sawStep = (saw: Saw, partsPerStock: number | null): CostedStep => step(saw, (m) => {
     const fit = fitsStock(m);
     if (fit) return fail(fit);
@@ -567,9 +501,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
     if (!rows.some((r) => Number(r['Material Width (mm)']) >= outsideSize - 1e-6)) {
       return fail(`saw_cut_rate has no ${saw} rate for cut-code family ${material.cutCodeFamily} at ${r2(outsideSize)} mm wide`);
     }
-    // The bars cut at once (costing/stock/band-saw.ts, the rule Stock Machining's saw uses): as many as the saw's stock width and height hold,
-    // within the reference's limit for the saw, and never more than the batch needs. A bundle is cut as one section, so its cutting rate is
-    // the row at the bundle's width (the widest row for a wider bundle): bundling shares the index and the handling, not the cutting.
     const bundle = sawBundle(
       { widthMm: outsideSize, heightMm: Math.min(sec.widthMm, sec.heightMm), diameterMm: null, plate: false },
       { maxWidthMm: machineValue(m, 'max_stock_width_mm'), maxHeightMm: machineValue(m, 'max_stock_height_mm'), maxDiameterMm: null },
@@ -600,10 +531,8 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
       'saw_cut_rate.Cutting Rate (mm^2 / min)': lookupSeed('saw_cut_rate', row, 'Cutting Rate (mm^2 / min)', ['Process Name', 'Material Cut Code Family', 'Material Width (mm)']),
     });
   }, ['The stock fits its height, width and diameter', 'Its max cut angle takes the end cuts', 'saw_cut_rate lists the material at the section width']);
-  /** The parts one bought length makes when `saw` cuts it (Bar and Tube - Stock per part at the saw's kerf); null when the stock is not sized. */
   const partsPerLength = (saw: Saw): number | null =>
     stockFor(num(SAW_KERF[saw]) ?? 0, `${SAW_KERF[saw]}: the ${saw.toLowerCase()}'s kerf (mm)`, SAW_KERF[saw]).run?.outputs['Parts per Stock'] ?? null;
-  /** A shear cuts a bar or profile its capacity for the stock form holds (memory machines_shear capacity columns); never a round tube or bar. */
   const shearStep = (): CostedStep => step('Shear', (m) => {
     if (maxCutAngle > 0.5) return fail('a shear cuts square: an end is cut at an angle');
     const cap = (key: string) => machineValue(m, key);
@@ -620,7 +549,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
     return timed(BAR_TUBE_CALC.shear, m, {});
   }, ['A square cut', 'Its capacity for the stock form holds the section']);
 
-  /** Punching: every opening one hit; the holes within the machine's diameter and the wall within its thickness. */
   const punchStep = (): CostedStep => step('Punching', (m) => {
     const fit = fitsStock(m);
     if (fit) return fail(fit);
@@ -641,7 +569,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
       index_mm: listSeed(r2(indexMm), 'from the first opening to the last along the length (mm)', 'Index length', openingItems(), 'the last opening\'s station less the first\'s', 'mm'),
     });
   }, ['The stock fits it', 'The wall within its thickness', 'The holes within its diameter and dia-to-thickness ratio']);
-  /** Each opening the part has, with its station along the length. */
   function openingItems() {
     const at = (s: number | null) => (s != null ? ` at ${r2(s)} mm` : '');
     return [
@@ -662,14 +589,7 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
     }, ['The stock fits its diameter range']));
   };
 
-  // ── The tube laser: the cut-off, the openings and the end profiles in one setup ─────────────────────────────────────────────────────
   const cutRates = ref.table('process_cut_rate');
-  /** The process_cut_rate row of a machine type for the material at `t` mm on a machine of `watts` (the first thickness at or above `t`). */
-  /**
-   * A laser feed the reference does not list for the material: its steel feed (the Tube Laser table, listed under family 9, is the tube laser's
-   * steel table; the sheet Laser Cut table is steel's, family 1) times the material's speed over carbon steel's at the thickness and power
-   * (bar-tube-research.ts). Null when the machine type is not a laser or the material has no chart.
-   */
   const derivedLaser = (machineType: string, t: number, watts: number | null): { row: Row } | { reason: string } | null => {
     const baseFamily = machineType === 'Tube Laser' ? '9' : machineType === 'Laser Cut' ? '1' : null;
     if (!baseFamily) return null;
@@ -709,7 +629,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
   };
   const cutIdOf = (row: Row) => ['Material Cut Code Family', 'Machine Type', 'Power (Watts)', 'Thickness (mm)', ...(row['Basis'] ? ['Basis'] : [])];
   const endPerimeters = part.ends.map((e) => e.cutPerimeterMm ?? sec.outerPerimeterMm);
-  // One cut parts two lengths: each part pays for half of its two ends' cuts; a notched or slotted end's profile is cut in full.
   const largeCut = (endPerimeters.reduce((s, p) => s + p, 0) / 2)
     + endCuts.length * sec.outerPerimeterMm + part.complexHoles.reduce((s, o) => s + o.perimeterMm, 0) + part.cutouts.reduce((s, o) => s + o.perimeterMm, 0);
   const smallCut = roundHoles.reduce((s, h) => s + Math.PI * h.diameterMm, 0);
@@ -749,7 +668,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
     const costed = steps.filter((s) => !isGap(s.line)).sort((a, b) => a.line.totalCost - b.line.totalCost);
     return costed[0] ?? steps[0]!;
   };
-  /** The bend lines of a route, and a gap for each bend no method can make. */
   const bendLines = (methods: readonly string[]): { steps: CostedStep[]; plan: BarTubeBendPlan[]; gaps: ProcessLineCost[] } => {
     if (!part.bends.length) return { steps: [], plan: [], gaps: [] };
     const { steps, plan } = bendingSteps(methods);
@@ -757,7 +675,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
     return { steps, plan, gaps };
   };
   const formLines = unknownForms.map((v) => notYet('End Forming', `an end form the reference has no process for (${v})`));
-  /** Elongation of the outer fibre of a bend (OD / 2 CLR) against the material's allowable % (elongation_limits by cut code): a warning, not a gap. */
   const elongationWarnings = (() => {
     const lim = ref.table('elongation_limits').find((r) => material.cutCode != null && Number(r['Material Cut Code Name']) === material.cutCode);
     const allowable = lim ? Number(lim['Allowable Percent Elongation']) : null;
@@ -773,7 +690,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
   const tool = (key: string, description: string, detail: string, costUsd: number | null): BarTubeTool => ({
     key, description, detail, costUsd, perPartUsd: costUsd != null && parts ? Math.round((costUsd / parts) * 10000) / 10000 : null,
   });
-  /** One rotary draw die set per tube size and CLR drawn on it; a mandrel and wiper named where a bend's tool key needs them (no price on file). */
   const bendTooling = (plan: readonly BarTubeBendPlan[]): BarTubeTool[] => {
     const drawn = plan.filter((p) => p.method === 'Rotary Draw Bending' || p.method === 'Compression Bending');
     const clrs = [...new Set(drawn.map((p) => r2(p.clrMm)))];
@@ -809,11 +725,9 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
     });
   };
 
-  // ── A part cut from plate: laser, plasma and oxyfuel ─────────────────────────────────────────────────────────────────────────────────
   if (part.stockForm === 'PLATE') {
     const p = part.plate;
     if (!p) return none('the plate measurements: the next analysis measures it, and it starts by itself');
-    // The flat part as the cad-engine's plate measurements give it (no face evidence is kept for them): each value with what it measures.
     const plateSeed = (value: number, source: string, label: string, unit: string): CalcSeed => derivedSeed(value, source, label, [
       inputStep(label, unit, value, `CAD: ${source} (cad-engine plate measurements)`), resultStep(label, unit, value, 'as measured'),
     ]);
@@ -854,7 +768,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
   }
   for (const c of PLATE_CUTTING) gaps.push({ key: c.key, label: BAR_TUBE_ROUTES.find((r) => r.key === c.key)!.label, reason: 'a length of bar, tube or profile is not cut from plate' });
 
-  // ── An extruded profile: billet preheat, extrusion, cut-off; its bends on the profile benders ──────────────────────────────────────
   if (part.stockForm === 'GENERIC_EXTRUSION') {
     for (const r of ['saw', 'laser'] as const) gaps.push({ key: r, label: BAR_TUBE_ROUTES.find((x) => x.key === r)!.label, reason: 'a generic profile is extruded, not bought as stock' });
     if (material.exitSpeedMaxMmS == null) {
@@ -909,7 +822,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
   }
   gaps.push({ key: 'extrusion', label: 'Extrusion', reason: `a ${part.stockForm.toLowerCase().replace(/_/g, ' ')} is bought as stock, not extruded` });
 
-  // ── Saw and punch ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   const bends = bendLines([...STOCK_BENDING]);
   const cut = cheapest([...allowedSaws.map((saw) => sawStep(saw, partsPerLength(saw))), shearStep()]);
   const sawKerf = SAWS.includes(cut.line.process as Saw) ? num(SAW_KERF[cut.line.process as Saw]) ?? 0 : 0;
@@ -920,7 +832,6 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
     warnings: allowedSaws.length === 0 ? [`saw_routing_evaluation allows no saw for ${part.stockForm}: only a shear can cut it.`] : [],
   });
 
-  // ── Tube laser: tubes and open profiles; a solid bar is sawn ─────────────────────────────────────────────────────────────────────────
   if (part.stockForm.endsWith('_BAR') && !['ANGLE_BAR', 'CHANNEL_BAR'].includes(part.stockForm)) {
     gaps.push({ key: 'laser', label: 'Tube laser', reason: `a tube laser cuts tubes and open profiles, not ${part.stockForm.toLowerCase().replace(/_/g, ' ')}` });
   } else {
@@ -931,12 +842,10 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
   return { routes, gaps, missing: [] };
 }
 
-/** The gaps worth naming for the part: not the routes of another kind of part (a plate route for a tube, the extrusion for bought stock). */
 export function relevantBarTubeGaps(gaps: readonly BarTubeRouteGap[]): BarTubeRouteGap[] {
   return gaps.filter((g) => !/not cut from plate|is bought as stock, not extruded|not a length of stock|is extruded, not bought/.test(g.reason));
 }
 
-/** The route to quote: the one set in the Cost Guide when it is a route for the part, else the cheapest complete one; and a note saying which and why. */
 export function chooseBarTubeRoute(routes: readonly BarTubeRoute[], gaps: readonly BarTubeRouteGap[], chosen: BarTubeRouteKey | null): { route: BarTubeRoute | null; note: string | null } {
   if (routes.length === 0) return { route: null, note: null };
   const money = (n: number) => `${n.toFixed(2)} USD`;

@@ -46,7 +46,6 @@ describe('a change holds inputs only', () => {
   it('knows a change that sets nothing, and names what a change sets without its values', () => {
     expect(isEmpty({ reason: 'x' })).toBe(true);
     expect(isEmpty({ reason: 'x', scenario: {}, settings: [], calculatorInputs: [] })).toBe(true);
-    // A recalculation sets no input, and is a change all the same: the part is costed again as it is.
     expect(isEmpty({ reason: 'x', recalculate: true })).toBe(false);
     expect(changedFields({ reason: 'x', recalculate: true })).toEqual(['recalculate']);
     expect(isEmpty({ reason: 'x', scenario: { batchSize: null } })).toBe(false);
@@ -70,7 +69,6 @@ describe('a change holds inputs only', () => {
     expect(isEmpty({ reason: 'x', routeId: 'cnc-3axis' })).toBe(false);
     expect(isEmpty({ reason: 'x', tolerances: [] })).toBe(true);
     expect(isEmpty({ reason: 'x', tolerances: [{ featureKey: 'SimpleHole:1', category: 'diamTolerance', value: null }] })).toBe(false);
-    // The audit event names what kind of tolerance was changed, once, and never a value.
     expect(changedFields({ reason: 'x', tolerances: [{ featureKey: 'SimpleHole:1', category: 'diamTolerance', value: 0.01 }, { featureKey: 'SimpleHole:2', category: 'diamTolerance', value: 0.01 }, { featureKey: 'PlanarFace:1', category: 'flatness', value: null }] })).toEqual(['tolerance.diamTolerance', 'tolerance.flatness']);
     expect(changedFields({ reason: 'x', processGroup: 'Machining', routeId: 'cnc-3axis' })).toEqual(['processGroup', 'route']);
   });
@@ -80,7 +78,6 @@ describe('a change holds inputs only', () => {
     expect(routeMoved({ ...inputs(), routeId: 'im-standard-200t' }, { ...inputs(), routeId: 'im-large-500t' })).toBe(true);
     expect(routeMoved({ ...inputs(), routeId: null }, { ...inputs(), routeId: 'im-large-500t' })).toBe(true);
     expect(routeMoved({ ...inputs(), routeId: null }, { ...inputs(), routeId: null })).toBe(false);
-    // A checkpoint made before a route could be changed kept none: the route is left as it is.
     expect(routeMoved(inputs(), { ...inputs(), routeId: 'im-large-500t' })).toBe(false);
   });
 });
@@ -171,11 +168,9 @@ describe('the currency a cost is shown in is not an input of the cost', () => {
   });
 
   it('is never put back or removed by an undo: not from a checkpoint made before it was left out, and not when it was set since', () => {
-    // A checkpoint of an earlier version kept the dollars the part was shown in; the person asked for rupees since.
     const old = inputs({ scenario: { location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, scenarioCurrency: 'USD', fxSnapshot: { factoryCurrency: 'USD', scenarioCurrency: 'USD', rate: 1 } } });
     const now = inputs({ scenario: keptScenario({ location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 7, ...rupees }) });
     expect(restorePlan(old, now).scenarioPatch).toEqual({ productionLifeYears: 5 });
-    // Nothing but the currency differs: there is nothing to undo.
     expect(restorePlan(inputs(), inputs({ scenario: keptScenario({ location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, ...rupees }) })).changed).toBe(false);
   });
 });

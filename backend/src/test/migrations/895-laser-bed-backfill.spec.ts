@@ -1,5 +1,3 @@
-// Traceability: migration 895 must carry exactly the laser bed sizes in
-// memory/Sheetmetal/machine/machine_library.csv (the roadmap source).
 import * as fs from 'fs';
 import * as path from 'path';
 

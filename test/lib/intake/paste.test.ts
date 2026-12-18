@@ -29,7 +29,6 @@ describe('a paste into the prompt', () => {
     expect(pastedName('image.png', 'image/jpeg', [])).toBe('Pasted image 1.jpg');
     expect(pastedName('', 'image/webp', [])).toBe('Pasted image 1.webp');
     expect(pastedName('image.png', 'image/png', ['Pasted image 1.png', 'Pasted image 2.png'])).toBe('Pasted image 3.png');
-    // Numbered apart whatever the kind of picture.
     expect(pastedName('image.png', 'image/jpeg', ['Pasted image 1.png'])).toBe('Pasted image 2.jpg');
   });
 

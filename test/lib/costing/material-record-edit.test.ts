@@ -20,16 +20,12 @@ describe('opening a saved material record to edit it', () => {
       grossIsTyped: true, grossTypedReason: 'customer-supplied billet',
     });
     expect(fieldsOfRecord({ grossUsageIsOverridden: true })).toMatchObject({ grossIsTyped: true, grossTypedReason: '' });
-    // A reason left on a record that is no longer overridden is not carried.
     expect(fieldsOfRecord({ grossUsageIsOverridden: false, grossUsageOverrideReason: 'old' })).toMatchObject({ grossIsTyped: false, grossTypedReason: '' });
   });
 
   it('is costed at the record\'s own price, not the material database\'s, until a material is chosen or a price typed', () => {
-    // The record was costed at 4.9959; the database has 4.64 today.
     expect(unitCostInUseUsd({ recordUsd: 4.9959, databaseUsd: 4.64, typedUsd: 0 })).toBe(4.9959);
-    // A material chosen in the dialog: the record's price no longer applies.
     expect(unitCostInUseUsd({ recordUsd: 0, databaseUsd: 4.64, typedUsd: 0 })).toBe(4.64);
-    // No price in the database for the location: the one typed by hand.
     expect(unitCostInUseUsd({ recordUsd: 0, databaseUsd: 0, typedUsd: 3.1 })).toBe(3.1);
     expect(unitCostInUseUsd({ recordUsd: 0, databaseUsd: 0, typedUsd: 0 })).toBe(0);
   });

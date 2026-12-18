@@ -1,8 +1,3 @@
-/**
- * React Query hooks for a part's casting analysis. The list is polled only while the newest analysis is queued or running; when one finishes, the
- * part's cost summary is read again, because the route is then measured by it.
- */
-
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 
@@ -21,13 +16,11 @@ const keys = {
 
 const POLL_MS = 3000;
 
-/** A query or mutation only runs when its id is present; this keeps the type honest without an assertion. */
 function required(id: string | undefined): string {
   if (!id) throw new Error("This needs a BOM item id");
   return id;
 }
 
-/** The item's draw direction (the engineer's axis, or none: the worker chooses). */
 export function useDrawDirection(bomItemId: string | undefined) {
   return useQuery({
     queryKey: keys.direction(bomItemId ?? "none"),
@@ -37,10 +30,6 @@ export function useDrawDirection(bomItemId: string | undefined) {
   });
 }
 
-/**
- * The analyses of the item along its current draw direction, newest first (an automatic analysis never answers an override, nor the other way
- * round). `data` is undefined until both the list and the direction are known.
- */
 export function useCastingAnalyses(bomItemId: string | undefined) {
   const queryClient = useQueryClient();
   const direction = useDrawDirection(bomItemId);
@@ -65,7 +54,6 @@ export function useCastingAnalyses(bomItemId: string | undefined) {
     [query.data, direction.data, wanted],
   );
 
-  // A finished analysis changes the cost and the design checks: read them again once, when the newest analysis goes from in flight to ready.
   const wasInFlight = useRef(false);
   const newest = data?.[0];
   useEffect(() => {
@@ -99,7 +87,6 @@ export function useRequestCastingAnalysis(bomItemId: string | undefined) {
   });
 }
 
-/** One analysis with its result. A finished analysis never changes, so it is read once. */
 export function useCastingAnalysisDetail(id: string | undefined) {
   return useQuery({
     queryKey: keys.detail(id ?? "none"),
@@ -110,7 +97,6 @@ export function useCastingAnalysisDetail(id: string | undefined) {
   });
 }
 
-/** A signed URL for one of the analysis's 3D files. It lives five minutes; the viewer keys its load on the file, not the URL, so a refresh does not reload it. */
 export function useCastingMeshUrl(
   id: string | undefined,
   name: string | null | undefined,
@@ -124,7 +110,6 @@ export function useCastingMeshUrl(
   });
 }
 
-/** The design-for-casting checks. They follow the item's analysis, so they are read again when its list changes (invalidated with it). */
 export function useSandDfm(
   bomItemId: string | undefined,
   analysisId: string | undefined,
@@ -138,7 +123,6 @@ export function useSandDfm(
   });
 }
 
-/** What a change of draw direction changes: the direction, the analyses (one was asked for), and what they measure. */
 function useRefreshAfterDirectionChange(bomItemId: string | undefined) {
   const queryClient = useQueryClient();
   return () =>
@@ -152,7 +136,6 @@ function useRefreshAfterDirectionChange(bomItemId: string | undefined) {
     ]);
 }
 
-/** Fixes the draw axis (with the reason) and asks for the analysis along it. */
 export function useSetDrawDirection(bomItemId: string | undefined) {
   const refresh = useRefreshAfterDirectionChange(bomItemId);
   return useMutation({
@@ -162,7 +145,6 @@ export function useSetDrawDirection(bomItemId: string | undefined) {
   });
 }
 
-/** Returns the part to the automatic draw direction. */
 export function useClearDrawDirection(bomItemId: string | undefined) {
   const refresh = useRefreshAfterDirectionChange(bomItemId);
   return useMutation({

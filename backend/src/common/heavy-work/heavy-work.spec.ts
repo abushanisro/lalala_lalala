@@ -12,7 +12,6 @@ import { xlsxZipLimits } from '../archive/xlsx-limits';
 import { TryAgainLaterException } from '../http/try-again-later.exception';
 import { runWithRequestAuth } from '../request-context/request-auth-context';
 
-// Worker threads load the TypeScript sources through ts-node, which takes a few seconds on a cold start.
 jest.setTimeout(60_000);
 
 const MB = 1024 * 1024;
@@ -76,7 +75,7 @@ describe('workbook data', () => {
       rates.addRow(['Lathe', 12.5, new Date('2026-01-02T00:00:00Z')]);
       rates.getCell('B3').value = { formula: 'B2*2', result: 25 };
       rates.getCell('A5').value = { text: 'site', hyperlink: 'https://example.com' };
-      rates.getRow(4).getCell(6).style = { font: { bold: true } }; // a row with a styled, empty cell
+      rates.getRow(4).getCell(6).style = { font: { bold: true } };
       wb.addWorksheet('Hidden', { state: 'hidden' }).addRow(['x']);
     });
     const loaded = new ExcelJS.Workbook();
@@ -156,7 +155,6 @@ describe('the worker thread', () => {
   });
 
   it('ends a parse that runs out of its heap with 413, and the API thread carries on', async () => {
-    // A workbook of 200k cells needs far more than a 32 MB heap to parse.
     const bytes = await workbookBytes((wb) => {
       const sheet = wb.addWorksheet('Big');
       for (let r = 0; r < 20_000; r++) sheet.addRow(Array.from({ length: 10 }, (_, c) => `r${r}c${c}`));

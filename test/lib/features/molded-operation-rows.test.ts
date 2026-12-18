@@ -7,7 +7,6 @@ const op = (featureType: string, count: number, ids: string[], over: Partial<Cat
   operations: ['Mold'], featureType, variant: '', diameterMm: null, count, featureIds: ids, status: 'resolved', children: [], ...over,
 });
 
-// Cannula Holder Right's molding step as the backend resolves it: one size of hole as several rows, every face and edge as rows of their own.
 const cannula: CatalogOperation[] = [
   op('CurvedSurface', 36, ['cs']),
   op('LifterBundle', 5, ['b1', 'b2', 'b3', 'b4', 'b5'], { status: 'undecided', operations: ['Lifter', 'Slide'], variant: 'small' }),

@@ -16,9 +16,7 @@ import {
 } from './powder-metal-route';
 
 const SOURCE_VERSION = '2026-PowderMetal';
-/** The powder properties the route reads (raw_material_properties keys of the powders, migration 863). */
 const PROPERTY_KEYS = ['green_density', 'apparent_density', 'min_green_density', 'max_green_density', 'compaction_curve_coef_a', 'compaction_curve_coef_b', 'compaction_curve_coef_c'] as const;
-/** The Cost Guide key: the green density the part is pressed to (kg/m³); unset, the powder's own. */
 export const POWDER_METAL_GREEN_DENSITY_KEY = 'powderMetalGreenDensity';
 
 const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -32,26 +30,22 @@ export interface PowderMetalCostRequest {
   accessToken: string;
   location: string;
   grade: string | null;
-  /** The part along its press direction: the die-direction measurements (cad-engine forging/feature_extractor.py, via auto-fill) and its volume. */
   measurements: {
     volumeMm3: number | null; projectedAreaMm2: number | null; dieDepthMm: number | null;
     planLengthMm: number | null; planWidthMm: number | null; holes: readonly PowderMetalHole[];
   };
   overrides: Record<string, unknown> | null | undefined;
   batchSize: number;
-  /** USD -> the location's currency. */
   usdToLocal: number;
   costContext: CostContext;
 }
 
 export interface PowderMetalCostResult {
-  /** The route in the location's currency; null when it cannot be built (see `missing`). */
   route: PowderMetalRoute | null;
   missing: string[];
   warnings: string[];
 }
 
-/** The part as the route takes it, or what the measurements lack (a part analysed before the measurements, or as another process). */
 export function powderMetalPart(m: PowderMetalCostRequest['measurements']): { part: PowderMetalPart | null; missing: string[] } {
   const [volume, area, height, length, width] = [m.volumeMm3, m.projectedAreaMm2, m.dieDepthMm, m.planLengthMm, m.planWidthMm].map(positive);
   const missing = [
@@ -65,7 +59,6 @@ export function powderMetalPart(m: PowderMetalCostRequest['measurements']): { pa
   };
 }
 
-/** The route in the location's currency (it is built in USD, the units of HR Rates and the reference data). */
 function routeToLocal(route: PowderMetalRoute, usdToLocal: number): PowderMetalRoute {
   if (usdToLocal === 1) return route;
   const k = (v: number) => Math.round(v * usdToLocal * 100) / 100;
@@ -77,10 +70,6 @@ function routeToLocal(route: PowderMetalRoute, usdToLocal: number): PowderMetalR
   };
 }
 
-/**
- * Prices a pressed and sintered powder metal part: loads the powder metal reference data, the calculators (from the database), the machines
- * of the location and the powder, builds the route (powder-metal-route.ts) and returns it in the location's currency.
- */
 @Injectable()
 export class PowderMetalCostService {
   constructor(
@@ -98,7 +87,6 @@ export class PowderMetalCostService {
     return read;
   }
 
-  /** The powder whose name or grade equals the BOM item's material grade, case-insensitively; null when the grade is not one. */
   async getMaterial(client: DbClient, grade: string | null): Promise<SandMaterial | null> {
     const g = (grade ?? '').trim();
     if (!g) return null;

@@ -1,9 +1,7 @@
 'use client';
 
-/** What the analysis keeps of a model file that was the part with its hardware fitted (backend bom-item-reanalysis.service.ts). */
 export interface FittedItems { model: string; part: string; items: { name: string; quantity: number }[] }
 
-/** The fitted items of a part's analysis, when its model file was an assembly; null otherwise. */
 export function fittedItemsOf(featureGraph: unknown): FittedItems | null {
   const kept = (featureGraph as { summary?: { fittedItems?: { model?: unknown; part?: unknown; items?: unknown } | null } } | null | undefined)?.summary?.fittedItems;
   if (!kept || !Array.isArray(kept.items)) return null;
@@ -14,10 +12,6 @@ export function fittedItemsOf(featureGraph: unknown): FittedItems | null {
   return items.length > 0 ? { model: text(kept.model), part: text(kept.part), items } : null;
 }
 
-/**
- * Said over the viewer of a part whose model file was an assembly: the part is shown and costed as its own body, and the items
- * fitted to it in the file (inserts, pins) are not in its cost. The list is folded until asked for.
- */
 export function FittedItemsNote({ featureGraph }: { featureGraph: unknown }) {
   const fitted = fittedItemsOf(featureGraph);
   if (!fitted) return null;

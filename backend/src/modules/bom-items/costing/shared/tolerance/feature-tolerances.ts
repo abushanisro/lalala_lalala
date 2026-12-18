@@ -1,77 +1,32 @@
-// Required tolerances per detected feature instance. Pure; every domain.
-//
-//   instances    every occurrence of every feature_graph_v2 entry (casting,
-//                sheet metal, machining extractors all emit
-//                source_face_stable_ids), keyed so the key survives
-//                re-analysis: feature type + hash of its sorted stable face ids.
-//   manual       feature_tolerances rows (migration 881): the engineer value
-//                for one category of one instance ("Manual").
-//   policy       scenario_overrides.tolerancePolicy, for every category with no
-//                manual value ("Auto"):
-//                  assume_achieved  no requirement: whatever the feature
-//                                   operation achieves is sufficient
-//                  uniform          the same values for every feature
-//                  cad              tolerances carried in the STEP model (PMI),
-//                                   applied to the instance whose faces they
-//                                   name; values finer than replaceBelow.threshold
-//                                   are replaced by replaceBelow.with
-//                  auto_detect      the tolerances of the part's files that auto-detect.ts
-//                                   reads as a requirement (native or engineer-approved
-//                                   PMI on one feature, the drawing's surface finish on a
-//                                   machined part); the rest is listed for review and
-//                                   applies nothing (default)
-//
-// Every requirement carries its source; nothing is inferred from geometry.
-
 import { createHash } from 'crypto';
 import type { GdtCallout } from '../physics/gdt-callouts';
 import { GTOL_CATEGORIES, type GtolCategory, type Requirement } from './process-capability';
 import { EMPTY_DETECTION, type ToleranceDetection } from './auto-detect';
 
 export interface FeatureInstance {
-  /** Stable across re-analysis; null when a face has no stable id (not editable). */
   key: string | null;
-  /** This analysis's feature_graph_v2 entry id and occurrence index (viewer highlighting). */
   featureId: string | null;
   occurrenceIndex: number;
   featureType: string;
   variant: string | null;
-  /** "SimpleHole:3" -- numbered per type in feature-graph order. */
   label: string;
-  /** Face ordinals (viewer highlighting) and their content-based stable ids. */
   faceIds: number[];
   stableFaceIds: string[];
-  /** Nominal size ISO 286 grades the tolerance by (mm), when the feature has one. */
   sizeMm: number | null;
   sizeSource: string | null;
-  /** Hole depth (mm) as measured by the hole detector; null for other features. */
   depthMm: number | null;
-  /** Oriented-box sides of the occurrence's faces, longest first (cad-engine feature_extent.py). */
   extentsMm: number[] | null;
-  /** Occurrence centroid (mm, model frame) and, for a hole, its unit axis direction. */
   centroidMm: [number, number, number] | null;
   axis: [number, number, number] | null;
-  /** Tool approach direction (cad-engine tool_axis) and whether either end reaches it; null when the feature has no single tool axis. */
   toolAxis: [number, number, number] | null;
   toolAxisBidirectional: boolean;
-  /** A stepped hole's steps, largest first (diameter and depth, mm). */
   steps: Array<{ diameterMm: number; depthMm: number }> | null;
-  /** An edge's measured length (mm); null for other features. */
   lengthMm: number | null;
-  /** The occurrence's classified face area (mm2, feature_graph_v2 area_mm2): what a face or wall finishing pass is timed on; null when none is measured. */
   areaMm2: number | null;
 }
 
-/** Feature types that are not features of the part (faces no detector claimed). */
 const NOT_A_FEATURE = new Set(['NotSupported']);
 
-/**
- * The nominal size ISO 286 grades a tolerance by, in priority: the hole
- * diameter on the occurrence (casting, sheet metal) or on the feature entry
- * (machining), a stepped hole's largest diameter, else extent_mm -- the
- * longest side of the oriented box of the occurrence's own faces, measured by
- * cad-engine shared/feature_extent.py. null when none was measured.
- */
 function nominalSize(entry: Record<string, any>, occ: Record<string, any>): { sizeMm: number; source: string } | null {
   const candidates: Array<[unknown, string]> = [
     [occ.diameter_mm, 'diameter_mm'],
@@ -138,16 +93,12 @@ export function featureInstances(featureGraphV2: unknown): FeatureInstance[] {
   return out;
 }
 
-// ── Policy ──────────────────────────────────────────────────────────────────
-
 export type TolerancePolicy =
   | { mode: 'assume_achieved' }
   | { mode: 'uniform'; values: Partial<Record<GtolCategory, number>> }
   | { mode: 'cad'; replaceBelow: { thresholdMm: number; withMm: number } | null }
   | { mode: 'auto_detect' };
 
-/** No policy stored = the first option of the policy dialog. */
-/** With no policy set, what the part's files state applies by itself (user decision 2026-12-03); with nothing stated it requires nothing, as assume_achieved does. */
 const DEFAULT_TOLERANCE_POLICY: TolerancePolicy = { mode: 'auto_detect' };
 
 const isCategory = (c: string): c is GtolCategory => (GTOL_CATEGORIES as readonly string[]).includes(c);
@@ -181,14 +132,6 @@ export function parseTolerancePolicy(raw: unknown): { policy: TolerancePolicy | 
   return { policy: null, errors: [`unknown policy mode "${String(r.mode)}"`] };
 }
 
-// ── STEP PMI symbol -> capability category ─────────────────────────────────
-
-/**
- * cad-engine shared/step_pmi.py symbols to tblGtolProcessCapabilities
- * categories. coaxiality -> concentricity: ISO 1101 coaxiality is concentricity
- * of an axis, and the capability table carries only concentricity.
- * profile_of_line has no capability row and stays unmapped (reported).
- */
 export const PMI_CATEGORY: Readonly<Record<string, GtolCategory>> = {
   angularity: 'angularity',
   circular_runout: 'runout',
@@ -206,14 +149,11 @@ export const PMI_CATEGORY: Readonly<Record<string, GtolCategory>> = {
   total_runout: 'totalRunout',
 };
 
-// ── Resolution ──────────────────────────────────────────────────────────────
-
 type RequirementSource = 'manual' | 'policy_uniform' | 'cad_model' | 'cad_model_replaced' | 'auto_detected';
 
 export interface ResolvedRequirement extends Requirement {
   source: RequirementSource;
   note?: string;
-  /** The annotation an auto-detected requirement was read from, and why it may drive a decision. */
   origin?: { recordId: string; annotationRef: string; basis: 'native_pmi' | 'engineer_approved' | 'drawing_note' | 'drawing_reading'; stated: string };
 }
 
@@ -226,11 +166,8 @@ export interface InstanceRequirements {
 
 export interface ToleranceResolution {
   instances: InstanceRequirements[];
-  /** Manual rows whose feature no longer exists after re-analysis. */
   orphanedManual: ManualTolerance[];
-  /** CAD tolerances not applied, with why (cad policy only). */
   unappliedCad: Array<{ type: string; toleranceMm: number; reason: string }>;
-  /** What the part's files state about tolerances and how each reads (auto-detect.ts), whatever the policy; applied only by the auto_detect policy. */
   detection: ToleranceDetection;
 }
 
@@ -246,8 +183,6 @@ export function resolveFeatureRequirements(input: {
   const known = new Set(input.instances.map((i) => i.key).filter(Boolean));
   const orphanedManual = input.manual.filter((m) => !known.has(m.featureKey));
 
-  // CAD values per instance (cad policy only): a callout applies to the
-  // instance owning any of its faces.
   const cadByKey = new Map<string, ResolvedRequirement[]>();
   const unappliedCad: ToleranceResolution['unappliedCad'] = [];
   if (input.policy.mode === 'cad') {
@@ -266,7 +201,6 @@ export function resolveFeatureRequirements(input: {
         : { category, value: c.toleranceMm, source: 'cad_model' };
       for (const o of owners) {
         const list = cadByKey.get(o.key!) ?? [];
-        // Two callouts of one category on one feature: the finer governs.
         const existing = list.find((x) => x.category === category);
         if (!existing) list.push(req);
         else if (req.value < existing.value) list.splice(list.indexOf(existing), 1, req);
@@ -275,7 +209,6 @@ export function resolveFeatureRequirements(input: {
     }
   }
 
-  // Auto-detected values per instance (auto_detect policy only): the interpretable detections, each on the features it names.
   const detection = input.detection ?? EMPTY_DETECTION;
   const detectedByKey = new Map<string, ResolvedRequirement[]>();
   if (input.policy.mode === 'auto_detect') {

@@ -1,32 +1,16 @@
-"""
-Deterministic decoding of the text a CAD tool drew as filled glyph triangles (PMI graphics).
-
-How it works, and what it will not do:
-  * The CAD writes each character as its own filled set (shared/step_pmi_graphics.py keeps the
-    per-set triangle counts), so no segmentation is guessed.
-  * A callout lies in one plane; its reading direction is not stored, so the four right-angle
-    rotations on each side of the plane are tried and the one that matches best is kept.
-  * Each glyph becomes a descriptor (a 24 x 24 coverage bitmap of its own bounding box, its aspect
-    ratio, and its size and baseline position relative to the callout's tallest glyph) and is
-    compared with TEMPLATES built from text a person verified (scripts/build_pmi_glyph_templates.py).
-  * A glyph is only accepted when it matches one character clearly (high overlap AND a clear margin
-    over the next different character). Otherwise the character is '?', the callout is unresolved
-    and the original graphics stay the only source. There is no best-guess output.
-Pure Python; no rendering library.
-"""
 from __future__ import annotations
 
 import math
 from typing import Dict, List, Optional, Sequence, Tuple
 
 GRID = 24
-MIN_IOU = 0.80            # a glyph below this overlap with its best template is not accepted
-MIN_MARGIN = 0.04         # ...and must beat the best DIFFERENT character by this much
-ASPECT_TOL = 0.25         # relative difference in width/height
-SIZE_TOL = 0.15           # difference in height / tallest glyph of the callout
-BASELINE_TOL = 0.15       # difference in vertical centre / tallest glyph, from the callout's lowest point
-SPACE_GAP = 0.45          # a gap wider than this x tallest-glyph height is a space
-ISOLATED = 3.0            # a glyph whose nearest neighbour is further than this x the tallest glyph (and 4x the usual spacing) is not text
+MIN_IOU = 0.80
+MIN_MARGIN = 0.04
+ASPECT_TOL = 0.25
+SIZE_TOL = 0.15
+BASELINE_TOL = 0.15
+SPACE_GAP = 0.45
+ISOLATED = 3.0
 
 Vec = Tuple[float, float, float]
 
@@ -49,7 +33,6 @@ def _unit(a: Vec) -> Vec:
 
 
 def split_glyphs(triangles: Sequence[float], counts: Sequence[int]) -> List[List[Vec]]:
-    """The callout's triangle numbers cut into one list of triangle vertices (3 per triangle) per character."""
     out: List[List[Vec]] = []
     pos = 0
     for n in counts:
@@ -63,7 +46,6 @@ def split_glyphs(triangles: Sequence[float], counts: Sequence[int]) -> List[List
 
 
 def plane_normal(glyphs: Sequence[Sequence[Vec]]) -> Optional[Vec]:
-    """The callout's plane normal from its largest-area triangle; None when the glyphs are degenerate."""
     best, best_area = None, 0.0
     for verts in glyphs:
         for k in range(0, len(verts) - 2, 3):
@@ -81,7 +63,6 @@ def _basis(normal: Vec) -> Tuple[Vec, Vec]:
 
 
 def _glyph_angle(glyph: Sequence[Vec], e1: Vec, e2: Vec) -> Tuple[float, float]:
-    """(angle in radians within [0, pi/2), box area) of the glyph's smallest enclosing rectangle in the plane."""
     xs = [_dot(p, e1) for p in glyph]
     ys = [_dot(p, e2) for p in glyph]
     best_angle, best_area = 0.0, float("inf")
@@ -97,14 +78,6 @@ def _glyph_angle(glyph: Sequence[Vec], e1: Vec, e2: Vec) -> Tuple[float, float]:
 
 
 def _refine_angle(glyphs: Sequence[Sequence[Vec]], e1: Vec, e2: Vec, angle: float) -> float:
-    """
-    A rectangle's angle is only good to about a degree, and a degree drifts a long callout off its baseline.
-    The tall glyphs (digits, capitals) of one line share a baseline: their centres lie on a line. Turn the
-    reading direction onto the principal direction of those centres, by a SMALL correction only (reduced to
-    +/-45 degrees, so the quarter-turn ambiguity stays with the explicit turns and a vertical line is not
-    flipped into a horizontal one). Needs three tall glyphs on a clearly elongated line; otherwise the
-    rectangle angle stands.
-    """
     for _ in range(3):
         c, s = math.cos(angle), math.sin(angle)
         u = tuple(c * e1[k] + s * e2[k] for k in range(3))
@@ -125,7 +98,7 @@ def _refine_angle(glyphs: Sequence[Sequence[Vec]], e1: Vec, e2: Vec, angle: floa
         suv = sum((b[0] - mu) * (b[1] - mv) for b in tall)
         root = math.sqrt(((suu - svv) / 2) ** 2 + suv ** 2)
         major, minor = (suu + svv) / 2 + root, (suu + svv) / 2 - root
-        if major <= 0 or minor > major / 9:  # not clearly one line
+        if major <= 0 or minor > major / 9:
             return angle
         principal = 0.5 * math.atan2(2 * suv, suu - svv)
         step = (principal + math.pi / 4) % (math.pi / 2) - math.pi / 4
@@ -136,12 +109,6 @@ def _refine_angle(glyphs: Sequence[Sequence[Vec]], e1: Vec, e2: Vec, angle: floa
 
 
 def orientations(glyphs: Sequence[Sequence[Vec]]) -> List[Tuple[Vec, Vec]]:
-    """
-    The (u, v) reading frames to try, in the callout's plane: the text direction, then its three right-angle
-    turns, on both sides of the plane: 8 frames. The text direction is the angle the characters' own smallest
-    enclosing rectangles agree on (they follow the baseline), averaged over the glyphs that are not tiny
-    (area-weighted; the angle repeats every 90 degrees, so it is averaged as 4x the angle).
-    """
     normal = plane_normal(glyphs)
     if normal is None:
         return []
@@ -186,7 +153,6 @@ def _fill(bitmap: List[List[int]], tri: Sequence[Tuple[float, float]]) -> None:
 def describe(
     glyph: Sequence[Vec], frame: Tuple[Vec, Vec], reference_height: float, baseline: float,
 ) -> Optional[Dict]:
-    """A glyph's descriptor in a reading frame: bitmap of its own box, aspect, relative size and baseline offset."""
     u, v = frame
     xs = [_dot(p, u) for p in glyph]
     ys = [_dot(p, v) for p in glyph]
@@ -219,16 +185,10 @@ def _iou(a: List[List[int]], b: List[List[int]]) -> float:
 def _compatible(d: Dict, t: Dict) -> bool:
     return (abs(d["aspect"] - t["aspect"]) <= ASPECT_TOL * max(d["aspect"], t["aspect"], 0.05)
             and abs(d["height"] - t["height"]) <= SIZE_TOL
-            # a character whose vertical position varies between callouts (a datum arrow floats above its
-            # letter at any distance) is matched on shape and size alone; the library records which
             and (t.get("centre_free") or abs(d["centre"] - t["centre"]) <= BASELINE_TOL))
 
 
 def match_glyph(desc: Dict, templates: Dict[str, List[Dict]]) -> Dict:
-    """
-    {'char': c | '?', 'iou': best overlap, 'margin': lead over the best different character}.
-    '?' when no template is compatible and close, or when two characters are too close to call.
-    """
     scores: Dict[str, float] = {}
     for ch, variants in templates.items():
         for t in variants:
@@ -245,13 +205,6 @@ def match_glyph(desc: Dict, templates: Dict[str, List[Dict]]) -> Dict:
 
 
 def _isolated(glyphs: Sequence[Sequence[Vec]]) -> List[int]:
-    """
-    Indices of filled glyphs that stand apart from the text run: a leader's terminator dot, a lone mark.
-    Measured on real callouts: text characters sit within 0.9 glyph heights of a neighbour, a datum letter
-    within 1.8 of its arrow, while a leader terminator is 3.7 or more away. Anything further than ISOLATED
-    heights from every other glyph, and than four times the usual character spacing, is decoration, not
-    text. Never removes down to fewer than two glyphs.
-    """
     if len(glyphs) < 3:
         return []
     centres, sizes = [], []
@@ -270,11 +223,6 @@ def _isolated(glyphs: Sequence[Sequence[Vec]]) -> List[int]:
 def decode_callout(
     triangles: Sequence[float], counts: Sequence[int], templates: Dict[str, List[Dict]],
 ) -> Optional[Dict]:
-    """
-    Decode one callout's text. The reading frame with the most characters recognised wins; a tie between
-    frames that read differently is unresolved. Returns None for a callout with no filled glyphs.
-    {'text', 'glyphs': [{'char','iou','margin'}...], 'resolved': bool, 'min_iou', 'min_margin'}
-    """
     all_glyphs = split_glyphs(triangles, counts)
     if not all_glyphs:
         return None
@@ -283,8 +231,6 @@ def decode_callout(
     best: Optional[Dict] = None
     tied_differently = False
     frames = orientations(glyphs)
-    # The four turns on the front of the plane first; the back side (a mirrored reading) only when the
-    # front does not read every character, which halves the work for the usual callout.
     sides = [frames[:4], frames[4:]]
     for side_index, side_frames in enumerate(sides):
         if side_index == 1 and best is not None and best["resolved"] and not tied_differently:
@@ -295,7 +241,7 @@ def decode_callout(
     if tied_differently:
         best["resolved"] = False
         best["ambiguous_orientation"] = True
-    best["ignored_glyphs"] = len(ignored)  # isolated filled marks (leader dots), not text
+    best["ignored_glyphs"] = len(ignored)
     return best
 
 
@@ -333,8 +279,6 @@ def _decode_frames(glyphs, frames, templates, best, tied_differently):
             tied_differently = True
     return best, tied_differently
 
-
-# ── Templates ────────────────────────────────────────────────────────────────
 
 def make_template(
     glyph: Sequence[Vec], frame: Tuple[Vec, Vec], reference_height: float, baseline: float,

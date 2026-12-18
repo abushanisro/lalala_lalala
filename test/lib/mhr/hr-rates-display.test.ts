@@ -83,7 +83,6 @@ describe('a machine with stored figures only', () => {
   });
 
   it('reads a stored total as dollars for a row stored in dollars, whatever the location', () => {
-    // A reference row of a rupee location with no dollar rate column: its total is still dollars, never rupees.
     for (const currency of ['USD', ' usd ', '', undefined]) {
       const totalOnly: RateRecord = { id: 'm4', currency, calculations: { totalMachineHourRate: 3 } };
       expect(shownRates(totalOnly, { display: 'usd', localCode: 'INR', localPerUsd: 90 }).machine).toBe(3);

@@ -8,9 +8,7 @@ import type { ReactNode } from 'react';
 
 interface Props {
   multiSpindle: MultiSpindleSummary | null | undefined;
-  /** The part's scenario overrides (unset keys: the engine decides). */
   overrides: Record<string, unknown> | null | undefined;
-  /** Writes one scenario key; null clears it. */
   onChange: (patch: Record<string, string | number | null>) => void;
 }
 
@@ -28,12 +26,6 @@ function Field({ label, title, children }: { label: string; title?: string; chil
   );
 }
 
-/**
- * The Cost Guide's multi-spindle panel: the bar the part is made from (snapped to the location's preferred sizes: inch in USA, metric
- * elsewhere), what each part takes of it, and the routes the engine compared (the cheapest complete one quoted unless one is set here).
- * The machine and its station plan are in the Simultaneous Turning line's calculation on the Cost tab (its slowest station and index);
- * the stock form is the Blank Stock section's.
- */
 export function MultiSpindleSection({ multiSpindle: m, overrides, onChange }: Props) {
   const forced = multiSpindleRouteOf(overrides);
   if (!m) return <p className="text-xs text-muted-foreground">Not costed on a multi-spindle yet: see the warning on the Cost tab.</p>;

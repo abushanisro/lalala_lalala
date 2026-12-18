@@ -56,7 +56,6 @@ describe('explodeOffsets', () => {
 
   it('moves a group away from the assembly centre and its parts apart within it', () => {
     const o = explodeOffsets(parts, 1);
-    // centre x = 0; g1 centre x = -20; a is 10 right of it, b 10 left
     expect(o.get('a')?.[0]).toBeCloseTo(-20 + 0.6 * 10);
     expect(o.get('b')?.[0]).toBeCloseTo(-20 - 0.6 * 10);
     expect(o.get('c')?.[0]).toBeCloseTo(40);

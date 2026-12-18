@@ -10,7 +10,6 @@ import { describePmiRecord, noPmiReason, pmiOfFaces } from '@/lib/features/selec
 import type { FaceGraph, FeatureNodeV2 } from '@/lib/types/manufacturing';
 
 const occurrence = (faces: number[], extra: Record<string, unknown> = {}) => ({ centroid: [0, 0, 0] as [number, number, number], face_ids: faces, ...extra });
-// Two countersunk edges of one feature, and a hole of another.
 const edges = {
   id: 'edge-1', feature_type: 'Edge', variant: 'countersink', diameter_mm: 15.2,
   occurrences: [occurrence([3], { material_removed_mm3: 258.4 }), occurrence([7], { material_removed_mm3: 258.4 })],
@@ -18,7 +17,6 @@ const edges = {
 const hole = { id: 'hole-1', feature_type: 'SimpleHole', diameter_mm: 6, occurrences: [occurrence([11, 12])] } as unknown as FeatureNodeV2;
 const features = [edges, hole];
 
-// Faces 20 to 23 are in no feature: three flats and a cylinder.
 const faceGraph = {
   face_attributes: Object.assign([], {
     20: { surface_type: 'Plane', area_mm2: 66.2, centroid: [0.5, 2.1, 40.7], reversed: false, normal: [0, 1, 0] },
@@ -70,7 +68,6 @@ describe('several feature instances picked on the model', () => {
     const lit = picksHighlight([{ featureId: 'edge-1', occurrenceIndex: 0 }, { featureId: 'hole-1', occurrenceIndex: 0 }], features);
     expect(lit?.occurrences.map((o) => o.face_ids)).toEqual([[3], [11, 12]]);
     expect(lit?.diameter_mm).toBeUndefined();
-    // Of no one type: what the viewer draws for a single kind of feature (a hole's disc, a bend's zone) does not apply.
     expect(lit?.feature_type).toBe('PlanarFace');
   });
 

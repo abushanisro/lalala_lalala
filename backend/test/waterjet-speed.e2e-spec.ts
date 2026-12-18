@@ -1,5 +1,3 @@
-// Waterjet cutting speed against the real database: the machine library carries a mixing tube
-// diameter for every waterjet, and the reference machine is on file, so every machine scales.
 import type { TestingModule } from '@nestjs/testing';
 import { createE2eModule } from './support/create-e2e-app';
 import { SheetMetalLookupService } from '../src/modules/bom-items/costing/sheet-metal/lookup/sheet-metal-lookup.service';

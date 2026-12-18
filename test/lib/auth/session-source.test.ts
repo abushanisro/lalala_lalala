@@ -38,7 +38,6 @@ describe('browser session source', () => {
     expect(await firstSessionId(await load())).toBeNull();
   });
 
-  // Logout ends the session on the server first (a copied cookie is then refused), then leaves through Auth0's logout.
   it('ends the session on the server, then leaves through Auth0 logout', async () => {
     profile.mockResolvedValue(new Response(null, { status: 204 }));
     const source = await load();

@@ -1,8 +1,3 @@
-/**
- * Where a plastic-molding calculator input the engine works out from several facts came from, as the calculation it is (SourceRef of kind
- * 'calculation', each step with its own source and ref): the cavities per mold, the shot weight per part and the shot's melt volume, the inserts
- * per part, the cost of a part scrapped by a destructive test. Built where the engine works the value out, never by reading a trace back.
- */
 import type { SourceRef } from '../../../dto/cost-breakdown.dto';
 import type { InjectionMoldingBreakdown } from '../../../dto/cost-breakdown.dto';
 import type { RunnerSystem } from '../clamp-force';
@@ -12,14 +7,9 @@ import { materialColumn, plasticLookup, plasticVariable, type MaterialRecord } f
 
 const layoutRef = (n: number): SourceRef => plasticLookup('layoutNumCav', 'number_of_cavities', { number_of_cavities: n });
 
-/**
- * The cavities per mold, by how they were chosen: the reference default (defaultNumCavities), the count set in the Cost Guide (a reference
- * layout), or the reference layout with the lowest cost per part with the mold spread over the annual volume and the production life.
- */
 export function cavitiesRef(input: {
   count: number;
   basis: InjectionMoldingBreakdown['cavityConstrainedBy'];
-  /** The Cost Guide's count, when the part has one. */
   override: number | null | undefined;
   defaultCount: number | null | undefined;
   layouts: readonly number[];
@@ -45,21 +35,14 @@ export function cavitiesRef(input: {
     ]);
   }
   if (input.defaultCount != null && input.defaultCount === n) return plasticVariable('defaultNumCavities');
-  // A count with no reference to read (the reference not staged): one cavity, stated.
   return calc('Cavities per Mold', [resultStep('Cavities per Mold', null, n, 'No reference cavity default is staged: one cavity')]);
 }
 
-/** The melt-density column of the resin's record (raw_materials.im_density_of_melt_kg_m3, migration 831). */
 const MELT_DENSITY_COLUMN = 'im_density_of_melt_kg_m3';
 
-/**
- * The shot weight per part (the part's CAD volume at the resin's density, plus the runner and sprue share) and the melt volume of a full shot
- * (that weight over every cavity, at the resin's melt density), step by step. Null when the part has no volume.
- */
 export function shotRefs(input: {
   volumeMm3: number;
   densityKgM3: number;
-  /** The record the density was read from (its column), when it was read from one. */
   material: MaterialRecord | null | undefined;
   densityFromRecord: boolean;
   runner: RunnerSystem;
@@ -94,7 +77,6 @@ export function shotRefs(input: {
   return { resinPerPart, shotMeltVolume };
 }
 
-/** Where each insert of the part is defined, for the inserts per part a test or a loading counts. */
 export interface InsertBasis { name: string; perPart: number; source: 'bom' | 'cost_guide' | 'cad' }
 
 const INSERT_FROM: Record<InsertBasis['source'], string> = {
@@ -103,7 +85,6 @@ const INSERT_FROM: Record<InsertBasis['source'], string> = {
   cad: 'CAD: the insert candidates the analysis recognised (bosses and holes sized for an insert)',
 };
 
-/** The inserts per part as their sum over the part's inserts, each with where it is defined; the CAD's insert candidates when none is listed. */
 export function insertsRef(count: number, inserts: readonly InsertBasis[] | null | undefined): SourceRef {
   const listed = inserts && inserts.length > 0 ? inserts : [{ name: 'Insert candidates (CAD)', perPart: count, source: 'cad' as const }];
   return calc('Inserts per Part', [
@@ -112,7 +93,6 @@ export function insertsRef(count: number, inserts: readonly InsertBasis[] | null
   ]);
 }
 
-/** The cost a sample scrapped by a destructive test had reached: the material and the lines before the test, in USD. */
 export function testedPartRef(input: { materialCost: number; lines: ReadonlyArray<{ process: string; totalCost: number }>; usdToLocal: number; usd: number }): SourceRef {
   return calc('Tested Part Cost: what the scrapped sample had cost', [
     inputStep('Material per part', null, input.materialCost, 'The shot weight per good part at the resin price (the quote\'s material cost)'),

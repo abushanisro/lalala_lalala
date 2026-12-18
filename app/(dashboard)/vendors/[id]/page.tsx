@@ -72,12 +72,10 @@ export default function VendorDetailPage() {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [editForm, setEditForm] = useState<any>({});
 
-  // Handle URL query parameters
   useEffect(() => {
     const tab = searchParams.get('tab');
     if (tab === 'equipment') {
       setActiveTab('equipment');
-      // Automatically open the equipment sheet when coming from "Add Equipment" button
       setTimeout(() => {
         setSelectedEquipment(null);
         setEquipmentForm({ vendorId });
@@ -95,9 +93,6 @@ export default function VendorDetailPage() {
   const deleteEquipmentMutation = useDeleteVendorEquipment();
   const updateVendorMutation = useUpdateVendor();
 
-  // Services, Shared RFQs and CNC Machining removed: none of the three had a
-  // content panel, so every one of them rendered an empty page. CNC Machining
-  // was also a process-specific tab hardcoded into a generic vendor screen.
   const tabs = [
     { id: 'basic', label: 'Basic', icon: Building2 },
     { id: 'facility', label: 'Facility', icon: Building2 },
@@ -204,13 +199,11 @@ export default function VendorDetailPage() {
     );
   }
 
-  // Document links are rendered only as http(s) URLs (normalizeWebsiteUrl), never as javascript: or relative links.
   const companyProfileHref = normalizeWebsiteUrl(vendor.companyProfileUrl);
   const machineListHref = normalizeWebsiteUrl(vendor.machineListUrl);
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* Header */}
       <div className="flex items-start gap-3">
         <Button
           variant="outline"
@@ -235,7 +228,6 @@ export default function VendorDetailPage() {
         </div>
       </div>
 
-      {/* Section tabs */}
       <nav aria-label="Vendor sections" className="-mb-2 overflow-x-auto border-b">
         <ul className="flex min-w-max items-center gap-1">
           {tabs.map((tab) => {
@@ -552,7 +544,6 @@ export default function VendorDetailPage() {
           )}
       </div>
 
-      {/* Equipment Sheet */}
       <Sheet open={equipmentSheetOpen} onOpenChange={setEquipmentSheetOpen}>
         <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto">
           <SheetHeader>
@@ -563,11 +554,9 @@ export default function VendorDetailPage() {
           </SheetHeader>
 
           <div className="mt-6 space-y-6">
-            {/* Equipment Type Selector with Tabs */}
             <div>
               <Label className="text-base font-semibold">Select Equipment Type</Label>
               <Tabs value={selectedCategory} onValueChange={(val) => { setSelectedCategory(val as EquipmentCategory); }} className="mt-3">
-                {/* Scrollable tabs list */}
                 <div className="relative mb-4 overflow-x-auto">
                   <TabsList className="inline-flex w-max min-w-full">
                     {getAllCategories().map((category) => (
@@ -616,7 +605,6 @@ export default function VendorDetailPage() {
 
             <Separator />
 
-            {/* Equipment Details Form - Dynamic based on selected category */}
             <div className="space-y-4">
               <h3 className="text-base font-semibold">Equipment Details</h3>
 
@@ -627,7 +615,6 @@ export default function VendorDetailPage() {
                   const groupedFields: Record<string, FieldConfig[]> = {};
                   const ungroupedFields: FieldConfig[] = [];
 
-                  // Group fields
                   fields.forEach(field => {
                     if (field.group) {
                       const groupKey = field.group;
@@ -639,7 +626,6 @@ export default function VendorDetailPage() {
 
                   return (
                     <>
-                      {/* Ungrouped fields in 2 columns */}
                       {ungroupedFields.length > 0 && (
                         <div className="grid grid-cols-2 gap-4">
                           {ungroupedFields.map((field: FieldConfig) => (
@@ -661,7 +647,6 @@ export default function VendorDetailPage() {
                         </div>
                       )}
 
-                      {/* Grouped fields */}
                       {Object.entries(groupedFields).map(([groupKey, groupFields]) => {
                         const groupLabel = groupFields[0]?.groupLabel || groupKey;
                         return (
@@ -695,7 +680,6 @@ export default function VendorDetailPage() {
               </div>
             </div>
 
-            {/* Action Buttons */}
             <div className="flex justify-end gap-2 pt-4 border-t">
               <Button variant="outline" onClick={() => { setEquipmentSheetOpen(false); }}>
                 Cancel
@@ -711,7 +695,6 @@ export default function VendorDetailPage() {
         </SheetContent>
       </Sheet>
 
-      {/* Edit Vendor Dialog */}
       <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
@@ -722,7 +705,6 @@ export default function VendorDetailPage() {
           </DialogHeader>
 
           <div className="space-y-4 py-4">
-            {/* Basic Information */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <Label htmlFor="name">Company Name *</Label>
@@ -774,7 +756,6 @@ export default function VendorDetailPage() {
               </div>
             </div>
 
-            {/* Address */}
             <div>
               <Label htmlFor="addresses">Address</Label>
               <Textarea
@@ -786,7 +767,6 @@ export default function VendorDetailPage() {
               />
             </div>
 
-            {/* Location */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
                 <Label htmlFor="city">City</Label>
@@ -817,7 +797,6 @@ export default function VendorDetailPage() {
               </div>
             </div>
 
-            {/* Status */}
             <div>
               <Label htmlFor="status">Status</Label>
               <Select
@@ -835,7 +814,6 @@ export default function VendorDetailPage() {
               </Select>
             </div>
 
-            {/* Industries */}
             <div>
               <Label htmlFor="industries">Industries (comma-separated)</Label>
               <Input
@@ -849,7 +827,6 @@ export default function VendorDetailPage() {
               />
             </div>
 
-            {/* Process */}
             <div>
               <Label htmlFor="process">Process Capabilities (comma-separated)</Label>
               <Input
@@ -863,7 +840,6 @@ export default function VendorDetailPage() {
               />
             </div>
 
-            {/* Certifications */}
             <div>
               <Label htmlFor="certifications">Certifications (comma-separated)</Label>
               <Input

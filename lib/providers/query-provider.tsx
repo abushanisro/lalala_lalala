@@ -14,31 +14,26 @@ export function QueryProvider({ children }: { children: ReactNode }) {
       new QueryClient({
         queryCache: new QueryCache({
           onError: (error) => {
-            // Global error handler for queries
             handleQueryError(error);
           },
         }),
         mutationCache: new MutationCache({
           onError: (error) => {
-            // Global error handler for mutations
             handleQueryError(error);
           },
         }),
         defaultOptions: {
           queries: {
-            // Data stays fresh for 5 minutes - prevents duplicate calls
-            staleTime: 60 * 1000 * 5, // 5 minutes
-            gcTime: 60 * 1000 * 10, // 10 minutes (was cacheTime)
+            staleTime: 60 * 1000 * 5,
+            gcTime: 60 * 1000 * 10,
             refetchOnWindowFocus: false,
-            refetchOnMount: false, // Don't refetch if data is fresh
+            refetchOnMount: false,
             refetchOnReconnect: 'always',
-            structuralSharing: true, // Deduplicate requests
+            structuralSharing: true,
             retry: (failureCount, error) => {
-              // Don't retry on auth errors
               if (error instanceof ApiError && error.isUnauthorized()) {
                 return false;
               }
-              // Retry up to 1 time for faster error feedback
               return failureCount < 1;
             },
             retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 30000),
@@ -54,32 +49,23 @@ export function QueryProvider({ children }: { children: ReactNode }) {
   )
 }
 
-/**
- * Handle errors from React Query
- */
 function handleQueryError(error: unknown): void {
-  // An inactivity timeout is handled by SessionIdleProvider, which signs out
-  // only this session and returns the user to this page after login.
   if (error instanceof ApiError && error.code === SESSION_IDLE_TIMEOUT_CODE) {
     return;
   }
 
-  // Check if it's an authentication error (401 OR network-level session expiry)
   if (error instanceof ApiError && (error.isUnauthorized() || error.code === 'AUTH_EXPIRED')) {
-    // Prevent duplicate notifications
     if (hasShownAuthError) {
       return;
     }
 
     hasShownAuthError = true;
 
-    // Show user-friendly message
     toast.error('Session expired. Signing you out…', {
       duration: 3000,
       id: 'auth-error',
     });
 
-    // Save current path for redirect after login
     if (typeof window !== 'undefined') {
       const currentPath = window.location.pathname + window.location.search;
       if (currentPath !== '/auth' && currentPath !== '/') {
@@ -87,7 +73,6 @@ function handleQueryError(error: unknown): void {
       }
     }
 
-    // The session is already gone on the server (the API answered 401), so a hard redirect to sign in again is all that is left.
     if (typeof window !== 'undefined') {
       window.location.replace('/auth');
     }

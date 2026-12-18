@@ -20,34 +20,16 @@ import { PartsList } from './PartsList';
 import { ShownFeature } from './ShownFeature';
 
 const HEAD = 'text-xs font-semibold uppercase tracking-wider text-muted-foreground';
-/** The colours of the cost's parts in the bar: the theme's chart tokens, in the order the parts are read. */
 const TONE: Record<MiniSplit['key'], string> = {
   material: 'bg-chart-1', process: 'bg-chart-2', setup: 'bg-chart-3', tooling: 'bg-chart-4', logistics: 'bg-chart-5', other: 'bg-muted-foreground',
 };
 
-/**
- * The compact Manufacturing Intelligence of one part, beside the chat that made it: its cost per part and what that is made of, each
- * operation with its machine and cycle time, the tooling, the inputs the cost was applied with, and the 3D model. The model comes
- * first, the bill of material (the chat's parts) under it, then the part's Component Information (its masses, sizes, surface and
- * volume), and the cost below them. It reads the applied
- * (stored) cost, the same figures as the full page, and reads them again whenever the part's applied revision moves. The cost is
- * written in the currency the part's scenario shows it in, with the ex-works quote (the price the part is quoted at) under it. The
- * full page opens in a new tab; when this tab is shown again the part is read again, so what was changed there shows here. Under the
- * part's own figures the panel shows either the applied cost or a view the chat composed (`views`: the conversation's views of this
- * part; `openView`: the one shown, null for the cost): a row of tabs chooses. `others` is the switch between the chat's parts, when it made several. `shown` is what the 3D model lights up
- * and zooms to: the chat sets it, and so does a click on a face of the model; a bar under the bill of material names it, steps
- * through its occurrences and clears it.
- */
 export function MiniMI({ part, others, back, shown, onShown, parts, onChoose, views = [], openView = null, onOpenView }: {
-  part: WorkspacePart; others?: React.ReactNode; /** A button at the header's left corner, such as the way back to the BOM list. */ back?: React.ReactNode; shown: ShownFeatures | null; onShown: (shown: ShownFeatures | null) => void;
-  /** The chat's parts, for the bill of material under the model, and what a press on one of them does. */
+  part: WorkspacePart; others?: React.ReactNode; back?: React.ReactNode; shown: ShownFeatures | null; onShown: (shown: ShownFeatures | null) => void;
   parts?: readonly WorkspacePart[]; onChoose?: (itemId: string) => void;
-  /** The views the chat composed for this part, the one that is open (null: the applied cost), and what a press on a tab does. */
   views?: readonly ViewEntry[]; openView?: number | null; onOpenView?: (id: number | null) => void;
 }) {
   const { data: item, isLoading: itemLoading, error: itemError } = useBOMItem(part.itemId);
-  // The part may have been changed on its own page (the Preview tab: another factory, another currency, an Apply). The app does not
-  // read on focus by itself, so the part and its stored cost are read again when this tab is shown again.
   const queryClient = useQueryClient();
   useEffect(() => {
     const readAgain = (): void => {
@@ -61,7 +43,6 @@ export function MiniMI({ part, others, back, shown, onShown, parts, onChoose, vi
       window.removeEventListener('focus', readAgain);
     };
   }, [queryClient, part.itemId]);
-  // What the model can show is read from the part's analysis: asked for again when the model or its analysis is a new one.
   const { data: listed } = useQuery({
     queryKey: ['cost-studio-features', part.itemId, item?.file3dPath ?? '', item?.featureGraph?.analyzed_at ?? ''],
     queryFn: () => costStudioTurnsApi.features(part.itemId),
@@ -71,7 +52,6 @@ export function MiniMI({ part, others, back, shown, onShown, parts, onChoose, vi
   });
   const { data: table, isLoading: tableLoading, isFetching } = useCostTable(part.itemId, appliedRevision(item));
   const mi = miniMiFrom(table);
-  // The regions of the country the part is made in: "Made in" names the one whose rates the cost uses.
   const madeIn = typeof item?.scenarioOverrides?.location === 'string' ? item.scenarioOverrides.location : '';
   const { data: regions = [] } = useMHRRegions(madeIn);
   const name = item?.name ?? mi?.name ?? part.file;
@@ -99,7 +79,6 @@ export function MiniMI({ part, others, back, shown, onShown, parts, onChoose, vi
         <div className="h-[62%] min-h-80 border-b border-border">
           {item ? <MiniModel item={item} features={listed?.features ?? []} shown={shown} onShown={onShown} /> : <Waiting text={itemError ? 'The part could not be read.' : 'Reading the part'} busy={itemLoading} />}
         </div>
-        {/* The model first, then what the chat made (its bill of material), then what the model lights up now, the part's own figures and what it costs. */}
         <PartsList parts={parts ?? [part]} shown={part} onChoose={onChoose} />
         <ShownFeature shown={shown} onShown={onShown} />
         <ComponentInformation itemId={part.itemId} />
@@ -129,7 +108,6 @@ export function MiniMI({ part, others, back, shown, onShown, parts, onChoose, vi
   );
 }
 
-/** One of the panel's tabs: the applied cost, or a view the chat composed, by its title. */
 function Tab({ chosen, onChoose, children }: { chosen: boolean; onChoose: () => void; children: React.ReactNode }) {
   return (
     <button type="button" role="tab" aria-selected={chosen} onClick={onChoose} title={typeof children === 'string' ? children : undefined}
@@ -147,13 +125,11 @@ function Waiting({ text, busy }: { text: string; busy: boolean }) {
   );
 }
 
-/** An operation's cycle in words: its time per part, and beside it one cycle of its machine when that makes several parts. */
 function cycleWords(op: MiniOperation): string {
   if (op.cycleSec === null) return '';
   return op.machineCycleSec === null ? `cycle ${cycle(op.cycleSec)}` : `cycle ${cycle(op.cycleSec)} per part (${cycle(op.machineCycleSec)} per machine cycle)`;
 }
 
-/** The ex-works quote: the part cost, each addition of the factory the part is made in with its rate, and the price they add up to. */
 function Quote({ quote, show }: { quote: MiniQuote; show: (value: number | null) => string }) {
   return (
     <div>
@@ -185,7 +161,6 @@ function Quote({ quote, show }: { quote: MiniQuote; show: (value: number | null)
   );
 }
 
-/** The cost per part, what it is made of, the quote on it, and each operation, material and tool behind it, in the currency the part is shown in. */
 function Cost({ mi, detail }: { mi: MiniMi; detail: string }) {
   const whole = mi.split.reduce((sum, part) => sum + part.value, 0);
   const show = (value: number | null): string => money(value, mi.display);
@@ -253,7 +228,6 @@ function Cost({ mi, detail }: { mi: MiniMi; detail: string }) {
               </ul>
               {(mi.finishMassKg !== null || mi.materialUnitCost !== null) && (
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {/* The mass is the finished part's; the cost above is of the material bought for it (the stock, less what its scrap returns), so the two are named apart. */}
                   {[mi.finishMassKg !== null ? `Finished part ${mi.finishMassKg.toLocaleString('en-US', { maximumFractionDigits: 3 })} kg` : '', mi.materialUnitCost !== null ? `material at ${show(mi.materialUnitCost)} per kg` : ''].filter(Boolean).join(' · ')}
                 </p>
               )}

@@ -1,5 +1,3 @@
-// Cost Summary of a powder metal part, from its route (powder-metal-route.ts) in the location's currency. Pure. A route that could not be built is
-// one named, uncosted line saying what kept it from being built; never priced as another process.
 import type { CostSummaryDto, ProcessLineCost } from '../../dto/cost-breakdown.dto';
 import { runView } from '../casting/casting-calculator-seeds';
 import { computeSustainability } from '../shared/core/cost-engine';
@@ -17,7 +15,6 @@ function uncosted(reason: string): ProcessLineCost {
   };
 }
 
-/** The calculator run names a route's runs are shown under (PowderMetalRoute.material.runs keys). */
 const RUN_NAMES: Record<string, [string, string]> = {
   powder: [POWDER, 'Material Cost'],
   compactionPressure: [COMPACTION_PRESSURE, 'Compaction Pressure'],
@@ -33,7 +30,6 @@ export function buildPowderMetalCostSummary(input: {
   batchSize: number;
   warnings: string[];
   ratesSource: string;
-  /** Machining after pressing (secondary-machining-cost.ts): its lines run after the route's. */
   secondaryMachining?: { lines: ProcessLineCost[]; warnings: string[] } | null;
 }): CostSummaryDto {
   const { route } = input.powderMetal;
@@ -54,9 +50,7 @@ export function buildPowderMetalCostSummary(input: {
     materialCost: r2(materialCost),
     materialGrade: input.materialGrade ?? 'Unknown',
     grossWeightKg: r3(grossKg),
-    // The price per kg the route charged (the powder, in the location's currency); the material resolution's own price is not in it.
     materialCostPerKg: route ? route.material.costPerKgUsd : input.materialCostPerKg,
-    // Its source with it: a built route priced the powder from its raw_materials row (powder-metal-cost.service.ts getMaterial).
     materialSource: route ? 'db' : input.materialSource,
     processLines,
     totalProcessCost: r2(totalProcessCost),
@@ -68,7 +62,6 @@ export function buildPowderMetalCostSummary(input: {
     warnings: warnings.filter(Boolean),
     ratesSource: input.ratesSource,
     ...(Object.keys(calculatorRuns).length ? { calculatorRuns } : {}),
-    // The powder the part is charged with: the material record is written from this one figure (the powder bought, the part).
     ...(route ? { castingMetal: { partKg: netKg, chargedKg: grossKg } } : {}),
     ...(route ? {
       powderMetal: {

@@ -16,7 +16,6 @@ const ZERO = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMa
 const ref = realAssemblyReference();
 const machines = allAssemblyMachines();
 
-// A housing with four M4 threaded holes (as feature_graph_v2 stores them) and two brackets.
 const housingGraph = { feature_graph_v2: { features: [
   { id: 'SimpleHole-threaded_d3.2_c4', feature_type: 'SimpleHole', variant: 'threaded', occurrences: [1, 2, 3, 4].map((i) => ({ spec: 'M4×0.7', face_ids: [i] })) },
   { id: 'hole-9', feature_type: 'SimpleHole', variant: 'through', occurrences: [{ face_ids: [90] }] },
@@ -107,7 +106,6 @@ describe('an assembly\'s routes', () => {
     expect(pick[0].featureBreakdown!.map((o) => [o.name, o.featureType, o.featureIds])).toEqual([
       ['Housing ×1', 'AssemblyComponent', ['housing']], ['Bracket ×2', 'AssemblyComponent', ['bracket']],
     ]);
-    // 0.044 + 2 x 0.5 kg, its largest component 120 mm: the None band's 10 s unload.
     expect(sec(pick[1])).toBeCloseTo(10 * 1.15, 1);
     expect(pick[1].featureBreakdown![0].name).toBe('Finished assembly ×1');
     expect(JSON.stringify(pick[1].calculationTrace)).toContain('1.044 kg');
@@ -162,7 +160,6 @@ describe('an assembly\'s routes', () => {
   });
 
   it('a plant\'s own staged press fit time is used when the joint sets none', () => {
-    // The same reference with one more row in the fastening time table, as a plant's own time study would stage it.
     const staged = Object.assign(Object.create(ref) as typeof ref, {
       table: (name: string) => (name === 'assembly_tblDfaOperationTimes' ? [...ref.table(name), { Operation: 'Press Fit', 'Total Time (s)': 7 }] : ref.table(name)),
     });
@@ -188,7 +185,7 @@ describe('an assembly\'s routes', () => {
     const tack = (500 / v('tack_pitch_mm')) * v('tack_length_mm') / 3.95;
     expect(sec(line)).toBeCloseTo((arc + tack) / 0.45 + v('gun_placement_time_s') + arc * v('gun_clean_time_per_arc_s'), 1);
     const wireKg = (Math.PI / 4) * 1.1 * 1.1 * 117.29 * arc * v('weld_density_kg_per_m3') / 1e9;
-    const spray = 500 * 0.05 * 0.9 / (650 * 1); // CRC is the cheapest spray per gram: 6.75 USD a 500 mL can at 1.3 g/cm³
+    const spray = 500 * 0.05 * 0.9 / (650 * 1);
     const expected = wireKg * v('wire_cost_usd_per_kg') + 9.2 * arc / 3600 + wireKg / 9 * 0.32 + wireKg / 18 * 13.57 + spray * 6.75;
     expect(r.consumablesUsd).toBeCloseTo(expected, 3);
     expect(line.otherCostPerPartUsd).toBeCloseTo(expected, 3);
@@ -272,12 +269,10 @@ describe('the assembly\'s Cost Summary and route comparison', () => {
   it('holds the assembly\'s own work only: no material, its total the sum of its lines; the components are listed, not costed', () => {
     const s = buildAssemblyCostSummary({ assembly: assemblyResult([...deriveJoints(COMPONENTS), weld()]), batchSize: 250, warnings: [], ratesSource: 'test' });
     expect(s.family).toBe('assembly');
-    // Its material is its parts': Apply keeps no record of its own and the Cost tab counts its work without one.
     expect(s.materialOfParts).toBe(true);
     expect(s.materialCost).toBe(0);
     expect(s.totalCost).toBeCloseTo(s.processLines.reduce((t, l) => t + l.totalCost, 0), 2);
     expect(s.assembly!.components.map((c) => [c.name, c.quantity, c.threadedHoles])).toEqual([['Housing', 1, 4], ['Bracket', 2, 0]]);
-    // At 250 a batch the robot's 300 s programming per weld is 1.2 s an assembly: the robotic route is the cheaper one.
     expect(s.assembly!.route).toBe('robotic');
     expect(s.assembly!.joints.map((j) => [j.label, j.componentId, j.routeProcess])).toEqual([['M4×0.7 screws ×4', 'housing', 'Mechanical Assembly'], ['MIG Welding 1', null, 'Robotic MIG Welding']]);
     expect(s.assembly!.consumablesCost).toBeGreaterThan(0);
@@ -315,8 +310,6 @@ describe('the assembly\'s Cost Summary and route comparison', () => {
   });
 });
 
-// Technical first: a machine must be able to hold the assembly before its cost is compared. The limits are the machines' own
-// (memory/Assembly/Machines: the electron beam welders' working chamber and load, the ultrasonic welders' tables).
 describe('the assembly must fit the machine that welds it', () => {
   const sized = (maxDimensionMm: number | null, massKg: number | null = 1) => ({ assembly: { massKg, maxDimensionMm, sizeSource: 'test' } });
   const lineOf = (r: AssemblyRoute, process: string) => r.lines.find((l) => l.process === process)!;
@@ -356,7 +349,6 @@ describe('the assembly must fit the machine that welds it', () => {
     const fits = (size: number) => us.filter((m) => table(m) >= size).length;
     const small = lineOf(routeOf('manual', { joints: usJoint, ...sized(100) }), 'Ultrasonic Welding').machineChoice!;
     expect(small.capableCount).toBe(fits(100));
-    // 600 mm: no bench table takes it (the longest is under 400 mm), the larger rotary tables do.
     const wide = lineOf(routeOf('manual', { joints: usJoint, ...sized(600) }), 'Ultrasonic Welding');
     expect(wide.machineChoice!.capableCount).toBe(fits(600));
     expect(fits(600)).toBeLessThan(fits(100));
@@ -366,8 +358,6 @@ describe('the assembly must fit the machine that welds it', () => {
   });
 });
 
-// The Assembly folder's own order (variables preferVirtualMachines = true: "first try to select a virtual machine, if present and
-// feasible"): each welding class has one virtual machine, the "Default" one, beside the named welders.
 describe('of the machines that can do a joint, the virtual one comes first', () => {
   const mig = (over: Partial<AssemblyRouteInput> = {}) => routeOf('manual', { joints: [weld()], ...over }).lines.find((l) => l.process === 'Manual MIG Welding')!;
 

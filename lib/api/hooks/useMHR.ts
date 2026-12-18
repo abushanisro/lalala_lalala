@@ -1,7 +1,3 @@
-/**
- * React Query hooks for MHR API
- */
-
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { mhrApi } from '../mhr';
 import type {
@@ -28,31 +24,17 @@ export function useMHRRecords(query?: MHRQuery, options?: { enabled?: boolean })
   return useQuery({
     queryKey: mhrKeys.list(query),
     queryFn: () => mhrApi.getAll(query),
-    staleTime: 1000 * 60 * 5, // 5 minutes
+    staleTime: 1000 * 60 * 5,
     enabled: options?.enabled !== false,
-    retry: false, // 2026 Best Practice: Fail fast for list queries
+    retry: false,
     refetchOnWindowFocus: false,
-    // This list is filtered by machineClass, which changes per operation the
-    // process-cost dialog is opened for (e.g. 'tapping', 'deburring',
-    // 'press_brake') — each distinct value is its own cache entry. Admins add/
-    // edit mhr_records out-of-band (HR Rates page, migrations) at any time, so
-    // whichever machine classes were queried BEFORE such a change permanently
-    // cache an empty/stale result for the rest of the browser tab's life —
-    // nothing else in this hook's config (staleTime elapsing alone, window
-    // refocus, dialog close/reopen without a real unmount) ever forces a
-    // re-fetch of an already-cached key. Force one fresh network fetch every
-    // time a component newly observes this query (e.g. every dialog open)
-    // instead, so a machine that was just added is never masked by a stale
-    // "no machines for this class" result from earlier in the session.
     refetchOnMount: 'always',
-    throwOnError: false, // Graceful error handling
+    throwOnError: false,
   });
 }
 
-/** How long a read machine list is reused (the page prefetches it with the same value). */
 export const MHR_PICKER_STALE_MS = 1000 * 60 * 10;
 
-/** Slim machine rows for the process dialog's pickers (see mhrApi.getPickerRows). */
 export function useMHRPickerRows(location?: string, options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: mhrKeys.picker(location),
@@ -61,9 +43,6 @@ export function useMHRPickerRows(location?: string, options?: { enabled?: boolea
     enabled: options?.enabled !== false,
     retry: false,
     refetchOnWindowFocus: false,
-    // Reopening the dialog inside staleTime reuses the list (a ~1 MB, 4-20 s request).
-    // A machine added or edited in HR Rates still shows on the next open: every MHR
-    // mutation invalidates mhrKeys.lists(), which this key lives under.
     refetchOnMount: true,
   });
 }
@@ -74,12 +53,6 @@ export function useMHRRecord(id: string, options?: { enabled?: boolean; retry?: 
     queryFn: () => mhrApi.getById(id),
     enabled: options?.enabled !== false && !!id,
     staleTime: 1000 * 60 * 5,
-    // Same fix as every other MHR distinct-value/detail hook this session:
-    // without this, reopening the Edit dialog for a machine already cached
-    // from an earlier open in this tab serves the stale cached row instead
-    // of re-fetching — invisible for fields that haven't changed, but any
-    // newly-added/changed column (e.g. calculated_mhr_usd_hr) silently
-    // doesn't show up until staleTime (5 min) elapses.
     refetchOnMount: 'always',
     retry: (failureCount, error) => {
       if (options?.retry === false) return false;
@@ -95,8 +68,6 @@ export function useMHRRecord(id: string, options?: { enabled?: boolean; retry?: 
   });
 }
 
-// Replaces the "paste raw JSON yourself" free-text field — enabled only when
-// editing an existing record (a brand-new record has no id to join against yet).
 export function useMHRReferenceDetail(id: string | undefined | null, options?: { enabled?: boolean }) {
   return useQuery<MHRReferenceDetail>({
     queryKey: [...mhrKeys.all, 'reference-detail', id ?? '__none__'],
@@ -109,12 +80,6 @@ export function useMHRReferenceDetail(id: string | undefined | null, options?: {
   });
 }
 
-// refetchOnMount: 'always' on these distinct-value lookups matches
-// useProcessCalculatorMappings' fix for the same confirmed-live bug: whichever
-// result a given query key got BEFORE a transient backend outage (the API
-// server can crash mid-session and restart) is otherwise cached for the rest
-// of the browser tab's life, silently leaving a dropdown (e.g. Category)
-// empty even once the backend is healthy again.
 export function useMHRCategories(processGroup?: string) {
   return useQuery({
     queryKey: [...mhrKeys.all, 'categories', processGroup ?? null],
@@ -127,10 +92,6 @@ export function useMHRCategories(processGroup?: string) {
   });
 }
 
-// Same categories as useMHRCategories, paired with each one's real
-// underlying machine_class — see mhrApi.getCategoriesWithClass's own doc
-// comment for why the plain-string list alone can't support resolving a
-// chosen existing category back to the real class a new record should save.
 export function useMHRCategoriesWithClass(processGroup?: string) {
   return useQuery({
     queryKey: [...mhrKeys.all, 'categories-with-class', processGroup ?? null],
@@ -194,10 +155,6 @@ export function useMHRWageGrades() {
 }
 
 
-/**
- * The regions of a location whose machines have their own cost (India: its states and Hosur). A location with none, or a failed
- * read, gives an empty list: the page then shows the location's stored rates only.
- */
 export function useMHRRegions(location: string) {
   return useQuery({
     queryKey: [...mhrKeys.all, 'regions', location],
@@ -210,7 +167,6 @@ export function useMHRRegions(location: string) {
   });
 }
 
-/** Every machine's rates in one region of a location, in the region's currency. */
 export function useMHRRegionRates(location: string, region: string | null | undefined) {
   return useQuery({
     queryKey: [...mhrKeys.all, 'region-rates', location, region ?? ''],
@@ -223,7 +179,6 @@ export function useMHRRegionRates(location: string, region: string | null | unde
   });
 }
 
-/** How one machine's hour rate in a region is worked out, with its sources. Read when the view is opened, fresh each time. */
 export function useMHRRateBasis(id: string | null, region: string | null | undefined) {
   return useQuery({
     queryKey: [...mhrKeys.all, 'rate-basis', id ?? '', region ?? ''],
@@ -264,10 +219,6 @@ export function useCreateMHR() {
 type UpdateMHRVariables = {
   id: string;
   data: UpdateMHRData;
-  // Set by the Excel-like grid's inline cell editors — a toast per keystroke
-  // commit would be unusable at spreadsheet editing speed. Dialog-driven
-  // edits (MHRFormDialog) never pass this, so their existing toast behavior
-  // is unchanged.
   silent?: boolean;
 };
 
@@ -281,11 +232,6 @@ export function useUpdateMHR() {
 
   return useMutation<MHRRecord, ApiError, UpdateMHRVariables, UpdateMHRContext>({
     mutationFn: ({ id, data }) => mhrApi.update(id, data),
-    // Optimistic update: the grid's inline editors need instant feedback
-    // (real spreadsheet behaviour) rather than waiting on a network round
-    // trip + invalidate. Patches every cached list matching this record's id
-    // plus the detail cache; onSettled reconciles with the server's
-    // recalculated fields (source tiers, `calculations`, etc.) shortly after.
     onMutate: async ({ id, data }) => {
       await queryClient.cancelQueries({ queryKey: mhrKeys.lists() });
       await queryClient.cancelQueries({ queryKey: mhrKeys.detail(id) });
@@ -307,8 +253,6 @@ export function useUpdateMHR() {
       return { previousLists, previousDetail };
     },
     onError: (error, variables, context) => {
-      // Roll back to the pre-edit snapshot — an inline edit that fails must
-      // visibly revert, never silently keep a value the server rejected.
       context?.previousLists.forEach(([queryKey, data]) => {
         queryClient.setQueryData(queryKey, data);
       });

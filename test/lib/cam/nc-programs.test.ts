@@ -31,7 +31,6 @@ describe('an NC program on the part page', () => {
       rapidMmMin: { value: 40000, source: 'Machine record: M (rapid_traverse_mm_per_min)', assumed: false, basis: 'machine_data' as const },
       changeTravelMm: { value: 317.5, source: 'Assumption: half of the Z travel', assumed: true, basis: 'assumption' as const },
       jerkMmS3: { value: null, source: 'Assumption: no jerk limit', assumed: true, basis: 'assumption' as const },
-      // A program timed before the basis was said: read from whether it was assumed.
       toolChangeS: { value: 1.8, source: 'Machine record', assumed: false },
       accelMmS2: { value: 2000, source: 'Assumption: ...', assumed: true },
     } };
@@ -52,7 +51,6 @@ describe('an NC program on the part page', () => {
 });
 
 describe('where the tool is at a moment of the program', () => {
-  // A rapid from (0,0,5) to (0,0,0) over 1 s, then a cut to (100,0,0) reached at 11 s through (50,0,0) at 6 s.
   const tp: Pick<Toolpath, 'runs'> = { runs: [
     { kind: 'rapid', op: 0, tStart: 0, tEnd: 1, points: [0, 0, 5, 0, 0, 0], times: [1] },
     { kind: 'cut', op: 0, tStart: 1, tEnd: 11, points: [0, 0, 0, 50, 0, 0, 100, 0, 0], times: [6, 11] },
@@ -110,7 +108,6 @@ describe('the tool an operation is drawn with', () => {
     expect(toolShape('ROUGH Z-LEVEL - END MILL D20', false)).toEqual({ cutter: 'end', diameterMm: 20 });
     expect(toolShape('FACE - FACE MILL D50', false)).toEqual({ cutter: 'face', diameterMm: 50 });
     expect(toolShape('SPOT DRILL - SPOT DRILL D10', false)).toEqual({ cutter: 'drill', diameterMm: 10 });
-    // A wire EDM's operation names its wire first: it is drawn as a wire whatever sizes its slot's name holds.
     expect(toolShape('WIRE D0.25 - 8 MM SLOT X 2 MM THROUGH 6 MM', false)).toEqual({ cutter: 'wire', diameterMm: 0.25 });
     expect(toolShape('WIRE - 20 MM SLOT X 6 MM THROUGH 6 MM', false)).toEqual({ cutter: 'wire', diameterMm: 0.25 });
     expect(toolShape('ROUGH - END MILL D10 (WIRE BRUSH AFTER)', false).cutter).toBe('end');
@@ -135,7 +132,7 @@ describe('a setup sheet and a point readout', () => {
     expect(rows.map((r) => r.tool)).toEqual(['1', '2']);
     expect(rows[0]).toMatchObject({ diameterMm: 50, rpm: 6000, operations: 1, totalS: 35 });
     expect(rows[1]).toMatchObject({ diameterMm: null, operations: 2, cuttingMm: 200, totalS: 18 });
-    expect(rows[0]).toMatchObject({ vc: null, fz: null, ap: null, ae: null });       // a generation before cam-gen-2 states no cutting data
+    expect(rows[0]).toMatchObject({ vc: null, fz: null, ap: null, ae: null });
   });
 
   it('carries each tool\'s cutting data: speed, feed a tooth, depth and stepover', async () => {
@@ -161,7 +158,6 @@ describe('a setup sheet and a point readout', () => {
     if (!insert || !drill) throw new Error('two tools expected');
     expect(insert).toMatchObject({ tool: '101', label: 'carbide turning insert, 0.8 mm nose', diameterMm: null, vc: 220, fz: 0.3, ap: 3, ae: null, rpmTo: 4000 });
     expect(toolSpeedText(insert)).toEqual({ rpm: '1,459–4,000', feed: '438–1,200' });
-    // A drill turns at one speed: one figure.
     expect(drill).toMatchObject({ diameterMm: 10, teeth: 2, rpmTo: null });
     expect(toolSpeedText(drill)).toEqual({ rpm: '3,820', feed: '688' });
   });
@@ -191,7 +187,6 @@ describe('programOnRoute: a generated program as the part\'s route makes it', ()
 
   it('keeps the lathe\'s own operations, and every program of a route on one machine, as they are named', () => {
     expect(programOnRoute('OP 1 - FRONT', pair)).toEqual({ title: 'OP 1 - FRONT', madeOn: null });
-    // a lathe with its own live tools runs them itself
     expect(programOnRoute('LIVE TOOL 2 - SIDE +X', [{ label: '3 Axis Lathe' }])).toEqual({ title: 'LIVE TOOL 2 - SIDE +X', madeOn: null });
     expect(programOnRoute('LIVE TOOL 2 - SIDE +X', null)).toEqual({ title: 'LIVE TOOL 2 - SIDE +X', madeOn: null });
     expect(programOnRoute('SETUP 1 - TOP', [{ label: '3 Axis Mill' }, { label: '5 Axis Mill' }])).toEqual({ title: 'SETUP 1 - TOP', madeOn: null });
@@ -224,7 +219,6 @@ describe('all the generated setups as one job', () => {
       },
     },
   });
-  // Listed out of order, as the API may give them: setup 2 first.
   const second = program(2, [op(0, '2', 20), op(1, '3', 40)], [2, 3]);
   const first = program(1, [op(0, '1', 60), op(1, '2', 80)], [1, 2]);
 
@@ -236,7 +230,6 @@ describe('all the generated setups as one job', () => {
     expect(all?.result.nominalS).toBe(20);
     expect(all?.result.counts.toolChanges).toBe(4);
     expect(all?.result.operations.map((o) => [o.index, o.setup, o.tool])).toEqual([[0, 'SETUP 1', '1'], [1, 'SETUP 1', '2'], [2, 'SETUP 2', '2'], [3, 'SETUP 2', '3']]);
-    // A tool keeps its number from setup to setup: listed once.
     expect(all?.result.generated?.tools.map((t) => t.number)).toEqual([1, 2, 3]);
     expect(all?.result.assumptions).toEqual(['a']);
     expect([...(all?.setups[1]?.ops ?? new Map<number, number>()).entries()]).toEqual([[0, 2], [1, 3]]);
@@ -263,11 +256,9 @@ describe('all the generated setups as one job', () => {
     expect(joined?.runs.map((r) => r.toolAxis)).toEqual([[0, 0, 1], [0, 0, 1], [1, 0, 0], [1, 0, 0]]);
     expect(joined?.operations.map((o) => o.setup)).toEqual(['SETUP 1', 'SETUP 1', 'SETUP 2', 'SETUP 2']);
     expect(joined?.bounds).toEqual({ min: [0, 0, 0], max: [12, 0, 0] });
-    // In the middle of setup 2's first operation, the tool is on setup 2's path.
     expect(toolAt(joined ?? { runs: [] }, 155)?.position[0]).toBeCloseTo(10.5);
   });
 
-  // The machine's setups as the server gives them: each the one program the machine runs in that clamping, shown as a program is.
   const third = program(3, [op(0, '3', 10)], [3]);
   const plan: CamSetupPlan = {
     from: 'cam', basis: '3 sides to cut', assumed: null, maxTiltDeg: 120,
@@ -281,17 +272,14 @@ describe('all the generated setups as one job', () => {
       result: { ...base.result, totalS: base.result.totalS + indexS, indexS, counts: { ...base.result.counts, tableTurns: sides.length - 1 } },
     };
   };
-  // Setup 1 cuts two sides (the table turns once, 2 s); setup 2 cuts one.
   const one = setup(1, [op(0, '1', 60), op(1, '3', 10), op(2, '2', 80)], ['TOP', 'SIDE +X'], 2);
   const two = setup(2, [op(0, '2', 20), op(1, '3', 40)], ['BOTTOM, FLIPPED'], 0);
 
   it('lists the machine\'s setups in the order they are run, each its own program as one job', () => {
     const groups = setupJobs([two, one], plan);
     expect(groups.map((g) => [g.id, g.index, g.sides, g.oblique])).toEqual([['setup-1', 1, 2, false], ['setup-2', 2, 1, true]]);
-    // A setup's values are its program's own, as the engine timed it: nothing is added up from its sides.
     expect(groups[0]?.job.result).toBe(one.result);
     expect(groups[0]?.job.setups.map((e) => [e.program.id, e.title])).toEqual([['setup-1', 'Setup 1 of 2']]);
-    // Played alone, a setup's path names its operations by their place in its own program.
     const job = groups[0]?.job;
     if (!job) throw new Error('no setup');
     const joined = joinToolpaths(job.setups.map((e) => ({ toolpath: path(152, [0, 0, 1], 0), ops: e.ops })), job.result.operations);

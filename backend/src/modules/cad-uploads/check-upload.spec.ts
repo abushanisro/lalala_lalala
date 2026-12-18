@@ -33,7 +33,6 @@ describe('checkUpload', () => {
   });
 
   it('accepts an STL mesh, binary or text, by its content: the CAD engine rebuilds its solid and converts it to STEP', () => {
-    // binary: an 80 byte header, the triangle count, 50 bytes a triangle; it may begin with "solid" too, so the length decides
     const binary = Buffer.concat([Buffer.from('solid exported by a CAD system'.padEnd(80, ' ')), Buffer.from([2, 0, 0, 0]), Buffer.alloc(100)]);
     const text = Buffer.from('solid bracket\n  facet normal 0 0 1\n    outer loop\n      vertex 0 0 0\n      vertex 1 0 0\n      vertex 0 1 0\n    endloop\n  endfacet\nendsolid bracket\n');
     expect(checkUpload('Bracket.STL', binary)).toEqual({ ok: true, kind: 'stl' });
@@ -45,7 +44,6 @@ describe('checkUpload', () => {
 
   it('refuses a file named STL that is not one inside', () => {
     expect(checkUpload('part.stl', STEP)).toEqual({ ok: false, code: 'not_stl', message: 'part.stl is not an STL file.' });
-    // a count that does not match the length, and no text facet
     expect(checkUpload('part.stl', Buffer.concat([Buffer.alloc(80), Buffer.from([9, 0, 0, 0]), Buffer.alloc(100)]))).toMatchObject({ ok: false, code: 'not_stl' });
   });
 

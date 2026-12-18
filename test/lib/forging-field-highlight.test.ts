@@ -3,8 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { checkAgainstInput, resolveFieldHighlight } from '@/lib/features/field-highlight';
 import type { FeatureGraphV2 } from '@/lib/types/manufacturing';
 
-// A forging's (or powder metal part's) calculator inputs: the eye beside Projected Area, Parting Perimeter and Part Height lights the faces the
-// CAD analysis measured them on (feature_graph_v2.measurements), as the sheet-metal inputs light their cut path and bends.
 const graph = {
   features: [],
   metadata: { face_map: [{ face_id: 0, tri_start: 0, tri_count: 2 }, { face_id: 1, tri_start: 2, tri_count: 2 }, { face_id: 2, tri_start: 4, tri_count: 4 }] },

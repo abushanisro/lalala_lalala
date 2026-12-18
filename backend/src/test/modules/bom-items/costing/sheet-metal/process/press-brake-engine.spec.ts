@@ -42,11 +42,6 @@ describe('computePressBrakeCost — Platform Architecture Remediation Phase 1 (e
     const lineWithout = withoutExtras.processLines[0]!;
     const lineWith = withExtras.processLines[0]!;
 
-    // Same cycle time/rate inputs — the only difference is the eMithranTerms
-    // inspection-sampling + yield-loss terms, which must now be reflected in
-    // totalCost (folded in, same convention as cost-engine.ts's own 9 inline
-    // blocks: totalCost includes them even though the separate setupCost/
-    // runCost breakdown fields do not).
     expect(lineWith.cycleTimeMin).toBeCloseTo(lineWithout.cycleTimeMin, 5);
     expect(lineWith.totalCost).toBeGreaterThan(lineWithout.totalCost);
   });
@@ -63,26 +58,17 @@ describe('computePressBrakeCost — Platform Architecture Remediation Phase 1 (e
   });
 });
 
-// ── Setup-time tiering (2026-09-05) ───────────────────────────────────────────
-// Press brake is the only sheet-metal engine with a part-specific calculator
-// tier, and the only one whose calculator output is already per-piece — its
-// real stored formula is "Tool Loading Time / Lot Size" (calculators/009),
-// labelled "Setup Time (min/piece)". Everything here pins that asymmetry,
-// because getting it wrong charges a whole batch's setup on every single part.
 describe('computePressBrakeCost — real setup-time tiering', () => {
   it('treats the calculator value as PER PIECE and does not amortise it again', () => {
     const perPiece = 0.5;
     const result = computePressBrakeCost(baseInput({
       batchSize: 10, setupTimeMinFromCalculator: perPiece, rate: { ...realRate, labourRate: 20 },
     }));
-    // setupCost = (mhr/60 + dlr/60 * operators) * setupTimeMinPerPiece
     const expected = (40 / 60 + 20 / 60 * 1) * perPiece;
     expect(result.processLines[0]!.setupCost).toBeCloseTo(Math.round(expected * 100) / 100, 5);
   });
 
   it('reports the un-amortised batch setup on the line, recovered from the per-piece value', () => {
-    // 0.5 min/piece over a lot of 10 IS 5 minutes of real tool loading — that
-    // is what apply-route must persist, not the per-piece figure.
     const line = computePressBrakeCost(baseInput({
       batchSize: 10, setupTimeMinFromCalculator: 0.5,
     })).processLines[0]!;
@@ -94,7 +80,7 @@ describe('computePressBrakeCost — real setup-time tiering', () => {
     const line = computePressBrakeCost(baseInput({
       batchSize: 10,
       setupTimeMinFromCalculator: undefined,
-      rate: { ...realRate, setupTimeHr: 0.75 },   // the real Heller value: 45 min
+      rate: { ...realRate, setupTimeHr: 0.75 },
       operationSetupMin: 30,
     })).processLines[0]!;
     expect(line.setupTimeMin).toBeCloseTo(45, 5);

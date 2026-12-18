@@ -1,19 +1,3 @@
-// Which operation each CAD feature of a blow molded or rotomolded part takes (memory/Roto & blow molding/Processes/operations.csv), by the
-// thresholds of the staged reference (2026-RotoBlow variables). Pure.
-//
-//   Extrusion blow mold
-//     a spout within minBlowHoleDiameter..maxBlowHoleDiameter      Blow Hole (the blow pin goes in through it), its neck's moil sawn off
-//     a hole through the wall                                       Routing: a blown shell is closed, an opening is cut after molding
-//     a blind hole deeper than maxBlowMoldSimpleHoleDepth           Coring; a shallower one As Molded
-//     a void (a recess in the shell) deeper than voidDepthConstant  Coring (depth over its width); else As Molded
-//     a non-round opening (ComplexHole)                             Routing
-//     the parting line                                              Routing (the pinch-off flash trimmed)
-//   Rotational mold
-//     a hole or spout up to maxCorableHoleDiameter                  Coring (a core forms the opening); a larger one As Molded
-//     a non-round opening (ComplexHole)                             Trimming: cut out by hand after molding, its plug and stock wasted
-//     a blind hole or a void                                        As Molded; a void deeper than voidDepthConstant Coring
-//   Anything else is a No Cost Feature.
-
 export type RotoBlowRouteKey = 'blow' | 'roto';
 
 export type FeatureOperation = 'As Molded' | 'Coring' | 'Blow Hole' | 'Trimming' | 'Routing' | 'Sawing' | 'No Cost Feature';
@@ -22,19 +6,14 @@ export interface RotoBlowHole { id: string; type: string; variant: string; diame
 export interface RotoBlowVoid { id: string; type: string; variant: string; volumeMm3: number; depthMm: number; equivalentDiameterMm: number | null }
 export interface RotoBlowSpout { id: string; diameterMm: number; lengthMm: number }
 
-/** One feature's operation: the process that makes it, and what it adds (a cut's length, a saw's section, a core). */
 export interface FeatureOp {
   id: string;
   featureType: string;
   operation: FeatureOperation;
-  /** The catalog process the operation belongs to. */
   process: 'Extrusion Blow Mold' | 'Rotational Mold' | 'Router' | 'Saw' | 'No Cost Feature';
   reason: string;
-  /** A routed or trimmed edge (mm). */
   cutLengthMm?: number;
-  /** A sawn section (mm²). */
   sawAreaMm2?: number;
-  /** A plug cut out and wasted (mm³). */
   wasteVolumeMm3?: number;
 }
 
@@ -57,13 +36,11 @@ export interface FeatureInput {
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-/** A recess's depth over its width: its width the side of a square of its volume over its depth. */
 function depthOverWidth(v: RotoBlowVoid): number {
   if (!(v.depthMm > 0) || !(v.volumeMm3 > 0)) return 0;
   return v.depthMm / Math.sqrt(v.volumeMm3 / v.depthMm);
 }
 
-/** Every feature's operation on the route (see the file comment). */
 export function featureOperations(route: RotoBlowRouteKey, part: FeatureInput, rules: FeatureRules): FeatureOp[] {
   const ops: FeatureOp[] = [];
   const molding = route === 'blow' ? 'Extrusion Blow Mold' : 'Rotational Mold';

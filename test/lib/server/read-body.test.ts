@@ -6,7 +6,6 @@ import { readBodyBytes, readFormDataBody, readJsonBody } from '@/lib/server/read
 const post = (body: BodyInit | null, headers: Record<string, string> = {}) =>
   new Request('http://localhost/api/x', { method: 'POST', body, headers, duplex: 'half' } as RequestInit & { duplex: 'half' });
 
-/** A body with no Content-Length that yields `chunks` chunks of `size` bytes, counting how many were pulled. */
 function chunked(chunks: number, size: number) {
   const pulled = { count: 0 };
   const stream = new ReadableStream<Uint8Array>({

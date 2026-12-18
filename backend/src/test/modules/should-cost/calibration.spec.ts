@@ -16,12 +16,10 @@ const pair = (id: string, actual: number, predicted = 10, changes: Partial<Calib
   actualId: id, actualTotalCostUsd: actual, predictedTotalCostUsd: predicted, processFamily: 'milled', location: 'India',
   organizationId: 'org-a', consumed: false, ...changes,
 });
-/** MIN_SAMPLES pairs, alternating between two organizations. */
 const five = (actual: number, prefix = 'a') =>
   Array.from({ length: MIN_SAMPLES }, (_, i) => pair(`${prefix}${i}`, actual, 10, { organizationId: i % 2 ? 'org-b' : 'org-a' }));
 const ridge = (ratio: number, n = MIN_SAMPLES) => Math.exp((n * Math.log(ratio)) / (n + 1));
 
-/** What the operator script does with a plan: rates from the baseline, the cell's multiplier remembered, pairs consumed. */
 function applyRun(pairs: CalibrationPair[], previous: Map<string, number>, baseline: number, rate: number): number {
   for (const cell of planCalibration(pairs, DEFAULT_POLICY, previous)) {
     if (cell.baselineMultiplier == null) continue;
@@ -69,7 +67,6 @@ describe('should-cost calibration (pure)', () => {
     let rate = applyRun(first, previous, 100, 100);
     const m1 = ridge(1.2);
     expect(rate).toBe(calibratedRate(100, m1));
-    // The new pairs were predicted with the calibrated rate and are still 10% under.
     rate = applyRun([...first, ...five(11, 'b')], previous, 100, rate);
     expect(rate).toBe(calibratedRate(100, m1 * ridge(1.1)));
   });

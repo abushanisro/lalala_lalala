@@ -1,5 +1,3 @@
-// The Part Assembly engine on the real memory/Part Assembly data: the weld table, the weld geometry, the routes (one line per weld process,
-// load and unload by weight, prep and finishing along the flagged welds, gaps named), the quoted route and its summary.
 import { join } from 'path';
 
 import { allPartAssemblyMachines, must, readCsv, realPartAssemblyReference } from './part-assembly-test-data';
@@ -21,7 +19,6 @@ import type { CostSummaryResponseDto, ProcessLineCost } from '../../../../../mod
 const ZERO = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
 const ref = realPartAssemblyReference();
 const machines = allPartAssemblyMachines();
-// Two 3 mm steel brackets of 1.5 kg welded together: a fillet each side (2 x 300 mm, ground and brushed), 8 spots and a 200 mm laser seam.
 const BRACKET = (id: string) => componentOf({ id, name: `Bracket ${id}`, quantity: 1, weight: 1.5, maxLength: 300, maxWidth: 80, maxHeight: 3, featureGraph: null });
 const COMPONENTS = [BRACKET('a'), BRACKET('b')];
 const WELDS = [
@@ -40,7 +37,6 @@ const routeOf = (key: string, welds: unknown[] = WELDS, over: Partial<PartAssemb
   return r;
 };
 const sec = (l: ProcessLineCost | undefined) => (l?.cycleTimeMin ?? 0) * 60;
-/** A cycle of `s` seconds as a line stores it: minutes to 3 decimals (casting-finishing's rounding contract). */
 const stored = (s: number) => (Math.round((s / 60) * 1000) / 1000) * 60;
 const line = (r: PartAssemblyRoute, process: string) => r.lines.find((l) => l.process === process && !l.physicsGap);
 const gapsOf = (r: PartAssemblyRoute) => r.lines.filter((l) => l.physicsGap).map((l) => `${l.process}: ${(l.physicsGap as { reason?: string }).reason ?? ''}`);
@@ -177,7 +173,6 @@ describe('what cannot be timed is named, never assumed', () => {
       'Manual MIG Welding: J-Groove Welding 4: its cross-section (area): a j-groove joint has no default shape',
       'Manual MIG Welding: Fillet Welding 5: its length',
     ]);
-    // The other welds are still costed on their line.
     expect(sec(line(r, 'Manual MIG Welding'))).toBeGreaterThan(0);
   });
 
@@ -196,7 +191,6 @@ describe('what cannot be timed is named, never assumed', () => {
 
   it('a V or U groove bevels both plates: twice the seam cut, a pierce for each edge; a bevel or J groove one', () => {
     const plate10 = { thickness: { mm: 10, source: 'the components\' sheet thickness, 10 mm' } };
-    // J and U grooves have no default shape: their area is the row's.
     const groove = (operation: string) => [{ id: 'g', process: 'MIG Welding', operation, feature: 'Edge', count: 1, lengthMm: 500, bevel: true, ...(/^[JU]-Groove/.test(operation) ? { areaMm2: 60 } : {}) }];
     const speed = Number(must(bevelRow(ref, 10), 'the 10 mm bevel row')['Cut Speed (mm / min)']) / 60;
     const pierce = Number(must(bevelRow(ref, 10), 'the 10 mm bevel row')['Pierce Time (s)']);

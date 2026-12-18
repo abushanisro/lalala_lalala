@@ -4,8 +4,6 @@ import { type Logger } from '../../../common/logger/logger.service';
 import { type DatabaseService } from '../../../common/database/database.service';
 import { type ExchangeRateService } from '../../../common/exchange-rate/exchange-rate.service';
 
-// The dashboard only needs how many LHR records exist; count() must report it
-// without transferring any rows, and read as the caller (RLS).
 function serviceWith(result: { count: number | null; error: { message: string } | null }) {
   const select = jest.fn().mockResolvedValue(result);
   const client = { from: jest.fn().mockReturnValue({ select }) };

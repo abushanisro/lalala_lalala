@@ -1,14 +1,3 @@
-"""
-Drawn-shell recognition on real B-Rep (sheet_metal/features/drawn_shell.py),
-and its effect on the full production extract():
-
-  - a round drawn cup (D80 x 50, t 1, 6 mm bottom radius): recognised, measured,
-    and no longer misread as a rolled form + a through hole
-  - a drawn rectangular box (120 x 80 x 30, t 1.2, 8 mm radii): recognised,
-    and its corner/bottom radii no longer counted as press-brake bends
-  - a press-brake U-channel and a flat plate: not drawn
-  - the cup's flat pattern is its developed sheet, not its bottom alone
-"""
 import pytest
 
 pytest.importorskip("OCC")
@@ -33,15 +22,11 @@ UP = (0.0, 0.0, 1.0)
 
 
 def _drawn(solid, radius, t, top_z):
-    """Fillet the bottom edges, then hollow the solid inward (open top) to a
-    constant-thickness shell -- the geometry a drawing operation leaves."""
     mk = BRepFilletAPI_MakeFillet(solid)
     exp = TopExp_Explorer(solid, TopAbs_EDGE)
     while exp.More():
         e = topods.Edge(exp.Current())
         c = BRepAdaptor_Curve(e)
-        # Every edge touching the bottom: the bottom edges and, on a box, the
-        # vertical corners -- the radii a drawing punch leaves.
         if abs(c.Value(c.FirstParameter()).Z()) < 1e-6 or abs(c.Value(c.LastParameter()).Z()) < 1e-6:
             mk.Add(radius, e)
         exp.Next()
@@ -110,7 +95,6 @@ def test_extract_reports_the_cup_as_drawn_not_rolled_or_holed():
     assert ("Form", "rolled") not in kinds
     assert ("SimpleHole", "through") not in kinds
     assert result["rolled_form_count"] == 0
-    # Its walls are not holes either: the hole count reads the cylinders left after the drawn shell's are taken out.
     assert result["hole_count"] == 0
     assert result["drawn_shell"]["opening_width_mm"] == pytest.approx(80.0, rel=0.002)
 
@@ -129,13 +113,11 @@ def test_press_brake_part_is_unchanged():
 
 
 def test_the_cup_flat_pattern_is_its_developed_area():
-    """A drawn part cannot be unfolded: its blank is the sheet it is made of (half the area of every face with an offset twin),
-    not its main face (the bottom, a fifth of it), laid out as the hydroforming measurement's equal-area blank."""
     result = _extract(_cup())
     shell = detect_drawn_shell(_cup(), 1.0, UP)
     assert result["flat_pattern_area_method"] == "drawn_developed"
     assert result["flat_pattern_area_mm2"] == pytest.approx(shell["developed_area_mm2"], abs=0.1)
-    assert result["flat_pattern_area_mm2"] > 4 * 3600  # the bottom disc alone is ~3632
+    assert result["flat_pattern_area_mm2"] > 4 * 3600
     d0 = (4 * shell["developed_area_mm2"] / 3.141592653589793) ** 0.5
     assert result["flat_pattern_bounding_length_mm"] == pytest.approx(d0, rel=0.005)
     assert result["flat_pattern_bounding_width_mm"] == pytest.approx(d0, rel=0.005)

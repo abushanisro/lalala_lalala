@@ -11,51 +11,20 @@ import { BaseCuttingEngine, buildCuttingProcessLine } from '../../shared/core/en
 export interface WaterjetInput {
   sheetThicknessMm: number;
   cutLengthMm: number;
-  pierceCount: number;  // contour starts
+  pierceCount: number;
   batchSize: number;
   waterjetRate?: MHRRateInput;
-  // Garnet price in the SAME currency as waterjetRate.rate.
-  // Resolved from consumable_prices DB table (migration 362) by the service.
-  // When null/absent there is no price on file: abrasive cost is 0 AND the
-  // result carries a warning saying so (never a silent 0).
   abrasivePricePerKg?: number | null;
-  // Real process_calculator_mappings identity for the resolved machine class,
-  // resolved by the caller (BomItemsService.resolveProcessIdentities()) — never
-  // hardcoded here. Absent means the caller couldn't resolve one; consumers must
-  // not fabricate processGroup/processRoute/operation in that case.
   processIdentity?: { processGroup: string; processRoute: string; operation: string };
-  // Cycle time comes from the "Sheet Metal - Waterjet Cutting Manufacturing" DB calculator ONLY
-  // (migration 905), resolved by the caller's resolvePhysicsQuantity: contour cut length plus the
-  // lead-in and lead-out of every start at the material cutting speed, times the cut-time
-  // adjustment factor, plus the machine nozzle delay at every pierce. `activeCuttingSec` is the
-  // cutting part of that (abrasive and nozzle wear are charged on it, not on piercing).
-  // Undefined when the calculator could not resolve one; `physicsGap` then carries the reason.
   cuttingSecFromCalculator?: number;
   activeCuttingSecFromCalculator?: number;
   calculatorId?: string | null;
   calculatorVersion?: number | null;
   physicsGap?: PhysicsGap | null;
   confidence?: ConfidenceLevel;
-  // Real garnet consumption rate (kg/min of ACTIVE cutting time) for this
-  // shop's pump/orifice tier — resolved by the caller from
-  // sm_lookup_waterjet_abrasive_rate (migration 413) via
-  // SheetMetalLookupService.getWaterjetAbrasiveRate(). Falls back to
-  // WATERJET_ABRASIVE_KG_PER_MIN (a real, cited machine-tier default — see
-  // that constant's own comment — not an invented number) when no row is
-  // seeded yet, with a disclosed warning, same convention as
-  // cuttingSpeedMmPerMin/pierceTimeSec above.
   abrasiveKgPerMin?: number;
-  // Per-batch setup time (min) — resolved by the caller from
-  // sm_lookup_op_setup_time (migration 416) via
-  // SheetMetalLookupService.getOpSetupTime('waterjet'). The selected machine's
-  // real per-machine setup_time_hr wins; with neither, setup is not costed
-  // (resolveSetupMinutes returns source 'none' with a warning).
   setupMin?: number;
-  // Real nozzle-wear cost an hour, in the same currency as the machine rate: see
-  // CuttingProcessContext for its source.
   nozzleRate?: { costPerHr: number; dataFound: boolean };
-  // eMithranTerms() inputs — see CuttingProcessContext's own doc comment for
-  // sourcing.
   dlrPerHr?: number;
   qairPerHr?: number;
   inspTimeMin?: number;
@@ -69,28 +38,17 @@ export interface WaterjetInput {
 interface WaterjetResult {
   processLines: ProcessLineCost[];
   cuttingMin: number;
-  // The garnet's cost, in the currency of the machine rate. It is one of
-  // processLines already ("Waterjet Abrasive"): stated here for display, never added to them again.
   abrasiveCost: number;
   warnings: string[];
 }
 
-// The machine whose mixing tube the sm_lookup_waterjet_cut reference tier is taken to describe: a
-// 50 HP, 60,000 psi Flow pump, the tier migration 398 states for that table.
 export const WATERJET_REFERENCE_MACHINE = 'Flow Mach 2 1313b';
 
-/**
- * Cut-speed factor of a machine against the reference tier: its focusing tube diameter over the
- * reference machine. The revised abrasive waterjet model (Hlavac et al., Materials 2021,
- * PMC8303882, eq. 28) scales the traverse speed limit with the focusing tube diameter. An
- * estimate, shown as such on the line; null when either tube is not on file.
- */
 export function waterjetSpeedFactor(machineTubeMm: number | null, referenceTubeMm: number | null): number | null {
   if (machineTubeMm == null || referenceTubeMm == null || machineTubeMm <= 0 || referenceTubeMm <= 0) return null;
   return machineTubeMm / referenceTubeMm;
 }
 
-/** Why the waterjet calculator cannot be seeded, or null when every input is on file. */
 export function waterjetMissingInputs(input: {
   machineName: string | null | undefined;
   hasCuttingSpeed: boolean;
@@ -116,9 +74,6 @@ export function computeWaterjetCost(input: WaterjetInput): WaterjetResult {
 
   const rate = input.waterjetRate ?? noRateFallback("waterjet");
 
-  // Work with no calculator time is missing data, not a $0 operation: the route would otherwise
-  // look cheapest for the work it leaves unpriced (a gap makes it incomplete, so it is never
-  // auto-recommended). Where there is nothing to cut, no gap.
   let totalSec = 0;
   let cuttingSec = 0;
   let physicsGap: PhysicsGap | undefined;
@@ -133,7 +88,6 @@ export function computeWaterjetCost(input: WaterjetInput): WaterjetResult {
   }
   const cuttingMin = totalSec / 60;
 
-  // Abrasive charged only for active cutting time, not piercing
   if (input.abrasivePricePerKg == null && cuttingSec > 0) {
     warnings.push("Waterjet: no garnet abrasive price in consumable_prices for this location — abrasive cost excluded from quote; add a consumable_prices row to price it");
   }
@@ -146,9 +100,6 @@ export function computeWaterjetCost(input: WaterjetInput): WaterjetResult {
     (cuttingSec / 60) * abrasiveKgPerMin * abrasivePricePerKg,
   );
 
-  // Real setup time, most-specific real source first: this machine's own
-  // mhr_records.setup_time_hr, then the per-operation sm_lookup_op_setup_time
-  // row, then the cited class constant. See resolveSetupMinutes().
   const setup = resolveSetupMinutes({
     process: "Waterjet Cutting",
     machineSetupTimeHr: rate.setupTimeHr,
@@ -195,9 +146,6 @@ export function computeWaterjetCost(input: WaterjetInput): WaterjetResult {
     }),
   ];
 
-  // Real nozzle-wear cost, charged only for active cutting time (same basis
-  // as abrasive cost above). A distinct, visible line item, never charged
-  // when no rate is on file.
   if (input.nozzleRate?.dataFound && cuttingSec > 0) {
     const nozzleCost = r2((cuttingSec / 3600) * input.nozzleRate.costPerHr);
     processLines.push({
@@ -216,10 +164,6 @@ export function computeWaterjetCost(input: WaterjetInput): WaterjetResult {
     warnings.push("Waterjet: no nozzle-wear rate seeded — nozzle cost excluded from quote");
   }
 
-  // The garnet is a cost of the cut, so it is a line of its own, as the nozzle
-  // wear is: whatever reads the route's lines (the comparison, the Cost tab,
-  // Apply) then carries it. Stated only beside the lines, it was in the
-  // comparison's total and in nothing that was saved.
   if (abrasiveCost > 0) {
     processLines.push({
       process: "Waterjet Abrasive",
@@ -243,8 +187,6 @@ export function computeWaterjetCost(input: WaterjetInput): WaterjetResult {
   };
 }
 
-// Thin ManufacturingProcessEngine wrapper around the real formula above —
-// registered in manufacturing-process-registry.ts.
 export class WaterjetEngine extends BaseCuttingEngine {
   readonly machineClass = 'waterjet';
   readonly processFamily = 'sheet_metal_cutting';

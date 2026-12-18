@@ -1,10 +1,3 @@
-// Regression test for read-time economics resolution (Phase 1, "Machine
-// Economics" initiative) — MHRResponseDto.fromDatabase() must resolve
-// direct/indirect overhead + labor rate via resolveMachineEconomics() so
-// records saved BEFORE this initiative (real value present but no source
-// tag, or genuinely blank with a benchmark now on file) display correctly
-// without requiring a re-save. See economics-resolver.spec.ts for the
-// resolver's own tier-priority tests — this file only checks the DTO wiring.
 import { MHRResponseDto } from '../../../../modules/mhr/dto/mhr-response.dto';
 
 function dbRow(overrides: Record<string, unknown> = {}) {

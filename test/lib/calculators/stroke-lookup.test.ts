@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { describeStrokeLookup, strokeComplexity, type StrokeLookupOutcome } from '@/lib/calculators/stroke-lookup';
 
-/** The outcome, failing the test when there is none. */
 function must(o: StrokeLookupOutcome | null): StrokeLookupOutcome {
   if (!o) throw new Error('expected a stroke lookup outcome');
   return o;
@@ -51,7 +50,7 @@ describe('describeStrokeLookup', () => {
 describe('strokeComplexity', () => {
   it.each([
     ['Complex', 'medium', 'complex'],
-    ['Simple', 'complex', 'simple'],   // calculator input wins over the part
+    ['Simple', 'complex', 'simple'],
     ['', 'complex', 'complex'],
     [undefined, 'medium', 'simple'],
     [undefined, undefined, 'simple'],

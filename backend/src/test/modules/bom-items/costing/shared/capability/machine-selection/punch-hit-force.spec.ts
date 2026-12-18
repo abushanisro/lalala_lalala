@@ -1,8 +1,5 @@
 import { largestPunchHitPerimeterMm, punchingRequirement } from '../../../../../../../modules/bom-items/costing/shared/capability/machine-selection/physics';
 
-// Rtp2 Mag2 Backframe, read from the stored CAD analysis: 124 punched holes of 13 distinct
-// diameters (largest 20 mm), 5018 mm of total cut, 1.6 mm sheet. A turret strikes one hit at
-// a time: the force it must carry is that of the largest tool, not of the whole contour.
 const RTP2_HOLE_DIAMETERS_MM = [2.5, 3, 3.5, 4, 4.8, 5, 6, 7, 8, 9, 10, 12, 20];
 const RTP2_CUT_LENGTH_MM = 5018.1;
 const SHEET = { thicknessMm: 1.6, bedLengthMm: 600, bedWidthMm: 500 };

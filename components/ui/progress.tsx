@@ -13,7 +13,6 @@ const Progress = React.forwardRef<
   return (
     <ProgressPrimitive.Root
       ref={ref}
-      // The value goes to the root as well, so a screen reader is told it (aria-valuenow), not only shown the bar.
       value={shown}
       className={cn(
         'relative h-2 w-full overflow-hidden rounded-full bg-primary/20',

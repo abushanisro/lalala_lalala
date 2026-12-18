@@ -1,16 +1,6 @@
 #!/usr/bin/env node
 'use strict';
 
-/**
- * Regenerates the TypeScript copies of the electronics lookup tables kept as data in memory/Electronics:
- *   gerber_file_roles.csv     extension -> board-file role
- *   placement_layers.csv      Pick Place layer name -> board side
- *   package_class_lookup.csv  exact footprint name -> package class and mount type
- * The CSVs are the data. The backend Docker context cannot reach memory/, so, like the feature-graph schemas,
- * each table is generated into src. Never hand-edit a generated file; a spec fails when it drifts.
- * Run from backend/:  npm run electronics:sync-lookups
- */
-
 const fs = require('fs');
 const path = require('path');
 const { parseCsv } = require('./lib/electronics-memory-format');

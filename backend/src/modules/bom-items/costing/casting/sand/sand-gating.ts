@@ -1,9 +1,3 @@
-// The gating system and risers of a sand casting, designed from the plant's gating ratio and the casting's metal by the calculators
-// "Sand Casting - Risers" and "Sand Casting - Gating system" (formulas in the database, inputs seeded from each input's declared source).
-// The choke area depends on the pouring time, which depends on the metal poured, gating included: the design is repeated until the
-// gating weight settles. Ported from the retired petrus-demo prototype (its design records, D-numbers, are archived outside the repo) (D146), with the solidification shrinkage read from the data.
-//
-// Nothing is substituted: a selector that finds no row, or a missing input, returns what is missing and no design.
 import type { CalcSeed, ReferenceCalcRun, ReferenceCalculatorDef } from '../../shared/calculators/reference-calculator';
 import type { SandGatingLayout, SourceRef } from '../../../dto/cost-breakdown.dto';
 import { calculationRef, inputStep, resultStep } from '../casting-source-refs';
@@ -30,7 +24,6 @@ export interface GatingRatio {
   efficiency: number;
 }
 
-/** The tblGatingRatios row the plant's sprue, runner and ingate multipliers name. */
 export function selectGatingRatio(ref: SandReference): { ratio: GatingRatio | null; missing: string[] } {
   const missing = ref.absent({ numbers: ['sprueMultiplier', 'runnerMultiplier', 'ingateMultiplier'], tables: ['tblGatingRatios'] });
   if (missing.length) return { ratio: null, missing };
@@ -43,12 +36,6 @@ export function selectGatingRatio(ref: SandReference): { ratio: GatingRatio | nu
   };
 }
 
-/**
- * Volume lost on solidifying (%), which the risers must feed: the tblSolidificationShrinkage row of the material's family. The family
- * is the whole part of the material's Cut Code (every one of the 117 sand materials falls in a staged family, and the families group
- * by material type: 8 gray iron, 9 ductile iron, 30 aluminum, 33 copper alloys, ...). null when the material has no cut code or its
- * family has no row.
- */
 export function solidificationShrinkage(ref: SandReference, cutCode: number | null): { pct: number; source: string; ref: SourceRef } | null {
   if (cutCode == null || !Number.isFinite(cutCode)) return null;
   const family = Math.floor(cutCode);
@@ -60,7 +47,6 @@ export function solidificationShrinkage(ref: SandReference, cutCode: number | nu
   };
 }
 
-/** The pouring coefficient of the material's tblPouringCoefficients rows: by the pounds poured per mould or by the section in inches. */
 export function pouringCoefficient(
   ref: SandReference,
   materialType: string | null,
@@ -70,7 +56,6 @@ export function pouringCoefficient(
   if (!materialType) return { missing: 'the material has no Material Type, which names its tblPouringCoefficients rows' };
   const table = ref.table('tblPouringCoefficients');
   const own = table.filter((r) => r['Material Name'] === materialType);
-  // An alloy the table does not list is poured by the published rule for it, else as the listed family it is cast like (sand-pouring-research.ts).
   if (own.length === 0) {
     const copper = copperAlloyPouringCoefficient(materialType, pounds);
     if (copper) return copper;
@@ -90,32 +75,25 @@ export function pouringCoefficient(
   return { value: num(hit['Coefficient'])!, source: `tblPouringCoefficients ${family}, by ${band}${as}` };
 }
 
-/** What the route has decided that the design needs, each with where it came from. */
 export interface GatingMould {
   cavities: number;
-  /** How the cavities were decided (cavitiesPerMould): the eye of the gating calculator's Cavities. */
   cavitiesRef?: SourceRef;
   ingates: number;
-  /** How the ingates were counted (part length over ingateGap): the eye of Ingates and of the risers (one per ingate). */
   ingatesRef?: SourceRef;
   partLengthMm: CalcSeed;
   copeHeightMm: CalcSeed;
-  /** The casting's height above the parting plane. */
   abovePartingMm: CalcSeed;
 }
 
 export interface GatingInput {
   netKg: number;
   volumeMm3: number;
-  /** The casting's modulus (volume / surface), mm. */
   modulusMm: number;
   densityKgM3: number;
   materialName: string;
-  /** The material record the density is read from (raw_materials.density_kg_m3), for its eye. */
   materialRef?: SourceRef;
   materialType: string | null;
   cutCode: number | null;
-  /** The part's nominal wall, mm, which the section-based pouring coefficients are read by. */
   wallNominalMm: number | null;
   mould: GatingMould;
   ref: SandReference;
@@ -140,24 +118,18 @@ export interface GatingSystem {
   ingateWidthMm: number;
   ingateHeightMm: number;
   ingateLengthMm: number;
-  /** All ingates of one casting together. */
   ingateAreaMm2: number;
-  /** The metal's speed at the choke and through the ingates (m/s): the mould's metal over its pouring time, over the area it passes. */
   chokeVelocityMs: number;
   ingateVelocityMs: number;
   risers: number;
   riserDiameterMm: number;
   riserHeightMm: number;
-  /** Where the risers meet the casting (cut off and ground). */
   riserContactMm2: number;
-  /** Per casting: its share of the sprue and well, its runner and ingates. */
   gatingKg: number;
   risersKg: number;
-  /** The two calculator runs (inputs with sources, formulas), for the trace. */
   runs: { risers: ReferenceCalcRun; gating: ReferenceCalcRun };
 }
 
-/** The sizes of the designed system the viewer draws around the part (mm): what the calculators decided, none of their bookkeeping. */
 export function gatingLayout(g: GatingSystem): SandGatingLayout {
   return {
     sprueDiameterMm: g.sprueDiameterMm, sprueHeightMm: g.sprueHeightMm, wellDiameterMm: g.wellDiameterMm, wellDepthMm: g.wellDepthMm,
@@ -212,7 +184,6 @@ export function designGating(input: GatingInput): { system: GatingSystem | null;
       engine: valuesProvider({
         poured_per_mould_kg: {
           value: perMould, source: 'net, risers and gating x cavities',
-          // The metal of one mould: what each casting takes (the part, its risers and its gating so far) times the cavities.
           ref: calculationRef('Poured per Mould', [
             inputStep('Net weight', 'kg', input.netKg, 'Part volume x the material density'),
             inputStep('Risers', 'kg', risersKg, RISERS_CALCULATOR, { kind: 'calculation', name: RISERS_CALCULATOR, evidence: null, steps: risers.trace }),
@@ -254,7 +225,6 @@ export function designGating(input: GatingInput): { system: GatingSystem | null;
   return fail('the gating design does not settle');
 }
 
-/** The flask of the moulding machine the route is costed on (mm): the sand the mould is made in, cope above the parting plane and drag below. */
 export interface SandFlask {
   lengthMm: number;
   widthMm: number;

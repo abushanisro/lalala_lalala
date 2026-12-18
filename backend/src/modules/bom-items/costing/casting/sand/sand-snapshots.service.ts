@@ -13,18 +13,14 @@ export interface SnapshotRequest {
   token: string;
 }
 
-/** What a snapshot was computed with, stored beside the summary so it can be understood later. */
 export interface SnapshotContext {
   location: string;
   batchSize: number | null;
   productionLifeYears: number | null;
-  /** The part's own plant-variable values at the time (variable and value), the shared reference not included. */
   plantOverrides: Array<{ variable: string; value: string }>;
-  /** The sand reference data version the route was costed with. */
   referenceSourceVersion: string;
 }
 
-/** One snapshot as the list shows it: the key figures of the frozen summary, who froze it, and its review. */
 export interface SnapshotView {
   id: string;
   label: string;
@@ -54,7 +50,6 @@ interface Row {
 const COLUMNS = 'id, label, summary, context, status, created_by, created_at, reviewed_by, reviewed_at, review_note';
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
-/** The key figures of a frozen cost summary (the whole summary stays in the row). */
 export function figuresOf(summary: Record<string, unknown>): SnapshotView['figures'] {
   const sand = (summary['sandCasting'] ?? {}) as Record<string, unknown>;
   return {
@@ -78,10 +73,6 @@ const view = (r: Row): SnapshotView => ({
   context: r.context,
 });
 
-/**
- * Frozen cost results of a sand-cast part (migration 962). A member freezes the cost summary as it was computed, with what it was computed
- * with; a different member approves or rejects it, once, with a note. Both are audited. Nothing here edits a snapshot.
- */
 @Injectable()
 export class SandSnapshotsService {
   constructor(
@@ -97,15 +88,13 @@ export class SandSnapshotsService {
       .select(COLUMNS)
       .eq('bom_item_id', bomItemId)
       .order('created_at', { ascending: false });
-    // A database that predates migration 962 has no frozen costs: the list is empty (freezing one still fails, saying why).
     if (error && isMissingTable(error)) return [];
     if (error) throw new Error(`Could not read the cost snapshots: ${error.message}`);
     return ((data ?? []) as Row[]).map(view);
   }
 
-  /** Freezes a cost summary the server computed. A summary that is not a sand-casting one, or is not whole, is refused: there is nothing to rely on. */
   async create(input: SnapshotRequest, label: string, summary: Record<string, unknown>, context: SnapshotContext): Promise<SnapshotView> {
-    await this.readItem(input.bomItemId, input.token, input.organizationId); // not found for another organization's item
+    await this.readItem(input.bomItemId, input.token, input.organizationId);
     const sand = summary['sandCasting'] as Record<string, unknown> | undefined;
     if (!sand) throw new UnprocessableEntityException({ code: 'not_sand_cast', message: 'This cost summary has no sand-casting route to freeze.' });
     if (sand['complete'] !== true) {
@@ -135,9 +124,7 @@ export class SandSnapshotsService {
     return view(row);
   }
 
-  /** A different member approves or rejects a submitted snapshot, with a note, once. */
   async review(input: Omit<SnapshotRequest, 'bomItemId'>, snapshotId: string, decision: 'approved' | 'rejected', note: string): Promise<SnapshotView> {
-    // Read as the user: row-level security shows only their organization's snapshots, so another organization's is not found.
     const { data: found, error: readError } = await this.database
       .getUserClient(input.token)
       .from('sand_cost_snapshots')
@@ -168,15 +155,10 @@ export class SandSnapshotsService {
     return view(data as Row);
   }
 
-  /** The service-role client, only used after the BOM item was read as the user (row-level security decides whether it is theirs). */
   private admin() {
     return this.database.getPrivilegedClient('sand cost snapshots: freeze and review a part\'s cost after an RLS check of the BOM item');
   }
 
-  /**
-   * Reads the item as the user. When the write is made for an organization (the request header), the item must belong to it: the row
-   * is stored under the header's organization, so an item of another organization the user can also open is refused.
-   */
   private async readItem(bomItemId: string, token: string, organizationId?: string): Promise<void> {
     const { data, error } = await this.database.getUserClient(token).from('bom_items').select('id, organization_id').eq('id', bomItemId).maybeSingle();
     if (error) throw new Error(`Could not read the BOM item: ${error.message}`);

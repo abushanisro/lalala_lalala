@@ -9,42 +9,19 @@ import { chainCostDelta, computeChainTotals, type WorkflowRouteStep } from '@/li
 import type { RouteNode } from '@/lib/routing/route-tree';
 import { cn } from '@/lib/utils';
 
-// The Workflow Builder's DETAIL pane — the selected route's real step chain,
-// editable in place, held beside the comparison list rather than nested inside
-// it (see RouteCompareList's header comment for why the accordion had to go).
-//
-// One list, not two. The previous build rendered the route's read-only
-// process-line chain AND the editable step list back to back, so every shared
-// operation appeared twice, in two different row shapes, showing two different
-// pairs of numbers ("Press Brake $0.16 / 0.2 min" above "Press Brake — Heller
-// hydraulic $19.83/hr"). Here each operation is exactly one row carrying all
-// of it: machine, rate, cycle time, and line cost.
-//
-// Presentational only: every value is passed in, already resolved from real
-// engine output by the host dialog.
-
 export interface RouteStepEditorProps {
   route: RouteNode | null;
-  /**
-   * The route-defining first operation. Not editable here on purpose — it IS
-   * the route selection, changed by picking a different row in the comparison
-   * list, so offering a delete button on it would contradict the left pane.
-   */
   cuttingStep: WorkflowRouteStep | null;
   steps: WorkflowRouteStep[];
   onMoveStep: (index: number, direction: -1 | 1) => void;
   onRemoveStep: (key: string) => void;
   onAddOperation: (option: AddOperationOption) => void;
   addOperationOptions: AddOperationOption[];
-  /** process → "Typically performed before X", from the real ordering model. */
   stepOrderWarnings: Record<string, string>;
-  /** Real, geometry-triggered operations this part needs that are not in the chain. */
   missingSteps: { process: string; machineClass: string }[];
   onAddMissingStep: (missing: { process: string; machineClass: string }) => void;
-  /** Route-level material cost — unchanged by step edits. */
   materialCost: number | null;
   currencySymbol: string;
-  /** Honest provenance for the current selection, e.g. "CAD-optimal" / "Custom". */
   provenanceLabel: string | null;
   previouslyAppliedLabel: string | null;
 }
@@ -123,9 +100,6 @@ function StepRow({
         </div>
       </div>
 
-      {/* Reorder + remove. WCAG 2.2 SC 2.5.8 wants a 24x24 CSS-pixel target;
-          the previous ▲▼ glyphs were 10px text with no padding. SC 2.5.7 is
-          also satisfied by construction — reordering never required dragging. */}
       <div className="flex shrink-0 items-center gap-0.5">
         {pinned ? (
           <span className="block h-6 w-[74px]" aria-hidden />
@@ -186,7 +160,6 @@ export function RouteStepEditor({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Route identity */}
       <div className="shrink-0 border-b border-border/60 px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <h3 className="text-sm font-semibold leading-tight">{route.label}</h3>
@@ -203,9 +176,6 @@ export function RouteStepEditor({
         )}
       </div>
 
-      {/* Process flow — the chain as a single glanceable line. Earns its place
-          here (rather than duplicating the list) by being the overview of the
-          numbered rows directly below it, in the same order and numbering. */}
       <div className="shrink-0 border-b border-border/60 bg-muted/20 px-4 py-2">
         <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
           <FlowChip label="Raw blank" muted />
@@ -298,8 +268,6 @@ export function RouteStepEditor({
         </div>
       </div>
 
-      {/* Live totals for the chain AS EDITED — see computeChainTotals' own doc
-          comment for why the route's headline cost alone was not enough. */}
       <div className="shrink-0 border-t border-border/60 bg-muted/25 px-4 py-2.5">
         <dl className="space-y-1 text-[11px]">
           <div className="flex items-baseline justify-between">

@@ -7,23 +7,13 @@ import type { MachineCapability } from '../../shared/capability/machine-selectio
 import type { ManufacturingProcessEngine } from '../../shared/core/manufacturing-process.types';
 import { eMithranTerms, resolveSetupMinutes, formatNearestRowsDisclosure } from '../../shared/core/engine-kernel';
 
-// Extracted verbatim from cost-engine.ts's inline Press Brake block (Platform
-// Architecture Remediation Phase 1 — engine registry unification, Rule 8).
-// Same eMithranTerms()-based math as before the extraction; the only change
-// is that this formula is now a registered, reusable engine instead of code
-// duplicated between computeCostSummary() and getRouteComparison().
 export interface PressBrakeInput {
   bendCount: number;
   batchSize: number;
   rate: MHRRateInput;
   processIdentity?: { processGroup: string; processRoute: string; operation: string };
-  // Real cycle/setup time from the "Sheet Metal - Bending Manufacturing" DB
-  // calculator, resolved by the caller via resolvePhysicsQuantity. Absent +
-  // physicsGap means the calculator couldn't resolve one — the line is still
-  // emitted with cycleTimeMin 0 and the gap attached, never a guessed value.
   cycleTimeSecFromCalculator?: number;
   setupTimeMinFromCalculator?: number;
-  /** Real sm_lookup_op_setup_time minutes for bending, when a row exists. */
   operationSetupMin?: number | null;
   calculatorId?: string | null;
   calculatorVersion?: number | null;
@@ -61,11 +51,6 @@ export function computePressBrakeCost(input: PressBrakeInput): PressBrakeResult 
     warnings.push('Press brake cycle time unavailable — no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).');
   }
 
-  // The bending calculator's own "Setup Time" output is already PER PIECE —
-  // its real stored formula is "Tool Loading Time / Lot Size" and its label is
-  // "Setup Time (min/piece)" (calculators/009). So it is the only tier here
-  // that must NOT be divided again, and multiplying it back out by the batch
-  // recovers the real un-amortised Tool Loading Time for the line/record.
   const batch = Math.max(input.batchSize, 1);
   const calculatorSetupMinPerPiece =
     (typeof input.setupTimeMinFromCalculator === 'number' && Number.isFinite(input.setupTimeMinFromCalculator))

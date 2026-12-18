@@ -65,9 +65,6 @@ import { asProcess, familyToProcessGroupLabel, processGroupOptionLabel, processG
 import { BOMItemType, ITEM_TYPE_LABELS } from '@/lib/types/bom.types';
 import { cn } from '@/lib/utils';
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-
-
 interface RawMaterial {
   id?: string;
   materialName?: string;
@@ -115,71 +112,26 @@ type EnhancedBOMError = {
   affectedFields?: string[] | undefined;
 };
 
-// ─── Multi-file upload types ──────────────────────────────────────────────────
-
 interface PendingFile {
   id: string;
   file: File;
   status: 'pending' | 'analyzing' | 'ready' | 'error';
   result?: AutoFillResponse;
   error?: string;
-  // Manual process override — the SAME real process_group label shown in the
-  // Process field below (not a raw cad-engine family string); when set, it is
-  // mapped through processGroupToFamilyHint and re-analysis is forced to
-  // that family via cad-engine's family_hint instead of the real geometric
-  // classifier chain. Undefined = auto-detected.
   familyOverride?: string | undefined;
 }
 
-// A chosen process group -> the cad-engine family_hint that runs its
-// extractor: processGroupToFamilyHint (lib/features/process-group.ts),
-// derived from the one shared family<->group table. A group with no CAD
-// extractor (Assembly, Forging, ...) can still be picked as the item's
-// Process; it sends no family_hint, so the real classifier chain runs.
-
-// The inverse of processGroupToFamilyHint, for displaying what the CAD
-// engine auto-detected (suggestions.familyClassification, always present
-// once any family was detected) as its real process_group label — NOT the
-// server's own suggestions.processType, which is gated on process_taxonomy's
-// roadmap_status='production' (resolveDbDrivenProcessLabel,
-// auto-fill.service.ts). Confirmed live: Machining's 43 real stations are
-// seeded roadmap_status='not_modeled' (migration 691 -- a real, disclosed
-// taxonomy-layer gap, separate from cost-cnc-engine.ts's own real, tested,
-// live-wired CNC costing), so processType is null for every milled/turned/
-// mill_turn part even though the CAD engine extracted it correctly --
-// that null was leaving this dropdown looking unset/broken for the single
-// most common family. Shared with the manufacturing-intelligence page's own
-// "Process Group" display (lib/features/process-group.ts) so the identical
-// classification never shows different text ("Milled" here vs "Machining"
-// there) in two different places.
 const familyToProcessLabel = familyToProcessGroupLabel;
 
 
-// Resolves the Process field's value when opening an EXISTING item to edit.
-// There is no persisted processType column at all (confirmed: absent from
-// both CreateBOMItemDto and UpdateBOMItemDto) — the real, persisted field is
-// familyClassification (bom_items.family_classification), which
-// bom-items.service.ts auto-derives from the saved featureGraph's own
-// classification.family on every create/update. Mapped through the same
-// FAMILY_HINT_TO_PROCESS_GROUP as a fresh analysis, so a reopened item shows
-// the same label it was created with, not a blank field.
 function resolveStoredProcessLabel(item: { familyClassification?: string } | null | undefined): string {
   return familyToProcessLabel(item?.familyClassification) ?? '';
 }
 
-// Resolves what a dropdown should show as "currently selected" for a given
-// pending file: the manual override if one was set, else resolveProcessLabel
-// for its own result, else '' (shows the placeholder — no selectable
-// "Auto-detect" item; once a file is analyzed this always resolves to a real
-// process name, never a reset-to-auto state).
 function resolveProcessDropdownValue(pf: PendingFile): string {
-  // The process is chosen -- by the engineer, or from the material -- never
-  // taken from the CAD engine's own family guess (see handleFileDrop).
   return pf.familyOverride ?? '';
 }
 
-
-// ─── Error Categorization ─────────────────────────────────────────────────────
 
 function categorizeBOMError(error: unknown): EnhancedBOMError {
   const err = error as Record<string, unknown>;
@@ -290,8 +242,6 @@ function categorizeBOMError(error: unknown): EnhancedBOMError {
   };
 }
 
-// ─── Props ────────────────────────────────────────────────────────────────────
-
 interface BOMItemDialogProps {
   bomId: string;
   item?: any;
@@ -303,17 +253,6 @@ interface BOMItemDialogProps {
   getAutoParent?: (type: BOMItemType) => string | null;
 }
 
-// ─── Component ────────────────────────────────────────────────────────────────
-
-// BATCHES_PER_YEAR (lib/costing/batch-size.ts, the mirror of the backend's): this dialog only uses it to offer the Batch Production
-// field as a convenience view of the same number; the batch size that costing actually uses is resolved server-side by
-// resolveCostingInputs, never from this field. A stated planning policy (quarterly releases), not measured manufacturing data: it
-// applies only when a real annual volume exists.
-
-
-// Which upstream source filled a field, rendered as a small tag beside its
-// label. Module scope on purpose: a component declared inside another gets a
-// fresh identity every render, and React remounts rather than updates it.
 const AutoBadgeFor = React.memo(function AutoBadgeFor({
   field,
   autoFilledFields,
@@ -364,13 +303,11 @@ export function BOMItemDialog({
   const [debouncedMaterialSearch, setDebouncedMaterialSearch] = useState('');
   const [activeResult, setActiveResult] = useState<AutoFillResponse | null>(null);
 
-  // Debounce material name search
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedMaterialSearch(materialSearch), 500);
     return () => clearTimeout(timer);
   }, [materialSearch]);
 
-  // Shared error handler for raw-materials queries
   const handleMaterialQueryError = async (
     error: unknown,
     endpoint: string,
@@ -402,11 +339,6 @@ export function BOMItemDialog({
     return failureCount < 2;
   };
 
-  // Query A — unique material names, across the full raw_materials database.
-  // No category filter: a prior category selector here (removed) once
-  // defaulted an auto-classified injection-molded part to FERROUS_NON_FERROUS
-  // and made every real plastic grade unsearchable no matter what was typed
-  // — a confirmed live bug, 2026-09-10.
   const { data: rawMaterialsData, isLoading: isLoadingMaterials, isFetching: isFetchingMaterials } = useQuery<RawMaterialsResponse>({
     queryKey: ['raw-materials-names', debouncedMaterialSearch],
     queryFn: async (): Promise<RawMaterialsResponse> => {
@@ -426,10 +358,6 @@ export function BOMItemDialog({
     retryDelay: (attemptIndex: number) => Math.min(1000 * 2 ** attemptIndex, 30000),
   });
 
-  // Unique material NAME options (for the Material dropdown), in the SERVER's
-  // own real relevance order (findAll/getEnhancedMaterials ranks exact ->
-  // designation -> alias matches via orderByRelevance) — never re-sorted
-  // alphabetically, which would throw that real ranking away.
   const materialNameOptions = useMemo((): string[] => {
     if (!rawMaterialsData?.items) return [];
     const seen = new Set<string>();
@@ -442,59 +370,20 @@ export function BOMItemDialog({
       });
   }, [rawMaterialsData]);
 
-  // Process dropdown options — every real process_group heading from the
-  // same live process_taxonomy/process_calculator_mappings data the Process
-  // Catalog page itself reads (reused via this existing hook, which already
-  // auto-paginates past the backend's 1000-row page cap), never a hardcoded
-  // list. Not filtered to 'production'/active rows: the user wants the full
-  // catalog of primary manufacturing domains here, staged ones included.
-  //
-  // Three groups are deliberately excluded, not because they are inactive
-  // (several included groups are 100% inactive too, e.g. Die Casting, Sand
-  // Casting) but because they are cross-cutting secondary/post-processing
-  // steps common to every route regardless of which primary process was
-  // picked here, not a primary process choice themselves — they are applied
-  // separately (the real reference-data pipeline behind /secondary-processes).
   const { data: processMappingsData } = useProcessCalculatorMappings();
   const processGroupOptions = useMemo(
     () => processGroupOptionsFrom(processMappingsData?.mappings),
     [processMappingsData],
   );
 
-  // The server's result set for the (debounced) search term IS the match
-  // set — the server already does real alias- and spelling-variant-aware
-  // matching (material-search-spelling.ts: "aluminum"/"aluminium" etc, see
-  // buildMaterialSearchOrClause). A SECOND, plain-substring re-filter here
-  // against the raw keystroke text used to silently discard every one of
-  // those real matches the moment the live text diverged from a dumb ILIKE
-  // check (e.g. "ALUMINIUM" vs the DB's real "Aluminum"-spelled rows) —
-  // live-reproduced 2026-10-01, confirmed via a direct call to
-  // /raw-materials/enhanced?search=ALUMINIUM, which already returns the real
-  // rows; the UI was the only thing throwing them away. Industry practice
-  // for a re-query (server-driven) typeahead is explicit on this: once each
-  // keystroke re-queries the server, the response IS the result set and all
-  // filtering happens server-side — never re-filtered client-side on top.
   const materialOptionMatches = materialNameOptions;
-  // True while the visible list may not reflect the latest keystroke yet
-  // (debounce still pending, or the debounced query is in flight) — gates
-  // the "No matches" / "Use as custom" messaging so neither ever fires
-  // against a stale or incomplete result.
   const isMaterialSearchPending =
     materialSearch.trim() !== debouncedMaterialSearch.trim() || isFetchingMaterials;
 
-  // Virtualized rendering (windowing): only the rows actually scrolled into
-  // view are ever mounted, so the list can be arbitrarily long (the full
-  // raw_materials table, hundreds+ of rows) without the cost that made this
-  // field lag and drop keystrokes before -- rendering up to a thousand
-  // mounted DOM rows on every keystroke with Command's own filtering off
-  // (shouldFilter={false}; the real search is the debounced server query
-  // above). Fixed row height keeps the math exact and simple.
   const MATERIAL_ROW_HEIGHT_PX = 36;
   const MATERIAL_LIST_HEIGHT_PX = 240;
   const MATERIAL_ROW_OVERSCAN = 6;
   const [materialListScrollTop, setMaterialListScrollTop] = useState(0);
-  // A narrower search can leave the old scroll offset pointing past the new,
-  // shorter list -- reset to the top whenever the match set changes.
   useEffect(() => { setMaterialListScrollTop(0); }, [materialOptionMatches]);
   const materialVisibleRange = useMemo(() => {
     const start = Math.max(0, Math.floor(materialListScrollTop / MATERIAL_ROW_HEIGHT_PX) - MATERIAL_ROW_OVERSCAN);
@@ -506,10 +395,8 @@ export function BOMItemDialog({
   const [loading, setLoading] = useState(false);
   const [autoParentId, setAutoParentId] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState<{ file2d?: number; file3d?: number }>({});
-  // A circuit board's board set (Gerber layers, drill file, Pick Place, or one .zip of them): stored with the item, read when it is analysed.
   const [boardFiles, setBoardFiles] = useState<File[]>([]);
   const [showHelp, setShowHelp] = useState<Record<string, boolean>>({});
-  // ── Multi-file / auto-fill state ──────────────────────────────────────────
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
   const [activeFileId, setActiveFileId] = useState<string | null>(null);
   const [autoFilledFields, setAutoFilledFields] = useState<Set<string>>(new Set());
@@ -549,7 +436,6 @@ export function BOMItemDialog({
     processType: '',
     materialSource: '',
     materialConfidence: 0,
-    // Drawing intelligence — persisted from 2D drawing analysis
     coating: '',
     heatTreatment: '',
     surfaceFinishRa: 0,
@@ -563,15 +449,10 @@ export function BOMItemDialog({
   });
 
   const formDataRef = useRef(formData);
-  formDataRef.current = formData; // keep ref in sync every render so async handlers see latest state
+  formDataRef.current = formData;
 
-  // Who set Process: the engineer ('user') or the chosen material ('material').
-  // A material only ever fills Process the engineer has not set themselves.
   const [processSource, setProcessSource] = useState<'user' | 'material' | null>(null);
-  // Processes the chosen material belongs to when it is more than one: shown
-  // so the engineer picks (a sheet / bar grade serves Machining, Sheet Metal, ...).
   const [materialProcessChoices, setMaterialProcessChoices] = useState<string[]>([]);
-  // process_material_groups (migration 879): which processes each material group serves.
   const { data: processMaterialLinks } = useQuery<Array<{ processGroup: string; materialGroup: string }>>({
     queryKey: ['process-material-groups'],
     queryFn: () => apiClient.get('/raw-materials/process-material-groups'),
@@ -611,7 +492,6 @@ export function BOMItemDialog({
       errors.name = 'Name must not exceed 100 characters';
     }
 
-    // A specification is a document, not a part: its number is the document's, and it may have none.
     if (!formData.partNumber.trim()) {
       if (!isSpecification(formData.itemType)) errors.partNumber = 'Part number is required';
     } else if (formData.partNumber.length < 2) {
@@ -626,7 +506,6 @@ export function BOMItemDialog({
       errors.quantity = 'Quantity seems unusually high. Please verify.';
     }
 
-    // Nor is a specification made: it has no volume to state.
     if (formData.annualVolume == null) {
       if (!isSpecification(formData.itemType)) errors.annualVolume = 'Annual volume is required — it sets batch size and route economics';
     } else if (formData.annualVolume <= 0) {
@@ -635,8 +514,6 @@ export function BOMItemDialog({
       errors.annualVolume = 'Annual volume seems extremely high. Please verify.';
     }
 
-    // Type decides the BOM level and parent, and the server refuses an item without it ("Invalid BOM Data"). The Add Item button
-    // starts with it empty, so it is checked here like the other required fields (QA BUG-04).
     if ((formData.itemType as string) === '') {
       errors.itemType = 'Type is required';
     }
@@ -674,25 +551,10 @@ export function BOMItemDialog({
     };
   }, [formData]);
 
-  // Read straight off the memo, NOT mirrored into state.
-  //
-  // This used to be a useState fed by an effect on [validationStatus.errors].
-  // validationStatus is a useMemo returning a fresh object literal, so
-  // `.errors` had a new identity on every keystroke, the effect's reference
-  // comparison always saw a change, and it called setValidationErrors with a
-  // value that was already derivable -- committing a SECOND full render of
-  // this ~2000-line dialog for every character typed in any field.
-  //
-  // Nothing else ever wrote it, so it was pure duplication of state that
-  // already exists. Declared here (rather than replacing all its call sites)
-  // so the ~12 reads below stay exactly as they were.
   const validationErrors = validationStatus.errors;
 
 
-  // ── Auto-fill helpers ─────────────────────────────────────────────────────
-
   const populateFormFromResult = useCallback((r: AutoFillResponse) => {
-    // Weight validation: compare CAD weight against existing BOM weight
     const cadWeight = r.geometry.weight;
     const existingWeight = itemRef.current?.weight ?? 0;
     if (existingWeight > 0 && cadWeight > 0) {
@@ -708,38 +570,14 @@ export function BOMItemDialog({
     const filled = new Set<string>();
     setFormData(prev => {
       const patch: Partial<typeof prev> = {};
-      // Name and part number always come from filename — safe regardless of CAD state
       if (!prev.name) { patch.name = r.suggestions.name; filled.add('name'); }
       if (!prev.partNumber) { patch.partNumber = r.suggestions.partNumber; filled.add('partNumber'); }
-      // Geometry fields. A result only exists when the CAD engine analysed the
-      // file: the backend answers 503/422 otherwise and nothing is filled.
       if (!prev.volume) { patch.volume = r.geometry.volume; filled.add('volume'); }
-      // Only a real, positive weight. The backend sends 0 for "not known",
-      // because weight needs a density and density needs a material the
-      // engineer has not chosen yet.
       if (!prev.weight && r.geometry.weight > 0) { patch.weight = r.geometry.weight; filled.add('weight'); }
       if (!prev.surfaceArea) { patch.surfaceArea = r.geometry.surfaceArea; filled.add('surfaceArea'); }
       if (!prev.maxLength) { patch.maxLength = r.geometry.boundingBox.length; filled.add('maxLength'); }
       if (!prev.maxWidth) { patch.maxWidth = r.geometry.boundingBox.width; filled.add('maxWidth'); }
       if (!prev.maxHeight) { patch.maxHeight = r.geometry.boundingBox.height; filled.add('maxHeight'); }
-      // Material grade is NOT auto-filled, and is no longer suggested at all.
-      //
-      // The backend used to run suggestMaterial(), which never read the CAD file:
-      // it queried raw_materials for anything ferrous, took the first 10 by
-      // density, and returned the MEDIAN row. That is where "Generic CuZn39Pb3"
-      // — a brass — came from on 1.5mm sheet-steel parts whose own drawing title
-      // block reads SECC at 0.92 confidence. Not an extraction, a guess.
-      //
-      // It is gone at the source (auto-fill.service.ts step 3), so there is no
-      // grade to fill and no badge to show. The engineer picks the material,
-      // which is also what makes Weight meaningful: weight = volume x density,
-      // and density is a property of the material, not of the solid.
-      // Make/buy and item type are the engineer's decisions: nothing in the
-      // CAD file states them, so they are never filled from it. (They used
-      // to come from a volume-threshold rule: "assembly" above 10,000 cm3.)
-      // Process is NOT filled from the analysis: the analysis runs only once a
-      // process is chosen (by the engineer, or from the material) and is
-      // forced to it, so the CAD engine's own family guess never decides it.
       if (!prev.holeCount && r.geometry.holeCount > 0) {
         patch.holeCount = r.geometry.holeCount;
         filled.add('holeCount');
@@ -766,15 +604,11 @@ export function BOMItemDialog({
       }
       return { ...prev, ...patch };
     });
-    // Function form ensures these run after the setFormData updater has populated `filled`
     setFieldLineage(prev => {
       const next = { ...prev };
       filled.forEach(f => { next[f] = { source: 'cad' }; });
       return next;
     });
-    // Only the process type carries a real confidence: the CAD engine's own
-    // family-classification confidence. Geometry is measured, not estimated,
-    // so it gets no score (it used to get a fixed 0.9).
     setFieldConfidences(prev => {
       const next = { ...prev };
       return next;
@@ -796,10 +630,6 @@ export function BOMItemDialog({
   const analyzeFile = useCallback(async (item: PendingFile, isFirst: boolean) => {
     updatePendingFileStatus(item.id, 'analyzing');
     try {
-      // familyOverride is a process_group label (what the dropdowns show) --
-      // map it to the raw family string cad-engine's family_hint actually
-      // honors. No mapping (a staged-only group like Sand Casting, or no
-      // override at all) sends no hint, so the real classifier chain runs.
       const familyHint = processGroupToFamilyHint(item.familyOverride);
       const result = await analyzeForAutoFill(item.file, familyHint);
       updatePendingFileResult(item.id, result);
@@ -810,8 +640,6 @@ export function BOMItemDialog({
     } catch (e: any) {
       const reason: string = e?.message ?? 'Analysis failed';
       updatePendingFileStatus(item.id, 'error', reason);
-      // Show the real reason the backend reported -- a valid file can fail for
-      // reasons that have nothing to do with its format.
       toast.error(`Could not analyze ${item.file.name}`, {
         description: reason,
         duration: 10000,
@@ -819,27 +647,9 @@ export function BOMItemDialog({
     }
   }, [updatePendingFileStatus, updatePendingFileResult, populateFormFromResult]);
 
-  // Process dropdown changed (from either its per-file control here, or the
-  // main Process field below — both call this) — re-analyze this file forced
-  // to the chosen process_group's family (or back to auto-detection) via
-  // cad-engine's family_hint. Used both when the import didn't classify the
-  // part at all and when the engineer disagrees with what it detected. Kept
-  // in sync with the main Process field so the two can never silently
-  // diverge (one saying "Die Casting", the other actually still extracting
-  // as whatever was auto-detected).
   const handleFamilyOverrideChange = useCallback((pf: PendingFile, value: string) => {
-    // A request for this exact file is already in flight — ignore a second
-    // trigger (e.g. a double-fire from a fast double-click, or the main
-    // Process field and this file's own dropdown both reacting to the same
-    // selection) rather than stacking another /analyze-for-autofill call on
-    // top of one still running. Confirmed live: without this guard, a tight
-    // retry loop exhausted the CAD engine's own 10/min rate limit.
     if (pf.status === 'analyzing') return;
-    // No-op if nothing actually changed (re-selecting the same value) — same
-    // reasoning, one fewer avoidable CAD engine call.
     if (value === resolveProcessDropdownValue(pf)) return;
-    // No "Auto-detect" item exists any more -- every selectable value is a
-    // real process_group name.
     const label = value;
     const nextItem: PendingFile = { ...pf, familyOverride: label };
     setPendingFiles(prev => prev.map(p => (p.id === pf.id ? nextItem : p)));
@@ -850,9 +660,6 @@ export function BOMItemDialog({
     void analyzeFile(nextItem, pf.id === activeFileId);
   }, [analyzeFile, activeFileId]);
 
-  // One path for setting Process, whoever sets it: the active model (if any)
-  // is analysed for that process; otherwise the choice is just recorded.
-  // One Process for the dialog: every uploaded model is analysed for it.
   const selectProcess = useCallback((value: string, source: 'user' | 'material') => {
     setProcessSource(source);
     setFormData(prev => ({ ...prev, processType: value }));
@@ -862,8 +669,6 @@ export function BOMItemDialog({
     }
   }, [pendingFiles, handleFamilyOverrideChange]);
 
-  // The material groups each material name belongs to, from the same search
-  // result the Material dropdown lists (a name can sit in several groups).
   const materialGroupsByName = useMemo(() => {
     const map = new Map<string, Set<string>>();
     for (const m of rawMaterialsData?.items ?? []) {
@@ -874,21 +679,10 @@ export function BOMItemDialog({
     return map;
   }, [rawMaterialsData]);
 
-  // A chosen material decides Process when its groups serve exactly one
-  // process (a die-casting alloy -> Die Casting); several -> the engineer
-  // picks among them. Never overrides a Process the engineer set.
-  // A material shared by several processes (a sheet / bar grade serves Sheet
-  // Metal, Machining, ...) is settled by the model itself: the CAD engine
-  // classifies the first 3D model, and its family decides Process only when
-  // it is one the material supports. The analysis it ran is the one kept, so
-  // features are extracted once. Otherwise the engineer picks from the list.
   const pendingFilesRef = useRef(pendingFiles);
   pendingFilesRef.current = pendingFiles;
   const activeFileIdRef = useRef(activeFileId);
   activeFileIdRef.current = activeFileId;
-  // The engine's classification of each dropped model, started on drop so it
-  // runs while the engineer reads the form and is usually done by the time a
-  // material is picked (analysis is the slow step, not the decision).
   const classifyRef = useRef(new Map<string, Promise<AutoFillResponse>>());
   const detectProcessAmong = useCallback(async (candidates: readonly string[]) => {
     const target = pendingFilesRef.current.find(pf => !/\.(dxf|dwg)$/i.test(pf.file.name));
@@ -905,7 +699,6 @@ export function BOMItemDialog({
         setPendingFiles(prev => prev.map(p => (p.id === target.id ? { ...p, familyOverride: detected } : p)));
         updatePendingFileResult(target.id, result);
         if (target.id === activeFileIdRef.current) populateFormFromResult(result);
-        // Any further model is analysed for the same process.
         for (const pf of pendingFilesRef.current) {
           if (pf.id !== target.id && !/\.(dxf|dwg)$/i.test(pf.file.name)) handleFamilyOverrideChange(pf, detected);
         }
@@ -934,7 +727,6 @@ export function BOMItemDialog({
 
   const handleFileDrop = useCallback(async (dropped: File[]) => {
     if (!dropped.length) return;
-    // Board files go to the item's board set; they are not 3D models and are not measured here.
     const board = dropped.filter((f) => isBoardSetFile(f.name));
     if (board.length) setBoardFiles((prev) => [...prev.filter((p) => !board.some((b) => b.name === p.name)), ...board]);
     const acceptedFiles = dropped.filter((f) => !isBoardSetFile(f.name));
@@ -943,7 +735,6 @@ export function BOMItemDialog({
     const dxfFiles = acceptedFiles.filter(isDxfFile);
     const modelFiles = acceptedFiles.filter(f => !isDxfFile(f));
 
-    // DXF/DWG: add to pendingFiles as ready (no analysis), upload as file2d at submit
     const dxfItems: PendingFile[] = dxfFiles.map(f => ({
       id: crypto.randomUUID(),
       file: f,
@@ -964,19 +755,9 @@ export function BOMItemDialog({
         setFormData(prev => ({ ...prev, file3d: modelFiles[0] ?? null }));
         setActiveFileId(modelItems[0]!.id);
       }
-      // A model is analysed only for a known process: features differ by
-      // process (die casting cores and draft vs machining setups), and an
-      // unhinted analysis lets the CAD engine guess the family (Machining for
-      // any solid that is not sheet metal or plastic). With a process already
-      // chosen the files are analysed for it now; otherwise they wait until
-      // the engineer picks the process or a material that implies one.
-      // Measure the first model now: Name, Part Number and the physical
-      // properties do not depend on the process. (Weight follows from
-      // volume x the chosen material's density.)
       if (isFirstBatch && modelFiles[0]) {
         const first = modelFiles[0];
         void measureForAutoFill(first).then((m) => {
-          // An STL mesh has no unit and no faces of its own: the person is told what was made of it before its figures fill the form.
           if (m.converted) toast.info(convertedLine(m.converted), { duration: 12000 });
           const filled = new Set<string>();
           setFormData(prev => {
@@ -1000,7 +781,7 @@ export function BOMItemDialog({
       if (!chosen) {
         for (const item of modelItems) {
           const started = analyzeForAutoFill(item.file);
-          started.catch(() => undefined); // the reason is shown when a material asks for it
+          started.catch(() => undefined);
           classifyRef.current.set(item.id, started);
         }
       }
@@ -1030,7 +811,6 @@ export function BOMItemDialog({
     });
   }, [activeFileId, populateFormFromResult]);
 
-  // react-dropzone drops files of other types silently, which looked like "no file found": name them and say what the form takes.
   const handleFileRejected = useCallback((rejections: FileRejection[]) => {
     const message = describeRejection(
       rejections.map((r) => ({ name: r.file.name, tooLarge: r.errors.some((e) => e.code === 'file-too-large') })),
@@ -1043,10 +823,6 @@ export function BOMItemDialog({
     onDrop: handleFileDrop,
     onDropRejected: handleFileRejected,
     accept: {
-      // STEP/STP are analysed by the CAD engine. An STL mesh and a Parasolid file are converted to STEP by it first
-      // (backend PartModelFileService.asStep), and then analysed the same way.
-      // DXF/DWG are stored as the 2D drawing, not analysed.
-      // A circuit board's Gerber set (layers, drill file, Pick Place, or one .zip of them) is kept as the item's board set.
       'application/octet-stream': ['.step', '.stp', '.stl', '.x_t', '.x_b', '.dxf', '.dwg', ...BOARD_SET_ACCEPT],
       'model/stl': ['.stl'],
     },
@@ -1065,7 +841,6 @@ export function BOMItemDialog({
       case BOMItemType.ASSEMBLY: bomLevel = 'L0'; break;
       case BOMItemType.SUB_ASSEMBLY: bomLevel = 'L1'; break;
       case BOMItemType.CHILD_PART: bomLevel = 'L2'; break;
-      // A specification sits in its assembly at the level of the assembly's parts.
       case BOMItemType.SPECIFICATION: bomLevel = 'L2'; break;
       default: bomLevel = '';
     }
@@ -1157,7 +932,6 @@ export function BOMItemDialog({
         file3d: null,
       });
     }
-    // Reset multi-file state whenever dialog opens fresh
     setProcessSource(null);
     setMaterialProcessChoices([]);
     setPendingFiles([]);
@@ -1170,7 +944,6 @@ export function BOMItemDialog({
     setFieldConfidences({});
   }, [item, open, defaultItemType]);
 
-  // Whenever a 2D drawing is uploaded (PDF/PNG/JPG/TIFF/BMP/WEBP), extract material + dimensions + sheet metal properties
   useEffect(() => {
     const file = formData.file2d;
     if (!file) return;
@@ -1218,7 +991,6 @@ export function BOMItemDialog({
         });
         if (!res.ok) {
           const body = await res.json().catch(() => ({ error: 'Drawing analysis failed' }));
-          // 422 = known limitation (image upload, scanned PDF) — surface as warning, not error
           if (res.status === 415 || res.status === 422) {
             toast.warning('Drawing analysis skipped', { description: body.detail ?? body.error });
             return;
@@ -1232,8 +1004,6 @@ export function BOMItemDialog({
         setFormData(prev => {
           const patch: Partial<typeof prev> = {};
 
-          // Material — drawing is authoritative; always overrides CAD material.
-          // Placeholder strings from the extractor are not valid — never store them.
           const mat = result.material ?? '';
           if (mat && !/^(unknown|not\s*specified|none|n\/?a)$/i.test(mat.trim())) {
             patch.material = mat;
@@ -1242,15 +1012,11 @@ export function BOMItemDialog({
             filled.add('material');
           }
 
-          // Envelope dimensions — supplement only; never overwrite CAD geometry
           const d = result.dimensions_mm ?? { L: 0, W: 0, H: 0 };
           if (!prev.maxLength  && d.L > 0) { patch.maxLength  = d.L; filled.add('maxLength');  }
           if (!prev.maxWidth   && d.W > 0) { patch.maxWidth   = d.W; filled.add('maxWidth');   }
           if (!prev.maxHeight  && d.H > 0) { patch.maxHeight  = d.H; filled.add('maxHeight');  }
 
-          // CAD geometry wins over drawing OCR for quantitative geometric fields —
-          // CAD engine measures directly from 3D model; drawing values are often rounded
-          // or incomplete. Only fill from drawing when CAD has no data (0 / null).
           if ((result.sheet_thickness_mm ?? 0) > 0 && !prev.sheetThicknessMm) {
             patch.sheetThicknessMm = result.sheet_thickness_mm;
             filled.add('sheetThicknessMm');
@@ -1260,7 +1026,6 @@ export function BOMItemDialog({
             filled.add('bendCount');
           }
 
-          // Drawing intelligence fields — persisted as promoted columns + full JSONB cache
           if (result.coating && result.coating !== 'None') {
             patch.coating = result.coating;
             filled.add('coating');
@@ -1283,14 +1048,12 @@ export function BOMItemDialog({
             patch.toleranceConfidence = result.tolerance_confidence ?? 0;
             filled.add('tightestToleranceMm');
           }
-          // Full JSON cache — threads, GD&T, tolerances, revision, notes
           patch.drawingIntelligence = result;
           filled.add('drawingIntelligence');
 
           return { ...prev, ...patch };
         });
 
-        // Function forms execute after the setFormData updater has populated `filled`
         setAutoFilledFields(prev => {
           const s = new Set(prev);
           filled.forEach(f => s.add(f));
@@ -1342,27 +1105,17 @@ export function BOMItemDialog({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formData.file2d]);
 
-  // Live weight calculation: whenever volume, materialGrade, or material changes, look up density
-  // and recompute weight = (volume_mm3 / 1e6) * density_g_cm3
-  // Falls back to formData.material for density lookup when no grade is set (e.g. generic plastics)
   useEffect(() => {
     const densityKey = formData.materialGrade || formData.material;
     if (!formData.volume || !densityKey) return;
-    // Only recalculate if weight hasn't been manually edited (i.e. it's still auto-filled or zero)
     if (formData.weight && !autoFilledFields.has('weight')) return;
 
     const controller = new AbortController();
     const recalculate = async () => {
       try {
-        // apiClient already unwraps the backend's {success, data, metadata}
-        // envelope, and the backend's global TransformInterceptor rewrites
-        // every response key to camelCase — so the real shape here is
-        // densityGCm3, never density_g_cm3. Reading the snake_case name
-        // silently read `undefined` forever and never computed a weight.
         const result = await apiClient.get<{ densityGCm3: number | null }>(
           `/bom-items/material-density?grade=${encodeURIComponent(densityKey)}`,
         );
-        // Reject implausible densities — real engineering materials are > 0.5 g/cm³
         if (!result?.densityGCm3 || result.densityGCm3 < 0.5) return;
         if (controller.signal.aborted) return;
         const computed = parseFloat(((formData.volume / 1e6) * result.densityGCm3).toFixed(4));
@@ -1400,7 +1153,6 @@ export function BOMItemDialog({
       return;
     }
 
-    // Wait for any in-flight drawing analysis to complete, then read fresh state from ref
     if (drawing2dAnalysisRef.current) {
       await drawing2dAnalysisRef.current;
     }
@@ -1441,7 +1193,6 @@ export function BOMItemDialog({
         pierceCount:        formData.pierceCount         || undefined,
         flatPatternAreaMm2: formData.flatPatternAreaMm2  || undefined,
         featureGraph:       activeResult?.featureGraph   ?? undefined,
-        // Drawing intelligence — use latestFormData (ref) so race condition with async Gemini call is safe
         coating:              latestFormData.coating              || undefined,
         heatTreatment:        latestFormData.heatTreatment        || undefined,
         surfaceFinishRa:      latestFormData.surfaceFinishRa      || undefined,
@@ -1470,9 +1221,6 @@ export function BOMItemDialog({
         });
       }
 
-      // The Process the user picked is the item's process group from here on
-      // (Cost Guide reads it back). There is no processType column, so it is
-      // stored in the existing scenario_overrides bag; null clears it.
       await apiClient.patch(`/bom-items/${itemId}/scenario-overrides`, {
         processGroup: formData.processType || null,
       });
@@ -1587,14 +1335,10 @@ export function BOMItemDialog({
     setShowHelp(prev => ({ ...prev, [field]: !prev[field] }));
   };
 
-  // ── Batch create ──────────────────────────────────────────────────────────
-
   const handleBatchCreate = async () => {
     const readyFiles = pendingFiles.filter(pf => pf.status === 'ready' && pf.result);
     if (!readyFiles.length) return;
     setIsBatchCreating(true);
-    // Protected from the inactivity sign-out (up to 15 extra minutes): each
-    // file is created, configured and uploaded from this tab in turn.
     const endProtectedJob = beginProtectedJob('bom-batch-create');
 
     const finalParentId = parentItemId !== undefined ? parentItemId : autoParentId;
@@ -1608,19 +1352,10 @@ export function BOMItemDialog({
           bomId,
           name: r.suggestions.name,
           partNumber: r.suggestions.partNumber,
-          // The Type and Make/Buy the engineer set in this dialog apply to every file.
           itemType: formData.itemType,
           parentItemId: finalParentId || undefined,
           quantity: 1,
-          // No annualVolume. A bulk import has nobody to ask, and 1000 was not
-          // an answer — it was the schema default echoed back, then used to
-          // derive batch size and to take the low-volume branches of route
-          // scoring. Imported parts arrive with the volume unresolved and the
-          // Cost Guide says so.
           unit: 'pcs',
-          // Deliberately absent — see the single-file path above. The CAD
-          // file's embedded material is a placeholder, not a specification,
-          // and must not arrive as the item's costing grade.
           makeBuy: formData.makeBuy,
           weight: r.geometry.weight || undefined,
           maxLength: r.geometry.boundingBox.length || undefined,
@@ -1659,20 +1394,12 @@ export function BOMItemDialog({
     }
   };
 
-  // ── Auto badge ──────────────────────────────────────────────────────────────
-  // AutoBadgeFor is module-scope (see the bottom of this file). It used to be
-  // declared here, inside the component body, which gave it a new function
-  // identity on every render -- React then treats it as a DIFFERENT component
-  // type and unmounts/remounts every badge instead of updating it, on every
-  // keystroke. This binds the two lineage maps once per render instead.
   const AutoBadge = useCallback(
     ({ field }: { field: string }) => (
       <AutoBadgeFor field={field} autoFilledFields={autoFilledFields} fieldLineage={fieldLineage} />
     ),
     [autoFilledFields, fieldLineage],
   );
-
-  // ─── Render ─────────────────────────────────────────────────────────────────
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -1716,7 +1443,6 @@ export function BOMItemDialog({
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
           <div className="flex-1 overflow-y-auto px-6 py-5">
           <div className="grid gap-5">
-            {/* 3D Models — first so geometry auto-fills the form below */}
             <div className="grid gap-2">
               <div className="flex items-center justify-between">
                 <Label className="flex items-center gap-2">
@@ -1835,7 +1561,6 @@ export function BOMItemDialog({
               </div>
             </div>
 
-            {/* Name + Part Number — side by side */}
             <div className="grid grid-cols-2 gap-4">
               <div className="grid gap-2">
                 <Label htmlFor="name" className="flex items-center">Name * <AutoBadge field="name" /></Label>
@@ -1880,9 +1605,7 @@ export function BOMItemDialog({
               </div>
             </div>
 
-            {/* Material + Process — side by side, Material first: the material can decide the process */}
             <div className="grid grid-cols-2 gap-4">
-            {/* Material */}
             <div className="grid gap-2">
               <Label htmlFor="material" className="flex items-center">Material <AutoBadge field="material" /></Label>
                 <Popover open={materialOpen} onOpenChange={setMaterialOpen}>
@@ -1921,9 +1644,6 @@ export function BOMItemDialog({
                         onScroll={(e) => setMaterialListScrollTop(e.currentTarget.scrollTop)}
                       >
                         <CommandGroup>
-                          {/* Custom value row — withheld while the server search for the
-                              latest keystroke is still pending, so this never flashes
-                              against a result set that hasn't caught up yet. */}
                           {materialSearch && !isMaterialSearchPending && !materialOptionMatches.some(n => n.toLowerCase() === materialSearch.toLowerCase()) && (
                             <div
                               onClick={() => {
@@ -1936,9 +1656,6 @@ export function BOMItemDialog({
                               <span>Use <span className="font-medium">&quot;{materialSearch}&quot;</span> as custom material</span>
                             </div>
                           )}
-                          {/* DB material names — virtualized: the wrapper reserves the
-                              full scroll height for every real match, but only the rows
-                              in (or near) view are actually mounted. */}
                           {materialOptionMatches.length > 0 && (
                             <div
                               style={{ position: 'relative', height: materialOptionMatches.length * MATERIAL_ROW_HEIGHT_PX }}
@@ -1949,13 +1666,6 @@ export function BOMItemDialog({
                                   <div
                                     key={name}
                                     onClick={() => {
-                                      // Picking a row always selects it: typing the full name sets the
-                                      // text as a custom material, and clicking the matching row must
-                                      // make it the verified grade, not switch it off. Clearing is done
-                                      // by clearing the text.
-                                      // A raw_materials row is a grade: it is the part's Material Grade,
-                                      // which costing, machining need and the item page all read. A typed
-                                      // custom value stays material only (not a verified grade).
                                       setFormData((prev) => ({ ...prev, material: name, materialGrade: name, materialSource: 'manual' }));
                                       setMaterialOpen(false);
                                       applyMaterialProcess(name);
@@ -1991,22 +1701,9 @@ export function BOMItemDialog({
                 </Popover>
             </div>
 
-            {/* Process — auto-filled from the 3D model's CAD-detected family
-                when the import classified it; always editable so the
-                engineer can correct a wrong detection or choose manually
-                when no 3D model was uploaded or the import didn't classify
-                the part at all. The SAME options, selection, and sync as
-                the active file's own per-file dropdown above — changing
-                either one re-analyzes the active file with the matching
-                family_hint (processGroupToFamilyHint) so this label and
-                the actual CAD extraction can never silently disagree. */}
             <div className="grid gap-2">
               <Label htmlFor="processType" className="flex items-center">Process <AutoBadge field="processType" /></Label>
               <Select
-                // Editing an existing item shows its real stored process
-                // name (populated into formData.processType by the item-load
-                // effect); no "Auto-detect" item exists any more — an empty
-                // value just shows the placeholder.
                 value={formData.processType || ''}
                 onValueChange={(value) => selectProcess(value, 'user')}
                 disabled={pendingFiles.find(pf => pf.id === activeFileId)?.status === 'analyzing'}
@@ -2039,7 +1736,6 @@ export function BOMItemDialog({
             </div>
             </div>
 
-            {/* Description */}
             <div className="grid gap-2">
               <Label htmlFor="description">Description</Label>
               <Textarea
@@ -2051,7 +1747,6 @@ export function BOMItemDialog({
               />
             </div>
 
-            {/* 2D Drawing + Make/Buy — side by side */}
             <div className="grid grid-cols-2 gap-4 border-t pt-4">
             <div className="grid gap-2">
               <Label className="flex items-center gap-2">
@@ -2090,7 +1785,6 @@ export function BOMItemDialog({
               )}
             </div>
 
-            {/* Make or Buy */}
             <div className="grid gap-3">
               <Label>Make or Buy Decision</Label>
               <div className="flex gap-4">
@@ -2142,9 +1836,8 @@ export function BOMItemDialog({
                 </div>
               )}
             </div>
-            </div>{/* end 2D Drawing + Make/Buy grid */}
+            </div>
 
-            {/* Quantity & Annual Volume */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="grid gap-2">
                 <div className="flex items-center gap-2">
@@ -2222,7 +1915,6 @@ export function BOMItemDialog({
                 )}
               </div>
 
-              {/* Batch Production — always annualVolume / 4; editing updates annualVolume */}
               <div className="grid gap-2">
                 <Label>Batch Production</Label>
                 <Input
@@ -2240,7 +1932,6 @@ export function BOMItemDialog({
               </div>
             </div>
 
-            {/* Physical Properties */}
             <div className="border-t pt-4">
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
@@ -2285,7 +1976,6 @@ export function BOMItemDialog({
               </div>
             </div>
 
-            {/* UOM & Item Type */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="grid gap-2">
                 <Label htmlFor="unit">UOM</Label>
@@ -2347,7 +2037,6 @@ export function BOMItemDialog({
               Cancel
             </Button>
 
-            {/* Batch create when multiple analyzed files are queued */}
             {!item && pendingFiles.filter(pf => pf.status === 'ready').length > 1 && (
               <Button
                 type="button"

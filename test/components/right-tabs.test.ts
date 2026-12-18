@@ -7,7 +7,6 @@ import { RightTabs } from '@/components/features/manufacturing-intelligence/Righ
 const TABS = [{ key: 'cost', label: 'Cost' }, { key: 'cam', label: 'Drawing' }, { key: 'detail', label: 'Detail' }] as const;
 const html = (value: (typeof TABS)[number]['key']) =>
   renderToStaticMarkup(createElement(RightTabs, { tabs: TABS, value, onChange: () => undefined }, createElement('p', null, 'the panel')));
-/** One tab's opening tag. */
 const tabTag = (markup: string, label: string) => /<button[^>]*>$/.exec(markup.slice(0, markup.indexOf(`>${label}</button>`) + 1))?.[0] ?? '';
 const attr = (tag: string, name: string) => new RegExp(` ${name}="([^"]*)"`).exec(tag)?.[1];
 

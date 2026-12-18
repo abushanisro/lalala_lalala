@@ -1,6 +1,3 @@
-// A plate part's drop-off roughing techniques (plate-roughing.ts) on memory/Stock Maching's own values: the plate a mill takes, each cutting
-// process's lead-in and the spacing between cut parts (tblPartSpacing). The part is STIFFNER 2 (R_M-0230-039): 159.5 x 42 x 8 mm, 15 208.37
-// mm³, its outline 397.81 mm round and 5 058.6 mm² inside. Expected values are worked out by hand in the comments.
 import { realStockMachiningReference } from './stock-test-data';
 import { plateOutlineOf, type PlateOutline } from '../../../../../modules/bom-items/costing/stock/plate-outline';
 import {
@@ -26,8 +23,6 @@ const plateOf = (part: StockPart, settings: StockSettings = US, form: 'plate' | 
   if (!isStockOption(o)) throw new Error(o.unavailable);
   return o;
 };
-// The stock model's plate for the part: 5 % of its 42 mm width is 2.1 mm a side (between 0.79375 and 3.175), so it needs 8 + 4.2 = 12.2 mm
-// and is bought 1/2 in (12.7 mm) thick.
 const PLATE = plateOf(STIFFNER);
 const dropoff = (d: ReturnType<typeof perimeterMilledStock>): DropoffStock => {
   if (!isDropoffStock(d)) throw new Error(d.unavailable);
@@ -72,14 +67,11 @@ describe('roughingReference', () => {
 
 describe('partSpacingMm', () => {
   it('is the first row of the process at or above the thickness', () => {
-    // 12.7 mm plate: the 13 mm rows. Laser 1 x thickness, plasma 2 x, oxyfuel 3 x; waterjet a flat 5.08.
     expect(partSpacingMm(ROUGHING.partSpacing, 'Laser Cut', 12.7)).toBe(13);
     expect(partSpacingMm(ROUGHING.partSpacing, 'Plasma Cut', 12.7)).toBe(26);
     expect(partSpacingMm(ROUGHING.partSpacing, 'Oxyfuel Cut', 12.7)).toBe(39);
     expect(partSpacingMm(ROUGHING.partSpacing, 'Waterjet Cut', 12.7)).toBe(5.08);
-    // A thickness the table lists takes its own row: 12 mm plasma is 24, not 26.
     expect(partSpacingMm(ROUGHING.partSpacing, 'Plasma Cut', 12)).toBe(24);
-    // 25.4 mm plate: the 26 mm rows.
     expect(partSpacingMm(ROUGHING.partSpacing, 'Laser Cut', 25.4)).toBe(26);
     expect(partSpacingMm(ROUGHING.partSpacing, 'Oxyfuel Cut', 25.4)).toBe(78);
   });
@@ -103,7 +95,6 @@ describe('Perimeter Milling with Drop-off', () => {
   const milled = dropoff(perimeterMilledStock({ option: PLATE, part: STIFFNER, outline: OUTLINE, stock: STOCK, reference: ROUGHING, cutterDiameterMm: 10 }));
 
   it('nests the outline\'s rectangle on the plate a mill takes, the cutter\'s width between two parts and to the edge', () => {
-    // floor((914.4 - 10) / (159.5 + 10)) = 5 along, floor((457.2 - 10) / (42 + 10)) = 8 across: 40. Turned: 17 x 2 = 34.
     expect(milled.plate).toEqual({ lengthMm: 914.4, widthMm: 457.2, virtual: false });
     expect(milled.nest).toEqual({ partsPerPlate: 40, along: 5, across: 8, rotated: false, gapMm: 10, edgeMm: 10 });
     expect(milled.technique).toBe('perimeter_milling_dropoff');
@@ -111,15 +102,12 @@ describe('Perimeter Milling with Drop-off', () => {
   });
 
   it('leaves the outline through the plate\'s thickness for the mill, and buys a fortieth of the plate', () => {
-    // The plate is the stock's 12.7 mm, not the part's 8 mm: 5058.6 x 12.7 = 64 244.22 mm³.
     expect(milled.piece.thicknessMm).toBe(12.7);
     expect(milled.piece.volumeMm3).toBeCloseTo(64244.22, 6);
     expect(milled.piece.perimeterMm).toBe(397.81);
     expect(milled.piece.rect).toEqual({ lengthMm: 159.5, widthMm: 42 });
-    // 914.4 x 457.2 x 12.7 / 40 = 5 309 408.736 / 40 = 132 735.2184 mm³; the part is 15 208.37 of it: 11.4577 %.
     expect(milled.purchasedVolumeMm3).toBeCloseTo(132735.2184, 4);
     expect(milled.utilizationPct).toBeCloseTo(11.4577, 3);
-    // One pass of the cut: the outline and one cutter diameter of lead.
     expect(milled.cut).toEqual({ lengthMm: 407.81, pierces: 1 });
   });
 
@@ -133,7 +121,6 @@ describe('Perimeter Milling with Drop-off', () => {
 
   it('is limited by the plate a mill takes, whatever the standard plate is', () => {
     const small = { ...ROUGHING, nestedMilledPlate: { lengthMm: 400, widthMm: 300 } };
-    // floor(390 / 169.5) = 2 along, floor(290 / 52) = 5 across: 10. Turned: floor(390 / 52) = 7, floor(290 / 169.5) = 1: 7.
     const d = dropoff(perimeterMilledStock({ option: PLATE, part: STIFFNER, outline: OUTLINE, stock: STOCK, reference: small, cutterDiameterMm: 10 }));
     expect(d.plate).toEqual({ lengthMm: 400, widthMm: 300, virtual: false });
     expect(d.nest.partsPerPlate).toBe(10);
@@ -142,19 +129,15 @@ describe('Perimeter Milling with Drop-off', () => {
   it('cannot be used for a part whose outline does not fit that plate: the plate is not made larger', () => {
     const long: StockPart = { ...STIFFNER, lengthMm: 900, volumeMm3: 90000 };
     const outline = { ...OUTLINE, perimeterMm: 1884, areaMm2: 37800, rect: { lengthMm: 900, widthMm: 42 } };
-    // 900 + 2 x 10 = 920 mm is longer than the 914.4 mm plate.
     const d = perimeterMilledStock({ option: plateOf(long), part: long, outline, stock: STOCK, reference: ROUGHING, cutterDiameterMm: 10 });
     expect(d).toEqual({
       unavailable: 'the part\'s 900 x 42 mm outline with a 10 mm cut round it does not fit the 914.4 x 457.2 mm plate a mill takes '
         + '(maxPlateLengthForNestedMilledParts x maxPlateWidthForNestedMilledParts)',
     });
-    // A plate cutting process cuts the same part from a plate of its own size.
     expect(isDropoffStock(plateCutStock({ option: plateOf(long), part: long, outline, stock: STOCK, reference: ROUGHING, process: 'Waterjet Cut' }))).toBe(true);
   });
 
   it('cannot use an outline measured across another side of the part than the plate\'s thickness', () => {
-    // A disc: 20 mm long along its axis, its section 60 x 50. The stock model lays it in the plate on its 50 mm side; the cad-engine
-    // measures the outline across its thinnest direction, the 20 mm.
     const disc: StockPart = { ...STIFFNER, lengthMm: 20, widthMm: 60, heightMm: 50 };
     const d = perimeterMilledStock({ option: plateOf(disc), part: disc, outline: { ...OUTLINE, thicknessMm: 20 }, stock: STOCK, reference: ROUGHING, cutterDiameterMm: 10 });
     expect(isDropoffStock(d)).toBe(false);
@@ -173,15 +156,12 @@ describe('Plate Cutting with Drop-off', () => {
     dropoff(plateCutStock({ option, part, outline, stock: STOCK, reference: ROUGHING, process }));
 
   it('cuts the outline grown by the stock allowance, from one pierce, with the process\'s lead-in', () => {
-    // Grown by 2.1 mm: 397.81 + 2π x 2.1 = 411.0047 mm round, 5058.6 + 397.81 x 2.1 + π x 2.1² = 5907.8554 mm² inside, 163.7 x 46.2 mm.
     const laser = cut('Laser Cut');
     expect(laser.piece.perimeterMm).toBeCloseTo(411.0047, 4);
     expect(laser.piece.areaMm2).toBeCloseTo(5907.8554, 4);
     expect(laser.piece.rect.lengthMm).toBeCloseTo(163.7, 9);
     expect(laser.piece.rect.widthMm).toBeCloseTo(46.2, 9);
-    // The piece the mill starts from: 5907.8554 x 12.7 = 75 029.76 mm³.
     expect(laser.piece.volumeMm3).toBeCloseTo(75029.76, 1);
-    // The cut: the grown outline plus the lead-in and lead-out. Laser 10, plasma 3.175, oxyfuel 25, waterjet 5 mm.
     expect(laser.cut.lengthMm).toBeCloseTo(421.0047, 4);
     expect(cut('Plasma Cut').cut.lengthMm).toBeCloseTo(414.1797, 4);
     expect(cut('Oxyfuel Cut').cut.lengthMm).toBeCloseTo(436.0047, 4);
@@ -190,16 +170,10 @@ describe('Plate Cutting with Drop-off', () => {
   });
 
   it('nests the grown rectangle on the standard plate, the process\'s spacing apart, with no margin at the edge', () => {
-    // 163.7 x 46.2 mm on 914.4 x 457.2 mm, 12.7 mm plate:
-    //   Laser 13 mm:      floor(927.4 / 176.7) = 5, floor(470.2 / 59.2) = 7  -> 35       (turned 15 x 2 = 30)
-    //   Plasma 26 mm:     floor(940.4 / 189.7) = 4, floor(483.2 / 72.2) = 6  -> 24;      turned floor(940.4 / 72.2) = 13, 2 -> 26
-    //   Oxyfuel 39 mm:    floor(953.4 / 202.7) = 4, floor(496.2 / 85.2) = 5  -> 20;      turned floor(953.4 / 85.2) = 11, 2 -> 22
-    //   Waterjet 5.08 mm: floor(919.48 / 168.78) = 5, floor(462.28 / 51.28) = 9 -> 45    (turned 17 x 2 = 34)
     expect(cut('Laser Cut').nest).toEqual({ partsPerPlate: 35, along: 5, across: 7, rotated: false, gapMm: 13, edgeMm: 0 });
     expect(cut('Plasma Cut').nest).toEqual({ partsPerPlate: 26, along: 13, across: 2, rotated: true, gapMm: 26, edgeMm: 0 });
     expect(cut('Oxyfuel Cut').nest).toEqual({ partsPerPlate: 22, along: 11, across: 2, rotated: true, gapMm: 39, edgeMm: 0 });
     expect(cut('Waterjet Cut').nest).toEqual({ partsPerPlate: 45, along: 5, across: 9, rotated: false, gapMm: 5.08, edgeMm: 0 });
-    // The plate bought per part: 5 309 408.736 mm³ over the parts.
     expect(cut('Laser Cut').purchasedVolumeMm3).toBeCloseTo(5309408.736 / 35, 4);
     expect(cut('Plasma Cut').purchasedVolumeMm3).toBeCloseTo(5309408.736 / 26, 4);
   });
@@ -208,7 +182,6 @@ describe('Plate Cutting with Drop-off', () => {
     const long: StockPart = { ...STIFFNER, lengthMm: 950, volumeMm3: 90000 };
     const outline = { ...OUTLINE, perimeterMm: 1984, areaMm2: 39900, rect: { lengthMm: 950, widthMm: 42 } };
     const d = cut('Plasma Cut', plateOf(long), long, outline);
-    // Grown by 2.1 mm: 954.2 x 46.2 mm, longer than the 914.4 mm plate.
     expect(d.plate.virtual).toBe(true);
     expect(d.plate.lengthMm).toBeCloseTo(954.2, 9);
     expect(d.plate.widthMm).toBeCloseTo(46.2, 9);
@@ -223,7 +196,6 @@ describe('Plate Cutting with Drop-off', () => {
     expect(d.piece.perimeterMm).toBe(397.81);
     expect(d.piece.areaMm2).toBe(5058.6);
     expect(d.piece.thicknessMm).toBe(8);
-    // 8 mm plate: the 8 mm laser row.
     expect(d.nest.gapMm).toBe(8);
   });
 
@@ -261,7 +233,6 @@ describe('roughedOption', () => {
     expect(o.utilizationPct).toBe(d.utilizationPct);
     expect(o.roughing).toBe(d);
     expect(o.notes).toEqual(d.notes);
-    // The plate option itself is not changed.
     expect(PLATE.roughing).toBeUndefined();
     expect(PLATE.sizeLabel).toBe('1/2" plate, 163.7 x 46.2 mm blank');
   });

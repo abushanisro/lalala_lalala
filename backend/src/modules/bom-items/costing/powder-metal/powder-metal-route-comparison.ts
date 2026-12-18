@@ -1,5 +1,3 @@
-// A powder metal part's entry in the route comparison: its cost summary as quoted, as one route (the same lines, the same totals, the same code
-// path as the quote, so the comparison cannot disagree with it). Apply saves its lines as the item's process records. Pure.
 import type { CostSummaryResponseDto } from '../../dto/cost-breakdown.dto';
 import type { RouteResultDto } from '../../dto/route-comparison.dto';
 import { findRouteDataGaps, unpricedReason } from '../shared/core/engine-kernel';
@@ -9,7 +7,6 @@ export const POWDER_METAL_ROUTE_ID = 'powder-metal';
 
 export function powderMetalRoute(summary: CostSummaryResponseDto): RouteResultDto {
   const pm = summary.powderMetal;
-  // Priced on a summary that priced nothing (no material grade): not feasible, and the missing input is the reason.
   const unpriced = unpricedReason(summary);
   const feasible = !unpriced && !!pm?.complete && summary.totalCost != null;
   const gaps = findRouteDataGaps(summary.processLines);

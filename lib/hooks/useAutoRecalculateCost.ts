@@ -1,10 +1,3 @@
-/**
- * Auto-recalculate BOM costs hook
- *
- * Automatically triggers cost recalculation when cost components are added/updated
- * Used across all cost sections (Raw Materials, Process, Packaging, Child Parts, Procured Parts)
- */
-
 import { useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api/client';
@@ -20,10 +13,6 @@ export function useAutoRecalculateCost(options: UseAutoRecalculateCostOptions) {
   const { bomId, bomItemId, enabled = true } = options;
   const queryClient = useQueryClient();
 
-  /**
-   * Recalculate the BOM's costs on the server (POST /boms/:id/cost-recalculations) after a cost component is saved, then refresh
-   * every cost view. The views refresh whether or not the recalculation succeeds: a failed one must not leave stale numbers on screen.
-   */
   const triggerRecalculation = useCallback(async () => {
     if (!enabled || !bomId) return;
 

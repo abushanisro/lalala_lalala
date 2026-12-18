@@ -2,14 +2,12 @@ import type { BomItemCostAnalysis } from '@/lib/api/hooks/useCostAnalysis';
 import type { PartInfo } from './generate-emithran-pdf';
 import { escapeHtml } from './escape-html';
 
-// ── Formatting ────────────────────────────────────────────────────────────────
 const rs = (v: number) =>
   `Rs.${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const pct = (v: number, total: number) =>
   total > 0 ? `${((v / total) * 100).toFixed(1)}%` : '0.0%';
 
-// ── Inline-style helpers ──────────────────────────────────────────────────────
 const s = (obj: Record<string, string | number>) =>
   Object.entries(obj).map(([k, v]) => `${k.replace(/([A-Z])/g, '-$1').toLowerCase()}:${v}`).join(';');
 
@@ -31,19 +29,16 @@ const tableWrap = (content: string) =>
 const sectionTitle = (title: string) =>
   `<div style="${s({ fontWeight: '700', fontSize: '13px', color: '#1a1a1a', margin: '20px 0 6px', letterSpacing: '0.05em' })}">${title}</div>`;
 
-// ── Build the HTML report string ──────────────────────────────────────────────
 function buildHtml(analysis: BomItemCostAnalysis, part: PartInfo): string {
   const today = new Date().toLocaleDateString('en-US', {
     day: '2-digit', month: 'short', year: 'numeric',
   });
   const mfg = analysis.manufacturingCost;
 
-  // thumbnail
   const thumbHtml = part.thumbnailUrl
     ? `<img src="${escapeHtml(part.thumbnailUrl)}" style="${s({ width: '80px', height: '80px', objectFit: 'contain', border: '1px solid #e5e7eb', borderRadius: '4px', backgroundColor: '#f9f9f9', marginRight: '20px', flexShrink: '0' })}" />`
     : '';
 
-  // cost summary rows
   const summaryRows = (
     [
       ['Raw Materials',         rs(analysis.rawMaterialCost),  pct(analysis.rawMaterialCost,  mfg)],
@@ -67,7 +62,6 @@ function buildHtml(analysis: BomItemCostAnalysis, part: PartInfo): string {
     `<tr>${tdFoot(c0)}${tdFoot(c1, true)}${tdFoot(c2, true)}</tr>`,
   ).join('');
 
-  // cost drivers
   const driversRows = analysis.costDrivers.map((d, i) =>
     `<tr>
       ${td(`${i + 1}`, true, false, i % 2 ? '#fafafa' : '#fff')}
@@ -78,7 +72,6 @@ function buildHtml(analysis: BomItemCostAnalysis, part: PartInfo): string {
     </tr>`,
   ).join('');
 
-  // process rows
   const processRows = analysis.processLines.map((l, i) =>
     `<tr>
       ${td(l.opNbr?.toString() ?? '', true, false, i % 2 ? '#fafafa' : '#fff')}
@@ -96,7 +89,6 @@ function buildHtml(analysis: BomItemCostAnalysis, part: PartInfo): string {
   const processFoot =
     `<tr>${['', '', '', '', '', '', '', 'Total', rs(analysis.processCost)].map((c, i) => tdFoot(c, i >= 7)).join('')}</tr>`;
 
-  // material rows
   const matRows = analysis.materialLines.map((m, i) =>
     `<tr>
       ${td(m.materialName, false, false, i % 2 ? '#fafafa' : '#fff')}
@@ -186,7 +178,6 @@ function buildHtml(analysis: BomItemCostAnalysis, part: PartInfo): string {
 </div>`;
 }
 
-// ── Public export ─────────────────────────────────────────────────────────────
 export async function generateEMithranImage(
   analysis: BomItemCostAnalysis,
   part: PartInfo,

@@ -1,5 +1,3 @@
-// A milled part's machining time by its CAM programs (cam-time.ts): the programs' operations set the milling, drilling and tapping lines
-// on every mill able to make the part, at each mill's own rate; the calculators' minutes stay on the line beside them.
 import { camTimeOf, camTimeOn, lineOfOperation, type CamTime, type StoredNcProgram } from '../../../../../modules/bom-items/costing/cam/cam-time';
 import { specAsCalculators } from '../../../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
 import {
@@ -13,13 +11,11 @@ import type { OperationLine } from '../../../../../modules/bom-items/costing/mac
 import type { MHRRateInput } from '../../../../../modules/bom-items/costing/shared/core/cost-engine';
 import type { ProcessLineCost } from '../../../../../modules/bom-items/dto/cost-breakdown.dto';
 
-/** The value, or the test fails here naming what was missing. */
 function must<T>(value: T | null | undefined, what: string): T {
   if (value == null) throw new Error(`expected ${what}`);
   return value;
 }
 
-/** A program's result, to change in a test. */
 const resultOf = (p: StoredNcProgram): NonNullable<StoredNcProgram['result']> => must(p.result, 'a result');
 
 const program = (file: string, totalS: number, ops: [string, number, number?][], extra: Partial<StoredNcProgram> = {}): StoredNcProgram => ({
@@ -58,7 +54,7 @@ describe('camTimeOf', () => {
     ]), 'a CAM time');
     expect(cam.source).toBe('generated');
     expect(cam.programs).toEqual(['model-setup-1.nc', 'model-setup-2.nc']);
-    expect(cam.millMin).toBeCloseTo((100 + 200 + 40 /* outside */ + 150 + 20 /* outside */) / 60, 6);
+    expect(cam.millMin).toBeCloseTo((100 + 200 + 40 + 150 + 20 ) / 60, 6);
     expect(cam.drillMin).toBeCloseTo((20 + 30) / 60, 6);
     expect(cam.tapMin).toBeCloseTo(40 / 60, 6);
     expect(cam.operations.find((o) => o.name === 'TAP M8X1.25')).toMatchObject({ line: 'tap', holes: 4, program: 'model-setup-1.nc' });
@@ -122,7 +118,7 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
   it('the milling line is the programs\' milling time, with their operations and the calculators\' minutes beside it', () => {
     const calculatorMin = line(lines(1000, null), '3 Axis Mill').cycleTimeMin;
     const mill = line(lines(1000, cam), '3 Axis Mill');
-    expect(mill.cycleTimeMin).toBeCloseTo((540 + 60 /* outside */) / 60, 6);
+    expect(mill.cycleTimeMin).toBeCloseTo((540 + 60 ) / 60, 6);
     expect(mill.runCost).toBeGreaterThanOrEqual((10 / 60) * 1000 - 1e-6);
     const camTime = must(mill.camTime, 'the line\'s CAM time');
     expect(camTime).toMatchObject({ source: 'generated', programs: ['model-setup-1.nc'] });
@@ -190,7 +186,6 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
       gunDrillCandidates: [{ diameterMm: 12.75, depthMm: 235.5, count: 4 }], gunDrillRate: rate(1500, 'gun_drill'),
       deepBoreCandidates: [{ diameterMm: 45.5, depthMm: 400, count: 2 }], deepBoreRate: rate(2200, 'deep_bore_machine'),
     } as MachiningCostInput, '3_axis_mill' as MachineClassId).processLines.map((l) => l.process);
-    // Without programs each has its own line (here a gap: no cutting table); with them, neither.
     expect(deep(null)).toEqual(expect.arrayContaining(['Gun Drilling', 'Deep Bore Machine']));
     expect(deep(cam)).not.toEqual(expect.arrayContaining(['Gun Drilling']));
     expect(deep(cam)).not.toEqual(expect.arrayContaining(['Deep Bore Machine']));
@@ -210,7 +205,6 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
     const gap = line(all, 'Not cut by the CAM programs');
     expect(gap.totalCost).toBe(0);
     expect(JSON.stringify(gap.physicsGap)).toContain('17 angled holes');
-    // A program that cuts everything adds no such line.
     resultOf(p).generated = { unreachedPct: 0, notGenerated: [] };
     expect(computeMillingCostSummary(input(1000, camTimeOf([p])), '3_axis_mill' as MachineClassId).processLines
       .some((l) => l.process === 'Not cut by the CAM programs')).toBe(false);
@@ -225,7 +219,6 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
     expect(cam.operations.map((o) => [o.name, o.operation, o.faceIds])).toEqual([
       ['ROUGH Z-LEVEL - END MILL D25', 'Rough Milling', []], ['SPOT DRILL', 'Center Drilling', [7, 9, 11, 13]], ['DRILL D8 LONG 4XD', 'Pecking', [7, 9, 11, 13]],
     ]);
-    // The line the cost lists it under carries both.
     const mill = must(computeMillingCostSummary(input(1000, cam), '3_axis_mill' as MachineClassId).processLines.find((l) => l.camTime && l.process !== 'Drilling'), 'the milling line');
     expect(mill.camTime?.operations.map((o) => o.operation)).toEqual(['Rough Milling']);
   });
@@ -242,21 +235,16 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
 
   it('takes nothing from a list that is not this program\'s, a name that is not the catalog\'s, or a program that states none', () => {
     const p = program('model-setup-1.nc', 600, [['ROUGH', 400], ['DRILL D8', 200, 4]]);
-    // One entry short: not this program's operations.
     resultOf(p).generated = { operations: [{ operation: 'Rough Milling', faces: [] }] };
     expect(must(camTimeOf([p]), 'the CAM time').operations.map((o) => o.operation)).toEqual([undefined, undefined]);
-    // A name the catalog does not have is not taken; a face that is no face number is dropped.
     resultOf(p).generated = { operations: [{ operation: 'Hogging', faces: [3] }, { operation: 'Drilling', faces: [4, -1, 2.5] }] };
     expect(must(camTimeOf([p]), 'the CAM time').operations.map((o) => [o.operation, o.faceIds])).toEqual([[null, [3]], ['Drilling', [4]]]);
-    // The shop's own program, and one generated before operations were stated: neither field.
     const shop = must(camTimeOf([program('shop.nc', 600, [['ROUGH', 600]])]), 'the shop CAM time').operations[0];
     expect(shop).not.toHaveProperty('operation');
     expect(shop).not.toHaveProperty('faceIds');
   });
 
-  // The programs state the catalog operation of each of their operations: the part's cost has a line for each (catalogCamLines).
   const stated = (): StoredNcProgram => {
-    // 760 s in its operations and 40 s outside any (start, end, the last retract).
     const p = program('model-setup-1.nc', 800, [
       ['FACE - FACE MILL D50', 60], ['ROUGH Z-LEVEL - END MILL D25', 400], ['FINISH WALLS AND FLOORS - END MILL D12', 120],
       ['SPOT DRILL', 20, 6], ['DRILL D6.8', 60, 4], ['DRILL D8 LONG 4XD', 40, 2], ['TAP M8X1.25', 60, 4],
@@ -274,16 +262,13 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
     const all = lines(1000, camTimeOf([stated()]));
     expect(cutLines(all).map((l) => l.process)).toEqual(['Facing', 'Rough Milling', 'General Mill Finishing', 'Center Drilling', 'Drilling', 'Pecking', 'Tapping']);
     expect(all.some((l) => l.process === '3 Axis Mill')).toBe(false);
-    // Its time is its own operations'; the programs' time outside any operation is the first line's.
     expect(cutLines(all).map((l) => Math.round(l.cycleTimeMin * 60))).toEqual([60 + 40, 400, 120, 20, 60, 40, 60]);
-    // Each is an operation on the route's own machine, as Drilling and Tapping on the mill are.
     expect(cutLines(all).slice(0, 6).every((l) => l.hostMachineClass === '3_axis_mill')).toBe(true);
   });
 
   it('together they take the time the one line and its Drilling took, and the machine\'s setup is still charged once, on the first', () => {
     const p = stated();
-    const silent: StoredNcProgram = { ...p, result: { ...resultOf(p), generated: {} } };      // the same program, stating nothing
-    // On a machine with half an hour of setup for the batch.
+    const silent: StoredNcProgram = { ...p, result: { ...resultOf(p), generated: {} } };
     const on = (c: CamTime | null): ProcessLineCost[] =>
       computeMillingCostSummary({ ...input(1000, c), mhrRate: { ...rate(1000), setupTimeHr: 0.5 } }, '3_axis_mill' as MachineClassId).processLines;
     const [was, is] = [cutLines(on(camTimeOf([silent]))), cutLines(on(camTimeOf([p])))];
@@ -293,7 +278,6 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
     expect(sum(is, (l) => l.cycleTimeMin)).toBeCloseTo(sum(was, (l) => l.cycleTimeMin), 9);
     expect(sum(is, (l) => l.setupCost)).toBeCloseTo(sum(was, (l) => l.setupCost), 9);
     expect(is.filter((l) => l.setupCost > 0).map((l) => l.process)).toEqual(['Facing']);
-    // And they cost what the lines they replace cost: machine time, tools and all.
     expect(sum(is, (l) => l.runCost)).toBeCloseTo(sum(was, (l) => l.runCost), 9);
     expect(sum(is, (l) => l.totalCost)).toBeCloseTo(sum(was, (l) => l.totalCost), 9);
     expect(sum(is, (l) => l.otherCostPerPartUsd ?? 0)).toBeCloseTo(sum(was, (l) => l.otherCostPerPartUsd ?? 0), 9);
@@ -305,7 +289,6 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
       { name: '6 holes', timeSec: 20, featureType: 'cam_operation', count: 6, faceIds: [7, 9, 11, 13, 20, 21] },
     ]);
     expect(line(all, 'Pecking').featureBreakdown).toEqual([{ name: '2 holes', timeSec: 40, featureType: 'cam_operation', count: 2, faceIds: [20, 21] }]);
-    // Roughing is cut a level at a time and states no face: no row, and nothing made up.
     expect(line(all, 'Rough Milling').featureBreakdown ?? []).toHaveLength(0);
     expect(must(line(all, 'Rough Milling').camTime, 'its CAM time')).toMatchObject({ programs: ['model-setup-1.nc'], calculatorMin: null });
     expect(must(line(all, 'Drilling').camTime, 'its CAM time').operations.map((o) => [o.name, o.operation])).toEqual([['DRILL D6.8', 'Drilling']]);
@@ -322,8 +305,6 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
     ] as unknown as NonNullable<NonNullable<StoredNcProgram['result']>['generated']>['estimated'] };
     const all = lines(1000, camTimeOf([p]));
     expect(line(all, 'Rough Milling').cycleTimeMin).toBeCloseTo(400 / 60 + 2, 9);
-    // Nothing of the corner picking is cut: its estimate is a line of its own, after the operations that are cut and before the drilling.
-    // No program cuts it, so it carries no CAM time: its steps are the estimate and its basis.
     const corners = line(all, 'Corner Picking');
     expect(corners.cycleTimeMin).toBeCloseTo(3, 9);
     expect(corners.camTime).toBeUndefined();
@@ -333,7 +314,6 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
     ]);
     const machined = ['Facing', 'Rough Milling', 'General Mill Finishing', 'Corner Picking', 'Center Drilling', 'Drilling', 'Pecking', 'Tapping'];
     expect(all.map((l) => l.process).filter((name) => machined.includes(name))).toEqual(machined);
-    // The part's machining time is the programs' and the estimates', none of it counted twice.
     expect(all.filter((l) => machined.includes(l.process)).reduce((s, l) => s + l.cycleTimeMin, 0)).toBeCloseTo(800 / 60 + 5, 9);
   });
 
@@ -356,7 +336,6 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
   });
 
   it('a side is one of the part\'s own by the frame its program is planned in, however the part lies in its model', () => {
-    // A part modelled leaning: its top is along no axis of the model, and is its top all the same; an indexed side along an axis is not.
     const top = program('model-setup-1-top.nc', 600, [['ROUGH', 600]]);
     const indexed = program('model-setup-2-indexed.nc', 60, [['DRILL', 60]]);
     resultOf(top).generated = { axis: [0.6, 0, 0.8], frame: 'top', setup: 'SETUP 1 - TOP', setupIndex: 1 };
@@ -365,7 +344,6 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
       { axis: [0.6, 0, 0.8], principal: true, program: 'model-setup-1-top.nc', name: 'SETUP 1 - TOP' },
       { axis: [1, 0, 0], principal: false, program: 'model-setup-2-indexed.nc', name: 'SETUP 2 - INDEXED' },
     ]);
-    // A drawing's faces, and the model planner's sides, are the part's own; a side turned between them is not.
     const frames = ['front', 'side -Y', 'side TURNED 45 DEG'].map((frame, i) => {
       const p = program(`drawing-setup-${String(i + 1)}.nc`, 60, [['DRILL', 60]]);
       resultOf(p).generated = { axis: [0, 1, 0], frame, setupIndex: i + 1 };
@@ -395,7 +373,6 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
         { what: '2 chamfers or rounds that no edge tool reaches', minutes: 1.5, process: 'mill', basis: 'their length' },
         { what: 'inside corners of R0.38, tighter than the smallest cutter', minutes: 3, process: 'edm', basis: 'sinker EDM' },
         { what: 'unusable', minutes: Number.NaN, process: 'mill', basis: '' },
-        // Nothing left to make (programs kept before the generator stopped listing it): no line, not a line that cannot be costed.
         { what: 'inside corners of R1.50, tighter than the smallest cutter', minutes: 0, process: 'edm', basis: 'sinker EDM of the 0 mm3' },
       ],
     };
@@ -404,7 +381,6 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
     const all = computeMillingCostSummary({ ...input(600, c), wireEdmRate: rate(1200, 'wire_edm') } as MachiningCostInput,
       '3_axis_mill' as MachineClassId).processLines;
     expect(all.some((l) => l.process === 'Not cut by the CAM programs')).toBe(false);
-    // One line for the mill: the programs' 10 min and the 12 min estimated, each estimate a step of its trace. No second line of estimates.
     expect(all.some((l) => l.process === 'Not cut by the CAM programs, estimated')).toBe(false);
     const mill = line(all, '3 Axis Mill');
     expect(mill.cycleTimeMin).toBeCloseTo(10 + 12, 6);
@@ -414,24 +390,20 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
     expect(steps).toEqual(expect.arrayContaining([
       'inside corners the D4 corner cutter cannot reach: 630', '2 chamfers or rounds that no edge tool reaches: 90', '3 Axis Mill cycle time: 1320',
     ]));
-    // The programs' own time stays what CAM says, whatever is estimated beside it.
     const alone = computeMillingCostSummary(input(600, camTimeOf([program('model-setup-1.nc', 600, [['ROUGH', 600]])])), '3_axis_mill' as MachineClassId).processLines;
     expect(line(alone, '3 Axis Mill').cycleTimeMin).toBeCloseTo(10, 6);
     expect(mill.totalCost - line(alone, '3 Axis Mill').totalCost).toBeCloseTo((12 / 60) * 600, 2);
     const edm = line(all, 'EDM Electrode Burn, estimated');
     expect(edm.totalCost).toBeCloseTo((3 / 60) * 1200, 2);
-    // With no EDM rate for the location, the EDM work is a named gap, not costed at the mill's rate.
     const noEdm = computeMillingCostSummary(input(600, c), '3_axis_mill' as MachineClassId).processLines;
     const gap = line(noEdm, 'EDM Electrode Burn, estimated');
     expect(gap.totalCost).toBe(0);
     expect(JSON.stringify(gap.physicsGap)).toContain('no EDM machine rate');
-    // Uploaded programs carry no estimates.
     expect(must(camTimeOf([program('shop.nc', 600, [['ROUGH', 600]])]), 'the shop CAM time').estimated).toEqual([]);
   });
 
   it('inside corners open at both ends are a wire EDM cut, timed on the wire machine\'s own table (cam-gen-16), not a sinker estimate', () => {
     const p = program('model-setup-1.nc', 600, [['ROUGH', 600]]);
-    // As the CAD engine writes them (cam/generate.py `estimated`): snake case, the faces and the wire's cut beside the estimate.
     const asWritten = (list: unknown): never => list as never;
     resultOf(p).generated = {
       unreachedPct: 0, notGenerated: [],
@@ -449,21 +421,16 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
     const tech = { source: 'made up', material: 'steel', wire: 'brass', areaRate: [[10, 150], [50, 130]] as [number, number][], skimFeedRatio: [0.5], threadingS: 20 };
     const wireRate = { ...rate(1200, 'wire_edm'), wireEdmTech: tech };
     const lines = computeMillingCostSummary({ ...input(600, c), wireEdmRate: wireRate }, '3_axis_mill' as MachineClassId).processLines;
-    // At 10 mm the wire cuts 150 mm2/min: 15 mm/min along the path. Each corner: 2.79 / 15 min rough, 2.79 / 7.5 min skim; four of
-    // them, and the wire threaded once.
     const seconds = 4 * (2.79 / 15 + 2.79 / 7.5) * 60 + 20;
     const wire = line(lines, 'Wire EDM, inside corners');
     expect(wire.cycleTimeMin).toBeCloseTo(seconds / 60, 6);
     expect(wire.totalCost).toBeCloseTo((seconds / 3600) * 1200, 2);
     expect(wire.physicsGap).toBeUndefined();
     expect((wire.calculationTrace ?? []).map((s) => s.fieldName)).toEqual(expect.arrayContaining(['4 corners through 10 mm: cut path', 'Wire threading', 'Wire EDM, inside corners cycle time']));
-    // The corner a wire cannot pass stays the sinker estimate, alone on its line.
     expect(line(lines, 'EDM Electrode Burn, estimated').cycleTimeMin).toBeCloseTo(3, 6);
-    // A wire machine with no table of its own: the corners keep the generation's estimate, on the one estimated line.
     const noTable = computeMillingCostSummary({ ...input(600, c), wireEdmRate: rate(1200, 'wire_edm') }, '3_axis_mill' as MachineClassId).processLines;
     expect(noTable.some((l) => l.process === 'Wire EDM, inside corners')).toBe(false);
     expect(line(noTable, 'EDM Electrode Burn, estimated').cycleTimeMin).toBeCloseTo(2.3 + 3, 6);
-    // Two openings: one more threading of the wire.
     resultOf(p).generated = { unreachedPct: 0, notGenerated: [], estimated: asWritten([{ what: 'corners', minutes: 4, process: 'edm', basis: 'wire EDM', wire: { cuts: [{ path_mm: 2.79, thickness_mm: 10, count: 8 }], starts: 2 } }]) };
     const two = computeMillingCostSummary({ ...input(600, camTimeOf([p])), wireEdmRate: wireRate }, '3_axis_mill' as MachineClassId).processLines;
     expect(line(two, 'Wire EDM, inside corners').cycleTimeMin).toBeCloseTo((8 * (2.79 / 15 + 2.79 / 7.5) * 60 + 2 * 20) / 60, 6);
@@ -482,7 +449,6 @@ describe('a CAM-timed line: its programs\' operations and the holes it drills', 
     machiningCalculators: CALCS, featureOps: [], rapidTransferDistanceFactor: 0.5, cam,
     workbook: workbookFixture(),
   }) as unknown as MachiningCostInput;
-  /** A generated setup as it is kept: each operation's tool number and seconds at feed, and the generation's tool list. */
   const generated = (tools: boolean): StoredNcProgram => ({
     file_name: 'model-setup-1.nc', kind: 'mill', machine: { name: 'Test VMC' },
     result: {

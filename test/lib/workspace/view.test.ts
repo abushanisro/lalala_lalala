@@ -69,7 +69,6 @@ describe("a view in words", () => {
       .toBe("(A card was shown in the chat: Design for manufacturing. Two findings need a change. Checks met 7 Findings: 1. Critical, Faces without draft, 2 faces: Add draft. 2. The material Cost per part: Before $1.91 a table, Limits)");
     expect(viewWords({ title: "Routes", place: "panel", blocks })).toBe("(A view was put in the panel beside the chat: Routes)");
     expect(viewWords({ title: "Routes", blocks })).toBe("(A view was put in the panel beside the chat: Routes)");
-    // A long card is cut, and still closed.
     const long = viewWords({ title: "Long", place: "chat", blocks: [{ kind: "text", text: "word ".repeat(600) }] });
     expect(long.length).toBeLessThanOrEqual(1501);
     expect(long.endsWith("…)")).toBe(true);
@@ -85,7 +84,6 @@ describe("an entry of a list", () => {
     const small = entry({ title: "Small holes", shown: holes });
     expect(isEntryShown(small, holes)).toBe(true);
     expect(isEntryShown(small, { ...holes, occurrence: 1 })).toBe(true);
-    // Another entry, the same name over other faces, something else shown, nothing shown, an entry with nothing to show.
     expect(isEntryShown(entry({ shown: { ...holes, label: "All four holes", faces: [[2], [3], [4], [5]] } }), holes)).toBe(false);
     expect(isEntryShown(small, { ...holes, faces: [[3], [4]] })).toBe(false);
     expect(isEntryShown(small, { ...holes, faces: [[3, 5]] })).toBe(false);
@@ -96,7 +94,6 @@ describe("an entry of a list", () => {
   it("is counted by how grave it is, the gravest first, and named by its entries' own badge when they share one", () => {
     expect(toneCounts([entry({ tone: "info", tag: "Minor" }), entry({ tone: "critical", tag: "Critical" }), entry({ tone: "warning", tag: "Major" }), entry({ tone: "warning", tag: "Major" })]))
       .toEqual([{ tone: "critical", label: "Critical", count: 1 }, { tone: "warning", label: "Major", count: 2 }, { tone: "info", label: "Minor", count: 1 }]);
-    // Badges that differ within a tone, or none: the tone's own name.
     expect(toneCounts([entry({ tone: "warning", tag: "Watch" }), entry({ tone: "warning", tag: "Major" }), entry({ tone: "success" })]))
       .toEqual([{ tone: "warning", label: "Warning", count: 2 }, { tone: "success", label: "Good", count: 1 }]);
   });

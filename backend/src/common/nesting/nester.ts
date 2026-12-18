@@ -5,7 +5,6 @@ import { HttpStatus } from '@nestjs/common';
 
 import { TryAgainLaterException } from '../http/try-again-later.exception';
 
-/** The body of cad-engine's `POST /nest` (snake_case, unchanged): the same request reaches either implementation. */
 export interface NestBody {
   outline_points_mm: number[][];
   holes_mm: Array<{ cx_mm: number; cy_mm: number; diameter_mm: number }>;
@@ -27,18 +26,12 @@ export interface NestResult {
   capped: boolean;
 }
 
-/** What the nester says about the part itself: a result, or the specific reason it cannot be nested (the Python endpoint's 422). */
 export type NestAnswer = { ok: true; result: NestResult } | { ok: false; reason: string };
 
-/** The nester could not give an answer at all (missing binary, crash, timeout, garbage): not a verdict on the part. */
 export class NesterUnavailable extends Error {}
 
 const MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
 
-// One queue for the whole process: nesting is CPU-bound, so concurrent children are capped (default: half the cores) instead of every
-// request starting its own and starving the API. The queue is bounded like the heavy-work slots (common/heavy-work): past
-// NESTER_MAX_QUEUE waiting requests, or after NESTER_QUEUE_WAIT_MS in line, a request is refused with 503 and Retry-After instead
-// of waiting without end behind other tenants' work.
 let active = 0;
 const waiting: Array<() => void> = [];
 
@@ -54,7 +47,6 @@ function concurrencyLimit(): number {
 const RETRY_AFTER_SECONDS = 5;
 const busy = (why: string) => new TryAgainLaterException(HttpStatus.SERVICE_UNAVAILABLE, `The server is busy nesting other parts (${why}). Try again shortly.`, RETRY_AFTER_SECONDS);
 
-/** Waits for a free place, or throws TryAgainLaterException when the line is full or the wait runs out. Resolves holding a place (active counted). */
 async function acquire(): Promise<void> {
   if (active < concurrencyLimit()) {
     active += 1;
@@ -64,7 +56,7 @@ async function acquire(): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const turn = () => {
       clearTimeout(timer);
-      active += 1; // taken here, not after the await: nobody else can slip in between the hand-off and the resume
+      active += 1;
       resolve();
     };
     const timer = setTimeout(() => {
@@ -98,11 +90,6 @@ function isAnswer(value: unknown): value is NestAnswer {
   return v.ok === true && !!r && typeof r.parts_per_sheet === 'number' && Array.isArray(r.placements) && typeof r.utilization_pct === 'number' && typeof r.capped === 'boolean';
 }
 
-/**
- * Runs the Rust `nester` binary on one request: JSON on stdin, one JSON answer on stdout. The child gets an empty environment, a
- * wall-clock deadline (it stops by itself and answers `capped: true` with what it placed, so the kill below is only the backstop), and
- * is held to the process-wide concurrency limit.
- */
 export function runNester(body: NestBody, timeoutMs = Number(process.env.NESTER_TIMEOUT_MS) || 60_000): Promise<NestAnswer> {
   const bin = process.env.NESTER_BIN || '/usr/local/bin/nester';
   return slot(
@@ -154,7 +141,7 @@ export function runNester(body: NestBody, timeoutMs = Number(process.env.NESTER_
             resolve(answer);
           }),
         );
-        child.stdin.on('error', () => undefined); // a child that exits early closes the pipe; the close handler reports why
+        child.stdin.on('error', () => undefined);
         child.stdin.end(JSON.stringify(body));
       }),
   );

@@ -1,7 +1,3 @@
-// GD&T severity rules engine — Phase 1 fallback.
-// Severity type is structured for future extensibility: add "critical" above "high"
-// to the union and to SEVERITY_RANK without touching any other logic.
-
 export type GdtSeverity = "low" | "medium" | "high";
 export type InspectionMethod = "visual" | "caliper" | "height_gauge" | "cmm";
 
@@ -64,24 +60,14 @@ function build(
   };
 }
 
-// Canonical symbol names for rule matching. Drawing extraction emits
-// 'profile_line'/'profile_surface'/'total_runout' (DrawingGdt enum) which the
-// per-symbol matrices key as 'profile'/'runout'; deprecated ISO controls map to
-// their measurement-equivalent modern symbol.
 export function normalizeGdtSymbol(rawType: string): string {
   const t = (rawType ?? "").trim().toLowerCase();
   if (t.startsWith("profile")) return "profile";
   if (t === "total_runout" || t === "total runout") return "runout";
-  if (t === "concentricity") return "runout";   // measured as runout on modern equipment
-  if (t === "symmetry") return "position";       // replaced by position per ASME Y14.5-2018
+  if (t === "concentricity") return "runout";
+  if (t === "symmetry") return "position";
   return t;
 }
-
-// ── DB-backed rule resolution (inspection_rules table) ────────────────────────
-// Row shape mirrors migration 334. Matching: rules for the normalized symbol
-// (or '*' catch-all), tightest tol_max_mm band that still contains the
-// tolerance wins. Falls back to the code matrix below when no rule matches —
-// costing and routing must never fail because the KB read failed or is empty.
 
 export interface InspectionRuleRow {
   gdt_symbol: string;

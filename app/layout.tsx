@@ -4,7 +4,6 @@ import { Inter, Sora, JetBrains_Mono } from 'next/font/google'
 import './globals.css'
 import { Providers } from './providers'
 
-// The brand's typefaces (ubaabu brand-identity): Inter for text, Sora for headings and the EMITHRAN wordmark.
 const inter = Inter({
   subsets: ['latin'],
   weight: ['400', '500', '600', '700'],
@@ -25,9 +24,9 @@ const sora = Sora({
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
-  weight: ['400'], // Reduced to single weight to minimize preloads
+  weight: ['400'],
   variable: '--font-mono',
-  display: 'optional', // Changed from 'swap' to 'optional' for non-critical font
+  display: 'optional',
   preload: false,
   fallback: ['Monaco', 'Menlo', 'monospace'],
 })
@@ -41,9 +40,6 @@ const TWITTER_DESCRIPTION =
   "India's leading AI-powered BOM, should-cost, and supplier intelligence platform. Trusted by India's top OEMs."
 const COMPANY = 'Emithran Technologies Pvt. Ltd.'
 const BRAND_COLOR = '#0d9e8a'
-// The link-preview card WhatsApp, LinkedIn, Slack, X, etc. show when app.emithran.com is shared (same artwork as www.emithran.com).
-// Crawlers need an absolute URL, which metadataBase supplies; the file is served from public/ (proxy.ts skips .jpg, so no auth or CSP
-// sits in front of it). 1200x630 is the size every platform renders as a large card.
 const SHARE_IMAGE = {
   url: '/og-image.jpg',
   width: 1200,
@@ -153,16 +149,12 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
-  // The per-request CSP nonce set by proxy.ts: production CSP runs only scripts that carry it (Next.js adds it to its own scripts).
-  // Reading headers makes every page render per request, which a nonce requires.
   const nonce = (await headers()).get('x-nonce') ?? undefined
   return (
     <html lang="en" suppressHydrationWarning className={`${inter.variable} ${sora.variable} ${jetbrainsMono.variable}`}>
-      {/* No preconnect to a font host: next/font builds the typefaces into the app, so no page fetches one at run time. */}
       <body className="antialiased font-sans">
         <script
           nonce={nonce}
-          // Browsers hide the nonce attribute after load, so the client sees an empty value.
           suppressHydrationWarning
           dangerouslySetInnerHTML={{
             __html: `

@@ -1,7 +1,3 @@
-/**
- * MHR (Machine Hour Rate) API
- */
-
 import type { CostRegion, MachineRegionRate } from '@/lib/mhr/hr-rates-display';
 import type { MachineRateBasis } from '@/lib/mhr/rate-basis';
 
@@ -68,7 +64,6 @@ export type MHRRecord = {
   profitMarginPercentage: number;
   isManualEntry: boolean;
   manualMHRValue?: number;
-  // India 2026 extended fields
   processGroup?: string;
   processRoute?: string;
   operation?: string;
@@ -85,7 +80,6 @@ export type MHRRecord = {
   usdLhrBase?: number;
   usdLhrBurden?: number;
   usdLhrTotal?: number;
-  // Multi-currency fields
   currency?: string;
   currencySymbol?: string;
   mhrUsdPerHour?: number;
@@ -95,49 +89,19 @@ export type MHRRecord = {
   specs?: Record<string, any>;
   directOverheadRate?: number;
   indirectOverheadRate?: number;
-  // Economics provenance (Phase 1, "Machine Economics" initiative, see
-  // backend's economics-resolver.ts) — one tier per rate field:
-  // 'shop_override' (human-entered) | 'imported' (Excel bulk import) |
-  // 'benchmark' (machine_library.json reference data) | 'no_rate' (no real
-  // value or benchmark on file — value is null, never fabricated) |
-  // 'generic_fallback' (legacy tag on rows saved before 2026-08-30, when this
-  // resolved to a fabricated $0). Never render a 'benchmark'/'no_rate'/
-  // 'generic_fallback' value as if it were this shop's own confirmed rate.
   directOverheadSource?: string;
   indirectOverheadSource?: string;
   laborRateSource?: string;
   economicsVersion?: number;
-  // Industry-benchmark lane — present once a machine_library.json match
-  // exists, even after a real value supersedes it above, so the UI can show
-  // "your rate vs. the benchmark".
   benchmarkDirectOverheadRateUsdHr?: number;
   benchmarkIndirectOverheadRateUsdHr?: number;
   benchmarkLaborRateUsdHr?: number;
-  // sm_reference_data.key ("<category>:<machine name>") — the part before
-  // ':' is the machine's real machine_library category, a useful fallback
-  // display for rows with no machine_class.
   benchmarkSourceKey?: string;
-  // Migration 580 (Machine Economics, bottom-up MHR) — a genuine machine-hour
-  // rate computed from real capex/lifecycle fields, independent of Direct/
-  // Indirect OH and LHR. undefined when the machine lacks the inputs to
-  // compute it.
   calculatedMhrUsdHr?: number;
-  // Snapshot of manualMHRValue as it stood before migration 580, for rows
-  // where that value was actually Direct+Indirect overhead (migration 564's
-  // import stopgap) — preserved for audit, never a real machine-hour rate.
   legacyImportedMhrUsdHr?: number;
-  // 'calculated' | 'manual' | 'legacy_import' — see calculatedMhrUsdHr/
-  // legacyImportedMhrUsdHr above. Display/reference metadata only; real
-  // quote costing still reads totalMachineHourRate/manualMHRValue.
   mhrSource?: string;
-  // Real machine capability (mhr_records.max_tonnage/power_kw) — used to
-  // auto-fill a calculator's "Selected Tonnage"/"Laser Machine Power" from
-  // the actual selected machine, never inferred from its name string. Not
-  // to be confused with powerKwhPerHour above (electricity consumption).
   maxTonnage?: number;
   powerKw?: number;
-  // Remaining capability columns (migration 324/339) — same real data
-  // machine-selection/selector.ts's fetchMachinePool() reads for ranking.
   maxXMm?: number;
   maxYMm?: number;
   maxZMm?: number;
@@ -150,7 +114,6 @@ export type MHRRecord = {
   maxThicknessAlMm?: number;
   maxThicknessCuMm?: number;
   cuttableMaterials?: string[];
-  // Molding press capability and timing (migration 633; further press data in specs, 832).
   tieBarXMm?: number;
   tieBarYMm?: number;
   shotCapacityGrams?: number;
@@ -158,13 +121,7 @@ export type MHRRecord = {
   maxMoldHeightMm?: number;
   pressCycleTimeS?: number;
   capabilityVersion?: number;
-  // 'imported' = verified nameplate/OEM record; 'seed' = real, sourced, but
-  // NOT this specific unit's own verified reading (e.g. a documented
-  // typical model config used as a disclosed estimate — migration 459).
-  // Never render maxTonnage/powerKw as "Verified" when this is 'seed'.
   capabilitySource?: string;
-  // Tier 1 universal machine_library.json economics/lifecycle fields
-  // (migration 573) — real, present across all 15 Sheet Metal categories.
   laborTimeStandard?: number;
   avgUtilization?: number;
   goodPartYield?: number;
@@ -181,22 +138,12 @@ export type MHRRecord = {
   updatedAt: string;
 };
 
-// process_cost_records.machine_rate is always stored in USD (see backend's
-// apply-route toUsd() convention) — prefer the USD-normalised field so a
-// non-USA-location machine's local-currency rate isn't misread as a USD
-// number. Shared by every UI that lists real MHR records for picking.
 export function resolveMhrUsdRate(r: MHRRecord): number {
-  // fullyBurdenedLocalPerHr is machine + labour combined (see mhr.service.ts's
-  // calculateMHR) — deliberately excluded here. This rate ends up as the "machine"
-  // side of a formula (ProcessCostDialog, cost-engine.ts) that always separately adds
-  // its own labour term; substituting the burdened figure would double-count labour.
   return r.mhrUsdPerHour ?? r.calculations?.totalMachineHourRate ?? r.manualMHRValue ?? 0;
 }
 
-/** A machine in a picker list: a slim picker row, or a full record (the saved machine). */
 export type MachineListRow = MHRPickerRow | MHRRecord;
 
-/** A machine's USD rate, from a slim picker row or a full record. */
 export function machineListRateUsd(r: MachineListRow): number {
   return 'calculations' in r ? resolveMhrUsdRate(r) : r.mhrUsdPerHour;
 }
@@ -229,7 +176,6 @@ export type CreateMHRData = {
   profitMarginPercentage: number;
   isManualEntry?: boolean;
   manualMHRValue?: number;
-  // India 2026 extended fields
   processGroup?: string;
   processRoute?: string;
   operation?: string;
@@ -248,7 +194,6 @@ export type CreateMHRData = {
   directOverheadRate?: number;
   indirectOverheadRate?: number;
   specs?: Record<string, any>;
-  // Machine capability — see MHRRecord's identical block for context.
   maxXMm?: number;
   maxYMm?: number;
   maxZMm?: number;
@@ -278,7 +223,6 @@ export type MHRQuery = {
   limit?: number;
 };
 
-/** One machine as the process dialog's pickers need it (GET /mhr/picker). */
 export interface MHRPickerRow {
   id: string;
   machineName: string;
@@ -287,7 +231,6 @@ export interface MHRPickerRow {
   benchmarkSourceKey?: string;
   processGroup?: string;
   commodityCode: string | null;
-  /** The same rate resolveMhrUsdRate gives on the full record (engine-priced when none is stored). */
   mhrUsdPerHour: number;
 }
 
@@ -298,9 +241,6 @@ export type MHRListResponse = {
   limit: number;
 };
 
-// Read-only join to the machine's sm_reference_data source row — full
-// machine_library.json detail for a record (press force, roll diameter,
-// RPM, tool costs, etc.) without duplicating it onto mhr_records itself.
 export type MHRReferenceDetail = {
   found: boolean;
   sourceKey: string | null;
@@ -319,13 +259,6 @@ export type MHRBenchmarkEntry = {
 };
 
 export const mhrApi = {
-  /**
-   * Get all MHR records
-   */
-  /**
-   * Every machine at a location, slim, for the Process -> Category -> Machine
-   * pickers. Not silent: a failure must show as an error, never as an empty list.
-   */
   getPickerRows: async (location?: string): Promise<MHRPickerRow[]> =>
     apiClient.get<MHRPickerRow[]>('/machine-rates/picker', { retry: false, ...(location ? { params: { location } } : {}) }),
 
@@ -341,20 +274,15 @@ export const mhrApi = {
     if (query?.limit) params.append('limit', query.limit.toString());
 
     const queryString = params.toString();
-    // 2026 Best Practice: Silent mode for background/optional data
     return apiClient.get<MHRListResponse>(
       `/machine-rates${queryString ? `?${queryString}` : ''}`,
       {
-        silent: true, // Don't show error toasts for background data
-        retry: false, // Fail fast - don't retry background data
+        silent: true,
+        retry: false,
       },
     );
   },
 
-  /**
-   * Get distinct real machine categories (benchmark_source_key-derived, machine_class fallback),
-   * optionally scoped to a real process group (e.g. "Sheet Metal", "Machining").
-   */
   getCategories: async (processGroup?: string): Promise<string[]> => {
     return (await apiClient.get<string[]>('/machine-rates/categories', {
       silent: true, retry: false,
@@ -362,13 +290,6 @@ export const mhrApi = {
     })) ?? [];
   },
 
-  /**
-   * Same real categories as getCategories, paired with each one's real
-   * underlying machine_class — the value the cost engine's rate resolvers
-   * actually filter on. Used by MHRFormDialog to resolve a chosen EXISTING
-   * category back to its real class when saving a new record, instead of
-   * persisting the display label itself as a brand-new, unmatchable class.
-   */
   getCategoriesWithClass: async (processGroup?: string): Promise<Array<{ category: string; machineClass: string | null }>> => {
     return (await apiClient.get<Array<{ category: string; machineClass: string | null }>>('/machine-rates/categories-with-class', {
       silent: true, retry: false,
@@ -376,95 +297,56 @@ export const mhrApi = {
     })) ?? [];
   },
 
-  /**
-   * Get distinct real process_group values on file in MHR records — the
-   * direct column, not process_calculator_mappings' is_active-gated list
-   * (those are different concepts: whether a calculator is wired vs.
-   * whether real HR Rates machines exist for that group).
-   */
   getProcessGroups: async (): Promise<string[]> => {
     return (await apiClient.get<string[]>('/machine-rates/process-groups', { silent: true, retry: false })) ?? [];
   },
 
-  /**
-   * Get distinct locations from MHR records
-   */
   getLocations: async (): Promise<string[]> => {
     return (await apiClient.get<string[]>('/machine-rates/locations', { silent: true, retry: false })) ?? [];
   },
 
-  /**
-   * The regions of a location whose machines have their own cost (India: its states and Hosur), with their power price and rent.
-   * A location with none gives an empty list.
-   */
   getRegions: async (location: string): Promise<CostRegion[]> => {
     const regions: CostRegion[] | null = await apiClient.get<CostRegion[]>(`/machine-rates/regions?location=${encodeURIComponent(location)}`, { silent: true, retry: false });
     return regions ?? [];
   },
 
-  /** Everything one machine's hour rate in a region is worked out from, with the source of each input (the region's default when none is named). */
   getRateBasis: (id: string, region?: string | null): Promise<MachineRateBasis> =>
     apiClient.get<MachineRateBasis>(`/machine-rates/${id}/rate-basis${region ? `?region=${encodeURIComponent(region)}` : ''}`),
 
-  /** Every machine's hour rate, labour rate and price in one region of a location, in the region's currency. */
   getRegionRates: async (location: string, region: string): Promise<MachineRegionRate[]> => {
     const rates: MachineRegionRate[] | null = await apiClient.get<MachineRegionRate[]>(
       `/machine-rates/region-rates?location=${encodeURIComponent(location)}&region=${encodeURIComponent(region)}`, { silent: true, retry: false });
     return rates ?? [];
   },
 
-  /**
-   * Get distinct manufacturer countries from MHR records
-   */
   getManufacturerCountries: async (): Promise<string[]> => {
     return (await apiClient.get<string[]>('/machine-rates/manufacturer-countries', { silent: true, retry: false })) ?? [];
   },
 
-  /**
-   * Get distinct real wage grades from MHR records
-   */
   getWageGrades: async (): Promise<string[]> => {
     return (await apiClient.get<string[]>('/machine-rates/wage-grades', { silent: true, retry: false })) ?? [];
   },
 
-  /**
-   * Get MHR record by ID
-   */
   getById: async (id: string): Promise<MHRRecord> => {
     return apiClient.get<MHRRecord>(`/machine-rates/${id}`);
   },
 
-  /**
-   * Get full machine_library reference detail for an MHR record (read-only)
-   */
   getReferenceDetail: async (id: string): Promise<MHRReferenceDetail> => {
     return (await apiClient.get<MHRReferenceDetail>(`/machine-rates/${id}/reference-detail`, { silent: true, retry: false })) ?? { found: false, sourceKey: null, raw: null };
   },
 
-  /**
-   * Create new MHR record
-   */
   create: async (data: CreateMHRData): Promise<MHRRecord> => {
     return apiClient.post<MHRRecord>('/machine-rates', data);
   },
 
-  /**
-   * Update MHR record
-   */
   update: async (id: string, data: UpdateMHRData): Promise<MHRRecord> => {
     return apiClient.put<MHRRecord>(`/machine-rates/${id}`, data);
   },
 
-  /**
-   * Delete MHR record
-   */
   delete: async (id: string): Promise<void> => {
     return apiClient.delete(`/machine-rates/${id}`);
   },
 
-  /**
-   * Delete all MHR records for the current user
-   */
   deleteAll: async (): Promise<{ deleted: number }> => {
     return apiClient.delete<{ deleted: number }>('/machine-rates?confirm=delete-all') ?? { deleted: 0 };
   },
@@ -478,9 +360,6 @@ export const mhrApi = {
     return (await apiClient.get<MHRBenchmarkEntry[]>(`/machine-rates/benchmark${qs ? `?${qs}` : ''}`, { silent: true, retry: false })) ?? [];
   },
 
-  /**
-   * Import MHR records from Excel file
-   */
   importFromExcel: async (file: File): Promise<{ imported: number; skipped: number; errors: string[] }> => {
     const formData = new FormData();
     formData.append('file', file);

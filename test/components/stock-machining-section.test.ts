@@ -15,7 +15,6 @@ const panel = (s: StockMachiningSummary | null, overrides: Record<string, unknow
     stockMachining: s, sawCosted, currencySymbol: '$', overrides, onChange: () => undefined, ...(highlight ? { onSelectHighlight: () => undefined } : {}),
   }));
 
-// The same shaft as a part whose Process is Machining: the same stock, no band saw on its quote, and the engine's reason for that.
 const SAW_NOT_COSTED = "Sawing the stock to pieces is not costed: the machine is loaded with a piece cut to length. Set the part's Process to Stock Machining to cost the band saw.";
 const SHAFT_INDIA_MACHINING: StockMachiningSummary = {
   ...SHAFT_INDIA, saw: null, sawMissing: SAW_NOT_COSTED, options: SHAFT_INDIA.options.map((o) => ({ ...o, sawCost: null })),
@@ -58,7 +57,6 @@ describe('the Stock Machining section of the Cost Guide', () => {
     const set = panel(STIFFNER_PLATE, { stockForm: 'plate' });
     expect(set).toContain('Set here. Auto would take rectangular bar: its section is 42 x 8 mm');
     expect(set).toContain('Back to Auto (rectangular bar)');
-    // The form that cannot hold the part is listed with its reason and no pick.
     expect(set).toContain('Round tube');
     expect(set).toContain('a tube is stock for a part with a bore through its whole length');
     expect(set.match(/>Use</g)).toHaveLength(3);
@@ -90,7 +88,6 @@ describe('the Stock Machining section of the Cost Guide', () => {
     expect(out).toContain('2.5 mm parting cut between pieces');
     expect(out).toContain('<option value="off" selected="">Exactly what is needed</option>');
     expect(out).toContain('value="0"');
-    // Without a 3D view to show them in, the counts are plain text.
     expect(panel(SHAFT_USA_AS_SUPPLIED, {}, false)).not.toContain('Click to highlight in the 3D view');
   });
 
@@ -101,10 +98,8 @@ describe('the Stock Machining section of the Cost Guide', () => {
     expect(out).toContain('0.89 mm saw kerf between pieces · 152.4 mm bar end');
     expect(out).toContain('<span class="text-muted-foreground">Sawing the stock to pieces is not costed');
     expect(out).not.toContain('DoAll 3613-1 Vert');
-    // Each form is priced by its stock alone: no saw cost beside it.
     expect(out).toContain('14 mm A/F hex bar · $0.05<');
     expect(out).not.toContain(' saw<');
-    // The stock rules are set here as on a Stock Machining part: under the same fold, open once one is set.
     expect(out).toContain('Stock rules');
     const open = panel(SHAFT_INDIA_MACHINING, { stockAllowanceMm: 1 }, true, false);
     for (const control of ['Allowance mm', 'Stock size', 'Bar end mm', 'Scrap credit']) expect(open).toContain(control);
@@ -130,15 +125,12 @@ describe('the Stock Machining section of the Cost Guide', () => {
     expect(out).toContain('Perimeter Milling with Drop-off · $2.67 plate + $2.85 Perimeter Milling');
     expect(out).toContain('40 per plate · 24,268.95 mm³ left for the mill');
     expect(out).toContain('Plate Cutting with Drop-off · $2.37 plate + $1.46 Waterjet Cut');
-    // Every cutting process: the priced ones with their nest and cost, the others with why.
     expect(out).toContain('Laser Cut · 35 per plate · $3.05 plate + $1.64 cut');
     expect(out).toContain('Waterjet Cut (quoted) · 45 per plate · $2.37 plate + $1.46 cut');
     expect(out).toContain('Plasma Cut: sm_reference_data nestingCutRate PlasmaCut holds no feed data');
-    // Three other stock forms and two other techniques can be picked; the quoted form and the quoted technique are marked.
     expect(out.match(/>Use</g)).toHaveLength(5);
     expect(out.match(/>Quoted</g)).toHaveLength(2);
     expect(out).toContain('title="Quote the part with Perimeter Milling with Drop-off"');
-    // Auto is the data's default: there is no way back to offer.
     expect(out).not.toContain('Back to Auto (All Bulk Milling)');
   });
 
@@ -149,7 +141,6 @@ describe('the Stock Machining section of the Cost Guide', () => {
     expect(out).toContain('10 mm cutter width between parts and to the plate&#x27;s edge');
     expect(out).toContain('40 outlines per 914.4 × 457.2 mm plate');
     expect(out).toContain('Back to Auto (All Bulk Milling)');
-    // The saw's absence is a note, not something missing, also for a Stock Machining part.
     expect(out).toContain('<span class="text-muted-foreground">The plate is loaded on the mill whole and the mill cuts each part out of it: no band saw cuts it.');
     expect(out).not.toContain('text-amber-600 dark:text-amber-400">The plate is loaded');
     const cut = panel(STIFFNER_PLATE_CUT, { stockForm: 'plate', stockRoughingTechnique: 'plate_cutting_dropoff' });
@@ -162,7 +153,6 @@ describe('the Stock Machining section of the Cost Guide', () => {
     const out = panel(STIFFNER_NO_OUTLINE, { stockForm: 'plate', stockRoughingTechnique: 'perimeter_milling_dropoff' });
     expect(out.match(/the next analysis measures the plate outline, and it starts by itself</g)).toHaveLength(2);
     expect(out).toContain('text-amber-600 dark:text-amber-400 leading-snug">The Cost Guide&#x27;s roughing technique, Perimeter Milling with Drop-off, is not available');
-    // Only the three other stock forms can be picked: neither drop-off technique.
     expect(out.match(/>Use</g)).toHaveLength(3);
     expect(out).toContain('Back to Auto (All Bulk Milling)');
   });

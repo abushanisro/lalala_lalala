@@ -16,31 +16,16 @@ import type { SpecField } from './machining-calculator-spec';
 import { ETCH_MATERIAL_TYPE } from '../../chemical-milling/chemical-milling-engine';
 import { calculationRef, lookupSeed, MACHINING_REFERENCE_DOMAIN, resultStep, rowKeys, seedStep, variableSeed } from './machining-source-refs';
 
-/**
- * The lookup-table inputs of every machining calculator, resolved from the
- * real machining_reference_data rows for a material and the calculator's key
- * inputs (hole diameter, bar diameter, ...). ONE resolver per calculator,
- * used both by the cost engine (with the part's CAD keys) and by the Edit
- * Process Cost dialog (POST /bom-items/:id/machining-calculator-inputs, with
- * the keys the engineer is looking at) — so a calculator's lookup values in
- * the dialog are always the database's, never blank and never different from
- * what the quote would use for the same keys.
- */
 export interface MachiningLookupContext {
   matClass: MaterialClass;
-  /** The material's end mill (tblMillingFinishing) and the part's machinability factor: what a face or wall finishing pass is cut with. */
   finishing?: MillingFinishingRow | null;
   machinabilityFactor?: number;
-  /** The groove being plunged, on the model (its faces): what an insert as wide as the groove is measured on. */
   grooveRef?: SourceRef;
-  /** The machining workbook's cutting data (migration 1137): what Drilling, Reaming and Tapping read. */
   workbook?: MachiningWorkbookInput | null;
-  /** tblBoringV2 "Finish Boring" rows. */
   finishBoringTable?: any[] | null;
   gunDrillTable?: any[] | null;
   deepBoreMaterials?: any[] | null;
   partoffTable?: any[] | null;
-  /** tblGrooving rows (migration 746): the grooving inserts Plunging reads. */
   groovingTable?: any[] | null;
   workholderTable?: any[] | null;
   grindingParams?: {
@@ -48,35 +33,26 @@ export interface MachiningLookupContext {
     roughAxialFeedRevMm: number; finishAxialFeedRevMm: number; dataFound: boolean; materialCutCode?: string;
     match?: { table: string; row: Record<string, string | number> };
   } | null;
-  /** Internal Grinding's own tblInternalGrinding values (same shape). */
   internalGrindingParams?: MachiningLookupContext['grindingParams'];
-  /** tblRotaryBroaching rows (750) and the rotary-broach variables (639). */
   rotaryBroach?: RotaryBroachReference | null;
-  /** tblShaving rows (810) and variables maxShavingWorkpieceSpeed. */
   shaving?: { rows: any[]; maxWorkpieceRpm: number | null } | null;
-  /** tblHobbing (809) + tblAnsiHobbing (740) rows and variables defaultNumStarts. */
   hobbing?: HobbingReference | null;
-  /** tblReciprocatingSurfaceGrinding row + wheel width for this material (migrations 749 / 809). */
   surfaceGrindingParams?: SurfaceGrindingParams | null;
-  /** Keyway broach tables (migration 811) and positioning times (variables). */
   keywayBroach?: KeywayBroachReference | null;
   wireEdmParams?: {
     roughFeedRateMmPerMin: number; finishFeedRateMmPerMin: number; dataFound: boolean; materialCutCode?: string;
   } | null;
   deburrParams?: { linearSpeedMmPerSec: number; dataFound: boolean; materialCutCode?: string; match?: { table: string; row: Record<string, string | number> } } | null;
-  /** Finishing-process thresholds and pass counts (capability-rules.ts). */
   capabilityRules?: MachiningCapabilityRules | null;
 }
 
 export interface LookupSeeds {
   seeds: Record<string, CalcSeed>;
-  /** Lookup inputs that could not be resolved, each with the reason. */
   missing: string[];
 }
 
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
-/** Cutting speed / feed of one real per-diameter row (and the columns they are in), as the calculator's two lookup inputs. */
 function speedFeed(
   speed: unknown, feed: unknown, source: string, match: NonNullable<CalcSeed['match']>, columns: { speed: string; feed: string },
 ): Record<string, CalcSeed> {
@@ -158,10 +134,6 @@ export function partingLookupSeeds(ctx: MachiningLookupContext, keys: Record<str
   return out;
 }
 
-/**
- * Plunging a turned groove (tblGrooving, grooving-table.ts): the insert is as wide as the groove (at most the table's widest), its speed
- * and feed the material's rows, the feed read between the two insert widths the table gives. Chosen by the groove's width and depth.
- */
 export function groovingLookupSeeds(ctx: MachiningLookupContext, keys: Record<string, number>): LookupSeeds {
   const out: LookupSeeds = { seeds: {}, missing: [] };
   const width = keys['Groove Width'];
@@ -180,7 +152,6 @@ export function groovingLookupSeeds(ctx: MachiningLookupContext, keys: Record<st
   const match = { table: 'tblGrooving', row: { 'Material Cut Code Name': p.materialCutCode, 'Length (mm)': p.rowWidthsMm[0]! } };
   const src = `tblGrooving: material code ${p.materialCutCode} (${p.hardnessHb} HB)`;
   out.seeds = {
-    // The widest insert is its tblGrooving row; an insert as wide as the groove is the groove's CAD width (the caller lights the groove).
     'Insert Width': p.insertWidthMm < width
       ? lookupSeed(p.insertWidthMm, `tblGrooving: the widest insert, ${p.insertWidthMm} mm (the groove is ${width} mm wide: it takes several plunges)`, { table: 'tblGrooving', row: { 'Material Cut Code Name': p.materialCutCode, 'Length (mm)': p.insertWidthMm } }, 'Length (mm)')
       : { value: p.insertWidthMm, source: `CAD: the groove's width, ${width} mm: an insert as wide as the groove`, ...(ctx.grooveRef ? { ref: ctx.grooveRef } : {}) },
@@ -190,7 +161,6 @@ export function groovingLookupSeeds(ctx: MachiningLookupContext, keys: Record<st
   return out;
 }
 
-/** The columns of the two grinding tables each grinding input is in (their staged spellings differ). */
 const GRINDING_VALUE_COLUMNS: Record<'tblCylindricalGrinding' | 'tblInternalGrinding', {
   workSpeed: string; roughInfeed: string; finishInfeed: string; roughAxialFeed: string; finishAxialFeed: string;
 }> = {
@@ -204,11 +174,6 @@ const GRINDING_VALUE_COLUMNS: Record<'tblCylindricalGrinding' | 'tblInternalGrin
   },
 };
 
-/**
- * Cylindrical / Internal Grinding (and Jig Grind, plus its repetitions).
- * Internal Grinding and Jig Grind (both grind a bore) read tblInternalGrinding
- * (ctx.internalGrindingParams); Cylindrical Grinding reads tblCylindricalGrinding.
- */
 export function grindingLookupSeeds(
   ctx: MachiningLookupContext,
   repetitions?: 'jig_grind',
@@ -230,7 +195,6 @@ export function grindingLookupSeeds(
   if (!p) { out.missing.push(`${table} data for ${ctx.matClass}`); return out; }
   const src = `${table}: ${ctx.matClass}`;
   const columns = GRINDING_VALUE_COLUMNS[table];
-  // The row the values came from; a caller that did not say names no row, and the dialog outlines the one row holding the value.
   const seed = (value: number, column: string): CalcSeed => (p.match
     ? lookupSeed(value, src, p.match, column)
     : { value, source: src, lookup: true, ref: { kind: 'lookup', domain: MACHINING_REFERENCE_DOMAIN, table, column, row: null } });
@@ -244,7 +208,6 @@ export function grindingLookupSeeds(
   return out;
 }
 
-/** One material code's tblReciprocatingSurfaceGrinding row plus the wheel width (tblGrinding). */
 export interface SurfaceGrindingParams {
   materialCutCode: string;
   toolSeries: string;
@@ -253,15 +216,9 @@ export interface SurfaceGrindingParams {
   finishDownfeedMm: number;
   absoluteCrossfeedMm: number;
   maxFractionalCrossfeed: number;
-  /** Null when tblGrinding does not give one width for this wheel series. */
   wheelWidthMm: number | null;
 }
 
-/**
- * Gear shaving: strokes, cutting speed and feed per workpiece revolution from
- * tblShaving for the material code nearest this material class's Brinell
- * hardness; the workpiece speed cap from variables maxShavingWorkpieceSpeed.
- */
 export function shavingLookupSeeds(ctx: MachiningLookupContext): LookupSeeds {
   const out: LookupSeeds = { seeds: {}, missing: [] };
   const ref = ctx.shaving;
@@ -282,24 +239,13 @@ export function shavingLookupSeeds(ctx: MachiningLookupContext): LookupSeeds {
   return out;
 }
 
-/** Rotary broaching: tblRotaryBroaching rows and the rotary-broach variables. */
 export interface RotaryBroachReference {
   rows: any[];
   feedAdjustment: number | null;
-  /** Pilot hole diameter / across flats, by side count (hex 6, square 4). */
   pilotDiameterRatio: Partial<Record<number, number>>;
-  /** Pilot hole length / polygon depth. */
   pilotLengthRatio: number | null;
 }
 
-/**
- * Rotary broaching of a polygon socket: RPM and feed per revolution from
- * tblRotaryBroaching for the material code nearest this material class's
- * Brinell hardness; the broach's maximum depth at this width across flats,
- * interpolated between the table's two width breakpoints (0.1 / 20 mm); the
- * feed calibration variables rotaryBroachFeedAdjustment. A socket deeper than
- * the broach reaches, or wider than the table, is missing, not priced.
- */
 export function rotaryBroachingLookupSeeds(ctx: MachiningLookupContext, keys: Record<string, number>): LookupSeeds {
   const out: LookupSeeds = { seeds: {}, missing: [] };
   const af = keys['Across Flats'];
@@ -338,24 +284,12 @@ export function rotaryBroachingLookupSeeds(ctx: MachiningLookupContext, keys: Re
   return out;
 }
 
-/** The hobbing reference: cutting data, ANSI hob sizes and the default number of starts. */
 export interface HobbingReference {
-  /** tblHobbing rows (cutting speed and axial feed by material and diametral pitch). */
   hobRows: any[];
-  /** tblAnsiHobbing rows (hob diameter by module and number of starts). */
   ansiRows: any[];
-  /** variables defaultNumStarts. */
   defaultNumStarts: number | null;
 }
 
-/**
- * Hobbing inputs for a gear of this module: the ANSI hob (tblAnsiHobbing) at
- * the tabulated module nearest the gear's, with the reference default number
- * of starts; the cutting speed and axial feed from tblHobbing for the material
- * code nearest this material class's Brinell hardness (its tensile-strength
- * rows are another scale and are left out) at the tabulated diametral pitch
- * (25.4 / module) nearest the gear's. Both axes stay inside the table's range.
- */
 export function hobbingLookupSeeds(ctx: MachiningLookupContext, keys: Record<string, number>): LookupSeeds {
   const out: LookupSeeds = { seeds: {}, missing: [] };
   const module = keys['Module'];
@@ -392,15 +326,10 @@ export function hobbingLookupSeeds(ctx: MachiningLookupContext, keys: Record<str
   return out;
 }
 
-/** The two reference keyway broach tables and their positioning times. */
 export interface KeywayBroachReference {
-  /** tblPullTypeKeywayBroach rows — "Single Pass Keyway Broaching" (1-3 passes). */
   pullRows: any[];
-  /** tblShimTypeKeywayBroach rows — "Multipass Keyway Broaching" (one pass per shim, plus the first). */
   shimRows: any[];
-  /** variables singlePassKeywayBroachingPositioningTime (s), between passes of a pull broach. */
   singlePassPositioningS: number | null;
-  /** variables multipassKeywayBroachingPositioningTime (s), re-seating the broach and a shim. */
   multipassPositioningS: number | null;
 }
 
@@ -413,15 +342,6 @@ interface KeywayBroachChoice {
 
 const brinellRows = (rows: any[]) => rows.filter((r) => String(r['Hardness System'] ?? '').toLowerCase() === 'brinell');
 
-/**
- * The broach for one keyway: the material code nearest this material class's
- * Brinell hardness (the shim table also lists Rockwell C and tensile-strength
- * rows, which are not on the same scale and are left out), then, at the
- * tabulated keyway width nearest the keyway's, the first broach in table order
- * whose Min / Max Keyway Length covers the keyway length. A pull-type broach
- * (single pass) is used whenever one fits; otherwise a shim-type (multipass)
- * broach. None fitting, or a positioning time not staged, is null.
- */
 export function resolveKeywayBroach(ref: KeywayBroachReference | null | undefined, widthMm: number, lengthMm: number, matClass: MaterialClass): KeywayBroachChoice | null {
   if (!ref) return null;
   const pick = (all: any[]) => {
@@ -442,18 +362,12 @@ export function resolveKeywayBroach(ref: KeywayBroachReference | null | undefine
   }
   const shim = pick(ref.shimRows);
   if (shim && ref.multipassPositioningS != null) {
-    const shims = positive(shim['Shims']) ? shim['Shims'] : 0; // '-' = no shim
+    const shims = positive(shim['Shims']) ? shim['Shims'] : 0;
     return { kind: 'shim', row: shim, passes: shims + 1, positioningS: ref.multipassPositioningS };
   }
   return null;
 }
 
-/**
- * Reciprocating surface grinding: table speed and down-feeds from
- * tblReciprocatingSurfaceGrinding; crossfeed per stroke = AbsoluteCrossfeedMm,
- * capped at MaxFractionalCrossfeed x the wheel width (tblGrinding); grinding
- * allowance = variables finishGrindingDepth (as for the other grinding lines).
- */
 export function surfaceGrindingLookupSeeds(ctx: MachiningLookupContext): LookupSeeds {
   const out: LookupSeeds = { missing: [], seeds: {} };
   const rules = ctx.capabilityRules;
@@ -474,7 +388,6 @@ export function surfaceGrindingLookupSeeds(ctx: MachiningLookupContext): LookupS
   } else {
     const capped = p.maxFractionalCrossfeed * p.wheelWidthMm;
     const crossfeed = Math.min(p.absoluteCrossfeedMm, capped);
-    // Computed from three table values (the wheel width is the one width tblGrinding gives every row of the wheel's tool series).
     const steps = [
       seedStep('Absolute Crossfeed', 'mm', lookupSeed(p.absoluteCrossfeedMm, src, match, 'AbsoluteCrossfeedMm')),
       seedStep('Max Fractional Crossfeed', null, lookupSeed(p.maxFractionalCrossfeed, src, match, 'MaxFractionalCrossfeed')),
@@ -510,7 +423,6 @@ export function keywayBroachingLookupSeeds(ctx: MachiningLookupContext, keys: Re
     ? `${src} — Passes`
     : `${src} — ${choice.passes - 1} shim${choice.passes === 2 ? '' : 's'} + the first pass`;
   const positioningVar = choice.kind === 'pull' ? 'singlePassKeywayBroachingPositioningTime' : 'multipassKeywayBroachingPositioningTime';
-  // A pull broach's passes are its Passes column; a shim broach makes one pass per shim plus the first, computed from its Shims column.
   const passes: CalcSeed = choice.kind === 'pull'
     ? lookupSeed(choice.passes, passesSource, match, 'Passes')
     : {
@@ -549,7 +461,6 @@ export function deburringLookupSeeds(ctx: MachiningLookupContext): LookupSeeds {
   return {
     missing: [],
     seeds: {
-      // The row the speed came from (code, deburr type, tool series); a caller that did not say names no row.
       'Edge Speed': p.match
         ? lookupSeed(p.linearSpeedMmPerSec, `tblDeburring: ${ctx.matClass}`, p.match, 'linear_speed_mm_s')
         : {
@@ -562,10 +473,8 @@ export function deburringLookupSeeds(ctx: MachiningLookupContext): LookupSeeds {
 
 export function rechuckLookupSeeds(
   ctx: MachiningLookupContext,
-  /** The workholder chosen for the second chucking (workholding-selection.ts); none while no workholding rules are staged. */
   chosen?: { workholder: string | null; rule: string | null; installTable: string | null } | null,
 ): LookupSeeds {
-  // The holder the part is held in for its second chucking, when one was chosen from the turning install table; else a plain 3-jaw chuck.
   const held = chosen?.workholder != null && chosen.installTable === 'tblInstallingTurningWorkholders' ? chosen : null;
   const name = held?.workholder ?? '3 Jaw Chuck';
   const chuck = ctx.workholderTable?.find((r) => r.Name === name);
@@ -583,40 +492,21 @@ export function rechuckLookupSeeds(
   };
 }
 
-/**
- * Lookup inputs of the calculator for `operation` (its catalog operation
- * name, as in machining-calculators.json). null = the calculator has no
- * lookup-table inputs (Index Transfer reads the machine record, Inspection
- * the drawing and sampling policy).
- */
-/** What a spec-defined lookup needs: the staged tables and variables its fields name, and the material. */
 export interface SpecLookupData {
   matClass: MaterialClass;
   tables: Record<string, any[] | null | undefined>;
   variables: Record<string, number | null | undefined>;
-  /** The material's cut code, for a table that has no hardness column to match the material by. */
   cutCode: number | null;
 }
 
 const cutCodeOf = (row: any): number => Number(row.MaterialCutCodeName ?? row['Material Cut Code Name'] ?? row.material_cut_code ?? row.material_cut_code_name);
 
-/**
- * The lookup inputs of a calculator whose spec fields say where each value is (machining-calculators.json:
- * table + column, a variables key, an optional `where` and `nearest`). One resolver for every such calculator,
- * so a new operation needs a spec entry and no resolver of its own. A value that cannot be read is named.
- */
 const WORKBOOK_TABLE_SET: ReadonlySet<string> = new Set(WORKBOOK_TABLES);
 
-/** An input read from one of the machining workbook's tables (migration 1137): by the material's group, a band, or `where` alone. */
 export function isWorkbookField(f: SpecField): boolean {
   return f.source === 'lookup' && (!!f.group || !!f.range || WORKBOOK_TABLE_SET.has(f.table ?? ''));
 }
 
-/**
- * One input from a machining workbook table (migration 1137): the rows of the material's workbook group (its name in
- * tblCuttingMaterialGroup), then the row whose band holds the input. A material the workbook has no row for, or a size outside its
- * bands, is a named gap (a string), never a neighbouring row.
- */
 function workbookSeed(f: SpecField, rows: any[], data: SpecLookupData, keys: Record<string, number>): CalcSeed | string {
   const key: Record<string, string | number> = { ...(f.where ?? {}) };
   let own = rows;
@@ -642,7 +532,6 @@ function workbookSeed(f: SpecField, rows: any[], data: SpecLookupData, keys: Rec
   const value = Number(own[0]?.[f.column!]);
   if (own.length === 0 || !Number.isFinite(value)) return `${f.name}: ${f.table} has no row for ${how || data.matClass}`;
   const where = Object.entries(f.where ?? {}).map(([c, v]) => `, ${c} ${v}`).join('');
-  // With the table row it came from as its reference (machiningLookupRef): the steps view opens that row of the workbook's table.
   return lookupSeed(value, `${f.table}: ${how}${where}`, { table: f.table!, row: key }, f.column!);
 }
 
@@ -660,14 +549,12 @@ export function specLookupSeeds(fields: readonly SpecField[], data: SpecLookupDa
     const all = data.tables[f.table];
     if (!all?.length) { out.missing.push(`${f.name}: ${f.table} (machining_reference_data) could not be read`); continue; }
     const rows = all.filter((r) => Object.entries(f.where ?? {}).every(([col, v]) => String(r[col]) === String(v)));
-    // The machining workbook's tables: the rows of the material's workbook group, then the one whose band holds the input.
     if (isWorkbookField(f)) {
       const seed = workbookSeed(f, rows, data, keys);
       if (typeof seed === 'string') out.missing.push(seed);
       else out.seeds[f.name] = seed;
       continue;
     }
-    // Tables keyed by something other than the material cut code: the material's type name, or a size band.
     if (f.materialType || f.band) {
       let row: any;
       let how: string;
@@ -687,7 +574,6 @@ export function specLookupSeeds(fields: readonly SpecField[], data: SpecLookupDa
       out.seeds[f.name] = lookupSeed(v, `${f.table}: ${how}`, { table: f.table, row: { [keyCol]: row[keyCol] } }, f.column);
       continue;
     }
-    // The material's rows: by hardness inside its cut-code family, or by its cut code when the table has no hardness.
     const byHardness = nearestByHardness(rows, MACHINING_MATERIAL[data.matClass]);
     const code = byHardness ? cutCodeOf(byHardness) : data.cutCode;
     let candidates = code == null ? [] : rows.filter((r) => cutCodeOf(r) === code);

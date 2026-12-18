@@ -12,11 +12,6 @@ import { TryAgainLaterException } from '../http/try-again-later.exception';
 import { STATUS_CODES } from 'node:http';
 import { randomUUID } from 'node:crypto';
 
-/**
- * A client error raised by Express middleware before Nest sees the request, such as the body parser's 413 (body over the limit,
- * common/http/body-limits.ts) or 400 (malformed JSON). These are http-errors objects, not HttpExceptions: without this they would
- * be reported as a 500. Only errors the library marks safe to expose, with a 4xx status, are kept as what they say.
- */
 function clientErrorFromMiddleware(exception: unknown): HttpException | null {
   if (exception instanceof HttpException || !(exception instanceof Error)) return null;
   const { status, expose, type } = exception as Error & { status?: unknown; expose?: unknown; type?: unknown };
@@ -25,20 +20,10 @@ function clientErrorFromMiddleware(exception: unknown): HttpException | null {
   return new HttpException(message, status);
 }
 
-/**
- * A server error (5xx) is answered with this, not the handler's message: many services put the database's own words into it
- * ("Could not find the table 'public.factory_quote_rates' in the schema cache", "column bom_items.blank_model_path does not
- * exist"), which told users about tables and columns (QA BUG-06). The full message is logged with the same reference.
- */
 function serverErrorMessage(reference: string): string {
   return `Something went wrong on our side. Please try again in a moment. If it keeps happening, contact support and quote reference ${reference}.`;
 }
 
-/**
- * The database's or PostgREST's own words: they name tables, columns, constraints and policies. Many services pass them on inside a
- * 4xx ("Failed to update criteria: duplicate key value violates unique constraint ..."), which the client would otherwise receive
- * as written. A message carrying them is answered like a server error: in plain words with a reference, and logged in full.
- */
 const DATABASE_WORDS = [
   /\b(?:relation|column|constraint|schema|index|type) "[^"]+"/i,
   /\b(?:column|function) [\w.]+(?:\([^)]*\))? does not exist/i,
@@ -55,7 +40,6 @@ const DATABASE_WORDS = [
 ];
 export const carriesDatabaseWords = (message: string): boolean => DATABASE_WORDS.some((words) => words.test(message));
 
-/** A client error (4xx) whose message carried the database's own words is answered with this, by its status. */
 function clientErrorMessage(status: number, reference: string): string {
   const what = status === 403 ? 'You do not have permission to do this.'
     : status === 404 ? 'That item was not found, or you do not have access to it.'
@@ -64,10 +48,6 @@ function clientErrorMessage(status: number, reference: string): string {
   return `${what} If it keeps happening, contact support and quote reference ${reference}.`;
 }
 
-/**
- * A 5xx whose message was written for the user keeps it: a TryAgainLaterException ("at capacity, retry after"), and an
- * HttpException built with an explicit `code` (e.g. { code: 'AI_DISABLED', message: 'AI features are switched off...' }).
- */
 function isWrittenForTheUser(exception: unknown): boolean {
   if (exception instanceof TryAgainLaterException) return true;
   if (!(exception instanceof HttpException)) return false;
@@ -75,7 +55,6 @@ function isWrittenForTheUser(exception: unknown): boolean {
   return typeof response === 'object' && response !== null && typeof (response as { code?: unknown }).code === 'string';
 }
 
-// Extend Request interface to include user property
 interface AuthenticatedRequest extends Request {
   user?: {
     id?: string;
@@ -83,7 +62,6 @@ interface AuthenticatedRequest extends Request {
   };
 }
 
-// Database error patterns for better user messaging
 interface DatabaseErrorPattern {
   pattern: RegExp;
   status: HttpStatus;
@@ -94,7 +72,6 @@ interface DatabaseErrorPattern {
 export class GlobalExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(GlobalExceptionFilter.name);
 
-  // Database error patterns with user-friendly messages
   private readonly databaseErrorPatterns: DatabaseErrorPattern[] = [
     {
       pattern: /duplicate key value violates unique constraint "([^"]+)"/i,
@@ -204,8 +181,6 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const serverError = httpStatus >= 500 && !isWrittenForTheUser(exception);
     const clientMessage = serverError ? null : this.getUserFriendlyMessage(exception);
     const databaseWords = clientMessage != null && carriesDatabaseWords(clientMessage);
-    // A server error, and a client error that carried the database's words, always get a reference, so the message the user quotes
-    // matches a log line.
     const hidden = serverError || databaseWords;
     const incomingRequestId = request.headers['x-request-id'];
     const requestId =
@@ -213,17 +188,14 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const userFriendlyMessage = serverError ? serverErrorMessage(requestId as string)
       : databaseWords ? clientErrorMessage(httpStatus, requestId as string) : (clientMessage as string);
     const timestamp = new Date().toISOString();
-    // Path only: the query string can carry a session token (?token= for SSE); it is logged below.
     const path = String(request.url ?? '').split('?')[0];
     const method = request.method;
     const userAgent = request.get('User-Agent') || 'Unknown';
     const ip = clientIp(request);
 
-    // Extract validation errors if present
     const validationErrors = this.extractValidationErrors(exception);
     const details = this.clientDetails(exception);
 
-    // Structured error object
     const errorResponse = {
       success: false,
       error: {
@@ -247,7 +219,6 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       }),
     };
 
-    // Log error with context
     this.logError(exception, {
       httpStatus,
       path,
@@ -259,10 +230,8 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       hidden,
     });
 
-    // Send response
     if (exception instanceof TryAgainLaterException) response.setHeader('Retry-After', String(exception.retryAfterSeconds));
     if (String(request.originalUrl ?? request.url ?? '').startsWith('/api/v1/')) {
-      // The API (/api/v1) answers errors as RFC 9457 problem details; the liveness and health routes keep the plain envelope.
       response.status(httpStatus).type('application/problem+json').json({
         type: 'about:blank',
         title: STATUS_CODES[httpStatus] ?? 'Error',
@@ -271,7 +240,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         instance: String(request.originalUrl ?? '').split('?')[0],
         code: errorResponse.error.code,
         ...(validationErrors && { errors: validationErrors }),
-        ...(details && { details }), // an extension member (RFC 9457 section 3.2): what a client needs to resolve a refusal
+        ...(details && { details }),
         ...(errorResponse.metadata.requestId && { requestId: errorResponse.metadata.requestId }),
       });
       return;
@@ -284,7 +253,6 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       return exception.getStatus();
     }
 
-    // Check database error patterns for specific status codes
     if (exception instanceof Error) {
       for (const pattern of this.databaseErrorPatterns) {
         if (pattern.pattern.test(exception.message)) {
@@ -293,12 +261,10 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       }
     }
 
-    // Rate limiting errors
     if (this.isRateLimitError(exception)) {
       return HttpStatus.TOO_MANY_REQUESTS;
     }
 
-    // Validation errors
     if (this.isValidationError(exception)) {
       return HttpStatus.BAD_REQUEST;
     }
@@ -307,14 +273,11 @@ export class GlobalExceptionFilter implements ExceptionFilter {
   }
 
   private getUserFriendlyMessage(exception: unknown): string {
-    // Handle HTTP exceptions first
     if (exception instanceof HttpException) {
       const response = exception.getResponse();
       if (typeof response === 'object' && response !== null && 'message' in response) {
         const message = (response as any).message;
         if (Array.isArray(message)) {
-          // Class-validator errors - join them into a readable format. CustomValidationPipe's messages (it sends fieldErrors) are
-          // already whole sentences that name their field, so they are not reworded.
           if (this.pipeFieldErrors(response)) return message.length === 1 ? String(message[0]) : `Please check the following: ${message.join('; ')}`;
           return this.formatValidationMessages(message);
         }
@@ -323,7 +286,6 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       return typeof response === 'string' ? response : 'An error occurred';
     }
 
-    // Handle database errors with user-friendly messages
     if (exception instanceof Error) {
       for (const pattern of this.databaseErrorPatterns) {
         const match = exception.message.match(pattern.pattern);
@@ -333,26 +295,21 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       }
     }
 
-    // Handle other common errors
     if (exception instanceof Error) {
       const message = exception.message.toLowerCase();
       
-      // Network/connection errors
       if (message.includes('connect') || message.includes('timeout')) {
         return 'Unable to connect to the database. Please try again later.';
       }
       
-      // Authentication errors
       if (message.includes('unauthorized') || message.includes('authentication')) {
         return 'Authentication failed. Please log in again.';
       }
       
-      // File upload errors
       if (message.includes('file') && message.includes('size')) {
         return 'The uploaded file is too large. Please choose a smaller file.';
       }
       
-      // JSON parsing errors
       if (message.includes('json') || message.includes('parse')) {
         return 'Invalid data format received. Please check your input.';
       }
@@ -374,10 +331,6 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     return 'An unexpected error occurred';
   }
 
-  /**
-   * Machine-readable facts a handler chose to give the client with a refusal, e.g. which production lots block a delete:
-   * `throw new ConflictException({ code, message, details: { ... } })`. Only an HttpException's own `details` object is passed on.
-   */
   private clientDetails(exception: unknown): Record<string, unknown> | undefined {
     if (!(exception instanceof HttpException)) return undefined;
     const response = exception.getResponse();
@@ -409,7 +362,6 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       }
     }
 
-    // Database-specific error codes
     if (exception instanceof Error) {
       const message = exception.message;
       if (message.includes('duplicate key')) {
@@ -434,7 +386,6 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       if (message.includes('invalid input syntax')) return 'INVALID_FORMAT';
     }
 
-    // Map HTTP status codes to error codes
     const statusCodeMap: Record<number, string> = {
       400: 'BAD_REQUEST',
       401: 'UNAUTHORIZED',
@@ -454,7 +405,6 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     return statusCodeMap[status] || 'UNKNOWN_ERROR';
   }
 
-  /** CustomValidationPipe's messages keyed by the field's own path, if this response came from it. */
   private pipeFieldErrors(response: unknown): Record<string, string[]> | null {
     if (typeof response !== 'object' || response === null || !('fieldErrors' in response)) return null;
     const fieldErrors = (response as { fieldErrors: unknown }).fieldErrors;
@@ -464,16 +414,13 @@ export class GlobalExceptionFilter implements ExceptionFilter {
   private extractValidationErrors(exception: unknown): Record<string, string[]> | null {
     if (exception instanceof HttpException) {
       const response = exception.getResponse();
-      // Keyed by the real field ("name"), not by a message's first word ("Project" from "Project name must be ..."): QA BUG-07.
       const fromPipe = this.pipeFieldErrors(response);
       if (fromPipe) return fromPipe;
       if (typeof response === 'object' && response !== null && 'message' in response) {
         const message = (response as any).message;
         if (Array.isArray(message)) {
-          // Group validation messages by field
           const fieldErrors: Record<string, string[]> = {};
           message.forEach((msg: string) => {
-            // Try to extract field name from validation message
             const fieldMatch = msg.match(/^(\w+)\s/);
             const field = fieldMatch ? fieldMatch[1] : 'general';
             if (!fieldErrors[field]) {
@@ -496,9 +443,8 @@ export class GlobalExceptionFilter implements ExceptionFilter {
   }
 
   private humanizeValidationMessage(message: string): string {
-    // Convert class-validator messages to more user-friendly text
     return message
-      .replace(/^[a-zA-Z]+\s+/, '') // Remove field name prefix
+      .replace(/^[a-zA-Z]+\s+/, '')
       .replace(/must be a string/i, 'must be text')
       .replace(/must be a number/i, 'must be a valid number')
       .replace(/must be a boolean/i, 'must be true or false')
@@ -513,7 +459,6 @@ export class GlobalExceptionFilter implements ExceptionFilter {
   }
 
   private sanitizeErrorMessage(message: string): string {
-    // Remove sensitive information from error messages
     return message
       .replace(/password/gi, '[REDACTED]')
       .replace(/token/gi, '[REDACTED]')
@@ -524,13 +469,10 @@ export class GlobalExceptionFilter implements ExceptionFilter {
   }
 
   private logError(exception: unknown, context: any): void {
-    // 404s on GET requests are normal "not found yet" states — skip logging
     if (context.httpStatus === 404 && context.method === 'GET') {
       return;
     }
     const logLevel = context.httpStatus >= 500 ? 'error' : 'warn';
-    // A server error's line, and a hidden client error's, carries its reference and the original message: the client was given only
-    // the reference, and the file log keeps the message text, not the context object.
     const reference = context.requestId ? ` [ref ${context.requestId}]` : '';
     const cause = context.httpStatus >= 500 || context.hidden ? `: ${this.sanitizeErrorMessage(this.getOriginalErrorMessage(exception))}` : '';
     const logMessage = `${context.method} ${context.path} - ${context.httpStatus}${reference}${cause}`;

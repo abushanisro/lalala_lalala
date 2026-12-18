@@ -7,38 +7,6 @@ import {
 } from '../physics/gdt-severity';
 import { resolveSetupMinutes } from '../core/engine-kernel';
 
-// ── Inspection — tiered (Level 1 CAD → Level 2 +drawing intelligence →
-// Level 3 +GD&T), feature-driven, never a fixed guessed cycle time.
-//
-// Pipeline: Planning (candidates, built by the caller from real CAD/drawing
-// data) → Sampling (how many candidates actually get inspected) → Equipment/
-// Method (which gauge/instrument, escalating with real signal) → Cycle Time
-// → Cost. Always produces exactly one 'Inspection' process line (or none, if
-// inspectionStrategy is 'skip') — never a second, separately-triggered
-// inspection line elsewhere in the route.
-//
-// Manufacturing Physics Calculator architecture: this module owns the real
-// business/QC-strategy decisions (sampling, method escalation, per-feature
-// time lookup via inspection_operation_defaults) — legitimate real-input
-// resolution, the same role Press Brake's tonnage calc or Burring's force
-// calc play elsewhere. It deliberately does NOT sum those resolved times
-// into a final cycle time itself anymore: planInspection() (sync, DB-free,
-// directly unit-testable) produces the plan; the caller (bom-items.service.ts)
-// feeds that plan's fields into the real "Sheet Metal - Inspection" DB
-// calculator via resolvePhysicsQuantity (the exact same additive formula
-// this module used to compute inline); finalizeInspectionLine() (also sync)
-// turns the calculator's resolved Total Time (or a real gap) into the
-// costed ProcessLineCost. Two functions, not two implementations of the sum.
-//
-// Disclosed, not fabricated: per-hole tolerance/criticality/type and bend
-// angle aren't extracted anywhere in the sheet-metal pipeline today (no
-// per-feature GD&T linkage exists yet) — HoleInspectionCandidate/
-// BendInspectionCandidate carry those fields as optional so this engine is
-// ready for that data without an interface change, but never invents it.
-// gdtCallouts is real and populated (resolveGdtCallouts, gdt-callouts.ts,
-// both the STEP-model and drawing sources) — Level 3 is reachable code, not a
-// hardcoded escalation that fires regardless.
-
 interface HoleInspectionCandidate {
   diameterMm?: number;
   toleranceMm?: number;
@@ -49,7 +17,7 @@ interface HoleInspectionCandidate {
 interface BendInspectionCandidate {
   lengthMm?: number;
   radiusMm?: number;
-  angleDeg?: number; // never populated today — see class-level comment
+  angleDeg?: number;
   isCritical?: boolean;
 }
 
@@ -61,7 +29,6 @@ export interface InspectionOperationDefaultRow {
   cycle_time_sec: number;
   sampling_default: InspectionStrategy | null;
   equipment: string | null;
-  /** Where the row's cycle time comes from (migration 1163): the published time study, or that none was found. Null on a row that states none. */
   source?: string | null;
 }
 
@@ -73,20 +40,12 @@ export interface InspectionInput {
   threads: Array<{ size: string; count: number }>;
   generalTolerances: string | null;
   toleranceConfidence: number;
-  // Escalation math (below) reads only .type/.toleranceMm; the full GdtCallout
-  // (datum/source/faceIds) is carried straight through unread here — see
-  // finalizeInspectionLine, which attaches it to the emitted line for the UI.
   gdtCallouts: GdtCallout[];
   inspectionRules: InspectionRuleRow[];
   operationDefaults: InspectionOperationDefaultRow[];
   inspectionStrategy: InspectionStrategy;
-  samplingRate: number; // pre-resolved via SheetMetalLookupService.getSamplingRate(batchSize) — real AQL fraction
+  samplingRate: number;
   batchSize: number;
-  // Generic rate (visual/caliper/height_gauge tiers — e.g. a manual
-  // inspection bench). cmmRate is a SEPARATE, real CMM-specific rate (see
-  // BOMItemsService.resolveCmmSpecificRate) — a CMM-tier escalation must not
-  // silently charge bench rates for dedicated CMM equipment. Optional: when
-  // absent, a cmm-tier escalation falls back to `rate` with a warning.
   rate: MHRRateInput;
   cmmRate?: MHRRateInput;
   qaInspectorRatePerHr: number | null;
@@ -100,13 +59,6 @@ export interface InspectionResult {
   warnings: string[];
 }
 
-// Everything planInspection() resolves BEFORE the final cycle-time sum —
-// real per-feature counts, the escalated method, and each feature's real
-// per-unit time (from inspection_operation_defaults, or FALLBACK_SEC when
-// that table has no row yet). This is exactly the seed data the real
-// "Sheet Metal - Inspection" DB calculator's fields expect — see this
-// interface's fields against that calculator's own field names
-// (calculator_fields.field_name), which match 1:1.
 export interface InspectionPlan {
   skip: boolean;
   method: InspectionMethod;
@@ -121,26 +73,13 @@ export interface InspectionPlan {
   thicknessCheckSec: number;
   hasDimensionCheck: boolean;
   dimensionCheckSec: number;
-  // First-article inspection is one full pass, amortized across the batch —
-  // same amortization convention already used for setup costs elsewhere in
-  // this codebase (setupCost = setupMin/60 * rate / batchSize).
   amortizeDivisor: number;
   featureBreakdown: FeatureOp[];
   rate: MHRRateInput;
   warnings: string[];
-  /**
-   * Per feature whose check time the plan resolved, the inspection_operation_defaults row it was read from (feature + method, the
-   * table's key): the escalated method's row, or the visual row it falls back to. Absent for a feature not checked, or timed from the
-   * fallback constant (no row on file).
-   */
   sourceRows: Partial<Record<InspectionOperationDefaultRow['feature'], { feature: InspectionOperationDefaultRow['feature']; method: InspectionMethod; source?: string | null }>>;
 }
 
-// What the caller resolved for this plan's cycle time — mirrors every other
-// migrated process's *CycleTimeSecFromCalculator/*CalculatorId/
-// *CalculatorVersion/*PhysicsGap convention (cost-engine.ts), just grouped
-// into one object since Inspection's line-building lives in this module,
-// not cost-engine.ts.
 export interface InspectionResolvedTime {
   cycleTimeSec?: number;
   calculatorId?: string | null;
@@ -149,10 +88,6 @@ export interface InspectionResolvedTime {
   confidence?: ConfidenceLevel;
 }
 
-// General tolerance classes (ISO 2768-1) coarser than 'f' (fine) don't need
-// more than a visual pass; 'f'/'m' with a tight-enough grade floor the method
-// at caliper. This is a real, published standard's own tier boundary, not an
-// invented threshold.
 function toleranceClassImpliesCaliper(generalTolerances: string | null): boolean {
   if (!generalTolerances) return false;
   return /ISO\s*2768[\s\-]*[fm]/i.test(generalTolerances);
@@ -164,13 +99,6 @@ function methodRank(m: InspectionMethod): number {
   return { visual: 0, caliper: 1, height_gauge: 2, cmm: 3 }[m];
 }
 
-/**
- * Stages 1-3 of the inspection pipeline: sampling, equipment/method
- * escalation, and per-feature time resolution. Pure, synchronous, DB-free —
- * directly unit-testable. Does NOT sum the resolved times into a cycle
- * time; that sum is the real "Sheet Metal - Inspection" calculator's job
- * (see finalizeInspectionLine's doc comment).
- */
 export function planInspection(input: InspectionInput): InspectionPlan {
   const warnings: string[] = [];
 
@@ -185,11 +113,6 @@ export function planInspection(input: InspectionInput): InspectionPlan {
     };
   }
 
-  // ── Stage 2: Sampling — how many candidates actually get inspected ────────
-  // 'first_article' checks EVERY feature on the one unit being inspected (same
-  // feature count as '100pct') — the distinction from '100pct' is that the
-  // resulting cost is amortized across the whole batch (see amortizeDivisor
-  // below), not that fewer features get checked on that one unit.
   const sampleCount = (candidates: unknown[]): number => {
     if (candidates.length === 0) return 0;
     switch (input.inspectionStrategy) {
@@ -210,7 +133,6 @@ export function planInspection(input: InspectionInput): InspectionPlan {
 
   const amortizeDivisor = input.inspectionStrategy === 'first_article' ? Math.max(input.batchSize, 1) : 1;
 
-  // ── Stage 3: Equipment/Method selection ────────────────────────────────────
   const defaultsByKey = new Map<string, InspectionOperationDefaultRow>();
   for (const row of input.operationDefaults) defaultsByKey.set(`${row.feature}:${row.method}`, row);
 
@@ -219,19 +141,10 @@ export function planInspection(input: InspectionInput): InspectionPlan {
     method = 'caliper';
   }
 
-  // The visual method is the default for a part whose drawing states no tighter tolerance: no published source was found for a default
-  // method (research of 2026-11-25). The metrology "rule of ten" (a gauge resolving a tenth of the tolerance) would pick it from the drawing
-  // tolerance, which the two steps above and the GD&T escalation below read when the drawing gives one.
-
-  // Level 3 — real GD&T escalation. gdtCallouts is real today but always []
-  // (drawing parser Module 3 not built) — this branch is reachable, not dormant-but-faked.
   for (const callout of input.gdtCallouts) {
     const rule = resolveInspectionRule(input.inspectionRules, callout.type, callout.toleranceMm);
     if (methodRank(rule.inspectionMethod) > methodRank(method)) method = rule.inspectionMethod;
   }
-  // Fold-in of the old standalone tight-tolerance CMM trigger: any hole
-  // candidate with a real per-feature tolerance this tight escalates the
-  // whole line's method, rather than firing a second, separately-built line.
   for (const hole of input.holes) {
     if (hole.toleranceMm != null && hole.toleranceMm > 0 && hole.toleranceMm < 0.05) {
       method = methodRank('cmm') > methodRank(method) ? 'cmm' : method;
@@ -248,9 +161,6 @@ export function planInspection(input: InspectionInput): InspectionPlan {
     return { sec: FALLBACK_SEC[feature] ?? 0, dataFound: false };
   };
 
-  // Real, per-feature audit trail — same purpose as Laser Cutting/Press
-  // Brake's own featureBreakdown (cost-breakdown.dto.ts). The leading entry
-  // discloses WHICH method this line escalated to and why.
   const featureBreakdown: FeatureOp[] = [
     { name: `Method: ${method}`, timeSec: 0, featureType: 'inspection_method', count: 1 },
   ];
@@ -280,19 +190,6 @@ export function planInspection(input: InspectionInput): InspectionPlan {
     warnings.push('Inspection cycle-time from fallback estimate — seed inspection_operation_defaults for accurate times');
   }
 
-  // Method and resource are two separate decisions — resolved independently,
-  // never let one silently borrow the other's rate. `input.cmmRate` is this
-  // app's real, dedicated CMM machine rate (see resolveCmmSpecificRate's own
-  // doc comment) — it must ONLY be charged when the escalated method
-  // actually is 'cmm'. `input.rate` is the mirror-image resolution (see
-  // BOMItemsService.resolveGenericInspectionRate) — a real, distinct,
-  // non-CMM-named bench/gauge resource (e.g. "Manual Inspection Bench")
-  // that DOES exist per-location in mhr_records/mhr_benchmark_rates for
-  // visual/caliper/height_gauge tiers; it carries source 'no_db_rate' only
-  // when that location genuinely has none. Cycle time (below) is entirely
-  // unaffected by this — the feature-driven calculator still produces a
-  // real value regardless of whether a costing resource exists for the
-  // method it escalated to.
   const rate: MHRRateInput = method === 'cmm'
     ? (input.cmmRate ?? { rate: 0, source: 'no_db_rate', machineClass: 'cmm', machineName: null, commodityCode: null })
     : input.rate;
@@ -305,14 +202,6 @@ export function planInspection(input: InspectionInput): InspectionPlan {
   };
 }
 
-/**
- * Stage 4 (cycle time) + cost math + line assembly. Takes the plan from
- * planInspection() and the caller's resolvePhysicsQuantity result for the
- * real "Sheet Metal - Inspection" calculator's 'Total Time' field — no
- * internal fallback sum: an unresolved cycle time means `resolved.gap`
- * carries the real, structured reason and the line still appears with
- * cycleTimeMin 0, never a guessed number.
- */
 export function finalizeInspectionLine(input: InspectionInput, plan: InspectionPlan, resolved: InspectionResolvedTime): InspectionResult {
   const warnings = [...plan.warnings];
 
@@ -343,22 +232,6 @@ export function finalizeInspectionLine(input: InspectionInput, plan: InspectionP
   const qairPerHr = input.qaInspectorRatePerHr ?? 0;
   const laborCost = r2((totalSec / 3600 / plan.amortizeDivisor) * qairPerHr);
 
-  // Visual/caliper/height_gauge inspection has no offline-programming step —
-  // you pick up the instrument and measure, so $0 setup is genuinely correct
-  // for those methods (unchanged). CMM is different: it always needs a real,
-  // unavoidable per-BATCH program recall + fixture + datum-alignment step
-  // before ANY part can be measured, independent of sampling strategy — a
-  // real cost this engine used to charge nothing for. (This was a genuine
-  // divergence from cost-machining-engine.ts's own separate Inspection line, which
-  // always assumes CMM and DID charge this — the root-cause fix is applying
-  // the same real rule here, method-aware, not copying CNC's number as-is or
-  // erasing CNC's charge to match this engine's old blanket $0.)
-  // Same resolveSetupMinutes() tiering as every other setup line: real
-  // per-machine mhr_records.setup_time_hr first (see resolveCmmSpecificRate's
-  // now-fixed setup_time_hr selection); with none, CMM setup is not costed.
-  // Divided by the real batch quantity, not amortizeDivisor — the
-  // CMM setup happens once per production run regardless of which/how many
-  // parts within it get sampled.
   let setupMinRaw = 0;
   let setupTimeSource: ProcessLineCost['setupTimeSource'];
   let setupCost = 0;
@@ -396,10 +269,6 @@ export function finalizeInspectionLine(input: InspectionInput, plan: InspectionP
     mhrId: rate.mhrRecordId ?? null,
     benchmarkMhrId: rate.benchmarkMhrId ?? null,
     featureBreakdown: plan.featureBreakdown,
-    // The real GD&T callouts this inspection covers, for the Manufacturing
-    // Process tree (a node per callout, clickable-highlight for the ones
-    // with a real faceIds link — see gdt-callouts.ts). Omitted, not [],
-    // when there genuinely are none, matching every other optional field here.
     ...(input.gdtCallouts.length > 0 ? { gdtCallouts: input.gdtCallouts } : {}),
     ...(resolved.calculatorId ? { calculatorId: resolved.calculatorId } : {}),
     ...(resolved.calculatorVersion != null ? { calculatorVersion: resolved.calculatorVersion } : {}),
@@ -415,20 +284,15 @@ export function finalizeInspectionLine(input: InspectionInput, plan: InspectionP
   };
 }
 
-// Bootstrap defaults used ONLY when inspection_operation_defaults has no row yet for a feature (disclosed, never silent: the plan warns and the
-// eye opens the table with no row). They are the table's visual-method times since migration 1163, each the BasicMOST "Measure" (M) value of the
-// instrument the visual method implies (Zandin, MOST Work Measurement Systems; 1 TMU = 0.036 s), except the visual pass, for which no
-// published time was found. Kept equal to the table's visual rows (inspection-engine.spec.ts).
 const FALLBACK_SEC: Record<InspectionOperationDefaultRow['feature'], number> = {
-  visual_base: 5,      // no published source found (migration 423 cited a 5 s visual pass of pharmaceutical QC, Ph. Eur. 2.9.20)
-  hole: 5.76,          // closest published basis: M16, plug gauge go/no-go to 1 in, 160 TMU (no visual hole-check time was found)
-  bend: 3.6,           // M10, profile gauge, 100 TMU
-  thickness: 15.12,    // M42, micrometer < 4 in, outside diameter, 420 TMU
-  dimension: 5.76,     // M16, calipers < 12 in, 160 TMU
-  thread: 8.64,        // M24, thread gauge go/no-go int/ext to 1 in, 240 TMU
+  visual_base: 5,
+  hole: 5.76,
+  bend: 3.6,
+  thickness: 15.12,
+  dimension: 5.76,
+  thread: 8.64,
 };
 
-/** Where each fallback time comes from, for the trace when the table has no row. */
 const FALLBACK_SOURCE: Record<InspectionOperationDefaultRow['feature'], string> = {
   visual_base: 'no published source found for a visual pass (5 s, migration 423\'s estimate)',
   hole: 'closest published basis: BasicMOST M16, plug gauge go/no-go, 5.76 s',
@@ -447,10 +311,6 @@ const INSPECTION_TIME_FIELDS: readonly [string, InspectionOperationDefaultRow['f
   ['Dimension Check Time', 'dimension', 'dimension check time'],
 ];
 
-/**
- * The source of every input the plan seeds into the "Sheet Metal - Inspection" calculator: each check time names its inspection_operation_defaults
- * row and where that row's time comes from (its source, migration 1163), or the fallback constant's source when the table has no row.
- */
 export function inspectionSeedProvenance(plan: Pick<InspectionPlan, 'method' | 'sourceRows'>): Record<string, string> {
   const times = Object.fromEntries(INSPECTION_TIME_FIELDS.map(([field, feature, label]) => {
     const row = plan.sourceRows[feature];

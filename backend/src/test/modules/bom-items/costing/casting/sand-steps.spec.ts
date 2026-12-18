@@ -36,7 +36,6 @@ describe('cavitiesPerMould', () => {
     expect(r).toEqual({ cavities: expect.any(Number), ref: expect.objectContaining({ kind: 'calculation', name: 'Cavities per mould' }) });
     const n = (r as { cavities: number }).cavities;
     expect(n).toBeGreaterThan(1);
-    // one more would not fit: the layouts above n are all too big for the usable flask
     const bigger = cavitiesPerMould(ref, line, [100, 80, 60], 1, n + 1);
     expect('reasons' in bigger || (bigger as { cavities: number }).cavities === n + 1).toBe(true);
   });
@@ -54,7 +53,6 @@ describe('cavitiesPerMould', () => {
     const heavy = ref.number('largePartThreshold')! + 1;
     const one = cavitiesPerMould(ref, line, [100, 80, 60], heavy, null);
     expect(one).toMatchObject({ cavities: 1 });
-    // Its eye opens how: the layoutNumCav row and the large-part limit it was held to.
     const steps = (one as { ref: { steps: Array<{ fieldName: string; ref?: unknown }> } }).ref.steps;
     expect(steps.find((s) => s.fieldName === 'largePartThreshold')?.ref).toEqual({ kind: 'variable', domain: 'sand_casting', name: 'largePartThreshold' });
     expect(steps.find((s) => s.fieldName === 'Layout')?.ref).toMatchObject({ kind: 'lookup', domain: 'sand_casting', table: 'lookupTables_Component_layoutNumCav', column: 'Number of Cavities' });
@@ -85,7 +83,7 @@ describe('mouldStep', () => {
   it('an automatic line: its mould rate, slowed by the cores in the mould, shared by the cavities', () => {
     const m = horizontal[0]!;
     const withCores = mouldStep({ ...ctx, cavities: 2, coresPerCasting: 1 }, m);
-    const rate = spec$(m, 'mold_rate_no_core_cycles_per_hr') - spec$(m, 'mold_rate_reduction_per_core') * 2; // 1 core x 2 cavities
+    const rate = spec$(m, 'mold_rate_no_core_cycles_per_hr') - spec$(m, 'mold_rate_reduction_per_core') * 2;
     expect(withCores.ok && withCores.sec).toBeCloseTo(3600 / rate / spec$(m, 'mold_efficiency') / 2, 9);
   });
 });
@@ -97,7 +95,7 @@ describe('pourStep', () => {
     const out = pourStep({ ...ctx, cavities: 2, poured: { perCastingKg: 10, perMouldKg: 20 } }, big);
     const lb = 20 / 0.45359237;
     const mouldsPerLadle = Math.max(1, Math.floor(spec$(big, 'ladle_weight_capacity_kg') / 20));
-    const expected = (0.5 * Math.sqrt(lb) + (ref.number('defaultLadleTransportTime')! * 60) / mouldsPerLadle) / 2; // gray iron under 1000 lb: 0.50
+    const expected = (0.5 * Math.sqrt(lb) + (ref.number('defaultLadleTransportTime')! * 60) / mouldsPerLadle) / 2;
     expect(out.ok && out.sec).toBeCloseTo(expected, 9);
   });
   it('refuses a ladle that cannot hold one mould, and a material with no pouring rows or rule', () => {
@@ -106,7 +104,6 @@ describe('pourStep', () => {
     expect(tooBig).toEqual({ ok: false, reasons: [expect.stringContaining('ladle holds')] });
     const unknown = pourStep({ ...ctx, material: { ...iron, materialType: 'Unobtainium' } }, ladle[ladle.length - 1]!);
     expect(unknown).toEqual({ ok: false, reasons: ['tblPouringCoefficients has no rows for Unobtainium'] });
-    // A brass is poured by the copper-alloy rule (sand-pouring-research.ts), not refused.
     expect(pourStep({ ...ctx, material: { ...iron, materialType: 'Brass' } }, ladle[ladle.length - 1]!)).toMatchObject({ ok: true });
   });
 });
@@ -124,7 +121,6 @@ describe('coolStep (Chvorinov)', () => {
     const normal = coolStep(ctx, cooler[0]!, false);
     const pit = coolStep(ctx, cooler[0]!, true);
     expect(normal.ok && pit.ok).toBe(true);
-    // modulus 10 mm: (0.01)^1.75 < (0.01)^1.5, so the pit exponent gives the longer time
     expect(pit.ok && normal.ok && pit.sec).toBeGreaterThan(normal.ok ? normal.sec : 0);
   });
 });
@@ -170,22 +166,18 @@ describe('selectAndCost', () => {
   const base = { process: 'Pour', machineClass: 'sand_casting_pour', batchSize: 250, costContext, ref, criteria: ['ladle holds one mould'] };
   const ladles = sandMachines('machines_pour.csv', 'sand_casting_pour');
 
-  // What a step charges beyond machine and crew time (the melt's electricity, a coating's material) is its own figure on the line, in USD: the
-  // process record stores it and the Cost tab adds it, so the saved line equals the engine's. A fraction of a cent is kept, not rounded to 0.
   it('the energy is the line\'s other cost, in its total and kept below a cent', () => {
     const furnaces = sandMachines('machines_melting.csv', 'sand_casting_melting', () => ({ ratePerHr: 12.5, assumedDefaults: [] }));
     const r = selectAndCost({ ...base, process: 'Melting', machineClass: 'sand_casting_melting', machines: furnaces, evaluate: (m) => meltStep({ ...ctx, energyPricePerKwh: 0.0851, energyPriceSource: 'USA electricity price' }, m) });
     const energy = r.outcome!.energyCostUsd;
     expect(energy).toBeGreaterThan(0);
-    expect(r.line.otherCostPerPartUsd).toBeCloseTo(energy, 3); // rounded as every per-part cost (roundPerPart)
+    expect(r.line.otherCostPerPartUsd).toBeCloseTo(energy, 3);
     expect(r.line.otherCostDetail).toMatch(/energy/);
-    // what the energy was priced at, and where that price comes from, shown on the line (right panel) without opening the trace
     expect(r.line.otherCostDetail).toMatch(/at 0\.0851 USD\/kWh \(USA electricity price\)/);
-    expect(r.line.totalCost).toBeGreaterThan(0); // was rounded to 0.00 when below a cent
-    // A casting's share of the furnace can be milliseconds: the line keeps it (it was rounded to 0.000 min, and Apply refused the line).
+    expect(r.line.totalCost).toBeGreaterThan(0);
     expect(r.line.cycleTimeMin).toBeGreaterThan(0);
     expect(r.line.featureBreakdown![0]!.timeSec).toBeGreaterThan(0);
-    expect(r.line.cycleTimeMin * 60).toBeCloseTo(r.outcome!.sec, 1); // 0.001 min from there up
+    expect(r.line.cycleTimeMin * 60).toBeCloseTo(r.outcome!.sec, 1);
     expect(r.line.totalCost).toBeCloseTo((r.line.setupCost ?? 0) + (r.line.runCost ?? 0), 2);
   });
 

@@ -22,18 +22,11 @@ import { runReferenceCalculator } from '../../../../../modules/bom-items/costing
 import { dieCastingSpecAsCalculators } from '../../../../../modules/bom-items/costing/casting/calculators/die-casting-calculator-spec';
 import { buildCastingCostSummary, castingProcessOfFamily } from '../../../../../modules/bom-items/costing/casting/casting-cost-summary';
 
-// Real data only: memory/Die Casting, read with the CSV reader the machine
-// seed (migration 845) uses. Machines are shaped by that seed's rules
-// (MHR = Direct OH + Indirect OH, LHR = Labor Rate); alloys by migration 855's
-// (raw_materials columns + raw_material_properties keyed by the header,
-// snake-cased, unit dropped).
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { readCsv } = require('../../../../../../migrations/scripts/lib/memory-machine-seed.js');
 const DIR = join(__dirname, '../../../../../../../memory/Die Casting');
 const csv = (rel: string): Array<Record<string, any>> => readCsv(join(DIR, rel)).rows;
-// The die-casting calculators exactly as migration 893 stores them.
 const calculators = dieCastingSpecAsCalculators();
-/** The shot of the High Pressure Die Casting calculator for one dry cycle (its per-machine input). */
 const shotOn = (cyc: ReturnType<typeof hpdcCycleSeeds>, dryS: number) => {
   if (!cyc.ok) throw new Error('cycle');
   return runReferenceCalculator(calculators, HPDC_CALCULATOR, cyc.seeds.with({ 'Dry Cycle Time': { value: dryS, source: 'test' } }));
@@ -155,7 +148,6 @@ describe('HPDC cycle time and casting line', () => {
   const ref = reference!;
   const v = ref.variables;
   const al380 = alloy('Aluminum, AA 380.0');
-  // A 100 x 80 mm plate-like casting: projected 8000 mm2, 3 mm walls, 6 mm thickest.
   const geometry = { projectedAreaMm2: 8000, footprintMm: [100, 80] as [number, number], wallNominalMm: 3, wallMaxMm: 6, partVolumeMm3: 30_000, partLengthMm: 100 };
   const costContext = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
 
@@ -213,7 +205,6 @@ describe('HPDC cycle time and casting line', () => {
     const cheapest = Math.min(...capable.map(perPart));
     expect(line.totalCost).toBeCloseTo(cheapest, 2);
     expect(r.shotVolumeMm3).toBeGreaterThan(geometry.partVolumeMm3);
-    // The line carries the calculator that computed it: its trace and the lookup rows.
     expect(line.calculatorId).toBe('Die Casting - High Pressure Die Casting');
     expect(line.calculationTrace!.some((t) => t.fieldName === 'Fill Time' && t.formula)).toBe(true);
     expect(line.lookupMatches!['Percent Solids']!.table).toBe('tblPercentSolids');
@@ -319,7 +310,6 @@ describe('HPDC cavities per die (layoutNumCav, defaultNumCavities, largePartThre
   });
 
   it('the layout, not one part, must clear the tie bars', () => {
-    // A footprint that fits the widest machine alone but not 12 x 8 of it.
     const widest = Math.max(...machines.map((m) => Math.min(m.tieBarHorMm!, m.tieBarVertMm!)));
     const fp: [number, number] = [widest / 4, widest / 4];
     const single = selectHpdcMachines({ machines, requiredKn: 1, footprintMm: fp });
@@ -351,7 +341,6 @@ describe('casting Cost Summary', () => {
     materialSource: 'db' as const, partVolumeMm3: 30_000, batchSize: 1000, warnings: [], ratesSource: 'test',
     calculators, alloy: { id: al380.material.id, name: al380.material.name, densityKgM3: al380.material.densityKgM3, yieldLossFactor: al380.material.yieldLossFactor },
   };
-  /** Melted metal per part, the shot shared across cavities (what the Melting calculator gives). */
   const melted = (h: { shotVolumeMm3: number | null; cavities: { count: number } | null }) => (h.shotVolumeMm3! / h.cavities!.count / 1e9) * al380.material.densityKgM3!;
 
   it('maps each casting family to its process, and nothing else', () => {
@@ -427,8 +416,6 @@ describe('casting Cost Summary', () => {
   });
 });
 
-// The folder's own order (variables usePreferredMachines = true; each machine's Is Preferred): of the machines that can make the part, the
-// preferred ones are chosen from first, then the cheapest per part.
 describe('HPDC machine choice: technical first, then the preferred machines, then cost', () => {
   const { reference } = resolveCastingReference(rows);
   const al380 = alloy('Aluminum, AA 380.0');
@@ -453,7 +440,6 @@ describe('HPDC machine choice: technical first, then the preferred machines, the
     expect(chosen.preferred).toBe(true);
     const choice = line.machineChoice!;
     expect(choice.rule).toContain("of them the plant's preferred machines (usePreferredMachines)");
-    // A cheaper machine that is not preferred is capable too: counted, not chosen.
     const anyCapable = run({ ...reference!, usePreferredMachines: false }, flagged);
     expect(anyCapable.totalCost).toBeLessThanOrEqual(line.totalCost);
     expect(choice.capableCount).toBe(anyCapable.machineChoice!.capableCount);

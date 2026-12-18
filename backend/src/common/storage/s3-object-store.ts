@@ -14,11 +14,9 @@ import { ObjectExistsError, type ObjectStore } from './object-store';
 export interface S3Settings {
   bucket: string;
   region: string;
-  /** Only for S3-compatible services (R2, MinIO); leave empty for AWS. */
   endpoint?: string;
   accessKeyId: string;
   secretAccessKey: string;
-  /** MinIO and some gateways need path-style addresses. */
   forcePathStyle?: boolean;
 }
 
@@ -26,10 +24,6 @@ type AwsError = { name?: string; $metadata?: { httpStatusCode?: number } };
 const status = (e: unknown) => (e as AwsError).$metadata?.httpStatusCode;
 const missing = (e: unknown) => status(e) === 404 || (e as AwsError).name === 'NoSuchKey' || (e as AwsError).name === 'NotFound';
 
-/**
- * One real bucket holds every logical bucket as a key prefix (`bom-files/<key>`), so a new logical bucket needs no provisioning
- * and the one set of credentials can be limited to this bucket alone.
- */
 export class S3ObjectStore implements ObjectStore {
   private readonly client: S3Client;
 
@@ -55,7 +49,6 @@ export class S3ObjectStore implements ObjectStore {
         Key: this.key(bucket, key),
         Body: body,
         ContentType: options.contentType ?? 'application/octet-stream',
-        // Without upsert the write must not replace an existing object (never replace a file silently).
         ...(!options.upsert && { IfNoneMatch: '*' }),
       }));
     } catch (error) {
@@ -97,10 +90,6 @@ export class S3ObjectStore implements ObjectStore {
     return names;
   }
 
-  /**
-   * One listing of at most one key, under a prefix nothing writes to: the cheapest call the app's own permissions already cover
-   * (`list` uses the same one). Unlike a lookup of a missing key, it fails when the bucket itself is missing.
-   */
   async ping(signal?: AbortSignal): Promise<void> {
     await this.client.send(
       new ListObjectsV2Command({ Bucket: this.settings.bucket, Prefix: 'readiness-probe/', MaxKeys: 1 }),

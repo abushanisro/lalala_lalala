@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../client';
 import { useAuthEnabledWith } from './useAuthEnabled';
 
-/** Mirrors backend costing/secondary/secondary-process-engine.ts. */
 export interface SecondaryTraceStep {
   label: string;
   value: string | number;
@@ -27,7 +26,6 @@ export interface SecondaryProcessLine {
   featureIds: string[];
   trace: SecondaryTraceStep[];
   warnings: string[];
-  /** Priced from a published figure or a stated rule, not reference data. */
   provisional?: boolean;
   local: { currency: string; machineRate: number | null; laborRate: number | null; costPerPart: number | null };
 }
@@ -38,16 +36,10 @@ export interface SecondaryProcessesResponse {
   materialCutCode: number | null;
   materialTypeName: string | null;
   lines: SecondaryProcessLine[];
-  /** Surface treatments from memory/SurfaceTreatment (migrations 819/820). */
   surfaceLines: SecondaryProcessLine[];
-  /** Heat treatments from memory/Heat treatment (migrations 823/826). */
   heatTreatmentLines: SecondaryProcessLine[];
-  /** The heat-treatment process the drawing callout names, if any. */
   heatTreatmentCalloutProcess: string | null;
-  /** Chemical milling (Mask Cure, Scribe, Etch Cell, DeMask) from memory/Machining
-   *  (migrations 738/838), costed when the drawing carries a chem-mill callout. */
   chemicalMillingLines: SecondaryProcessLine[];
-  /** The drawing's chemical-milling callout text, if any. */
   chemicalMillingCallout: string | null;
   dataWarnings: string[];
 }
@@ -65,7 +57,6 @@ export function useSecondaryProcesses(itemId: string | undefined, batchSize: num
   });
 }
 
-/** Mirrors backend services/nre.service.ts. Money is USD. */
 export interface NreItem {
   item: string;
   status: 'costed' | 'gap';

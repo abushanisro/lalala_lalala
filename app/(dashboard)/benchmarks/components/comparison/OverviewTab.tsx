@@ -16,7 +16,6 @@ interface Props {
 export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
   return (
     <div className="space-y-6 mt-4">
-      {/* Cost benchmarking */}
       <Card>
         <CardHeader>
           <CardTitle>Cost Benchmarking</CardTitle>
@@ -89,7 +88,6 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
         </CardContent>
       </Card>
 
-      {/* Weight benchmarking */}
       <Card>
         <CardHeader>
           <CardTitle>Weight Benchmarking</CardTitle>
@@ -156,7 +154,6 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
         </CardContent>
       </Card>
 
-      {/* Manufacturing Process Comparison */}
       <Card>
         <CardHeader>
           <CardTitle>Manufacturing Process Comparison</CardTitle>
@@ -246,7 +243,6 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
         </CardContent>
       </Card>
 
-      {/* Assembly + Design complexity side by side */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader>
@@ -396,7 +392,6 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
         </Card>
       </div>
 
-      {/* Performance per cost */}
       <Card>
         <CardHeader>
           <CardTitle>Performance per Cost Analysis</CardTitle>
@@ -461,7 +456,6 @@ export function OverviewTab({ bomMetrics, processes, vendors }: Props) {
         </CardContent>
       </Card>
 
-      {/* Part count + Supplier strategy */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader>

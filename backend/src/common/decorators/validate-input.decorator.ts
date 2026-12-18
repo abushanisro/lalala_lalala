@@ -2,19 +2,16 @@ import { applyDecorators } from '@nestjs/common';
 import { Transform } from 'class-transformer';
 import { IsNotEmpty, IsString, IsDateString, IsOptional, MaxLength, Matches } from 'class-validator';
 
-// Validate and sanitize date strings
 export const SanitizedDate = (options?: { required?: boolean }) => {
   const decorators = [
     Transform(({ value }) => {
       if (!value) return value;
       
-      // Ensure it's a valid date format
       const date = new Date(value);
       if (isNaN(date.getTime())) {
-        return value; // Let validation catch this
+        return value;
       }
       
-      // Return ISO string format
       return date.toISOString().split('T')[0];
     }),
   ];
@@ -30,7 +27,6 @@ export const SanitizedDate = (options?: { required?: boolean }) => {
   return applyDecorators(...decorators);
 };
 
-// Validate production lot numbers with specific format
 export const SanitizedLotNumber = () => {
   return applyDecorators(
     Transform(({ value }) => {
@@ -45,12 +41,11 @@ export const SanitizedLotNumber = () => {
   );
 };
 
-// Validate quantity fields with bounds
 export const SanitizedQuantity = (options?: { min?: number; max?: number }) => {
   const decorators = [
     Transform(({ value }) => {
       const num = Number(value);
-      return isNaN(num) ? value : Math.abs(num); // Ensure positive
+      return isNaN(num) ? value : Math.abs(num);
     }),
   ];
 

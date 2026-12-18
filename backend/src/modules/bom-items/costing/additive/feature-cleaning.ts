@@ -1,27 +1,14 @@
-// Rapid Prototyping's cleaning, timed per feature (memory/Rapid prototyping rapid_prototyping_variables.csv, the cleaning* variables). Pure.
-//
-// The loose powder or uncured resin left in a hole or void takes a base time of its type to clear, times a multiplier of its size (a hole's
-// diameter, a void's volume: a small one is harder to reach, a large one quicker per its size) and one of its depth (a deep one longer):
-//   size  < Small limit -> Small multiplier;  > Large limit -> Large multiplier;  else Medium multiplier
-//   depth < Small limit -> Small multiplier;  > Large limit -> Large multiplier;  else Medium multiplier
-// The part's cleaning is cleaningBaseTime plus every feature's time (Rapid Prototyping - Cleaning). The features are the cad-engine's
-// (additive/feature_extractor.py holes, additive/voids.py voids); each type has its own variables.
-
-/** A hole or void cleaning reads (auto-fill's additiveBuild holes and voids). */
 export interface CleaningFeature {
   id: string;
   type: CleaningType;
-  /** A hole's diameter (mm; a ComplexHole's equivalent diameter) or a void's volume (mm³), as its type is sized. */
   size: number;
   depthMm: number;
 }
 
 export type CleaningType = 'SimpleHole' | 'MultiStepHole' | 'RingedHole' | 'ComplexHole' | 'Void' | 'Ring' | 'ComplexVoid';
 
-/** The variable names one feature type's time is read from. */
 export interface CleaningRule {
   label: string;
-  /** What the size is: a diameter (mm) or a volume (mm³). */
   measure: 'diameter' | 'volume';
   base: string;
   size: { smallLimit: string; largeLimit: string; small: string; medium: string; large: string };
@@ -41,7 +28,6 @@ const depthVars = (stem: string) => ({
   small: `cleaningSmall${stem}DepthMultiplier`, medium: `cleaningMedium${stem}DepthMultiplier`, large: `cleaningLarge${stem}DepthMultiplier`,
 });
 
-/** Each feature type's variables, as memory/Rapid prototyping names them. */
 export const CLEANING_RULES: Readonly<Record<CleaningType, CleaningRule>> = {
   SimpleHole: { label: 'Simple hole', measure: 'diameter', base: 'cleaningSimpleHoleBase', size: sizeVars('Hole'), depth: HOLE_DEPTH },
   MultiStepHole: { label: 'Multi-step hole', measure: 'diameter', base: 'cleaningMultiHoleBase', size: sizeVars('Multi'), depth: HOLE_DEPTH },
@@ -54,10 +40,8 @@ export const CLEANING_RULES: Readonly<Record<CleaningType, CleaningRule>> = {
 
 const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
-/** Most holes, and most voids, cleaned: far above any real build; one calculator runs per entry. */
 export const MAX_CLEANING_ENTRIES = 2000;
 
-/** The holes and voids of an additiveBuild as cleaning reads them; null when the analysis predates the voids. */
 export function cleaningFeatures(build: { holes?: unknown; voids?: unknown } | null | undefined): CleaningFeature[] | null {
   if (!build || !Array.isArray(build.voids) || !Array.isArray(build.holes)) return null;
   const out: CleaningFeature[] = [];

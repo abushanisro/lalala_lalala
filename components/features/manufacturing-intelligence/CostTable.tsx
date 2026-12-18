@@ -9,12 +9,6 @@ import {
 } from "@/lib/costing/cost-table";
 import { cn } from "@/lib/utils";
 
-/**
- * The applied cost as a tree table: the part, its material, its process groups and their operations, by column. One component for both views: the page's
- * compact table (`columns="basic"`) and the dialog's full one (`columns="all"`), so there is one data path and one layout. A column the cost model has no
- * data for stays in the full table, empty, with the reason on its header.
- */
-/** Sets one cell: the change is made and the cost applied again; resolves to null when done, else to why it was not. */
 export type EditCell = (row: CostRow, column: CostColumn, edit: CellEdit, value: number, text: string) => Promise<string | null>;
 
 export function CostTable({ table, columns, display, onEditCell }: { table: CostTableData; columns: ColumnSet; display: Display; onEditCell?: EditCell }) {
@@ -89,10 +83,6 @@ export function CostTable({ table, columns, display, onEditCell }: { table: Cost
   );
 }
 
-/**
- * A cell that can be set: its value with a pencil; the pencil (or a double click) opens it as a field. Enter sets it, Escape leaves it. Setting it
- * changes the part's input and applies the cost again, which takes a few seconds; the field stays open, with a spinner, until it is done.
- */
 function EditableCell({ row, column, edit, display, onEdit }: { row: CostRow; column: CostColumn; edit: CellEdit; display: Display; onEdit: EditCell }) {
   const current = row.values[column.key];
   const [text, setText] = useState<string | null>(null);

@@ -27,7 +27,6 @@ describe('settingWithDevDefault', () => {
 
 describe('rankAscending', () => {
   it('ranks present values and leaves missing ones unranked', () => {
-    // Vendor 2 has no price: it must not rank first as if it cost 0.
     expect(rankAscending([12, null, 10, 0, undefined])).toEqual([2, 0, 1, 0, 0]);
   });
 });

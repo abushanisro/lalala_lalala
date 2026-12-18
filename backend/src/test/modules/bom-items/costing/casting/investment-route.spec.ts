@@ -8,8 +8,6 @@ import { findRouteDataGaps } from '../../../../../modules/bom-items/costing/shar
 import { routeToolingItems } from '../../../../../modules/bom-items/costing/shared/route-tooling';
 import { allInvestmentMachines, investmentMaterial, realInvestmentReference } from './investment-test-data';
 
-// The investment casting route on the real memory/Casting Investment data. The part: a 120 x 80 x 40 mm, 60 cm³, 300 cm² stainless 304 casting
-// with a 4 mm wall, in batches of 500, 50,000 over its life.
 const ZERO = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
 const input = (over: Partial<InvestmentRouteInput> = {}): InvestmentRouteInput => ({
   ref: realInvestmentReference(), spec: loadInvestmentCastingCalculatorSpec(), calculators: investmentCastingCalculatorsByName(),
@@ -29,11 +27,10 @@ const lineOf = (route: ReturnType<typeof routeOf>, process: string) => route.lin
 
 describe('investment casting route: the tree every shared step is divided over', () => {
   it('stacks the layers the plant can take: the knockout machine (609.6 mm) is lower than the tree limit (800 mm)', () => {
-    // Layer pitch 80 + 12.7 (small part spacing) = 92.7 mm; (609.6 - 38.1 runner + 12.7) / 92.7 = 6.3 -> 6 layers of 4 = 24 patterns.
     const { tree } = routeOf();
     expect(tree).toMatchObject({ layers: 6, patternsPerTree: 24, treesInBatch: 21, primaryDips: 3, backupDips: 3, gatesPerPattern: 1 });
-    expect(tree.heightMm).toBeCloseTo(6 * 92.7 - 12.7 + 38.1, 2); // 581.6
-    expect(tree.widthMm).toBeCloseTo(25.4 + 2 * (25.4 + 40), 2); // runner + 2 x (gate + pattern), 156.2
+    expect(tree.heightMm).toBeCloseTo(6 * 92.7 - 12.7 + 38.1, 2);
+    expect(tree.widthMm).toBeCloseTo(25.4 + 2 * (25.4 + 40), 2);
   });
 
   it('never has more patterns than the batch, so a small batch carries its whole tree', () => {
@@ -43,7 +40,6 @@ describe('investment casting route: the tree every shared step is divided over',
   });
 
   it('gives a heavier part more gates, backup dips and a lower share of gating metal', () => {
-    // 2,000 cm³ of 304 is 16.1 kg: large for gates (8 per pattern, 70% gating efficiency), medium for dips (6 backup).
     const heavy = routeOf({ part: { volumeMm3: 2_000_000, surfaceAreaMm2: 150_000, dimsMm: [250, 200, 100], wallMm: 12, slides: 0 } });
     expect(heavy.tree).toMatchObject({ gatesPerPattern: 8, backupDips: 6 });
     expect(heavy.material.yieldPct).toBe(70);
@@ -68,8 +64,6 @@ describe('investment casting route: its lines', () => {
   });
 
   it('wax pattern: fill, plate cooling of the wall, open and close, unload', () => {
-    // Fill 60,000 / 245,000 mm³/s = 0.245 s. Diffusivity 0.33 / (885 x 2300) = 1.6212e-7 m²/s; cooling 0.004² / (pi² x 1.6212e-7) x ln(4/pi x 57 / 10)
-    // = 10.000 x 1.9821 = 19.82 s. Stroke 40 x 1.25 = 50 mm at 40 mm/s each way = 2.5 s. Unload 1 s (a 53 g pattern). Shot 23.57 s, one cavity.
     const wax = lineOf(route, 'Wax Pattern Molding');
     expect(wax.machineName).toBe('Wax Injection 15 Ton');
     expect(wax.cycleTimeMin * 60).toBeCloseTo(0.245 + 19.82 + 2.5 + 1, 0);
@@ -77,19 +71,16 @@ describe('investment casting route: its lines', () => {
 
   it('a pattern thicker than the chill threshold is molded around a chill', () => {
     const thick = routeOf({ part: { ...input().part, wallMm: 20 } });
-    // Cooling through 8 mm: 0.008² / (pi² x 1.6212e-7) x 1.9821 = 79.3 s, plus the 10 s chill load.
     expect(lineOf(thick, 'Wax Pattern Molding').cycleTimeMin * 60).toBeCloseTo(0.245 + 79.28 + 2.5 + 10 + 1, 0);
     expect(thick.warnings.join(' ')).toMatch(/molded around a chill/);
   });
 
   it('a step shared by the tree is divided by its patterns: three robotic primary dips of 100 s over 24 patterns', () => {
     expect(lineOf(route, 'Primary Slurry Dipping').cycleTimeMin * 60).toBeCloseTo((3 * 100) / 24, 1);
-    // Burnout of a 6-dip shell soaks 4 h; the bed takes 0.85 x 1524 x 1219.2 / 156.2² = 64 trees, the batch has 21: (14,400 + 21 x 600) / (21 x 24).
     expect(lineOf(route, 'Mold Burnout').cycleTimeMin * 60).toBeCloseTo((4 * 3600 + 21 * 600) / (21 * 24), 1);
   });
 
   it('drying is calculated and reported, not a line of the route: every line can be saved', () => {
-    // Six dip cycles of 3 h each and 24 h of final drying: 42 h per tree.
     expect(route.drying!.hoursPerTree).toBe(42);
     expect(route.lines.map((l) => l.process)).not.toContain('Drying');
     expect(route.warnings.join(' ')).toMatch(/Shell drying \(42 h per tree\) is not charged and is not a line of the route/);
@@ -100,7 +91,6 @@ describe('investment casting route: its lines', () => {
     const finishing = lineOf(route, 'Pattern Finishing');
     expect(finishing.operators).toBe(1);
     expect(finishing.cycleTimeMin * 60).toBeCloseTo(30_000 / 161.29, 0);
-    // 186 s at the bench: 14.09 overhead + 1 x 48.05 labour per hour.
     expect(finishing.totalCost).toBeCloseTo((186 / 3600) * (14.09 + 48.05), 1);
   });
 
@@ -127,7 +117,6 @@ describe('investment casting route: metal and the wax pattern die', () => {
   const route = routeOf();
 
   it('buys the casting and the melt loss; the gating returns to the furnace', () => {
-    // Net 60 cm³ x 8073 = 0.4844 kg; poured at 50% gating efficiency 0.9688 kg; melt loss 0.9688 / 0.95 - 0.9688 = 0.0510 kg.
     expect(route.material.netKg).toBeCloseTo(0.4844, 4);
     expect(route.material.pouredKg).toBeCloseTo(0.9688, 4);
     expect(route.material.boughtKg).toBeCloseTo(0.4844 + 0.051, 3);
@@ -135,7 +124,6 @@ describe('investment casting route: metal and the wax pattern die', () => {
   });
 
   it('prices the wax die from the regression and spreads it over the lifetime volume', () => {
-    // Die 272.4 x 232.4 mm = 98.12 in²; 10.98 x 98.12 + 4172.91 + 589.23 x 40 / 25.4 = 6178.2; x 1.10 (cooling lines) = 6796.
     expect(route.tooling).toMatchObject({ tools: 1 });
     expect(route.tooling!.toolCostUsd).toBeCloseTo(6796, 0);
     expect(route.tooling!.perPartUsd).toBeCloseTo(6796 / 50_000, 4);

@@ -1,15 +1,3 @@
-"""Writes the copper reverse-engineering results (extraction/connectivity.py) into the board feature graph, with provenance.
-
-What becomes measured:
-  fabrication.minSpacingMm         narrowest gap between two different conductors on one copper layer
-  fabrication.minAnnularRingMm     smallest (pad width - hole) / 2 over the plated holes that land on a pad
-  fabrication.minCopperToEdgeMm    nearest copper to the centre line of the board outline
-  copper                           copper area per side, conductor count, plated holes that belong to no part
-  connectivity                     pins tied to nets, and the series chains of two-pin parts
-  thtParts (mount type)            a footprint the package lookup does not hold is through-hole when every pin of every
-                                   one of its parts is a plated hole, surface-mount when none is
-Nothing is filled in when an input is missing: the field is listed in `unresolved` with the reason.
-"""
 from __future__ import annotations
 
 from typing import Any
@@ -26,8 +14,6 @@ def _note(findings: list, severity: str, message: str, field: str | None) -> Non
 
 
 def _untraced(unresolved: list, reason: str) -> None:
-    """The copper facts that need traced conductors, left unresolved with one reason. The reason is built from the layer
-    being read and the kind of refusal, never from the exception's own text."""
     for key in ("fabrication.minSpacingMm", "copper", "connectivity"):
         unresolved.append({"field": key, "reason": reason})
 
@@ -69,7 +55,6 @@ def analyse_copper(graph: dict[str, Any], provenance: dict[str, Any], unresolved
     result: Analysis = analyse(layers, holes, components if drill_file is not None else components, segments)
     top_file = layers[0].name
 
-    # ---- fabrication facts -------------------------------------------------------------------------------
     fabrication = graph.setdefault("fabrication", {})
     if result.min_spacing is not None:
         fabrication["minSpacingMm"] = result.min_spacing[0]
@@ -84,7 +69,6 @@ def analyse_copper(graph: dict[str, Any], provenance: dict[str, Any], unresolved
         fabrication["minCopperToEdgeMm"] = result.min_copper_to_edge_mm
         measured("fabrication.minCopperToEdgeMm", outline_file.name, "high", "nearest copper to the centre line of the outline path")
 
-    # ---- copper --------------------------------------------------------------------------------------------
     copper: dict[str, Any] = {"areaMm2": result.copper["areaMm2"], "conductors": result.copper["conductors"]}
     if drill_file is not None:
         copper["viaCount"] = result.copper["viaCount"]
@@ -100,7 +84,6 @@ def analyse_copper(graph: dict[str, Any], provenance: dict[str, Any], unresolved
         }
         use(drill_file.name)
 
-    # ---- connectivity ------------------------------------------------------------------------------------
     if result.connectivity is not None and pp_file is not None:
         graph["connectivity"] = result.connectivity
         measured("connectivity", top_file, "medium",
@@ -109,7 +92,6 @@ def analyse_copper(graph: dict[str, Any], provenance: dict[str, Any], unresolved
     elif pp_file is None:
         unresolved.append({"field": "connectivity", "reason": "nets are traced from the copper, but pins cannot be tied to parts without a Pick Place file"})
 
-    # ---- mount type for footprints the lookup does not hold ---------------------------------------------
     if drill_file is not None and result.mount and "placements" in graph:
         moved: list[str] = []
         kept_smd: list[str] = []
@@ -138,7 +120,6 @@ def analyse_copper(graph: dict[str, Any], provenance: dict[str, Any], unresolved
         stale = lambda u: (u["field"] == "thtParts" and u["reason"].startswith("through-hole parts cannot be told")) or (
             u["field"] == "placements" and u["reason"].startswith("footprints not in the package-class lookup"))
         unresolved[:] = [u for u in unresolved if not stale(u)]
-        # The package class (chip_0805, sot, ...) still comes only from the lookup; the mount type no longer does.
         unclassed: dict[str, int] = {}
         for p in remaining:
             if p["packageClass"] == "unknown" and p.get("footprint"):

@@ -1,5 +1,3 @@
-// Cost Summary of a forged part, from its route (forging-route.ts) in the location's currency. Pure. A route that could not be built is one named,
-// uncosted line saying what kept it from being built; never priced as another process.
 import type { BlankSpecDto } from '../../dto/blank-spec.dto';
 import type { CostSummaryDto, ProcessLineCost } from '../../dto/cost-breakdown.dto';
 import { runView } from '../casting/casting-calculator-seeds';
@@ -18,7 +16,6 @@ function uncosted(reason: string): ProcessLineCost {
   };
 }
 
-/** The calculator run names a route's runs are shown under (forging-route.ts ForgingRoute.material.runs keys). */
 const RUN_NAMES: Record<string, [string, string]> = {
   forgedVolume: ['Forging - Forged volume', 'Mult Volume'],
   stock: ['Forging - Bar stock', 'Material Cost'],
@@ -29,17 +26,10 @@ const RUN_NAMES: Record<string, [string, string]> = {
   ringPreform: ['Forging - Ring preform', 'Preform Wall'],
 };
 
-/**
- * The raw material of a forged part as the Cost Guide shows it: the mult sawn from bar for one forging (gross, what is bought), the finished
- * part (net), and what is lost between them (flash, scale, the punched slug, the machining stock and the holes drilled from solid). The
- * forging's raw material is the mult, never a bar the whole part is machined out of.
- */
 export function forgingBlankSpec(route: ForgingRoute, finishedKg: number | null): BlankSpecDto {
   const gross = route.material.boughtKg;
   const net = Math.min(gross, finishedKg != null && finishedKg > 0 ? finishedKg : route.material.netKg);
   const wasteKg = Math.max(0, gross - net);
-  // The forging as it leaves the forge: a closed-die forging with its flash trimmed off is the part with its machining stock and the holes it
-  // cannot pierce (the route's netKg); a rolled ring or an upset block has no flash, and is its forged mass.
   const trimmedKg = Math.max(net, route.flash ? route.material.netKg : route.material.forgedKg);
   return {
     form: 'forging',
@@ -54,7 +44,6 @@ export function forgingBlankSpec(route: ForgingRoute, finishedKg: number | null)
 }
 
 export function buildForgingCostSummary(input: {
-  /** The quoted route and every route, in the location's currency (a route's total includes its dies per part). */
   forging: { route: ForgingRoute | null; finishedKg?: number | null; routes: ForgingRoute[]; gaps: ForgingRouteGap[]; note: string | null; missing: string[]; warnings: string[] };
   materialGrade: string | null;
   materialCostPerKg: number;
@@ -62,7 +51,6 @@ export function buildForgingCostSummary(input: {
   batchSize: number;
   warnings: string[];
   ratesSource: string;
-  /** Machining after forging (secondary-machining-cost.ts): its lines run after the route's. */
   secondaryMachining?: { lines: ProcessLineCost[]; warnings: string[] } | null;
 }): CostSummaryDto {
   const { route } = input.forging;
@@ -88,8 +76,6 @@ export function buildForgingCostSummary(input: {
     materialCost: r2(materialCost),
     materialGrade: input.materialGrade ?? 'Unknown',
     grossWeightKg: r3(grossKg),
-    // The price per kg the route charged (the forging bar, in the location's currency): the material record is written from it and the
-    // charged mass, so the two give the material cost above. The material resolution's own price is not in the location's currency.
     materialCostPerKg: route ? route.material.costPerKgUsd : input.materialCostPerKg,
     materialSource: input.materialSource,
     processLines,
@@ -102,7 +88,6 @@ export function buildForgingCostSummary(input: {
     warnings: warnings.filter(Boolean),
     ratesSource: input.ratesSource,
     ...(Object.keys(calculatorRuns).length ? { calculatorRuns } : {}),
-    // The metal the part is charged with: the material record is written from this one figure (the bar bought, the forged part).
     ...(route ? { castingMetal: { partKg: netKg, chargedKg: route.material.boughtKg } } : {}),
     ...(route ? {
       forging: {

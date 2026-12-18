@@ -20,7 +20,6 @@ describe('the master-data part of the dashboard readiness score', () => {
     expect(resourceReadiness({ vendors: 0, rawMaterials: 12, machines: 40, labourRates: 5 }, NO_VENDORS)).toBe(30)
     expect(resourceReadiness({ vendors: 0, rawMaterials: 12, machines: 0, labourRates: 0 }, NO_VENDORS)).toBe(10)
     expect(resourceReadiness({ vendors: 0, rawMaterials: 12, machines: 40, labourRates: 0 }, NO_VENDORS)).toBe(20)
-    // vendors on file there (none can be, with the module off) would add nothing
     expect(resourceReadiness({ vendors: 9, rawMaterials: 0, machines: 0, labourRates: 0 }, NO_VENDORS)).toBe(0)
   })
 })

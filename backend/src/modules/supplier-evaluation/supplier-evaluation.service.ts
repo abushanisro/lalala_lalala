@@ -23,13 +23,6 @@ export class SupplierEvaluationService {
     private readonly logger: Logger,
   ) {}
 
-  // ============================================================================
-  // EVALUATION CRUD
-  // ============================================================================
-
-  /**
-   * Create a new supplier evaluation
-   */
   async create(
     dto: CreateSupplierEvaluationDto,
     userId: string,
@@ -37,16 +30,14 @@ export class SupplierEvaluationService {
   ): Promise<SupplierEvaluationResponseDto> {
     this.logger.log('Creating supplier evaluation', 'SupplierEvaluationService');
 
-    // CRITICAL GUARD: Validate vendor has capability for the process
     await this.assertVendorHasProcess(dto.vendorId, dto.processId, userId, accessToken);
 
-    // Build evaluation record
     const record = {
       user_id: userId,
       vendor_id: dto.vendorId,
       project_id: dto.projectId || null,
       bom_item_id: dto.bomItemId || null,
-      process_id: dto.processId, // REQUIRED: Process context for evaluation
+      process_id: dto.processId,
       material_availability_score: dto.materialAvailabilityScore || 0,
       equipment_capability_score: dto.equipmentCapabilityScore || 0,
       process_feasibility_score: dto.processFeasibilityScore || 0,
@@ -74,7 +65,6 @@ export class SupplierEvaluationService {
     if (error) {
       this.logger.error(`Error creating evaluation: ${error.message}`, 'SupplierEvaluationService');
       
-      // Handle duplicate evaluation constraint
       if (error.message.includes('duplicate key') && error.message.includes('supplier_evaluation_records')) {
         if (error.message.includes('vendor_process_evaluation_unique')) {
           throw new ConflictException(
@@ -88,7 +78,6 @@ export class SupplierEvaluationService {
         }
       }
       
-      // Handle foreign key constraints
       if (error.message.includes('violates foreign key constraint')) {
         if (error.message.includes('vendor_id')) {
           throw new BadRequestException('The specified vendor does not exist or you do not have access to it.');
@@ -104,7 +93,6 @@ export class SupplierEvaluationService {
         }
       }
       
-      // Handle validation constraints
       if (error.message.includes('violates check constraint')) {
         if (error.message.includes('evaluation_scores_range')) {
           throw new BadRequestException('Evaluation scores must be between 0 and 100.');
@@ -122,15 +110,11 @@ export class SupplierEvaluationService {
       );
     }
 
-    // Calculate weighted score
     const evaluation = await this.calculateWeightedScore(data, userId, accessToken);
 
     return this.mapToResponseDto(evaluation);
   }
 
-  /**
-   * Find all evaluations with optional filtering
-   */
   async findAll(
     query: QuerySupplierEvaluationDto,
     userId: string,
@@ -145,7 +129,6 @@ export class SupplierEvaluationService {
       .eq('user_id', userId)
       .order('created_at', { ascending: false });
 
-    // Apply filters
     if (query.vendorId) {
       queryBuilder = queryBuilder.eq('vendor_id', query.vendorId);
     }
@@ -176,7 +159,6 @@ export class SupplierEvaluationService {
     if (error) {
       this.logger.error(`Error fetching evaluations: ${error.message}`, 'SupplierEvaluationService');
       
-      // Handle access permissions
       if (error.message.includes('row-level security policy')) {
         throw new ForbiddenException('You do not have permission to access these supplier evaluations.');
       }
@@ -189,9 +171,6 @@ export class SupplierEvaluationService {
     return data.map((record) => this.mapToResponseDto(record));
   }
 
-  /**
-   * Find evaluation by ID
-   */
   async findOne(
     id: string,
     userId: string,
@@ -224,9 +203,6 @@ export class SupplierEvaluationService {
     return this.mapToResponseDto(data);
   }
 
-  /**
-   * Update evaluation (only if not frozen)
-   */
   async update(
     id: string,
     dto: UpdateSupplierEvaluationDto,
@@ -235,7 +211,6 @@ export class SupplierEvaluationService {
   ): Promise<SupplierEvaluationResponseDto> {
     this.logger.log(`Updating evaluation ${id}`, 'SupplierEvaluationService');
 
-    // Check if evaluation exists and is not frozen
     const existing = await this.findOne(id, userId, accessToken);
     if (existing.isFrozen) {
       throw new ForbiddenException(
@@ -243,14 +218,12 @@ export class SupplierEvaluationService {
       );
     }
 
-    // Guard recommendation status changes
     if (dto.recommendationStatus && existing.status === 'draft') {
       throw new BadRequestException(
         'Cannot set recommendation status while evaluation is still in draft. Please complete the evaluation first.'
       );
     }
 
-    // Validate score ranges if provided
     const scoreFields = [
       'materialAvailabilityScore', 'equipmentCapabilityScore', 'processFeasibilityScore',
       'qualityCertificationScore', 'financialStabilityScore', 'capacityScore', 
@@ -265,7 +238,6 @@ export class SupplierEvaluationService {
       }
     }
 
-    // Validate cost values if provided
     if (dto.quotedCost !== undefined && dto.quotedCost < 0) {
       throw new BadRequestException('Quoted cost must be a positive number.');
     }
@@ -273,7 +245,6 @@ export class SupplierEvaluationService {
       throw new BadRequestException('Market average cost must be a positive number.');
     }
 
-    // Build update object
     const updates: any = {
       updated_at: new Date().toISOString(),
     };
@@ -304,14 +275,12 @@ export class SupplierEvaluationService {
     if (error) {
       this.logger.error(`Error updating evaluation: ${error.message}`, 'SupplierEvaluationService');
       
-      // Handle concurrent update conflicts
       if (error.message.includes('row was updated by another user')) {
         throw new ConflictException(
           'This evaluation has been modified by another user. Please refresh and try again.'
         );
       }
       
-      // Handle validation constraints
       if (error.message.includes('violates check constraint')) {
         if (error.message.includes('evaluation_scores_range')) {
           throw new BadRequestException('All evaluation scores must be between 0 and 100.');
@@ -326,19 +295,14 @@ export class SupplierEvaluationService {
       );
     }
 
-    // Recalculate weighted score
     const evaluation = await this.calculateWeightedScore(data, userId, accessToken);
 
     return this.mapToResponseDto(evaluation);
   }
 
-  /**
-   * Delete evaluation (only if not frozen)
-   */
   async delete(id: string, userId: string, accessToken: string): Promise<void> {
     this.logger.log(`Deleting evaluation ${id}`, 'SupplierEvaluationService');
 
-    // Check if evaluation exists and is not frozen
     const existing = await this.findOne(id, userId, accessToken);
     if (existing.isFrozen) {
       throw new ForbiddenException(
@@ -356,7 +320,6 @@ export class SupplierEvaluationService {
     if (error) {
       this.logger.error(`Error deleting evaluation: ${error.message}`, 'SupplierEvaluationService');
       
-      // Handle foreign key constraint violations (evaluation referenced elsewhere)
       if (error.message.includes('violates foreign key constraint')) {
         throw new ConflictException(
           'This supplier evaluation cannot be deleted as it is referenced by other records. Please archive it instead.'
@@ -369,13 +332,6 @@ export class SupplierEvaluationService {
     }
   }
 
-  // ============================================================================
-  // STATUS TRANSITIONS (Commands)
-  // ============================================================================
-
-  /**
-   * Mark evaluation as completed
-   */
   async complete(id: string, userId: string, accessToken: string): Promise<SupplierEvaluationResponseDto> {
     this.logger.log(`Marking evaluation ${id} as completed`, 'SupplierEvaluationService');
 
@@ -392,7 +348,6 @@ export class SupplierEvaluationService {
       );
     }
     
-    // Validate that all required scores are provided before completing
     const requiredFields = [
       'materialAvailabilityScore', 'equipmentCapabilityScore', 'processFeasibilityScore',
       'qualityCertificationScore', 'financialStabilityScore', 'capacityScore', 'leadTimeScore'
@@ -435,16 +390,6 @@ export class SupplierEvaluationService {
   }
 
 
-  // ============================================================================
-  // VALIDATION GUARDS
-  // ============================================================================
-
-  /**
-   * Assert that a vendor has capability for a specific process
-   * OEM-critical validation: prevents invalid vendor-process combinations
-   *
-   * @throws BadRequestException if vendor lacks process capability
-   */
   private async assertVendorHasProcess(
     vendorId: string,
     processId: string,
@@ -456,7 +401,6 @@ export class SupplierEvaluationService {
       'SupplierEvaluationService',
     );
 
-    // Query vendor_process_capabilities table
     const { data, error } = await this.databaseService
       .getClient(accessToken)
       .from('vendor_process_capabilities')
@@ -500,20 +444,11 @@ export class SupplierEvaluationService {
     );
   }
 
-  // ============================================================================
-  // CALCULATION LOGIC
-  // ============================================================================
-
-  /**
-   * Calculate weighted score for evaluation
-   * Uses criteria weights from evaluation_criteria_weights table
-   */
   private async calculateWeightedScore(
     evaluation: any,
     userId: string,
     accessToken: string,
   ): Promise<any> {
-    // Get weights for this user/project
     let queryBuilder = this.databaseService
       .getClient(accessToken)
       .from('evaluation_criteria_weights')
@@ -526,8 +461,6 @@ export class SupplierEvaluationService {
 
     queryBuilder = queryBuilder.order('project_id', { ascending: false, nullsFirst: false }).limit(1);
 
-    // maybeSingle: no weights row is a normal case (schema defaults apply, and
-    // are reported); a failed read is an error, not "no weights".
     const { data: weights, error: weightsError } = await queryBuilder.maybeSingle();
     if (weightsError) {
       this.logger.error(`Error reading evaluation weights: ${weightsError.message}`, 'SupplierEvaluationService');
@@ -540,7 +473,6 @@ export class SupplierEvaluationService {
     }
     const weightedScore = scoring.weightedScore;
 
-    // Update the evaluation record
     const { data, error } = await this.databaseService
       .getClient(accessToken)
       .from('supplier_evaluation_records')
@@ -553,17 +485,11 @@ export class SupplierEvaluationService {
 
     if (error) {
       this.logger.warn(`Error updating weighted score: ${error.message}`, 'SupplierEvaluationService');
-      // Don't throw error for weighted score calculation failures as it's not critical
-      // The evaluation can still be saved without the weighted score
       return evaluation;
     }
 
     return { ...data, weighted_score_assumptions: scoring.assumptions };
   }
-
-  // ============================================================================
-  // MAPPING
-  // ============================================================================
 
   private mapToResponseDto(record: any): SupplierEvaluationResponseDto {
     return {
@@ -604,10 +530,6 @@ export class SupplierEvaluationService {
   }
 }
 
-// The column defaults of evaluation_criteria_weights and
-// supplier_evaluation_records.technical_max_score (migration 042): what a row
-// created without these values holds. One definition, used only when the value
-// is genuinely absent, and reported when used.
 export const EVALUATION_SCHEMA_DEFAULTS = {
   costWeight: 30,
   vendorWeight: 30,
@@ -615,12 +537,6 @@ export const EVALUATION_SCHEMA_DEFAULTS = {
   technicalMaxScore: 700,
 } as const;
 
-/**
- * Weighted score (0–100) of an evaluation. A stored 0 weight or score is used
- * as stored; only an absent value takes the schema default, and each default
- * used is listed in `assumptions`. A non-positive technical max score cannot
- * yield a percentage, so the score is null (the same NULLIF the summary view applies).
- */
 export function computeWeightedScore(
   evaluation: {
     technical_total_score?: unknown;

@@ -33,24 +33,12 @@ import { regionRateOverlay, rowAtRegionRates } from '../shared/region/cost-regio
 import { evictOldestIfFull } from '../../../../common/cache/bounded-map';
 import { REFERENCE_TOOL_SHOP_LOCATION, resolveToolShop, toolShopKeysOf, toolShopLocationSlug, toolShopRowsFor, type StagedToolShopRow, type ToolShop } from './tool-shop';
 
-/** HR Rates machine class of the High Pressure Die Casting machines (migration 845). */
 const HPDC_MACHINE_CLASS = 'die_casting_high_pressure_die_casting';
-/** raw_materials.material_group of each casting process's materials: die-casting alloys (migration 855), sand-casting materials (852). */
 export const CASTING_MATERIAL_GROUP = { die_casting: 'Die Casting', sand_casting: 'Sand Casting' } as const;
-/** The casting processes whose wall and hole limits (and materials) are staged. Investment casting has none yet. */
 export type CastabilityProcess = keyof typeof CASTING_MATERIAL_GROUP;
 
-/**
- * Loads the staged memory/Die Casting rows the casting engines read and
- * resolves them (casting-reference.ts). Variables and lookups are cached per
- * process once they resolve (a read error or a table not yet staged is not
- * cached, so staging it later takes effect without a restart); alloys and
- * machines are editable rows and are read on every call.
- */
-/** Tool shops kept: the location is the caller's text, so the kept set is bounded (the oldest goes first). */
 export const MAX_TOOL_SHOP_ENTRIES = 32;
 
-/** The key a location's tool shop is kept under: its staged-key slug (the same shop whatever the letter case or spacing), not the raw text. */
 export function toolShopCacheKey(location: string | null | undefined): string {
   return toolShopLocationSlug(location ?? '') || toolShopLocationSlug(REFERENCE_TOOL_SHOP_LOCATION);
 }
@@ -59,7 +47,6 @@ export function toolShopCacheKey(location: string | null | undefined): string {
 export class CastingReferenceService {
   constructor(private readonly database: DatabaseService) {}
 
-  /** The staged reference tables are public-read data with no user context: one place opens that client. */
   private get referenceDb() {
     return this.database.getPrivilegedClient('reference-data: machining_reference_data, public-read');
   }
@@ -89,10 +76,6 @@ export class CastingReferenceService {
 
   private cachedSand: { reference: CastabilityReference | null; missing: string[] } | null = null;
 
-  /**
-   * The wall and hole limits of one casting process: the die-casting reference (memory/Die Casting) or the sand-casting tables
-   * (memory/Sand casting, source version of its own). A process is never judged by another process's numbers.
-   */
   async getCastabilityReference(process: CastabilityProcess): Promise<{ reference: CastabilityReference | null; missing: string[] }> {
     if (process === 'die_casting') return this.getReference();
     if (this.cachedSand) return this.cachedSand;
@@ -108,12 +91,10 @@ export class CastingReferenceService {
     return resolved;
   }
 
-  /** By the location whose tool shop the reference holds: a location with a tool shop of its own has a reference of its own. */
   private readonly cachedTooling = new Map<string, { reference: DieToolingReference | null; missing: string[] }>();
   private cachedCores: { reference: CoreReference | null; missing: string[] } | null = null;
   private readonly cachedToolShop = new Map<string, { shop: ToolShop | null; missing: string[] }>();
 
-  /** The sand-core reference (coremaking.ts): memory/Die Casting variables and lookups. */
   async getCoreReference(): Promise<{ reference: CoreReference | null; missing: string[] }> {
     if (this.cachedCores) return this.cachedCores;
     const db = this.referenceDb;
@@ -135,12 +116,6 @@ export class CastingReferenceService {
     return resolved;
   }
 
-  /**
-   * The die-tooling reference: memory/Die Casting variables and lookups, plus
-   * the Digital Factory USA Default tool shop, which memory keeps under
-   * Plastic Modeling/process and the Die Casting processDefaults name as the
-   * die-casting tool shop (staged with source_version 2026-Plastic, migration 823).
-   */
   async getDieToolingReference(location?: string | null): Promise<{ reference: DieToolingReference | null; missing: string[] }> {
     const cacheKey = toolShopCacheKey(location);
     const held = this.cachedTooling.get(cacheKey);
@@ -153,7 +128,6 @@ export class CastingReferenceService {
       db.from('machining_reference_data').select('key, raw')
         .eq('category', 'lookup_table').eq('source_version', CASTING_REFERENCE_SOURCE_VERSION)
         .in('key', [...DIE_TOOLING_LOOKUP_KEYS]),
-      // The reference's tool shop and, where one is staged, the costing location's own (toolShopRowsFor).
       db.from('machining_reference_data').select('key, raw')
         .eq('category', 'lookup_table').eq('source_version', PLASTIC_REFERENCE_SOURCE_VERSION)
         .in('key', this.toolShopKeys(location)),
@@ -173,17 +147,11 @@ export class CastingReferenceService {
     return resolved;
   }
 
-  /** The staged keys to read for a costing location's tool shop: the reference's two tables and the location's own two, if it could have any. */
   private toolShopKeys(location: string | null | undefined): string[] {
     const own = toolShopKeysOf(location);
     return [...TOOL_SHOP_LOOKUP_KEYS, ...(own ? [own.settings, own.materials] : [])];
   }
 
-  /**
-   * The Default tool shop on its own (tool-shop.ts): its rates and its default tool steel, for a tool priced at a tool shop that is not a
-   * die-casting die (a hydroform tool). `location` is the costing location: its own tool shop where one is staged, else the reference's
-   * (USA). Read once per location; a read error or a missing value is reported, not cached.
-   */
   async getToolShop(location?: string | null): Promise<{ shop: ToolShop | null; missing: string[] }> {
     const cacheKey = toolShopCacheKey(location);
     const held = this.cachedToolShop.get(cacheKey);
@@ -197,12 +165,6 @@ export class CastingReferenceService {
     return resolved;
   }
 
-  /**
-   * The casting material of `process` (a die-casting alloy by default) whose name or
-   * grade (the memory Name / Source Name) equals the BOM item's material grade,
-   * case-insensitively. null when the grade is not a material of that process;
-   * the engine then reports it as missing.
-   */
   async getMaterial(client: DbClient, grade: string | null, process: CastabilityProcess = 'die_casting'): Promise<CastingMaterial | null> {
     const g = (grade ?? '').trim();
     if (!g) return null;
@@ -225,8 +187,6 @@ export class CastingReferenceService {
     return resolveCastingMaterial({ row, properties });
   }
 
-  /** The die-casting machines of one class and location, from their HR Rates rows
-   *  (rates in USD): HPDC_MACHINE_CLASS, or the gravity class (gdc-engine.ts). */
   async getDieCastingMachines(client: DbClient, location: string, machineClass: string = HPDC_MACHINE_CLASS): Promise<HpdcMachine[]> {
     const { data, error } = await client.from('mhr_records')
       .select('id, machine_name, mhr_usd_per_hour, usd_labor_rate_per_hr, operators, setup_time_hr, specs')
@@ -254,7 +214,6 @@ export class CastingReferenceService {
   }
 }
 
-/** Any casting machine class of a location, with its rates (USD) and specs. */
 export async function readFinishingMachines(client: DbClient, machineClass: string, location: string): Promise<FinishingMachine[]> {
   const { data, error } = await client.from('mhr_records')
     .select('id, machine_name, mhr_usd_per_hour, usd_labor_rate_per_hr, operators, setup_time_hr, specs')

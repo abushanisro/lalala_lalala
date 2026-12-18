@@ -1,7 +1,5 @@
 import { machineChoice, MACHINE_CHOICES } from '../../../../../modules/bom-items/costing/casting/machine-choice';
 
-// "Why this machine" on every casting line: the chosen machine and the next cheapest capable ones, at most MACHINE_CHOICES; how many were capable
-// and how many were checked. The machines that are not capable are counted, not listed.
 describe('machineChoice', () => {
   const evals = [
     { name: 'E', reasons: [], cost: 5 }, { name: 'B', reasons: [], cost: 2 }, { name: 'X', reasons: ['too small'] },

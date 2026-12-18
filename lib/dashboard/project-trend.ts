@@ -1,19 +1,7 @@
-/**
- * How many projects were created in each day or month, over a period that holds every project given.
- *
- * A fixed "last 30 days" is an empty chart for a workspace whose projects are older, so the period follows the projects: the last
- * 30 days by day while every project is that recent, otherwise by month from the earliest project (never fewer than 12 months).
- * Days and months are the viewer's own, in local time.
- *
- * Pure: no API calls.
- */
-
 export interface TrendBucket { label: string; projects: number }
 
 export interface ProjectTrend {
-  /** Oldest first, the current day or month last. */
   buckets: TrendBucket[];
-  /** The period in words: "Last 30 days", "Last 12 months", "Since Mar 2024". */
   period: string;
 }
 
@@ -21,7 +9,6 @@ const DAYS = 30;
 const MONTHS = 12;
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** A month as one number, so months can be counted across years. */
 const monthOf = (d: Date) => d.getFullYear() * 12 + d.getMonth();
 const monthLabel = (month: number) => `${MONTH_NAMES[month % 12] ?? ""} ${Math.floor(month / 12)}`;
 

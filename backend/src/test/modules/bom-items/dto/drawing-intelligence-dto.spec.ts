@@ -1,6 +1,3 @@
-// The drawing analyser's response is validated with the whitelist on (auto-fill.service.ts analyzeDrawing): a field the DTO does not
-// decorate is stripped before the row is stored. countStated (PR #818) was never stored for that reason. These are the fields the cost
-// engine reads to tell an external thread from a tapped one and to knurl a diameter.
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';

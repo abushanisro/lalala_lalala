@@ -25,13 +25,11 @@ const DIR = join(__dirname, '../../../../../../../../memory/Assembly molding');
 const clean = (h: string) => h.replace(/^﻿/, '');
 const rows = (rel: string) => readCsv(join(DIR, rel)).rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [clean(k), v])));
 
-// The real memory/Assembly molding data, staged as the engine reads it.
 const ref = resolveSandReference({
   variables: rows('variables_extract.csv').map((r) => ({ key: String(r['Variable Name']), value: r['String Value'] == null ? null : String(r['String Value']), unit_type: null })),
   lookups: readdirSync(join(DIR, 'Lookup')).filter((f) => f.endsWith('.csv'))
     .map((f) => ({ key: f.replace(/\.csv$/, ''), raw: { rows: rows(`Lookup/${f}`).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : v]))) } })),
 });
-// The 19 insert loaders of memory/Assembly molding/Machines (a manual station, 3-axis and 6-axis robots), as HR Rates rows.
 const loaders: SandMachine[] = rows('Machines/machines_insert_pick_and_place.csv').map((r, i) => sandMachineFromRow({
   id: `loader-${i}`, machine_name: r['Primary ID Name'], machine_class: 'assembly_molding_insert_pick_and_place', location: 'USA',
   mhr_usd_per_hour: Number(r['Direct Overhead Rate (USD / hr)']) + Number(r['Indirect Overhead Rate (USD / hr)']),
@@ -56,7 +54,6 @@ describe('the inserts', () => {
 
   it('with neither, are the insert candidates the CAD recognised, with no weight (R_M-0230-039_STIFFNER 2: 3 candidates, nothing entered)', () => {
     expect(insertsOf([], {}, 3)).toEqual([{ id: null, name: 'Insert candidate (CAD)', perPart: 3, massKg: null, source: 'cad' }]);
-    // the BOM and the Cost Guide still win over the CAD
     expect(insertsOf([], { insertMoldingInserts: { count: 2 } }, 3)[0]).toMatchObject({ perPart: 2, source: 'cost_guide' });
     expect(insertsOf([], {}, 0)).toEqual([]);
     expect(insertsOf([], {}, null)).toEqual([]);
@@ -92,14 +89,12 @@ describe('the loading, on the cheapest loader of the method that carries the ins
     const byHand = load('manual', [insert(10, null)]);
     expect(byHand.secPerPart).toBeCloseTo(10 * 8 * 1.15 * 1.2, 6);
     expect(byHand.step.line.physicsGap).toBeUndefined();
-    // the robot must carry the top of that band (0.5 kg), and the trace says the band was assumed
     const byRobot = load('3_axis', [insert(10, null)]);
     expect(byRobot.secPerPart).toBeCloseTo(60, 6);
     expect(JSON.stringify(byRobot.step.line.calculationTrace)).toContain('no weight given, so the lightest band (up to 0.5 kg)');
   });
 
   it('no inserts: nothing to load, a $0 No Cost Feature that says so (never a refusal); an insert no robot of the method carries is a gap', () => {
-    // Apply never fails (the user's decision 2026-11-20): what the part lacks is said once, plainly, and the molding is still priced.
     const none = load('manual', []);
     expect(none.secPerPart).toBe(0);
     expect(none.step.line).toMatchObject({ process: 'No Cost Feature', rateSource: 'no_cost_feature', totalCost: 0 });

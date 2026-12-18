@@ -1,8 +1,3 @@
-// Routing order: Express runs the first route that matches, so a ':id' route declared before a static route of the same shape
-// swallows it (GET :id/file-url/:fileType hid GET :id/file-url/dxf). This test refuses, for every controller:
-//   * a parameter route declared before a static route it would match (declare the static route first), and
-//   * two handlers for the same method and path (one is dead, or worse, the wrong one answers).
-// The route inventory test (route-policies.spec.ts) lists the routes; this one checks their order.
 import * as fs from 'fs';
 import * as path from 'path';
 import { RequestMethod } from '@nestjs/common';
@@ -54,7 +49,6 @@ const controllers: Ctor[] = sourceFiles(SRC).flatMap((file) =>
 );
 
 const isParam = (s: string) => s.startsWith(':') || s.includes('*');
-/** Would route `p` (earlier) answer every request meant for `s` (later), because `p` has a parameter where `s` has a fixed word? */
 const shadows = (p: Route, s: Route) =>
   p.method === s.method
   && p.segments.length === s.segments.length

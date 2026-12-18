@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { buildEngineCalculatorSeeds } from '@/lib/calculators/engine-calculator-seeds';
 
-const BENDING = '102772ff-5422-45c1-b391-6d2d4a96ab1b'; // "Sheet Metal - Bending Manufacturing"
+const BENDING = '102772ff-5422-45c1-b391-6d2d4a96ab1b';
 
-// Live shape (2026-10-08, part 830-001720-00): the applied route's press-brake
-// line has the calculator id but no trace; the cost summary's line has it.
 const routeLine = { calculatorId: BENDING, calculationTrace: null };
 const costSummaryLine = {
   calculatorId: BENDING,

@@ -8,42 +8,21 @@ import { Input } from '@/components/ui/input'
 import type { OptionDfm, ProcessReview, ProcessSuggestion } from '@/lib/api/drawing-readings'
 import { preselection, processName } from '@/lib/intake/process-review'
 
-/** What the OK of a review does, in the words of its button. */
 const OK = { build: 'OK, go on', planner: 'OK, go on', ask: 'OK, create and cost' } as const
 
-/** What the OK does when no process of any part is costed here: it is still taken, so the chat never waits on a button that cannot be pressed. */
 const NONE_COSTED = {
   build: 'None of these processes is costed in this installation: the parts are created without a cost.',
   planner: 'None of these processes is costed in this installation: the planner is told so.',
   ask: 'None of these processes is costed in this installation: the parts are created without a cost.',
 } as const
 
-/**
- * The processes each part of an upload could be made by, as one review in the chat: every part with its recommended process first
- * and the alternatives to switch to, by name alone (why each fits is its tooltip). A process this installation does not cost is
- * shown and cannot be chosen. A part made another way has it typed in the part's last row, in the person's own words: the OK reads
- * them as a process that is costed here, or says why it cannot. One OK approves them all; once approved it is a short list of what
- * was approved.
- *
- * A part that is not to be costed (a bought insert, a pin) is removed from the list with its Remove button, and can be put back
- * until the OK: the OK then goes on with the others alone. Not in a planner's review, whose parts are in the BOM already and are
- * removed there, in the list of parts.
- */
 export function ProcessReviewCard({ review, from, approved, removed: leftOut, passed = false, busy, onApprove, onShowPart }: {
   review: ProcessReview; from: 'build' | 'planner' | 'ask';
-  /** What was approved, per part, once it was. */
   approved?: (string | null)[] | undefined;
-  /** The parts the person removed before the OK, by name, once it was approved. */
   removed?: string[] | undefined;
-  /** The plan went on without an OK (the person wrote to the planner instead): the review is shown, and can no longer be approved. */
   passed?: boolean;
   busy: boolean;
-  /**
-   * `typed`: what the person wrote as a part's process, in place of a listed one. `removed`: the parts taken off the list, by
-   * their place in it. Returns why it could not be taken, in words; null when it was.
-   */
   onApprove: (chosen: (string | null)[], typed: (string | null)[], removed: boolean[]) => Promise<string | null>;
-  /** A press on a part's name shows that part beside the chat. Absent where the parts are not in a BOM yet. */
   onShowPart?: (part: string) => void;
 }) {
   const [removed, setRemoved] = useState<boolean[]>(() => review.suggestions.map(() => false))
@@ -76,7 +55,6 @@ export function ProcessReviewCard({ review, from, approved, removed: leftOut, pa
     if (refused) setWhy(refused)
   }
   const many = review.suggestions.length > 1
-  // A part can be removed where the review has several, and is the build's own (not a planner's).
   const removable = many && from !== 'planner' && !passed
   const kept = review.suggestions.filter((_, i) => removed[i] !== true).length
   const none = review.suggestions.every((_, i) => removed[i] === true || ((chosen[i] ?? null) === null && (typed[i] ?? '').trim() === ''))
@@ -125,10 +103,6 @@ export function ProcessReviewCard({ review, from, approved, removed: leftOut, pa
   )
 }
 
-/**
- * What the drawing says of making the part this way, worked by code from the capability tables: the critical and major findings counted,
- * or that none was found. Never "fine": walls, tool access and undercuts are not judged from a drawing, and it says so on hover.
- */
 function DfmCount({ dfm }: { dfm: OptionDfm }) {
   const hover = `Checked against the drawing: ${dfm.critical} critical, ${dfm.major} major, ${dfm.minor} minor.${dfm.unavailable > 0 ? ` ${dfm.unavailable} checks need the 3D model (walls, tool access, undercuts) and are not judged from a drawing.` : ''}${dfm.missing > 0 ? ` The drawing leaves ${dfm.missing} point${dfm.missing === 1 ? '' : 's'} open.` : ''}`
   if (dfm.critical > 0) return <span className="ml-2 text-xs font-medium text-destructive" title={hover}>{dfm.critical} critical</span>
@@ -136,16 +110,12 @@ function DfmCount({ dfm }: { dfm: OptionDfm }) {
   return <span className="ml-2 text-xs text-muted-foreground" title={hover}>No drawing issue</span>
 }
 
-/** The longest process a person types (a name, or a few words of how the part is made). */
 const MOST_TYPED = 80
 
-/** One part of the review: its processes as a choice of one, or the person's own words for it in the last row. */
 function PartProcesses({ index, suggestion, many, chosen, typed, disabled, onChoose, onType, onRemove, onShow }: {
   index: number; suggestion: ProcessSuggestion; many: boolean; chosen: string | null; typed: string; disabled: boolean;
   onChoose: (process: string) => void; onType: (words: string) => void;
-  /** Takes the part off the list: it is not costed. Absent where a part cannot be removed. */
   onRemove?: () => void;
-  /** Shows the part beside the chat: pressed on its name, and when one of its processes is chosen. */
   onShow?: () => void;
 }) {
   const own = typed.trim() !== ''

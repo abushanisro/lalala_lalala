@@ -1,10 +1,3 @@
-// Org-scoped tenancy Phase 3 (the internal plan): the
-// RFQ module previously ran entirely through the service-role client
-// (this.databaseService.client, RLS bypassed) with manual user_id filtering
-// as the ONLY enforcement. These tests prove the fix: create()/findOne()
-// now use the RLS-scoped getUserClient(accessToken) instead of the admin
-// client, and create() writes organization_id so RLS can actually enforce
-// the org boundary.
 import { RfqService } from '../../../modules/rfq/rfq.service';
 import { type DatabaseService } from '../../../common/database/database.service';
 import { type RfqEmailService } from '../../../modules/rfq/services/rfq-email.service';
@@ -56,8 +49,6 @@ describe('RfqService.create', () => {
     expect(rfqInsertChain.insert).toHaveBeenCalledWith(
       expect.objectContaining({ user_id: 'user-456', organization_id: 'org-789' }),
     );
-    // The RFQ number counts the caller's organization's RFQs as the caller (rfq_number is unique per organization since
-    // migration 942); the platform-wide count through the admin client is gone.
     expect(databaseService.getPrivilegedClient).not.toHaveBeenCalled();
     expect(adminFromMock).not.toHaveBeenCalled();
     expect(rfqInsertChain.eq).toHaveBeenCalledWith('organization_id', 'org-789');

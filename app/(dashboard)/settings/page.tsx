@@ -41,13 +41,8 @@ const TIMEZONES = [
   'America/Chicago', 'America/Denver', 'America/Los_Angeles',
 ];
 
-// ─────────────────────────────────────────────────────────────
-// Preferences Tab
-// ─────────────────────────────────────────────────────────────
-
 type ColorMode = 'light' | 'brand' | 'dark';
 
-/** A miniature of the app in one theme: sidebar with the teal active item, a heading, two lines and a card. Colours are the theme's tokens (app/globals.css). */
 function ThemePreview({ c }: { c: { bg: string; sidebar: string; border: string; teal: string; ink: string; line: string; card: string } }) {
   return (
     <div className="w-full h-full rounded-md overflow-hidden flex" style={{ background: c.bg, border: `1px solid ${c.border}` }}>
@@ -126,7 +121,6 @@ function PreferencesTab() {
   return (
     <div className="space-y-10 w-full">
 
-      {/* Appearance section */}
       <section>
         <div className="mb-6">
           <h3 className="text-base font-semibold">Appearance</h3>
@@ -135,7 +129,6 @@ function PreferencesTab() {
           </p>
         </div>
 
-        {/* Color mode */}
         <div className="space-y-4">
           <div>
             <p className="text-sm font-medium">Color mode</p>
@@ -157,12 +150,10 @@ function PreferencesTab() {
                       : 'border-border bg-card hover:border-muted-foreground/30 hover:bg-muted/30'
                   }`}
                 >
-                  {/* Preview thumbnail */}
                   <div className="aspect-video w-full rounded-lg overflow-hidden shadow-xs ring-1 ring-border/50">
                     {preview}
                   </div>
 
-                  {/* Label row */}
                   <div className="flex items-center gap-2">
                     <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-primary' : 'text-muted-foreground'}`} />
                     <span className={`text-sm font-medium ${active ? 'text-foreground' : 'text-muted-foreground'}`}>
@@ -181,7 +172,6 @@ function PreferencesTab() {
 
       <div className="h-px bg-border" />
 
-      {/* Density section */}
       <section>
         <div className="mb-6">
           <h3 className="text-base font-semibold">Interface density</h3>
@@ -202,11 +192,9 @@ function PreferencesTab() {
                     : 'border-border bg-card hover:border-muted-foreground/30 hover:bg-muted/30'
                 }`}
               >
-                {/* Preview */}
                 <div className="aspect-video w-full rounded-lg overflow-hidden ring-1 ring-border/50">
                   {preview}
                 </div>
-                {/* Label */}
                 <div className="flex items-center gap-2">
                   <div className={`h-3.5 w-3.5 rounded-full border-2 shrink-0 transition-colors ${active ? 'border-primary bg-primary' : 'border-muted-foreground/40'}`} />
                   <div>
@@ -229,9 +217,6 @@ function PreferencesTab() {
   );
 }
 
-// ─────────────────────────────────────────────────────────────
-// Profile Tab
-// ─────────────────────────────────────────────────────────────
 function ProfileTab() {
   const { user } = useAuth();
   const { data: profile, isLoading } = useProfile();
@@ -361,9 +346,6 @@ function ProfileTab() {
   );
 }
 
-// ─────────────────────────────────────────────────────────────
-// Organization Tab
-// ─────────────────────────────────────────────────────────────
 const ENTITY_TYPES = ['Individual', 'Startup', 'Small Business', 'Enterprise', 'Non-profit', 'Academic Institution', 'Government'];
 const CUSTOMER_TYPES = [
   { value: 'internal', label: 'Internal customers' },
@@ -431,13 +413,11 @@ function CreateOrgDialog({ open, onClose }: { open: boolean; onClose: () => void
         </DialogHeader>
 
         <div className="overflow-y-auto flex-1 pr-1 space-y-5 py-2">
-          {/* Organization name */}
           <div className="space-y-1.5">
             <Label>Organization name</Label>
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Acme Manufacturing Co." />
           </div>
 
-          {/* Entity type */}
           <div className="space-y-1.5">
             <Label>What type of entity is your organization?</Label>
             <Select value={entityType} onValueChange={setEntityType}>
@@ -448,7 +428,6 @@ function CreateOrgDialog({ open, onClose }: { open: boolean; onClose: () => void
             </Select>
           </div>
 
-          {/* Country */}
           <div className="space-y-1.5">
             <Label>Where is your organization?</Label>
             <Select value={country} onValueChange={setCountry}>
@@ -459,7 +438,6 @@ function CreateOrgDialog({ open, onClose }: { open: boolean; onClose: () => void
             </Select>
           </div>
 
-          {/* Customer type */}
           <div className="space-y-1.5">
             <Label>Are you building for internal customers, external customers or both?</Label>
             <Select value={customerType} onValueChange={setCustomerType}>
@@ -470,7 +448,6 @@ function CreateOrgDialog({ open, onClose }: { open: boolean; onClose: () => void
             </Select>
           </div>
 
-          {/* API use case */}
           <div className="space-y-2">
             <Label>What are you planning on using the API for?</Label>
             <Textarea value={apiUseCase} onChange={(e) => setApiUseCase(e.target.value)} placeholder="e.g. Automating BOM costing, vendor evaluation, production planning…" rows={2} />
@@ -493,7 +470,6 @@ function CreateOrgDialog({ open, onClose }: { open: boolean; onClose: () => void
             </div>
           </div>
 
-          {/* Yes/No questions */}
           <div className="space-y-3">
             {[
               { label: 'Will the API be used to provide legal, medical, or financial advice to consumers?', value: legalMedical, set: setLegalMedical },
@@ -524,7 +500,6 @@ function CreateOrgDialog({ open, onClose }: { open: boolean; onClose: () => void
           </div>
         </div>
 
-        {/* sticky footer */}
         <div className="flex justify-end gap-3 pt-4 border-t border-border shrink-0">
           <Button variant="outline" onClick={() => { reset(); onClose(); }}>Cancel</Button>
           <Button onClick={handleSubmit} disabled={!name.trim() || createMutation.isPending}>
@@ -552,7 +527,6 @@ function OrganizationTab() {
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
 
-  // Editable org fields
   const [orgName, setOrgName]           = useState('');
   const [address1, setAddress1]         = useState('');
   const [address2, setAddress2]         = useState('');
@@ -587,7 +561,6 @@ function OrganizationTab() {
   };
 
   const handleCancelEdit = () => {
-    // reset to saved values
     if (org) {
       setOrgName(org.name);
       setAddress1(org.addressLine1 ?? '');
@@ -624,7 +597,6 @@ function OrganizationTab() {
     return <ListSkeleton rows={4} label="Loading…" className="py-10" />;
   }
 
-  // ── No org yet — minimal create prompt ──
   if (!org) {
     return (
       <div className="space-y-4 w-full">
@@ -648,13 +620,10 @@ function OrganizationTab() {
     );
   }
 
-  // ── Org exists ──
   return (
     <div className="space-y-8 w-full">
-      {/* Header + detail card */}
       <div className="rounded-lg border border-border bg-card p-6 space-y-6">
 
-        {/* Top row: name + members + edit button */}
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs text-muted-foreground uppercase tracking-widest font-semibold mb-1">Organization</p>
@@ -673,10 +642,8 @@ function OrganizationTab() {
           </div>
         </div>
 
-        {/* VIEW MODE */}
         {!editing && (
           <div className="space-y-5 text-sm">
-            {/* Address block */}
             <div>
               <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider mb-3">Primary business address</p>
               <div className="grid grid-cols-2 gap-x-8 gap-y-3">
@@ -698,7 +665,6 @@ function OrganizationTab() {
               </div>
             </div>
 
-            {/* Tax ID */}
             <div>
               <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider mb-3">Business tax ID</p>
               <div>
@@ -709,7 +675,6 @@ function OrganizationTab() {
               </div>
             </div>
 
-            {/* Org ID */}
             <div>
               <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider mb-3">Organization ID</p>
               <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2">
@@ -724,7 +689,6 @@ function OrganizationTab() {
           </div>
         )}
 
-        {/* EDIT MODE */}
         {editing && (
           <div className="space-y-4">
             <div>
@@ -787,7 +751,6 @@ function OrganizationTab() {
         )}
       </div>
 
-      {/* Allow default workspace API keys toggle */}
       <div className="rounded-lg border border-border bg-card p-5 flex items-center justify-between gap-6">
         <div>
           <p className="text-sm font-medium">Allow creating new API keys in default workspace</p>
@@ -798,7 +761,6 @@ function OrganizationTab() {
         <Switch checked={allowKeys} onCheckedChange={handleToggleAllowKeys} />
       </div>
 
-      {/* Team Members */}
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
@@ -847,7 +809,6 @@ function OrganizationTab() {
         </div>
       </div>
 
-      {/* Danger zone */}
       <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-5">
         <h3 className="text-sm font-semibold text-destructive mb-1">Danger zone</h3>
         <p className="text-xs text-muted-foreground mb-4">
@@ -858,7 +819,6 @@ function OrganizationTab() {
         </Button>
       </div>
 
-      {/* Invite dialog */}
       <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
         <DialogContent className="sm:max-w-[400px]">
           <DialogHeader>
@@ -889,7 +849,6 @@ function OrganizationTab() {
         </DialogContent>
       </Dialog>
 
-      {/* Delete confirm */}
       <AlertDialog open={deleteConfirm} onOpenChange={setDeleteConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -913,9 +872,6 @@ function OrganizationTab() {
   );
 }
 
-// ─────────────────────────────────────────────────────────────
-// Workspaces Tab
-// ─────────────────────────────────────────────────────────────
 function WorkspacesTab() {
   const { data: org, isLoading: orgLoading } = useMyOrganization();
   const { data: workspaces = [], isLoading: wsLoading } = useWorkspaces(org?.id);
@@ -963,7 +919,6 @@ function WorkspacesTab() {
         </Button>
       </div>
 
-      {/* Workspace list */}
       {wsLoading ? (
         <div className="flex items-center justify-center py-12"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
       ) : (
@@ -1009,7 +964,6 @@ function WorkspacesTab() {
         </div>
       )}
 
-      {/* Create dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
@@ -1035,7 +989,6 @@ function WorkspacesTab() {
         </DialogContent>
       </Dialog>
 
-      {/* Delete confirm */}
       <AlertDialog open={!!deleteTarget} onOpenChange={() => setDeleteTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -1057,9 +1010,6 @@ function WorkspacesTab() {
   );
 }
 
-// ─────────────────────────────────────────────────────────────
-// Settings Page — vertical sidebar layout
-// ─────────────────────────────────────────────────────────────
 const VALID_TABS = ['profile', 'preferences', 'organization', 'workspaces'] as const;
 type Tab = typeof VALID_TABS[number];
 
@@ -1106,7 +1056,6 @@ function SettingsInner() {
 
   return (
     <div className="animate-fade-in flex min-h-full flex-col gap-6 md:flex-row md:gap-0">
-      {/* ── Section navigation ── */}
       <aside className="shrink-0 border-b border-border pb-4 md:w-56 md:border-b-0 md:border-r md:pb-0 md:pr-6">
         <nav aria-label="Settings sections" className="space-y-6 pt-1 md:sticky md:top-0">
           {NAV_SECTIONS.map((section) => (
@@ -1140,7 +1089,6 @@ function SettingsInner() {
         </nav>
       </aside>
 
-      {/* ── Content ── */}
       <main className="min-w-0 flex-1 md:pl-8">
         <PageHeader title={TAB_TITLES[activeTab]} />
         {content[activeTab]}

@@ -1,36 +1,9 @@
-"""
-AxiGroove recognition — gear teeth, splines and other axial tooth forms
-repeated around a turned part's axis (the reference catalog's feature for
-Hobbing, Profile Gear Grinding, Spline Rolling and Internal Gear Broaching:
-"Hob Machine:Setup:Hobbing//AxiGroove", ...).
-
-Evidence, all from the B-Rep:
-  * offset_profile faces (shared/machining_geometry.collect_cylinders):
-    convex cylindrical faces parallel to the part axis but off it — tooth
-    flanks and tip/root rounds, which a lathe cannot produce;
-  * N-fold rotational symmetry of those faces about the part axis: every
-    face has a twin of the same radius and axis distance one pitch (360°/N)
-    further round. N ≥ 3 is the tooth count.
-
-Reported geometry:
-  * tooth_count      — the symmetry order N;
-  * tip_diameter_mm  — twice the largest distance from the axis reached on
-                       any tooth face, sampled over each face's own trimmed
-                       UV domain;
-  * root_diameter_mm — twice the smallest distance from the axis line to any
-                       tooth face (BRepExtrema_DistShapeShape);
-  * face_width_mm    — the longest tooth face along the axis.
-No module or pressure angle is inferred: those need the tooth form, which a
-cylindrical-arc approximation of an involute does not carry.
-"""
 from __future__ import annotations
 
 import math
 from functools import reduce
 from typing import Dict, List, Optional, Tuple
 
-# Two tooth faces are the same size and place when their radius and axis
-# distance agree to this; far above STEP precision, far below a tooth.
 _SIZE_TOLERANCE_MM = 0.01
 
 
@@ -50,10 +23,6 @@ def _divisors_desc(n: int) -> List[int]:
 
 
 def _part_axis(shape, main_axis: Tuple[float, float, float]):
-    """The part's own axis: through its centre of mass (a rotationally
-    symmetric toothed part has its centre of mass on the axis), along
-    main_axis. Returns (centre, unit axis, e1, e2) with e1/e2 spanning the
-    plane normal to the axis, for measuring angles round it."""
     from OCC.Core.BRepGProp import brepgprop
     from OCC.Core.GProp import GProp_GProps
 
@@ -80,7 +49,6 @@ def _norm(v):
 
 
 def _polar(point, centre, axis, e1, e2) -> Tuple[float, float]:
-    """(distance from the axis, angle round it in degrees) of a point."""
     v = (point[0] - centre[0], point[1] - centre[1], point[2] - centre[2])
     x = sum(v[i] * e1[i] for i in range(3))
     y = sum(v[i] * e2[i] for i in range(3))
@@ -92,14 +60,10 @@ def detect_axigroove(
     offset_cylinders: List[Dict],
     main_axis: Tuple[float, float, float],
 ) -> Optional[Dict]:
-    """Returns {"params": {...}, "face_ids": [...]} for a recognised tooth form, else None."""
     if len(offset_cylinders) < 3:
         return None
 
     frame = _part_axis(shape, main_axis)
-    # Each face's cylinder axis is parallel to the part axis, so any point on
-    # it (collect_cylinders' "centroid" is the cylinder's axis location) gives
-    # the face's true offset and angle about the part's own axis.
     clusters: Dict[Tuple[int, int], List[float]] = {}
     for c in offset_cylinders:
         dist, angle = _polar(c["centroid"], *frame)
@@ -132,9 +96,6 @@ def detect_axigroove(
 
 
 def _radial_extent(shape, face_ids: List[int], frame) -> Tuple[Optional[float], Optional[float]]:
-    """(min, max) distance from the part axis to the given faces. min is exact
-    (BRepExtrema_DistShapeShape to the axis line); max is sampled over each
-    face's trimmed UV bounds (BRepTools.UVBounds)."""
     from OCC.Core.BRepAdaptor import BRepAdaptor_Surface
     from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
     from OCC.Core.BRepExtrema import BRepExtrema_DistShapeShape

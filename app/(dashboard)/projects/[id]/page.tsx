@@ -45,7 +45,6 @@ export default function ProjectDetail() {
     state?: string;
     city?: string;
   }) => {
-    // Check if there's any data to update
     if (!data.name && data.description === undefined && data.country === undefined && data.state === undefined && data.city === undefined) {
       return;
     }
@@ -62,14 +61,12 @@ export default function ProjectDetail() {
     });
   };
 
-  // Loading state
   if (projectLoading) {
     return (
       <PageSkeleton label="Loading project…" />
     );
   }
 
-  // Error state - show detailed error information
   if (isProjectError || !project) {
     const errorMessage = projectError?.message || 'Project not found';
     const is404 = (projectError as any)?.statusCode === 404;
@@ -132,7 +129,6 @@ export default function ProjectDetail() {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* Project header */}
       <div className="flex items-start gap-3">
         <Button
           variant="outline"
@@ -157,10 +153,8 @@ export default function ProjectDetail() {
         </div>
       </div>
 
-      {/* Workflow tabs: shared project tab bar, same links as before plus Overview */}
       <ProjectNav projectId={id} className="-mb-2" />
 
-      {/* Cost overview */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         {stats.map(({ label, icon: Icon, value }) => (
           <Card key={label}>
@@ -177,10 +171,8 @@ export default function ProjectDetail() {
         ))}
       </div>
 
-      {/* Project details */}
       <ProjectDetailsCard project={project} onUpdate={handleUpdateProject} />
 
-      {/* Project Modules */}
       <ProjectModules projectId={id} bomCount={sourcingLists.length} {...(firstBomId !== undefined ? { firstBomId } : {})} />
     </div>
   );

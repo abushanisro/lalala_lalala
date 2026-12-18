@@ -1,92 +1,14 @@
-"""
-Formed-feature (dimple/emboss) detection: candidate discovery + a positive
-topological test. Emitted as feature_graph_v2 "Form"/"emboss" when recognized.
-
-STAGE 1 -- CANDIDATE DISCOVERY (detect_candidate_formed_features)
-
-Reuses machining/machining_feature_recognizer.py's proven _collect_cylinders()
-blind_hole classification and narrows "every blind cylindrical cavity" to
-plausible formed-feature candidates with a thickness-relative depth filter,
-edge margin and known-hole proximity exclusion. Two honest limits of this
-stage alone:
-  - It cannot distinguish a genuine formed dimple from an ordinary shallow
-    blind hole (e.g. an undersized tapped-hole pilot bore): both are "a blind
-    cylindrical cavity at a thickness-relative depth". Every candidate it
-    returns is therefore recognition_status='ambiguous'.
-  - A 'blind_hole'-classified cylinder cannot be deeper than the local
-    material without becoming a through-hole, so only SHALLOW same-layer
-    cavities (0.2-0.9x thickness) are reachable. A deep paired-offset
-    dimple/boss does not present as a blind cylinder at all and is out of
-    reach of this technique. Cones (louvers) are not covered either.
-
-STAGE 2 -- THE POSITIVE TEST (detect_formed_features)
-
-A blind hole (material REMOVED) leaves the sheet's OPPOSITE face untouched. A
-genuine dimple/emboss (material DISPLACED by a punch) moves material on BOTH
-faces: the back planar face (antiparallel to `dominant_face`, ~sheet_thickness
-away -- the same pairing _identify_panels performs) has its own local void, an
-INNER WIRE in its face boundary, at the candidate's XY footprint. Present ->
-'recognized'. Absent -> stays 'ambiguous'. Purely topological, no guessed
-threshold.
-
-SOURCED CLASSIFICATION, NOT A RECOGNITION GATE
-
-A recognized candidate's depth is described against real reference-data
-multipliers (memory/sheetmetal/sheet_metal_variables.json), never used to
-decide recognition:
-  - shallowEmbossDepthMultiplier = 1 -> `is_shallow` at depth <= 1x thickness
-  - deepDimpleMultiplier         = 4 -> `exceeds_typical_dimple_depth` at
-    depth > 4x thickness (inert today: stage 1 tops out at 0.9x thickness).
-"""
-
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
-# ── Stage 1: candidate discovery ─────────────────────────────────────────────
-
-# NOT sourced from sm_reference_data directly (that data classifies an
-# ALREADY-FOUND feature as shallow/deep -- see this module's own docstring
-# and the perforation.py precedent for the same distinction).
-#
-# IMPORTANT PHYSICAL CONSTRAINT (corrected after an initial, wrong 6x-
-# thickness upper bound): a "blind_hole"-classified cylinder, by
-# construction, is a SINGLE cylindrical bore surface cut straight into one
-# face of the local material -- it cannot be deeper than the local material
-# thickness itself without breaking through to the other side (at which
-# point _collect_cylinders' own length/part_span > 0.90 rule reclassifies
-# it as 'through_hole'). A genuine FORMED dimple/boss, by contrast, is
-# usually a PAIRED offset-wall structure (inner + outer surface, material
-# displaced not removed) and can legitimately be deeper than the sheet
-# thickness -- but that shape does NOT present as a simple 'blind_hole' to
-# _collect_cylinders at all, so this spike's technique cannot reach it
-# regardless of the depth bound chosen. The bounds below therefore only
-# admit SHALLOW, same-layer blind cavities -- seemingly a narrower target
-# than "dimples" in general (see this module's docstring for the resulting
-# honest conclusion).
 MIN_DEPTH_THICKNESS_MULTIPLE = 0.2
-MAX_DEPTH_THICKNESS_MULTIPLE = 0.9  # matches _collect_cylinders' own through/blind boundary
+MAX_DEPTH_THICKNESS_MULTIPLE = 0.9
 
-# NOT sourced. Candidate radius bounds -- reuses the SAME real range
-# _count_holes_with_location's hole filter already uses (0.3-150mm), since
-# a formed feature's footprint is physically the same order of magnitude as
-# a hole's.
 MIN_RADIUS_MM = 0.3
 MAX_RADIUS_MM = 150.0
 
-# NOT sourced. A v1, bounding-box-relative approximation for "not touching
-# the panel's own outer edge" -- real wire-distance would be more precise
-# (see _edge_clearance elsewhere in this codebase) but is not needed to
-# answer this spike's feasibility question. Expressed relative to the
-# candidate's own diameter (a feature within 1x its own radius of the part
-# boundary is likely an edge notch/flange remnant, not a local formed
-# feature).
 EDGE_MARGIN_RADIUS_MULTIPLE = 2.0
 
-# NOT sourced. A candidate within this many multiples of ITS OWN diameter
-# from an already-known real hole centroid is treated as that hole's own
-# counterbore/countersink/chamfer remnant, not an independent formed
-# feature -- same spirit as extruded_flange_count's existing coarse
-# counterbore/countersink correction (also not per-instance-matched).
 HOLE_PROXIMITY_DIAMETER_MULTIPLE = 3.0
 
 
@@ -96,15 +18,6 @@ def _classify_candidates(
     bbox_minmax: Dict[str, float],
     known_hole_centroids_mm: Optional[List[Tuple[float, float, float]]] = None,
 ) -> List[Dict[str, Any]]:
-    """
-    Pure filtering core (no OCC access) -- takes the SAME dict shape
-    machining/machining_feature_recognizer._collect_cylinders already returns
-    (radius, length, kind, centroid, face_indices, ...) and narrows it to
-    the candidate set described in this module's docstring.
-
-    Every returned candidate has recognition_status='ambiguous' -- see
-    module docstring for why 'recognized' is never used here.
-    """
     if sheet_thickness <= 0:
         return []
     known_hole_centroids_mm = known_hole_centroids_mm or []
@@ -162,13 +75,6 @@ def detect_candidate_formed_features(
     sheet_thickness: float,
     known_hole_centroids_mm: Optional[List[Tuple[float, float, float]]] = None,
 ) -> List[Dict[str, Any]]:
-    """
-    Real-OCC entry point. Reuses MachiningFeatureRecognizer._collect_cylinders
-    (the exact same call sheet_metal/feature_extractor.py's
-    _detect_counterbore_countersink already makes) to get real blind-cavity
-    geometry, then applies _classify_candidates' filtering. See module
-    docstring for the honest scope/limitation this spike established.
-    """
     from machining.machining_feature_recognizer import MachiningFeatureRecognizer  # type: ignore
     from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
     from OCC.Core.GeomAbs import GeomAbs_Plane  # type: ignore
@@ -193,31 +99,14 @@ def detect_candidate_formed_features(
     return _classify_candidates(cylinders, sheet_thickness, bbox_minmax, known_hole_centroids_mm)
 
 
-# ── Stage 2: positive topological test ───────────────────────────────────────
-
-# Sourced from memory/sheetmetal/sheet_metal_variables.json (real licensed
-# reference data). Classification labels only -- see module docstring.
 SHALLOW_EMBOSS_DEPTH_MULTIPLE = 1.0
 DEEP_DIMPLE_MAX_DEPTH_MULTIPLE = 4.0
 
-# Same tolerance _identify_panels already uses to pair antiparallel planar
-# faces ~sheet_thickness apart -- reused, not reinvented.
 _PANEL_PAIR_TOL_ABSOLUTE_MM = 0.15
 _PANEL_PAIR_TOL_THICKNESS_MULTIPLE = 0.15
 
 
 def _find_back_face(shape: Any, dominant_face: Any, sheet_thickness_mm: float) -> Optional[Any]:
-    """
-    The planar face antiparallel to `dominant_face`, ~sheet_thickness_mm away
-    -- the physical back of the SAME panel `dominant_face` is the front of.
-
-    Exactly `_identify_panels`' own antiparallel-pair-at-thickness technique
-    (same tolerance formula, same forward/reversed-orientation normal fix),
-    scoped to just this one face's partner. Not a change to that shared
-    function -- it deliberately keeps only ONE representative face per pair
-    and discards the other, which is exactly the face object this module
-    needs.
-    """
     from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
     from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
     from OCC.Core.TopAbs import TopAbs_FACE, TopAbs_FORWARD  # type: ignore
@@ -277,20 +166,6 @@ def _back_face_has_local_void(
     candidate_centroid_mm: Tuple[float, float, float],
     candidate_radius_mm: float,
 ) -> bool:
-    """
-    True if `back_face`'s own boundary has an INNER wire (a hole in this face
-    -- a different face occupies that spot) whose bounding box overlaps the
-    candidate's own circular footprint.
-
-    Wire index 0 = outer boundary, every wire after it = an inner wire (a
-    hole) -- the exact convention `_face_breakdown` already uses in
-    feature_extractor.py for the same face/wire enumeration, reused here
-    rather than reinvented.
-
-    The overlap test itself is literal circle-vs-bbox overlap (candidate
-    radius + the void's own half-diagonal) -- not a tuned multiplier, just
-    "do these two footprints occupy the same space".
-    """
     from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
     from OCC.Core.TopAbs import TopAbs_WIRE  # type: ignore
     from OCC.Core.TopoDS import topods  # type: ignore
@@ -328,16 +203,6 @@ def detect_formed_features(
     sheet_thickness_mm: float,
     known_hole_centroids_mm: Optional[List[Tuple[float, float, float]]] = None,
 ) -> List[Dict[str, Any]]:
-    """
-    Real-OCC entry point. Reuses stage 1's candidate discovery
-    unchanged, then promotes a candidate to 'recognized' when the sheet's
-    back face has its own local void at that candidate's footprint -- see
-    module docstring for why that is real topological evidence, not a guess.
-
-    A candidate stays 'ambiguous' (exactly stage 1's existing,
-    honest result) when no back face can be found, or when the back face is
-    flat and undisturbed at that location.
-    """
     candidates = detect_candidate_formed_features(
         shape, dominant_face, bbox_minmax, sheet_thickness_mm, known_hole_centroids_mm,
     )
@@ -365,5 +230,4 @@ def detect_formed_features(
 
 
 def count_recognized(candidates: List[Dict[str, Any]]) -> int:
-    """Confident detections only -- 'ambiguous' candidates are never counted."""
     return sum(1 for c in candidates if c.get("recognition_status") == "recognized")

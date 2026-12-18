@@ -1,13 +1,10 @@
 import { type BOMItem } from '@/lib/api/hooks/useBOMItems';
 import type { FeatureGraph, FeatureGraphSummary } from '@/lib/types/manufacturing';
 
-// TODO: Remove after all BOM items are migrated to feature_graph_version >= 4
 export function normalizeFeatureGraph(raw: FeatureGraph | null): FeatureGraph | null {
   if (!raw?.summary) return raw;
   const summary = raw.summary;
 
-  // Rebuild holeGroups for old DB entries that have holeDiameters but no holeGroups.
-  // NaN→null serialization bug in old pipeline left holeGroups: [] with diameter_mm: null entries.
   const validGroups = (summary.holeGroups ?? []).filter(
     (g): g is { diameter_mm: number; count: number } =>
       typeof g.diameter_mm === 'number' && isFinite(g.diameter_mm) && g.diameter_mm > 0 && g.count > 0,

@@ -19,7 +19,6 @@ const LIMITS = {
 };
 const OK: WorkerOutcome = { ended: { exited: 0 }, tail: "" };
 
-/** A stand-in for cad-worker-host: reads one request, answers with what `answer` says. */
 async function host(
   answer: (request: {
     deadline_ms: number;

@@ -1,4 +1,3 @@
-// A BOM item's board set: what it may hold, each file's role by its content, loose files packed into one zip.
 import JSZip from 'jszip';
 
 import { boardSetFiles, isBoardSetName, MAX_BOARD_FILES, prepareBoardUpload } from '../../../../../modules/bom-items/costing/pcb/board-graph/board-files';

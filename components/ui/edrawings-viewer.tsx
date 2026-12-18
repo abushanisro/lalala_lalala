@@ -76,7 +76,6 @@ const RISK_HIGHLIGHT_COLORS: Record<string, string> = {
   critical: '#ef4444',
 };
 
-// Manufacturing Feature Interface
 interface ManufacturingFeature {
   id: string;
   type: 'hole' | 'pocket' | 'slot' | 'boss' | 'rib' | 'thin_wall' | 'overhang' | 'undercut';
@@ -89,15 +88,14 @@ interface ManufacturingFeature {
   aiRecommendations: string[];
 }
 
-// Feature Graph v2 occurrence highlight types
 interface FaceMapEntry {
-  face_id: number;    // OCC face ordinal from TopExp_Explorer walk
-  tri_start: number;  // index of first STL triangle for this face
-  tri_count: number;  // number of STL triangles belonging to this face
+  face_id: number;
+  tri_start: number;
+  tri_count: number;
 }
 interface FeatureOccurrenceHL {
-  centroid: [number, number, number]; // Three.js-centered coords: abs − part_bbox_center
-  face_ids: number[];                 // OCC face indices — always an array; empty if pre-face_map
+  centroid: [number, number, number];
+  face_ids: number[];
 }
 interface FeatureNodeV2HL {
   id: string;
@@ -107,11 +105,9 @@ interface FeatureNodeV2HL {
   diameter_mm?: number;
   radius_mm?: number;
   normal?: [number, number, number];
-  /** The source knows the faces, not where they are: take each occurrence's centroid (and the box) from its triangles on the mesh. */
   centroidFromFaces?: boolean;
 }
 
-/** The standard views the camera can be turned to. */
 const VIEW_NAMES = ['home', 'front', 'back', 'top', 'bottom', 'right', 'left', 'isometric'];
 
 interface EDrawingsViewerProps {
@@ -136,60 +132,34 @@ interface EDrawingsViewerProps {
   dfmAnalysisData?: any;
   cameraPreset?: 'top' | 'front' | 'right' | 'isometric' | null;
   onScreenshotReady?: (dataUrl: string) => void;
-  // Feature Graph v2 occurrence highlighting
   highlightOccurrences?: FeatureNodeV2HL | null;
   selectedOccurrenceIndex?: number | null;
   onOccurrenceSelect?: (index: number | null) => void;
-  /** Shown beside the last click on the model (top left without one), in place of the highlight's name-and-count label: the page's card
-   * of what was extracted for the picked feature, or its note on why there is none. */
   selectionDetail?: React.ReactNode;
-  /** A plain click on the model when it has no face map (never analysed, or a mesh with no B-Rep faces): nothing to resolve the click to. */
   onModelPickWithoutFaces?: () => void;
-  /** face_map from feature_graph_v2.metadata — enables exact face highlighting */
   faceMap?: FaceMapEntry[] | null;
-  /** The part's stored feature graph: diameter and radius callouts are built from it (needs faceMap). */
   annotationSource?: AnnotationSource | null;
-  /** Engineer review of decoded PMI values: records with their decisions, the caller's permission, and the action. */
   pmiReview?: PmiReviewProps | null;
-  /** Sheet thickness in mm — sizes HAZ ring (holes) and influence zone (bends) */
   sheetThickness?: number;
-  /** Per-occurrence DFM risk scores — drives highlight color when provided */
   dfmOccurrenceScores?: { occurrenceIndex: number; riskLevel: string }[];
-  /** Called with the B-Rep face id (face_map) under a plain click on the model — requires faceMap. */
-  /**
-   * A plain click on the model: the B-Rep face under it. `pick.additive` says the click was made with Ctrl, Cmd or Shift held, which a
-   * host page reads as "add this to what is selected" (or take it back).
-   */
   onBrepFacePick?: (faceId: number, pick?: { additive: boolean }) => void;
-  /** A plain click on the empty space around the model (not a drag that turns the view): the host clears what it has selected. */
   onEmptySpaceClick?: () => void;
-  /** The model's file has been read: it is on screen, or its failure is. The host takes away what it showed meanwhile (a picture of the part). */
   onModelSettled?: () => void;
-  /** Override the amber group-face highlight color — used for operation-specific visualization */
   highlightColor?: string;
-  /** Real setup-axis directions to draw as arrows (both ends, pointing at the part). */
   setupAxes?: [number, number, number][];
-  /** An NC program's toolpath to draw over the model and the machine time shown (the part page's NC Programs section). */
   toolpath?: ToolpathOverlay | null;
-  /** BOM item id — required for the Nest toolbar toggle to fetch a true nest; omit to hide that button entirely. */
   bomItemId?: string;
-  /** Order quantity for the Nest view's sheets-required figure — defaults to 1 if omitted. */
   nestQuantity?: number;
-  /** Initial sheet size default, seeded from the existing (rectangle-based, cost-authoritative) nesting result — the Nest view's own sheet-size picker (3 standard stock sizes + custom) starts here but the user can change it; the cost-authoritative sheet/nesting result is never affected either way. */
   nestSheetWidthMm?: number;
   nestSheetLengthMm?: number;
-  /** Kerf / edge margin / sheet origin the cost engine nested with (blankSpec). */
   nestKerfMm?: number;
-  /** Where the costed kerf comes from, when not sheet metal's part-spacing table. */
   nestKerfSource?: string;
   nestEdgeMarginMm?: number;
   nestSheetSource?: string;
   nestCandidateSheets?: { widthMm: number; lengthMm: number; source: string }[];
   nestMaterialLabel?: string;
   nestGradeLabel?: string;
-  /** The chosen process and the geometry disagree (processChoiceConflict): the reason there is no flat pattern, and why Reanalyze cannot help. */
   processConflict?: string | null;
-  /** Flat Pattern toolbar toggle — the real unfolded 2D outline (cad-engine's wire-walk extraction), shown on its own before Nest places copies of it on a sheet. Omit outlinePointsMm to hide the button entirely. */
   flatPatternPartName?: string;
   flatPatternOutlinePointsMm?: number[][];
   flatPatternHolesMm?: { cx_mm: number; cy_mm: number; diameter_mm: number }[];
@@ -204,16 +174,12 @@ interface EDrawingsViewerProps {
   flatPatternAreaMm2?: number;
 }
 
-// Helper: safely get BufferAttribute from geometry
 function getBufferAttribute(geometry: THREE.BufferGeometry, name: string): THREE.BufferAttribute | null {
   const attr = geometry.attributes[name];
   if (!attr) return null;
   return attr as THREE.BufferAttribute;
 }
 
-// ─── Measurement Algorithms ───────────────────────────────────────────────────
-
-// Compute per-triangle normals from a non-indexed BufferGeometry
 function computeTriangleNormals(pos: THREE.BufferAttribute, triCount: number): THREE.Vector3[] {
   const out: THREE.Vector3[] = new Array(triCount);
   for (let i = 0; i < triCount; i++) {
@@ -227,7 +193,6 @@ function computeTriangleNormals(pos: THREE.BufferAttribute, triCount: number): T
   return out;
 }
 
-// Build adjacency: adj[i] = list of triangle indices that share an edge with triangle i
 function buildTriangleAdjacency(pos: THREE.BufferAttribute, triCount: number): number[][] {
   const SCALE = 1e4;
   const round = (v: number) => Math.round(v * SCALE);
@@ -264,12 +229,11 @@ function buildTriangleAdjacency(pos: THREE.BufferAttribute, triCount: number): n
   return adj;
 }
 
-// BFS to find the connected flat face group starting from a triangle
 function findFaceGroup(
   startTri: number,
   normals: THREE.Vector3[],
   adj: number[][],
-  threshold = 0.9994, // cos(2°)
+  threshold = 0.9994,
 ): number[] {
   const startNormal = normals[startTri];
   if (!startNormal) return [startTri];
@@ -292,7 +256,6 @@ function findFaceGroup(
   return result;
 }
 
-// Screen-space distance from point (px,py) to segment (x1,y1)-(x2,y2)
 function screenDistToSeg(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
   const dx = x2 - x1, dy = y2 - y1;
   const lenSq = dx*dx + dy*dy;
@@ -301,7 +264,6 @@ function screenDistToSeg(px: number, py: number, x1: number, y1: number, x2: num
   return Math.hypot(px - (x1 + t*dx), py - (y1 + t*dy));
 }
 
-// Closest points between two line segments — standard Eberly algorithm
 function closestPointsOnSegments(
   p1: THREE.Vector3, p2: THREE.Vector3,
   p3: THREE.Vector3, p4: THREE.Vector3,
@@ -333,7 +295,6 @@ function closestPointsOnSegments(
   return { cp1, cp2, dist: cp1.distanceTo(cp2) };
 }
 
-// Compute the full measurement result between two selections
 function computeMeasurementBetween(selA: MeasureSelection, selB: MeasureSelection): Omit<MeasureResult, 'id' | 'createdAt'> {
   let lineStart: THREE.Vector3;
   let lineEnd: THREE.Vector3;
@@ -352,7 +313,6 @@ function computeMeasurementBetween(selA: MeasureSelection, selB: MeasureSelectio
     measureType = 'arc-arc';
     lineStart = selA.center.clone();
     lineEnd   = selB.center.clone();
-    // Check if coaxial
     const axisDot = Math.abs(selA.axis.dot(selB.axis));
     isParallel = axisDot > 0.9994;
     if (isParallel) {
@@ -414,7 +374,6 @@ function computeMeasurementBetween(selA: MeasureSelection, selB: MeasureSelectio
   };
 }
 
-// Standard CAD views configuration
 const getCADViews = (distance: number) => ({
   home: { position: [distance, distance, distance] as [number, number, number], name: 'Home' },
   front: { position: [0, 0, distance] as [number, number, number], name: 'Front' },
@@ -426,7 +385,6 @@ const getCADViews = (distance: number) => ({
   isometric: { position: [distance, distance, distance] as [number, number, number], name: 'Isometric' },
 });
 
-// View direction vectors for projected face highlighting
 const VIEW_DIRECTIONS: Record<string, [number, number, number]> = {
   front:     [0, 0, 1],
   back:      [0, 0, -1],
@@ -470,52 +428,6 @@ function computeProjectedFaces(geometry: THREE.BufferGeometry, view: string): nu
   return indices;
 }
 
-/**
- * Points the camera at the loaded model's real bounding box — see the
- * `userData.isPrimaryModel` tag on STLModel's <mesh> for what "real" means.
- *
- * TWO confirmed root causes of "viewer sometimes renders blank, only fixed
- * by clicking a feature":
- *
- * 1. This used to find its target by traversing EVERY THREE.Mesh in the
- *    scene and guessing which one was "the real model" from its size
- *    (`radius < 5` → assumed a helper/gizmo, skip it). That guess was
- *    exactly as likely to skip a genuinely small-but-valid part as a real
- *    helper. Fixed by removing the guess: this only ever measures objects
- *    the mesh itself tags.
- *
- * 2. THE PRIMARY CAUSE, confirmed against a real reported part (830-002176,
- *    a STEP→STL export whose native coordinates sit ~6321mm from origin —
- *    routine for a part exported in its parent assembly's placement, not
- *    re-centered at 0,0,0): <Center> (drei) re-centers the model by setting
- *    a position on its wrapping group, from a useLayoutEffect that runs
- *    during React's commit — entirely outside R3F's frame loop. This
- *    component's own useFrame runs BEFORE that frame's gl.render() call,
- *    and `Box3.expandByObject` only refreshes the OBJECT's own local
- *    matrix (`updateWorldMatrix(false, false)` — updateParents: false), not
- *    its ancestors'. So the very first poll after the model mounts can read
- *    the mesh's matrixWorld through <Center>'s STALE, pre-centering parent
- *    transform: for a part already near the origin the error is invisible,
- *    but for a part like this one it computes a "center" ~6321mm away from
- *    where the model actually ends up once <Center>'s translation lands —
- *    and because a successful measurement latches `fitted.current = true`
- *    forever, the camera never gets a second chance to correct it. The
- *    model is not blank, it is just pointed at empty space 6+ metres from
- *    where the camera is looking. FeatureZoomEffect (fired by clicking a
- *    feature) sets the camera from feature_graph_v2 centroids, which are
- *    already expressed in <Center>'s POST-centering frame — a totally
- *    independent, correct camera move — which is why that click looked
- *    like it "brought the model back". Fixed by measuring through
- *    lib/geometry/scene-bounds.ts's freshWorldBoundsOf, which forces a
- *    synchronous matrix-world update before reading anything, so this always
- *    sees <Center>'s current position no matter which side of gl.render() it
- *    runs on — see that module's own doc comment for the general three.js
- *    issue this is (not specific to this codebase or to <Center>).
- *
- * Also no longer a one-shot latch on failure: retries with a bounded
- * fallback instead of polling forever, so a slow-to-mount tag can't leave
- * the view stuck either.
- */
 function CameraFitter({
   onFit,
   resetKey,
@@ -525,8 +437,6 @@ function CameraFitter({
 }) {
   const { scene, camera, controls } = useThree();
   const fitted = useRef(false);
-  // Bounded retry, same 5s budget class as this file's own load-timeout
-  // pattern (see the STL/STEP loadingTimeout) — never poll silently forever.
   const deadlineRef = useRef<number>(0);
 
   useEffect(() => {
@@ -537,20 +447,10 @@ function CameraFitter({
   useFrame(() => {
     if (fitted.current) return;
 
-    // freshWorldBoundsOf forces every matrixWorld in the graph current before
-    // measuring, including <Center>'s own re-centering translation — see its
-    // own doc comment (and scene-bounds.test.ts) for why that's required and
-    // not just Box3.expandByObject called directly (cause #2 above).
     const box = freshWorldBoundsOf(scene, (obj) => !!obj.userData?.isPrimaryModel);
 
-    // Not mounted yet (STL still loading, or its own load failed and it never
-    // will be) — keep waiting, up to the deadline below.
     if (box.isEmpty()) {
       if (performance.now() < deadlineRef.current) return;
-      // Deadline passed with nothing to fit: nothing more will arrive from
-      // this resetKey. Leave the camera where it is rather than spin forever
-      // — STLModel's own loading/error overlay is the correct place for the
-      // user-facing message here.
       fitted.current = true;
       return;
     }
@@ -560,11 +460,10 @@ function CameraFitter({
       { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] },
       perspCam.fov,
     );
-    if (!fit) return; // box.isEmpty() already guarded above; kept in sync with the pure fn's own check
+    if (!fit) return;
 
     const center = new THREE.Vector3(...fit.center);
 
-    // Expand clipping planes to fit this specific model's scale before moving the camera.
     perspCam.near = fit.near;
     perspCam.far = fit.far;
     perspCam.updateProjectionMatrix();
@@ -629,7 +528,6 @@ function calculateVolume(geometry: THREE.BufferGeometry): number {
   return Math.abs(volume);
 }
 
-// ─── DFM Color Constants ──────────────────────────────────────────────────────
 const DFM_COLORS = {
   hole:      { hex: '#FF4757', rgb: [1.0, 0.278, 0.341] as [number, number, number], label: 'Holes' },
   pocket:    { hex: '#1E90FF', rgb: [0.118, 0.565, 1.0]  as [number, number, number], label: 'Pockets' },
@@ -641,7 +539,6 @@ const DFM_COLORS = {
 
 type DFMType = keyof typeof DFM_COLORS;
 
-/** Distinct DFM feature types present in `features` that have a legend colour. */
 function dfmLegendTypes(features: ManufacturingFeature[] | undefined): DFMType[] {
   return (features ?? [])
     .map(f => f.type)
@@ -649,10 +546,6 @@ function dfmLegendTypes(features: ManufacturingFeature[] | undefined): DFMType[]
     .filter(t => t in DFM_COLORS) as DFMType[];
 }
 
-// Plain DOM over the canvas, not drei <Html>: an <Html> inside the R3F tree owns a
-// nested React root and unmounts it synchronously from a layout-effect cleanup during
-// the R3F commit, which React reports as "Attempted to synchronously unmount a root
-// while React was already rendering".
 function DFMLegend({ activeTypes }: { activeTypes: DFMType[] }) {
   if (activeTypes.length === 0) return null;
   return (
@@ -685,7 +578,6 @@ function DFMLegend({ activeTypes }: { activeTypes: DFMType[] }) {
   );
 }
 
-/** STLModel's load state, reported to the viewer so it can draw the overlay in DOM (see DFMLegend). */
 type ModelLoadStatus =
   | { kind: 'loading'; stage: string; progress: number }
   | { kind: 'error'; message: string }
@@ -983,10 +875,6 @@ function DFMColorMesh({
   );
 }
 
-// ─── Measurement Highlight Components ────────────────────────────────────────
-
-/** Build a BufferGeometry from a subset of STL triangles.  expand > 0 offsets vertices
- *  outward along each triangle's face normal by that distance (mm) — used for glow outlines. */
 function useSubsetGeometry(
   triangleIndices: number[],
   geometry: THREE.BufferGeometry,
@@ -1035,12 +923,9 @@ function FaceHighlight({ triangleIndices, geometry, color, opacity = 0.45 }: {
   );
 }
 
-/** Real setup-axis directions to draw as arrows (empty unless the engine proved some). */
 const SetupAxesCtx = React.createContext<[number, number, number][]>([]);
-/** An NC program's toolpath drawn over the model (the part page's NC Programs section), or nothing. */
 const ToolpathCtx = React.createContext<ToolpathOverlay | null>(null);
 
-/** Selected-occurrence highlight: solid orange fill + BackSide glow ring from normal-expanded geometry. */
 function SelectedFaceHighlight({
   triangleIndices,
   geometry,
@@ -1050,7 +935,6 @@ function SelectedFaceHighlight({
   triangleIndices: number[];
   geometry: THREE.BufferGeometry;
   color?: string;
-  /** The fill steps back while a toolpath is drawn on the model (SELECTION_OPACITY_UNDER_PATH): the path on the face is read, the face still found. */
   fillOpacity?: number;
 }) {
   const fillGeo = useSubsetGeometry(triangleIndices, geometry, 0);
@@ -1070,19 +954,11 @@ function SelectedFaceHighlight({
   );
 }
 
-// Context used to pass featureType + sheetThickness from EDrawingsViewer into the Canvas
-// tree without touching STLModel/Scene prop types (avoids exactOptionalPropertyTypes cascade).
 const FeatureOverlayCtx = React.createContext<{ featureType: string; sheetThickness: number }>({
   featureType: '',
   sheetThickness: 2,
 });
 
-/**
- * Synthetic disc overlay for laser-cut holes: solid orange fill + yellow HAZ ring.
- * HAZ width = sheet_thickness × 1.0 (laser heat affected zone).
- * Positioned just above the model surface using the feature normal.
- * Uses depthTest=true/depthWrite=false so it renders on the model surface, not floating.
- */
 function HoleDiscOverlay({
   centroid,
   diameter_mm,
@@ -1101,7 +977,6 @@ function HoleDiscOverlay({
 
   const r = diameter_mm / 2;
   const hazR = r + sheetThickness * 1.0;
-  // Offset disc to just above the model surface (normal direction × half-thickness + small gap)
   const offset = sheetThickness / 2 + 0.3;
   const pos: [number, number, number] = [
     centroid[0] + normal[0] * offset,
@@ -1111,7 +986,6 @@ function HoleDiscOverlay({
 
   return (
     <group position={pos} quaternion={quaternion}>
-      {/* HAZ ring — yellow disc at hazR, orange fill covers center leaving visible yellow ring */}
       <mesh renderOrder={101}>
         <circleGeometry args={[hazR, 48]} />
         <meshBasicMaterial
@@ -1121,7 +995,6 @@ function HoleDiscOverlay({
           side={THREE.DoubleSide}
         />
       </mesh>
-      {/* Solid orange fill */}
       <mesh renderOrder={102}>
         <circleGeometry args={[r, 48]} />
         <meshBasicMaterial
@@ -1135,11 +1008,6 @@ function HoleDiscOverlay({
   );
 }
 
-/**
- * Yellow influence zone around a selected press-brake bend.
- * Influence distance = bend_radius + sheet_thickness × 2 from bend axis.
- * Reuses useSubsetGeometry to expand bend face triangles outward by sheetThickness × 2.
- */
 function BendInfluenceGlow({
   triangleIndices,
   geometry,
@@ -1163,8 +1031,6 @@ function BendInfluenceGlow({
   );
 }
 
-// Context-aware wrapper — reads featureType/sheetThickness from FeatureOverlayCtx
-// so STLModel and Scene don't need useContext in their bodies.
 function ContextBendInfluenceGlow({
   occurrenceFaceIndices,
   geometry,
@@ -1232,12 +1098,6 @@ function VertexHighlight({ point, color, size }: {
 }
 
 
-// triggerKey encodes what's selected (featureId + occurrence index) so the effect re-fires
-// whenever the selection changes, not just when the feature type changes.
-// cx/cy/viewSpan are read from refs at fire time to avoid stale closures.
-// Brings a feature selected in a tree or a card into view: the camera aims at its centre (in 3D) from the distance its size needs, keeping the
-// direction the engineer was looking (lib/viewer/feature-zoom.ts). A feature picked on the model itself is already in view: the selection that
-// pick causes does not move the camera (modelPickAtRef), or the part would jump from under the cursor.
 function FeatureZoomEffect({
   triggerKey,
   focus,
@@ -1271,7 +1131,6 @@ function FeatureZoomEffect({
   return null;
 }
 
-// Detect cylindrical surface (hole/boss) from a hit triangle
 function detectCylinder(
   faceIndex: number,
   pos: THREE.BufferAttribute,
@@ -1279,7 +1138,6 @@ function detectCylinder(
   adj: number[][],
   mesh: THREE.Mesh,
 ): ArcSelection | null {
-  // BFS with loose threshold — cylindrical normals rotate so tight threshold would miss them
   const visited = new Uint8Array(normals.length);
   visited[faceIndex] = 1;
   const queue = [faceIndex];
@@ -1298,7 +1156,6 @@ function detectCylinder(
   }
   if (group.length < 6) return null;
 
-  // Find cylinder axis — cross product of two non-parallel normals in the group
   const n0 = normals[group[0]!]!;
   let axis: THREE.Vector3 | null = null;
   for (let i = 1; i < group.length; i++) {
@@ -1310,7 +1167,6 @@ function detectCylinder(
   }
   if (!axis) return null;
 
-  // Verify all normals are roughly perpendicular to the axis (cylindrical check)
   const sample = Math.min(group.length, 30);
   let perpCount = 0;
   for (let i = 0; i < sample; i++) {
@@ -1318,7 +1174,6 @@ function detectCylinder(
   }
   if (perpCount < sample * 0.6) return null;
 
-  // Collect world-space vertices
   const worldVerts: THREE.Vector3[] = [];
   for (const ti of group) {
     for (let vi = 0; vi < 3; vi++) {
@@ -1328,13 +1183,11 @@ function detectCylinder(
     }
   }
 
-  // Centroid + world axis
   const centroid = new THREE.Vector3();
   for (const v of worldVerts) centroid.add(v);
   centroid.divideScalar(worldVerts.length);
   const worldAxis = axis.clone().transformDirection(mesh.matrixWorld).normalize();
 
-  // Compute per-vertex radial distances from axis through centroid
   const radii: number[] = worldVerts.map(v => {
     const d = new THREE.Vector3().subVectors(v, centroid);
     const axComp = worldAxis.clone().multiplyScalar(d.dot(worldAxis));
@@ -1344,12 +1197,11 @@ function detectCylinder(
   const avgR = radii.reduce((a, b) => a + b, 0) / radii.length;
   if (avgR < 1e-6) return null;
   const stdDev = Math.sqrt(radii.reduce((acc, r) => acc + (r - avgR) ** 2, 0) / radii.length);
-  if (stdDev / avgR > 0.25) return null; // too irregular to be a circle
+  if (stdDev / avgR > 0.25) return null;
 
   return { type: 'arc', center: centroid, radius: avgR, axis: worldAxis, triangleIndices: group };
 }
 
-// Classify a raycast hit into face / edge / vertex / arc selection
 function classifyHit(
   hit: THREE.Intersection,
   camera: THREE.Camera,
@@ -1375,17 +1227,13 @@ function classifyHit(
   const vB = getWorldVert(triBase + 1);
   const vC = getWorldVert(triBase + 2);
 
-  // ── Arc/circle mode ──────────────────────────────────────────────────────
   if (subMode === 'arc') {
     const arc = detectCylinder(faceIndex, pos, normals, adj, mesh);
     if (arc) return arc;
-    // Fallback: snap to nearest vertex
     return { type: 'vertex', point: vA };
   }
 
-  // ── Point mode ───────────────────────────────────────────────────────────
   if (subMode === 'point') {
-    // Return nearest vertex of the hit triangle
     const project = (v: THREE.Vector3) => {
       const ndc = v.clone().project(camera);
       return { x: (ndc.x + 1) * window.innerWidth / 2, y: (-ndc.y + 1) * window.innerHeight / 2 };
@@ -1402,7 +1250,6 @@ function classifyHit(
     return { type: 'vertex', point: bestV };
   }
 
-  // ── Edge mode ─────────────────────────────────────────────────────────────
   if (subMode === 'edge') {
     const project = (v: THREE.Vector3) => {
       const ndc = v.clone().project(camera);
@@ -1426,7 +1273,6 @@ function classifyHit(
     return { type: 'edge', ...bestEdge };
   }
 
-  // ── Face mode ─────────────────────────────────────────────────────────────
   if (subMode === 'face') {
     const triIndices = findFaceGroup(faceIndex, normals, adj);
     const centroid = new THREE.Vector3();
@@ -1444,7 +1290,6 @@ function classifyHit(
     return { type: 'face', triangleIndices: triIndices, normal: faceNormal, centroid };
   }
 
-  // ── Auto mode ─────────────────────────────────────────────────────────────
   const project = (v: THREE.Vector3) => {
     const ndc = v.clone().project(camera);
     return { x: (ndc.x + 1) * window.innerWidth / 2, y: (-ndc.y + 1) * window.innerHeight / 2 };
@@ -1454,12 +1299,10 @@ function classifyHit(
   const px = (hitNDC.x + 1) * window.innerWidth / 2;
   const py = (-hitNDC.y + 1) * window.innerHeight / 2;
 
-  // Vertex snap — 14px
   for (const { v, s } of [{ v: vA, s: sA }, { v: vB, s: sB }, { v: vC, s: sC }]) {
     if (Math.hypot(px - s.x, py - s.y) < 14) return { type: 'vertex', point: v };
   }
 
-  // Edge snap — 10px
   let bestEdgeDist = Infinity;
   let bestEdge: { start: THREE.Vector3; end: THREE.Vector3; midpoint: THREE.Vector3 } | null = null;
   for (const [p1, p2, s1, s2] of [
@@ -1473,14 +1316,12 @@ function classifyHit(
   }
   if (bestEdge) return { type: 'edge', ...bestEdge };
 
-  // Auto-detect arc: try tight face group first, if small → try cylinder
   const tightGroup = findFaceGroup(faceIndex, normals, adj);
   if (tightGroup.length <= 8) {
     const arc = detectCylinder(faceIndex, pos, normals, adj, mesh);
     if (arc) return arc;
   }
 
-  // Face
   const centroid = new THREE.Vector3();
   for (const ti of tightGroup) {
     for (let vi = 0; vi < 3; vi++) {
@@ -1591,25 +1432,16 @@ function STLModel({
   projectedHighlightColor?: string;
   showProjectedHighlight?: boolean;
   occurrenceFaceIndices?: number[];
-  /** Dim the main mesh when face highlights are active */
   isDimmed?: boolean;
-  /** Triangle indices for all occurrences of the selected feature (group highlight, fallback amber) */
   groupFaceIndices?: number[];
-  /** Risk-level-bucketed triangle indices — replaces amber group when scores are available */
   riskGroups: { level: string; indices: number[] }[];
-  /** Color for selected occurrence highlight — risk color when scores available, else orange */
   selectedOccurrenceColor: string;
-  /** Override the fallback amber (#d97706) group-face color — used for operation-specific visualization */
   groupHighlightColor?: string | undefined;
-  /** Called with the picked STL triangle index on a plain (non-measure) click. */
   onTrianglePick?: ((triangleIndex: number) => void) | undefined;
-  /** Load progress / failure, drawn by the viewer as a DOM overlay outside the Canvas. */
   onLoadStatus?: ((status: ModelLoadStatus) => void) | undefined;
 }) {
   const setupAxes = React.useContext(SetupAxesCtx);
   const toolpathOverlay = React.useContext(ToolpathCtx);
-  // Where the model's box centre was in the file's own coordinates before it was centred: an NC program written in those coordinates
-  // is moved by the same amount to sit on the part.
   const [modelCentre, setModelCentre] = useState<[number, number, number]>([0, 0, 0]);
   const [geometry, setGeometry] = useState<THREE.BufferGeometry | null>(null);
   const [explodedParts, setExplodedParts] = useState<ExplodedPart[]>([]);
@@ -1631,12 +1463,9 @@ function STLModel({
   const groupRef = useRef<THREE.Group>(null);
   const materialRef = useRef<THREE.MeshStandardMaterial | null>(null);
 
-  // ─── Measurement classification refs ─────────────────────────────────────
   const normalsRef = useRef<THREE.Vector3[]>([]);
   const adjRef = useRef<number[][]>([]);
   const [localHoverSel, setLocalHoverSel] = useState<MeasureSelection | null>(null);
-
-  // ─── Part Separation Helpers ──────────────────────────────────────────────
 
   const createPartGeometry = useCallback((
     faceIndices: number[],
@@ -1701,7 +1530,7 @@ function STLModel({
       boundingBox: bbox.clone(),
       explosionDirection: explosionDirection.clone(),
       targetPosition: new THREE.Vector3(0, 0, 0),
-      currentPosition: new THREE.Vector3(0, 0, 0), // Start at model origin — vertices encode position
+      currentPosition: new THREE.Vector3(0, 0, 0),
       id: `part-${partIndex + 1}`,
     };
   }, []);
@@ -1714,7 +1543,6 @@ function STLModel({
     if (!posAttr) return [];
     const faceCount = Math.floor(posAttr.count / 3);
 
-    // Bucket faces by 60° wedge of face centroid in XZ plane
     const buckets: number[][] = Array.from({ length: 6 }, () => []);
     for (let f = 0; f < faceCount; f++) {
       const cx = (posAttr.getX(f*3) + posAttr.getX(f*3+1) + posAttr.getX(f*3+2)) / 3 - center.x;
@@ -2239,14 +2067,10 @@ function STLModel({
     }
   }, [createSimplifiedExplodedView, createMechanicalPartSeparation, createPartGeometry]);
 
-  // ─── Stable refs for callbacks ───────────────────────────────────────────
-
   const stableOnPartsDetected = useRef(onPartsDetected);
   const stableOnLoad = useRef(onLoad);
   useEffect(() => { stableOnPartsDetected.current = onPartsDetected; });
   useEffect(() => { stableOnLoad.current = onLoad; });
-
-  // ─── Geometry processing ────────────────────────────────────────────────
 
   const processGeometryAfterLoad = useCallback((loadedGeometry: THREE.BufferGeometry) => {
     const positionArray = getBufferAttribute(loadedGeometry, 'position');
@@ -2265,13 +2089,6 @@ function STLModel({
       return;
     }
 
-    // Guard against an empty or degenerate mesh (e.g. a failed CAD→STL export, or a
-    // placeholder/zero-byte-geometry file). Without this check the loader "succeeds"
-    // with zero (or vanishingly small) triangles: no error is ever shown, the toolbar
-    // still mounts normally, and the viewport just renders nothing — because
-    // CameraFitter's scene.traverse() never finds a non-empty bounding box to fit to,
-    // so the camera never leaves its default position. Surface it as a clear error
-    // instead of a silent black viewport.
     if (!positionArray || vertexCount === 0) {
       setLoadingError('This 3D model file contains no geometry data (0 vertices). The file may be corrupted or the CAD export failed — please re-upload or regenerate the 3D model.');
       setIsLoading(false);
@@ -2293,11 +2110,6 @@ function STLModel({
       }
     }
 
-    // Centre BEFORE the geometry is published. Everything built from it (the blue body
-    // edges, face highlights, dimension callouts, exploded parts) is computed from the
-    // vertices as they are at that moment; centring later (the measurements effect used to
-    // be the first to do it) moved the mesh and left those overlays at the file's original
-    // coordinates, off the model by the part's distance from the origin.
     loadedGeometry.computeBoundingBox();
     const fileCentre = loadedGeometry.boundingBox?.getCenter(new THREE.Vector3());
     if (fileCentre) setModelCentre([fileCentre.x, fileCentre.y, fileCentre.z]);
@@ -2311,7 +2123,7 @@ function STLModel({
     try {
       try {
         setGeometry(loadedGeometry);
-        onGeometryLoad?.(loadedGeometry); // Pass geometry to parent component
+        onGeometryLoad?.(loadedGeometry);
       } catch (memErr) {
         if (memErr instanceof RangeError && (memErr).message.includes('Array buffer allocation failed')) {
           setLoadingError('File too large for browser memory. Please use a smaller model.');
@@ -2360,8 +2172,6 @@ function STLModel({
 
     stableOnLoad.current?.();
   }, [separateAssemblyParts, createSimplifiedExplodedView]);
-
-  // ─── Load STL / STEP ────────────────────────────────────────────────────
 
   useEffect(() => {
     if (!url) return;
@@ -2489,7 +2299,6 @@ function STLModel({
           errorMessage = `Loading failed: ${msg}`;
         }
         setLoadingError(errorMessage);
-        // A missing or forbidden file is already explained in the viewer; log only what is not.
         if (!msg.includes('404') && !msg.includes('403')) console.error('Error loading STL:', error);
       },
     );
@@ -2497,7 +2306,6 @@ function STLModel({
     return () => { clearTimeout(loadingTimeout); };
   }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ─── Pre-compute normals + adjacency for measurement classification ─────────
   useEffect(() => {
     if (!geometry) { normalsRef.current = []; adjRef.current = []; return; }
     const pos = getBufferAttribute(geometry, 'position');
@@ -2506,8 +2314,6 @@ function STLModel({
     normalsRef.current = computeTriangleNormals(pos, triCount);
     adjRef.current = buildTriangleAdjacency(pos, triCount);
   }, [geometry]);
-
-  // ─── Measurements ────────────────────────────────────────────────────────
 
   useEffect(() => {
     if (!geometry) return;
@@ -2545,8 +2351,6 @@ function STLModel({
     onLoad?.();
   }, [geometry, onLoad, onMeasurements]);
 
-  // ─── Section plane ───────────────────────────────────────────────────────
-
   useEffect(() => {
     if (!meshRef.current) return;
     const mat = meshRef.current.material as any;
@@ -2555,11 +2359,7 @@ function STLModel({
       const bbox = geometry.boundingBox!;
       const yMin = bbox.min.y;
       const yMax = bbox.max.y;
-      // <Center> translates the model so its centroid sits at world origin.
-      // After that, world Y runs from -(yMax-yMin)/2 to +(yMax-yMin)/2.
-      // Map sectionPlane (0→1): 0.5 → cutY=0 (mid-height), 0 → bottom, 1 → top
       const cutY = (sectionPlane - 0.5) * (yMax - yMin);
-      // Plane normal (0,-1,0): visible where y <= cutY — hides top, shows bottom (cross-section)
       mat.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, -1, 0), cutY)];
       mat.clipShadows = true;
     } else {
@@ -2574,15 +2374,12 @@ function STLModel({
       }
     }, []);
 
-  // ─── Explosion targets ──────────────────────────────────────────────────
-
   const partGroupRefs = useRef<Map<string, THREE.Group>>(new Map());
 
   const explosionTargets = useMemo(() => {
     if (!explodedParts.length) return new Map<string, THREE.Vector3>();
     const targets = new Map<string, THREE.Vector3>();
 
-    // Scale relative to model bounding box so any model size looks right
     geometry?.computeBoundingBox();
     const size = new THREE.Vector3();
     geometry?.boundingBox?.getSize(size);
@@ -2616,14 +2413,10 @@ function STLModel({
       if (d > 0.01) {
         part.currentPosition.lerp(part.targetPosition, 0.08);
       }
-      // Drive the Three.js group directly — bypasses React for smooth animation
       const group = partGroupRefs.current.get(part.id);
       if (group) group.position.copy(part.currentPosition);
     });
   });
-
-  // ─── Render states ──────────────────────────────────────────────────────
-  // Loading / error UI is reported via onLoadStatus and drawn outside the Canvas.
 
   if (!geometry) return null;
 
@@ -2635,19 +2428,9 @@ function STLModel({
           geometry={geometry}
           castShadow
           receiveShadow
-          // Explicit identity tag for CameraFitter (see its own doc comment): the
-          // ONE object the "fit to model" camera logic measures. Root-cause fix
-          // for the "viewer sometimes renders blank" bug — CameraFitter used to
-          // guess which objects were "the real model" from a global scene.traverse
-          // by size (skip anything with bounding radius < 5, to dodge helper/
-          // gizmo objects), which just as easily skipped a genuinely small-but-
-          // valid part and left the camera stuck at its default position forever
-          // (no retry, no fallback). Tagging the actual content mesh removes the
-          // ambiguity outright instead of guessing.
           userData={{ isPrimaryModel: true }}
           visible={!isExploded || explodedParts.length === 0}
           onClick={(e) => {
-            // A press that moved (rotating or panning the view) and ended on the part is not a click on it.
             if (e.delta > CLICK_MAX_DRAG_PX) return;
             const isMeasuring = measureMode === 'PICKING_A' || measureMode === 'PICKING_B';
             if (isMeasuring && e.intersections.length > 0) {
@@ -2662,8 +2445,6 @@ function STLModel({
               onTrianglePick(pickHit.faceIndex);
             }
           }}
-          // On a Mac, Ctrl + click never arrives as a click: the browser makes it the context menu. It is the same "add this to the
-          // selection" click as on any other machine, so it picks the face, and the menu stays closed. A real right click is left alone.
           onContextMenu={(e) => {
             const native = e.nativeEvent;
             const pickHit = e.intersections[0];
@@ -2775,7 +2556,6 @@ function STLModel({
           })
         : null}
 
-      {/* ─── Measurement highlights ─── */}
       {geometry && measureMode !== 'IDLE' && (() => {
         geometry.computeBoundingBox();
         const bbox = geometry.boundingBox;
@@ -2800,7 +2580,6 @@ function STLModel({
 
         return (
           <>
-            {/* Persistent colored highlights — only selected result if one is chosen */}
             {(measureResults ?? [])
               .filter(r => !selectedResultId || r.id === selectedResultId)
               .map((r) => {
@@ -2814,14 +2593,12 @@ function STLModel({
               );
             })}
 
-            {/* Live in-progress: hover (white) + locked A (bright blue) */}
             {renderSel(localHoverSel, '#ffffff', 'hover')}
             {renderSel(measureSelA ?? null, '#60a5fa', 'selA')}
           </>
         );
       })()}
 
-      {/* Projected area face highlight */}
       {showProjectedHighlight && projectedFaceIndices && projectedFaceIndices.length > 0 && geometry && (
         <FaceHighlight
           triangleIndices={projectedFaceIndices}
@@ -2831,7 +2608,6 @@ function STLModel({
         />
       )}
 
-      {/* Group highlights */}
       {riskGroups.length > 0 && geometry && riskGroups.map(({ level, indices }) =>
         indices.length > 0 && (
           <FaceHighlight key={`risk-${level}`} triangleIndices={indices} geometry={geometry}
@@ -2846,7 +2622,6 @@ function STLModel({
       {geometry && setupAxes.length > 0 && <SetupAxisArrows geometry={geometry} axes={setupAxes} />}
       {toolpathOverlay && <ToolpathLines overlay={toolpathOverlay} modelCentre={modelCentre} />}
 
-      {/* Selected occurrence — risk-colored fill + glow ring */}
       {occurrenceFaceIndices && occurrenceFaceIndices.length > 0 && geometry && (
         <SelectedFaceHighlight
           triangleIndices={occurrenceFaceIndices}
@@ -2856,7 +2631,6 @@ function STLModel({
         />
       )}
 
-      {/* Bend influence zone — context-aware, reads featureType+sheetThickness from FeatureOverlayCtx */}
       {occurrenceFaceIndices && occurrenceFaceIndices.length > 0 && geometry && (
         <ContextBendInfluenceGlow occurrenceFaceIndices={occurrenceFaceIndices} geometry={geometry} />
       )}
@@ -2865,8 +2639,6 @@ function STLModel({
     </group>
   );
 }
-
-// ─── Camera Controller ────────────────────────────────────────────────────────
 
 function CameraController({
   viewPosition,
@@ -2889,8 +2661,6 @@ function CameraController({
 
   return null;
 }
-
-// ─── Scene ────────────────────────────────────────────────────────────────────
 
 function Scene({
   fileUrl, modelColor, showGrid, viewPosition, autoFit, fitCenter, onFit, onModelLoad,
@@ -2936,13 +2706,10 @@ function Scene({
   riskGroups: { level: string; indices: number[] }[];
   selectedOccurrenceColor: string;
   groupHighlightColor?: string | undefined;
-  /** When a feature was last picked on the model (performance.now()): the selection it causes does not move the camera. */
   modelPickAtRef?: React.MutableRefObject<number> | undefined;
   onTrianglePick?: ((triangleIndex: number) => void) | undefined;
   onLoadStatus: (status: ModelLoadStatus) => void;
 }) {
-  // How far the camera stands to frame this model (mm). The zoom-out limit is a multiple of it, never a fixed distance: a part a metre
-  // across is framed from several metres, and a fixed limit of 1000 held the camera inside it with no way to zoom out.
   const [framedDistance, setFramedDistance] = useState(0);
   const onSceneFit = (distance: number, center: THREE.Vector3) => { setFramedDistance(distance); onFit(distance, center); };
   return (
@@ -2973,8 +2740,6 @@ function Scene({
         />
       )}
 
-      {/* Zoom camera to selected occurrence centroid, or all-occurrences bbox if none selected. A selection built click by click
-          (several things picked together) keeps the view the engineer chose: the camera never moves under the next click. */}
       {highlightOccurrences && !isPicksHighlight(highlightOccurrences.id) && (() => {
         const selOcc = selectedOccurrenceIndex !== null
           ? highlightOccurrences.occurrences[selectedOccurrenceIndex]
@@ -2991,7 +2756,6 @@ function Scene({
           triggerKey = `${highlightOccurrences.id}#${selectedOccurrenceIndex}`;
         } else {
           const b = highlightOccurrences.bbox_centered;
-          // The centre of the occurrences themselves, in 3D (the bbox is only in plan); its spread sizes the view.
           focus = centreOf(highlightOccurrences.occurrences) ?? (b ? [(b.x_min + b.x_max) / 2, (b.y_min + b.y_max) / 2, 0] : focus);
           if (b) viewSpan = Math.max(b.x_max - b.x_min, b.y_max - b.y_min, 8);
           triggerKey = `${highlightOccurrences.id}#all`;
@@ -2999,20 +2763,12 @@ function Scene({
         return <FeatureZoomEffect triggerKey={triggerKey} focus={focus} viewSpan={viewSpan} modelPickAtRef={modelPickAtRef} />;
       })()}
 
-      {/* Hole disc fill + HAZ ring — context-aware, reads featureType+sheetThickness from FeatureOverlayCtx */}
       <ContextHoleDiscOverlay
         highlightOccurrences={highlightOccurrences}
         selectedOccurrenceIndex={selectedOccurrenceIndex}
       />
 
       <Suspense fallback={null}>
-        {/* cacheKey: drei's own documented hook for "re-measure now" — Center
-            otherwise centers exactly once, on its first mount, and never
-            again for the life of this component (its layout effect doesn't
-            depend on children/geometry at all). Not yet reachable today
-            (STLModel only ever calls setGeometry once per mount), but tying
-            it to fileUrl removes the trap for whichever future geometry-swap
-            feature (LOD, retry-without-remount, ...) hits it next. */}
         <Center cacheKey={fileUrl}>
           <STLModel
             url={fileUrl} color={modelColor} sectionPlane={sectionPlane}
@@ -3058,8 +2814,6 @@ function Scene({
   );
 }
 
-// ─── Main Component ───────────────────────────────────────────────────────────
-
 export const EDrawingsViewer = React.memo(function EDrawingsViewer({
   fileUrl, fileName, isExploded = false, explodeDistance = 50,
   onMeasurements, manufacturingFeatures, selectedFeature, onFeatureSelect,
@@ -3081,7 +2835,6 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
 }: EDrawingsViewerProps) {
   const [loading, setLoading] = useState(true);
   const [modelLoadStatus, setModelLoadStatus] = useState<ModelLoadStatus>(null);
-  // The model reports its loading, then nothing more (it is drawn) or its failure: the first report after loading began is the end of it.
   const modelLoadBegan = useRef(false);
   const onModelSettledRef = useRef(onModelSettled);
   onModelSettledRef.current = onModelSettled;
@@ -3093,8 +2846,6 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
       onModelSettledRef.current?.();
     }
   }, []);
-  // Bumped to force a full Canvas remount (fresh WebGL context + geometry reload)
-  // when a lost WebGL context fails to auto-restore — see onLost/onRestored below.
   const [canvasGeneration, setCanvasGeneration] = useState(0);
   const [modelColor] = useState('#9b9bb4');
   const [showGrid, setShowGrid] = useState(false);
@@ -3108,12 +2859,7 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
   const [isTransparent, setIsTransparent] = useState(false);
   const [isWireframe, setIsWireframe] = useState(false);
   const [showCrossSection, setShowCrossSection] = useState(false);
-  // True (real polygon) nesting visualization -- swaps the R3F <Canvas> for
-  // <NestView> when active; see nest-view.tsx's own doc comments for what
-  // it does and does not affect (visualization only, never material cost).
   const [showNestView, setShowNestView] = useState(false);
-  // Single unfolded 2D outline for this part, shown on its own before Nest
-  // places multiple copies of it on a sheet -- see flat-pattern-view.tsx.
   const [showFlatPatternView, setShowFlatPatternView] = useState(false);
   const [showSidebar, setShowSidebar] = useState(false);
   const [axesRotation, setAxesRotation] = useState<{ x: number; y: number; z: number }>({ x: 0, y: 0, z: 0 });
@@ -3125,7 +2871,6 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
   } | null>(null);
   const [internalShowFeatures, setInternalShowFeatures] = useState(false);
 
-  // Diameter / radius callouts over the model (lib/features/dimension-annotations.ts).
   const [annotationMode, setAnnotationMode] = useState<AnnotationMode>('off');
   const [selectedAnnotationId, setSelectedAnnotationId] = useState<string | null>(null);
   const [reviewHighlightFaces, setReviewHighlightFaces] = useState<number[]>([]);
@@ -3133,7 +2878,6 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
     () => (faceMap?.length ? buildDimensionAnnotations(annotationSource) : []),
     [annotationSource, faceMap],
   );
-  // The STEP's GD&T frames and datum marks, tied to the callouts (lib/features/pmi-frames.ts).
   const pmiLayout = useMemo(() => layoutPmi(annotationSource?.pmi?.items, allAnnotations), [annotationSource, allAnnotations]);
   const hasPmi = pmiLayout.frames.length > 0 || pmiLayout.datums.length > 0 || allAnnotations.some((a) => a.tolerance !== null);
   const pmiOnModel = useMemo(() => {
@@ -3168,10 +2912,7 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
   const [internalSelectedFeature, setInternalSelectedFeature] = useState<ManufacturingFeature | null>(null);
 
   const features = manufacturingFeatures ?? [];
-  // Use prop if parent manages selection, otherwise fall back to internal state
   const currentSelectedFeature = selectedFeature !== undefined ? (selectedFeature ?? null) : internalSelectedFeature;
-
-  // showFeatures prop intentionally not synced — user controls this via the toolbar button
 
   const tempVectors = useRef({
     x: new THREE.Vector3(),
@@ -3184,13 +2925,11 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
   const contextRecoveryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
 
-  // Store the current geometry for projected area calculation
   const [currentGeometry, setCurrentGeometry] = useState<THREE.BufferGeometry | null>(null);
   const [showProjectedAreaHighlight, setShowProjectedAreaHighlight] = useState(false);
 const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
   const fittedDistanceRef = useRef(15);
 
-  // ─── Measurement Tool State ────────────────────────────────────────────────
   const [measureMode, setMeasureMode] = useState<MeasureMode>('IDLE');
   const [measureSubMode, setMeasureSubMode] = useState<MeasureSubMode>('face');
   const [measureSelA, setMeasureSelA] = useState<MeasureSelection | null>(null);
@@ -3200,7 +2939,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
   const [selectedResultId, setSelectedResultId] = useState<string | null>(null);
   const canvasContainerRef = useRef<HTMLDivElement>(null);
 
-  // Marker size: 1% of bounding box diagonal, clamped to a reasonable range
   const measureMarkerSize = useMemo(() => {
     if (!currentGeometry) return 0.5;
     currentGeometry.computeBoundingBox();
@@ -3213,11 +2951,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
   }, [currentGeometry]);
 
 
-  // face_id → FaceMapEntry lookup for O(1) triangle range access
-  // Plain click on the model -> the B-Rep face under it (face_map triangle
-  // ranges), so a host page can select the feature that owns that face.
   const modelPickAtRef = useRef(0);
-  // Where the last press on the viewer was (container pixels), and where the selection card opens: beside the face that was clicked.
   const lastPointerRef = useRef<{ x: number; y: number; additive?: boolean } | null>(null);
   const [selectionAnchor, setSelectionAnchor] = useState<{ x: number; y: number } | null>(null);
   const pickTriangle = useMemo(() => {
@@ -3235,17 +2969,13 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
       if (faceId == null) return;
       modelPickAtRef.current = performance.now();
       const additive = lastPointerRef.current?.additive ?? false;
-      // A click that adds to the selection leaves the card where it is: following every click, it would cover the next face to pick.
       if (!additive) setSelectionAnchor(lastPointerRef.current);
       onBrepFacePick(faceId, { additive });
     };
   }, [onBrepFacePick, faceMap, onModelPickWithoutFaces]);
-  // A selection made anywhere but on the model (the feature tree, a cost row) has no click to sit beside: the card goes back to the corner.
   useEffect(() => {
     if (performance.now() - modelPickAtRef.current > 600) setSelectionAnchor(null);
   }, [highlightOccurrences]);
-  /** The card beside the click, kept inside the viewer (flipped left near the right edge); the top left corner when there is no click. */
-  // Where the engineer dragged the card to (container pixels): it stays there for the next picks, until the selection is cleared.
   const [movedCardPos, setMovedCardPos] = useState<{ top: number; left: number } | null>(null);
   const cardDragRef = useRef<{ dx: number; dy: number } | null>(null);
   const hasSelectionDetail = selectionDetail != null;
@@ -3285,21 +3015,17 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
     return new Map(faceMap.map((e) => [e.face_id, e]));
   }, [faceMap]);
 
-  // Where the highlighted faces are, for the zoom: from the mesh itself when the source did not say (withFaceCentroids).
   const placedHighlight = useMemo(() => {
     const position = currentGeometry?.getAttribute('position');
     if (!highlightOccurrences?.centroidFromFaces || !position || !faceMapIndex.size) return highlightOccurrences;
     return withFaceCentroids(highlightOccurrences, position.array as ArrayLike<number>, currentGeometry?.index?.array ?? null, faceMapIndex);
   }, [highlightOccurrences, currentGeometry, faceMapIndex]);
 
-  // Group highlight: all occurrences EXCEPT the selected one (amber — secondary, fallback)
   const groupFaceIndices = useMemo((): number[] => {
     if (!highlightOccurrences || !faceMapIndex.size) return [];
-    // The selected occurrence gets SelectedFaceHighlight; faces shared by several occurrences are painted once.
     return uniqueOccurrenceTriangles(highlightOccurrences.occurrences, faceMapIndex, selectedOccurrenceIndex);
   }, [highlightOccurrences, faceMapIndex, selectedOccurrenceIndex]);
 
-  // Risk-colored group highlights — one bucket per risk level, replaces amber group when scores available
   const riskGroups = useMemo((): { level: string; indices: number[] }[] => {
     if (!dfmOccurrenceScores?.length || !highlightOccurrences || !faceMapIndex.size) return [];
     const map = new Map<string, number[]>();
@@ -3321,14 +3047,12 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
     return Array.from(map.entries()).map(([level, indices]) => ({ level, indices }));
   }, [dfmOccurrenceScores, highlightOccurrences, faceMapIndex, selectedOccurrenceIndex]);
 
-  // Color for the selected occurrence — risk color when scores available, orange otherwise
   const selectedOccurrenceColor = useMemo((): string => {
     if (!dfmOccurrenceScores?.length || selectedOccurrenceIndex === null) return '#f97316';
     const scored = dfmOccurrenceScores.find((s) => s.occurrenceIndex === selectedOccurrenceIndex);
     return RISK_HIGHLIGHT_COLORS[scored?.riskLevel ?? 'high'] ?? '#f97316';
   }, [dfmOccurrenceScores, selectedOccurrenceIndex]);
 
-  // Selected-occurrence highlight: triangle indices for one specific occurrence's face_ids
   const occurrenceFaceIndices = useMemo((): number[] => {
     if (selectedOccurrenceIndex === null || !highlightOccurrences || !faceMapIndex.size) return [];
     const occ = highlightOccurrences.occurrences[selectedOccurrenceIndex];
@@ -3347,7 +3071,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
 
   const setupAxesValue = useMemo(() => setupAxes ?? [], [setupAxes]);
 
-  // Cursor crosshair when measurement mode is active
   useEffect(() => {
     const el = canvasContainerRef.current;
     if (!el) return;
@@ -3364,7 +3087,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
       const result: MeasureResult = { id: crypto.randomUUID(), createdAt: Date.now(), ...partial };
       setMeasureResults(prev => [...prev, result]);
       setSelectedResultId(result.id);
-      // Auto-reset: immediately ready for next measurement
       setMeasureSelA(null);
       setHoverSel(null);
       setMeasureMode('PICKING_A');
@@ -3403,36 +3125,33 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
     setHoverSel(null);
   }, []);
 
-  // Calculate accurate 2D projected silhouette area (like casting a shadow)
   const calculateProjectedAreaFromMesh = useCallback((geometry: THREE.BufferGeometry | null, view: string): number => {
     if (!geometry) return 0;
 
     const position = getBufferAttribute(geometry, 'position');
     if (!position || position.count === 0) return 0;
 
-    // Define projection direction and coordinate mapping
     let projectionPlane: 'xy' | 'xz' | 'yz';
     let projectionDirection: THREE.Vector3;
     
     switch (view) {
       case 'front':
       case 'back':
-        projectionPlane = 'xy'; // Project onto XY plane (width × height)
+        projectionPlane = 'xy';
         projectionDirection = new THREE.Vector3(0, 0, view === 'front' ? 1 : -1);
         break;
       case 'top':
       case 'bottom':
-        projectionPlane = 'xz'; // Project onto XZ plane (width × depth)
+        projectionPlane = 'xz';
         projectionDirection = new THREE.Vector3(0, view === 'top' ? -1 : 1, 0);
         break;
       case 'right':
       case 'left':
-        projectionPlane = 'yz'; // Project onto YZ plane (height × depth)
+        projectionPlane = 'yz';
         projectionDirection = new THREE.Vector3(view === 'right' ? -1 : 1, 0, 0);
         break;
       case 'isometric':
       case 'home':
-        // For isometric, use a diagonal projection
         projectionPlane = 'xy';
         projectionDirection = new THREE.Vector3(1, 1, 1).normalize();
         break;
@@ -3441,12 +3160,10 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
         projectionDirection = new THREE.Vector3(0, 0, 1);
     }
 
-    // Collect all triangle silhouettes projected onto the 2D plane
     const projected2DTriangles: {points: THREE.Vector2[], isVisible: boolean}[] = [];
     const highlightVertices: number[] = [];
     const highlightColors: number[] = [];
 
-    // First pass: collect all forward-facing triangles with depth information
     const candidateTriangles: {
       vertices: [THREE.Vector3, THREE.Vector3, THREE.Vector3];
       center: THREE.Vector3;
@@ -3460,20 +3177,16 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
       const v2 = new THREE.Vector3(position.getX(i + 1), position.getY(i + 1), position.getZ(i + 1));
       const v3 = new THREE.Vector3(position.getX(i + 2), position.getY(i + 2), position.getZ(i + 2));
       
-      // Calculate triangle normal and center
       const edge1 = new THREE.Vector3().subVectors(v2, v1);
       const edge2 = new THREE.Vector3().subVectors(v3, v1);
       const triangleNormal = new THREE.Vector3().crossVectors(edge1, edge2).normalize();
       const triangleCenter = new THREE.Vector3().addVectors(v1, v2).add(v3).multiplyScalar(1/3);
       
-      // Check if triangle faces toward the viewer (external face only)
       const dotProduct = triangleNormal.dot(projectionDirection);
-      if (dotProduct <= 0.01) continue; // Skip back-facing or edge-on triangles
+      if (dotProduct <= 0.01) continue;
       
-      // Calculate depth from view direction (higher = more external/closer to viewer)
       const depthFromView = triangleCenter.dot(projectionDirection);
       
-      // Project 3D points to 2D coordinates
       const p1 = project3DTo2D(v1, projectionPlane);
       const p2 = project3DTo2D(v2, projectionPlane);
       const p3 = project3DTo2D(v3, projectionPlane);
@@ -3487,8 +3200,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
       });
     }
     
-    // Second pass: keep only the most external (frontmost) triangles in each 2D region
-    const gridResolution = 100; // Higher resolution for better external face detection
+    const gridResolution = 100;
     const bounds2D = new THREE.Box2();
     candidateTriangles.forEach(tri => {
       tri.projected2D.forEach(p => bounds2D.expandByPoint(p));
@@ -3503,13 +3215,11 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
     const cellWidth = gridWidth / gridResolution;
     const cellHeight = gridHeight / gridResolution;
     
-    // Create depth buffer - only keep the most external triangle in each cell
     const depthBuffer = new Map<string, { triangle: typeof candidateTriangles[0], depth: number }>();
     
     candidateTriangles.forEach(triangle => {
       const [p1, p2, p3] = triangle.projected2D;
       
-      // Find all grid cells this triangle overlaps
       const minX = Math.floor((Math.min(p1.x, p2.x, p3.x) - bounds2D.min.x) / cellWidth);
       const maxX = Math.ceil((Math.max(p1.x, p2.x, p3.x) - bounds2D.min.x) / cellWidth);
       const minY = Math.floor((Math.min(p1.y, p2.y, p3.y) - bounds2D.min.y) / cellHeight);
@@ -3521,27 +3231,23 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
           const existing = depthBuffer.get(cellKey);
           
           if (!existing || triangle.depthFromView > existing.depth + 0.001) {
-            // This triangle is more external (closer to viewer) in this cell
             depthBuffer.set(cellKey, { triangle, depth: triangle.depthFromView });
           }
         }
       }
     });
     
-    // Third pass: collect only the external face triangles
     const externalTriangles = new Set<typeof candidateTriangles[0]>();
     depthBuffer.forEach(({ triangle }) => {
       externalTriangles.add(triangle);
     });
     
-    // Add external triangles to the projection and highlight
     externalTriangles.forEach(triangle => {
       projected2DTriangles.push({
         points: triangle.projected2D,
         isVisible: true
       });
       
-      // Add to highlight (only external faces)
       const [v1, v2, v3] = triangle.vertices;
       highlightVertices.push(
         v1.x, v1.y, v1.z,
@@ -3549,20 +3255,17 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
         v3.x, v3.y, v3.z
       );
       
-      // Color external faces in bright blue to distinguish from internal
       for (let j = 0; j < 3; j++) {
-        highlightColors.push(0.1, 0.6, 1.0); // Bright blue for external faces only
+        highlightColors.push(0.1, 0.6, 1.0);
       }
     });
 
-    // Calculate the area of the complete 2D silhouette boundary
     const visibleTriangles = projected2DTriangles.filter(t => t.isVisible);
     const silhouetteArea = calculateSilhouetteArea(visibleTriangles);
     
     return silhouetteArea;
   }, []);
 
-  // Helper function to project 3D point to 2D based on view plane
   const project3DTo2D = (point: THREE.Vector3, plane: 'xy' | 'xz' | 'yz'): THREE.Vector2 => {
     switch (plane) {
       case 'xy': return new THREE.Vector2(point.x, point.y);
@@ -3571,11 +3274,9 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
     }
   };
 
-  // Calculate area of complete 2D silhouette boundary (full continuous area)
   const calculateSilhouetteArea = (triangles: {points: THREE.Vector2[]}[]): number => {
     if (triangles.length === 0) return 0;
     
-    // Create a unified point cloud from all external triangles
     const allPoints: THREE.Vector2[] = [];
     triangles.forEach(triangle => {
       triangle.points.forEach(point => {
@@ -3585,12 +3286,10 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
     
     if (allPoints.length === 0) return 0;
     
-    // Find the convex hull to get the complete silhouette boundary
     const hull = computeConvexHull(allPoints);
     
     if (hull.length < 3) return 0;
     
-    // Calculate area of the complete silhouette polygon using shoelace formula
     let area = 0;
     for (let i = 0; i < hull.length; i++) {
       const j = (i + 1) % hull.length;
@@ -3601,18 +3300,15 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
     return Math.abs(area) / 2;
   };
   
-  // Compute convex hull using Graham scan algorithm for complete boundary
   const computeConvexHull = (points: THREE.Vector2[]): THREE.Vector2[] => {
     if (points.length <= 1) return points;
     
-    // Remove duplicate points
     const uniquePoints = points.filter((point, index, arr) => 
       index === arr.findIndex(p => Math.abs(p.x - point.x) < 0.001 && Math.abs(p.y - point.y) < 0.001)
     );
     
     if (uniquePoints.length <= 2) return uniquePoints;
     
-    // Find the bottom-most point (lowest Y, then leftmost X)
     let start: THREE.Vector2 = uniquePoints[0]!;
     for (const point of uniquePoints) {
       if (point.y < start.y || (Math.abs(point.y - start.y) < 0.001 && point.x < start.x)) {
@@ -3620,7 +3316,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
       }
     }
 
-    // Sort points by polar angle relative to start point
     const sortedPoints = uniquePoints
       .filter(p => p !== start)
       .sort((a, b) => {
@@ -3634,11 +3329,9 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
         return angleA - angleB;
       });
 
-    // Graham scan
     const hull: THREE.Vector2[] = [start];
 
     for (const point of sortedPoints) {
-      // Remove points that create clockwise turn
       while (hull.length > 1 && crossProduct(hull[hull.length - 2]!, hull[hull.length - 1]!, point) <= 0) {
         hull.pop();
       }
@@ -3648,10 +3341,8 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
     return hull;
   };
   
-  // Calculate cross product for three points (used in convex hull)
   const crossProduct = (o: THREE.Vector2, a: THREE.Vector2, b: THREE.Vector2): number => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
 
-  // Legacy fallback for when geometry is not available
   const calculateProjectedAreaFallback = useCallback((dimensions: { x: number; y: number; z: number }, view: string): number => {
     switch (view) {
       case 'front':
@@ -3674,7 +3365,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
   const handleMeasurements = useCallback((data: {
     volume: number; dimensions: { x: number; y: number; z: number }; surfaceArea: number;
   }) => {
-    // Use mesh-based calculation if geometry is available, otherwise fallback to bounding box
     const projectedArea = currentGeometry 
       ? calculateProjectedAreaFromMesh(currentGeometry, currentView)
       : calculateProjectedAreaFallback(data.dimensions, currentView);
@@ -3687,24 +3377,15 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
   const screenshotCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const screenshotFiredRef  = useRef(false);
 
-  // Reset the fired flag whenever the file changes so each new part gets captured
   useEffect(() => {
     screenshotFiredRef.current = false;
   }, [fileUrl]);
 
-  // Captures the current frame, crops it to the model's actual silhouette,
-  // and hands it to onScreenshotReady. Does NOT mark screenshotFiredRef when
-  // no content is found (canvas is still all-background) — that means the
-  // model genuinely hadn't been painted into this frame yet, and firing
-  // anyway would permanently save a blank thumbnail. Leaving the flag false
-  // lets a later call (the retry loop below, or handleFit firing again on
-  // the next fit) try again instead.
   const captureScreenshot = useCallback(() => {
     if (!onScreenshotReady || screenshotFiredRef.current) return;
     const source = screenshotCanvasRef.current;
     if (!source) return;
     try {
-      // Composite onto an opaque dark background (WebGL canvas has alpha:true)
       const offscreen = document.createElement('canvas');
       offscreen.width  = source.width;
       offscreen.height = source.height;
@@ -3714,20 +3395,12 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
       ctx.fillRect(0, 0, offscreen.width, offscreen.height);
       ctx.drawImage(source, 0, 0);
 
-      // autoFit's camera distance is tuned for comfortable interactive
-      // orbiting (generous margin so the model never clips while rotating),
-      // not for a thumbnail — captured raw, the model reads as a tiny speck
-      // in a mostly-empty dark frame. Crop to the model's actual silhouette
-      // instead of touching the interactive camera-fit logic: scan for
-      // pixels that differ from the flat #2d2d2d background (model + its
-      // cast shadow), take their bounding box, and re-render just that
-      // region full-frame.
       const bg = { r: 0x2d, g: 0x2d, b: 0x2d };
       const threshold = 14;
       const { width: w, height: h } = offscreen;
       const { data } = ctx.getImageData(0, 0, w, h);
       let minX = w, minY = h, maxX = -1, maxY = -1;
-      const step = 2; // sample every other pixel — plenty for a bounding box, 4x fewer reads
+      const step = 2;
       for (let y = 0; y < h; y += step) {
         for (let x = 0; x < w; x += step) {
           const i = (y * w + x) * 4;
@@ -3743,9 +3416,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
         }
       }
 
-      // Nothing but background found — the model hasn't actually been
-      // rendered into this frame yet (this is the race a fixed timeout used
-      // to lose). Bail without firing so a later, better-timed call can retry.
       if (maxX <= minX || maxY <= minY) return;
 
       const contentW = maxX - minX;
@@ -3753,7 +3423,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
       const fillsFrame = contentW > w * 0.85 && contentH > h * 0.85;
       let finalCanvas = offscreen;
       if (!fillsFrame) {
-        // 12% padding on each side so the model isn't flush against the edge
         const padX = Math.round(contentW * 0.12) + step;
         const padY = Math.round(contentH * 0.12) + step;
         const cropX = Math.max(0, minX - padX);
@@ -3782,10 +3451,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
 
   const handleModelLoad = useCallback(() => {
     setLoading(false);
-    // Fallback safety net only — the primary trigger is handleFit below,
-    // which fires exactly when CameraFitter has actually pointed the camera
-    // at the model (see its own comment for why a fixed delay from "model
-    // load" isn't reliable). This just covers autoFit being off.
     if (onScreenshotReady && !screenshotFiredRef.current) {
       setTimeout(captureScreenshot, 1200);
     }
@@ -3794,13 +3459,11 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
   const handleGeometryLoad = useCallback((geometry: THREE.BufferGeometry) => {
     setCurrentGeometry(geometry);
 
-    // Recalculate projected area with the new geometry
     if (measurements) {
       const projectedArea = calculateProjectedAreaFromMesh(geometry, currentView);
       setMeasurements(prev => prev ? { ...prev, projectedArea } : null);
     }
 
-    // Compute projected face indices but keep highlight off until user enables it
     setProjectedFaceIndices(computeProjectedFaces(geometry, currentView));
   }, [calculateProjectedAreaFromMesh, currentView, measurements]);
 
@@ -3810,7 +3473,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
     yAxis.set(0, 1, 0).applyMatrix4(matrix).normalize();
     zAxis.set(0, 0, 1).applyMatrix4(matrix).normalize();
     const next = { x: Math.atan2(xAxis.y, xAxis.x), y: Math.atan2(yAxis.y, yAxis.x), z: Math.atan2(zAxis.y, zAxis.x) };
-    // Called every frame by the gizmo: the state is set only when the view has turned, so a still camera renders nothing.
     setAxesRotation((prev) => (
       Math.abs(prev.x - next.x) < 1e-4 && Math.abs(prev.y - next.y) < 1e-4 && Math.abs(prev.z - next.z) < 1e-4 ? prev : next
     ));
@@ -3821,17 +3483,10 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
     const c: [number, number, number] = [center.x, center.y, center.z];
     fittedCenterRef.current = c;
     setFitCenter(c);
-    // Position is already set by CameraFitter directly; we just record it for view presets.
     const dir = new THREE.Vector3(1, 0.7, 1).normalize().multiplyScalar(distance);
     setViewPosition([center.x + dir.x, center.y + dir.y, center.z + dir.z]);
     setAutoFit(false);
 
-    // Primary screenshot trigger — CameraFitter just pointed the camera at
-    // the model for the first time, which is the actual "ready to capture"
-    // moment (not a fixed delay from model-load, which raced ahead of this
-    // on larger/slower-parsing models and produced all-background captures).
-    // Short delay so the next couple of frames actually paint with the new
-    // camera position before preserveDrawingBuffer's retained frame is read.
     if (onScreenshotReady && !screenshotFiredRef.current) {
       setTimeout(captureScreenshot, 200);
     }
@@ -3864,7 +3519,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
       setAutoFit(false);
     }
     
-    // Recalculate projected area for the new view using mesh data if available
     if (measurements) {
       const projectedArea = currentGeometry
         ? calculateProjectedAreaFromMesh(currentGeometry, view)
@@ -3872,7 +3526,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
       setMeasurements(prev => prev ? { ...prev, projectedArea } : null);
     }
 
-    // Recompute projected faces for the new view (keep user's highlight toggle state)
     if (currentGeometry) {
       setProjectedFaceIndices(computeProjectedFaces(currentGeometry, view));
     }
@@ -3898,12 +3551,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
   const toggleFlatPatternView = () => { setShowFlatPatternView(v => !v); };
 
   return (
-    // A container: the toolbar, the axes and the side panel follow the viewer's own width (it sits in a narrow panel on a wide screen too).
     <div className="@container h-full w-full flex flex-col bg-[#e6f0e7]">
-      {/*
-        Top Toolbar: always one row, so the model keeps the room. The tools used most stay in it at every width; where the viewer is
-        narrow (below 48rem of its own width) the rest are in the More menu at its right end, and shown in the row once there is room.
-      */}
       <div className="bg-[#f3f6f3] border-b border-[#c4cfc6] px-2 py-1 shrink-0">
         <div className="flex items-center gap-1">
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
@@ -3963,7 +3611,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
               <Maximize className="h-4 w-4" /><span className="hidden @3xl:inline">Fit</span>
             </Button>
 
-            {/* Shown in the row once the viewer is wide enough; in the More menu before that. */}
             <div className="hidden @3xl:flex items-center gap-1">
               <Separator orientation="vertical" className="mx-0.5 h-5 bg-[#c4cfc6]" />
               <Select value={currentView} onValueChange={handleViewChange}>
@@ -4021,7 +3668,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
               </Button>
             </div>
 
-            {/* The same tools, in a menu, where the viewer is too narrow to show them in the row. */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="sm" className="h-8 px-2 text-[#1f2d3a] hover:bg-[#dfe8e0] @3xl:hidden" title="More tools" aria-label="More tools">
@@ -4053,25 +3699,17 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
         </div>
       </div>
 
-      {/* Main Content */}
       <div className="flex-1 flex relative min-h-0 overflow-hidden">
-        {/* 3D Viewport */}
         <div
           ref={canvasContainerRef}
           className="flex-1 relative bg-linear-to-b from-[#e6f0e7] to-[#b4d2b7]"
           onPointerDownCapture={(e) => {
             const rect = e.currentTarget.getBoundingClientRect();
-            // Ctrl, Cmd or Shift held at the press: the click adds to the selection instead of replacing it.
             lastPointerRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top, additive: e.ctrlKey || e.metaKey || e.shiftKey };
           }}
         >
           {showsPmi && <PmiPanel layout={pmiLayout} records={annotationSource?.pmi?.records} review={pmiReview ?? undefined} onSelectRecord={setReviewHighlightFaces} />}
           {bomItemId && (
-            // Popup rather than an inline overlay: Nest's own sheet-size
-            // picker + custom inputs need real screen space (see
-            // nest-view.tsx), which the 3D viewport doesn't have room for.
-            // Dialog renders via a portal, so its position in this tree
-            // doesn't matter -- the Canvas below keeps rendering unaffected.
             <Dialog open={showNestView} onOpenChange={setShowNestView}>
               <DialogContent className="max-w-[95vw] w-[1400px] h-[90vh] flex flex-col p-0 gap-0 bg-[#2b2b2b] border-[#555555] text-white">
                 <DialogHeader className="px-4 py-3 border-b border-[#555555] shrink-0">
@@ -4080,8 +3718,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
                   </DialogTitle>
                 </DialogHeader>
                 <NestView
-                  // Remount when the costed sheet / kerf / thickness changes, so
-                  // the dialog's editable copies start from the new values.
                   key={`${nestSheetWidthMm}x${nestSheetLengthMm}|${nestKerfMm}|${nestEdgeMarginMm}|${sheetThickness}`}
                   bomItemId={bomItemId}
                   quantity={nestQuantity}
@@ -4144,10 +3780,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
               failIfMajorPerformanceCaveat: false,
             }}
             key={canvasGeneration}
-            // A click that lands on nothing in the scene. Only a plain click on the canvas itself counts: not a right click or a double
-            // click, not a click on a label drawn over the view, and not one made while measuring (it belongs to the measurement).
             onPointerMissed={(e) => {
-              // A click with Ctrl, Cmd or Shift held is adding to the selection: one that just misses the model must not take it all back.
               if (e.ctrlKey || e.metaKey || e.shiftKey) return;
               if (e.type === 'click' && e.target instanceof HTMLCanvasElement && measureMode === 'IDLE') onEmptySpaceClick?.();
             }}
@@ -4164,12 +3797,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
               const onLost = (e: Event) => {
                 e.preventDefault();
                 setLoading(true);
-                // Browsers don't guarantee 'webglcontextrestored' fires — GPU drivers
-                // commonly reclaim WebGL contexts from backgrounded/idle tabs and may
-                // never restore them. Without this, the viewer would be stuck behind
-                // the loading overlay forever with no way to recover. If restoration
-                // hasn't happened shortly, force a clean remount (new WebGL context +
-                // fresh geometry reload) instead.
                 clearRecoveryTimeout();
                 contextRecoveryTimeoutRef.current = setTimeout(() => {
                   if (state.gl.getContext().isContextLost()) {
@@ -4179,14 +3806,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
               };
               const onRestored = () => {
                 clearRecoveryTimeout();
-                // 'webglcontextrestored' only means the GPU handed back a usable
-                // context — every buffer/texture/program three.js had uploaded is
-                // gone, and it does not automatically re-upload the scene, so
-                // without a remount the renderer draws nothing into the (now empty)
-                // context: canvas goes blank while the loading overlay lifts, which
-                // is exactly the "model shows, then disappears" symptom. Force the
-                // same clean remount used for the give-up path so geometry, materials
-                // and the camera fit are rebuilt from scratch on a fresh context.
                 setCanvasGeneration((g) => g + 1);
               };
               canvas.addEventListener('webglcontextlost', onLost);
@@ -4261,7 +3880,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
             </div>
           )}
 
-          {/* XYZ Axes Indicator */}
           <div className="absolute bottom-3 left-3 bg-[#3f3f3f]/90 backdrop-blur-xs border border-[#555555] rounded-lg p-1.5 @xl:bottom-20 @xl:left-4 @xl:p-3">
             <svg viewBox="0 0 80 80" className="h-12 w-12 @xl:h-20 @xl:w-20">
               {(['x','y','z'] as const).map((axis) => {
@@ -4288,7 +3906,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
             </svg>
           </div>
 
-          {/* The file's name, out of the way in the bottom-right corner (beside the Properties panel when it is open). */}
           <div className={`pointer-events-none absolute bottom-4 max-w-[calc(100%-6rem)] bg-[#3f3f3f]/90 backdrop-blur-xs border border-[#555555] rounded-lg px-2 py-1 transition-[right] duration-300 ${showSidebar ? 'right-[17rem]' : 'right-4'}`}>
             <p className="break-all text-[10px] text-white font-medium">{fileName}</p>
           </div>
@@ -4321,7 +3938,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
           )}
         </div>
 
-        {/* Right Sidebar — absolutely positioned so it overlays the canvas without shrinking it */}
         <div className={`absolute right-0 top-0 h-full w-full @md:w-64 bg-[#3f3f3f] border-l border-[#555555] flex flex-col z-10 transition-transform duration-300 ease-in-out ${showSidebar ? 'translate-x-0' : 'translate-x-full'}`}>
           <div className="px-1.5 py-1 border-b border-[#555555]">
             <h3 className="text-[9px] font-semibold text-white">Properties</h3>
@@ -4366,7 +3982,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
               </Card>
             )}
 
-            {/* Projected Area Info Card */}
             {measurements && showProjectedAreaHighlight && projectedFaceIndices.length > 0 && (
               <Card className="border" style={{ background: '#2a2a2a', borderColor: `${VIEW_COLORS[currentView] ?? '#06b6d4'  }55` }}>
                 <div className="p-1 space-y-0.5">

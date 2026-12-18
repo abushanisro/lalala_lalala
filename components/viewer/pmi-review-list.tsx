@@ -7,12 +7,6 @@ import {
 import { actionState, claimsOf, decisionLine, rowState, SHORT_STATE, STATE_LABEL, reviewableRecords } from '@/lib/features/pmi-review-ui';
 import { formatTolValue } from '@/lib/features/dimension-annotations';
 
-/**
- * The engineer review list inside the PMI panel: every decoded value (and the decoded datum references of a
- * native frame) with what was read, what it is tied to, why it may be wrong, and the decision taken so far.
- * Selecting a row highlights the faces it is tied to. Approve and reject are offered to owners only; the
- * backend refuses everyone else and refuses a record that changed since it was opened.
- */
 export interface PmiReviewProps {
   records: ReviewablePmiRecord[];
   canReview: boolean;

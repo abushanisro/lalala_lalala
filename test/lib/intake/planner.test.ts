@@ -11,7 +11,6 @@ import { PLANNER_SKIP, askedInWords, planFromWritten, plannerFits, plannerMessag
 import type { IntakeEvent, IntakeResult, Made } from "@/lib/intake/run";
 
 const file = (name: string) => new File(["x"], name);
-/** A picture of a flange: what it is, but no size and no material. It is sent with the STEP file that is the part's own 3D model. */
 const photo: DrawingReading = {
   isDrawing: true, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null,
   process: { family: "machining", reason: "A plate with a bored boss." }, shape: null, holes: [], tightestToleranceMm: null,
@@ -28,11 +27,9 @@ const written: WrittenPlan = {
   sources: [{ title: "Flange shaft supports", url: "https://example.com/supports" }],
 };
 const question = { text: "Which aluminium is it?", why: "It sets the price of the stock.", options: [{ label: "Aluminum, ANSI 6061", why: "The usual alloy of machined flanges." }, { label: "Aluminum, ANSI 7075", why: "For a highly loaded one." }] };
-/** The question as the planner is reminded of it: with the answers it offered. */
 const ASKED = "I asked: Which aluminium is it?\nThe answers I offered, the first my recommendation:\n1. Aluminum, ANSI 6061: The usual alloy of machined flanges.\n2. Aluminum, ANSI 7075: For a highly loaded one.";
 const made: IntakeResult = { projectId: "P1", bomId: "B1", parts: [{ file: "Pasted image 1.png", itemId: "I1", costed: true, detail: "" }], cadImported: 0 };
 
-/** A planner whose turns are scripted: each call hands back the events of the next turn, and what it was sent is kept. */
 function deps(turns: PlanEvent[][], over: Partial<BuildDeps> = {}) {
   const sent: { state: PlanState; file: File | undefined }[] = [];
   const created: IntakePlan[] = [];
@@ -62,7 +59,6 @@ const draft = () => intakeDraft.get();
 const thread = () => draft().thread;
 const kinds = () => thread().map(entry => entry.kind);
 const openQuestion = () => { const q = thread().find(e => e.kind === "question" && e.answer === null); if (q?.kind !== "question") throw new Error("no question is open"); return q; };
-/** What is sent to be planned: the picture and the part's own STEP file. A part with no CAD file is not planned. */
 const sending = () => [file("Pasted image 1.png"), file("flange.step")];
 const start = (all: BuildDeps) => startBuild("What would this part cost? It is machined.", sending(), all, "plan");
 
@@ -71,13 +67,12 @@ describe("what the planner is sent and what comes of its plan", () => {
     file: "Pasted image 1.png", name: "Pasted image 1", partNumber: "Pasted image 1", quantity: 1, materialRead: null, grade: null, processGroup: "Machining", processReason: "seen",
     shape: null, holes: [], unsure: [], model: "flange.step", ...over,
   });
-  /** The same part with no CAD file: only its picture. */
   const drawn = (): PlanPart => { const { model: _model, ...only } = part(); return only; };
   const job = (parts: PlanPart[], cadFiles: string[] = []): IntakePlan => ({ projectName: "Flange", bomName: "Parts from drawings", location: "", annualVolume: null, batchSize: null, parts, cadFiles });
 
   it("plans one part that has its own CAD file: a job of several files, or of CAD files, keeps the fixed questions, and a part with only a picture is not planned", () => {
     expect(plannerFits(job([part()]))).toBe(true);
-    expect(plannerFits(job([drawn()]))).toBe(false);                 // no 3D model is made from a picture, so there is no cost to plan
+    expect(plannerFits(job([drawn()]))).toBe(false);
     expect(plannerFits(job([part(), part({ file: "b.png" })]))).toBe(false);
     expect(plannerFits(job([part()], ["a.step"]))).toBe(false);
     expect(plannerFits(job([]))).toBe(false);
@@ -106,18 +101,14 @@ describe("what the planner is sent and what comes of its plan", () => {
     ];
     expect(plannerMessages(said)).toEqual([
       { role: "user", content: "What would this part cost? It is machined." },
-      // A question is told with the answers it offered, so the planner knows a turn later what it had recommended and why.
       { role: "assistant", content: `I looked up the materials.\n\n${ASKED}` },
       { role: "user", content: "Aluminum, ANSI 6061" },
       { role: "assistant", content: ASKED },
       { role: "user", content: PLANNER_SKIP },
-      // The plan it wrote holds no size and no wall, also when it is one kept from an earlier version, which had both.
       { role: "assistant", content: 'I wrote this plan: {"name":"Flange Boss","processGroup":"Machining","materialGrade":"Aluminum, ANSI 6061","location":"India","annualVolume":1000,"productionLifeYears":5}' },
       { role: "user", content: "make it 5,000 a year" },
     ]);
-    // A file sent with no words still begins the plan with the person's turn.
     expect(plannerMessages([{ kind: "user", id: 1, text: "", files: [file("a.png")], via: "plan" }])).toEqual([{ role: "user", content: "Plan the cost of this part." }]);
-    // A build's message begins a plan too (a CAD file in Build is planned); a question asked of a drawing does not.
     expect(plannerMessages([{ kind: "user", id: 1, text: "cost this", files: [], via: "build" }])).toEqual([{ role: "user", content: "cost this" }]);
     expect(plannerMessages([{ kind: "user", id: 1, text: "what is this?", files: [], via: "ask" }])).toEqual([]);
   });
@@ -127,11 +118,9 @@ describe("what the planner is sent and what comes of its plan", () => {
     const long = "It is the usual alloy of machined flanges of this size, by the two pages found. It also machines well and is stocked everywhere, which keeps the lead time short.";
     expect(askedInWords({ text: "Which alloy?", options: [{ value: "6061", why: long }, { value: "7075" }] })).toBe(
       "I asked: Which alloy?\nThe answers I offered, the first my recommendation:\n1. 6061: It is the usual alloy of machined flanges of this size, by the two pages found.\n2. 7075");
-    // A reason of one long sentence is cut at a word, never inside one.
     const cut = askedInWords({ text: "Which?", options: [{ value: "A", why: "word ".repeat(60).trim() }] });
     expect(cut.endsWith("word…")).toBe(true);
     expect(cut.split("\n").at(-1)?.length).toBeLessThanOrEqual(3 + 140);
-    // A long run of the planner's own words before its question gives way to the question: the question is what is answered next.
     const turns = plannerMessages([
       { kind: "user", id: 1, text: "cost this", files: [], via: "plan" },
       { kind: "agent", id: 2, text: "thinking aloud ".repeat(400) },
@@ -147,18 +136,15 @@ describe("what the planner is sent and what comes of its plan", () => {
       plan: job([part({ name: "Flange Boss", unsure: ["No material is given."], shape: { kind: "block", lengthMm: 100, widthMm: 62, heightMm: 34 }, holes: [{ diameterMm: 6.6, depthMm: null, count: 4, thread: null }] })]), files: [], reads: {}, closed: [],
       stated: { ...NO_BRIEF, process: "machining", annualVolume: 5000, location: "India" }, review: "asking", planner: { searchesUsed: 2, sources: written.sources },
     };
-    // What the chat shows of the reading (its points) is not what the planner is told: it is told the whole reading, the entry's text.
     const said: Entry[] = [{ kind: "user", id: 1, text: "cost this", files: [], via: "plan" }, { kind: "say", id: 2, text: "This is a picture of a part. A plate with a bored boss.", points: "A picture of a part\n- No material and no overall size given." }];
     expect(plannerState(said, build, { groups: ["Machining"], locations: ["India", "USA"], webResearch: false })).toEqual({
       messages: [{ role: "user", content: "cost this" }],
       part: {
         file: "Pasted image 1.png", name: "Flange Boss", seen: "This is a picture of a part. A plate with a bored boss.", unsure: ["No material is given."],
-        // What the drawing states of the size is told as a fact; the part's own CAD file is what it is costed from.
         materialRead: "", sizeRead: "Block 100 × 62 × 34 mm, 4 holes", model: "flange.step", stated: ["made by Machining", "5,000 a year", "made in India"],
       },
       processGroups: ["Machining"], locations: ["India", "USA"], searchesUsed: 2, sources: written.sources, webResearch: false,
     });
-    // What the planner looked up and searched earlier in the plan goes back with the turn, as it was kept.
     const work = { lookups: [{ looked: 'Raw Materials: "6061", 1 record', found: "Aluminum, ANSI 6061" }], searches: [{ query: "flange shaft support sizes", found: "Commonly 100 mm long.", pages: written.sources }] };
     expect(plannerState(said, { ...build, planner: { searchesUsed: 2, sources: written.sources, work } }, { groups: ["Machining"], locations: ["India", "USA"], webResearch: true }).work).toEqual(work);
   });
@@ -169,22 +155,18 @@ describe("what the planner is sent and what comes of its plan", () => {
     const after = planFromWritten(before, written);
     expect(after).toMatchObject({ location: "India", annualVolume: 1000, productionLifeYears: 5, projectName: "Flange" });
     expect(after.parts[0]).toEqual({ ...part(read), name: "Flange Boss", processGroup: "Machining", processReason: "You wrote that it is made by machining.", grade: "Aluminum, ANSI 6061" });
-    // A process the plan named goes with the part, and a plan written again without one takes it away.
     const named = planFromWritten(before, { ...written, part: { ...written.part, processGroup: "Plastic Molding", process: "Vacuum Casting" } });
     expect(named.parts[0]).toMatchObject({ processGroup: "Plastic Molding", process: "Vacuum Casting" });
     expect(planFromWritten(named, written).parts[0]?.process).toBeUndefined();
-    // A plan holds no size: one kept from an earlier version, which had a size and a wall, changes nothing of what the drawing states.
     const older = { ...written, part: { ...written.part, size: { kind: "round", diameterMm: 40, lengthMm: 120 }, wallMm: 3 } as WrittenPlan["part"] };
     expect(planFromWritten(before, older).parts[0]).toMatchObject({ ...read, model: "flange.step" });
     expect(planFromWritten(before, older).parts[0]).not.toHaveProperty("sizeAssumed");
-    // A name the drawing gave stays.
     expect(planFromWritten(job([part({ name: "MOUNTING FLANGE" })]), written).parts[0]?.name).toBe("MOUNTING FLANGE");
   });
 });
 
 describe("Plan mode with the planner", () => {
   beforeEach(() => { intakeDraft.clear(); });
-  /** What the planner looked up and searched in a turn, as the server tells it to the page to keep. */
   const WORK = { lookups: [{ looked: 'Raw Materials: "6061", 1 record', found: "Aluminum, ANSI 6061" }], searches: [{ query: "flange shaft support sizes", found: "Commonly 100 mm long.", pages: written.sources }] };
 
   it("hands the build to the planner once the file is read: its steps, its words and its question join the conversation", async () => {
@@ -200,7 +182,6 @@ describe("Plan mode with the planner", () => {
       { type: "done" },
     ]]);
     await start(all);
-    // The reading, then that the STEP is the part's 3D model, then what the person's words state; then the planner's own steps.
     expect(kinds()).toEqual(["user", "step", "say", "say", "say", "step", "step", "agent", "question"]);
     expect(thread()[3]).toMatchObject({ kind: "say", text: "flange.step is the 3D model of Pasted image 1: the part is analysed and costed from it, and Pasted image 1.png is kept with it as its drawing." });
     expect(thread().filter((e): e is Extract<Entry, { kind: "step" }> => e.kind === "step").map(e => `${e.title}${e.detail ? `: ${e.detail}` : ""}`)).toEqual([
@@ -209,14 +190,12 @@ describe("Plan mode with the planner", () => {
     expect(thread()[7]).toEqual({ kind: "agent", id: expect.any(Number) as number, text: "I looked up what this kind of part is.", streaming: false });
     expect(openQuestion().question).toEqual(plannerQuestion(question));
     expect(draft()).toMatchObject({ working: false, build: { review: "asking", planner: { searchesUsed: 1, sources: written.sources, work: WORK } } });
-    // What the planner was sent: the picture, the part by the chat's name with its own CAD file, what the person stated, and web research on.
     expect(sent[0]?.file?.name).toBe("Pasted image 1.png");
     expect(sent[0]?.state).toMatchObject({
       messages: [{ role: "user", content: "What would this part cost? It is machined." }],
       part: { name: "Flange Boss", model: "flange.step", sizeRead: "", stated: ["made by Machining"], unsure: photo.unsure },
       searchesUsed: 0, webResearch: true, processGroups: ["Die Casting", "Machining", "Plastic Molding"],
     });
-    // The chat shows the reading as its points; the planner is told the whole reading, with every point that was not clear, as before.
     const WHOLE = "This is a picture of a part. A plate with a bored boss. It names no material. It gives no overall size. Not clear to me: No material is given. The bore tolerance is not legible.";
     expect(thread()[2]).toMatchObject({ kind: "say", text: WHOLE, points: "A picture of a part\n- No material and no overall size given.\n- 2 points to check, first: No material is given." });
     expect(sent[0]?.state.part.seen).toBe(WHOLE);
@@ -230,7 +209,7 @@ describe("Plan mode with the planner", () => {
       [{ type: "text", delta: "Here is the plan." }, { type: "plan", plan: written }],
     ]);
     await start(all);
-    expect(sent[0]?.state.work).toBeUndefined();                           // a plan's first turn has done nothing yet
+    expect(sent[0]?.state.work).toBeUndefined();
     await answerQuestion(openQuestion().id, { action: "accept", value: "Aluminum, ANSI 6061" }, all);
     expect(sent[1]?.state).toMatchObject({ searchesUsed: 1, sources: written.sources, work: WORK });
     await answerQuestion(openQuestion().id, { action: "skip" }, all);
@@ -245,10 +224,9 @@ describe("Plan mode with the planner", () => {
     expect(sent[1]?.state.messages.slice(-2)).toEqual([{ role: "assistant", content: ASKED }, { role: "user", content: "6082, as on the old drawing" }]);
     await answerQuestion(openQuestion().id, { action: "skip" }, all);
     expect(sent[2]?.state.messages.at(-1)).toEqual({ role: "user", content: PLANNER_SKIP });
-    // The plan is written into the conversation, and the build is ready to create with the plan's values.
     expect(kinds().slice(-2)).toEqual(["agent", "plan"]);
     expect(draft().build).toMatchObject({ review: "ready", plan: { location: "India", annualVolume: 1000, parts: [{ grade: "Aluminum, ANSI 6061", processGroup: "Machining", model: "flange.step", shape: null }] } });
-    expect(created).toHaveLength(0);                     // nothing is created until the person says so
+    expect(created).toHaveLength(0);
     await createPlanned(all);
     expect(created).toHaveLength(1);
     expect(created[0]).toMatchObject({ location: "India", productionLifeYears: 5, parts: [{ name: "Flange Boss", grade: "Aluminum, ANSI 6061", model: "flange.step" }] });
@@ -272,7 +250,6 @@ describe("Plan mode with the planner", () => {
     expect(shown).toMatchObject({ from: "planner", review });
     expect(draft()).toMatchObject({ working: false, build: { review: "asking" } });
     expect(sent).toHaveLength(1);
-    // A process that is not costed here cannot be approved: the recommended one stands.
     expect(await approveProcesses(shown.id, ["Forging"], all)).toBeNull();
     expect(thread().find(e => e.kind === "processes")).toMatchObject({ approved: ["Machining"] });
     expect(sent[1]?.state.messages.slice(-2)).toEqual([
@@ -280,7 +257,7 @@ describe("Plan mode with the planner", () => {
       { role: "user", content: "I approve these processes:\n- Flange Boss [flange.step]: Machining" },
     ]);
     expect(kinds().at(-1)).toBe("plan");
-    expect(created).toHaveLength(0);                     // Plan mode still waits for Create
+    expect(created).toHaveLength(0);
   });
 
   it("takes a correction typed while the plan waits: the planner is told the plan it wrote, and writes it again", async () => {
@@ -295,7 +272,6 @@ describe("Plan mode with the planner", () => {
     ]);
     expect(thread().filter(e => e.kind === "plan")).toHaveLength(2);
     expect(draft().build).toMatchObject({ review: "ready", plan: { annualVolume: 5000 } });
-    // What was said to the planner is one step of the plan: it is not edited, and the message that began the plan can be.
     const [first, correction] = thread().filter(e => e.kind === "user");
     expect(whyNotEditable(thread(), correction?.id ?? 0, false)).toBe("A correction of the plan is not edited. Type the next correction below.");
     expect(whyNotEditable(thread(), first?.id ?? 0, false)).toBeNull();
@@ -305,7 +281,7 @@ describe("Plan mode with the planner", () => {
     const { all, sent } = deps([[{ type: "question", question }], [{ type: "plan", plan: written }]]);
     await start(all);
     await tellPlan("it is 6082", all);
-    expect(thread().filter(e => e.kind === "user")).toHaveLength(1);       // no second message: the question holds the answer
+    expect(thread().filter(e => e.kind === "user")).toHaveLength(1);
     expect(thread().find(e => e.kind === "question")).toMatchObject({ answer: { action: "accept", value: "it is 6082" } });
     expect(sent[1]?.state.messages.at(-1)).toEqual({ role: "user", content: "it is 6082" });
   });
@@ -316,7 +292,6 @@ describe("Plan mode with the planner", () => {
     expect(thread().at(-1)).toEqual({ kind: "say", id: expect.any(Number) as number, text: "The AI allowance for today is used up." });
     expect(draft().working).toBe(false);
     intakeDraft.clear();
-    // Out of room mid-answer: what was written is not whole, and the person is told so and what to do.
     const cut = deps([[{ type: "text", delta: "The question I would ask is whether" }, { type: "error", code: "cut_short" }]]);
     await start(cut.all);
     expect(thread().at(-1)).toMatchObject({ kind: "say", text: expect.stringMatching(/^The planner ran out of room before it asked its question or wrote the plan.*Nothing was created\. Say "go on"/) as string });
@@ -369,12 +344,10 @@ describe("Plan mode with the planner", () => {
     await startBuild("What would this part cost? It is machined.", [file("Pasted image 1.png")], all, "plan");
     expect(sent).toHaveLength(0);
     expect(draft().build).not.toHaveProperty("planner");
-    // Only its overall size is asked (the planner plans parts with a CAD file); skipped, there is no cost to plan.
     expect(thread().flatMap(e => (e.kind === "question" ? [e.question.need.kind] : []))).toEqual(["overall"]);
     expect(thread().some(e => e.kind === "say" && e.text.includes("has no CAD file and its drawing does not settle its overall size"))).toBe(true);
     await answerQuestion(openQuestion().id, { action: "skip" }, all);
     while (thread().some(e => e.kind === "question" && e.answer === null)) await answerQuestion(openQuestion().id, { action: "skip" }, all);
-    // Plan mode still waits for the person before anything is created: the part is then created with its picture, and no cost.
     expect(draft().build?.review).toBe("ready");
     expect(created).toHaveLength(0);
     await createPlanned(all);
@@ -385,7 +358,6 @@ describe("Plan mode with the planner", () => {
 
 describe("a zip planned before anything is created", () => {
   beforeEach(() => { intakeDraft.clear(); });
-  /** The reading of liner.zip: a sleeve and two flanges, as the held upload's report has them. */
   const report = {
     status: "complete" as const, inputs: [], problems: [],
     parts: [
@@ -399,7 +371,6 @@ describe("a zip planned before anything is created", () => {
     parts: [{ key: "0:2", processGroup: "Die Casting", materialGrade: "Generic Aluminum, AA 380", why: "A thick round sleeve is cast." }],
     understood: "A two-part liner.", decisions: [], costing: "Cast and machined.", open: [], sources: [],
   };
-  /** A held upload that is read after one asking. */
   const holding = (outcome: "analysed" | "failed" = "analysed") => {
     let asked = 0;
     const holdCad = vi.fn(() => Promise.resolve({ id: "U1", status: "queued", errorDetail: null, result: null }));
@@ -413,7 +384,6 @@ describe("a zip planned before anything is created", () => {
     const other = { ...kept, path: "liner/photo.jpg", attached: false, pairedWith: null, pairedBy: null, partKey: null, reason: "no part or model file of the pack shares its name" };
     const states = { partName: "SLEEVE", material: "POLY CARBONATE (PC 2805)", finish: "VDI 27", weightG: 39, process: null, notes: [], unsure: [] };
     const held = holding();
-    // The upload answers with its drawings once it is read; the reading of them is a second call.
     const cadUpload = vi.fn(async () => { const answer = await held.cadUpload(); return answer.status === "analysed" ? { ...answer, drawings: [kept, other] } : answer; });
     const readDrawings = vi.fn(() => Promise.resolve({ drawings: [{ ...kept, states }, other], note: null }));
     const { all, sent } = deps([[{ type: "assembly_plan", plan }]], { ...held, cadUpload, readDrawings });
@@ -422,7 +392,6 @@ describe("a zip planned before anything is created", () => {
     expect(readDrawings).toHaveBeenCalledWith("U1");
     const steps = thread().filter((e): e is Extract<Entry, { kind: "step" }> => e.kind === "step").map(e => `${e.title} | ${e.state} | ${e.detail}`);
     expect(steps).toContain("Read 1 drawing of the pack | done | 1 of 1 states something of its part");
-    // Said after the pack's own sentence and before anything is asked.
     const said = thread().filter((e): e is Extract<Entry, { kind: "say" }> => e.kind === "say").map(e => e.text);
     expect(said.findIndex(text => text.startsWith("Read liner.zip"))).toBeLessThan(said.indexOf("SLEEVE.pdf states of Sleeve: material POLY CARBONATE (PC 2805), finish VDI 27, 39 g."));
     expect(sent[0]?.state.assembly?.parts.find(part => part.key === "0:2")?.drawing).toEqual({ file: "SLEEVE.pdf", material: "POLY CARBONATE (PC 2805)", finish: "VDI 27", weightG: 39, process: "", notes: [] });
@@ -434,20 +403,17 @@ describe("a zip planned before anything is created", () => {
     const withDrawings = (drawings: unknown[]) => { const held = holding(); return { ...held, cadUpload: vi.fn(async () => { const answer = await held.cadUpload(); return answer.status === "analysed" ? { ...answer, drawings } : answer; }) }; };
     const stepsOf = () => thread().filter((e): e is Extract<Entry, { kind: "step" }> => e.kind === "step").map(e => `${e.title} | ${e.state} | ${e.detail}`);
 
-    // The reading is refused (the AI budget): the step says why, and the plan goes on.
     const refused = deps([[{ type: "assembly_plan", plan }]], { ...withDrawings([kept]), readDrawings: vi.fn(() => Promise.reject(new Error("This month's AI budget is used up."))) });
     await startBuild("cost this liner", [file("liner.zip")], refused.all, "plan");
     expect(stepsOf()).toContain("Could not read 1 drawing of the pack | failed | This month's AI budget is used up. The pack is planned from its parts.");
     expect(refused.sent[0]?.state.assembly?.parts.every(part => !("drawing" in part))).toBe(true);
     expect(kinds().at(-1)).toBe("assembly_plan");
 
-    // Read, but none says anything and the server says why not all were read.
     intakeDraft.clear();
     const none = deps([[{ type: "assembly_plan", plan }]], { ...withDrawings([kept]), readDrawings: vi.fn(() => Promise.resolve({ drawings: [{ ...kept, readError: "The AI service declined to read this file." }], note: null })) });
     await startBuild("cost this liner", [file("liner.zip")], none.all, "plan");
     expect(stepsOf()).toContain("Read 1 drawing of the pack | failed | 0 of 1 state something of their parts. 1 could not be read");
 
-    // No drawing kept with a part: nothing is asked, nothing is spent.
     intakeDraft.clear();
     const readDrawings = vi.fn(() => Promise.resolve({ drawings: [], note: null }));
     const bare = deps([[{ type: "assembly_plan", plan }]], { ...withDrawings([{ ...kept, attached: false, partKey: null }]), readDrawings });
@@ -455,7 +421,6 @@ describe("a zip planned before anything is created", () => {
     expect(readDrawings).not.toHaveBeenCalled();
     expect(stepsOf().some(step => step.includes("drawing"))).toBe(false);
 
-    // A page that cannot ask (no readDrawings): as before.
     intakeDraft.clear();
     const old = deps([[{ type: "assembly_plan", plan }]], withDrawings([kept]));
     await startBuild("cost this liner", [file("liner.zip")], old.all, "plan");
@@ -475,15 +440,13 @@ describe("a zip planned before anything is created", () => {
         { key: "0:2", name: "Sleeve", quantity: 1, sizeMm: [180, 120, 120], volumeMm3: 450_000, within: "" },
       ],
     });
-    expect(sent[0]?.file).toBeUndefined();                       // no drawing goes with a CAD file's plan
-    // The plan waits, named after the product, with where, how many and how long, and the held upload to put in the BOM.
+    expect(sent[0]?.file).toBeUndefined();
     expect(kinds().at(-1)).toBe("assembly_plan");
     expect(draft().build).toMatchObject({ review: "ready", cad: { uploadId: "U1" } });
     expect(draft().build?.plan).toMatchObject({ projectName: "Cylinder liner", location: "India", annualVolume: 5000, productionLifeYears: 5,
       assembly: { file: "liner.zip", uploadId: "U1", plan: { name: "Cylinder liner" } } });
     const entry = thread().at(-1);
     expect(entry?.kind === "assembly_plan" ? entry.parts.map(p => p.key) : []).toEqual(["0:3", "0:2"]);
-    // A correction reminds the planner of the plan it wrote, per part.
     expect(plannerMessages(thread()).at(-1)?.content).toContain('"key":"0:2","processGroup":"Die Casting"');
   });
 
@@ -494,7 +457,7 @@ describe("a zip planned before anything is created", () => {
     expect(failed.sent).toHaveLength(0);
     expect(draft().build?.cad).toBeUndefined();
     intakeDraft.clear();
-    const without = deps([[{ type: "assembly_plan", plan }]]);   // no holdCad: the server of old
+    const without = deps([[{ type: "assembly_plan", plan }]]);
     await startBuild("cost this liner", [file("liner.zip")], without.all, "plan");
     expect(without.sent).toHaveLength(0);
     expect(draft().build?.plan.assembly).toBeUndefined();
@@ -518,7 +481,6 @@ describe("a zip in Build: imported first, then planned, then costed at once", ()
   };
   const asked = { text: "Where are the parts made?", why: "Rates differ by place.", options: [{ label: "India", why: "Where your last parts were made." }, { label: "USA", why: "The other place on file." }] };
   const imported: IntakeResult = { projectId: "P1", bomId: "B1", cadImported: 1, parts: [{ file: "liner.zip", itemId: "S1", costed: true, detail: "" }, { file: "liner.zip", itemId: "F1", costed: true, detail: "" }] };
-  /** A page that can make the project first and import into it: the import creates its items one after the other, and ends as `outcome`. */
   function importing(outcome: "done" | "failed" = "done", over: Partial<BuildDeps> = {}) {
     let looks = 0;
     const carried: { plan: IntakePlan; made: Made | undefined }[] = [];
@@ -540,7 +502,6 @@ describe("a zip in Build: imported first, then planned, then costed at once", ()
     const { page, carried } = importing();
     const { all, sent } = deps([[{ type: "question", question: asked }]], page);
     await startBuild("", [file("liner.zip")], all, "build");
-    // The project is named as the chat is (the person wrote nothing), and the file goes into its BOM.
     expect(page.begin).toHaveBeenCalledTimes(1);
     expect(page.begin).toHaveBeenCalledWith(expect.objectContaining({ projectName: "Flange Boss", bomName: "Imported parts", cadFiles: ["liner.zip"] }), expect.anything());
     expect(page.importCad).toHaveBeenCalledWith("B1", expect.any(File));
@@ -549,14 +510,13 @@ describe("a zip in Build: imported first, then planned, then costed at once", ()
       "Imported liner.zip | done | 2 distinct parts, each with its 3D model, in the BOM beside this chat",
     ]);
     expect(draft().build?.made).toEqual({ projectId: "P1", bomId: "B1", cad: { file: "liner.zip", uploadId: "U1" } });
-    // Only then the reasoning: the planner is told the file's parts with their true sizes, and asks with a recommended answer first.
     expect(sent).toHaveLength(1);
     expect(sent[0]?.state.assembly?.parts.map(p => p.key)).toEqual(["0:3", "0:2"]);
     expect(sent[0]?.state.messages).toEqual([{ role: "user", content: "Plan the cost of this part." }]);
     expect(openQuestion().question).toMatchObject({ text: "Where are the parts made?", pick: "India" });
     expect(draft().working).toBe(false);
-    expect(draft().build?.review).toBeUndefined();              // nothing waits for a Create in Build
-    expect(carried).toHaveLength(0);                             // and nothing is costed before the answers
+    expect(draft().build?.review).toBeUndefined();
+    expect(carried).toHaveLength(0);
   });
 
   it("costs every part the moment the plan is written, with the plan's choices, carrying on with what was imported", async () => {
@@ -568,7 +528,6 @@ describe("a zip in Build: imported first, then planned, then costed at once", ()
     expect(carried[0]?.made).toEqual({ projectId: "P1", bomId: "B1", cad: { file: "liner.zip", uploadId: "U1" } });
     expect(carried[0]?.plan).toMatchObject({ location: "India", annualVolume: 5000, productionLifeYears: 5, cadFiles: ["liner.zip"],
       assembly: { file: "liner.zip", uploadId: "U1", plan: { name: "Cylinder liner" } } });
-    // The plan is shown as carried out (no Create), and the result ends the build.
     const card = thread().find(e => e.kind === "assembly_plan");
     expect(card?.kind === "assembly_plan" && card.carried).toBe(true);
     expect(kinds().at(-1)).toBe("result");
@@ -593,7 +552,7 @@ describe("a zip in Build: imported first, then planned, then costed at once", ()
     expect(draft().working).toBe(false);
     await approveProcesses(shown.id, ["Machining", "Machining"], all);
     expect(sent[1]?.state.messages.at(-1)).toEqual({ role: "user", content: "I approve these processes:\n- Sleeve [0:2]: Machining\n- Flange [0:3]: Machining" });
-    expect(carried).toHaveLength(1);                             // the plan was written with them, and the parts are costed
+    expect(carried).toHaveLength(1);
     expect(kinds().at(-1)).toBe("result");
   });
 
@@ -673,7 +632,7 @@ describe("what the person picked from their own work", () => {
     expect(thread().find(e => e.kind === "user")).toMatchObject({ picked: picks });
     expect(sent[0]?.state.picked).toEqual(picks);
     await answerQuestion(openQuestion().id, { action: "accept", value: "Aluminum, ANSI 6061" }, all);
-    expect(sent[1]?.state.picked).toEqual(picks);                  // the planner still compares on the next turn
+    expect(sent[1]?.state.picked).toEqual(picks);
   });
 
   it("is left out when nothing was picked", async () => {

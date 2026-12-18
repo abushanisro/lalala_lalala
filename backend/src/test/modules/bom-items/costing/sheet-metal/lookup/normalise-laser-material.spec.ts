@@ -1,11 +1,6 @@
 import { normaliseLaserMaterial } from '../../../../../../modules/bom-items/costing/sheet-metal/lookup/sheet-metal-lookup.service';
 import { classifyLaserMaterial } from '../../../../../../modules/bom-items/costing/shared/capability/machine-selection/physics';
 
-// Lookup Table 5 is keyed by Carbon Steel / Stainless Steel / Aluminium / Brass.
-// Stainless cuts several times slower than carbon steel at the same thickness
-// and power (Table 5, 3 mm at 1000 W: 2.5 vs 3 m/min nominal; at 6000 W the
-// gap is wider still), so a stainless grade resolving to Carbon Steel
-// misprices laser time.
 describe('normaliseLaserMaterial', () => {
   it.each([
     ['SS304', 'Stainless Steel'],

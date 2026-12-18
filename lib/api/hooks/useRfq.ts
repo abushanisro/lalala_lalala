@@ -1,7 +1,3 @@
-/**
- * React Query hooks for RFQ API
- */
-
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { rfqApi, type CreateRfqData, type RfqQuery } from '../rfq';
 import { ApiError } from '../client';
@@ -17,29 +13,15 @@ const rfqKeys = {
   detail: (id: string) => [...rfqKeys.details(), id] as const,
 };
 
-// ============================================================================
-// QUERY HOOKS
-// ============================================================================
-
-/**
- * Hook to fetch all RFQs with optional filtering
- */
 export function useRfqs(query?: RfqQuery) {
   return useQuery({
     queryKey: rfqKeys.list(query),
     queryFn: () => rfqApi.getAll(query),
-    staleTime: 1000 * 60 * 2, // Fresh for 2 minutes
+    staleTime: 1000 * 60 * 2,
     enabled: useAuthEnabled(),
   });
 }
 
-// ============================================================================
-// MUTATION HOOKS
-// ============================================================================
-
-/**
- * Hook to create a new RFQ
- */
 export function useCreateRfq() {
   const queryClient = useQueryClient();
 
@@ -65,25 +47,19 @@ export function useCreateRfq() {
   });
 }
 
-/**
- * Hook to send an RFQ to vendors
- */
 export function useSendRfq() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (id: string) => rfqApi.send(id),
     onSuccess: (_data, variables) => {
-      // Update RFQ status immediately
       queryClient.setQueryData(
         rfqKeys.detail(variables),
         (old: any) => old ? { ...old, status: 'sent', sentAt: new Date() } : old
       );
       
-      // Update RFQ lists
       queryClient.invalidateQueries({ queryKey: rfqKeys.lists() });
       
-      // Refresh tracking data
       queryClient.invalidateQueries({ queryKey: rfqTrackingKeys.all });
       
       toast.success('RFQ sent to vendors successfully');

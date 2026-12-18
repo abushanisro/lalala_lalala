@@ -1,5 +1,3 @@
-// A Multi-Spindle Machining part priced on each route (multi-spindle-quote.ts), on memory/'s bar data and machines: the bar each part takes
-// (the Bar Stock calculator of migration 1095), the route's lines in the location's currency, and what is named instead of priced.
 import { multiSpindleMachinesFromMemory, splitRulesFromMemory, stockReferenceFromMemory } from './multi-spindle-fixtures';
 import { loadMultiSpindleCalculatorSpec, multiSpindleCalculatorsByName } from '../../../../../modules/bom-items/costing/multi-spindle/calculators/multi-spindle-calculator-spec';
 import { quoteMultiSpindle, type MultiSpindleMaterial } from '../../../../../modules/bom-items/costing/multi-spindle/multi-spindle-quote';
@@ -14,9 +12,7 @@ const line = (process: string, minutes: number, cost: number, gap?: string): Pro
   ...(gap ? { physicsGap: { gapType: 'unsupported_operation', process, machineClass: 'simultaneous_turning', reason: gap } } : {}),
 });
 
-// A Ø14 x 32 mm steel part (AISI 1006 round bar 1.473 USD/kg, 7850 kg/m³), as migration 1095's hand-worked check.
 const part = { lengthMm: 32, volumeMm3: (Math.PI / 4) * 14 ** 2 * 32 };
-// Its one turned diameter, turned down from the bar over the whole length.
 const turned = [{ diameterMm: 14, lengthMm: 32 }];
 const steel: MultiSpindleMaterial = { id: 'm1', name: 'AISI 1006', densityKgM3: 7850, pricePerKgUsd: 1.473, priceSource: 'AISI 1006: its round bar price at USA (Raw Materials)' };
 const engineLines = (gap?: string) => [
@@ -42,7 +38,6 @@ describe('quoteMultiSpindle', () => {
     expect(q.stock.massPerPartKg).toBeCloseTo(mass, 12);
     expect(q.stock.cost).toBeCloseTo(mass * 1.473, 12);
     expect(q.stock.partKg).toBeCloseTo((part.volumeMm3 / 1e9) * 7850, 12);
-    // The bar the machines are checked against is the calculator's own Length per Part.
     expect(q.stock.run!.outputs['Length per Part']).toBeCloseTo(barFor('US').lengthPerPartMm, 12);
   });
 
@@ -58,20 +53,16 @@ describe('quoteMultiSpindle', () => {
   });
 
   it('times the part on each machine\'s own spindles: a machine whose operations take longer is slower on its route, the others are not', () => {
-    // The engine for one machine (its spindle caps the turning to half the speed: twice the time), the same for every other.
     const base = quote();
     const chosen = base.route!.machine!;
     const slowOn = (m: { id: string } | null) => m?.id === chosen.id;
     const lines = (slow: boolean) => engineLines().map((l) => (slow && l.process.endsWith('Turning') ? { ...l, cycleTimeMin: l.cycleTimeMin * 2 } : l));
     const seen: Array<string | null> = [];
     const q = quote({ engineFor: (m) => { seen.push(m?.id ?? null); return { lines: lines(slowOn(m)), liveMilling: [], holes: [], threads: [], turned }; } });
-    // Every machine a route weighs was timed for itself.
     expect(new Set(seen).size).toBeGreaterThan(1);
     const before = base.routes.find((r) => r.machine?.id === chosen.id)!;
     const after = q.routes.find((r) => r.key === before.key)!;
-    // On the slowed machine the cycle is longer, or the route now takes another machine of the same spindle count.
     expect(after.machine?.id !== chosen.id || after.cycleSec! > before.cycleSec!).toBe(true);
-    // A route whose machine was not slowed is as it was.
     for (const r of base.routes.filter((x) => x.machine && x.machine.id !== chosen.id && x.key !== before.key)) {
       expect(q.routes.find((x) => x.key === r.key)!.cycleSec).toBe(r.cycleSec);
     }

@@ -11,13 +11,8 @@ import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { Answer, Entry, NeedKind, Option, Question } from '@/lib/intake/conversation';
 
-/**
- * The lists that are searched, and what each holds where the question does not name it itself. A ladder of numbers (how many a
- * year, for how many years) is not one: a number is typed faster than it is found.
- */
 const LISTED: Partial<Record<NeedKind, string>> = { grade: 'materials', process: 'processes', location: 'places' };
 
-/** What a question's search lists: every answer of its list that is not already a row of the card. Nothing is shown twice. */
 export function listRest(question: Pick<Question, 'choices'>, rows: readonly string[]): string[] {
   return question.choices.filter(value => !rows.includes(value));
 }
@@ -27,11 +22,6 @@ const MARK = 'flex h-5 w-5 shrink-0 items-center justify-center rounded-md borde
 const marked = (on: boolean): string => `${MARK} ${on ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground'}`;
 const rowOf = (on: boolean): string => (on ? 'border-primary bg-primary/5' : 'border-transparent');
 
-/**
- * The search of a question's list, as the first row of its answers: it is as wide as the rows and its list opens to that width, so
- * the two line up. It finds an answer and does not show one: what is chosen is the marked row under it. Its list holds only the
- * answers that are not rows already.
- */
 function ListSearch({ rest, listed, onChoose }: { rest: readonly string[]; listed: string; onChoose: (value: string) => void }) {
   const [open, setOpen] = useState(false);
   return (
@@ -63,18 +53,12 @@ function ListSearch({ rest, listed, onChoose }: { rest: readonly string[]; liste
   );
 }
 
-/**
- * One question of a build, with its answers. First a search of the rest of the list the question draws on (every other material of
- * the database for the part's process, say); then the few suggested answers, named and nothing more, the recommended one marked and chosen;
- * last an answer of the person's own, typed.
- */
 export function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind: 'question' }>; onAnswer: (answer: Answer) => Promise<string | null> }) {
   const { question, answer } = entry;
   const [chosen, setChosen] = useState<string | null>(question.pick);
   const [own, setOwn] = useState('');
   const [why, setWhy] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  // An answer found in the whole list that is not one of the suggested rows: it becomes a row of its own, so what is chosen is always a row.
   const [fromList, setFromList] = useState<string | null>(null);
   if (answer) {
     return (
@@ -84,14 +68,11 @@ export function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind
       </p>
     );
   }
-  // What is typed searches the answers; words that find none leave the question's own offers in place (the build may have put there
-  // the answers those words could mean).
   const words = own.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const found = words.length > 0 ? question.choices.filter(choice => words.every(word => choice.toLowerCase().includes(word))).slice(0, 5) : [];
   const offers: Option[] = found.length > 0 ? found.map(value => ({ value })) : question.options;
   const offered: Option[] = fromList !== null && !offers.some(option => option.value === fromList) ? [...offers, { value: fromList }] : offers;
   const typed = chosen === null && own.trim() !== '';
-  // The search is for a list worth searching, and holds what the rows do not: with nothing left to find there is no search.
   const listed = question.list ?? LISTED[question.need.kind];
   const rest = listed === undefined ? [] : listRest(question, offered.map(option => option.value));
   const value = chosen ?? own.trim();
@@ -106,7 +87,6 @@ export function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind
     <form aria-label={question.text} className="rounded-2xl border border-border bg-card shadow-sm" onSubmit={event => { event.preventDefault(); if (value !== '') void submit({ action: 'accept', value }); }}>
       <div className="px-4 pt-4">
         <p className="font-medium text-foreground">{question.text}</p>
-        {/* A question with a list to search needs no words on how to answer it. One answered only by typing keeps its hint: what to type. */}
         {question.choices.length === 0 && <ConciseNote text={question.hint} className="mt-0.5 text-sm text-muted-foreground" />}
       </div>
       <div className="space-y-1 p-2 pt-3">
@@ -116,8 +96,6 @@ export function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind
         )}
         {offered.map((option, i) => {
           const on = chosen === option.value;
-          // `relative`: the hidden radio is placed in its own row. Placed by the page's wrapper instead, it sat below the chat's scroll
-          // area, and focusing it on a click scrolled the whole page past the conversation (a blank screen).
           return (
             <label key={option.value} className={`${ROW} relative cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${on ? rowOf(true) : 'border-transparent hover:bg-muted/60'}`}>
               <input type="radio" name={`question-${entry.id.toString()}`} className="sr-only" checked={on} onChange={() => { setChosen(option.value); }} />

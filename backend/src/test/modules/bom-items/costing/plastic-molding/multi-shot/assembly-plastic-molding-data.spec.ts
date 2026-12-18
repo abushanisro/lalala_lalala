@@ -1,4 +1,3 @@
-// The Assembly Plastic Molding (multi-shot) data: its calculators (migration 1086) and its machines (migration 1085), from memory/.
 import { execFileSync } from 'child_process';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -76,7 +75,6 @@ describe('the assembly plastic molding machines (migration 1085)', () => {
     expect(sql).toContain('Multi-Shot Molding  78 press(es)');
     expect(sql).toContain('Pick and Place      19 loader(s)');
     expect(sql).toContain('1060g | 4 Station | Rotary Stack$str$');
-    // the 2900kN rotary stack press: 2 units, 4 stations, rotating stack, 2.5 s index, 1860 g per unit
     expect(sql).toMatch(/2900kN \| 2K \| 1860g \| 4 Station \| Rotary Stack\$str\$, 2900, 1860, [\d.]+, [\d.]+, [\d.]+, [\dNUL.]+, [\dNUL.]+, 2, 4, true, \$str\$Horizontal\$str\$, 2\.5,/);
   });
 });

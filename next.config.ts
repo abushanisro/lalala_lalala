@@ -4,41 +4,23 @@ import { PROXY_CLIENT_MAX_BODY_BYTES } from './lib/server/body-limits'
 
 
 const nextConfig: NextConfig = {
-  // Enable strict mode for better development experience
   reactStrictMode: true,
 
-  // Standalone output is required for the Docker deployment (node .next/standalone/server.js).
   output: 'standalone',
 
-  // Allow cross-origin requests from local network (for testing on other devices)
-
-  // Image optimization configuration
   images: {
     remotePatterns: [],
-    // Next.js 16 defaults (explicit for clarity):
-    // - minimumCacheTTL: 14400 (4 hours, improved from 60s)
-    // - imageSizes: [16, 32, 48, 64, 96, 128, 256, 384] → [32, 48, 64, 96, 128, 256, 384]
-    // - qualities: [75] (quality prop coerced to closest value)
-    // - maximumRedirects: 3 (was unlimited)
-    // - dangerouslyAllowLocalIP: false (security improvement)
   },
 
-  // Turbopack configuration (moved from experimental in Next.js 16)
   turbopack: {
     root: process.cwd(),
-    // unzipper 0.12 (under exceljs) require()s @aws-sdk/client-s3 for a helper exceljs never calls; see lib/shims/aws-sdk-client-s3.ts.
     resolveAlias: {
       '@aws-sdk/client-s3': './lib/shims/aws-sdk-client-s3.ts',
     },
   },
 
-  // Experimental features for better performance
   experimental: {
-    // Next.js buffers a copy of every body that passes through proxy.ts and truncates it, silently, at this size; it has no
-    // "refuse" mode. The limit is therefore set above every route's own limit (lib/server/body-limits.ts): a body a route would
-    // accept is never truncated, and a larger one is refused with 413 by the route or the BFF (lib/server/read-body.ts).
     proxyClientMaxBodySize: PROXY_CLIENT_MAX_BODY_BYTES,
-    // Enable optimizePackageImports for better bundle size
     optimizePackageImports: [
       'lucide-react',
       '@radix-ui/react-alert-dialog',
@@ -63,9 +45,7 @@ const nextConfig: NextConfig = {
     ]
   },
 
-  // Webpack configuration
   webpack: (config) => {
-    // Exclude backend directory from webpack compilation
     config.watchOptions = {
       ...config.watchOptions,
       ignored: [
@@ -79,13 +59,9 @@ const nextConfig: NextConfig = {
     return config;
   },
 
-  // Enable compression
   compress: true,
 
-  // Disable x-powered-by header for security
   poweredByHeader: false,
-
-  // The Content-Security-Policy is set per request in proxy.ts (one definition, every environment).
 
 }
 

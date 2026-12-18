@@ -1,6 +1,5 @@
 import { exWorksQuote, quoteForModel, validQuoteRates, QUOTE_LINES, type QuoteRates } from '../../../common/quote-rates/ex-works-quote';
 
-// The worked example both builds are held to (the page's copy: test/lib/costing/ex-works-quote.test.ts).
 const RATES: QuoteRates = { materialOverheadPct: 2, processOverheadPct: 3, rejectionPct: 2, sgaPct: 10, profitPct: 10, packingPct: 3 };
 
 describe('the ex-works quote', () => {
@@ -26,7 +25,6 @@ describe('the ex-works quote', () => {
   });
 
   it('takes the part cost as given: tooling, packaging records and procured parts are in it, and in no overhead base', () => {
-    // 40 material + 50 process + 10 of tooling and the rest.
     const quote = exWorksQuote({ material: 40, process: 50, partCost: 100 }, RATES);
     expect(quote.additions).toBeCloseTo(0.8 + 1.5 + 25, 9);
     expect(quote.total).toBeCloseTo(127.3, 9);

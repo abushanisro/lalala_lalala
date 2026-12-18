@@ -5,8 +5,6 @@ import {
   type BlankComparison, type BlankCostComparison, type BlankFace, type StartingPieceQuote,
 } from '@/lib/costing/near-net-blank-view';
 
-// A machined part's near-net blank as the Cost Guide shows it: the faces by what the blank leaves on them, the stock per face, and
-// the part's quote from the blank beside the same part from stock.
 const face = (id: number, state: BlankFace['state'], stock: [number, number] | null = null, surface = 'plane', solid: number | null = null): BlankFace => ({
   face_id: id, surface, area_mm2: 1000, state,
   allowance_mm: stock ? { min: stock[0], mean: (stock[0] + stock[1]) / 2, max: stock[1] } : null, stock_mm: solid,
@@ -94,7 +92,6 @@ describe('the part from its blank beside the same part from stock', () => {
       { label: 'Starts from', fromStock: '110 mm round bar', fromBlank: 'near-net blank (forging.step)' },
       { label: 'Metal bought', fromStock: '5.172 kg', fromBlank: '4.44 kg' },
       { label: 'Machined off', fromStock: '1.935 kg', fromBlank: '1.203 kg' },
-      // (5.172 - 1.935) / 5.172 = 62.6%; (4.44 - 1.203) / 4.44 = 72.9%
       { label: 'Material utilization', fromStock: '62.6%', fromBlank: '72.9%' },
       { label: 'Machining time', fromStock: '83.8 min', fromBlank: '62.5 min' },
       { label: 'Setups', fromStock: '2', fromBlank: '2' },
@@ -132,10 +129,8 @@ describe('the part from its blank beside the same part from stock', () => {
   });
 
   it('the metal the blank needs against the stock is said in one sentence, with both masses', () => {
-    // (5.172 - 4.44) / 5.172 = 14.2%
     expect(metalLine(both())).toBe('The blank needs 14.2% less metal than the stock: 4.44 kg against 5.172 kg a part.');
     expect(metalLine(both({ fromBlank: { ...fromBlank, boughtKg: 6.2064 } }))).toBe('The blank needs 20% more metal than the stock: 6.206 kg against 5.172 kg a part.');
-    // nothing to say: the same mass, a mass not known, no usable blank
     expect(metalLine(both({ fromBlank: { ...fromBlank, boughtKg: 5.172 } }))).toBeNull();
     expect(metalLine(both({ fromBlank: { ...fromBlank, boughtKg: null } }))).toBeNull();
     expect(metalLine(both({ fromStock: side({ totalCost: 10 }) }))).toBeNull();

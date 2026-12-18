@@ -1,7 +1,6 @@
 import { catalogueEntries, plainWords, searchCatalogue, searchWords, type CatalogueRow } from './process-catalogue-search';
 
 const row = (processGroup: string, process: string, active = true): CatalogueRow => ({ processGroup, process, active });
-/** The catalogue in small, as the real one is: four casting groups (the generic one with no live calculator), moulding, and two "vacuum" processes. */
 const ROWS: CatalogueRow[] = [
   row('Casting', 'Die Casting', false), row('Casting', 'PM Molding', false), row('Casting', 'Melting', false),
   row('Die Casting', 'High Pressure Die Casting'), row('Die Casting', 'Gravity Die Casting'), row('Die Casting', 'Trim'),
@@ -15,7 +14,7 @@ const names = (found: { processGroup: string; process: string }[]) => found.map(
 
 describe('the catalogue as its processes', () => {
   it('is one entry a group and process, modelled when any of its rows has a live calculator', () => {
-    expect(entries).toHaveLength(18);                                 // the repeated row once, the nameless ones left out
+    expect(entries).toHaveLength(18);
     expect(entries.find(entry => entry.process === 'Injection Molding')).toEqual({ processGroup: 'Plastic Molding', process: 'Injection Molding', modelled: true });
     expect(entries.find(entry => entry.processGroup === 'Casting' && entry.process === 'Die Casting')?.modelled).toBe(false);
     expect(catalogueEntries([row('G', 'P', false), row('G', 'P', true)])).toEqual([{ processGroup: 'G', process: 'P', modelled: true }]);
@@ -32,7 +31,7 @@ describe('the catalogue as its processes', () => {
 describe('a search of the catalogue', () => {
   it('finds every casting process, the ones named so first and the modelled before the rest', () => {
     const found = searchCatalogue(entries, 'casting', { limit: 12 });
-    expect(found.total).toBe(10);                                     // the four groups' processes: the old lookup gave 2 stray rows
+    expect(found.total).toBe(10);
     expect(found.note).toBeUndefined();
     expect(found.unmatched).toEqual([]);
     expect(names(found.processes).slice(0, 3)).toEqual(['Die Casting / High Pressure Die Casting', 'Die Casting / Gravity Die Casting', 'Casting / Die Casting']);
@@ -45,7 +44,7 @@ describe('a search of the catalogue', () => {
       'No process is named "vacuum casting": none holds both words. "vacuum" is in Vacuum Bag (Composites), Vacuum Temper (Heat Treatment); ' +
       '"casting" is in 10 processes of 4 groups: Casting, Die Casting, Sand Casting, Casting Investment.');
     expect(found.unmatched).toEqual([]);
-    expect(found.total).toBe(12);                                     // what holds either word is still given, to reason from
+    expect(found.total).toBe(12);
     expect(found.processes).toHaveLength(12);
   });
 

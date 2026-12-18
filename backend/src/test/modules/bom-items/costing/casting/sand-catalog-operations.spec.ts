@@ -1,10 +1,6 @@
 import { resolveSandCatalogOperations, sandFeaturesFromCastingResult, type SandFeature } from '../../../../../modules/bom-items/costing/casting/sand/sand-catalog-operations';
 import { stableFaceHash } from '../../../../../modules/bom-items/costing/casting/sand/casting-face-bridge';
 
-// The sand-casting report: each recognised feature under the catalog operation that makes it (memory/Sand casting/Processes/operations.csv,
-// staged as process_taxonomy_operations). Faces are "As Cast" by the moulding process; holes, voids, rings and sharp edges are made by the
-// mould ("Sand Casting") unless a core forms them, then by the coring process ("No Bake//SimpleHole", with "As Cored" below). Which
-// features a core forms is known only from the casting analysis; without it a hole is undecided between the two, never guessed.
 const MOULDING = [
   'Horizontal Automatic:As Cast//CurvedSurface',
   'Horizontal Automatic:As Cast//CurvedWall',
@@ -68,8 +64,6 @@ describe('resolveSandCatalogOperations', () => {
   });
 });
 
-// Real features from the casting analysis of the cannula end bearing housing (worker 0.17): SimpleHole:5 is formed by core 2; SimpleHole:3 is a
-// step of MultiStepHole:1 (a child, part of its parent, not a feature of its own).
 describe('sandFeaturesFromCastingResult', () => {
   const result = { parts: [{ features: [
     { id: 'SimpleHole:5', type: 'SimpleHole', parent: null, parameters: { diameter_mm: 2.529, through: 1, core: 2 } },
@@ -93,7 +87,6 @@ describe('sandFeaturesFromCastingResult', () => {
       { id: 'CurvedWall:1', type: 'CurvedWall', parent: 'SimpleHole:1', faces: [0], edge_faces: [], parameters: {} },
       { id: 'Edge:1', type: 'Edge', parent: 'SimpleHole:1', faces: [], edge_faces: [0, 1], parameters: {} },
     ] }] };
-    // The cad-engine numbers the two faces the other way round.
     const stable = { '0': stableFaceHash(keys[1]!), '1': stableFaceHash(keys[0]!) };
     const features = sandFeaturesFromCastingResult(withFaces, stable)!;
     expect(features).toEqual([expect.objectContaining({ id: 'SimpleHole:1', faces: { faces: [0, 1], childFaces: { CurvedWall: [1], Edge: [0, 1] } } })]);

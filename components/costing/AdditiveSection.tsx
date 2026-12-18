@@ -4,9 +4,7 @@ import { ADDITIVE_SCENARIO_KEYS, BUILD_DIRECTIONS, buildDirectionOf, cleaningSiz
 
 interface Props {
   additive: AdditiveSummary | null | undefined;
-  /** The part's scenario overrides (unset keys: the engine decides). */
   overrides: Record<string, unknown> | null | undefined;
-  /** Writes one scenario key; null clears it. */
   onChange: (patch: Record<string, string | number | null>) => void;
 }
 
@@ -17,12 +15,6 @@ const mm = (v: number) => `${Math.round(v * 10) / 10} mm`;
 const area = (v: number) => `${Math.round(v).toLocaleString('en-US')} mm²`;
 const volume = (v: number) => `${Math.round(v).toLocaleString('en-US')} mm³`;
 
-/**
- * The Cost Guide's additive settings and what the engine read from the build (Additive Manufacturing and Rapid Prototyping alike). The part is
- * built along the direction that needs the least support at its material's self-supporting angle (or the one set here); the material decides
- * the route (a metal powder is sintered, a resin cured, ...), and as many parts as the bed takes share one build. A Rapid Prototyping part's
- * cleaning is timed per hole and void, each listed with its size, depth and time.
- */
 export function AdditiveSection({ additive: a, overrides, onChange }: Props) {
   const forced = buildDirectionOf(overrides);
   return (

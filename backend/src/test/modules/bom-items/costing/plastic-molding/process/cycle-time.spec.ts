@@ -1,14 +1,8 @@
-// cycle-time.ts: every phase from real inputs — the material's reference
-// thermal data (materials_final.csv, what migration 831 / raw_materials carry),
-// the press's own timing (machine/injection_molding_machines.csv) and the
-// staged Plastic reference (variables, injectionTimeAdjustmentFactors).
-
 import { hasMengesSolution, resinThermalProps, type CycleTimeInput } from '../../../../../../modules/bom-items/costing/plastic-molding/process/cycle-time';
 import { runInjectionCycleTime } from '../../../../../../modules/bom-items/costing/plastic-molding/calculators/plastic-cycle-time';
 import { plasticMoldingCalculatorsByName } from '../../../../../../modules/bom-items/costing/plastic-molding/calculators/plastic-molding-calculator-spec';
 import { realPlasticReference, realPress, realResinInputs } from '../real-plastic-reference';
 
-// The cycle time is computed by the stored calculators, as the engine does (calculators/plastic-cycle-time.ts); the spec's calculators stand for the database's.
 const CALCULATORS = plasticMoldingCalculatorsByName();
 const cycle = (input: CycleTimeInput, process: 'injection' | 'structural_foam' = 'injection') => runInjectionCycleTime(input, CALCULATORS, process);
 
@@ -20,7 +14,6 @@ describe('resinThermalProps — the material reference values, no resin-family t
   it('derives diffusivity from conductivity / (melt density x specific heat)', () => {
     const r = resinThermalProps(ABS, 0);
     if ('missing' in r) throw new Error(r.missing.join());
-    // ABS: k 0.127 W/m·K, melt density 885 kg/m³, cp 1.8 J/g·K
     expect(r.props.alpha).toBeCloseTo((0.127 / (885 * 1800)) * 1e6, 6);
     expect(r.props).toMatchObject({ Tm: 240, Tw: 70, Te: 85 });
   });
@@ -76,7 +69,6 @@ describe('the injection cycle time, by the stored calculator', () => {
     expect(by('Pack Time')).toMatchObject({ formulaId: 'F-06', state: 'ASSUMED' });
     expect(by('Press Dry Cycle Time')).toMatchObject({ formulaId: 'F-07', state: 'VALIDATED' });
     expect(by('Cycle Time')).toMatchObject({ formulaId: 'F-08', state: 'ASSUMED' });
-    // a step that is no registered formula carries none
     expect(by('Mold Wall Temperature').formulaId).toBeUndefined();
   });
 

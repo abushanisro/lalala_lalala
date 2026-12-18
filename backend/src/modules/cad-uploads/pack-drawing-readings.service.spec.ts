@@ -15,7 +15,6 @@ const row = (over: Partial<CadUploadDrawingRow>): CadUploadDrawingRow => ({
   reading: null, reader: null, read_at: null, read_by: null, read_error: null, ...over,
 });
 
-/** A pack's drawings as the table holds them, the reader, and the store: what the service reads, what it keeps, and who was asked. */
 function world(rows: CadUploadDrawingRow[], options: { before?: Record<string, unknown>; read?: (name: string) => unknown; missing?: string[] } = {}) {
   const table = rows.map(r => ({ ...r }));
   const uploads = {
@@ -51,7 +50,6 @@ describe("PackDrawingReadingsService: a pack's drawings read for the person who 
     const { service, table, reader, objects, uploads } = world([
       row({ id: 'd1', path: 'Pack/cover.pdf', storage_path: 'u/p/2d/cover.pdf' }),
       row({ id: 'd2', path: 'Pack/lid.pdf', sha256: 'b'.repeat(64), storage_path: 'cad-uploads/org-1/up-1/drawings/lid.pdf', bom_item_id: null }),
-      // Not kept with a part: there is nothing to tell a part of it, so it is not read.
       row({ id: 'd3', path: 'Pack/photo.jpg', sha256: 'c'.repeat(64), storage_path: null, paired_by: null, reason: 'no part or model file of the pack shares its name' }),
       row({ id: 'd4', path: 'Pack/locked.pdf', sha256: null, storage_path: null, paired_by: null, reason: 'it is encrypted, so it was not read' }),
     ]);
@@ -76,7 +74,7 @@ describe("PackDrawingReadingsService: a pack's drawings read for the person who 
     await service.read('up-1', caller);
     expect(reader.read.mock.calls.map(([file]) => file.originalname)).toEqual(['lid.pdf']);
     await service.read('up-1', caller);
-    expect(reader.read).toHaveBeenCalledTimes(1);                        // asked again: every drawing is read, nothing is spent
+    expect(reader.read).toHaveBeenCalledTimes(1);
   });
 
   it('takes the reading of the same file made before for the organization, without reading it or opening its copy', async () => {
@@ -97,8 +95,6 @@ describe("PackDrawingReadingsService: a pack's drawings read for the person who 
         { read: name => { if (++asked >= 2) throw refusal; return reading(`material of ${name}`); }, before: { ['d'.repeat(64)]: reading('read last month') } },
       );
       const read = await service.read('up-1', caller);
-      // The readings run two at once (the person's AI limit): the third starts only once a slot is free, after the second was refused,
-      // and is not tried; the fourth has an earlier reading and asks the AI nothing.
       expect(reader.read).toHaveBeenCalledTimes(2)
       expect(table.map(r => [r.id, r.reading !== null, r.read_error])).toEqual([['d1', true, null], ['d2', false, null], ['d3', false, null], ['d4', true, null]]);
       expect(read.note).toBe(`Not every drawing was read: ${refusal.message}`);
@@ -122,7 +118,7 @@ describe("PackDrawingReadingsService: a pack's drawings read for the person who 
     const read = await service.read('up-1', caller);
     expect(table.map(r => [r.id, r.read_error])).toEqual([
       ['d1', 'A drawing is a PNG, JPEG, WebP or GIF image, or a PDF.'], ['d2', 'The AI service declined to read this file.'],
-      ['d3', 'This drawing could not be read just now.'],                // the server's own words are not shown to a person
+      ['d3', 'This drawing could not be read just now.'],
       ['d4', 'Its stored copy was not found, so it was not read.'], ['d5', null],
     ]);
     expect(table[4]?.reading).toMatchObject({ material: 'ABS' });
@@ -150,7 +146,6 @@ describe("PackDrawingReadingsService: a pack's drawings read for the person who 
     await expect(service.read('up-of-another-organization', caller)).rejects.toBeInstanceOf(NotFoundException);
     expect(reader.read).not.toHaveBeenCalled();
     expect(drawings.keepReading).not.toHaveBeenCalled();
-    // The refusal is not kept as a reading under way: the next ask is answered on its own.
     await expect(service.read('up-1', caller)).resolves.toMatchObject({ note: null });
   });
 });
@@ -170,8 +165,8 @@ describe('PackDrawingReadingsService: many drawings', () => {
       },
     });
     await service.read('up-1', caller);
-    expect(most).toBe(2);                                             // the person's AI limit (AI_MAX_CONCURRENT_PER_USER, 2)
-    expect(reader.read.mock.calls.length).toBeLessThanOrEqual(6 + 1);   // what was under way when the sixth was refused, and nothing after
+    expect(most).toBe(2);
+    expect(reader.read.mock.calls.length).toBeLessThanOrEqual(6 + 1);
     expect(reader.read.mock.calls.length).toBeLessThan(12);
   });
 });

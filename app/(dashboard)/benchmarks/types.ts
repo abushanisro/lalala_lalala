@@ -1,6 +1,5 @@
 import type { BOMItem } from "@/lib/api/hooks/useBOMItems";
 
-// ─── Extended BOM Item ────────────────────────────────────────────────────────
 export type EnrichedBOMItem = BOMItem & {
   manufacturingProcess?: string;
   supplierId?: string;
@@ -24,7 +23,6 @@ export type HighCostPart = EnrichedBOMItem & {
   bomName: string;
 };
 
-// ─── Domain interfaces ────────────────────────────────────────────────────────
 export interface SelectedProject {
   id: string;
   name: string;
@@ -63,6 +61,5 @@ export interface BOMMetricEntry {
   items: EnrichedBOMItem[] | undefined;
 }
 
-/** A material's stored class (raw_materials.material_class), or none on file. */
 export type MaterialCategory = "Ferrous" | "Non-Ferrous" | "Plastic & Rubber" | "Unclassified";
 

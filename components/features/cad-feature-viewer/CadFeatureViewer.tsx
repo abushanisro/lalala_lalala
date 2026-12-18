@@ -16,24 +16,19 @@ import {
 import { viewerGeometryStore } from '@/lib/viewer/viewer-store';
 
 const BODY_COLOR = '#9b9bb4';
-/** The faces the value counted. Nothing else on the part is colored. */
 const COUNTED_COLOR = '#22c55e';
 
 interface CadFeatureViewerProps {
   fileUrl: string;
   faceMap: FaceMapEntry[] | null;
-  /** Faces the measured value was taken from (OCC ordinals, indices into faceMap). */
   faceIds: number[];
-  /** Real setup-axis directions to draw, when the engine proved any. */
   axes?: Array<[number, number, number]>;
-  /** How the measured faces are first drawn; the toolbar switches it. */
   initialMode?: Mode;
 }
 
 type Mode = 'face' | 'edge';
 type Focus = { on: 'part' | 'feature'; nonce: number };
 
-/** The part, loaded once through the shared store, with only the measured faces highlighted. */
 export function CadFeatureViewer({ fileUrl, faceMap, faceIds, axes = [], initialMode = 'face' }: CadFeatureViewerProps) {
   const { mesh, error } = useMesh(fileUrl);
   const [mode, setMode] = useState<Mode>(initialMode);
@@ -110,12 +105,11 @@ function Status({ text, corner, spinner }: { text: string; corner?: boolean; spi
   );
 }
 
-/** Holds one reference to the part's mesh for as long as the viewer is mounted. */
 function useMesh(fileUrl: string): { mesh: LoadedMesh | null; error: string | null } {
   const [state, setState] = useState<{ mesh: LoadedMesh | null; error: string | null }>({ mesh: null, error: null });
   const urlRef = useRef(fileUrl);
   urlRef.current = fileUrl;
-  const key = storageKey(fileUrl); // a refreshed signed URL is the same part: do not reload
+  const key = storageKey(fileUrl);
 
   useEffect(() => {
     let cancelled = false;
@@ -147,15 +141,12 @@ function selectFaces(mesh: LoadedMesh, faceIndex: ReturnType<typeof buildFaceInd
   };
 }
 
-/** The filled faces and the outline of one group, built once per selection and disposed with it. */
 function SelectionLayer({ mesh, selection, color, mode }: { mesh: LoadedMesh; selection: FaceSelection; color: string; mode: Mode }) {
   const fill = useMemo(() => {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(selection.positions, 3));
     return g;
   }, [selection]);
-  // The outline is drawn on top in both modes: a hole wall seen from above is edge-on, so its rim is
-  // what makes it visible.
   const outline = useMemo(() => {
     const edges = boundaryEdges(mesh.positions, selection.triangles);
     if (edges.length === 0) return null;
@@ -205,7 +196,6 @@ function Scene({ mesh, selection, mode, axes }: {
   );
 }
 
-/** Frames `bounds` (part or feature) whenever the bounds or the nonce change. */
 function CameraRig({ bounds, nonce }: { bounds: Bounds | null; nonce: number }) {
   const camera = useThree((s) => s.camera);
   const controls = useThree((s) => s.controls) as { target: THREE.Vector3; update: () => void } | null;

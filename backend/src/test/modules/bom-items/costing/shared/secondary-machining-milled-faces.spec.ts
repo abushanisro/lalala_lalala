@@ -4,8 +4,6 @@ import { featureInstances } from '../../../../../modules/bom-items/costing/share
 import type { MachiningNeedResult } from '../../../../../modules/bom-items/costing/shared/tolerance/machining-need';
 import { priceSecondaryMachining } from '../../../../../modules/bom-items/costing/shared/tolerance/secondary-machining-cost';
 
-// The faces and walls a forging or a casting leaves to be machined are milled on the part's mill, timed by the same calculators the machining engine
-// uses for a machined part (Fine Finish Milling, Contouring), over the CAD area of each. The expectations are relations of the calculator runs.
 const calculators = specAsCalculators();
 const mill: MHRRateInput = { maxSpindleRpm: 8000, rate: 60, source: 'mhr_database', machineClass: '3_axis_mill', machineName: 'Mill A', commodityCode: null, labourRate: 30, operators: 1, setupTimeHr: 1 };
 const machineFor = (calc: string) => (['Fine Finish Milling', 'Contouring'].includes(calc) ? mill : undefined);

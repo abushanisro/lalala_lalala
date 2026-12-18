@@ -1,14 +1,3 @@
-// A printed circuit board's fabrication routes, priced on the staged memory/PCBA data (migrations 823, 1129, 1130) and the PCB calculators
-// (pcb-calculators.json). Pure.
-//
-// The board (pcb-part.ts) is built up (pcb-stackup.ts), nested on the working panel (pcb-panel.ts) and taken through the reference's process
-// chain: inner-layer imaging per core, lay-up and lamination, registration and circuit drilling (laser for microvias), desmear and through-hole
-// plating, outer-layer imaging, pattern plating and etch, solder mask, legend, the surface finish, the profile and the electrical test, and a
-// final vision inspection. Each step runs on the cheapest capable machine of the location (selectAndCost).
-//
-// The routes are the reference's real alternatives, priced each, the cheapest complete one quoted: the profile (Router or Stamp: a die is
-// tooling) x the electrical test (Flying Probe, up to maxFlyingProbeProductionVolume a year, or Bed of Nails: a fixture is tooling). The
-// surface finish is the board's specification (HASL, ENIG, OSP), never switched to a cheaper one; the other two are priced beside it.
 import type { ProcessLineCost } from '../../dto/cost-breakdown.dto';
 import type { DomainCalculatorSpec } from '../shared/calculators/domain-calculator-spec';
 import { runOnLine, runReferenceCalculator, type CalcSeed, type ReferenceCalcRun, type ReferenceCalculatorDef } from '../shared/calculators/reference-calculator';
@@ -27,7 +16,6 @@ import { DIELECTRIC_COLUMN, pcbStackup, prepregPlies, type PcbStackup } from './
 export const PCB_DOMAIN = 'pcb';
 export const PCB_PROCESS_GROUP = 'PCB';
 
-/** The HR Rates machine class of each PCB process (migration 797; its India twins migration 1129). */
 export const PCB_CLASS = {
   surfacePrep: 'surface_preparation', resist: 'apply_photo_resist', litho: 'photolithography', des: 'pcb_des', aoi: 'automated_optical_inspection',
   bench: 'pcb_bench_operation', laminate: 'oven_cure_layers', regDrill: 'drill_registration_holes', drill: 'drill_circuit_holes', laser: 'laser_drill_vias',
@@ -62,7 +50,6 @@ const r4 = (n: number) => Math.round(n * 10000) / 10000;
 const fail = (...reasons: string[]): StepOutcome => ({ ok: false, reasons });
 const isGap = (l: ProcessLineCost) => l.physicsGap != null;
 
-/** A laminate the reference prices (memory/PCBA/raw_materials.csv via raw_materials): a core or a copper foil, per square metre. */
 export interface PcbLaminate {
   id: string;
   name: string;
@@ -75,7 +62,6 @@ export interface PcbLaminate {
 export interface PcbScenario {
   batchSize: number;
   annualVolume: number | null;
-  /** Parts the tooling (die, fixture, test program) is spread over; null when the scenario gives none. */
   amortizationParts: number | null;
   route: PcbRouteKey | null;
 }
@@ -89,12 +75,10 @@ export interface PcbRouteInput {
   machinesByClass: Readonly<Record<string, readonly SandMachine[]>>;
   scenario: PcbScenario;
   costContext: CostContext;
-  /** The assembly as the Cost Guide states it, the region priced and the board's BOM components; absent, the board is priced bare. */
   assembly?: { choice: PcbAssemblyChoice; region: PcbAssemblyRegion; bomComponents: number };
 }
 
-/** A tool the route needs (a stamping die, a test fixture, a test program): an investment kept out of the piece cost, spread over the job. */
-export interface PcbTool { key: string; description: string; detail: string; costUsd: number | null; perPartUsd: number | null; /** The boards it is spread over (annual volume x production life); null with no volume. */ amortizationParts: number | null }
+export interface PcbTool { key: string; description: string; detail: string; costUsd: number | null; perPartUsd: number | null; amortizationParts: number | null }
 
 export interface PcbMaterialUse { name: string; usdPerM2: number; count: number; detail: string }
 
@@ -104,7 +88,6 @@ export interface PcbRoute {
   profile: PcbProfile;
   test: PcbTest;
   lines: ProcessLineCost[];
-  /** The laminate the board takes. Its cost is the route's Material Stock line (the reference's Material Stock: Layer Material), so Apply writes it with the process lines; costUsd repeats it for the breakdown. */
   material: { costUsd: number; run: ReferenceCalcRun | null; uses: PcbMaterialUse[] };
   tooling: PcbTool[];
   totalUsd: number | null;
@@ -114,7 +97,6 @@ export interface PcbRoute {
 
 export interface PcbRouteGap { key: PcbRouteKey; label: string; reason: string }
 
-/** The other two finishes, priced beside the specified one (never quoted in its place). */
 export interface PcbFinishOption { finish: PcbFinish; label: string; totalUsd: number | null; reason: string | null }
 
 export interface PcbBuild {
@@ -124,17 +106,14 @@ export interface PcbBuild {
   stackup: PcbStackup | null;
   nest: PcbNest | null;
   finishOptions: PcbFinishOption[];
-  /** The board's assembly (every route carries its lines and tooling); null when not asked for. */
   assembly: PcbAssembly | null;
 }
 
-/** Every route of the board (each complete or with its gaps), the routes it cannot take and why, and what keeps any route from being built. */
 export function buildPcbRoutes(input: PcbRouteInput): PcbBuild {
   const { ref, part, scenario } = input;
   const none = (...missing: string[]): PcbBuild => ({ routes: [], gaps: [], missing, stackup: null, nest: null, finishOptions: [], assembly: null });
   const num = (name: string) => ref.number(name);
 
-  // ── The stack-up, the working panel and the nest ──────────────────────────────────────────────────────────────────────────────────
   const layers = part.layers.value;
   const { stackup, missing: stackMissing } = pcbStackup(ref, layers, part.thicknessMm.value, part.outerCopperOz.value, part.innerCopperOz?.value ?? null, part.stackupPreference.value);
   if (!stackup) return none(...stackMissing);
@@ -154,7 +133,6 @@ export function buildPcbRoutes(input: PcbRouteInput): PcbBuild {
   if (!nest) return { ...none(nestReason ?? 'the board does not fit the working panel'), stackup };
   const perPanel = nest.boardsPerPanel;
 
-  // ── Seeding: every input from its declared source; the key before a " (" note is the value's name ───────────────────────────────────
   const named = (values: Readonly<Record<string, CalcSeed | undefined>>): SeedProvider => (key) => values[key.split(' (')[0]!.trim()] ?? null;
   const seed = (value: number, source: string): CalcSeed => ({ value, source });
   const sourced = (v: SourcedValue, what: string): CalcSeed => ({ value: v.mid, source: `${what}: ${saySourced(v)} (${v.sources.map((s) => s.url).join(', ')})`, ref: sourcedRef(v, what) });
@@ -162,7 +140,6 @@ export function buildPcbRoutes(input: PcbRouteInput): PcbBuild {
     const value = num(name);
     return value == null ? null : { value, source: `PCB variable ${name}${ref.unit(name) ? ` (${ref.unit(name)})` : ''}`, ref: { kind: 'variable', domain: PCB_DOMAIN, name } };
   };
-  // ── Where each value came from (its eye): a board fact, a PCB variable, the panel and the nest, step by step ──────────────────────────
   const factSeed = (f: PcbFact<number>, label: string, unit: string | null, value = f.value, source = `${value}${unit ? ` ${unit}` : ''} (${f.source})`): CalcSeed =>
     ({ value, source, ref: pcbFactRef(f, label, unit) });
   const factStep = (label: string, unit: string | null, f: PcbFact<number>) => inputStep(label, unit, f.value, f.source, pcbFactRef(f, label, unit));
@@ -179,7 +156,6 @@ export function buildPcbRoutes(input: PcbRouteInput): PcbBuild {
     varStep('Spacing', 'defaultPanelSheetRectangularNestingSpacing'), varStep('Arrays', 'defaultEnableArrayDepanelization'),
     ...(arrayOn ? [varStep('Array length', 'defaultArrayLength'), varStep('Array width', 'defaultArrayWidth')] : []),
   ];
-  // The stack-up's counts (pcb-stackup.ts, tblLayerMaterialType at the board's layers and preference).
   const stackSays = `the ${layers}-layer stack-up (tblLayerMaterialType, Board Preference ${stackup.preference})`;
   const common: Record<string, CalcSeed | undefined> = {
     boards_per_panel: derivedSeed(perPanel, `${perPanel} board(s) per panel: ${nest.note}`, 'Boards per panel: the nest', [
@@ -198,7 +174,6 @@ export function buildPcbRoutes(input: PcbRouteInput): PcbBuild {
     board_length: factSeed(part.lengthMm, 'Board length', 'mm', r2(part.lengthMm.value)),
     board_area_mm2: factSeed(part.areaMm2, 'Board area', 'mm²', r2(part.areaMm2.value)),
   };
-  /** The area a plating covers: what the board files measure, else the whole board on each side (said). */
   const areaSeed = (area: { mm2: number; why: string }): CalcSeed => derivedSeed(r2(area.mm2), area.why, 'Plated area', area.mm2 === part.copperAreaMm2 || area.mm2 === part.pasteAreaMm2
     ? [inputStep('Measured', 'mm²', r2(area.mm2), `Measured from the board files: ${area.why}`), resultStep('Area', 'mm²', r2(area.mm2), area.why)]
     : [factStep('Board area', 'mm²', part.areaMm2), resultStep('Area', 'mm²', r2(area.mm2), `{Board area} * 2: ${area.why}`)]);
@@ -230,7 +205,6 @@ export function buildPcbRoutes(input: PcbRouteInput): PcbBuild {
       process, machineClass, machines: input.machinesByClass[machineClass] ?? [], evaluate, criteria,
       batchSize: scenario.batchSize, costContext: input.costContext, ref, partName: 'board', processGroup: PCB_PROCESS_GROUP,
     });
-  // The panel must fit the machine: its stated panel, table, exposure or print limits, in either orientation.
   const fits = (m: SandMachine, lengthKey: string, widthKey: string, what: string): string | null => {
     const l = machineValue(m, lengthKey);
     const w = machineValue(m, widthKey);
@@ -243,7 +217,6 @@ export function buildPcbRoutes(input: PcbRouteInput): PcbBuild {
     return t != null && part.thicknessMm.value > t + 1e-9 ? `the ${part.thicknessMm.value} mm board is thicker than the ${t} mm it takes` : null;
   };
   const guard = (...reasons: (string | null)[]) => reasons.filter((r): r is string => r != null);
-  // The panel's passes through a line: one for the outer layers, and one for each inner-layer core imaged before lamination.
   const passesSeed = (n: number, why: string) => ({
     passes: derivedSeed(n, why, 'Passes', [
       factStep('Layers', null, part.layers), inputStep('Inner-layer cores', null, stackup.innerCores, stackSays), resultStep('Passes', null, n, why),
@@ -253,7 +226,6 @@ export function buildPcbRoutes(input: PcbRouteInput): PcbBuild {
   const machineStep = (m: SandMachine, column: string, label: string) =>
     inputStep(label, null, machineValue(m, column) ?? 'not on file', `machine ${m.name}: ${column}`, { kind: 'machine', machineId: m.id, machineName: m.name, machineClass: m.machineClass, location: m.location, column });
 
-  // ── The steps every route shares ──────────────────────────────────────────────────────────────────────────────────────────────────
   const steps: CostedStep[] = [];
   const consumableLines: ProcessLineCost[] = [];
   const warnings: string[] = [];
@@ -315,13 +287,10 @@ export function buildPcbRoutes(input: PcbRouteInput): PcbBuild {
     }, ['The panel fits its platens']));
   }
 
-  // Holes: laser vias (small, shallow), mechanically drilled hits, and holes too large to drill (routed with the outline).
   const viaLimit = num('viaDrillingUpperDiameterLimit') ?? 0;
   const viaDepth = num('viaMaxDepthNumberOfLayers') ?? 0;
   const maxDrill = num('maxDrilledHoleSize') ?? Infinity;
   const holes = part.holes.value;
-  // A laser drills a hole of at most viaDrillingUpperDiameterLimit through at most viaMaxDepthNumberOfLayers layers. The drill file's holes go
-  // through the whole board, so a hole is laser-drilled only on a board no deeper than that; any other hole is drilled mechanically.
   const laserable = (d: number) => d <= viaLimit && layers <= viaDepth;
   const vias = holes.filter((h) => laserable(h.diameterMm)).reduce((s, h) => s + h.count, 0);
   const drilled = holes.filter((h) => !laserable(h.diameterMm) && h.diameterMm <= maxDrill);
@@ -373,7 +342,6 @@ export function buildPcbRoutes(input: PcbRouteInput): PcbBuild {
     }, ['The panel hangs within its tank depth']));
   }
 
-  // Outer layers: develop, pattern plate and tin, strip-etch-strip (a one-layer board was printed and etched above).
   if (layers >= 2) {
     steps.push(step('Dissolve Unexposed Photo Resist', PCB_CLASS.dissolve, (m) => {
       const why = guard(thick(m, 'max_panel_thickness_mm'), fits(m, 'usable_length_mm', 'usable_width_mm', 'conveyor'));
@@ -418,7 +386,6 @@ export function buildPcbRoutes(input: PcbRouteInput): PcbBuild {
     }, ['The panel fits its conveyor']));
   }
 
-  // Solder mask and legend.
   const maskSides = part.soldermaskSides.value;
   if (maskSides > 0) {
     const sides = { solder_mask_sides: factSeed(part.soldermaskSides, 'Solder mask sides', null, maskSides, `${maskSides} masked side(s) (${part.soldermaskSides.source})`) };
@@ -462,7 +429,6 @@ export function buildPcbRoutes(input: PcbRouteInput): PcbBuild {
     warnings.push('The legend ink is not priced: its coverage is not measured and no USD price was sourced.');
   }
 
-  // The surface finish the board specifies (and the other two, priced beside it).
   const finishSteps = (finish: PcbFinish): { steps: CostedStep[]; lines: ProcessLineCost[] } => {
     const process = PCB_FINISH_LABEL[finish];
     const cls = FINISH_CLASS[finish];
@@ -509,13 +475,11 @@ export function buildPcbRoutes(input: PcbRouteInput): PcbBuild {
   consumableLines.push(...finished.lines);
   if (finish === 'hasl') warnings.push('The HASL solder is not priced: no consumption per area was sourced.');
 
-  // ── The assembly: the same on every route (pcb-assembly.ts) ─────────────────────────────────────────────────────────────────────────
   const assembly = input.assembly ? buildPcbAssembly({
     ref, part, nest, batchSize: scenario.batchSize, amortizationParts: scenario.amortizationParts, annualVolume: scenario.annualVolume,
     machinesByClass: input.machinesByClass, step, timed, run, fail, consumableLine, gapLine,
   }, input.assembly.choice, input.assembly.region, input.assembly.bomComponents) : null;
 
-  // ── The routes: the profile x the electrical test, each with its tooling ─────────────────────────────────────────────────────────────
   const shared = steps;
   const routes: PcbRoute[] = [];
   const gaps: PcbRouteGap[] = [];
@@ -545,7 +509,6 @@ export function buildPcbRoutes(input: PcbRouteInput): PcbBuild {
         });
       }, ['The panel fits its table']);
       own.push(routed);
-      // A bit routs the whole stack at once: its wear is shared by the boards stacked under it.
       const stack = routed.outcome?.run.outputs['Stack'] ?? 1;
       const bitPrice = consumable(ref, 'router_bit_usd');
       const bitLife = consumable(ref, 'router_bit_life_mm');
@@ -611,7 +574,6 @@ export function buildPcbRoutes(input: PcbRouteInput): PcbBuild {
     const lines: ProcessLineCost[] = allSteps.map((s) => ({ ...s.line, actsOnWholePart: true }));
     lines.push(...consumableLines, ...routeLines);
 
-    // The board's material (the reference's Material Stock process: its Layer Material), and the scrap the fabrication yield charges on the good boards.
     const material = boardMaterial(input, stackup, run);
     if (material.run) {
       lines.unshift({ ...consumableLine('Material Stock', 'material_stock', material.run, material.uses.map((u) => `${u.count} x ${u.detail}`).join('; ')), formsPartFeatures: false });
@@ -629,7 +591,6 @@ export function buildPcbRoutes(input: PcbRouteInput): PcbBuild {
       });
       if ('run' in scrap) lines.push(consumableLine('Fabrication yield', PCB_CLASS.avi, scrap.run, `${saySourced(y, 2)} first-pass yield at ${y.layersRead} layers: the scrapped boards charged on the good ones`));
     } else warnings.push('No fabrication yield is applied: memory/PCBA/yield.csv has no keyed row.');
-    // The assembly follows the bare board (the fabrication yield is the bare board's); its tooling is the job's, with the route's.
     if (assembly?.included) {
       lines.push(...assembly.lines.map((l) => ({ ...l, actsOnWholePart: true })));
       tooling.push(...assembly.tooling.map((t) => tool(t.key, t.description, t.costUsd, t.detail)));
@@ -642,7 +603,6 @@ export function buildPcbRoutes(input: PcbRouteInput): PcbBuild {
     });
   }
 
-  // The finishes the board does not specify, priced beside it on the cheapest route's other steps.
   const finishOptions: PcbFinishOption[] = (['hasl', 'enig', 'osp'] as const).filter((f) => f !== finish).map((f) => {
     const other = finishSteps(f);
     const gapped = other.steps.find((s) => isGap(s.line));
@@ -654,7 +614,6 @@ export function buildPcbRoutes(input: PcbRouteInput): PcbBuild {
   });
   return { routes, gaps, missing: [], stackup, nest, finishOptions, assembly };
 
-  // ── Lines that are not machine time ──────────────────────────────────────────────────────────────────────────────────────────────
   function consumableLine(process: string, machineClass: string, r: ReferenceCalcRun, detail: string): ProcessLineCost {
     return { ...perPartLine(process, machineClass, r.value!, detail), ...runOnLine(r) };
   }
@@ -675,19 +634,16 @@ export function buildPcbRoutes(input: PcbRouteInput): PcbBuild {
   }
 }
 
-/** The pad area the ENIG metals cover: the paste openings the board files measure (SMD pads), else nothing to price them on. */
 function pasteArea(part: PcbPart): { mm2: number; why: string } | null {
   const p = part.pasteAreaMm2;
   return p && p > 0 ? { mm2: p, why: 'the paste openings (SMD pads) the board files measure' } : null;
 }
 
-/** The copper the etch-resist tin covers: the copper area the board files measure, else the whole board on each outer side (said). */
 function platedArea(part: PcbPart): { mm2: number; why: string } {
   if (part.copperAreaMm2 && part.copperAreaMm2 > 0) return { mm2: part.copperAreaMm2, why: 'the outer copper the board files measure' };
   return { mm2: part.areaMm2.value * 2, why: 'both outer sides of the board (no copper area measured: the whole board, an upper bound)' };
 }
 
-/** What drilling wears out: each diameter's hits at its bit's price over its life, and the entry and backup boards a panel takes. */
 function drillingConsumables(ref: SandReference, holes: readonly { diameterMm: number; count: number }[], panel: { lengthMm: number; widthMm: number }, perPanel: number):
   { bitsUsd: number; bitsDetail: string; bitsSeed: CalcSeed; boardsUsdPerPanel: number; boardsDetail: string; boardsSeed: CalcSeed } | { reasons: string[] } {
   const price = consumable(ref, 'drill_bit_usd');
@@ -735,7 +691,6 @@ function drillingConsumables(ref: SandReference, holes: readonly { diameterMm: n
   };
 }
 
-/** The laminate the board takes: its cores (the reference's, or built from it for another dielectric), copper foils and prepreg. */
 function boardMaterial(input: PcbRouteInput, stackup: PcbStackup, run: (calculator: string, m: SandMachine | null, e: Record<string, CalcSeed | undefined>) => { run: ReferenceCalcRun } | { reasons: string[] }):
   { costUsd: number; run: ReferenceCalcRun | null; uses: PcbMaterialUse[]; warnings: string[] } {
   const { ref, part, laminates } = input;
@@ -745,7 +700,6 @@ function boardMaterial(input: PcbRouteInput, stackup: PcbStackup, run: (calculat
   const outer = part.outerCopperOz.value;
   const inner = part.innerCopperOz?.value ?? outer;
   const tolerance = ref.number('coreLayerThicknessSnapTolerance') ?? 0;
-  // Each laminate's Raw Materials record (its price per m², its dielectric), the eye of a value read from it.
   const laminateRef = (l: PcbLaminate, column: string) => ({ kind: 'material' as const, materialId: l.id, materialName: l.name, column });
   const coreRefs = new Map<string, ReturnType<typeof laminateRef> | ReturnType<typeof derivedSeed>['ref']>();
   const coreOf = (kind: 'double_core' | 'single_core', copper: number, dielectric: number | null): { usd: number; name: string; detail: string } | null => {
@@ -820,21 +774,11 @@ function boardMaterial(input: PcbRouteInput, stackup: PcbStackup, run: (calculat
   return { costUsd: r.run.value!, run: r.run, uses, warnings };
 }
 
-/**
- * What a board costs on a route with its tooling (die, fixture, test program) spread over the boards it is made for: the piece cost plus
- * each tool's share. Null when a tool has no price or the scenario gives no boards to spread it over: the tooling cannot be compared then.
- */
 export function pcbRouteCostWithTooling(route: PcbRoute): number | null {
   if (route.totalUsd == null || route.tooling.some((t) => t.perPartUsd == null)) return null;
   return route.totalUsd + route.tooling.reduce((s, t) => s + t.perPartUsd!, 0);
 }
 
-/**
- * The route to quote: the one set in the Cost Guide when it is a route for the board, else the cheapest complete one; and a note saying
- * which and why. Cheapest counts the tooling: a stamping die or a bed of nails fixture is part of what a route costs, so the routes are
- * compared on the piece cost plus the tooling spread over the boards, whenever every complete route's tooling can be spread. The quoted
- * figure stays the piece cost, the tooling shown apart.
- */
 export function choosePcbRoute(routes: readonly PcbRoute[], gaps: readonly PcbRouteGap[], chosen: PcbRouteKey | null): { route: PcbRoute | null; note: string | null } {
   if (routes.length === 0) return { route: null, note: null };
   const money = (n: number) => `${n.toFixed(2)} USD`;

@@ -7,8 +7,6 @@ import {
 import { pcbRouteKeyOf } from '@/lib/routing/pcb-route-id';
 import { routePickKeyOf, routePicksOf } from '@/lib/routing/route-pick';
 
-// A printed circuit board's Cost Guide: its four routes, the route picked in the Workflow Builder carried as pcbRoute, and each board value's
-// origin said so a default is never read as measured.
 describe('a PCB in the Cost Guide', () => {
   it('stores a picked route under pcbRoute, read from the route id', () => {
     expect(pcbRouteKeyOf('pcb-stamp_bed_of_nails')).toBe('stamp_bed_of_nails');
@@ -33,7 +31,6 @@ describe('a PCB in the Cost Guide', () => {
   });
 });
 
-// The assembly a board's quote includes: Auto unless the Cost Guide sets it, and the processes included said one group a line.
 describe('a PCB assembly in the Cost Guide', () => {
   it('reads a known choice only, else Auto', () => {
     expect(choiceOf({ [PCB_SCENARIO_KEYS.assembly]: 'bare' }, PCB_SCENARIO_KEYS.assembly, PCB_ASSEMBLY_OPTIONS)).toBe('bare');

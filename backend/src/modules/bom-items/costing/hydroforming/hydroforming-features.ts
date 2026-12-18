@@ -1,23 +1,14 @@
-// What each hydroforming step does to which CAD feature, as memory's catalog states it (process_taxonomy_operations, staged from
-// memory/Sheetmetal Hydroforming/operations): "Offline Blank:Blanking//Blank", "Offline Blank:Piercing//SimpleHole", "Hydroform:Hydroform
-// Deep Draw:Deep Draw Forming//StraightBend", ... Each step's row names the part's own features (the feature graph's Blank, bends and drawn
-// form; the hydroform measurement's holes, which include those through a formed wall) so the process tree lists them and highlights their
-// faces. Display and trace only: no cost changes here. Pure.
 import { catalogPairs, type CatalogOperation } from '../sheet-metal/operation/catalog-operation-resolver';
 
 import type { HydroformPart } from './hydroforming-part';
 
-/** A feature of the part's feature graph (feature_graph_v2.features), as much of it as the rows need. */
 export interface HydroformGraphFeature { id: string; feature_type?: string | null; variant?: string | null }
 
-/** The part's features, by what memory's catalog names them. */
 export interface HydroformFeatures {
   blank: string[];
   bends: string[];
   forms: string[];
-  /** The feature graph's holes (the Cost tab's rows highlight by these ids). */
   graphHoles: string[];
-  /** The hydroform measurement's holes by type and diameter, each with its faces. */
   holes: { featureType: string; diameterMm: number | null; faceIds: number[][] }[];
 }
 
@@ -43,16 +34,10 @@ export function hydroformFeatures(graph: readonly HydroformGraphFeature[], part:
   };
 }
 
-/** A hole type memory's catalog has no row for (a slot) is pierced as a ComplexHole, the catalog's other hole. */
 const catalogHoleType = (type: string) => (type === 'SimpleHole' ? 'SimpleHole' : 'ComplexHole');
 
-/** The order of a press cycle's operations, as the Hydroform calculator runs them. */
 const PRESS_ORDER = ['Loading', 'Deep Draw Forming', 'Fluid Cell Forming', 'Hand Adjusting', 'Clean Tooling', 'Visual Inspection', 'Unloading'];
 
-/**
- * The catalog rows of the Offline Blank and of the quoted route's press, each listing the part's features it makes. A feature type the
- * catalog has no operation for on that step is not listed; a catalog row for a feature the part does not have makes no row.
- */
 export function hydroformingCatalogOperations(
   catalog: readonly string[], routeLabel: string, formingOp: string, features: HydroformFeatures, handAdjusting: boolean,
 ): { blank: CatalogOperation[]; press: CatalogOperation[] } {
@@ -61,7 +46,6 @@ export function hydroformingCatalogOperations(
   const pressRows = rows.filter((r) => r.raw.startsWith(`Hydroform:${routeLabel}:`));
   const has = (list: typeof rows, operation: string, featureType: string) =>
     list.some((r) => r.pairs[0].operation === operation && r.pairs[0].featureType === featureType);
-  // The steps listed under an operation of a feature (the first pair below it, catalog order, once each).
   const subSteps = (operation: string, featureType: string) => {
     const out: { operation: string; featureType: string }[] = [];
     for (const r of blankRows) {
@@ -85,7 +69,6 @@ export function hydroformingCatalogOperations(
     if (has(blankRows, 'Piercing', type)) blank.push(holeRow('Piercing', h, subSteps('Piercing', type)));
   }
 
-  // The press: the forming operation makes each feature type; the cycle's other operations act on it too (memory lists each against every type).
   const ops = [...new Set(pressRows.map((r) => r.pairs[0].operation))]
     .filter((o) => o !== formingOp && (o !== 'Hand Adjusting' || handAdjusting))
     .sort((a, b) => PRESS_ORDER.indexOf(a) - PRESS_ORDER.indexOf(b));

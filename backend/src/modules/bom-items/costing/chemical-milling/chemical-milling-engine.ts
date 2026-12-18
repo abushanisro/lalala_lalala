@@ -1,28 +1,3 @@
-// Chemical milling (Mask Cure, Scribe, Etch Cell, DeMask), costed only from the
-// memory/Machining reference data and the part's own CAD pockets.
-//
-// Applies when the drawing carries a chemical-milling callout
-// (drawing_intelligence.chemical_milling, cad-engine drawing analyzer). Every
-// CAD pocket is then etched rather than milled (product decision 2026-09-29):
-// etch area = length x width, outline = 2 x (length + width), depth = pocket
-// depth (the pocket's own bounding-box dimensions).
-//
-// Reference (machining_reference_data, source_version 2026-03):
-//   tblMaskingMaterials             cure time by heated / unheated cure
-//   tblChemicalMilling              peel rate by component (part surface) area
-//   tblChemicalMillingEtchingRates  etch rate by material type
-//   variables  defaultChemMillRinsingTime, defaultChemMillDryingTime,
-//              defaultChemMillDesmutTime, defaultChemMillDesmutRinseTime (min),
-//              defaultEdgeDressingRate (mm/s), demaskPeelTimeUpperCap (min)
-// Machines (migration 738, envelope and specs migration 838): the etch tank and
-// cure oven sizes fit parts per load (the load's time is shared across them,
-// capped at the batch size); the oven's heated_cure picks the cure time; the
-// scribe's own feed rate and programming time price scribing.
-//
-// The catalog's Etch Cell "Depth Inspecting" step has no time in the reference
-// and is reported as not priced. tblChemicalMilling's manual clean rate belongs
-// to no listed operation and is not used.
-
 import {
   costed, notCosted, envelopeCapable, maxPartsInBox, num, pickMachine, sorted,
   type SecondaryMachine, type SecondaryPartFacts, type SecondaryProcessResult,
@@ -45,7 +20,6 @@ export const CHEMICAL_MILLING_VARIABLES = [
   'defaultChemMillDesmutRinseTime', 'defaultEdgeDressingRate', 'demaskPeelTimeUpperCap',
 ] as const;
 
-/** One CAD pocket group (machining_features PocketV2). */
 export interface ChemMillPocket {
   id: string;
   lengthMm: number;
@@ -59,8 +33,6 @@ export interface ChemMillPartFacts extends SecondaryPartFacts {
   pockets: ChemMillPocket[];
 }
 
-// Material class -> tblChemicalMillingEtchingRates material type. Tool steel is
-// a steel; plastics are not chemically milled (no row).
 export const ETCH_MATERIAL_TYPE: Partial<Record<MaterialClass, string>> = {
   aluminum: 'Aluminum', copper_alloy: 'Copper', stainless: 'Stainless Steel',
   mild_steel: 'Steel', tool_steel: 'Steel', titanium: 'Titanium',
@@ -73,7 +45,6 @@ const minutesVar = (ref: SecondaryReference, key: string) => num(ref.variables.g
 const pocketArea = (p: ChemMillPocket) => p.lengthMm * p.widthMm * p.count;
 const pocketOutline = (p: ChemMillPocket) => 2 * (p.lengthMm + p.widthMm) * p.count;
 
-/** Parts of this bounding box per load in the machine's envelope, capped at the batch. */
 function partsPerLoad(part: ChemMillPartFacts, m: SecondaryMachine): number | null {
   if (!part.bboxMm || m.maxXmm == null || m.maxYmm == null || m.maxZmm == null) return null;
   const n = maxPartsInBox(sorted(part.bboxMm), [m.maxXmm, m.maxYmm, m.maxZmm].sort((a, b) => b - a) as [number, number, number]);
@@ -85,7 +56,6 @@ function loadTrace(trace: SecondaryTraceStep[], m: SecondaryMachine, n: number, 
   trace.push({ label: 'Parts per load', value: n, source: `part box ${part.bboxMm!.length} x ${part.bboxMm!.width} x ${part.bboxMm!.height} mm in ${m.name} (${m.maxXmm} x ${m.maxYmm} x ${m.maxZmm} mm)${part.batchSize != null ? `, capped at batch ${part.batchSize}` : ''}` });
 }
 
-/** The tblChemicalMilling row for this part's surface area (smallest bracket covering it). */
 function peelRow(ref: SecondaryReference, areaMm2: number): Record<string, unknown> | null {
   const rows = [...(ref.lookups.get('tblChemicalMilling') ?? [])]
     .filter((r) => num(r['component_area_mm2']) != null)
@@ -189,10 +159,6 @@ const MODELS: Record<string, (b: { process: string; machineClass: string }, p: C
   'Mask Cure': maskCure, Scribe: scribe, 'Etch Cell': etchCell, DeMask: deMask,
 };
 
-/**
- * The four chemical-milling lines for a part whose drawing calls for it.
- * `callout` null = no chemical-milling callout: every line is not applicable.
- */
 export function computeChemicalMilling(
   part: ChemMillPartFacts,
   callout: string | null,
@@ -206,17 +172,11 @@ export function computeChemicalMilling(
   });
 }
 
-/** The drawing's chemical-milling callout, or null ("None" / absent). */
 export function chemicalMillingCallout(drawingIntelligence: any): string | null {
   const v = drawingIntelligence?.chemical_milling;
   return typeof v === 'string' && v.trim() !== '' && v.trim().toLowerCase() !== 'none' ? v.trim() : null;
 }
 
-/**
- * On a chemically milled part every CAD pocket is etched, not milled: pulled
- * out of the machining operation sequence (same pre-filter pattern as the
- * keyway / Wire EDM splits) so it is not priced twice. No callout = no change.
- */
 export function splitChemicallyMilledPockets<T>(
   features: T[],
   callout: string | null,

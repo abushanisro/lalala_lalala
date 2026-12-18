@@ -7,7 +7,6 @@ const occ = (n: number, extra: Record<string, unknown> = {}) => Array.from({ len
 const f = (id: string, feature_type: string, variant: string, n: number, extra: Record<string, unknown> = {}, occExtra: Record<string, unknown> = {}) =>
   ({ id, feature_type, variant, occurrences: occ(n, occExtra), ...extra }) as unknown as FeatureNodeV2;
 
-// The Cannula Holder's analysis: 13 holes in four sizes, pockets, grooves, faces and rounded edges.
 const features = [
   f('e0', 'Edge', 'round', 30, { diameter_mm: 0 }),
   f('h1', 'SimpleHole', 'threaded', 4, { diameter_mm: 1.6 }),

@@ -29,7 +29,6 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   public override componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    // Call custom error handler if provided
     this.props.onError?.(error, errorInfo);
   }
 
@@ -43,12 +42,10 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public override render() {
     if (this.state.hasError) {
-      // Return custom fallback UI if provided
       if (this.props.fallback) {
         return this.props.fallback;
       }
 
-      // Default error UI
       return (
         <div className="min-h-[400px] flex items-center justify-center p-4">
           <Card className="w-full max-w-md">
@@ -88,7 +85,6 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 }
 
-// Hook version for functional components
 export const withErrorBoundary = <P extends object>(
   Component: React.ComponentType<P>,
   fallbackComponent?: ReactNode,

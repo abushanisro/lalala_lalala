@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { PartAssemblySection } from '@/components/costing/PartAssemblySection';
 import type { PartAssemblySummary } from '@/lib/costing/part-assembly-view';
 
-// Two 3 mm steel brackets welded on the manual route as the engine quoted them (backend part-assembly-engine.spec.ts's weldment).
 const weld = (over: Partial<PartAssemblySummary['welds'][number]>): PartAssemblySummary['welds'][number] => ({
   id: 'f1', process: 'MIG Welding', routeProcess: 'Manual MIG Welding', operation: 'Fillet Welding', feature: 'Edge', label: 'Fillet Welding 1', count: 2,
   lengthMm: 300, sizeMm: null, thicknessMm: null, areaMm2: null, depthMm: null, bevel: false, grind: true, finishGrind: false, wireBrush: false, enabled: true,

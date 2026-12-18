@@ -1,7 +1,3 @@
-"""The board-file routes (POST /extract/board, /render/board): authentication, limits, error codes and the response
-shape. Needs no board files: extraction itself is covered by test_pcb_board_graph.py and by a real board set uploaded
-through the platform.
-"""
 from __future__ import annotations
 
 import json

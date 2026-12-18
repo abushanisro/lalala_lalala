@@ -1,6 +1,3 @@
-// Regression (2026-10-27, found by the smoke test): a request rejected with a
-// session token in its query string (?token=, accepted for SSE) had the full URL
-// -- token included -- written to the log by this filter. Only the path is kept.
 import {
   ArgumentsHost,
   BadRequestException,
@@ -83,7 +80,6 @@ describe('GlobalExceptionFilter', () => {
     });
   });
 
-  // BUG-06 (QA 2026-12-03): a 5xx's detail carried the database's own words, naming tables and columns.
   describe('server errors', () => {
     const DB_MESSAGE = "Quote rates unavailable: failed to read factory_quote_rates: Could not find the table 'public.factory_quote_rates' in the schema cache";
 
@@ -155,7 +151,7 @@ describe('GlobalExceptionFilter', () => {
       expect(status).toBe(400);
       expect(JSON.stringify(body)).not.toMatch(/duplicate key|nomination_criteria/);
       expect(body.detail).toBe('The request could not be completed. If it keeps happening, contact support and quote reference req-7.');
-      expect(log).toContain('nomination_criteria_p'); // the log's own redaction takes the word "key"
+      expect(log).toContain('nomination_criteria_p');
       expect(log).toContain('req-7');
       expect(send(new ConflictException('duplicate key value violates unique constraint "organizations_slug_key"')).body.detail)
         .toMatch(/^This conflicts with a record that already exists\. .*quote reference /);

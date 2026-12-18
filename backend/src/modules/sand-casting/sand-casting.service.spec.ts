@@ -47,10 +47,6 @@ const row = (over: Partial<CastingAnalysisRow> = {}): CastingAnalysisRow => ({
   ...over,
 });
 
-/**
- * Fakes for the two database clients and the store. `own` is the row already stored for this BOM item, `finished` a finished analysis
- * of the same file made for another item, `item` what the user's client can read (null: not visible to this user).
- */
 function setup(
   options: {
     own?: CastingAnalysisRow | null;
@@ -58,9 +54,7 @@ function setup(
     item?: { id: string; organization_id?: string | null; file_3d_path: string | null; file_step_path?: string | null } | null;
     bytes?: Buffer | null;
     raceOnInsert?: boolean;
-    /** The item's draw-direction override as the user's client reads it (null: none, automatic). */
     direction?: { axis: string; reason: string; set_by: string; set_at: string; source_path?: string | null; geometry?: unknown } | null;
-    /** The result of the item's automatic analysis of its current file, the geometry a replaced file is compared with (null: none finished). */
     autoResult?: unknown;
   } = {},
 ) {
@@ -147,7 +141,6 @@ function setup(
       }),
     }),
   };
-  // The user's analyses of the item (only the automatic analysis of its current file is asked for here: the geometry to compare a replaced file with).
   const analysesChain: Record<string, unknown> = {};
   for (const m of ["select", "eq", "in", "order"]) analysesChain[m] = () => analysesChain;
   analysesChain.limit = async () => ({ data: autoResult ? [{ result: autoResult }] : [], error: null });
@@ -174,7 +167,6 @@ function setup(
 }
 
 describe("SandCastingService.request", () => {
-  // A STEP upload is stored twice: the STEP itself (file_step_path) and its STL conversion for the viewer (file_3d_path). The worker reads STEP only.
   it("sends the worker the STEP when the item has one, not the STL conversion", async () => {
     const { service, calls, objects } = setup({ item: { id: "item-1", file_3d_path: "path/part.stl", file_step_path: "path/part.step" } });
     await service.request(input);
@@ -370,7 +362,6 @@ describe("SandCastingService.meshUrl", () => {
 });
 
 describe("SandCastingService: the engineer's draw direction", () => {
-  // A part of 100 x 60 x 40 mm with 12 faces, as an analysis measured it; the override was set on it, on the item's file.
   const GEOMETRY = { solids: 1, faces: 12, edges: 24, volumeMm3: 216000, areaMm2: 30400, boxMm: [100, 60, 40] };
   const set = { axis: "y", reason: "the pattern is split along the long side", set_by: "u", set_at: "2026-11-04T10:00:00.000Z", source_path: "path/part.step", geometry: GEOMETRY };
 
@@ -458,7 +449,6 @@ describe("SandCastingService: a draw direction is bound to the geometry it was c
   });
   const GEOMETRY = { solids: 1, faces: 12, edges: 24, volumeMm3: 216000, areaMm2: 30400, boxMm: [100, 60, 40] };
   const base = { axis: "y", reason: "split on the long side", set_by: "u", set_at: "2026-11-04T10:00:00.000Z" };
-  /** The item's file is path/part.step now; the override was set on `was`. */
   const overrideOn = (was: string | null, geometry: unknown = GEOMETRY) => ({ ...base, source_path: was, geometry });
 
   it("while the item's file is the one it was set on, it applies, and the analysis runs along it", async () => {
@@ -498,7 +488,6 @@ describe("SandCastingService: a draw direction is bound to the geometry it was c
 
   it("the result used for the item is the automatic one while the override is held back", async () => {
     const t = setup({ direction: overrideOn("old/part.step"), autoResult: partResult({ faces: 17 }) });
-    // latestResult reads the user's analyses through the same chain: what matters is the key it asks for
     const asked: Record<string, unknown> = {};
     const chain: Record<string, unknown> = {};
     for (const m of ["select", "in", "order"]) chain[m] = () => chain;
@@ -538,7 +527,6 @@ describe("SandCastingService: a draw direction is bound to the geometry it was c
 describe("SandCastingService.currentStatuses", () => {
   function statuses(rows: { status: string }[] | null, error: { message: string } | null = null, direction: { axis: string } | null = null) {
     const filters: Record<string, unknown> = {};
-    // The status query ends on the last filter, so the chain itself is awaitable.
     const chain: any = {
       select: () => chain,
       eq: (c: string, v: unknown) => ((filters[c] = v), chain),

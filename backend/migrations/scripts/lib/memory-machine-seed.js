@@ -1,14 +1,3 @@
-// Shared by the machine-seeding generators: turns memory/ machine CSVs into
-// mhr_records rows with the row shape of migrations 806/818/820.
-//
-//   - common rate/economics columns -> their mhr_records columns
-//   - the work envelope named per file -> max_x/max_y/max_z_mm, max_workpiece_weight_kg
-//   - every other column -> specs (snake_case key from the column name), verbatim
-//   - MHR = Direct OH + Indirect OH (migration 581), LHR = the labour rate
-//   - wage grade from the machine row, else the process wage-grade file
-//   - benchmark_source_key = "<Category>:<Machine>" (HR Rates groups by it)
-// A cell naming the licensed data vendor is written as 'reference export baseline'.
-
 const fs = require('fs');
 
 const VENDOR_RE = /a\s*priori/i;
@@ -39,7 +28,6 @@ function cell(v) {
   const t = clean(String(v ?? '').trim());
   if (t === '') return null;
   if (/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(t)) return Number(t);
-  // Thousands separators ("5,857.55", "1,270,000.00") are still numbers.
   if (/^[-+]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return Number(t.replace(/,/g, ''));
   if (t === 'true') return true;
   if (t === 'false') return false;
@@ -102,8 +90,6 @@ const COLUMNS = [
  *   machine class and wage grade per row.
  * @param {string} processGroup
  */
-// mhr_records.specs of one source row: its provenance plus every column that
-// has no mhr_records column of its own (BASE), verbatim.
 function specsOf(row, specCols, rel) {
   const specs = { source: `memory/${rel}` };
   for (const c of specCols) specs[specKey(c)] = row[c];
@@ -115,8 +101,6 @@ function buildMachineRows(files, processGroup) {
   const rows = [];
   const report = [];
   for (const f of files) {
-    // `table` (readCsv's {columns, rows}) lets a caller pass a source it had to
-    // reshape first (gen_862: transposed or truncated-header exports).
     const t = f.table ?? readCsv(f.file);
     for (const c of f.envelope) if (c && !t.columns.includes(c)) throw new Error(`${f.rel}: envelope column "${c}" missing`);
     const specCols = specColumns(t.columns, f.categoryColumn);
@@ -134,9 +118,6 @@ function buildMachineRows(files, processGroup) {
       const get = (k) => { const col = Object.keys(BASE).find((c) => BASE[c] === k && c in m); return col ? m[col] : null; };
       const direct = get('direct'), indirect = get('indirect');
       const hasRates = typeof direct === 'number' && typeof indirect === 'number';
-      // A file that carries no rate columns at all (e.g. the hydroform presses)
-      // is seeded with its rates NULL when the caller says so, never with a
-      // rate derived here; a missing rate in a rated file is an error.
       if (!hasRates && !f.ratesAbsentInSource) throw new Error(`${f.rel} ${name}: missing overhead rate`);
       const mhr = hasRates ? Math.round((direct + indirect) * 100) / 100 : null;
       const labour = get('labour'), price = get('price'), loc = get('mfr');
@@ -166,9 +147,6 @@ function buildMachineRows(files, processGroup) {
   return { columns: COLUMNS, rows, report };
 }
 
-// A VALUES column that is NULL on every row is typed text, which then cannot
-// be inserted into a numeric column (824: no forging file has a workpiece
-// weight). Every non-text column is therefore cast to its target type.
 const TEXT_COLUMNS = new Set([
   'machine_class', 'location', 'machine_name', 'machine_description', 'currency_code', 'country_code',
   'source_type', 'process_group', 'wage_grade', 'manufacturer_country', 'capability_source', 'benchmark_source_key',
@@ -197,11 +175,6 @@ WHERE NOT EXISTS (
 );`;
 }
 
-// ── Source-shape normalisation (gen_862, gen_864) ───────────────────────────
-// A transposed Field,Value file is one machine; "Accounting: " style section
-// prefixes are dropped; a header the export truncated ("Direct Over...") maps
-// only when it is the prefix of exactly one known column; camelCase keys
-// (accounting.laborRateUsdPerHr) map to their export names.
 const KNOWN = [
   'Name', 'Description', 'Labor Rate (USD / hr)', 'Direct Overhead Rate (USD / hr)', 'Indirect Overhead Rate (USD / hr)',
   'Number of Operators', 'Labor Time Standard', 'Wage Grade Name', 'Work Center Labor Rate Factor', 'Setup Time (hr)',
@@ -226,7 +199,7 @@ const NAME_ALIASES = new Set(['Primary ID Name', 'Primary ID / Name', 'Primary I
 
 function normalizeHeader(h, renames) {
   let c = h.trim();
-  if (/^[a-z][A-Za-z]*\.[A-Za-z]+$/.test(c)) c = CAMEL[c.split('.')[1]] ?? c; // accounting.laborRateUsdPerHr
+  if (/^[a-z][A-Za-z]*\.[A-Za-z]+$/.test(c)) c = CAMEL[c.split('.')[1]] ?? c;
   else if (c in CAMEL) c = CAMEL[c];
   c = c.replace(/^(Accounting|Time|Other|Yields|Bottom-?Up Overhead Rate Inputs|Manufacturer Information|Capabilities):\s*/i, '');
   if (NAME_ALIASES.has(c)) c = 'Name';
@@ -239,10 +212,6 @@ function normalizeHeader(h, renames) {
   return c;
 }
 
-// readCsv's {columns, rows} with the headers normalised; a transposed
-// Field,Value / Property,Value / parameter,value[,unit] file becomes a one-row
-// table (a unit column is folded into the field name the way the other
-// exports spell it: "Labor Rate" + "USD / hr" -> "Labor Rate (USD / hr)").
 function readMachineTable(file) {
   const raw = readCsv(file);
   const renames = [];
@@ -270,14 +239,6 @@ function readMachineTable(file) {
   };
 }
 
-/**
- * The SQL that adds each machine's twin at another location: a copy of its USA row (same process group, class and exact name) with that
- * location's direct and indirect overhead (the machine hour rate is their sum, as on the USA rows) and labour rate, everything else (crew,
- * setup, specs, price) as the USA row has it. Idempotent: a twin already present is skipped; a machine with no USA row is reported, not added.
- *   tag           the DO block's dollar-quote tag
- *   processGroup  the mhr_records.process_group of the USA rows
- *   twins         [{ machineClass, machineName, location, countryCode, labour, direct, indirect, sourceKey }]
- */
 function twinMachinesSql({ tag, processGroup, twins }) {
   const row = (t) => `    (${sqlStr(t.location)}, ${sqlStr(t.countryCode)}, ${sqlStr(t.machineClass)}, ${sqlStr(t.machineName)}, ${sqlNum(t.labour)}, ${sqlNum(t.direct)}, ${sqlNum(t.indirect)}, ${sqlStr(t.sourceKey)})`;
   return `DO $${tag}$

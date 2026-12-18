@@ -6,7 +6,6 @@ import { lineWorkingOf, workingNumber, workingOf } from '@/lib/calculators/calcu
 const input = (fieldName: string, value: number, unit: string | null): CalculationTraceStep => ({ kind: 'input', fieldName, displayLabel: fieldName, value, unit });
 const calc = (fieldName: string, value: number, unit: string | null, formula: string): CalculationTraceStep => ({ kind: 'calculated', fieldName, displayLabel: fieldName, value, unit, formula });
 
-// "Machining - Rough Turning" on a Ø10 x 3.844 mm diameter turned from a 5/8" aluminium bar: the calculator the dialog showed as "0.1 s".
 const ROUGH_TURNING = (diameter: number, length: number, v: { radial: number; rough: number; passes: number; rpm: number; feed: number; pass: number; cycle: number }): CalculationTraceStep[] => [
   input('Turned Diameter', diameter, 'mm'),
   input('Turned Length', length, 'mm'),
@@ -71,7 +70,6 @@ describe('workingOf: every step behind a calculator result, in the order it is c
 describe('lineWorkingOf: a line that ran its calculator once per group', () => {
   const prefixed = (label: string, trace: CalculationTraceStep[]): CalculationTraceStep[] =>
     trace.map((s) => ({ ...s, fieldName: `${label} · ${s.fieldName}`, displayLabel: `${label} · ${s.displayLabel}`, group: label, groupField: s.fieldName }));
-  // The saved Rough Turning line: two turned diameters, 0.39 s together (the dialog's calculator showed the first alone, 0.1 s).
   const LINE: CalculationTraceStep[] = [
     ...prefixed('Ring Ø10 x 3.84 mm', RING_10),
     ...prefixed('Ring Ø12 x 18.34 mm', RING_12),
@@ -90,7 +88,6 @@ describe('lineWorkingOf: a line that ran its calculator once per group', () => {
 
   it('gives the line total with the formula the engine recorded, written as the sum of the groups where it is that sum', () => {
     expect(lineWorkingOf(LINE)?.total).toMatchObject({ fieldName: 'Rough Turning cycle time', formula: 'Sum of every group Cycle Time', withValues: '0.1005 + 0.2876', value: 0.3881 });
-    // A hole line adds a tool change per group and an allowance: its total is not the groups' sum, so no sum is written.
     const holes = [...LINE.slice(0, -2), calc('Drilling cycle time', 9.4, 's', 'Sum over the groups of (Tool Change Time + No of Uses × Time per Use) + Allowance')];
     expect(lineWorkingOf(holes)?.total).toMatchObject({ value: 9.4, withValues: null });
   });

@@ -122,26 +122,22 @@ export const IntegratedMonitoringBOM = ({ lotId }: IntegratedMonitoringBOMProps)
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
   const [addMaterialDialogOpen, setAddMaterialDialogOpen] = useState(false);
 
-  // API Hooks for real data
   const {
     data: dashboardData,
     isLoading,
     error: dashboardError
   } = useIntegratedDashboard(lotId);
 
-  // Unused hooks removed for cleanup
   useProductionMonitoring(lotId);
   useLotMaterials(lotId);
   useProductionAlerts(lotId);
 
-  // Fetch real remarks data instead of mock alerts
   const { data: remarksData, isLoading: remarksLoading } = useQuery({
     queryKey: ['remarks', lotId],
     queryFn: () => RemarksApi.getRemarksByLot(lotId),
     enabled: !!lotId,
   });
 
-  // Mutations
   const updateMaterialMutation = useUpdateMaterialStatus();
   const resolveAlertMutation = useResolveAlert();
 
@@ -153,41 +149,30 @@ export const IntegratedMonitoringBOM = ({ lotId }: IntegratedMonitoringBOMProps)
   });
   const initializeMaterialsMutation = useInitializeLotMaterials();
 
-  // Refresh utilities
   const { refreshAll } = useRefreshDashboard(lotId);
 
-  // Real-time updates handled by refetchInterval in queries
-
-  // Extract data from API responses with proper structure
-  // Get real production processes instead of mock dashboard data
   const { data: realProcesses, isLoading: processesLoading } = useQuery<any[]>({
     queryKey: ['processes', lotId],
     queryFn: async () => {
       const result = await productionPlanningApi.getProcessesByLot(lotId);
-      // apiClient returns ApiResponse { data: [...] }; unwrap if not already an array
       return (Array.isArray(result) ? result : (result as any)?.data) ?? [];
     },
     enabled: !!lotId,
     staleTime: 3 * 60 * 1000,
   });
 
-  // Transform real processes data to timeline format
   const processProgress = (realProcesses || []).map((process: any, index: number) => {
-    // Calculate progress based on subtasks
     const subtasks = process.subtasks || [];
     const completedSubtasks = subtasks.filter((st: any) => st.status === 'COMPLETED').length;
     const totalSubtasks = subtasks.length;
     const progress = totalSubtasks > 0 ? Math.round((completedSubtasks / totalSubtasks) * 100) : 0;
 
-    // Calculate material readiness from BOM requirements
     const allBomReqs = subtasks.flatMap((st: any) => st.bom_requirements || st.bomRequirements || []);
     const readyBomReqs = allBomReqs.filter((bom: any) => bom.material_status === 'AVAILABLE' || bom.materialStatus === 'AVAILABLE').length;
     const materialReadiness = allBomReqs.length > 0 ? Math.round((readyBomReqs / allBomReqs.length) * 100) : 100;
 
-    // Get required materials list
     const requiredMaterials = [...new Set(allBomReqs.map((bom: any) => bom.part_number || bom.partNumber))];
 
-    // Identify bottlenecks based on real data
     const bottlenecks = [];
     if (progress < 30 && materialReadiness < 50) {
       bottlenecks.push('Insufficient material availability for process initiation');
@@ -211,7 +196,6 @@ export const IntegratedMonitoringBOM = ({ lotId }: IntegratedMonitoringBOMProps)
     };
   });
 
-  // Get lot data including selected BOM items
   const { data: lotData, isLoading: lotLoading } = useQuery<any>({
     queryKey: ['lot', lotId],
     queryFn: () => productionPlanningApi.getProductionLotById(lotId),
@@ -221,60 +205,44 @@ export const IntegratedMonitoringBOM = ({ lotId }: IntegratedMonitoringBOMProps)
 
   const bomId = lotData?.data?.bomId || lotData?.bomId;
 
-  // The lot's BOM items from the production-planning endpoint
-  // (GET /production-planning/lots/:id/bom-items). A failure is shown, not
-  // swallowed into an empty list.
   const { data: bomData, isLoading: bomLoading, error: bomError } = useQuery<any>({
     queryKey: ['production-lot-bom-items', lotId],
     queryFn: async () => {
       const response: any = await apiClient.get(`/production-lots/${lotId}/bom-items`);
-      // createResponse wraps the rows in { data }
       return response?.data ?? response;
     },
     enabled: !!lotId,
     retry: 1,
   });
 
-  // Debug: Log all data sources
-
-  // Use selected BOM items from lot as the primary source, fallback to BOM items if none selected
   const selectedBomItems = lotData?.data?.selectedBomItems || lotData?.selectedBomItems || [];
   const bomItems = dashboardData?.data?.materials || [];
   const allBomItems = lotData?.data?.bom?.items || lotData?.bom?.items || [];
-  // Handle the API response structure - bomData has items array
   const directBomItems = Array.isArray(bomData) ? bomData : (bomData?.items || bomData?.data || []);
 
 
-  // If no selected items but BOM has items, use all BOM items as fallback
-  // Priority: selectedBomItems > allBomItems > directBomItems (only as last resort)
   let itemsToProcess = [];
   if (selectedBomItems.length > 0) {
     itemsToProcess = selectedBomItems;
   } else if (allBomItems.length > 0) {
     itemsToProcess = allBomItems;
   } else if (Array.isArray(directBomItems) && directBomItems.length > 0) {
-    // Last resort: show all BOM items with a warning
     itemsToProcess = directBomItems;
   } else {
     itemsToProcess = [];
   }
 
-  // Combine selected/BOM items with any existing material data and include subtask BOM requirements
   let materialItems = [];
 
   if (itemsToProcess.length > 0) {
-    // Process lot-level BOM items
     materialItems = itemsToProcess.map((bomItem: any) => {
-      // Check if we have material tracking data for this BOM item
       const existingMaterial = bomItems.find((m: any) =>
         (m.bom_item_id === bomItem.id) ||
         (m.bom_items?.id === bomItem.id)
       );
 
-      // Handle both direct BOM items and selected BOM items with nested structure
       const actualBomItem = bomItem.bom_item || bomItem;
 
-      // For selected BOM items, use partNumber as the display name if name is not available
       const displayName = actualBomItem.name || bomItem.name ||
         actualBomItem.partNumber || bomItem.partNumber ||
         actualBomItem.part_number || bomItem.part_number || 'Unknown Part';
@@ -302,11 +270,9 @@ export const IntegratedMonitoringBOM = ({ lotId }: IntegratedMonitoringBOMProps)
       };
     });
   } else {
-    // Fallback to existing material tracking data
     materialItems = bomItems;
   }
 
-  // Also extract BOM requirements from process subtasks to show comprehensive tracking
   const subtaskBomItems = (realProcesses || []).flatMap((process: any) => {
 
     return (process.subtasks || []).flatMap((subtask: any) => {
@@ -317,7 +283,6 @@ export const IntegratedMonitoringBOM = ({ lotId }: IntegratedMonitoringBOMProps)
         const taskName = subtask.task_name || subtask.taskName || 'Unknown Task';
         const processName = process.process_name || process.processName || 'Unknown Process';
 
-        // Determine which section this belongs to based on task name or process name
         let sectionName = 'Process';
         if (taskName.toLowerCase().includes('inspection') || taskName.includes('[Inspection]') ||
           processName.toLowerCase().includes('inspection')) {
@@ -351,14 +316,13 @@ export const IntegratedMonitoringBOM = ({ lotId }: IntegratedMonitoringBOMProps)
           processId: process.id,
           sectionName: sectionName,
           taskName: taskName,
-          isSubtaskBom: true // Flag to identify this comes from subtask
+          isSubtaskBom: true
         };
       });
     });
   });
 
 
-  // Merge lot-level BOM items with subtask BOM items, avoiding duplicates
   const allUniqueMaterialItems = [...materialItems];
   subtaskBomItems.forEach((subtaskBom: any) => {
     const existing = allUniqueMaterialItems.find((item: any) =>
@@ -370,12 +334,8 @@ export const IntegratedMonitoringBOM = ({ lotId }: IntegratedMonitoringBOMProps)
     }
   });
 
-  // Use the combined list
   materialItems = allUniqueMaterialItems;
 
-  // Debug logging to understand data structure
-
-  // Use real remarks data instead of mock alerts
   const integratedAlerts = (remarksData || []).map((remark: any) => ({
     id: remark.id,
     title: remark.title,
@@ -388,7 +348,7 @@ export const IntegratedMonitoringBOM = ({ lotId }: IntegratedMonitoringBOMProps)
     status: remark.status || RemarkStatus.OPEN,
     createdAt: remark.created_at,
     relatedItems: remark.bom_part_id ? [`${remark.bom_part_id}`] : []
-  })).filter((alert: any) => alert.status === RemarkStatus.OPEN); // Only show open remarks
+  })).filter((alert: any) => alert.status === RemarkStatus.OPEN);
 
   const loading = isLoading || remarksLoading || processesLoading || lotLoading || bomLoading;
 
@@ -396,35 +356,26 @@ export const IntegratedMonitoringBOM = ({ lotId }: IntegratedMonitoringBOMProps)
     refreshAll();
   };
 
-  // Handle material status updates
-
-
-  // Handle showing add materials dialog
   const handleShowAddMaterialDialog = () => {
     setAddMaterialDialogOpen(true);
   };
 
-  // Handle adding/initializing materials from BOM
   const handleAddMaterials = async () => {
     try {
       await initializeMaterialsMutation.mutateAsync(lotId);
-      // Refresh the dashboard to show new materials
       refreshAll();
       setAddMaterialDialogOpen(false);
     } catch (error) {
     }
   };
 
-  // Handle alert resolution
   const handleResolveAlert = async (alertId: string, _notes: string) => {
     try {
-      // Resolve the remark instead of mock alert
       await resolveRemarkMutation.mutateAsync(alertId);
     } catch (error) {
     }
   };
 
-  // Error handling
   if (dashboardError) {
     return (
       <div className="flex items-center justify-center h-96">
@@ -486,7 +437,6 @@ export const IntegratedMonitoringBOM = ({ lotId }: IntegratedMonitoringBOMProps)
   };
 
   const filteredBOMItems = materialItems.filter(item => {
-    // Use safe field access with fallbacks
     const partName = item.bom_items?.name || item.partName || '';
     const partNumber = item.bom_items?.part_number || item.partNumber || '';
     const materialStatus = item.material_status || item.materialStatus || '';
@@ -499,7 +449,6 @@ export const IntegratedMonitoringBOM = ({ lotId }: IntegratedMonitoringBOMProps)
     return matchesSearch && matchesStatus && matchesCriticality;
   });
 
-  // Calculate real-time metrics from actual data instead of relying on potentially faulty backend metrics
   const totalProgress = processProgress.length > 0
     ? Math.round(processProgress.reduce((sum: number, p: any) => sum + (p.progress || 0), 0) / processProgress.length)
     : 0;
@@ -527,7 +476,6 @@ export const IntegratedMonitoringBOM = ({ lotId }: IntegratedMonitoringBOMProps)
 
   return (
     <div className="space-y-6">
-      {/* Header with Refresh */}
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-2xl font-bold">Integrated Production Monitoring & Materials</h2>
@@ -563,7 +511,6 @@ export const IntegratedMonitoringBOM = ({ lotId }: IntegratedMonitoringBOMProps)
         </div>
       )}
 
-      {/* Integrated Key Metrics Overview */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -646,7 +593,6 @@ export const IntegratedMonitoringBOM = ({ lotId }: IntegratedMonitoringBOMProps)
         </Card>
       </div>
 
-      {/* Main Integrated Dashboard */}
       <Tabs defaultValue="materials" className="space-y-6">
         <TabsList className="grid w-full grid-cols-2">
           <TabsTrigger value="materials">Material Tracking</TabsTrigger>
@@ -673,7 +619,6 @@ export const IntegratedMonitoringBOM = ({ lotId }: IntegratedMonitoringBOMProps)
               </div>
             </CardHeader>
             <CardContent>
-              {/* Show warning if displaying all BOM items instead of selected ones */}
               {selectedBomItems.length === 0 && allBomItems.length === 0 && directBomItems.length > 0 && (
                 <div className="mb-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
                   <div className="flex items-center gap-2">
@@ -924,7 +869,6 @@ export const IntegratedMonitoringBOM = ({ lotId }: IntegratedMonitoringBOMProps)
                   </TableBody>
                 </Table>
 
-                {/* Show message when no materials are available */}
                 {filteredBOMItems.length === 0 && materialItems.length === 0 && (
                   <div className="text-center py-8">
                     <Package className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
@@ -952,7 +896,6 @@ export const IntegratedMonitoringBOM = ({ lotId }: IntegratedMonitoringBOMProps)
               </CardDescription>
             </CardHeader>
             <CardContent>
-              {/* Show message when no materials are available */}
               {materialItems.length === 0 && (
                 <div className="text-center py-8">
                   <Package className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
@@ -1051,7 +994,6 @@ export const IntegratedMonitoringBOM = ({ lotId }: IntegratedMonitoringBOMProps)
 
       </Tabs>
 
-      {/* Material Detail Modal */}
       {selectedMaterial && (
         <Dialog open={!!selectedMaterial} onOpenChange={() => setSelectedMaterial(null)}>
           <DialogContent className="max-w-4xl max-h-[80vh] overflow-y-auto">
@@ -1114,7 +1056,6 @@ export const IntegratedMonitoringBOM = ({ lotId }: IntegratedMonitoringBOMProps)
         </Dialog>
       )}
 
-      {/* Add Material Dialog */}
       <Dialog open={addMaterialDialogOpen} onOpenChange={setAddMaterialDialogOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>

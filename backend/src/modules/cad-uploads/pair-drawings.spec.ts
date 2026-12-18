@@ -1,6 +1,5 @@
 import { IN_BOM, linesOf, linesOfBom, pairDrawings, partWords, type BomPart, type DrawingPairing, type PairableItem } from './pair-drawings';
 
-/** Lines as planItems writes them: parents first, a key by position. */
 const line = (key: string, name: string, file: string, definition: string | null = null, volume: number | null = null, quantity = 1): PairableItem => ({
   key, parentKey: key.includes('.') ? key.slice(0, key.lastIndexOf('.')) : null, name, file, definition, quantity,
   measured: volume === null ? null : { volume, surfaceArea: 0, maxLength: 0, maxWidth: 0, maxHeight: 0 },
@@ -8,7 +7,6 @@ const line = (key: string, name: string, file: string, definition: string | null
 const told = (pairings: DrawingPairing[]): Record<string, string> =>
   Object.fromEntries(pairings.map((p) => [p.path, p.paired ? `${p.target.name} (${p.by})` : p.reason]));
 
-/** The pack that was costed as an aluminium casting: two covers, each in its own folder with its drawing; one is a file of five parts. */
 const FRONT = 'Vacuum Casting - RFQ/805-01-00303_REV1_0/DOC000007914/805-01-00303_FRONT CVR-KRAIT CE SPKR';
 const SPEAKER = 'Vacuum Casting - RFQ/805-01-00305_REV1_0/DOC000007918/805-01-00305_SPEAKER COVER-KRAIT';
 const RFQ: PairableItem[] = [
@@ -42,7 +40,6 @@ describe('pairing a pack\'s drawings with its parts', () => {
       [`${FRONT}.pdf`]: '805-01-00303_FRONT CVR-KRAIT CE SPKR (same_name)',
       [`${SPEAKER}.pdf`]: '805-01-00305_SPEAKER COVER-KRAIT (same_name)',
     });
-    // The file of five parts opens with an assembly: the drawing is the assembly's. The other file is one part: the drawing is that part's.
     expect(pairings.map((p) => (p.paired ? [p.target.file !== null, p.target.definition] : null))).toEqual([[true, null], [true, '1:1']]);
     expect(pairings.flatMap((p) => (p.paired ? [linesOf(p.target, RFQ)] : []))).toEqual([['0.0'], ['0.1']]);
   });
@@ -85,27 +82,22 @@ describe('pairing a pack\'s drawings with its parts', () => {
   });
 
   it("keeps an assembly file's drawing with its main part too, when one part is nine tenths of the material the file holds", () => {
-    // A moulded cover of 32,500 mm3 with twelve brass inserts of 60 mm3: the cover is 97.8% of it.
     const cover = [line('0', 'Cover with inserts', 'cover.step'), line('0.0', 'Cover body', 'cover.step', '0:2', 32_500), line('0.1', 'Insert M3', 'cover.step', '0:3', 60, 12)];
     const [paired] = pairDrawings(['cover.pdf'], cover);
     expect(paired).toMatchObject({ paired: true, by: 'same_name', target: { file: 'cover.step', definition: '0:2', name: 'Cover with inserts' } });
-    expect(paired.paired ? linesOf(paired.target, cover) : []).toEqual(['0', '0.0']);      // the assembly it was paired with first
+    expect(paired.paired ? linesOf(paired.target, cover) : []).toEqual(['0', '0.0']);
 
-    // Quantities count: one bracket of 100,000 mm3 and fifty spacers of 3,000 mm3 each is 40% bracket. No part is the file's main part.
     const frame = [line('0', 'Frame', 'frame.step'), line('0.0', 'Bracket', 'frame.step', '0:2', 100_000), line('0.1', 'Kit', 'frame.step', null, null, 10), line('0.1.0', 'Spacer', 'frame.step', '0:3', 3_000, 5)];
     const [alone] = pairDrawings(['frame.pdf'], frame);
     expect(alone).toMatchObject({ paired: true, target: { file: 'frame.step', definition: null } });
     expect(alone.paired ? linesOf(alone.target, frame) : []).toEqual(['0']);
 
-    // A part that was not measured: how much each is of the whole is not known, so the drawing stays with the assembly.
     const unmeasured = [line('0', 'Cover with inserts', 'cover.step'), line('0.0', 'Cover body', 'cover.step', '0:2', 32_500), line('0.1', 'Insert M3', 'cover.step', '0:3')];
     expect(pairDrawings(['cover.pdf'], unmeasured)[0]).toMatchObject({ paired: true, target: { definition: null } });
   });
 
   it('does not go by a word too short to tell parts apart', () => {
     const items = [line('0', 'Pack', ''), line('0.0', 'M3', 'm3.step', '0:1'), line('0.1', 'Bracket', 'bracket.step', '1:1'), line('0.2', 'Lid', 'lid.step', '2:1'), line('0.3', '805', '805.step', '3:1')];
-    // "M3 screw" holds the whole name "M3", but two characters name too many things, as three digits do; "Bracket 01" holds the
-    // whole name "Bracket", and "lid detail" the whole name "Lid".
     expect(told(pairDrawings(['screw M3 spec.pdf', 'Bracket 01.pdf', 'lid detail.pdf', 'spec 805 notes.pdf'], items))).toEqual({
       'screw M3 spec.pdf': 'no part or model file of the pack shares its name',
       'Bracket 01.pdf': 'Bracket (name_words)',
@@ -117,11 +109,9 @@ describe('pairing a pack\'s drawings with its parts', () => {
   it('gives a drawing whose name says nothing to the only model beside it, when it is the only such drawing there', () => {
     const one = [line('0', 'Flange', 'flange.step', '0:1')];
     expect(told(pairDrawings(['scan0001.pdf'], one))).toEqual({ 'scan0001.pdf': 'Flange (only_model)' });
-    // Two such drawings: which of them is the part's is not known.
     expect(told(pairDrawings(['scan0001.pdf', 'scan0002.pdf'], one))).toEqual({
       'scan0001.pdf': 'no part or model file of the pack shares its name', 'scan0002.pdf': 'no part or model file of the pack shares its name',
     });
-    // Each folder its own model and its own drawing.
     const folders = [line('0', 'Pack', ''), line('0.0', 'A', 'a/part.step', '0:1'), line('0.1', 'B', 'b/item.step', '1:1')];
     expect(told(pairDrawings(['a/scan.pdf', 'b/scan.pdf', 'scan.pdf'], folders))).toEqual({
       'a/scan.pdf': 'A (only_model)', 'b/scan.pdf': 'B (only_model)', 'scan.pdf': 'no part or model file of the pack shares its name',
@@ -159,7 +149,6 @@ describe('pairing a pack\'s drawings with its parts', () => {
 describe('pairing drawings sent on their own with the parts a BOM already holds', () => {
   const part = (id: string, name: string, over: Partial<BomPart> = {}): BomPart => ({ id, parentId: null, name, partNumber: null, quantity: 1, modelFile: null, modelPath: null, ...over });
   const withModel = (id: string, name: string, file: string, over: Partial<BomPart> = {}): BomPart => part(id, name, { modelFile: file, modelPath: `stored/${id}/${file}`, ...over });
-  /** A gearbox as an import left it, and one part made by hand: the cover was renamed since, and the gasket has no model. */
   const GEARBOX: BomPart[] = [
     part('asm', 'Gearbox', { partNumber: 'GEARBOX-ab12cd-1' }),
     withModel('p1', 'Input Shaft', 'input_shaft.step', { parentId: 'asm', partNumber: 'INPUT-SHAFT-ab12cd-2' }),
@@ -174,7 +163,6 @@ describe('pairing drawings sent on their own with the parts a BOM already holds'
       { key: 'asm', parentKey: null, name: 'Gearbox', file: '', definition: 'asm', quantity: 1, measured: null, sameAs: ['Gearbox', 'GEARBOX-ab12cd-1'] },
       { key: 'p1', parentKey: 'asm', name: 'Input Shaft', file: 'input_shaft.step', definition: 'p1', quantity: 1, measured: null, sameAs: ['Input Shaft', 'INPUT-SHAFT-ab12cd-2'] },
     ]);
-    // A parent that is not among the parts is no parent here, and a part with no part number goes by its name alone.
     expect(linesOfBom([part('x', 'Loose', { parentId: 'gone' })])[0]).toMatchObject({ parentKey: null, sameAs: ['Loose'] });
   });
 
@@ -182,11 +170,9 @@ describe('pairing drawings sent on their own with the parts a BOM already holds'
     const pairings = pair(['Drawings/Input Shaft.pdf', 'Drawings/G-12.pdf', 'Drawings/TC-07 rev C sheet 1 of 2.pdf', 'Drawings/Lid_V2.pdf', 'Drawings/Gearbox.pdf']);
     expect(told(pairings)).toEqual({
       'Drawings/Input Shaft.pdf': 'Input Shaft (same_name)',
-      // Two characters and two digits are too little to go by as words in common, yet the whole part number is the part's.
       'Drawings/G-12.pdf': 'Gasket (same_name)',
       'Drawings/TC-07 rev C sheet 1 of 2.pdf': 'Lid_V2.pdf is the drawing kept with Top cover, machined: a part keeps one drawing',
       'Drawings/Lid_V2.pdf': 'Top cover, machined (same_name)',
-      // An assembly's drawing goes to the assembly.
       'Drawings/Gearbox.pdf': 'Gearbox (same_name)',
     });
     expect(pairings.flatMap((p) => (p.paired ? [linesOf(p.target, linesOfBom(GEARBOX))] : []))).toEqual([['p1'], ['p4'], ['p3'], ['asm']]);
@@ -203,7 +189,6 @@ describe('pairing drawings sent on their own with the parts a BOM already holds'
   it('does not choose between two parts of one name, and says they are parts of the BOM', () => {
     const twins = [withModel('a', 'Cover', 'cover.step'), part('b', 'Cover')];
     expect(told(pair(['cover.pdf'], twins))).toEqual({ 'cover.pdf': '2 parts of the BOM have its name (Cover, Cover), so it was not given to one of them' });
-    // One part named as its own model file is one part of that name.
     expect(told(pair(['cover.pdf'], [withModel('a', 'Cover', 'cover.step')]))).toEqual({ 'cover.pdf': 'Cover (same_name)' });
   });
 

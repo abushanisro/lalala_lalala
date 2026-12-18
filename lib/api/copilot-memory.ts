@@ -3,10 +3,8 @@ import { toast } from 'sonner';
 
 import { apiClient } from './client';
 
-/** What the manufacturing copilot has saved for the signed-in user (backend copilot.controller.ts). */
 const copilotMemoryApi = {
   list: () => apiClient.get<{ preferences: string[] }>('/copilot/memory'),
-  /** Forget one saved preference, by its exact text. */
   remove: (preference: string) =>
     apiClient.delete<{ preferences: string[] }>('/copilot/memory/preferences', { params: { preference }, retry: false }),
   clear: () => apiClient.delete<unknown>('/copilot/memory', { retry: false }),

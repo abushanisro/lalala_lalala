@@ -9,13 +9,6 @@ const GROUPS: { key: Group; label: string }[] = [
   { key: 'other', label: 'Other Secondary' },
 ];
 
-/**
- * Heat treatment, surface treatment and other secondary processes for any part
- * family, in Auto and Manual routing alike. Every option and its cost per part
- * comes from the cost summary (backend secondary-operations.ts); a pick is
- * saved on the scenario as secondaryOperations and priced live. Until a pick
- * is saved, the drawing callouts are the selection ("from drawing").
- */
 export function SecondaryOperationsPicker({
   ops, currencySymbol, onChange, disabled,
 }: {
@@ -45,7 +38,6 @@ export function SecondaryOperationsPicker({
         </p>
       </div>
 
-      {/* Every group is open: nothing is hidden behind a click, and a group with no pick says so in its header. */}
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3">
         {GROUPS.map(({ key, label }) => {
           const count = ops[key].filter((o) => o.selected).length;
@@ -84,7 +76,6 @@ export function SecondaryOperationsPicker({
                               {o.cycleTimeSec != null && ` · ${(o.cycleTimeSec / 60).toFixed(2)} min`}
                             </span>
                           )}
-                          {/* Why there is no price: stated on the row, not left to a hover. */}
                           {o.costPerPart == null && o.reason && (
                             <span className="block text-[10px] leading-snug text-muted-foreground">{o.reason}</span>
                           )}

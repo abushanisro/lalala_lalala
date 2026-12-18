@@ -6,8 +6,6 @@ import { describe, expect, it } from 'vitest';
 import { MachineSelector } from '@/components/features/manufacturing-intelligence/MachineSelector';
 import type { MachineCandidate, MachineSelectionResult } from '@/lib/api/hooks/useBOMItems';
 
-// The machine panel of a cost line on a small milled part: memory/Machining's 3 Axis Mills, chosen technically first (all can do the part),
-// then the virtual machines the part fits (preferVirtualMachines), then the lowest machine hour rate.
 const mill = (machineName: string, hourlyRate: number): MachineCandidate => ({
   machineId: machineName, machineName, commodityCode: null, processGroup: 'Machining', machineClass: '3_axis_mill', hourlyRate,
   utilizationPct: 85, scheduledLoadPct: null, availabilityStatus: 'available', nextAvailableAt: null, maintenanceWindowStart: null,

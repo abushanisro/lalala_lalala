@@ -1,6 +1,5 @@
 import type { EnrichedBOMItem, ProductMetrics } from "./types";
 
-// ─── Number / formatting helpers ──────────────────────────────────────────────
 export const safeNum = (v: number | string | null | undefined): number =>
   Number(v) || 0;
 
@@ -18,14 +17,12 @@ export const formatDate = (dateString: string): string =>
     day: "2-digit",
   });
 
-// ─── Item-level helpers ───────────────────────────────────────────────────────
 export const itemCost = (item: EnrichedBOMItem): number =>
   safeNum(item.unitCost) * safeNum(item.quantity);
 
 export const itemWeight = (item: EnrichedBOMItem): number =>
   (safeNum(item.weight) || safeNum(item.unitWeight)) * safeNum(item.quantity);
 
-// ─── Metrics calculator ───────────────────────────────────────────────────────
 export const calculateMetrics = (
   bomItems: EnrichedBOMItem[] | undefined
 ): ProductMetrics => {
@@ -83,6 +80,5 @@ export const calculateMetrics = (
   };
 };
 
-// ─── Chart colour helper ──────────────────────────────────────────────────────
 export const chartColor = (index: number): string =>
   `hsl(${220 + index * 40}, 70%, ${45 + index * 8}%)`;

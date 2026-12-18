@@ -20,19 +20,16 @@ import { QuoteRatesService } from '../../common/quote-rates/quote-rates.service'
 
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const MAX_TOOL_ITERATIONS = 5;
-/** Tool calls run from one model reply; each call still gets its result, the ones past this are answered with an error to be asked again. */
 export const MAX_TOOL_CALLS_PER_TURN = 4;
 const REQUEST_TIMEOUT_MS = 90_000;
 
 export type CopilotEvent =
   | { type: 'text'; delta: string }
   | ({ type: 'memory_proposal' } & MemoryProposal)
-  /** After each model call of the answer, once its usage is recorded: the answer's usage so far. */
   | { type: 'usage'; usage: CopilotUsage }
   | { type: 'done'; usage: CopilotUsage }
   | { type: 'error'; code: CopilotErrorCode };
 
-/** `cut_short`: the answer ran out of room and stops mid-way. */
 export type CopilotErrorCode = 'rate_limited' | 'budget_exhausted' | 'upstream_unavailable' | 'refused' | 'tool_limit' | 'cut_short' | 'internal';
 
 export interface CopilotUsage {
@@ -45,16 +42,13 @@ export interface CopilotUsage {
 
 export interface PreparedChat {
   item: BOMItemResponseDto;
-  /** What this user asked the copilot to remember; empty when none or when the memory table cannot be read. */
   preferences: string[];
-  /** The AI request this chat runs in (budget, concurrency); stream() closes it. */
   session: AiSession;
 }
 
 @Injectable()
 export class CopilotService {
   private readonly logger = new Logger(CopilotService.name);
-  /** Shared across requests: follow-up questions in one conversation reuse the slow cost computations. */
   private readonly results = new ResultCache();
   private readonly model: string;
 
@@ -73,21 +67,12 @@ export class CopilotService {
     this.model = config.get<string>('COPILOT_MODEL') || DEFAULT_MODEL;
   }
 
-  /**
-   * Everything that can fail with a normal HTTP error runs before the stream
-   * opens: the body is valid, the part is visible to this user (RLS hides other
-   * organizations' rows, so a foreign id is a 404 here), and AI is on and within
-   * this user's and organization's budget (503 / 429). The AI session is opened
-   * last, so nothing after it can fail and leave its slot taken.
-   */
   async prepare(dto: CopilotChatDto, caller: AiCaller): Promise<PreparedChat> {
     this.conversation(dto);
     const [item, preferences] = await Promise.all([
       this.bomItems.findOne(dto.bomItemId, caller.userId, caller.accessToken),
-      // Saved preferences are a convenience: if they cannot be read (already logged by the memory service) the chat still answers.
       this.memory.load(caller.userId, caller.accessToken).catch((): string[] => []),
     ]);
-    // A deep dive or a plan is written out in full, so it gets the larger output backstop.
     const session = await this.ai.open(caller, dto.mode === 'deep_dive' || dto.mode === 'plan' ? 'copilot_detailed' : 'copilot', { bomItemId: dto.bomItemId });
     return { item, preferences, session };
   }
@@ -101,8 +86,6 @@ export class CopilotService {
     const { session } = prepared;
     const { userId, organizationId, accessToken } = session.caller;
     const startedAt = Date.now();
-    // Decided once, from the user's own latest turn as sent: tool results appended
-    // below as user-role messages, assistant turns and the part card never count.
     const memoryWritesAllowed = asksToChangeMemory(latestUserText(dto.messages));
     const toolCtx: ToolContext = {
       memoryWritesAllowed,
@@ -131,7 +114,6 @@ export class CopilotService {
           {
             model: this.model,
             output_config: { effort: 'low' },
-            // Tools + this first block form the cached prefix; the part card below it varies per request.
             system: [
               { type: 'text', text: COPILOT_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } },
               { type: 'text', text: copilotPartCard(prepared.item, dto, prepared.preferences) },
@@ -151,11 +133,9 @@ export class CopilotService {
         emit({ type: 'usage', usage: { ...usage } });
 
         if (message.stop_reason === 'refusal') return this.finish(emit, usage, userId, dto, startedAt, 'refused');
-        // Out of room: the answer stops mid-way. The person is told it is not whole, instead of being shown it as finished.
         if (message.stop_reason === 'max_tokens') { this.finish(emit, usage, userId, dto, startedAt, 'cut_short'); return; }
         if (message.stop_reason !== 'tool_use') return this.finish(emit, usage, userId, dto, startedAt);
 
-        // Thinking blocks must go back unchanged, so the whole content array is appended.
         messages.push({ role: 'assistant', content: message.content });
         const calls = message.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
         const results = await Promise.all(
@@ -187,7 +167,7 @@ export class CopilotService {
       }
       return this.finish(emit, usage, userId, dto, startedAt, 'tool_limit');
     } catch (err) {
-      if (signal.aborted) return; // client went away: nothing to tell it
+      if (signal.aborted) return;
       const code = this.errorCode(err);
       this.logger.error(`copilot failed user=${userId} item=${dto.bomItemId} code=${code} cause=${(err as Error)?.name}: ${(err as Error)?.message}`);
       emit({ type: 'error', code });
@@ -219,7 +199,6 @@ export class CopilotService {
     return 'internal';
   }
 
-  /** The request's messages as the API expects them: starts with a user turn and ends with one. */
   private conversation(dto: CopilotChatDto): Anthropic.MessageParam[] {
     const turns = dto.messages.map((m) => ({ role: m.role, content: m.content }));
     while (turns.length && turns[0].role !== 'user') turns.shift();

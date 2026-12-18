@@ -3,27 +3,16 @@ import { HttpException, HttpStatus } from '@nestjs/common';
 
 import { TryAgainLaterException } from '../http/try-again-later.exception';
 
-/**
- * Anthropic's own refusal of a model call, as the person is told it. Without this every refusal reached the person as a 500
- * ("Something went wrong on our side"): a workspace that had reached its usage limit, an account out of credit or an overloaded
- * service all looked like a bug of ours, and every AI step of the New page said only that it failed (2026-12-10).
- *
- * Each answer carries a `code` (GlobalExceptionFilter keeps the message of a 5xx that has one) and says who can act on it. A refusal
- * that is not one of these (a malformed request is our own bug, an abort is the caller's) is given back unchanged: null.
- */
 export function aiServiceRefusal(error: unknown): HttpException | null {
   const refusal = refusalOf(error);
-  // The SDK's error stays as the cause: the streams that answer with a code of their own (copilot, Cost Studio, planner) read it.
   if (refusal) refusal.cause = error;
   return refusal;
 }
 
-/** The SDK's own error behind a refusal aiServiceRefusal made, else the error itself. */
 export function aiProviderError(error: unknown): unknown {
   return error instanceof HttpException && error.cause instanceof Anthropic.APIError ? error.cause : error;
 }
 
-/** True when the error is the AI service's refusal of a call (aiServiceRefusal), however it is now held. */
 export const refusedByAiService = (error: unknown): boolean => refusalOf(aiProviderError(error)) !== null;
 
 function refusalOf(error: unknown): HttpException | null {
@@ -55,7 +44,6 @@ function refusalOf(error: unknown): HttpException | null {
   return null;
 }
 
-/** What Anthropic wrote: the message inside its error body, else the SDK's own line ("400 {...}"). */
 function providerMessage(error: Error & { error?: unknown }): string {
   const body: unknown = error.error;
   const inner: unknown = typeof body === 'object' && body !== null ? (body as { error?: unknown }).error : undefined;

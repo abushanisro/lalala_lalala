@@ -11,10 +11,6 @@ export interface PullDirectionRequest {
   token: string;
 }
 
-/**
- * The engineer's pull (mold-opening) axis of a plastic part (migration 968). Without one the CAD engine chooses it. Writing is audited and needs
- * a reason. Applying it means analysing the part again along it, which the caller does (the stored analysis is what costing reads).
- */
 @Injectable()
 export class PlasticPullDirectionService {
   constructor(
@@ -22,7 +18,6 @@ export class PlasticPullDirectionService {
     private readonly audit: AuditService,
   ) {}
 
-  /** The item's pull direction as it applies to its file now. Read as the user, so another organization's item is not found. */
   async get(bomItemId: string, token: string): Promise<PullDirectionView> {
     const item = await this.readItem(bomItemId, token);
     return this.view(bomItemId, token, item.file_3d_path);
@@ -77,7 +72,6 @@ export class PlasticPullDirectionService {
       .select('axis, reason, set_by, set_at, source_path')
       .eq('bom_item_id', bomItemId)
       .maybeSingle();
-    // A database that predates migration 968 has no override for any part: the engine's automatic choice applies.
     if (error && isMissingTable(error)) return AUTOMATIC_PULL_DIRECTION;
     if (error) throw new Error(`Could not read the pull direction: ${error.message}`);
     return pullDirectionView(data as Parameters<typeof pullDirectionView>[0], currentPath);
@@ -90,7 +84,6 @@ export class PlasticPullDirectionService {
     return data as { id: string; file_3d_path: string | null };
   }
 
-  /** The service-role client, only used after the BOM item was read as the user (row-level security decides whether it is theirs). */
   private admin() {
     return this.database.getPrivilegedClient('plastic pull direction: store the override after an RLS check of the BOM item');
   }

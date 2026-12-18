@@ -1,16 +1,3 @@
-/**
- * Extracts the cutting-data tables of the machining workbook into CSVs:
- *   node scripts/extract-machining-workbook-tables.js
- *
- * Source: memory/Machining - Calculator Database (1).xlsx (the user's reference workbook, 23 sheets). Each table is read from its cells
- * as the workbook lays it out; a range written as text ("20 – 40", "90 -450", "2--4", "0,05-0,10") becomes a Min and a Max column.
- * Output: memory/machining/workbook/<table>.csv, the files generate-machining-workbook-reference-migration.js stages. The tables that
- * exist only as pictures pasted into the workbook (the Uddeholm Corrax tables) and the authored ones (tool prices, the material group
- * map) are written by hand in the same folder, each row with its source.
- *
- * CI does not have the workbook (its memory/ is the private reference-data repo): the CSVs are what CI reads, and this script is how
- * they were made.
- */
 const ExcelJS = require('exceljs');
 const { mkdirSync, writeFileSync } = require('fs');
 const { join } = require('path');
@@ -25,9 +12,7 @@ const text = (v) => {
   if (typeof v === 'object' && 'result' in v) return String(v.result ?? '');
   return String(v);
 };
-/** One cell's text, whitespace (and the workbook's line breaks) collapsed. */
 const cellText = (ws, address) => text(ws.getCell(address).value).replace(/\s+/g, ' ').trim();
-/** "20 – 40" -> [20, 40]; "0,05-0,10" -> [0.05, 0.1]; "OVER 38" -> [38, null]; a single number -> [n, n]. */
 function range(raw) {
   const s = String(raw).replace(/,/g, '.').replace(/\s+/g, ' ').trim();
   const over = /^over\s+([\d.]+)$/i.exec(s);
@@ -60,8 +45,6 @@ const col = (letter, offset) => String.fromCharCode(letter.charCodeAt(0) + offse
   };
   mkdirSync(OUT, { recursive: true });
 
-  // Turning!A27:F59 "Turning cutting conditions": work material x tool material, four depth-of-cut bands (C32:F32) each with a feed
-  // band (C36:F36) and a cutting speed range per row.
   {
     const ws = sheet('Turning');
     const bands = [0, 1, 2, 3].map((i) => ({ depth: range(cellText(ws, `${col('C', i)}32`)), feed: range(cellText(ws, `${col('C', i)}36`)) }));
@@ -80,8 +63,6 @@ const col = (letter, offset) => String.fromCharCode(letter.charCodeAt(0) + offse
     writeTable('tblTurningConditions', ['WorkGroup', 'ToolMaterial', 'DepthMinMm', 'DepthMaxMm', 'FeedMinMmPerRev', 'FeedMaxMmPerRev', 'SpeedMinMPerMin', 'SpeedMaxMPerMin'], rows);
   }
 
-  // Reaming!J1:U61: work material x operation (Drilling / Reaming), a cutting speed range, and a feed per rev for nine hole diameter
-  // bands (M5:U5).
   {
     const ws = sheet('Reaming');
     const bands = [...Array(9).keys()].map((i) => range(cellText(ws, `${col('M', i)}5`)));
@@ -98,7 +79,6 @@ const col = (letter, offset) => String.fromCharCode(letter.charCodeAt(0) + offse
     writeTable('tblDrillReamData', ['WorkMaterial', 'Operation', 'SpeedMinMPerMin', 'SpeedMaxMPerMin', 'DiameterMinMm', 'DiameterMaxMm', 'FeedMmPerRev'], rows);
   }
 
-  // Tapping!A33:D58: HSS cutting speed for drilling, reaming and tapping per work material (each material on two merged rows).
   {
     const ws = sheet('Tapping');
     const ops = { B: 'Drilling', C: 'Reaming', D: 'Tapping' };
@@ -113,7 +93,6 @@ const col = (letter, offset) => String.fromCharCode(letter.charCodeAt(0) + offse
     writeTable('tblHssHoleSpeeds', ['WorkGroup', 'Operation', 'SpeedMinMPerMin', 'SpeedMaxMPerMin'], rows);
   }
 
-  // Boring!K26:L49: boring feed per rev by hole diameter band (each band on two merged rows; the last is "OVER 38").
   {
     const ws = sheet('Boring');
     const rows = [];
@@ -125,7 +104,6 @@ const col = (letter, offset) => String.fromCharCode(letter.charCodeAt(0) + offse
     writeTable('tblBoringFeed', ['DiameterMinMm', 'DiameterMaxMm', 'FeedMinMmPerRev', 'FeedMaxMmPerRev'], rows);
   }
 
-  // End Milling and Sawing!O8:Q61: milling cutting speed and feed per tooth per work material (each material on two merged rows).
   {
     const ws = sheet('End Milling and Sawing');
     const rows = [];
@@ -137,8 +115,6 @@ const col = (letter, offset) => String.fromCharCode(letter.charCodeAt(0) + offse
     writeTable('tblMillingConditions', ['WorkMaterial', 'SpeedMinMPerMin', 'SpeedMaxMPerMin', 'FeedPerToothMinMm', 'FeedPerToothMaxMm'], rows);
   }
 
-  // Laser Cutting!H2:L32 (the Plasma Cutting sheet holds the same table): feed rate and kerf by machine and material thickness.
-  // Row 33 ("Saw Band", 2500 Sq. mm/min) is an area rate, not a feed by thickness: it is the band saw's row of tblSawCutRate.
   {
     const ws = sheet('Laser Cutting');
     const rows = [];

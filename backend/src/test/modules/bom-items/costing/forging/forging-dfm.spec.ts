@@ -1,8 +1,6 @@
 import { evaluateForgingDfm, type ForgingDfmPart, type ForgingDfmReference } from '../../../../../modules/bom-items/costing/forging/dfm/forging-dfm';
 import { realForgingReference } from './forging-test-data';
 
-// The design-for-forging checks on the real memory/Forging rules (forging_manufacturabilitySeverity, forging_adviceRules). The part: a steel
-// forging with a 2,000 mm² outline, its faces, edges and holes as the forging analysis measures them.
 const ref = (): ForgingDfmReference => {
   const r = realForgingReference();
   return {
@@ -29,7 +27,6 @@ describe('forging DFM on the real reference rules', () => {
     const r = run();
     expect(r.findings).toEqual([]);
     expect(r.checks.filter((c) => c.status === 'failed')).toEqual([]);
-    // The two rules the data names without a limit are listed, not passed.
     expect(r.checks.filter((c) => c.status === 'not_evaluated').map((c) => c.rule).sort()).toEqual(['ThickSlug', 'ThickWalledHole']);
   });
 
@@ -39,7 +36,6 @@ describe('forging DFM on the real reference rules', () => {
     expect(f).toMatchObject({ severity: 'major', faces: [1] });
     expect(f.label).toBe('1 face with a section under 3.81 mm, thinnest 2.5 mm');
     expect(check(r, 'Section thickness').limit).toMatch(/below 3\.81 \(major\) mm for Steel, outline up to 3270\.8 mm²/);
-    // The same section on aluminium of a smaller outline (up to 654.16 mm²: 2.54 mm) passes.
     expect(run({ materialType: 'Aluminum', projectedAreaMm2: 600, thicknessFaces: [{ faceId: 1, thicknessMm: 2.6 }] }).findings.filter((x) => x.rule === 'ThinSection')).toEqual([]);
   });
 
@@ -55,8 +51,6 @@ describe('forging DFM on the real reference rules', () => {
     const holeDraft = r.findings.filter((x) => x.rule === 'InsufficientDraftAngle');
     expect(holeDraft.map((x) => [x.severity, x.faces])).toEqual([['major', [9]]]);
     expect(holeDraft[0]!.label).toMatch(/forged hole wall/);
-    // Two checks of one rule: each finding names its own, so the Validation list keys and highlights each row by it (a duplicate React key
-    // "InsufficientDraftAngle" before).
     expect(holeDraft[0]!.check).toBe('Draft in forged holes');
     const names = r.checks.filter((c) => c.rule === 'InsufficientDraftAngle').map((c) => c.name);
     expect(names).toEqual(['Draft on walls', 'Draft in forged holes']);

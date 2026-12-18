@@ -1,5 +1,3 @@
-// Cost Summary of a blow molded or rotomolded part, from its route (roto-blow-route.ts) in the location's currency. Pure. A part that could not
-// be priced is one named, uncosted line saying why; never priced as another process.
 import type { CostSummaryDto, ProcessLineCost } from '../../dto/cost-breakdown.dto';
 import { runView } from '../casting/casting-calculator-seeds';
 import { computeSustainability } from '../shared/core/cost-engine';
@@ -8,7 +6,6 @@ import { ROTO_BLOW_CALC, ROTO_BLOW_PROCESS_GROUP, type RotoBlowPart, type RotoBl
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
-/** The sentence a summary that could not be costed starts its warning with (the route comparison reads it). */
 export const ROTO_BLOW_NOT_COSTED = `${ROTO_BLOW_PROCESS_GROUP} cannot be costed`;
 
 function uncosted(reason: string): ProcessLineCost {
@@ -21,7 +18,6 @@ function uncosted(reason: string): ProcessLineCost {
 }
 
 export function buildRotoBlowCostSummary(input: {
-  /** The quoted route and every route, in the location's currency. */
   rotoBlow: { route: RotoBlowRoute | null; routes: RotoBlowRoute[]; gaps: RotoBlowRouteGap[]; part: RotoBlowPart | null; note: string | null; missing: string[]; warnings: string[] };
   materialGrade: string | null;
   materialCostPerKg: number;
@@ -59,9 +55,7 @@ export function buildRotoBlowCostSummary(input: {
     warnings: warnings.filter(Boolean),
     ratesSource: input.ratesSource,
     ...(Object.keys(calculatorRuns).length ? { calculatorRuns } : {}),
-    // The material Apply records: the part's mass and what is bought for it (flash, cut-out plugs).
     ...(route ? { castingMetal: { partKg: route.material.partKg, chargedKg: Math.max(route.material.massKg, route.material.partKg) } } : {}),
-    // The molds and trim tooling (USD): listed in the Cost Guide's tooling and written on Apply, not in the piece cost.
     ...(route && route.tooling.length ? { rotoBlowTooling: route.tooling } : {}),
     ...(route && part ? {
       rotoBlow: {

@@ -34,10 +34,8 @@ import type { CostContext } from '../../casting/casting-finishing';
 import type { SandMachine } from '../../casting/sand/sand-machines';
 import type { CapabilityReasonCode } from '../../shared/capability/machine-capability';
 
-/** No inspection, scrap or yield terms: a casting's steps are costed as machine and operator time, like every step-costed route. */
 const COST_CONTEXT: CostContext = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
 const ROUTE_LABEL = 'Vacuum Casting';
-/** The reference's manual insert load times (memory/Assembly molding, migration 863). */
 const INSERT_REFERENCE = { sourceVersion: '2026-AssyMolding', label: 'Assembly Molding', stagedBy: 863 };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -47,20 +45,17 @@ export interface VacuumCastingRequest {
   client: DbClient;
   accessToken: string;
   location: string;
-  /** The part: its measurements, the words its material is stated in (a flame rating is read from them), and its Cost Guide. */
   item: {
     volume?: number | null; surfaceArea?: number | null; maxLength?: number | null; maxWidth?: number | null; maxHeight?: number | null;
     material?: string | null; materialGrade?: string | null; description?: string | null; scenarioOverrides?: Record<string, unknown> | null;
   };
   summary: MoldingSummary;
   grade: string | null;
-  /** The part's own material as Raw Materials has it: its type decides the resin that imitates it, its stock form says when it is a casting resin itself. */
   materialType: string | null;
   stockForm: string | null;
   batchSize: number;
   annualVolume: number | null;
   productionLifeYears: number;
-  /** USD -> the location's currency. */
   usdToLocal: number;
   rates: RateSnapshot;
   comparisonWarnings: readonly string[];
@@ -68,12 +63,6 @@ export interface VacuumCastingRequest {
 
 type ReferenceRows = (ReferenceRow & { category: string })[];
 
-/**
- * Prices a molded part as a vacuum casting, as one route of the Plastic Molding comparison: loads vacuum casting's reference rows
- * (migrations 1179 and 1181), its calculators (1182), the location's machines and the casting resin, builds the route
- * (vacuum-casting-route.ts) and returns it in the location's currency. A part that cannot be cast, or a figure that is not on file, makes
- * the route not feasible with the reason; nothing is substituted.
- */
 @Injectable()
 export class VacuumCastingService {
   constructor(
@@ -85,7 +74,6 @@ export class VacuumCastingService {
   private rows: ReferenceRows | null = null;
   private readonly staged = new Map<string, SandReference>();
 
-  /** Vacuum casting's staged rows (read once; a read error is reported and not cached). Reference data every signed-in person may read. */
   private async referenceRows(client: DbClient): Promise<{ rows: ReferenceRows | null; missing: string[] }> {
     if (this.rows) return { rows: this.rows, missing: [] };
     const { data, error } = await client.from('machining_reference_data')
@@ -97,7 +85,6 @@ export class VacuumCastingService {
     return { rows, missing: [] };
   }
 
-  /** Another domain's staged reference this route reads a figure of (read once). */
   private async stagedReference(of: { sourceVersion: string; label: string; stagedBy: number }): Promise<SandReference | null> {
     const hit = this.staged.get(of.sourceVersion);
     if (hit) return hit;
@@ -106,10 +93,6 @@ export class VacuumCastingService {
     return read.reference;
   }
 
-  /**
-   * The casting resin the part is cast in: the part's own material when it is a casting resin, else the resin the reference maps its
-   * plastic to (a part stated as UL 94 V-0 takes the flame retardant resin whatever its plastic). Or why there is none.
-   */
   private async resin(req: VacuumCastingRequest, reference: VacuumCastingReference): Promise<{ resin: VacuumCastingResin } | { reason: string }> {
     const own = isCastingResin(req.stockForm);
     const stated = [req.item.material, req.item.materialGrade, req.grade, req.item.description].filter((s): s is string => !!s).join(' ');
@@ -143,7 +126,6 @@ export class VacuumCastingService {
     };
   }
 
-  /** The region's list price of mould silicone, in USD. */
   private silicone(reference: VacuumCastingReference, region: VacuumCastingRegion, rates: RateSnapshot): SiliconePrice | { reason: string } {
     const listed = reference.siliconePricePerKg[region];
     if (listed.currency === 'USD') return { usdPerKg: listed.value, listPrice: listed.value, currency: 'USD', perUsd: 1, source: listed.source };
@@ -152,7 +134,6 @@ export class VacuumCastingService {
     return { usdPerKg: listed.value * toUsd, listPrice: listed.value, currency: listed.currency, perUsd: Math.round((1 / toUsd) * 10000) / 10000, source: listed.source };
   }
 
-  /** What a master pattern is printed with; null when the Rapid Prototyping reference or its stereolithography calculator is not in the database. */
   private async stereolithography(accessToken: string): Promise<StereolithographyInputs | null> {
     const [ref, calculators] = await Promise.all([this.stagedReference(RAPID_PROTOTYPING.reference), this.catalog.loadRapidPrototypingCalculators(accessToken)]);
     return ref && calculators[RAPID_PROTOTYPING.calc.resinCuring] ? { ref, spec: loadRapidPrototypingCalculatorSpec(), calculators } : null;
@@ -202,7 +183,6 @@ export class VacuumCastingService {
   }
 }
 
-/** The route that could not be priced: not feasible, with why. */
 function notCostable(reasons: string[], code: CapabilityReasonCode, comparisonWarnings: readonly string[]): RouteResultDto {
   return {
     routeId: VACUUM_CASTING_ROUTE_ID, routeLabel: ROUTE_LABEL, processFamily: 'cutting', toolingVolumeNote: null, autoRoutable: true,
@@ -214,7 +194,6 @@ function notCostable(reasons: string[], code: CapabilityReasonCode, comparisonWa
   };
 }
 
-/** What the cost rests on that no source publishes, named: the time standards, an estimated resin price, a machine whose price or size is estimated. */
 function estimatesOf(route: VacuumCastingRoute, resin: VacuumCastingResin, machinesByClass: Readonly<Record<string, readonly SandMachine[]>>): string[] {
   const used = new Set(route.lines.map((l) => l.mhrId).filter((id): id is string => !!id));
   const machines = Object.values(machinesByClass).flat().filter((m) => used.has(m.id));
@@ -227,7 +206,6 @@ function estimatesOf(route: VacuumCastingRoute, resin: VacuumCastingResin, machi
   ];
 }
 
-/** The priced route as the comparison lists it, in the location's currency (the route is built in USD, the units of HR Rates; its tooling stays in USD). */
 function routeResult(route: VacuumCastingRoute, resin: VacuumCastingResin, machinesByClass: Readonly<Record<string, readonly SandMachine[]>>, req: VacuumCastingRequest): RouteResultDto {
   const k = req.usdToLocal;
   const lines = route.lines.map((l) => (k === 1 ? l : lineToLocal(l, k)));
@@ -251,7 +229,6 @@ function routeResult(route: VacuumCastingRoute, resin: VacuumCastingResin, machi
     routeId: VACUUM_CASTING_ROUTE_ID, routeLabel: machine ? `${ROUTE_LABEL} — ${machine}` : ROUTE_LABEL, processFamily: 'cutting', toolingVolumeNote: null, autoRoutable: true,
     processLines: lines, materialCost, abrasiveCost: 0, totalProcessCost,
     totalCost: feasible ? r2(materialCost + totalProcessCost) : null, isFeasible: feasible, dataComplete: gaps.length === 0, dataGaps: gaps,
-    // ranked beside the molding routes on the cost a part with tooling (molding-recommendation.ts)
     costPerPartWithTooling: feasible ? breakdown.costPerPartWithTooling : null,
     cycleTimes: { cuttingMin: 0, pressBrakeMin: totalMin, tappingMin: 0, deburrMin: 0, totalMin },
     badges: { lowestCost: false, fastest: false, bestQuality: false },

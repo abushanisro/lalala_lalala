@@ -66,42 +66,20 @@ import {
 import { getCurrencyForLocation } from '@/lib/utils/currency-locale';
 import { mhrCategoryOf } from '@/lib/utils/mhrCategoryOf';
 
-// Money on this page is shown in the location's own currency first (rupees for India), with US dollars as the other choice. The
-// figures, the conversion and the per-state rates are worked out in lib/mhr/hr-rates-display.ts; the exchange rate is the live
-// reference rate (useFxRatesForCurrencies), never a number written here.
-
 export default function HRRatesPage() {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isImporting, setIsImporting] = useState(false);
 
-  // ─── MHR state ────────────────────────────────────────────────────────────
   const [mhrSearch, setMhrSearch] = useState('');
-  // Opens on India, in rupees. One location at a time: "all locations" would list every machine once per location (the same
-  // names in USA, India, China, Mexico and France), so there is no such choice.
   const [mhrLocation, setMhrLocation] = useState('India');
-  // The currency the figures are shown in. Nothing chosen = the location's own currency.
   const [currencyChoice, setCurrencyChoice] = useState<DisplayCurrency | null>(null);
-  // The state (region) asked for. Nothing chosen = the location's default one.
   const [askedRegion, setAskedRegion] = useState('');
-  // Defaults to the first process group in scope. The other groups' rows stay in the database (the cost engine reads them) and
-  // are reached through the select.
   const [mhrProcessGroupFilter, setMhrProcessGroupFilter] = useState(() => processGroupToOpenOn(SCOPED_PROCESS_GROUPS));
   const [isMhrFormOpen, setIsMhrFormOpen] = useState(false);
   const [editingMhrId, setEditingMhrId] = useState<string | null>(null);
-  // The machine whose rate is being explained (the eye on its row); null when the view is closed.
   const [explained, setExplained] = useState<{ id: string; name: string } | null>(null);
 
-  // Load every record of the selected process group in one page — the table
-  // itself scrolls, so there's no pagination UI and no limit should hide rows.
-  // The group filter is sent to the server: every mhr_records row now carries
-  // process_group (the commodity_code-only rows this page once had to filter
-  // client-side are gone), and loading all ~2,900 USA machines (~8 MB) just to
-  // show one group made the request slow enough to fail. "All Process Groups"
-  // still loads everything. The client-side filter below stays as a guard for
-  // any row that still lacks process_group.
-  // The search box filters the loaded rows here, in the browser. Sent to the
-  // server it refetched the whole group (several MB) on every keystroke.
   const { data: mhrData, isLoading: isMhrLoading } = useMHRRecords({
     ...(mhrLocation ? { location: mhrLocation } : {}),
     ...(mhrProcessGroupFilter ? { processGroup: mhrProcessGroupFilter } : {}),
@@ -115,10 +93,6 @@ export default function HRRatesPage() {
     [mhrData?.records, mhrProcessGroupFilter, mhrSearch],
   );
 
-  // Every process group with machines on file (/mhr/process-groups, a light
-  // query), plus the groups of the loaded rows as displayed (processGroup ??
-  // commodityCode). The loaded rows alone are now one group's, so they can no
-  // longer list the others.
   const mhrProcessGroupOptions = useMemo(
     () => optionsKeepingSelection(
       [...new Set([...mhrServerProcessGroups, ...buildHrRatesIndex(mhrData?.records ?? []).processGroups])].filter((g) => isProcessGroupInScope(g)).sort(),
@@ -127,16 +101,13 @@ export default function HRRatesPage() {
     [mhrServerProcessGroups, mhrData?.records, mhrProcessGroupFilter],
   );
 
-  // ─── Currency and state ───────────────────────────────────────────────────
   const { currency: localCode, symbol: localSymbol } = getCurrencyForLocation(mhrLocation);
   const localIsUsd = localCode === 'USD';
   const display: DisplayCurrency = localIsUsd ? 'usd' : (currencyChoice ?? 'local');
   const shownCode = display === 'usd' ? 'USD' : localCode;
   const shownSymbol = display === 'usd' ? '$' : localSymbol;
-  // The live reference rate for the location's currency: never a number written here.
   const localPerUsd = useFxRatesForCurrencies([localCode])[localCode];
 
-  // The states of the location whose machines have their own cost (India), and every machine's rate in the chosen one.
   const { data: regions = [] } = useMHRRegions(mhrLocation);
   const region = regionToShow(regions, askedRegion);
   const defaultRegion = regions.find((r) => r.isDefault) ?? null;
@@ -154,9 +125,6 @@ export default function HRRatesPage() {
   const deleteMhrMutation = useDeleteMHR();
   const importMhrMutation = useImportMHRFromExcel();
 
-  // Rate Table groups by real machine category (mirrors machine_library.json's
-  // own categories -> machines structure) instead of one flat list — a
-  // category not in this set renders expanded (the default).
   const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(new Set());
   const toggleCategory = (category: string) => {
     setCollapsedCategories(prev => {
@@ -186,7 +154,6 @@ export default function HRRatesPage() {
     }
   };
 
-  // ─── Excel import (MHR only) ──────────────────────────────────────────────
   const handleExcelImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -199,16 +166,13 @@ export default function HRRatesPage() {
     }
   };
 
-  // The process group column only says something when every group is listed together.
   const showProcessGroupColumn = !mhrProcessGroupFilter;
   const columnCount = showProcessGroupColumn ? 8 : 7;
   const unit = `${shownSymbol.trim()}/hr`;
   const regionInputsDay = dayLabel(region?.asOf);
 
-  // ─── Render ────────────────────────────────────────────────────────────────
   return (
     <div className="flex flex-col gap-4 animate-fade-in min-h-0">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={() => { router.push('/'); }}>
@@ -239,9 +203,7 @@ export default function HRRatesPage() {
         />
       </div>
 
-      {/* MHR content */}
       <div className="space-y-3">
-        {/* Filters on the left in the order they narrow the list (what, where, which state, which currency); the list's own action on the right */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -307,7 +269,6 @@ export default function HRRatesPage() {
 
         <MachineRateBasisDialog machineId={explained?.id ?? null} machineName={explained?.name ?? null} region={region?.region ?? null} onClose={() => { setExplained(null); }} />
 
-        {/* What is listed, and for a state: the inputs its rates come from */}
         {(filteredMhrRecords.length > 0 || region) && (
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-1 text-xs text-muted-foreground" data-testid="hr-rates-summary">
             <span><span className="text-sm font-semibold text-foreground tabular-nums">{filteredMhrRecords.length.toLocaleString('en-IN')}</span> {filteredMhrRecords.length === 1 ? 'machine' : 'machines'}</span>
@@ -335,14 +296,11 @@ export default function HRRatesPage() {
           </div>
         )}
 
-        {/* Table */}
         <Card>
           <CardContent className="p-0">
             {isMhrLoading ? (
               <TableSkeleton rows={6} columns={5} label="Loading rates…" />
             ) : filteredMhrRecords.length > 0 ? (
-              /* Rate table: the machine's name takes the free width, so every figure is on screen without scrolling sideways.
-                 Location and category are not columns: the location is the filter above and the category is the group's heading. */
               (
                 <Table wrapperClassName="overflow-x-auto max-h-[calc(100vh-300px)]" className="w-full min-w-[780px] text-xs">
                   <TableHeader className="sticky top-0 z-20 bg-card">
@@ -401,9 +359,6 @@ export default function HRRatesPage() {
                                 {showProcessGroupColumn && <TableCell className="py-1.5 px-2">{[record.processGroup, record.commodityCode].find(Boolean) ?? '-'}</TableCell>}
                                 <TableCell className="py-1.5 px-2 whitespace-nowrap">{record.wageGrade?.trim() ? record.wageGrade : '-'}</TableCell>
                                 <TableCell className="py-1.5 px-2 text-right text-primary font-semibold tabular-nums whitespace-nowrap">
-                                  {/* MHR = Direct OH + Indirect OH (the two are not columns: the eye and the Edit dialog show them). A machine with neither (only price and life on file) shows the bottom-up
-                                      machine-economics estimate instead, muted, so real derived data is not hidden behind a dash; where a
-                                      machine has both, the estimate stays a "ref" mark that never drives the rate or costing. */}
                                   <span
                                     className={shown.machineIsReference ? 'text-muted-foreground font-normal' : undefined}
                                     title={shown.machineIsReference

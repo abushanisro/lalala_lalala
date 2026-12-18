@@ -1,7 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsBoolean, IsObject, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 
-/** How a chat is listed: its title, whether the title was given, whether it is pinned, and the page of what it made. */
 export class IntakeChatLabelDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MinLength(1) @MaxLength(200)
   title?: string;
@@ -17,7 +16,6 @@ export class IntakeChatLabelDto {
   made?: string;
 }
 
-/** A chat as it is kept: how it is listed, and the conversation (text only, files by name). */
 export class IntakeChatDto extends IntakeChatLabelDto {
   @ApiProperty() @IsString() @MinLength(1) @MaxLength(200)
   declare title: string;

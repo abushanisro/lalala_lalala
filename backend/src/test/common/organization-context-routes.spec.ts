@@ -3,8 +3,6 @@ import { FxController } from '../../common/fx/fx.controller';
 import { OrganizationContextGuard } from '../../common/guards/organization-context.guard';
 import { RawMaterialsController } from '../../modules/raw-materials/raw-materials.controller';
 
-// Routes that act for "the caller's organization" must resolve it (OrganizationContextGuard); without the guard
-// @CurrentOrganization() is undefined and the handler either fails every call or has no organization to scope to.
 const guarded = (controller: { prototype: object }, method: string): unknown[] =>
   Reflect.getMetadata(GUARDS_METADATA, (controller.prototype as Record<string, any>)[method]) ?? [];
 

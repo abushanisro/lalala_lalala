@@ -46,10 +46,6 @@ export function featureGroupFromType(type: string | null | undefined): FeatureGr
   }
 }
 
-// Convert a backend ManufacturingFeature (from featureGraph) to the viewer-compatible shape.
-// The viewer uses 'hole' | 'pocket' | 'slot' | 'thin_wall' | 'undercut' as its type vocabulary.
-// Returns null if the feature group has no DFM mesh (TURN, GENERAL, GRIND, THREAD_EXT).
-// Returns a surface-overlay sentinel object for SURFACE group (ANODIZE, PLATE, HEAT_TREAT).
 export function toViewerFeature(feature: any): any | null {
   if (!feature) return null;
   const group = featureGroupFromType(feature.type);

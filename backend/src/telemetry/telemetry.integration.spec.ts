@@ -3,9 +3,6 @@ import * as path from 'path';
 
 import { METRIC_LABEL_KEYS } from './metrics';
 
-// Real instrumentation, real exporters, in a plain Node child process per scenario. OpenTelemetry patches
-// http/undici through require hooks, which Jest's module registry bypasses, so these cannot run in-process.
-// The fixtures live in backend/test/telemetry/.
 jest.setTimeout(90_000);
 
 const backendRoot = path.resolve(__dirname, '..', '..');
@@ -33,23 +30,23 @@ describe('enabled: propagation, correlation, duplicates, sensitive data', () => 
   it('joins the trace of an incoming traceparent and forwards it, over both axios and fetch, to the downstream call', () => {
     const inTrace = r.spans.filter((s: any) => s.traceId === r.upstreamTrace);
     const clients = inTrace.filter((s: any) => s.kind === CLIENT);
-    expect(clients).toHaveLength(2); // one axios (http), one fetch (undici)
+    expect(clients).toHaveLength(2);
 
     const forwarded = r.seen.slice(0, 2);
     for (const call of forwarded) {
       const [, traceId, parentId, flags] = call.traceparent.split('-');
       expect(traceId).toBe(r.upstreamTrace);
       expect(flags).toBe('01');
-      expect(clients.map((s: any) => s.spanId)).toContain(parentId); // the downstream's parent is the client span
+      expect(clients.map((s: any) => s.spanId)).toContain(parentId);
     }
-    expect(new Set(forwarded.map((c: any) => c.traceparent.split('-')[2])).size).toBe(2); // two distinct client spans
+    expect(new Set(forwarded.map((c: any) => c.traceparent.split('-')[2])).size).toBe(2);
   });
 
   it('creates exactly one client span per outbound call: no duplicate spans', () => {
     const clients = r.spans.filter((s: any) => s.kind === CLIENT);
-    expect(clients).toHaveLength(4); // 2 requests x (1 axios + 1 fetch)
+    expect(clients).toHaveLength(4);
     expect(new Set(clients.map((s: any) => s.spanId)).size).toBe(4);
-    expect(r.spans.filter((s: any) => s.name === 'costing.route_comparison')).toHaveLength(2); // one per request
+    expect(r.spans.filter((s: any) => s.name === 'costing.route_comparison')).toHaveLength(2);
   });
 
   it('starts a new root trace when no traceparent arrives, and propagates that one instead', () => {
@@ -95,12 +92,12 @@ describe('enabled: propagation, correlation, duplicates, sensitive data', () => 
     expect(server).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ 'http.route': '/parts/:id', 'emithran.status_class': '2xx' }),
-        expect.objectContaining({ 'http.route': '/blocked', 'emithran.status_class': '4xx' }), // rejected before any interceptor
+        expect.objectContaining({ 'http.route': '/blocked', 'emithran.status_class': '4xx' }),
         expect.objectContaining({ 'http.route': 'unmatched', 'emithran.status_class': '4xx' }),
       ]),
     );
     expect(JSON.stringify(server)).not.toMatch(/item-|user-/);
-    expect(r.metrics.map((m: any) => m.name)).not.toContain('http.server.request.duration'); // replaced by ours
+    expect(r.metrics.map((m: any) => m.name)).not.toContain('http.server.request.duration');
   });
 });
 
@@ -109,8 +106,7 @@ describe('sampling is decided by this service, never by the caller', () => {
 
   it('does not record a request just because the caller says "sampled" (the web client says it on every request)', () => {
     const { result: r } = run('propagation.fixture.ts', ['0', '01']);
-    expect(r.spans).toEqual([]); // ratio 0: nothing recorded, whatever the incoming flag
-    // The trace id still continues downstream (correlation survives), carrying THIS service's decision: not sampled.
+    expect(r.spans).toEqual([]);
     const [, traceId, , flags] = r.seen[0].traceparent.split('-');
     expect(traceId).toBe(r.upstreamTrace);
     expect(flags).toBe('00');
@@ -119,7 +115,7 @@ describe('sampling is decided by this service, never by the caller', () => {
   it('does record a request the caller marked "not sampled" when the local ratio keeps it', () => {
     const { result: r } = run('propagation.fixture.ts', ['1', '00']);
     expect(r.spans.some((s: any) => s.traceId === r.upstreamTrace && s.kind === SERVER)).toBe(true);
-    expect(r.seen[0].traceparent.split('-')[3]).toBe('01'); // downstream is told to record, by this service's decision
+    expect(r.seen[0].traceparent.split('-')[3]).toBe('01');
   });
 
   it('still counts the request in metrics when the trace is not sampled', () => {
@@ -134,7 +130,7 @@ describe('disabled: no OTEL_EXPORTER_OTLP_ENDPOINT', () => {
     const { result } = run('disabled.fixture.ts');
     expect(result.handleIsNull).toBe(true);
     expect(result.active).toBe(false);
-    expect(result.loaded).toEqual([]); // no sdk-*, exporter-*, instrumentation-*, resources, core in the module cache
+    expect(result.loaded).toEqual([]);
     expect(result.samePromise).toBe(true);
     expect(result.rejection).toBe('boom');
     expect(result.winstonLines.join('')).not.toMatch(/trace_id|span_id/);
@@ -144,10 +140,10 @@ describe('disabled: no OTEL_EXPORTER_OTLP_ENDPOINT', () => {
 
 describe('fail open: the telemetry backend is dead or hanging', () => {
   const felt = (r: any) => {
-    expect(r.unhandled).toBe(0); // no unhandled promise rejection
-    expect(r.uncaught).toBe(0); // no uncaught exception
-    expect(r.maxStuckMs).toBeLessThan(500); // requests are not delayed while exports are failing or stuck
-    expect(r.heapDeltaMb).toBeLessThan(100); // 50,000 spans do not pile up in memory
+    expect(r.unhandled).toBe(0);
+    expect(r.uncaught).toBe(0);
+    expect(r.maxStuckMs).toBeLessThan(500);
+    expect(r.heapDeltaMb).toBeLessThan(100);
   };
 
   it('connection refused', () => {
@@ -165,11 +161,10 @@ describe('fail open: the telemetry backend is dead or hanging', () => {
   it('shutdown is bounded by its timeout when the final flush itself hangs', () => {
     const { result } = run('failopen.fixture.ts', ['hanging', 'noflood']);
     felt(result);
-    expect(result.shutdownMs).toBeGreaterThan(2_000); // it really waited on the hung export
-    expect(result.shutdownMs).toBeLessThan(3_800); // and gave up at the 3 s bound
+    expect(result.shutdownMs).toBeGreaterThan(2_000);
+    expect(result.shutdownMs).toBeLessThan(3_800);
   });
 
-  // POSIX signals only: on Windows SIGTERM terminates the process without running handlers.
   (process.platform === 'win32' ? it.skip : it)('SIGTERM with a hanging collector ends the process within the bound, by the original signal', async () => {
     const child = spawn(process.execPath, [...nodeArgs, fixture('signal.fixture.ts')], { cwd: backendRoot });
     await new Promise<void>((resolve, reject) => {

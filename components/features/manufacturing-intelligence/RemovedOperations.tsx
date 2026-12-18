@@ -3,10 +3,6 @@
 import { Button } from '@/components/ui/button';
 import { Loader2 } from '@/components/ui/icons';
 
-/**
- * The operations a person removed from the part's cost, each with the way to put it back. They are left out of every costing until
- * then. Nothing is shown when none is removed.
- */
 export function RemovedOperations({ operations, busy, onRestore }: { operations: readonly string[]; busy: string | null; onRestore: (operation: string) => void }) {
   if (operations.length === 0) return null;
   return (

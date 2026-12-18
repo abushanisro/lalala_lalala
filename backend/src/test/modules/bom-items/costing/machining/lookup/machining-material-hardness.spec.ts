@@ -5,11 +5,6 @@ import {
   nearestByDiameterKey,
 } from '../../../../../../modules/bom-items/costing/machining/lookup/machining-material-hardness';
 
-// Root-caused 2026-09-16: tblCounterboring/tblReaming/tblChamfering/
-// tblDeburring key their real rows by a numeric material_cut_code with no
-// name legend anywhere in the reference data (verified, not assumed —
-// searched every memory/machining/ file and every migration). This bridges
-// through real hardness instead of fabricating a code->name mapping.
 describe('MACHINING_MATERIAL — every MaterialClass has a real or disclosed-fallback value', () => {
   it('covers all 7 MaterialClass values', () => {
     const classes: Array<keyof typeof MACHINING_MATERIAL> = [
@@ -36,7 +31,6 @@ describe('MACHINING_MATERIAL — every MaterialClass has a real or disclosed-fal
     const row = (code: string, hardness: number, system = 'Tensile Strength') => ({ material_cut_code_name: code, hardness, hardness_system: system, linear_speed_mm_s: hardness / 100 });
     const rows = [row('23.1', 400), row('23.21', 950), row('23.22', 1050), row('1.0', 125, 'Brinell')];
     expect(nearestByHardness(rows, MACHINING_MATERIAL.titanium)).toMatchObject({ material_cut_code_name: '23.21' });
-    // A Brinell row of another family is never taken for it, and titanium rows without a stated system stay unmatched.
     expect(nearestByHardness([row('23.21', 950, 'Brinell')], MACHINING_MATERIAL.titanium)).toBeNull();
   });
 
@@ -51,7 +45,7 @@ describe('nearestByHardness', () => {
   const rows = [
     { hardness: 125, id: 'soft' },
     { hardness: 275, id: 'mid' },
-    { Hardness: 500, id: 'hard-capitalized-field' }, // tblReaming uses CamelCase; must handle both
+    { Hardness: 500, id: 'hard-capitalized-field' },
   ];
 
   it('picks the row with the real nearest hardness', () => {
@@ -69,8 +63,8 @@ describe('nearestByHardness', () => {
   });
 
   it('never extrapolates past the table: a hardness outside its range is missing', () => {
-    expect(nearestByHardness(rows, 100)).toBeNull(); // below 125
-    expect(nearestByHardness(rows, 999)).toBeNull(); // above 500
+    expect(nearestByHardness(rows, 100)).toBeNull();
+    expect(nearestByHardness(rows, 999)).toBeNull();
   });
 
   it('returns null when no row has any real hardness data', () => {
@@ -83,7 +77,7 @@ describe('nearestByDiameterThenHardness', () => {
     { diameter_mm: 6, hardness: 125, id: 'd6-soft' },
     { diameter_mm: 6, hardness: 275, id: 'd6-hard' },
     { diameter_mm: 10, hardness: 125, id: 'd10-soft' },
-    { DiameterMm: 10, Hardness: 500, id: 'd10-hard-camelcase' }, // tblReaming shape
+    { DiameterMm: 10, Hardness: 500, id: 'd10-hard-camelcase' },
   ];
 
   it('matches the real nearest diameter first, then real nearest hardness among that diameter', () => {
@@ -96,12 +90,11 @@ describe('nearestByDiameterThenHardness', () => {
   });
 
   it('never extrapolates past the table: a diameter outside its range is missing', () => {
-    expect(nearestByDiameterThenHardness(rows, 4, 130)).toBeNull();  // below 6
-    expect(nearestByDiameterThenHardness(rows, 12, 130)).toBeNull(); // above 10
+    expect(nearestByDiameterThenHardness(rows, 4, 130)).toBeNull();
+    expect(nearestByDiameterThenHardness(rows, 12, 130)).toBeNull();
   });
 
   it('picks the real nearest diameter even when not exact', () => {
-    // 8mm requested, real diameters on file are 6 and 10 -> 6 is nearer
     expect(nearestByDiameterThenHardness(rows, 8, 130)?.id).toBe('d6-soft');
   });
 
@@ -109,8 +102,6 @@ describe('nearestByDiameterThenHardness', () => {
     expect(nearestByDiameterThenHardness([{ hardness: 100 }], 6, 100)).toBeNull();
   });
 
-  // tblGunDrilling.json's real column names, transcribed verbatim from its
-  // source spreadsheet — a third real spelling alongside snake_case/CamelCase.
   it("handles tblGunDrilling's 'Diameter (mm)'/'Hardness' real column names", () => {
     const gunDrillRows = [
       { 'Diameter (mm)': 3, Hardness: 125, id: 'd3' },
@@ -120,16 +111,12 @@ describe('nearestByDiameterThenHardness', () => {
   });
 });
 
-// deep_bore_drill_lookup.json/deep_bore_trepan_lookup.json (and
-// straight_drill_lookup.json's tblDrilling) key feed/depth by diameter as a
-// nested {"<diameterMm>": value} map inside each material row, rather than
-// one row per (material, diameter) — genuinely different real shape.
 describe('nearestByDiameterKey', () => {
   const byDiameter = { '12.0': 0.04, '18.0': 0.06, '32.0': 0.093, '50.0': 0.107 };
 
   it('picks the value at the real nearest diameter key', () => {
     expect(nearestByDiameterKey(byDiameter, 12)).toBe(0.04);
-    expect(nearestByDiameterKey(byDiameter, 20)).toBe(0.06); // 18 nearer than 32
+    expect(nearestByDiameterKey(byDiameter, 20)).toBe(0.06);
   });
 
   it('returns null for an absent or empty map rather than guessing', () => {

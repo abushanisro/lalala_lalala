@@ -9,10 +9,8 @@ import { formatKg, USAGE_SOURCE_LABEL } from '@/lib/costing/material-usage-view'
 
 const shown = (value: number | string | null | undefined) => (value == null || value === '' ? '' : String(value));
 
-/** One calculator as a form: its inputs as fields holding the values the cost engine read, then its results with their formulas. */
 function CalculatorForm({ justification, use }: {
   justification: UsageJustification;
-  /** Shown beside the last result (the usage figure itself) when given. */
   use?: { label: string; onClick: () => void };
 }) {
   const inputs = justification.trace.filter((s) => s.kind === 'input');
@@ -41,7 +39,6 @@ function CalculatorForm({ justification, use }: {
                   {step.displayLabel}
                   {step.unit && <span className="text-muted-foreground ml-1">({step.unit})</span>}
                 </Label>
-                {/* The value the engine read for this part: changing it here would not change the costing, so the field is read-only. */}
                 <Input id={`usage-input-${i}`} value={shown(step.value)} readOnly className="bg-muted/30" />
                 {step.source && <p className="text-xs text-muted-foreground">{step.source}</p>}
               </div>
@@ -80,11 +77,6 @@ function CalculatorForm({ justification, use }: {
   );
 }
 
-/**
- * The calculator panel of the material dialog for a part whose usage the cost engine calculates (every process family): the calculator behind
- * the Net or Gross Usage as a form, like the reference calculators of the other dialogs, filled with the values the engine used. "Use" puts the
- * calculated Net, Gross and Scrap in the dialog's fields.
- */
 export function UsageCalculatorForm({ usage, target, onUse }: {
   usage: MaterialUsageExplanation;
   target: 'netUsage' | 'grossUsage';

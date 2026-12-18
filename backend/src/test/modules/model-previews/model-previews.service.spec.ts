@@ -60,7 +60,7 @@ describe('ModelPreviewsService', () => {
     const first = await service.of('item', CALLER);
     expect(first).toEqual({ status: 'ready', modelUrl: `https://files/${STL}?sig=1`, fileName: 'bracket.stl', posterUrl: `https://files/${POSTER}?sig=1` });
     await expect(service.of('item', CALLER)).resolves.toEqual(first);
-    expect(files.getSignedUrl).toHaveBeenCalledTimes(2); // the browser's cache can answer the repeat view
+    expect(files.getSignedUrl).toHaveBeenCalledTimes(2);
   });
 
   it('shows a mesh that has no poster yet, and has one made', async () => {
@@ -83,7 +83,7 @@ describe('ModelPreviewsService', () => {
     const failed = row({ status: 'failed', error_code: 'engine_rejected', error_detail: 'internal: /tmp/x.step status 2' });
     const closed = setup(STEP, failed);
     await expect(closed.service.of('item', CALLER)).resolves.toEqual({ status: 'failed', message: failureMessage('engine_rejected') });
-    expect(closed.store.request).toHaveBeenCalledWith(STEP, 'org', false); // the database decides: this one stays closed
+    expect(closed.store.request).toHaveBeenCalledWith(STEP, 'org', false);
     expect(closed.runner.wake).not.toHaveBeenCalled();
 
     const retried = setup(STEP, failed, row());

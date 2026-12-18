@@ -1,37 +1,18 @@
-// Design-for-machining checks of a part's CAD features against the reference limits: the operation size ranges
-// (tblOperationSizeRanges), the machining variables (variables.csv) and the drill size chart (tblDrillSizeChart).
-// Every check names the limit and where it is from. A check whose limit is not staged, or whose measurement the
-// CAD analysis does not report, is listed as not evaluated with the reason: never shown as passed.
-// Pure: no database, no engine.
 import { requiredMilledClassFromToolAxes, type SetupAxisRule } from '../setup-axis-rule';
 
 export type DfmSeverity = 'critical' | 'major' | 'minor';
 
 export interface MachiningDfmReference {
-  /** tblOperationSizeRanges rows: OperationName, Comment, LowerBound, UpperBound (-1 = no bound). */
   sizeRanges: ReadonlyArray<Record<string, unknown>> | null;
-  /** Machining variables by name (easyL2DRatio, difficultL2DRatio, ...); absent or null = not staged. */
   variables: Readonly<Record<string, number | null | undefined>>;
-  /** Standard drill diameters, mm (tblDrillSizeChart); null = not staged. */
   drillSizesMm: readonly number[] | null;
-  /** The setup rule (perpendicularCountFor3AM, maxOblique4AMSetups, allowed angle deviation); null = not staged. */
   setupRule: SetupAxisRule | null;
-  /** The material's wall thickness limits, mm (tblMachiningMinWall); null = not staged for the material. */
   minWall: { recommendedMm: number; feasibleMm: number } | null;
 }
 
 export interface MachiningDfmPart {
-  /**
-   * True when the CAD analysis measured how each feature is reached (feature_graph_v2.metadata.feature_access): tool
-   * axis, pocket corner radius and the wall behind each feature. False = an analysis from before that measurement.
-   */
   accessMeasured: boolean;
-  /**
-   * Why tool access, inside corners and walls are not measured when they are not: an older machining analysis (a new analysis measures them),
-   * or the analysis of another process (a forging, a casting), which never measures them. Absent: the older analysis.
-   */
   unmeasuredReason?: string;
-  /** Bounding dimensions, mm; any missing = the part-shape checks are not evaluated. */
   dimensionsMm: ReadonlyArray<number | null | undefined>;
   weightKg: number | null | undefined;
 }
@@ -39,19 +20,13 @@ export interface MachiningDfmPart {
 export interface MachiningDfmFinding {
   rule: string;
   severity: DfmSeverity;
-  /** What is wrong, with the count and the worst measurement. */
   label: string;
   limit: string;
   source: string;
   recommendation: string;
   featureIds: string[];
   occurrences: Array<{ featureId: string; occurrenceIndex: number }>;
-  /** CAD faces of the offending instances, for the viewer highlight. */
   faces: number[];
-  /**
-   * The name of the check that raised it, when one rule has several checks (a forging's draft on walls and draft in forged holes are both
-   * InsufficientDraftAngle): the check's row then highlights its own finding. Absent: the rule's one check.
-   */
   check?: string;
 }
 
@@ -61,7 +36,6 @@ export interface MachiningDfmCheck {
   limit: string;
   source: string;
   status: 'passed' | 'failed' | 'not_evaluated';
-  /** The worst measurement judged, or why the check was not evaluated. */
   detail: string;
 }
 
@@ -77,10 +51,8 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 const fmt = (v: number, digits = 2) => String(Number(v.toFixed(digits)));
 const SEVERITY_ORDER: DfmSeverity[] = ['critical', 'major', 'minor'];
 
-/** The feature types whose wall is judged. Blend faces (edge rounds, grooves) and free-form regions are left out: the wall behind a blend reads the blend, not a wall. */
 const WALL_TYPES: readonly string[] = ['SimpleHole', 'MultiStepHole', 'PocketV2', 'Slot', 'Keyway', 'Cutout', 'PlanarFace', 'CurvedWall'];
 
-/** The wall behind each feature instance that has one measured (mm): what the thin wall check judges, and what the Design Guidance reports as the part's walls. */
 export function measuredWalls(features: readonly unknown[] | null | undefined): Array<{ featureId: string; occurrenceIndex: number; faces: number[]; value: number }> {
   return ((features ?? []) as Feature[])
     .filter((f) => f.id && f.feature_type && WALL_TYPES.includes(f.feature_type) && f.variant !== 'groove')
@@ -90,13 +62,8 @@ export function measuredWalls(features: readonly unknown[] | null | undefined): 
     }));
 }
 
-/** Most distinct tool lines compared with each other when the part's commonest one is looked for. */
 export const MAX_DISTINCT_TOOL_LINES = 400;
 
-/**
- * The instances reached along a direction that is neither the part's commonest tool line nor square to it: the ones
- * that make a setup oblique.
- */
 function obliqueInstances(features: Feature[], rule: SetupAxisRule): Instance[] {
   const tol = rule.allowedAngleDeviationDeg + 0.02;
   const withAxis = features.flatMap((f) => (f.occurrences ?? []).flatMap((o, i) => {
@@ -107,9 +74,6 @@ function obliqueInstances(features: Feature[], rule: SetupAxisRule): Instance[] 
     const d = Math.abs(a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!) / (Math.hypot(...a) * Math.hypot(...b));
     return (Math.acos(Math.min(1, d)) * 180) / Math.PI;
   };
-  // The commonest line: the axis the most instances share (either way along it).
-  // Instances on one and the same line are counted together, and only the most common lines are compared with each other, so the work
-  // does not grow with the square of the number of instances.
   const lines = new Map<string, { axis: number[]; n: number }>();
   for (const x of withAxis) {
     const key = x.axis.map((v) => v.toFixed(4)).join(',');
@@ -124,7 +88,6 @@ function obliqueInstances(features: Feature[], rule: SetupAxisRule): Instance[] 
   return withAxis.filter((x) => { const a = angle(x.axis, main); return a > tol && Math.abs(a - 90) > tol; }).map((x) => ({ featureId: x.featureId, occurrenceIndex: x.occurrenceIndex, faces: x.faces, value: 0 }));
 }
 
-/** The bound of an operation's row in tblOperationSizeRanges, or null when the row or the bound is absent (-1). */
 function bound(ref: MachiningDfmReference, operation: string, side: 'LowerBound' | 'UpperBound', comment?: string): number | null {
   const row = (ref.sizeRanges ?? []).find((r) => r.OperationName === operation && (!comment || r.Comment === comment));
   const v = Number(row?.[side]);
@@ -136,21 +99,15 @@ export function evaluateMachiningDfm(features: readonly unknown[] | null | undef
   const findings: MachiningDfmFinding[] = [];
   const checks: MachiningDfmCheck[] = [];
 
-  /** Every instance of the feature types with the measurement `measure` reads off it; an instance without it is left out. */
   const instances = (types: readonly string[], measure: (f: Feature, o: Record<string, unknown>) => number | null, variant?: string): Instance[] =>
     all.filter((f) => types.includes(f.feature_type!) && (!variant || f.variant === variant)).flatMap((f) => (f.occurrences ?? []).flatMap((o, i) => {
       const value = measure(f, o);
       return value == null ? [] : [{ featureId: f.id!, occurrenceIndex: i, faces: Array.isArray(o.face_ids) ? (o.face_ids as number[]) : [], value }];
     }));
 
-  /**
-   * One check: `judged` are the instances it measured, `levels` the limits from most to least severe. The check fails
-   * with one finding per severity that has instances; with no limit staged or nothing to measure it is not evaluated.
-   */
   const check = (c: {
     rule: string; name: string; unit: string; source: string; what: string; recommendation: string;
     judged: Instance[]; nothing: string; worst: 'highest' | 'lowest';
-    /** Set when nothing to measure means the check holds (the analysis looked and found none). */
     nothingPasses?: boolean;
     levels: Array<{ severity: DfmSeverity; limit: number | null; exceeds: (value: number, limit: number) => boolean; says: string }>;
   }) => {
@@ -181,7 +138,6 @@ export function evaluateMachiningDfm(features: readonly unknown[] | null | undef
   const above = (value: number, limit: number) => value > limit;
   const below = (value: number, limit: number) => value < limit;
 
-  // ── Holes ──────────────────────────────────────────────────────────────────
   const holeRatio = (f: Feature, o: Record<string, unknown>) => {
     const d = num(f.diameter_mm);
     const depth = num(o.depth_mm);
@@ -201,7 +157,6 @@ export function evaluateMachiningDfm(features: readonly unknown[] | null | undef
 
   const drills = ref.drillSizesMm;
   const drillMax = bound(ref, 'Drilling', 'UpperBound', 'Straight Drill');
-  // The distance from a hole diameter to the nearest standard drill; a hole above the drilling range is bored or milled, not drilled.
   const offStandard = (f: Feature) => {
     const d = num(f.diameter_mm);
     if (!d || !drills?.length || (drillMax != null && d > drillMax)) return null;
@@ -232,10 +187,6 @@ export function evaluateMachiningDfm(features: readonly unknown[] | null | undef
     judged: tapped, levels: [{ severity: 'minor', limit: bound(ref, 'Tapping', 'UpperBound'), exceeds: above, says: 'above' }],
   });
 
-  // ── Pockets, slots and keyways ─────────────────────────────────────────────
-  // A pocket's floor is its two largest extents; its depth the measured depth_mm (an analysis from before that measurement:
-  // the removed volume over the floor). Its width limits the cutter only where walls stand on both sides of it
-  // (width_confined): an open step, or a rib top that runs into a wall, is cut with any cutter and is not judged here.
   const size = (o: Record<string, unknown>) => {
     const [lengthMm, widthMm] = (Array.isArray(o.extents_mm) ? (o.extents_mm as unknown[]).map(num) : []).filter((v): v is number => v != null).sort((a, b) => b - a);
     const width = num(o.width_mm) ?? widthMm ?? null;
@@ -269,7 +220,6 @@ export function evaluateMachiningDfm(features: readonly unknown[] | null | undef
     ],
   });
 
-  // ── The part as a whole ────────────────────────────────────────────────────
   const dims = part.dimensionsMm.map(num).filter((v): v is number => v != null).sort((a, b) => b - a);
   const whole = (value: number | null): Instance[] => (value == null ? [] : [{ featureId: 'part', occurrenceIndex: 0, faces: [], value }]);
   const [maxDim, midDim, minDim] = dims.length === 3 ? dims : [null, null, null];
@@ -298,7 +248,6 @@ export function evaluateMachiningDfm(features: readonly unknown[] | null | undef
     levels: [{ severity: 'minor', limit: ref.variables.pickWeight ?? null, exceeds: above, says: 'above' }],
   });
 
-  // ── Corners, walls and tool access: measured by the CAD analysis (machining/feature_access.py) ──────────────
   const STALE = part.unmeasuredReason ?? 'This analysis is from before the measurement.';
   const measured = part.accessMeasured;
   const pocketDepth = (o: Record<string, unknown>) => size(o).depth;
@@ -327,7 +276,6 @@ export function evaluateMachiningDfm(features: readonly unknown[] | null | undef
       { severity: 'minor', limit: ref.variables.easyL2DRatio ?? null, exceeds: above, says: 'above' },
     ],
   });
-  // Blend faces (edge rounds, grooves) and free-form regions are left out: the wall behind a blend reads the blend, not a wall.
   check({
     rule: 'ThinWall', name: 'Wall thickness behind features', unit: ' mm', worst: 'lowest',
     source: 'tblMachiningMinWall (eMithran baseline: recommended and feasible minimum wall for the material)',
@@ -340,7 +288,6 @@ export function evaluateMachiningDfm(features: readonly unknown[] | null | undef
     ],
   });
 
-  // Tool access: the setups the features' tool axes need, against the reference setup rule.
   const access = { rule: 'ToolAccess', name: 'Tool access and number of setups', source: 'variables: perpendicularCountFor3AM, maxOblique4AMSetups' };
   const axes = requiredMilledClassFromToolAxes(all as Parameters<typeof requiredMilledClassFromToolAxes>[0], ref.setupRule);
   if (!ref.setupRule || !measured || axes.required == null) {
@@ -351,7 +298,6 @@ export function evaluateMachiningDfm(features: readonly unknown[] | null | undef
     const needs = axes.required === '3_axis_mill' ? null : axes.required === '4_axis_mill' ? '4 axis mill' : '5 axis mill';
     checks.push({ ...access, limit, status: needs ? 'failed' : 'passed', detail });
     if (needs) {
-      // The features reached along a direction that is not one of the part's commonest are the ones to look at.
       const oblique = axes.obliqueSetups > 0 ? obliqueInstances(all, ref.setupRule) : [];
       findings.push({
         rule: 'ToolAccess', severity: axes.required === '5_axis_mill' ? 'major' : 'minor',
@@ -365,7 +311,6 @@ export function evaluateMachiningDfm(features: readonly unknown[] | null | undef
   }
 
   findings.sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity));
-  // The part-level findings point at no feature.
   for (const f of findings) {
     if (f.featureIds.length === 1 && f.featureIds[0] === 'part') { f.featureIds = []; f.occurrences = []; f.label = `The ${f.label.replace(/^1 of 1 /, '')}`; }
   }

@@ -1,9 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
 
-/**
- * BOM Response DTO
- * Defines the API contract for BOM responses
- */
 export class BOMResponseDto {
   @ApiProperty({ example: 'uuid' })
   id: string;
@@ -44,10 +40,6 @@ export class BOMResponseDto {
   @ApiProperty({ example: '2025-01-20T14:45:00Z' })
   updatedAt: string;
 
-  /**
-   * Transform database row to DTO
-   * Validates all required fields exist
-   */
   static fromDatabase(row: any): BOMResponseDto {
     if (!row.id || !row.name || !row.project_id || !row.created_at || !row.updated_at) {
       throw new Error('Invalid BOM data from database: missing required fields');

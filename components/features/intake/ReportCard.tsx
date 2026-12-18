@@ -10,10 +10,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import type { AskReport } from '@/lib/api/drawing-readings'
 import { reportFileName, reportToMarkdown } from '@/lib/intake/report-text'
 
-/**
- * A report Ask wrote, as a card in the chat that opens in a panel beside it. Everything is drawn as text and tables (the report is
- * data, never HTML), and its links open in a new tab. Copy and Download give it as Markdown.
- */
 export function ReportCard({ report }: { report: AskReport }) {
   const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState(false)

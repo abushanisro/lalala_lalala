@@ -1,6 +1,5 @@
 import { CostRegionDto, MachineRegionRateDto } from './dto/region-rates.dto';
 
-/** PostgREST gives a numeric column as a number or, past the safe range, a string. */
 type Numeric = number | string | null;
 
 export interface CostRegionRow {
@@ -30,18 +29,15 @@ export interface MachineRegionRateRow {
   machine_rate: Numeric;
   labour_rate: Numeric;
   components: Record<string, unknown> | null;
-  /** The machine the rate is of: an object, or a one-row list, depending on how the relation is read. */
   machine: { rate_fx: string | number | null } | Array<{ rate_fx: string | number | null }> | null;
 }
 
-/** A finite number, or null: never NaN and never a guessed zero. */
 export function numberOrNull(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
   const n = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(n) ? n : null;
 }
 
-/** The regions of a location with their inputs, the default one first, then by name. */
 export function toCostRegions(regions: CostRegionRow[], inputs: RegionCostInputRow[]): CostRegionDto[] {
   const inputOf = new Map(inputs.map((row) => [row.region, row]));
   return regions
@@ -63,7 +59,6 @@ export function toCostRegions(regions: CostRegionRow[], inputs: RegionCostInputR
     .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name));
 }
 
-/** One machine's rate in a region. A row whose money figures cannot be read is left out: a rate is never shown as zero. */
 export function toMachineRegionRate(row: MachineRegionRateRow): MachineRegionRateDto | null {
   const machinePrice = numberOrNull(row.machine_price);
   const directRate = numberOrNull(row.direct_rate);

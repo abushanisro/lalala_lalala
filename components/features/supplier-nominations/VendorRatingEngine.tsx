@@ -44,7 +44,6 @@ export function VendorRatingEngine({ vendorId, vendorName, nominationId, onScore
   const [isSaving, setIsSaving] = useState(false);
   const [hasPendingChanges, setHasPendingChanges] = useState(false);
 
-  // ENTERPRISE OPTIMIZATION: Load data on mount with request deduplication and timeout safety
   useEffect(() => {
     if (!nominationId || !vendorId) {
       return;
@@ -55,12 +54,11 @@ export function VendorRatingEngine({ vendorId, vendorName, nominationId, onScore
       if (isMounted && isLoading) {
         setIsLoading(false);
       }
-    }, 8000); // 8 second safety timeout to prevent infinite spinner
+    }, 8000);
 
     const loadData = async () => {
       setIsLoading(true);
       try {
-        // BATCH LOAD: Get matrix data and scores concurrently to minimize latency
         let [matrix, scores] = await Promise.all([
           getVendorRatingMatrix(nominationId, vendorId).catch(() => []),
           getVendorRatingOverallScores(nominationId, vendorId).catch(() => ({
@@ -72,7 +70,6 @@ export function VendorRatingEngine({ vendorId, vendorName, nominationId, onScore
           }))
         ]);
         
-        // If no data exists, try to initialize it
         if (!matrix || matrix.length === 0) {
           try {
             const initData = await initializeVendorRatingMatrix(nominationId, vendorId);
@@ -81,7 +78,6 @@ export function VendorRatingEngine({ vendorId, vendorName, nominationId, onScore
             } else {
               matrix = await getVendorRatingMatrix(nominationId, vendorId).catch(() => []);
             }
-            // Re-fetch scores after initialization
             scores = await getVendorRatingOverallScores(nominationId, vendorId).catch(() => scores);
           } catch (initError) {
             // Continue with empty data - user will see "no data available"
@@ -94,7 +90,6 @@ export function VendorRatingEngine({ vendorId, vendorName, nominationId, onScore
         }
       } catch (error) {
         if (!isMounted) return;
-        // Handle different error types professionally
         const errorMessage = error instanceof Error ? error.message : String(error);
         
         if (errorMessage.includes('404') || errorMessage.includes('not found')) {
@@ -113,7 +108,6 @@ export function VendorRatingEngine({ vendorId, vendorName, nominationId, onScore
           toast.error('Failed to load rating data. Please refresh the page.');
         }
         
-        // Always set empty data to prevent UI breaking
         setRatingData([]);
       } finally {
         if (isMounted) {
@@ -131,42 +125,32 @@ export function VendorRatingEngine({ vendorId, vendorName, nominationId, onScore
     };
   }, [nominationId, vendorId]);
 
-  // Enterprise debouncing for optimal performance
   const debouncedFieldUpdates = useRef<Record<string, NodeJS.Timeout>>({});
 
-  // Cleanup debounced timeouts on unmount
   useEffect(() => {
     return () => {
-      // Clear field update timeouts
       Object.values(debouncedFieldUpdates.current).forEach(timeout => {
         clearTimeout(timeout);
       });
     };
   }, []);
   
-  // Handle field updates with proper validation and debouncing
   const handleFieldChange = (id: string, field: keyof UpdateVendorRatingData, value: number) => {
-    // Validate ranges based on field type
     let validatedValue = value;
     
     if (field === 'sectionWiseCapabilityPercent' || field === 'riskMitigationPercent') {
-      // Percentage fields: 0-100
       validatedValue = Math.max(0, Math.min(100, value));
     } else if (field === 'minorNC' || field === 'majorNC') {
-      // NC fields: 0-999
       validatedValue = Math.max(0, Math.min(999, Math.floor(value)));
     }
     
-    // Clear existing timeout for this field to prevent duplicate updates
     const fieldKey = `${id}-${field}`;
     if (debouncedFieldUpdates.current[fieldKey]) {
       clearTimeout(debouncedFieldUpdates.current[fieldKey]);
     }
     
-    // Indicate pending changes for manual save
     setHasPendingChanges(true);
     
-    // Debounce state updates to reduce re-renders (300ms industry standard)
     debouncedFieldUpdates.current[fieldKey] = setTimeout(() => {
       setEditingValues(prev => ({
         ...prev,
@@ -177,14 +161,11 @@ export function VendorRatingEngine({ vendorId, vendorName, nominationId, onScore
         }
       }));
       
-      // Clean up the timeout reference
       delete debouncedFieldUpdates.current[fieldKey];
     }, 300);
   };
 
-  // Calculate real-time overall scores based on current editing state
   const calculateCurrentOverallScores = () => {
-    // Only calculate if we have real API data
     if (!ratingData || ratingData.length === 0) {
       return {
         sectionWiseCapability: 0,
@@ -204,7 +185,6 @@ export function VendorRatingEngine({ vendorId, vendorName, nominationId, onScore
     ratingData.forEach(item => {
       const editing = editingValues[item.id];
       
-      // Use edited values if available, otherwise use original values
       const sectionCapability = editing?.sectionWiseCapabilityPercent ?? (item.sectionWiseCapabilityPercent || 0);
       const riskMitigation = editing?.riskMitigationPercent ?? (item.riskMitigationPercent || 0);
       const minorNC = editing?.minorNC ?? (item.minorNC || 0);
@@ -226,13 +206,11 @@ export function VendorRatingEngine({ vendorId, vendorName, nominationId, onScore
     };
   };
 
-  // Get current overall scores (real-time calculated or saved)
   const getCurrentOverallScores = () => {
     return isEditing ? calculateCurrentOverallScores() : overallScores;
   };
 
 const handleSave = async () => {
-    // Ensure both IDs are present before attempting to save
     if (!nominationId || !vendorId) {
       toast.error("Cannot save: Missing nomination or vendor information");
       return;
@@ -242,7 +220,6 @@ const handleSave = async () => {
     let updates: UpdateVendorRatingData[] = [];
     
     try {
-      // Only allow editing of numeric values, not criteria names (assessmentAspects)
       updates = Object.values(editingValues).filter(update => 
         update.sectionWiseCapabilityPercent !== undefined ||
         update.riskMitigationPercent !== undefined ||
@@ -257,15 +234,12 @@ const handleSave = async () => {
         return;
       }
 
-      // Save to backend with proper error handling
       try {
         
         await batchUpdateVendorRatingMatrix(nominationId, vendorId, updates);
 
-// Add a small delay to allow database triggers to complete
         await new Promise(resolve => setTimeout(resolve, 500));
         
-        // Refresh data from backend with retry logic
         let freshData, updatedScores;
         let attempts = 0;
         const maxAttempts = 3;
@@ -277,7 +251,6 @@ const handleSave = async () => {
               getVendorRatingOverallScores(nominationId, vendorId)
             ]);
 
-// Verify that scores have been calculated
             if (updatedScores && (updatedScores.sectionWiseCapability > 0 || updatedScores.riskMitigation > 0 || attempts === maxAttempts - 1)) {
               
               break;
@@ -285,7 +258,6 @@ const handleSave = async () => {
               
             }
             
-            // Wait a bit longer and try again
             await new Promise(resolve => setTimeout(resolve, 1000));
             attempts++;
           } catch (error) {
@@ -296,10 +268,8 @@ const handleSave = async () => {
           }
         }
         
-        // Update state with fresh data
         setRatingData(freshData || []);
         
-        // If backend scores are still 0 but we have data, calculate manually
         let finalScores = updatedScores;
         if (freshData && freshData.length > 0 && (!updatedScores || 
             (updatedScores.sectionWiseCapability === 0 && updatedScores.riskMitigation === 0))) {
@@ -345,7 +315,6 @@ const handleSave = async () => {
         
         toast.success(`Successfully updated ${updates.length} rating entries`);
         
-        // If scores are still 0 after all attempts, force a page refresh as fallback
         if (finalScores && finalScores.sectionWiseCapability === 0 && finalScores.riskMitigation === 0) {
           const hasNonZeroValues = freshData?.some(item => 
             (item.sectionWiseCapabilityPercent && item.sectionWiseCapabilityPercent > 0) ||
@@ -358,7 +327,6 @@ const handleSave = async () => {
           }
         }
         
-        // Clear pending changes after successful save
         setHasPendingChanges(false);
       } catch (error) {
         toast.error('Failed to save ratings. Please try again.');
@@ -376,13 +344,11 @@ const handleSave = async () => {
     }
   };
 
-  // Cancel editing
   const handleCancel = () => {
     setEditingValues({});
     setIsEditing(false);
   };
 
-  // Get current value (edited or original) with safe fallbacks
   const getCurrentValue = (item: VendorRatingMatrix, field: keyof UpdateVendorRatingData): number => {
     const edited = editingValues[item.id];
     if (edited && edited[field] !== undefined) {
@@ -398,16 +364,12 @@ const handleSave = async () => {
     }
   };
 
-  // Safe display value with fallback
   const getDisplayValue = (value: number | undefined): string => {
     return value !== undefined ? value.toFixed(1) : '0.0';
   };
 
-  // Remove loading state to show data immediately and prevent duplicate requests
-
   return (
     <div className="space-y-6">
-      {/* Header with Overall Scores */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card className="bg-card border-border">
           <CardContent className="p-4">
@@ -496,7 +458,6 @@ const handleSave = async () => {
         </Card>
       </div>
 
-      {/* Vendor Rating Header with Overall Scores */}
       <Card className="bg-card border-border">
         <CardContent className="p-6">
           <div className="flex justify-between items-start">
@@ -510,11 +471,9 @@ const handleSave = async () => {
             <div className="text-right">
               <div className="text-3xl font-bold text-foreground">
                 {(() => {
-                  // Calculate combined overall score from all metrics
                   const sectionCapability = overallScores.sectionWiseCapability || 0;
                   const riskMitigation = overallScores.riskMitigation || 0;
                   
-                  // Weighted average: 60% capability + 40% risk mitigation
                   const overallScore = (sectionCapability * 0.6) + (riskMitigation * 0.4);
                   return overallScore.toFixed(1);
                 })()}%
@@ -541,7 +500,6 @@ const handleSave = async () => {
         </CardContent>
       </Card>
 
-      {/* Vendor Rating Assessment Matrix */}
       <Card className="bg-card border-border">
         <CardHeader>
           <CardTitle className="text-foreground flex items-center justify-between">

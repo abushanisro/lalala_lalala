@@ -152,7 +152,6 @@ export class DailyProductionEntryResponseDto {
   createdAt: string;
   updatedAt: string;
 
-  // Related data
   productionLot?: {
     id: string;
     lotNumber: string;

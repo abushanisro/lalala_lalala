@@ -1,7 +1,3 @@
-// What a cutting process's feed table holds for a material (SheetMetalLookupService.getCutFeedCoverage): the gate a plate cut asks before it
-// is priced. The feed getters read the row nearest a thickness and price every grade that is not stainless at the steel rows, which is right
-// for sheet; a machined part's plate (far thicker, of any material) is priced only where the table lists the material at that thickness.
-// The rows below are shaped as the staged tables are; the ranges are those of the staged data.
 import { SheetMetalLookupService, thermalCutMaterial } from '../../../../../../modules/bom-items/costing/sheet-metal/lookup/sheet-metal-lookup.service';
 import { PlasmaCuttingEngine } from '../../../../../../modules/bom-items/costing/sheet-metal/process/plasma-cutting-engine';
 
@@ -17,12 +13,10 @@ const NESTING = [
   ...[3, 305].flatMap((t) => ['Steel', 'Cast Iron', 'Stainless Steel'].map((m) => cutRate('OxyFuelCut', m, t))),
 ];
 
-// The machining workbook's plasma curve as migration 1137 stages it (tblThermalCutFeed: memory/machining/workbook), its plasma rows.
 const WORKBOOK_PLASMA = [[3, 2400, 1], [6, 2200, 1.5], [12, 1800, 3], [25, 1200, 5], [40, 400, 8]]
   .map(([ThicknessMm, FeedMmPerMin, KerfMm]) => ({ Machine: 'Plasma Cutting Machine', ThicknessMm, FeedMmPerMin, KerfMm }));
 const MACHINING_REFERENCE = [{ key: 'tblThermalCutFeed', raw: [...WORKBOOK_PLASMA, { Machine: 'Laser 2 Axis', ThicknessMm: 2, FeedMmPerMin: 4200, KerfMm: 0.6 }] }];
 
-/** A database that answers the three tables with their rows, by the equality and LIKE filters the service asks. */
 function fakeDatabase() {
   const query = (table: string) => {
     const eq: Record<string, unknown> = {};
@@ -55,7 +49,6 @@ describe('SheetMetalLookupService.getCutFeedCoverage', () => {
     expect(await coverage('fiber_laser', grade)).toEqual({ table: 'sm_lookup_laser_cut (fiber)', material: 'Aluminium', minThicknessMm: 1, maxThicknessMm: 50 });
     expect(await coverage('waterjet', grade)).toEqual({ table: 'sm_lookup_waterjet_cut', material: 'Aluminium', minThicknessMm: 3, maxThicknessMm: 32 });
     expect(await coverage('co2_laser', grade)).toEqual({ table: 'sm_lookup_laser_cut (co2)', material: null, minThicknessMm: null, maxThicknessMm: null });
-    // The plasma rows are ferrous only: aluminium is not read as steel, it is cut at the machining workbook's plasma curve (3 - 40 mm).
     expect(await coverage('plasma_cut', grade)).toEqual({ table: 'tblThermalCutFeed (machining workbook plasma curve)', material: 'Aluminium', minThicknessMm: 3, maxThicknessMm: 40 });
     expect(await coverage('oxyfuel_cut', grade)).toEqual({ table: 'sm_reference_data nestingCutRate OxyFuelCut', material: null, minThicknessMm: null, maxThicknessMm: null });
   });
@@ -65,7 +58,6 @@ describe('SheetMetalLookupService.getCutFeedCoverage', () => {
     expect(await coverage('fiber_laser', grade)).toMatchObject({ material: 'Carbon Steel', minThicknessMm: 1, maxThicknessMm: 60 });
     expect(await coverage('co2_laser', grade)).toMatchObject({ material: 'Carbon Steel', minThicknessMm: 0.25, maxThicknessMm: 25.4 });
     expect(await coverage('waterjet', grade)).toMatchObject({ material: 'Carbon Steel', minThicknessMm: 3, maxThicknessMm: 32 });
-    // The plasma and oxyfuel rows name it Steel.
     expect(await coverage('plasma_cut', grade)).toMatchObject({ material: 'Steel', minThicknessMm: 3, maxThicknessMm: 77 });
     expect(await coverage('oxyfuel_cut', grade)).toMatchObject({ material: 'Steel', minThicknessMm: 3, maxThicknessMm: 305 });
   });
@@ -104,7 +96,6 @@ describe('a non-ferrous plate\'s plasma cut: the machining workbook\'s curve, no
   };
 
   it('feeds at the first of the curve\'s thicknesses that holds the plate, with no pierce time, and says so', async () => {
-    // 10 mm aluminium: the 12 mm row, 1800 mm/min.
     const params = await service.getPlasmaCutRateParams('PlasmaCut', 2000, 'Aluminum, ANSI 6061', 10);
     expect(params).toMatchObject({ feedRateLargeFeaturesMmPerMin: 1800, pierceTimeSec: 0, dataFound: true });
     expect(params.source).toContain("fed at the machining workbook's plasma curve (tblThermalCutFeed, the same for every material): 1800 mm/min at its 12 mm row for 10 mm plate");
@@ -121,7 +112,6 @@ describe('the plasma cutting line says where a feed came from when it is not the
     const source = "Plasma Cut: the plasma cut data holds no rows of Aluminium; fed at the machining workbook's plasma curve";
     const fromWorkbook = new PlasmaCuttingEngine().computeCost({ ...base, plasmaCutParams: { feedRateLargeFeaturesMmPerMin: 1800, pierceTimeSec: 0, dataFound: true, source } });
     expect(fromWorkbook.warnings).toContain(source);
-    // 600 mm at 1800 mm/min = 20 s of cutting, no pierce time.
     expect(fromWorkbook.cuttingMin * 60).toBeCloseTo(20, 6);
     const fromData = new PlasmaCuttingEngine().computeCost({ ...base, plasmaCutParams: { feedRateLargeFeaturesMmPerMin: 1800, pierceTimeSec: 1, dataFound: true } });
     expect(fromData.warnings.some((w) => w.includes('workbook'))).toBe(false);
@@ -129,8 +119,6 @@ describe('the plasma cutting line says where a feed came from when it is not the
 });
 
 describe('plasma on plate thinner than the plasma data\'s thinnest row (user decision 2026-11-25)', () => {
-  // The staged plasma rows start at 6.4 mm (Steel 1,037 / 1,280 / 1,573 mm/min at 100 / 200 / 300 A); the machining workbook's curve
-  // covers 3 to 6.35 mm (2,400 mm/min to 4 mm, 2,200 to 6.35). Plate below 6.4 mm is fed at the curve, with the 6.4 mm row's pierce time.
   const plasmaRow = (materialTypeName: string, thicknessMm: number, feed: number) => ({
     key: `nestingCutRate:10:PlasmaCut:NoGas:${materialTypeName}:200:${thicknessMm}`,
     raw: { materialTypeName, thicknessMm, powerWatts: 200, feedRateLargeFeaturesMmPerMin: feed, pierceTimeS: 0.8 },
@@ -168,7 +156,6 @@ describe('plasma on plate thinner than the plasma data\'s thinnest row (user dec
   });
 
   it('a heavy machine whose data starts thicker and faster than the curve keeps its thinnest row\'s feed: thinner plate never cuts slower', async () => {
-    // ESAB Avenger Plus (1000): its Steel rows start at 12.7 mm, 3,068 mm/min, faster than the curve's 2,400.
     rows.push({ key: 'nestingCutRate:10:PlasmaCut:NoGas:Steel:1000:12.7', raw: { materialTypeName: 'Steel', thicknessMm: 12.7, powerWatts: 1000, feedRateLargeFeaturesMmPerMin: 3068, pierceTimeS: 7.04 } });
     const heavy = new SheetMetalLookupService(db(1000)).getPlasmaCutParams('ESAB - Avenger Plus', 'AISI 1018', 1.5);
     expect(await heavy).toMatchObject({ feedRateLargeFeaturesMmPerMin: 3068, pierceTimeSec: 7.04, dataFound: true });

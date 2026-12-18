@@ -5,21 +5,13 @@ import { SCENARIO_FIELD_CLASS } from './scenario-field';
 import type { ReactNode } from 'react';
 
 interface ScenarioFactoryFieldProps {
-  /** Every Digital Factory the backend knows; undefined while they load (the staged one is then the only option). */
   factories: readonly { location: string }[] | undefined;
-  /** The staged Digital Factory. */
   factory: string;
   onChange: (factory: string) => void;
-  /** The factory's own currency: the one the part is costed in. Undefined while it loads. */
   currency: { code: string; symbol: string } | undefined;
-  /** What follows from the factory, under it: its region, where it is rated by region. */
   children?: ReactNode;
 }
 
-/**
- * Where the part is made: the choice that sets its rates and the currency it is costed in (the Scenario tab's first field). The
- * factory's own currency is shown beside it; the currency the cost is shown in is chosen in the Currency & Ask Price section.
- */
 export function ScenarioFactoryField({ factories, factory, onChange, currency, children }: ScenarioFactoryFieldProps) {
   return (
     <div data-testid="scenario-factory">

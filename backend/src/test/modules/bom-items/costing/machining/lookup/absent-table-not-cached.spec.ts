@@ -1,7 +1,6 @@
 import { MachiningLookupService } from '../../../../../../modules/bom-items/costing/machining/lookup/machining-lookup.service';
 import { type DatabaseService } from '../../../../../../common/database/database.service';
 
-/** A lookup service whose table reads return `reads` in order (the last one repeats). */
 function lookup(reads: { data: { raw: unknown } | null; error: unknown }[]) {
   let calls = 0;
   const read = jest.fn(() => reads[Math.min(calls++, reads.length - 1)]);

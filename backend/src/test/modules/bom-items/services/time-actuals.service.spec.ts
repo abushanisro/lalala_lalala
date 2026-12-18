@@ -4,8 +4,6 @@ import { fakeClient, type Call, type Result } from '../../../support/fake-db-cli
 
 import type { DatabaseService } from '../../../../common/database/database.service';
 
-// Measured cycle times of a part's operations, kept beside the estimates they are compared with. The estimate is the server's own:
-// it is read from the part's applied cost line, never taken from the request.
 const ITEM = '11111111-1111-4111-8111-111111111111', ORG = '22222222-2222-4222-8222-222222222222', USER = '33333333-3333-4333-8333-333333333333';
 const applied = (operation: string, machine_class: string | null, cycle_time: number, op_nbr: number) =>
   ({ operation, machine_class, machine_name: machine_class ? `Test ${machine_class}` : null, cycle_time, location: 'India', batch_size: 500, op_nbr });
@@ -25,7 +23,6 @@ function service(over: { item?: unknown; lines?: unknown[]; actuals?: unknown[];
   });
   return { actuals: new TimeActualsService({ getUserClient: () => db.client } as unknown as DatabaseService), calls: db.calls };
 }
-/** A measured time as the request carries it; `extra` is what a request might add that the service must not read. */
 const dto = (over: Partial<RecordTimeActualDto> = {}, extra: Record<string, unknown> = {}): RecordTimeActualDto =>
   Object.assign(new RecordTimeActualDto(), { operation: 'Drilling', actualCycleSec: 36, source: 'time_study', measuredOn: '2026-12-01' }, over, extra);
 
@@ -33,7 +30,6 @@ describe('the measured times of a part', () => {
   it('are shown line by line: each applied line with its latest measurement, compared with the estimate as it stands now', async () => {
     const { actuals } = service({ actuals: [actual('a2', 'Drilling', 44, 36, '2026-12-02'), actual('a1', 'Drilling', 44, 50, '2026-11-20')] });
     const shown = await actuals.forItem(ITEM, 'token');
-    // Two Drilling rows on one machine are one line of 40 s; the line with no time is not listed.
     expect(shown.lines.map((l) => [l.operation, l.estimatedSec, l.measurements])).toEqual([['3 Axis Mill', 594.2226, 0], ['Drilling', 40, 2]]);
     expect(shown.lines[1]).toMatchObject({ measured: { id: 'a2', actualSec: 36 }, deviationPct: 11.1 });
     expect(shown.lines[0]).toMatchObject({ measured: null, deviationPct: null });

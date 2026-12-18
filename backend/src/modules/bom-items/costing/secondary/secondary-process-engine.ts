@@ -1,22 +1,3 @@
-// Secondary processes (inspection, NDT, cleaning, packaging), costed only from
-// the reference data in memory/Secondary process/ and the part's own CAD facts.
-//
-// Staged by migration 817 (machining_reference_data, source_version
-// '2026-Secondary': variables, lookup tables, processes) and 818 (mhr_records:
-// every machine, with its rates, operators, setup, yield, envelope and the
-// process-specific rate/speed columns in `specs`).
-//
-// Each process answers three questions from real inputs only:
-//   applicable?  e.g. magnetic particle testing needs a ferromagnetic material
-//                (ferromagneticMaterials: cut-code families), a machine whose
-//                envelope takes the part, a CMM feature with a probe-touch count.
-//   how long?    the reference formula for that process (see each model below).
-//   which part?  the feature ids (CMM) or the whole part (surface processes),
-//                so the UI can highlight what the process acts on.
-// When a needed input does not exist the result is a 'gap' naming it, never a
-// substituted value. CT Scan and Xray Inspection take their time from the
-// machine row (constant + per-kg, migration 903).
-
 export const SECONDARY_SOURCE_VERSION = '2026-Secondary';
 
 type SecondaryStatus = 'costed' | 'not_applicable' | 'gap';
@@ -32,22 +13,18 @@ export interface SecondaryMachine {
   id: string;
   name: string;
   machineClass: string;
-  mhrUsd: number;          // direct + indirect overhead, USD/hr
-  lhrUsd: number;          // labour, USD/hr
+  mhrUsd: number;
+  lhrUsd: number;
   operators: number;
   laborTimeStandard: number;
   setupHr: number;
-  goodPartYield: number;   // fraction, 1 = no loss
+  goodPartYield: number;
   maxXmm: number | null;
   maxYmm: number | null;
   maxZmm: number | null;
   maxLengthMm: number | null;
   maxWorkpieceKg: number | null;
   specs: Record<string, unknown>;
-  /**
-   * Set when the machine has no stored hour rate and the HR Rates engine priced it (the rate the HR Rates screens show for it): the fields the
-   * row lacked and the engine filled with its defaults. The line says so, so the rate does not look measured.
-   */
   engineRateDefaults?: string[];
 }
 
@@ -62,35 +39,22 @@ export interface SecondaryPartFacts {
   bboxMm: { length: number; width: number; height: number } | null;
   surfaceAreaMm2: number | null;
   weightKg: number | null;
-  /** Measured wall: IM nominal wall or sheet thickness. null for solids. */
   wallThicknessMm: number | null;
-  /** raw_materials.cut_code of the part's material, when resolved. */
   materialCutCode: number | null;
-  /** raw_materials.material_group (e.g. "Aluminum Alloy"), when resolved. */
   materialTypeName?: string | null;
-  /** raw_materials.material_class: "Ferrous", "Non-Ferrous" or "Plastic & Rubber"; null when the grade has none on file. */
   materialClass?: string | null;
-  /** The part is machined (CAD family milled / turned / mill_turn): picks the passivation treatment row. */
   isMachined?: boolean | null;
-  /** The drawing surface-treatment callout text (e.g. "Anodize Type II"), when stated. */
   surfaceCallout?: string | null;
   features: ReadonlyArray<SecondaryFeature>;
-  /** Holes the CAD summary counts (any family), when the part's feature list holds no measurable feature. */
   holeCount?: number | null;
-  /** The CAD summary's hole diameters (mm), one per hole. */
   holeDiametersMm?: ReadonlyArray<number> | null;
   batchSize: number | null;
-  /**
-   * The factory currency the result is shown in, and how many of it one US dollar is: the rate the service converts the result with.
-   * A price a machine row states in that currency (a market floor) is converted with it, so it is shown as stated.
-   */
   localCurrency?: { code: string; perUsd: number } | null;
 }
 
 export interface SecondaryReference {
   variables: ReadonlyMap<string, string>;
   lookups: ReadonlyMap<string, ReadonlyArray<Record<string, unknown>>>;
-  /** processes.csv: process name -> default machine name. */
   defaultMachine: ReadonlyMap<string, string>;
 }
 
@@ -100,27 +64,16 @@ export interface SecondaryProcessResult {
   status: SecondaryStatus;
   reason: string;
   machine: Pick<SecondaryMachine, 'id' | 'name' | 'mhrUsd' | 'lhrUsd' | 'operators' | 'setupHr' | 'goodPartYield'> | null;
-  /** Machine seconds per good part (after yield), incl. sampling share. */
   cycleTimeSec: number | null;
-  /** Once-per-batch minutes: machine setup + any programming. */
   setupMin: number | null;
-  /** Materials consumed per part (cartons), USD. */
   materialUsdPerPart: number;
   costPerPartUsd: number | null;
-  /** What the process acts on, for highlighting. */
   highlight: 'features' | 'whole_part' | 'none';
   featureIds: string[];
   trace: SecondaryTraceStep[];
   warnings: string[];
-  /** The database calculator that computed this line, with the inputs it ran on (for the cost dialog). */
   calculator?: SecondaryCalculatorRun;
-  /** True when the line rests on a published figure that is not in the reference (see provisional-reference.ts): the price is provisional, and the trace and warnings say which input. */
   provisional?: boolean;
-  /**
-   * Set when the line is charged at a least amount instead of its own time and materials (the line's minimum batch cost, a market price
-   * per area): what that amount is, in words. `costPerPartUsd` is then that charge, and the part of it above the line's own time is what
-   * the quote line states as charged beyond machine and crew time (shared/secondary-operations.ts).
-   */
   chargedAtLeast?: string;
 }
 
@@ -150,8 +103,6 @@ export const SECONDARY_PROCESSES: ReadonlyArray<{ process: string; machineClass:
 const SRC_VAR = 'memory/Secondary process/variables_inherited.csv';
 const SRC_LOOKUP = (t: string) => `memory/Secondary process/lookup/${t}.csv`;
 
-// ── small helpers ────────────────────────────────────────────────────────────
-
 export const num = (v: unknown): number | null => {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
   return Number.isFinite(n) ? n : null;
@@ -164,14 +115,12 @@ export function variable(ref: SecondaryReference, key: string): number | null {
 export const sorted = (d: { length: number; width: number; height: number }) =>
   [d.length, d.width, d.height].sort((a, b) => b - a) as [number, number, number];
 
-/** Does a box of dims `part` fit in `space` in some axis-aligned orientation? */
 function fits(part: [number, number, number], space: [number | null, number | null, number | null]): boolean {
   const s = space.filter((v): v is number => v != null && v > 0).sort((a, b) => b - a);
-  if (s.length === 0) return true; // machine has no envelope on file: not gated
+  if (s.length === 0) return true;
   return s.every((v, i) => part[i]! <= v);
 }
 
-/** Most whole parts of dims `p` in box `b`, over the 6 axis-aligned orientations. */
 export function maxPartsInBox(p: [number, number, number], b: [number, number, number]): number {
   const perms: Array<[number, number, number]> = [
     [p[0], p[1], p[2]], [p[0], p[2], p[1]], [p[1], p[0], p[2]],
@@ -185,17 +134,6 @@ export function maxPartsInBox(p: [number, number, number], b: [number, number, n
   return best;
 }
 
-/**
- * Parts that fit one load (a tank window, a loadbar) of a batch line.
- *
- * Each part takes its own size plus spacing = spacingFactor x that size on
- * every axis (the reference meaning of a spacing factor, e.g.
- * powderCoatCartSpacingFactor: "factor applied to the width of the part to
- * calculate the minimum spacing between parts"). A window with no depth on
- * file (a loadbar) hangs one layer: its depth is the part's own thinnest size.
- * The weight limit and the surface-area limit, when on file, cap the count;
- * `governedBy` says which limit set it. 0 = the part does not fit.
- */
 export function partsPerLoad(input: {
   partMm: [number, number, number];
   windowMm: [number, number, number | null];
@@ -222,26 +160,20 @@ export function partsPerLoad(input: {
   return { count: Math.max(0, count), governedBy };
 }
 
-/** Hourly cost of running the machine with its crew. */
 const hourlyUsd = (m: SecondaryMachine) => m.mhrUsd + m.lhrUsd * m.operators * m.laborTimeStandard;
 
 export function pickMachine(
   process: string, candidates: SecondaryMachine[], ref: SecondaryReference,
 ): SecondaryMachine | null {
   if (candidates.length === 0) return null;
-  // The reference names a default machine per process; it wins when capable.
   const dflt = ref.defaultMachine.get(process);
   const byDefault = dflt ? candidates.find((m) => m.name === dflt) : undefined;
   if (byDefault) return byDefault;
   return [...candidates].sort((a, b) => hourlyUsd(a) - hourlyUsd(b))[0]!;
 }
 
-// ── shared result assembly ───────────────────────────────────────────────────
-
 export interface Timing {
-  /** machine seconds per part, before yield */
   perPartSec: number;
-  /** extra once-per-batch seconds beyond the machine setup (programming) */
   batchExtraSec?: number;
   materialUsdPerPart?: number;
   trace: SecondaryTraceStep[];
@@ -336,7 +268,6 @@ export function notCosted(
   };
 }
 
-/** Share of parts tested (defaultPercentToBeTested). */
 function testedFraction(ref: SecondaryReference, trace: SecondaryTraceStep[]): number | null {
   const pct = variable(ref, 'defaultPercentToBeTested');
   if (pct == null) return null;
@@ -344,13 +275,6 @@ function testedFraction(ref: SecondaryReference, trace: SecondaryTraceStep[]): n
   return pct / 100;
 }
 
-// ── process models ───────────────────────────────────────────────────────────
-
-/**
- * The machine pool with the engineer's picks applied: for a machine class with a pick (bom_item_machine_overrides,
- * process_key = machine class), only the picked machine is offered, so the models cost the part on it. A pick that
- * is not a machine of that class here (stale id, other location) is ignored: the class keeps its whole pool.
- */
 export function applyMachineOverrides(machines: SecondaryMachine[], overrides: ReadonlyMap<string, string>): SecondaryMachine[] {
   if (overrides.size === 0) return machines;
   return machines.filter((m) => {
@@ -359,7 +283,6 @@ export function applyMachineOverrides(machines: SecondaryMachine[], overrides: R
   });
 }
 
-/** Machines whose envelope and mass limit take the part. */
 export function envelopeCapable(machines: SecondaryMachine[], part: SecondaryPartFacts): SecondaryMachine[] {
   if (!part.bboxMm) return machines;
   const dims = sorted(part.bboxMm);
@@ -368,7 +291,6 @@ export function envelopeCapable(machines: SecondaryMachine[], part: SecondaryPar
     (m.maxWorkpieceKg == null || part.weightKg == null || part.weightKg <= m.maxWorkpieceKg));
 }
 
-/** Probe-touch table feature name -> catalog feature type ("Simple Hole" -> "SimpleHole", "Pocket" -> "PocketV2"). */
 function touchesByFeatureType(rows: ReadonlyArray<Record<string, unknown>>): Map<string, number> {
   const out = new Map<string, number>();
   for (const r of rows) {
@@ -383,7 +305,6 @@ type CmmTouches =
   | { ok: true; touches: number; probeSec: number; progSecPerTouch: number; trace: SecondaryTraceStep[]; warnings: string[]; featureIds: string[]; provisional: boolean }
   | { ok: false; reason: string; warnings: string[] };
 
-/** The probe touches that measure the part (CMMInspectionProbeTouches by CAD feature, else its CAD-counted holes), with the probe and programming times. */
 function cmmTouches(part: SecondaryPartFacts, ref: SecondaryReference): CmmTouches {
   const touchRows = ref.lookups.get('CMMInspectionProbeTouches');
   const probeSec = variable(ref, 'defaultCMMProbeTime');
@@ -397,7 +318,6 @@ function cmmTouches(part: SecondaryPartFacts, ref: SecondaryReference): CmmTouch
   const unmeasured = new Set<string>();
   let touches = 0;
   for (const f of part.features) {
-    // PocketV2 is the catalog name of the table's "Pocket".
     const key = String(f.feature_type).replace(/V\d+$/, '').toLowerCase();
     const perOcc = touchTable.get(key);
     if (perOcc == null) { unmeasured.add(String(f.feature_type)); continue; }
@@ -408,8 +328,6 @@ function cmmTouches(part: SecondaryPartFacts, ref: SecondaryReference): CmmTouch
   }
   const warnings = unmeasured.size > 0
     ? [`No probe-touch count in the reference for: ${[...unmeasured].join(', ')} (not measured).`] : [];
-  // A molded or cast part's feature list holds DFM findings, not measurable features. Its holes are still a CAD
-  // fact (the summary's hole count), measured as the table's Simple Hole: provisional, and the line says so.
   let provisional = false;
   const holeTouches = touchTable.get('simplehole');
   if (touches === 0 && part.holeCount != null && part.holeCount > 0 && holeTouches != null) {
@@ -459,14 +377,8 @@ function cmm(base: { process: string; machineClass: string }, part: SecondaryPar
   }, ref, part.batchSize);
 }
 
-/** The parts measured in a first article inspection (approved default 2026-11-18: three from the first run). */
 export const FIRST_ARTICLE_PARTS = 3;
 
-/**
- * The first article inspection of a part number: a one-off, not a per-part cost. The CMM program is written once (touches x
- * CMMProgrammingTimePerTouch) and FIRST_ARTICLE_PARTS parts are measured in full (touches x defaultCMMProbeTime each), with the CMM's setup, at its
- * machine and crew rate. `costPerPartUsd` of the result is the whole one-off (a batch of one).
- */
 export function firstArticleInspection(part: SecondaryPartFacts, ref: SecondaryReference, machines: ReadonlyArray<SecondaryMachine>): SecondaryProcessResult {
   const base = { process: 'First Article Inspection', machineClass: 'cmm' };
   const t = cmmTouches(part, ref);
@@ -497,7 +409,6 @@ function ultrasonicCleaning(base: { process: string; machineClass: string }, par
   if (!part.bboxMm) return notCosted(base, 'gap', 'Part size is needed to fill a cleaning basket.');
   if (part.batchSize == null || part.batchSize <= 0) return notCosted(base, 'gap', 'Batch size is needed to count cleaning runs.');
   const dims = sorted(part.bboxMm);
-  // Parts per basket: the basket less the nesting allowance at each edge.
   const withFill = pool.map((m) => {
     const b = [m.maxXmm, m.maxYmm, m.maxZmm].map((v) => (v ?? 0) - 2 * allowance) as [number, number, number];
     return { m, perBasket: b.every((v) => v > 0) ? maxPartsInBox(dims, b) : 0 };
@@ -516,7 +427,6 @@ function ultrasonicCleaning(base: { process: string; machineClass: string }, par
   return costed(base, chosen, { perPartSec: (runs * runSec) / part.batchSize + rinseSec, trace, highlight: 'whole_part' }, ref, part.batchSize);
 }
 
-/** Surface-area driven inspection: MPT and FPI (visualInspectTimeStandard min/m²). */
 function surfaceInspection(
   base: { process: string; machineClass: string }, part: SecondaryPartFacts, ref: SecondaryReference, pool: SecondaryMachine[], ferromagneticOnly: boolean,
 ): SecondaryProcessResult {
@@ -595,11 +505,6 @@ function ultrasonicScan(base: { process: string; machineClass: string }, part: S
   return costed(base, m, { perPartSec: (part.surfaceAreaMm2 / scanRate + handlingRow.s) * tested, trace, highlight: 'whole_part' }, ref, part.batchSize);
 }
 
-/**
- * CT Scan and Xray Inspection: constantInspectTimeMins + inspectTimeMinsPerWeight x part
- * weight, on the share of parts tested. Both come from the machine row (migration 903,
- * Countries data export; weight unit taken as kg).
- */
 function volumetricInspection(base: { process: string; machineClass: string }, part: SecondaryPartFacts, ref: SecondaryReference, pool: SecondaryMachine[]): SecondaryProcessResult {
   if (part.weightKg == null || part.weightKg <= 0) return notCosted(base, 'gap', 'Part weight is needed (scan time is per kg): choose a material first.');
   const priced = envelopeCapable(pool, part).filter((m) => num(m.specs['constant_inspect_time_min']) != null && num(m.specs['inspect_time_min_per_kg']) != null);
@@ -619,7 +524,6 @@ function volumetricInspection(base: { process: string; machineClass: string }, p
   return costed(base, m, { perPartSec: (constMin + perKg * part.weightKg) * 60 * tested, trace, highlight: 'whole_part' }, ref, part.batchSize);
 }
 
-/** Smallest standard carton the part fits in, and how many parts fit it. */
 function cartonFor(part: SecondaryPartFacts, ref: SecondaryReference, trace: SecondaryTraceStep[], warnings: string[]):
   { l: number; w: number; h: number; costUsd: number; perCarton: number } | string {
   const cartons = ref.lookups.get('cartonSizes');
@@ -676,7 +580,6 @@ function packAndLoad(base: { process: string; machineClass: string }, part: Seco
   if (perBag == null || perBag <= 0) return notCosted(base, 'gap', 'defaultComponentsPerBag is not staged: run migration 817.');
   if (!part.bboxMm) return notCosted(base, 'gap', 'Part size is needed.');
   const [, mid] = sorted(part.bboxMm);
-  // The seal spans the bag opening, which must pass the part's cross-section.
   const capable = pool.filter((m) => num(m.specs['sealing_time_s']) != null &&
     (num(m.specs['maximum_sealing_length_mm']) ?? Infinity) >= mid);
   const m = pickMachine(base.process, capable, ref);
@@ -693,10 +596,6 @@ function packAndLoad(base: { process: string; machineClass: string }, part: Seco
   }, ref, part.batchSize);
 }
 
-/**
- * Every secondary process for this part. `machines` is the location's real
- * pool (mhr_records, machine_class per SECONDARY_PROCESSES).
- */
 export function computeSecondaryProcesses(
   part: SecondaryPartFacts,
   ref: SecondaryReference,

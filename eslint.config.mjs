@@ -1,5 +1,3 @@
-// eslint.config.mjs
-
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
@@ -14,16 +12,8 @@ import globals from "globals";
 import prettier from "eslint-config-prettier";
 
 export default tseslint.config(
-  /**
-   * ==========================================
-   * GLOBAL IGNORES
-   * 
-   *
-   * ==========================================
-   */
   {
     ignores: [
-      // Build output at any depth: "dist/**" alone missed backend/dist, ~2,000 compiled files that ran lint out of memory.
       "**/.next/**",
       "**/out/**",
       "**/build/**",
@@ -37,35 +27,18 @@ export default tseslint.config(
       "**/*.generated.*",
       "**/generated/**",
 
-      // Playwright output (generated)
       "e2e/report/**",
       "test-results/**",
 
-      // Agent worktrees are full copies of the repository: linting them crashed `npm run lint` (QA BUG-05).
       ".claude/**",
     ],
   },
 
-  /**
-   * ==========================================
-   * BASE JS
-   * ==========================================
-   */
   js.configs.recommended,
 
-  /**
-   * ==========================================
-   * TYPESCRIPT
-   * ==========================================
-   */
   ...tseslint.configs.strictTypeChecked,
   ...tseslint.configs.stylisticTypeChecked,
 
-  /**
-   * ==========================================
-   * NEXT.JS
-   * ==========================================
-   */
   {
     plugins: {
       "@next/next": nextPlugin,
@@ -77,11 +50,6 @@ export default tseslint.config(
     },
   },
 
-  /**
-   * ==========================================
-   * APP CONFIG
-   * ==========================================
-   */
   {
     files: ["**/*.{ts,tsx,js,jsx,mts,cts}"],
 
@@ -122,12 +90,6 @@ export default tseslint.config(
     },
 
     rules: {
-      /**
-       * ======================================
-       * UNUSED IMPORTS
-       * ======================================
-       */
-
       "@typescript-eslint/no-unused-vars": "off",
 
       "unused-imports/no-unused-imports": "error",
@@ -145,12 +107,6 @@ export default tseslint.config(
         },
       ],
 
-      /**
-       * ======================================
-       * TYPESCRIPT
-       * ======================================
-       */
-
       "@typescript-eslint/no-explicit-any": "warn",
 
       "@typescript-eslint/consistent-type-imports": [
@@ -162,7 +118,6 @@ export default tseslint.config(
       ],
 
       "@typescript-eslint/no-floating-promises": "error",
-      // Numbers in template strings are safe (`${n} mm`); undefined/null/objects stay errors.
       "@typescript-eslint/restrict-template-expressions": ["error", {
         allowNumber: true, allowAny: false, allowBoolean: false, allowNullish: false, allowRegExp: false, allowNever: false,
       }],
@@ -178,21 +133,9 @@ export default tseslint.config(
         "interface",
       ],
 
-      /**
-       * ======================================
-       * REACT
-       * ======================================
-       */
-
       "react-hooks/rules-of-hooks": "error",
 
       "react-hooks/exhaustive-deps": "warn",
-
-      /**
-       * ======================================
-       * IMPORTS
-       * ======================================
-       */
 
       "import/order": [
         "error",
@@ -230,23 +173,10 @@ export default tseslint.config(
         },
       ],
 
-      /**
-       * ======================================
-       * ACCESSIBILITY
-       * ======================================
-       */
-
       "jsx-a11y/alt-text": "warn",
 
       "jsx-a11y/anchor-is-valid": "error",
 
-      /**
-       * ======================================
-       * GENERAL
-       * ======================================
-       */
-
-      // `x == null` is the idiomatic null-or-undefined check; every other loose comparison stays banned.
       eqeqeq: ["error", "always", { null: "ignore" }],
 
       curly: ["error", "all"],
@@ -269,25 +199,12 @@ export default tseslint.config(
 
       "arrow-body-style": ["error", "as-needed"],
 
-      /**
-       * ======================================
-       * NEXT.JS 16
-       * ======================================
-       */
-
       "@next/next/no-img-element": "warn",
 
       "@next/next/no-html-link-for-pages": "off",
     },
   },
 
-  /**
-   * ==========================================
-   * PLAIN SCRIPTS (.mjs / .cjs)
-   * ==========================================
-   * These are outside the TypeScript project, so the typed rules above have no type information for them and ESLint
-   * stopped with "You have used a rule which requires type information" (QA BUG-05). They keep the untyped rules.
-   */
   {
     files: ["**/*.{mjs,cjs}"],
     ...tseslint.configs.disableTypeChecked,
@@ -299,16 +216,10 @@ export default tseslint.config(
     },
   },
   {
-    // require() is how a CommonJS file imports.
     files: ["**/*.cjs"],
     languageOptions: { sourceType: "commonjs" },
     rules: { "@typescript-eslint/no-require-imports": "off" },
   },
 
-  /**
-   * ==========================================
-   * PRETTIER
-   * ==========================================
-   */
   prettier
 );

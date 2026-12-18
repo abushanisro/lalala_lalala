@@ -5,9 +5,7 @@ import { COMPOSITES_SCENARIO_KEYS, parsePlyCount, plyGroups, type CompositesSumm
 
 interface Props {
   composites: CompositesSummary | null | undefined;
-  /** The part's scenario overrides (unset keys: the engine decides). */
   overrides: Record<string, unknown> | null | undefined;
-  /** Writes one scenario key; null clears it. */
   onChange: (patch: Record<string, string | number | null>) => void;
 }
 
@@ -16,11 +14,6 @@ const labelClass = 'text-xs text-muted-foreground w-24 shrink-0';
 const controlClass = 'flex-1 min-w-0 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40';
 const area = (mm2: number) => `${Math.round(mm2).toLocaleString('en-US')} mm²`;
 
-/**
- * The Cost Guide's composites settings and what the engine read from the laminate. The plies are the laminate's thickness over the material's
- * cured ply thickness, a ply covering the region at least as thick as its place in the stack (drop-offs); a level rising by the core stock's
- * thickness is a honeycomb core. The ply count and the core can be set over the engine's; the layup route is picked in the Workflow Builder.
- */
 export function CompositesSection({ composites: c, overrides, onChange }: Props) {
   const plyCount = typeof overrides?.[COMPOSITES_SCENARIO_KEYS.plyCount] === 'number' ? (overrides[COMPOSITES_SCENARIO_KEYS.plyCount] as number) : null;
   const core = overrides?.[COMPOSITES_SCENARIO_KEYS.core] === 'none' ? 'none' : '';

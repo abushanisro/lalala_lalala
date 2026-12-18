@@ -3,20 +3,13 @@ import { cn } from '@/lib/utils';
 import type { ComponentType, ReactNode } from 'react';
 
 interface EmptyStateProps {
-  /** Lucide icon (or any component taking className) shown in a soft tile. */
   icon?: ComponentType<{ className?: string }>;
   title: string;
   description?: ReactNode;
-  /** The page's own primary action, passed through unchanged (usually a <Button>). */
   children?: ReactNode;
   className?: string;
 }
 
-/**
- * Friendly "nothing here yet" block: icon, one-line title, short description,
- * optional action. Presentation only; the action is whatever the page already
- * offers, so no new behaviour is added.
- */
 export function EmptyState({ icon: Icon, title, description, children, className }: EmptyStateProps) {
   return (
     <div

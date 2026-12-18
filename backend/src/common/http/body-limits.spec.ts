@@ -36,7 +36,7 @@ describe('configureBodyParsers', () => {
     }).compile();
     app = moduleRef.createNestApplication<NestExpressApplication>({ bodyParser: false });
     configureBodyParsers(app);
-    app.useGlobalFilters(new GlobalExceptionFilter()); // as main.ts does: a parser error must keep its 413
+    app.useGlobalFilters(new GlobalExceptionFilter());
     await app.init();
   });
   afterAll(() => app.close());

@@ -4,10 +4,6 @@ import { join } from 'path';
 import { FxService } from '../../../common/fx/fx.service';
 import { ExchangeRateService } from '../../../common/exchange-rate/exchange-rate.service';
 
-// The real reference exchange rate table (memory/exchange_rate_table.csv) --
-// the same rows migration 803 stores -- served to the REAL ExchangeRateService
-// through a stand-in for the one database query it makes, so these tests
-// exercise the production USD-anchor arithmetic and name mapping, not a copy.
 const REFERENCE_CSV = join(__dirname, '../../../../../memory/exchange_rate_table.csv');
 
 interface ReferenceRow { to_currency: string; rate: number; currency_name: string }
@@ -23,7 +19,7 @@ function readReferenceRows(): ReferenceRow[] {
 }
 
 const REFERENCE = readReferenceRows();
-const refRate = (code: string) => REFERENCE.find((r) => r.to_currency === code)!.rate; // 1 USD = refRate CCY
+const refRate = (code: string) => REFERENCE.find((r) => r.to_currency === code)!.rate;
 const ORG = 'aaaaaaaa-0000-4000-8000-000000000001';
 
 function makeExchangeRateService(rows: ReferenceRow[] = REFERENCE): ExchangeRateService {
@@ -32,7 +28,6 @@ function makeExchangeRateService(rows: ReferenceRow[] = REFERENCE): ExchangeRate
     eq: () => query,
     then: (resolve: (v: { data: ReferenceRow[]; error: null }) => unknown) => resolve({ data: rows, error: null }),
   };
-  // the organization has no budget rates of its own: the global defaults apply
   const databaseService = { getUserClient: () => ({ from: () => query, rpc: async () => ({ data: [], error: null }) }) } as any;
   return new ExchangeRateService(databaseService, {} as any, {} as any, {} as any);
 }
@@ -66,7 +61,6 @@ describe('FxService — budget rate type (reference exchange rate table, USD anc
   it('EUR → GBP — neither side is the USD anchor, so it is a cross-rate through USD', async () => {
     const svc = new FxService(makeFakeFxRateCacheService(), makeExchangeRateService());
     const result = await svc.getRate({ base: 'EUR', quote: 'GBP', rateType: 'budget', accessToken: null, organizationId: ORG });
-    // 1 EUR = (1/EUR_per_USD) USD = GBP_per_USD/EUR_per_USD GBP
     expect(result.rate).toBeCloseTo(refRate('GBP') / refRate('EUR'), 9);
     expect(result.source).toContain('cross-rate');
     expect(result.source).toContain('USD→EUR');
@@ -92,7 +86,6 @@ describe('FxService — budget rate type (reference exchange rate table, USD anc
   it('a currency not in the table fails clearly, names it, never substitutes another rate type', async () => {
     const fxRateCacheService = makeFakeFxRateCacheService();
     const svc = new FxService(fxRateCacheService, makeExchangeRateService());
-    // VND was in the old hand-written seed; it is not in the reference table.
     await expect(
       svc.getRate({ base: 'VND', quote: 'EUR', rateType: 'budget', accessToken: null, organizationId: ORG }),
     ).rejects.toThrow(UnprocessableEntityException);
@@ -138,13 +131,10 @@ describe('FxService — listFactories / listCurrencies', () => {
     const codes = currencies.map((c) => c.code);
     expect(new Set(codes).size).toBe(codes.length);
     expect(codes).toHaveLength(REFERENCE.length + 1);
-    // factory currency: LOCATION_INFO symbol, reference-table name
     expect(currencies).toContainEqual({ code: 'INR', symbol: '₹', name: 'Indian Rupee' });
     expect(currencies).toContainEqual({ code: 'MXN', symbol: 'MX$', name: 'Mexican Peso' });
     expect(currencies).toContainEqual({ code: 'CNY', symbol: '¥', name: 'Chinese Renminbi Yuan' });
-    // non-factory currency: ISO symbol from the runtime, reference-table name
     expect(currencies).toContainEqual({ code: 'KRW', symbol: '₩', name: 'South Korean Won' });
-    // the anchor has no row of its own: ISO display name
     expect(currencies).toContainEqual({ code: 'USD', symbol: '$', name: 'US Dollar' });
   });
 });

@@ -8,8 +8,6 @@ import {
   type MoldabilityMaterial,
 } from '../../../modules/raw-materials/material-moldability';
 
-// The cases are real catalog rows (local raw_materials, group "Plastic & Rubber"): the SLA resin that was costed as an injection material, a molding grade
-// with its reference data, grades of the same families without it, 3D-printing powders, stock shapes and a thermoset.
 const molding: MoldabilityMaterial = {
   grade: 'Generic ABS', stockForm: 'Granules', matlState: 'Base Polymer',
   injectionPressureMaxMpa: 150, flowLengthRatio: 175, meltingTempC: 240, moldTempC: 70, densityOfMeltKgM3: 885, cureTimeMin: null,
@@ -53,7 +51,7 @@ describe('injectionMoldabilityGap', () => {
     ['Liquid Resin (MJP)', 'Photopolymer'],
     ['Liquid Wax (MJP)', 'Photopolymer'],
     ['Powder (SLS)', 'Nylon Powder'],
-    ['Powder (SLS) / Granules', 'Nylon Powder'], // names Granules too, but it is a sintering powder
+    ['Powder (SLS) / Granules', 'Nylon Powder'],
   ])('rules out %s as additive feedstock even when it names granules', (stockForm, matlState) => {
     expect(injectionMoldabilityGap(row({ stockForm, matlState, injectionPressureMaxMpa: null, flowLengthRatio: null }))?.kind).toBe('additive_feedstock');
   });
@@ -98,7 +96,6 @@ describe('a casting resin for vacuum casting (migration 1179 stages them as "Liq
   it('is known by the form it is supplied in, and is neither 3D-printing feedstock nor molding feedstock', () => {
     expect(isCastingResin(resin.stockForm)).toBe(true);
     expect([isCastingResin('Granules'), isCastingResin('Liquid Resin (SLA)'), isCastingResin(null), isCastingResin(undefined)]).toEqual([false, false, false, false]);
-    // Its form holds none of the words that mark printing feedstock: it must never be taken for an SLA resin.
     expect(isAdditiveFeedstock(resin.stockForm, resin.matlState)).toBe(false);
     for (const word of ['resin', 'powder', 'wax', 'granule', 'pellet', 'compound', 'prepreg']) expect((resin.stockForm ?? '').toLowerCase()).not.toContain(word);
   });
@@ -111,14 +108,12 @@ describe('a casting resin for vacuum casting (migration 1179 stages them as "Liq
         + 'Choose an injection-molding grade in Material Grade, or cost the part as a vacuum casting.',
       missing: [],
     });
-    // The cure model (silicone, thermosets) does not take it either: its cure time is its time in a silicone mould.
     expect(injectionMoldabilityGap(resin, true)?.kind).toBe('casting_resin');
   });
 
   it('is what a picker for vacuum casting keeps, and what the injection picker leaves out', () => {
     expect(castingResinFilter()).toBe(`stock_form.ilike.*${CASTING_RESIN_FORM}*`);
     expect(CASTING_RESIN_FORM).toBe('vacuum casting');
-    // The injection picker keeps only forms with a feedstock word (or none recorded): this form has neither.
     expect(moldingFeedstockFilter()).not.toContain('liquid');
   });
 });

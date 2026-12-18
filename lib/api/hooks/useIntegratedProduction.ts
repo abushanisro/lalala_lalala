@@ -1,10 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../client';
 
-// ============================================================================
-// API FUNCTIONS
-// ============================================================================
-
 const getIntegratedDashboardData = async (lotId: string) => {
   const response = await apiClient.get(`/production-lots/${lotId}/integrated-dashboard`);
   return response.data;
@@ -42,10 +38,6 @@ const initializeLotMaterials = async (lotId: string) => {
 };
 
 
-// ============================================================================
-// REACT QUERY HOOKS
-// ============================================================================
-
 export const useIntegratedDashboard = (lotId: string) => {
   return useQuery({
     queryKey: ['integrated-dashboard', lotId],
@@ -82,10 +74,6 @@ export const useProductionAlerts = (lotId: string) => {
   });
 };
 
-// ============================================================================
-// MUTATION HOOKS
-// ============================================================================
-
 export const useUpdateMaterialStatus = () => {
   const queryClient = useQueryClient();
   
@@ -93,7 +81,6 @@ export const useUpdateMaterialStatus = () => {
     mutationFn: ({ materialId, updateData }: { materialId: string; updateData: any }) =>
       updateMaterialStatus(materialId, updateData),
     onSuccess: (_data, variables) => {
-      // Invalidate related queries
       queryClient.invalidateQueries({ queryKey: ['lot-materials'] });
       queryClient.invalidateQueries({ queryKey: ['integrated-dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['production-monitoring'] });
@@ -127,10 +114,6 @@ export const useInitializeLotMaterials = () => {
   });
 };
 
-// ============================================================================
-// UTILITY HOOKS
-// ============================================================================
-
 export const useRefreshDashboard = (lotId: string) => {
   const queryClient = useQueryClient();
   
@@ -143,6 +126,3 @@ export const useRefreshDashboard = (lotId: string) => {
   
   return { refreshAll };
 };
-
-// Real-time updates are handled through refetchInterval in individual queries
-// This provides better performance and more granular control

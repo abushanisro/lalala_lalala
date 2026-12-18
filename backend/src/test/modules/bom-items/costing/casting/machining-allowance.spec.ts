@@ -9,10 +9,6 @@ import {
   type DrawingAllowance,
 } from '../../../../../modules/bom-items/costing/casting/machining-allowance';
 
-// Machining allowance: the stock left on a cast face that is machined afterwards (never pattern shrinkage). For each machined feature the
-// value comes from the first source that has one, and says which: 1 the drawing / PMI / customer specification (an engineer's recorded
-// decision), 2 a licensed standard dataset, 3 an approved foundry or customer profile, 4 an engineer's estimate, else 5 requires_review.
-// Nothing is interpolated or invented; a decision made on an earlier file counts for nothing.
 const hole = (over: Partial<AllowanceFeature> = {}): AllowanceFeature => ({
   featureKey: 'SimpleHole:h1', featureType: 'SimpleHole', label: 'Hole 1', faceIds: [4, 5], featureId: 'SimpleHole:1', occurrenceIndex: 0,
   sizeMm: 20, verdict: 'needs_machining', ...over,
@@ -167,8 +163,6 @@ describe('mouldingMethodOf', () => {
   });
 });
 
-// Level 1 also comes straight from the drawing: its machining allowance callout (cad-engine drawing_analyzer), read as printed. It is
-// part-wide, so it applies to the features known to be machined, never to every face, and never to one marked not machined.
 describe('resolveMachiningAllowance: the drawing\'s callout', () => {
   const drawing = (over: Partial<DrawingAllowance> = {}): DrawingAllowance =>
     ({ text: 'MACHINING ALLOWANCE 3 MM', allowanceMm: 3, rmag: null, ref: 'drawing 4471 rev B', ...over });
@@ -221,7 +215,6 @@ describe('resolveMachiningAllowance: the drawing\'s callout', () => {
   });
 });
 
-// The drawing's callout as stored on the part (bom_items.drawing_intelligence), checked before it is trusted.
 describe('drawingAllowanceOf', () => {
   const di = (ma: unknown, more: Record<string, unknown> = {}) => ({ drawing_number: '4471', drawing_revision: 'B', machining_allowance: ma, ...more });
 

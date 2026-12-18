@@ -5,34 +5,20 @@ import { cellText, columnShares, outputColumn, pickedValue, type ReferenceColumn
 
 import type { ReactNode, Ref } from 'react';
 
-/** The narrowest a column is laid out (rem): below it the panel scrolls sideways instead of squeezing a table of many columns. */
 const MIN_COLUMN_REM = 5;
 
-/**
- * The reference table a calculator input is picked from (Process, Raw Material and Tooling dialogs): click a row to use its value. Every
- * column is in view at once: each gets a share of the width by the text it holds (columnShares) and long text (names, notes, sources) wraps
- * inside it. The value column (the last) is pinned to the right edge, for a table of so many columns that the panel scrolls sideways.
- */
 export function ReferenceTable({ columns, rows, fieldLabel, note, isCurrent, currentTitle, currentRowRef, onPick, pickRow, canPick, pickHint, cannotPickTitle }: {
   columns: readonly ReferenceColumn[];
   rows: readonly Record<string, unknown>[];
-  /** The input the picked value goes to. */
   fieldLabel: string;
-  /** More to say under the hint (which row is in use, an interpolation). */
   note?: ReactNode;
-  /** The row the input currently comes from: outlined. */
   isCurrent?: (row: Record<string, unknown>) => boolean;
   currentTitle?: string;
   currentRowRef?: Ref<HTMLTableRowElement>;
-  /** The picked row's value (the last column), and the row itself (a machine picked whole, by its id). */
   onPick: (value: unknown, row: Record<string, unknown>) => void;
-  /** A row is picked whole (a machine for the line), its value column empty or not. */
   pickRow?: boolean;
-  /** Whether a row can be picked for this input: one it cannot take is shown, dimmed, and not picked. */
   canPick?: (row: Record<string, unknown>) => boolean;
-  /** Says what picking a row does, in place of "Click a row to use its value". */
   pickHint?: ReactNode;
-  /** Why a dimmed row cannot be picked. */
   cannotPickTitle?: string;
 }) {
   const output = outputColumn(columns);

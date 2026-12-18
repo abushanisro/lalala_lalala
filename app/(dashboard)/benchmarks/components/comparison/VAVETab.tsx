@@ -65,9 +65,7 @@ interface AIVAVEInsights {
   confidence: number;
 }
 
-// LLM API integration for VAVE insights
 const analyzeVAVEWithAI = async (bomData: BOMMetricEntry): Promise<AIVAVEInsights> => {
-  // The server's limits (VaveBomAnalysisDto): at most 50 items, strings up to 200 characters, numbers finite.
   const text = (v: unknown) => (typeof v === 'string' ? v.slice(0, 200) : undefined);
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
   const bomAnalysis = {
@@ -93,7 +91,6 @@ const analyzeVAVEWithAI = async (bomData: BOMMetricEntry): Promise<AIVAVEInsight
     })),
   };
 
-  // The backend builds the prompt from these structured metrics and charges the caller's AI budget.
   return vaveApi.aiBomAnalysis<AIVAVEInsights>(bomAnalysis);
 };
 
@@ -101,8 +98,6 @@ export function VAVETab({ bomMetrics }: Props) {
   const [aiInsights, setAiInsights] = useState<Map<string, AIVAVEInsights>>(new Map());
   const [loadingAI, setLoadingAI] = useState<Set<string>>(new Set());
 
-  // Returns whether insights were produced. A failure (for example the daily AI allowance being used up) is shown as the server
-  // reported it, never replaced by placeholder insights.
   const handleAIAnalysis = async (bomData: BOMMetricEntry): Promise<boolean> => {
     setLoadingAI(prev => new Set(prev).add(bomData.bom.id));
     try {
@@ -122,11 +117,10 @@ export function VAVETab({ bomMetrics }: Props) {
   };
 
   const analyzeAllWithAI = async () => {
-    // Clear any existing insights to force re-analysis
     setAiInsights(new Map());
     
     for (const bd of bomMetrics) {
-      if (!(await handleAIAnalysis(bd))) break; // the next ones would fail the same way
+      if (!(await handleAIAnalysis(bd))) break;
     }
   };
 
@@ -215,7 +209,6 @@ export function VAVETab({ bomMetrics }: Props) {
 
   return (
     <div className="space-y-6 mt-4">
-      {/* AI Analysis Header */}
       <Card className="bg-linear-to-br from-primary/10 via-card to-card border-primary/20 shadow-glow animate-pulse-subtle">
         <CardContent className="p-6">
           <div className="flex items-center justify-between">
@@ -245,7 +238,6 @@ export function VAVETab({ bomMetrics }: Props) {
         </CardContent>
       </Card>
 
-      {/* Summary cards */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card className="p-4 bg-card/50 border-primary/20 hover:border-primary/40 transition-all card-hover">
           <h4 className="text-sm font-semibold mb-2 text-muted-foreground uppercase tracking-wider">Total Opportunities</h4>
@@ -271,7 +263,6 @@ export function VAVETab({ bomMetrics }: Props) {
         </Card>
       </div>
 
-      {/* Per-BOM VAVE details */}
       {vaveData.map((v) => (
         <Card key={v.bom.id} className="bg-card/30 border-border/50 backdrop-blur-xs overflow-hidden">
           <CardHeader>
@@ -306,7 +297,6 @@ export function VAVETab({ bomMetrics }: Props) {
           <CardContent>
             {v.opportunities.length > 0 ? (
               <div className="space-y-4">
-                {/* Metrics */}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4 p-3 bg-secondary/30 rounded border border-border/50">
                   {(
                     Object.entries(v.metrics) as [string, number][]
@@ -322,7 +312,6 @@ export function VAVETab({ bomMetrics }: Props) {
                   ))}
                 </div>
 
-                {/* Opportunities list */}
                 <div className="space-y-3">
                   {v.opportunities.map((opp, i) => (
                     <div
@@ -365,7 +354,6 @@ export function VAVETab({ bomMetrics }: Props) {
                   ))}
                 </div>
 
-                {/* Cost savings breakdown */}
                 {v.costSavings.length > 0 && (
                   <div className="p-4 bg-success/10 rounded-lg border border-success/20">
                     <h5 className="text-sm font-semibold mb-3 text-success">
@@ -388,14 +376,12 @@ export function VAVETab({ bomMetrics }: Props) {
                   </div>
                 )}
 
-                {/* AI Insights Section */}
                 {v.aiInsights && (
                   <div className="border-t pt-4">
                     <h4 className="text-sm font-semibold mb-3">
                       AI Insights ({v.aiInsights.confidence}% confidence)
                     </h4>
                     
-                    {/* AI Specific Opportunities */}
                     <div className="space-y-3 mb-4">
                       {v.aiInsights.specificOpportunities.map((opp, i) => (
                         <div
@@ -437,9 +423,7 @@ export function VAVETab({ bomMetrics }: Props) {
                       ))}
                     </div>
 
-                    {/* AI Optimization Categories */}
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                      {/* Material Optimization */}
                       {(v.aiInsights.materialOptimization.substitutions.length > 0 || 
                         v.aiInsights.materialOptimization.consolidations.length > 0) && (
                         <div className="p-4 bg-primary/5 rounded-lg border border-primary/20 hover:border-primary/40 transition-all">
@@ -462,7 +446,6 @@ export function VAVETab({ bomMetrics }: Props) {
                         </div>
                       )}
 
-                      {/* Design Optimization */}
                       {(v.aiInsights.designOptimization.partConsolidation.length > 0 || 
                         v.aiInsights.designOptimization.toleranceOptimization.length > 0) && (
                         <div className="p-4 bg-primary/5 rounded-lg border border-primary/20 hover:border-primary/40 transition-all">
@@ -488,7 +471,6 @@ export function VAVETab({ bomMetrics }: Props) {
                         </div>
                       )}
 
-                      {/* Supplier Optimization */}
                       {(v.aiInsights.supplierOptimization.makeVsBuyRecommendations.length > 0 || 
                         v.aiInsights.supplierOptimization.supplierConsolidation.length > 0) && (
                         <div className="p-4 bg-success/5 rounded-lg border border-success/20 hover:border-success/40 transition-all">

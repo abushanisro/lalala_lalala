@@ -4,10 +4,6 @@ import type { LooseFaceRow } from '@/lib/features/selected-feature-card';
 
 const fmt = (v: number, digits: number) => v.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: digits });
 
-/**
- * The faces selected on the model that no extracted feature owns (the flats of a pin, an end face), in the Geometric Cost Drivers
- * panel's Selected tab: how many, their area added up, and one row per face with what the CAD engine measured on it.
- */
 export function SelectedFacesList({ rows }: { rows: readonly LooseFaceRow[] }) {
   if (rows.length === 0) return null;
   const hasRound = rows.some((r) => r.diameterMm !== undefined || r.radiusMm !== undefined);

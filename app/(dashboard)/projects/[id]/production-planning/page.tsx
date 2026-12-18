@@ -37,24 +37,20 @@ export default function ProjectProductionPlanningPage() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
 
-  // Get project details
   const { data: project } = useProject(projectId);
 
-  // Get project BOMs to filter production lots
   const { data: bomsData } = useBOMs();
   const projectBOMs = bomsData?.boms?.filter(bom => bom.projectId === projectId) || [];
   const projectBOMIds = projectBOMs.map(bom => bom.id);
 
-  // Get production lots (filter by project BOMs)
   const { data: allLots = [], isLoading } = useProductionLots({
     ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
     ...(priorityFilter !== 'all' ? { priority: priorityFilter } : {}),
   });
 
-  // Filter lots to only show ones for this project's BOMs
   const lots = allLots.filter((lot: ProductionLot) => projectBOMIds.includes(lot.bomId));
 
-  useProductionDashboard(); // kept for potential future use / side-effects
+  useProductionDashboard();
 
   const statusCounts = {
     planned: lots.filter((lot: ProductionLot) => lot.status === 'planned').length,
@@ -66,7 +62,6 @@ export default function ProjectProductionPlanningPage() {
   return (
     <div className="animate-fade-in">
       <div className="space-y-6">
-        {/* HEADER: same back action, title and button as before, in the shared PageHeader */}
         <div className="flex items-start gap-3">
           <Button variant="outline" size="icon" className="mt-0.5 h-8 w-8 shrink-0" aria-label="Back to project" asChild>
             <Link href={`/projects/${projectId}`}>
@@ -86,10 +81,8 @@ export default function ProjectProductionPlanningPage() {
           </div>
         </div>
 
-        {/* Project sections: shared tab bar, Production is the active tab */}
         <ProjectNav projectId={projectId} />
 
-        {/* PROJECT INFO CARD */}
         {project && (
           <Card className="border-l-4 border-l-primary">
             <CardHeader>
@@ -122,7 +115,6 @@ export default function ProjectProductionPlanningPage() {
           </Card>
         )}
 
-        {/* DASHBOARD CARDS */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -179,7 +171,6 @@ export default function ProjectProductionPlanningPage() {
           </Card>
         </div>
 
-        {/* MAIN CONTENT TABS */}
         <Tabs defaultValue="lots" className="space-y-6">
           <TabsList className="grid w-full grid-cols-3">
             <TabsTrigger value="lots">Production Lots</TabsTrigger>
@@ -188,7 +179,6 @@ export default function ProjectProductionPlanningPage() {
           </TabsList>
 
           <TabsContent value="lots" className="space-y-6">
-            {/* FILTERS */}
             <Card>
               <CardHeader>
                 <CardTitle className="text-lg">Filter Production Lots</CardTitle>
@@ -245,7 +235,6 @@ export default function ProjectProductionPlanningPage() {
               </CardContent>
             </Card>
 
-            {/* LOTS TABLE */}
             <Card>
               <CardHeader>
                 <CardTitle className="text-lg">Production Lots</CardTitle>
@@ -289,7 +278,7 @@ export default function ProjectProductionPlanningPage() {
                       completedLots: statusCounts.completed,
                       plannedLots: statusCounts.planned,
                       overallProduction: lots.reduce((sum: number, lot: ProductionLot) => sum + lot.productionQuantity, 0),
-                      averageEfficiency: 85, // Calculate from actual data
+                      averageEfficiency: 85,
                     },
                     lots: lots.slice(0, 5)
                   }} />
@@ -327,14 +316,12 @@ export default function ProjectProductionPlanningPage() {
           </TabsContent>
         </Tabs>
 
-        {/* CREATE MODAL - Only show project BOMs */}
         <CreateProductionLotModal
           open={createDialogOpen}
           onOpenChange={setCreateDialogOpen}
           projectId={projectId}
         />
 
-        {/* Workflow Navigation */}
         <WorkflowNavigation
           currentModuleId="production-planning"
           projectId={projectId}

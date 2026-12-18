@@ -9,7 +9,6 @@ const MB = 1024 * 1024;
 const LIMITS: ZipLimits = { maxEntries: 100, maxEntryBytes: 25 * MB, maxTotalBytes: 50 * MB, maxRatio: 100 };
 const zeros = (bytes: number) => Buffer.alloc(bytes);
 
-/** A raw deflate stream of `bytes` zero bytes, built a megabyte at a time so the test never holds the inflated size. */
 async function deflatedZeros(bytes: number): Promise<Buffer> {
   const deflate = zlib.createDeflateRaw({ level: 9 });
   const out: Buffer[] = [];
@@ -35,7 +34,6 @@ describe('inspectZip (layer 1: the central directory, nothing inflated)', () => 
   });
 
   it('refuses many directory records that point at one local header (a bomb whose declared sizes look small)', () => {
-    // One 20 MB deflate stream of zeros (~20 KB), named by 40 records: 800 MB of declared output from a ~20 KB file.
     const bomb = zip([
       { name: 'a.bin', data: zeros(20 * MB), deflate: true },
       ...Array.from({ length: 39 }, (_, i) => ({ name: `copy${i}.bin`, sharesWith: 0 })),
@@ -110,7 +108,6 @@ describe('inspectZip: an entry the caller does not read is never inflated, so it
     const compressible = zip([{ name: 'zeros.dxf', data: zeros(5 * MB), deflate: true }, { name: 'p.step', data: 'ISO-10303-21;' }]);
     expect(inspectZip(compressible, LIMITS)).toMatchObject({ ok: false, code: 'archive_ratio' });
     expect(inspectZip(compressible, STEP_ONLY).ok).toBe(true);
-    // the entries read are still held to the total
     const parts = zip([0, 1, 2].map((i) => ({ name: `p${i}.step`, data: 'x', statedSize: 20 * MB })));
     expect(inspectZip(parts, { ...STEP_ONLY, maxRatio: undefined })).toMatchObject({ ok: false, code: 'archive_too_large' });
   });
@@ -143,7 +140,6 @@ describe('inspectZip: an entry the caller does not read is never inflated, so it
     if (!result.ok) throw new Error(result.message);
     expect(inflateEntry(bytes, result.entries[0])).toEqual({ ok: false, message: 'back.dxf: is not an entry to inflate.' });
     expect(inflateEntry(bytes, result.entries[1])).toMatchObject({ ok: true });
-    // a lying unread entry costs nothing: verifyZip does not inflate it either
     expect(verifyZip(zip([{ name: 'lie.dxf', data: 'x', statedSize: 3 }, { name: 'p.step', data: 'ok' }]), STEP_ONLY).ok).toBe(true);
   });
 });
@@ -158,10 +154,8 @@ describe('inflateEntry and verifyZip (layer 2: actual output, capped at the decl
   });
 
   it('refuses an entry that understates its size, after at most the declared bytes', () => {
-    // Declared 1 KB, really 10 MB: the directory is within every limit (the ratio is not checked below 1 MB).
     const liar = zip([{ name: 'xl/worksheets/sheet1.xml', data: zeros(10 * MB), deflate: true, statedSize: 1024 }]);
     expect(inspectZip(liar, LIMITS).ok).toBe(true);
-    // The module object itself (inspect-zip.ts calls through it), not the import-star copy above.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const inflate = jest.spyOn(require('zlib') as typeof zlib, 'inflateRawSync');
     try {

@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { routeMachineDrift } from '@/lib/costing/applied-route';
 
-// The applied route is named by its id (a press tier), and the comparison recomputes which press that tier picks. When it now picks another press
-// than the one the saved line was costed on, the header must say so instead of naming a press that was not costed.
 const line = (process: string, machineClass: string, machineName: string | null) => ({ process, machineClass, machineName });
 const saved = (operation: string, machineClass: string, machineName: string | null) => ({ operation, machineClass, machineName });
 

@@ -9,11 +9,8 @@ import {
 
 interface Props {
   insertMolding: InsertMoldingSummary | null | undefined;
-  /** The part's scenario overrides. */
   overrides: Record<string, unknown> | null | undefined;
-  /** Writes scenario keys; null clears one. */
   onChange: (patch: Record<string, unknown>) => void;
-  /** The page of an insert that is a BOM child, to open it. */
   hrefOf?: (itemId: string) => string;
 }
 
@@ -22,7 +19,6 @@ const boxClass = 'divide-y divide-border rounded-md border border-border';
 const rowClass = 'flex items-baseline justify-between gap-3 px-2 py-1.5';
 const controlClass = 'w-full min-w-0 text-sm border border-border rounded-md px-2 py-1.5 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40';
 const seconds = (s: number | null) => (s == null ? '—' : `${s.toFixed(1)} s`);
-/** An insert with no weight is loaded in the lightest componentLoadTime band (insert-molding.ts loadTimeRow). */
 const NO_WEIGHT_NOTE = 'Loaded in the lightest load-time band (up to 0.2 kg by hand, 0.5 kg by robot). Enter its weight for an exact band.';
 const grams = (kg: number) => `${Math.round(kg * 10_000) / 10} g`;
 
@@ -35,11 +31,8 @@ function Row({ label, children, title }: { label: ReactNode; children: ReactNode
   );
 }
 
-/** The inserts entered in the Cost Guide, for a part with no inserts under it in the BOM. Weight is entered in grams, stored in kg. */
 function InsertEntryForm({ saved, start, onSave, onCancel }: {
-  /** What is saved; Save is enabled once the form differs from it. */
   saved: InsertEntry;
-  /** What the form starts from: the saved entry, or the CAD's insert count when nothing is saved. */
   start: InsertEntry;
   onSave: (entry: InsertEntry) => void;
   onCancel: () => void;
@@ -76,13 +69,8 @@ function InsertEntryForm({ saved, start, onSave, onCancel }: {
   );
 }
 
-/**
- * The Cost Guide's insert molding input: the inserts loaded every shot (its BOM children, or a count and weight entered here, shown read-only
- * with Edit and Delete). What the engine decided (press and cycle) is in the Cost tab (InsertMoldingCycle); the routes are in the Workflow Builder.
- */
 export function InsertMoldingSection({ insertMolding: im, overrides, onChange, hrefOf }: Props) {
   const [editing, setEditing] = useState(false);
-  // What was just saved or deleted, shown until the part's overrides come back with it.
   const [local, setLocal] = useState<InsertEntry | 'deleted' | null>(null);
   useEffect(() => { setLocal(null); }, [overrides]);
   if (!im) return <p className="text-xs text-muted-foreground">Costing the insert molding…</p>;
@@ -90,7 +78,6 @@ export function InsertMoldingSection({ insertMolding: im, overrides, onChange, h
   const fromBom = im.inserts.some((i) => i.source === 'bom');
   const entered = insertEntryOf(overrides);
   const saved = local === 'deleted' ? null : local ?? (entered.count != null ? entered : null);
-  // Nothing entered: the engine loads the CAD's insert candidates; shown as such, and Edit confirms or corrects them.
   const fromCad = !fromBom && !saved ? im.inserts.find((i) => i.source === 'cad') ?? null : null;
   const cad = im.cadInsertCandidates != null && im.cadInsertCandidates > 0 ? im.cadInsertCandidates : null;
   const save = (e: InsertEntry) => { onChange(insertEntryPatch(e)); setLocal(e.count == null ? 'deleted' : e); setEditing(false); };
@@ -149,7 +136,6 @@ export function InsertMoldingSection({ insertMolding: im, overrides, onChange, h
   );
 }
 
-/** The Cost tab's insert molding cycle: the press the engine chose, the insert loading, the molding and the shot they make. */
 export function InsertMoldingCycle({ insertMolding: im }: { insertMolding: InsertMoldingSummary }) {
   if (!im.press.name) {
     return <p className="text-xs text-amber-600">{im.press.reasons[0] ?? 'No insert press takes this part.'}</p>;

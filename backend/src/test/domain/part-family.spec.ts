@@ -3,7 +3,6 @@ import * as path from 'path';
 
 import { MACHINING_FAMILIES, TURNED_FAMILIES, isMachiningFamily, isTurnedFamily } from '../../domain/part-family';
 
-// The backend mirror must equal the CAD engine vocabulary it reads families from.
 const py = fs.readFileSync(path.resolve(__dirname, '../../../../cad-engine/shared/part_family.py'), 'utf-8');
 const constants = new Map([...py.matchAll(/^([A-Z_]+) = "([a-z_]+)"$/gm)].map((m) => [m[1], m[2]]));
 const pySet = (name: string): string[] => {

@@ -8,9 +8,6 @@ import {
 import type { FinishingMachine } from '../../../../../modules/bom-items/costing/casting/casting-finishing';
 import { dieCastingSpecAsCalculators } from '../../../../../modules/bom-items/costing/casting/calculators/die-casting-calculator-spec';
 
-// Real data only: memory/Die Casting variables, lookups and machines, shaped
-// as migration 845 stores them (MHR = Direct + Indirect OH, LHR = Labor Rate,
-// specs snake_case).
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { readCsv } = require('../../../../../../migrations/scripts/lib/memory-machine-seed.js');
 const DIR = join(__dirname, '../../../../../../../memory/Die Casting');
@@ -42,7 +39,6 @@ const coaters = machinesOf('core_refractory_coat.csv');
 const airDryers = machinesOf('refractory_coat_air_dry.csv');
 const ovens = machinesOf('refractory_coat_oven_dry.csv');
 const ctx = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
-// One 10 x 60 x 10 mm tunnel core (cad-engine core_geometry output shape).
 const tunnel: CastingCore = { volumeMm3: 6000, boxMm: [60, 10, 10], areaMm2: 2 * (600 + 600 + 100) };
 const base = { reference: ref, calculators: dieCastingSpecAsCalculators(), coremakers, coaters, airDryers, ovens, batchSize: 250, usdToLocal: 1, annualVolume: 100_000, productionLifeYears: 5, costContext: ctx };
 

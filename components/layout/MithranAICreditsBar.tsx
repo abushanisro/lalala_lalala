@@ -16,8 +16,6 @@ import { money, percent } from '@/lib/dashboard/cost-analytics';
 import { projectCosts, savingsFigure } from '@/lib/dashboard/project-costs';
 import { useAuth } from '@/lib/providers/auth';
 
-// ─── Org name from email domain ────────────────────────────────────────────────
-
 const CC_SLDS = new Set(['co', 'com', 'net', 'org', 'gov', 'edu']);
 
 function orgFromEmail(email: string): string {
@@ -32,8 +30,6 @@ function orgFromEmail(email: string): string {
   return company.charAt(0).toUpperCase() + company.slice(1);
 }
 
-// ─── How full an allowance is, in colour ───────────────────────────────────────
-
 const LEVEL_FILL: Record<UsageLevel, string> = {
   ok: 'linear-gradient(90deg, hsl(var(--primary)), hsl(173 66% 50%))',
   high: 'hsl(38 92% 50%)',
@@ -43,7 +39,6 @@ const LEVEL_FILL: Record<UsageLevel, string> = {
 const calls = (n: number) => `${tokenCount(n)} ${n === 1 ? 'call' : 'calls'}`;
 const requests = (n: number) => `${tokenCount(n)} ${n === 1 ? 'request' : 'requests'}`;
 
-/** One figure in a compact tile: what it is, the figure, and what it is of. */
 function AccountTile({ label, value, note, title, share = null }: { label: string; value: string; note: string; title?: string; share?: number | null }) {
   return (
     <div className="bg-card px-3 py-2" title={title}>
@@ -52,7 +47,6 @@ function AccountTile({ label, value, note, title, share = null }: { label: strin
       <p className="text-[10px] leading-snug text-muted-foreground">{note}</p>
       {share !== null && (
         <div className="mt-1 h-0.5 overflow-hidden rounded-full bg-muted">
-          {/* A trace of spend is still drawn, so "some" never looks like "none". */}
           <div className="h-full rounded-full" style={{ width: `${share > 0 ? Math.max(share, 1.5) : 0}%`, background: LEVEL_FILL[usageLevel(share)] }} />
         </div>
       )}
@@ -60,21 +54,9 @@ function AccountTile({ label, value, note, title, share = null }: { label: strin
   );
 }
 
-/** Four tiles in one box, split by hairlines. */
 const TILE_GRID = 'grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-4';
 const HEADING = 'mb-1.5 text-[9px] font-medium uppercase tracking-widest text-muted-foreground';
 
-// ─── Component ─────────────────────────────────────────────────────────────────
-
-/**
- * The organization's AI usage, in the tokens the Claude API reported for each call (GET /ai-usage-totals): today against the daily
- * allowance, by feature, and over the last 30 days. Nothing here is estimated or converted.
- *
- * Above that, the Anthropic account's own figures, as the Claude Console shows them (GET /ai-account-totals): the spend this month
- * against the account's limit, and the last seven days' tokens, cache share and models. They are the whole account's, every
- * organization together, and every signed-in person sees them (owner's decision, 2026-11-28). They are Anthropic's reports, a few
- * hours behind at most; with no Admin API key on the server the bar shows the organization's tokens alone.
- */
 export function MithranAICreditsBar() {
   const [expanded, setExpanded] = useState(false);
   const { user } = useAuth();
@@ -85,19 +67,14 @@ export function MithranAICreditsBar() {
       orgFromEmail(user.email ?? '')
     : '—';
 
-  // ── Real data ────────────────────────────────────────────────────────────────
   const { data: usage, isError } = useAiUsage();
   const { data: account, isError: accountError } = useAiAccount();
-  // The person's own calls, one by one: read again the moment a call finishes, so what a prompt spent is on show with its answer.
   const { data: latestCalls, isError: callsError } = useAiCalls();
   const lastCall = latestCalls?.[0] ?? null;
-  /** The Claude account's figures, once the server has an Admin API key to read them with. */
   const claude = account?.configured ? account : null;
   const spendShare = claude?.month.limitUsd ? shareUsed(claude.month.spendUsd, claude.month.limitUsd) : null;
-  /** Where the app stops calling the model this month, before the account's own limit does (the backend's monthly budget). */
   const pausesAt = claude ? budgetNote(claude.month.budgetUsd) : null;
   const cacheShare = claude ? cacheReadShare(claude.week) : null;
-  // Cost savings as the dashboard reads them: read only while the panel is open, so the top bar adds no load to every page.
   const analytics = useCostAnalytics({ enabled: expanded });
   const projectList = useProjects({ limit: 100 }, { enabled: expanded });
   const saving = analytics.data && projectList.data
@@ -105,7 +82,6 @@ export function MithranAICreditsBar() {
     : null;
   const savingMoney = (v: number) => money(v, analytics.data?.currency ?? 'USD', true);
 
-  // ── Derived numbers ──────────────────────────────────────────────────────────
   const used      = usage?.organization.tokens ?? 0;
   const limit     = usage?.organization.dailyLimit ?? 0;
   const share     = usage ? shareUsed(used, limit) : 0;
@@ -117,14 +93,12 @@ export function MithranAICreditsBar() {
 
   return (
     <Popover open={expanded} onOpenChange={setExpanded}>
-      {/* ── Collapsed: a chip in the top bar; the whole chip is the click target ── */}
       <PopoverTrigger asChild>
       <button
         type="button"
         aria-expanded={expanded}
         className="flex h-8 items-center gap-3 rounded-md px-2 cursor-pointer hover:bg-muted transition-colors"
       >
-        {/* Brand */}
         <div className="flex items-center gap-2.5 shrink-0">
           <span className="text-[10px] font-bold tracking-[0.18em] uppercase text-primary">
             EMITHRAN AI
@@ -133,7 +107,6 @@ export function MithranAICreditsBar() {
           <span className="hidden 2xl:inline text-[10px] text-muted-foreground">{orgName}</span>
         </div>
 
-        {/* The Claude account's spend this month against its limit; until the server can read it, today's tokens against the daily allowance. */}
         {claude ? (
           <div className="hidden min-[1440px]:flex items-center gap-2.5 w-48">
             <div className="flex-1 h-1.5 rounded-full overflow-hidden bg-muted">
@@ -151,7 +124,6 @@ export function MithranAICreditsBar() {
             <div className="flex-1 h-1.5 rounded-full overflow-hidden bg-muted">
               <div
                 className="h-full rounded-full transition-all duration-700"
-                // A trace of usage is still drawn, so "some" never looks like "none".
                 style={{ width: `${used > 0 ? Math.max(share, 1.5) : 0}%`, background: LEVEL_FILL[level] }}
               />
             </div>
@@ -163,7 +135,6 @@ export function MithranAICreditsBar() {
           </div>
         )}
 
-        {/* The call that finished last: what it spent, on show the moment its answer came back (the key restarts the fade for each new call) */}
         {lastCall && (
           <span
             key={lastCall.id}
@@ -174,7 +145,6 @@ export function MithranAICreditsBar() {
           </span>
         )}
 
-        {/* Right side */}
         <div className="flex items-center gap-3 shrink-0">
           <span className="text-[10px] text-muted-foreground/50 select-none">
             {expanded ? '▴' : '▾'}
@@ -183,14 +153,11 @@ export function MithranAICreditsBar() {
       </button>
       </PopoverTrigger>
 
-      {/* ── Expanded: drops down under the chip ── */}
       <PopoverContent
         align="end"
         sideOffset={6}
         className="w-[min(36rem,calc(100vw-1rem))] max-h-[calc(100vh-5rem)] space-y-3 overflow-y-auto rounded-lg border-border bg-card p-3 shadow-xl"
       >
-        {/* The Claude account, as the Claude Console shows it. Not shown at all while the server has no Admin API key to read it with
-            (GET /ai-account-totals answers configured: false), nor before the first answer. */}
         {(claude !== null || accountError) && (
           <section aria-label="Claude account">
             <p className={HEADING}>Claude account · every organization</p>
@@ -215,7 +182,6 @@ export function MithranAICreditsBar() {
           </section>
         )}
 
-        {/* Today, the organization's and your own */}
         <section aria-label="Tokens">
           <p className={HEADING}>Tokens{user ? ` · ${orgName}` : ''}</p>
           <div className={TILE_GRID}>
@@ -230,7 +196,6 @@ export function MithranAICreditsBar() {
           </div>
         </section>
 
-        {/* The person's own latest calls, one line each, the newest first */}
         <section aria-label="Your latest AI calls">
           <p className={HEADING}>Your latest calls · each is listed the moment it finishes</p>
           {latestCalls && latestCalls.length > 0 ? (
@@ -240,7 +205,6 @@ export function MithranAICreditsBar() {
                   <span className="w-[4.5rem] shrink-0 tabular-nums text-muted-foreground">{callTime(call.calledAt, new Date())}</span>
                   <span className="min-w-0 flex-1 truncate text-foreground">
                     {callWhat(call)}
-                    {/* The model without its maker's name: the line is short, and every model here is Claude. The full name is in the hover text. */}
                     {call.model ? <span className="text-muted-foreground"> · {modelName(call.model).replace(/^Claude /, '')}</span> : null}
                   </span>
                   <span className="hidden w-28 shrink-0 text-right tabular-nums text-muted-foreground sm:inline">
@@ -258,7 +222,6 @@ export function MithranAICreditsBar() {
           )}
         </section>
 
-        {/* Today's tokens by feature, one line each */}
         <section aria-label="Tokens today by feature">
           <p className={HEADING}>Today by feature</p>
           {usage ? (
@@ -281,7 +244,6 @@ export function MithranAICreditsBar() {
           )}
         </section>
 
-        {/* Cost savings, as the dashboard's Cost Savings tile reads them */}
         <section aria-label="Cost savings" className="flex items-center gap-3 rounded-md border border-border px-3 py-2">
           <div className="min-w-0 flex-1">
             <p className="text-[9px] uppercase tracking-wider text-muted-foreground">Cost savings</p>

@@ -1,8 +1,5 @@
-// A PCB laminate as raw_materials holds it (memory/PCBA/raw_materials.csv, migration 855): its kind and copper weight read from its name, its
-// price per square metre (base_cost_per_unit_usd: the reference prices laminates by area, "Cost per Sq Meter"). Pure.
 import type { PcbLaminate } from './pcb-route';
 
-/** "2Ply-1ozCu-FR4" -> a double-clad core of 1 oz copper; "0.5ozCu" -> a 0.5 oz copper foil; "Panel" -> the panel stock. */
 export function laminateOf(row: { id: string; name: string; usdPerM2: number | null; dielectricMm: number | null }): PcbLaminate {
   const name = row.name.trim();
   const core = /^(\d)Ply-([0-9.]+)ozCu-FR4$/i.exec(name);

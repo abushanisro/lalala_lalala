@@ -1,16 +1,3 @@
-/**
- * Writes migration 1183 (the cutting machines' time to replace a worn tool) from memory/:
- *   node scripts/generate-machining-worn-tool-change-migration.js
- *
- * A cutting tool wears out: the machine stops while it is replaced. The project owner's decision of 2026-12-02 costs tool wear by the
- * minutes a tool cuts (minutes in cut / tool life = tool lives used per part), and each life used also costs the machine the time to
- * replace the worn tool. That time is on the machine files (memory/machining/machine/*.csv: time.timeToReplaceDullToolSec and its
- * spelling) and the machining variable toolReplacementTimeSwitch turns it on, but it was never staged on mhr_records. Written by
- * machine class and name to every location's rows, as a specs key:
- *   time_to_replace_dull_tool_s   the time the machine stands while a worn tool is replaced (s)
- * A machine whose file gives none gets no key: the grinders, the gear machines and the broaches have no such column (a wheel is dressed,
- * tblGrinding dressing_time_s), and the bench, deburr and bevel gear rows of the main file leave it empty.
- */
 const { writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
@@ -18,7 +5,6 @@ const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
 const MEMORY = process.env.MACHINING_MEMORY ?? join(__dirname, '../../memory');
 const OUT = join(process.env.MACHINING_OUT ?? join(__dirname, '../migrations'), '1183_machining_worn_tool_change_time.sql');
 
-// Each source CSV and the machine class of its rows (the HR Rates machine_class the file's machines are staged under).
 const machining = (file, machineClass) => ({ file: `machining/machine/${file}`, classOf: () => machineClass });
 const SOURCES = [
   {
@@ -43,7 +29,6 @@ const SOURCES = [
 ];
 
 const NAME_COLUMNS = ['name', 'primary_id.name'];
-// The time to replace a worn ("dull") tool, in either of the files' spellings.
 const WORN_TOOL_CHANGE = /(^|\.)time_?to_?replace_?dull_?tool_?s(ec)?$/i;
 
 const q = (s) => `$str$${s}$str$`;
@@ -57,10 +42,10 @@ for (const src of SOURCES) {
   if (!nameColumn || !timeColumn) throw new Error(`${src.file}: no name or worn-tool change time column (${columns.slice(0, 8).join(', ')}, ...)`);
   for (const r of rows) {
     const machineClass = src.classOf(r);
-    if (!machineClass) continue; // bench cells, deburr cells and bevel gear cutters: no cutting tool a calculator times
+    if (!machineClass) continue;
     const name = String(r[nameColumn]).trim();
     const text = String(r[timeColumn] ?? '').trim();
-    if (text === '') continue; // the file gives no time for this machine: no key
+    if (text === '') continue;
     const seconds = Number(text);
     if (!Number.isFinite(seconds) || seconds <= 0) throw new Error(`${src.file} ${name}: not a time to replace a worn tool "${r[timeColumn]}"`);
     const key = `${machineClass}\u0000${name}`;

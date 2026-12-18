@@ -6,10 +6,6 @@ import { computeReactionInjectionMoldingCost } from '../../../../../modules/bom-
 import { resolvePlasticReference } from '../../../../../modules/bom-items/costing/plastic-molding/plastic-reference';
 import { realMaterialClamp, realPlasticReference, realPress, realReferenceRows, realResinInputs } from './real-plastic-reference';
 
-// Every plastic calculator input says where its value was read (SourceRef), so the calculator dialog's eye opens that record or table with the
-// value's row outlined: the staged variables and lookup rows of memory/Plastic Modeling, the press's HR Rates record, the resin's Raw Materials
-// record, the CAD faces, the calculation it came from. A value read from no place the dialog can open carries none.
-
 const CALCULATORS = plasticMoldingCalculatorsByName();
 const PRESS_NAME = 'Arburg Allrounder 420 C 1300 - 350';
 const PRESS = realPress(PRESS_NAME);
@@ -41,10 +37,8 @@ const lineNamed = (lines: readonly ProcessLineCost[], calculator: string) => {
   return line;
 };
 
-/** The staged variables and lookup tables, by the keys the viewer endpoints serve them under (machining_reference_data, 2026-Plastic / 2026-Secondary). */
 const ROWS = realReferenceRows();
 const VARIABLES = new Set(ROWS.variables.map((v) => v.key));
-/** A lookup ref names a staged table, a column it has, and a row that is in it (every column/value of `row` matches exactly one row). */
 function expectServedLookup(ref: SourceRef | undefined, field = '') {
   expect({ field, kind: ref?.kind }).toEqual({ field, kind: 'lookup' });
   if (ref?.kind !== 'lookup') return;
@@ -53,7 +47,6 @@ function expectServedLookup(ref: SourceRef | undefined, field = '') {
   expect(table?.length).toBeGreaterThan(0);
   expect(Object.keys(table![0]!)).toContain(ref.column);
   if (ref.row) {
-    // Compared as the dialog compares (lib/calculators/lookup-row-match.ts): numbers as numbers (the memory/ CSV writes 99999999.0, the staged row 99999999).
     const same = (a: unknown, b: unknown) => (typeof b === 'number' ? Math.abs(Number(a) - b) < 1e-6 : String(a) === String(b));
     const hits = table!.filter((r) => Object.entries(ref.row!).every(([k, v]) => same(r[k], v)));
     expect({ field, rows: hits.length }).toEqual({ field, rows: 1 });
@@ -127,7 +120,6 @@ describe('the injection molding cycle inputs carry where they were read', () => 
 describe('the secondary operations', () => {
   const result = computeInjectionMoldedCostSummary(part());
 
-  // Material drying is costed on the molding line (user decision 2026-11-25): its steps are the line's, named "Material Drying · ...".
   const molding = () => lineNamed(result.processLines, 'Injection Molding - Cycle Time').calculationTrace ?? [];
   const drying = (field: string) => molding().find((t) => t.fieldName === `Material Drying · ${field}`);
 
@@ -139,7 +131,6 @@ describe('the secondary operations', () => {
     for (const field of ['Drying Temperature', 'Dryer Throughput', 'Equipment Life']) {
       expect(drying(field)?.ref).toMatchObject({ kind: 'lookup', domain: 'plastic_reference_package' });
     }
-    // An electricity price given without its row (this fixture's) opens nothing; one read by electricityUsd opens the table (every-input-has-a-source.spec.ts).
     expect(drying('Electricity Price')?.ref).toBeUndefined();
   });
 

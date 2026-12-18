@@ -103,7 +103,6 @@ export class ProcessPlanningSpecResponseDto {
   @ApiPropertyOptional()
   updatedBy?: string;
 
-  // BOM Item details (from view)
   @ApiPropertyOptional()
   bomItemName?: string;
 

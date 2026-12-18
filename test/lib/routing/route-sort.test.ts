@@ -56,8 +56,6 @@ describe('sortRouteNodes', () => {
   });
 
   it('does not invent a ranking for routes beyond the real recommended set', () => {
-    // Three unscored routes must come back in exactly the order the backend
-    // returned them — never reshuffled by a synthetic default score.
     const nodes = [node({ id: 'x', cost: 9 }), node({ id: 'y', cost: 1 }), node({ id: 'z', cost: 5 })];
     expect(sortRouteNodes(nodes, 'recommended', []).map((n) => n.id)).toEqual(['x', 'y', 'z']);
   });
@@ -135,9 +133,6 @@ describe('groupRouteNodes', () => {
 
 describe('selectTopRoutes', () => {
   it('picks the cheapest eligible route first, not array position', () => {
-    // Root-caused regression: a naive `routes[0]` fallback always picked
-    // whichever engine is registered first (Fiber Laser), regardless of the
-    // part's real cost. This proves selection follows the real numbers.
     const routes = [
       rankable({ routeId: 'sm-laser', totalCost: 1.34 }),
       rankable({ routeId: 'sm-waterjet', totalCost: 2.27 }),

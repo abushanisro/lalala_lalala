@@ -1,6 +1,5 @@
 import { catalogRowForLine, identityRows } from '../../../../modules/bom-items/process-catalog/catalog-row-for-line';
 
-// Live catalog shapes (process_calculator_mappings, 2026-10-08).
 const row = (process_route: string, operation: string, process_group = 'Sheet Metal') => ({ process_group, process_route, operation });
 
 describe('catalogRowForLine', () => {

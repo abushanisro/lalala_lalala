@@ -1,34 +1,6 @@
 import { buildDomainCalculatorsMigrationSql, type DomainMigrationText } from '../../shared/calculators/domain-calculators-migration';
 import { loadPlasticMoldingCalculatorSpec } from './plastic-molding-calculator-spec';
 
-/**
- * Migration 975 created the five plastic-molding calculators and is applied wherever the platform runs: it is history and is never edited. So are 977,
- * 1007, 1012, 1013, 1014, 1016, 1017, 1018, 1019, 1020 and 1022: their files are kept as committed, and the generator no longer writes them. A calculator in use is changed by a
- * NEW migration, which writes the calculators whose spec `migration` is its number (and raises their `version` when their formulas change, calculators.version, migration 428).
- *   976  the reaction injection calculator, version 2 (fill time added)
- *   977  the injection, structural foam and LSR calculators: their fill-factor inputs name the reference table they are read from, so the cost dialog's eye opens it
- *        (field metadata only: no formula changes, so no new version)
- *   1007 the injection and structural foam calculators, version 2 (plasticizing and ejection; no pack phase), reverted by 1008
- *   1008 the injection and structural foam calculators, version 3: the version-1 fields and formulas again (fill + pack + cooling + mold open/close)
- *   1010 the injection molding deflashing calculator: the parting line length over the manual flash trimming rate
- *   1012 the injection mold tooling calculator: components + toolroom labour, molds required, cost per part
- *   1013 the injection mold tooling calculator, version 2: the mold base plate steel (standard base, plate stack, default tool steel)
- *   1014 the injection mold tooling calculator, version 3: the cavity and core machining (hours per square inch by complexity) and polish
- *   1016 the injection mold tooling calculator, version 4: the mold assembly extras (ejector pins, sprue bushing, locating ring, try-out)
- *   1017 the injection mold tooling calculator, version 5: the slide and lifter blocks (steel, machining, CMM inspection)
- *   1018 the injection mold tooling calculator, version 6: the heat treatment of the mold steel
- *   1019 the injection mold tooling calculator, version 7: the cooling lines
- *   1020 the injection mold tooling calculator, version 8: the rib inserts and their EDM
- *   1021 the injection molding slide movement calculator: the hydraulic slides' movement in each shot
- *   1022 the injection mold tooling calculator, version 9: heat treatment by steel grade, and the hot drops
- *   1023 the injection molding visual inspection and weight check calculators
- *   1024 the injection molding material drying calculator
- *   1082 the injection mold tooling calculator, version 10: the water baffles (1022, version 9, is now history and kept as committed)
- *   1083 the injection molding gate trimming calculator
- *   1084 the injection molding insert pull test calculator
- *   1161 the injection and structural foam calculators, version 4 (pack 20 % of cooling, floor max(2 x fill, 1 s)), and the LSR calculator, version 2
- *        (A fitted to Dow's 3-5 s/mm): the sourced defaults of 2026-11-25 (1008 and the LSR's 977 entries are kept, superseded, as they shipped)
- */
 export const PLASTIC_MOLDING_CALCULATOR_MIGRATIONS = [976, 1008, 1010, 1021, 1023, 1024, 1082, 1083, 1084, 1161] as const;
 export type PlasticMoldingCalculatorMigration = (typeof PLASTIC_MOLDING_CALCULATOR_MIGRATIONS)[number];
 
@@ -136,9 +108,7 @@ const TEXT: Record<PlasticMoldingCalculatorMigration, Pick<DomainMigrationText, 
   },
 };
 
-/** The SQL of migrations/<number>_*.sql: the calculators of the spec that this migration writes. */
 export function buildPlasticMoldingCalculatorsMigrationSql(number: PlasticMoldingCalculatorMigration): string {
-  // Every entry, superseded ones too: a migration writes the entries that name it, as they shipped.
   return buildDomainCalculatorsMigrationSql(
     loadPlasticMoldingCalculatorSpec({ includeSuperseded: true }),
     { number, generator: GENERATOR, specPath: SPEC, ...TEXT[number] },

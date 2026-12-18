@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { RouteCompareList } from '@/components/features/workflow/RouteCompareList';
 import type { RouteNode } from '@/lib/routing/route-tree';
 
-// The route list says how many times the part is clamped on each route, and names both machines of a route made on two mills.
 function node(over: Partial<RouteNode> & Pick<RouteNode, 'id' | 'label'>): RouteNode {
   return {
     kind: 'required', processFamily: 'cutting', selectable: true, selectionNote: null, toolingVolumeNote: null, feasible: true, infeasibleReason: null,
@@ -18,7 +17,6 @@ function node(over: Partial<RouteNode> & Pick<RouteNode, 'id' | 'label'>): Route
 const html = (nodes: RouteNode[]) => renderToStaticMarkup(createElement(RouteCompareList, {
   nodes, selectedId: null, onSelect: () => undefined, recommendedIds: [], sortMode: 'cost', onSortModeChange: () => undefined, currencySymbol: '$',
 }));
-/** The markup of one route's row. */
 const row = (markup: string, id: string) => markup.slice(markup.indexOf(`data-route-id="${id}"`)).split('data-route-id=')[1] ?? '';
 
 const pair = node({ id: '3_axis_mill', label: '3 Axis Mill', cost: 3.47, setupCount: 5, machines: [{ label: '3 Axis Mill', setups: 4 }, { label: '5 Axis Mill', setups: 1 }] });

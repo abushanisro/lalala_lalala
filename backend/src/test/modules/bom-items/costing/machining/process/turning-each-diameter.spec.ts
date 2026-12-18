@@ -1,20 +1,3 @@
-// A turned part is turned one diameter at a time: each turned diameter the analysis recognised (a Ring) is roughed and finished from the
-// bar on its own diameter and length (turned-diameters.ts), and the line's time is their sum. Every expected time below is worked out by
-// hand from the Machining calculator workbook's Turning sheet, as the stored Rough Turning and Finish Turning calculators (migration 1138)
-// time a cut:
-//
-//   Finish Start Ø = min(Ring Ø + 2 * Finish Depth of Cut, Bar Ø)                       what roughing leaves for the finish cut
-//   Rough Passes   = ceil((Bar Ø - Finish Start Ø) / (2 * Rough Depth of Cut))           whole passes
-//   n              = min(machine's spindle limit, v * 1000 / (pi * the Ø the cut starts at))
-//   time           = ceil((Ring length + 10) / (feed * n) * passes * 60)                  whole seconds per cut
-//
-// The fixture is aluminium on carbide, read from the workbook's Turning cutting conditions at the calculators' Range Position 0.3 of
-// each range (migration 1158):
-//   rough, depth of cut 2 (band 0.5-2):     90-450 m/min -> 198, 0.2-0.3 mm/rev -> 0.23
-//   finish, depth of cut 0.5 (band 0.1-0.5): 150-600 m/min -> 285, 0.05-0.2 mm/rev -> 0.095
-// and the lathe (a 2 axis bar feed lathe with sub spindle, the Haas DS-30) turns at most 4000 rpm. Every finish cut on these small
-// diameters reaches it (finish feed 0.095 * 4000 = 380 mm/min); a rough cut from a Ø16 bar turns at 198 000 / (pi * 16) = 3939.08 rpm
-// (feed 0.23 * 3939.08 = 905.99 mm/min), from a Ø14 bar at the limit (0.23 * 4000 = 920 mm/min).
 import {
   computeTurningCostSummary,
   facedEndBores,
@@ -36,22 +19,18 @@ const LATHE = '2_axis_bar_feed_lathe_with_sub_spindle';
 const mc = (s: string) => s as MachineClassId;
 const rate = (r: number, extra: Partial<MHRRateInput> = {}): MHRRateInput =>
   ({ rate: r, source: 'mhr_database', machineClass: 'x', machineName: 'M', commodityCode: null, ...extra } as MHRRateInput);
-/** The lathe: the Haas DS-30's 4000 rpm spindle (memory/machining/machine/machiningusa.csv, migration 1136). */
 const latheRate = (extra: Partial<MHRRateInput> = {}) => rate(900, { machineClass: LATHE, setupTimeHr: 0.5, maxSpindleRpm: 4000, ...extra });
 
-// The stepped shaft: Ø14 in the middle, a Ø12 step at each end, 32 mm long.
 const RINGS: TurnedRing[] = [
   { id: 'od_0', diameterMm: 14, lengthMm: 8, faceIds: [9] },
   { id: 'od_1', diameterMm: 12, lengthMm: 18, faceIds: [17] },
   { id: 'od_2', diameterMm: 12, lengthMm: 5, faceIds: [24] },
 ];
-// The piece cut for one part, with the 0.5 mm the stock model left on each end for the facing.
 const bar = (diameterMm: number) => ({
   form: 'round_bar', sizeLabel: `Ø${diameterMm} round bar`, billetVolMm3: Math.PI * (diameterMm / 2) ** 2 * 33, utilizationPct: 60, barDiameterMm: diameterMm,
   endAllowanceMm: 0.5,
 });
 
-// The lathe: 900 per hour, a 30 min setup over a batch of 100 = 0.3 min per part = 4.50.
 const SETUP_COST = 4.5;
 function shaft(overrides: Partial<MachiningCostInput> = {}): MachiningCostInput {
   return {
@@ -82,7 +61,6 @@ function shaft(overrides: Partial<MachiningCostInput> = {}): MachiningCostInput 
 const cost = (input: MachiningCostInput) => computeTurningCostSummary(input, mc(LATHE));
 const lineOf = (lines: ProcessLineCost[], process: string) => lines.find((l) => l.process === process);
 const sec = (l: ProcessLineCost | undefined) => (l ? l.cycleTimeMin * 60 : null);
-/** The lathe's own lines that charge a setup. */
 const setupCarriers = (lines: ProcessLineCost[]) => lines.filter((l) => l.machineClass === LATHE && l.setupCost > 0).map((l) => l.process);
 
 describe('a stepped shaft from a Ø16 bar: each diameter is turned on its own radial stock', () => {
@@ -92,29 +70,22 @@ describe('a stepped shaft from a Ø16 bar: each diameter is turned on its own ra
   const finish = lineOf(result.processLines, 'Finish Turning')!;
 
   it('faces both ends first: across the bar radius, one pass over the 0.5 mm end allowance, whole seconds a face, with the tool', () => {
-    // (8 + 10) / 380 = 0.0474 min = 2.84 s -> 3 s a face; both ends: 6 s.
     expect(sec(facing)).toBeCloseTo(6, 2);
-    // The calculator prices no tool since migration 1187: without the tool data on file the line is its machine time alone.
     expect(facing.otherCostPerPart).toBeUndefined();
     expect(facing.totalCost).toBeCloseTo(SETUP_COST + (6 * 900) / 3600, 6);
   });
 
   it('rough turns every diameter from the bar, each a whole pass and whole seconds', () => {
-    // Ø14 x 8:  finish start 15, ceil((16 - 15) / 4) = 1 pass; (8 + 10) / 905.99 = 1.19 s -> 2 s.
-    // Ø12 x 18: finish start 13, ceil((16 - 13) / 4) = 1 pass; (18 + 10) / 905.99 = 1.85 s -> 2 s.
-    // Ø12 x 5:  1 pass; (5 + 10) / 905.99 = 0.99 s -> 1 s.  Line: 5 s.
     expect(sec(rough)).toBeCloseTo(5, 2);
     expect(rough.featureBreakdown).toEqual([
       { name: 'Rough Turning // Ring Ø14 x 8 mm', timeSec: expect.closeTo(2, 2), featureType: 'Ring', count: 1, faceIds: [9] },
       { name: 'Rough Turning // Ring Ø12 x 18 mm', timeSec: expect.closeTo(2, 2), featureType: 'Ring', count: 1, faceIds: [17] },
       { name: 'Rough Turning // Ring Ø12 x 5 mm', timeSec: expect.closeTo(1, 2), featureType: 'Ring', count: 1, faceIds: [24] },
     ]);
-    // 5 s at 900 per hour; the setup went with the facing.
     expect(rough.totalCost).toBeCloseTo((5 * 900) / 3600, 6);
   });
 
   it('finish turns all three, one pass each', () => {
-    // Ø14 x 8: (8 + 10) / 380 = 2.84 s -> 3 s.  Ø12 x 18: (18 + 10) / 380 = 4.42 s -> 5 s.  Ø12 x 5: (5 + 10) / 380 = 2.37 s -> 3 s.
     expect(sec(finish)).toBeCloseTo(11, 2);
     expect(finish.featureBreakdown).toEqual([
       { name: 'Finish Turning // Ring Ø14 x 8 mm', timeSec: expect.closeTo(3, 2), featureType: 'Ring', count: 1, faceIds: [9] },
@@ -146,18 +117,15 @@ describe('a stepped shaft from a Ø16 bar: each diameter is turned on its own ra
     const trace = rough.calculationTrace!;
     expect([...new Set(trace.map((s) => s.group).filter(Boolean))]).toEqual(['Ring Ø14 x 8 mm', 'Ring Ø12 x 18 mm', 'Ring Ø12 x 5 mm']);
     expect(trace.find((s) => s.fieldName === 'Ring Ø12 x 18 mm · Rough Passes')).toMatchObject({ value: 1 });
-    // The speed and feed are the workbook's ranges, picked at the Range Position; the spindle is capped at the machine's limit.
     expect(trace.find((s) => s.fieldName === 'Ring Ø12 x 18 mm · Rough Speed Min')).toMatchObject({ value: 90, source: expect.stringContaining('tblTurningConditions: Aluminium alloys') });
     expect(trace.find((s) => s.fieldName === 'Ring Ø12 x 18 mm · Rough Speed Max')).toMatchObject({ value: 450 });
     expect(trace.find((s) => s.fieldName === 'Ring Ø12 x 18 mm · Rough Cutting Speed')).toMatchObject({ value: 198 });
     expect(trace.find((s) => s.fieldName === 'Ring Ø12 x 18 mm · Max Spindle Speed')).toMatchObject({ value: 4000, source: expect.stringContaining('spindle_speed_rpm') });
     expect(trace.find((s) => s.fieldName === 'Ring Ø12 x 18 mm · Spindle Speed')).toMatchObject({ value: 3939.08, unit: 'rpm' });
-    // The workbook's 10 mm approach is an input of each run, stated as the allowance it is.
     expect(trace.find((s) => s.fieldName === 'Ring Ø12 x 18 mm · Approach Length')).toMatchObject({
       kind: 'input', value: 10, unit: 'mm', source: expect.stringMatching(/Turning sheet: the length of cut plus 10 mm/), ref: { kind: 'calculatorField', calculator: 'Machining - Rough Turning', field: 'Approach Length' },
     });
     expect(trace.find((s) => s.fieldName === 'Rough Turning cycle time')).toMatchObject({ kind: 'calculated', value: 5, unit: 's' });
-    // Reopened, the calculator fills from the first Ring, whose inputs open that Ring's faces on the model.
     const first = calculatorInputSteps(trace);
     expect(first.find((s) => s.fieldName === 'Turned Diameter')).toMatchObject({ value: 14, ref: { kind: 'faces', label: 'Ring Ø14 x 8 mm', faceIds: [9] } });
     expect(first.find((s) => s.fieldName === 'Turned Length')).toMatchObject({ value: 8 });
@@ -167,8 +135,6 @@ describe('a stepped shaft from a Ø16 bar: each diameter is turned on its own ra
 
 describe('the bar at the largest diameter: that diameter is left as supplied, the steps are still turned', () => {
   it('Ø14 bar, Ø12 steps: one rough pass, then one finish pass', () => {
-    // Ø14: radial 0 -> as supplied, on neither line.
-    // Ø12 x 18: rough (18 + 10) / 920 = 1.83 s -> 2 s, finish 5 s;  Ø12 x 5: rough 0.98 s -> 1 s, finish 3 s.
     const { processLines } = cost(shaft({ blankResult: bar(14) }));
     expect(sec(lineOf(processLines, 'Rough Turning'))).toBeCloseTo(3, 2);
     expect(sec(lineOf(processLines, 'Finish Turning'))).toBeCloseTo(8, 2);
@@ -176,8 +142,6 @@ describe('the bar at the largest diameter: that diameter is left as supplied, th
   });
 
   it('Ø14 bar, Ø13 steps: stock no deeper than the finish cut is one finish pass and no rough pass', () => {
-    // Ø13: radial (14 - 13) / 2 = 0.5, the finish depth of cut: finish start min(13 + 1, 14) = 14, ceil(0 / 4) = 0 rough passes
-    //      -> no Rough Turning line at all; finish 5 s + 3 s.
     const rings: TurnedRing[] = [RINGS[0]!, { ...RINGS[1]!, diameterMm: 13 }, { ...RINGS[2]!, diameterMm: 13 }];
     const { processLines, warnings } = cost(shaft({ blankResult: bar(14), turnedGeometry: { ...shaft().turnedGeometry!, rings } }));
     expect(lineOf(processLines, 'Rough Turning')).toBeUndefined();
@@ -189,23 +153,17 @@ describe('the bar at the largest diameter: that diameter is left as supplied, th
   });
 
   it('Ø14 bar, a Ø10 step: 2 mm of radial stock is one rough pass', () => {
-    // Ø10 x 20: finish start 11, ceil((14 - 11) / 4) = 1 pass; rough (20 + 10) / 920 = 1.96 s -> 2 s; finish (20 + 10) / 380 = 4.74 s -> 5 s.
     const rings: TurnedRing[] = [{ id: 'od_0', diameterMm: 14, lengthMm: 12, faceIds: [1] }, { id: 'od_1', diameterMm: 10, lengthMm: 20, faceIds: [2] }];
     const { processLines } = cost(shaft({ blankResult: bar(14), turnedGeometry: { ...shaft().turnedGeometry!, rings } }));
     const rough = lineOf(processLines, 'Rough Turning')!;
     expect(sec(rough)).toBeCloseTo(2, 2);
     expect(sec(lineOf(processLines, 'Finish Turning'))).toBeCloseTo(5, 2);
     expect(rough.featureBreakdown).toEqual([{ name: 'Rough Turning // Ring Ø10 x 20 mm', timeSec: expect.closeTo(2, 2), featureType: 'Ring', count: 1, faceIds: [2] }]);
-    // One Ring turned: its run is the line's calculation as it is, under the calculator's own field names.
     expect(rough.calculationTrace!.find((s) => s.fieldName === 'Turned Diameter')).toMatchObject({ value: 10, source: 'CAD: turned outer diameter (Ring feature)' });
   });
 });
 
 describe('a part analysed without Ring features: one run on its fallback cylinder, as before', () => {
-  // Ø20 x 100 from a Ø30 bar: finish start 21, ceil((30 - 21) / 4) = 3 passes.
-  //   rough  n = 198 * 1000 / (pi * 30) = 2100.85 rpm (under the limit); feed 0.23 * 2100.85 = 483.19 mm/min;
-  //          (100 + 10) / 483.19 * 3 = 0.6830 min = 40.98 s -> 41 s.
-  //   finish n = min(4000, 285 * 1000 / (pi * 21)) = 4000; (100 + 10) / 380 = 17.37 s -> 18 s.
   const fallback = {
     diameterMm: 20, lengthMm: 100,
     diameterSource: 'CAD: bounding-box cross-section (no turned-diameter feature recognised)',
@@ -317,7 +275,6 @@ describe('a multi-spindle sharing the rough turning over its stations', () => {
       roughTurningOpSplit: { shouldSplit: true, numberOfOperations: 2, thresholdRatio: 0.22, dataFound: true },
     }));
     const rough = lineOf(processLines, 'Rough Turning')!;
-    // 5 s over 2 stations = 2.5 s.
     expect(sec(rough)).toBeCloseTo(2.5, 2);
     expect(rough.featureBreakdown!.reduce((s, f) => s + f.timeSec, 0)).toBeCloseTo(2.5, 2);
   });
@@ -336,10 +293,6 @@ describe('facing the ends: the stock is roughed off, then one finishing pass (mi
   };
 
   it('the reference\'s 3.175 mm on each end: two roughing passes at the roughing feed and one finishing pass, not seven finishing cuts', () => {
-    // Ø16 bar, across the radius: 8 + 10 = 18 mm of travel a pass.
-    // Roughing (198 m/min, 0.23 mm/rev, 3939.08 rpm): ceil((3.175 - 0.5) / 2) = 2 passes, 18 / 905.99 x 2 = 0.039735 min.
-    // Finishing (285 m/min -> the lathe's 4000 rpm, 0.095 mm/rev): 18 / 380 = 0.047368 min.
-    // A face: 0.087104 min = 5.23 s -> 6 s; both ends 12 s. Until 1210: ceil(3.175 / 0.5) = 7 passes of 0.047368 min = 19.9 s -> 20 s a face, 40 s.
     const facing = facingOf({ ...bar(16), endAllowanceMm: 3.175 });
     expect(step(facing, 'Rough Passes')).toMatchObject({ value: 2 });
     expect(step(facing, 'Rough Speed Min')).toMatchObject({ value: 90 });
@@ -354,13 +307,11 @@ describe('facing the ends: the stock is roughed off, then one finishing pass (mi
   });
 
   it('a tube is faced across its wall: the tool stops at the bore the stock already has', () => {
-    // Ø16 x Ø8 tube: 4 + 10 = 14 mm of travel a pass. 14 / 905.99 x 2 + 14 / 380 = 0.067747 min = 4.06 s -> 5 s a face; both ends 10 s.
     const tube = facingOf({ ...bar(16), form: 'round_tube', sizeLabel: 'Ø16 x Ø8 tube', tubeIdMm: 8, endAllowanceMm: 3.175 });
     expect(step(tube, 'Bore Diameter')).toMatchObject({ value: 8 });
     expect(step(tube, 'Bore Diameter').source).toContain('the tube\'s bore');
     expect(step(tube, 'Length of Cut')).toMatchObject({ value: 4 });
     expect(sec(tube)).toBeCloseTo(10, 2);
-    // A solid bar is faced to its centre: the calculator's own 0, which names where it comes from.
     const solid = facingOf({ ...bar(16), endAllowanceMm: 3.175 });
     expect(step(solid, 'Bore Diameter')).toMatchObject({ value: 0 });
     expect(step(solid, 'Bore Diameter').source).toMatch(/0 for a solid bar/);
@@ -387,7 +338,6 @@ describe('the hole open in an end when it is faced: the tool stops at it', () =>
     expect(bores({ fromBlank: true, partThroughBoreMm: 62, blankBoreStockMm: 3 })).toEqual({
       first: { diameterMm: 56, kind: 'blank', partBoreMm: 62, stockMm: 3 }, second: { diameterMm: 62, kind: 'part' },
     });
-    // made to size by the blank: open at the part's bore on both ends
     expect(bores({ fromBlank: true, partThroughBoreMm: 62, blankBoreStockMm: 0 }).first).toEqual({ diameterMm: 62, kind: 'blank', partBoreMm: 62, stockMm: 0 });
   });
 
@@ -416,9 +366,6 @@ describe('facing a part with a through bore: the second end is faced as far as t
   const values = (line: ProcessLineCost, field: string) => (line.calculationTrace ?? []).filter((st) => st.fieldName.endsWith(field)).map((st) => st.value);
 
   it('a Ø16 bar and a Ø8 through bore: 6 s to the centre on the first end, 5 s across the wall on the second', () => {
-    // 3.175 mm on each end: 2 roughing passes (905.99 mm/min) and the finishing pass (380 mm/min), as above.
-    // First end, 8 + 10 = 18 mm a pass: 18 / 905.99 x 2 + 18 / 380 = 0.087104 min = 5.23 s -> 6 s.
-    // Second end, (16 - 8) / 2 + 10 = 14 mm a pass: 14 / 905.99 x 2 + 14 / 380 = 0.067747 min = 4.06 s -> 5 s.
     const facing = facingOf({ ...bar(16), endAllowanceMm: 3.175 }, 8);
     expect(values(facing, 'Bore Diameter')).toEqual([0, 8]);
     expect(values(facing, 'Length of Cut')).toEqual([8, 4]);
@@ -437,7 +384,6 @@ describe('facing a part with a through bore: the second end is faced as far as t
   });
 
   it('a tube with a wider bore in the part: the tube\'s bore first (5 s), the part\'s after (4 s)', () => {
-    // First end, (16 - 8) / 2 + 10 = 14 mm: 5 s. Second end, (16 - 10) / 2 + 10 = 13 mm: 13 / 905.99 x 2 + 13 / 380 = 0.062909 min = 3.77 s -> 4 s.
     const facing = facingOf({ ...bar(16), form: 'round_tube', sizeLabel: 'Ø16 x Ø8 tube', tubeIdMm: 8, endAllowanceMm: 3.175 }, 10);
     expect(values(facing, 'Bore Diameter')).toEqual([8, 10]);
     expect(sec(facing)).toBeCloseTo(9, 2);

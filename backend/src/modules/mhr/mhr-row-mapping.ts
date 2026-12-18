@@ -1,26 +1,13 @@
 import type { CreateMHRDto } from './dto/mhr.dto';
 import { MHR_CALCULATION_CONSTANTS } from './constants/mhr-calculation.constants';
 
-/**
- * Maps a stored mhr_records row (snake_case, or an already-mapped camelCase
- * response) to the calculation engine's input.
- *
- * A stored value is used as stored, including a real 0 (a machine with 0%
- * interest, 0% insurance or no rent is real data, not a missing value). Only a
- * value that is genuinely absent (null, undefined, empty, not a number) gets a
- * default, every default comes from MHR_CALCULATION_CONSTANTS.DEFAULTS (one
- * value per field, defined once), and each one used is listed in
- * `assumedDefaults` so the rate it produces can say it is not measured.
- */
 export interface MhrRowMapping {
   dto: CreateMHRDto;
-  /** One entry per field that was absent and filled with a default, e.g. "capacityUtilizationRate=85 (default)". */
   assumedDefaults: string[];
 }
 
 const { DEFAULTS } = MHR_CALCULATION_CONSTANTS;
 
-/** The stored value as a number, or undefined when the row has no usable value for it. */
 export function storedNumber(row: Record<string, unknown>, camel: string, snake: string): number | undefined {
   const raw = row[camel] ?? row[snake];
   if (raw === null || raw === undefined || raw === '') return undefined;
@@ -30,21 +17,16 @@ export function storedNumber(row: Record<string, unknown>, camel: string, snake:
 
 export function mapMhrRowToDto(row: Record<string, any>): MhrRowMapping {
   const assumedDefaults: string[] = [];
-  // A field whose absence changes the rate: default it, and say so.
   const withDefault = (camel: string, snake: string, fallback: number): number => {
     const v = storedNumber(row, camel, snake);
     if (v !== undefined) return v;
     assumedDefaults.push(`${camel}=${fallback} (default)`);
     return fallback;
   };
-  // A cost component whose absence means the machine has none of it (no rent,
-  // no power draw on file, no overhead, no margin): 0, which is what absent means.
   const orZero = (camel: string, snake: string): number => storedNumber(row, camel, snake) ?? 0;
 
   let paybackPeriodYears = withDefault('paybackPeriodYears', 'payback_period_years', DEFAULTS.PAYBACK_PERIOD_YEARS);
   if (paybackPeriodYears <= 0) {
-    // Depreciation divides by the payback period; a stored 0 or negative is not
-    // a usable period, so the default is used and reported, never Infinity.
     assumedDefaults.push(`paybackPeriodYears=${DEFAULTS.PAYBACK_PERIOD_YEARS} (default; stored ${paybackPeriodYears} is not a usable payback period)`);
     paybackPeriodYears = DEFAULTS.PAYBACK_PERIOD_YEARS;
   }

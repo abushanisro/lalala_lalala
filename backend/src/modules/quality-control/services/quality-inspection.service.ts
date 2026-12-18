@@ -13,10 +13,6 @@ import {
 } from '../dto/detailed-inspection-report.dto';
 import { qualityDbError } from '../quality-db-error';
 
-/**
- * Quality inspections and the rows that hang off them. Every query runs as the signed-in user, so row-level security
- * (migration 936) limits it to the caller's organizations: another organization's inspection is simply not found.
- */
 @Injectable()
 export class QualityInspectionService {
   private readonly logger = new Logger(QualityInspectionService.name);
@@ -27,10 +23,6 @@ export class QualityInspectionService {
     return this.database.getUserClient();
   }
 
-  /**
-   * The organization of an inspection whose evidence (the detailed report) may still be changed. A decided inspection (approved or
-   * rejected) keeps the evidence its decision was taken on: it is changed only after resetInspectionStatus, like updateInspection.
-   */
   private async getEditableInspectionOrganization(inspectionId: string): Promise<string> {
     const { data, error } = await this.db()
       .from('quality_inspections')
@@ -150,17 +142,13 @@ export class QualityInspectionService {
     updateDto: UpdateQualityInspectionDto,
     userId: string,
   ): Promise<QualityInspectionResponseDto> {
-    // Approval and rejection carry who decided and (for approval) record the approved items: they happen only through
-    // approveInspection / rejectInspection, never as a plain status edit.
     if (updateDto.status === InspectionStatus.APPROVED || updateDto.status === InspectionStatus.REJECTED) {
       throw new BadRequestException(`An inspection is ${updateDto.status} through its approve or reject action, not by editing its status.`);
     }
-    // Transform camelCase DTO fields to snake_case database columns
     const updateData: any = {
       updated_at: new Date().toISOString(),
     };
 
-    // Map DTO fields to database column names - only fields that exist in UpdateQualityInspectionDto
     if (updateDto.name !== undefined) updateData.name = updateDto.name;
     if (updateDto.description !== undefined) updateData.description = updateDto.description;
     if (updateDto.status !== undefined) updateData.status = updateDto.status;
@@ -174,8 +162,6 @@ export class QualityInspectionService {
 
     this.logger.log(`Updating inspection ${id} (user ${userId})`);
 
-    // A decided inspection is changed only by resetInspectionStatus (which also removes its approved items). The status is part of the
-    // update's condition, so a decision made after the read above cannot be overwritten either.
     const { data: rows, error } = await this.db()
       .from('quality_inspections')
       .update(updateData)
@@ -189,7 +175,7 @@ export class QualityInspectionService {
     }
     const data = rows?.[0];
     if (!data) {
-      await this.getInspectionById(id, userId); // not found or not visible: the usual error
+      await this.getInspectionById(id, userId);
       throw new ConflictException('A decided inspection is not edited: reset it first.');
     }
 
@@ -214,10 +200,6 @@ export class QualityInspectionService {
 
 
 
-  /**
-   * Four eyes: the person who created an inspection cannot approve or reject it, unless the organization has only one active member
-   * (it could never approve anything). The read of the members fails closed: if it cannot be made, nobody is let through.
-   */
   private async assertApproverIsNotCreator(inspection: { created_by?: string | null; organization_id?: string | null }, userId: string): Promise<void> {
     if (!inspection.created_by || inspection.created_by !== userId) return;
     const { data, error } = await this.db()
@@ -239,7 +221,6 @@ export class QualityInspectionService {
     userId: string,
     userEmail?: string,
   ): Promise<QualityInspectionResponseDto> {
-    // First, get the inspection details to access selected items
     const { data: inspection, error: inspectionError } = await this.db()
       .from('quality_inspections')
       .select('*')
@@ -258,7 +239,6 @@ export class QualityInspectionService {
       );
     }
 
-    // Update the inspection status — only while it is still completed, so two approvals racing each other approve it once
     const updateData = {
       status: InspectionStatus.APPROVED,
       approved_by: userId,
@@ -285,7 +265,6 @@ export class QualityInspectionService {
       throw new ConflictException('This inspection was approved or changed by someone else meanwhile.');
     }
 
-    // Create quality approved items for each selected item
     if (inspection.selected_items && Array.isArray(inspection.selected_items)) {
       const qualityApprovedItems = inspection.selected_items.map((item: any) => ({
         bom_item_id: typeof item === 'string' ? item : (item.bomItemId || item.bom_item_id || item.id),
@@ -310,7 +289,6 @@ export class QualityInspectionService {
         .insert(qualityApprovedItems);
 
       if (approvedItemsError) {
-        // The inspection is approved but its items are not marked approved: report it, so the user can reset and approve again.
         this.logger.error(
           `Inspection ${id} approved but its ${qualityApprovedItems.length} approved items could not be recorded: ${approvedItemsError.code} ${approvedItemsError.message}`,
         );
@@ -377,7 +355,6 @@ export class QualityInspectionService {
       throw new BadRequestException('Only approved or rejected inspections can be reset');
     }
 
-    // If undoing approval, delete the quality_approved_items that were created for this inspection
     if (inspection.status === InspectionStatus.APPROVED) {
       const { error: deleteError } = await this.db()
         .from('quality_approved_items')
@@ -454,10 +431,6 @@ export class QualityInspectionService {
     };
   }
 
-  // ============================================================================
-  // DETAILED INSPECTION REPORTS
-  // ============================================================================
-
   async saveDetailedInspectionReport(
     inspectionId: string,
     reportDto: CreateDetailedInspectionReportDto,
@@ -466,10 +439,8 @@ export class QualityInspectionService {
     try {
       this.logger.log(`Saving detailed report for inspection ${inspectionId}`);
 
-      // The inspection must be one the caller can see (404 otherwise); the report belongs to its organization.
       const organizationId = await this.getEditableInspectionOrganization(inspectionId);
 
-      // Prepare data for database
       const reportData = {
         inspection_id: inspectionId,
         organization_id: organizationId,
@@ -491,7 +462,6 @@ export class QualityInspectionService {
         measurements: reportDto.inspectionTable.measurements,
       };
 
-      // Upsert the detailed report
       const { data, error } = await this.db()
         .from('detailed_inspection_reports')
         .upsert(reportData, { 
@@ -520,7 +490,6 @@ export class QualityInspectionService {
     try {
       this.logger.log(`Fetching detailed report for inspection ${inspectionId}`);
 
-      // Check if inspection exists and user has access
       const inspection = await this.getInspectionById(inspectionId, userId);
       if (!inspection) {
         throw new NotFoundException('Inspection not found');
@@ -533,7 +502,7 @@ export class QualityInspectionService {
         .single();
 
       if (error) {
-        if (error.code === 'PGRST116') { // No rows — report not created yet
+        if (error.code === 'PGRST116') {
           return null;
         }
         this.logger.error(`Failed to fetch detailed report: ${error.message}`, error);

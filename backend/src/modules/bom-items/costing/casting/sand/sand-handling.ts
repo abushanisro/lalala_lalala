@@ -1,5 +1,3 @@
-// Strip and handling time of a core, from the data (lookupTables_Component_tblHandlingTimes): the time to handle a piece of a given weight, with the
-// equipment that takes it. The bands are read in order of the weight they take; the first band that takes the core is the one. Pure.
 import type { SandReference } from './sand-reference';
 
 export interface HandlingBand {
@@ -14,7 +12,6 @@ const num = (v: unknown): number | null => {
   return String(v ?? '').trim() !== '' && Number.isFinite(n) ? n : null;
 };
 
-/** The bands of the table, lightest first; a row without all of its numbers is not a band. */
 export function handlingBands(ref: SandReference): HandlingBand[] {
   return ref
     .table('tblHandlingTimes')
@@ -27,7 +24,6 @@ export function handlingBands(ref: SandReference): HandlingBand[] {
     .sort((a, b) => a.maxKg - b.maxKg);
 }
 
-/** The band that takes `kg`, or null when the table has none that heavy (or no table). */
 export function handlingTime(ref: SandReference, kg: number): HandlingBand | null {
   return handlingBands(ref).find((b) => kg <= b.maxKg) ?? null;
 }

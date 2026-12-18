@@ -14,7 +14,6 @@ const slot = { key: 'Slot:dovetail:5', label: 'Slot:5' } as FeatureInstance;
 const html = (props: { callout: DetectedTolerance; feature: FeatureInstance | null }) =>
   renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(ConfirmCallout, { itemId: 'item', ...props })));
 
-// The owner's rule of 2026-12-16: a flagged callout is confirmed once, on the feature it is on, at the value read or corrected.
 describe('confirming a flagged callout of the drawing', () => {
   it('starts from the value that was read, in the unit of what it is a tolerance of, and names the feature it is confirmed on', () => {
     const markup = html({ callout: callout(), feature: slot });

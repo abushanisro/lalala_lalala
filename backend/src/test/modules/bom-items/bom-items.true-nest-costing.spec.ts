@@ -1,11 +1,3 @@
-// Focused, heavily-mocked unit tests for BOMItemsService's private
-// resolveTrueShapeNestCosting -- the deterministic, no-background-warming
-// true-shape costing path. Rather than stand up the whole cost-summary
-// pipeline (no existing spec harness for that -- see bom-items.service.ts's
-// own scale), this instantiates the service with mocked DI and calls the
-// private method directly (a standard, acceptable pattern for testing one
-// method of a very large service class), spying on the public
-// findOne/update methods instead of mocking the PostgREST query builder chain.
 import { BOMItemsService } from '../../../modules/bom-items/bom-items.service';
 import { NestingCostService } from '../../../modules/bom-items/services/nesting-cost.service';
 import { type SheetMetalLookupService } from '../../../modules/bom-items/costing/sheet-metal/lookup/sheet-metal-lookup.service';
@@ -25,19 +17,13 @@ type ResolveTrueShapeNestCosting = (
   kerfMm: number, edgeMarginMm: number, userId: string, accessToken: string, sheet: NestingSheet,
 ) => Promise<TrueShapeNestCostingResult>;
 
-// The sheet the part is nested on (in production: the selected laser's
-// nominal sheet, else the standard sheet — BOMItemsService.resolveNestingSheet).
 const SHEET: NestingSheet = { widthMm: 1500, lengthMm: 3000 };
 
-const OUTLINE = [[0, 0], [50, 0], [50, 100], [0, 100]]; // 50x100mm rectangle -- exact shape irrelevant, just needs >=3 points
+const OUTLINE = [[0, 0], [50, 0], [50, 100], [0, 100]];
 const NET_WEIGHT_KG = 1.234;
 const DENSITY_KG_M3 = 7850;
 const THICKNESS_MM = 1.6;
 
-// A cache entry is only a cache entry if it is stamped with the geometry it was
-// computed from -- see trueNestInputFingerprint. Reanalyze now carries the cache
-// forward instead of destroying it, so the fingerprint is what keeps a stale
-// entry from being reused against changed geometry.
 const fingerprintFor = (summary: { flatPatternHolesMm: unknown }) =>
   trueNestInputFingerprint({
     outlinePointsMm: OUTLINE,
@@ -49,7 +35,6 @@ const fingerprintFor = (summary: { flatPatternHolesMm: unknown }) =>
 
 function buildService(computeTrueNest: jest.Mock) {
   const cadAnalysisService = { computeTrueNest } as unknown as CADAnalysisService;
-  // The item records the costing reads and writes: stubbed below.
   const items = new BOMItemsService({} as never, {} as never);
   const service = new NestingCostService(items, {} as unknown as SheetMetalLookupService, cadAnalysisService);
   const findOneSpy = jest.spyOn(items, 'findOne')
@@ -66,7 +51,7 @@ function buildService(computeTrueNest: jest.Mock) {
 describe('resolveTrueShapeNestCosting — deterministic true-shape costing (no rectangle pre-filter, no background warming)', () => {
   it('nests on exactly the sheet it is given (the selected laser sheet) — one cad-engine call', async () => {
     const computeTrueNest = jest.fn(() => Promise.resolve({
-      result: { partsPerSheet: 45, utilizationPct: 999 /* must be IGNORED -- recomputed from mass */ }, reason: '',
+      result: { partsPerSheet: 45, utilizationPct: 999 }, reason: '',
     }));
     const { updateSpy, call } = buildService(computeTrueNest);
 
@@ -75,11 +60,10 @@ describe('resolveTrueShapeNestCosting — deterministic true-shape costing (no r
     expect(computeTrueNest).toHaveBeenCalledTimes(1);
     expect(computeTrueNest).toHaveBeenCalledWith(expect.objectContaining({ sheetWidthMm: 1500, sheetLengthMm: 3000, kerfMm: 0.56, edgeMarginMm: 2 }));
     if (!result.selection) throw new Error('expected a non-null selection');
-    // 1500 x 3000 x 1.6 mm x 7850 kg/m3 = 56.52 kg / 45 parts = 1.256 kg/part
     expect(result.selection.sheetWeightKg).toBeCloseTo(56.52, 2);
     expect(result.selection.grossWeightPerPartKg).toBeCloseTo(1.256, 3);
     expect(result.selection.utilisationPct).toBeLessThanOrEqual(100);
-    expect(updateSpy).toHaveBeenCalledTimes(1); // persisted before returning
+    expect(updateSpy).toHaveBeenCalledTimes(1);
   });
 
   it('does not reuse a cached nest made on a different sheet (the selected laser changed)', async () => {
@@ -103,7 +87,7 @@ describe('resolveTrueShapeNestCosting — deterministic true-shape costing (no r
   });
 
   it('is deterministic: a cache hit returns the exact same result without calling cad-engine again', async () => {
-    const computeTrueNest = jest.fn(); // must NOT be called on a cache hit
+    const computeTrueNest = jest.fn();
     const { updateSpy, call } = buildService(computeTrueNest);
 
     const cachedSummary = {
@@ -120,8 +104,8 @@ describe('resolveTrueShapeNestCosting — deterministic true-shape costing (no r
     const second = await call(cachedSummary);
 
     expect(computeTrueNest).not.toHaveBeenCalled();
-    expect(updateSpy).not.toHaveBeenCalled(); // a cache hit never re-persists
-    expect(first).toEqual(second); // first request and repeated request produce the IDENTICAL result
+    expect(updateSpy).not.toHaveBeenCalled();
+    expect(first).toEqual(second);
     expect(first.selection?.sheetWidthMm).toBe(1500);
     expect(first.selection?.partsPerSheet).toBe(45);
   });
@@ -134,17 +118,14 @@ describe('resolveTrueShapeNestCosting — deterministic true-shape costing (no r
       flatPatternOutlinePointsMm: OUTLINE,
       flatPatternHolesMm: [],
       trueNestCostingCache: {
-        sheetWidthMm: 1500, sheetLengthMm: 3000, kerfMm: 0.10 /* different kerf than requested below */, edgeMarginMm: 2,
+        sheetWidthMm: 1500, sheetLengthMm: 3000, kerfMm: 0.10 , edgeMarginMm: 2,
         partsPerSheet: 45, utilizationPct: 55.0, sheetWeightKg: 56.52, grossWeightPerPartKg: 1.256,
-        // Stamped, so this test really exercises the kerf gate rather than
-        // passing because the entry has no fingerprint at all.
         inputFingerprint: fingerprintFor({ flatPatternHolesMm: [] }),
       },
     };
 
-    await call(staleCacheSummary, 0.56 /* new kerf */, 2);
+    await call(staleCacheSummary, 0.56 , 2);
 
-    // The stale-kerf cache must NOT have been trusted -- a fresh computation ran.
     expect(computeTrueNest).toHaveBeenCalled();
   });
 
@@ -156,7 +137,7 @@ describe('resolveTrueShapeNestCosting — deterministic true-shape costing (no r
 
     expect(result.selection).toBeNull();
     expect(result.reason).toContain('does not fit');
-    expect(updateSpy).not.toHaveBeenCalled(); // nothing to cache when the nest failed
+    expect(updateSpy).not.toHaveBeenCalled();
   });
 
   it('returns a real, disclosed reason (never attempts cad-engine) when no real outline exists yet', async () => {
@@ -171,21 +152,11 @@ describe('resolveTrueShapeNestCosting — deterministic true-shape costing (no r
   });
 });
 
-// Live-production regression: RTP2 MAG2 FRONTFRAME, SECC 1.6mm, real net
-// part weight 1.234kg (matches NET_WEIGHT_KG/DENSITY_KG_M3/THICKNESS_MM
-// above), selected sheet 1250x2500mm at 19 real true-shape placements.
-// This exact case surfaced a live bug where a SEPARATE, frontend-only
-// "Direct Material Costs" record (autoAddMaterialCost in
-// manufacturing-intelligence/page.tsx) derived net weight from a hardcoded
-// 10% scrap assumption instead of reading the real net weight -- the
-// numbers below are the physically-correct values that fix is verified
-// against; this spec only proves the BACKEND nesting/batch math itself
-// (which was already correct) against this real case, for the record.
 describe('RTP2 MAG2 FRONTFRAME live regression -- SECC 1.6mm, 1250x2500mm sheet, 19 parts/sheet', () => {
   function mockOnlyCandidateFits(sheetWidthMm: number, sheetLengthMm: number, partsPerSheet: number) {
     return jest.fn(({ sheetWidthMm: w, sheetLengthMm: l }: { sheetWidthMm: number; sheetLengthMm: number }) => {
       if (w === sheetWidthMm && l === sheetLengthMm) {
-        return Promise.resolve({ result: { partsPerSheet, utilizationPct: 0 /* irrelevant -- always recomputed from mass */ }, reason: '' });
+        return Promise.resolve({ result: { partsPerSheet, utilizationPct: 0 }, reason: '' });
       }
       return Promise.resolve({ result: null, reason: 'not modeled for this regression case' });
     });
@@ -210,11 +181,6 @@ describe('RTP2 MAG2 FRONTFRAME live regression -- SECC 1.6mm, 1250x2500mm sheet,
   });
 });
 
-// D+E: batch-consumption math (sheetsRequired/plannedParts/excessPositions/
-// actualBatchGrossMaterialKg) lives in getCostSummary's override block, not
-// in resolveTrueShapeNestCosting itself -- verified here as the same plain
-// arithmetic getCostSummary applies to a TrueNestCostingSelection, since
-// getCostSummary has no dedicated spec harness (see this file's own header).
 describe('RTP2 batch-250 consumption math (D+E) -- same formula getCostSummary applies to the true-shape selection', () => {
   const selection = { sheetWidthMm: 1250, sheetLengthMm: 2500, partsPerSheet: 19, sheetWeightKg: 39.25, grossWeightPerPartKg: 2.0658, utilisationPct: 59.7 };
   const batchSize = 250;
@@ -232,22 +198,11 @@ describe('RTP2 batch-250 consumption math (D+E) -- same formula getCostSummary a
     const sheetsRequired = Math.ceil(batchSize / selection.partsPerSheet);
     const actualBatchGrossMaterialKg = Math.round(sheetsRequired * selection.sheetWeightKg * 1000) / 1000;
     expect(actualBatchGrossMaterialKg).toBeCloseTo(549.5, 1);
-    // The wrong formula this guards against -- ignores whole-sheet
-    // consumption and would silently understate real material usage.
     const wrongFormula = batchSize * selection.grossWeightPerPartKg;
     expect(actualBatchGrossMaterialKg).not.toBeCloseTo(wrongFormula, 0);
   });
 });
 
-// ── The Reanalyze hang (root-caused 2026-09-09 from a live timeout) ───────────
-//
-// Reanalyze rebuilds featureGraph.summary from scratch, which used to destroy
-// trueNestCostingCache. An uncached resolve then walked all 5 candidate sheets
-// sequentially against cad-engine's single-threaded /nest -- 13-30s per sheet on
-// real parts -- and BOTH cost-summary and route-comparison resolve it on the
-// next page load, concurrently. Together that is minutes of work, and the
-// client gave up first: "ApiError: An unexpected error occurred", then
-// "Service temporarily unavailable" once the circuit breaker tripped.
 describe('resolveTrueShapeNestCosting — surviving Reanalyze without going stale', () => {
   const cacheFor = (holesMm: unknown) => ({
     sheetWidthMm: 1500, sheetLengthMm: 3000, kerfMm: 0.56, edgeMarginMm: 2,
@@ -256,11 +211,9 @@ describe('resolveTrueShapeNestCosting — surviving Reanalyze without going stal
   });
 
   it('reuses a cache carried across a Reanalyze that did not change the geometry', async () => {
-    const computeTrueNest = jest.fn(); // must NOT be called
+    const computeTrueNest = jest.fn();
     const { call } = buildService(computeTrueNest);
 
-    // Same geometry, freshly re-extracted: a new summary object carrying the
-    // prior cache forward, exactly what the reanalyze endpoint now writes.
     const reanalysed = {
       flatPatternOutlinePointsMm: OUTLINE.map(([x, y]) => [x, y]),
       flatPatternHolesMm: [],
@@ -276,9 +229,6 @@ describe('resolveTrueShapeNestCosting — surviving Reanalyze without going stal
     const computeTrueNest = jest.fn(() => Promise.resolve({ result: { partsPerSheet: 50, utilizationPct: 99 }, reason: '' }));
     const { call } = buildService(computeTrueNest);
 
-    // The cache was computed with no holes; this part now has one. Carrying it
-    // forward must NOT mean trusting it — the old parts-per-sheet and gross
-    // weight would silently price the new geometry.
     await call({
       flatPatternOutlinePointsMm: OUTLINE,
       flatPatternHolesMm: [{ x: 10, y: 10, d: 8 }],
@@ -289,10 +239,6 @@ describe('resolveTrueShapeNestCosting — surviving Reanalyze without going stal
   });
 
   it('nests once when two requests resolve the same part concurrently', async () => {
-    // cost-summary and route-comparison, both on the same page load, both
-    // missing the cache. Before single-flighting, this ran the whole nest
-    // twice — visible in the cad-engine log as every sheet size requested
-    // twice, back to back.
     const computeTrueNest = jest.fn(() => Promise.resolve({ result: { partsPerSheet: 50, utilizationPct: 99 }, reason: '' }));
     const { call } = buildService(computeTrueNest);
     const summary = { flatPatternOutlinePointsMm: OUTLINE, flatPatternHolesMm: [] };
@@ -323,7 +269,6 @@ describe('resolveTrueShapeNestCosting — a part cut from several blanks (multi-
   });
 
   it('nests every blank on the sheet on its own and sums their material', async () => {
-    // channel: 10 per sheet, end plate: 40 per sheet -> one part takes 1/10 + 1/40 of a sheet; 8 whole sets per sheet
     const computeTrueNest = jest.fn()
       .mockResolvedValueOnce({ result: { partsPerSheet: 10 }, reason: '' })
       .mockResolvedValueOnce({ result: { partsPerSheet: 40 }, reason: '' });
@@ -337,7 +282,7 @@ describe('resolveTrueShapeNestCosting — a part cut from several blanks (multi-
     expect(result.selection).toEqual(expect.objectContaining({ partsPerSheet: 8, sheetWeightKg }));
     expect(result.selection!.grossWeightPerPartKg).toBeCloseTo(sheetWeightKg * (1 / 10 + 1 / 40), 9);
     const cached = (updateSpy.mock.calls[0]![1] as { featureGraph: { summary: { trueNestCostingCache: { inputFingerprint: string } } } }).featureGraph.summary.trueNestCostingCache;
-    expect(cached.inputFingerprint.split('+')).toHaveLength(2); // the cache is keyed on every blank
+    expect(cached.inputFingerprint.split('+')).toHaveLength(2);
   });
 
   it('names the blank that has no outline instead of costing the part without it', async () => {

@@ -2,17 +2,6 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { resolveCostingInputs, type CostingInputs } from '../costing/shared/physics/costing-inputs';
 import { BOMItemType } from './bom-items.dto';
 
-/**
- * BOM Item Response DTO
- * Defines the API contract for BOM Item responses
- */
-/**
- * Exactly the bom_items columns BOMItemResponseDto.fromDatabase reads. A read
- * that only builds this DTO selects these instead of '*': the other columns
- * (drawing_extraction, geometry_analysis, dfm_analysis, ...) are large JSONB
- * that no caller of the DTO ever sees, yet every row of them was billed as
- * storage egress. Kept in step with fromDatabase by bom-item-dto-columns.spec.ts.
- */
 export const BOM_ITEM_DTO_COLUMNS =
   'annual_volume,bend_count,bom_id,coating,coating_confidence,complexity,created_at,' +
   'cut_length_mm,description,drawing_intelligence,family_classification,family_confidence,' +
@@ -50,14 +39,6 @@ export class BOMItemResponseDto {
   quantity: number;
 
   @ApiProperty({ example: 10000 })
-  /**
-   * Parts per year, or `null` when genuinely not on file.
-   *
-   * Was `number`, fed by `Number(row.annual_volume)` — which turns a NULL into
-   * 0, a real quantity, and exactly the reinterpretation this field exists to
-   * avoid. The column carried NOT NULL DEFAULT 1000 until migration 705, so
-   * `null` only appears on rows created after it.
-   */
   annualVolume: number | null;
 
   @ApiPropertyOptional({ example: 'pcs' })
@@ -129,19 +110,6 @@ export class BOMItemResponseDto {
   @ApiPropertyOptional({ example: { sheetThicknessMm: 2 }, description: 'Generic Cost Guide manual-override bag, keyed by scenario input name — see costing/scenario-overrides.ts' })
   scenarioOverrides?: Record<string, unknown>;
 
-  /**
-   * The costing inputs this item resolves to right now, from its own persisted
-   * scenario and columns — the same canonical resolver the costing endpoints
-   * use, with no request parameters applied.
-   *
-   * Carried here because this response is cheap and the costing endpoints are
-   * not: cost-summary is a documented 14-40s call on a nesting cache miss, and
-   * the scenario panel was blocking Batch Size and Production Life on it. A new
-   * item, which has no scenario overrides to seed from, therefore showed a
-   * dash where its effective inputs belong until a full costing run returned.
-   * Resolving here costs nothing — the row is already loaded — and gives the UI
-   * the same answer immediately.
-   */
   resolvedCostingInputs?: CostingInputs;
 
   @ApiPropertyOptional({ example: 'drawing' })
@@ -210,10 +178,6 @@ export class BOMItemResponseDto {
   @ApiProperty({ example: '2025-01-20T14:45:00Z' })
   updatedAt: string;
 
-  /**
-   * Transform database row to DTO
-   * Validates all required fields exist
-   */
   static fromDatabase(row: any): BOMItemResponseDto {
     if (!row.id || !row.bom_id || !row.name || !row.item_type || row.quantity === undefined || row.annual_volume === undefined) {
       throw new Error('Invalid BOM item data from database: missing required fields');
@@ -228,8 +192,6 @@ export class BOMItemResponseDto {
     dto.itemType = row.item_type;
     dto.parentItemId = row.parent_item_id || undefined;
     dto.quantity = Number(row.quantity);
-    // NULL stays null. `Number(null)` is 0, which would present a part with no
-    // volume on file as a part someone said makes zero units a year.
     dto.annualVolume = row.annual_volume === null || row.annual_volume === undefined
       ? null
       : Number(row.annual_volume);
@@ -254,7 +216,6 @@ export class BOMItemResponseDto {
     dto.thumbnailUrl = row.thumbnail_url || undefined;
     dto.manufacturingFamilyOverride = row.manufacturing_family_override || undefined;
     dto.scenarioOverrides = (row.scenario_overrides && typeof row.scenario_overrides === 'object') ? row.scenario_overrides : undefined;
-    // Same resolver, same precedence, no request overrides — see the field's doc.
     dto.resolvedCostingInputs = resolveCostingInputs({
       scenarioOverrides: dto.scenarioOverrides ?? null,
       item: { annualVolume: dto.annualVolume },

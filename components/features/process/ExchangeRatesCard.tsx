@@ -13,17 +13,6 @@ import { ApiError } from '@/lib/api/client';
 import { FX_RATE_CHANGE_NEEDS_CONFIRMATION, useExchangeRates, useSetExchangeRate, type ExchangeRateRow } from '@/lib/api/hooks/useFx';
 import { isOrganizationAdmin, useAuth } from '@/lib/providers/auth-context';
 
-/**
- * Your organization's budget exchange rates: the rates the "Budget" rate type
- * converts with for your organization's costing. Each row is "1 USD = rate
- * CCY": your organization's own rate where one was set, else the global
- * default (migration 803). Editing sets your organization's rate only (other
- * organizations and the default are unaffected); it requires a reason, and the
- * server keeps the replaced rate as history and records who changed it. The
- * reference provenance (source date/author and its active flag) stays visible
- * next to any edit. Only organization admins (and the owner) see the edit
- * control; a change far from the current rate must be confirmed once more.
- */
 export function ExchangeRatesCard() {
   const [expanded, setExpanded] = useState(false);
   const { data: rates, isLoading, error } = useExchangeRates(expanded);
@@ -34,7 +23,6 @@ export function ExchangeRatesCard() {
   const [editing, setEditing] = useState<string | null>(null);
   const [rateDraft, setRateDraft] = useState('');
   const [reasonDraft, setReasonDraft] = useState('');
-  /** The server's explanation while a large change waits for the admin's explicit confirmation. */
   const [needsConfirmation, setNeedsConfirmation] = useState<string | null>(null);
 
   const startEdit = (row: ExchangeRateRow) => {

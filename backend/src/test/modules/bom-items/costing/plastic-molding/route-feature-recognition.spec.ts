@@ -8,7 +8,6 @@ const ALL_TYPES = ['PlanarFace', 'CurvedSurface', 'CurvedWall', 'SharpEdge', 'Ri
 const feature = (feature_type: string, extra: Partial<PlasticFeature> = {}): PlasticFeature =>
   ({ id: `${feature_type}-1`, feature_type, variant: null, occurrences: [{ face_ids: [1] }], ...extra });
 
-// A part that has one of every type the CAD engine can recognise, the side holes across the pull included.
 const EVERY_FEATURE: PlasticFeature[] = ALL_TYPES.filter((t) => t !== 'SharpEdge').map((t) =>
   feature(t, { attributes: { angle_to_pull_deg: 90, ...(t === 'LifterBundle' ? { count: 2 } : {}) }, ...(t.endsWith('Hole') ? { diameter_mm: 6 } : {}) }));
 
@@ -30,7 +29,6 @@ describe('route feature recognition: each molding process against its own refere
       const fromCsv = [...new Set(catalog[process]!.map((raw) => raw.split('//').pop()!))].sort();
       expect(recognise(process, [])?.vocabulary).toEqual(fromCsv);
     }
-    // the reference differs by process: compression has no slides, lifters or combo voids; injection has no parting-line operation
     expect(recognise('Compression Molding', [])?.vocabulary).not.toEqual(expect.arrayContaining(['SlideBundle']));
     expect(recognise('Injection Molding', [])?.vocabulary).not.toContain('PartingLine');
   });
@@ -39,10 +37,8 @@ describe('route feature recognition: each molding process against its own refere
     const r = recognise('Compression Molding', EVERY_FEATURE)!;
     const kinds = r.incompatibilities.map((i) => `${i.featureType}:${i.kind}`);
     expect(kinds).toEqual(expect.arrayContaining(['ComboVoid:not_in_process_vocabulary', 'LifterBundle:not_in_process_vocabulary', 'SlideBundle:not_in_process_vocabulary']));
-    // and the holes and voids across the pull, which compression has no core for (the catalog lists only As Molded)
     expect(kinds).toEqual(expect.arrayContaining(['SimpleHole:no_operation_can_make', 'Void:no_operation_can_make']));
     expect(r.incompatibilities.find((i) => i.featureType === 'SlideBundle')?.reason).toContain('Compression Molding');
-    // the parting line is listed by compression (manual flash trimming): recognised, not flagged
     expect(r.recognised.map((x) => x.featureType)).toContain('PartingLine');
     expect(r.incompatibilities.map((i) => i.featureType)).not.toContain('PartingLine');
   });
@@ -67,7 +63,6 @@ describe('route feature recognition: each molding process against its own refere
   });
 
   it('names the types of this process the CAD cannot assess yet, and only those', () => {
-    // SharpEdge is in every molding vocabulary; PartingLine only in compression's
     expect(recognise('Injection Molding', [], ['SharpEdge', 'PartingLine'])?.notAssessed).toEqual(['SharpEdge']);
     expect(recognise('Compression Molding', [], ['SharpEdge', 'PartingLine'])?.notAssessed).toEqual(['PartingLine', 'SharpEdge']);
   });
@@ -85,7 +80,6 @@ describe('route feature recognition: each molding process against its own refere
 });
 
 describe('route feature recognition: multi-shot molding, whose features sit in each mold stage', () => {
-  // memory/Assembly plastic molding/Processes/operations.csv: "Multi-Shot Molding:Multi-Shot Mold:Multi-Shot//Stage:Lifters//LifterBundle" and so on.
   const { readFileSync } = require('fs') as typeof import('fs');
   const { join } = require('path') as typeof import('path');
   const rows = readFileSync(join(__dirname, '../../../../../../../memory/Assembly plastic molding/Processes/operations.csv'), 'utf8')
@@ -100,7 +94,6 @@ describe('route feature recognition: multi-shot molding, whose features sit in e
   });
 
   it('a side void is formed by the lifter bundle that holds it, or by one of the stage\'s lifters or slides: never "no operation can make it"', () => {
-    // Back cover 270924: void-3 is the member of lifter bundle-3 (90 deg from the pull); void-1 (57.6 deg) is in no bundle.
     const lifter = feature('LifterBundle', { id: 'bundle-3', attributes: { member_ids: ['void-3'], size_class: 'small' } });
     const held = feature('Void', { id: 'void-3', variant: 'side', attributes: { angle_to_pull_deg: 90 } });
     const loose = feature('Void', { id: 'void-1', variant: 'side', attributes: { angle_to_pull_deg: 57.6 } });

@@ -85,7 +85,6 @@ function BOMManagementContent() {
   });
   const { data: projectsData } = useProjects();
 
-  // Fix: Use explicit find with null guard instead of short-circuit assignment
   const currentProject = projectId
     ? projectsData?.projects?.find((p) => p.id === projectId) ?? null
     : null;
@@ -229,7 +228,6 @@ function BOMManagementContent() {
         </PageHeader>
       </div>
 
-      {/* Stats Cards */}
       <div className="grid gap-4 md:grid-cols-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -278,7 +276,6 @@ function BOMManagementContent() {
         </Card>
       </div>
 
-      {/* Create BOM Action */}
       <div className="flex justify-center">
         <Button onClick={() => setIsCreateDialogOpen(true)} className="gap-2" size="lg">
           <Plus className="h-4 w-4" />
@@ -286,7 +283,6 @@ function BOMManagementContent() {
         </Button>
       </div>
 
-      {/* BOM List */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
@@ -417,7 +413,6 @@ function BOMManagementContent() {
         </CardContent>
       </Card>
 
-      {/* Create BOM Dialog */}
       <Dialog
         open={isCreateDialogOpen}
         onOpenChange={(open) => {
@@ -491,7 +486,6 @@ function BOMManagementContent() {
         </DialogContent>
       </Dialog>
 
-      {/* Edit BOM Dialog */}
       <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
         <DialogContent className="sm:max-w-[425px]">
           <form onSubmit={handleUpdateBOM}>
@@ -563,7 +557,6 @@ function BOMManagementContent() {
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirmation Dialog */}
       <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -586,7 +579,6 @@ function BOMManagementContent() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Workflow Navigation - Bottom */}
       {projectId && (
         <WorkflowNavigation currentModuleId="bom" projectId={projectId} />
       )}

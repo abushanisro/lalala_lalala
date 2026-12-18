@@ -6,10 +6,6 @@ import { geometryChip, useGeometryState } from '@/lib/api/geometry-state';
 
 const CHIP = 'gap-1.5 rounded px-2 py-0.5 text-[11px] font-normal shrink-0';
 
-/**
- * Where the part's geometry comes from, beside its analysis status: the customer's CAD model, or the drawing alone. The full sentence
- * is the chip's title.
- */
 export function GeometryStateChip({ itemId }: { itemId: string }) {
   const { data } = useGeometryState(itemId);
   const chip = geometryChip(data);

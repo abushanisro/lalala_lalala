@@ -1,9 +1,5 @@
 import { AutoFillService, hydroformGeometry } from '../../../../modules/bom-items/services/auto-fill.service';
 
-// A sheet-metal part's analysis carries what it is measured for hydroforming (cad-engine sheet_metal/features/hydroform.py, "hf_v1") into
-// feature_graph.summary.hydroformGeometry, which the Sheet Metal - Hydroforming cost reads: top-level keys camelCase, the objects inside
-// as the engine writes them (snake_case), as rotoBlowGeometry does.
-
 interface Priv {
   extractGeometryFromCADResult: (cad: unknown) => unknown;
   sanitizeGeometry: (geo: unknown) => unknown;
@@ -17,8 +13,6 @@ interface Stored {
 }
 const svc = new AutoFillService({} as never, {} as never) as unknown as Priv;
 
-// The engine's measurement of the D80 x 50 drawn cup (t 1) and of a 200 x 100 plate with two 90 deg flanges 30 high
-// (cad-engine/test/test_hydroform_measurements.py), outlines shortened.
 const cup = {
   version: 'hf_v1', normal: [0, 0, 1], forming_depth_mm: 50, plan: { length_mm: 80, width_mm: 79.99, min_width_mm: 79.99 },
   projected_area_mm2: 5018.5, developed_area_mm2: 16589.1, main_surface: { area_mm2: 3631.7, perimeter_mm: 213.63 },
@@ -89,6 +83,6 @@ describe('feature_graph.summary.hydroformGeometry', () => {
   it('reads nothing that is not a measurement', () => {
     expect(hydroformGeometry(undefined)).toBeNull();
     expect(hydroformGeometry('hf_v1')).toBeNull();
-    expect(hydroformGeometry({ forming_depth_mm: 50 })).toBeNull(); // no version: not the engine's measurement
+    expect(hydroformGeometry({ forming_depth_mm: 50 })).toBeNull();
   });
 });

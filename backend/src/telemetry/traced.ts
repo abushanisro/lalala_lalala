@@ -3,14 +3,6 @@ import { SpanStatusCode, trace } from '@opentelemetry/api';
 import { recordCostingDuration, type CostingOperation } from './metrics';
 import { isTelemetryActive } from './telemetry-state';
 
-/**
- * Wraps an async method in a span named `costing.<operation>` and records its duration.
- * `operation` is a closed union, so the span name and the metric label can never carry request data.
- *
- * With telemetry off the original method is called directly and its own promise is returned:
- * the wrapper adds no await, no extra promise and no behaviour. With it on, the result and any
- * error pass through untouched; only a span and a duration are added around them.
- */
 export function Traced(operation: CostingOperation): MethodDecorator {
   return (_target, _key, descriptor) => {
     const original = descriptor.value as unknown as (...args: unknown[]) => Promise<unknown>;

@@ -1,16 +1,3 @@
-/**
- * Tooling Cost Controller
- *
- * Production-grade REST API controller for tooling costs
- * - RESTful endpoints with proper HTTP methods
- * - Authentication by the global RequestAuthGuard
- * - Request validation with DTOs
- * - Swagger API documentation
- *
- * @class ToolingCostController
- * @version 1.0.0
- */
-
 import {
   Controller,
   Get,
@@ -50,9 +37,6 @@ export class ToolingCostController {
     private readonly toolingCostService: ToolingCostService,
   ) {}
 
-  /**
-   * Get all tooling costs with pagination and filtering
-   */
   @OrgRole('viewer')
   @Get()
   @ApiOperation({ summary: 'Get all tooling costs' })
@@ -69,9 +53,6 @@ export class ToolingCostController {
     return this.toolingCostService.findAll(query, userId, accessToken);
   }
 
-  /**
-   * Create new tooling cost
-   */
   @Post()
   @UseGuards(OrganizationContextGuard)
   @ApiOperation({ summary: 'Create new tooling cost' })
@@ -90,9 +71,6 @@ export class ToolingCostController {
     return this.toolingCostService.create(dto, userId, accessToken, organizationId);
   }
 
-  /**
-   * Update existing tooling cost
-   */
   @Put(':id')
   @ApiOperation({ summary: 'Update tooling cost' })
   @ApiResponse({
@@ -110,9 +88,6 @@ export class ToolingCostController {
     return this.toolingCostService.update(id, dto, userId, accessToken);
   }
 
-  /**
-   * Delete tooling cost
-   */
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete tooling cost' })

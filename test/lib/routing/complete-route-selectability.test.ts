@@ -21,7 +21,6 @@ describe('which complete routes manual routing can set', () => {
     expect(completeRouteSelectability(route())).toEqual({ selectable: true, note: null });
   });
 
-  // The report: a 3 Axis Mill priced at 384.12 could not be picked because the part has one oblique setup. The engineer decides.
   it('sets a priced route on a machine the engine finds not capable, and says it is an override', () => {
     expect(completeRouteSelectability(route({ isFeasible: false, capability: capability([NEEDS_5_AXIS]) }))).toEqual({ selectable: true, note: MANUAL_OVERRIDE_NOTE });
   });
@@ -31,13 +30,11 @@ describe('which complete routes manual routing can set', () => {
     expect(completeRouteSelectability(route({ compatibility }))).toEqual({ selectable: true, note: MANUAL_OVERRIDE_NOTE });
   });
 
-  // The row of a route that is not feasible already shows its reason: the note does not repeat it.
   it('does not set a route with no operation priced', () => {
     const unpriced = route({ isFeasible: false, processLines: [], capability: capability([LATHE_GAP]) });
     expect(completeRouteSelectability(unpriced)).toEqual({ selectable: false, note: 'Not priced, so it cannot be set.' });
   });
 
-  // A router can make the part but the reference has no feed table to time it: feasible, unpriced, and its reason is only in this note.
   it('gives the reason on a route that is feasible but not priced', () => {
     const router = route({ processLines: [], capability: capability([]), warnings: ['The reference holds no router feed table.'] });
     expect(completeRouteSelectability(router)).toEqual({ selectable: false, note: 'Not priced, so it cannot be set: The reference holds no router feed table.' });

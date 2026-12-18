@@ -6,7 +6,6 @@ import { fakeClient } from '../../support/fake-db-client';
 
 import type { DatabaseService } from '../../../common/database/database.service';
 
-/** A part of two holes and a flat face, each with the stable faces its key is made of. */
 const GRAPH = { feature_graph_v2: { features: [
   { id: 'h', feature_type: 'SimpleHole', occurrences: [{ face_ids: [2], source_face_stable_ids: ['s2'] }, { face_ids: [3], source_face_stable_ids: ['s3'] }] },
   { id: 'p', feature_type: 'PlanarFace', occurrences: [{ face_ids: [0], source_face_stable_ids: ['s0'] }] },
@@ -64,7 +63,6 @@ describe('the tolerances entered on a part\'s features', () => {
 
   it('of one feature are set as the Tolerance Editor sends them, and a feature the part does not have is refused even with nothing to set', async () => {
     const { db, tolerances } = service();
-    // What it answers with is the part's tolerances read again: not what is tried here.
     const view = { features: [] } as never;
     jest.spyOn(tolerances, 'get').mockResolvedValue(view);
     await expect(tolerances.setFeature('item-1', HOLE_1, { diamTolerance: 0.02, positionTolerance: null }, 'their-token')).resolves.toBe(view);

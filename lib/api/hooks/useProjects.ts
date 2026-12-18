@@ -1,7 +1,3 @@
-/**
- * React Query hooks for Projects API
- */
-
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { projectsApi } from '../projects';
 import type {
@@ -25,7 +21,7 @@ export function useProjects(query?: ProjectQuery, options?: { enabled?: boolean 
   return useQuery({
     queryKey: projectKeys.list(query),
     queryFn: () => projectsApi.getAll(query),
-    staleTime: 1000 * 30, // 30 seconds — cost data should always be fresh
+    staleTime: 1000 * 30,
     refetchOnWindowFocus: true,
     ...(options?.enabled !== undefined ? { enabled: options.enabled } : {}),
   });
@@ -37,18 +33,14 @@ export function useProject(id: string, options?: { enabled?: boolean; retry?: bo
     queryFn: () => projectsApi.getById(id),
     enabled: options?.enabled !== false && !!id,
     staleTime: 1000 * 60 * 5,
-    // Don't retry on 404 errors - the project genuinely doesn't exist
     retry: (failureCount, error) => {
       if (options?.retry === false) return false;
-      // Don't retry on 404 (not found) or 400 (bad request)
       const apiError = error as ApiError;
       if (apiError?.statusCode === 404 || apiError?.statusCode === 400) {
         return false;
       }
-      // Retry up to 3 times for other errors (network issues, 500s, etc.)
       return failureCount < 3;
     },
-    // Prevent refetching on window focus for error states
     refetchOnWindowFocus: (query) => {
       return query.state.status !== 'error';
     },
@@ -66,7 +58,6 @@ export function useCreateProject() {
     },
     onError: (error: ApiError) => {
       if (error.statusCode === 400) {
-        // The server's message names the rule that was broken (QA BUG-07); the form also shows it under the field.
         toast.error(error.message || 'Please check that the project name and dates are valid.');
       } else if (error.statusCode === 409) {
         toast.error('A project with this name already exists.');

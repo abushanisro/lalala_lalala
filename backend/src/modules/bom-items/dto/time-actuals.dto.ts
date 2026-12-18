@@ -4,7 +4,6 @@ import { IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, Max, MaxLength,
 
 import { TIME_SOURCES, type TimeSource } from '../costing/shared/actuals/time-accuracy';
 
-/** One measured cycle time of one operation of a part, as a person records it. The estimate it is compared with is the server's own. */
 export class RecordTimeActualDto {
   @ApiProperty({ description: "The applied cost line the time belongs to, by its name (as the part's cost lists it)." })
   @IsString() @MinLength(1) @MaxLength(200)

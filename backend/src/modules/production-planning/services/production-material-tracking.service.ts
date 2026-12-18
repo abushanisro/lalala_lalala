@@ -32,14 +32,9 @@ interface ProductionAlert {
 export class ProductionMaterialTrackingService {
   constructor(private readonly databaseService: DatabaseService) { }
 
-  // ============================================================================
-  // MATERIAL TRACKING METHODS
-  // ============================================================================
-
   async initializeProductionLotMaterials(lotId: string, userId: string): Promise<any[]> {
     const database = this.databaseService.getUserClient();
 
-    // Get production lot with selected BOM items
     const { data: lotData } = await database
       .from('production_lots')
       .select(`
@@ -60,14 +55,11 @@ export class ProductionMaterialTrackingService {
       throw new NotFoundException('Production lot not found');
     }
 
-    // Get selected BOM items or fall back to all BOM items if none selected
     let bomItems = [];
     
     if (lotData.selected_bom_items && lotData.selected_bom_items.length > 0) {
-      // Use only the selected BOM items
       bomItems = lotData.selected_bom_items.map((item: any) => item.bom_item);
     } else {
-      // No specific items selected, get all BOM items (fallback for legacy lots)
       const { data: allBomItems } = await database
         .from('bom_items')
         .select('*')
@@ -79,7 +71,6 @@ export class ProductionMaterialTrackingService {
       return [];
     }
 
-    // Create production lot materials
     const materialInserts = bomItems.map(item => ({
       production_lot_id: lotId,
       bom_item_id: item.id,
@@ -88,7 +79,7 @@ export class ProductionMaterialTrackingService {
       criticality: this.determineCriticality(item),
       estimated_cost: (item.unit_cost || 0) * item.quantity * lotData.production_quantity,
       specifications: item.description || item.name,
-      lead_time_days: 7, // Default lead time
+      lead_time_days: 7,
     }));
 
     const { data: materials, error } = await database
@@ -117,13 +108,11 @@ export class ProductionMaterialTrackingService {
   async getProductionLotMaterials(lotId: string, userId: string): Promise<any[]> {
     const database = this.databaseService.getUserClient();
 
-    // First check if there are specific BOM items selected for this lot
     const { data: selectedBomItems } = await database
       .from('production_lot_bom_items')
       .select('bom_item_id')
       .eq('production_lot_id', lotId);
 
-    // Build the query
     let query = database
       .from('production_lot_materials')
       .select(`
@@ -146,7 +135,6 @@ export class ProductionMaterialTrackingService {
       `)
       .eq('production_lot_id', lotId);
 
-    // If there are specific BOM items selected, filter by them
     if (selectedBomItems && selectedBomItems.length > 0) {
       const selectedBomItemIds = selectedBomItems.map(item => item.bom_item_id);
       query = query.in('bom_item_id', selectedBomItemIds);
@@ -158,7 +146,6 @@ export class ProductionMaterialTrackingService {
       throw new BadRequestException(`Failed to fetch materials: ${error.message}`);
     }
 
-    // Get tracking history for each material
     const materialsWithHistory = await Promise.all(
       materials.map(async (material) => {
         const { data: history } = await database
@@ -187,7 +174,6 @@ export class ProductionMaterialTrackingService {
   ): Promise<any> {
     const database = this.databaseService.getUserClient();
 
-    // Verify user has access
     const { data: material } = await database
       .from('production_lot_materials')
       .select(`
@@ -222,17 +208,11 @@ export class ProductionMaterialTrackingService {
   }
 
 
-  // ============================================================================
-  // MONITORING DASHBOARD METHODS
-  // ============================================================================
-
   async getProductionMonitoringData(lotId: string, userId: string): Promise<any> {
     const database = this.databaseService.getUserClient();
 
-    // Verify access
     await this.verifyLotAccess(lotId, userId);
 
-    // Get production processes with progress
     const { data: processes } = await database
       .from('production_processes')
       .select(`
@@ -248,7 +228,6 @@ export class ProductionMaterialTrackingService {
       .eq('production_lot_id', lotId)
       .order('process_sequence');
 
-    // Calculate material readiness for each process
     const processesWithMaterialReadiness = await Promise.all(
       (processes || []).map(async (process) => {
         const materialReadiness = await this.calculateProcessMaterialReadiness(lotId, process.id);
@@ -263,10 +242,8 @@ export class ProductionMaterialTrackingService {
       })
     );
 
-    // Get overall metrics
     const overallMetrics = await this.calculateOverallMetrics(lotId);
 
-    // Get recent alerts
     const alerts = await this.getProductionAlerts(lotId, userId);
 
     return {
@@ -278,7 +255,6 @@ export class ProductionMaterialTrackingService {
   }
 
   async getIntegratedDashboardData(lotId: string, userId: string): Promise<any> {
-    // Get all data in parallel for better performance
     const [
       lotData,
       materials,
@@ -293,18 +269,15 @@ export class ProductionMaterialTrackingService {
       this.getProductionMetrics(lotId, userId)
     ]);
 
-    // Initialize materials if they don't exist
     let finalMaterials = materials;
     if (!materials || materials.length === 0) {
       try {
         finalMaterials = await this.initializeProductionLotMaterials(lotId, userId);
       } catch (error) {
-        // Could not initialize materials - using empty array
         finalMaterials = [];
       }
     }
 
-    // Calculate integrated metrics with safe defaults
     const materialReadiness = this.calculateOverallMaterialReadiness(finalMaterials);
     const productionProgress = this.calculateProductionProgress(processes);
     const criticalAlerts = alerts.filter(alert => alert.severity === 'critical');
@@ -332,10 +305,6 @@ export class ProductionMaterialTrackingService {
     };
   }
 
-
-  // ============================================================================
-  // ALERTS MANAGEMENT
-  // ============================================================================
 
   async getProductionAlerts(lotId: string, userId: string): Promise<ProductionAlert[]> {
     const database = this.databaseService.getUserClient();
@@ -379,10 +348,6 @@ export class ProductionMaterialTrackingService {
     return alert;
   }
 
-  // ============================================================================
-  // HELPER METHODS
-  // ============================================================================
-
   private async verifyLotAccess(lotId: string, userId: string): Promise<void> {
     const database = this.databaseService.getUserClient();
 
@@ -399,7 +364,6 @@ export class ProductionMaterialTrackingService {
   }
 
   private determineCriticality(bomItem: any): string {
-    // Simple logic - can be enhanced with business rules
     if (bomItem.unit_cost > 1000) return 'critical';
     if (bomItem.unit_cost > 500) return 'high';
     if (bomItem.unit_cost > 100) return 'medium';
@@ -409,7 +373,6 @@ export class ProductionMaterialTrackingService {
   private async calculateProcessMaterialReadiness(lotId: string, processId: string): Promise<number> {
     const database = this.databaseService.getUserClient();
 
-    // Get materials required for this process (simplified - all materials for now)
     const { data: materials } = await database
       .from('production_lot_materials')
       .select('required_quantity, approved_quantity')
@@ -426,7 +389,6 @@ export class ProductionMaterialTrackingService {
   private async getProcessRequiredMaterials(lotId: string, processId: string): Promise<string[]> {
     const database = this.databaseService.getUserClient();
 
-    // Simplified - return all material part numbers for this lot
     const { data: materials } = await database
       .from('production_lot_materials')
       .select('bom_items!inner(part_number)')
@@ -439,14 +401,12 @@ export class ProductionMaterialTrackingService {
   }
 
   private async getProcessBottlenecks(processId: string): Promise<string[]> {
-    // Simplified bottleneck detection
     return [];
   }
 
   private async calculateOverallMetrics(lotId: string): Promise<any> {
     const database = this.databaseService.getUserClient();
 
-    // Get recent production metrics
     const { data: metrics } = await database
       .from('production_monitoring_metrics')
       .select('*')
@@ -489,7 +449,7 @@ export class ProductionMaterialTrackingService {
       critical: materials?.filter(m => m.criticality === 'critical').length || 0,
       approved: materials?.filter(m => m.material_status === 'approved').length || 0,
       inUse: materials?.filter(m => m.material_status === 'in_use').length || 0,
-      totalCost: materials?.reduce((sum, m) => sum + (m.required_quantity * 10), 0) || 0, // Simplified
+      totalCost: materials?.reduce((sum, m) => sum + (m.required_quantity * 10), 0) || 0,
     };
 
     return summary;
@@ -498,13 +458,11 @@ export class ProductionMaterialTrackingService {
   private async getAffectedProcesses(lotId: string, bomItemId: string): Promise<string[]> {
     const database = this.databaseService.getUserClient();
     
-    // Get processes for this lot
     const { data: processes } = await database
       .from('production_processes')
       .select('process_name')
       .eq('production_lot_id', lotId);
     
-    // Return process names (in real implementation, you'd map materials to specific processes)
     return processes?.map(p => p.process_name) || ['Material Preparation', 'Assembly', 'Quality Control'];
   }
 
@@ -589,7 +547,6 @@ export class ProductionMaterialTrackingService {
   private createIntegratedAlerts(materials: any[], processes: any[], alerts: any[]): ProductionAlert[] {
     const integratedAlerts: ProductionAlert[] = [...alerts];
 
-    // Add material shortage alerts
     materials.forEach(material => {
       if (material.approved_quantity < material.required_quantity * 0.8) {
         integratedAlerts.push({

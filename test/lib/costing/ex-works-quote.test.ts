@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { exWorksQuote, formatPct, readQuoteRates, sameQuoteRates, QUOTE_LINES, type QuoteRates } from "@/lib/costing/ex-works-quote";
 
-// The worked example both builds are held to (the backend's copy: backend/src/test/common/quote-rates/ex-works-quote.spec.ts).
 const RATES: QuoteRates = { materialOverheadPct: 2, processOverheadPct: 3, rejectionPct: 2, sgaPct: 10, profitPct: 10, packingPct: 3 };
 
 describe("the ex-works quote", () => {

@@ -1,7 +1,6 @@
 import { RawMaterialsService } from '../../../modules/raw-materials/raw-materials.service';
 import { moldingCostableFilter, moldingFeedstockFilter } from '../../../modules/raw-materials/material-moldability';
 
-// A recording stand-in for the PostgREST query builder: every call is kept, and awaiting it answers with `rows`.
 function recordingClient(rows: unknown[], links: Record<string, string[]>) {
   const calls: Array<[string, unknown[]]> = [];
   const builder: any = new Proxy({}, {

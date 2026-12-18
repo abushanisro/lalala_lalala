@@ -7,8 +7,6 @@ const view = (over: Partial<DrawingReadingView> = {}): DrawingReadingView => ({
   features: [], questions: [], reader: '7', machining: '2', unsure: [], notes: [], material: 'AL 6061-T6', finish: null, readAt: null, weightG: null, ...over,
 } as DrawingReadingView);
 
-// The chat answered "tapping is not on the drawing" for a part whose drawing calls out threaded holes: no tool of its gave it what
-// the drawing states. This is that reading, in the shape the chat is given.
 describe("what a part's drawing states, as the chat reads it", () => {
   it('counts the holes and the threaded ones over every callout, and says where each is called out', () => {
     const reading = partDrawingReading(view({ holes: [

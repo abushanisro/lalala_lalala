@@ -5,7 +5,6 @@ import {
   type InspectionRuleRow,
 } from '../../../../../../modules/bom-items/costing/shared/physics/gdt-severity';
 
-// Mirror of three seeded bands from migration 334 — enough to prove matching
 const RULES: InspectionRuleRow[] = [
   {
     gdt_symbol: 'position', tol_max_mm: 0.05, severity: 'high', inspection_method: 'cmm',
@@ -55,14 +54,11 @@ describe('resolveInspectionRule — DB band matching', () => {
   });
 
   it('normalizes drawing symbols before matching (profile_surface → profile rules)', () => {
-    // No profile rows in fixture → falls to code fallback? No: symbol 'profile'
-    // has no rows here, so the '*' rows match. Prove normalization by symbol:
     expect(normalizeGdtSymbol('profile_surface')).toBe('profile');
     expect(normalizeGdtSymbol('profile_line')).toBe('profile');
     expect(normalizeGdtSymbol('total_runout')).toBe('runout');
     expect(normalizeGdtSymbol('concentricity')).toBe('runout');
     expect(normalizeGdtSymbol('symmetry')).toBe('position');
-    // symmetry rides position's DB bands
     expect(resolveInspectionRule(RULES, 'symmetry', 0.05).severity).toBe('high');
   });
 });

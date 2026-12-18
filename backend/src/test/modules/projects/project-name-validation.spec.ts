@@ -3,7 +3,6 @@ import { validate } from 'class-validator';
 
 import { CreateProjectDto, UpdateProjectDto } from '../../../modules/projects/dto/projects.dto';
 
-// The same transform-then-validate the global validation pipe runs (transform: true).
 async function check<T extends object>(cls: new () => T, body: object): Promise<{ dto: T; errors: string[] }> {
   const dto = plainToInstance(cls, body);
   const errors = await validate(dto);
@@ -11,7 +10,6 @@ async function check<T extends object>(cls: new () => T, body: object): Promise<
 }
 
 describe('project name validation', () => {
-  // QA BUG-03: "   " passed MinLength(2) untrimmed and was stored, so the project showed a blank title.
   it.each([['   '], ['\t\n '], [' a ']])('refuses a name with fewer than 2 real characters (%j)', async (name) => {
     const { errors } = await check(CreateProjectDto, { name });
     expect(errors.length).toBeGreaterThan(0);

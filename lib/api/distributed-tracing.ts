@@ -1,30 +1,10 @@
-/**
- * Distributed Tracing Implementation
- *
- * Implements W3C Trace Context specification for correlation across services.
- * Enables full request tracing: Frontend → API Client → Backend → DB → Queue
- *
- * Standard: https://www.w3.org/TR/trace-context/
- */
-
-// Native crypto used in Edge runtime
-
-/**
- * W3C Trace Context format:
- * traceparent: 00-{trace-id}-{parent-id}-{trace-flags}
- * - version: 00 (fixed)
- * - trace-id: 32 hex chars (16 bytes)
- * - parent-id: 16 hex chars (8 bytes)
- * - trace-flags: 2 hex chars (1 byte)
- */
-
 export interface TraceContext {
-  traceId: string; // 32 hex chars
-  spanId: string; // 16 hex chars
-  parentSpanId?: string; // 16 hex chars
-  traceFlags: number; // 0x01 = sampled
-  traceState?: string; // Vendor-specific state
-  requestId: string; // UUID for correlation
+  traceId: string;
+  spanId: string;
+  parentSpanId?: string;
+  traceFlags: number;
+  traceState?: string;
+  requestId: string;
 }
 
 export interface Span {
@@ -40,24 +20,13 @@ export interface Span {
   statusMessage?: string;
 }
 
-// Removed: randomHex function - now using production-grade crypto polyfill
-
-/**
- * Generate a 128-bit (16 bytes) trace ID
- * Uses production-grade crypto polyfill for cross-platform compatibility
- */
 export function generateTraceId(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
     return crypto.randomUUID().replace(/-/g, '');
   }
-  // Fallback for environments without crypto.randomUUID
   return Math.random().toString(16).substring(2) + Math.random().toString(16).substring(2) + Math.random().toString(16).substring(2) + Math.random().toString(16).substring(2);
 }
 
-/**
- * Generate a 64-bit (8 bytes) span ID
- * Uses production-grade crypto polyfill for cross-platform compatibility
- */
 export function generateSpanId(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
     return crypto.randomUUID().replace(/-/g, '').substring(0, 16);
@@ -65,10 +34,6 @@ export function generateSpanId(): string {
   return Math.random().toString(16).substring(2) + Math.random().toString(16).substring(2);
 }
 
-/**
- * Generate a UUID v4 for request ID
- * Uses production-grade crypto polyfill with RFC 4122 compliance
- */
 export function generateRequestId(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
     return crypto.randomUUID();
@@ -79,25 +44,15 @@ export function generateRequestId(): string {
   });
 }
 
-/**
- * The identity of ONE logical API request: its own trace and its own x-request-id, shared by that request's retry
- * attempts and by nothing else. (The session-wide context below is for grouping client-side logs, not for the
- * headers sent to the backend: one trace per tab would be one ever-growing trace.)
- */
 export interface RequestTrace {
-  traceId: string; // 32 hex chars
-  requestId: string; // UUID, sent as x-request-id
+  traceId: string;
+  requestId: string;
 }
 
 export function createRequestTrace(): RequestTrace {
   return { traceId: generateTraceId(), requestId: generateRequestId() };
 }
 
-/**
- * The tracing headers for one attempt of a request. `spanId` is that attempt's own span, which the backend
- * parents its server span on. The flag is 00 ("not sampled") on purpose: this client records and exports no spans,
- * so it must not claim a sampling decision. The backend decides what to record, and ignores this flag.
- */
 export function requestTraceHeaders(trace: RequestTrace, spanId: string): Record<string, string> {
   return {
     traceparent: `00-${trace.traceId}-${spanId}-00`,
@@ -105,10 +60,6 @@ export function requestTraceHeaders(trace: RequestTrace, spanId: string): Record
   };
 }
 
-/**
- * Parse W3C traceparent header
- * Format: 00-{trace-id}-{parent-id}-{trace-flags}
- */
 export function parseTraceparent(traceparent: string): TraceContext | null {
   const parts = traceparent.split('-');
   if (parts.length !== 4) return null;
@@ -117,44 +68,33 @@ export function parseTraceparent(traceparent: string): TraceContext | null {
 
   if (!version || !traceId || !parentId || !flags) return null;
 
-  // Validate version
   if (version !== '00') return null;
 
-  // Validate trace ID (32 hex chars, not all zeros)
   if (!/^[0-9a-f]{32}$/.test(traceId) || traceId === '0'.repeat(32)) {
     return null;
   }
 
-  // Validate parent ID (16 hex chars, not all zeros)
   if (!/^[0-9a-f]{16}$/.test(parentId) || parentId === '0'.repeat(16)) {
     return null;
   }
 
-  // Validate flags (2 hex chars)
   if (!/^[0-9a-f]{2}$/.test(flags)) return null;
 
   return {
     traceId,
-    spanId: generateSpanId(), // Generate new span for this service
+    spanId: generateSpanId(),
     parentSpanId: parentId,
     traceFlags: parseInt(flags, 16),
     requestId: generateRequestId(),
   };
 }
 
-/**
- * Format trace context as W3C traceparent header
- */
 export function formatTraceparent(context: TraceContext): string {
   const flags = context.traceFlags.toString(16).padStart(2, '0');
   return `00-${context.traceId}-${context.spanId}-${flags}`;
 }
 
 
-/**
- * Trace Manager for maintaining trace context across requests
- */
-/** How many client-side spans a tab keeps for debugging (traceManager.getSpans()). */
 export const MAX_RETAINED_SPANS = 200;
 
 export class TraceManager {
@@ -162,15 +102,11 @@ export class TraceManager {
   private spans = new Map<string, Span>();
   private spanListeners: Array<(span: Span) => void> = [];
 
-  /**
-   * Create or get current trace context
-   */
   getOrCreateContext(incoming?: TraceContext): TraceContext {
     if (incoming) {
-      // Use incoming context (from propagation)
       this.currentContext = {
         ...incoming,
-        spanId: generateSpanId(), // New span for this service
+        spanId: generateSpanId(),
         parentSpanId: incoming.spanId,
         requestId: incoming.requestId || generateRequestId(),
       };
@@ -181,34 +117,26 @@ export class TraceManager {
       return this.currentContext;
     }
 
-    // Create new root context
     this.currentContext = {
       traceId: generateTraceId(),
       spanId: generateSpanId(),
-      traceFlags: 0x01, // Sampled by default
+      traceFlags: 0x01,
       requestId: generateRequestId(),
     };
 
     return this.currentContext;
   }
 
-  /**
-   * Get current trace context
-   */
   getCurrentContext(): TraceContext | null {
     return this.currentContext;
   }
 
-  /**
-   * Create a child span
-   */
   startSpan(name: string, attributes: Record<string, any> = {}, traceId?: string): Span {
     const context = this.getOrCreateContext();
 
     const span: Span = {
       spanId: generateSpanId(),
       parentSpanId: context.spanId,
-      // A request passes its own trace id so the local span and the headers it sends carry the same one.
       traceId: traceId ?? context.traceId,
       name,
       startTime: Date.now(),
@@ -217,7 +145,6 @@ export class TraceManager {
     };
 
     this.spans.set(span.spanId, span);
-    // Bounded: a long-lived tab makes thousands of requests and nothing here exports or clears them. Oldest first.
     while (this.spans.size > MAX_RETAINED_SPANS) {
       const oldest = this.spans.keys().next();
       if (oldest.done) break;
@@ -226,9 +153,6 @@ export class TraceManager {
     return span;
   }
 
-  /**
-   * End a span with success or error
-   */
   endSpan(spanId: string, status: 'success' | 'error' = 'success', statusMessage?: string): void {
     const span = this.spans.get(spanId);
     if (!span) return;
@@ -240,13 +164,9 @@ export class TraceManager {
       span.statusMessage = statusMessage;
     }
 
-    // Notify listeners
     this.notifyListeners(span);
   }
 
-  /**
-   * Add attributes to a span
-   */
   addSpanAttributes(spanId: string, attributes: Record<string, any>): void {
     const span = this.spans.get(spanId);
     if (!span) return;
@@ -254,37 +174,22 @@ export class TraceManager {
     span.attributes = { ...span.attributes, ...attributes };
   }
 
-  /**
-   * Get all spans
-   */
   getSpans(): Span[] {
     return Array.from(this.spans.values());
   }
 
-  /**
-   * Get spans for a specific trace
-   */
   getSpansForTrace(traceId: string): Span[] {
     return Array.from(this.spans.values()).filter((span) => span.traceId === traceId);
   }
 
-  /**
-   * Clear all spans (useful for testing or memory management)
-   */
   clearSpans(): void {
     this.spans.clear();
   }
 
-  /**
-   * Reset trace context (start new trace)
-   */
   resetContext(): void {
     this.currentContext = null;
   }
 
-  /**
-   * Add listener for span completion
-   */
   addSpanListener(listener: (span: Span) => void): () => void {
     this.spanListeners.push(listener);
     return () => {
@@ -305,9 +210,6 @@ export class TraceManager {
     });
   }
 
-  /**
-   * Export spans for external tracing systems (Jaeger, Zipkin, etc.)
-   */
   exportSpans(spansToExport?: Span[]): {
     traceId: string;
     spans: Array<{
@@ -323,22 +225,20 @@ export class TraceManager {
     const traceMap = new Map<string, Span[]>();
     const sourceSpans = spansToExport || Array.from(this.spans.values());
 
-    // Group spans by trace ID
     sourceSpans.forEach((span) => {
       const spans = traceMap.get(span.traceId) || [];
       spans.push(span);
       traceMap.set(span.traceId, spans);
     });
 
-    // Format for export
     return Array.from(traceMap.entries()).map(([traceId, spans]) => ({
       traceId,
       spans: spans.map((span) => ({
         spanId: span.spanId,
         parentSpanId: span.parentSpanId,
         name: span.name,
-        timestamp: span.startTime * 1000, // microseconds
-        duration: (span.duration || 0) * 1000, // microseconds
+        timestamp: span.startTime * 1000,
+        duration: (span.duration || 0) * 1000,
         tags: span.attributes,
         status: span.status,
       })),
@@ -346,12 +246,8 @@ export class TraceManager {
   }
 }
 
-// Global trace manager instance
 export const traceManager = new TraceManager();
 
-/**
- * Helper to wrap an async operation with tracing
- */
 export async function traced<T>(
   name: string,
   fn: (span: Span) => Promise<T>,
@@ -369,9 +265,6 @@ export async function traced<T>(
   }
 }
 
-/**
- * Get trace headers for outgoing requests
- */
 export function getTraceHeaders(context?: TraceContext): Record<string, string> {
   const ctx = context || traceManager.getCurrentContext();
   if (!ctx) return {};

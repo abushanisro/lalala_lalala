@@ -8,15 +8,10 @@ export interface MaterialStockPrice {
   pricePerKg: number;
   currencyCode: string;
   source: string;
-  /** The month of the oldest index value in the price (YYYY-MM-DD); null for a price no index moves (migration 1223). */
   priceAsOf: string | null;
-  /** Set when an index behind the price stopped being published on time: the price is the last known one. */
   staleSince: string | null;
 }
 
-// A stock price belongs to the reference alloy (name, falling back to the grade
-// material name), the same key the price table and the costing lookup use. An
-// edit here is therefore the price every row of that alloy is costed with.
 @Injectable()
 export class MaterialStockPricesService {
   constructor(private readonly database: DatabaseService) {}

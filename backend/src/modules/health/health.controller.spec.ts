@@ -16,7 +16,6 @@ import { DatabaseHealthIndicator } from './indicators/database.health';
 import { FileStoreHealthIndicator } from './indicators/file-store.health';
 import { OBJECT_STORE } from '../../common/storage/object-store';
 
-// A stand-in engine we can switch between answering, erroring and hanging.
 type Behaviour = 'up' | 'http503' | 'hang';
 class FakeEngine {
   behaviour: Behaviour = 'up';
@@ -24,7 +23,7 @@ class FakeEngine {
   private readonly sockets = new Set<import('net').Socket>();
   private readonly server = http.createServer((req, res) => {
     this.paths.push(req.url ?? '');
-    if (this.behaviour === 'hang') return; // never answer
+    if (this.behaviour === 'hang') return;
     res.statusCode = this.behaviour === 'http503' ? 503 : 200;
     res.end('{}');
   });
@@ -41,27 +40,22 @@ class FakeEngine {
   }
 }
 
-// `from('projects').select('id').limit(1).abortSignal(..)` -> { error }
 const databaseReturning = (error: { message: string } | null) => ({
   getPrivilegedClient: () => ({ from: () => ({ select: () => ({ limit: () => ({ abortSignal: async () => ({ error }) }) }) }) }),
 });
 
-// Each test boots the whole NestJS app, which can take longer than Jest's 5 s default when many suites run in parallel.
 jest.setTimeout(30_000);
 
 describe('HealthController: liveness and readiness', () => {
   let app: INestApplication | undefined;
   const cad = new FakeEngine();
 
-  // Everything a test may change before boot(). Reset for each test.
   let database: ReturnType<typeof databaseReturning>;
   let cadConfigured: boolean;
-  /** What the file store answers a ping with: nothing (it is there), or the error it throws. */
   let storeFailure: Error | null;
 
   const server = () => app!.getHttpServer();
 
-  /** Builds the app from the current state above. Tests change the state, then call this. */
   async function boot(): Promise<void> {
     await app?.close();
     const moduleRef = await Test.createTestingModule({
@@ -84,7 +78,7 @@ describe('HealthController: liveness and readiness', () => {
       ],
     }).compile();
     app = moduleRef.createNestApplication();
-    configureApiPrefix(app); // /api/health/* as main.ts serves it
+    configureApiPrefix(app);
     await app.init();
   }
 
@@ -111,7 +105,7 @@ describe('HealthController: liveness and readiness', () => {
     it('is 200 and depends on nothing', async () => {
       await boot();
       const res = await request(server()).get('/api/health/live').expect(200);
-      expect(res.body).toEqual({ status: 'ok', env: 'stage' }); // says which deployment answered
+      expect(res.body).toEqual({ status: 'ok', env: 'stage' });
     });
 
     it('stays 200 while readiness is failing (an outage must not restart a healthy process)', async () => {
@@ -142,7 +136,7 @@ describe('HealthController: liveness and readiness', () => {
       const res = await request(server() as http.Server).get('/api/health/ready').expect(503);
       const body = res.body as { error: { file_store: unknown }; info: { database: { status: string } } };
       expect(body.error.file_store).toEqual({ status: 'down', reason: 'denied' });
-      expect(body.info.database.status).toBe('up'); // the others are still reported as up
+      expect(body.info.database.status).toBe('up');
       expect(JSON.stringify(body)).not.toMatch(/files\.internal|bucket-a/);
       await request(server() as http.Server).get('/api/health/live').expect(200);
     });
@@ -158,14 +152,14 @@ describe('HealthController: liveness and readiness', () => {
       await boot();
       const res = await request(server()).get('/api/health/ready').expect(503);
       expect(res.body.error.cad_engine).toMatchObject({ status: 'down', reason: 'http_503' });
-      expect(res.body.info.database.status).toBe('up'); // the others are still reported as up
+      expect(res.body.info.database.status).toBe('up');
     });
 
     it('is 503 and names cad_engine when it is unreachable', async () => {
       const unreachable = new FakeEngine();
       await unreachable.start();
       const url = unreachable.url;
-      await unreachable.stop(); // nothing listens on this port any more
+      await unreachable.stop();
       const listening = cad.url;
       cad.url = url;
       try {

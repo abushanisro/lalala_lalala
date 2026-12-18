@@ -5,9 +5,6 @@ import path from 'node:path';
 import * as yaml from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 
-// The nightly Operations workflow backs up and compares the schema of stage and production. It runs for an environment only once that
-// environment is enabled (repository variable OPS_ENVIRONMENTS); an enabled environment keeps every fail-loud rule it always had.
-
 const ROOT = process.cwd();
 const SCRIPT = path.resolve(ROOT, '.github/scripts/ops-environments.mjs');
 const workflowText = fs.readFileSync(path.resolve(ROOT, '.github/workflows/ops.yml'), 'utf8');

@@ -37,7 +37,6 @@ describe("CadUploadsController: a pack's drawings in what an upload answers", ()
     expect(answered.drawings).toEqual([
       {
         path: 'Pack/cover.pdf', sizeBytes: 1200, attached: true, pairedWith: 'Cover with inserts', pairedBy: 'same_name', partKey: '0:2', bomItemId: 'item-1', reason: null,
-        // What a plan of the part rests on, and nothing a 3D model could be made from: no size, no hole.
         states: { partName: 'FRONT COVER', material: 'POLY CARBONET(UL94 V0 CERTIFIED)', finish: 'VDI 27', weightG: 39, process: 'plastic_molding: Draft and ejector marks are noted.', notes: ['12 INSERTS FLUSH WITHIN 0.15'], unsure: [] },
         readError: null,
       },
@@ -64,7 +63,6 @@ describe("CadUploadsController: a pack's drawings in what an upload answers", ()
 });
 
 describe('PackDrawingsService: a reading kept on its drawing, and found again for the same file', () => {
-  /** The table as the calls use it: a filtered, ordered select of one row, the row a reading is kept on (`held`), and an update of one row by its id. */
   function service(found: unknown[] = [], held?: Record<string, unknown>) {
     const asked: unknown[][] = [];
     const patched: { id: string; patch: Record<string, unknown> }[] = [];
@@ -73,7 +71,6 @@ describe('PackDrawingsService: a reading kept on its drawing, and found again fo
       not: (...a: unknown[]) => { asked.push(['not', ...a]); return select; },
       order: (...a: unknown[]) => { asked.push(['order', ...a]); return select; },
       limit: (n: number) => { asked.push(['limit', n]); return Promise.resolve({ data: found, error: null }); },
-      // The row a reading is kept on, as it stands: keepReading reads it first.
       maybeSingle: () => Promise.resolve({ data: held ?? null, error: null }),
     };
     const admin = { from: (table: string) => ({
@@ -98,16 +95,13 @@ describe('PackDrawingsService: a reading kept on its drawing, and found again fo
     const again = service([], { ...v2, earlier_readings: [] });
     await again.drawings.keepReading('d1', { reading: { material: 'PC', tolerances: [] }, reader: 'claude-opus-5-5:3', readBy: 'user-2' });
     expect(again.patched[0]?.patch).toMatchObject({ reading: { material: 'PC', tolerances: [] }, reader: 'claude-opus-5-5:3', read_by: 'user-2', earlier_readings: [v2] });
-    // A third reader: the list grows, oldest first.
     const v3 = { reading: { material: 'PC', tolerances: [] }, reader: 'claude-opus-5-5:3', read_at: '2026-12-03T00:00:00.000Z', read_by: 'user-2' };
     const third = service([], { ...v3, earlier_readings: [v2] });
     await third.drawings.keepReading('d1', { reading: { material: 'PC' }, reader: 'claude-opus-5-5:4', readBy: 'user-2' });
     expect(third.patched[0]?.patch.earlier_readings).toEqual([v2, v3]);
-    // The same reader again (a reading copied from another pack): nothing is moved.
     const same = service([], { ...v2, earlier_readings: [] });
     await same.drawings.keepReading('d1', { reading: { material: 'PC' }, reader: 'claude-opus-5-5:2', readBy: 'user-1' });
     expect(same.patched[0]?.patch).not.toHaveProperty('earlier_readings');
-    // A failed reading writes nothing over a reading the row holds.
     const failed = service([], { ...v2, earlier_readings: [] });
     await failed.drawings.keepReading('d1', { error: 'This drawing could not be read just now.' });
     expect(failed.patched).toEqual([]);

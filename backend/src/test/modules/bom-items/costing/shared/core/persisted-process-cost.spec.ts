@@ -6,14 +6,7 @@ import {
   sumPersistedProcessCost,
 } from '../../../../../../modules/bom-items/costing/shared/core/persisted-process-cost';
 
-// The single read path for a persisted process cost (P1b-iv-b). Plain rows in,
-// numbers out -- nothing to mock, which is why the four duplicated copies of
-// this logic were extracted here.
 describe('resolvePersistedProcessCost (P1b-iv-b)', () => {
-  // A real route-applied row: the engine charged 0.023329 for fiber_laser,
-  // while the rate-only formula on the same row derives 0.011885 -- a 1.963x
-  // difference, because the engine cost includes labour, QA inspection
-  // sampling and yield loss that the formula cannot see.
   const fiberLaser = {
     total_cost_per_part: 0.023329,
     setup_cost_per_part: 0.000002,
@@ -31,17 +24,11 @@ describe('resolvePersistedProcessCost (P1b-iv-b)', () => {
   });
 
   it('does not quietly substitute the poorer rate-only figure', () => {
-    // What the old boms.service.ts / cost-aggregation.service.ts would have
-    // reported for the same row.
     const derived = resolvePersistedProcessCost({ ...fiberLaser, total_cost_per_part: null });
     expect(derived.source).toBe('derived_legacy_fallback');
-    // The two genuinely differ, which is the whole reason this preference
-    // exists. If this ever becomes equal, the fixture stopped being realistic.
     expect(Math.abs(derived.totalCostPerPart - 0.023329)).toBeGreaterThan(0.001);
   });
 
-  // 50 of 105 active rows still have nothing stored. Reading the column alone
-  // would report them as 0 and drop real cost out of BOM totals.
   it('falls back to the established formula when nothing is stored', () => {
     const r = resolvePersistedProcessCost({
       total_cost_per_part: null,
@@ -49,7 +36,6 @@ describe('resolvePersistedProcessCost (P1b-iv-b)', () => {
       batch_size: 10, heads: 1, cycle_time: 3600, parts_per_cycle: 1, scrap: 0,
     });
     expect(r.source).toBe('derived_legacy_fallback');
-    // setup = (60/60 x 60) / 10 = 6 ; cycle = (3600/3600 x 60) / 1 = 60
     expect(r.setupCostPerPart).toBeCloseTo(6, 9);
     expect(r.cycleCostPerPart).toBeCloseTo(60, 9);
     expect(r.totalCostPerPart).toBeCloseTo(66, 9);
@@ -61,15 +47,12 @@ describe('resolvePersistedProcessCost (P1b-iv-b)', () => {
       machine_rate: 100, labor_rate: 20, setup_manning: 2, setup_time: 30,
       batch_size: 100, heads: 1, cycle_time: 120, parts_per_cycle: 2, scrap: 10,
     };
-    // The formula as it was written in all four call sites.
     const setup = (30 / 60) * (100 + 20 * 2) / 100;
     const cycle = (120 / 3600) * (100 + 20 * 1) / 2;
     const expected = (setup + cycle) * 1.1;
     expect(resolvePersistedProcessCost(row).totalCostPerPart).toBeCloseTo(expected, 12);
   });
 
-  // Components must add up to the total, or a UI showing all three contradicts
-  // itself. The old copies only ever computed the total.
   it('keeps derived components consistent with the derived total', () => {
     const r = resolvePersistedProcessCost({
       total_cost_per_part: null,
@@ -79,8 +62,6 @@ describe('resolvePersistedProcessCost (P1b-iv-b)', () => {
     expect(r.setupCostPerPart + r.cycleCostPerPart).toBeCloseTo(r.totalCostPerPart, 12);
   });
 
-  // NULL means never costed; 0 means the engine charged nothing. Treating a
-  // genuine zero as missing would replace a real value with a derived one.
   it('treats a stored zero as a real value, not as missing', () => {
     const r = resolvePersistedProcessCost({
       total_cost_per_part: 0,
@@ -128,9 +109,8 @@ describe('sumPersistedProcessCost', () => {
         batch_size: 10, heads: 1, cycle_time: 3600, parts_per_cycle: 1, scrap: 0,
       },
     ]);
-    expect(r.total).toBeCloseTo(81, 9); // 10 + 5 + 66
+    expect(r.total).toBeCloseTo(81, 9);
     expect(r.storedCount).toBe(2);
-    // Countable on purpose: this is how many rows still need a real engine cost.
     expect(r.fallbackCount).toBe(1);
   });
 
@@ -144,7 +124,6 @@ describe('processCostRowInUsd: a record read in USD whatever currency it was sto
     if (currency !== 'INR') throw new Error(`no rate for ${currency}`);
     return amount / 64.3455;
   };
-  // The India band saw line of a route applied in an India factory (applyRoute writes the factory currency).
   const indiaBandSaw = {
     currency: 'INR', organization_id: 'org-1', machine_rate: 162.15, labor_rate: 106.17, direct_rate: 268.32, total_cost_per_part: 0.64,
     setup_cost_per_part: '0.01', line_hourly_rate: 162.15, other_cost_per_part: null, cycle_time: 10.4, setup_time: 10.2, batch_size: 2500, scrap: 0,

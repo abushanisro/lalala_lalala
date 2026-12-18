@@ -27,9 +27,7 @@ const base = (over: Partial<DesignGuidanceInput> = {}): DesignGuidanceInput => (
 describe('buildDesignGuidance', () => {
   it('prices a unit of volume as price x density and places it among the comparable materials', () => {
     const g = buildDesignGuidance(base());
-    // 6 USD/kg x 2700 kg/m3 = 16200 USD/m3 = 0.0162 USD/cm3; the range is over the rows that have both a price and a density.
     expect(g.material.costPerCm3).toEqual({ value: 0.0162, min: 0.0079, max: 0.18 });
-    // 10 cm3: 0.027 kg in this material, 0.01 kg in the lightest (the row with no price still has a density), 0.0785 kg in the heaviest.
     expect(g.material.massKg).toEqual({ value: 0.027, min: 0.01, max: 0.0785 });
     expect(g.material.comparedWith).toBe(4);
   });
@@ -77,7 +75,6 @@ describe('buildDesignGuidance', () => {
     expect(g.tolerances.needsReview).toBe(1);
     expect(g.tolerances).toMatchObject({ withTolerances: 1, drivingMachining: 1, drivingFinishing: 0, heldByOperations: 2 });
     expect(g.notModelled.drivingMachining).toBeUndefined();
-    // The machined features stay all of the part's: the ones needing a finer operation do not narrow them.
     expect(g.machining).toMatchObject({ machinedFeatures: 11 });
     expect(g.setups).toMatchObject({ count: 2 });
   });

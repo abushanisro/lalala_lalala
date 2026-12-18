@@ -20,31 +20,25 @@ import type { CostContext } from '../casting/casting-finishing';
 import type { SandReference } from '../casting/sand/sand-reference';
 
 export const ROLL_FORMING_SOURCE_VERSION = '2026-RollForm';
-/** The material strengths the line reads (raw_material_properties of memory/Sheet metal roll forming's materials, migration 855). */
 const PROPERTY_KEYS = ['tensile_yield_strength', 'ultimate_tensile_strength', 'shear_strength'] as const;
 
 export interface RollFormingCostRequest {
   client: DbClient;
   accessToken: string;
   location: string;
-  /** The grade the process prices (MaterialResolutionService.gradeForProcess: the part's own, or its closest roll forming material). */
   grade: string | null;
   geometry: RollFormGeometrySummary | null | undefined;
-  /** The part's sheet thickness (mm), when the measurement gives none. */
   sheetThicknessMm?: number | null;
-  /** What the sheet-metal measurement found of the whole part: says why a part measured as no profile is not one. */
   sheet?: RollFormSheetContext | null;
   forceRoute?: string;
   overrides: Record<string, unknown> | null | undefined;
   batchSize: number;
   amortizationParts: number | null;
-  /** USD -> the location's currency. */
   usdToLocal: number;
   costContext: CostContext;
 }
 
 export interface RollFormingCostResult {
-  /** The quoted route in the location's currency; null when none can be built (see `missing`). */
   route: RollFormingRoute | null;
   routes: RollFormingRoute[];
   rule: RollFormingRule | null;
@@ -62,7 +56,6 @@ const positive = (v: unknown): number | null => {
 };
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-/** One route in the location's currency (it is built in USD, the units of HR Rates and the reference data); its tooling stays in USD. */
 function routeToLocal(route: RollFormingRoute, usdToLocal: number): RollFormingRoute {
   if (usdToLocal === 1) return route;
   return {
@@ -73,7 +66,6 @@ function routeToLocal(route: RollFormingRoute, usdToLocal: number): RollFormingR
   };
 }
 
-/** The Cost Guide's settings of a roll formed part (scenario_overrides), each null when not set or not one of its values. */
 export function rollFormingOverrides(o: Record<string, unknown> | null | undefined): { cutOff: RollFormingRouteKey | null; stations: number | null; welding: WeldingKey | null; toolingMultiplier: number | null } {
   const v = o ?? {};
   const cut = String(v[ROLL_FORMING_KEYS.cutOff] ?? '').trim().toLowerCase();
@@ -87,11 +79,6 @@ export function rollFormingOverrides(o: Record<string, unknown> | null | undefin
   };
 }
 
-/**
- * Prices a roll formed sheet-metal profile: loads the staged memory/Sheet metal roll forming reference, the calculators (from the database), the
- * line's machines of the location, the tool shop and the material, builds both routes (roll-forming-route.ts) and returns them in the
- * location's currency.
- */
 @Injectable()
 export class RollFormingCostService {
   constructor(
@@ -104,7 +91,6 @@ export class RollFormingCostService {
   private cached: SandReference | null = null;
   private readonly sharedOperations: SharedOperationCatalog = { shared: null };
 
-  /** The staged memory/Sheet metal roll forming variables and lookup tables (read once; a read error is reported and not cached). */
   async reference(): Promise<{ reference: SandReference | null; missing: string[] }> {
     if (this.cached) return { reference: this.cached, missing: [] };
     const read = await readStagedReference(this.database, ROLL_FORMING_SOURCE_VERSION, ROLL_FORMING_PROCESS_GROUP, 863);
@@ -112,11 +98,6 @@ export class RollFormingCostService {
     return read;
   }
 
-  /**
-   * Memory's catalog of the line's processes (process_taxonomy_operations, staged from memory/Sheet metal roll forming/Processes): the
-   * operation each step performs on each feature. The shared rows are kept once read, the caller's organization's own are read each time; a failed or empty read is not kept (the rows are then not shown, and
-   * costing is unchanged).
-   */
   private async operationCatalog(client: DbClient): Promise<string[]> {
     return readOperationCatalog({
       shared: () => this.database.getPrivilegedClient('reference-data: process_taxonomy operations, shared rows'),
@@ -124,13 +105,6 @@ export class RollFormingCostService {
     });
   }
 
-  /**
-   * The roll forming material whose name or grade equals `grade`, case-insensitively (raw_materials, material group Sheet Metal Roll Forming),
-   * with its strengths (raw_material_properties) and its price at the location. The group's materials hold the USA price (cost_usa) only: in
-   * India the price is cost_india (held in USD) of the same material in another group (Ferrous & Non-Ferrous prices most of them); else, as
-   * other engines price a process's closest material, of the closest priced material of the same material type (the nearest density, then
-   * the nearest USA price), named; only when no material of the type is priced there, the USA price, warned. Null when the grade is not one.
-   */
   async getMaterial(client: DbClient, grade: string | null, location = 'USA'): Promise<{ material: RollFormingMaterial; warning: string | null } | null> {
     const g = (grade ?? '').trim();
     if (!g) return null;
@@ -180,10 +154,6 @@ export class RollFormingCostService {
     };
   }
 
-  /**
-   * The India price of the material priced closest to `row` (the established closest-material rule, process-materials.ts): a material of the
-   * same type with a cost_india, the nearest density first, then the nearest USA price; null when its type has none.
-   */
   private async closestIndiaPrice(client: DbClient, row: Record<string, unknown>, usaPrice: number | null): Promise<{ name: string; group: string; type: string; price: number; basis: string } | null> {
     const type = typeof row.material_type === 'string' ? row.material_type.trim() : '';
     if (!type) return null;
@@ -244,7 +214,6 @@ export class RollFormingCostService {
     const rule = rollFormingRule(reference, part);
     const { route, note } = chooseRollFormingRoute(routes, rule, chosen);
     if (!route) return { ...none(part, material, 'no roll forming route could be built'), rule };
-    // The USA machines are rated at the Netherlands export's overheads (migration 1112): said once, naming the quoted line's machines.
     const proxied = route.lines.filter((l) => l.mhrId && Object.values(machines).flat().some((m) => m.id === l.mhrId && typeof m.specs.rate_basis === 'string' && m.specs.rate_basis.includes('Netherlands')));
     if (proxied.length) {
       warnings.push(`The line's ${req.location} rates (${proxied.map((l) => l.process).join(', ')}) are the Netherlands export's overheads (no export lists the USA) with the USA labour of each wage grade (migration 1112).`);

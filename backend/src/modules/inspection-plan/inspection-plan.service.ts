@@ -11,22 +11,16 @@ import { FeatureToleranceService } from '../bom-items/services/feature-tolerance
 
 import type { GtolCategory } from '../bom-items/costing/shared/tolerance/process-capability';
 
-/** One tolerance of one feature with the instrument that checks it. */
 export interface PlannedCheck {
   featureKey: string | null;
-  /** The feature as the tolerance editor names it ("SimpleHole:3"). */
   label: string;
   featureType: string;
-  /** Its faces, for the 3D view. */
   faceIds: number[];
   sizeMm: number | null;
   category: GtolCategory;
-  /** The requirement as entered: a +/- value or a zone width in mm, a roughness in micrometres, a bend angle in degrees. */
   value: number;
   unit: 'mm' | 'um' | 'deg';
-  /** Where the requirement comes from (entered by hand, the tolerance policy, the model, the drawing). */
   requirementSource: string;
-  /** The tolerance the instrument is held against, micrometres. */
   toleranceUm: number;
   measures: MeasureKind | null;
   gauge: GaugeChoice;
@@ -34,25 +28,15 @@ export interface PlannedCheck {
 
 export interface InspectionPlan {
   checks: PlannedCheck[];
-  /** The instruments the plan needs, with how many tolerances each checks; the one that checks the most first. */
   instruments: { instrument: string; checks: number; needsStudy: number }[];
-  /** How many tolerances have a recommended instrument, one to be proven by a study, none fine enough, or none of their kind. */
   summary: { recommended: number; review: number; none: number; notCovered: number };
-  /** The rule the choices were made by, in the words of its source; null when it is not on file. */
   rule: { recommended: number; review: number; basis: string } | null;
-  /** Set when the plan could not be made: the catalogue or the rule is not on file. */
   missing: string | null;
 }
 
 const EMPTY_SUMMARY = { recommended: 0, review: 0, none: 0, notCovered: 0 };
-/** The unit a requirement is entered in: micrometres for the two roughnesses, degrees for a bend angle, mm for every other. */
 const unitOf = (category: GtolCategory): PlannedCheck['unit'] => (category === 'roughness' || category === 'roughnessRz' ? 'um' : category === 'bendAngleTolerance' ? 'deg' : 'mm');
 
-/**
- * The inspection plan of a part: for every tolerance its features carry (entered on the part, set by its tolerance policy, or read
- * from its model or drawing), the measuring instrument that checks it, chosen from the staged catalogue by the staged rule
- * (bom-items/costing/shared/inspection/gauge-selection.ts, migration 1204). It chooses and explains; it prices nothing.
- */
 @Injectable()
 export class InspectionPlanService {
   private readonly logger = new Logger(InspectionPlanService.name);
@@ -62,7 +46,6 @@ export class InspectionPlanService {
   private catalogue: { instruments: Instrument[]; rule: GaugeRule } | null = null;
 
   async plan(id: string, accessToken: string): Promise<InspectionPlan> {
-    // The part's tolerances are read first: a part the person cannot see is "not found" before anything else is said.
     const resolved = await this.tolerances.get(id, accessToken);
     const reference = await this.reference(accessToken);
     if ('missing' in reference) return { checks: [], instruments: [], summary: EMPTY_SUMMARY, rule: null, missing: reference.missing };
@@ -95,7 +78,6 @@ export class InspectionPlanService {
     };
   }
 
-  /** The staged catalogue and rule, read once as the person (the reference tables are readable by every member). A failed read is not kept. */
   private async reference(accessToken: string): Promise<{ instruments: Instrument[]; rule: GaugeRule } | { missing: string }> {
     if (this.catalogue) return this.catalogue;
     const client = this.database.getUserClient(accessToken);
@@ -103,7 +85,6 @@ export class InspectionPlanService {
       const { data, error } = await client.from('machining_reference_data').select('raw')
         .eq('category', 'lookup_table').eq('source_version', MACHINING_REFERENCE_SOURCE_VERSION).eq('key', key).maybeSingle();
       const rows = (data as { raw?: { rows?: unknown } } | null)?.raw?.rows;
-      // The database's own words go to the log: `missing` is shown to the person, and those words name tables and columns.
       if (error) this.logger.warn(`${key} could not be read: ${error.message}`);
       return { rows: Array.isArray(rows) ? rows as Record<string, unknown>[] : null, failed: error != null };
     };

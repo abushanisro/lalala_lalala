@@ -3,7 +3,7 @@
 import { useMemo, useEffect } from 'react';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
-// ─── Color Palette ────────────────────────────────────────────────────────────
+
 export const RESULT_COLOR_PAIRS: { a: string; b: string }[] = [
   { a: '#22c55e', b: '#ef4444' },
   { a: '#3b82f6', b: '#f97316' },
@@ -15,8 +15,6 @@ export const RESULT_COLOR_PAIRS: { a: string; b: string }[] = [
 export function getResultColors(idx: number) {
   return RESULT_COLOR_PAIRS[idx % RESULT_COLOR_PAIRS.length]!;
 }
-
-// ─── Data Types ───────────────────────────────────────────────────────────────
 
 export type MeasureUnit = 'mm' | 'cm' | 'in';
 export type MeasureMode = 'IDLE' | 'PICKING_A' | 'PICKING_B' | 'DONE';
@@ -76,8 +74,6 @@ export function getSelectionPoint(sel: MeasureSelection): THREE.Vector3 {
   return sel.point.clone();
 }
 
-// ─── Canvas Sub-components ────────────────────────────────────────────────────
-
 function SphereMarker({ position, color, size }: {
   position: THREE.Vector3; color: string; size: number;
 }) {
@@ -116,8 +112,6 @@ function MeasureLine({ from, to, color, opacity = 1 }: {
   return <primitive object={obj} renderOrder={998} />;
 }
 
-// ─── Main Overlay (inside R3F Canvas) ────────────────────────────────────────
-
 interface MeasurementOverlayProps {
   mode: MeasureMode;
   selA: MeasureSelection | null;
@@ -133,12 +127,10 @@ export function MeasurementOverlay({ mode, selA, results, unit, markerSize, sele
 
   return (
     <>
-      {/* In-progress: locked Point A marker while waiting for B */}
       {selA && mode === 'PICKING_B' && (
         <SphereMarker position={getSelectionPoint(selA)} color="#60a5fa" size={markerSize} />
       )}
 
-      {/* Completed measurements — filtered by selection */}
       {visibleResults.map((r) => {
         const idx = results.indexOf(r);
         const { a: colA, b: colB } = getResultColors(idx);
@@ -156,7 +148,6 @@ export function MeasurementOverlay({ mode, selA, results, unit, markerSize, sele
           label = `${(r.distanceMm * scale).toFixed(2)} ${unit}`;
         }
 
-        // Line color = midpoint between A and B colors (blend to white-ish)
         const lineColor = '#facc15';
 
         return (

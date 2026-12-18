@@ -26,12 +26,10 @@ describe('deriveMaterialUsage (moved from the front end unchanged)', () => {
 });
 
 describe('usageAtEngineCost', () => {
-  // 0.25 kg bought at 4 a kg is 1.00; the part keeps 0.05 kg.
   const usage = { grossUsage: 0.25, netUsage: 0.05 };
 
   it('keeps the gross and gives the engine\'s scrap credit as reclaim per kg of scrap', () => {
     expect(usageAtEngineCost(usage, 4, 0.94)).toEqual({ grossUsage: 0.25, reclaimRate: 0.3 });
-    // The record's own formula then totals the engine's cost: gross at the price, less the scrap at the reclaim rate.
     const fit = usageAtEngineCost(usage, 3.443, 0.7813);
     expect(fit.grossUsage * 3.443 - (fit.grossUsage - usage.netUsage) * fit.reclaimRate).toBeCloseTo(0.7813, 6);
   });
@@ -40,7 +38,6 @@ describe('usageAtEngineCost', () => {
     expect(usageAtEngineCost(usage, 4, 0.9984)).toEqual({ grossUsage: 0.2496, reclaimRate: 0 });
     expect(usageAtEngineCost(usage, 4, 1.0016)).toEqual({ grossUsage: 0.2504, reclaimRate: 0 });
     expect(usageAtEngineCost(usage, 4, 1)).toEqual({ grossUsage: 0.25, reclaimRate: 0 });
-    // A cost above the gross at the price is never a credit: the gross is what that cost buys.
     expect(usageAtEngineCost(usage, 4, 1.2)).toEqual({ grossUsage: 0.3, reclaimRate: 0 });
   });
 

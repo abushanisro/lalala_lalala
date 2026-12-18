@@ -1,9 +1,5 @@
-// A hydroformed part as the engine takes it: the hydroform measurements the cad-engine makes of every sheet-metal part
-// (sheet_metal/features/hydroform.py, hf_v1), stored by auto-fill as feature_graph.summary.hydroformGeometry. Pure.
-
 type Obj = Readonly<Record<string, unknown>>;
 
-/** The summary's hydroform measurement, as stored (the cad-engine's keys; a camelCase spelling of a key is read the same). */
 export type HydroformGeometrySummary = Obj;
 
 export interface HydroformFlange {
@@ -19,21 +15,16 @@ export interface HydroformHole {
   diameterMm: number | null;
   perimeterMm: number;
   areaMm2: number;
-  /** Through the flat (a face parallel to the main face); false: through a drawn or formed wall. Either way pierced in the flat blank. */
   inFlat: boolean;
   onMainSurface: boolean;
-  /** From the hole's edge to the main face's outer boundary; null when not on the main surface. */
   edgeDistanceMm: number | null;
-  /** Its faces on the part (face_map ids, the feature graph's numbering), for the 3D highlight; empty when not measured. */
   faceIds: number[];
 }
 
 export interface HydroformPart {
-  /** The part's extent along the press axis (the main face normal). */
   depthMm: number;
   planLengthMm: number;
   planWidthMm: number;
-  /** The narrowest caliper width of the plan. */
   minWidthMm: number;
   projectedAreaMm2: number;
   developedAreaMm2: number;
@@ -42,7 +33,6 @@ export interface HydroformPart {
   blank: {
     method: string;
     areaMm2: number;
-    /** The blank's outer cut length; null when the cad-engine declined its outline (the blanking force is then not checked). */
     perimeterMm: number | null;
     lengthMm: number;
     widthMm: number;
@@ -53,7 +43,6 @@ export interface HydroformPart {
   };
   flanges: HydroformFlange[];
   holes: HydroformHole[];
-  /** What the cad-engine could not measure on this part, each said on the quote (holes or flanges not measured are not read as none). */
   unmeasured: string[];
 }
 
@@ -71,22 +60,15 @@ const nonNegative = (v: unknown): number | null => {
   return n != null && n >= 0 ? n : null;
 };
 
-/** The plan area the tool forms (mm²): the drawn form's when the measurement has it, else the part's whole plan. */
 export function formAreaMm2(part: HydroformPart): number {
   const drawn = part.drawn?.formProjectedAreaMm2 ?? 0;
   return drawn > 0 ? drawn : part.projectedAreaMm2;
 }
 
-/** The extraction this engine reads; an older one (or none) is measured again by the part's next analysis, which starts by itself. */
 export const HYDROFORM_EXTRACTION_VERSION = 'hf_v1';
 const REFRESH = 'the part is measured for hydroforming by its analysis, which starts by itself';
 
-/**
- * The part, or what its measurement lacks, each named. A part analysed before the measurement existed is asked to be analysed again; a value a
- * current measurement left null is one the cad-engine could not measure on this part (analysing it again gives the same), so it is named as that.
- */
 export function hydroformPart(g: HydroformGeometrySummary | null | undefined): { part: HydroformPart | null; missing: string[] } {
-  // null: the current engine analysed the part and found no sheet to measure (no thickness, no main face, no faces a thickness apart).
   if (g === null) return { part: null, missing: ['the hydroforming measurements: the cad-engine found no sheet (a thickness and a main face) to measure on this part'] };
   const version = get(g, 'extraction_version') ?? get(g, 'version');
   if (!g || version !== HYDROFORM_EXTRACTION_VERSION) return { part: null, missing: [`the hydroforming measurements: ${REFRESH}`] };
@@ -151,7 +133,6 @@ export function hydroformPart(g: HydroformGeometrySummary | null | undefined): {
       blank: {
         method: text(get(blank, 'method'), 'unknown'), areaMm2: blankArea, perimeterMm: blankPerimeter,
         lengthMm: blankLength, widthMm: blankWidth,
-        // Not measured (the outline was declined): the blank's rectangle's own circle, which encloses the blank (the fit check stays safe).
         circumscribedDiameterMm: positive(get(blank, 'circumscribed_diameter_mm')) ?? Math.hypot(blankLength, blankWidth),
         outlinePointsMm: Array.isArray(outline) && outline.length >= 3 ? outline as number[][] : null,
         piercedHoleAreaMm2: nonNegative(get(blank, 'pierced_hole_area_mm2')) ?? 0,

@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { NearNetBlankSection } from '@/components/features/manufacturing-intelligence/NearNetBlankSection';
 import type { BlankCostComparison, BlankModelView, StartingPieceQuote } from '@/lib/costing/near-net-blank-view';
 
-// A made-up ring: from a round bar, and from a forged ring with its bore pierced.
 const side = (over: Partial<StartingPieceQuote>): StartingPieceQuote => ({
   startsFrom: null, boughtKg: null, materialCost: 0, removedKg: null, processCost: 0, cycleTimeMin: 0, setups: null, totalCost: 0, ...over,
 });
@@ -33,13 +32,11 @@ const html = (view: BlankModelView | null, cost: BlankCostComparison | null) => 
   state.cost = cost;
   return renderToStaticMarkup(createElement(NearNetBlankSection, { itemId: 'item', hasStepModel: true, batchSize: 100, factory: 'USA' }));
 };
-/** The markup's text, tags dropped. */
 const text = (markup: string) => markup.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
 
 describe('the near-net blank section: the part from its blank beside the same part from stock', () => {
   it('states the material utilization of each starting piece, between what is machined off and the machining time', () => {
     const out = text(html(VIEW, COST));
-    // (0.5 - 0.4) / 0.5 = 20%; (0.2 - 0.1) / 0.2 = 50%
     expect(out).toContain('|Machined off|0.4 kg|0.1 kg|Material utilization|20%|50%|Machining time|36 min|28.5 min|');
   });
 

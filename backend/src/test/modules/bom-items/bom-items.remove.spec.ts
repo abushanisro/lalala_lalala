@@ -1,16 +1,9 @@
-// BOMItemsService.remove: one path, written as the caller. Production lot materials the caller cannot see (another member's
-// lot, migration 067) make the delete refuse with 409 before anything changes, naming the blocking lots; the privileged client
-// only ever reads which lots use the item. An admin's forced delete goes to delete_bom_item_cascade() (migration 945).
 import { ConflictException, ForbiddenException, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import { BOM_ITEM_IN_PRODUCTION_LOTS, BOMItemsService, IN_ANOTHER_MEMBERS_LOT } from '../../../modules/bom-items/bom-items.service';
 
 type Rows = Record<string, Array<Record<string, unknown>>>;
 const ITEM = 'item-1';
 
-/**
- * `all` is the database; `hidden` holds ids of production_lot_materials rows RLS hides from the caller. `failOn` makes a
- * table's read fail. Records every write and every privileged call.
- */
 function harness(all: Rows, hidden: Set<string> = new Set(), failOn?: string, failCode = 'XX000') {
   const writes: string[] = [];
   const privileged: string[] = [];
@@ -95,7 +88,6 @@ describe('BOMItemsService.remove', () => {
   });
 
   it('reads no process route table at all: the database cascades them, so a database without those tables deletes the same way', async () => {
-    // process_routes is made unreadable (as it is where the table does not exist): the delete must not touch it.
     const { service, writes, all } = harness(base(), new Set(), 'process_routes', 'PGRST205');
     await expect(service.remove(ITEM, 'u', 't')).resolves.toBeUndefined();
     expect(writes).toEqual(['update bom_items', 'delete bom_items']);
@@ -116,7 +108,6 @@ describe('BOMItemsService.remove', () => {
 });
 
 describe('BOMItemsService.forceRemove', () => {
-  /** The database answers delete_bom_item_cascade() the way migration 945 does for this caller. */
   const serviceAnswering = (answer: { data?: unknown; error?: { code: string; message: string } }) => {
     const calls: Array<{ fn: string; args: unknown; token: string }> = [];
     const db = {

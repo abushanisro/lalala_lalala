@@ -5,8 +5,6 @@ import { useMemo, useState } from 'react';
 import { Plus } from '@/components/ui/icons';
 import { processOperationOptions, type CatalogOperationRow } from '@/lib/processCatalog/process-operation-options';
 
-// "Process" then "Operation", side by side, then Add: an operation the engineer adds to the part by hand. Both lists
-// are the process catalog of one group; choosing a process narrows the operations to that process.
 export function AddProcessOperationBar({
   rows, processGroup, onAdd, disabled = false,
 }: {

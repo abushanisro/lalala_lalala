@@ -1,11 +1,5 @@
-/**
- * raw_materials holds every location's price in USD per kg (material-location-price.ts), and the one rule turns it into the quote's
- * currency at the request's rates. The numbers are the local database's: Aluminum AA 7003 at 5.726 USD/kg in the USA and 2.72 in India,
- * and the reference USD rates of 2026-11-16 (93.93 INR, 6.6665 CNY, 0.90794 EUR per USD).
- */
 import { RAW_MATERIAL_PRICE_CURRENCY, rawMaterialPricePerKg } from '../../../../../../modules/bom-items/costing/shared/core/material-location-price';
 
-/** A snapshot as ExchangeRateService builds one: USD per unit of each currency, converted through it. */
 function rates(usdPer: Record<string, number>) {
   const per = new Map(Object.entries({ USD: 1, ...usdPer }));
   return {

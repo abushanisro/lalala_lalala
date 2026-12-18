@@ -6,7 +6,6 @@ import { POST as extractInspectionTable } from '@/app/api/extract-inspection-tab
 import { POST as copilotChat } from '@/app/api/manufacturing-copilot/chat/route';
 import { POST as drawingAnalysis } from '@/app/api/vave/drawing-analysis/route';
 
-// The signed-in user is switched per test; null means no session.
 const state = vi.hoisted(() => ({ caller: null as string | null }));
 vi.mock('@/lib/server/auth', () => {
   const session = () =>
@@ -68,7 +67,6 @@ describe('state-changing routes outside the BFF', () => {
 
   it.each(routes)('%s refuses an oversized body that declares no length with 413', async (_label, route, path) => {
     state.caller = 'user-a';
-    // A chunked body (no Content-Length) larger than every route's limit.
     const chunk = new Uint8Array(1024 * 1024);
     let sent = 0;
     const stream = new ReadableStream<Uint8Array>({

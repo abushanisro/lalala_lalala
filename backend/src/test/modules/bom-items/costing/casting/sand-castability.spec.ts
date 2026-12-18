@@ -8,8 +8,6 @@ import { featureInstances, resolveFeatureRequirements } from '../../../../../mod
 import { evaluateMachiningNeed, resolveOperationLinks } from '../../../../../modules/bom-items/costing/shared/tolerance/machining-need';
 import { resolveCapabilityTable, resolveIsoTable } from '../../../../../modules/bom-items/costing/shared/tolerance/process-capability';
 
-// Real data only, read from memory/ with the staging CSV reader: the sand-casting limits come from memory/Sand casting, never from
-// the die-casting numbers.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { readCsv } = require('../../../../../../migrations/scripts/lib/memory-machine-seed.js');
 const MEM = join(__dirname, '../../../../../../../memory');

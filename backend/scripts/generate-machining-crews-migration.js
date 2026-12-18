@@ -1,19 +1,9 @@
-/**
- * Writes migration 1096 (the Machining machines' fractional crews) from memory/:
- *   node scripts/generate-machining-crews-migration.js
- *
- * mhr_records.operators was smallint when the Machining machines were seeded (migrations 738 and 829), so a crew of 0.25 (one operator
- * tending four multi-spindles) was stored as 0 and 0.5 as 1. Migration 971 made the column numeric(5,2) but changed no value, and its
- * restage script corrected the plastic presses only. Every machine of memory/machining/machine whose crew is a fraction is written here,
- * by name, to both locations' Machining rows: the India export (memory/Countries data/India_XML_Data_.csv) states the same crews.
- */
 const { readdirSync, writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
 
 const DIR = join(__dirname, '../../memory/machining/machine');
 const OUT = join(__dirname, '../migrations/1096_machining_fractional_crews.sql');
-/** The machine files name their crew and their machine in one of two spellings each. */
 const CREW = ['accounting.number_of_operators', 'accounting.numberOfOperators'];
 const NAME = ['name', 'primary_id.name'];
 

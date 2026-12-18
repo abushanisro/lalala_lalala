@@ -11,10 +11,8 @@ import { MAX_EXCLUDED_OPERATIONS, MAX_OPERATION_NAME } from '../../bom-items/exc
 import { CHANGE_SETTINGS, type ChangeSetting, type SettingValue } from '../cost-change';
 
 const SUPPORTED_LOCATIONS = Object.keys(LOCATION_INFO);
-/** The most tolerances one change enters: a requirement on every feature of a kind, of a part with many. */
 export const MAX_TOLERANCE_CHANGES = 200;
 
-/** The scenario fields a change may set. Each is an input of the cost; none is a cost. */
 export class ScenarioChangeDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MinLength(1) @MaxLength(300)
   materialGrade?: string;
@@ -70,7 +68,6 @@ export class ToleranceChangeDto {
   value!: number | null;
 }
 
-/** What a change sets: inputs of a part's cost, and why. It has no cost, price or rate in it. Also what the chat's change tool takes. */
 export class OperationChangeDto {
   @ApiProperty({ description: 'The operation, by the name it has in the part\'s cost ("Tapping").' }) @IsString() @MinLength(1) @MaxLength(MAX_OPERATION_NAME)
   operation!: string;
@@ -113,7 +110,6 @@ export class CostChangeBodyDto {
   operations?: OperationChangeDto[];
 }
 
-/** A change to the inputs of one part's cost, as the route takes it. */
 export class CostChangeDto extends CostChangeBodyDto {
   @ApiProperty() @IsUUID()
   bomItemId!: string;

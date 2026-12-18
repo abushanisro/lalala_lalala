@@ -1,5 +1,3 @@
-// The real memory/Bar and tube fab data as the staged rows, HR Rates machines and materials the engine reads, for the bar and tube tests.
-// Nothing is copied into a test: everything is read from the folder.
 import { readdirSync } from 'fs';
 import { join } from 'path';
 import { resolveSandReference } from '../../../../../modules/bom-items/costing/casting/sand/sand-reference';
@@ -27,7 +25,6 @@ function machineOf(row: Record<string, any>, machineClass: string, i: number): S
     machine_power_kw: row['machine_power_kw'], specs,
   }, () => ({ ratePerHr: 0, assumedDefaults: [] }));
 }
-/** Each process's machines (memory Machines/machines_<process>.csv; Punching's file is machines_bar_punching.csv), by HR Rates class. */
 export function allBarTubeMachines(): Record<string, SandMachine[]> {
   const out: Record<string, SandMachine[]> = {};
   for (const f of readdirSync(join(DIR, 'Machines')).filter((x) => x.endsWith('.csv'))) {
@@ -45,11 +42,6 @@ const STOCK_PRICE_COLUMN: Readonly<Record<string, string>> = {
   hex_bar: 'Hex Bar Unit Cost (USD / kg)', angle_bar: 'Angle Bar Unit Cost (USD / kg)', channel_bar: 'Channel Bar Unit Cost (USD / kg)',
   i_beam: 'I-Beam Unit Cost (USD / kg)', t_beam: 'T-Beam Unit Cost (USD / kg)', plate: 'Sheet Unit Cost (USD / kg)',
 };
-/**
- * A material of memory/Bar and tube fab/Raw material/materials.csv as the cost service reads it (raw_materials and, from migrations 1090 and
- * 1092, its strengths, exit speed and specific heat), with the price of `stockForm` (USA). `costPerKgUsd` is the alloy's own price (cost_usa,
- * which the file does not hold: the test names it).
- */
 export function barTubeMaterial(name: string, stockForm: string, costPerKgUsd: number | null = null): BarTubeMaterial {
   const r = rows('Raw material/materials.csv').find((m) => m['Name'] === name);
   if (!r) throw new Error(`no bar and tube material ${name}`);

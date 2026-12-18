@@ -12,9 +12,6 @@ import type { FeatureToleranceService } from '../../../../modules/bom-items/serv
 
 const NO_READING = { drawingReadingView: () => Promise.resolve(null) } as unknown as FeatureToleranceService;
 
-// The analysis reads the part's file from storage. A row can name a file the environment never received (an item carried over
-// from another database): that is something the user can fix, so it is said plainly, with the name the file was uploaded with.
-// A storage outage is not the user's to fix.
 const ITEM = {
   id: 'item-1', partNumber: 'P-1', scenarioOverrides: {},
   fileStepPath: 'u/p/bom-items/item-1/3d/1793473277903_1793473277814_shaft.step',
@@ -38,7 +35,6 @@ describe('BomItemReanalysisService: the stored file', () => {
     await expect(service.reanalyze('item-1', 'user-1', 'token')).rejects.toThrow(new NotFoundException(
       "This part's 3D model (shaft.step) is not in file storage, so it cannot be analysed. Upload the file again on the part.",
     ));
-    // the original STEP is read in preference to the viewable STL
     expect(asked).toEqual([ITEM.fileStepPath]);
   });
 
@@ -53,8 +49,6 @@ describe('BomItemReanalysisService: the stored file', () => {
   });
 });
 
-// A board set (Gerber, drill, Pick Place) is measured by the CAD engine's board routes. With no 3D model the measurement is the part's analysis;
-// with one, it is laid into the model's analysis summary.
 describe('BomItemReanalysisService: the board files', () => {
   const BOARD = 'u/p/bom-items/item-2/board/1793473277903_fl285182.zip';
   const MEASURED = {
@@ -91,7 +85,6 @@ describe('BomItemReanalysisService: the board files', () => {
     await service.reanalyze('item-2', 'user-1', 'token');
     expect(analyzed).toEqual(['1793473277903_1793473277814_shaft.step']);
     expect((updates[0]!.featureGraph as { summary: Record<string, unknown> }).summary).toEqual({ holes: 3, pcbGeometry: MEASURED });
-    // The analysis says which model file it is of: a part whose model is replaced is then analysed again.
     expect((updates[0]!.featureGraph as { analysed_model?: string }).analysed_model).toMatch(/1793473277903_1793473277814_shaft\.step$/);
   });
 
@@ -101,8 +94,6 @@ describe('BomItemReanalysisService: the board files', () => {
   });
 });
 
-// A part with only its 2D drawing is measured from the sizes the drawing states: its volume, surface area, size and holes, worked by hand.
-// No 3D model is made, and no file is read: the measurement comes from the drawing's kept reading.
 describe('BomItemReanalysisService: a part with only its drawing', () => {
   const RING = { kind: 'turned' as const, segments: [{ diameterMm: 74, lengthMm: 8 }], boreDiameterMm: 62 };
   function drawingService(processGroup: string | undefined, shape: unknown, hint?: string) {
@@ -121,11 +112,10 @@ describe('BomItemReanalysisService: a part with only its drawing', () => {
     const { service, updates } = drawingService('Machining', RING, 'machined');
     await service.reanalyze('item-4', 'user-1', 'token');
     const stored = updates[0]!;
-    // π/4 × (74² − 62²) × 8 = 10,254.2 mm³, less two Ø3.2 holes through 8 mm (128.7 mm³)
     expect(stored['volume']).toBeCloseTo(10125.5, 1);
     expect([stored['maxLength'], stored['maxWidth'], stored['maxHeight']]).toEqual([8, 74, 74]);
     expect(stored['familyClassification']).toBe('turned');
-    expect(stored['holeCount']).toBe(3);                                       // the two holes and the bore, as a CAD analysis counts them
+    expect(stored['holeCount']).toBe(3);
     const graph = stored['featureGraph'] as { summary: Record<string, unknown>; machining_features: unknown; classification: { source: string } };
     expect(graph.classification.source).toBe('drawing');
     expect(graph.summary['holeGroups']).toEqual([
@@ -150,8 +140,6 @@ describe('BomItemReanalysisService: a part with only its drawing', () => {
   });
 });
 
-// A part can hold only an STL mesh (put on it before meshes were converted on the way in). The engine analyses solids, so the STEP is
-// made from the mesh, kept as the part's model, and analysed: the part then shows, and is costed from, the solid its features were found on.
 describe('BomItemReanalysisService: a part that holds only an STL mesh', () => {
   const MESH = 'u/p/bom-items/item-4/3d/1793473277903_bracket.stl';
   const STEP = 'u/p/bom-items/item-4/3d/1796100038159_bracket.step';
@@ -193,7 +181,6 @@ describe('BomItemReanalysisService: a part that holds only an STL mesh', () => {
   });
 });
 
-// A STEP of a part with its inserts and pins fitted is an assembly. Read as one shape, every insert was machined holes of the part.
 describe('BomItemReanalysisService: a model file that is the part with its hardware fitted', () => {
   const ASSEMBLY = 'u/p/bom-items/item-9/3d/1700000000000_housing_assembly.stp';
   const OWN = 'u/p/bom-items/item-9/3d/1700000009999_housing_assembly.stp';
@@ -231,7 +218,6 @@ describe('BomItemReanalysisService: a model file that is the part with its hardw
     await service.reanalyze('item-9', 'user-1', 'token');
     expect(modelFiles.partOfAssembly).toHaveBeenCalledWith('housing_assembly.stp', Buffer.from(`bytes of ${ASSEMBLY}`));
     expect(stored).toEqual(['housing_assembly.stp:the housing alone']);
-    // The fitted items are written with the file they were read from, in the one update: a run that starts meanwhile finds them.
     expect(updates[0]).toEqual({ file3dPath: OWN, fileStepPath: OWN, featureGraph: { summary: { fittedItems: { model: OWN, part: 'HOUSING', items: FITTED } } } });
     expect(analyzed).toEqual(['1700000009999_housing_assembly.stp:the housing alone']);
     expect(summaryOf(updates)).toEqual({ holes: 266, fittedItems: { model: OWN, part: 'HOUSING', items: FITTED } });

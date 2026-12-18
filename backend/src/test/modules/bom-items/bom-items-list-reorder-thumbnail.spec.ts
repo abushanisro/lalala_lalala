@@ -12,7 +12,6 @@ import type { MaterialResolutionService } from '../../../modules/bom-items/servi
 interface Answer { data?: unknown; error?: { code?: string; message: string } | null; count?: number | null }
 interface Call { table?: string; rpc?: string; args?: unknown; steps: [string, ...unknown[]][] }
 
-/** A data API that records what it is asked and answers each request in turn. */
 function service(answers: Answer[]) {
   const calls: Call[] = [];
   const chain = (call: Call) => {
@@ -76,7 +75,7 @@ describe('BOMItemsService.updateSortOrder', () => {
 
   it.each([
     ['P0002', NotFoundException], ['22023', BadRequestException], ['42501', ForbiddenException], ['XX000', InternalServerErrorException],
-    ['PGRST202', InternalServerErrorException],   // the function is not in the database: an error, never "0 updated"
+    ['PGRST202', InternalServerErrorException],
   ])('a refusal of the database (%s) is an error, never a quiet success', async (code, kind) => {
     const { items } = service([{ error: { code, message: 'refused' } }]);
     await expect(items.updateSortOrder(order)).rejects.toBeInstanceOf(kind);

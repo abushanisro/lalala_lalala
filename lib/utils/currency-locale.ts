@@ -1,15 +1,3 @@
-/**
- * Location -> currency/symbol inference, consolidated from three near-duplicate
- * copies that had drifted (app/(dashboard)/hr-rates/page.tsx,
- * app/(dashboard)/mhr-database/[id]/page.tsx, components/features/mhr/MHRFormDialog.tsx).
- * Mirrors the backend's authoritative
- * backend/src/modules/mhr/constants/mhr-calculation.constants.ts's
- * getCurrencyForLocation exactly (same location keywords, same symbols) so
- * frontend display never disagrees with what the backend actually computed.
- *
- * Fixes a real bug present in two of the three original copies: they returned
- * symbol '$' for INR instead of '₹'.
- */
 export function getCurrencyForLocation(location: string): { currency: string; symbol: string } {
   const loc = (location || '').toLowerCase();
   if (loc.includes('india') || loc.includes('bangalore') || loc.includes('chennai')
@@ -58,10 +46,3 @@ export function getCurrencyForLocation(location: string): { currency: string; sy
   if (loc.includes('uae') || loc.includes('dubai') || loc.includes('abu dhabi')) return { currency: 'AED', symbol: 'AED' };
   return { currency: 'USD', symbol: '$' };
 }
-
-// No hardcoded FX rate table here on purpose. This app has a real live rate
-// source (ECB reference rates via Frankfurter — backend/src/common/fx/,
-// exposed to the frontend as useFxRate/useFxRatesForCurrencies in
-// lib/api/hooks/useFx.ts). Callers that need an actual rate number must use
-// one of those hooks, not a static constant — see hr-rates/page.tsx,
-// mhr-database/[id]/page.tsx, and MHRFormDialog.tsx for the pattern.

@@ -5,7 +5,6 @@ import { missingMeasures, newRowId, prunedRow, tableOf, tablePatch, withRow, wit
 import { assemblyRouteKeyOf } from '@/lib/routing/assembly-route-id';
 
 const screw = { id: 'screw:housing:hole-1', process: 'Mechanical Assembly', operation: 'Screw Tighten - Manual', count: 4 };
-/** What the fastening time table holds today: the three verified operations, and none for the rest. */
 const TIMES = [
   { operation: 'Screw Tighten - Manual', timeS: 9.8 }, { operation: 'Screw Tighten - Power', timeS: null }, { operation: 'Snap Fit', timeS: 6.95 },
   { operation: 'Press Fit', timeS: null }, { operation: 'Rivet', timeS: null }, { operation: 'Nut Insert', timeS: 9.13 }, { operation: 'Tab Bend', timeS: null },
@@ -56,7 +55,6 @@ describe('the assembly Cost Guide', () => {
     const row = joints.rekind({ id: 'joint-1', process: 'MIG Welding', label: 'Bush into housing', count: 3, lengthMm: 200, throatMm: 4 }, pressFit?.key ?? '');
     expect(row).toEqual({ id: 'joint-1', process: 'Mechanical Assembly', operation: 'Press Fit', label: 'Bush into housing', count: 3 });
     expect(joints.kindOf?.(row)).toBe(pressFit?.key);
-    // Saved, the row keeps its operation (the engine reads it) and drops a measure the type does not take.
     expect(prunedRow(joints, { ...row, timeS: 12, lengthMm: 200 })).toEqual({ ...row, timeS: 12 });
     expect(joints.kindOf?.({ id: 'u', process: 'Ultrasonic Welding', operation: 'stake', count: 1 })).toBe('Ultrasonic Welding: stake');
   });

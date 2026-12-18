@@ -60,7 +60,6 @@ export default function DatabaseViewerPage() {
         </Button>
       </PageHeader>
 
-      {/* Status Cards */}
       <div className="grid gap-4 md:grid-cols-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -117,7 +116,6 @@ export default function DatabaseViewerPage() {
         </Card>
       </div>
 
-      {/* Data Tables */}
       <Tabs defaultValue="projects" className="space-y-4">
         <TabsList>
           <TabsTrigger value="projects">Projects</TabsTrigger>
@@ -288,7 +286,6 @@ export default function DatabaseViewerPage() {
         </TabsContent>
       </Tabs>
 
-      {/* Instructions */}
       <Card>
         <CardHeader>
           <CardTitle>How to Use Database Viewer</CardTitle>

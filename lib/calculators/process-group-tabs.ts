@@ -1,11 +1,3 @@
-// The Calculators page's tabs: one per process group, built from the database (each calculator's process_calculator_mappings rows, served as
-// processGroups). Pure.
-//
-// A calculator the catalog maps to a process group belongs to it (to each, when several processes use it). A helper no catalog row maps to
-// (parts per build, a material, a feature's cleaning time) belongs where the calculators named like it do: "Additive - Parts per build" goes
-// with the "Additive - ..." calculators, under the group most of them compute. A calculator with neither is under its category's group
-// (a sheet_metal calculator under Sheet Metal), else Other.
-
 export const OTHER_GROUP = 'Other';
 
 const CATEGORY_GROUP: Readonly<Record<string, string>> = { sheet_metal: 'Sheet Metal' };
@@ -17,15 +9,12 @@ interface TabCalculator {
   processGroups?: readonly string[] | null;
 }
 
-/** The family a calculator's name gives it: "Rapid Prototyping - Cleaning" is a "Rapid Prototyping" calculator; a name with no " - " has none. */
 function namePrefix(name: string): string | null {
   const i = name.indexOf(' - ');
   return i > 0 ? name.slice(0, i).trim() : null;
 }
 
-/** Each calculator's process groups (see the file comment); never empty. */
 export function calculatorProcessGroups(calculators: readonly TabCalculator[]): Map<string, string[]> {
-  // The group most calculators of each name prefix compute (ties: alphabetical), from the mapped ones.
   const votes = new Map<string, Map<string, number>>();
   for (const c of calculators) {
     const prefix = namePrefix(c.name);
@@ -52,7 +41,6 @@ export interface ProcessGroupTab {
   count: number;
 }
 
-/** The tabs: every process group with a calculator, by name, with how many it has; Other last. */
 export function processGroupTabs(groups: ReadonlyMap<string, readonly string[]>): ProcessGroupTab[] {
   const counts = new Map<string, number>();
   for (const list of groups.values()) for (const g of list) counts.set(g, (counts.get(g) ?? 0) + 1);

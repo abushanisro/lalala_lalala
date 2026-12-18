@@ -5,7 +5,6 @@ import { buildProcessTree, collectLeaves, findNode, type ProcessTreeNode } from 
 import { treePathForOccurrence } from '@/lib/features/tree-feature-path';
 import type { FeatureGraph, FeatureGraphSummary } from '@/lib/types/manufacturing';
 
-// Records what the process tree shows today for a part with no feature data, so the tree's choice of which process list to show cannot change unnoticed.
 const item = { id: 'i1', name: 'Bracket', partNumber: 'P-1', material: 'Steel', materialGrade: 'CRCA', quantity: 1 } as unknown as BOMItem;
 const summary = {} as FeatureGraphSummary;
 const stored = [
@@ -61,8 +60,6 @@ describe('findNode', () => {
   });
 });
 
-// Cannula Holder Left, Process Forging: each step listed "Band Saw: 10.46 s per casting". A forging's steps list its features only: the forming
-// step every feature of the part (each highlighting its faces), the others the whole part. Times are on the Cost tab.
 describe('buildProcessTree: a forged part', () => {
   const forgedItem = { ...item, familyClassification: 'forged' } as unknown as BOMItem;
   const fg = {
@@ -103,7 +100,6 @@ describe('buildProcessTree: a forged part', () => {
 });
 
 describe('buildProcessTree: steps that share a name', () => {
-  // An assembly loads its components in two weight bands and screws in two sizes: four lines, two names.
   const assembly = { id: 'a1', name: 'liner', itemType: 'assembly', quantity: 1 } as unknown as BOMItem;
   const line = (process: string, names: string[]) => ({ process, cycleTimeMin: 0.1, machineName: `${process} station`, featureBreakdown: names.map((name) => ({ name, featureType: 'AssemblyComponent', timeSec: 1, count: 1 })) });
   const cost = { processLines: [
@@ -111,7 +107,6 @@ describe('buildProcessTree: steps that share a name', () => {
     line('Mechanical Assembly', ['Housing: 5 x M4 screwed']), line('Mechanical Assembly', ['Housing: 3 x M3 screwed']),
   ] } as unknown as CostSummaryDto;
   const stepsOf = (tree: ProcessTreeNode) => (tree.children ?? []).flatMap((g) => g.children ?? []).map((o) => `${o.label}: ${(o.children ?? []).map((f) => f.label).join(', ')}`);
-  // Each step lists its own line's features, and steps of one process on one machine are one step with all of them, not the step repeated.
   const expected = [
     'Pick and Place: Housing x 1, Bracket x 2, The finished assembly unloaded',
     'Mechanical Assembly: Housing: 5 x M4 screwed, Housing: 3 x M3 screwed',

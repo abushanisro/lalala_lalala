@@ -4,14 +4,8 @@ import { toast } from 'sonner';
 import { costStudioApi } from '@/lib/api/cost-studio';
 import { removalReason } from '@/lib/costing/removed-operations';
 
-/** Everything an Apply changes, read again after one (as the part details sheet does after a cell is set). */
 const AFTER_APPLY = (itemId: string) => [['bom-items', 'detail', itemId], ['bom-items', itemId], ['process-costs'], ['raw-material-costs'], ['tooling-costs'], ['bom-item-cost']];
 
-/**
- * Removes an operation from a part's cost, or puts it back. It is a change of the part's cost inputs (POST /cost-studio-changes), the
- * same one the chat beside the part makes: the cost is applied again without the operation, the removal is kept with the part so no
- * later costing brings it back, and it can be undone.
- */
 export function useOperationRemoval(itemId: string) {
   const queryClient = useQueryClient();
   return useMutation({

@@ -1,23 +1,3 @@
-// A vacuum casting, priced on vacuum casting's own reference data and calculators. Pure.
-//
-// A few tens of plastic parts are cast in polyurethane resin in a silicone mould made around a printed master pattern, instead of molded in
-// a steel mold. The reference export has no data for it: its published figures are staged by migration 1179 (every row with its source), its
-// machines, time standards and catalogue rows by migration 1181 (every estimate marked as one), and its calculators by migration 1182.
-//
-//   Tooling, kept out of the piece cost and spread over the whole quantity (yearly quantity x years made, else the batch):
-//     Master pattern    one for each cavity: printed by stereolithography on the reference's Rapid Prototyping machine, hand finished
-//     Silicone moulds   the whole quantity over (the castings one mould gives x its cavities), rounded up
-//   A casting, the piece cost:
-//     Resin             the casting, its gate and cup, the mixing loss
-//     Insert Placing    its inserts placed in the mould by hand (only when it has any)
-//     Vacuum Casting    degas, mould preparation, mix and pour: a pour, shared by the mould's cavities
-//     Oven Cure         the resin's time in the mould, shared by the cavities and by the moulds that cure together
-//     Demould and Trim  the castings taken out, each trimmed and checked
-//
-// The cavities of a mould are the number, from one up to MAX_CAVITIES, that costs least a part WITH the tooling: every cavity more shares a
-// pour among more castings and is one more master to print. Each step is costed on the cheapest capable machine of the location.
-//
-// Nothing is substituted: a figure that is not on file, a machine with no rate or a part the process cannot make is named in the reasons.
 import {
   asksForV0, mouldsFor, publishedFigure, timeInMouldMin, VACUUM_CASTING_DOMAIN, VACUUM_CASTING_ESTIMATE_KEYS,
   type CastingResin, type MouldComplexity, type VacuumCastingReference,
@@ -38,7 +18,6 @@ export const VACUUM_CASTING_ROUTE_ID = 'im-vacuum-casting';
 export const VACUUM_CASTING_PROCESS_GROUP = 'Plastic Molding';
 export const VACUUM_CASTING_PROCESS_ROUTE = 'Vacuum Casting';
 
-/** The HR Rates machine classes of the route (migration 1181), and the reference's stereolithography machines a master is printed on. */
 export const VACUUM_CASTING_CLASS = {
   machine: 'vacuum_casting_machine', oven: 'vacuum_casting_oven', bench: 'vacuum_casting_bench', stereolithography: 'rapid_prototyping_resin_curing',
 } as const;
@@ -49,15 +28,12 @@ export const VACUUM_CASTING_CALC = {
   master: CALC('Master pattern'), mould: CALC('Silicone mould'), resin: CALC('Resin'), casting: CALC('Casting'), oven: CALC('Oven cure'),
   demould: CALC('Demould and trim'), inserts: CALC('Insert placing'),
 } as const;
-/** The four operations of Plastic Molding -> Vacuum Casting, as the catalogue and the saved lines name them. */
 export const VACUUM_CASTING_PROCESS = { casting: 'Vacuum Casting', oven: 'Oven Cure', demould: 'Demould and Trim', inserts: 'Insert Placing' } as const;
 
-/** The stored Rapid Prototyping calculator a master pattern's print is timed by, and its domain (the reference its variables are read from). */
 export const STEREOLITHOGRAPHY_CALC = 'Rapid Prototyping - Stereolithography';
 const RAPID_PROTOTYPING_DOMAIN = 'rapid_prototyping';
 const INSERT_REFERENCE_DOMAIN = 'assembly_molding';
 
-/** The most cavities one silicone mould is tried with: beyond it a mould is no longer handled and poured by hand in one pot life. */
 export const MAX_CAVITIES = 16;
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -67,45 +43,33 @@ const fail = (...reasons: string[]): StepOutcome => ({ ok: false, reasons });
 const isGap = (l: ProcessLineCost) => l.physicsGap != null;
 const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
-/** The part as the route takes it: the plastic analysis' own measurements. */
 export interface VacuumCastingPart {
-  /** The bounding box's three sides, longest first (mm). */
   box: readonly [number, number, number];
   volumeMm3: number;
   surfaceAreaMm2: number;
-  /** The nominal wall (mm); null when the analysis did not measure one. */
   wallMm: number | null;
-  /** The thickest wall measured (mm); null when it was not. */
   maxWallMm: number | null;
-  /** The features a steel mold would need a side action for; null when the analysis does not say. */
   undercuts: number | null;
 }
 
-/** The casting resin the part is cast in: its Raw Materials record, its data sheet's figures, and the plastic it stands in for. */
 export interface VacuumCastingResin {
   id: string;
   name: string;
   densityKgM3: number | null;
-  /** USD per kg at the location. */
   costPerKgUsd: number | null;
-  /** Where that price is from, as its record states it ("List price: ...", "Estimate: ..."). */
   priceBasis: string | null;
   figures: CastingResin;
-  /** Set when the part's own material is a thermoplastic this resin imitates: that plastic, and why this resin. */
   imitates: { material: string; basis: string } | null;
 }
 
-/** The region's list price of mould silicone, in USD, with the listing it was converted from. */
 export interface SiliconePrice {
   usdPerKg: number;
   listPrice: number;
   currency: string;
-  /** Units of `currency` to the US dollar the list price was converted at; 1 for a USD price. */
   perUsd: number;
   source: string;
 }
 
-/** What a master pattern is printed with: the Rapid Prototyping reference, its calculators and the location's stereolithography machines. */
 export interface StereolithographyInputs {
   ref: SandReference;
   spec: DomainCalculatorSpec;
@@ -114,16 +78,12 @@ export interface StereolithographyInputs {
 
 export interface VacuumCastingScenario {
   batchSize: number;
-  /** The whole quantity the moulds are counted for and the tooling is spread over. */
   quantity: number;
-  /** Where that quantity is from: the yearly quantity times the years made, or the batch when no yearly quantity is given. */
   quantitySource: 'annual_volume' | 'batch';
-  /** The casting's inserts (its BOM children, the Cost Guide's entry, or the CAD's candidates). */
   inserts: readonly MoldInsert[];
 }
 
 export interface VacuumCastingRouteInput {
-  /** The staged 2026-VacuumCasting variables and lookup tables, as the location reads them. */
   ref: SandReference;
   reference: VacuumCastingReference;
   spec: DomainCalculatorSpec;
@@ -132,15 +92,12 @@ export interface VacuumCastingRouteInput {
   resin: VacuumCastingResin;
   silicone: SiliconePrice;
   machinesByClass: Readonly<Record<string, readonly SandMachine[]>>;
-  /** The reference's manual insert load times (Assembly Molding); null when they are not staged. */
   insertRef: SandReference | null;
-  /** Null when the Rapid Prototyping data a master is printed with is not there: the master then has no price, and the route says so. */
   stereolithography: StereolithographyInputs | null;
   scenario: VacuumCastingScenario;
   costContext: CostContext;
 }
 
-/** A tool of the route: an investment kept out of the piece cost and spread over the whole quantity. */
 export interface VacuumCastingTool {
   key: 'master-pattern' | 'silicone-moulds';
   description: string;
@@ -166,11 +123,8 @@ export interface VacuumCastingRoute {
   quantitySource: VacuumCastingScenario['quantitySource'];
   timeInMouldMin: number;
   tooling: VacuumCastingTool[];
-  /** The whole tooling, USD; null when a tool has no price. */
   toolingUsd: number | null;
-  /** Material and process, a casting, USD; null while a step is not costed. */
   totalUsd: number | null;
-  /** The piece cost with the tooling spread over the quantity, USD; null when either is not known. */
   costPerPartWithToolingUsd: number | null;
   complete: boolean;
   warnings: string[];
@@ -178,11 +132,6 @@ export interface VacuumCastingRoute {
 
 export type VacuumCastingResult = { ok: true; route: VacuumCastingRoute } | { ok: false; reasons: string[] };
 
-/**
- * How hard the part is on a silicone mould, which decides how many castings one mould gives (the lookup table vcMouldLife): Complex with
- * three undercuts or more, or a resin that is hard on silicone (flame retardant, clear); Average with one or two undercuts, or when the
- * analysis does not say; Simple with none. Sharp inside corners and thin walls, which the table also names, are not assessed from the CAD.
- */
 export function mouldComplexity(part: Pick<VacuumCastingPart, 'undercuts'>, resin: Pick<VacuumCastingResin, 'name' | 'figures'>): { complexity: MouldComplexity; reason: string } {
   const flameRetardant = asksForV0(resin.figures.flameRating);
   const clear = /\b(clear|transparent)\b/i.test(`${resin.name} ${resin.figures.imitates ?? ''}`);
@@ -193,10 +142,6 @@ export function mouldComplexity(part: Pick<VacuumCastingPart, 'undercuts'>, resi
   return { complexity: 'Simple', reason: 'no undercut' };
 }
 
-/**
- * The cavities of a mould laid in a grid, the masters' long side along the mould's: of the grids that hold them, the one whose block is
- * smallest (the least silicone), the squarer when two are equal. Null when no grid of them fits the longest mould a machine takes.
- */
 export function cavityLayout(cavities: number, box: readonly [number, number, number], marginMm: number, maxMouldLengthMm: number): { columns: number; rows: number; lengthMm: number; widthMm: number; heightMm: number } | null {
   const [length, width, height] = box;
   const heightMm = height + 2 * marginMm;
@@ -213,19 +158,16 @@ export function cavityLayout(cavities: number, box: readonly [number, number, nu
   return best;
 }
 
-/** The whole quantity a part is made in: the yearly quantity times the years it is made, or the batch when no yearly quantity is given. */
 export function wholeQuantity(annualVolume: number | null | undefined, productionLifeYears: number | null | undefined, batchSize: number): Pick<VacuumCastingScenario, 'quantity' | 'quantitySource'> {
   if (annualVolume != null && annualVolume > 0) return { quantity: Math.max(1, Math.round(annualVolume * Math.max(productionLifeYears ?? 1, 1))), quantitySource: 'annual_volume' };
   return { quantity: Math.max(1, Math.round(batchSize)), quantitySource: 'batch' };
 }
 
-/** The part priced as a vacuum casting, or why it is not one. */
 export function buildVacuumCastingRoute(input: VacuumCastingRouteInput): VacuumCastingResult {
   const { ref, reference, part, resin, scenario } = input;
   const figures = reference.figures;
   const no = (...reasons: string[]): VacuumCastingResult => ({ ok: false, reasons });
 
-  // ── What must be there before anything is priced ───────────────────────────────────────────────────────────────────────────────────
   const [boxLength, boxWidth, boxHeight] = part.box;
   if (!(part.volumeMm3 > 0) || !(boxLength > 0) || !(boxWidth > 0) || !(boxHeight > 0)) return no("the part's volume and size: the part is measured by its analysis, which starts by itself");
   if (!(part.surfaceAreaMm2 > 0)) return no("the part's surface area: the part is measured by its analysis, which starts by itself");
@@ -237,7 +179,6 @@ export function buildVacuumCastingRoute(input: VacuumCastingRouteInput): VacuumC
   if (absent.length) return no(`vacuum casting's time standards are not staged (migration 1181): ${absent.join(', ')}`);
   const margin = ref.number('vcMouldMarginMm')!;
 
-  // ── What the process cannot make ───────────────────────────────────────────────────────────────────────────────────────────────────
   if (part.wallMm != null && part.wallMm < figures.minWallMm.value) {
     return no(`the ${r2(part.wallMm)} mm wall is thinner than the ${figures.minWallMm.value} mm a vacuum casting fills (${figures.minWallMm.source})`);
   }
@@ -249,13 +190,11 @@ export function buildVacuumCastingRoute(input: VacuumCastingRouteInput): VacuumC
     return no(`the ${r2(boxLength)} x ${r2(boxWidth)} x ${r2(boxHeight)} mm part with ${margin} mm of silicone around it is longer than the ${figures.maxMouldLengthMm.value} mm mould a vacuum casting machine takes (${figures.maxMouldLengthMm.source})`);
   }
 
-  // ── Seeding: every input from its declared source; the key before a " (" note is the value's name ──────────────────────────────────
   const named = (values: Readonly<Record<string, CalcSeed | undefined>>): SeedProvider => (key) => values[key.split(' (')[0]!.trim()] ?? values[key] ?? null;
   const variableRef = (name: string): SourceRef => ({ kind: 'variable', domain: VACUUM_CASTING_DOMAIN, name });
   const variableSeed = (name: string): CalcSeed | null => {
     const value = ref.number(name);
     if (value == null) return null;
-    // Where the figure is from is said with it: the published source, or that it is an estimate no source publishes.
     const published = publishedFigure(reference, name);
     const basis = published ? `. ${published.source}` : (VACUUM_CASTING_ESTIMATE_KEYS as readonly string[]).includes(name) ? ': an estimate, no source publishes it' : '';
     const unit = ref.unit(name);
@@ -301,7 +240,6 @@ export function buildVacuumCastingRoute(input: VacuumCastingRouteInput): VacuumC
     return 'run' in r ? { ok: true, sec: r.run.value!, run: r.run, energyCostUsd: 0, notes: [] } : fail(...r.reasons);
   };
 
-  // ── The bench: a mould is made and a master finished at its rate with its operator ─────────────────────────────────────────────────
   const crewed = (m: SandMachine) => (m.machineRatePerHr ?? 0) + (m.labourRatePerHr ?? 0) * (m.operators ?? 0);
   const bench = [...(input.machinesByClass[VACUUM_CASTING_CLASS.bench] ?? [])].filter((m) => m.machineRatePerHr != null).sort((a, b) => crewed(a) - crewed(b) || a.name.localeCompare(b.name))[0];
   if (!bench) return no(`HR Rates has no vacuum casting bench with a rate for this location (machine class ${VACUUM_CASTING_CLASS.bench}, migration 1181)`);
@@ -312,7 +250,6 @@ export function buildVacuumCastingRoute(input: VacuumCastingRouteInput): VacuumC
     resultStep('Bench Rate', 'USD/hr', r4(crewed(bench)), '{Machine rate} + {Labour rate} * {Operators}'),
   ]);
 
-  // ── The resin a casting takes: the same whatever the mould ─────────────────────────────────────────────────────────────────────────
   const resinRun = run(VACUUM_CASTING_CALC.resin, {});
   if ('reasons' in resinRun) return no(...resinRun.reasons);
   const resinKg = resinRun.run.outputs['Resin Mass'] ?? 0;
@@ -321,7 +258,6 @@ export function buildVacuumCastingRoute(input: VacuumCastingRouteInput): VacuumC
     return no(`a casting takes ${r3(resinKg)} kg of resin, more than the ${figures.maxCastingKg.value} kg a vacuum casting machine pours (${figures.maxCastingKg.source})`);
   }
 
-  // ── The mould's life: how hard the part and the resin are on silicone ──────────────────────────────────────────────────────────────
   const { complexity, reason: complexityReason } = mouldComplexity(part, resin);
   const life = reference.mouldLife[complexity];
   const lifeSeed: CalcSeed = {
@@ -333,7 +269,6 @@ export function buildVacuumCastingRoute(input: VacuumCastingRouteInput): VacuumC
     ? { value: scenario.quantity, source: 'the yearly quantity x the years the part is made', ref: { kind: 'costingInput', field: 'annualVolume' } }
     : batchSizeSeed(scenario.quantity, 'the batch: no yearly quantity is given, so it is the whole quantity');
 
-  // ── The silicone's price: the region's list price, in USD ──────────────────────────────────────────────────────────────────────────
   const silicone = input.silicone;
   const siliconeSeed = silicone.currency === 'USD'
     ? { value: silicone.usdPerKg, source: `Vacuum casting variable vcSiliconePricePerKg (USD/kg). ${silicone.source}`, ref: variableRef('vcSiliconePricePerKg') }
@@ -343,7 +278,6 @@ export function buildVacuumCastingRoute(input: VacuumCastingRouteInput): VacuumC
       resultStep('Silicone Price', 'USD/kg', r4(silicone.usdPerKg), '{List price} / {Exchange rate}'),
     ]);
 
-  // ── A master pattern's print: the stored stereolithography calculator on the cheapest machine whose bed takes the part ─────────────
   const sla = input.stereolithography;
   interface MasterPrint { machine: SandMachine; build: ReferenceCalcRun; laser: number; density: CalcSeed; cost: CalcSeed }
   const master = ((): MasterPrint | { reason: string } => {
@@ -360,7 +294,6 @@ export function buildVacuumCastingRoute(input: VacuumCastingRouteInput): VacuumC
     const priced = machines.flatMap((m) => {
       if (m.machineRatePerHr == null) { reasons.push(`${m.name}: no machine hour rate on file`); return []; }
       const [bedLength, bedWidth, bedHeight] = [machineValue(m, 'bed_length_mm') ?? 0, machineValue(m, 'bed_width_mm') ?? 0, machineValue(m, 'bed_height_mm') ?? 0];
-      // Printed flat: the part's shortest side up, its two longer sides on the bed either way round.
       const fits = boxHeight <= bedHeight && ((boxLength <= bedLength && boxWidth <= bedWidth) || (boxLength <= bedWidth && boxWidth <= bedLength));
       if (!fits) { reasons.push(`${m.name}: its ${bedLength} x ${bedWidth} x ${bedHeight} mm bed does not take the part`); return []; }
       const build = runOn(sla.spec, sla.calculators, STEREOLITHOGRAPHY_CALC, {
@@ -386,7 +319,6 @@ export function buildVacuumCastingRoute(input: VacuumCastingRouteInput): VacuumC
     return { machine: best.m, build: best.build, laser: best.laser, density, cost };
   })();
 
-  // ── One number of cavities, priced whole ───────────────────────────────────────────────────────────────────────────────────────────
   const inserts = scenario.inserts.filter((i) => i.perPart > 0);
   const priceAt = (cavities: number): VacuumCastingRoute | { reasons: string[] } | null => {
     const layout = cavityLayout(cavities, part.box, margin, figures.maxMouldLengthMm.value);
@@ -404,7 +336,6 @@ export function buildVacuumCastingRoute(input: VacuumCastingRouteInput): VacuumC
     ]);
     const warnings: string[] = [];
 
-    // The silicone mould.
     const mouldRun = run(VACUUM_CASTING_CALC.mould, {
       cavities: cavitiesSeed, cavity_columns: gridSeed(layout.columns, 'Cavity Columns'), cavity_rows: gridSeed(layout.rows, 'Cavity Rows'),
       silicone_price_usd: siliconeSeed, bench_rate: benchSeed,
@@ -420,7 +351,6 @@ export function buildVacuumCastingRoute(input: VacuumCastingRouteInput): VacuumC
       resultStep('Moulds', null, moulds, 'ceil({Whole quantity} / ({Castings a mould gives} * {Cavities}))'),
     ]);
 
-    // The master patterns: one for each cavity.
     const masterRun = 'machine' in master ? run(VACUUM_CASTING_CALC.master, {
       sla_build_time_s: withSeedRef({ value: r2(master.build.value!), source: `${STEREOLITHOGRAPHY_CALC} on ${master.machine.name}: ${r2(master.build.value! / 3600)} h` }, runRef(`${STEREOLITHOGRAPHY_CALC} on ${master.machine.name}`, master.build)),
       sla_machine_rate: { value: master.machine.machineRatePerHr!, source: `${master.machine.name}: machine hour rate`, ref: machineRef(master.machine, 'mhr_usd_per_hour') },
@@ -432,7 +362,6 @@ export function buildVacuumCastingRoute(input: VacuumCastingRouteInput): VacuumC
     const masterWhy = 'reason' in master ? master.reason : masterRun && 'reasons' in masterRun ? masterRun.reasons.join('; ') : null;
     if (masterWhy) warnings.push(`The master pattern is not priced: ${masterWhy}. The tooling and the cost a part with it are not known.`);
 
-    // The casting's steps.
     const steps: CostedStep[] = [];
     if (inserts.length > 0) {
       const insertRef = input.insertRef;
@@ -511,7 +440,6 @@ export function buildVacuumCastingRoute(input: VacuumCastingRouteInput): VacuumC
     const materialCost = resinRun.run.value!;
     const totalUsd = complete ? r2(materialCost + lines.reduce((s, l) => s + l.totalCost, 0)) : null;
 
-    // The tooling: the masters and the moulds, spread over the whole quantity.
     const perPart = (cost: number | null) => (cost == null ? null : r4(cost / scenario.quantity));
     const mouldsUsd = r2(mould.costUsd * moulds);
     const one = masterRun && 'run' in masterRun ? masterRun.run.outputs : null;
@@ -542,15 +470,13 @@ export function buildVacuumCastingRoute(input: VacuumCastingRouteInput): VacuumC
     };
   };
 
-  // ── The cavities: the number that costs least a part with the tooling ──────────────────────────────────────────────────────────────
   const single = priceAt(1);
   if (!single || 'reasons' in single) return no(...(single?.reasons ?? [`${VACUUM_CASTING_CALC.mould}: the mould could not be sized`]));
-  // With no price for the master, or a step not costed, more cavities cannot be compared: one cavity is priced, and what is missing is said.
   if (single.costPerPartWithToolingUsd == null) return { ok: true, route: single };
   let best = single;
   for (let cavities = 2; cavities <= Math.min(MAX_CAVITIES, scenario.quantity); cavities++) {
     const tried = priceAt(cavities);
-    if (!tried || 'reasons' in tried) break; // the mould outgrew the machine, or the pour what it pours: no larger one fits either
+    if (!tried || 'reasons' in tried) break;
     if (tried.costPerPartWithToolingUsd != null && tried.costPerPartWithToolingUsd < best.costPerPartWithToolingUsd! - 1e-9) best = tried;
   }
   return { ok: true, route: best };

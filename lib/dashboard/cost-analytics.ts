@@ -1,6 +1,5 @@
 import type { BomCost, CostAnalytics, CostDriver, CostElement, MaterialCost, PartCostRow } from "@/lib/api/cost-analytics";
 
-/** The cost elements in the order they are shown. */
 export const COST_ELEMENTS: readonly CostElement[] = ["rawMaterial", "process", "tooling", "packagingLogistics", "procuredParts"];
 
 export const ELEMENT_LABEL: Record<CostElement, string> = {
@@ -11,7 +10,6 @@ export const ELEMENT_LABEL: Record<CostElement, string> = {
   procuredParts: "Procured parts",
 };
 
-/** Money in the workspace currency: lakh and crore for rupees, and a short form (1.6L, 2.4M) for axes and tiles. */
 export function money(amount: number | null | undefined, currency: string, compact = false): string {
   if (amount == null || !Number.isFinite(amount)) return "—";
   const small = Math.abs(amount) < 100;
@@ -25,12 +23,9 @@ export function money(amount: number | null | undefined, currency: string, compa
 }
 
 export const count = (n: number): string => Math.round(n).toLocaleString("en-US");
-/** "1 part", "13 parts". */
 export const plural = (n: number, one: string): string => `${count(n)} ${one}${Math.round(n) === 1 ? "" : "s"}`;
-/** A weight to the figures that matter at its size: 333 kg, 38.2 kg, 8.31 kg, 0.072 kg. */
 export const kg = (v: number): string =>
   `${v >= 100 ? count(v) : v >= 10 ? v.toFixed(1) : v >= 1 ? v.toFixed(2) : String(Number(v.toPrecision(2)))} kg`;
-/** Whole decades from the one at or below the smallest value to the one at or above the largest: the ticks of a log axis. */
 export function decades(values: readonly number[]): number[] {
   const positive = values.filter(v => v > 0);
   if (!positive.length) return [1, 10];
@@ -40,7 +35,6 @@ export function decades(values: readonly number[]): number[] {
 export const percent = (share: number | null, digits = 0): string => (share == null ? "—" : `${(share * 100).toFixed(digits)}%`);
 const share = (part: number, whole: number): number | null => (whole > 0 ? part / whole : null);
 
-/** Annual figures when the costed parts have annual volumes; otherwise the cost of one of each part. */
 export type Basis = "annual" | "unit";
 export const basisOf = (a: CostAnalytics): Basis => (a.coverage.withAnnualVolume > 0 ? "annual" : "unit");
 export const basisLabel = (basis: Basis): string => (basis === "annual" ? "a year" : "for one of each part");
@@ -48,22 +42,18 @@ const valueOf = (row: { unitCost: number; annualSpend: number | null }, basis: B
   basis === "annual" ? row.annualSpend ?? 0 : row.unitCost;
 const totalOf = (a: CostAnalytics, basis: Basis): number => (basis === "annual" ? a.totals.annualSpend : a.totals.unitCost);
 
-/** The headline ratios. Each is null when what it is a share of is zero, so a tile can say so and not show 0 %. */
 export function ratios(a: CostAnalytics) {
   return {
     coverage: share(a.coverage.costed, a.coverage.parts),
     averageUnitCost: a.coverage.costed > 0 ? a.totals.unitCost / a.coverage.costed : null,
     materialShare: share(a.totals.elements.rawMaterial.unitCost, a.totals.unitCost),
-    /** Material left in the parts over stock bought. */
     utilisation: share(a.totals.netKg, a.totals.grossKg),
-    /** The savings opportunity over what is asked for the priced parts. */
     opportunity: share(a.savings.opportunityAnnual, a.savings.askAnnual),
   };
 }
 
 export interface ElementRow { key: CostElement; label: string; value: number; share: number }
 
-/** The cost elements that carry money, in their fixed order. */
 export function elementRows(a: CostAnalytics, basis: Basis): ElementRow[] {
   const total = totalOf(a, basis);
   return COST_ELEMENTS
@@ -72,7 +62,6 @@ export function elementRows(a: CostAnalytics, basis: Basis): ElementRow[] {
     .map(row => ({ ...row, share: total > 0 ? row.value / total : 0 }));
 }
 
-/** Each driver: what it is called, the element it belongs to, and what moves it. */
 export const DRIVER: Record<CostDriver, { label: string; element: CostElement; movedBy: string }> = {
   machineTime: { label: "Machine time", element: "process", movedBy: "cycle time × machine rate" },
   labourTime: { label: "Labour time", element: "process", movedBy: "cycle time × labour rate" },
@@ -91,7 +80,6 @@ export const DRIVER: Record<CostDriver, { label: string; element: CostElement; m
 
 export interface DriverRow { key: CostDriver; label: string; element: CostElement; movedBy: string; value: number; share: number }
 
-/** What the should-cost is spent on, the largest driver first: where a cost reduction has the most to act on. */
 export function driverRows(a: CostAnalytics, basis: Basis): DriverRow[] {
   const total = totalOf(a, basis);
   return a.drivers
@@ -103,7 +91,6 @@ export function driverRows(a: CostAnalytics, basis: Basis): DriverRow[] {
 
 export interface ParetoRow { id: string; name: string; value: number; share: number; cumulativeShare: number }
 
-/** The parts that cost the most, largest first, each with its share of the whole and the share reached so far. */
 export function pareto(a: CostAnalytics, basis: Basis, rows = 12): ParetoRow[] {
   const total = totalOf(a, basis);
   if (!(total > 0)) return [];
@@ -118,7 +105,6 @@ export function pareto(a: CostAnalytics, basis: Basis, rows = 12): ParetoRow[] {
     });
 }
 
-/** How concentrated the cost is: the share carried by the costliest fifth of the parts. */
 export function concentration(a: CostAnalytics, basis: Basis): { parts: number; share: number } | null {
   const total = totalOf(a, basis);
   if (!(total > 0) || a.parts.length === 0 || a.partsOmitted > 0) return null;
@@ -127,7 +113,6 @@ export function concentration(a: CostAnalytics, basis: Basis): { parts: number; 
   return { parts: top, share: carried / total };
 }
 
-/** What was typed in an ask-price box: an amount, nothing (clear the price), or not a price. Thousands separators are accepted. */
 export function parseAskPrice(text: string): number | null | "invalid" {
   const trimmed = text.trim().replace(/,/g, "");
   if (trimmed === "") return null;
@@ -138,7 +123,6 @@ export function parseAskPrice(text: string): number | null | "invalid" {
 
 export interface GapRow { id: string; name: string; askPrice: number; unitCost: number; gap: number; gapShare: number | null; annualGap: number | null }
 
-/** The parts with an ask price, the largest gap to should-cost first (by the year when volumes are known). */
 export function gapRows(parts: readonly PartCostRow[], rows = 10): GapRow[] {
   return parts
     .filter((p): p is PartCostRow & { askPrice: number; gap: number } => p.askPrice != null && p.gap != null)
@@ -149,18 +133,12 @@ export function gapRows(parts: readonly PartCostRow[], rows = 10): GapRow[] {
 
 export interface BridgeStep {
   name: string;
-  /** A total stands on the axis; a change hangs from the level before it. */
   kind: "total" | "saving" | "increase";
-  /** The bar runs from `from` to `to`. */
   from: number;
   to: number;
   value: number;
 }
 
-/**
- * From what is asked to what the parts should cost, a year: one step per BOM (the largest first, the rest together). A BOM priced
- * below its should-cost steps up, so it cannot hide inside another BOM's saving.
- */
 export function savingsBridge(a: CostAnalytics, steps = 5): BridgeStep[] {
   if (!(a.savings.askAnnual > 0)) return [];
   const gaps = a.boms
@@ -182,7 +160,6 @@ export function savingsBridge(a: CostAnalytics, steps = 5): BridgeStep[] {
 
 export interface UtilisationRow { name: string; utilisation: number; grossKg: number; netKg: number }
 
-/** Per material: the share of the stock bought that is left in the parts. Materials whose records state no weights are left out. */
 export function utilisationRows(materials: readonly MaterialCost[], rows = 8): UtilisationRow[] {
   return materials
     .filter(m => m.grossKg > 0)
@@ -193,7 +170,6 @@ export function utilisationRows(materials: readonly MaterialCost[], rows = 8): U
 
 export interface WeightRow { id: string; name: string; weightKg: number; unitCost: number; costPerKg: number }
 
-/** Parts with a weight: cost against weight shows the parts that cost far more a kilogram than the rest. */
 export function weightRows(parts: readonly PartCostRow[]): WeightRow[] {
   return parts
     .filter((p): p is PartCostRow & { weightKg: number } => p.weightKg != null && p.weightKg > 0 && p.unitCost > 0)
@@ -202,7 +178,6 @@ export function weightRows(parts: readonly PartCostRow[]): WeightRow[] {
 
 export interface WeekRow { start: string; label: string; parts: number }
 
-/** Parts costed in each of the last `weeks` weeks (Monday to Sunday, UTC), the current week last. */
 export function weeklyCosted(parts: readonly PartCostRow[], now: Date, weeks = 8): WeekRow[] {
   const day = 86_400_000;
   const monday = (d: Date) => {

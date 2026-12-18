@@ -1,5 +1,3 @@
-// The Part Assembly data: its machines' specs, crew and India twins (migration 1098), its catalog's machine classes (migration 1099) and its
-// calculators (migration 1100), from memory/Part Assembly and memory/Countries data.
 import { execFileSync } from 'child_process';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -28,7 +26,6 @@ const variables: Partial<Record<string, number>> = Object.fromEntries(
   readCsv(join(DIR, 'variables_welding_group.csv')).rows.map((r) => [String(r['Variable Name']), Number(r['String Value'])]),
 );
 
-/** Runs a calculator on `values` (by field name); every variable input is seeded from memory/Part Assembly/variables_welding_group.csv. */
 function run(name: string, values: Partial<Record<string, number>>) {
   const spec = all.find((c) => c.name === name);
   if (!spec) throw new Error(`no calculator ${name}`);
@@ -42,7 +39,6 @@ function run(name: string, values: Partial<Record<string, number>>) {
   return runReferenceCalculator(byName, name, seeds, spec.output ?? 'Cycle Time');
 }
 
-/** The spec keys migration 1098 writes, and those migration 864 wrote on the Part Assembly machines it did match. */
 function machineKeys(): Set<string> {
   const keys = new Set<string>();
   for (const json of machinesSql().match(/\$jsonb\$(\{.*?\})\$jsonb\$/g) ?? []) {
@@ -95,9 +91,6 @@ describe('the Part Assembly calculators (migration 1100)', () => {
     });
   });
 
-  // The Default Robotic Mig of memory: 1.14 mm wire, fed at 212 mm/s (the export), arc time standard 1.05, 6 mm tacks every 100 mm, gun placement
-  // 2 s and clean 0.05 s per arc second, 300 s of programming per weld; arcEfficency 0.5. A 5 mm fillet (12.5 mm²) 300 mm long, in a batch of 25,
-  // two components of 1-5 kg loaded (11 s each) and the weldment (1-5 kg) unloaded (15 s).
   it('robotic MIG: the weld metal at the wire\'s deposition, tacks, gun time, load, unload and the program per part', () => {
     const r = run('Part Assembly - Robotic MIG welding', {
       'Weld Length': 300, 'Weld Metal Area': 12.5, Welds: 1, Tacked: 1, 'Wire Feed Rate': 212, 'Wire Diameter': 1.14, 'Arc Time Standard': 1.05,
@@ -113,7 +106,6 @@ describe('the Part Assembly calculators (migration 1100)', () => {
     expect(r.outputs['Tack Time']).toBeCloseTo(tack, 9);
     expect(r.outputs['Programming Per Part']).toBeCloseTo(12, 9);
     expect(r.value).toBeCloseTo(arc + tack + gun + 22 + 15 + 12, 9);
-    // The wire it uses: the weld and tack metal over arcEfficency, at the wire's density.
     expect(r.outputs['Wire Mass']).toBeCloseTo((300 * 1.06 * 12.5 / 0.5) * 7803 / 1e9, 12);
   });
 

@@ -1,22 +1,3 @@
-/**
- * Does the part's 2D drawing describe the SAME object as its 3D CAD model?
- *
- * Not a manufacturing/DFM tolerance check — a data-integrity check. The two
- * files were authored (or extracted) independently; this answers "did the
- * right files get uploaded, did OCR misread a number", never "is the part
- * in-tolerance". No ISO 2768 or similar general-tolerance table exists
- * anywhere in memory/ (checked) — none is invented here. Each comparator's
- * own small match epsilon is a disclosed extraction/rounding-noise
- * allowance, never presented as a sourced manufacturing tolerance.
- *
- * One table-driven shape, not N bespoke reconciliations: a new fact pair is
- * one new FactSpec row plus a comparator reuse, never new control flow.
- * Generalizes the one place this codebase already does this well —
- * resolveEffectiveFamily (material-resolution.service.ts) comparing a
- * material-implied family against the geometry-classified one and
- * surfacing a real warning on disagreement, never silently picking one.
- */
-
 type MismatchStatus = 'match' | 'mismatch' | 'drawing_only' | 'cad_only';
 type MismatchSeverity = 'critical' | 'warning' | 'info';
 
@@ -28,22 +9,13 @@ export interface FactMismatch {
   status: MismatchStatus;
   severity: MismatchSeverity;
   message: string;
-  /** CAD features to highlight on click — only when the fact has real ones. */
   v2FeatureIds?: string[];
 }
 
-/** Rounding/extraction-noise allowance (title-block OCR, not a manufacturing
- *  tolerance) — values within epsilonMm of each other are the same fact.
- *  The tiny added margin absorbs binary floating-point subtraction error
- *  (e.g. 2.1 - 2.0 === 0.10000000000000009 in IEEE 754 double), not a second
- *  real tolerance — a value exactly at the stated epsilon must count as a
- *  match, not fail by less than a billionth of a millimetre. */
 function numericMatch(epsilonMm: number) {
   return (drawing: number, cad: number) => Math.abs(drawing - cad) <= epsilonMm + 1e-9;
 }
 
-/** Counts must agree exactly — there is no rounding reason for a real part
- *  to have a different number of bends or threads between its own 2D and 3D. */
 function exactIntMatch(drawing: number, cad: number): boolean {
   return Math.round(drawing) === Math.round(cad);
 }
@@ -56,10 +28,8 @@ function buildNumeric(args: {
 }): FactMismatch | null {
   const { fact, label, severity, drawing, cad, compare, unit, v2FeatureIds } = args;
   const fmt = (v: number) => `${v} ${unit}`;
-  // A fact neither source carries (bends on a machined part) is not an agreement: there is nothing to compare, so no row.
   if (drawing == null && cad == null) return null;
   if (drawing == null) {
-    // The model's features are there to point at, whether or not the drawing states them.
     return { fact, label, drawingValue: '—', cadValue: fmt(cad!), status: 'cad_only', severity: 'info', message: `${label}: only the 3D model has this (${fmt(cad!)}) — the drawing carries no value.`, ...(v2FeatureIds ? { v2FeatureIds } : {}) };
   }
   if (cad == null) {
@@ -77,23 +47,11 @@ function buildNumeric(args: {
   };
 }
 
-/**
- * The bend count a drawing states: a positive count, else null (not stated). The drawing analyser writes bend_count 0 when it finds no
- * "N BENDS" note, as it writes 0 for a dimension or a thickness it did not find, and a part with no drawing has no count at all; neither is
- * a drawing that says the part has no bends, so neither is compared with the 3D model's bends.
- */
 export function drawingStatedBendCount(drawingIntelligence: Record<string, unknown> | null | undefined): number | null {
   const n = Math.round(Number(drawingIntelligence?.bend_count));
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-/**
- * The number of threads a drawing states, or null when it states none. A drawing states a count only where every callout carries one
- * ("4 × M3"); a callout that names the size alone ("M3" beside one hole of a pattern) says nothing of how many there are. The drawing
- * analyser reads such a callout with a count of 1 and marks it countStated: false; compared with the 3D model's tapped holes, that 1 read as
- * "drawing says 1, the model measures 12" on every such part. A record analysed before the analyser marked it holds no countStated: there a
- * count of 1 from the drawing's text is the analyser's default, while a count above 1, or one another reading (an AI's) gave, was stated.
- */
 export function drawingStatedThreadCount(threads: readonly unknown[] | null | undefined): number | null {
   const list = (threads ?? []) as ReadonlyArray<{ count?: unknown; countStated?: unknown; extractionSource?: unknown }>;
   if (list.length === 0) return null;
@@ -112,7 +70,6 @@ export interface DrawingFacts {
 export interface CadFacts {
   bendCount: number | null;
   sheetThicknessMm: number | null;
-  /** Only meaningful for machining parts — see module doc on why sheet metal has none. */
   threadCount: number | null;
   dimensionsMm: [number, number, number] | null;
   bendFeatureIds?: string[];
@@ -134,23 +91,12 @@ export function detectDrawingCadMismatches(drawing: DrawingFacts, cad: CadFacts)
     compare: numericMatch(0.1), unit: 'mm',
   }));
 
-  // Thread count is only ever populated on the CAD side for machining parts
-  // (geometric pilot-hole inference, machining_geometry.py); sheet-metal
-  // tapped holes are themselves synthesized FROM the drawing's own thread
-  // callouts (catalog-operations.service.ts) — comparing those would be
-  // circular. Callers pass cad.threadCount: null for sheet metal, which
-  // correctly yields drawing_only/match-on-absence, never a fabricated check.
   results.push(buildNumeric({
     fact: 'threadCount', label: 'Thread count', severity: 'critical',
     drawing: drawing.threadCount, cad: cad.threadCount, compare: exactIntMatch, unit: 'threads',
     v2FeatureIds: cad.threadFeatureIds,
   }));
 
-  // Overall dimensions: compare the SORTED triplet, not positional L-vs-L.
-  // Which real edge is called "length" vs "width" is an orientation
-  // convention the drawing and the CAD model have no reason to agree on —
-  // comparing positionally would manufacture false mismatches purely from
-  // axis labeling, not a real difference in the part.
   const dLabel = 'Overall dimensions';
   if (drawing.dimensionsMm == null && cad.dimensionsMm == null) {
     // Nothing to compare: no row.
@@ -163,7 +109,7 @@ export function detectDrawingCadMismatches(drawing: DrawingFacts, cad: CadFacts)
   } else {
     const d = [...drawing.dimensionsMm].sort((a, b) => a - b);
     const c = [...cad.dimensionsMm].sort((a, b) => a - b);
-    const eps = numericMatch(0.5); // mm — same rounding-noise allowance as thickness, scaled for larger numbers
+    const eps = numericMatch(0.5);
     const match = d.every((v, i) => eps(v, c[i]!));
     results.push({
       fact: 'dimensionsMm', label: dLabel,

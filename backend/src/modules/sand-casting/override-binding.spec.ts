@@ -43,7 +43,6 @@ describe("overrideBinding: whether the engineer's draw direction still applies t
   });
 
   it("an override whose file was never recorded is held back when the item has a file it cannot be tied to", () => {
-    // legacy rows are backfilled by the migration with the file current then; a null path here is a row that could not be, and is treated as a different file
     expect(overrideBinding({ override: { sourcePath: null, geometry: null }, currentPath: "b", current: box() }).state).toBe("needs_confirmation");
   });
 });

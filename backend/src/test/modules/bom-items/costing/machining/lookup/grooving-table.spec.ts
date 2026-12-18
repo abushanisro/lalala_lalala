@@ -1,5 +1,3 @@
-// The grooving insert a turned groove is plunged with (tblGrooving, migration 746), on the real table: the material's rows by hardness within
-// its cut-code family, the insert as wide as the groove, the feed read between the 1.75 mm and 8 mm inserts.
 import { groovingLookupSeeds } from '../../../../../../modules/bom-items/costing/machining/calculators/machining-lookup-seeds';
 import { resolveGroovingParams } from '../../../../../../modules/bom-items/costing/machining/lookup/grooving-table';
 import { turnedGrooveGroups } from '../../../../../../modules/bom-items/costing/machining/operation/turned-grooves';

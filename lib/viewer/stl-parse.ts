@@ -1,12 +1,3 @@
-/**
- * STL -> triangle positions (9 floats per triangle: 3 vertices x xyz), the same
- * triangle order as the file, so the engine's face_map ranges stay valid.
- * Pure (no DOM, no three.js): runs in a worker, in the main thread or in tests.
- *
- * Binary STL is 80 header bytes + uint32 count + 50 bytes per triangle. A file
- * is binary exactly when its length matches that count; otherwise it is parsed
- * as ASCII ("vertex x y z" lines).
- */
 const BINARY_HEADER = 84;
 const BINARY_TRI = 50;
 
@@ -25,7 +16,7 @@ function parseBinary(buffer: ArrayBuffer): Float32Array {
   const count = view.getUint32(80, true);
   const out = new Float32Array(count * 9);
   for (let t = 0; t < count; t++) {
-    const base = BINARY_HEADER + t * BINARY_TRI + 12; // skip the facet normal
+    const base = BINARY_HEADER + t * BINARY_TRI + 12;
     for (let i = 0; i < 9; i++) out[t * 9 + i] = view.getFloat32(base + i * 4, true);
   }
   return out;

@@ -1,10 +1,7 @@
-/** React Query hooks for a part's own sand-casting variable values. A change recalculates the cost, so the cost summary is read again. */
-
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { sandVariableOverridesApi } from "../sand-variable-overrides";
 
-/** A query or mutation only runs when its id is present; this keeps the type honest without an assertion. */
 function required(id: string | undefined): string {
   if (!id) throw new Error("This needs a BOM item id");
   return id;

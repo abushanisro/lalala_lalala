@@ -3,12 +3,6 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { MHRRecord } from '@/lib/api/mhr';
 
-// A machine's capability and process data, exactly as its HR Rates row holds
-// it: the typed capability columns plus every entry of specs (the process
-// data each memory/ machine file carries — press injection rate, platen size,
-// mold efficiency, roll speeds, ...). Read-only; nothing here is computed or
-// defaulted, and a field that is not on the record is not shown.
-
 const TYPED: Array<{ key: keyof MHRRecord; label: string; unit?: string }> = [
   { key: 'maxTonnage', label: 'Clamp / press force', unit: 't' },
   { key: 'tieBarXMm', label: 'Tie-bar spacing horizontal', unit: 'mm' },
@@ -32,7 +26,6 @@ const TYPED: Array<{ key: keyof MHRRecord; label: string; unit?: string }> = [
   { key: 'machineLifeYr', label: 'Machine life', unit: 'yr' },
 ];
 
-// "injection_rate_mm3_per_s" -> "Injection rate mm3 per s"
 const labelOf = (key: string) => {
   const t = key.replace(/_/g, ' ');
   return t.charAt(0).toUpperCase() + t.slice(1);

@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-/**
- * Writes migration 1101 (the Powder Metal machines: the crews memory gives them, and the India twins) from memory/Powder metal/Machines and
- * memory/Countries data/India_XML_Data_.csv:
- *   node scripts/generate-powder-metal-machines-migration.js
- * Re-run and diff instead of editing the migration.
- */
 const { writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv, sqlStr, sqlNum, twinMachinesSql } = require('../migrations/scripts/lib/memory-machine-seed.js');
@@ -16,8 +10,6 @@ const OUT = join(__dirname, '../migrations/1101_powder_metal_machines.sql');
 const GROUP = 'Powder Metal';
 const CLASS = { 'Compaction Pressing': 'powder_metal_compaction_pressing', 'Furnace Sintering': 'powder_metal_furnace_sintering' };
 const FILE = { 'Compaction Pressing': 'machines_compaction_pressing.csv', 'Furnace Sintering': 'machines_furnace_sintering.csv' };
-// The India labour rate of each wage grade (USD/hr): the rate the India rows of that grade carry in HR Rates (222 rows of 4 - Metal at 2.30),
-// as migrations 1075 and 1098 took theirs.
 const INDIA_GRADE_RATE = { '4 - Metal': 2.30 };
 
 const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -29,7 +21,6 @@ const cents = (v) => {
 
 const grades = Object.fromEntries(readCsv(join(MEMORY, DIR, 'wage_grade_associations.csv')).rows.map((r) => [r['Process Name'], r['Wage Grade Name']]));
 
-// Each USA machine's crew, as memory gives it (half an operator on the smaller presses, one and a half on the 36" belt).
 const crews = [];
 for (const [process, file] of Object.entries(FILE)) {
   for (const r of readCsv(join(MEMORY, DIR, 'Machines', file)).rows) {
@@ -40,7 +31,6 @@ for (const [process, file] of Object.entries(FILE)) {
 }
 if (crews.length !== 16) throw new Error(`expected the 16 Powder Metal machines, found ${crews.length}`);
 
-// The India twins: each machine's overhead (USD/hr, to cents) from its row of the export, labour at the India rate of its process's grade.
 const byProcess = {};
 const twins = readCsv(join(MEMORY, EXPORT)).rows.filter((r) => r['Commodity'] === GROUP).map((r) => {
   const process = r['Machine Type'];

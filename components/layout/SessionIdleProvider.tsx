@@ -21,7 +21,6 @@ import { sessionSource } from '@/lib/auth/session-source';
 
 import type { ReactNode } from 'react';
 
-/** Real user input. Background requests, polling and streams never count. */
 const ACTIVITY_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'] as const;
 
 interface SessionIdleValue {
@@ -34,7 +33,6 @@ export function useSessionIdle(): SessionIdleValue {
   return useContext(SessionIdleContext);
 }
 
-/** The current session id; changes on a new sign-in, not on token refresh. */
 function useSessionId(): string | null {
   const [sessionId, setSessionId] = useState<string | null>(null);
   useEffect(() => sessionSource.onSessionChange(setSessionId), []);
@@ -48,11 +46,6 @@ export function formatRemaining(ms: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-/**
- * The 30-minute inactivity timeout for the signed-in dashboard: tracks real
- * activity (shared across tabs), shows the warning in the last 2 minutes, and
- * signs out at the deadline. The backend enforces the same deadline itself.
- */
 export function SessionIdleProvider({ children }: { children: ReactNode }) {
   const sessionId = useSessionId();
   const controllerRef = useRef<SessionIdleController | null>(null);
@@ -60,7 +53,6 @@ export function SessionIdleProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!sessionId) return;
-    /** Starts the countdown for this session; returns what stops it. `first` is the status answer already fetched. */
     const startController = (id: string, first: ServerResult): (() => void) => {
       const controller = new SessionIdleController(id, {
         now: Date.now,
@@ -72,7 +64,6 @@ export function SessionIdleProvider({ children }: { children: ReactNode }) {
       });
       controllerRef.current = controller;
 
-      // Re-render only when the shown second (or phase) changes.
       let shown = '';
       const publish = (next: IdleSnapshot) => {
         const key = `${next.phase}|${Math.ceil(next.remainingMs / 1000)}|${String(next.jobRunning)}`;
@@ -87,7 +78,6 @@ export function SessionIdleProvider({ children }: { children: ReactNode }) {
       const interval = window.setInterval(tick, 1_000);
       const onActivity = () => { controller.recordActivity(); };
       for (const e of ACTIVITY_EVENTS) window.addEventListener(e, onActivity, { passive: true, capture: true });
-      // A tab coming back from the background, or a laptop waking, checks at once.
       const onVisible = () => {
         if (document.visibilityState === 'visible') tick();
       };
@@ -108,8 +98,6 @@ export function SessionIdleProvider({ children }: { children: ReactNode }) {
     };
     let cancelled = false;
     let stop: (() => void) | null = null;
-    // Ask the server first: when it does not end idle sessions there is nothing to count down or sign out. An answer that cannot be
-    // read changes nothing: the timeout runs as before.
     void fetchSessionStatus().then((first) => {
       if (cancelled || (first.ok && first.enforced === false)) return;
       stop = startController(sessionId, first);

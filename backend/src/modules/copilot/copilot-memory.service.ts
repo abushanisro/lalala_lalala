@@ -5,7 +5,6 @@ import { DatabaseService } from '../../common/database/database.service';
 
 export const MAX_PREFERENCES = 20;
 export const MAX_PREFERENCE_CHARS = 200;
-/** At most this many entries to add, and to remove, in one proposal (also enforced by migration 950). */
 export const MAX_PROPOSAL_ENTRIES = 5;
 
 export interface PreferenceChange {
@@ -15,7 +14,6 @@ export interface PreferenceChange {
   preferences: string[];
 }
 
-/** A memory change the model proposed; nothing is saved until the user confirms it. */
 export interface MemoryProposal {
   proposalId: string;
   add: string[];
@@ -25,7 +23,6 @@ export interface MemoryProposal {
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-/** A preference as it is stored and later shown to the model: one line of plain text (common/ai/model-text). */
 function normalizedPreference(text: string): string {
   const p = modelText(text, Number.MAX_SAFE_INTEGER);
   if (p.length < 1 || p.length > MAX_PREFERENCE_CHARS) {
@@ -34,13 +31,6 @@ function normalizedPreference(text: string): string {
   return p;
 }
 
-/**
- * What the user asked the copilot to remember, in one row per user (migration 901), and the changes the copilot proposed
- * (migration 950). Always the user's own client: row-level security is the only gate.
- *
- * The copilot can only propose(). A change is written by confirm(), which the user triggers from the panel, or by remove(), from
- * the memory list in settings.
- */
 @Injectable()
 export class CopilotMemoryService {
   private readonly logger = new Logger(CopilotMemoryService.name);
@@ -64,7 +54,6 @@ export class CopilotMemoryService {
     return (data?.preferences as string[] | undefined) ?? [];
   }
 
-  /** Forget everything this user asked the copilot to remember (RLS: own row only). */
   async clear(userId: string, accessToken: string): Promise<void> {
     const { error } = await this.database
       .getUserClient(accessToken)
@@ -78,7 +67,6 @@ export class CopilotMemoryService {
     await this.audit.record({ action: 'copilot_memory.cleared', targetType: 'copilot_memory', targetId: userId });
   }
 
-  /** Forget one saved preference (exact text, case-insensitive). 404 when it is not saved. */
   async remove(userId: string, accessToken: string, preference: string): Promise<PreferenceChange> {
     const change = await this.change(userId, accessToken, [], [preference]);
     if (change.removed.length === 0) throw new NotFoundException('That preference is not saved.');
@@ -86,11 +74,6 @@ export class CopilotMemoryService {
     return change;
   }
 
-  /**
-   * Stores a change the model proposed in one conversation turn, for the user to confirm. Writes nothing to memory. Entries are
-   * normalized here, so the confirmation shows exactly what Save would store. The user's spent (used or expired) proposals are
-   * removed first, so the table holds only live ones.
-   */
   async propose(userId: string, accessToken: string, conversationId: string, turn: number, add: string[], remove: string[]): Promise<MemoryProposal> {
     if (add.length > MAX_PROPOSAL_ENTRIES || remove.length > MAX_PROPOSAL_ENTRIES || add.length + remove.length === 0) {
       throw new BadRequestException(`add and remove must each be up to ${MAX_PROPOSAL_ENTRIES} strings, and at least one is required`);
@@ -118,10 +101,6 @@ export class CopilotMemoryService {
     return { proposalId: data.id as string, add: toAdd, remove: toRemove, expiresAt: data.expires_at as string };
   }
 
-  /**
-   * The user pressed Save: consumes the proposal (single use, unexpired, same conversation and turn; the update policy of
-   * migration 950 enforces all of it) and then applies it. 410 when it is unknown, expired, used, or from another conversation.
-   */
   async confirm(userId: string, accessToken: string, proposalId: string, conversationId: string, turn: number): Promise<PreferenceChange> {
     const { data, error } = await this.database
       .getUserClient(accessToken)

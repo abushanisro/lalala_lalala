@@ -2,10 +2,6 @@ import { cn } from '@/lib/utils'
 
 const MASK = 'url(/brand/emithran-mark.png)'
 
-/**
- * The EMITHRAN ring-M mark (ubaabu's logo), painted with the current text colour through a mask, so one file serves every
- * theme: ink on light, white on dark.
- */
 export function EmithranMark({ className }: { className?: string }) {
   return (
     <span
@@ -21,7 +17,6 @@ export function EmithranMark({ className }: { className?: string }) {
   )
 }
 
-/** The mark beside the EMITHRAN wordmark in Sora, as the marketing site's navbar draws it. */
 export function EmithranLogo({ className, markClassName, wordmarkClassName }: { className?: string; markClassName?: string; wordmarkClassName?: string }) {
   return (
     <span className={cn('inline-flex items-center gap-1.5', className)}>

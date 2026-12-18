@@ -95,7 +95,6 @@ export function DXFViewerComponent({ fileUrl, fileName }: DXFViewerComponentProp
 
   return (
     <div className="h-full flex flex-col bg-[#1e1e1e]">
-      {/* Toolbar */}
       <div className="shrink-0 flex items-center gap-2 px-3 py-1.5 bg-[#2d2d2d] border-b border-[#444]">
         <span className="text-xs text-gray-300 font-mono truncate max-w-[300px]">{fileName}</span>
         <div className="ml-auto flex items-center gap-1">
@@ -114,7 +113,6 @@ export function DXFViewerComponent({ fileUrl, fileName }: DXFViewerComponentProp
         </div>
       </div>
 
-      {/* Canvas container */}
       <div className="flex-1 relative">
         <div ref={containerRef} className="absolute inset-0" />
 

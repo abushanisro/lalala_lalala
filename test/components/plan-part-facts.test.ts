@@ -9,7 +9,6 @@ import type { PlanPart } from '@/lib/intake/plan';
 const tolerance = (stated: string, over: Partial<DrawingTolerance> = {}): DrawingTolerance =>
   ({ kind: 'size', stated, characteristic: null, nominalMm: null, diameter: false, bandMm: null, fit: null, count: 1, unsure: false, ...over });
 
-// A made-up bracket read from a drawing: two clear tolerances, one to check, and one point the reader was unsure of.
 const PART = {
   file: 'bracket.pdf', name: 'Bracket', partNumber: 'B-1', quantity: 2, grade: null, processGroup: 'Stock Machining', processReason: 'A milled block with tapped holes.',
   shape: { kind: 'block', lengthMm: 120, widthMm: 60, heightMm: 12 }, holes: [{ diameterMm: 6, depthMm: null, count: 4, thread: null }],
@@ -58,7 +57,7 @@ describe('what was read of a part of the plan', () => {
     expect(text(tolerances)).toContain('|Flatness|check|0.02 mm|1|');
     expect(text(tolerances)).toContain('|Position|Ø60.36 mm|0.025 mm|2|');
     expect(text(tolerances)).not.toContain('⌖');
-    expect(tolerances).toContain('title="⌖ Ø.001 A"');                         // as the drawing writes it, for who wants it
+    expect(tolerances).toContain('title="⌖ Ø.001 A"');
     expect(markup).not.toContain('<details open');
   });
 

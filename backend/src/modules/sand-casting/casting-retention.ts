@@ -6,14 +6,6 @@ import { DatabaseService } from "../../common/database/database.service";
 import { OBJECT_STORE, type ObjectStore } from "../../common/storage/object-store";
 import { CASTING_SOURCE_BUCKET, CASTING_WORKER_VERSION } from "./casting-analysis.types";
 
-// Retention of old casting analyses. Off unless CASTING_RETENTION_DAYS is set to a positive number of days (nothing is deleted on an assumed schedule).
-// Past that age, an analysis is removed when it is no longer what anyone is working from:
-//   - it failed (no result, no files);
-//   - its BOM item's 3D file has been replaced (the analysis describes a file the part no longer has);
-//   - it was made by an earlier worker than the running one (a newer worker analyses the part again when it is opened).
-// Nothing else refers to an analysis: a frozen cost keeps its own copy of the summary, and an engineer's draw direction keeps a copy of the geometry it was
-// chosen on. The files of a removed analysis are removed only when no remaining row points at the same output prefix (a reused row points at the original's).
-
 const POLL_MS = 6 * 60 * 60 * 1000;
 const BATCH = 200;
 
@@ -28,7 +20,6 @@ export interface RetentionRow {
   organization_id: string;
 }
 
-/** The ids of the rows to remove: older than the cutoff and failed, or for a file the item no longer has, or from an earlier worker than `currentWorker`. */
 export function prunable(
   rows: readonly RetentionRow[],
   currentFileOf: ReadonlyMap<string, string | null>,
@@ -46,7 +37,6 @@ export function prunable(
     .map((r) => r.id);
 }
 
-/** The retention days from the environment: a positive whole number, else null (retention is off). */
 export function retentionDays(value: string | undefined): number | null {
   const n = Number(value);
   return value != null && value.trim() !== "" && Number.isInteger(n) && n > 0 ? n : null;
@@ -82,7 +72,6 @@ export class CastingRetention implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.timer);
   }
 
-  /** One pass: up to BATCH finished analyses older than `days`. Returns what was removed. */
   async run(days: number, now: Date = new Date()): Promise<{ rows: number; files: number }> {
     const cutoff = new Date(now.getTime() - days * 86_400_000);
     const admin = this.admin;
@@ -107,14 +96,13 @@ export class CastingRetention implements OnModuleInit, OnModuleDestroy {
     const gone = await admin.from("casting_analyses").delete().in("id", ids);
     if (gone.error) throw new Error(`could not remove the casting analyses: ${gone.error.message}`);
 
-    // Files: only of a prefix no remaining row points at.
     const removed = rows.filter((r) => ids.includes(r.id));
-    const filesOf = new Map<string, number>(); // by organization
-    const prefixes = new Map<string, string>(); // prefix -> organization
+    const filesOf = new Map<string, number>();
+    const prefixes = new Map<string, string>();
     for (const r of removed) if (r.output_prefix) prefixes.set(r.output_prefix, r.organization_id);
     for (const [prefix, organization] of prefixes) {
       const still = await admin.from("casting_analyses").select("id", { count: "exact", head: true }).eq("output_prefix", prefix);
-      if (still.error || (still.count ?? 1) > 0) continue; // unknown or still used: keep the files
+      if (still.error || (still.count ?? 1) > 0) continue;
       filesOf.set(organization, (filesOf.get(organization) ?? 0) + (await this.removeTree(prefix)));
     }
     const files = [...filesOf.values()].reduce((a, b) => a + b, 0);
@@ -132,7 +120,6 @@ export class CastingRetention implements OnModuleInit, OnModuleDestroy {
     return { rows: ids.length, files };
   }
 
-  /** Removes every file under `prefix` (the worker's outputs are at most one folder deep: parts/). Returns how many. */
   private async removeTree(prefix: string): Promise<number> {
     const keys: string[] = [];
     for (const name of await this.objects.list(CASTING_SOURCE_BUCKET, prefix)) {

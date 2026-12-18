@@ -10,34 +10,20 @@ import { FileStorageService } from './file-storage.service';
 import { MaterialResolutionService } from './material-resolution.service';
 
 const PULL_VECTOR = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] } as const;
-// The engine keeps a run to about 10 s by capping the mesh; reading a large STEP file comes on top of that.
 const ENGINE_TIMEOUT_MS = 240_000;
-// The cost family whose materials and reference a molded part is priced with.
 const MOLDED_FAMILY = 'plastic_molded';
 
-/**
- * What the reference data recommends for a fill simulation of this part. Every value is the reference's own or null: a grade the
- * reference does not cover gets no numbers, and `notes` says what is missing.
- */
 export interface FillSimulationInputs {
-  /** The part's material as entered, and the reference record it was matched to. */
   materialGrade: string | null;
   referenceMaterial: string | null;
   meltTempC: number | null;
   moldTempC: number | null;
-  /** The grade's maximum injection pressure, and its maximum flow length over wall thickness. */
   injectionPressureMaxMpa: number | null;
   flowLengthRatio: number | null;
-  /** Pressure left at the cavity after the runner (the cost engine's clamp model), by runner system. */
   availablePressureMpa: { cold: number | null; hot: number | null };
   notes: string[];
 }
 
-/**
- * Injection fill simulation of a part's stored 3D model, run by the CAD engine (cad-engine/injection_molding/FILL_SIMULATION.md).
- * Nothing is stored: the inputs are the engineer's (the gate, and the process values the reference data recommends or their own) and
- * the answer is returned as the engine gives it.
- */
 @Injectable()
 export class FillSimulationService {
   private readonly logger = new Logger(FillSimulationService.name);
@@ -51,14 +37,11 @@ export class FillSimulationService {
     private readonly plasticReference: PlasticReferenceService,
   ) {}
 
-  /** The inputs the reference data gives for this part's grade: read from the same material record and clamp model the cost engine uses. */
   async recommendedInputs(id: string, userId: string, token: string): Promise<FillSimulationInputs> {
     const item = await this.bomItemsService.findOne(id, userId, token);
     const grade = item.materialGrade?.trim() || item.material?.trim() || null;
     const material = await this.materials.resolveMoldingReference(token, grade, MOLDED_FAMILY);
     const { reference } = await this.plasticReference.getReference();
-    // The pressure left after the runner is a step of the cost engine's clamp calculation: it is read from that calculation itself (run on a
-    // unit area), so there is one implementation of it and the engine's code is not touched.
     const available = (runner: 'cold' | 'hot') => {
       if (!reference) return null;
       const clamp = requiredClampForce({
@@ -92,7 +75,7 @@ export class FillSimulationService {
   }
 
   async run(id: string, userId: string, token: string, input: RunFillSimulationDto): Promise<unknown> {
-    const item = await this.bomItemsService.findOne(id, userId, token); // read as the user: the file store itself checks nothing
+    const item = await this.bomItemsService.findOne(id, userId, token);
     const path = item.fileStepPath ?? item.file3dPath;
     if (!path) throw new BadRequestException('This part has no 3D model. Upload a STEP file first.');
 
@@ -119,7 +102,6 @@ export class FillSimulationService {
     } catch (e) {
       const status = e.response?.status as number | undefined;
       const detail = typeof e.response?.data?.detail === 'string' ? (e.response.data.detail as string) : (e.message as string);
-      // No answer, busy, or switched off on this server (the engine says 404 for that): not something the inputs can fix.
       if (!status || status === 404 || status === 429 || status >= 500) {
         this.logger.warn(`fill simulation not run for item ${id}: ${detail}`);
         throw new ServiceUnavailableException(status === 404 || status === 429 ? detail : `The CAD engine did not answer, so the fill simulation was not run (${detail}).`);
@@ -129,7 +111,6 @@ export class FillSimulationService {
   }
 }
 
-/** The request in the engine's own names (FillRequest in cad-engine/injection_molding/fill_simulation.py). */
 export function engineParams(input: RunFillSimulationDto): Record<string, unknown> {
   const r = input.rheology;
   return {

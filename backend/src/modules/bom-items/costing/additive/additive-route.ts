@@ -1,21 +1,3 @@
-// A part built layer by layer, priced on its domain's staged reference data and calculators (additive-domain.ts: Additive Manufacturing,
-// migration 1073; Rapid Prototyping, migration 1105). Pure.
-//
-// The build is measured by cad-engine additive/feature_extractor.py: for each of the six axis directions the part could be built along, its
-// height, footprint on the plate and, at each self-supporting angle, its overhang, support volume and plate contact. The direction is the
-// Cost Guide's (additiveBuildDirection) or the one of least overhang at the material's own self-supporting angle (tblSelfSupportingAngles).
-//
-// A material is built by one process (its own: SLS, SLA, 3D Printing, DMLS), and only on the machines its domain says take it. The routes:
-//   Additive Manufacturing
-//     Metal sintering (DMLS)      Powder Loading, Metal Sintering, Sieving, Power Tool Base Removal, Breakoff, Cleaning
-//     Laser sintering (SLS)       Laser Sintering, Sieving, Cleaning
-//     Material jetting            Printing, Breakoff, Cleaning
-//     Stereolithography (SLA)     Resin Curing, Breakoff, Cleaning, Part Curing
-//   Rapid Prototyping (memory/Rapid prototyping/Processes)
-//     Laser sintering (SLS)       Laser Sintering, Cleaning (Part Curing for a LaserForm part)
-//     3D printing                 Printing, Cleaning
-//     Stereolithography (SLA)     Resin Curing, Cleaning, Part Curing
-// Each step on the cheapest capable machine of the location; the build's fixed steps are shared by the parts one build nests on the bed.
 import type { FeatureOp, ProcessLineCost } from '../../dto/cost-breakdown.dto';
 import type { CadEvidenceKey } from '../shared/cad-evidence';
 import type { DomainCalculatorSpec } from '../shared/calculators/domain-calculator-spec';
@@ -31,7 +13,6 @@ import { CLEANING_RULES, type CleaningFeature } from './feature-cleaning';
 
 export type { AdditiveRouteKey } from './additive-domain';
 
-/** The six build directions the cad-engine measures. */
 export const BUILD_AXES = ['+z', '-z', '+x', '-x', '+y', '-y'] as const;
 export type BuildAxis = (typeof BUILD_AXES)[number];
 const DEFAULT_SELF_SUPPORTING_DEG = 45;
@@ -42,25 +23,20 @@ const fail = (...reasons: string[]): StepOutcome => ({ ok: false, reasons });
 const isGap = (l: ProcessLineCost) => l.physicsGap != null;
 type Row = Readonly<Record<string, unknown>>;
 
-/** One build direction as measured (cad-engine additive candidates), at each self-supporting angle the reference names. */
 export interface BuildCandidate {
   buildHeightMm: number;
   footprintMm: readonly [number, number];
   byAngle: Readonly<Record<string, { overhangAreaMm2: number; overhangProjectedAreaMm2: number; supportVolumeMm3: number; plateContactAreaMm2: number; overhangRegions: number }>>;
 }
 
-/** The part as the routes take it (cad-engine additive/feature_extractor.py, via auto-fill's additiveBuild). */
 export interface AdditivePart {
   partVolumeMm3: number;
   surfaceAreaMm2: number;
-  /** The direction the cad-engine chose (least support at 45 degrees, or the engineer's), whose faces the measurements name. */
   measuredAxis: BuildAxis;
   candidates: Readonly<Partial<Record<BuildAxis, BuildCandidate>>>;
-  /** The holes and voids cleaning clears (feature-cleaning.ts); null when the analysis predates the voids. */
   cleaningFeatures: readonly CleaningFeature[] | null;
 }
 
-/** A material built layer by layer: its build process and powder properties, density and price. */
 export interface AdditiveMaterial {
   id: string;
   name: string;
@@ -77,7 +53,6 @@ export interface AdditiveMaterial {
 export interface AdditiveScenario {
   batchSize: number;
   route: AdditiveRouteKey | null;
-  /** The Cost Guide's build direction; null: the one of least support at the material's angle. */
   buildAxis: BuildAxis | null;
 }
 
@@ -100,7 +75,6 @@ export interface AdditiveBuild {
   candidate: BuildCandidate;
 }
 
-/** One hole or void's cleaning time (Rapid Prototyping), as the Cost Guide lists it. */
 export interface CleanedFeature {
   id: string;
   type: CleaningFeature['type'];
@@ -116,11 +90,9 @@ export interface AdditiveRoute {
   label: string;
   build: AdditiveBuild;
   lines: ProcessLineCost[];
-  /** The material bought per part (massKg: the part, its supports and the powder spent) and the part's own mass. */
   material: { costUsd: number; massKg: number; partKg: number; supportVolumeMm3: number; runs: Record<string, ReferenceCalcRun> };
   partsPerBuild: number | null;
   layers: number | null;
-  /** The holes and voids cleaning timed (Rapid Prototyping); empty when its cleaning is by surface. */
   cleaned: CleanedFeature[];
   totalUsd: number | null;
   complete: boolean;
@@ -129,7 +101,6 @@ export interface AdditiveRoute {
 
 export interface AdditiveRouteGap { key: AdditiveRouteKey; label: string; reason: string }
 
-/** The material's self-supporting angle (tblSelfSupportingAngles by Material Type); the larger default for a material the table does not list. */
 export function selfSupportingAngle(ref: SandReference, materialType: string | null): { deg: number; source: string } {
   const row = ref.table('tblSelfSupportingAngles').find((r) => String(r['Material Type'] ?? '').toLowerCase() === (materialType ?? '').toLowerCase());
   const deg = Number(row?.['Min Self Supporting Angle (deg)']);
@@ -138,7 +109,6 @@ export function selfSupportingAngle(ref: SandReference, materialType: string | n
     : { deg: DEFAULT_SELF_SUPPORTING_DEG, source: `${DEFAULT_SELF_SUPPORTING_DEG} degrees: tblSelfSupportingAngles lists no ${materialType ?? 'material type'}` };
 }
 
-/** The build: the Cost Guide's direction, else the one of least overhang at the angle (of equal ones, within 2 %, the lowest). */
 export function chooseBuild(part: AdditivePart, angleDeg: number, forced: BuildAxis | null): AdditiveBuild | null {
   const key = String(Math.round(angleDeg));
   const measured = BUILD_AXES.filter((a) => part.candidates[a]?.byAngle[key]);
@@ -151,7 +121,6 @@ export function chooseBuild(part: AdditivePart, angleDeg: number, forced: BuildA
   return { axis, source: 'least_support', selfSupportingDeg: angleDeg, candidate: part.candidates[axis]! };
 }
 
-/** Every route of the part (each complete or with its gaps), the routes it cannot take and why, and what keeps any route from being built. */
 export function buildAdditiveRoutes(input: AdditiveRouteInput): { routes: AdditiveRoute[]; gaps: AdditiveRouteGap[]; missing: string[] } {
   const { domain, ref, part, scenario, material } = input;
   const C = domain.calc;
@@ -165,11 +134,8 @@ export function buildAdditiveRoutes(input: AdditiveRouteInput): { routes: Additi
   if (!build) return none(`the build measurements at ${angle.deg} degrees: the part is measured for its build by its analysis, which starts by itself`);
   const at = build.candidate.byAngle[String(Math.round(angle.deg))]!;
   const [footLong, footShort] = [Math.max(...build.candidate.footprintMm), Math.min(...build.candidate.footprintMm)];
-  // The calculator dialog's eye highlights the faces a measurement was taken on; they are the cad-engine's own direction's, at 45 degrees.
   const measuredHere = build.axis === part.measuredAxis && Math.round(angle.deg) === DEFAULT_SELF_SUPPORTING_DEG;
   const buildWhy = build.source === 'engineer' ? 'the build direction set in the Cost Guide' : `the direction of least overhang at ${angle.deg} degrees (${angle.source})`;
-  // Measured along another direction (or at another angle) than the one whose faces the cad-engine names: the measurement for that build,
-  // shown with the direction it was taken along; its faces are lit only for the measured direction at the default angle.
   const cadSeed = (value: number, source: string, evidence: CadEvidenceKey): CalcSeed => {
     if (measuredHere) return { value, source, ref: { kind: 'cad', evidence } };
     const what = source.replace(/ \(.*\)$/, '');
@@ -186,20 +152,17 @@ export function buildAdditiveRoutes(input: AdditiveRouteInput): { routes: Additi
     footprint_width: cadSeed(footShort, 'footprint on the plate, short side (mm)', 'footprint_width'),
     part_volume: { value: part.partVolumeMm3, source: "the solid's volume (mm³)", ref: { kind: 'cad', evidence: 'part_volume' } },
     surface_area: { value: part.surfaceAreaMm2, source: 'every face of the part (mm²)', ref: { kind: 'cad', evidence: 'part_surface' } },
-    // The regions are the overhanging faces: their eye lights those faces.
     overhang_regions: cadSeed(at.overhangRegions, `overhanging faces needing support at ${angle.deg} degrees`, 'overhang_area'),
     overhang_area: cadSeed(at.overhangAreaMm2, `overhang flatter than ${angle.deg} degrees (mm²)`, 'overhang_area'),
     plate_contact_area: cadSeed(at.plateContactAreaMm2, 'the faces on the plate and the overhang seen from below (mm²)', 'plate_contact_area'),
   };
 
-  // ── Seeding: every input from its declared source; the key before a " (" note is the value's name ──────────────────────────────────
   const named = (values: Readonly<Record<string, CalcSeed | undefined>>): SeedProvider => (key) => values[key.split(' (')[0]!.trim()] ?? values[key] ?? null;
   const variableSeed = (name: string): CalcSeed | null => {
     const value = num(name);
     return value == null ? null : { value, source: `${domain.name} variable ${name}${ref.unit(name) ? ` (${ref.unit(name)})` : ''}`, ref: { kind: 'variable', domain: domain.key, name } };
   };
   const variable: SeedProvider = (name) => variableSeed(name);
-  // The material a route prices: the material's own density and price, or (memory's Default material) the route's default ones.
   let current: { density: CalcSeed | null; cost: CalcSeed | null } = { density: null, cost: null };
   const materialSeeds = (r: AdditiveRouteDef): { density: CalcSeed | null; cost: CalcSeed | null } => {
     if (defaults) {
@@ -241,12 +204,10 @@ export function buildAdditiveRoutes(input: AdditiveRouteInput): { routes: Additi
   };
   const machineRef = (m: SandMachine, key: string) => ({ kind: 'machine' as const, machineId: m.id, machineName: m.name, machineClass: m.machineClass, location: m.location, column: key });
   const allowanceStep = () => seedStep('Nesting allowance', 'mm', variableSeed('nestingAllowance') ?? seed(0, `${domain.name} variable nestingAllowance (none)`));
-  // The tapped density the bed's powder is weighed at: the powder's additive_tblMaterialBuild row, else the material's density.
   const tappedSeed = (): CalcSeed => (material.tappedDensityKgM3 != null
     ? { value: material.tappedDensityKgM3, source: `additive_tblMaterialBuild (Grade ${material.grade}): Tapped Density (kg / m^3)`,
       ref: { kind: 'lookup', domain: domain.key, table: 'additive_tblMaterialBuild', column: 'Tapped Density (kg / m^3)', row: { Grade: material.grade } } }
     : { ...current.density!, source: `${current.density!.source} (no tapped density on file)` });
-  /** The bed's powder mass: the bed's area times the build's height in it at the tapped density, step by step. */
   const bedPowderSeed = (m: SandMachine, kg: number, heightSteps: ReturnType<typeof inputStep>[], heightMm: number, heightFormula: string): CalcSeed =>
     derivedSeed(r3(kg), `the bed's powder: its area times the build's height at the tapped density (${r3(kg)} kg)`, 'Bed powder mass', [
       inputStep('Bed length', 'mm', machineValue(m, 'bed_length_mm') ?? 0, `machine ${m.name}: bed_length_mm`, machineRef(m, 'bed_length_mm')),
@@ -265,7 +226,6 @@ export function buildAdditiveRoutes(input: AdditiveRouteInput): { routes: Additi
     const r = run(calculator, m, engine, lookups);
     return 'run' in r ? { ok: true, sec: r.run.value!, run: r.run, energyCostUsd: 0, notes: [], ...extra } as StepOutcome : fail(...r.reasons);
   };
-  /** The consumables a build spends per part: the machine's nitrogen and (Rapid Prototyping) its laser's cost per hour. */
   const consumables = (m: SandMachine, buildTime: number, parts: CalcSeed, from: string): number => {
     const time = seed(buildTime, `the build time (${from})`);
     const gas = run(C.gas, m, { build_time_s: time, parts_per_build: parts });
@@ -274,7 +234,6 @@ export function buildAdditiveRoutes(input: AdditiveRouteInput): { routes: Additi
   };
 
   const allowance = num('nestingAllowance') ?? 0;
-  /** How the part nests on a bed (the domain's Parts per build), or why it does not fit. */
   const nest = (m: SandMachine, buildHeight: number, stacks: boolean, baseHeight: number): { run: ReferenceCalcRun } | { reasons: string[] } => {
     const bedH = machineValue(m, 'bed_height_mm');
     if (bedH != null && buildHeight + baseHeight > bedH) return { reasons: [`the ${r2(buildHeight)} mm build is taller than its ${bedH} mm bed${baseHeight ? ` (with the ${baseHeight} mm base)` : ''}`] };
@@ -287,7 +246,6 @@ export function buildAdditiveRoutes(input: AdditiveRouteInput): { routes: Additi
     return r;
   };
 
-  // ── Cleaning: by surface (Additive), or per hole and void (Rapid Prototyping) ────────────────────────────────────────────────────────
   const cleaned: CleanedFeature[] = [];
   const cleanedRuns: ReferenceCalcRun[] = [];
   const cleaningRuns: string[] = [];
@@ -315,7 +273,6 @@ export function buildAdditiveRoutes(input: AdditiveRouteInput): { routes: Additi
     if (domain.cleaning === 'surface') return timed(C.cleaning, m, {});
     if (!part.cleaningFeatures) return fail('the holes and voids to clean: the next analysis finds them, and it starts by itself');
     if (cleaningRuns.length) return fail(...cleaningRuns);
-    // Each hole and void's own cleaning run (its size and depth bands), added up.
     const featureTime = derivedSeed(r2(featureSeconds), `${cleaned.length} hole(s) and void(s): ${C.featureCleaning} each`, `Feature cleaning: ${cleaned.length} hole(s) and void(s)`, [
       ...cleaned.map((f, i) => inputStep(`${f.label} ${f.id}`, 's', f.timeSec, `${C.featureCleaning}: ${f.id}, ${f.measure} ${f.size}, depth ${f.depthMm} mm`, runRef(`${C.featureCleaning}: ${f.id}`, cleanedRuns[i]))),
       resultStep('Feature Time', 's', r2(featureSeconds), "the sum of the holes' and voids' cleaning times"),
@@ -325,7 +282,6 @@ export function buildAdditiveRoutes(input: AdditiveRouteInput): { routes: Additi
 
   const routes: AdditiveRoute[] = [];
   const gaps: AdditiveRouteGap[] = [];
-  // The build (its direction, height and supports) is shown in the Cost Guide's panel (summary.additive), not as a warning.
   const warnings: string[] = [];
   const breakoffRates = ref.table('tblHandBreakoffRate');
   for (const r of domain.routes) {
@@ -342,7 +298,6 @@ export function buildAdditiveRoutes(input: AdditiveRouteInput): { routes: Additi
     const dmls = r.key === 'metal_sintering';
     const sls = r.key === 'laser_sintering';
     const baseSupport = dmls ? num('baseSupportHeightPowerRemoval') ?? 0 : 0;
-    // The supports: the overhang's columns and, under a metal part, the support base it is cut off along.
     const supportVolume = sls ? 0 : at.supportVolumeMm3 + (dmls ? at.plateContactAreaMm2 * baseSupport : 0);
     const overhangSupports = cadSeed(at.supportVolumeMm3, 'overhang supports (mm³)', 'support_volume');
     const supportSeed = dmls
@@ -358,7 +313,6 @@ export function buildAdditiveRoutes(input: AdditiveRouteInput): { routes: Additi
         ])
         : overhangSupports;
 
-    // ── The build step: the part nested on the machine's bed ───────────────────────────────────────────────────────────────────────────
     let partsPerBuild: number | null = null;
     let layers: number | null = null;
     let bedPowderKg = 0;
@@ -476,14 +430,12 @@ export function buildAdditiveRoutes(input: AdditiveRouteInput): { routes: Additi
       partsPerBuild = bo.parts ?? null; layers = bo.layers ?? null; bedPowderKg = bo.bedKg ?? 0;
       chosenBuild = buildStep.machine; materialRun = bo.materialRun ?? null; nestRun = bo.nestRun ?? null; bedSeed = bo.bedSeed ?? null;
     }
-    // The parts one build nests on the chosen build machine's bed (its nesting run); one part when no machine builds it.
     const partsSeed = partsPerBuild != null
       ? withSeedRef(seed(partsPerBuild, `${partsPerBuild} parts per build on ${chosenBuild?.name ?? 'the build machine'}`), runRef(`${C.nesting} on ${chosenBuild?.name ?? 'the build machine'}`, nestRun))
       : derivedSeed(1, 'one part (the build step has no machine)', 'Parts per build: no build machine', [
         inputStep('Build machine', null, 'none', `no ${r.process} machine takes the part`), resultStep('Parts per Build', null, 1, 'one part'),
       ]);
 
-    // ── Post steps ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
     const { classes } = domain;
     const steps: Array<{ s: CostedStep; kind: 'build' | 'support' | 'whole' | 'features' }> = [];
     if (dmls && classes.powderLoading && C.powderLoading) {
@@ -532,7 +484,6 @@ export function buildAdditiveRoutes(input: AdditiveRouteInput): { routes: Additi
   return { routes, gaps, missing: [] };
 }
 
-/** The route to quote: the one set in the Cost Guide when it is a route for the part, else the cheapest complete one; and a note saying which and why. */
 export function chooseAdditiveRoute(domain: AdditiveDomain, routes: readonly AdditiveRoute[], gaps: readonly AdditiveRouteGap[], chosen: AdditiveRouteKey | null): { route: AdditiveRoute | null; note: string | null } {
   if (routes.length === 0) return { route: null, note: null };
   const money = (n: number) => `${n.toFixed(2)} USD`;

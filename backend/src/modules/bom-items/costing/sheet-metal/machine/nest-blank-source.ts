@@ -1,12 +1,5 @@
-// What the Nest view nests when a part has no measured flat-pattern outline, so it always shows a nest: the best blank there is, said as what
-// it is. Display only (the true-nest view is not a cost source). Pure.
 import type { FlatPatternBlank } from './flat-pattern-blanks';
 
-/**
- * wire_walk: the unfolded flat pattern's outline (verified geometry). hydroform_blank: the hydroform measurement's blank (a drawn part laid
- * out at its developed area, or its unfold). blank_rectangle: the flat pattern's (or blank's) rectangle, its outline not measured.
- * part_footprint: no flat pattern at all (a part that is not a sheet): the part's two largest sizes, an estimate.
- */
 export type NestOutlineSource = 'wire_walk' | 'hydroform_blank' | 'blank_rectangle' | 'part_footprint';
 
 export interface NestHole { cxMm: number; cyMm: number; diameterMm: number }
@@ -15,25 +8,19 @@ export interface NestBlankChoice {
   outlinePointsMm: number[][];
   holesMm: NestHole[];
   source: NestOutlineSource;
-  /** Why this blank was nested instead of the true outline; null for a true outline. */
   note: string | null;
   blankIndex: number;
   blankCount: number;
 }
 
 export interface NestBlankInput {
-  /** The blanks of a multi-body part (more than one), and the one asked for. */
   blanks?: readonly FlatPatternBlank[] | undefined;
   blankIndex: number;
-  /** The single flat pattern: its outline and holes, and its rectangle. */
   flatOutline?: number[][] | null | undefined;
   flatHoles?: NestHole[] | undefined;
   flatRect?: { lengthMm: number | null; widthMm: number | null } | null | undefined;
-  /** A hydroformed part's blank (summary.hydroformGeometry.blank): what its quote nests. */
   hydroformBlank?: { outline: number[][] | null; lengthMm: number | null; widthMm: number | null } | null | undefined;
-  /** The part's bounding sizes (mm), for the footprint estimate. */
   partSizesMm?: readonly (number | null | undefined)[] | undefined;
-  /** Why the analysis has no outline (the process choice conflicts with the geometry, the unfold failed, ...), said in the note. */
   whyNoOutline: string;
 }
 
@@ -43,7 +30,6 @@ const positive = (v: number | null | undefined): v is number => typeof v === 'nu
 const mm = (v: number) => `${Math.round(v * 10) / 10}`;
 const rectangle = (l: number, w: number): number[][] => [[0, 0], [l, 0], [l, w], [0, w]];
 
-/** The blank the Nest view nests: the true outline when there is one, else the next best, each disclosed; null only with no size at all. */
 export function chooseNestBlank(inp: NestBlankInput): NestBlankChoice | null {
   const rect = (l: number | null | undefined, w: number | null | undefined, what: string, blankIndex = 0, blankCount = 1): NestBlankChoice | null =>
     positive(l) && positive(w)
@@ -51,7 +37,6 @@ export function chooseNestBlank(inp: NestBlankInput): NestBlankChoice | null {
         note: `${inp.whyNoOutline} Nested as ${what}, ${mm(Math.max(l, w))} x ${mm(Math.min(l, w))} mm.` }
       : null;
 
-  // A part cut from several blanks: the one asked for, its outline or its rectangle.
   if (inp.blanks && inp.blanks.length > 1) {
     const count = inp.blanks.length;
     const index = Math.min(Math.max(0, Math.floor(inp.blankIndex)), count - 1);
@@ -62,7 +47,6 @@ export function chooseNestBlank(inp: NestBlankInput): NestBlankChoice | null {
     const r = rect(b.boundingLengthMm, b.boundingWidthMm, `blank ${index + 1}'s rectangle (its outline was not measured)`, index, count);
     if (r) return r;
   }
-  // A hydroformed part: the blank its quote nests.
   if (inp.hydroformBlank && isPolygon(inp.hydroformBlank.outline)) {
     return { outlinePointsMm: inp.hydroformBlank.outline, holesMm: [], source: 'hydroform_blank', note: null, blankIndex: 0, blankCount: 1 };
   }
@@ -72,7 +56,6 @@ export function chooseNestBlank(inp: NestBlankInput): NestBlankChoice | null {
   const blankRect = rect(inp.hydroformBlank?.lengthMm, inp.hydroformBlank?.widthMm, "the hydroform blank's rectangle")
     ?? rect(inp.flatRect?.lengthMm, inp.flatRect?.widthMm, "the flat pattern's rectangle");
   if (blankRect) return blankRect;
-  // No flat pattern at all: the part's footprint, its two largest sizes.
   const sizes = (inp.partSizesMm ?? []).filter(positive).sort((a, b) => b - a);
   if (sizes.length >= 2) {
     return {
@@ -92,7 +75,6 @@ export interface GridNest {
   capped: boolean;
 }
 
-/** The most placements sent for one sheet (the count is not capped): a tiny part on a large sheet would otherwise send tens of thousands. */
 export const GRID_PLACEMENT_CAP = 5000;
 
 const shoelace = (pts: number[][]) => Math.abs(pts.reduce((s, p, i) => {
@@ -100,10 +82,6 @@ const shoelace = (pts: number[][]) => Math.abs(pts.reduce((s, p, i) => {
   return s + p[0] * q[1] - q[0] * p[1];
 }, 0)) / 2;
 
-/**
- * The outline on a grid of its bounding rectangle, kerf apart, inside the edge margin, in whichever of its two orientations fits more: never
- * overlapping, never a guess at a closer packing. Used when the cad-engine cannot nest the outline, so the view still shows a nest.
- */
 export function gridNest(outline: number[][], sheetWidthMm: number, sheetLengthMm: number, kerfMm: number, edgeMarginMm: number, quantity: number): GridNest {
   const xs = outline.map((p) => p[0]);
   const ys = outline.map((p) => p[1]);
@@ -119,7 +97,6 @@ export function gridNest(outline: number[][], sheetWidthMm: number, sheetLengthM
   const upright = fit(w, h);
   const turned = fit(h, w);
   const turn = turned.cols * turned.rows > upright.cols * upright.rows;
-  // Turned a quarter: (x, y) -> (h - y, x), still in the positive quadrant.
   const pts = turn ? flat.map(([x, y]) => [h - y, x]) : flat;
   const [pw, ph] = turn ? [h, w] : [w, h];
   const { cols, rows } = turn ? turned : upright;

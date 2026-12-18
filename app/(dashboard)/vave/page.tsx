@@ -52,7 +52,6 @@ export default function VavePage() {
   const { data: projects, isLoading } = useVaveProjects();
   const createProject = useCreateVaveProject();
 
-  // Auto-open VAVE project if projectId query param matches a known VAVE project
   useEffect(() => {
     const pid = searchParams?.get('projectId');
     if (pid && projects) {
@@ -116,7 +115,6 @@ export default function VavePage() {
         </Button>
       </PageHeader>
 
-      {/* Stats */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         {kpis.map(({ label, icon: Icon, value, tone }) => (
           <Card key={label}>
@@ -133,7 +131,6 @@ export default function VavePage() {
         ))}
       </div>
 
-      {/* Project cards */}
       {isLoading ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3].map((i) => (
@@ -218,7 +215,6 @@ export default function VavePage() {
         </div>
       )}
 
-      {/* Create dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>

@@ -23,14 +23,12 @@ import {
 import type { PcbStackup } from './pcb-stackup';
 import type { PcbNest } from './pcb-panel';
 
-/** The Cost Guide keys of a printed circuit board (scenario_overrides). */
 export const PCB_KEYS = {
   route: 'pcbRoute', layers: 'pcbLayers', thickness: 'pcbThicknessMm', outerOz: 'pcbOuterCopperOz', innerOz: 'pcbInnerCopperOz', finish: 'pcbFinish',
   maskSides: 'pcbSolderMaskSides', legendSides: 'pcbLegendSides', testPoints: 'pcbTestPoints', stackup: 'pcbStackupPreference', viaPlugging: 'pcbViaPlugging',
   assembly: 'pcbAssembly', thtSolder: 'pcbThtSolder', assemblyTest: 'pcbAssemblyTest',
 } as const;
 
-/** The Cost Guide's assembly choices: Auto unless set; a method only when it is one of the methods. */
 export function pcbAssemblyChoiceFrom(o: Obj): PcbAssemblyChoice {
   const pick = <T extends string>(v: unknown, of: readonly T[]): T | null => (typeof v === 'string' && (of as readonly string[]).includes(v) ? (v as T) : null);
   return {
@@ -49,7 +47,6 @@ const sum = (v: unknown): number | null => {
   return t > 0 ? t : null;
 };
 
-/** The board as the routes take it, from a board set's measurement (feature_graph.summary.pcbGeometry: the CAD engine's board feature graph). */
 export function pcbMeasuredFrom(g: PcbGeometrySummary | null | undefined): PcbMeasured | null {
   if (!g?.graph) return null;
   const graph = g.graph;
@@ -73,10 +70,6 @@ export function pcbMeasuredFrom(g: PcbGeometrySummary | null | undefined): PcbMe
   };
 }
 
-/**
- * The board as the routes take it, from its 3D model (feature_graph.summary.pcbModelGeometry: cad-engine pcb/feature_extractor.py), when it has
- * no board files: its outline, thickness and holes, and the bodies standing on it. The internal cutouts are routed with the outline.
- */
 export function pcbMeasuredFromModel(g: PcbModelGeometry | null | undefined, sourceName: string): PcbMeasured | null {
   const b = g?.board;
   if (!b || !(b.length_mm > 0) || !(b.width_mm > 0)) return null;
@@ -95,7 +88,6 @@ export function pcbMeasuredFromModel(g: PcbModelGeometry | null | undefined, sou
   };
 }
 
-/** The Cost Guide's board values. */
 export function pcbOverridesFrom(o: Obj): PcbOverrides {
   const finish = String(o[PCB_KEYS.finish] ?? '').toLowerCase();
   const plug = o[PCB_KEYS.viaPlugging];
@@ -112,24 +104,19 @@ export interface PcbCostRequest {
   accessToken: string;
   location: string;
   geometry: PcbGeometrySummary | null | undefined;
-  /** The board measured from its 3D model (summary.pcbModelGeometry), read when it has no board files. */
   modelGeometry?: PcbModelGeometry | null;
-  /** The 3D model's file name, for the model's facts. */
   modelName?: string | null;
   forceRoute?: string;
   overrides: Obj | null | undefined;
   batchSize: number;
   annualVolume: number | null;
   amortizationParts: number | null;
-  /** USD -> the location's currency. */
   usdToLocal: number;
   costContext: CostContext;
-  /** The board's components as BOM children (their quantities summed): with no Pick Place file, they still say the board is assembled. */
   bomComponents?: number;
 }
 
 export interface PcbCostResult {
-  /** The quoted route in the location's currency; null when none can be built (see `missing`). */
   route: PcbRoute | null;
   routes: PcbRoute[];
   gaps: PcbRouteGap[];
@@ -137,14 +124,12 @@ export interface PcbCostResult {
   stackup: PcbStackup | null;
   nest: PcbNest | null;
   finishOptions: PcbFinishOption[];
-  /** The board's assembly: what is included and why, and the choices made; null when the board could not be built. */
   assembly: PcbAssembly | null;
   note: string | null;
   missing: string[];
   warnings: string[];
 }
 
-/** One route in the location's currency (built in USD, the units of HR Rates and the reference data); its tooling stays in USD. */
 function routeToLocal(route: PcbRoute, usdToLocal: number): PcbRoute {
   if (usdToLocal === 1) return route;
   return {
@@ -155,7 +140,6 @@ function routeToLocal(route: PcbRoute, usdToLocal: number): PcbRoute {
   };
 }
 
-/** The assembly's lines and options in the location's currency (its tooling, like the route's, stays in USD). */
 function assemblyToLocal(a: PcbAssembly, usdToLocal: number): PcbAssembly {
   if (usdToLocal === 1) return a;
   const opt = <K extends string>(o: { key: K; label: string; perBoardUsd: number | null; reason: string | null }) => ({ ...o, perBoardUsd: o.perBoardUsd != null ? Math.round(o.perBoardUsd * usdToLocal * 10000) / 10000 : null });
@@ -166,10 +150,6 @@ function assemblyToLocal(a: PcbAssembly, usdToLocal: number): PcbAssembly {
   };
 }
 
-/**
- * Prices a printed circuit board: the board measured from its files (pcbGeometry) and the Cost Guide's values, the staged memory/PCBA reference,
- * the PCB calculators (from the database), the machines of the location and the laminates; every route (pcb-route.ts) in the location's currency.
- */
 @Injectable()
 export class PcbCostService {
   constructor(
@@ -180,7 +160,6 @@ export class PcbCostService {
 
   private cached: SandReference | null = null;
 
-  /** The staged memory/PCBA variables, stack-up tables and sourced tables (read once; a read error is reported and not cached). */
   async reference(): Promise<{ reference: SandReference | null; missing: string[] }> {
     if (this.cached) return { reference: this.cached, missing: [] };
     const read = await readStagedReference(this.database, PCB_SOURCE_VERSION, PCB_PROCESS_GROUP, 823);
@@ -188,7 +167,6 @@ export class PcbCostService {
     return read;
   }
 
-  /** The PCB laminates of raw_materials (material group PCB, migration 855): price per m² and dielectric. */
   async laminates(client: DbClient): Promise<PcbLaminate[]> {
     const { data, error } = await client.from('raw_materials').select('id, name, base_cost_per_unit_usd').eq('material_group', PCB_PROCESS_GROUP);
     if (error || !data) return [];
@@ -209,7 +187,6 @@ export class PcbCostService {
       this.laminates(req.client),
     ]);
     if (!reference) return none(null, ...refMissing);
-    // The board files when the board has them (they state its copper, nets and parts), else its 3D model (its shape only).
     const measured = pcbMeasuredFrom(req.geometry) ?? pcbMeasuredFromModel(req.modelGeometry, req.modelName ?? '3D model');
     if (!measured && req.modelGeometry && !req.modelGeometry.board) {
       return none(null, `the 3D model shows no board (${req.modelGeometry.unresolved.join('; ') || 'no board found'}): upload the board files (Gerber set), or a model of the board`);

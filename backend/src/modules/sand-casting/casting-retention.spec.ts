@@ -3,7 +3,7 @@ import { CastingRetention, prunable, retentionDays, type RetentionRow } from "./
 
 const NOW = new Date("2026-11-05T00:00:00Z");
 const DAYS = 90;
-const cutoff = new Date(NOW.getTime() - DAYS * 86_400_000); // 2026-08-07
+const cutoff = new Date(NOW.getTime() - DAYS * 86_400_000);
 const old = "2026-06-01T00:00:00Z";
 const recent = "2026-10-20T00:00:00Z";
 
@@ -43,9 +43,8 @@ describe("the retention setting", () => {
   });
 });
 
-/** A fake of the two clients and the store: rows by id, the BOM items' files, the files by key. */
 function setup(rows: RetentionRow[], keys: string[], sharedPrefix?: string) {
-  const store = new Map<string, string[]>(); // folder -> names
+  const store = new Map<string, string[]>();
   for (const k of keys) {
     const parts = k.split("/");
     const name = parts.pop() as string;

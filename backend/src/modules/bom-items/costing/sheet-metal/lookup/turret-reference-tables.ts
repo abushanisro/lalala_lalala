@@ -1,31 +1,16 @@
-// Turret Press reference data (sm_reference_data) as the engine reads it and as the
-// calculator dialog shows it. One definition of each derived value, so the number the
-// cost uses and the number the "view table" eye shows cannot differ.
-//
-//   'turretPunchMachine:<name>'   punch / nibble / tool-change data of one machine (migration 902)
-//   'Turret Press (Punch Press):<name>'  the machine library row (press force); the key exists once
-//                                 per staged export and only some carry the press force
-//   'strokeRateFactor:<tonnage>'  Lookup Table 1: stroke rate factor by machine tonnage and part complexity
-
 export const KN_PER_TONNE_FORCE = 9.80665;
 
 type Raw = Record<string, unknown> | null | undefined;
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
-/** Machine tonnage from a press force in kN (kN / 9.80665), or null when there is no force. */
 export function pressForceTonnes(pressForceKn: unknown): number | null {
   return positive(pressForceKn) ? pressForceKn / KN_PER_TONNE_FORCE : null;
 }
 
-/** The press force (kN) of a machine, from the first library row that carries one. */
 export function pressForceKnOf(libraryRows: ReadonlyArray<{ raw: Raw }>): number | null {
   return libraryRows.map((r) => r.raw?.press_force_kn).find(positive) ?? null;
 }
 
-/**
- * Nibbling speed: nibble rate x the step one hit advances (tool diameter - overlap).
- * Null when the row lacks any of the three or the step is not positive.
- */
 export function turretNibbleMmPerMin(raw: Raw): number | null {
   const rate = raw?.nibble_rate_cycles_min;
   const dia = raw?.nibble_tool_diameter_mm;
@@ -42,7 +27,6 @@ export interface ReferenceTablePayload {
   rows: Array<Record<string, unknown>>;
 }
 
-/** Every Turret Press machine with the values the TPP calculator reads from it. */
 export function turretMachinesTable(
   machineRows: ReadonlyArray<{ key: string; raw: Raw }>,
   libraryRows: ReadonlyArray<{ key: string; raw: Raw }>,
@@ -74,7 +58,6 @@ export function turretMachinesTable(
   };
 }
 
-/** Lookup Table 1: the stroke rate factor by machine tonnage and part complexity. */
 export function strokeRateFactorTable(rows: ReadonlyArray<{ raw: Raw }>): ReferenceTablePayload {
   const table = rows
     .map((r) => ({
@@ -99,10 +82,6 @@ export function strokeRateFactorTable(rows: ReadonlyArray<{ raw: Raw }>): Refere
   };
 }
 
-/**
- * Every press brake of the machine library ('Bend Press Brake:<name>', the rows that carry a bend cycle time) with its bend cycle time, the
- * Time Per Stroke the Press Brake calculator takes for that machine (SheetMetalLookupService.getBendCycleTimeForMachine), and its force.
- */
 export function pressBrakeMachinesTable(machineRows: ReadonlyArray<{ key: string; raw: Raw }>): ReferenceTablePayload {
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const byMachine = new Map<string, { machine_name: string; press_force_kn: number | null; max_bend_length_mm: number | null; bend_cycle_time_s: number | null }>();
@@ -127,11 +106,8 @@ export function pressBrakeMachinesTable(machineRows: ReadonlyArray<{ key: string
   };
 }
 
-/** Every waterjet machine of the machine library with the values the waterjet calculator reads. */
 export function waterjetMachinesTable(machineRows: ReadonlyArray<{ key: string; raw: Raw }>): ReferenceTablePayload {
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-  // The key exists once per staged export and once per location rate row (rate-only rows carry no
-  // machine data): one row per machine, taking each value from the first row that has it.
   const byMachine = new Map<string, ReturnType<typeof rowOf>>();
   const rowOf = (r: { key: string; raw: Raw }) => ({
       machine_name: r.key.replace(/^Waterjet Cutting Machine:/, ''),

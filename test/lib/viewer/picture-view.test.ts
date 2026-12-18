@@ -16,17 +16,16 @@ describe("looking at a picture", () => {
   });
 
   it("keeps what is under the pointer under it while it enlarges", () => {
-    const about = { x: 200, y: -100 };                // right of the middle, above it
+    const about = { x: 200, y: -100 };
     const view = zoomed(FIT, 2, BOX, about);
     expect(view).toEqual({ scale: 2, x: -200, y: 100 });
-    // The point of the picture that was under the pointer: (about - move) / scale is the same before and after.
     expect({ x: (about.x - view.x) / view.scale, y: (about.y - view.y) / view.scale }).toEqual({ x: about.x, y: about.y });
   });
 
   it("lets an enlarged picture be moved only as far as its edges reach, and a picture that fits not at all", () => {
     const twice = { scale: 2, x: 0, y: 0 };
     expect(moved(twice, 150, -80, BOX)).toEqual({ scale: 2, x: 150, y: -80 });
-    expect(moved(twice, 5000, -5000, BOX)).toEqual({ scale: 2, x: 400, y: -300 });       // half the enlarged picture's overhang
+    expect(moved(twice, 5000, -5000, BOX)).toEqual({ scale: 2, x: 400, y: -300 });
     expect(moved(FIT, 120, 40, BOX)).toEqual(FIT);
     expect(moved({ scale: 0.5, x: 0, y: 0 }, 120, 40, BOX)).toEqual({ scale: 0.5, x: 0, y: 0 });
   });

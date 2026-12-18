@@ -1,15 +1,3 @@
-// The reference operation catalog as the tree it is.
-//
-// Each catalog row is a path, grammar Machine[:Station]:Operation//Feature
-// [:Operation//ChildFeature ...] (memory/<domain>/Processes/operations.csv,
-// stored as process_taxonomy_operations.raw_compound_string). Shown flat by its
-// last segment only, the rows
-//   High Pressure Die Casting:Insert Coring//ComboVoid:As Cast//SimpleHole
-//   High Pressure Die Casting:No Coring//MultiStepHole:As Cast//SimpleHole
-//   High Pressure Die Casting:As Cast//SimpleHole
-// all read "As Cast // SimpleHole". As a tree each operation appears once per
-// parent, under the feature it is performed inside.
-
 export interface CatalogOperationInput {
   operationCategory: string | null;
   featureType: string | null;
@@ -22,11 +10,9 @@ export interface CatalogOperationNode {
   children: CatalogOperationNode[];
 }
 
-/** The Operation//Feature segments of one catalog row; leading machine/station segments are dropped. */
 export function catalogOperationPath(op: CatalogOperationInput): Array<{ operation: string | null; featureType: string | null }> {
   const segments = op.raw.split(':');
   const first = segments.findIndex((s) => s.includes('//'));
-  // A row with no Operation//Feature segment (a bare operation) is one node.
   if (first < 0) return [{ operation: op.operationCategory, featureType: op.featureType }];
   return segments.slice(first).map((s) => {
     const [o, f] = s.split('//');

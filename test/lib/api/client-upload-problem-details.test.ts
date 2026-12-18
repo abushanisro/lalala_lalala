@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '@/lib/api/client';
 import { setupInterceptors } from '@/lib/api/interceptors';
 
-// The API answers errors as problem details. An upload that was refused must carry the API's reason, not "Upload failed".
 describe('the API client with a refused upload', () => {
   beforeEach(() => { setupInterceptors(apiClient); });
   afterEach(() => vi.unstubAllGlobals());

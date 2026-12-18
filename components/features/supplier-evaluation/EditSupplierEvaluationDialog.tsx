@@ -70,7 +70,6 @@ export function EditSupplierEvaluationDialog({
     },
   });
 
-  // Update form when group changes
   React.useEffect(() => {
     if (group) {
       form.reset({
@@ -127,7 +126,6 @@ export function EditSupplierEvaluationDialog({
 
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-            {/* Name Field */}
             <FormField
               control={form.control}
               name="name"
@@ -145,7 +143,6 @@ export function EditSupplierEvaluationDialog({
               )}
             />
 
-            {/* Description Field */}
             <FormField
               control={form.control}
               name="description"
@@ -165,7 +162,6 @@ export function EditSupplierEvaluationDialog({
               )}
             />
 
-            {/* Status Field */}
             <FormField
               control={form.control}
               name="status"
@@ -190,7 +186,6 @@ export function EditSupplierEvaluationDialog({
               )}
             />
 
-            {/* Notes Field */}
             <FormField
               control={form.control}
               name="notes"

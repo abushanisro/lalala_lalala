@@ -1,9 +1,3 @@
-/**
- * RFQ Tracking Feature Detection
- * Production-ready feature flag system for RFQ tracking
- */
-
-// Feature states
 export enum TrackingFeatureState {
   AVAILABLE = 'available',
   MIGRATION_REQUIRED = 'migration_required',
@@ -18,15 +12,11 @@ export interface TrackingFeatureStatus {
   canRetry: boolean;
 }
 
-/**
- * Analyze tracking feature availability based on error
- */
 export function analyzeTrackingFeature(
   trackingError: Error | null,
   statsError: Error | null,
   hasData: boolean
 ): TrackingFeatureStatus {
-  // Both queries successful and has data
   if (!trackingError && !statsError && hasData) {
     return {
       state: TrackingFeatureState.AVAILABLE,
@@ -36,7 +26,6 @@ export function analyzeTrackingFeature(
     };
   }
 
-  // Both queries successful but no data yet
   if (!trackingError && !statsError && !hasData) {
     return {
       state: TrackingFeatureState.AVAILABLE,
@@ -46,7 +35,6 @@ export function analyzeTrackingFeature(
     };
   }
 
-  // Database/migration errors
   if (isDatabaseSchemaError(trackingError) || isDatabaseSchemaError(statsError)) {
     return {
       state: TrackingFeatureState.MIGRATION_REQUIRED,
@@ -56,7 +44,6 @@ export function analyzeTrackingFeature(
     };
   }
 
-  // Other errors
   if (trackingError || statsError) {
     return {
       state: TrackingFeatureState.ERROR,
@@ -66,7 +53,6 @@ export function analyzeTrackingFeature(
     };
   }
 
-  // Default unavailable
   return {
     state: TrackingFeatureState.UNAVAILABLE,
     message: 'RFQ tracking feature is not available',
@@ -75,9 +61,6 @@ export function analyzeTrackingFeature(
   };
 }
 
-/**
- * Check if error is related to database schema/migration
- */
 function isDatabaseSchemaError(error: Error | null): boolean {
   if (!error) return false;
   
@@ -95,9 +78,6 @@ function isDatabaseSchemaError(error: Error | null): boolean {
   return errorPatterns.some(pattern => errorMessage.includes(pattern));
 }
 
-/**
- * Get user-friendly feature status message
- */
 export function getFeatureStatusMessage(status: TrackingFeatureStatus): {
   title: string;
   description: string;

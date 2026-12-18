@@ -1,5 +1,3 @@
-// Approval and rejection are decisions with an author (approved_by/rejected_by) and, for approval, approved items: a plain
-// update may not set them, and an inspection is approved only from completed, once.
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { QualityInspectionService } from '../../../modules/quality-control/services/quality-inspection.service';
 import { InspectionStatus } from '../../../modules/quality-control/dto/quality-inspection.dto';
@@ -75,7 +73,7 @@ describe('quality inspection workflow', () => {
     expect(writes[0].filters).toContainEqual(['status', InspectionStatus.COMPLETED]);
 
     await expect(service.approveInspection('i1', {}, 'u1')).rejects.toThrow(ConflictException);
-    expect(writes).toHaveLength(2); // no second set of approved items
+    expect(writes).toHaveLength(2);
   });
 
   it.each([InspectionStatus.PLANNED, InspectionStatus.IN_PROGRESS, InspectionStatus.REJECTED])('refuses to approve an inspection that is %s', async (status) => {

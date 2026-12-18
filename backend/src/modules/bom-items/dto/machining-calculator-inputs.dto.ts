@@ -45,19 +45,12 @@ export class MachiningCalculatorInputsRequestDto {
 
 export interface MachiningCalculatorInputsDto {
   calculatorId: string;
-  /** Catalog operation the calculator is mapped to ("Drilling", "Parting", ...). */
   operation: string;
   materialClass: string;
-  /** Input field name → value (CAD measurement, entered key, or lookup-table value). */
   inputs: Record<string, number>;
-  /** Input field name → where the value came from. */
   provenance: Record<string, string>;
-  /** Input field name → the lookup-table row(s) the value came from. */
   lookupMatches: Record<string, { table: string; row: Record<string, string | number> }>;
-  /** Input field name → where the value was read (SourceRef), for the eye beside it; an entered value has none. */
   refs: Record<string, SourceRef>;
-  /** Inputs that could not be resolved, each with the reason. */
   missing: string[];
-  /** The inputs read from the machine the calculator runs on (Max Spindle Speed): re-read whenever the dialog's machine changes. */
   machineFields: string[];
 }

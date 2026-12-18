@@ -1,6 +1,5 @@
 import { buildCostTable, COST_COLUMNS, type CostTableInput } from '../../../modules/bom-items/costing/shared/cost-table';
 
-// The sheet-metal part's stored rows, as read from the database.
 const process = (over: Record<string, unknown>) => ({ id: 'p', operation: 'Laser Cutting', process_name: '', process_group: 'Sheet Metal', machine_name: null, cycle_time: '3.00', setup_cost_per_part: '0.023997', total_cost_per_part: '0.125418', op_nbr: null, created_at: '2026-11-05T10:00:00Z', ...over });
 const input = (over: Partial<CostTableInput> = {}): CostTableInput => ({
   part: { id: 'i1', name: '830 001718 00', annualVolume: 1000 },
@@ -148,7 +147,6 @@ describe('buildCostTable — labor and direct overhead', () => {
   });
 });
 
-// Migration 1009: an operation's cycle phases, as its stored calculator gave them, are its children, with their time and no money.
 describe('buildCostTable — cycle phases', () => {
   const molding = process({
     id: 'im', operation: 'Injection Molding', process_group: 'Plastic Molding', cycle_time: '6.20', total_cost_per_part: '0.53', setup_cost_per_part: '0.295',
@@ -161,7 +159,6 @@ describe('buildCostTable — cycle phases', () => {
     expect(phases.map((r) => [r.kind, r.name, r.values.laborTimeSec])).toEqual([
       ['phase', 'Fill Time', 0.12], ['phase', 'Pack Time', 2], ['phase', 'Cooling Time', 2.9], ['phase', 'Press Dry Cycle Time', 1.18],
     ]);
-    // a phase is a time, never money
     for (const r of phases) expect(Object.keys(r.values)).toEqual(['laborTimeSec']);
   });
 
@@ -196,12 +193,10 @@ describe('buildCostTable — the cells that can be set', () => {
     const t = buildCostTable(input({ processes: [molding() as never] }));
     expect(row(t, 'process:im').edits?.laborTimeSec).toEqual({ kind: 'calculator', calculator: 'Injection Molding - Cycle Time', field: 'Cycle Time', secondsPerUnit: 1 });
     expect(row(t, 'phase:im:0').edits?.laborTimeSec).toEqual({ kind: 'calculator', calculator: 'Injection Molding - Cycle Time', field: 'Fill Time', secondsPerUnit: 1 });
-    // A field kept in minutes says so: the cell shows seconds, the value is set in minutes.
     expect(row(t, 'phase:im:1').edits?.laborTimeSec).toMatchObject({ field: 'Cooling Time', secondsPerUnit: 60 });
   });
 
   it('states the field\'s own value in seconds, so a cycle that makes several parts shows as the machine\'s cycle beside the time per part', () => {
-    // Two cavities: the calculator's cycle is one shot, 28.35 s, and the line's time per part is half of it.
     const valued = { trace: [{ kind: 'calculated', fieldName: 'Fill Time', unit: 's', value: 0.63 }, { kind: 'calculated', fieldName: 'Cooling Time', unit: 'min', value: '0.35' },
       { kind: 'calculated', fieldName: 'Cycle Time', unit: 's', value: 28.35 }] };
     const t = buildCostTable(input({ processes: [molding({ cycle_time: '14.175', calculator_run: valued }) as never] }));
@@ -209,7 +204,6 @@ describe('buildCostTable — the cells that can be set', () => {
     expect(row(t, 'process:im').edits?.laborTimeSec).toEqual({ kind: 'calculator', calculator: 'Injection Molding - Cycle Time', field: 'Cycle Time', secondsPerUnit: 1, fieldSeconds: 28.35 });
     expect(row(t, 'phase:im:0').edits?.laborTimeSec).toMatchObject({ field: 'Fill Time', fieldSeconds: 0.63 });
     expect(row(t, 'phase:im:1').edits?.laborTimeSec).toMatchObject({ field: 'Cooling Time', secondsPerUnit: 60, fieldSeconds: 21 });
-    // A run that states no value for the field states no seconds: nothing is assumed.
     expect(row(buildCostTable(input({ processes: [molding() as never] })), 'process:im').edits?.laborTimeSec).not.toHaveProperty('fieldSeconds');
   });
 
@@ -238,7 +232,6 @@ describe('buildCostTable: the ex-works quote', () => {
   it("lays the factory's rates over the part's stored totals: overheads on the material and on the process with its setup, the rest on the piece part cost", () => {
     const t = buildCostTable(input({ quote }));
     const part = row(t, 'part:i1').values;
-    // Stored: material 0.101168; process 0.591421 + setup 0.063997 = 0.655418; piece part cost 0.756586.
     expect(part.pieceCost).toBeCloseTo(0.756586, 9);
     expect(part.materialOverhead).toBeCloseTo(0.00202336, 9);
     expect(part.processOverhead).toBeCloseTo(0.01966254, 9);
@@ -247,7 +240,6 @@ describe('buildCostTable: the ex-works quote', () => {
     expect(part.profit).toBeCloseTo(0.0756586, 9);
     expect(part.packing).toBeCloseTo(0.02269758, 9);
     expect(part.exWorksQuote).toBeCloseTo(0.9674184, 9);
-    // The table states the quote whole, with the rates and whose they are, for what reads it without the columns (the Apply, the chat).
     expect(t.quote).toMatchObject({ location: 'India', source: 'organization', rates });
     expect(t.quote?.partCost).toBeCloseTo(0.756586, 9);
     expect(t.quote?.total).toBeCloseTo(0.9674184, 9);
@@ -262,7 +254,6 @@ describe('buildCostTable: the ex-works quote', () => {
   it('is on the part only: a material, a process group, an operation and a tool carry no period cost', () => {
     const t = buildCostTable(input({ quote, tooling: [{ id: 't', tooling_type: 'Die', description: 'Blanking die', unit_cost: '300', quantity: '1', total_cost: '0.06', total_tooling_investment: '300' }] }));
     for (const r of t.rows.filter((r) => r.kind !== 'part')) for (const key of [...PERIOD, 'exWorksQuote' as const]) expect(r.values[key]).toBeUndefined();
-    // Tooling is part of the piece part cost, so of the bases the part-cost rates apply to, and of neither overhead base.
     expect(t.quote?.partCost).toBeCloseTo(0.816586, 9);
     expect(t.quote?.lines.find((line) => line.key === 'processOverhead')?.baseAmount).toBeCloseTo(0.655418, 9);
   });

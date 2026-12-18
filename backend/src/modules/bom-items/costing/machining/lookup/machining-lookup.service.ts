@@ -31,13 +31,6 @@ import {
 } from '../capability-rules';
 import { resolveMaterialClassRules, type MaterialClassRule } from '../material-class';
 
-// The real hardness-bridge constants/matchers this service uses live in
-// machining-material-hardness.ts — a plain, framework-free module (no
-// NestJS @Injectable, no DatabaseService) so operation-sequencer.ts and
-// cost-machining-engine.ts (pure, no-DB-calls sync engines) can import the same
-// real logic directly without depending on this injectable service class.
-// Re-exported here for any existing caller of this file expecting them
-// from this module.
 export { MACHINING_MATERIAL, nearestByHardness, nearestByDiameterThenHardness };
 
 interface DrillingPhysicsParams {
@@ -62,9 +55,7 @@ interface ReamParams {
 interface EdgeToolParams {
   linearSpeedMmPerSec: number;
   dataFound: boolean;
-  /** The material cut code of the row the speed came from. */
   materialCutCode?: string;
-  /** The staged table and row the speed came from (the trace's lookup match). */
   match?: { table: string; row: Record<string, string | number> };
 }
 
@@ -77,16 +68,9 @@ interface CylindricalGrindingParams {
   finishAxialFeedRevMm: number;
   dataFound: boolean;
   materialCutCode?: string;
-  /** The staged table and row the values came from (the trace's lookup match). */
   match?: { table: GrindingTable; row: Record<string, string | number> };
 }
 
-/**
- * The two reference grinding tables: the same columns, different values
- * (a bore is ground with a smaller infeed and slower feed than an OD).
- * tblCylindricalGrinding is staged with snake_case columns (migration 744),
- * tblInternalGrinding with the source headers (migration 809).
- */
 type GrindingTable = 'tblCylindricalGrinding' | 'tblInternalGrinding';
 const GRINDING_COLUMNS: Record<GrindingTable, {
   code: string; wheelSpeed: string; workSpeed: string; roughInfeed: string; finishInfeed: string; roughAxialFeed: string; finishAxialFeed: string;
@@ -110,7 +94,6 @@ interface WireEdmParams {
   materialCutCode?: string;
 }
 
-/** The tblDeburring row of the given deburring tool type for a material, or null (no tool type, no such tool, or no row of the material). */
 export function edgeDeburrRow(rows: any[], toolType: string | null | undefined, materialClass: MaterialClass): any | null {
   if (!toolType) return null;
   const row = nearestByHardness(rows.filter((r) => r.tool_type === toolType), MACHINING_MATERIAL[materialClass]);
@@ -121,12 +104,6 @@ export function edgeDeburrRow(rows: any[], toolType: string | null | undefined, 
 export class MachiningLookupService {
   constructor(private readonly database: DatabaseService) {}
 
-  // In-process cache: these tables are large (up to ~380KB) whole-file
-  // JSONB blobs staged once per table, not per-row. A staged table does not
-  // change within a running process, so it is fetched once. A table that is
-  // not staged is NOT remembered: a migration can stage it while the process
-  // runs, and the next request must see it without a restart.
-  /** The machining reference data is global and shared (no user rows): every read of it goes through this one privileged client. */
   private get referenceDb() {
     return this.database.getPrivilegedClient('reference-data: machining lookup tables, global shared');
   }
@@ -143,7 +120,6 @@ export class MachiningLookupService {
       .eq('source_version', MACHINING_REFERENCE_SOURCE_VERSION)
       .eq('key', key)
       .maybeSingle();
-    // Neither a read error nor an absent row is cached: the next request reads again.
     if (error || !data?.raw) return null;
     const raw = data.raw as any;
     const rows: any[] | null = Array.isArray(raw) ? raw : Array.isArray(raw.rows) ? raw.rows : null;
@@ -151,12 +127,6 @@ export class MachiningLookupService {
     return rows;
   }
 
-  // Some real tables (deep_bore_drill_lookup.json/deep_bore_trepan_lookup.json)
-  // stage their whole source-file OBJECT as `raw` (materials array nested
-  // inside, not a bare/​.rows top-level array) — loadTable's array-only
-  // contract would coerce these to null. Returns the raw object as-is; same
-  // cache map, keyed separately from array reads by construction (no table
-  // key is ever fetched through both loaders).
   private async loadObjectTable(key: string): Promise<any | null> {
     if (this.tableCache.has(key)) return this.tableCache.get(key);
     const db = this.referenceDb;
@@ -167,25 +137,18 @@ export class MachiningLookupService {
       .eq('source_version', MACHINING_REFERENCE_SOURCE_VERSION)
       .eq('key', key)
       .maybeSingle();
-    if (error) return null; // transient read failure: not cached, retried next request
+    if (error) return null;
     const raw = data?.raw && typeof data.raw === 'object' && !Array.isArray(data.raw) ? data.raw : null;
-    if (raw) this.tableCache.set(key, raw); // an absent table is read again next request
+    if (raw) this.tableCache.set(key, raw);
     return raw;
   }
 
-  // ── The machining workbook's cutting data (migration 1137): speeds, feeds,
-  // tool prices and the material map the workbook-form calculators read.
-  // Rows are matched by the pure resolvers in workbook-cutting-data.ts.
   async getWorkbookTable<T>(key: WorkbookTable): Promise<T[] | null> {
     return (await this.loadTable(key)) as T[] | null;
   }
 
-  // ── Operation size ranges (tblOperationSizeRanges): per-operation L/D and
-  // diameter limits — drives deep-hole routing (deep-hole-routing.ts).
   private setupAxisRule: { rule: SetupAxisRule | null; missing: string[] } | null = null;
 
-  /** The reference setup-axis rule (machining variables, migration 639). A
-   *  read error is not cached; a genuinely missing variable is named. */
   async getSetupAxisRule(): Promise<{ rule: SetupAxisRule | null; missing: string[] }> {
     if (this.setupAxisRule) return this.setupAxisRule;
     const { data, error } = await this.referenceDb
@@ -199,8 +162,6 @@ export class MachiningLookupService {
     return this.setupAxisRule;
   }
 
-  /** Passes per deburred edge — defaultNumDeburrPassesEdge (machining
-   *  variables, migration 639). null when not on file (never assumed). */
   private deburrPassesPerEdge: number | null = null;
   async getDeburrPassesPerEdge(): Promise<number | null> {
     if (this.deburrPassesPerEdge != null) return this.deburrPassesPerEdge;
@@ -212,15 +173,13 @@ export class MachiningLookupService {
       .eq('key', 'defaultNumDeburrPassesEdge')
       .maybeSingle();
     const passes = Number((data as any)?.value);
-    if (error || !(passes > 0)) return null; // not cached: a read error retries next time
+    if (error || !(passes > 0)) return null;
     this.deburrPassesPerEdge = passes;
     return passes;
   }
 
   private capabilityRules: { rules: MachiningCapabilityRules | null; missing: string[] } | null = null;
 
-  /** Finishing-process capability thresholds (capability-rules.ts): machining
-   *  variables plus tblGtolProcessCapabilities. A read error is not cached. */
   async getCapabilityRules(): Promise<{ rules: MachiningCapabilityRules | null; missing: string[] }> {
     if (this.capabilityRules) return this.capabilityRules;
     const { data, error } = await this.referenceDb
@@ -237,11 +196,9 @@ export class MachiningLookupService {
     return this.capabilityRules;
   }
 
-  /** Every reference catalog operation key, "<Process>:<Operation>//<Feature>" (memory/Machining/operations_full__operations.csv); null when not staged or unreadable. */
   private operationCatalog: string[] | null = null;
   async getOperationCatalog(): Promise<string[] | null> {
     if (this.operationCatalog) return this.operationCatalog;
-    // 1174 rows: more than one PostgREST page, so it is read in pages (a single read would stop at 1000).
     const db = this.referenceDb;
     const { data, error } = await readAllRows<{ key: string }>((from, to) => db
       .from('machining_reference_data').select('key')
@@ -252,19 +209,16 @@ export class MachiningLookupService {
     return this.operationCatalog;
   }
 
-  /** Which machining class a database material is, by its type, material class and cut-code family (material_machining_class, migration 1200). Empty when not staged. */
   async getMaterialClassRules(): Promise<MaterialClassRule[]> {
     return resolveMaterialClassRules(await this.loadTable('material_machining_class'));
   }
 
-  /** The material class's milling removal rate (tblMillingRemovalRate, mm^3/min), or null when the table or the row is not staged. */
   async getMillingRemovalRate(materialClass: MaterialClass): Promise<number | null> {
     const row = ((await this.loadTable('tblMillingRemovalRate')) ?? []).find((r) => r.MaterialClass === materialClass);
     const rate = Number(row?.RemovalRateMm3PerMin);
     return Number.isFinite(rate) && rate > 0 ? rate : null;
   }
 
-  /** The material class's finishing cutter (tblMillingFinishing), or null when the table or a value of the row is not staged. */
   async getMillingFinishing(materialClass: MaterialClass): Promise<MillingFinishingRow | null> {
     const row = ((await this.loadTable('tblMillingFinishing')) ?? []).find((r) => r.MaterialClass === materialClass);
     const finishing = {
@@ -276,7 +230,6 @@ export class MachiningLookupService {
 
   private rawCache = new Map<string, unknown>();
 
-  /** A staged table as it was staged (a row array, or the document its source file was): null when it is not staged, which is not remembered. */
   private async loadRaw(key: string): Promise<unknown> {
     if (this.rawCache.has(key)) return this.rawCache.get(key);
     const { data, error } = await this.referenceDb
@@ -291,15 +244,10 @@ export class MachiningLookupService {
     return data.raw;
   }
 
-  /** A staged lookup table by name, for a calculator whose spec names the table (specLookupSeeds). */
   async getTable(name: string): Promise<any[] | null> {
     return this.loadTable(name);
   }
 
-  /**
-   * The machine selection variables (usePreferredMachines, preferVirtualMachines) of every folder of memory/, each under its folder's
-   * source_version: what selection-policy.ts narrows the capable machines by. Sheet Metal's are in its own table (SheetMetalLookupService).
-   */
   @ReferenceMemo()
   async getMachineSelectionVariables(): Promise<PolicyVariableRow[]> {
     const { data } = await this.referenceDb
@@ -309,7 +257,6 @@ export class MachiningLookupService {
       .map((r) => ({ source_version: r.source_version, key: r.key, value: r.value == null ? null : String(r.value) }));
   }
 
-  /** The named machining variables as numbers; a variable that is absent or not a number is null. */
   async getVariables(names: readonly string[]): Promise<Record<string, number | null>> {
     if (names.length === 0) return {};
     const { data } = await this.referenceDb
@@ -319,7 +266,6 @@ export class MachiningLookupService {
     return Object.fromEntries(names.map((n) => [n, Number.isFinite(byKey.get(n)) ? byKey.get(n)! : null]));
   }
 
-  /** The material class's cut code, read from tblReaming (every cut code, each with its hardness): for tables with no hardness column. */
   async getMaterialCutCode(materialClass: MaterialClass): Promise<number | null> {
     const row = nearestByHardness((await this.loadTable('tblReaming')) ?? [], MACHINING_MATERIAL[materialClass]) as any;
     const code = Number(row?.MaterialCutCodeName);
@@ -330,30 +276,22 @@ export class MachiningLookupService {
     return this.loadTable('tblOperationSizeRanges');
   }
 
-  /** The material class's recommended and feasible minimum wall, mm (tblMachiningMinWall), or null when the table or the row is not staged. */
   async getMachiningMinWall(materialClass: MaterialClass): Promise<{ recommendedMm: number; feasibleMm: number } | null> {
     const row = ((await this.loadTable('tblMachiningMinWall')) ?? []).find((r) => r.MaterialClass === materialClass);
     const wall = { recommendedMm: Number(row?.RecommendedMinWallMm), feasibleMm: Number(row?.FeasibleMinWallMm) };
     return Number.isFinite(wall.recommendedMm) && wall.recommendedMm > 0 && Number.isFinite(wall.feasibleMm) && wall.feasibleMm > 0 ? wall : null;
   }
 
-  /** The standard drill diameters, mm (tblDrillSizeChart), or null when the chart is not staged. */
   async getDrillSizesMm(): Promise<number[] | null> {
     const sizes = (await this.loadObjectTable('tblDrillSizeChart'))?.sizes;
     if (!Array.isArray(sizes)) return null;
     return sizes.map((r: { drill_size_mm?: unknown }) => Number(r.drill_size_mm)).filter((d) => Number.isFinite(d) && d > 0);
   }
 
-  // ── Part load / unload / reorientation by equipment, weight and size (componentLoadTime).
   async getComponentLoadTime(): Promise<any[] | null> {
     return this.loadTable('componentLoadTime');
   }
 
-  /**
-   * What an inspection is planned and timed from: the instrument catalogue and the rule that chooses among them (migration 1204), and
-   * the time of one check with an instrument (inspection_check_times, migration 1269: provisional figures). A table not staged is
-   * empty or null here, and the inspection then states no instrument or no time, never a default.
-   */
   async getInspectionReference(): Promise<{ instruments: Instrument[]; rule: GaugeRule | null; times: CheckTime[] }> {
     const [instruments, rule, times] = await Promise.all([
       this.loadTable('inspection_instruments'), this.loadTable('inspection_gauge_rule'), this.loadTable('inspection_check_times'),
@@ -361,12 +299,6 @@ export class MachiningLookupService {
     return { instruments: resolveInstruments(instruments), rule: resolveGaugeRule(rule), times: resolveCheckTimes(times) };
   }
 
-  /**
-   * What a machined part's workholding is chosen from (workholding/workholding-selection.ts): the rules (tblWorkholdingRules, migration
-   * 1188), the reference export's two workholder install tables, the vise limit (the variable maxViseSize) and the cut-code families
-   * the reference lists as ferromagnetic (staged with the secondary processes, migration 817). With the rules not staged there are
-   * none, and no workholder is chosen.
-   */
   async getWorkholdingReference(): Promise<WorkholdingReference> {
     const rows = async <T>(key: string): Promise<T[]> => {
       const raw = await this.loadRaw(key);
@@ -390,24 +322,17 @@ export class MachiningLookupService {
     };
   }
 
-  /** The published prices of the workholding items made for one part (tblWorkholdingItemPrices, migration 1188); none while not staged. */
   async getWorkholdingItemPrices(): Promise<WorkholdingItemPrice[]> {
     const raw = await this.loadRaw('tblWorkholdingItemPrices');
     return Array.isArray(raw) ? (raw as WorkholdingItemPrice[]) : [];
   }
 
-  /**
-   * The rate an hour of building a fixture is costed at (USD): the fixture build rate on the reference's own machine records. Only
-   * the gear cutting, broaching and spline rolling machines carry one, and they all give the same; the gear grinders give their own,
-   * a grinder's. Null when no cutting machine's record carries a rate, or they disagree: a rate is never picked among several.
-   */
   private fixtureBuildRate: Promise<{ usdPerHr: number; source: string } | null> | null = null;
   async getFixtureBuildRate(): Promise<{ usdPerHr: number; source: string } | null> {
     this.fixtureBuildRate ??= (async () => {
       const { data, error } = await this.referenceDb.from('machining_reference_data').select('key, raw')
         .eq('category', 'machine').eq('source_version', MACHINING_REFERENCE_SOURCE_VERSION);
       if (error) return null;
-      // The export spells the field three ways across its machine records.
       interface Accounting { fixture_build_rate_usd_per_hr?: unknown; fixtureBuildRateUsdPerHr?: unknown; fixture_build_rate_usd_hr?: unknown }
       const records = (data as { key: string; raw: { accounting?: Accounting } | null }[] | null) ?? [];
       const rates = new Set<number>();
@@ -427,24 +352,18 @@ export class MachiningLookupService {
     return this.fixtureBuildRate;
   }
 
-  // ── Workholder install/remove times (tblInstallingTurningWorkholders).
   async getWorkholderTable(): Promise<any[] | null> {
     return this.loadTable('tblInstallingTurningWorkholders');
   }
 
-  // ── Part-off (tblVirtualPartoffInsertCutData, 181 real rows). Returned
-  // whole; the insert is chosen per part in the pure engine (resolvePartoffParams).
   async getPartoffTable(): Promise<any[] | null> {
     return this.loadTable('tblVirtualPartoffInsertCutData');
   }
 
-  // ── Grooving (tblGrooving, 182 real rows, migration 746). Returned whole; the insert is chosen per groove in the pure engine
-  // (resolveGroovingParams), as the part-off insert is.
   async getGroovingTable(): Promise<any[] | null> {
     return this.loadTable('tblGrooving');
   }
 
-  // ── Counterboring (tblCounterboring_lookup_table.json, 364 real rows) ────
   async getCounterboreParams(diameterMm: number, materialClass: MaterialClass): Promise<CounterboreParams> {
     const noData: CounterboreParams = { cuttingSpeedMPerMin: 0, feedMmPerRev: 0, depthMaxMm: null, dataFound: false };
     const rows = await this.loadTable('tblCounterboring');
@@ -460,9 +379,6 @@ export class MachiningLookupService {
     };
   }
 
-  // ── Reaming (tblReaming.json, 316 real rows, bare top-level array,
-  // CamelCase field names — a genuinely different real source-file shape
-  // from tblCounterboring, not a typo) ──────────────────────────────────
   async getReamParams(diameterMm: number, materialClass: MaterialClass): Promise<ReamParams> {
     const noData: ReamParams = { cuttingSpeedMPerMin: 0, feedMm: 0, dataFound: false };
     const rows = await this.loadTable('tblReaming');
@@ -477,12 +393,6 @@ export class MachiningLookupService {
     };
   }
 
-  // ── Hobbing — tblHobbing (809), tblAnsiHobbing (740), variables
-  // defaultNumStarts (639). Null when neither table is staged.
-  // Memoised: these variable reads hit the database on every call otherwise.
-  // A failed read and a missing table look the same here (an empty part), so
-  // these lookups are kept only when EVERY part resolved; anything less is
-  // simply read again next time, never remembered as "no data".
   @ReferenceMemo({
     cacheable: (v) => {
       const h = v as HobbingReference | null;
@@ -503,9 +413,6 @@ export class MachiningLookupService {
     return { hobRows: hobRows ?? [], ansiRows: ansiRows ?? [], defaultNumStarts: Number.isFinite(starts) && starts > 0 ? starts : null };
   }
 
-  // ── Gear routing and shaving — tblGearQuality (739, staged under
-  // "qualities"), tblShaving (810), variables gearQualityDefaultAgmaNewStd and
-  // maxShavingWorkpieceSpeed (639).
   @ReferenceMemo({
     cacheable: (v) => {
       const g = v as { qualityRows: unknown[]; defaultQuality: string | null; shaving: { rows: unknown[]; maxWorkpieceRpm: number | null } };
@@ -529,8 +436,6 @@ export class MachiningLookupService {
     };
   }
 
-  // ── Rotary broaching — tblRotaryBroaching (750) and the rotary-broach
-  // variables (639): feed adjustment and the hex / square pilot-hole ratios.
   @ReferenceMemo({
     cacheable: (v) => {
       const r = v as RotaryBroachReference | null;
@@ -561,9 +466,6 @@ export class MachiningLookupService {
     };
   }
 
-  // ── Chamfering (tblChamfering_lookup_table.json, 92 real rows) ──────────
-  // No diameter axis in the real source data (chamfer tools are rated by
-  // linear edge speed, not a bore diameter) — hardness-only match.
   async getChamferParams(materialClass: MaterialClass): Promise<EdgeToolParams> {
     const noData: EdgeToolParams = { linearSpeedMmPerSec: 0, dataFound: false };
     const rows = await this.loadTable('tblChamfering');
@@ -573,11 +475,6 @@ export class MachiningLookupService {
     return { linearSpeedMmPerSec: row.linear_speed_mm_s, dataFound: true, materialCutCode: row.material_cut_code_name };
   }
 
-  // ── Deburring (tblDeburring_lookup_table.json, 1182 real rows) ──────────
-  // A material code has one row per deburring tool (13 tool types). The tool is the reference's default
-  // edge-deburring tool (variables defaultExternalEdgeDeburrToolType, "Wire Wheel Brush"); the internal-edge
-  // default (Wire Tube Brush) has the same speed on every material code. Taking the table's first row read the
-  // "Deburring Brush", which the table itself marks deburr_type "Unused".
   async getDeburrParams(materialClass: MaterialClass): Promise<EdgeToolParams> {
     const noData: EdgeToolParams = { linearSpeedMmPerSec: 0, dataFound: false };
     const rows = await this.loadTable('tblDeburring');
@@ -592,15 +489,6 @@ export class MachiningLookupService {
     return { linearSpeedMmPerSec: row.linear_speed_mm_s, dataFound: true, materialCutCode: row.material_cut_code_name, match };
   }
 
-  // ── Corner Rounding Mill (tblCornerRoundingMill.json, 91 real rows) —
-  // same real hardness-only shape as tblChamfering/tblDeburring above (no
-  // diameter axis; a fillet/corner-round pass is rated by real linear edge
-  // speed) — just real PascalCase field names (Hardness/LinearSpeedMmPerS)
-  // from this source file instead of the snake_case the other two use, a
-  // real source-file difference, not a typo. Was staged (migration 743)
-  // but never queried by any engine code — operation-sequencer.ts's
-  // Filleting/Groove Milling cases used a flat "count * 8 sec" placeholder
-  // with no real rate table behind it at all.
   async getRoundingParams(materialClass: MaterialClass): Promise<EdgeToolParams> {
     const noData: EdgeToolParams = { linearSpeedMmPerSec: 0, dataFound: false };
     const rows = await this.loadTable('tblCornerRoundingMill');
@@ -610,11 +498,6 @@ export class MachiningLookupService {
     return { linearSpeedMmPerSec: row.LinearSpeedMmPerS, dataFound: true };
   }
 
-  // ── Gun Drilling (tblGunDrilling.json, 270 real rows, flat per-(material,
-  // diameter) rows with real "Diameter (mm)"/"Hardness"/"Cutting Speed (m /
-  // min)"/"Feed (mm / rev)" column names transcribed verbatim from the
-  // source spreadsheet — real gun_drill machine fleet is 3-50mm diameter,
-  // see deep-hole-routing.ts) ────────────────────────────────────────────
   async getGunDrillingParams(diameterMm: number, materialClass: MaterialClass): Promise<DrillingPhysicsParams> {
     const noData: DrillingPhysicsParams = { cuttingSpeedMPerMin: 0, feedMmPerRev: 0, dataFound: false };
     const rows = await this.loadTable('tblGunDrilling');
@@ -627,22 +510,10 @@ export class MachiningLookupService {
     return { cuttingSpeedMPerMin: speed, feedMmPerRev: feed, dataFound: true };
   }
 
-  // Raw rows — a part can have multiple real deep-hole occurrences at
-  // different diameters (see deep-hole-routing.ts), matched per-occurrence
-  // in the pure, no-DB-calls cost engine rather than one DB round trip each.
   async getGunDrillingTable(): Promise<any[] | null> {
     return this.loadTable('tblGunDrilling');
   }
 
-  // ── Deep Bore Machine (deep_bore_drill_lookup.json — the whole source
-  // object staged as `raw`; a `materials` array keyed by material_cut_code
-  // + real hardness, each with ONE per-material cutting_speed_m_min and a
-  // real feed_mm_rev_by_diameter map nested by diameter — a genuinely
-  // different real shape from tblGunDrilling's flat per-diameter rows, not
-  // a typo. Real deep_bore_machine fleet is 50-600mm diameter; the drill
-  // (not trepan) tooling table is used uniformly here — a disclosed
-  // simplification, not a fabrication: this iteration doesn't model the
-  // real drill-vs-trepan tooling choice large-diameter shops actually make.
   async getDeepBoreParams(diameterMm: number, materialClass: MaterialClass): Promise<DrillingPhysicsParams> {
     const noData: DrillingPhysicsParams = { cuttingSpeedMPerMin: 0, feedMmPerRev: 0, dataFound: false };
     const materials = await this.getDeepBoreMaterials();
@@ -655,23 +526,12 @@ export class MachiningLookupService {
     return { cuttingSpeedMPerMin: speed, feedMmPerRev: feed, dataFound: true };
   }
 
-  // Raw materials array — same multi-occurrence rationale as getGunDrillingTable.
   async getDeepBoreMaterials(): Promise<any[] | null> {
     const table = await this.loadObjectTable('deep_bore_drill_lookup');
     const materials = table?.materials;
     return Array.isArray(materials) ? materials : null;
   }
 
-  // ── Cylindrical / Internal Grinding (tblCylindricalGrinding /
-  // tblInternalGrinding, 72 rows each) — neither table has a hardness
-  // column (keyed only by material cut code, per the table's own
-  // data-quality note), so the normal nearestByHardness bridge can't apply
-  // directly. 2-hop bridge instead: resolve the nearest material_cut_code for
-  // this material class's hardness from tblGeneralTurning (which carries
-  // hardness on the SAME code numbering — code "1.0" = hardness 125 in both
-  // tblDrilling and tblGeneralTurning), then look up that exact code in the
-  // grinding table. Codes are compared as numbers: 809 staged "1.0" as 1
-  // (all 72 codes stay distinct as numbers).
   getCylindricalGrindingParams(materialClass: MaterialClass): Promise<CylindricalGrindingParams> {
     return this.getGrindingParams(materialClass, 'tblCylindricalGrinding');
   }
@@ -680,12 +540,6 @@ export class MachiningLookupService {
     return this.getGrindingParams(materialClass, 'tblInternalGrinding');
   }
 
-  // ── Reciprocating Surface Grinding (tblReciprocatingSurfaceGrinding,
-  // migration 749, 72 rows) — same material-code bridge as the grinding
-  // tables above (no hardness column). The crossfeed per stroke is the
-  // table's AbsoluteCrossfeedMm, capped at MaxFractionalCrossfeed of the
-  // wheel width; the wheel is the table's own ToolSeries, whose width
-  // tblGrinding gives (migration 809).
   async getSurfaceGrindingParams(materialClass: MaterialClass): Promise<SurfaceGrindingParams | null> {
     const turningTable = await this.loadObjectTable('tblGeneralTurning');
     const turningMaterials: any[] | undefined = turningTable?.materials;
@@ -739,16 +593,6 @@ export class MachiningLookupService {
     return { ...values, dataFound: true, materialCutCode: code, match: { table, row: { [c.code]: row[c.code] } } };
   }
 
-  // ── Jig Boring (reuses tblBoringV2_lookup_table.json's real "Finish
-  // Boring" rows, 1274 real rows total — Sandvik CoroBore tooling data
-  // with a real hardness column, so the normal nearestByDiameterThenHardness
-  // bridge applies directly, no 2-hop resolution needed). Real Jig Boring
-  // achieves its tighter tolerance via real repeat passes over this same
-  // real finish-boring physics (capability-rules.ts jigBoringRepetitions), not a separate
-  // cutting-speed table — none exists in the reference corpus. Filtered
-  // to 'Finish Boring' here so the pure cost engine's matcher never
-  // accidentally resolves a Rough/Semi-Finish row (materially different
-  // real cutting speeds) for what must be a precision pass.
   async getFinishBoringTable(): Promise<any[] | null> {
     const rows = await this.loadTable('tblBoringV2');
     if (!rows?.length) return null;
@@ -756,11 +600,6 @@ export class MachiningLookupService {
     return finishRows.length > 0 ? finishRows : null;
   }
 
-  // ── Keyway Broaching — the reference keyway broach tables (migration
-  // 811: tblPullTypeKeywayBroach, tblShimTypeKeywayBroach) and the two
-  // positioning-time variables (migration 639). The broach is chosen per
-  // keyway in the pure engine (machining-lookup-seeds.ts resolveKeywayBroach).
-  // Null when neither table is staged.
   @ReferenceMemo({
     cacheable: (v) => {
       const k = v as KeywayBroachReference | null;
@@ -794,20 +633,6 @@ export class MachiningLookupService {
     };
   }
 
-  // ── Wire EDM (tblWireEDMing.json, 73 real rows) — this table has NO
-  // hardness column of its own (confirmed directly), keyed only by the
-  // same real material_cut_code numbering tblGeneralTurning/tblDrilling
-  // use. Real 2-hop bridge, identical in structure to
-  // getCylindricalGrindingParams above: resolve the nearest real
-  // material_cut_code for this material class's hardness from
-  // tblGeneralTurning, then EXACT-match that code here (all 37 of this
-  // table's real codes are a genuine subset of tblGeneralTurning's 91,
-  // verified directly — every resolvable code has a real row here, not a
-  // guess). The table's own real `_status` field discloses it is a PARTIAL
-  // transcription — several real material codes carry a real
-  // FeedRateMmPerMin of exactly 0 (data not yet transcribed for that code,
-  // not a real zero cutting speed) — treated as "no data" (dataFound:
-  // false), never divided into a cycle time.
   async getWireEdmParams(materialClass: MaterialClass): Promise<WireEdmParams> {
     const noData: WireEdmParams = { roughFeedRateMmPerMin: 0, finishFeedRateMmPerMin: 0, dataFound: false };
     const turningTable = await this.loadObjectTable('tblGeneralTurning');
@@ -830,19 +655,6 @@ export class MachiningLookupService {
     return { roughFeedRateMmPerMin: roughFeed, finishFeedRateMmPerMin: finishFeed, dataFound: true, materialCutCode: code };
   }
 
-  // ── Multi-spindle op-splitting (tblMultiSpindleOpSplitting /
-  // tblMultiSpindleOpSplittingThresholds, staged by migration 748 under the
-  // reference export's own column names: Feature, Operation, MachineSpindles,
-  // NumberOfOperations, EnableOperationSplitting, Threshold. Migration 785's
-  // snake_case copy never replaced those rows, so these are the names read.
-  // Source: memory/machining/lookup/) — real spindle-count-driven station-split
-  // rules for a Simultaneous Turning machine. Exact match on real spindle
-  // count (the real table only has entries for 2/6/8, and every real
-  // machine in simultaneous_turning_usa.csv reports a spindle count in
-  // that same set — no interpolation needed or performed). Returns
-  // dataFound:false (never a guessed split) when the feature/operation
-  // pair has no real row, or the machine's real spindle count has no exact
-  // real entry for that pair.
   async getMultiSpindleOpSplit(
     feature: string,
     operation: string,

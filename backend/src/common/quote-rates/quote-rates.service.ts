@@ -6,16 +6,11 @@ import { UserDirectory } from '../database/user-directory';
 import { LOCATION_INFO } from '../../modules/bom-items/costing/shared/core/default-rates.constants';
 import { validQuoteRates, type QuoteRates } from './ex-works-quote';
 
-/** The rates one organization quotes with at one factory, and where they come from. */
 export interface FactoryQuoteRates {
-  /** The Digital Factory location. */
   location: string;
   rates: QuoteRates;
-  /** The organization's own rates for this factory, or the default for it. */
   source: 'organization' | 'default';
-  /** The default for this factory, shown next to an organization's own rates. */
   defaultRates: QuoteRates;
-  /** Email of the member who set the organization's rates; null while the default applies. */
   setBy: string | null;
   reason: string | null;
   updatedAt: string;
@@ -46,20 +41,12 @@ const ratesOf = (row: RateRow): QuoteRates => ({
   packingPct: Number(row.packing_pct),
 });
 
-/** A factory's place in the Digital Factory list (LOCATION_INFO); one the list does not know comes last. */
 const FACTORIES = Object.keys(LOCATION_INFO);
 const factoryOrder = (location: string): number => {
   const at = FACTORIES.indexOf(location);
   return at === -1 ? FACTORIES.length : at;
 };
 
-/**
- * The rates of an ex-works quote, per company and per factory (factory_quote_rates, migration 1192). A factory's default rates
- * apply to every organization; an organization's admin sets its own for a factory, which then apply to its quotes only. Every
- * read goes through the caller's own token: row-level security shows the defaults and the caller's organizations' rows.
- *
- * A factory with no rates on file has no quote: nothing here substitutes a guessed percentage.
- */
 @Injectable()
 export class QuoteRatesService {
   constructor(
@@ -68,7 +55,6 @@ export class QuoteRatesService {
     private readonly audit: AuditService,
   ) {}
 
-  /** The organization's effective rates for every factory that has default rates, in the factories' own order. */
   async list(accessToken: string | null, organizationId: string | null): Promise<FactoryQuoteRates[]> {
     const rows = await this.activeRows(accessToken);
     const defaults = rows.filter((r) => r.organization_id === null).sort((a, b) => factoryOrder(a.location) - factoryOrder(b.location) || a.location.localeCompare(b.location));
@@ -89,18 +75,12 @@ export class QuoteRatesService {
     });
   }
 
-  /** The organization's effective rates for one factory; null when the factory has no rates on file. */
   async forFactory(accessToken: string | null, organizationId: string | null, location: string): Promise<FactoryQuoteRates | null> {
     const wanted = location.trim();
     if (wanted === '') return null;
     return (await this.list(accessToken, organizationId)).find((r) => r.location === wanted) ?? null;
   }
 
-  /**
-   * Sets the organization's own rates for one factory through set_factory_quote_rates(), as the caller: only an admin of the
-   * organization may, the replaced rates are kept as inactive history, and the row records the caller and `reason`. Other
-   * organizations and the default are untouched. Recorded in the audit trail with the previous rates.
-   */
   async set(accessToken: string | null, organizationId: string, location: string, rates: QuoteRates, reason: string): Promise<void> {
     if (!validQuoteRates(rates)) throw new UnprocessableEntityException('Each quote rate is a percentage from 0 to 100.');
     const factory = location.trim();
@@ -131,7 +111,6 @@ export class QuoteRatesService {
     );
   }
 
-  /** Returns one factory to the default rates: the organization's own row is retired, kept as history. */
   async clear(accessToken: string | null, organizationId: string, location: string): Promise<void> {
     const factory = location.trim();
     const previous = await this.forFactory(accessToken, organizationId, factory);
@@ -151,7 +130,6 @@ export class QuoteRatesService {
     );
   }
 
-  /** Every active row the caller may read: the defaults and the rows of the caller's own organizations. */
   private async activeRows(accessToken: string | null): Promise<RateRow[]> {
     const { data, error } = await this.database.getUserClient(accessToken).from('factory_quote_rates').select(COLUMNS).eq('is_active', true);
     if (error) throw new ServiceUnavailableException(`Quote rates unavailable: failed to read factory_quote_rates: ${error.message}`);

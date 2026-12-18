@@ -3,27 +3,16 @@
 import { type PartSummary, usePartSummary } from '@/lib/api/hooks/useBOMItems';
 import { operationDisplayName } from '@/lib/costing/operation-display-name';
 
-// The Summary tab (Part Summary): six panels (component, production and material information; cost by category; cost by process; component costs and targets) under a banner that says
-// when the part has operations that failed to cost. Every value is the part summary the backend projects from the applied cost table; a value the model does not hold shows a
-// dash and says why on hover, never a made-up number.
-
 const number = (n: number | null | undefined, digits = 2): string =>
   n == null || !Number.isFinite(n) ? '—' : n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const integer = (n: number | null | undefined): string => number(n, 0);
 
-/**
- * The text of the banner: the operations that failed to cost, by name, or null when none did. Two lists: the applied records that carry no cost
- * (summary.uncosted) and the operations the live cost leaves uncosted (the cost summary's uncostedOperations). Both are data: a warning that only
- * mentions "not costed" (a scope note such as "Patterns are not costed") is not a failed operation and is never counted.
- */
 export function uncostedBanner(summary: PartSummary | undefined, uncostedOperations: readonly string[]): string | null {
   const names = [...new Set([...(summary?.uncosted ?? []), ...uncostedOperations])];
   if (names.length === 0) return null;
   return `Part has ${names.length === 1 ? 'an operation' : `${names.length} operations`} that failed to cost: ${names.join(', ')}. The Cost tab lists the warning for each.`;
 }
 
-// A titled card. The grid that holds the panels sizes its columns from the width it is given (not the viewport: the
-// tab sits in a resizable pane), so the panels go three, two or one across and no value is ever pushed out of its box.
 function Panel({ title, children, className = '' }: { title: string; children: React.ReactNode; className?: string }) {
   return (
     <section className={`min-w-0 rounded-md border border-border bg-card/40 ${className}`}>
@@ -42,7 +31,6 @@ function Line({ label, value, why }: { label: string; value: React.ReactNode; wh
   );
 }
 
-/** One colour per cost category, the same in the stacked bar, the rows and their swatches; readable on a light and a dark card. */
 const CATEGORY_COLOR: Record<PartSummary['costByCategory'][number]['key'], string> = {
   material: '#3b82f6', labor: '#f59e0b', overhead: '#8b5cf6', setup: '#14b8a6', investment: '#ec4899', other: '#94a3b8',
 };
@@ -50,7 +38,6 @@ const PROCESS_COLOR = '#0ea5e9';
 
 const share = (pct: number | null) => `${Math.max(0, Math.min(100, pct ?? 0))}%`;
 
-/** A share of the whole as a bar: the track is the whole, the fill the share. */
 function Bar({ pct, color, label }: { pct: number | null; color: string; label: string }) {
   return (
     <span className="block h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-muted/60" role="img" aria-label={`${label} ${pct ?? 0} percent`}>
@@ -106,7 +93,6 @@ export function PartSummaryView({ summary, uncostedOperations = [] }: { summary:
         <Panel title="Cost by Category (%)">
           {categories.length === 0 && <p className="py-2 text-[11px] text-muted-foreground">No cost applied.</p>}
           {categories.length > 0 && (
-            // The piece part cost as one bar, split by category: what the rows below add up to.
             <div className="my-1.5 flex h-2.5 overflow-hidden rounded-full bg-muted/60" role="img" aria-label="Piece part cost by category">
               {categories.filter((row) => (row.pct ?? 0) > 0).map((row) => (
                 <span key={row.key} className="h-full" style={{ flexBasis: share(row.pct), backgroundColor: CATEGORY_COLOR[row.key] }} title={`${row.label}: ${number(row.pct, 1)}%`} />
@@ -157,7 +143,6 @@ export function PartSummaryView({ summary, uncostedOperations = [] }: { summary:
   );
 }
 
-/** The tab: loads the summary and says so while it does. */
 export function PartSummaryTab({ itemId, uncostedOperations = [] }: { itemId: string; uncostedOperations?: readonly string[] }) {
   const { data, isLoading, error } = usePartSummary(itemId);
   if (isLoading) return <p className="p-3 text-[11px] text-muted-foreground">Reading the part summary…</p>;

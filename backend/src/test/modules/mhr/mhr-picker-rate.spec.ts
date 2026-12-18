@@ -1,7 +1,5 @@
 import { pickerRateUsdPerHour } from '../../../modules/mhr/dto/mhr-response.dto';
 
-// The picker's rate follows findAll()'s order: stored USD rate, then a manual
-// entry, then the stored total. A row with none is priced on selection (null).
 describe('pickerRateUsdPerHour', () => {
   const row = { mhr_usd_per_hour: null, total_machine_hour_rate: null, manual_mhr_value: null, is_manual_entry: false };
 

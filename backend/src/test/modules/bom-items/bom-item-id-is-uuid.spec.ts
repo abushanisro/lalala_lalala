@@ -4,8 +4,6 @@ import { RouteParamtypes } from '@nestjs/common/enums/route-paramtypes.enum';
 
 import { BOMItemsController } from '../../../modules/bom-items/bom-items.controller';
 
-// A malformed id (GET /bom-items/not-a-uuid) reached the database, which refused it ("invalid input syntax for type uuid"), and the
-// service wrapped that in a 500. Every route taking a BOM item id checks it is a UUID first, so the caller gets a 400.
 interface RouteArg { index: number; data?: unknown; pipes?: unknown[] }
 
 const isUuidPipe = (pipe: unknown): boolean => pipe === ParseUUIDPipe || pipe instanceof ParseUUIDPipe;

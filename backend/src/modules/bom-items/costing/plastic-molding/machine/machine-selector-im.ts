@@ -1,11 +1,3 @@
-// The press tiers of the Route Comparison. Whether a press is capable is the shared rule in shared/capability/machine-selection/press-checks.ts (clamp,
-// shot, tie-bars, daylight), the same one the Cost Summary's press selection uses; this module derives the clamp force the part needs from the
-// reference model and groups the presses into size classes.
-//
-// Which capable press a route uses is decided by cost, not a score: the caller
-// runs the cost engine for each capable press in a tier and keeps the cheapest
-// (bom-items.service getRouteComparison).
-
 import type { MachineCandidate, MachineSelectionResult } from '../../../dto/machine-selection.dto';
 import { mhrRateFromCandidate } from '../../shared/capability/machine-selection/rate-from-candidate';
 import type { PressTiming } from '../process/cycle-time';
@@ -17,19 +9,16 @@ import { partBboxLongestFirst } from '../molding-input';
 import { shotGppsGramsPerCavity, shotWeightKgPerPart } from '../shot-size';
 
 export interface IMSelectionRequirements {
-  projectedAreaMm2: number | null;      // null = no clamp force derivable: the machine is not sized
+  projectedAreaMm2: number | null;
   cavityCount: number;
-  /** GPPS-equivalent grams one cavity needs (shot-size.ts); null = not derivable. */
   shotGppsGPerCavity: number | null;
-  /** The material's reference clamp properties and label (for the reason text). */
   material: MaterialClampProperties;
   materialLabel: string;
   runner: RunnerSystem;
-  partLengthMm: number | null;          // bbox largest dimension (tie-bar long axis)
-  partWidthMm: number | null;           // bbox second dimension (tie-bar short axis)
-  partHeightMm: number | null;          // bbox third dimension (min) — not used for tie-bar
-  estimatedToolHeightMm: number | null; // null = skip daylight check
-  /** Staged clamp model (plastic-reference.ts). */
+  partLengthMm: number | null;
+  partWidthMm: number | null;
+  partHeightMm: number | null;
+  estimatedToolHeightMm: number | null;
   clampModel: ClampModel;
 }
 
@@ -39,7 +28,7 @@ interface IMCandidateEvaluation {
   blockReasons: string[];
   clampRequiredT: number | null;
   clampMachineT: number | null;
-  clampUtil: number | null;             // requiredClamp / machineClamp, 0–1
+  clampUtil: number | null;
   shotRequiredG: number | null;
   shotMachineG: number | null;
   shotUtil: number | null;
@@ -50,7 +39,6 @@ export function evaluateIMCandidate(
   req: IMSelectionRequirements,
 ): IMCandidateEvaluation {
   const cap = candidate.capability;
-  // The clamp the part needs comes from the reference model; whether this press meets it, the shot, tie-bars and daylight are the one shared rule.
   const clamp = requiredClampForce({
     model: req.clampModel, material: req.material, materialLabel: req.materialLabel,
     projectedAreaMm2: req.projectedAreaMm2 ?? 0, cavityCount: req.cavityCount, runner: req.runner,
@@ -78,9 +66,6 @@ export function evaluateIMCandidate(
   };
 }
 
-// ── Tier definitions ──────────────────────────────────────────────────────────
-// Three press size classes the route comparison shows side by side (a display
-// grouping of the real press pool, not a cost input).
 const IM_TIERS = [
   { id: 'small',    label: 'Small Press',    minT: 0,   maxT: 120  },
   { id: 'medium',   label: 'Standard Press', minT: 121, maxT: 350  },
@@ -92,7 +77,6 @@ type IMTierId = typeof IM_TIERS[number]['id'];
 interface IMTierResult {
   tierId: IMTierId;
   tierLabel: string;
-  /** Every real press in the tier: capable ones first, then by clamp tonnage, largest first. */
   candidates: IMCandidateEvaluation[];
 }
 
@@ -113,10 +97,6 @@ export function selectIMmachinesByTier(
   }));
 }
 
-/**
- * A real press as the injection engine's cavity search takes it (costMoldOnPresses): its clamp, shot and tie bars from its machine record, its
- * rate in the factory currency, and its own HR Rates process data (dry cycle, injection rate, good-part yield).
- */
 export function moldingPressOf(
   candidate: MachineCandidate,
   records: ReadonlyMap<string, PressTiming & { goodPartYield: number | null }>,
@@ -135,11 +115,6 @@ export function moldingPressOf(
   };
 }
 
-/**
- * What a press must hold for one cavity of the part (cold runner): the clamp the reference model derives from its projected area (bounding-box
- * footprint), the GPPS-equivalent shot (shot-size.ts, the engine's rule), and the part on the platen. The Cost Summary and the Route Comparison
- * pick their presses with it; the engine then sizes the cavities on them.
- */
 export function injectionPressRequirements(a: {
   item: { maxLength?: number | null; maxWidth?: number | null; maxHeight?: number | null; volume?: number | null };
   grade: string | null;
@@ -167,11 +142,6 @@ export function injectionPressRequirements(a: {
   };
 }
 
-/**
- * The press selection as the line shows it, with the press the part was costed on as the pick: when the cavity search (costMoldOnPresses)
- * molded the part on another press than the selector's pick, that press leads, the selector's pick becomes the first alternative, and the reason says
- * why. `candidate` is in USD (the machine pool); the selection is in the factory currency, so its rate is converted with `usdToLocal`.
- */
 export function selectionCostedOn(selection: MachineSelectionResult, candidate: MachineCandidate, reason: string, usdToLocal: number): MachineSelectionResult {
   if (selection.balanced.candidate.machineId === candidate.machineId) {
     return { ...selection, balanced: { ...selection.balanced, reasons: [reason, ...selection.balanced.reasons] } };

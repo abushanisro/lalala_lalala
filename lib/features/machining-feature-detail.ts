@@ -1,12 +1,5 @@
-/**
- * What a costing engineer reads off a machined part: each feature instance's CAD measurements, the operations
- * that machine a feature with their time and cost, and the part's cost drivers. Built only from feature_graph_v2
- * and the priced process lines; a measurement the CAD engine did not report is absent, never estimated.
- * Pure: no React, no fetch.
- */
 import type { FeatureNodeV2 } from '@/lib/types/manufacturing';
 
-/** A priced process line, as far as this file reads it (ProcessLine of the cost summary). */
 export interface PricedLine {
   process: string;
   machineName?: string | null;
@@ -15,7 +8,6 @@ export interface PricedLine {
 }
 
 export interface FeatureInstance {
-  /** 1-based, across every feature passed in. */
   index: number;
   featureType: string;
   variant: string;
@@ -28,37 +20,26 @@ export interface FeatureInstance {
   radiusMm?: number;
   areaMm2?: number;
   removedMm3?: number;
-  /** A pocket's tightest inside corner; 0 = sharp. */
   cornerRadiusMm?: number;
-  /** The thinnest material behind the instance's faces. */
   minWallMm?: number;
-  /** False where walls do not stand on both sides of the floor's width (an open step): its width does not limit the cutter. */
   widthConfined?: boolean;
-  /** The direction the tool approaches from; "either way" appended when both ends are open. */
   toolAxis?: string;
   thread?: string;
 }
 
 const positive = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined);
-/** The instance with the measurements that were not reported left out. */
 const present = (o: { [K in keyof FeatureInstance]: FeatureInstance[K] | undefined }): FeatureInstance =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as unknown as FeatureInstance;
 
-/**
- * One row per physical instance, with the measurements the CAD engine reported for it. A diameter is the one measured on the instance
- * (machining analyses from mf_v6); else the entry's, which for a machined part is its 0.1 mm size group.
- */
 export function featureInstances(features: readonly FeatureNodeV2[]): FeatureInstance[] {
   const rows: FeatureInstance[] = [];
   for (const f of features) {
     for (const occurrence of f.occurrences) {
       const o = occurrence as unknown as Record<string, unknown>;
-      // extents_mm is the instance's bounding size; a planar face or pocket floor has a zero third extent.
       const [lengthMm, widthMm, heightMm] = (Array.isArray(o.extents_mm) ? (o.extents_mm as unknown[]) : [])
         .map(positive).filter((v): v is number => v !== undefined).sort((a, b) => b - a);
       const floorMm2 = lengthMm && widthMm ? lengthMm * widthMm : undefined;
       const removedMm3 = positive(o.material_removed_mm3);
-      // A pocket reports no depth of its own: it is the removed volume over the floor.
       const depthMm = positive(o.depth_mm) ?? (f.feature_type === 'PocketV2' && removedMm3 && floorMm2 ? removedMm3 / floorMm2 : undefined);
       const diameterMm = positive(o.diameter_mm) ?? positive(f.diameter_mm);
       rows.push(present({
@@ -93,11 +74,9 @@ export interface OperationCost {
   operation: string;
   count: number;
   timeSec: number;
-  /** Cutting time at the line's machine rate (the line's setup and allowances are not in it). */
   cost: number;
 }
 
-/** Every priced operation, or only those that machine one of `featureIds`, longest first. */
 export function operationCosts(lines: readonly PricedLine[], featureIds?: readonly string[]): OperationCost[] {
   const wanted = featureIds ? new Set(featureIds) : null;
   return lines
@@ -114,14 +93,12 @@ export interface CostDriver {
   group: 'Material removal' | 'Holes and threads' | 'Surfaces' | 'Edges';
   name: string;
   value: string;
-  /** Why it drives cost. */
   why: string;
 }
 
 const faces = (n: number) => `${n} ${n === 1 ? 'face' : 'faces'}`;
 const round = (v: number, digits = 1) => v.toLocaleString('en-US', { maximumFractionDigits: digits });
 
-/** The part's geometric cost drivers, read from its features. A driver with nothing to report is left out. */
 export function machiningCostDrivers(features: readonly FeatureNodeV2[]): CostDriver[] {
   const rows = featureInstances(features);
   const of = (type: string, variant?: string) => rows.filter((r) => r.featureType === type && (!variant || r.variant === variant));
@@ -143,7 +120,6 @@ export function machiningCostDrivers(features: readonly FeatureNodeV2[]): CostDr
   add('Material removal', 'Pockets', pockets.length ? `${pockets.length}` : undefined, 'Each is roughed, then its floor and walls are finished.');
   const deepest = max(pockets, (r) => r.depthMm);
   add('Material removal', 'Deepest pocket', deepest ? `${round(deepest)} mm` : undefined, 'Depth sets the wall area to finish and the reach of the cutter.');
-  // Width limits the cutter only where walls stand on both sides of the floor (an analysis from before that measurement: every pocket).
   const confined = pockets.filter((r) => r.widthConfined !== false);
   const narrowest = min(confined, (r) => r.widthMm);
   add('Material removal', 'Narrowest pocket', narrowest ? `${round(narrowest, 2)} mm` : undefined, 'The cutter can be no wider than this; a small cutter feeds slowly.');

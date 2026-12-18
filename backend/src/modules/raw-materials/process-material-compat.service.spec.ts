@@ -6,7 +6,6 @@ import type { Logger } from '../../common/logger/logger.service';
 
 interface Answer { data: unknown; error: { message: string } | null }
 
-/** A database that answers each table from `tables` and counts how often each was read. */
 function database(tables: Record<string, () => Answer>) {
   const reads: Record<string, number> = {};
   const client = {
@@ -20,7 +19,6 @@ function database(tables: Record<string, () => Answer>) {
   const service = { getUserClient: (token: string) => { tokens.push(token); return client; } } as unknown as DatabaseService;
   return { service, reads, tokens };
 }
-/** A logger that keeps what it was warned of. */
 function logger() {
   const warn = jest.fn();
   return { log: { warn } as unknown as Logger, warn };
@@ -51,7 +49,7 @@ describe('ProcessMaterialCompatService', () => {
     const first = await service.rules(acme, 1_000);
     expect(await service.rules(acme, 1_000 + 4 * 60_000)).toBe(first);
     expect(db.reads.raw_materials).toBe(1);
-    await service.rules(other, 2_000);                               // another organization sees its own materials: read again
+    await service.rules(other, 2_000);
     expect(db.reads.raw_materials).toBe(2);
     expect(db.tokens.at(-1)).toBe('other-token');
     await service.rules(acme, 1_000 + 6 * 60_000);
@@ -68,6 +66,6 @@ describe('ProcessMaterialCompatService', () => {
     expect(compatVerdict(rules, 'Die Casting', 'Plastic & Rubber')).toBe('unknown');
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/no process is ruled out by material: connection refused/), 'ProcessMaterialCompatService');
     down = false;
-    expect(compatVerdict(await service.rules(acme, 2_000), 'Die Casting', 'Plastic & Rubber')).toBe('not_made');   // a failure is not kept
+    expect(compatVerdict(await service.rules(acme, 2_000), 'Die Casting', 'Plastic & Rubber')).toBe('not_made');
   });
 });

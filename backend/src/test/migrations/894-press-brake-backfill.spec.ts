@@ -1,6 +1,3 @@
-// Traceability: migration 894 must carry exactly the press brake capability
-// in memory/Sheetmetal/machine/machine_library.csv (the roadmap source) — a
-// typo in the SQL VALUES list would silently mis-size a real machine.
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -15,7 +12,6 @@ const library = lines
   .map((c) => Object.fromEntries(cols.map((k, i) => [k, c[i]])))
   .filter((r) => r.machine_category === 'Bend Press Brake');
 
-// ('name', bend, steel, ss, al, kN)
 const rows = [...sql.matchAll(/\('([^']+)',\s*([\d.]+),\s*([\d.]+),\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)\)/g)]
   .map((m) => ({ name: m[1], bend: +m[2], steel: +m[3], ss: +m[4], al: +m[5], kn: +m[6] }));
 

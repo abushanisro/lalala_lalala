@@ -1,9 +1,3 @@
-/**
- * The panel an input's eye opens, read for its SourceRef wherever a calculation trace is shown outside the Edit Process Cost dialog (the
- * Cost panel's cycle view, a calculation trace): the reference table, variable, machine or material record with the row outlined, the
- * calculation step by step, the calculator's table of defaults, or the part's costing inputs. The dialog opens the same panels
- * (ProcessCostDialog handleViewLookupTable). Null for a ref that opens no table (CAD faces: the model lights those).
- */
 import type { processesApi } from '@/lib/api/processes';
 import {
   calculationPanel, calculatorFieldPanel, costingInputPanel, isSheetMetalLibraryTable, lookupPanel, opensTable, recordPanel, smTablePanel, variablePanel,
@@ -12,7 +6,6 @@ import {
 
 type ProcessesApi = typeof processesApi;
 
-/** A sheet-metal table an smTable ref names, from the endpoint that serves it: a machine-library table's own, else the sm_lookup_* passthrough. */
 function fetchSheetMetalTable(api: ProcessesApi, table: string) {
   if (!isSheetMetalLibraryTable(table)) return api.getSmLookupTableByName(table);
   switch (table) {
@@ -28,7 +21,6 @@ export async function loadSourcePanel(
   ref: SourceRef | undefined, value: unknown, resolvedInputs?: ResolvedCostingInputsLike | null,
 ): Promise<SourcePanel | null> {
   if (!ref || !opensTable(ref)) return null;
-  // Built from the ref alone: no request.
   if (ref.kind === 'calculation') return calculationPanel(ref);
   if (ref.kind === 'calculatorField') return calculatorFieldPanel(ref);
   if (ref.kind === 'costingInput') return costingInputPanel(ref, resolvedInputs, value);

@@ -5,37 +5,6 @@ import type { CuttingProcessContext, CuttingProcessResult } from '../../shared/c
 import { noRateFallback, eMithranTerms, resolveSetupMinutes } from '../../shared/core/engine-kernel';
 import { BaseCuttingEngine, buildCuttingProcessLine } from '../../shared/core/engine-orchestrator';
 
-// Root-caused 2026-09-10, user-confirmed real Digital Factory category:
-// "Cut To Length Line (CTL)" — 8 real machines, uncoiling/straightening/
-// shearing flat blanks to length from coil stock. Genuinely unwired before
-// this: migration 572 (2026-08-25) found "Cut To Length Line has no row at
-// all" in process_calculator_mappings — "a true gap with nothing to link",
-// and its 40 real mhr_records rows (8 machines x 5 locations) carried no
-// machine_class at all (confirmed by direct query, 2026-09-10).
-//
-// THE REAL FORMULA, NOT A GUESS
-//
-// memory/sheetmetal/machine/machine_library.json's CTL machines each carry
-// real, sourced fields: const_coeff_cycle_time, mass_coeff_cycle_time,
-// const_coeff_handling_time, mass_coeff_handling_time_s_kg, cut_speed_s
-// (staged into mhr_records.specs by migration 538, promoted to real
-// dedicated columns by migration 724). The const_coeff_X/mass_coeff_X_s_kg
-// naming is a direct, textually-supported parallel to this codebase's own
-// already-proven linear handling-time formula (migration 608,
-// press-stroke-engine.ts: handlingSec = handlingConstS + handlingMassCoeffSPerKg
-// x partWeightKg) — not a novel invention, the same real shape applied to a
-// second real field pair on the exact same machines.
-//
-// Composition mirrors press-stroke-engine.ts's own proven pattern exactly
-// (cycleMin = (machineOwnCycleComponent + handlingSec) / 60): this engine's
-// own cycle component is the machine's real linear feed-to-length time plus
-// its fixed real shear-stroke duration, and handlingSec reuses the SAME
-// handlingConstS/handlingMassCoeffSPerKg fields already on MHRRateInput —
-// same physical concept (material handling/positioning), not duplicated.
-//
-//   ownCycleSec = cutToLengthCycleConstS + cutToLengthCycleMassCoeffSPerKg x netWeightKg + cutToLengthCutSpeedS
-//   handlingSec = handlingConstS + handlingMassCoeffSPerKg x netWeightKg
-//   cycleTimeMin = (ownCycleSec + handlingSec) / 60
 export interface CutToLengthInput {
   batchSize: number;
   ctlRate?: MHRRateInput;
@@ -76,10 +45,6 @@ export function computeCutToLengthCost(input: CutToLengthInput): CutToLengthResu
       rate.handlingConstS != null && rate.handlingMassCoeffSPerKg != null
         ? rate.handlingConstS + rate.handlingMassCoeffSPerKg * netWeightKg
         : 0;
-    // A real linear formula can mathematically go negative for a very light
-    // part (const_coeff_cycle_time is -3.69s) -- floor at 0 rather than
-    // charge negative machine time, same convention every other engine here
-    // uses for its own formula edge cases.
     cycleMin = Math.max(0, ownCycleSec + handlingSec) / 60;
   } else if (rate.machineName == null || rate.rate <= 0) {
     warnings.push(
@@ -100,11 +65,6 @@ export function computeCutToLengthCost(input: CutToLengthInput): CutToLengthResu
     );
   }
 
-  // Same resolver every other sheet-metal engine uses: calculator -> this
-  // machine's own mhr_records.setup_time_hr -> the per-operation
-  // sm_lookup_op_setup_time row -> the cited class constant. Real per-machine
-  // setup_time_hr for CTL is a uniform 0.14hr (8.4min) across all 8 real
-  // machines on file (memory/sheetmetal/machine/machine_library.json).
   const setup = resolveSetupMinutes({
     process: 'Cut To Length Line',
     machineSetupTimeHr: rate.setupTimeHr,
@@ -153,11 +113,6 @@ export function computeCutToLengthCost(input: CutToLengthInput): CutToLengthResu
   };
 }
 
-// Thin ManufacturingProcessEngine wrapper — registered in
-// manufacturing-process-registry.ts. Real machine pool: memory/sheetmetal/
-// machine/machine_library.json's "Cut To Length Line (CTL)" category (8
-// machines, 40 real mhr_records rows across 5 locations), correctly
-// classified by migration 724 -- no longer 40 orphaned, invisible rows.
 export class CutToLengthEngine extends BaseCuttingEngine {
   readonly machineClass = 'cut_to_length';
   readonly processFamily = 'sheet_metal_cutting';

@@ -3,7 +3,6 @@ import { DeleteObjectsCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV
 import { ObjectExistsError } from './object-store';
 import { S3ObjectStore } from './s3-object-store';
 
-/** A tiny in-memory S3: just enough behaviour (conditional put, prefix listing, batch delete) to test our use of it. */
 function fakeS3() {
   const objects = new Map<string, Buffer>();
   const send = jest.fn(async (command: unknown) => {
@@ -106,7 +105,6 @@ describe('S3ObjectStore', () => {
   });
 
   it('signs a download URL without sending any request', async () => {
-    // A real client (no injected fake): signing is local, so nothing is sent and no network is needed.
     const s = new S3ObjectStore({ bucket: 'real', region: 'eu-west-1', accessKeyId: 'a', secretAccessKey: 'b', endpoint: 'http://minio.local:9000', forcePathStyle: true });
     const url = await s.signedGetUrl('b', 'k', 60);
     expect(url).toContain('minio.local:9000/real/b/k');

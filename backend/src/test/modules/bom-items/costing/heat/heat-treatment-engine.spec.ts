@@ -1,8 +1,3 @@
-/**
- * Heat treatment on the REAL reference files in memory/Heat treatment (the
- * files migrations 823/826 stage), parsed at test time. No rate, time or table
- * row is typed into this spec.
- */
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -36,7 +31,6 @@ function parseCsv(file: string): Array<Record<string, string>> {
   return body.map((r) => Object.fromEntries(head!.map((h, i) => [h.trim(), r[i] ?? ''])));
 }
 const val = (v: string | undefined): unknown => (v == null || v.trim() === '' ? null : v === 'true' ? true : v === 'false' ? false : Number.isFinite(Number(v)) ? Number(v) : v);
-// Same key rule as scripts/lib/memory-machine-seed.js (specKey).
 const specKey = (col: string) => col
   .replace(/\(([^)]*)\)/g, (_, u: string) => ' ' + u.replace(/\^2/g, '2').replace(/\^3/g, '3').replace(/\s*\/\s*/g, ' per ').replace(/%/g, 'pct').replace(/µ/g, 'u'))
   .replace(/\+/g, ' plus ')
@@ -82,7 +76,7 @@ describe('heat treatment on the reference data', () => {
   it('carburize: carburizable cut code, case-depth multiplier, priced by weight plus handling', () => {
     const r = run(steelPart).get('Carburize')!;
     expect(r.status).toBe('costed');
-    expect(r.trace.find((t) => t.label === 'Case Depth Multiplier')?.value).toBe(1.25); // 0.7 mm <= 0.79 mm row
+    expect(r.trace.find((t) => t.label === 'Case Depth Multiplier')?.value).toBe(1.25);
     expect(r.materialUsdPerPart).toBeGreaterThan(0);
   });
 
@@ -160,7 +154,6 @@ describe('heat treatment on the reference data', () => {
       expect(ih.materialUsdPerPart).toBe(0);
       expect(ih.trace.find((x) => x.label === 'Induction scan and quench')?.value).toBe(6);
       expect(ih.warnings.join(' ')).toMatch(/published range 4-8 s/);
-      // seconds, not furnace hours: far below the vacuum-furnace service price
       expect(ih.costPerPartUsd!).toBeLessThan(r.get('Vacuum Air Harden')!.costPerPartUsd!);
     });
 
@@ -207,7 +200,6 @@ describe('heat treatment calculators', () => {
     expect(nylon.status).toBe('costed');
     expect(nylon.calculator!.inputs['Aging Time']).toBe(Number(reference.variables.get('defaultAgingTime')));
     expect(nylon.calculator!.provenance['Aging Time']).toMatch(/defaultAgingTime: Nylon is not in .*tblMaterialAgingTime/);
-    // the table's own row is still what a listed type is aged by
     expect(tabled.calculator!.provenance['Aging Time']).toMatch(/tblMaterialAgingTime\.csv\) *\(Steel\)|tblMaterialAgingTime.*Steel/);
   });
 
@@ -220,7 +212,7 @@ describe('heat treatment calculators', () => {
 
   it('the group of a material (Plastic & Rubber) matches no aging row: the lookup is by the material TYPE, which is why the service passes the type', () => {
     const byGroup = run({ ...steelPart, materialTypeName: 'Plastic & Rubber' }).get('Age')!;
-    expect(byGroup.calculator!.provenance['Aging Time']).toMatch(/defaultAgingTime/);   // a group is never a row of the table
+    expect(byGroup.calculator!.provenance['Aging Time']).toMatch(/defaultAgingTime/);
     expect((reference.lookups.get('tblMaterialAgingTime') ?? []).map((r) => r['Material Type'])).not.toContain('Plastic & Rubber');
     expect((reference.lookups.get('tblMaterialAgingTime') ?? []).map((r) => r['Material Type'])).toContain('Steel');
   });
@@ -243,8 +235,6 @@ describe('heat treatment calculators', () => {
   });
 });
 
-// Gas carburising in India: the service's row carries a researched market price per kg (migration 1243), and the service is never priced
-// below it. Handling is charged on top, as it is on the reference's own price.
 describe('priced by weight: a market price per kg on the service is a floor', () => {
   const floorOf = (perKg: number) => ({
     market_floor_price_per_kg: perKg, market_floor_currency: 'INR', market_floor_low_per_kg: 32, market_floor_high_per_kg: 40,
@@ -256,12 +246,10 @@ describe('priced by weight: a market price per kg on the service is a floor', ()
     if (!r) throw new Error('no Carburize result');
     return r;
   };
-  // A rupee rate of 90 per dollar is the rate the result is shown with.
   const rupees: HeatTreatmentFacts = { ...steelPart, localCurrency: { code: 'INR', perUsd: 90 } };
 
   it('prices the service at the market price when the reference price is lower, says the price is researched, and still charges handling', () => {
     const own = carburize(rupees, null);
-    // The reference's own price here is the USA service's, in dollars: a floor of 350 INR per kg is above it, the 35 of India below.
     const r = carburize(rupees, 350);
     const floorUsd = (steelPart.weightKg! * 350) / 90;
     expect(own.materialUsdPerPart!).toBeLessThan(floorUsd);

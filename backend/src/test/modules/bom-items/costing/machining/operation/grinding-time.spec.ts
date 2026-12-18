@@ -3,9 +3,7 @@ import { passPlan, surfaceGrindTime, traverseGrindTime } from '../../../../../..
 describe('grinding time as the grinder runs it', () => {
   it('plans rough passes to the finish stock, whole finish passes through it, then spark-out', () => {
     expect(passPlan(0.2, 0.05, 0.01, 2)).toEqual({ finishStockMm: 0.01, roughPasses: 4, finishPasses: 1, sparkOutPasses: 2 });
-    // 0.15 / 0.05 is three passes, not four, for all floating point.
     expect(passPlan(0.16, 0.05, 0.01, 0).roughPasses).toBe(3);
-    // A stock thinner than one finish pass is one finish pass.
     expect(passPlan(0.005, 0.05, 0.01, 1)).toEqual({ finishStockMm: 0.005, roughPasses: 0, finishPasses: 1, sparkOutPasses: 1 });
   });
 
@@ -13,8 +11,8 @@ describe('grinding time as the grinder runs it', () => {
     const t = surfaceGrindTime({ lengthMm: 100, widthMm: 40, stockMm: 0.2, roughDownfeedMm: 0.05, finishDownfeedMm: 0.01,
       crossfeedMm: 15, tableSpeedMMin: 18, wheelWidthMm: 20, overtravelMm: 10, sparkOutPasses: 2 });
     expect(t.levels).toBe(4 + 1 + 2);
-    expect(t.strokes).toBe(4);                           // ceil(60 / 15)
-    expect(t.strokeS).toBeCloseTo(120 / 300, 9);         // 18 m/min = 300 mm/s
+    expect(t.strokes).toBe(4);
+    expect(t.strokeS).toBeCloseTo(120 / 300, 9);
     expect(t.eachS).toBeCloseTo(7 * 4 * 0.4, 9);
     expect(surfaceGrindTime({ lengthMm: 100, widthMm: 40, stockMm: 0.2, roughDownfeedMm: 0.05, finishDownfeedMm: 0.01,
       crossfeedMm: 15, tableSpeedMMin: 18, wheelWidthMm: null, overtravelMm: 10, sparkOutPasses: 2 }).strokes).toBe(3);

@@ -1,6 +1,5 @@
 import { meshKey, meshNames } from "./casting-meshes";
 
-// The part of a worker result that names its files (casting-worker/result.schema.json): a part's mesh and its cores' mesh.
 const fixture = {
   parts: [{ glb: "parts/0-1-1-1.glb", casting: { cores_glb: "parts/0-1-1-1-cores.glb" } }],
 };

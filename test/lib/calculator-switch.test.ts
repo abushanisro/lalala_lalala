@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { calculatorSwitch } from '@/lib/processCatalog/calculator-switch';
 
-// The Process dialog: a line's calculator follows its machine class and the operation the engineer picks.
 const at = (machineClass: string, operationChoice: string | null = null) => ({ machineClass, operationChoice });
 
 describe('when the calculator of a process line switches', () => {

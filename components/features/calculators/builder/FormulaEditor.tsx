@@ -52,7 +52,6 @@ export function FormulaEditor({
   const validation = validateFormula(value, fieldNames);
   const suggestions = getAutocompleteSuggestions(value, cursorPosition, fieldNames);
 
-  // Close suggestions when clicking outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (
@@ -71,7 +70,6 @@ export function FormulaEditor({
     };
   }, []);
 
-  // Handle input change
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newValue = e.target.value;
     onChange(newValue);
@@ -79,28 +77,24 @@ export function FormulaEditor({
     setShowSuggestions(true);
   };
 
-  // Handle cursor position change
   const handleCursorChange = () => {
     if (inputRef.current) {
       setCursorPosition(inputRef.current.selectionStart || 0);
     }
   };
 
-  // Handle blur - close suggestions with delay to allow clicks
   const handleBlur = () => {
     setTimeout(() => {
       setShowSuggestions(false);
     }, 200);
   };
 
-  // Handle keyboard navigation
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') {
       setShowSuggestions(false);
     }
   };
 
-  // Insert suggestion
   const insertSuggestion = (suggestion: { type: 'field' | 'function'; value: string }) => {
     if (!inputRef.current) return;
 
@@ -111,22 +105,18 @@ export function FormulaEditor({
     let newCursorPos = cursorPosition;
 
     if (suggestion.type === 'field') {
-      // Check if we're inside a brace
       const lastOpenBrace = before.lastIndexOf('{');
       const lastCloseBrace = before.lastIndexOf('}');
 
       if (lastOpenBrace > lastCloseBrace) {
-        // Replace partial field name
         const beforeBrace = before.substring(0, lastOpenBrace + 1);
         newValue = beforeBrace + suggestion.value + '}' + after;
         newCursorPos = beforeBrace.length + suggestion.value.length + 1;
       } else {
-        // Insert new field reference
         newValue = before + '{' + suggestion.value + '}' + after;
         newCursorPos = before.length + suggestion.value.length + 2;
       }
     } else if (suggestion.type === 'function') {
-      // Insert function with parentheses
       newValue = before + suggestion.value + '()' + after;
       newCursorPos = before.length + suggestion.value.length + 1;
     }
@@ -134,7 +124,6 @@ export function FormulaEditor({
     onChange(newValue);
     setShowSuggestions(false);
 
-    // Set cursor position after update
     setTimeout(() => {
       if (inputRef.current) {
         inputRef.current.focus();
@@ -143,14 +132,12 @@ export function FormulaEditor({
     }, 0);
   };
 
-  // Insert field reference
   const insertField = (fieldName: string) => {
     const before = value.substring(0, cursorPosition);
     const after = value.substring(cursorPosition);
     const newValue = before + '{' + fieldName + '}' + after;
     onChange(newValue);
 
-    // Set cursor after inserted field
     setTimeout(() => {
       if (inputRef.current) {
         const newPos = before.length + fieldName.length + 2;
@@ -161,14 +148,12 @@ export function FormulaEditor({
     }, 0);
   };
 
-  // Insert function
   const insertFunction = (funcName: string) => {
     const before = value.substring(0, cursorPosition);
     const after = value.substring(cursorPosition);
     const newValue = before + funcName + '()' + after;
     onChange(newValue);
 
-    // Set cursor inside parentheses
     setTimeout(() => {
       if (inputRef.current) {
         const newPos = before.length + funcName.length + 1;
@@ -181,7 +166,6 @@ export function FormulaEditor({
 
   return (
     <div className="space-y-3">
-      {/* Formula Input */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <Label className="text-xs">Formula Expression</Label>
@@ -264,7 +248,6 @@ export function FormulaEditor({
             )}
           />
 
-          {/* Autocomplete Suggestions */}
           {showSuggestions && suggestions.length > 0 && (
             <div
               ref={suggestionsRef}
@@ -291,7 +274,6 @@ export function FormulaEditor({
           )}
         </div>
 
-        {/* Validation Status */}
         <div className="flex items-start gap-2 text-xs">
           {validation.isValid && value && (
             <div className="flex items-center gap-1 text-green-600">
@@ -323,7 +305,6 @@ export function FormulaEditor({
           )}
         </div>
 
-        {/* Help Text */}
         <p className="text-xs text-muted-foreground">
           Use <code className="px-1 py-0.5 bg-muted rounded">{'{fieldName}'}</code> for fields,{' '}
           <code className="px-1 py-0.5 bg-muted rounded">FUNCTION()</code> for functions.{' '}
@@ -332,9 +313,7 @@ export function FormulaEditor({
         </p>
       </div>
 
-      {/* Quick Insert Dropdowns */}
       <div className="grid grid-cols-2 gap-2">
-        {/* Fields Dropdown */}
         <div>
           <Select
             value=""
@@ -367,7 +346,6 @@ export function FormulaEditor({
           </Select>
         </div>
 
-        {/* Common Functions */}
         <Popover>
           <PopoverTrigger asChild>
             <Button variant="outline" size="sm" className={cn("w-full justify-start text-xs", disabled ? "bg-secondary/20" : "bg-primary/5 border-primary/10")} disabled={disabled}>
@@ -394,7 +372,6 @@ export function FormulaEditor({
         </Popover>
       </div>
 
-      {/* Detected Fields & Functions */}
       {(validation.fields.length > 0 || validation.functions.length > 0) && (
         <div className="flex flex-wrap gap-2 pt-2 border-t">
           {validation.fields.length > 0 && (

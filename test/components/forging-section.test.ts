@@ -6,7 +6,6 @@ import { ForgingSection } from '@/components/costing/ForgingSection';
 import { forgingOverrideCount, parseBlows } from '@/lib/costing/forging-view';
 import type { ForgingSummary } from '@/lib/costing/forging-view';
 
-// The Cost Guide's Forging section on the Cannula Holder bottom: quoted on the hydraulic press, 19.05 mm bar, induction, 3 blows at 1,626 kN.
 const FORGING: ForgingSummary = {
   route: 'closed_die_press', routeLabel: 'Closed-die forging · hydraulic press', complexity: 7, barDiameterMm: 19.05, multLengthMm: 48.34,
   heating: 'induction', hits: 3, forming: { quantity: 'force_kn', value: 1625.89 }, trimForceKn: 3.4,

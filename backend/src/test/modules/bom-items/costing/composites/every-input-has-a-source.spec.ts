@@ -1,6 +1,3 @@
-// Every calculator input on a composites line says where its value came from (SourceRef), so the eye beside it opens that source: this
-// guard runs every route on the laminates of the route tests (a plate, a ply drop-off, a sandwich) and lists any input with no ref, or a
-// ref that opens nothing (source-ref-guard.ts).
 import { compositesCalculatorsByName, loadCompositesCalculatorSpec } from '../../../../../modules/bom-items/costing/composites/calculators/composites-calculator-spec';
 import { buildCompositesRoutes, type CompositePart, type CompositesRouteInput } from '../../../../../modules/bom-items/costing/composites/composites-route';
 import { runsAsLines, sourceGaps } from '../source-ref-guard';

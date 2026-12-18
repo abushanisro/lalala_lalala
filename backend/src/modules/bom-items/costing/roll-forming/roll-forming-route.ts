@@ -1,14 +1,3 @@
-// The Sheet Metal Roll Forming routes of a profile (memory/Sheet metal roll forming): a coil line. The coil as supplied (Coil Material Stock)
-// carries the material and takes no machine time; then the Uncoiler, the Coil Flattener (when the coil needs it), the Punch Press (the strip's
-// holes, notches, lances and forms, before the mill), the Roll Forming Mill, Integrated Welding (a closed section) and the Cut-Off Press, by
-// Scissor (no slug) or by Blade (a slug between parts): two routes, memory's rule picking one (a closed section is cut by blade), the other
-// costed and shown. The line runs at one speed, so it is chosen whole: at every speed one of its limits allows, the cheapest machine of each
-// place that runs at least that fast, the cheapest line quoted (roll-forming-line.ts). Every machine is one line costed for the part's run
-// plus the line's stoppages a part (coil change, die re-sharpening) at its own rate and crew, and its setup over the batch. Every time and
-// cost comes from a calculator (roll-forming-calculators.json) seeded from the reference data, the part's measurements (roll-forming-part.ts)
-// and the machine; every machine from HR Rates (migrations 862, 1112). The data has no formula for the cycle, the roll stations or the
-// tooling: those rules are the engine's own, agreed with the user (2026-11-22), and the quote says so. Pure: the caller loads the data and
-// converts the currency.
 import { punchPlan, rollFormingCatalogOperations, stepRow, type PunchPlan } from './roll-forming-features';
 import {
   flattening, LINE_ORDER, limitingCap, machineCaps, machineSpeedCap, partLengthToleranceRow, slowestPress, type Line, type LineRole, type SpeedCap,
@@ -34,7 +23,6 @@ import type { DomainCalculatorSpec } from '../shared/calculators/domain-calculat
 import type { CalcSeed, ReferenceCalcRun, ReferenceCalculatorDef } from '../shared/calculators/reference-calculator';
 
 export { ROLL_FORMING_PROCESS_GROUP };
-/** The reference-data domain (processes/memory-reference-domains.json): the calculator dialog opens a variable or lookup of it by this key. */
 export const ROLL_FORMING_DOMAIN = 'sheet_roll_forming';
 export const ROLL_FORMING_CLASS = {
   stock: 'sheet_roll_forming_coil_material_stock', uncoiler: 'sheet_roll_forming_uncoiler', flattener: 'sheet_roll_forming_coil_flattener',
@@ -43,11 +31,9 @@ export const ROLL_FORMING_CLASS = {
   rotarySpot: 'sheet_roll_forming_integrated_rotary_spot_welding', tig: 'sheet_roll_forming_integrated_tig_welding',
 } as const;
 export const ROLL_FORMING_ROUTE_CLASSES: readonly string[] = Object.values(ROLL_FORMING_CLASS);
-/** The catalog's processes (process_calculator_mappings.operation) of each place on the line. */
 export const ROLL_FORMING_PROCESS = {
   stock: 'Coil Material Stock', uncoiler: 'Uncoiler', flattener: 'Coil Flattener', punch: 'Punch Press', mill: 'Roll Forming Mill', cutoff: 'Cut-Off Press',
 } as const;
-/** The integrated welding processes (rollFormWelding's values), each with its machine class. */
 export const WELDING_PROCESS = {
   hfi: { process: 'Integrated HFI Welding', machineClass: ROLL_FORMING_CLASS.hfi },
   laser: { process: 'Integrated Laser Welding', machineClass: ROLL_FORMING_CLASS.laser },
@@ -61,7 +47,6 @@ export const ROLL_FORMING_ROUTES = [
 ] as const;
 export type RollFormingRouteKey = (typeof ROLL_FORMING_ROUTES)[number]['key'];
 export const ROLL_FORMING_ROUTE_LABEL = Object.fromEntries(ROLL_FORMING_ROUTES.map((r) => [r.key, r.label])) as Readonly<Record<RollFormingRouteKey, string>>;
-/** The Cost Guide keys of a roll formed part (scenario_overrides). */
 export const ROLL_FORMING_KEYS = {
   stations: 'rollFormStations', cutOff: 'rollFormCutOff', welding: 'rollFormWelding', toolingMultiplier: 'rollFormToolingMultiplier',
 } as const;
@@ -77,26 +62,19 @@ export interface RollFormingMaterial {
   name: string;
   materialType: string | null;
   densityKgM3: number | null;
-  /** USD per kg. */
   costPerKgUsd: number | null;
   utsMpa: number | null;
   yieldMpa: number | null;
   shearStrengthMpa: number | null;
-  /** Where the price per kg was read (said on the material's calculator input); the material's own row when absent. */
   priceSource?: string | null;
 }
 
 export interface RollFormingScenario {
   batchSize: number;
-  /** The cut-off the Cost Guide sets (rollFormCutOff), or the route forced by the route comparison; null: memory's rule. */
   route: RollFormingRouteKey | null;
-  /** The Cost Guide's roll stations (rollFormStations); null: the rule's. */
   stations: number | null;
-  /** The Cost Guide's welding (rollFormWelding); null: auto (autoIncludeIntegratedWeldingProcess on a closed section). */
   welding: WeldingKey | null;
-  /** The Cost Guide's roll tooling multiplier (rollFormToolingMultiplier); null: the data's. */
   toolingMultiplier: number | null;
-  /** Parts the tooling is spread over (annual volume x production life); null when the scenario gives none. */
   amortizationParts: number | null;
 }
 
@@ -110,18 +88,15 @@ export interface RollFormingRouteInput {
   scenario: RollFormingScenario;
   costContext: CostContext;
   toolShop: ToolShop | null;
-  /** Memory's catalog of the process (process_taxonomy_operations raw strings): each step's operation on each feature, for the tree. */
   catalog?: readonly string[];
 }
 
-/** Which cut-off memory's rule gives the part: cutOffOperationType when the data sets one, else Blade for a closed section, Scissor otherwise. */
 export interface RollFormingRule {
   route: RollFormingRouteKey;
   closed: boolean;
   basis: string;
 }
 
-/** A level of bends on the chosen mill: its passes, the degrees a pass forms and what limits them (the lift angle, or the flange it carries). */
 export interface StationLevel extends LevelPlan {
   passes: number;
   degreesPerPass: number;
@@ -134,20 +109,16 @@ export interface RollFormingRoute {
   lines: ProcessLineCost[];
   material: {
     costUsd: number; stripKg: number; partKg: number; scrapKg: number; feedLengthMm: number; slugMm: number;
-    /** The strip the coil is slit to (mm): the measured width, adjusted for bends modelled sharp (sharpBends). */
     stripWidthMm: number;
     run: ReferenceCalcRun | null; stripRun: ReferenceCalcRun | null;
   };
   stations: {
     forming: number; leadIn: number; finishing: number; rule: number; total: number; override: number | null; panel: boolean;
     levels: StationLevel[]; levelSource: StationPlan['levelSource']; flangeSource: StationPlan['flangeSource'];
-    /** The groups of bends close together, each a rib (formed as one unit, carrying its own span) or formed as flanges. */
     groups: BendGroup[]; directionsMeasured: boolean;
-    /** The stand spacing the passes were found on (the chosen mill's horizontal center length); null with no mill. */
     standSpacingMm: number | null;
     run: ReferenceCalcRun | null;
   };
-  /** Bends modelled sharp (no radius), priced at the material's minimum bend radius; null when none is. */
   sharpBends: { count: number; pricedRadiusMm: number | null; stripChangeMm: number; basis: string } | null;
   mill: { name: string; stands: number | null; shaftDiameterMm: number | null; type: string | null; curveUnit: boolean } | null;
   requiredShaftMm: number | null;
@@ -160,7 +131,6 @@ export interface RollFormingRoute {
   forcesKn: { punch: number | null; cutOff: number | null };
   tooling: RollFormingTool[];
   totalUsd: number | null;
-  /** False when the part cannot be roll formed (named in `infeasible`): its lines are then No Cost Feature lines saying why. */
   feasible: boolean;
   infeasible: string[];
   complete: boolean;
@@ -172,7 +142,6 @@ const r4 = (n: number) => Math.round(n * 10000) / 10000;
 const isGap = (l: ProcessLineCost) => l.physicsGap != null;
 const flag = (m: SandMachine, key: string) => m.specs[key] === true || String(m.specs[key]).toLowerCase() === 'true';
 
-/** Memory's cut-off rule for the part (see RollFormingRule). */
 export function rollFormingRule(ref: SandReference, part: Pick<RollFormPart, 'section'>): RollFormingRule {
   const set = (ref.text('cutOffOperationType') ?? '').trim().toLowerCase();
   if (set === 'scissor' || set === 'blade') return { route: set, closed: part.section.closed, basis: `cutOffOperationType ${ref.text('cutOffOperationType')}` };
@@ -181,7 +150,6 @@ export function rollFormingRule(ref: SandReference, part: Pick<RollFormPart, 'se
     : { route: 'scissor', closed: false, basis: 'an open section is cut off by scissor (cutOffOperationType Let eMithran Decide)' };
 }
 
-/** The material's minimum bend radius (minBendRadii at its yield, x t), with how it is found; null when its yield is not on file. */
 export function minBendRadius(ref: SandReference, thicknessMm: number, yieldMpa: number | null): { mm: number | null; k: number | null; basis: string } {
   if (yieldMpa == null) return { mm: null, k: null, basis: 'the material has no yield strength on file for minBendRadii' };
   const row = stepRow(ref.table('minBendRadii'), 'Material Yield (N / mm^2)', yieldMpa);
@@ -191,14 +159,6 @@ export function minBendRadius(ref: SandReference, thicknessMm: number, yieldMpa:
     : { mm: null, k: null, basis: `minBendRadii has no row for ${r2(yieldMpa)} MPa yield` };
 }
 
-/**
- * What keeps the part from being roll formed at all (memory's limits): a coil thicker than maxCoilThickness or of a yield above
- * maxCoilYieldStrength, and a curve the curving unit cannot bend: the profile wraps its top roller, so the radius to the profile's inner face
- * (the curve's radius at the section's centroid less half the section's depth) may be no smaller than the roller's radius,
- * curveUnitTopRollerDiameter / 2. Only warned: a radiused bend tighter than minBendRadii at the material's yield (a bend modelled sharp is
- * priced at that radius instead), and a free edge flange shorter than minBendFlapSizeThicknessMultiplier x t. A roll formed flange has no
- * maximum: a long one costs passes (roll-forming-stations.ts), so maxBendFlapSizeThicknessMultiplier is not applied.
- */
 export function rollFormingFeasibility(ref: SandReference, part: RollFormPart, material: Pick<RollFormingMaterial, 'yieldMpa' | 'name'>): { infeasible: string[]; warnings: string[] } {
   const t = part.thicknessMm;
   const infeasible: string[] = [];
@@ -224,7 +184,6 @@ export function rollFormingFeasibility(ref: SandReference, part: RollFormPart, m
     warnings.push(`${tight.length} bend(s) of ${tight.map((b) => `${r2(b.innerRadiusMm!)} mm`).join(', ')} inner radius are tighter than ${material.name} bends (${minimum.basis} = ${r2(minimum.mm!)} mm): the profile may crack.`);
   }
   const minFlap = ref.number('minBendFlapSizeThicknessMultiplier');
-  // A flap is a free flange: the strip's edges of an open section (the first flat before the first bend, the last after the last).
   const flaps = part.section.closed || part.tube || part.bends.length === 0 ? [] : [part.bends[0].flangeBeforeMm, part.lastFlangeMm].filter((f): f is number => f != null);
   const short = minFlap != null ? flaps.filter((f) => f < minFlap * t - 1e-9) : [];
   if (short.length) {
@@ -233,7 +192,6 @@ export function rollFormingFeasibility(ref: SandReference, part: RollFormPart, m
   return { infeasible, warnings };
 }
 
-/** The mill shaft the strip needs: millShaftDiameters at its thickness, uHSMaterialMillShaftDiameters for a material at or above ultraHighStrengthMaterialThresholdLow UTS. */
 export function requiredShaft(ref: SandReference, thicknessMm: number, utsMpa: number | null): { mm: number | null; basis: string } {
   const threshold = ref.number('ultraHighStrengthMaterialThresholdLow');
   const uhs = utsMpa != null && threshold != null && utsMpa >= threshold;
@@ -243,21 +201,14 @@ export function requiredShaft(ref: SandReference, thicknessMm: number, utsMpa: n
   return { mm, basis: `${table} at ${r2(thicknessMm)} mm${uhs ? ` (UTS ${r2(utsMpa)} MPa at or above ultraHighStrengthMaterialThresholdLow ${threshold} MPa)` : ''}` };
 }
 
-/** The name of coilSetupMethod's default: the engine picks threading or end welding by the strip's thickness. */
 export const COIL_SETUP_DECIDED = 'Let eMithran Decide';
 const COIL_SETUP_METHODS: readonly { code: number; name: string }[] = [{ code: 1, name: 'Threading' }, { code: 2, name: 'Welding' }, { code: 3, name: 'Accumulator' }];
 
-/**
- * coilSetupMethod as the Coil Change calculator reads it: 0 Let eMithran Decide (the thickness rule), 1 Threading, 2 Welding, 3 Accumulator.
- * Any value that is not one of the three methods is the default, under the default's own name: the staged text of that value is not shown
- * (reference imports rewrite a cell that names the reference's vendor, so the same default reads differently from one copy to another).
- */
 export function coilSetupMethod(ref: SandReference): { code: number; name: string } {
   const v = (ref.text('coilSetupMethod') ?? '').trim().toLowerCase();
   return COIL_SETUP_METHODS.find((m) => m.name.toLowerCase() === v) ?? { code: 0, name: COIL_SETUP_DECIDED };
 }
 
-/** One place on the line: its process, the machines it may run on, and what a machine must have (its speed apart). */
 interface LinePlace {
   role: LineRole;
   process: string;
@@ -266,25 +217,18 @@ interface LinePlace {
   criteria: string[];
 }
 
-/** A machine of a place: why it cannot do the step (null when it can, at some speed), and the fastest it lets the line run. */
 interface Candidate {
   m: SandMachine;
   reason: string | null;
   cap: number | null;
 }
 
-/** Every route of the part (each complete or with its gaps), and what keeps any route from being built. */
 export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: RollFormingRoute[]; missing: string[] } {
   const { ref, part, material, scenario } = input;
   const none = (...missing: string[]) => ({ routes: [] as RollFormingRoute[], missing });
   if (material.densityKgM3 == null || !(material.densityKgM3 > 0)) return none(`${material.name}: its density`);
   if (material.costPerKgUsd == null || !(material.costPerKgUsd > 0)) return none(`${material.name}: its price per kg`);
   const t = part.thicknessMm;
-  // A bend modelled sharp is priced at the material's minimum bend radius r. The drawing's mid-surface corners stay where they are, so the
-  // radius cuts (r + t/2) tan(θ/2) off each flat and adds its allowance θ(r + K t) (K 0.33 below r = 2t, else 0.41: the extractor's rule).
-  // The measurement counted the sharp corner as θ 0.33 t less t tan(θ/2), so the strip changes by θ(r + K t) − θ 0.33 t − 2 r tan(θ/2): a
-  // little narrower (−0.64 mm for 90° at r = t = 1.5). A fold of 179° or more has no corner to run on to and keeps only the allowance
-  // (the extractor skips its tan term too).
   const minRadius = minBendRadius(ref, t, material.yieldMpa);
   const sharp = part.bends.filter((b) => b.sharp);
   const sharpChangeMm = minRadius.mm == null ? 0 : sharp.reduce((sum, b) => {
@@ -300,8 +244,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
   const measuredStrip = part.stripWidthSource === 'neutral fibre'
     ? `the section's flats and bends at the neutral fibre (${r2(part.stripWidthMidMm)} mm at the mid-line)`
     : "the section's mid-line stretch-out, its area / t";
-  // Where each CAD value was measured: the cad-engine's roll forming measurement it was read from (feature_graph.summary.rollFormGeometry),
-  // as the calculation that states it; the strip with the change for any bend priced at a radius it was not modelled with.
   const measured = (label: string, unit: string, value: number, where: string): SourceRef => calculationRef(`${label}: measured on the CAD`, [
     inputStep(label, unit, value, `CAD: ${where} (the cad-engine's roll forming measurement, feature_graph.summary.rollFormGeometry)`),
     resultStep(label, unit, value, `{${label}}`),
@@ -342,7 +284,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
     domain: ROLL_FORMING_DOMAIN, domainLabel: 'Roll Forming', processGroup: ROLL_FORMING_PROCESS_GROUP, processClass, partName: 'part', cad, material: materialProvider,
   });
 
-  // ── What the part needs of the line, whatever the cut-off ─────────────────────────────────────────────────────────────────────────
   const sharpBends = sharp.length ? {
     count: sharp.length, pricedRadiusMm: minRadius.mm, stripChangeMm: sharpChangeMm,
     basis: minRadius.mm != null
@@ -351,9 +292,7 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
       : `modelled sharp: priced with no radius, as modelled (${minRadius.basis})`,
   } : null;
   const plan = stationPlan(ref, priced, minRadius.mm);
-  // The passes of each level on a mill of stand spacing S (its horizontal center length), and the stations they make: per spacing, once.
   const passesBySpacing = new Map<string, { levels: StationLevel[]; forming: number } | { reasons: string[] }>();
-  // Each level's passes run (Level passes), for the forming passes' calculation the stations open.
   const levelRuns = new WeakMap<StationLevel, ReferenceCalcRun>();
   const levelPasses = (mill: SandMachine | null): { levels: StationLevel[]; forming: number } | { reasons: string[] } => {
     const spacing = mill ? machineValue(mill, 'horizontal_center_length_mm') : null;
@@ -396,7 +335,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
         ...seed(forming, levels.length
           ? `${levels.map((l) => `level ${l.level}: ${l.bends} bend(s), largest ${r2(l.maxAngleDeg)}° at ${r2(l.degreesPerPass)}° a pass (${l.governedBy}) = ${l.passes}`).join('; ')} (levels ${plan.levelSource === 'cad' ? 'measured' : plan.levelSource === 'flats' ? 'from the flats, out from the widest' : 'assumed all on one'})`
           : 'no bend across the strip'),
-        // The passes of each level (its Level passes run), summed.
         ref: calculationRef('Forming passes: the passes of each bend level', [
           ...levels.map((l) => inputStep(`Level ${l.level} passes`, null, l.passes,
             `${l.bends} bend(s), largest ${r2(l.maxAngleDeg)}° at ${r2(l.degreesPerPass)}° a pass (${l.governedBy})`, runRef(RF_CALC.levelPasses, levelRuns.get(l)))),
@@ -409,7 +347,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
     return r;
   };
   interface Stations { levels: StationLevel[]; forming: number; run: ReferenceCalcRun; rule: number; leadIn: number; finishing: number; total: number }
-  /** The stations a mill must have for the profile (the Cost Guide's when set), with the passes behind them. */
   const stationsOn = (mill: SandMachine | null): Stations | { reasons: string[] } => {
     const p = levelPasses(mill);
     if ('reasons' in p) return { reasons: p.reasons };
@@ -419,7 +356,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
     const leadIn = run.run.outputs['Lead-in Passes'] ?? 0;
     return { ...p, run: run.run, rule, leadIn, finishing: Math.round(run.sec - p.forming - leadIn), total: scenario.stations ?? rule };
   };
-  /** The rolls a mill needs (its stations on its own stand spacing), spread over the job's parts: weighed in the line's choice when the job has a volume. */
   const rollsByStations = new Map<number, number>();
   const rollsPerPart = (mill: SandMachine): { usd: number; stations: number } | null => {
     const parts = scenario.amortizationParts;
@@ -483,7 +419,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
   const routes = ROLL_FORMING_ROUTES.map((def): RollFormingRoute => {
     const blade = def.key === 'blade';
     const slug = blade ? ref.number('slugDieCutOffLength') ?? 0 : 0;
-    // The slug a blade cuts out between parts (slugDieCutOffLength); a scissor cut-off cuts none.
     const slugRef: SourceRef = blade ? { kind: 'variable', domain: ROLL_FORMING_DOMAIN, name: 'slugDieCutOffLength' } : calculationRef('Slug: none on a scissor cut-off', [
       inputStep('Cut-off', null, def.cutOff, 'The route: a scissor cut-off shears the strip with no slug'),
       resultStep('Slug', 'mm', 0, 'no slug on a scissor cut-off'),
@@ -495,7 +430,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
     const fallbackFeed = part.lengthMm + slug;
     const stripKg = 'run' in stripRun ? stripRun.sec : (W * fallbackFeed * t * material.densityKgM3!) / 1e9;
     const feed = 'run' in stripRun ? stripRun.run.outputs['Feed Length'] ?? fallbackFeed : fallbackFeed;
-    // The strip a part takes (its feed length and mass): the Strip calculator's run; without one, the part length and the slug.
     const stripRef: SourceRef = ('run' in stripRun ? runRef(RF_CALC.strip, stripRun.run) : undefined) ?? calculationRef('Feed length: the part and the slug', [
       inputStep('Part length', 'mm', part.lengthMm, 'CAD: the profile length along its axis'),
       inputStep('Slug', 'mm', slug, blade ? 'Roll forming variable slugDieCutOffLength' : 'a scissor cut-off leaves no slug', slugRef),
@@ -524,7 +458,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
     if (!('run' in stripRun)) warnings.push(...stripRun.reasons);
     if (!('run' in materialRun)) warnings.push(...materialRun.reasons);
 
-    // ── A part the line cannot make: every route is not feasible, its lines No Cost Feature lines saying why ────────────────────────
     if (infeasible.length) {
       return {
         ...base, stations: stationsView(plain, null),
@@ -534,10 +467,8 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
       };
     }
 
-    // ── The line's places and what each machine must have, its speed apart ───────────────────────────────────────────────────────
     const cutOffPlan = cutOffDiePlan(ref, part.section, def.key);
     const punchPlanDie = punch.stations.length ? punchDiePlan(ref, W, punch.stations) : null;
-    // The cut is the end's own cut length (the strip width for a square cut; longer for a notched or angled end), once by scissor, twice by blade.
     const endCut = Math.max(0, ...part.ends.map((e) => e.cutPerimeterMm ?? 0));
     const cut = endCut > 0 ? endCut : W;
     const cutWhat = endCut > 0 ? "the end's measured cut length" : 'the strip width';
@@ -553,7 +484,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
       const cap = machineValue(m, 'press_force_kn');
       return kn != null && cap != null && kn > cap + 1e-9 ? `${r2(kn)} kN of cutting over its ${cap} kN` : null;
     };
-    // The section the welder's working envelope must take: a tube's outside (an oval's two sizes), else the section's width and height.
     const tube = part.tube;
     const weldSection = tube?.outerDiameterMm != null
       ? { a: tube.outerDiameterMm, b: tube.outerDiameterMm, what: `the ${r2(tube.outerDiameterMm)} mm tube` }
@@ -643,7 +573,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
     }))]));
     const working = places.filter((p) => candidates.get(p.role)!.some((c) => c.reason == null));
 
-    // ── The line's own limits, the stoppages a part, and the time of each place at a speed ──────────────────────────────────────────
     const tolSpeed = tolerance.row != null ? Number(tolerance.row['Maximum Line Speed (mm / s)']) : null;
     const bending = curved ? ref.number('profileRollBendingSpeed') : null;
     const partCaps: SpeedCap[] = [
@@ -657,7 +586,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
     });
     const sharpS = 'run' in sharpRun ? sharpRun.sec : 0;
     if (!('run' in sharpRun)) warnings.push(...sharpRun.reasons);
-    // The die re-sharpening stoppage a part: the Die Sharpening calculator's run; none when it could not run (its reasons are warnings).
     const sharpRef: SourceRef = ('run' in sharpRun ? runRef(RF_CALC.dieSharpening, sharpRun.run) : undefined) ?? calculationRef('Die sharpening: not computed', [
       inputStep('Die sharpening', 's', 0, `${RF_CALC.dieSharpening} could not run: ${'reasons' in sharpRun ? sharpRun.reasons.join('; ') : 'no result'}`),
       resultStep('Die Sharpening per Part', 's', 0, 'no stoppage counted'),
@@ -679,7 +607,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
       return r;
     };
     const cycles = new Map<string, KitRun>();
-    /** A place's cycle at a line speed and stoppage a part, from its calculator (the same for every machine of the place). */
     const cycleOf = (process: string, v: number, coilS: number): KitRun => {
       const k = `${process}|${v}|${coilS}`;
       const hit = cycles.get(k);
@@ -693,7 +620,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
       cycles.set(k, r);
       return r;
     };
-    /** A machine's line cost per part for a cycle (its rate, crew and setup over the batch), as selectAndCost costs it. */
     const costOf = (process: string, m: SandMachine, sec: number): number => line({
       process, processGroup: ROLL_FORMING_PROCESS_GROUP, processRoute: process, machineClass: m.machineClass, machine: asFinishingMachine(m), sec,
       batchSize: scenario.batchSize, costContext: input.costContext, breakdown: '', warnings: [],
@@ -703,8 +629,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
       return usePreferred && ok.some((c) => c.m.preferred) ? ok.filter((c) => c.m.preferred) : ok;
     };
 
-    // ── The whole line, chosen at one speed: at every speed one of its limits allows, the cheapest machine of each place that runs at least
-    //    that fast (the uncoiler also for the stoppage its coil change puts on every machine); the cheapest line is quoted ────────────────
     const speeds = [...new Set([...working.flatMap((p) => candidates.get(p.role)!.filter((c) => c.reason == null && c.cap != null).map((c) => c.cap!)),
       ...(Number.isFinite(partLimit) ? [partLimit] : [])])].filter((v) => v > 0 && v <= partLimit + 1e-6).sort((a, b) => b - a);
     interface Pick { total: number; v: number; machines: Map<LineRole, SandMachine>; coilS: number }
@@ -736,14 +660,12 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
         const coilS = coil && 'run' in coil ? coil.sec : 0;
         const pick = choose(v, coilS, new Map(u ? [['uncoiler', u]] : []));
         if (!pick) continue;
-        // The line runs as fast as its slowest chosen machine and the part allow: costed at that speed.
         const actual = Math.min(partLimit, ...[...pick.machines.entries()].map(([role, m]) => machineSpeedCap(role, m, feed, dieFactor) ?? Infinity));
         const atActual = actual > v + 1e-6 && Number.isFinite(actual) ? choose(actual, coilS, pick.machines) ?? pick : pick;
         if (best == null || atActual.total < best.total - 1e-9) best = atActual;
       }
     }
 
-    // ── The lines of the chosen line, each costed by its calculator, with the machines every place weighed ─────────────────────────
     const chosen: Line = new Map(best ? [...best.machines.entries()].map(([role, m]) => [role, { process: places.find((p) => p.role === role)!.process, machine: m }]) : []);
     const finalUncoiler = chosen.get('uncoiler')?.machine ?? null;
     const finalCoil = finalUncoiler ? coilOf(finalUncoiler) : null;
@@ -753,7 +675,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
     const speedRun = best ? kit.run(RF_CALC.lineSpeed, null, {
       machine_line_speed_mm_s: slowestMachine ? {
         ...seed(slowestMachine.mmPerS, `${slowestMachine.name}: max line speed (the slowest of the line's machines)`),
-        // Each machine of the chosen line at its max_line_speed_mm_per_s (its HR Rates record), the slowest taken.
         ref: calculationRef("Machine line speed: the slowest of the line's machines", [
           ...LINE_ORDER.flatMap((role) => {
             const lm = chosen.get(role);
@@ -806,7 +727,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
         : `${endWeld ? 'end weld (coilEndWeldTime)' : 'threading (coilThreadingTime)'} + ${finalUncoiler.name}'s coil load time`,
       setupMethod: setup.name, run: coilRun,
     } : null;
-    // The coil change stoppage a part: the Coil Change calculator's run on the chosen uncoiler; none with no uncoiler on the line.
     const coilSeed: CalcSeed = coil && coilRun
       ? withSeedRef(seed(coilS, `${RF_CALC.coilChange}: ${r2(coil.changeTimeS)} s every ${coil.partsPerCoil} parts`), runRef(RF_CALC.coilChange, coilRun))
       : {
@@ -816,7 +736,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
           resultStep('Coil Change per Part', 's', 0, 'no coil change stoppage'),
         ]),
       };
-    // The line speed: the Line Speed calculator's run (the slowest of the line's machines, the part-length tolerance and the presses).
     const speedRef = speedRun && 'run' in speedRun ? runRef(RF_CALC.lineSpeed, speedRun.run) : undefined;
     const ruleText = 'The cheapest whole line: at every speed the line\'s limits allow, the cheapest capable machine of each place that runs at least that fast '
       + '(machine rate, crew and setup); the cheapest line quoted';
@@ -829,7 +748,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
     for (const p of places) {
       const pick = chosen.get(p.role);
       if (!pick || v == null) {
-        // No capable machine (or no line): a named gap carrying every machine's reason.
         const cands = candidates.get(p.role) ?? [];
         costed.set(p.role, kit.step(p.process, (m) => fail(cands.find((c) => c.m === m)?.reason ?? 'no whole line could be costed with it (a calculator input is missing)'), p.criteria, { machines: p.machines }));
         continue;
@@ -856,7 +774,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
       costed.set(p.role, { ...step, line: { ...step.line, machineChoice: machineChoice({ rule: p.role === 'mill' ? millRule : ruleText, criteria: p.criteria, evals, chosen: pick.machine.name }) } });
     }
 
-    // ── The lines, in the line's order, each with its breakdown and memory's catalog rows ───────────────────────────────────────────
     const factor = ref.number('cycleTimeAdjustmentFactor') ?? 1;
     const catalogOps = rollFormingCatalogOperations(input.catalog ?? [], { bends: part.bends, stations: punch.stations, ends: part.ends, cutOff: def.cutOff });
     const banding = (ref.number('packBandingTime') ?? 0) / Math.max(1, ref.number('partBandedPackSize') ?? 1);
@@ -890,7 +807,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
     const lines = [...machineLines, ...notPunched];
     const complete = lines.every((l) => !isGap(l));
 
-    // ── The tooling: the mill's rolls, the punch press's die, the cut-off die ───────────────────────────────────────────────────────
     const rolls = rollTooling({
       kit, ref, stripWidthMm: W, stations: stations.total, panel: plan.panel, multiplierOverride: scenario.toolingMultiplier, materialType: material.materialType,
       amortizationParts: scenario.amortizationParts,
@@ -926,10 +842,6 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
   return { routes, missing: [] };
 }
 
-/**
- * The route to quote: the one the Cost Guide sets (or the comparison forces); else memory's rule's route when it is complete; else the other
- * when it is complete; else the rule's. The note names the rule and the other route.
- */
 export function chooseRollFormingRoute(routes: readonly RollFormingRoute[], rule: RollFormingRule, chosen: RollFormingRouteKey | null): { route: RollFormingRoute | null; note: string | null } {
   if (routes.length === 0) return { route: null, note: null };
   const money = (n: number) => `${n.toFixed(2)} USD`;

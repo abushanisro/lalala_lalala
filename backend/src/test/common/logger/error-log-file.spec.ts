@@ -1,6 +1,3 @@
-// Logging policy (2026-10-27): only error messages are persisted, to a daily
-// file kept 15 days -- never to the database. Both loggers (the winston Logger
-// service and Nest's ConsoleLogger behind `new Logger(Name)`) feed that file.
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -30,7 +27,6 @@ describe('error log file', () => {
   afterEach(() => {
     resetErrorLogFileForTests();
     process.env = { ...env };
-    // winston may still hold the file for a moment (Windows refuses to delete it then): retry instead of failing the test
     try {
       fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     } catch {
@@ -38,7 +34,6 @@ describe('error log file', () => {
     }
   });
 
-  /** Entries written so far, once winston has flushed the file. */
   async function entries(): Promise<Array<Record<string, string>>> {
     await new Promise((r) => setTimeout(r, 200));
     const files = fs.readdirSync(dir).filter((f) => /^error-\d{4}-\d{2}-\d{2}\.log$/.test(f));

@@ -1,7 +1,3 @@
-/**
- * How a fill simulation is shown: which results there are, the colour scale and its legend, the animation's fill mask, and where the
- * direction arrows go. Pure functions on the API's arrays, so they are tested without a canvas.
- */
 import type { CrossWlf, FillMesh, FillRun, FillSimulationInputs, FillSimulationRequest, Vec3 } from "@/lib/api/fill-simulation";
 
 export type ResultKind = "fillTime" | "pressure" | "frontSpeed" | "shearStress" | "shearRate" | "thickness";
@@ -11,9 +7,7 @@ export interface ResultSpec {
   label: string;
   unit: string;
   digits: number;
-  /** Scale to the 98th percentile: these peak at the gate, a point source, and one hot node would wash the rest to blue. */
   capped: boolean;
-  /** What the picture shows, in one line under the legend. */
   note: string;
 }
 
@@ -32,7 +26,6 @@ export function specOf(kind: ResultKind): ResultSpec {
   return RESULTS.find((r) => r.kind === kind) ?? FILL_TIME;
 }
 
-/** The node values of a result; before a run only the wall thickness exists. */
 export function valuesOf(kind: ResultKind, mesh: FillMesh, run: FillRun | null): (number | null)[] {
   if (kind === "thickness" || !run) return mesh.thicknessMm;
   if (kind === "fillTime") return run.fillTimeS;
@@ -43,10 +36,8 @@ export function valuesOf(kind: ResultKind, mesh: FillMesh, run: FillRun | null):
 }
 
 export interface Scale {
-  /** Smallest and largest value present. */
   min: number;
   max: number;
-  /** The value drawn in the top colour: `max`, or the 98th percentile for a capped result. */
   top: number;
 }
 
@@ -59,7 +50,6 @@ export function scaleOf(values: readonly (number | null)[], capped: boolean): Sc
   return { min, max, top: top > min ? top : max };
 }
 
-/** The contour colours every mold-flow tool uses: blue (low) through cyan, green and yellow to red (high). t is clamped to 0..1. */
 export function contourColour(t: number): Vec3 {
   const x = Math.min(1, Math.max(0, Number.isFinite(t) ? t : 0)) * 4;
   if (x <= 1) return [0, x, 1];
@@ -70,15 +60,10 @@ export function contourColour(t: number): Vec3 {
 
 export const UNFILLED: Vec3 = [0.78, 0.8, 0.82];
 
-/** Where on the colour scale a value sits (0..1); a flat field sits in the middle. */
 export function position(value: number, scale: Scale): number {
   return scale.top > scale.min ? (value - scale.min) / (scale.top - scale.min) : 0.5;
 }
 
-/**
- * Colours for every node at animation time `time`: the result's colour where the melt has arrived, grey where it has not.
- * `fillTime` null means no run yet: everything is shown. Writes into `out` (3 floats per node) and returns it.
- */
 export function nodeColours(values: readonly (number | null)[], scale: Scale | null, fillTime: readonly (number | null)[] | null, time: number, out: Float32Array): Float32Array {
   for (let i = 0; i < values.length; i++) {
     const value = values[i] ?? null;
@@ -92,7 +77,6 @@ export function nodeColours(values: readonly (number | null)[], scale: Scale | n
   return out;
 }
 
-/** Legend labels from the top colour down to the bottom, `steps` intervals. */
 export function legendTicks(scale: Scale, steps = 10): number[] {
   return Array.from({ length: steps + 1 }, (_, i) => scale.top - ((scale.top - scale.min) * i) / steps);
 }
@@ -101,7 +85,6 @@ export function formatValue(value: number, digits: number): string {
   return value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
-/** The legend's colour bar as a CSS gradient, top colour first. */
 export function legendGradient(): string {
   const stops = [1, 0.75, 0.5, 0.25, 0].map((t) => {
     const [r, g, b] = contourColour(t);
@@ -112,24 +95,16 @@ export function legendGradient(): string {
 
 export interface Arrow {
   at: Vec3;
-  /** Unit vector: the way the melt was moving. */
   direction: Vec3;
   speed: number;
-  /** When the front closed the triangle the arrow sits on: the arrow appears then. */
   time: number;
 }
 
 export interface ArrowPlan {
-  /** Sorted by `time`, so the arrows visible at a moment are a prefix. */
   arrows: Arrow[];
-  /** Arrow length in mm: a fraction of the spacing, so neighbours never overlap. */
   length: number;
 }
 
-/**
- * Direction arrows spread evenly over the part: the mesh is far denser than a readable arrow field, so the part's box is cut into cells
- * and each cell shows the arrow of one triangle in it. About `target` arrows on a part of any size or shape.
- */
 export function planArrows(mesh: FillMesh, run: FillRun, target = 320): ArrowPlan {
   let area = 0;
   const centroids: Vec3[] = [];
@@ -165,7 +140,6 @@ export function planArrows(mesh: FillMesh, run: FillRun, target = 320): ArrowPla
   return { arrows, length: 0.72 * cell };
 }
 
-/** How many of a time-sorted list have happened by `time` (binary search). */
 export function countUpTo(times: readonly number[], time: number): number {
   let lo = 0;
   let hi = times.length;
@@ -177,12 +151,10 @@ export function countUpTo(times: readonly number[], time: number): number {
   return lo;
 }
 
-/** The text fields of the setup form. Kept as typed so a half-entered number is not thrown away. */
 export interface SetupForm {
   gate: Vec3 | null;
   fillTimeS: string;
   meltTempC: string;
-  /** How the melt's viscosity is given: estimated from the grade's flow length ratio, or the grade's own Cross-WLF constants. */
   viscosity: "estimate" | "crossWlf";
   flowLengthRatio: string;
   n: string;
@@ -191,7 +163,6 @@ export interface SetupForm {
   d2K: string;
   a1: string;
   a2K: string;
-  /** "" = automatic: the CAD engine chooses the opening direction from the part. */
   pullAxis: "" | "x" | "y" | "z";
   maxInjectionPressureMpa: string;
 }
@@ -200,7 +171,6 @@ export const EMPTY_SETUP: SetupForm = {
   gate: null, fillTimeS: "", meltTempC: "", viscosity: "estimate", flowLengthRatio: "", n: "", tauPa: "", d1PaS: "", d2K: "", a1: "", a2K: "", pullAxis: "", maxInjectionPressureMpa: "",
 };
 
-/** A value the setup can start from, and where it comes from, in words. */
 export interface Suggestion {
   value: string;
   source: string;
@@ -209,7 +179,6 @@ export interface Suggestion {
 export type SuggestedField = "fillTimeS" | "meltTempC" | "maxInjectionPressureMpa" | "flowLengthRatio";
 export type Suggestions = Partial<Record<SuggestedField, Suggestion>>;
 
-/** The fill time the cost engine calculated for the part: the "Fill Time" step of its molding line's calculator. Null when there is none. */
 export function costedFillTimeS(lines: readonly { calculationTrace?: readonly { fieldName: string; value: number | string | null }[] | undefined }[] | undefined): number | null {
   for (const line of lines ?? []) {
     const step = line.calculationTrace?.find((s) => s.fieldName === "Fill Time");
@@ -220,10 +189,6 @@ export function costedFillTimeS(lines: readonly { calculationTrace?: readonly { 
 
 const tidy = (value: number): string => String(Number(value.toPrecision(4)));
 
-/**
- * What the setup starts from: the grade's reference values and the part's costed fill time. Only what the data really holds: a grade the
- * reference does not cover suggests nothing. `runner` picks the pressure left after that runner system (the cold runner's when not known).
- */
 export function suggestionsOf(inputs: FillSimulationInputs | null | undefined, cost: { fillTimeS: number | null; runner: "hot" | "cold" | null }): Suggestions {
   const out: Suggestions = {};
   if (cost.fillTimeS !== null) out.fillTimeS = { value: tidy(cost.fillTimeS), source: "this part's costed fill time" };
@@ -242,7 +207,6 @@ export function suggestionsOf(inputs: FillSimulationInputs | null | undefined, c
   return out;
 }
 
-/** The form with every still-empty field filled from the suggestions. What the engineer typed is never replaced. */
 export function withSuggestions(form: SetupForm, suggestions: Suggestions): SetupForm {
   const next = { ...form };
   for (const key of Object.keys(suggestions) as SuggestedField[]) {
@@ -257,7 +221,6 @@ const number = (text: string): number | null => {
   return text.trim() !== "" && Number.isFinite(value) ? value : null;
 };
 
-/** The request a filled-in form makes, or what is still missing or impossible, in the engineer's words. */
 export function requestOf(form: SetupForm): { request: FillSimulationRequest; missing: [] } | { request: null; missing: string[] } {
   const missing: string[] = [];
   if (!form.gate) missing.push("a gate (click the model)");

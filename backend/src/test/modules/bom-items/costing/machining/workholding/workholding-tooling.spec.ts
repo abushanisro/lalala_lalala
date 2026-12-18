@@ -1,6 +1,3 @@
-// What the workholding made for one part costs (the project owner's decisions of 2026-12-02): soft jaws at the price read on the
-// seller's own page, a mandrel as its bar and its turning. On the reference data as it is on file: the price rows of
-// tblWorkholdingItemPrices, the stock model's own rules and sizes, the workbook's cutting data and the app's own calculators.
 import { realWorkholdingItemPrices, realWorkholdingReference } from './workholding-reference';
 import { specAsCalculators } from '../../../../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
 import { workholdingCutTimer } from '../../../../../../modules/bom-items/costing/machining/process/cost-machining-engine';
@@ -25,7 +22,6 @@ const SHOP: WorkholdingShop = {
   stock: { reference: STOCK, unitSystem: 'US', remnantMm: 152.4 },
 };
 
-// The lathe the mandrel is turned on: the route's own, by its spindle limit.
 const LATHE = { 'Max Spindle Speed': { value: 4000, source: 'The lathe\'s spindle speed (its machine record)' } };
 
 const lathe = (over: Partial<WorkholdingInput> = {}): WorkholdingInput => ({
@@ -55,7 +51,6 @@ describe('lathe soft jaws, for the second chucking', () => {
       notCosted: null, priceBasis: 'regional', sourceUrl: 'https://monsterjaws.com/6-steel-jaws-1-5mm-x-60-serrated-for-b-206-chucks-flat-end-2-ht/',
     });
     expect(made.at(0)?.perPartUsd).toBeCloseTo(0.0068, 10);
-    // boring the jaws is the holder's own install time: said, and not charged again
     expect(made.at(0)?.detail).toContain('inside the holder\'s install time');
     expect(made.at(0)?.steps.map((s) => s.fieldName)).toEqual(['Piece held', 'Price of one set', 'Soft jaws']);
   });
@@ -113,19 +108,15 @@ describe('a mandrel, for a part turned from tube', () => {
     const made = items(tube).at(0);
     expect(made).toMatchObject({ key: 'mandrel-setup-1', item: 'mandrel', description: 'Mandrel (setup 1)', notCosted: null, amortizationParts: 10000 });
     const value = (name: string) => Number(made?.steps.find((s) => s.fieldName === name)?.value);
-    // the bar: the mass bought for one mandrel x the bar's price
     expect(value('Mandrel diameter')).toBe(40);
     expect(value('Mandrel length')).toBe(80);
     expect(value('Bar cost')).toBeCloseTo(value('Bar bought') * 2.2, 2);
-    // the turning: the two calculator runs, in hours, at the build rate
     expect(value('Rough turning')).toBeGreaterThan(0);
     expect(value('Finish turning')).toBeGreaterThan(0);
     expect(value('Turning cost')).toBeCloseTo(((value('Rough turning') + value('Finish turning')) / 3600) * 81, 2);
-    // the setup: one mandrel carries the whole of the lathe's 30 min, at the build rate
     expect(value('Lathe setup')).toBe(30);
     expect(value('Setup cost')).toBeCloseTo((30 / 60) * 81, 6);
     expect(made?.costUsd).toBeCloseTo(value('Bar cost') + value('Setup cost') + value('Turning cost'), 2);
-    // 2.34 of bar + 40.50 of setup + 1.22 of turning
     expect(made?.costUsd).toBeCloseTo(44.05, 1);
     expect(made?.perPartUsd).toBeCloseTo((made?.costUsd ?? 0) / 10000, 8);
     if (process.env.SHOW_MANDREL) console.log(JSON.stringify(made?.steps.map((x) => [x.fieldName, x.value, x.source ?? x.formula]), null, 1), made?.detail);
@@ -140,21 +131,18 @@ describe('a mandrel, for a part turned from tube', () => {
     expect(bore?.value).toBe(36);
     expect(bore?.source).toBe('CAD: the hole through the whole part on its turning axis (the largest round that passes it)');
     expect(made?.costUsd).toBeGreaterThan(0);
-    // a tube's own bore is the one it is held by, whatever the part's
     const ofTube = items(tube, { turned: { diameterMm: 45, lengthMm: 80, throughBoreMm: 36 } }).find((i) => i.item === 'mandrel');
     expect(ofTube?.steps.find((s) => s.fieldName === 'Mandrel diameter')?.value).toBe(40);
   });
 
   it('says what it lacks: a bore, a bar price, a build rate, the lathe\'s setup time, the stock model', () => {
     const why = (over: Partial<WorkholdingToolingInput>, part = tube) => items(part, over).find((i) => i.item === 'mandrel')?.notCosted;
-    // a thin part cut from bar with no hole through it on its axis has no bore to be held by
     expect(why({}, lathe({ thinWall: true, setups: 1 }))).toBe('the part has no bore for a mandrel to hold it by: its stock is not a tube, and no hole goes through it on its turning axis.');
     expect(why({ shop: { ...SHOP, mandrelBar: null } })).toBe('no steel round bar is priced for USA, so the mandrel\'s bar has no price.');
     expect(why({ shop: { ...SHOP, buildRate: null } })).toBe('no build rate is on file for the hours of turning it.');
     expect(why({ machineSetup: null })).toBe('the lathe\'s own setup time is not on file, so setting it up for the one mandrel has no time.');
     expect(why({ shop: { ...SHOP, stock: null } })).toBe('the stock model\'s reference is not staged, so the mandrel\'s bar could not be sized.');
     expect(why({ time: () => ({ sec: null, missing: ['Rough Speed Min'] }) })).toBe('its turning could not be timed (missing: Rough Speed Min).');
-    // on no machine there is no spindle to time it on
     expect(why({ time: workholdingCutTimer(workbookFixture(), specAsCalculators()) }))
       .toBe('its turning could not be timed (missing: Rough Turning: Max Spindle Speed; Finish Turning: Max Spindle Speed).');
   });
@@ -178,7 +166,6 @@ describe('the items as tooling records', () => {
     const catalog = catalogItems(workholding, '2026-03', PRICES as unknown as Record<string, unknown>[], (amount) => amount * INR_TO_USD).items;
     for (const [made, price, name] of [[items(lathe()).at(0), 68, 'Lathe soft jaws'], [items(mill()).at(0), 26, 'Vise soft jaws']] as const) {
       const row = catalog.find((item) => item.id === made?.catalogSource);
-      // The catalog item of that id is the very set the engine priced: the same name and the same price.
       expect(row).toMatchObject({ name, unitCostUsd: price, kind: 'Workholding' });
     }
     const mandrelItem = items(lathe({ stock: { form: 'tube', largestMm: 80, barDiameterMm: 50, tubeIdMm: 30 }, setups: 1 })).find((item) => item.item === 'mandrel');

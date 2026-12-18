@@ -1,13 +1,4 @@
-/**
- * RFQ Tracking API
- * Production database-backed RFQ tracking system
- */
-
 import { apiClient } from './client';
-
-// ============================================================================
-// TYPES
-// ============================================================================
 
 export enum RfqTrackingStatus {
   SENT = 'sent',
@@ -97,13 +88,6 @@ export type UpdateTrackingStatusData = {
   status: RfqTrackingStatus;
 };
 
-// ============================================================================
-// API FUNCTIONS
-// ============================================================================
-
-/**
- * Create a new RFQ tracking record
- */
 export async function createRfqTracking(
   data: CreateRfqTrackingData
 ): Promise<RfqTrackingRecord> {
@@ -114,9 +98,6 @@ export async function createRfqTracking(
   return response;
 }
 
-/**
- * Get all RFQ tracking records for the current user
- */
 export async function getRfqTrackingRecords(
   projectId?: string
 ): Promise<RfqTrackingRecord[]> {
@@ -128,9 +109,6 @@ export async function getRfqTrackingRecords(
   return response || [];
 }
 
-/**
- * Get RFQ tracking statistics
- */
 export async function getRfqTrackingStats(
   projectId?: string
 ): Promise<RfqTrackingStats> {
@@ -142,9 +120,6 @@ export async function getRfqTrackingStats(
   return response;
 }
 
-/**
- * Update RFQ tracking status
- */
 export async function updateRfqTrackingStatus(
   trackingId: string,
   data: UpdateTrackingStatusData
@@ -155,28 +130,15 @@ export async function updateRfqTrackingStatus(
   );
 }
 
-/**
- * Delete RFQ tracking record (cancel RFQ)
- */
 export async function deleteRfqTracking(trackingId: string): Promise<void> {
   await apiClient.delete(`/rfq-trackings/${trackingId}`);
 }
 
-// ============================================================================
-// HELPER FUNCTIONS
-// ============================================================================
-
-/**
- * Calculate response rate percentage
- */
 function calculateResponseRate(tracking: RfqTrackingRecord): number {
   if (tracking.vendorCount === 0) return 0;
   return Math.round((tracking.responseCount / tracking.vendorCount) * 100);
 }
 
-/**
- * Get status color for UI display
- */
 export function getStatusColor(status: RfqTrackingStatus): string {
   switch (status) {
     case RfqTrackingStatus.SENT:
@@ -194,9 +156,6 @@ export function getStatusColor(status: RfqTrackingStatus): string {
   }
 }
 
-/**
- * Get human-readable status text
- */
 export function getStatusText(status: RfqTrackingStatus): string {
   switch (status) {
     case RfqTrackingStatus.SENT:
@@ -214,9 +173,6 @@ export function getStatusText(status: RfqTrackingStatus): string {
   }
 }
 
-/**
- * Format average response time for display
- */
 export function formatResponseTime(days: number): string {
   if (days === 0) return 'No responses yet';
   if (days < 1) return 'Less than 1 day';
@@ -224,9 +180,6 @@ export function formatResponseTime(days: number): string {
   return `${Math.round(days * 10) / 10} days`;
 }
 
-/**
- * Get summary text for RFQ tracking card
- */
 export function getRfqSummaryText(tracking: RfqTrackingRecord): string {
   const responseRate = calculateResponseRate(tracking);
   return `${tracking.vendorCount} vendors • ${tracking.partCount} parts • ${responseRate}% responded`;

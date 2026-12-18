@@ -3,9 +3,6 @@ import { loadSandCastingCalculatorSpec, sandCastingCalculatorsByName } from '../
 import { buildSandRoute, type SandRouteInput } from '../../../../../modules/bom-items/costing/casting/sand/sand-route';
 import { allSandMachines, realSandReference, sandMaterial, HOT_BOX } from './sand-test-data';
 
-// Every input a sand calculator reads from a record or a table says which, so the calculator dialog's eye can open it and highlight the
-// value: the machine and material records with the column, the variable by name, the lookup row, the CAD faces, and Poured Weight's own
-// calculation (with the part volume's faces).
 const iron = sandMaterial('ASTM Grade 20 Gray Iron');
 const input: SandRouteInput = {
   ref: realSandReference(), spec: loadSandCastingCalculatorSpec(), calculators: sandCastingCalculatorsByName(), material: iron,
@@ -24,7 +21,6 @@ const step = (process: string, field: string) => traceOf(process).find((s) => s.
 describe('sand calculator inputs carry where they were read (SourceRef)', () => {
   it('Melting: the furnace record and column, the alloy record and column, the plant variable by name', () => {
     const furnace = route!.lines.find((l) => l.process === 'Melting')!;
-    // The fixture's machines come from memory/ CSVs, which have no HR Rates location: the ref carries the record's own (null here).
     expect(step('Melting', 'Yield Loss Factor').ref).toEqual({
       kind: 'machine', machineId: expect.any(String), machineName: furnace.machineName, machineClass: expect.any(String), location: null, column: 'yield_loss_factor',
     });

@@ -14,13 +14,10 @@ import { loadForgingCalculatorSpec } from './calculators/forging-calculator-spec
 import { buildForgingRoutes, chooseForgingRoute, FORGING_PROCESS_GROUP, FORGING_ROUTE_CLASSES, FORGING_ROUTES, type ForgingHole, type ForgingOverrides, type ForgingPart, type ForgingRoute, type ForgingRouteGap, type ForgingRouteKey } from './forging-route';
 
 const SOURCE_VERSION = '2026-Forging';
-/** The forging material's hot-working properties the route reads (raw_material_properties keys of the forging materials, migration 823). */
 const PROPERTY_KEYS = ['round_bar_unit_cost', 'shear_strength', 'strength_coefficient', 'strain_rate_sensitivity', 'specific_heat_capacity', 'forging_temperature'] as const;
-/** The Cost Guide keys: the part complexity score (1 to 12), and the forging route (a FORGING_ROUTES key; unset, the cheapest complete). */
 export const FORGING_COMPLEXITY_KEY = 'forgingComplexity';
 export const FORGING_ROUTE_KEY = 'forgingRoute';
 
-/** The scenario keys of the forging settings an engineer sets over the engine's in the Cost Guide (lib/costing/forging-view.ts mirrors them). */
 export const FORGING_OVERRIDE_KEYS = {
   barDiameterMm: 'forgingBarDiameterMm',
   heating: 'forgingHeating',
@@ -29,7 +26,6 @@ export const FORGING_OVERRIDE_KEYS = {
   flashWidthMm: 'forgingFlashWidthMm',
 } as const;
 
-/** The forging overrides of a part's scenario: only a usable value counts (a positive size, a whole number of blows, a heating the engine has). */
 export function forgingOverridesOf(o: Record<string, unknown>): ForgingOverrides {
   const positive = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
   const hits = positive(o[FORGING_OVERRIDE_KEYS.hits]);
@@ -54,51 +50,36 @@ export interface ForgingCostRequest {
   accessToken: string;
   location: string;
   grade: string | null;
-  /** The forging measurements (cad-engine forging/feature_extractor.py, via auto-fill's forging* summary keys) and the part volume. */
   measurements: {
     volumeMm3: number | null; projectedAreaMm2: number | null; partingPerimeterMm: number | null;
     dieDepthMm: number | null; planLengthMm: number | null; planWidthMm: number | null; holes: readonly ForgingHole[];
-    /** The area (mm2) of the faces and walls the forging leaves to be machined: the blank carries the forging data's finishAllowance of stock over each. */
     machinedAreaMm2?: number | null;
   };
-  /** Price the part on this route (the route comparison prices each); else the Cost Guide's, else the cheapest complete. */
   forceRoute?: string;
   overrides: Record<string, unknown> | null | undefined;
   batchSize: number;
   annualVolume: number | null;
   productionLifeYears: number | null;
-  /** USD -> the location's currency. */
   usdToLocal: number;
   costContext: CostContext;
 }
 
 export interface ForgingCostResult {
-  /** The quoted route in the location's currency; null when none can be built (see `missing`). */
   route: ForgingRoute | null;
-  /** The finished part's mass (kg): the part volume x the forging material's density, before stock, filled holes and flash; null when not known. */
   finishedKg?: number | null;
-  /** Every route built, in the location's currency, and the routes that are not routes for the part, with why. */
   routes: ForgingRoute[];
   gaps: ForgingRouteGap[];
-  /** How the route was chosen and what the others came to. */
   note: string | null;
   missing: string[];
   warnings: string[];
 }
 
-/** The stock (mm3) a forging carries over the faces it leaves to be machined: their area x the finishing allowance; 0 when either is not a positive number. */
 export function machiningStockMm3(areaMm2: number | null | undefined, allowanceMm: number | null | undefined): number {
   return areaMm2 != null && areaMm2 > 0 && allowanceMm != null && allowanceMm > 0 ? areaMm2 * allowanceMm : 0;
 }
 
-/** How close to the die direction a hole's axis must be for a die half to pierce it (forging-hole-formability.ts holds the same 5 degrees). */
 const PIERCED_ANGLE_DEG = 5;
 
-/**
- * The metal a forging carries in the holes it cannot make (mm3), and how many holes have no depth to size it by. A hole under
- * minForgeableHoleDiameter, or across the die direction, is drilled from solid after forging (forging-hole-formability.ts): the forging is
- * solid there, so the mult, the die cavity and the material cost carry that metal.
- */
 export function unforgedHoleMm3(holes: readonly ForgingHole[], minHoleMm: number | null | undefined): { volumeMm3: number; holes: number; unsized: number } {
   if (minHoleMm == null || !(minHoleMm > 0)) return { volumeMm3: 0, holes: 0, unsized: 0 };
   const drilled = holes.filter((h) => h.diameterMm < minHoleMm || h.angleToDieDeg == null || h.angleToDieDeg > PIERCED_ANGLE_DEG);
@@ -110,7 +91,6 @@ export function unforgedHoleMm3(holes: readonly ForgingHole[], minHoleMm: number
   };
 }
 
-/** The part as the route takes it, or what the measurements lack (a part analysed before the forging measurements, or as another process). */
 export function forgingPart(m: ForgingCostRequest['measurements']): { part: ForgingPart | null; missing: string[] } {
   const missing = [
     ...(positive(m.volumeMm3) == null ? ['the part volume'] : []),
@@ -126,7 +106,6 @@ export function forgingPart(m: ForgingCostRequest['measurements']): { part: Forg
   };
 }
 
-/** One route in the location's currency (it is built in USD, the units of HR Rates and the reference data). The dies stay in USD, as every tool investment of a summary is. */
 function routeToLocal(route: ForgingRoute, usdToLocal: number): ForgingRoute {
   if (usdToLocal === 1) return route;
   const k = (v: number) => Math.round(v * usdToLocal * 100) / 100;
@@ -138,10 +117,6 @@ function routeToLocal(route: ForgingRoute, usdToLocal: number): ForgingRoute {
   };
 }
 
-/**
- * Prices a closed-die hot forging: loads the forging reference data, the calculators (from the database), the machines of the location, the
- * material and the tool shop rate, builds the route (forging-route.ts) and returns it in the location's currency.
- */
 @Injectable()
 export class ForgingCostService {
   constructor(
@@ -153,7 +128,6 @@ export class ForgingCostService {
 
   private cached: SandReference | null = null;
 
-  /** The staged memory/Forging variables and lookup tables (read once; a read error is reported and not cached). */
   async reference(): Promise<{ reference: SandReference | null; missing: string[] }> {
     if (this.cached) return { reference: this.cached, missing: [] };
     const read = await readStagedReference(this.database, SOURCE_VERSION, 'Forging', 823);
@@ -161,7 +135,6 @@ export class ForgingCostService {
     return read;
   }
 
-  /** The forging material whose name or grade equals the BOM item's material grade, case-insensitively; null when the grade is not one. */
   async getMaterial(client: DbClient, grade: string | null): Promise<SandMaterial | null> {
     const g = (grade ?? '').trim();
     if (!g) return null;
@@ -195,8 +168,6 @@ export class ForgingCostService {
       this.castingReference.getDieToolingReference(req.location),
     ]);
     if (!reference) return none(...refMissing);
-    // The stock the machined faces are cut from: finishAllowance (the depth of cut of a finishing pass, memory/Forging forging_variables) over their area is
-    // forged on, so the mult, the die cavity and the material cost carry it.
     const allowanceMm = reference.number('finishAllowance');
     const stockMm3 = machiningStockMm3(req.measurements.machinedAreaMm2, allowanceMm);
     const filled = unforgedHoleMm3(part.holes, reference.number('minForgeableHoleDiameter'));

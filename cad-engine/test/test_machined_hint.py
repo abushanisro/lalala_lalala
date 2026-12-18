@@ -1,5 +1,3 @@
-"""family_hint machined: the part's Process is a machining process that is not one family (Machining). It is analysed as a machined part and
-the geometry picks the family, so a shaft is not forced to milled."""
 import itertools
 
 import pytest
@@ -14,8 +12,6 @@ import machined_parts as P  # noqa: E402
 
 @pytest.fixture
 def analysed(tmp_path):
-    """Each analysis in a cache of its own: with no file behind the shape, the optimizer's cache key is its face, edge and vertex counts,
-    which any two boxes share (and the default cache directory is shared by every test)."""
     runs = itertools.count()
 
     def run(shape, hint=""):
@@ -34,10 +30,8 @@ def test_a_shaft_whose_process_is_machining_is_analysed_as_the_turned_part_it_is
     shaft = P.stepped_shaft_with_cross_holes_and_keyway()
     mi = analysed(shaft, MACHINED_HINT)
     assert mi["detected_family"] == MILL_TURN == mi["geometric_family"]
-    # The geometry's own verdict and confidence stand: nothing was overridden.
     assert mi["family_confidence"] == analysed(shaft)["family_confidence"]
     assert not any("family_hint" in r for r in mi["classification_reason"])
-    # Naming the one family still forces it (a process costed as a single family, or the engineer's own choice).
     forced = analysed(shaft, MILLED)
     assert forced["detected_family"] == MILLED and forced["geometric_family"] == MILL_TURN
     assert "manual family_hint=milled" in forced["classification_reason"][0]
@@ -50,7 +44,6 @@ def test_a_block_whose_process_is_machining_stays_milled(analysed):
 
 
 def test_a_part_the_geometry_reads_as_another_process_is_analysed_as_milled_and_says_so(analysed):
-    # A 2 mm plate reads as sheet metal by its geometry; its Process is Machining, so it is a machined plate.
     plate = P.box((0, 0, 0), (200, 150, 2))
     assert analysed(plate)["detected_family"] == SHEET_METAL
     mi = analysed(plate, MACHINED_HINT)

@@ -1,5 +1,3 @@
-// A turned part's lathe programs set its lathe lines (user decision 2026-12-09, "CAM for every machine"): each operation of the program
-// times the line that makes the same work, on each lathe re-timed; what the programs do not make keeps its calculators.
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -16,7 +14,6 @@ const lathe = (file: string, totalS: number, ops: [string, number][], extra: Par
   result: { total_s: totalS, complete: true, operations: ops.map(([label, s]) => ({ label, total_s: s })) },
   ...extra,
 });
-// The two holdings cam/turning.py writes for a bored shaft: each faces, roughs and finishes its end, drills and bores the centreline.
 const FRONT = lathe('model-setup-1-op-1-front.nc', 216, [['FACE', 10], ['ROUGH OD', 38], ['FINISH OD', 19], ['DRILL D32', 5], ['ROUGH BORE', 121], ['FINISH BORE', 22]]);
 const BACK = lathe('model-setup-2-op-2-back-turned-round.nc', 198, [['FACE', 10], ['ROUGH OD', 37], ['FINISH OD', 19], ['DRILL D32', 5], ['ROUGH BORE', 109], ['FINISH BORE', 18]]);
 
@@ -39,7 +36,6 @@ describe('latheCamTimeOf', () => {
     if (!cam) throw new Error('expected a lathe CAM time');
     expect(cam.source).toBe('generated');
     expect(cam.programs).toEqual([BACK.file_name, FRONT.file_name].sort());
-    // FRONT: 216 - 215 = 1 s outside, on FACE; BACK: 198 - 198 = 0.
     expect(cam.minutes['End Facing']! * 60).toBeCloseTo(21, 6);
     expect(cam.minutes['Rough Turning']! * 60).toBeCloseTo(75, 6);
     expect(cam.minutes['Finish Turning']! * 60).toBeCloseTo(38, 6);
@@ -56,10 +52,8 @@ describe('latheCamTimeOf', () => {
   it('does not cost by programs of the superseded lathe planner (cam-turn-1: assumed data, faces timed at the spindle limit)', () => {
     const old = (p: StoredNcProgram): StoredNcProgram => ({ ...p, result: { ...p.result, generated: { version: 'cam-turn-1' } } });
     expect(latheCamTimeOf([old(FRONT), old(BACK)])).toBeNull();
-    // Nor by those planned before the live tools' work was in them (cam-turn-2, 3): a part with holes off its axis would be costed short.
     const short = (p: StoredNcProgram): StoredNcProgram => ({ ...p, result: { ...p.result, generated: { version: 'cam-turn-3' } } });
     expect(latheCamTimeOf([short(FRONT), short(BACK)])).toBeNull();
-    // Nor by those that faced each end to the centre and left the grooves out (cam-turn-4).
     const centred = (p: StoredNcProgram): StoredNcProgram => ({ ...p, result: { ...p.result, generated: { version: 'cam-turn-4' } } });
     expect(latheCamTimeOf([centred(FRONT), centred(BACK)])).toBeNull();
     const current = (p: StoredNcProgram): StoredNcProgram => ({ ...p, result: { ...p.result, generated: { version: 'cam-turn-5' } } });
@@ -77,7 +71,6 @@ describe('latheCamTimeOf', () => {
     expect(latheLineOf('GROOVE OD')).toBe('Plunging');
     expect(latheLineOf('GROOVE BORE')).toBe('Plunging');
     expect(latheLineOf('THREAD M30 x 2')).toBe('Thread Turning');
-    // cam-turn-6: a ring groove in a face is the grooving insert's too; a thread in a bore is thread turning, not the boring bar's.
     expect(latheLineOf('GROOVE FACE')).toBe('Plunging');
     expect(latheLineOf('THREAD BORE D116.5x6')).toBe('Thread Turning');
     expect(latheLineOf('KNURL D40')).toBe('Knurling');
@@ -101,7 +94,6 @@ describe('latheCamTimeOf', () => {
         operations: [{ label: 'SPOT DRILL - SPOT DRILL D10', total_s: 10 }, { label: 'DRILL D5 - DRILL D5', total_s: 20 }, { label: 'TAP M6x1 - TAP M6x1', total_s: 15 }, { label: 'ROUGH Z-LEVEL - END MILL D6', total_s: 50 }] } });
     const cam = latheCamTimeOf([FRONT, BACK, live]);
     if (!cam) throw new Error('expected a lathe CAM time');
-    // Drilling: the centreline's 10 s, the live tool's 30 s and the live program's 5 s outside its operations (on its first line).
     const sec = (line: keyof typeof cam.minutes) => (cam.minutes[line] ?? NaN) * 60;
     expect(sec('Drilling')).toBeCloseTo(45, 6);
     expect(sec('Tapping')).toBeCloseTo(15, 6);
@@ -110,14 +102,11 @@ describe('latheCamTimeOf', () => {
   });
 });
 
-// A lathe with no live tool and a mill after it (user decision 2026-12-11): the lathe's own ops on the lathe, the live tools' programs
-// on the mill as a mill's setups.
 describe('latheAndMillCam', () => {
   const timedOn = (machineName: string, factor: number, p: StoredNcProgram) => ({
     fingerprint: 'f', machineName, total_s: (p.result!.total_s ?? 0) * factor, complete: true, spindleHeld: false,
     operations: p.result!.operations!.map((o) => ({ ...o, total_s: (o.total_s ?? 0) * factor })),
   });
-  // Each program timed twice as long on the lathe L and three times as long on the mill M.
   const onBoth = (p: StoredNcProgram): StoredNcProgram => ({ ...p, result: { ...p.result, byMachine: { L: timedOn('Plain Lathe', 2, p), M: timedOn('Small Mill', 3, p) } } });
   const live = (n: number, side: string, axis: number[], ops: [string, number][], more: Record<string, unknown> = {}): StoredNcProgram => lathe(
     `model-setup-${n + 2}-live-tool-${n}-${side.toLowerCase()}.nc`, ops.reduce((t, [, s]) => t + s, 0), ops,
@@ -131,14 +120,12 @@ describe('latheAndMillCam', () => {
   it('gives the lathe its own two ops and the mill the live tools\' programs, each timed on its own machine', () => {
     const cam = latheAndMillCam(rows, 'L', 'M');
     if (!cam) throw new Error('expected the two machines\' CAM time');
-    // The lathe: FRONT and BACK only, twice as long. Its drilling is the centreline's (2 x 5 s x 2), no milling, no tapping.
     expect(cam.lathe.machineName).toBe('Plain Lathe');
     expect(cam.lathe.programs).toEqual([BACK.file_name, FRONT.file_name].sort());
     expect(cam.lathe.minutes.Drilling! * 60).toBeCloseTo(20, 6);
     expect(cam.lathe.minutes['Bulk Milling'] ?? 0).toBe(0);
     expect(cam.lathe.minutes.Tapping ?? 0).toBe(0);
     expect(cam.lathe.estimated).toEqual([]);
-    // The mill: the two live programs, three times as long, as milling, drilling and tapping; one side each; the estimate is its work.
     expect(cam.mill.machineName).toBe('Small Mill');
     expect(cam.mill.programs).toEqual([TOP.file_name, SIDE.file_name].sort());
     expect(cam.mill.millMin * 60).toBeCloseTo(150, 6);
@@ -165,7 +152,6 @@ describe('latheAndMillCam', () => {
   });
 });
 
-// The golden turned shaft, costed by its calculators and then by lathe programs.
 const CASE = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../../golden/cases/machining-turned-steel-shaft.json'), 'utf8')) as {
   input: { part: Omit<MachiningCostInput, 'machiningCalculators' | 'capabilityRules' | 'workbook' | 'partoffTable' | 'groovingTable'> };
 };
@@ -186,16 +172,13 @@ describe('the turning engine with lathe programs', () => {
       if (!was || !now) throw new Error(`expected a ${p} line`);
       expect(now.cycleTimeMin * 60).toBeCloseTo(sec, 6);
       expect(now.camTime).toMatchObject({ source: 'generated', calculatorMin: was.cycleTimeMin });
-      // Its trace: the program's operations, then the line's time (the setup's steps follow on the line that carries the setup).
       expect(now.calculationTrace?.find((t) => t.fieldName === `${p} cycle time`)?.value).toBeCloseTo(sec, 6);
     }
-    // A line the programs do not make is the calculators', unchanged.
     for (const p of before.processLines.map((l) => l.process).filter((p) => !['End Facing', 'Rough Turning', 'Finish Turning'].includes(p))) {
       expect(line(after, p)?.cycleTimeMin).toBeCloseTo(line(before, p)?.cycleTimeMin ?? NaN, 9);
     }
   });
 
-  // CAM only (user decisions 2026-12-09, asked of turned parts 2026-12-11): a calculator's time is never the cutting time.
   const CAM_LINES = ['End Facing', 'Rough Turning', 'Finish Turning', 'Drilling', 'ID Turning', 'Tapping', 'Bulk Milling'];
 
   it('CAM only, with no lathe program: every line CAM times is a gap that says so, at no time', () => {
@@ -208,7 +191,6 @@ describe('the turning engine with lathe programs', () => {
       expect(now?.cycleTimeMin).toBe(0);
       expect(JSON.stringify(now?.physicsGap)).toContain(NO_CAM_PROGRAM);
     }
-    // What CAM does not time (the saw, the part's loading, deburring, inspection) is as it was.
     for (const was of before.processLines.filter((l) => !CAM_LINES.includes(l.process))) {
       expect(gaps.processLines.find((l) => l.process === was.process)?.cycleTimeMin).toBeCloseTo(was.cycleTimeMin, 9);
     }
@@ -223,7 +205,6 @@ describe('the turning engine with lathe programs', () => {
     if (!cam) throw new Error('expected a lathe CAM time');
     const cost = turned(cam, { camOnly: true });
     const seconds = Object.fromEntries(cost.processLines.filter((l) => CAM_LINES.includes(l.process)).map((l) => [l.process, Math.round(l.cycleTimeMin * 60)]));
-    // The shaft's threads, which these programs do not tap, are a gap: not the Tapping calculator's time.
     expect(seconds).toEqual({ 'End Facing': 12, 'Rough Turning': 48, 'Finish Turning': 30, Drilling: 20, 'Bulk Milling': 40, Tapping: 0 });
     for (const l of cost.processLines.filter((x) => CAM_LINES.includes(x.process))) {
       if (l.process === 'Tapping') expect(JSON.stringify(l.physicsGap)).toContain(NO_CAM_TAPPING);
@@ -243,7 +224,6 @@ describe('a thread the lathe programs turn with no drawing callout for it (one t
     expect(Math.round((thread?.cycleTimeMin ?? 0) * 60)).toBe(21);
     expect(thread?.camTime?.source).toBe('generated');
     expect(Math.round((cost.processLines.find((l) => l.process === 'Plunging')?.cycleTimeMin ?? 0) * 60)).toBe(9);
-    // Programs that turn no thread: no Thread Turning line.
     const plain = latheCamTimeOf([lathe('model-setup-1-op-1-front.nc', 90, [['FACE', 12], ['ROUGH OD', 48], ['FINISH OD', 30]])]);
     expect(turned(plain, { camOnly: true }).processLines.some((l) => l.process === 'Thread Turning')).toBe(false);
   });
@@ -268,7 +248,6 @@ describe('milling the live tools\' programs leave uncut, estimated (user ask 202
     const trace = JSON.stringify(milling[0].calculationTrace);
     expect(trace).toContain('a slot 2 mm wide');
     expect(trace).toContain('Assumption: CAM estimate, roughed with a D2');
-    // The same programs with nothing estimated: the line is the programs' time alone.
     const plain = programs([]);
     expect(turned(plain, { camOnly: true }).processLines.find((l) => l.process === 'Bulk Milling')?.cycleTimeMin).toBeCloseTo(40 / 60, 6);
   });
@@ -284,7 +263,6 @@ describe('milling the live tools\' programs leave uncut, estimated (user ask 202
 });
 
 describe('a CAM-timed lathe line still lists the CAD features it makes', () => {
-  // The live tools' program mills and taps; which features those are is the part's own, whoever times the line.
   const live = lathe('model-setup-3-live-tool-1-top.nc', 50, [['ROUGH Z-LEVEL - END MILL D6', 40], ['TAP M6×1 - TAP M6×1', 10]],
     { result: { total_s: 50, complete: true, generated: { setup: 'LIVE TOOL 1 - TOP' }, operations: [{ label: 'ROUGH Z-LEVEL - END MILL D6', total_s: 40 }, { label: 'TAP M6×1 - TAP M6×1', total_s: 10 }] } });
   const cam = latheCamTimeOf([lathe('model-setup-1-op-1-front.nc', 90, [['FACE', 12], ['ROUGH OD', 48], ['FINISH OD', 30]]), live]);

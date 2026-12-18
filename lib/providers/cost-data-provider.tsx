@@ -19,7 +19,6 @@ interface CostDataContextType {
   calculateBomCosts: (bomId: string) => Promise<void>;
   getCostData: (bomId: string) => CostCalculationResult[] | null;
   getAggregatedData: (bomId: string) => AggregatedBomCosts | null;
-  /** Why the last calculation for this BOM failed, or null. */
   getError: (bomId: string) => string | null;
   clearCache: () => void;
 }
@@ -40,11 +39,6 @@ export const CostDataProvider: React.FC<CostDataProviderProps> = ({ children }) 
   const [isCalculating, setIsCalculating] = useState(false);
   const [calculatingBoms, setCalculatingBoms] = useState<Set<string>>(new Set());
 
-  /**
-   * Load every item's cost from the authoritative /cost-analysis/bom-item/:id
-   * endpoint. If any item's cost cannot be loaded the whole report is an
-   * error: a BOM total with a missing item would be wrong, not partial.
-   */
   const calculateBomCosts = async (bomId: string): Promise<void> => {
     if (calculatingBoms.has(bomId) || isCalculating) {
       return;
@@ -117,9 +111,6 @@ export const CostDataProvider: React.FC<CostDataProviderProps> = ({ children }) 
   );
 };
 
-/**
- * Hook to use cost data context
- */
 export const useCostData = (): CostDataContextType => {
   const context = useContext(CostDataContext);
   if (!context) {

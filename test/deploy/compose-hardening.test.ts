@@ -4,8 +4,6 @@ import path from 'node:path';
 import { loadYaml } from './load-yaml';
 import { describe, expect, it } from 'vitest';
 
-// Policy as code for the stage and production deployment (docs/DEPLOYMENT_SECURITY.md). Each rule below is a decision that
-// is easy to undo by accident in a later edit; a failing test here is the reminder of why it was made.
 const read = (file: string) => fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
 
 interface Service {
@@ -46,7 +44,6 @@ describe('docker-compose.prod.yml', () => {
     expect(s.cap_add).toBeUndefined();
     expect(s.security_opt).toContain('no-new-privileges:true');
     expect(s.privileged).toBeUndefined();
-    // Sharing another container's or the host's network namespace is never allowed; only the two CAD workers have none at all.
     expect(s.network_mode).toBe(['cad-worker', 'casting-worker'].includes(name) ? 'none' : undefined);
     expect(s.deploy?.resources?.limits?.pids).toBeGreaterThan(0);
     expect(s.deploy?.resources?.limits?.memory).toBeTruthy();
@@ -72,7 +69,7 @@ describe('docker-compose.prod.yml', () => {
     for (const [, s] of services) {
       for (const volume of s.volumes ?? []) {
         expect(volume).not.toContain('docker.sock');
-        expect(volume.startsWith('/') || volume.startsWith('.')).toBe(false); // named volumes only
+        expect(volume.startsWith('/') || volume.startsWith('.')).toBe(false);
       }
     }
   });
@@ -91,8 +88,6 @@ describe('docker-compose.prod.yml', () => {
     const frontend = compose.services.frontend;
     const runtime = Object.keys(frontend?.environment ?? {});
     const buildArgs = Object.keys(frontend?.build?.args ?? {});
-    // The Next.js server is the confidential Auth0 client: its client secret and session secret are runtime settings on the server.
-    // BFF_FORWARD_SECRET signs the client address it forwards to the API (lib/server/bff/forward.ts).
     expect(runtime.filter((n) => /SECRET|SERVICE_KEY|DATABASE_URL|PASSWORD|TOKEN/i.test(n)).sort()).toEqual(['AUTH0_CLIENT_SECRET', 'AUTH0_SECRET', 'BFF_FORWARD_SECRET']);
     expect(buildArgs.filter((n) => /SECRET|SERVICE_KEY|DATABASE_URL|PASSWORD|TOKEN/i.test(n))).toEqual([]);
     for (const arg of buildArgs) expect(arg.startsWith('NEXT_PUBLIC_')).toBe(true);
@@ -106,7 +101,6 @@ describe('docker-compose.prod.yml', () => {
     expect(networksOf('frontend')).not.toContain('db');
     expect(networksOf('backend')).toContain('db');
     expect(networksOf('postgrest')).toEqual(['db']);
-    // Everything on `db` is named here, so adding a peer is a deliberate change (cad-core holds DB_JWT_SECRET itself).
     expect(services.filter(([n]) => networksOf(n).includes('db')).map(([n]) => n).sort()).toEqual(['backend', 'cad-core', 'postgrest']);
   });
 
@@ -127,7 +121,6 @@ describe('docker-compose.prod.yml', () => {
     const runner = compose.services['cad-core'];
     expect(worker?.network_mode).toBe('none');
     expect(worker?.networks).toBeUndefined();
-    // Limits only: anything else in its environment needs a deliberate change here.
     expect(Object.keys(worker?.environment ?? {}).sort()).toEqual(['MAX_UPLOAD_MB', 'WORKER_MEMORY_MB']);
     expect(/^ {2}cad-worker:\n(?: {4}.*\n|\n)*/m.exec(read('docker-compose.prod.yml'))?.[0]).not.toMatch(/SECRET|KEY|TOKEN|PASSWORD|URL|DB_URI/);
     expect(worker?.user).toBeTruthy();
@@ -135,7 +128,6 @@ describe('docker-compose.prod.yml', () => {
     expect(worker?.user?.split(':')[0]).not.toBe(runner?.user?.split(':')[0]);
     expect(worker?.read_only).toBe(true);
     expect(worker?.cap_drop).toContain('ALL');
-    // The worker's volume is the socket's only, and only the runner shares it.
     expect(worker?.volumes).toEqual(['cad-worker-socket:/run/cad-worker']);
     const sharing = services.filter(([, s]) => (s.volumes ?? []).some((v) => v.startsWith('cad-worker-socket:'))).map(([n]) => n).sort();
     expect(sharing).toEqual(['cad-core', 'cad-worker']);
@@ -154,11 +146,9 @@ describe('docker-compose.prod.yml', () => {
     expect(backend?.user ?? '').not.toBe(worker?.user);
     expect(worker?.read_only).toBe(true);
     expect(worker?.cap_drop).toContain('ALL');
-    // Its volume is its socket's only, and only the backend (which sends the files) shares it.
     expect(worker?.volumes).toEqual(['casting-worker-socket:/run/cad-worker']);
     const sharing = services.filter(([, s]) => (s.volumes ?? []).some((v) => v.startsWith('casting-worker-socket:'))).map(([n]) => n).sort();
     expect(sharing).toEqual(['backend', 'casting-worker']);
-    // The backend reaches the socket through the worker's group, and the setting is empty (analyses stay queued) unless set.
     expect(backend?.group_add).toEqual([worker?.user?.split(':')[1]]);
     expect(String(backend?.environment?.CASTING_WORKER_SOCKET)).toBe('${CASTING_WORKER_SOCKET:-}');
   });
@@ -174,7 +164,7 @@ describe('docker-compose.prod.yml', () => {
     const args = compose.services.frontend?.build?.args ?? {};
     expect(String(args.NEXT_PUBLIC_API_URL)).toBe('${NEXT_PUBLIC_API_GATEWAY_URL}/api/v1');
     expect(read('Dockerfile.frontend')).toMatch(/ARG NEXT_PUBLIC_API_URL\b/);
-    expect(String(compose.services.frontend?.environment?.API_URL)).toBe('http://backend:4000/api/v1'); // server-side, private
+    expect(String(compose.services.frontend?.environment?.API_URL)).toBe('http://backend:4000/api/v1');
   });
 
   it('feeds one upload limit to the browser, the backend and the engine', () => {
@@ -185,7 +175,6 @@ describe('docker-compose.prod.yml', () => {
     expect(read('Dockerfile.frontend')).toMatch(/ARG NEXT_PUBLIC_MAX_UPLOAD_MB\b/);
   });
 
-  // The "Sign in with SSO" button exists only when this name is compiled into the browser bundle; blank means no button.
   it('compiles the SSO connection name into the browser bundle (blank hides the button)', () => {
     expect(read('docker-compose.prod.yml')).toMatch(/NEXT_PUBLIC_AUTH0_SSO_CONNECTION: \$\{NEXT_PUBLIC_AUTH0_SSO_CONNECTION:-\}/);
     expect(read('Dockerfile.frontend')).toMatch(/ARG NEXT_PUBLIC_AUTH0_SSO_CONNECTION\n/);
@@ -201,9 +190,6 @@ describe('docker-compose.prod.yml', () => {
     expect(heapMb / limitMb).toBeLessThanOrEqual(0.75);
   });
 
-  // A restart or a release stops the backend with SIGTERM. It then finishes the requests in flight (main.ts), which needs three
-  // things to hold: the signal reaches node (dumb-init forwards it; a shell as process 1 would not), the app listens for it, and
-  // Docker waits longer than its 10 s default before killing. backend/test/smoke/boot.sh proves the behaviour on the built app.
   it('lets the backend finish requests in flight on a stop: the signal reaches it, it listens, and Docker waits 30 seconds', () => {
     expect(compose.services.backend?.stop_grace_period).toBe('30s');
     const dockerfile = read('backend/Dockerfile');
@@ -242,14 +228,13 @@ describe('docker-compose.prod.yml', () => {
         expect(read(template), `${template} ${name}`).toMatch(new RegExp(`^#? ?${name}=`, 'm'));
       }
     }
-    // Required: sign-in cannot link a new login without the trusted connections.
     expect(String(backendEnv.AUTH0_TRUSTED_CONNECTIONS)).toMatch(/^\$\{AUTH0_TRUSTED_CONNECTIONS:\?/);
   });
 
   it('contains no secret value, only references to the env file', () => {
     const text = read('docker-compose.prod.yml');
     expect(text).not.toMatch(/sb_secret_|eyJ[A-Za-z0-9_-]{20,}|sk-ant-|AIza[0-9A-Za-z_-]{20,}/);
-    expect(text).not.toMatch(/supabase\.co/); // the project comes from SUPABASE_URL, never a literal
+    expect(text).not.toMatch(/supabase\.co/);
   });
 
   it('is fully described by the env templates: every required variable exists in both', () => {
@@ -267,7 +252,6 @@ describe('Dockerfiles', () => {
   it.each(files)('%s: pinned base by digest, non-root, no env files copied in', (file) => {
     const text = read(file);
     const froms = [...text.matchAll(/^FROM\s+(\S+)(?:\s+AS\s+\S+)?/gm)].map((m) => m[1] as string);
-    // Stage names refer to earlier stages; `scratch` is Docker's reserved empty base (nothing is pulled, so nothing to pin).
     for (const from of froms.filter((f) => !['base', 'deps', 'builder', 'runner', 'build', 'runtime', 'scratch'].includes(f))) {
       expect(from, `${file}: ${from}`).toMatch(/@sha256:[0-9a-f]{64}$/);
     }
@@ -285,8 +269,7 @@ describe('Dockerfiles', () => {
     const lines = read(file).split('\n').map((l) => l.trim());
     expect(lines).toContain('.env');
     expect(lines.some((l) => l === '.env.*' || l === '.env.production')).toBe(true);
-    expect(lines.filter((l) => l.startsWith('!') && l.includes('.env'))).toEqual([]); // no exceptions that re-include one
-    // A bare *.log only matches at the top level, so a logs folder needs its own rule (it can name customer files).
+    expect(lines.filter((l) => l.startsWith('!') && l.includes('.env'))).toEqual([]);
     expect(lines.some((l) => l === 'logs' || l === 'logs/' || l === '**/*.log')).toBe(true);
   });
 });

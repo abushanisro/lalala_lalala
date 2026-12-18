@@ -1,8 +1,6 @@
 import { SAND_CASTING_ROUTE_ID, sandCastingRoute } from '../../../../../modules/bom-items/costing/casting/sand/sand-route-comparison';
 import type { CostSummaryResponseDto, ProcessLineCost } from '../../../../../modules/bom-items/dto/cost-breakdown.dto';
 
-// A sand-cast part's route in the route comparison is its cost summary as quoted (the same lines, the same total), so the Workflow Builder lists it
-// and Apply saves its steps as the item's process records (replacing whatever another process left there).
 const line = (process: string, machine: string, cost: number): ProcessLineCost =>
   ({ process, machineClass: process, machineName: machine, totalCost: cost, cycleTimeMin: 0.1, costStatus: 'costed' }) as unknown as ProcessLineCost;
 

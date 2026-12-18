@@ -1,19 +1,3 @@
-/**
- * Writes migration 1137 (the machining workbook's cutting data) from memory/machining/workbook/*.csv:
- *   node scripts/generate-machining-workbook-reference-migration.js
- *
- * The user's workbook memory/Machining - Calculator Database (1).xlsx times every cutting operation the same way: spindle speed from a
- * cutting speed, passes, the cut length plus an approach allowance over the feed, rounded up to whole seconds per use. Its cutting
- * speeds and feeds are tables on the sheets (extracted by scripts/extract-machining-workbook-tables.js) and pictures pasted into them
- * (the Uddeholm Corrax tables, written by hand with their source). Each CSV is staged whole as one lookup_table row of
- * machining_reference_data, the shape MachiningLookupService.loadTable reads.
- *
- * A table added after 1137 was applied names its own migration (LATER below): 1137 never changes once applied, and the later table
- * ships in a file of its own, written by this same script from the same folder.
- *
- * MACHINING_WORKBOOK_MEMORY / MACHINING_WORKBOOK_OUT: another copy of memory/ to read and a folder to write to (to check that another
- * copy of the reference data, CI's, writes the committed files byte for byte).
- */
 const { writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
@@ -23,7 +7,6 @@ const DIR = 'machining/workbook';
 const MIGRATIONS = process.env.MACHINING_WORKBOOK_OUT ?? join(__dirname, '../migrations');
 const OUT = join(MIGRATIONS, '1137_machining_workbook_cutting_data.sql');
 
-// Each table, where in the workbook it comes from, and the columns every row must fill.
 const TABLES = [
   { key: 'tblTurningConditions', from: 'Turning!A27:F59 "Turning cutting conditions"', required: ['WorkGroup', 'ToolMaterial', 'DepthMinMm', 'DepthMaxMm', 'FeedMinMmPerRev', 'FeedMaxMmPerRev', 'SpeedMinMPerMin', 'SpeedMaxMPerMin'] },
   { key: 'tblDrillReamData', from: 'Reaming!J1:U61 (drilling and reaming speed, feed per hole diameter band)', required: ['WorkMaterial', 'Operation', 'SpeedMinMPerMin', 'SpeedMaxMPerMin', 'DiameterMinMm', 'DiameterMaxMm', 'FeedMmPerRev'] },
@@ -53,7 +36,6 @@ const tables = TABLES.map((t) => {
 });
 const byKey = Object.fromEntries(tables.map((t) => [t.key, t.rows]));
 
-// The material map names rows of the other tables: each name must be there, or the lookup would silently find nothing.
 const names = (key, column) => new Set(byKey[key].map((r) => r[column]));
 const checks = [
   ['TurningGroup', 'tblTurningConditions', 'WorkGroup'],
@@ -66,9 +48,6 @@ for (const m of byKey.tblCuttingMaterialGroup) {
     if (m[column] != null && !names(key, target).has(m[column])) throw new Error(`tblCuttingMaterialGroup ${m.MaterialClass}: ${column} "${m[column]}" is not a ${key} ${target}`);
   }
 }
-// The ball nose rows are found by the material's milling name (tblCuttingMaterialGroup MillingMaterial): each must be one of those names,
-// with a source URL, and each material's diameter bands must run on from one another (each row from its own diameter to 0.001 mm under the
-// next row's, so a ball the CAD states to 0.001 mm reads the row of its own published size; the first from 0, the last ending at its own).
 const millingNames = names('tblCuttingMaterialGroup', 'MillingMaterial');
 const ballNose = new Map();
 for (const r of byKey.tblBallNoseCutData) {
@@ -92,7 +71,6 @@ VALUES ('lookup_table', 'USA', '2026-03', '${t.key}', '${t.rows.length}',
   $jsonb$${JSON.stringify(t.rows)}$jsonb$::jsonb)
 ON CONFLICT (category, source_region, source_version, key) DO UPDATE SET value = EXCLUDED.value, notes = EXCLUDED.notes, raw = EXCLUDED.raw;`;
 
-// 1137 holds the tables that have no later migration of their own.
 const first = tables.filter((t) => t.migration == null);
 
 const sql = `-- ============================================================================
@@ -130,7 +108,6 @@ END $workbook_check$;
 writeFileSync(OUT, sql);
 console.log(`wrote ${OUT} (${first.length} tables, ${first.reduce((n, t) => n + t.rows.length, 0)} rows)`);
 
-// The tables added after 1137, each in the migration it names.
 const LATER = {
   1154: {
     file: '1154_machining_ball_nose_cut_data.sql',

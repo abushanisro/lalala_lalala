@@ -37,7 +37,6 @@ export function ProductionDashboard({ dashboardData }: ProductionDashboardProps)
 
   return (
     <div className="space-y-6">
-      {/* Overview Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -101,7 +100,6 @@ export function ProductionDashboard({ dashboardData }: ProductionDashboardProps)
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Production Status Overview */}
         <Card>
           <CardHeader>
             <CardTitle className="text-lg">Production Status</CardTitle>
@@ -160,7 +158,6 @@ export function ProductionDashboard({ dashboardData }: ProductionDashboardProps)
           </CardContent>
         </Card>
 
-        {/* Recent Production Lots */}
         <Card>
           <CardHeader>
             <CardTitle className="text-lg">Recent Production Lots</CardTitle>
@@ -203,7 +200,6 @@ export function ProductionDashboard({ dashboardData }: ProductionDashboardProps)
         </Card>
       </div>
 
-      {/* Performance Metrics */}
       <Card>
         <CardHeader>
           <CardTitle className="text-lg">Performance Metrics</CardTitle>
@@ -247,7 +243,6 @@ export function ProductionDashboard({ dashboardData }: ProductionDashboardProps)
         </CardContent>
       </Card>
 
-      {/* Quick Actions */}
       <Card>
         <CardHeader>
           <CardTitle className="text-lg">Quick Actions</CardTitle>

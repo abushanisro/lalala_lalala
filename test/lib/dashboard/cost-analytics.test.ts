@@ -106,7 +106,7 @@ describe("pareto", () => {
   it("says how much the costliest fifth of the parts carries", () => {
     const parts = [part("a", 60), part("b", 10), part("c", 10), part("d", 10), part("e", 10)];
     expect(concentration(analytics(parts), "unit")).toEqual({ parts: 1, share: 0.6 });
-    expect(concentration(analytics(parts, { partsOmitted: 3 }), "unit")).toBeNull();          // not every part is in hand
+    expect(concentration(analytics(parts, { partsOmitted: 3 }), "unit")).toBeNull();
     expect(concentration(analytics([]), "unit")).toBeNull();
   });
 });
@@ -162,7 +162,7 @@ describe("material and weight", () => {
 
 describe("weeklyCosted", () => {
   it("counts parts by the week they were first costed, the current week last", () => {
-    const now = new Date("2026-11-27T12:00:00Z");                                    // a Friday; its week starts Monday 23 Nov
+    const now = new Date("2026-11-27T12:00:00Z");
     const rows = weeklyCosted([
       part("this week", 1, { costedAt: "2026-11-27T09:00:00Z" }), part("monday", 1, { costedAt: "2026-11-23T00:00:00Z" }),
       part("last week", 1, { costedAt: "2026-11-22T23:59:00Z" }), part("long ago", 1, { costedAt: "2026-01-05T00:00:00Z" }), part("undated", 1),

@@ -3,9 +3,7 @@ import { loadBarTubeCalculatorSpec } from './bar-tube-calculator-spec';
 
 export const BAR_TUBE_CALCULATORS_MIGRATION = 1091;
 
-/** The SQL of migrations/1091_bar_tube_calculators.sql, built from the spec. */
 export function buildBarTubeCalculatorsMigrationSql(): string {
-  // The calculators 1091 created, as it created them: an entry a later migration replaced is still generated here, and a later one is not.
   return buildDomainCalculatorsMigrationSql(loadBarTubeCalculatorSpec({ includeSuperseded: true }), {
     number: BAR_TUBE_CALCULATORS_MIGRATION,
     title: 'Bar and Tube Fabrication calculators -- stock, cutting (saw, shear, tube laser, plate and torch), punching, end forming, bending and extrusion as real database calculators.',
@@ -22,7 +20,6 @@ export function buildBarTubeCalculatorsMigrationSql(): string {
 
 export const BAR_TUBE_SAW_BUNDLE_MIGRATION = 1117;
 
-/** The SQL of migrations/1117_bar_tube_saw_bundle.sql: the saw cut whose cutting time is not shared over the bundle. */
 export function buildBarTubeSawBundleMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadBarTubeCalculatorSpec(), {
     number: BAR_TUBE_SAW_BUNDLE_MIGRATION,

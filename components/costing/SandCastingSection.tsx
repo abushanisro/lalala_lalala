@@ -19,9 +19,7 @@ import { NumberField } from '@/components/costing/NumberField';
 
 
 interface Props {
-  /** The part's scenario overrides (the user's choices; unset keys are not shown as chosen). */
   overrides: Record<string, unknown> | null | undefined;
-  /** Writes one scenario key; null clears it. */
   onChange: (patch: Record<string, string | number | null>) => void;
 }
 
@@ -29,12 +27,10 @@ const rowClass = 'flex items-center gap-2 py-0.5';
 const labelClass = 'text-xs text-muted-foreground w-24 shrink-0';
 const controlClass = 'flex-1 min-w-0 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40';
 
-/** The Cost Guide choices of a sand casting (what the route decided is in the Cost tab: SandRouteSummary). Every choice is optional; unset means the engine decides or, for the energy price and the tooling life, charges nothing. */
 export function SandCastingSection({ overrides, onChange }: Props) {
   const text = (key: string) => (typeof overrides?.[key] === 'string' ? overrides[key] : '');
   const number = (key: string) => (typeof overrides?.[key] === 'number' ? overrides[key] : null);
   const overridden = sandOverrideCount(overrides);
-  // Every setting is decided automatically; the fields are overrides, shown when asked for (or when one is set).
   const [open, setOpen] = useState(overridden > 0);
   return (
     <div className="space-y-1">

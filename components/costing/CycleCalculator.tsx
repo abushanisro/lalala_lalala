@@ -9,15 +9,12 @@ import { useClearCalculatorFieldOverride, useSetCalculatorFieldOverride } from '
 import { cycleFields, formatFieldValue, formatFieldWithUnit, isTimeUnit, runsSetTogether, summedOperations, type OperationCalculation } from '@/lib/costing/cycle-fields';
 
 const box = 'w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm tabular-nums focus:outline-hidden focus:ring-1 focus:ring-primary/40';
-// A time field's unit is not in its name: its value says it (42 s, 12 min 05 s, 3 h 12 min).
 const label = (s: CalculationTraceStep) => `${s.fieldName}${s.unit && !isTimeUnit(s.unit) ? ` (${s.unit})` : ''}`;
 const valued = (s: CalculationTraceStep) => `${s.fieldName} ${formatFieldWithUnit(s.value, s.unit)}`;
 
-/** The calculation on show, for every field of it: the whole trace, the part, and what is opened (kept here so a recalculation does not close it). */
 interface View {
   trace: readonly CalculationTraceStep[];
   bomItemId: string;
-  /** The line's stored calculator where the engine applies a part's own value to any field of it; null where it does not. */
   calculator: string | null;
   isOpen: (part: string) => boolean;
   toggle: (part: string) => void;
@@ -29,7 +26,6 @@ function useView(): View {
   return view;
 }
 
-/** A row that opens what is under it. */
 function Disclosure({ part, className, children }: { part: string; className: string; children: ReactNode }) {
   const { isOpen, toggle } = useView();
   const open = isOpen(part);
@@ -42,22 +38,15 @@ function Disclosure({ part, className, children }: { part: string; className: st
   );
 }
 
-/**
- * One field: its value and why it has it; the pencil opens an editor to set the part's own value (with the reason). A field that adds up
- * operations of their own (a mill line's Rough Milling Time) opens them under it.
- */
 function Field({ step, children }: { step: CalculationTraceStep; children?: ReactNode }) {
   const { trace, bomItemId, calculator } = useView();
   const shown = formatFieldValue(step.value);
-  // What is read: a time as s / min / h; the editor still takes the field's own unit.
   const read = isTimeUnit(step.unit) ? formatFieldWithUnit(step.value, step.unit) : shown;
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(shown);
   const [reason, setReason] = useState('');
   const set = useSetCalculatorFieldOverride(bomItemId);
   const clear = useClearCalculatorFieldOverride(bomItemId);
-  // What the part's own value is kept under: the step's own calculator and field where the engine says it can be set, else any field of
-  // the line's calculator where the engine applies them to all of it.
   const own = step.settable ?? (calculator && step.operation == null ? { calculator, field: step.fieldName } : null);
   const together = own ? runsSetTogether(trace, own) : 0;
   const num = Number(value);
@@ -68,7 +57,6 @@ function Field({ step, children }: { step: CalculationTraceStep; children?: Reac
     ? `Engineer's value for this part: ${step.override.reason}`
     : step.kind === 'calculated' ? `${step.fieldName} = ${step.formula ?? ''}` : step.source ?? '';
   const close = () => { setEditing(false); setValue(shown); setReason(''); };
-  // An input's eye: where its value was read (its SourceRef), opened under it.
   const eye = useSourceRefEye(step);
 
   return (
@@ -128,7 +116,6 @@ function Field({ step, children }: { step: CalculationTraceStep; children?: Reac
 
 const fieldKey = (s: CalculationTraceStep) => `${s.fieldName}:${String(s.value)}`;
 
-/** One operation of a time: its name, what was measured on the part for it, and its time; opened, its own calculation field by field. */
 function Operation({ of: o }: { of: OperationCalculation }) {
   const { isOpen } = useView();
   const part = `operation:${o.operation}`;
@@ -160,7 +147,6 @@ function Operation({ of: o }: { of: OperationCalculation }) {
   );
 }
 
-/** The operations a time adds up, under it: each with its time, and their sum, which is the time. */
 function Operations({ step }: { step: CalculationTraceStep }) {
   const { trace, isOpen } = useView();
   const part = `sum:${step.fieldName}`;
@@ -183,15 +169,8 @@ function Operations({ step }: { step: CalculationTraceStep }) {
   );
 }
 
-/**
- * The cycle of a calculator-driven operation in the Cost panel: each phase its Cycle Time formula adds up and, on request, every other field of the
- * calculation, then the Cycle Time itself with its formula, last, as their total. A phase that adds up times of operations of their own (a mill line's
- * Cutting Time) lists them under it, and each opens its operations and their own calculations. Where the engine applies a part's own values (`calculator`
- * set, or a step it marks as settable), the field can be changed for this part with the reason; the cost is recalculated with it. Read-only otherwise.
- */
 export function CycleCalculator({ trace, bomItemId, calculator, result, first }: {
   trace: readonly CalculationTraceStep[]; bomItemId: string; calculator: string | null;
-  /** The result field, last (default: the Cycle Time or Total Time); `first`: the fields shown first (default: the ones its formula names). */
   result?: string; first?: readonly string[];
 }) {
   const [more, setMore] = useState(false);

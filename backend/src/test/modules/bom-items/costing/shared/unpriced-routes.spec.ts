@@ -1,7 +1,3 @@
-// A part with no material grade: its quote prices nothing (the summary bom-item-costing returns for it), and every route of every family's
-// comparison says so: not feasible, no total, reason code INPUT_MISSING, the reason naming the grade. The Linear Bracket (Roto & Blow Molding,
-// 2026-11-21) was applied with "Extrusion blow molding is not feasible for this part: the part could not be costed", and a sand or die-cast
-// part with no grade was a feasible route at $0.
 import { BomItemCostingService } from '../../../../../modules/bom-items/bom-item-costing.service';
 import { costGapsOf } from '../../../../../modules/bom-items/costing/shared/core/cost-gaps';
 import { ADDITIVE_DOMAINS } from '../../../../../modules/bom-items/costing/additive/additive-domain';
@@ -36,7 +32,6 @@ import type { RouteResultDto } from '../../../../../modules/bom-items/dto/route-
 
 const NO_GRADE = 'the part has no material grade (choose one in Material Grade, then Apply)';
 
-// The summary computeCostSummary returns for a part with no material grade, from the service's own builder.
 interface Unpriced { unpricedSummary: (input: { costingInputs: unknown; batchSize: number; family: string; missingInputs: string[]; warnings: string[] }) => CostSummaryResponseDto }
 const noGrade = (Object.create(BomItemCostingService.prototype) as Unpriced)
   .unpricedSummary({ costingInputs: {}, batchSize: 1, family: 'unknown', missingInputs: ['materialGrade'], warnings: [] });
@@ -86,7 +81,6 @@ describe('unpricedReason', () => {
   it('another missing input gives the summary\'s own sentence (a part with no measured geometry)', () => {
     const why = 'The part has no measured volume or bounding box: press Apply Scenario (it extracts the CAD features first).';
     expect(unpricedReason({ scenarioReady: false, missingInputs: ['geometry'], warnings: [why] })).toBe(why);
-    // A sheet metal part before its scenario is applied: its warnings are withheld with its figures, and the reason is still named.
     expect(unpricedReason({ scenarioReady: false, missingInputs: ['materialRecord'], warnings: [] }))
       .toBe('its scenario has not been applied yet (press Apply Scenario: the material and the cost are then committed)');
     expect(costGapsOf({ scenarioReady: false, missingInputs: ['materialRecord'], warnings: [], processLines: [] }))

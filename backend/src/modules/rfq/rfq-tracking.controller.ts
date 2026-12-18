@@ -51,10 +51,6 @@ export class RfqTrackingController {
   ) {}
 
 
-  // ============================================================================
-  // RFQ TRACKING ENDPOINTS (Must be before parameterized routes)
-  // ============================================================================
-
   @Post()
   @ApiOperation({ summary: 'Create RFQ tracking record' })
   @ApiResponse({

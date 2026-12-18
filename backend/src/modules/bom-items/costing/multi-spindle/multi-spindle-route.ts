@@ -1,10 +1,3 @@
-// The routes of a Multi-Spindle Machining part (user decision 2026-11-20): a 6-spindle, an 8-spindle and a twin-spindle turning center,
-// each on its cheapest capable machine (the bar within its bar capacity, the length per part within its length), the cheapest quoted. Pure.
-//
-// A machine's cycle is its station plan's slowest station plus its index (calculator "Multi-Spindle Machining - Cycle", migration 1095):
-// the part's in-cycle operations (multi-spindle-work.ts) laid out over its stations (multi-spindle-stations.ts), rough turning and long
-// end-slide drilling split across stations as tblMultiSpindleOpSplitting says for the machine's spindle count once the part's ratio
-// reaches the threshold.
 import { MULTI_SPINDLE_CYCLE_SOURCE } from './multi-spindle-research';
 import { planStations, type SpindleLayout, type StationOp, type StationPlan } from './multi-spindle-stations';
 import { machineValue, type SandMachine } from '../casting/sand/sand-machines';
@@ -24,7 +17,6 @@ export { MULTI_SPINDLE_PROCESS_GROUP };
 export const MULTI_SPINDLE_PROCESS = 'Simultaneous Turning';
 export const MULTI_SPINDLE_MACHINE_CLASS = 'simultaneous_turning';
 export const MULTI_SPINDLE_CALC = { stock: 'Multi-Spindle Machining - Bar Stock', cycle: 'Multi-Spindle Machining - Cycle' } as const;
-/** The HR Rates columns of a multi-spindle the routes read (migrations 788 and 1093), kept in its specs. */
 export const MULTI_SPINDLE_MACHINE_COLUMNS = [
   'number_spindles', 'max_diameter_mm', 'max_length_mm', 'drum_index_time_s', 'transfer_time_s', 'stock_feed_time_s', 'speed_synchronization_time_s',
 ] as const;
@@ -36,14 +28,12 @@ export const MULTI_SPINDLE_ROUTES = [
 ] as const;
 export type MultiSpindleRouteKey = (typeof MULTI_SPINDLE_ROUTES)[number]['key'];
 
-/** A tblMultiSpindleOpSplitting rule for one spindle count: the passes and the threshold that triggers them. */
 export interface SplitRule {
   passes: number;
   threshold: number;
 }
 export type SplitRules = (feature: string, operation: string, spindles: number) => SplitRule | null;
 
-/** What the part asks of a machine: its in-cycle operations, the bar (its corners' diameter) and the bar each part takes. */
 export interface MultiSpindleWork {
   ops: readonly WorkOp[];
   barCircumscribedMm: number;
@@ -53,14 +43,12 @@ export interface MultiSpindleWork {
 export interface MultiSpindleRoute {
   key: MultiSpindleRouteKey;
   label: string;
-  /** The Simultaneous Turning line on the route's machine, USD; a named gap when no machine of the route can make the part. */
   line: ProcessLineCost;
   machine: SandMachine | null;
   plan: StationPlan | null;
   cycleSec: number | null;
   indexSec: number | null;
   complete: boolean;
-  /** The operations split across stations on the route's machine, and why (tblMultiSpindleOpSplitting). */
   splits: string[];
   warnings: string[];
 }
@@ -68,10 +56,8 @@ export interface MultiSpindleRoute {
 const num = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const spindleList = (v: unknown): number[] => (Array.isArray(v) ? v.map(Number).filter((n) => Number.isInteger(n) && n > 0) : []);
 const r1 = (n: number) => Math.round(n * 10) / 10;
-/** A calculator source's key without its description: "slowest_station_s (the longest station ...)" is slowest_station_s. */
 export const keyName = (key: string) => key.split(' (')[0].trim();
 
-/** The machine's spindles and slides (migration 1093 specs), or null when they are not on file. */
 export function layoutOf(m: SandMachine): SpindleLayout | null {
   const spindles = machineValue(m, 'number_spindles');
   const od = spindleList(m.specs.od_slide_spindles);
@@ -81,7 +67,6 @@ export function layoutOf(m: SandMachine): SpindleLayout | null {
   };
 }
 
-/** The operations as a machine of `spindles` spindles runs them: each split into the passes its rule gives once its ratio reaches the threshold. */
 export function splitOps(ops: readonly WorkOp[], spindles: number, rules: SplitRules): { ops: StationOp[]; notes: string[] } {
   const notes: string[] = [];
   const out = ops.map(({ splitBy, ...op }): StationOp => {
@@ -93,7 +78,6 @@ export function splitOps(ops: readonly WorkOp[], spindles: number, rules: SplitR
   return { ops: out, notes };
 }
 
-/** Why a machine cannot take the part's bar, or [] when it can. */
 export function capacityReasons(m: SandMachine, work: Pick<MultiSpindleWork, 'barCircumscribedMm' | 'lengthPerPartMm'>): string[] {
   const maxD = num(machineValue(m, 'max_diameter_mm'));
   const maxL = num(machineValue(m, 'max_length_mm'));
@@ -108,10 +92,6 @@ export function buildMultiSpindleRoutes(input: {
   spec: DomainCalculatorSpec;
   calculators: Readonly<Record<string, ReferenceCalculatorDef>>;
   machines: readonly SandMachine[];
-  /**
-   * The part's work as a machine does it: its operations timed on that machine's own spindles (a cutting calculator caps its spindle speed
-   * at the machine's limit, and the multi-spindles' run 3500 to 10 000 rpm), the bar and the length each part takes.
-   */
   workFor: (m: SandMachine) => MultiSpindleWork;
   rules: SplitRules;
   batchSize: number;
@@ -135,7 +115,6 @@ export function buildMultiSpindleRoutes(input: {
       const slowest = plan.slowest;
       const doing = slowest.ops.map((o) => o.name).join(', ') || 'the part eject';
       const specRef = (column: string) => ({ kind: 'machine' as const, machineId: m.id, machineName: m.name, machineClass: m.machineClass, location: m.location, column });
-      // The station plan: each station's time (its operations on its slides, each with the tool positioning), the slowest of them.
       const slowestSeed = derivedSeed(slowest.seconds, `Station ${slowest.spindle}${slowest.back ? ' (back work)' : ''}: ${doing}, the slowest of ${plan.stations.length}. ${MULTI_SPINDLE_CYCLE_SOURCE}`,
         `The station plan on ${m.name}`, [
           inputStep('Tool positioning', 's', num(m.specs.tool_positioning_time_s) ?? 0, `${m.name}: tool_positioning_time_s (HR Rates), added to each operation`, specRef('tool_positioning_time_s')),
@@ -176,7 +155,6 @@ export function buildMultiSpindleRoutes(input: {
   });
 }
 
-/** The route to quote: the one set in the Cost Guide or forced, else the cheapest complete one, else the first. */
 export function chooseMultiSpindleRoute<T extends { key: string; complete: boolean }>(routes: readonly T[], chosen: string | null | undefined, cost: (route: T) => number): T | null {
   const set = chosen ? routes.find((r) => r.key === chosen) : undefined;
   if (set) return set;

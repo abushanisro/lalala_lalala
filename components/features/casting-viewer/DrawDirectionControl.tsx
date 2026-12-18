@@ -15,10 +15,6 @@ import {
   heldBack,
 } from "@/lib/casting/draw-direction";
 
-/**
- * The part's draw direction: what it is now, and the engineer's way to fix it to an axis (with the reason, which is kept in the audit trail)
- * or to return to the automatic choice. Changing it asks for the analysis along the new axis; the other analyses of the part are kept.
- */
 export function DrawDirectionControl({
   itemId,
   direction,
@@ -26,7 +22,6 @@ export function DrawDirectionControl({
 }: {
   itemId: string;
   direction: CastingDrawDirection | undefined;
-  /** The axis the worker chose, when the analysis shown is an automatic one. */
   autoAxis: DrawAxis | null;
 }) {
   const set = useSetDrawDirection(itemId);
@@ -35,7 +30,6 @@ export function DrawDirectionControl({
   const [reason, setReason] = useState("");
   const [touched, setTouched] = useState(false);
   const current = direction?.axis ?? null;
-  // The choice may exist without applying (the item's file was replaced): it can still be confirmed for the new file or removed.
   const held = heldBack(direction);
   const declared = direction?.declaredAxis ?? null;
   const error = drawDirectionError({ axis, reason }, current);

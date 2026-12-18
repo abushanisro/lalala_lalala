@@ -1,7 +1,3 @@
-/**
- * React Query hooks for Vendors API - Comprehensive Vendor Management
- */
-
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { vendorsApi } from '../vendors';
 import type {
@@ -15,7 +11,6 @@ import { apiClient } from '../client';
 import { ApiError } from '../client';
 import { toast } from 'sonner';
 
-// ── Vendor match types (mirrored from backend DTO) ────────────────────────────
 export interface RankedVendor {
   id: string;
   name: string;
@@ -61,10 +56,6 @@ const vendorKeys = {
   capabilities: () => [...vendorKeys.all, 'capabilities'] as const,
   equipmentTypes: () => [...vendorKeys.all, 'equipment-types'] as const,
 };
-
-// ============================================================================
-// VENDOR HOOKS
-// ============================================================================
 
 export function useVendors(query?: VendorQuery, options?: { enabled?: boolean }) {
   return useQuery({
@@ -118,7 +109,6 @@ export function useUpdateVendor() {
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: vendorKeys.lists() });
       queryClient.invalidateQueries({ queryKey: vendorKeys.detail(variables.id) });
-      // Also invalidate vendor ratings cache since it includes vendor data
       queryClient.invalidateQueries({ queryKey: ['vendorRatings'] });
       toast.success('Vendor updated successfully');
     },
@@ -177,7 +167,6 @@ export function useUploadVendorsCsv() {
         console.groupEnd();
       }
 
-      // Build comprehensive status message
       const parts = [];
       if (data.created > 0) parts.push(`${data.created} created`);
       if (data.updated > 0) parts.push(`${data.updated} updated`);
@@ -212,10 +201,6 @@ export function useUploadVendorsCsv() {
     },
   });
 }
-
-// ============================================================================
-// VENDOR EQUIPMENT HOOKS
-// ============================================================================
 
 export function useVendorEquipment(vendorId: string | undefined) {
   return useQuery({
@@ -303,10 +288,6 @@ export function useDeleteVendorEquipment() {
   });
 }
 
-// ============================================================================
-// VENDOR CONTACTS HOOKS
-// ============================================================================
-
 export function useVendorContacts(vendorId: string | undefined) {
   return useQuery({
     queryKey: vendorKeys.contacts(vendorId || ''),
@@ -315,8 +296,6 @@ export function useVendorContacts(vendorId: string | undefined) {
     staleTime: 1000 * 60 * 5,
   });
 }
-
-// ── Vendor matching ───────────────────────────────────────────────────────────
 
 const vendorMatchKeys = {
   match: (processes: string[], material?: string) => ['vendor-match', processes, material] as const,

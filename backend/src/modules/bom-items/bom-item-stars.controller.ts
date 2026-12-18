@@ -6,10 +6,6 @@ import { AccessToken } from '../../common/decorators/access-token.decorator';
 import { BomItemStarDto, BomItemStarsDto, BomItemStarsQueryDto } from './dto/bom-item-stars.dto';
 import { BomItemStarsService } from './services/bom-item-stars.service';
 
-/**
- * Starred BOM items, each person's own (as Gmail's stars). A star changes nothing in the BOM, so anyone who can view the BOM may star its
- * items; row-level security keeps every star to the person who set it.
- */
 @ApiTags('BOM Items')
 @ApiBearerAuth()
 @OrgRole('viewer')

@@ -1,4 +1,3 @@
-"""The sample points of a mesh, worked as arrays, are the points taken one at a time: the same numbers to the last digit."""
 import math
 
 import numpy as np
@@ -14,7 +13,6 @@ def _triangles(seed=5, count=300):
     out = []
     for _ in range(count):
         a = tuple(rng.uniform(-50, 50, size=3).tolist())
-        # short, long and thin, and degenerate (two corners the same) triangles
         b = tuple((np.asarray(a) + rng.uniform(-1, 1, size=3) * rng.choice([0.0, 0.3, 4.0, 40.0])).tolist())
         c = tuple((np.asarray(a) + rng.uniform(-1, 1, size=3) * rng.choice([0.3, 4.0, 40.0])).tolist())
         centroid = tuple((a[k] + b[k] + c[k]) / 3.0 for k in range(3))
@@ -23,7 +21,6 @@ def _triangles(seed=5, count=300):
 
 
 def _one_at_a_time(triangles, spacing):
-    """How the points were taken before they were worked as arrays."""
     points = []
     for t in triangles:
         p, q, r = t.vertices

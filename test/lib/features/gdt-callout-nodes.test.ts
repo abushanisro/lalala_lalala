@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { gdtCalloutNodes } from '@/lib/features/gdt-callout-nodes';
 import type { GdtCallout } from '@/lib/api/hooks/useBOMItems';
 
-// Shaped as the backend emits them (costing/shared/physics/gdt-callouts.ts).
 const withFace: GdtCallout = {
   type: 'flatness', toleranceMm: 0.05, datum: '', confidence: null, source: 'step_pmi', faceIds: ['a1b2c3d4e5f6a7b8'],
 };
@@ -12,7 +11,6 @@ const noFaceLink: GdtCallout = {
 const fromDrawing: GdtCallout = {
   type: 'perpendicularity', toleranceMm: 0.02, datum: 'A', confidence: 0.8, source: 'drawing', faceIds: [],
 };
-// Not in step_pmi.py's closed _SYMBOLS set — a drawing-parser type outside it.
 const unknownSymbol: GdtCallout = {
   type: 'true_position', toleranceMm: 0.08, datum: '', confidence: null, source: 'drawing', faceIds: [],
 };

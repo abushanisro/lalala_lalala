@@ -4,7 +4,6 @@ import { toast } from 'sonner';
 import { apiClient } from '../client';
 import { useAuthEnabledWith } from './useAuthEnabled';
 
-/** The signed-in person's starred items of one BOM (their own stars, as Gmail's): backend /bom-item-stars. */
 export const bomItemStarKeys = {
   all: ['bom-item-stars'] as const,
   list: (bomId: string) => [...bomItemStarKeys.all, bomId] as const,
@@ -22,13 +21,11 @@ export function useStarredBOMItems(bomId: string | undefined) {
   });
 }
 
-/** The starred ids after starring (each id once, the new one last) or unstarring one item. */
 export function withStar(ids: readonly string[] | undefined, bomItemId: string, starred: boolean): string[] {
   const others = (ids ?? []).filter((id) => id !== bomItemId);
   return starred ? [...others, bomItemId] : others;
 }
 
-/** Star or unstar one item. The star changes at once; a failed call puts it back and says so. */
 export function useToggleBOMItemStar(bomId: string) {
   const queryClient = useQueryClient();
   const key = bomItemStarKeys.list(bomId);

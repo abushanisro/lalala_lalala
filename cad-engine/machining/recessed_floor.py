@@ -1,39 +1,15 @@
-"""
-Whether a planar face is the floor of a recess, and how deep the recess is.
-
-A floor is recessed when a wall stands on one of its edges: a face that meets it in an inside corner (a pocket
-or step wall, a boss standing on it), or a floor fillet that rises from it across a smooth edge. The top of a rib or a boss has no such neighbour (every face
-around it falls away), so it is not a floor; nothing was cut out above it.
-
-  depth_mm         how far the tallest wall rises above the floor. Across a smooth edge (a floor fillet) the wall
-                   continues in the fillet's own neighbours, so those are measured too.
-  walled_fraction  the share of the floor's outer boundary that has a wall. 1 is a closed pocket, about a half or
-                   less an open step.
-  width_confined   walls stand on both sides of the floor across its width, each along at least half its length:
-                   the cutter that machines it can be no wider than the floor. On an open step it is not confined.
-  hole_bottom      the walls are one hole's own cylinder all the way round: the flat bottom of a drilled or
-                   counterbored hole, which belongs to the hole.
-  normal           the floor's normal, out of the material: the side its walls rise on.
-  wall_faces       the face ordinals of the walls that stand on the floor's edges (side walls, rounded ends, floor
-                   fillets): with the floor, the faces of the recess.
-  outside_faces    the face ordinals across the floor's outside (convex) corners: what the floor falls away to. A flat
-                   milled on a turned diameter meets that diameter there.
-
-Measured on the exact geometry (edges sampled along their curves); nothing is estimated.
-"""
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
-_RISE_TOL_MM = 0.02   # a neighbour rises above the floor when it stands at least this far over the plane
-_SAMPLES = 9          # points taken along each edge
+_RISE_TOL_MM = 0.02
+_SAMPLES = 9
 _PARALLEL = 0.999
 
 
 class RecessedFloors:
-    """The floor measurements of one shape; the face and edge maps are built once."""
 
     def __init__(self, shape: Any):
         from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_FACE  # type: ignore
@@ -58,7 +34,6 @@ class RecessedFloors:
         return out
 
     def _across(self, edge: Any, face: Any) -> List[Any]:
-        """The other faces that share the edge."""
         from OCC.Core.TopTools import TopTools_ListIteratorOfListOfShape  # type: ignore
         from OCC.Core.TopoDS import topods  # type: ignore
         out, it = [], TopTools_ListIteratorOfListOfShape(self._edge_faces.FindFromKey(edge))
@@ -69,10 +44,6 @@ class RecessedFloors:
         return out
 
     def _points_on_edges(self, face: Any) -> np.ndarray:
-        """
-        The points sampled along a face's edges, one row each. They are the face's own, whatever floor asks about it, and a wall stands
-        beside many floors (and every floor fillet's neighbours are asked about again): sampled once per face and kept.
-        """
         from OCC.Core.BRepAdaptor import BRepAdaptor_Curve  # type: ignore
         key = self._faces.FindIndex(face)
         points = self._edge_points.get(key)
@@ -85,21 +56,18 @@ class RecessedFloors:
                     p = curve.Value(lo + (hi - lo) * k / (_SAMPLES - 1))
                     rows.append((p.X(), p.Y(), p.Z()))
             points = np.array(rows, dtype=float).reshape(-1, 3)
-            if key:  # a face of another shape has no index here: nothing to keep it under
+            if key:
                 self._edge_points[key] = points
         return points
 
     def _rise(self, face: Any, origin: Tuple[float, float, float], normal: Tuple[float, float, float]) -> float:
-        """The highest point of a face above the plane through origin, along normal (from its edges)."""
         points = self._points_on_edges(face)
         if not len(points):
             return float("-inf")
-        # Term by term in the order it was always summed, so the height is the same number to the last digit.
         height = (points[:, 0] - origin[0]) * normal[0] + (points[:, 1] - origin[1]) * normal[1] + (points[:, 2] - origin[2]) * normal[2]
         return float(height.max())
 
     def measure(self, face: Any) -> Optional[Dict[str, Any]]:
-        """The floor measurements of a planar face, or None when it is not planar."""
         from OCC.Core.BRep import BRep_Tool  # type: ignore
         from OCC.Core.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface  # type: ignore
         from OCC.Core.BRepGProp import brepgprop  # type: ignore
@@ -129,7 +97,7 @@ class RecessedFloors:
         outer_edges = self._edges(outer)
         outer_len = sum(length(e) for e in outer_edges)
         walled_len, depth, walls, outside = 0.0, 0.0, [], []
-        boundary: List[Tuple[Tuple[float, float, float], float, bool]] = []  # outer boundary samples: point, length share, walled
+        boundary: List[Tuple[Tuple[float, float, float], float, bool]] = []
         for edge in self._edges(face):
             if BRep_Tool.Degenerated(edge):
                 continue
@@ -140,15 +108,12 @@ class RecessedFloors:
                 if corner == "external":
                     outside.append(other)
                 rise = self._rise(other, origin, normal)
-                # An inside corner is a wall and an outside corner is not (the face beyond it may still reach
-                # above the floor somewhere else). Across a smooth edge, a fillet rises and a rounded edge falls.
                 if corner == "external" or rise <= _RISE_TOL_MM:
                     continue
                 edge_walled = True
                 walls.append(other)
                 depth = max(depth, rise)
                 if corner != "internal" and BRepAdaptor_Surface(other).GetType() in (GeomAbs_Cylinder, GeomAbs_Torus):
-                    # A floor fillet: the wall continues in the fillet's own neighbours.
                     for fillet_edge in self._edges(other):
                         for beyond in self._across(fillet_edge, other):
                             if not beyond.IsSame(face):
@@ -186,14 +151,12 @@ class RecessedFloors:
 
 
 def _width_confined(boundary: List[Tuple[Tuple[float, float, float], float, bool]], normal: Tuple[float, float, float]) -> bool:
-    """True when walls stand on both sides of the floor across its width, each along at least half the floor's length."""
     if not boundary:
         return False
     pts = np.asarray([b[0] for b in boundary], dtype=np.float64)
     share = np.asarray([b[1] for b in boundary], dtype=np.float64)
     walled = np.asarray([b[2] for b in boundary], dtype=bool)
     rel = pts - np.average(pts, axis=0, weights=share)
-    # The floor's long direction is the principal axis of its boundary; its width runs square to that, in the plane.
     _vals, vecs = np.linalg.eigh((rel * share[:, None]).T @ rel)
     along = vecs[:, -1]
     across = np.cross(np.asarray(normal), along)

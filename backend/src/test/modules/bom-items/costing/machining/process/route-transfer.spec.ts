@@ -3,7 +3,6 @@ import { afterOwnMachine, composedRouteReview, ownMachineLines, reviewSentence, 
 const line = (process: string, machineClass: string, hostMachineClass?: string) => ({ process, machineClass, ...(hostMachineClass ? { hostMachineClass } : {}) });
 
 describe('the lines of a quote that its own machine runs', () => {
-  // A milling quote as the engine orders it: the mill's lines lead, then every other machine's.
   const quote = [
     line('5 Axis Mill', '5_axis_mill'), line('Drilling', '5_axis_mill'), line('Part Setup', '5_axis_mill', '5_axis_mill'), line('Tapping', 'tapping', '5_axis_mill'),
     line('Deburring', 'manual_deburr'), line('Reaming', '5_axis_mill'), line('Inspection', 'cmm'),
@@ -24,14 +23,12 @@ describe('where another machine\'s lines go in a route', () => {
   it('is after the last line the route\'s own machine runs, before the lines that follow the machining', () => {
     const route = [line('Band Saw', 'band_saw'), line('3 Axis Mill', '3_axis_mill'), line('Part Setup', '3_axis_mill', '3_axis_mill'), line('Deburring', 'manual_deburr'), line('Anodize', 'anodize')];
     expect(afterOwnMachine(route, '3_axis_mill')).toBe(3);
-    // A machine that runs no line of the route: its work is put first.
     expect(afterOwnMachine(route, '2_axis_lathe')).toBe(0);
     expect(afterOwnMachine([], '3_axis_mill')).toBe(0);
   });
 });
 
 describe('a route that leaves work to another machine is recommended only when every check passes', () => {
-  /** A route with nothing left open: three setups, two on its own mill and one on the other, everything costed. */
   const verified: ComposedRouteFacts = {
     own: '3 Axis Mill', away: '5 Axis Mill', facesUnreached: 0, ownHoldsThePart: true, awayHoldsThePart: true, unpricedLines: [],
     setups: { all: 3, own: 2, away: 1 }, awaySetupCosted: true, tolerancesUnsettled: [], toolingUnsettled: [], inspectionCosted: true,

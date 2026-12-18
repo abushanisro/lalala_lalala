@@ -1,15 +1,7 @@
 import type { PmiReviewBasis, PmiReviewRow, PmiReviewScope, PmiReviewState, ReviewablePmiRecord } from '@/lib/api/hooks/usePmiReview';
 
-/**
- * What the PMI review panel offers for each record, derived only from the record's review state and the
- * caller's permission as the BACKEND reported them. The backend and the database decide again on every
- * write; this only decides what the buttons say and when they are enabled.
- */
-
 export interface ReviewClaim {
-  /** 'record' for the decoded value itself, 'datum_refs' for the decoded datum references of a native frame. */
   scope: PmiReviewScope;
-  /** The key the review is stored under. */
   recordKey: string;
   title: string;
   state: PmiReviewState;
@@ -27,7 +19,6 @@ export const STATE_LABEL: Record<PmiReviewState, string> = {
   unresolved: 'Unresolved: the drawing could not be read',
 };
 
-/** The things on a record an engineer can decide: its decoded value, and separately its decoded datum references. */
 export function claimsOf(r: ReviewablePmiRecord): ReviewClaim[] {
   const claims: ReviewClaim[] = [];
   if (r.source !== 'native_pmi') {
@@ -42,14 +33,12 @@ export function claimsOf(r: ReviewablePmiRecord): ReviewClaim[] {
   return claims;
 }
 
-/** Records that have something to review or a decision to show. */
 export function reviewableRecords(records: readonly ReviewablePmiRecord[]): ReviewablePmiRecord[] {
   return records.filter((r) => claimsOf(r).length > 0);
 }
 
 export interface ActionState {
   canDecide: boolean;
-  /** Why the buttons are disabled, or null when they are enabled. */
   reason: string | null;
 }
 
@@ -63,7 +52,6 @@ export function actionState(claim: ReviewClaim, canReview: boolean, basis: PmiRe
   return { canDecide: true, reason: null };
 }
 
-/** The sentence under a decided or stale claim. */
 export function decisionLine(claim: ReviewClaim): string | null {
   const r = claim.review;
   if (!r) return null;
@@ -78,7 +66,6 @@ export const SHORT_STATE: Record<PmiReviewState, string> = {
   verified: 'native', awaiting_review: 'review', approved: 'approved', rejected: 'rejected', stale: 'stale', conflict: 'conflict', unresolved: 'unresolved',
 };
 
-/** The worst state among a record's claims, for the row badge (stale and conflict outrank approved). */
 export function rowState(r: ReviewablePmiRecord): PmiReviewState {
   const order: PmiReviewState[] = ['conflict', 'unresolved', 'stale', 'rejected', 'awaiting_review', 'approved', 'verified'];
   const states = claimsOf(r).map((c) => c.state);

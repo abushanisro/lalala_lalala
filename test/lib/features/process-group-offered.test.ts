@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 
 import { isProcessGroupOffered, processGroupOptionsFrom } from '@/lib/features/process-group'
 
-// The Process catalog as the API lists it: every primary process group, and the secondary ones that are never a part's Process.
 const CATALOG = [
   '2-Model Machining', 'Additive Manufacturing', 'Assembly', 'Assembly Molding', 'Assembly Plastic Molding', 'Bar and Tube Fabrication',
   'Casting', 'Casting Investment', 'Composites', 'Die Casting', 'Forging', 'Heat Treatment', 'Machining', 'Multi-Spindle Machining',
@@ -11,7 +10,6 @@ const CATALOG = [
 ].map((processGroup) => ({ processGroup }))
 const SECONDARY = ['Heat Treatment', 'Other Secondary Processes', 'Surface Treatment']
 
-// An installation limited to two process groups (PROCESS_GROUPS=Machining,Forging): the backend test pins the same list for it.
 const templateScope = ['Machining', 'Forging']
 
 describe('the Processes a part can be set to', () => {
@@ -24,7 +22,6 @@ describe('the Processes a part can be set to', () => {
   })
 
   it('are only the ones the deployment costs where it names some: the ones the backend costs for Machining and Forging, Machining itself being Stock Machining', () => {
-    // backend: effective-family.spec.ts pins the costed list for the same template line
     expect(processGroupOptionsFrom(CATALOG, templateScope)).toEqual(['Forging', 'Multi-Spindle Machining', 'Stock Machining'])
   })
 

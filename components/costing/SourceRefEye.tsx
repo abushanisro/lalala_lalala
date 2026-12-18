@@ -16,11 +16,6 @@ const cell = (v: unknown): string => {
   return typeof v === 'string' || typeof v === 'boolean' ? String(v) : JSON.stringify(v);
 };
 
-/**
- * The eye beside a calculation input that says where its value was read (its SourceRef), and the source it opens: the reference table,
- * record, calculation, calculator defaults or costing inputs, the row the value came from outlined. `button` goes beside the value and
- * `panel` under the input; both are null for an input whose ref opens no table (CAD faces are lit on the model, in the calculator dialog).
- */
 export function useSourceRefEye(step: CalculationTraceStep, resolvedInputs?: ResolvedCostingInputsLike | null): { button: ReactNode; panel: ReactNode } {
   const [open, setOpen] = useState(false);
   const [panel, setPanel] = useState<SourcePanel | null>(null);
@@ -58,7 +53,6 @@ export function useSourceRefEye(step: CalculationTraceStep, resolvedInputs?: Res
   };
 }
 
-/** A source panel as a read-only table: its name, its note, and the row the value came from outlined (the value column last). */
 function SourcePanelTable({ panel }: { panel: SourcePanel }) {
   const last = panel.column_definitions.length - 1;
   return (

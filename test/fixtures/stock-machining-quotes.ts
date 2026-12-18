@@ -2,8 +2,6 @@ import type {
   RoughingOption, StockMachiningOption, StockMachiningRoughing, StockMachiningSaw, StockMachiningStock, StockMachiningSummary,
 } from '@/lib/costing/stock-machining-view';
 
-// Stock Machining sections as the engine returned them on the local stack (aluminium 6061, batch 100, 2026-11-22), money in USD.
-
 const BAR_END_NOTE = 'Bar end that makes no part: automatic band saws leave 35-190 mm, bar feeders 2-6 in; 6 in taken (saw builders\' published remnant lengths; Production Machining, "Bar feeder basics")';
 const NO_BORE = 'a tube is stock for a part with a bore through its whole length on its axis; this part has none';
 
@@ -20,7 +18,6 @@ export const SHAFT_INDIA_SAW: StockMachiningSaw = {
   cuttingRateMm2Min: 8064.5, cutSec: 1.496, feedSec: 0.46, loadSec: 0.116, unloadSec: 5, cycleSec: 7.072,
 };
 
-/** The Lead Screw side shaft (Ø14 x 32 mm, mill-turn) in India: sawn from a 16 mm round bar. */
 export const SHAFT_INDIA: StockMachiningSummary = {
   rule: { form: 'round_bar', basis: 'a turned part, 14 mm at its largest diameter' },
   stock: SHAFT_INDIA_STOCK,
@@ -52,7 +49,6 @@ export const SHAFT_USA_STOCK: StockMachiningStock = {
   purchasedKg: 0.014731, pieceKg: 0.0133, partKg: 0.007144,
 };
 
-/** The same shaft in the USA with 0 allowance and no snapping: a Ø14 bar whose surface is the part's, parted off on a bar-fed lathe. */
 export const SHAFT_USA_AS_SUPPLIED: StockMachiningSummary = {
   rule: { form: 'round_bar', basis: 'a turned part, 14 mm at its largest diameter' },
   stock: SHAFT_USA_STOCK,
@@ -79,7 +75,6 @@ export const STIFFNER_PLATE_STOCK: StockMachiningStock = {
   purchasedKg: 0.318565, pieceKg: 0.259333, partKg: 0.041063,
 };
 
-/** STIFFNER 2 (159.5 x 42 x 8 mm, milled) in the USA, set to plate with the scrap credit on. */
 export const STIFFNER_PLATE: StockMachiningSummary = {
   rule: { form: 'rectangular_bar', basis: 'its section is 42 x 8 mm' },
   stock: STIFFNER_PLATE_STOCK,
@@ -104,7 +99,6 @@ export const STIFFNER_PLATE: StockMachiningSummary = {
   notes: [BAR_END_NOTE],
 };
 
-/** STIFFNER 2 set to round tube: it has no bore, so the engine prices a billet and says why. */
 export const STIFFNER_TUBE_ASKED: StockMachiningSummary = {
   ...STIFFNER_PLATE,
   stock: {
@@ -120,7 +114,6 @@ export const STIFFNER_TUBE_ASKED: StockMachiningSummary = {
 const NO_PLASMA_FEED = 'sm_reference_data nestingCutRate PlasmaCut holds no feed data for Aluminum, ANSI 6061';
 const NO_OXYFUEL_FEED = 'sm_reference_data nestingCutRate OxyFuelCut holds no feed data for Aluminum, ANSI 6061';
 
-/** STIFFNER 2's roughing techniques as a Stock Machining part in the USA, none set: All Bulk Milling (the data's default) is quoted. */
 export const STIFFNER_ROUGHING: StockMachiningRoughing = {
   technique: 'all_bulk_milling', label: 'All Bulk Milling', source: 'default', defaultTechnique: 'all_bulk_milling', fallback: null,
   options: [
@@ -144,7 +137,6 @@ export const STIFFNER_ROUGHING: StockMachiningRoughing = {
     },
   ],
 };
-/** A technique's row of a quote's roughing list. */
 export function techniqueOf(s: Pick<StockMachiningSummary, 'roughing'>, technique: string): RoughingOption {
   const option = s.roughing?.options.find((o) => o.technique === technique);
   if (!option) throw new Error(`the quote lists no ${technique}`);
@@ -155,10 +147,8 @@ const quoting = (technique: string): StockMachiningRoughing => ({
   options: STIFFNER_ROUGHING.options.map((o) => ({ ...o, chosen: o.technique === technique })),
 });
 
-/** The same plate quote with its roughing techniques listed (no technique set). */
 export const STIFFNER_PLATE_ROUGHING: StockMachiningSummary = { ...STIFFNER_PLATE, scrapCredit: { enabled: false, percent: 9, credit: 0 }, roughing: STIFFNER_ROUGHING };
 
-/** STIFFNER 2 set to Perimeter Milling with Drop-off: the plate is loaded on the mill whole, 40 outlines a plate, no band saw. */
 export const STIFFNER_PERIMETER_MILLED: StockMachiningSummary = {
   ...STIFFNER_PLATE_ROUGHING,
   stock: {
@@ -172,7 +162,6 @@ export const STIFFNER_PERIMETER_MILLED: StockMachiningSummary = {
   stockLabel: '1/2" plate, 159.5 x 42 mm outline, 40 per 914.4 x 457.2 mm plate, perimeter milled',
 };
 
-/** STIFFNER 2 set to Plate Cutting with Drop-off: the waterjet cuts the grown outline out of the plate, 45 cut blanks a plate. */
 export const STIFFNER_PLATE_CUT: StockMachiningSummary = {
   ...STIFFNER_PLATE_ROUGHING,
   stock: { ...STIFFNER_PLATE_STOCK, sizeLabel: '1/2" plate, 163.7 x 46.2 mm cut blank', cutWidthMm: 5.08, pieceKg: 0.202579 },
@@ -183,7 +172,6 @@ export const STIFFNER_PLATE_CUT: StockMachiningSummary = {
 };
 
 const NO_OUTLINE = "the part's analysis holds no plate outline: the next analysis measures the plate outline, and it starts by itself";
-/** STIFFNER 2 analysed before the plate outline was measured, with Perimeter Milling asked for: All Bulk Milling is quoted, and says why. */
 export const STIFFNER_NO_OUTLINE: StockMachiningSummary = {
   ...STIFFNER_PLATE_ROUGHING,
   roughing: {
@@ -194,7 +182,6 @@ export const STIFFNER_NO_OUTLINE: StockMachiningSummary = {
   },
 };
 
-/** A form's row of a quote's options. */
 export function optionOf(s: StockMachiningSummary, form: string): StockMachiningOption {
   const option = s.options.find((o) => o.form === form);
   if (!option) throw new Error(`the quote lists no ${form}`);

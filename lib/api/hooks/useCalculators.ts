@@ -1,7 +1,3 @@
-/**
- * React Query hooks for Calculators API
- */
-
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { calculatorsApi } from '../calculators';
 import { useAuth } from '@/lib/providers/auth';
@@ -30,11 +26,6 @@ export const calculatorKeys = {
   execution: (id: string) => [...calculatorKeys.executions(), id] as const,
 };
 
-// ========================================
-// CALCULATOR QUERIES
-// ========================================
-
-/** The calculator list the Edit Process Cost dialog picks from: rows only, no fields or formulas. */
 export const PROCESS_DIALOG_CALCULATOR_QUERY: CalculatorQuery = { limit: 100, summary: true };
 
 export function useCalculators(query?: CalculatorQuery, options?: { enabled?: boolean }) {
@@ -43,7 +34,7 @@ export function useCalculators(query?: CalculatorQuery, options?: { enabled?: bo
   return useQuery({
     queryKey: calculatorKeys.list(query),
     queryFn: () => calculatorsApi.getAll(query),
-    staleTime: 30 * 60 * 1000, // 30 minutes - reference data
+    staleTime: 30 * 60 * 1000,
     refetchOnMount: false,
     refetchOnWindowFocus: false,
     enabled: !authLoading && !!user && options?.enabled !== false,
@@ -65,10 +56,6 @@ export function useCalculator(id: string, options?: { enabled?: boolean }) {
     },
   });
 }
-
-// ========================================
-// CALCULATOR MUTATIONS
-// ========================================
 
 export function useCreateCalculator() {
   const queryClient = useQueryClient();
@@ -102,7 +89,6 @@ export function useUpdateCalculator() {
     mutationFn: ({ id, data }: { id: string; data: UpdateCalculatorData }) =>
       calculatorsApi.update(id, data),
     onSuccess: (updatedCalculator, variables) => {
-      // Immediately update all list caches with the new data
       queryClient.setQueriesData(
         { queryKey: calculatorKeys.lists() },
         (oldData: any) => {
@@ -116,7 +102,6 @@ export function useUpdateCalculator() {
         }
       );
 
-      // Update detail cache
       queryClient.setQueryData(
         calculatorKeys.detail(variables.id),
         updatedCalculator
@@ -163,23 +148,16 @@ export function useDeleteCalculator() {
   });
 }
 
-// ========================================
-// FIELD MUTATIONS
-// ========================================
-
 export function useCreateField() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (data: CreateFieldData) => calculatorsApi.createField(data),
     onMutate: async (newFieldData) => {
-      // Cancel any outgoing refetches
       await queryClient.cancelQueries({ queryKey: calculatorKeys.detail(newFieldData.calculatorId!) });
 
-      // Snapshot the previous value
       const previousCalculator = queryClient.getQueryData<any>(calculatorKeys.detail(newFieldData.calculatorId!));
 
-      // Optimistically update to the new value
       if (previousCalculator) {
         queryClient.setQueryData(calculatorKeys.detail(newFieldData.calculatorId!), {
           ...previousCalculator,
@@ -190,7 +168,6 @@ export function useCreateField() {
       return { previousCalculator };
     },
     onSuccess: (savedField, variables) => {
-      // Update cache with the real saved field (replaces optimistic one)
       queryClient.setQueryData(calculatorKeys.detail(variables.calculatorId!), (old: any) => {
         if (!old) return old;
         return {
@@ -201,7 +178,6 @@ export function useCreateField() {
       toast.success('Field added successfully');
     },
     onError: (error: ApiError, variables, context) => {
-      // Rollback to previous state
       if (context?.previousCalculator) {
         queryClient.setQueryData(calculatorKeys.detail(variables.calculatorId!), context.previousCalculator);
       }
@@ -220,7 +196,6 @@ export function useCreateField() {
       }
     },
     onSettled: (_, __, variables) => {
-      // Always sync with server at the end
       if (variables.calculatorId) {
         queryClient.invalidateQueries({ queryKey: calculatorKeys.detail(variables.calculatorId!) });
       }
@@ -250,7 +225,6 @@ export function useUpdateField() {
       return { previousCalculator };
     },
     onSuccess: (updatedField, variables) => {
-      // Precise cache update
       queryClient.setQueryData(calculatorKeys.detail(variables.calculatorId), (old: any) => {
         if (!old) return old;
         return {
@@ -325,10 +299,6 @@ export function useDeleteField() {
     },
   });
 }
-
-// ========================================
-// EXECUTION QUERIES & MUTATIONS
-// ========================================
 
 export function useExecuteCalculator() {
   return useMutation({

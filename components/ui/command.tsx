@@ -22,9 +22,7 @@ const Command = React.forwardRef<
 Command.displayName = CommandPrimitive.displayName;
 
 interface CommandDialogProps extends DialogProps {
-  /** false when the results are already filtered (e.g. by a server search). */
   shouldFilter?: boolean;
-  /** Controlled highlighted item (cmdk `value`); leave unset for cmdk's own. */
   value?: string;
   onValueChange?: (value: string) => void;
 }
@@ -125,13 +123,6 @@ const CommandItem = React.forwardRef<
   <CommandPrimitive.Item
     ref={ref}
     className={cn(
-      // data-[disabled=true]:, not data-[disabled]: -- cmdk always renders a
-      // literal data-disabled="false" attribute on enabled items (confirmed
-      // live), and Tailwind's data-[disabled] variant matches on the
-      // attribute's PRESENCE, not its value. The un-valued form therefore
-      // matched every item unconditionally, rendering the whole list
-      // (including the actively highlighted/selected row) at a permanent
-      // 50% opacity -- not a real disabled state, just this selector bug.
       "relative flex cursor-default select-none items-center rounded-sm px-2 py-1.5 text-sm outline-hidden aria-selected:bg-accent aria-selected:text-accent-foreground data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50",
       className
     )}

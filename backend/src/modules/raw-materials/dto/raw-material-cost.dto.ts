@@ -1,13 +1,3 @@
-/**
- * Raw Material Cost DTOs (INR-Native)
- *
- * Data Transfer Objects for Raw Material Cost calculation API
- * All monetary values in INR (₹)
- *
- * @author Manufacturing Cost Engineering Team
- * @version 2.0.0 (INR-Native)
- */
-
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsNumber,
@@ -21,12 +11,7 @@ import {
 import { Type } from 'class-transformer';
 import { IsOptionalBoolean } from '../../../common/decorators/validation.decorators';
 
-/**
- * DTO for creating a new raw material cost record
- * All costs in INR (₹)
- */
 export class CreateRawMaterialCostDto {
-  // Material Information
   @ApiPropertyOptional({ description: 'Material category ID', example: '179' })
   @IsOptional()
   @IsString()
@@ -82,7 +67,6 @@ export class CreateRawMaterialCostDto {
   @IsString()
   quarter?: string;
 
-  // Cost Information (INR)
   @ApiPropertyOptional({ description: 'Material cost ID', example: '1940' })
   @IsOptional()
   @IsString()
@@ -111,7 +95,6 @@ export class CreateRawMaterialCostDto {
   @IsString()
   uom?: string;
 
-  // Usage Parameters
   @ApiProperty({ description: 'Gross usage (total material required)', example: 247.28 })
   @IsNumber()
   @Min(0)
@@ -136,7 +119,6 @@ export class CreateRawMaterialCostDto {
   @Max(500)
   overhead: number;
 
-  // Metadata
   @ApiPropertyOptional({ description: 'Is the record active', example: true, default: true })
   @IsOptional()
   @IsBoolean()
@@ -147,9 +129,6 @@ export class CreateRawMaterialCostDto {
   @IsString()
   notes?: string;
 
-  // Explicit, auditable Calculated-vs-Override distinction for Gross Usage
-  // (RawMaterialDialog's "Edit — override manually" flow) -- never silent,
-  // never modifies the underlying nesting result.
   @ApiPropertyOptional({ description: 'Whether Gross Usage was manually overridden rather than calculator-computed', example: false, default: false })
   @IsOptional()
   @IsBoolean()
@@ -160,7 +139,6 @@ export class CreateRawMaterialCostDto {
   @IsString()
   grossUsageOverrideReason?: string;
 
-  // Optional linking
   @ApiPropertyOptional({ description: 'BOM item ID to link this cost to' })
   @IsOptional()
   @IsUUID()
@@ -177,11 +155,7 @@ export class CreateRawMaterialCostDto {
   projectId?: string;
 }
 
-/**
- * DTO for updating an existing raw material cost record
- */
 export class UpdateRawMaterialCostDto {
-  // Material Information
   @ApiPropertyOptional({ description: 'Material category ID' })
   @IsOptional()
   @IsString()
@@ -237,7 +211,6 @@ export class UpdateRawMaterialCostDto {
   @IsString()
   quarter?: string;
 
-  // Cost Information (INR)
   @ApiPropertyOptional({ description: 'Material cost ID' })
   @IsOptional()
   @IsString()
@@ -267,7 +240,6 @@ export class UpdateRawMaterialCostDto {
   @IsString()
   uom?: string;
 
-  // Usage Parameters
   @ApiPropertyOptional({ description: 'Gross usage' })
   @IsOptional()
   @IsNumber()
@@ -296,7 +268,6 @@ export class UpdateRawMaterialCostDto {
   @Max(500)
   overhead?: number;
 
-  // Metadata
   @ApiPropertyOptional({ description: 'Is the record active' })
   @IsOptional()
   @IsBoolean()
@@ -307,7 +278,6 @@ export class UpdateRawMaterialCostDto {
   @IsString()
   notes?: string;
 
-  // Optional linking
   @ApiPropertyOptional({ description: 'BOM item ID to link this cost to' })
   @IsOptional()
   @IsUUID()
@@ -334,9 +304,6 @@ export class UpdateRawMaterialCostDto {
   grossUsageOverrideReason?: string;
 }
 
-/**
- * DTO for querying raw material cost records
- */
 export class QueryRawMaterialCostsDto {
   @ApiPropertyOptional({ description: 'Page number', example: 1, default: 1 })
   @IsOptional()
@@ -383,15 +350,10 @@ export class QueryRawMaterialCostsDto {
   projectId?: string;
 }
 
-/**
- * DTO for raw material cost calculation response
- * All costs in INR (₹)
- */
 export class RawMaterialCostResponseDto {
   @ApiProperty({ description: 'Record ID' })
   id: string;
 
-  // Material Information
   @ApiProperty({ description: 'Material name' })
   materialName: string;
 
@@ -422,7 +384,6 @@ export class RawMaterialCostResponseDto {
   @ApiProperty({ description: 'Quarter' })
   quarter: string;
 
-  // Cost Information
   @ApiProperty({ description: 'Cost name', example: '2024 Q1 - India' })
   costName: string;
 
@@ -435,7 +396,6 @@ export class RawMaterialCostResponseDto {
   @ApiProperty({ description: 'Unit of measure', example: 'KG' })
   uom: string;
 
-  // Usage Parameters
   @ApiProperty({ description: 'Gross usage', example: 247.28 })
   grossUsage: number;
 
@@ -448,7 +408,6 @@ export class RawMaterialCostResponseDto {
   @ApiProperty({ description: 'Overhead percentage', example: 0 })
   overhead: number;
 
-  // Calculated Results (All in INR)
   @ApiProperty({ description: 'Total cost in INR', example: 20034.68 })
   totalCost: number;
 
@@ -473,18 +432,15 @@ export class RawMaterialCostResponseDto {
   @ApiProperty({ description: 'Effective cost per unit (based on net usage) in INR', example: 128.02 })
   effectiveCostPerUnit: number;
 
-  // Efficiency Metrics
   @ApiProperty({ description: 'Material utilization rate (%)', example: 63.30 })
   materialUtilizationRate: number;
 
   @ApiProperty({ description: 'Scrap rate (%)', example: 36.70 })
   scrapRate: number;
 
-  // Full calculation breakdown (optional)
   @ApiPropertyOptional({ description: 'Complete calculation breakdown' })
   calculationBreakdown?: any;
 
-  // Metadata
   @ApiProperty({ description: 'Is active' })
   isActive: boolean;
 
@@ -500,9 +456,6 @@ export class RawMaterialCostResponseDto {
   @ApiProperty({ description: 'Updated at' })
   updatedAt: Date;
 
-  /**
-   * Transform database row to DTO
-   */
   static fromDatabase(row: any): RawMaterialCostResponseDto {
     return {
       id: row.id,
@@ -544,9 +497,6 @@ export class RawMaterialCostResponseDto {
   }
 }
 
-/**
- * DTO for raw material cost list response
- */
 export class RawMaterialCostListResponseDto {
   @ApiProperty({ description: 'List of raw material cost records', type: [RawMaterialCostResponseDto] })
   records: RawMaterialCostResponseDto[];

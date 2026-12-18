@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { effectiveSheetThicknessMm } from '@/lib/costing/effective-sheet-thickness';
 
-// Same order as backend resolveEffectiveSheetThicknessMm: override > CAD > stored.
 describe('effectiveSheetThicknessMm', () => {
   const cad = { featureGraph: { summary: { sheetThicknessMm: 1.5 } }, sheetThicknessMm: 1.2 };
 

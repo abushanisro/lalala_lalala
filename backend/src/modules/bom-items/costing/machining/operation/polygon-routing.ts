@@ -1,16 +1,3 @@
-/**
- * Polygons (hex / square sockets and bosses). cad-engine reports every closed
- * ring of congruent planar walls as a polygon *candidate*
- * (machining_features.polygon_candidates: kind, side_count, across_flats_mm,
- * depth_mm, face_indices) because geometry alone cannot tell a broached hex
- * socket from an ordinary pocket. A candidate becomes a polygon only when the
- * drawing carries a polygon callout (drawing_intelligence.polygon_callout:
- * "HEX SOCKET", "ROTARY BROACH", "POLYGON TURNING" ...) — product decision
- * 2026-09-29. A socket's walls are also recognised as a CAD pocket; that
- * pocket is taken out of the milling sequence (same pre-filter pattern as the
- * keyway / Wire EDM splits) so it is broached, not milled as well.
- */
-
 interface PolygonCandidate {
   kind?: string;
   side_count?: number;
@@ -36,7 +23,6 @@ const usable = (c: PolygonCandidate): c is Required<Pick<PolygonCandidate, 'kind
   (c.kind === 'socket' || c.kind === 'boss')
   && Number(c.side_count) >= 3 && Number(c.across_flats_mm) > 0 && Number(c.depth_mm) > 0;
 
-/** The polygons to price: every usable candidate when there is a callout, grouped by size. */
 export function resolvePolygons(candidates: PolygonCandidate[] | null | undefined, callout: string | null): Polygon[] {
   if (!callout) return [];
   const groups = new Map<string, Polygon>();
@@ -51,10 +37,6 @@ export function resolvePolygons(candidates: PolygonCandidate[] | null | undefine
   return [...groups.values()];
 }
 
-/**
- * Removes the pocket occurrences that are a socket polygon's own walls (they
- * share B-Rep face ids with the ring). No callout = no change.
- */
 export function splitPolygonPockets<T>(
   features: T[],
   candidates: PolygonCandidate[] | null | undefined,

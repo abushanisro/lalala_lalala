@@ -1,9 +1,3 @@
-// The web app and the backend agree on paths: every API path the web app calls is a route the backend serves, by its canonical
-// name (backend/src/test/common/authz/__snapshots__/route-policies.spec.ts.snap is the list of routes). A rename, a typo or a path
-// built for a route that does not exist fails here instead of as a 404 that the client swallows.
-//
-// Paths that are wrong today are listed in api-paths-unmatched.json: the list can only shrink. After fixing one:
-//   UPDATE_API_PATHS=1 npx vitest run test/contract
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,7 +21,6 @@ function backendRoutes(): BackendRoute[] {
   return out;
 }
 
-/** The text of a string or template literal with each ${…} as a placeholder segment, or null when it is not one. */
 function literalText(node: ts.Node, source: string): string | null {
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
   if (!ts.isTemplateExpression(node)) return null;
@@ -50,7 +43,7 @@ function apiPathsOf(file: string): Array<{ file: string; path: string; method?: 
     const rest = text.replace(/^\u0001(?=\/)/, '');
     if (!rest.startsWith('/')) return;
     let p = rest.split('?')[0];
-    p = p.replace(/([^/])\u0001[^/]*$/, '$1'); // a placeholder glued to the last segment's text is a query string or suffix
+    p = p.replace(/([^/])\u0001[^/]*$/, '$1');
     const segments = p.slice(1).split('/').map((s) => (s.includes('\u0001') ? PLACEHOLDER : s)).filter((s, i, a) => !(s === '' && i === a.length - 1));
     if (segments.length) found.push({ file, path: '/' + segments.join('/'), ...(method && { method }) });
   };
@@ -74,8 +67,6 @@ const served = (segments: string[], method?: string) =>
   routes.some((r) => (!method || r.method === method) && r.segments.length === segments.length
     && r.segments.every((part, i) => part.startsWith(':') || segments[i] === PLACEHOLDER || part === segments[i]));
 
-// Literals in lib/api that are not endpoints at all (URLs of the app's own pages, other servers, file names) are not paths to check:
-// a path counts only when its first segment is a backend resource.
 const NOT_ENDPOINTS = new Set(['health', 'status', 'tracking', 'api', 'v1', 'members', 'workspaces', 'ready', 'live']);
 const apiCalls = calls.filter((c) => !NOT_ENDPOINTS.has(c.path.split('/')[1]));
 

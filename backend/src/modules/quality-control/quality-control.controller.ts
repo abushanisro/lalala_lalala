@@ -48,7 +48,6 @@ export class QualityControlController {
     private readonly qualityInspectionService: QualityInspectionService,
   ) {}
 
-  // RequestAuthGuard puts the user on every request; a request without one is refused, never served as an anonymous user.
   private getUserId(user: User | undefined): string {
     if (!user?.id) throw new UnauthorizedException('Authentication required');
     return user.id;
@@ -58,12 +57,6 @@ export class QualityControlController {
     return user?.email || this.getUserId(user);
   }
 
-  // ============================================================================
-  // QUALITY INSPECTIONS ENDPOINTS
-  // ============================================================================
-
-  // A new inspection belongs to the request's organization; every other write acts on an existing row, whose organization
-  // row-level security (migration 936) already fixes.
   @Post()
   @UseGuards(OrganizationContextGuard)
   @ApiOperation({ summary: 'Create new quality inspection' })
@@ -175,18 +168,6 @@ export class QualityControlController {
     }
   }
 
-  // ============================================================================
-  // INSPECTION RESULTS ENDPOINTS
-  // ============================================================================
-
-
-
-  // ============================================================================
-  // INSPECTION WORKFLOW ENDPOINTS
-  // ============================================================================
-
-
-
   @Post(':id/approve')
   @ApiOperation({ summary: 'Approve inspection' })
   @ApiResponse({ status: 200, description: 'Inspection approved successfully' })
@@ -234,27 +215,6 @@ export class QualityControlController {
     );
     return createResponse(result);
   }
-
-  // ============================================================================
-  // NON-CONFORMANCE ENDPOINTS
-  // ============================================================================
-
-
-
-  // ============================================================================
-  // QUALITY METRICS & REPORTING ENDPOINTS
-  // ============================================================================
-
-
-
-  // ============================================================================
-  // DASHBOARD ENDPOINTS
-  // ============================================================================
-
-
-  // ============================================================================
-  // DETAILED INSPECTION REPORTS ENDPOINTS
-  // ============================================================================
 
   @Post(':id/detailed-report')
   @ApiOperation({ summary: 'Save or update detailed inspection report' })

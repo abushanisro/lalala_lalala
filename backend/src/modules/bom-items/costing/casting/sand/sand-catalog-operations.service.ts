@@ -10,12 +10,6 @@ const SAND_CASTING = 'Sand Casting';
 const processOfClass = (table: ReadonlyArray<{ process: string; machineClass: string }>, cls: string | undefined) =>
   table.find((p) => p.machineClass === cls)?.process;
 
-/**
- * Attaches the sand-casting report to the route's lines (sand-catalog-operations.ts): the moulding line gets the operations that make the
- * part's features in the mould, the first coremaking line those its cores make. Display and trace only: no cost is changed. When the route
- * uses more than one coring process, every cored feature is shown under the first one (the analysis links a feature to a core, not to the
- * coring process that core is costed on). Returns warnings for what could not be shown.
- */
 @Injectable()
 export class SandCatalogOperationsService {
   constructor(private readonly databaseService: DatabaseService) {}

@@ -8,7 +8,6 @@ const orgKeys = {
   workspaces: (id: string) => ['workspaces', id]  as const,
 };
 
-// ─── Organization ─────────────────────────────────────────────
 export function useMyOrganization() {
   return useQuery({
     queryKey: orgKeys.org,
@@ -54,7 +53,6 @@ export function useDeleteOrganization() {
   });
 }
 
-// ─── Members ──────────────────────────────────────────────────
 export function useOrgMembers(orgId: string | undefined) {
   return useQuery({
     queryKey: orgKeys.members(orgId ?? ''),
@@ -89,7 +87,6 @@ export function useRemoveMember(orgId: string) {
   });
 }
 
-// ─── Workspaces ───────────────────────────────────────────────
 export function useWorkspaces(orgId: string | undefined) {
   return useQuery({
     queryKey: orgKeys.workspaces(orgId ?? ''),

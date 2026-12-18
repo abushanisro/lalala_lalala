@@ -18,7 +18,6 @@ function Line({ label, value, title, testId }: { label: string; value: string; t
   );
 }
 
-/** A list kept folded until asked for: its heading says how many lines it holds. */
 function Folded({ title, count, testId, children }: { title: string; count: number; testId?: string; children: React.ReactNode }) {
   if (count === 0) return null;
   return (
@@ -29,13 +28,8 @@ function Folded({ title, count, testId, children }: { title: string; count: numb
   );
 }
 
-/**
- * A part with only its 2D drawing: the volume, surface area and size worked out from the sizes the drawing states, and the mass from the
- * material's density. The figures first; the checks, the notes and the working are folded under them.
- */
 export function DrawingMeasureCard({ measure, densityKgM3, materialName, itemId, enteredWeightKg = null }: {
   measure: DrawingMeasure; densityKgM3: number | null; materialName: string | null;
-  /** The part, and the finished weight a person has entered for it: with these the weight can be set or cleared. */
   itemId?: string; enteredWeightKg?: number | null;
 }) {
   const dense = densityKgM3 != null && densityKgM3 > 0 ? densityKgM3 : null;
@@ -44,11 +38,9 @@ export function DrawingMeasureCard({ measure, densityKgM3, materialName, itemId,
   const { box } = measure;
   const leftOut = drawingVolumeLeftOut(measure);
   const basisText = drawingVolumeBasisText(measure);
-  // The least and the most the volume can be, when they differ from it.
   const range = measure.volumeRangeMm3 && (measure.volumeRangeMm3.minMm3 !== measure.volumeMm3 || measure.volumeRangeMm3.maxMm3 !== measure.volumeMm3) ? measure.volumeRangeMm3 : null;
   const checks = measure.checks ?? [];
   const bounds = (measure.unmeasured ?? []).filter((u) => u.upToMm3 != null);
-  // A finished weight the person knows pins the volume whatever the reading left out: saved with the part, which is then measured again.
   const patch = usePatchScenarioOverrides();
   const [typed, setTyped] = useState('');
   const kg = Number(typed);

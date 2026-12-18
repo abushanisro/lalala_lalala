@@ -8,7 +8,6 @@ import {
 import { allCompositesMachines, compositeMaterial, realCompositesReference } from './composites-test-data';
 
 const ZERO = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
-// The laminates of the cad-engine tests (test_composite_measurements.py), as the extractor measured them.
 const PLATE: CompositePart = {
   toolAreaMm2: 60000, bagAreaMm2: 60000, levels: [{ thicknessMm: 3, regionAreaMm2: 60000, regionPerimeterMm: 1000, faceIds: [5] }],
   outerAreaMm2: 60000, trimLengthMm: 1000, openingsAreaMm2: 0, footprintMm: [300, 200], heightMm: 3, curvaturePerM: 0, holeCount: 0,
@@ -81,16 +80,13 @@ describe('the layup routes on the real memory/Composites data', () => {
     expect(r.lines.map((l) => l.process)).toEqual(['Tool Clean', 'Mold Preparation', 'Ultrasonic Cut', 'Hand Layup', 'Final Vacuum Bag', 'Autoclave Cure', 'Bench Operation']);
     expect(r.lines.filter((l) => l.physicsGap)).toEqual([]);
     expect(r.complete).toBe(true);
-    // 3 mm over the 0.25 mm cured ply: 12 plies, each one entry of the cutting and the layup.
     expect(r.stack.plies).toHaveLength(12);
     expect(r.lines[2]!.featureBreakdown).toHaveLength(12);
     expect(r.lines[3]!.featureBreakdown!.every((f) => f.featureType === 'Ply')).toBe(true);
     expect(r.totalUsd).toBeGreaterThan(0);
-    // The CAD inputs name the faces they were measured on (the calculator dialog's eye).
     const clean = r.lines[0]!.calculationTrace!.find((t) => t.fieldName === 'Tool Side Area')!;
     expect(clean.ref).toEqual({ kind: 'cad', evidence: 'tool_area' });
     expect(r.lines[0]!.calculationTrace!.find((t) => t.fieldName === 'Trim Length')!.ref).toEqual({ kind: 'cad', evidence: 'trim_length' });
-    // The clean room's file gives a labour rate (47.36 USD/hr) but no crew: one operator is charged, and said so.
     const layup = r.lines[3]!;
     expect(layup.labourRate).toBeGreaterThan(0);
     expect(r.warnings).toContain('The hand_layup machines give a labour rate but no number of operators: each is costed with one operator.');

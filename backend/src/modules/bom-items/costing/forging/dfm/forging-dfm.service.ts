@@ -14,7 +14,6 @@ export interface ForgingDfmView {
 type Graph = { summary?: Record<string, unknown>; feature_graph_v2?: { features?: unknown } } | null | undefined;
 const num = (v: unknown): number | null => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
 
-/** The part's holes from its forging analysis (feature_graph_v2 hole features, one occurrence each). */
 function holesOf(features: unknown): ForgingDfmHole[] {
   if (!Array.isArray(features)) return [];
   return (features as Array<Record<string, any>>).filter((f) => f?.feature_type === 'SimpleHole' && typeof f.id === 'string').flatMap((f) =>
@@ -27,10 +26,6 @@ function holesOf(features: unknown): ForgingDfmHole[] {
     }));
 }
 
-/**
- * The design-for-forging checks of a forged part (forging-dfm.ts) against the forging reference data, its material's type and the
- * tolerances it is asked to hold. Evaluated when asked and not stored with the analysis, so a change to the reference is reflected at once.
- */
 @Injectable()
 export class ForgingDfmService {
   constructor(private readonly forging: ForgingCostService, private readonly tolerances: FeatureToleranceService) {}

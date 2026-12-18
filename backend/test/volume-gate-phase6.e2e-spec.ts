@@ -1,5 +1,3 @@
-// Phase 6 (hard-tooling volume gate) — REAL DatabaseService, read-only.
-// The limits must be exactly the memory/ values the gate is documented to use.
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
 import * as fs from 'fs';

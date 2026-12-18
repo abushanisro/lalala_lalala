@@ -15,7 +15,6 @@ const byName = barTubeCalculatorsByName();
 const variables: Record<string, number> = Object.fromEntries(
   readCsv(join(DIR, 'bar_and_tube_variables.csv')).rows.map((r: Record<string, string>) => [r['Variable Name'], Number(r['String Value'])]),
 );
-/** Runs a calculator on `values` (by field name); every variable input is seeded from memory/Bar and tube fab/bar_and_tube_variables.csv. */
 function run(name: string, values: Record<string, number>, output?: string) {
   const def = byName[name]!;
   const spec = all.find((c) => c.name === name)!;
@@ -34,8 +33,6 @@ describe('bar and tube calculator spec', () => {
     expect(readFileSync(join(MIGRATIONS, '1091_bar_tube_calculators.sql'), 'utf8')).toBe(buildBarTubeCalculatorsMigrationSql());
   });
 
-  // 1091 divided the whole saw cycle, cutting included, by the parts in a bundle. 1117 ships version 2, which shares only the index and the
-  // handling; the superseded entry stays only so 1091 regenerates as applied.
   it('the saw cut is what migration 1117 creates, and the engine reads only that version', () => {
     expect(readFileSync(join(MIGRATIONS, '1117_bar_tube_saw_bundle.sql'), 'utf8')).toBe(buildBarTubeSawBundleMigrationSql());
     const saw = all.filter((c) => c.name === 'Bar and Tube - Saw cut');
@@ -50,8 +47,6 @@ describe('bar and tube calculator spec', () => {
     const ops = all.flatMap((c) => c.operations);
     expect(ops.filter((o) => !catalog.has(o))).toEqual([]);
     expect(new Set(ops).size).toBe(ops.length);
-    // Material Stock and Sheet Stock are the purchased stock (non_mfg): the stock and plate helpers price them. No Cost Feature and
-    // User-Defined Process are catalog placeholders, as in every domain.
     const uncomputed = new Set(['Material Stock', 'Sheet Stock', 'No Cost Feature', 'User-Defined Process']);
     expect([...catalog].filter((p) => !ops.includes(p) && !uncomputed.has(p))).toEqual([]);
   });
@@ -87,8 +82,6 @@ describe('bar and tube calculator spec', () => {
   });
 });
 
-// Hand-worked: a 1 m length of 25 x 1.5 mm round tube, steel (cut-code family 1), on the DoAll 3613-1 Vert band saw (axial feed 75 mm/s,
-// load + unload 60 s), one per bundle. Metal area π/4 (25² − 22²) = 110.74 mm²; saw_cut_rate Band Saw family 1, width 50 mm: 6,451.60 mm²/min.
 describe('bar and tube calculators, worked by hand', () => {
   it('saw cut: cut 110.74 / 6451.6 × 60 = 1.03 s, index 1000 / 75 = 13.33 s, + 60 s handling = 74.36 s', () => {
     const area = (Math.PI / 4) * (25 ** 2 - 22 ** 2);
@@ -99,8 +92,6 @@ describe('bar and tube calculators, worked by hand', () => {
     expect(r.value).toBeCloseTo(74.363, 2);
   });
 
-  // The same tube, 18 to a bundle: the blade still cuts every tube's section (1.03 s each, at the bundle's rate), and the bundle shares one
-  // index and one load and unload: (13.33 + 60) / 18 = 4.07 s. Version 1 divided the cut by 18 as well and gave 4.13 s in all.
   it('saw cut in a bundle of 18: cut 1.03 s for each part, + (13.33 + 60) / 18 = 4.07 s of shared handling = 5.10 s', () => {
     const area = (Math.PI / 4) * (25 ** 2 - 22 ** 2);
     const r = run('Bar and Tube - Saw cut', {

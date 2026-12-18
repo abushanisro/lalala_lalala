@@ -3,8 +3,6 @@ import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-// The production rule appears in the backend guard and in playwright.config.ts (which cannot import the backend). If they
-// ever differ, one suite would stop protecting production.
 const read = (file: string): string => fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
 
 describe('production rule in the e2e guards', () => {

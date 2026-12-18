@@ -1,9 +1,5 @@
 import { holeGroupsOfGraph } from '../../../modules/bom-items/bom-item-costing.service';
 
-/**
- * The drilling calculator of the process dialog is filled from the part's drilled-hole groups. A forged or cast part has no machining
- * recognizer output, so its groups come from the hole features of its own analysis: the Carriage Mount's 11 holes, drilled after forging.
- */
 describe('the drilled-hole groups of a forged or cast part', () => {
   const hole = (id: string, diameter: number, depth: number) => ({ id, feature_type: 'SimpleHole', variant: 'through', occurrences: [{ face_ids: [1], diameter_mm: diameter, depth_mm: depth }] });
 

@@ -1,7 +1,3 @@
-// Which lathe can make a turned part (checkLatheCapability): the machine's envelope and, for the part's cross and off-axis holes, milled
-// keyways and slots, its live tool. The cost summary and the route comparison both ask this one function, so the lathe the Cost tab quotes
-// is one the comparison calls capable. Before, the summary checked the envelope only: for a shaft with cross holes it quoted the cheapest
-// lathe (a 2-axis bar-feed lathe, no live tool) while the comparison ruled that lathe out and recommended a 3-axis one.
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -18,7 +14,6 @@ import { selectQuotedRoute, selectRecommendedRoute } from '../../../../../../mod
 const mc = (s: string) => s as MachineClassId;
 const cap = (overrides: Partial<MachineCapability>): MachineCapability => ({ ...EMPTY_CAPABILITY, ...overrides });
 
-// Lead Screw side shaft, 32 x 14 x 14 mm: two Ø2.529 cross holes and, once the CAD engine recognises it, a closed keyway.
 const SHAFT = { maxLength: 32, maxWidth: 14, maxHeight: 14, weightKg: 0.007 };
 const CROSS_HOLES = liveToolHoles([
   { type: 'SimpleHole', variant: 'cross', params: { diameter_mm: 2.529 } },
@@ -27,8 +22,6 @@ const CROSS_HOLES = liveToolHoles([
 const KEYWAY = liveToolMilledFeatures([{ id: 'Keyway-default_c1', feature_type: 'Keyway', variant: 'default', occurrences: [{ material_removed_mm3: 107.91 }] }]);
 const NOTHING: LiveToolWork = { holes: [], milled: [] };
 
-// The four lathes the USA quotes the shaft on (HR Rates, local database): the machine chosen in each class, its live-tool spindle and the
-// route's total.
 const LATHES = [
   { cls: '2_axis_bar_feed_lathe_with_sub_spindle', name: 'Haas DS-30 with BAR3010SS Feeder', liveToolingPowerKw: 0, totalCost: 7.30 },
   { cls: '2_axis_lathe', name: 'Mazak 6G', liveToolingPowerKw: 0, totalCost: 7.40 },
@@ -58,7 +51,6 @@ describe('checkLatheCapability: the envelope and the live tool, one verdict', ()
       + 'a lathe with live tooling (C/Y axis) or a mill is needed.',
     ]);
     expect(verdict.machineCapabilityWarnings).toEqual(verdict.liveToolWarnings);
-    // The two facts apart: it holds the part and lacks only the live tool, which is what a mill after it makes up for.
     expect(verdict).toMatchObject({ holdsThePart: true, hasTheLiveTool: false });
   });
 
@@ -88,14 +80,11 @@ describe('checkLatheCapability: the envelope and the live tool, one verdict', ()
     expect(verdict.machineCapabilityWarnings[0]).toContain('swing capacity');
     expect(verdict.machineCapabilityWarnings[1]).toBe(verdict.liveToolWarnings[0]);
     expect(verdict).toMatchObject({ holdsThePart: false, hasTheLiveTool: false });
-    // With a live tool it is still too small.
     expect(checkLatheCapability(mc('2_axis_lathe'), { ...SHAFT, liveTool: NOTHING }, small).overallCapable).toBe(false);
   });
 });
 
 describe('the Cost tab and the route comparison choose the same lathe', () => {
-  // Each asks checkLatheCapability and states each route by the same facts (machiningRouteStanding); the comparison recommends by
-  // selectRecommendedRoute, and the summary quotes by selectQuotedRoute, which is that recommendation (quoted-route.spec.ts).
   const choose = (liveTool: LiveToolWork) => {
     const routes = LATHES.map((l) => machiningRouteStanding(l.cls, {
       totalCost: l.totalCost, cycleTimes: { totalMin: 7 } as never,
@@ -120,7 +109,6 @@ describe('the Cost tab and the route comparison choose the same lathe', () => {
     expect(choose(NOTHING)).toEqual({ summary: '2_axis_bar_feed_lathe_with_sub_spindle', comparison: '2_axis_bar_feed_lathe_with_sub_spindle' });
   });
 
-  // The costing service is where the two meet. Both of its lathe capability checks are this function, and it holds no verdict of its own.
   it('the cost summary and the turned route comparison both call checkLatheCapability, and neither the live-tool verdict directly', () => {
     const source = readFileSync(join(__dirname, '..', '..', '..', '..', '..', '..', 'modules', 'bom-items', 'bom-item-costing.service.ts'), 'utf8');
     const turnedRoutes = source.slice(source.indexOf('private async buildTurnedRoutes('));

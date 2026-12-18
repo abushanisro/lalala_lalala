@@ -3,7 +3,6 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { catalogOperationPath, catalogOperationTree, type CatalogOperationNode } from '@/lib/features/catalog-operation-tree';
 
-// Real data: the High Pressure Die Casting rows of memory/Die Casting/Processes/operations.csv.
 const csv = readFileSync(join(__dirname, '../../../memory/Die Casting/Processes/operations.csv'), 'utf8').replace(/^﻿/, '');
 const hpdc = csv.split(/\r?\n/).slice(1).map((l) => l.trim().replace(/^"|"$/g, ''))
   .filter((l) => l.startsWith('High Pressure Die Casting:'))
@@ -34,7 +33,6 @@ describe('catalogOperationTree', () => {
       nodes.forEach((n) => check(n.children));
     };
     check(tree);
-    // Each row adds exactly one node (its last segment); its parents are earlier rows.
     expect(count(tree)).toBe(new Set(hpdc.map((r) => r.raw)).size);
     const insertCoringComboVoid = tree.find((n) => n.operation === 'Insert Coring' && n.featureType === 'ComboVoid')!;
     expect(insertCoringComboVoid.children.map(label)).toEqual(['As Cast // MultiStepHole', 'As Cast // Ring', 'As Cast // SimpleHole']);

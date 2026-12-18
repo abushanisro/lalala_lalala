@@ -34,7 +34,6 @@ export default function ProductionPlanningPage() {
   return (
     <div className="min-h-screen bg-background p-6">
       <div className="max-w-[1800px] mx-auto space-y-6">
-        {/* PAGE HEADER */}
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold text-foreground">Production Planning</h1>
@@ -48,7 +47,6 @@ export default function ProductionPlanningPage() {
           </Button>
         </div>
 
-        {/* DASHBOARD CARDS */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -105,7 +103,6 @@ export default function ProductionPlanningPage() {
           </Card>
         </div>
 
-        {/* MAIN CONTENT TABS */}
         <Tabs defaultValue="lots" className="space-y-6">
           <TabsList className="grid w-full grid-cols-3">
             <TabsTrigger value="lots">Production Lots</TabsTrigger>
@@ -114,7 +111,6 @@ export default function ProductionPlanningPage() {
           </TabsList>
 
           <TabsContent value="lots" className="space-y-6">
-            {/* FILTERS */}
             <Card>
               <CardHeader>
                 <CardTitle className="text-lg">Filter Production Lots</CardTitle>
@@ -171,7 +167,6 @@ export default function ProductionPlanningPage() {
               </CardContent>
             </Card>
 
-            {/* LOTS TABLE */}
             <Card>
               <CardHeader>
                 <CardTitle className="text-lg">Production Lots</CardTitle>
@@ -210,7 +205,6 @@ export default function ProductionPlanningPage() {
           </TabsContent>
         </Tabs>
 
-        {/* CREATE MODAL */}
         <CreateProductionLotModal
           open={createDialogOpen}
           onOpenChange={setCreateDialogOpen}

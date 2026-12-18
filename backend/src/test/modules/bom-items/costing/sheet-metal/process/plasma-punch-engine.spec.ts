@@ -1,10 +1,5 @@
 import { computePlasmaPunchCost, type PlasmaPunchInput } from '../../../../../../modules/bom-items/costing/sheet-metal/process/plasma-punch-engine';
 
-// Real Steel 6mm / 30W row from sm_reference_data's
-// 'nestingCutRate:1:PlasmaPunch:NoGas:Steel:30.0:6.0'
-// (memory/sheetmetal/lookuptable/sheet_metal_nesting_cut_rate_combined.json):
-// feedRateLargeFeaturesMmPerMin: 665, pierceTimeS: 0. Matches the real
-// "Plasma Punch - 100 Watts, 300kN Press Force" family's power tier.
 function baseInput(overrides: Partial<PlasmaPunchInput> = {}): PlasmaPunchInput {
   return {
     sheetThicknessMm: 6,

@@ -4,8 +4,6 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
-// ─── Nested types ──────────────────────────────────────────────────────────────
-
 class SelectedProjectDto {
   @ApiProperty()
   @IsString()
@@ -43,8 +41,6 @@ class SelectedBomDto {
   @IsString()
   status?: string;
 }
-
-// ─── Create / Update DTOs ─────────────────────────────────────────────────────
 
 export class CreateBenchmarkSessionDto {
   @ApiProperty({ example: 'Q2 2026 Motor Assembly Benchmark' })
@@ -98,8 +94,6 @@ export class UpdateBenchmarkSessionDto {
   @IsOptional()
   savedInsights?: any;
 }
-
-// ─── Response DTO ─────────────────────────────────────────────────────────────
 
 export class BenchmarkSessionResponseDto {
   id: string;

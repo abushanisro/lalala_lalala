@@ -1,5 +1,3 @@
-// The first article inspection as the cost summary carries it (formula registry F-39): a one-off per part number on the CMM, kept out of the piece
-// cost like the tooling and spread over the job only for display. Pure.
 import type { CostSummaryDto } from '../../dto/cost-breakdown.dto';
 import { FIRST_ARTICLE_PARTS, type SecondaryProcessResult } from './secondary-process-engine';
 

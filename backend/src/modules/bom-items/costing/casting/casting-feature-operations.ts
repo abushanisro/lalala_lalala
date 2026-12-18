@@ -1,26 +1,8 @@
-// The casting operation each detected feature receives, chosen only among the
-// casting process's own catalog rows (process_taxonomy_operations of the
-// process, memory/Die Casting/Processes/operations.csv, migration 844). Pure.
-//
-//   not formed by the casting (machining-need.ts forms it) -> the process's
-//                                     not-formed operation (HPDC No Coring, GDC
-//                                     No Side Pull): the die leaves solid metal;
-//                                     machining makes it
-//   hole along the pull axis          -> As Cast (cored by a die pin)
-//   hole across the pull axis         -> undetermined: it needs a side core and
-//                                     the catalog side-core operations are named;
-//                                     the geometry here does not decide which
-//   SlideBundle                       -> Slides
-//   Void (an undercut a slide forms)  -> As Cast
-//   a feature type with one catalog operation -> that operation
-// An operation the catalog does not list for the feature type is never chosen.
-
 import type { FeatureInstance } from '../shared/tolerance/feature-tolerances';
 import type { MachiningNeedResult } from '../shared/tolerance/machining-need';
 
 export interface CatalogRow { operation: string; featureType: string }
 
-/** Top-level catalog rows of a process: "Process:Operation//Feature" (no child step). */
 export function topLevelCatalogRows(rawCompoundStrings: readonly string[]): CatalogRow[] {
   const out = new Map<string, CatalogRow>();
   for (const raw of rawCompoundStrings) {
@@ -34,7 +16,6 @@ export function topLevelCatalogRows(rawCompoundStrings: readonly string[]): Cata
 }
 
 interface FeatureOperationGroup {
-  /** "As Cast", "No Coring", ...; null when the operation is undetermined. */
   operation: string | null;
   featureType: string;
   instances: Array<{ label: string; featureId: string | null; occurrenceIndex: number }>;
@@ -43,9 +24,6 @@ interface FeatureOperationGroup {
 
 const HOLES = new Set(['SimpleHole', 'MultiStepHole']);
 
-/** The catalog operation, per die-casting process, that leaves a feature uncast
- *  (memory/Die Casting/Processes/operations.csv: High Pressure Die Casting
- *  "No Coring//...", Gravity Die Casting "No Side Pull//..."). */
 export const CASTING_NOT_FORMED_OPERATION: Readonly<Record<string, string>> = {
   'High Pressure Die Casting': 'No Coring',
   'Gravity Die Casting': 'No Side Pull',
@@ -56,9 +34,7 @@ export function selectCastingOperations(input: {
   instances: readonly FeatureInstance[];
   catalog: readonly CatalogRow[];
   need: MachiningNeedResult | null;
-  /** The die's pull direction (cad-engine primary_setup_axis). */
   pullAxis: readonly number[] | null;
-  /** The catalog operation that leaves a feature uncast (CASTING_NOT_FORMED_OPERATION). */
   notFormedOperation: string;
 }): FeatureOperationGroup[] {
   const opsFor = (t: string) => new Set(input.catalog.filter((r) => r.featureType === t).map((r) => r.operation));

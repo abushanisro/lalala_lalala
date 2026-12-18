@@ -8,7 +8,6 @@ const run = (name: string, output: string, value: number, trace: object[]): Calc
 const steps = (j: UsageJustification) => j.trace.map((t) => `${t.displayLabel}=${t.value}`);
 const last = (j: UsageJustification) => j.trace[j.trace.length - 1]!;
 
-// Every working must end in the figure it explains: that is what makes it a justification of the record and not a second opinion.
 const reconciles = (e: ReturnType<typeof explainMaterialUsage>) => {
   expect(last(e.net).value).toBeCloseTo(e.netUsage, 3);
   expect(last(e.gross).value).toBeCloseTo(e.grossUsage, 3);
@@ -46,7 +45,6 @@ describe('explainMaterialUsage', () => {
     expect(e.net.title).toBe('Sand Casting - Metal per casting');
     expect(steps(e.net)).toEqual(['Volume=14488.11', 'Density=2700', 'Net Weight=0.0391']);
     expect(e.gross.title).toBe('Sand Casting - Material cost');
-    // Only what the weight is computed from: the gating and risers belong to the poured weight, the price and final yield to the cost.
     expect(steps(e.gross)).toEqual(['Net Weight=0.0391', 'Poured Weight=0.0802', 'Furnace Yield Loss Factor=0.98', 'Remelt Allowance=1', 'Melt Loss=0.0016', 'Bought Weight=0.0408']);
     reconciles(e);
   });
@@ -67,13 +65,10 @@ describe('explainMaterialUsage', () => {
     expect(e.net.title).toBe('Investment Casting - Metal per casting');
     expect(steps(e.net)).toEqual(['Part Volume=5178.74', 'Density=7700', 'Net Weight=0.0399']);
     expect(e.gross.title).toBe('Investment Casting - Material cost');
-    // The price belongs to the cost, not to the weight bought.
     expect(steps(e.gross)).toEqual(['Net Weight=0.0399', 'Poured Weight=0.0665', 'Furnace Yield=0.95', 'Remelt Allowance=97.5', 'Melt Loss=0.0035', 'Bought Weight=0.044074']);
     reconciles(e);
   });
 
-  // Cannula Holder bottom, forged in AA 380.0: the Gross Usage dialog showed "Metal charged per casting, part metal plus the melt loss". A forging
-  // buys the bar its mults are sawn from: the forged volume (part, flash, scale) and the bar stock calculators.
   it('a forging: the bar bought, worked from the part through its flash and scale to the mults a bar gives', () => {
     const forged = run('Forging - Forged volume', 'Mult Volume', 13_700, [
       step('input', 'Part Volume', 11_272), step('input', 'Flash Percentage', 21), step('input', 'Scale Loss', 1),

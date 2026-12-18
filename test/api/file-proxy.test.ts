@@ -3,8 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GET } from '@/app/api/file-proxy/route';
 
-// The route requires a signed-in user (lib/server/auth); these tests are about
-// the destination boundary, so the caller is signed in.
 vi.mock('@/lib/server/auth', () => ({
   requireUserWithinLimit: () => Promise.resolve({ ok: true, userId: 'user-1', accessToken: 'session-token' }),
 }));
@@ -18,7 +16,6 @@ const request = (params: Record<string, string>) =>
 beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
-  // The file store's host (lib/server/safe-fetch reads TRUSTED_STORAGE_HOSTS per call).
   vi.stubEnv('TRUSTED_STORAGE_HOSTS', 'files.example.com');
 });
 afterEach(() => {

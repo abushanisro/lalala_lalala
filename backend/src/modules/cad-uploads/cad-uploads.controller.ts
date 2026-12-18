@@ -21,10 +21,6 @@ import { drawingStates } from '../drawing-readings/drawing-reading';
 import type { AiSubject } from '../../common/ai/ai-budget.service';
 import type { Response } from 'express';
 
-/**
- * A drawing found in the pack: the part it is kept with (`attached`, then `bomItemId` once the parts exist), or why it is with none;
- * and what it states, once it was read (`states`), or why it has no reading (`readError`).
- */
 function drawingView(row: CadUploadDrawingRow) {
   return {
     path: row.path,
@@ -32,7 +28,6 @@ function drawingView(row: CadUploadDrawingRow) {
     attached: row.storage_path !== null,
     pairedWith: row.paired_name,
     pairedBy: row.paired_by,
-    /** The part it is of, by the part's id in the pack's reading: how the page tells the planner whose drawing states what. */
     partKey: row.paired_definition,
     bomItemId: row.bom_item_id,
     reason: row.reason,
@@ -51,18 +46,15 @@ function view(row: CadUploadRow, drawings: CadUploadDrawingRow[] = []) {
     errorCode: row.error_code,
     errorDetail: row.error_detail,
     createdItemIds: row.created_item_ids,
-    /** Read before it is put in a BOM, and whether it was approved (migration 1170). */
     held: row.held,
     approvedAt: row.approved_at,
     result: row.result,
-    /** The drawings the pack held beside its models (migration 1176). */
     drawings: drawings.map(drawingView),
     createdAt: row.created_at,
     finishedAt: row.finished_at,
   };
 }
 
-/** The BOM a held upload is put in. */
 export class ApproveCadUploadDto {
   @ApiProperty({ format: 'uuid', description: 'The BOM the held upload is put in: one the caller can see' })
   @IsUUID()
@@ -90,7 +82,6 @@ export class CadUploadsController {
     @Res({ passthrough: true }) res: Response,
   ) {
     if (!file) throw new BadRequestException({ code: 'no_file', message: 'Attach the file as "file".' });
-    // `held=true`: read first and put in a BOM when approved (the New page's chat reasons over the parts before anything is created).
     const held = body.held === 'true';
     if (!held && !body.bomId) throw new BadRequestException({ code: 'no_bom', message: 'bomId is required.' });
     if (held && body.bomId) throw new BadRequestException({ code: 'held_with_bom', message: 'A held upload names its BOM when it is approved, not before.' });
@@ -120,7 +111,7 @@ export class CadUploadsController {
   }
 
   @Post(':id/drawing-readings')
-  @HttpCode(HttpStatus.OK) // readings, answered in full: the pack's parts are not changed
+  @HttpCode(HttpStatus.OK)
   @SpendsAi()
   @ApiOperation({ summary: 'Read the drawings a pack holds beside its models, once each, and keep what each states with it. Spends the caller\'s AI budget.' })
   @ApiResponse({ status: 200, description: 'Every drawing of the pack, with what it states or why it has no reading, and a note when not all were read' })

@@ -8,7 +8,6 @@ import { InspectionKnowledgeService } from '../../manufacturing-knowledge/servic
 import type { GdtAnalysisDto, GdtFeatureDto } from '../dto/gdt-analysis.dto';
 
 
-/** The GD&T analysis of a part: its tolerance callouts from the model or the drawing, each with its severity and inspection method. */
 @Injectable()
 export class GdtAnalysisService {
   constructor(
@@ -49,8 +48,6 @@ export class GdtAnalysisService {
       };
     }
 
-    // DB-backed rule bands (inspection_rules) with the code matrix as fallback —
-    // the same resolution the cost engine's inspection line uses.
     const inspectionRules = await this.inspectionKnowledge.getInspectionRules(accessToken);
     const features: GdtFeatureDto[] = callouts.map((c) => ({
       type: c.type,

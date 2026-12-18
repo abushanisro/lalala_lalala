@@ -19,7 +19,7 @@ describe('upstreamUrl', () => {
     [['..', 'admin']],
     [['projects', '.']],
     [['projects', '']],
-    [['a/b']], // an encoded slash arrives decoded inside one segment
+    [['a/b']],
     [['a\\b']],
     [[]],
   ])('refuses %j, which could leave the API path', (path) => {
@@ -70,7 +70,6 @@ describe('forwardRequest', () => {
     expect(headers.get('cookie')).toBeNull();
     expect(headers.get('x-user-id')).toBeNull();
     expect(headers.get('x-organization-id')).toBe('org-1');
-    // what an AI call is spent on (lib/ai/subject.ts): the API records it with the call
     expect(headers.get('x-ai-chat-id')).toBe('chat-1');
     expect(headers.get('x-ai-bom-id')).toBe('bom-1');
     expect(headers.get('x-request-id')).toBe('req-1');
@@ -147,7 +146,6 @@ describe('forwardRequest', () => {
   });
 
   it('answers 413 when a chunked body passes the limit while streaming, instead of sending it truncated', async () => {
-    // The fetcher reads the body as the API would; the cap errors the stream once it passes the limit.
     const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
       await new Response(init?.body).arrayBuffer();
       return new Response('{}');

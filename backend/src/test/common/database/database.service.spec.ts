@@ -4,8 +4,6 @@ import { ConfigService } from '@nestjs/config';
 import { DatabaseService } from '../../../common/database/database.service';
 import { runWithRequestAuth } from '../../../common/request-context/request-auth-context';
 
-// Real DatabaseService and real PostgREST clients: creating one makes no network call, so the trust-boundary rules can be checked
-// without any mock of the client itself.
 const makeService = () =>
   new DatabaseService(new ConfigService({ POSTGREST_URL: 'http://127.0.0.1:1', DB_JWT_SECRET: 's'.repeat(40) }));
 

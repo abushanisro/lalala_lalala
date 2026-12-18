@@ -1,10 +1,5 @@
 import { CASTING_LOOKUP_DATA_SOURCE, dieCastingFieldToRow, loadDieCastingCalculatorSpec, type DieCastingCalculatorSpec } from './die-casting-calculator-spec';
 
-/**
- * The SQL of migrations/893_die_casting_calculators.sql, built from the spec.
- * scripts/generate-die-casting-calculators-migration.ts writes it to disk; a
- * test asserts the committed migration still equals it.
- */
 export function buildDieCastingCalculatorsMigrationSql(spec: DieCastingCalculatorSpec = loadDieCastingCalculatorSpec()): string {
   const q = (v: string | number | null | undefined) =>
     v === null || v === undefined ? 'NULL' : typeof v === 'number' ? String(v) : `$q$${v}$q$`;

@@ -10,9 +10,7 @@ import type { IntakeResult } from "@/lib/intake/run";
 import { cutBack, holds, putBack, takeBack } from "@/lib/intake/take-back";
 
 const file = (name: string) => new File(["x"], name);
-/** What is sent: a picture of the part and the STEP file that is its own 3D model. A cost is asked about only for a part with a CAD file. */
 const sending = () => [file("flange.png"), file("flange.step")];
-/** A picture of a machined part: what it is and how it is made, but no size and no material. */
 const photo: DrawingReading = {
   isDrawing: true, partName: "Flange with boss", partNumber: null, revision: null, material: null, units: null, quantity: null,
   process: { family: "machining", reason: "A rectangular flange with a cylindrical boss." }, shape: null, holes: [], tightestToleranceMm: null,
@@ -57,18 +55,17 @@ describe("a sent message, taken back to be edited", () => {
     expect(first()).toMatchObject({ via: "build" });
     const old = first(), asked = openQuestion(), was = draft();
 
-    const taken = taking(old, "ask");                     // the box's mode is not what a recorded message goes by
+    const taken = taking(old, "ask");
     expect(taken).toMatchObject({ via: "build", left: false, entry: old });
-    expect(thread()).toBe(was.thread);                    // nothing is cut yet: the page stays where it is
+    expect(thread()).toBe(was.thread);
     expect(draft().build).toBe(was.build);
     expect(draft()).toMatchObject({ note: "cost this, it is machined", working: false });
     expect(draft().files.map(f => f.name)).toEqual(["flange.png", "flange.step"]);
     expect(holds(taken)).toBe(true);
-    expect(read).toHaveBeenCalledTimes(1);                // nothing runs until the person sends it
+    expect(read).toHaveBeenCalledTimes(1);
 
-    // The person changes the words and sends: the conversation is cut back, then the box sends as it always does.
     intakeDraft.setNote("cost this machined flange, 5,000 a year");
-    expect(holds(taken)).toBe(true);                      // typing in the box is not sending
+    expect(holds(taken)).toBe(true);
     expect(cutBack(taken)).toBe(true);
     expect(thread()).toEqual([]);
     expect(draft().build).toBeNull();
@@ -78,10 +75,9 @@ describe("a sent message, taken back to be edited", () => {
     expect(first()).toMatchObject({ text: "cost this machined flange, 5,000 a year", via: "build" });
     expect(first().files.map(f => f.name)).toEqual(["flange.png", "flange.step"]);
     expect(read).toHaveBeenLastCalledWith(expect.any(File), "cost this machined flange, 5,000 a year", expect.any(Function), expect.any(AbortSignal));
-    expect(openQuestion().id).not.toBe(asked.id);        // asked anew, not the old question left standing
+    expect(openQuestion().id).not.toBe(asked.id);
     expect(draft()).toMatchObject({ note: "", files: [] });
     expect(created).toHaveLength(0);
-    // Once it was sent there is nothing left to cancel or to cut.
     expect(holds(taken)).toBe(false);
     expect(putBack(taken)).toBe(false);
     expect(cutBack(taken)).toBe(false);
@@ -91,7 +87,7 @@ describe("a sent message, taken back to be edited", () => {
   it("is cancelled by putting the box back: the conversation and its open question were never touched", async () => {
     const { build } = deps();
     await startBuild("cost this", sending(), build);
-    intakeDraft.setNote("Aluminum, ANSI 6061");           // typed into the box as an answer, not yet sent
+    intakeDraft.setNote("Aluminum, ANSI 6061");
     const was = draft(), question = openQuestion();
 
     const taken = taking(first());
@@ -101,9 +97,7 @@ describe("a sent message, taken back to be edited", () => {
     expect(thread()).toBe(was.thread);
     expect(draft().build).toBe(was.build);
     expect(draft()).toMatchObject({ note: "Aluminum, ANSI 6061", files: [] });
-    // The question is answered as if nothing had happened.
     expect(await answerQuestion(question.id, { action: "accept", value: "Aluminum, ANSI 6061" }, build)).toBeNull();
-    // The conversation went on: the message is no longer being edited, and a late Cancel or Send of it does nothing.
     expect(holds(taken)).toBe(false);
     expect(cutBack(taken)).toBe(false);
   });
@@ -113,7 +107,6 @@ describe("a sent message, taken back to be edited", () => {
     await startBuild("plan this", sending(), build, "plan");
     expect(takeBack(first(), "build")).toMatchObject({ via: "plan" });
 
-    // A question asked while a build waits: cutting back to it leaves the build and its question as they are.
     intakeDraft.clear();
     await startBuild("cost this", sending(), build);
     const waiting = openQuestion(), state = draft().build;
@@ -128,7 +121,6 @@ describe("a sent message, taken back to be edited", () => {
     expect(openQuestion().id).toBe(waiting.id);
     expect(draft().build).toBe(state);
 
-    // A message to the chat beside the part: the part and what was made stay.
     intakeDraft.clear();
     const message: UserEntry = { kind: "user", id: 6, text: "make it 50,000 a year", files: [], agent: true };
     const reply: Entry = { kind: "agent", id: 7, text: "It costs $2.00 per part." };
@@ -139,7 +131,6 @@ describe("a sent message, taken back to be edited", () => {
     expect(kinds()).toEqual(["user", "result"]);
     expect(draft()).toMatchObject({ note: "make it 50,000 a year", files: [] });
 
-    // A conversation kept from before the way a message was sent was recorded: it goes the way the box is set.
     intakeDraft.clear();
     intakeDraft.setThread([{ kind: "user", id: 1, text: "cost this", files: [file("flange.png")] }, { kind: "say", id: 2, text: "This is a picture of a part." }]);
     expect(takeBack(first(), "plan")).toMatchObject({ via: "plan" });
@@ -155,16 +146,14 @@ describe("a sent message, taken back to be edited", () => {
 
     const taken = taking(first());
     expect(taken).toMatchObject({ via: "build", left: true });
-    expect(thread()).toBe(was.thread);                    // the made part stays beside the chat while the message is edited
+    expect(thread()).toBe(was.thread);
     expect(draft()).toMatchObject({ note: "cost this" });
     expect(draft().files.map(f => f.name)).toEqual(["flange.png"]);
 
-    // Cancel: only the box changes back.
     expect(putBack(taken)).toBe(true);
     expect(thread()).toBe(was.thread);
     expect(draft()).toMatchObject({ note: "", files: [] });
 
-    // Taken back again and sent: the conversation starts over from the message, and nothing was created or deleted by the cut itself.
     const again = taking(first());
     expect(cutBack(again)).toBe(true);
     expect(thread()).toEqual([]);
@@ -178,14 +167,13 @@ describe("a sent message, taken back to be edited", () => {
     expect(created).toHaveLength(1);
 
     const taken = taking(first());
-    // Something else changes the conversation while the message is in the box: a step's state, a result marked as kept.
     intakeDraft.setThread(entries => entries.map(e => (e.kind === "result" ? { ...e, restored: true } : e)));
     intakeDraft.setThread(entries => [...entries]);
     expect(holds(taken)).toBe(true);
     expect(cutBack(taken)).toBe(true);
     expect(thread()).toEqual([]);
     await startBuild(draft().note, draft().files, build, "build");
-    expect(sent()).toHaveLength(1);                       // the edited message alone: the old conversation is gone, not left above it
+    expect(sent()).toHaveLength(1);
   });
 
   it("changes nothing where the message may not be edited", async () => {
@@ -193,11 +181,10 @@ describe("a sent message, taken back to be edited", () => {
     await startBuild("cost this", [file("flange.png")], build);
     const prompt = first();
 
-    intakeDraft.setWorking(true);                         // while the conversation is busy
+    intakeDraft.setWorking(true);
     expect(takeBack(prompt, "build")).toBeNull();
     intakeDraft.setWorking(false);
 
-    // A message to the chat beside a part, after which that part's cost was changed: the change is undone first.
     const message: UserEntry = { kind: "user", id: 96, text: "make it 50,000 a year", files: [], agent: true };
     intakeDraft.setThread(entries => [...entries, { kind: "result", id: 95, result: made }, message, {
       kind: "change", id: 97, itemId: "I1", checkpointId: "C1", summary: "50,000 a year", rows: [], warnings: [],
@@ -216,10 +203,10 @@ describe("a sent message, taken back to be edited", () => {
     expect(draft().build?.review).toBe("ready");
     const question = sent()[1];
     if (!question) throw new Error("the question was not sent");
-    expect(takeBack(question, "plan")).toBeNull();        // the box is the plan's while it waits
+    expect(takeBack(question, "plan")).toBeNull();
     const taken = taking(first(), "plan");
     expect(cutBack(taken)).toBe(true);
-    expect(draft().build).toBeNull();                     // the plan goes with its message
+    expect(draft().build).toBeNull();
     expect(thread()).toEqual([]);
   });
 });

@@ -33,8 +33,8 @@ describe('the material a CAD part name states', () => {
   it('takes the one database material it names, of the kind its word says', () => {
     expect(materialFromName('100-200300-001-a01_K_ AL ALY_6061-T6', METALS)?.material.materialGrade).toBe('Aluminum, ANSI 6061');
     expect(materialFromName('SHAFT_SS_316L', METALS)?.material.materialGrade).toBe('Stainless Steel, AISI 316L');
-    expect(materialFromName('9000-4EN500_B_ INSERT_THREADED_1_4-20 X .500 LG', METALS)).toBeNull();      // not "JMB 500-5"
-    expect(materialFromName('100-200300-001-a03_K_ PIN_DOWEL_ .50 DIA X 1.25LG', METALS)).toBeNull();     // not "Grade 50 GJL"
+    expect(materialFromName('9000-4EN500_B_ INSERT_THREADED_1_4-20 X .500 LG', METALS)).toBeNull();
+    expect(materialFromName('100-200300-001-a03_K_ PIN_DOWEL_ .50 DIA X 1.25LG', METALS)).toBeNull();
   });
 
   it('refuses a material of another kind than its word, and a designation the database does not hold', () => {

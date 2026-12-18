@@ -1,13 +1,3 @@
-/**
- * Tooling Cost DTOs (INR-Native)
- *
- * Data Transfer Objects for Tooling Cost calculation API
- * All monetary values in INR (₹)
- *
- * @author Manufacturing Cost Engineering Team
- * @version 1.0.0 (INR-Native)
- */
-
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsNumber,
@@ -24,10 +14,6 @@ import { Type } from 'class-transformer';
 import { IsOptionalBoolean } from '../../../common/decorators/validation.decorators';
 import { isRouteToolingNote } from '../route-tooling-note';
 
-/**
- * DTO for creating a new tooling cost record
- * All costs in INR (₹)
- */
 export class CreateToolingCostDto {
   @ApiProperty({ description: 'Type of tooling', example: 'cutting_tool' })
   @IsString()
@@ -117,9 +103,6 @@ export class CreateToolingCostDto {
   bomItemId?: string;
 }
 
-/**
- * DTO for updating an existing tooling cost record
- */
 export class UpdateToolingCostDto {
   @ApiPropertyOptional({ description: 'Type of tooling' })
   @IsOptional()
@@ -216,9 +199,6 @@ export class UpdateToolingCostDto {
   bomItemId?: string;
 }
 
-/**
- * DTO for querying tooling cost records
- */
 export class QueryToolingCostsDto {
   @ApiPropertyOptional({ description: 'Page number', example: 1, default: 1 })
   @IsOptional()
@@ -259,10 +239,6 @@ export class QueryToolingCostsDto {
   isCustom?: boolean;
 }
 
-/**
- * DTO for tooling cost calculation response
- * All costs in INR (₹)
- */
 export class ToolingCostResponseDto {
   @ApiProperty({ description: 'Record ID' })
   id: string;
@@ -339,9 +315,6 @@ export class ToolingCostResponseDto {
   @ApiProperty({ description: 'Updated at' })
   updatedAt: Date;
 
-  /**
-   * Transform database row to DTO
-   */
   static fromDatabase(row: any): ToolingCostResponseDto {
     return {
       id: row.id,
@@ -372,9 +345,6 @@ export class ToolingCostResponseDto {
   }
 }
 
-/**
- * DTO for tooling cost list response
- */
 export class ToolingCostListResponseDto {
   @ApiProperty({ description: 'List of tooling cost records', type: [ToolingCostResponseDto] })
   records: ToolingCostResponseDto[];

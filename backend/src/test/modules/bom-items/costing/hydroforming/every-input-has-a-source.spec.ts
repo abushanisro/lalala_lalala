@@ -1,7 +1,3 @@
-// Every input of every hydroforming line says where its value came from (SourceRef), so the calculator dialog's eye beside it opens that
-// source: the hydroforming variable or lookup row, the press or material record, the CAD measurement, the calculation that derived it (the
-// blank, the draws, the parts on a tray), the part's costing inputs or the Cost Guide setting. This guard runs both routes on the real
-// memory/Sheetmetal Hydroforming data and lists any input with no ref, or a ref that opens nothing.
 import { allHydroformingMachines, MILD_STEEL, realHydroformingCatalog, realHydroformingReference, realToolShop } from './hydroforming-test-data';
 import { hydroformingCalculatorsByName, loadHydroformingCalculatorSpec } from '../../../../../modules/bom-items/costing/hydroforming/calculators/hydroforming-calculator-spec';
 import type { HydroformPart } from '../../../../../modules/bom-items/costing/hydroforming/hydroforming-part';
@@ -9,11 +5,6 @@ import { buildHydroformingRoutes, type HydroformingNest, type HydroformingRouteI
 import { sourceGaps } from '../source-ref-guard';
 import type { CalculationTraceStep } from '../../../../../modules/bom-items/dto/cost-breakdown.dto';
 
-/**
- * Every calculator run a route holds besides its lines' (what the cost summary shows as calculatorRuns, with the eye beside each input), as a
- * line named by where it sits, so its inputs are checked the same way. The tools' runs are not among them: the summary lists the tools
- * without their runs.
- */
 function runsOf(route: object): Array<{ process: string; calculationTrace: CalculationTraceStep[] }> {
   const out: Array<{ process: string; calculationTrace: CalculationTraceStep[] }> = [];
   const seen = new Set<object>();
@@ -32,7 +23,6 @@ function runsOf(route: object): Array<{ process: string; calculationTrace: Calcu
 const ZERO = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
 const NEST: HydroformingNest = { grossKgPerPart: 0.2, partsPerSheet: 50, utilizationPct: 70, sheetLengthMm: 2438.4, sheetWidthMm: 1219.2, method: 'true_shape', note: null };
 
-// A cup drawn 60 mm deep with an 80 mm opening, 1 mm sheet.
 const CUP_AREA = (Math.PI / 4) * 80 ** 2 + Math.PI * 80 * 60;
 const CUP_D0 = Math.sqrt((4 * CUP_AREA) / Math.PI);
 const CUP: HydroformPart = {
@@ -45,7 +35,6 @@ const CUP: HydroformPart = {
   },
   flanges: [], holes: [{ featureType: 'SimpleHole', diameterMm: 6, perimeterMm: 18.8, areaMm2: 28.3, inFlat: false, onMainSurface: false, edgeDistanceMm: null, faceIds: [7] }], unmeasured: [],
 };
-// A 200 x 100 plate, 1.5 mm, with straight and curved flanges and two holes in the flat.
 const PLATE: HydroformPart = {
   depthMm: 21.5, planLengthMm: 200, planWidthMm: 100, minWidthMm: 100, projectedAreaMm2: 20000, developedAreaMm2: 28000,
   mainSurface: { areaMm2: 20000, perimeterMm: 600 }, drawn: null,

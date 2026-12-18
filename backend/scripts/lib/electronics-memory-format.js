@@ -1,21 +1,5 @@
 'use strict';
 
-/**
- * The format of memory/Electronics: the assembly reference data (SMT, reflow, line changeover,
- * harness, footprint lookup) the electronics engines are waiting for. Header-only files are valid:
- * the folder is a format, and the values are supplied from outside the repo.
- *
- * Rules that apply to every file:
- *  - every data row carries source_url (http/https) and source_date (a real ISO date, not in the
- *    future); a row without a source is rejected, never accepted as "unknown";
- *  - numbers are plain positive numbers in the unit the column name states;
- *  - package_class comes from the contract vocabulary (cad-engine/pcb/contract/schemas), never free text;
- *  - the footprint lookup is by exact footprint name, one row per name.
- *
- * `inputKeys` ties each file to the engine inputs it can close
- * (backend/src/modules/electronics-costing/domain/reference/engine-inputs.ts); a spec keeps the two in step.
- */
-
 const fs = require('fs');
 const path = require('path');
 
@@ -157,8 +141,6 @@ function fileSpecs() {
   ];
 }
 
-// ---- parsing and checking -------------------------------------------------
-
 function parseCsv(textContent) {
   const source = textContent.replace(/^﻿/, '');
   const rows = [];
@@ -213,7 +195,6 @@ function checkCell(column, value, today) {
   }
 }
 
-/** Returns a list of { file, line, message }. An empty list means the file is valid. */
 function validateFile(spec, content, today = new Date().toISOString().slice(0, 10)) {
   const problems = [];
   const add = (line, message) => problems.push({ file: spec.file, line, message });

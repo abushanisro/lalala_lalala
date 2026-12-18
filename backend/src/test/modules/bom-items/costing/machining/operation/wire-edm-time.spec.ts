@@ -1,6 +1,5 @@
 import { areaRateAt, cutPathMm, cutsFor, wireEdmTechOf, wireEdmTime, type WireEdmTech } from '../../../../../../modules/bom-items/costing/machining/operation/wire-edm-time';
 
-// The figures migration 1245 seeds on a Mitsubishi FA (the published typical curve as it is).
 const SPECS = {
   source: 'published typical', material: 'hardened tool steel', wire: '0.25 mm brass',
   area_rate_mm2_min: [[10, 150], [20, 180], [30, 180], [50, 130], [100, 80], [150, 50], [200, 30], [300, 18], [400, 12]],
@@ -18,7 +17,7 @@ describe('wire EDM time from the machine technology table', () => {
   });
 
   it('interpolates the area rate between thicknesses and holds the end values beyond them', () => {
-    expect(areaRateAt(TECH, 40)).toBeCloseTo(155, 6);   // halfway between 30 mm (180) and 50 mm (130)
+    expect(areaRateAt(TECH, 40)).toBeCloseTo(155, 6);
     expect(areaRateAt(TECH, 5)).toBe(150);
     expect(areaRateAt(TECH, 500)).toBe(12);
   });
@@ -38,9 +37,8 @@ describe('wire EDM time from the machine technology table', () => {
   });
 
   it('times the rough cut by area, each skim by its own feed, and threads a closed slot from a start hole', () => {
-    // A closed 40 x 10 slot through 50 mm, two of them, one skim (Ra 1.6).
     const path = 60 + Math.PI * 10;
-    const roughFeed = 130 / 50;                                  // mm/min
+    const roughFeed = 130 / 50;
     const rough = (path / roughFeed) * 60;
     const skim = (path / (roughFeed * 0.5)) * 60;
     const t = wireEdmTime([{ label: 's', lengthMm: 40, widthMm: 10, thicknessMm: 50, opening: 'closed', count: 2 }], 1.6, TECH);

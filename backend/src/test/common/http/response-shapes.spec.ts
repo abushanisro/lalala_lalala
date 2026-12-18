@@ -1,5 +1,3 @@
-// docs/API.md rule 5: a delete answers 204 with no body (200 only when it returns data, and says so), and a create answers 201 with
-// a Location header. Booted for real with the same interceptor main.ts uses.
 import { Body, Controller, Delete, HttpCode, HttpStatus, type INestApplication, Param, Post } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';

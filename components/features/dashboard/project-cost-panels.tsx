@@ -16,7 +16,6 @@ const TARGET_MARK = 'hsl(var(--foreground))';
 
 interface Props { a: CostAnalytics; summary: ProjectCostSummary }
 
-/** "+$1.2K" / "−$340": a gap, signed so headroom and overrun read at a glance. */
 const signed = (v: number, currency: string) => `${v >= 0 ? '+' : '−'}${money(Math.abs(v), currency, true)}`;
 
 function SetTarget({ id, label = 'Set target' }: { id: string; label?: string }) {
@@ -27,7 +26,6 @@ function SetTarget({ id, label = 'Set target' }: { id: string; label?: string })
   );
 }
 
-/** Headline tiles: should-cost of one set and a year, the targets on file, and the gap between them. */
 function Headline({ a, summary: s }: Props) {
   const m = (v: number | null) => money(v, a.currency, true);
   const coverage = `${count(a.coverage.costed)} of ${plural(a.coverage.parts, 'part')} costed`;
@@ -49,7 +47,6 @@ function Headline({ a, summary: s }: Props) {
   );
 }
 
-/** One project: its should-cost as a bar of its cost elements, a mark at its target, and its BOMs beneath. */
 function ProjectRow({ r, scale, a, keys }: { r: ProjectCostRow; scale: number; a: CostAnalytics; keys: ReturnType<typeof elementRows> }) {
   const m = (v: number) => money(v, a.currency, true);
   const exact = (v: number) => money(v, a.currency);
@@ -107,7 +104,6 @@ function ProjectRow({ r, scale, a, keys }: { r: ProjectCostRow; scale: number; a
   );
 }
 
-/** "Manufacturing Cost Analysis": should-cost per project from the saved cost records, against each project's target BOM cost. */
 export function ProjectCostPanel({ a, summary }: Props) {
   const keys = elementRows(a, 'unit');
   const rows = summary.rows;
@@ -132,7 +128,6 @@ export function ProjectCostPanel({ a, summary }: Props) {
   );
 }
 
-/** "Cost Savings": the gap to each project's target, and the negotiation opportunity against the ask prices entered per part. */
 export function ProjectSavingsPanel({ a, summary }: Props) {
   const m = (v: number | null) => money(v, a.currency, true);
   const exact = (v: number) => money(v, a.currency);

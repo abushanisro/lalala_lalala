@@ -1,17 +1,7 @@
-// What the reference workbook states about cutting a part's material, as the CAD engine takes it (cad-engine cam/cutting_data.py
-// with_reference): the range is shown beside each of the tool makers' figures the part's NC programs are planned with, a figure above
-// it is marked to be checked, and a ball nose runs at the workbook's ball nose rows (the tool maker's own).
-// Pure: the caller reads the tables (machining_reference_data, the workbook's sheets), this picks the material's rows.
-
-/** tblCuttingMaterialGroup: the work material each machining class is, in each of the workbook's tables. */
 interface MaterialGroupRow { MaterialClass?: string; DrillReamMaterial?: string; HssGroup?: string; MillingMaterial?: string }
-/** tblMillingConditions. */
 interface MillingRow { WorkMaterial?: string; SpeedMinMPerMin?: unknown; SpeedMaxMPerMin?: unknown; FeedPerToothMinMm?: unknown; FeedPerToothMaxMm?: unknown }
-/** tblDrillReamData. */
 interface DrillReamRow { WorkMaterial?: string; Operation?: string; SpeedMinMPerMin?: unknown; SpeedMaxMPerMin?: unknown; DiameterMaxMm?: unknown; FeedMmPerRev?: unknown }
-/** tblHssHoleSpeeds. */
 interface HoleSpeedRow { WorkGroup?: string; Operation?: string; SpeedMinMPerMin?: unknown; SpeedMaxMPerMin?: unknown }
-/** tblBallNoseCutData. */
 interface BallNoseRow { MillingMaterial?: string; Teeth?: unknown; DiameterMinMm?: unknown; DiameterMaxMm?: unknown; SpeedMPerMin?: unknown; FeedPerToothMm?: unknown }
 
 export interface ReferenceCuttingTables {
@@ -22,7 +12,6 @@ export interface ReferenceCuttingTables {
   tblBallNoseCutData: readonly BallNoseRow[] | null;
 }
 
-/** The engine's `reference` field. A part of it the workbook has no row for is absent, never a made-up figure. */
 export interface ReferenceCutting {
   material_class: string;
   milling?: { material: string; vc_min: number; vc_max: number; fz_min: number; fz_max: number };
@@ -40,10 +29,6 @@ const nonNegative = (v: unknown): number => {
   return Number.isFinite(n) && n >= 0 ? n : 0;
 };
 
-/**
- * The reference rows of a machining class. Null when the workbook maps the class to no work material at all (its tables are not
- * staged, or the class is not in tblCuttingMaterialGroup): the engine then plans with the tool makers' data alone and says so.
- */
 export function referenceCuttingOf(tables: ReferenceCuttingTables, materialClass: string): ReferenceCutting | null {
   const map = (tables.tblCuttingMaterialGroup ?? []).find((r) => r.MaterialClass === materialClass);
   if (!map) return null;

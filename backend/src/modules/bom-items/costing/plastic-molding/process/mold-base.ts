@@ -1,12 +1,4 @@
-// Formula registry (plastic-molding/formula-registry.ts): F-25 (mold base and plate steel). Change a rule here -> bump its version there.
-//
-// The mold base a part needs, chosen from memory/Plastic Modeling: the cavities laid out as layoutNumCav says for the cavity count (of the
-// layouts it gives a count, the one with the smallest standard base), with
-// betweenPartsMoldBorder of steel between neighbouring parts and the runner region coefficient on the width; the edge borders beside them
-// (tblEdgeMoldBorderX / Y, the first row whose press force covers the press); and the smallest standard base (tblStandardMoldBaseSizes, in the
-// system useMetricOrImperialValues names) that holds the result, either way round. The plate thicknesses, the steel and its price are the tooling
-// calculator's formulas (mold-tooling-calculator.ts); this only looks up. A base larger than every standard one (a custom base) is not modelled:
-// it is a named gap.
+// formula-registry: F-25
 import type { MoldBaseReference } from '../plastic-reference';
 
 export interface MoldBaseChoice {
@@ -20,27 +12,22 @@ export interface MoldBaseChoice {
   base: { name: string; widthMm: number; lengthMm: number };
   cavityDepthBorderMm: number;
   coreDepthBorderMm: number;
-  /** The Max Press Force (kN) of the tblCavityPlateDepthBorder and tblCorePlateDepthBorder rows read: the rows the depth borders came from. */
   cavityDepthBorderRowKn: number;
   coreDepthBorderRowKn: number;
 }
 
-/** The first row whose press force covers the press (the last covers the rest). */
 const rowByForce = (rows: ReadonlyArray<{ maxKn: number; mm: number }>, kn: number) => rows.find((r) => kn <= r.maxKn) ?? rows[rows.length - 1];
 const byForce = (rows: ReadonlyArray<{ maxKn: number; mm: number }>, kn: number) => rowByForce(rows, kn)?.mm;
 
 export function selectMoldBase(input: {
-  /** The part's footprint on the parting plane: its two longest sides, mm. */
   partLengthMm: number;
   partWidthMm: number;
   cavities: number;
-  /** The press's clamp force, kN: picks the borders. */
   clampKn: number | null;
   ref: MoldBaseReference;
 }): MoldBaseChoice | { missing: string[] } {
   const { ref } = input;
   const missing: string[] = [];
-  // Every layout the reference gives the count (4 cavities: 1 x 4, 2 x 2 or 4 x 1): the one whose standard base is smallest is the mold.
   const layouts = ref.layouts.filter((l) => l.cavities === input.cavities);
   if (layouts.length === 0) missing.push(`layoutNumCav has no layout for ${input.cavities} cavities`);
   if (!(input.clampKn != null && input.clampKn > 0)) missing.push('the press clamp force (it picks the mold borders)');
@@ -59,7 +46,6 @@ export function selectMoldBase(input: {
   });
   const fitting = sized.flatMap((s) => (s.base ? [{ ...s, base: s.base }] : []));
   if (fitting.length === 0) {
-    // The most compact layout names the size a custom base would need.
     const s = sized.reduce((a, b) => (b.requiredWidthMm * b.requiredLengthMm < a.requiredWidthMm * a.requiredLengthMm ? b : a));
     return { missing: [`no standard mold base in tblStandardMoldBaseSizes (${ref.system}) holds ${Math.round(s.requiredWidthMm)} x ${Math.round(s.requiredLengthMm)} mm: a custom base is not modelled`] };
   }

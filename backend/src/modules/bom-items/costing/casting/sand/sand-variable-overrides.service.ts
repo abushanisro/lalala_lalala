@@ -21,10 +21,6 @@ export interface OverrideRequest {
 
 const COLUMNS = 'variable, value, reason, set_by, set_at';
 
-/**
- * A part's own values for sand-casting plant variables (migration 961). The shared plant data is never edited: the costing lays these
- * rows over it for this one BOM item (SandReference.withOverrides). Writing is audited and needs a reason.
- */
 @Injectable()
 export class SandVariableOverridesService {
   constructor(
@@ -33,11 +29,8 @@ export class SandVariableOverridesService {
     private readonly audit: AuditService,
   ) {}
 
-  /** The rows of one BOM item, read with the caller's client (row-level security limits them to their organization). */
   static async rows(client: DbClient, bomItemId: string): Promise<SandVariableOverrideRow[]> {
     const { data, error } = await client.from('sand_variable_overrides').select(COLUMNS).eq('bom_item_id', bomItemId);
-    // A database that predates migration 961 has no such table, and so no part has values of its own: the plant values apply. Any other failure still stops
-    // the costing, because pricing a part that has its own values with the plant's would be a wrong price, not a missing feature.
     if (error && isMissingTable(error)) return [];
     if (error) throw new Error(`Could not read the sand variable overrides: ${error.message}`);
     return (data ?? []) as SandVariableOverrideRow[];
@@ -50,9 +43,8 @@ export class SandVariableOverridesService {
     return reference ? overrideViews(reference, rows) : [];
   }
 
-  /** Sets one variable for the part (with the reason). Audited. */
   async set(input: OverrideRequest, variable: string, value: string, reason: string): Promise<SandVariableOverrideView[]> {
-    await this.readItem(input.bomItemId, input.token); // not found for another organization's item
+    await this.readItem(input.bomItemId, input.token);
     const { reference, missing } = await this.reference.get();
     if (!reference) throw new UnprocessableEntityException({ code: 'reference_unavailable', message: missing.join('; ') });
     const checked = checkOverride(reference, variable, value);
@@ -83,7 +75,6 @@ export class SandVariableOverridesService {
     return this.list(input.bomItemId, input.token);
   }
 
-  /** Returns one variable to the plant value. Audited. */
   async clear(input: OverrideRequest, variable: string): Promise<SandVariableOverrideView[]> {
     await this.readItem(input.bomItemId, input.token);
     const previous = (await SandVariableOverridesService.rows(this.database.getUserClient(input.token), input.bomItemId)).find((r) => r.variable === variable);
@@ -101,7 +92,6 @@ export class SandVariableOverridesService {
     return this.list(input.bomItemId, input.token);
   }
 
-  /** The service-role client, only used after the BOM item was read as the user (row-level security decides whether it is theirs). */
   private admin() {
     return this.database.getPrivilegedClient('sand variable overrides: store a part\'s own plant-variable value after an RLS check of the BOM item');
   }

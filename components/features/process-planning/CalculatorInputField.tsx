@@ -10,7 +10,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import type { CalculatorField } from '@/lib/api/calculators';
 import type { FieldHighlight } from '@/lib/features/field-highlight';
 
-/** Required vs the machine's rating, shown under the Selected Tonnage input. */
 export interface TonnageCheck {
   required: number;
   theoretical: number;
@@ -20,14 +19,10 @@ export interface TonnageCheck {
 interface CalculatorInputFieldProps {
   field: CalculatorField;
   value: unknown;
-  /** Where the value came from ("Why:" caption); absent for a hand-typed value. */
   provenance: string | undefined;
-  /** Why the engine could not fill the value, shown while it is blank. */
   gap: string | undefined;
   selectOptions: readonly string[] | undefined;
-  /** The input is read from a reference table: an eye opens it. */
   hasLookupEye: boolean;
-  /** The input is measured on CAD faces: an eye shows them. Undefined when it is not. */
   cadEvidenceKey: string | undefined;
   cadHighlight: FieldHighlight | null;
   evidenceOn: boolean;
@@ -38,14 +33,8 @@ interface CalculatorInputFieldProps {
   onToggleEvidence: (field: CalculatorField, highlight: FieldHighlight | null, turnOn: boolean) => void;
 }
 
-// A value that came from a real source is tinted; the calculator's own default and a hand-typed value are not.
 const REAL_VALUE_CLASS = 'border-primary/40 bg-primary/10 text-primary dark:border-primary/40 dark:bg-primary/30 dark:text-primary';
 
-/**
- * One input row of the calculator form. Memoized: typing in one input re-renders that row only,
- * not the whole form, because every prop is a primitive or a reference that is stable between
- * renders (field and highlight objects are cached upstream, callbacks are stable).
- */
 export const CalculatorInputField = React.memo(function CalculatorInputField({
   field, value, provenance, gap, selectOptions, hasLookupEye, cadEvidenceKey, cadHighlight, evidenceOn, tonnageCheck,
   onChange, onBlur, onViewLookup, onToggleEvidence,
@@ -59,7 +48,6 @@ export const CalculatorInputField = React.memo(function CalculatorInputField({
       type="number"
       step="0.01"
       value={inputValue}
-      // A cleared box is empty ('' : no value, named as missing when calculated), never 0: a 0 speed made every time it divided infinite.
       onChange={(e) => {
         const typed = e.target.value;
         const n = parseFloat(typed);
@@ -75,7 +63,6 @@ export const CalculatorInputField = React.memo(function CalculatorInputField({
     <div className="space-y-2">
       <Label htmlFor={field.fieldName}>
         {label}
-        {/* Labels that already name their unit ("... (Mpa)") don't repeat it. */}
         {field.unit && !label.toLowerCase().includes(`(${field.unit.toLowerCase()})`) && (
           <span className="text-muted-foreground ml-1">({field.unit})</span>
         )}

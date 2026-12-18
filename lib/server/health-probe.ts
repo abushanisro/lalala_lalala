@@ -1,15 +1,5 @@
 import { NextResponse } from 'next/server';
 
-/**
- * The public health answers (GET /api/health and GET /api/health/ready), for the browser's connectivity check and for outside uptime monitors.
- *
- * Public and unauthenticated by design: each returns only ok / unavailable, no version and no detail. Each asks the API over the internal network and
- * remembers the answer for a few seconds, so many tabs or monitors cannot turn into many calls to the API (and, for `ready`, to the database and the engines).
- *
- *   live   the API process answers (what the browser needs to treat the backend as reachable)
- *   ready  the API process, the database and both engines answer (what an uptime monitor should watch: a down database or engine makes the site unusable
- *          while the process itself is still alive)
- */
 export type HealthKind = 'live' | 'ready';
 
 const SETTINGS: Record<HealthKind, { path: string; timeoutMs: number; rememberMs: number }> = {
@@ -17,7 +7,6 @@ const SETTINGS: Record<HealthKind, { path: string; timeoutMs: number; rememberMs
   ready: { path: '/api/health/ready', timeoutMs: 8_000, rememberMs: 10_000 },
 };
 
-// The newest answer per kind, or the probe still under way, so callers arriving together share one call.
 const last: Partial<Record<HealthKind, { at: number; ok: Promise<boolean> }>> = {};
 
 async function apiAnswers(kind: HealthKind): Promise<boolean> {

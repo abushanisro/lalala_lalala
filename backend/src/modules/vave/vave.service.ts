@@ -23,8 +23,6 @@ export class VaveService {
     private readonly logger: Logger,
   ) {}
 
-  // ─── Projects ─────────────────────────────────────────────────────────────
-
   async findAllProjects(userId: string, accessToken: string): Promise<VaveProjectResponseDto[]> {
     this.logger.log('Fetching VAVE projects', 'VaveService');
 
@@ -131,8 +129,6 @@ export class VaveService {
     }
   }
 
-  // ─── BOM Items ────────────────────────────────────────────────────────────
-
   async findBomItems(projectId: string, accessToken: string): Promise<VaveBomItemResponseDto[]> {
     const { data, error } = await this.databaseService
       .getClient(accessToken)
@@ -194,8 +190,6 @@ export class VaveService {
       throw new InternalServerErrorException(`Failed to delete BOM item: ${error.message}`);
     }
   }
-
-  // ─── Ideas ────────────────────────────────────────────────────────────────
 
   async findIdeas(projectId: string, accessToken: string): Promise<VaveIdeaResponseDto[]> {
     const { data, error } = await this.databaseService
@@ -275,8 +269,6 @@ export class VaveService {
     }
   }
 
-  // ─── Should Costs ─────────────────────────────────────────────────────────
-
   async findShouldCosts(projectId: string, accessToken: string): Promise<VaveShouldCostResponseDto[]> {
     const { data, error } = await this.databaseService
       .getClient(accessToken)
@@ -325,8 +317,6 @@ export class VaveService {
 
     return VaveShouldCostResponseDto.fromDatabase(data);
   }
-
-  // ─── Private helpers ──────────────────────────────────────────────────────
 
   private ideaDtoToRow(projectId: string, dto: CreateVaveIdeaDto) {
     return {

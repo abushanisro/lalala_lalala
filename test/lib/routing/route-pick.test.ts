@@ -4,7 +4,6 @@ import { routePickKeyOf, routePicksOf } from '@/lib/routing/route-pick';
 
 const route = (routeId: string, routeLabel = routeId) => ({ routeId, routeLabel });
 
-// A part's route choice: the one reading of it for the Workflow Builder's Set Route, the Manual route restored after a reload, and Apply.
 describe('the route choice a complete route carries', () => {
   it.each([
     ['forging-closed_die_hammer', { forgingRoute: 'closed_die_hammer' }],
@@ -37,9 +36,7 @@ describe('the key a part keeps its route choice under', () => {
     expect(routePickKeyOf({ itemType: 'child_part', scenarioOverrides: { processGroup: 'Assembly Plastic Molding' } }, 'plastic_molded')).toBe('multiShotRoute');
     expect(routePickKeyOf({ itemType: 'child_part', scenarioOverrides: { processGroup: 'Assembly Molding' } }, 'plastic_molded')).toBe('insertMoldingRoute');
     expect(routePickKeyOf({ itemType: 'child_part', scenarioOverrides: { processGroup: 'Assembly' } }, 'die_cast')).toBe('assemblyRoute');
-    // A hydroformed part is analysed as sheet metal, whose own routes carry no choice; its engine reads hydroformRoute.
     expect(routePickKeyOf({ itemType: 'child_part', scenarioOverrides: { processGroup: 'Sheet Metal - Hydroforming' } }, 'sheet_metal')).toBe('hydroformRoute');
-    // A roll formed part's engine reads its cut-off route under rollFormCutOff.
     expect(routePickKeyOf({ itemType: 'child_part', scenarioOverrides: { processGroup: 'Sheet Metal Roll Forming' } }, 'sheet_metal')).toBe('rollFormCutOff');
     expect(routePickKeyOf({ itemType: 'child_part' }, 'sheet_metal')).toBeNull();
   });

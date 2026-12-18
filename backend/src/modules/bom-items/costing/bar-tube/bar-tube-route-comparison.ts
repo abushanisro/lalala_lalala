@@ -1,21 +1,15 @@
-// A bar and tube part's entries in the route comparison: one per route (saw and punch, tube laser), each its cost summary priced on that route
-// (the same lines, the same totals, the same code path as the quote, so the comparison cannot disagree with it). Apply saves a route's lines as
-// the item's process records. Pure.
 import type { CostSummaryResponseDto } from '../../dto/cost-breakdown.dto';
 import type { RouteResultDto } from '../../dto/route-comparison.dto';
 import { findRouteDataGaps, unpricedReason } from '../shared/core/engine-kernel';
 import { BAR_TUBE_ROUTES, type BarTubeRouteKey } from './bar-tube-route';
 
-/** The route id of a bar and tube route ("bar-tube-saw"). */
 export const barTubeRouteId = (key: string) => `bar-tube-${key}`;
 export const BAR_TUBE_ROUTE_IDS: readonly string[] = BAR_TUBE_ROUTES.map((r) => barTubeRouteId(r.key));
 
-/** The route of `key` from the summary priced on it; a summary that quotes another route (this one is not a route for the part) says why. */
 export function barTubeRouteFor(key: BarTubeRouteKey, summary: CostSummaryResponseDto): RouteResultDto {
   const barTube = summary.barTube;
   const label = BAR_TUBE_ROUTES.find((r) => r.key === key)!.label;
   const isThis = barTube?.route === key;
-  // Priced on a summary that priced nothing (no material grade): not feasible, and the missing input is the reason.
   const unpriced = unpricedReason(summary);
   const feasible = !unpriced && isThis && barTube!.complete && summary.totalCost != null;
   const gaps = isThis ? findRouteDataGaps(summary.processLines) : [];

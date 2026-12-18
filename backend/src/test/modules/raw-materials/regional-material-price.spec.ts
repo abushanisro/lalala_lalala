@@ -1,7 +1,5 @@
 import { pickRegionalMaterialPrice } from '../../../modules/raw-materials/services/raw-material-cost.service';
 
-// Every raw_materials location price is USD per kg (material-location-price.ts): the record's unit cost is that price, never a rupee or
-// yuan figure converted (India's 2.72 for Aluminum AA 7003 used to be stored as 2.72 INR, 0.029 USD).
 describe('pickRegionalMaterialPrice', () => {
   it("uses the country's own column when it has a price", () => {
     expect(pickRegionalMaterialPrice([{ cost_usa: '2.5', cost_india: '0.8' }], 'USA')).toEqual({
@@ -28,10 +26,8 @@ describe('pickRegionalMaterialPrice', () => {
   });
 
   it("reads each location's column as the cost engine does (LOCATION_INFO), in USD", () => {
-    // W. Europe's column is cost_w_europe (there is no cost_europe), China's holds USD, not yuan.
     expect(pickRegionalMaterialPrice([{ cost_w_europe: '3.6', cost_india: '0.8' }], 'W. Europe')).toMatchObject({ price: 3.6, currency: 'USD', priceSource: 'local' });
     expect(pickRegionalMaterialPrice([{ cost_china: '2.96', cost_india: '2.72' }], 'China')).toMatchObject({ price: 2.96, currency: 'USD', priceSource: 'local' });
-    // 'Other' is priced at the USA price, as the engine prices it.
     expect(pickRegionalMaterialPrice([{ cost_usa: '5.37', cost_india: '2.72' }], 'Other')).toMatchObject({ price: 5.37, currency: 'USD', priceSource: 'local' });
   });
 
@@ -43,7 +39,6 @@ describe('pickRegionalMaterialPrice', () => {
   });
 });
 
-// The lookup of a grade's price: the material itself, never another material that shares a word with it.
 import { RawMaterialCostService, orderExactNameFirst } from '../../../modules/raw-materials/services/raw-material-cost.service';
 
 describe('orderExactNameFirst', () => {
@@ -56,12 +51,10 @@ describe('orderExactNameFirst', () => {
 
 describe('the price lookup of a grade (found on a real part: nylon priced as aluminum)', () => {
   const GRADE = 'Generic Nylon, Type 11 40% Glass';
-  // what the database holds: the material, other nylons that share its grade, and aluminums that share only the word "Generic"
   const nylon = { name: GRADE, grade: GRADE, cost_usa: '11.486', cost_india: null, density: 1.45 };
   const otherGroup = { name: 'Nylon, Type 11 40% Glass', grade: GRADE, cost_usa: '13.335', cost_india: null, density: 1.45 };
   const aluminum = { name: 'Aluminum, AA 3105', grade: 'Generic Aluminum, AA 3105', cost_usa: '5.864', cost_india: null, density: 2.7 };
 
-  /** A query builder that answers like the database: the exact (no wildcard) filter finds the rows named like the grade, a word filter finds every row containing that word. */
   function service(dbRows: Array<Record<string, unknown>>) {
     const calls: Array<{ or: string[] }> = [];
     const client = {
@@ -75,7 +68,6 @@ describe('the price lookup of a grade (found on a real part: nylon priced as alu
             const exactClause = q.or.length === 1 && !q.or[0]!.includes('ilike."%');
             const rows = exactClause
               ? dbRows.filter((r) => r['name'] === GRADE || r['grade'] === GRADE)
-              // every .or() is ANDed by the database; a word matches a row when its name or grade contains it
               : dbRows.filter((r) => q.or.every((c) => { const w = /ilike\."%(.+?)%"/.exec(c)![1]!.replace(/\\/g, '').toLowerCase(); return `${r['name']} ${r['grade']}`.toLowerCase().includes(w); }));
             return { data: rows, error: null };
           },
@@ -90,10 +82,10 @@ describe('the price lookup of a grade (found on a real part: nylon priced as alu
   }
 
   it('prices the grade from the row of that name, not from a row that shares a word with it', async () => {
-    const { svc, calls } = service([aluminum, otherGroup, nylon]);   // the aluminum is first: it was the one priced
+    const { svc, calls } = service([aluminum, otherGroup, nylon]);
     const r = await svc.lookupMaterialPrice('t', GRADE, 'USA');
     expect(r).toMatchObject({ price: 11.486, found: true, currency: 'USD', priceSource: 'local' });
-    expect(calls).toHaveLength(1);                                     // the exact match answered; no word search ran
+    expect(calls).toHaveLength(1);
   });
 
   it('finds the exact row when the name has a percent sign in it (the 40 % is literal, not a wildcard)', async () => {
@@ -105,9 +97,9 @@ describe('the price lookup of a grade (found on a real part: nylon priced as alu
     const { svc, calls } = service([aluminum, { name: 'Nylon, Type 11 40% Glass Fiber', grade: 'Nylon 11 GF', cost_usa: '9.1', cost_india: null, density: 1.4 }]);
     const r = await svc.lookupMaterialPrice('t', 'Nylon Type 11 40% Glass Fiber', 'USA');
     expect(r.price).toBe(9.1);
-    expect(calls).toHaveLength(2);                                     // exact found nothing, then the all-words search
-    expect(calls[1]!.or.length).toBe(5);                               // one filter per word of three letters or more (Nylon, Type, 40%, Glass, Fiber), ANDed
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.or.length).toBe(5);
     const none = await service([aluminum]).svc.lookupMaterialPrice('t', GRADE, 'USA');
-    expect(none).toMatchObject({ found: false, price: 0, priceSource: 'none' });   // no price rather than aluminum's
+    expect(none).toMatchObject({ found: false, price: 0, priceSource: 'none' });
   });
 });

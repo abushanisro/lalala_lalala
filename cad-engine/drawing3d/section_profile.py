@@ -1,23 +1,3 @@
-"""Stage 3b of the drawing-to-solid reconstruction: a turned part's profile read from a section that cuts through
-features off its axis.
-
-A section through a turned part that carries holes, pockets or bosses off its axis shows them cut. Turned about the
-axis as drawn, each would become a ring. What IS turned shows twice on the sheet: as a corner of the section, and as a
-circle about the part's centre in the view along the axis. So the profile is the section's outline with every corner
-left out that no such circle confirms: a row of teeth standing on a face is cut back to the face they stand on. The
-levels of what was left out (the face it stands on and how far it reaches) are kept for stage 3c (patterns.py), which
-builds those features where the view along the axis draws them.
-
-Every coordinate is exact from a printed value, by one of these, in this order:
-  - an arrowed dimension of the section;
-  - a circle of the view along the axis with a printed diameter (the corner at that radius);
-  - a line drawn at a printed angle, once one of its ends is known (a 45 degree chamfer);
-  - an arc with a printed radius, tangent to its neighbours (a fillet's centre is its radius in from both);
-  - a printed size of the section equal to a drawn distance from a known face (listed in `flags`: no arrow ties it).
-A coordinate none of them reaches is placed by the scale and marked `fromScale`: the solid then stays at review.
-
-Pure geometry from the given data: no PDF is read and no AI is called here.
-"""
 from __future__ import annotations
 
 import math
@@ -28,15 +8,9 @@ from drawing3d.build import (JOIN_PT, MATCH_SHARE, NotBuilt, _area, _boundaries,
                              _outline, _transposed, _usable, _whole_circle, _wire)
 from drawing3d.solve import GRID_PT, TIP_PT, Axis
 
-# A drawn position stands for a printed one when they agree within this (points): a CAD program writes a sheet's
-# coordinates rounded to about a tenth of a point.
 SNAP_PT = 0.3
-# Circles whose centres are this close (points) share one centre.
 CENTRE_PT = 0.5
-# A line is drawn at a printed angle when its drawn angle is within this (degrees): a short chamfer's ends are rounded
-# to the sheet's grid, which turns it by a few degrees.
 ANGLE_DEG = 5.0
-# How far outside a view's box (points) a size may be written and still belong to that view.
 VIEW_MARGIN_PT = 40.0
 
 Point = tuple[float, float]
@@ -44,8 +18,7 @@ Point = tuple[float, float]
 
 @dataclass
 class _Run:
-    """One edge of a chain, in sheet points, in the direction the chain runs."""
-    kind: str                           # "line" or "arc"
+    kind: str
     a: Point
     b: Point
     seg: Optional[dict[str, Any]] = None
@@ -53,25 +26,17 @@ class _Run:
 
 @dataclass
 class Turned:
-    """The turned body and what stage 3c needs to add the features the section cut through."""
     shape: Any
     flags: list[str]
     coordinates: list[dict[str, Any]]
-    plan: dict[str, Any]                # the view along the axis
-    centre: Point                       # the part's centre in it (sheet points)
-    x_min: float                        # the body's extent along its axis (model millimetres)
+    plan: dict[str, Any]
+    centre: Point
+    x_min: float
     x_max: float
-    # What stood on a face square to the axis and was left out of the turned profile: the face's level and the level
-    # it reaches to (model millimetres along the axis), each exact or from the scale.
     levels: list[dict[str, Any]] = field(default_factory=list)
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The view along the axis
-# ---------------------------------------------------------------------------------------------------------------------
-
 def tokens_of_view(sheet: dict[str, Any], view: dict[str, Any]) -> list[dict[str, Any]]:
-    """The sizes written for a view: those in or beside its box, nearer to it than to any other view."""
     def off(v: dict[str, Any], x: float, y: float) -> float:
         x0, y0, x1, y1 = v["box"]
         return max(x0 - x, 0.0, x - x1) + max(y0 - y, 0.0, y - y1)
@@ -88,7 +53,6 @@ def tokens_of_view(sheet: dict[str, Any], view: dict[str, Any]) -> list[dict[str
 
 
 def concentric_circles(sheet: dict[str, Any], view: dict[str, Any]) -> tuple[Optional[Point], list[dict[str, Any]]]:
-    """The whole circles of a view that share the centre of its largest one: a turned part seen along its axis."""
     circles = [s for s in sheet["segments"] if s.get("view") == view["id"] and (s["kind"] == "circle" or _whole_circle(s))]
     if not circles:
         return None, []
@@ -99,9 +63,6 @@ def concentric_circles(sheet: dict[str, Any], view: dict[str, Any]) -> tuple[Opt
 
 
 def _axis(coords: list[float], radii_pt: list[float]) -> tuple[Optional[float], int]:
-    """Where a turned part's axis crosses one direction of its section: the place that has a corner of the section at
-    the radius of the largest circle of the view along the axis on both sides, and of the most of its other circles.
-    Returns the place and how many circles it has both corners for."""
     values = sorted({round(c, 2) for c in coords})
 
     def has(at: float) -> bool:
@@ -120,10 +81,6 @@ def _axis(coords: list[float], radii_pt: list[float]) -> tuple[Optional[float], 
 
 
 def _plan(sheet: dict[str, Any], profile: dict[str, Any], xs: list[float], ys: list[float]) -> tuple[dict, Point, list[dict], bool, float]:
-    """The view along the axis, and the axis in the section: the view whose circles about one centre have the most of
-    their radii as corners of the section either side of one line. `xs` and `ys` are the corners of the section's
-    outline. The answer says whether the section is drawn with its axis across the sheet (True) or up it, and where
-    the axis is in that direction."""
     mm = profile["scale"]["mmPerPt"]
     best = None
     for v in sheet["views"]:
@@ -145,8 +102,6 @@ def _plan(sheet: dict[str, Any], profile: dict[str, Any], xs: list[float], ys: l
 
 
 def _clean(outline):
-    """The outline without the strokes drawn twice over one another (an extension line drawn along a face, in a sheet
-    of one pen), and without what then ends in the air."""
     seen: set[tuple[int, int]] = set()
     edges = []
     for e in outline.edges:
@@ -168,10 +123,6 @@ def _clean(outline):
         outline.edges = [e for e in outline.edges if e not in loose]
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Chains: the part of an outline above the axis
-# ---------------------------------------------------------------------------------------------------------------------
-
 def _directed(outline, boundary) -> list[_Run]:
     runs = []
     for edge, start in boundary:
@@ -184,7 +135,6 @@ def _directed(outline, boundary) -> list[_Run]:
 
 
 def _upper(runs: list[_Run], axis_y: float) -> list[_Run]:
-    """The part of a closed loop above the axis (up the sheet), from where it leaves the axis to where it comes back."""
     kept: list[Optional[_Run]] = []
     for r in runs:
         ha, hb = axis_y - r.a[1], axis_y - r.b[1]
@@ -216,7 +166,6 @@ def _upper(runs: list[_Run], axis_y: float) -> list[_Run]:
 
 
 def _on(p: Point, r: _Run) -> bool:
-    """Whether a point lies on a line run, strictly between its ends."""
     dx, dy = r.b[0] - r.a[0], r.b[1] - r.a[1]
     length = math.hypot(dx, dy)
     if length <= GRID_PT:
@@ -227,8 +176,6 @@ def _on(p: Point, r: _Run) -> bool:
 
 
 def _joined(runs: list[_Run]) -> list[_Run]:
-    """Consecutive edges made to meet: where one ends part way along the next (a stroke drawn on past a corner), the
-    longer one is cut there."""
     out = [runs[0]]
     for nxt in runs[1:]:
         prev = out[-1]
@@ -241,9 +188,6 @@ def _joined(runs: list[_Run]) -> list[_Run]:
 
 
 def _turned_only(runs: list[_Run], axis_y: float, radii_pt: list[float], flags: list[str]) -> tuple[list[_Run], list[dict[str, float]]]:
-    """The chain with every corner left out that is not turned: a corner between two lines stays only at a radius the
-    view along the axis draws a circle at. What was left out must leave one straight line behind it (the face those
-    features stand on). Returns the chain and, for faces square to the axis, the levels left out (sheet points)."""
     def confirmed(i: int) -> bool:
         if runs[i - 1].kind == "arc" or runs[i].kind == "arc":
             return True
@@ -266,8 +210,7 @@ def _turned_only(runs: list[_Run], axis_y: float, radii_pt: list[float], flags: 
 
         inner = [runs[k].a for k in range(i + 1, j)]
         if length <= JOIN_PT:
-            continue                    # out and back to one point: a stroke standing on the outline, not a face
-        # Corners between collinear pieces of one stroke are no corners: nothing was left out there.
+            continue
         if all(abs(off(p)) <= GRID_PT for p in inner):
             out.append(_Run("line", a, b))
             continue
@@ -286,12 +229,7 @@ def _turned_only(runs: list[_Run], axis_y: float, radii_pt: list[float], flags: 
     return _joined(out), levels
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Solving the chains
-# ---------------------------------------------------------------------------------------------------------------------
-
 class _Frame:
-    """The chains' grid lines along the axis (x) and as radii from it (r), and the printed values that tie them."""
 
     def __init__(self, chains: list[list[_Run]], extra_x: list[float], mm: float, axis_y: float):
         self.mm, self.axis_y = mm, axis_y
@@ -312,7 +250,6 @@ class _Frame:
         return self.x.node(px, within)
 
     def rn(self, py: float, within: float = GRID_PT) -> Optional[int]:
-        """The radius grid line of a sheet height: 0 is the axis itself."""
         r = self.axis_y - py
         return 0 if abs(r) <= GRID_PT else self.r.node(abs(r), within)
 
@@ -328,8 +265,6 @@ def _angle_tokens(tokens: dict[str, dict[str, Any]], candidates: set[str]) -> li
 
 
 def _radius_tokens(interpretation: dict[str, Any], tokens: dict[str, dict[str, Any]], candidates: set[str]) -> list[dict[str, Any]]:
-    """The printed radii: sizes read as a radius, and the sizes the interpretation gives a fillet (an "R" written apart
-    from its number leaves the number read as a plain size)."""
     ids = {i for i in candidates if i in tokens and tokens[i]["kind"] == "radius"}
     for f in interpretation.get("features", []):
         if f.get("kind") == "fillet":
@@ -347,7 +282,6 @@ def _solve(frame: _Frame, chains: list[list[_Run]], sheet: dict[str, Any], view:
     mm, axis_y, x, r = frame.mm, frame.axis_y, frame.x, frame.r
     tol_mm = SNAP_PT * mm
 
-    # 1. The section's arrowed dimensions.
     for d, t in _dimensions_in(sheet, view["id"], tokens):
         if abs(d["y0"] - d["y1"]) <= 0.5:
             a, b = frame.xn(d["x0"], TIP_PT), frame.xn(d["x1"], TIP_PT)
@@ -363,8 +297,6 @@ def _solve(frame: _Frame, chains: list[list[_Run]], sheet: dict[str, Any], view:
             elif h0 * h1 > 0 and a != b:
                 r.relate(a, b, math.copysign(t["value"], abs(h1) - abs(h0)), t["id"])
 
-    # 2. A circle about the centre in the view along the axis, with a printed diameter: the corner at that radius. Each
-    #    printed diameter goes to the one circle nearest its size.
     plan_mm = plan["scale"]["mmPerPt"]
     for t in (tokens[i] for i in sorted(candidates) if i in tokens):
         if not _usable(t) or t["kind"] != "diameter":
@@ -377,7 +309,6 @@ def _solve(frame: _Frame, chains: list[list[_Run]], sheet: dict[str, Any], view:
             r.anchor(node, t["value"] / 2, t["id"])
 
     if frame.x_datum is None:
-        # No arrowed dimension along the axis: sizes are measured from the end face the chain starts on.
         frame.x_datum = frame.xn(chains[0][0].a[0])
 
     angles = _angle_tokens(tokens, candidates)
@@ -387,7 +318,6 @@ def _solve(frame: _Frame, chains: list[list[_Run]], sheet: dict[str, Any], view:
     runs = [run for chain in chains for run in chain]
 
     def sloped() -> bool:
-        """3. A line drawn at a printed angle: the change in radius follows from the change along the axis, or back."""
         moved = False
         for run in runs:
             dx, dr = run.b[0] - run.a[0], run.a[1] - run.b[1]
@@ -414,8 +344,6 @@ def _solve(frame: _Frame, chains: list[list[_Run]], sheet: dict[str, Any], view:
         return moved
 
     def rounded() -> bool:
-        """4. An arc with a printed radius, tangent to its neighbours: its centre is the radius in from each end that
-        lies level with it or straight above it."""
         moved = False
         for run in runs:
             s = run.seg
@@ -443,8 +371,6 @@ def _solve(frame: _Frame, chains: list[list[_Run]], sheet: dict[str, Any], view:
         return moved
 
     def sized() -> bool:
-        """5. A face no arrow reaches, at a drawn distance from a known face that one printed size of the section
-        equals: every known face must agree on where that puts it."""
         moved = False
         for node in range(len(x.lines)):
             if frame.x_known(node):
@@ -465,7 +391,6 @@ def _solve(frame: _Frame, chains: list[list[_Run]], sheet: dict[str, Any], view:
                 ties = next(iter(places.values()))
                 for other, signed, token in ties:
                     moved |= x.relate(other, node, signed, token)
-                # Named in the flags by the sizes that have no arrows of their own, when there are any.
                 plain = [token for _, _, token in ties if token not in arrowed]
                 by_size.update(plain or [token for _, _, token in ties])
         return moved
@@ -479,13 +404,8 @@ def _solve(frame: _Frame, chains: list[list[_Run]], sheet: dict[str, Any], view:
         flags.extend(f"Conflicting dimensions ({name}): {c}" for c in axis.conflicts)
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The body
-# ---------------------------------------------------------------------------------------------------------------------
-
 def turned_from_section(sheet: dict[str, Any], interpretation: dict[str, Any], view: dict[str, Any],
                         tokens: dict[str, dict[str, Any]], candidates: set[str]) -> Turned:
-    """The turned body of a part whose profile view is a section through features off its axis."""
     from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut
     from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakeRevol
     from OCC.Core.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt
@@ -502,11 +422,10 @@ def turned_from_section(sheet: dict[str, Any], interpretation: dict[str, Any], v
 
     outline, boundary = main_outline(sheet, view)
     mm = view["scale"]["mmPerPt"]
-    sizes = [t for t in tokens_of_view(sheet, view) if t["kind"] == "linear"]     # read where the sheet writes them
+    sizes = [t for t in tokens_of_view(sheet, view) if t["kind"] == "linear"]
     plan, centre, circles, lying, axis_y = _plan(sheet, view, [outline.corners[c][0] for _, c in boundary],
                                                  [outline.corners[c][1] for _, c in boundary])
     if not lying:
-        # Drawn standing (its axis up the sheet): the same drawing turned a quarter, solved with its axis across.
         sheet, view = _transposed(sheet, view)
         outline, boundary = main_outline(sheet, view)
     radii_pt = [c["r"] * plan["scale"]["mmPerPt"] / mm for c in circles]
@@ -514,8 +433,6 @@ def turned_from_section(sheet: dict[str, Any], interpretation: dict[str, Any], v
     outer, levels = _turned_only(_joined(_upper(_directed(outline, boundary), axis_y)), axis_y, radii_pt, flags)
     chains = [outer]
 
-    # A bore right through on the axis: the face of the section that holds the axis is its profile (with the rounds and
-    # chamfers of its mouths), turned and taken out.
     through = [f for f in interpretation.get("features", [])
                if f.get("kind") in ("bore", "hole") and f.get("onAxis") and f.get("through")]
     bore: Optional[list[_Run]] = None
@@ -570,7 +487,7 @@ def turned_from_section(sheet: dict[str, Any], interpretation: dict[str, Any], v
                 ang = math.radians((s["a0"] + s["a1"]) / 2)
                 out.append(("arc", a, b, (c[0] + radius * math.cos(ang), c[1] - radius * math.sin(ang))))
             last = b
-        out.append(("line", last, at_mm(chain[0].a), None))      # back along the axis
+        out.append(("line", last, at_mm(chain[0].a), None))
         return out
 
     axis = gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0))

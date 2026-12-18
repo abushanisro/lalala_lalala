@@ -11,7 +11,7 @@ describe('rib inserts (EDM, formula registry F-31)', () => {
   it('reads the measured ribs from the graph, and counts a rib the engine did not measure as unmeasured', () => {
     const s = ribSignals(graph([
       rib({ count: 3, ribs: [{ height_mm: 30, length_mm: 40, thickness_mm: 1.2 }, { height_mm: 10, length_mm: 20, thickness_mm: 1.2 }] }),
-      rib({ count: 2 }), // an analysis from before heights were measured
+      rib({ count: 2 }),
     ]));
     expect(s).toEqual({ measured: [{ heightMm: 30, lengthMm: 40, thicknessMm: 1.2 }, { heightMm: 10, lengthMm: 20, thicknessMm: 1.2 }], heightOnlyMm: [], unmeasured: 3 });
     expect(ribSignals(null)).toBeNull();
@@ -29,29 +29,27 @@ describe('rib inserts (EDM, formula registry F-31)', () => {
   it('gives an insert only to a rib taller than machinedRibThreshold, of the smallest class whose area holds its footprint', () => {
     const p = planRibInserts({
       measured: [
-        { heightMm: 20, lengthMm: 500, thicknessMm: 1 }, // not taller than 20 mm: machined in the plate, no insert
-        { heightMm: 25, lengthMm: 20, thicknessMm: 1 }, // 20 mm2 = 0.031 in2 -> small (1 in2)
-        { heightMm: 25, lengthMm: 300, thicknessMm: 2 }, // 600 mm2 = 0.93 in2 -> small
-        { heightMm: 40, lengthMm: 500, thicknessMm: 2 }, // 1,000 mm2 = 1.55 in2 -> medium (9 in2)
-        { heightMm: 40, lengthMm: 3000, thicknessMm: 3 }, // 9,000 mm2 = 13.95 in2 -> large (36 in2)
-        { heightMm: 40, lengthMm: 9000, thicknessMm: 3 }, // 27,000 mm2 = 41.85 in2: no class holds it
+        { heightMm: 20, lengthMm: 500, thicknessMm: 1 },
+        { heightMm: 25, lengthMm: 20, thicknessMm: 1 },
+        { heightMm: 25, lengthMm: 300, thicknessMm: 2 },
+        { heightMm: 40, lengthMm: 500, thicknessMm: 2 },
+        { heightMm: 40, lengthMm: 3000, thicknessMm: 3 },
+        { heightMm: 40, lengthMm: 9000, thicknessMm: 3 },
       ],
       unmeasured: 0,
     }, REF);
     expect(p.counts).toEqual({ small: 2, medium: 1, large: 1 });
     expect(p.oversize).toBe(1);
-    expect(p.priced).toBe(false); // an oversize rib is a gap, never squeezed into the large class
+    expect(p.priced).toBe(false);
   });
 
   it('a rib measured with a height but no footprint needs one only when it is tall enough to be an insert (Cannula Holder Right: heights 0, 21.35, 21.5)', () => {
-    // The CAD graph of the part: 3 ribs, two measured in full, the third only a height of 0 (a pair that does not stand along the pull).
     const s = ribSignals({ schema: 'plastic_feature_graph_v1', not_yet_recognized: [], unclassified_faces: 0, items: [{
       id: 'rib-t1.0', feature_type: 'Rib', occurrences: [],
       attributes: { count: 3, heights_mm: [0, 21.35, 21.5], ribs: [{ height_mm: 21.35, length_mm: 1.45, thickness_mm: 1.25 }, { height_mm: 21.5, length_mm: 1.43, thickness_mm: 1.25 }] },
     }] } as never)!;
     expect(s).toMatchObject({ heightOnlyMm: [0], unmeasured: 0 });
     expect(planRibInserts(s, REF)).toMatchObject({ priced: true, unmeasured: 0, counts: { small: 2, medium: 0, large: 0 } });
-    // a tall rib with no footprint is still a gap
     expect(planRibInserts({ measured: [], heightOnlyMm: [25], unmeasured: 0 }, REF)).toMatchObject({ priced: false, unmeasured: 1 });
   });
 

@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { ReferenceTable } from '@/components/features/process-planning/ReferenceTable';
 import { variablePanel } from '@/lib/calculators/input-source';
 
-// The sand-casting variables panel as the Process dialog opens it for Ambient Temperature: long notes on some rows.
 const panel = variablePanel({ kind: 'variable', domain: 'sand_casting', name: 'ambientTemp' } as never, [
   { key: 'pouringTempMargin', category: 'variable', value: '1', unitType: null, notes: 'A process flag with a long explanation that runs on and on. '.repeat(6) },
   { key: 'ambientTemp', category: 'variable', value: '21', unitType: 'Temperature', notes: null },
@@ -29,7 +28,7 @@ describe('ReferenceTable', () => {
 
   it('fits every column in the panel: the table is laid out to column shares and long text wraps in its own column', () => {
     expect(html).toContain('<table class="w-full table-fixed');
-    expect(html.match(/<col /g)).toHaveLength(5); // the row number and the four columns
+    expect(html.match(/<col /g)).toHaveLength(5);
     expect(html).toMatch(/<td class="[^"]*break-words[^"]*">A process flag/);
     expect(html).not.toMatch(/whitespace-nowrap/);
   });
@@ -49,7 +48,6 @@ describe('ReferenceTable', () => {
 });
 
 describe('ReferenceTable picking a machine (Max Spindle Speed\'s eye)', () => {
-  // The 3-axis mills at the line's location, with their top spindle speed last; the Haas is not offered for the line.
   const machines = renderToStaticMarkup(createElement(ReferenceTable, {
     columns: [{ name: 'machine_name', label: 'Machine Name' }, { name: 'spindle_speed_rpm', label: 'Spindle Speed Rpm' }],
     rows: [{ id: 'haas', machine_name: 'Haas VF-2', spindle_speed_rpm: 8100 }, { id: 'v22', machine_name: 'Makino V22', spindle_speed_rpm: 30000 }],

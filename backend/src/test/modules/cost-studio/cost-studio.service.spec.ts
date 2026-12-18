@@ -13,14 +13,12 @@ import type { CostChangeResult } from '../../../modules/cost-studio/cost-change.
 import type { PartDfm } from '../../../modules/cost-studio/part-dfm';
 import { reportOf, type DfmReport } from '../../../modules/dfm/dfm-report';
 
-/** A part with no read drawing: the unified report has nothing from the 2D path. */
 const NO_DRAWING: DfmReport = reportOf({ process: 'Plastic Molding', inputs: { drawing: false, model: true }, findings: [], checks: [], missing: [] });
 import { askedCostRegion } from '../../../modules/bom-items/costing/shared/region/cost-region';
 
 const caller = { userId: 'user-1', organizationId: 'org-1', accessToken: 'token' };
 const RATES = { materialOverheadPct: 2, processOverheadPct: 3, rejectionPct: 2, sgaPct: 10, profitPct: 10, packingPct: 3 };
 const item = { id: 'I1', bomId: 'B1', name: 'Mirror cover', partNumber: 'MC-1', annualVolume: 10_000, materialGrade: 'ABS, High Impact', scenarioOverrides: { location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, cavityCount: 1, appliedScenario: { revision: 3, status: 'applied' } },
-  // Four mounting holes and two faces without draft, on a model of six numbered faces.
   featureGraph: {
     feature_graph_v2: {
       metadata: { face_map: [0, 1, 2, 3, 4, 5].map(face_id => ({ face_id, tri_start: face_id, tri_count: 1 })) },
@@ -31,17 +29,12 @@ const item = { id: 'I1', bomId: 'B1', name: 'Mirror cover', partNumber: 'MC-1', 
     },
     face_graph: { face_attributes: [{ surface_type: 'plane' }, { surface_type: 'plane' }, { surface_type: 'cylinder' }, { surface_type: 'cylinder' }, { surface_type: 'cylinder' }, { surface_type: 'cylinder' }] },
   } };
-/** Rupees at the live reference rate, as a part made in the USA is shown in them. */
 const RUPEES: CostDisplay = { currency: 'INR', symbol: '₹', fromUsd: 90, note: '1 USD = 90.00 INR, the reference rate of 2026-12-02' };
 const changed: CostChangeResult = {
   checkpointId: 'C1', bomItemId: 'I1', revision: 4, warnings: [], display: { before: USD_DISPLAY, after: USD_DISPLAY },
   before: { total: 1.912, material: 0.412, process: 0.9, setup: 0.05, tooling: 0.55, quote: 2.42674 }, after: { total: 1.472, material: 0.412, process: 0.9, setup: 0.05, tooling: 0.11, quote: 1.87674 },
   rows: [{ id: 'tooling:T1', name: 'Injection mold', kind: 'tooling', before: 0.55, after: 0.11 }],
 };
-/**
- * What the engine of the part's process finds: the two faces without draft (critical), two of the four holes (minor), and one finding
- * about the part as a whole, which has no place in the 3D model.
- */
 const DFM: PartDfm = {
   engine: 'plastic molding', judged: true, passed: 7, notJudged: [{ check: 'Sink at ribs', why: 'The analysis measures no ribs.' }], notes: [], outcomes: [],
   issues: [
@@ -50,10 +43,6 @@ const DFM: PartDfm = {
     { id: 'd3', rule: 'SmallHole', severity: 'minor', issue: 'Small holes: 2 of 4 holes, smallest 6.6 mm', limit: 'not below 8 mm', advice: 'A thin core pin bends.', places: [[3], [5]] },
   ],
 };
-/**
- * What the tolerance engine makes of the part: the two faces without draft must be flat within 0.05 (entered), which fine milling holds;
- * two of the four holes carry Ra 1.6 from the drawing, finer than drilling holds; the other two holes have nothing required.
- */
 const NEED = {
   profile: { process: 'Machining', capability: 'feature_operation', operation: 'finer_operation_named', cost: 'reported', note: 'Each feature is judged by the operation that makes it. A finer operation is named, not added to the cost yet.' },
   decisions: [
@@ -62,15 +51,9 @@ const NEED = {
     { featureKey: 'SimpleHole:a', featureId: 'h', occurrenceIndex: 0, featureType: 'SimpleHole', faceIds: [2], decision: 'needs_review', judgedAs: 'Drilling', operations: ['Reaming'], requirements: [{ category: 'roughness', value: 1.6, source: 'auto_detected', origin: { basis: 'drawing_note' } }], reason: 'roughness 1.6 finer than Drilling best 3.2; a finer operation holds it (Reaming) and is not added to the cost yet' },
     { featureKey: 'SimpleHole:b', featureId: 'h', occurrenceIndex: 1, featureType: 'SimpleHole', faceIds: [3], decision: 'needs_review', judgedAs: 'Drilling', operations: ['Reaming'], requirements: [{ category: 'roughness', value: 1.6, source: 'auto_detected', origin: { basis: 'drawing_note' } }], reason: 'roughness 1.6 finer than Drilling best 3.2; a finer operation holds it (Reaming) and is not added to the cost yet' },
     { featureKey: 'SimpleHole:c', featureId: 'h', occurrenceIndex: 2, featureType: 'SimpleHole', faceIds: [4], decision: 'no_requirement', judgedAs: 'Drilling', operations: [], requirements: [], reason: 'No tolerance is required of this feature.' },
-    // The last hole has no lasting id in the part's analysis: a tolerance cannot be entered on it.
     { featureKey: null, featureId: 'h', occurrenceIndex: 3, featureType: 'SimpleHole', faceIds: [5], decision: 'no_requirement', judgedAs: 'Drilling', operations: [], requirements: [], reason: 'No tolerance is required of this feature.' },
   ],
 };
-/**
- * The same part's drawing against its model. The cost engine compared two facts (the drawing counts four threads where the model's holes
- * have none; the overall length agrees). The tolerance engine placed the drawing's hole tolerance on two of the holes and could not place
- * its flatness.
- */
 const DRAWING_FACTS = [
   { fact: 'thread_count', label: 'Thread count', drawingValue: '4', cadValue: '0', status: 'mismatch', severity: 'warning', message: 'Thread count: the drawing has 4, the 3D model has 0.', v2FeatureIds: ['h'] },
   { fact: 'length', label: 'Overall length', drawingValue: '120 mm', cadValue: '120 mm', status: 'match', severity: 'info', message: 'Overall length: the drawing and the 3D model agree (120 mm).' },
@@ -85,10 +68,6 @@ const DRAWING_VIEW = {
   },
   instances: [{ instance: { key: 'SimpleHole:1', featureType: 'SimpleHole', faceIds: [2] } }, { instance: { key: 'SimpleHole:2', featureType: 'SimpleHole', faceIds: [3] } }],
 };
-/**
- * The same part with a forging attached as its near-net blank: of the model's six faces the forging already made one flat face, leaves
- * stock on the other and on two holes, and does not have the other two holes at all. Each side as the cost engines price it.
- */
 const BLANK_VIEW = {
   fileName: 'forging.step', comparedAt: '2026-12-03T10:00:00Z', faces: { asSupplied: 1, allowance: 3, cutFromSolid: 2, notRead: 0 },
   comparison: {
@@ -116,7 +95,6 @@ const BLANK_COMPARISON = {
   },
 };
 const NO_BLANK_COMPARISON = { currency: 'USD', currencySymbol: '$', fromBlank: null, fromStock: FROM_STOCK, saving: null, blank: null };
-/** One of the part's two operations was timed on the shop floor; the organization has measured three parts in all. */
 const MEASURED = {
   id: 'm1', operation: 'Injection Molding', machineClass: 'injection_press', machineName: 'Injection press 350 t', estimatedSec: 38.4, actualSec: 41, deviationPct: -6.3, source: 'time_study',
   partsMeasured: 20, measuredOn: '2026-12-01', shopMachine: 'Press 7', note: null, location: 'USA', batchSize: 500, createdAt: '2026-12-01T09:00:00Z',
@@ -133,10 +111,6 @@ const NO_TIMES = { lines: TIMES.lines.map(line => ({ ...line, measured: null, de
 const STUDY_ACCURACY = { measurements: 7, meanDeviationPct: 4.2, meanAbsDeviationPct: 9.1, within10Pct: 5, within20Pct: 7, estimatedSec: 900, actualSec: 864 };
 const STUDY = { parts: 3, overall: STUDY_ACCURACY, byMachineClass: [{ key: 'injection_press', ...STUDY_ACCURACY }], byOperation: [{ key: 'Injection Molding', ...STUDY_ACCURACY }] };
 const NO_STUDY = { parts: 0, overall: null, byMachineClass: [], byOperation: [] };
-/**
- * The part's inspection plan: two holes held to 0.005 mm, which an air gauge checks by the 10 to 1 rule, and a flat face within 0.02 mm,
- * which the coordinate measuring machine checks only at 4.8 to 1 (a gauge study proves it).
- */
 const AIR = { verdict: 'recommended', instrument: 'Air gauge', accuracyUm: 0.5, ratio: 20, reason: 'Air gauge reads to 0.5 um, a twentieth of the 10 um to hold: the 10 to 1 rule is met.', basis: 'The 10 to 1 rule', source: 'Maker data sheet' };
 const hole = (n: number, face: number) => ({ featureKey: `SimpleHole:${n}`, label: `Simple hole ${n}`, featureType: 'SimpleHole', faceIds: [face], sizeMm: 6.6, category: 'diamTolerance', value: 0.005, unit: 'mm', requirementSource: 'entered', toleranceUm: 10, measures: 'bore', gauge: AIR });
 const PLAN = {
@@ -152,7 +126,6 @@ const NO_PLAN = { checks: [], instruments: [], summary: { recommended: 0, review
 const use = (id: string, name: string, input: unknown): ScriptedTurn => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name, input }] });
 const say = (text: string): ScriptedTurn => ({ stop_reason: 'end_turn', content: [{ type: 'text', text }] });
 
-/** Three regions of India as HR Rates lists them: the default first; and one machine's rates in each, in rupees. */
 const REGIONS = [
   { location: 'India', region: 'Maharashtra', name: 'Pune (Maharashtra)', state: 'Maharashtra', cluster: 'Pune (Chakan, Bhosari)', isDefault: true, currency: 'INR', electricityPerKwh: 13.1, rentPerM2Month: 280, asOf: '2026-12-08' },
   { location: 'India', region: 'Hosur', name: 'Hosur (Tamil Nadu)', state: 'Tamil Nadu', cluster: 'Hosur (SIPCOT)', isDefault: false, currency: 'INR', electricityPerKwh: 10.4, rentPerM2Month: 215, asOf: '2026-12-08' },
@@ -163,12 +136,10 @@ const REGION_RATES = [
   { machineId: 'M1', region: 'Hosur', currency: 'INR', machineRate: 117.02, labourRate: 91.35 },
   { machineId: 'M1', region: 'Tamil Nadu', currency: 'INR', machineRate: 118.4, labourRate: 93.75 },
 ];
-/** The part made in India: in the default region until a test names one. */
 const indiaItem = (costRegion?: string) => ({ ...item, scenarioOverrides: { ...item.scenarioOverrides, location: 'India', ...(costRegion ? { costRegion } : {}) } });
 
 function studio(turns: ScriptedTurn[]) {
   const model = fakeAnthropic(turns);
-  // The BOM holds the part twice more: once made from its drawing alone, at another quantity and never moved to the USA, and once with no cost.
   const bomItems = {
     findOne: jest.fn((id: string) => (/^I[123]$/.test(id) ? Promise.resolve({ ...item, id }) : Promise.reject(new NotFoundException('no such item')))),
     outlineOfBom: jest.fn(() => Promise.resolve([
@@ -177,48 +148,40 @@ function studio(turns: ScriptedTurn[]) {
       { id: 'I3', name: 'Bracket', partNumber: '', itemType: 'child_part', materialGrade: null, annualVolume: null, scenarioOverrides: null, has3d: false, has2d: false },
     ])),
   };
-  /** How the part's scenario shows its cost: dollars, until a test sets another. */
   const shown = { display: USD_DISPLAY };
   const costTables = { forItem: jest.fn((id: string) => Promise.resolve(id === 'I3' ? { currency: 'USD', columns: [], display: USD_DISPLAY, quote: null, rows: [{ id: 'part:I3', parentId: null, kind: 'part', name: 'Bracket', status: 'ok', values: {} }] } : { currency: 'USD', columns: [], display: shown.display,
-    // The part's ex-works quote as the cost table states it: its stored totals at the default rates of the factory it is made in.
     quote: { location: 'USA', source: 'default', rates: RATES, ...exWorksQuote({ material: 0.412, process: 0.9, partCost: 1.912 }, RATES) },
     rows: [
     { id: 'part:I1', parentId: null, kind: 'part', name: 'Mirror cover', status: 'ok', values: { pieceCost: 1.912, materialCost: 0.412, processCost: 0.9, tooling: 0.55, capitalInvestment: 27_500 } },
     { id: 'process:R1', parentId: 'part:I1', kind: 'process', name: 'Injection Molding', status: 'ok', values: { pieceCost: 0.95, laborTimeSec: 38.4, machineName: 'Injection press 350 t' },
-      // Two cavities: one shot of the mold takes 76.8 s, which is 38.4 s per part.
       edits: { laborTimeSec: { kind: 'calculator', calculator: 'Injection Cycle', field: 'Cycle Time', secondsPerUnit: 1, fieldSeconds: 76.8 } } },
     { id: 'phase:R1:0', parentId: 'process:R1', kind: 'phase', name: 'Cooling Time', status: 'ok', values: { laborTimeSec: 21 }, edits: { laborTimeSec: { kind: 'calculator', calculator: 'Injection Cycle', field: 'Cooling Time', secondsPerUnit: 60, fieldSeconds: 21 } } },
     { id: 'process:R2', parentId: 'part:I1', kind: 'process', name: 'Visual Inspection', status: 'ok', values: { pieceCost: 0.4, laborTimeSec: 58.9 } },
   ] })) };
   const changes = {
     change: jest.fn((id: string): Promise<CostChangeResult> => Promise.resolve({ ...changed, bomItemId: id })),
-    // The currency is set by the application: it takes the rate, and the stored cost is shown in it from then on.
     showIn: jest.fn((_id: string, asked: string) => {
       if (asked.trim().toUpperCase() !== 'INR') return Promise.reject(new UnprocessableEntityException({ code: 'unknown_currency', message: `"${asked}" is not a currency the application converts.` }));
       shown.display = RUPEES;
       return Promise.resolve({ asked: 'INR', display: RUPEES, totals: { total: 1.912, material: 0.412, process: 0.9, setup: 0.05, tooling: 0.55, quote: 2.42674 } });
     }),
   };
-  // The part's routes as the engines price them now: the standard press is applied, the small one is cheaper and recommended, the large one cannot hold the part.
   const route = (routeId: string, routeLabel: string, totalCost: number | null, over: Record<string, unknown> = {}) => ({
     routeId, routeLabel, totalCost, isFeasible: true, dataComplete: true, cycleTimes: { totalMin: 0.64 }, capability: { overallCapable: true, warnings: [] },
     materialCost: 0.412, totalProcessCost: totalCost === null ? 0 : totalCost - 0.412, costPerPartWithTooling: totalCost === null ? null : totalCost + 0.55, warnings: [], dataGaps: [], setupCount: 1,
     processLines: totalCost === null ? [] : [{ process: 'Injection Molding', operation: 'Injection Molding', processGroup: 'Plastic Molding', setupCost: 0.05, runCost: totalCost - 0.462, totalCost: totalCost - 0.412, cycleTimeMin: 0.64 }],
     tooling: { moldCostUsd: 27_500, moldCostPerPartUsd: 0.55 }, ...over });
-  /** The part's near-net blank, measured times and inspection plan: none, until a test gives it some. */
   const reads = { blankView: NO_BLANK_VIEW as unknown, blankComparison: NO_BLANK_COMPARISON as unknown, times: NO_TIMES as unknown, study: NO_STUDY as unknown, plan: NO_PLAN as unknown, cam: [] as unknown };
   const costing = { blankCostComparison: jest.fn(() => Promise.resolve(reads.blankComparison)), getCostSummary: jest.fn((): Promise<{ drawingCadConsistency?: typeof DRAWING_FACTS }> => Promise.resolve({ drawingCadConsistency: DRAWING_FACTS })), getRouteComparison: jest.fn(() => Promise.resolve({ currency: 'USD', currencySymbol: '$', recommendedRouteId: 'im-small-50t', routes: [
     route('im-small-50t', 'Small press — 160 t', 1.5926), route('im-standard-200t', 'Standard press — 350 t', 1.5443, { cycleTimes: { totalMin: 0.23625 } }),
     route('im-large-500t', 'Large press — 1000 t', null, { isFeasible: false, capability: { overallCapable: false, warnings: ['The mold base does not pass between the tie bars.'] } }),
   ] })) };
   const routes = { appliedRoute: jest.fn(() => Promise.resolve({ routeId: 'im-standard-200t', custom: false })) };
-  // The company quotes with its own rates in India and with the default in the USA.
   const quoteRates = { list: jest.fn(() => Promise.resolve([
     { location: 'India', source: 'organization', rates: { ...RATES, profitPct: 12 }, defaultRates: RATES, setBy: 'a@b.c', reason: 'FY rates', updatedAt: 't' },
     { location: 'USA', source: 'default', rates: RATES, defaultRates: RATES, setBy: null, reason: null, updatedAt: 't' },
   ])) };
   const materials = { findAll: jest.fn(() => Promise.resolve({ items: [{ material: 'PC/ABS Blend' }, { material: 'ABS, High Impact' }], total: 2 })) };
-  // The reference data of one process family: two variables and two lookup tables, one of them of three rows.
   const processes = {
     getDomainVariables: jest.fn((_domain: string, _token: string, search?: string) => {
       const all = [
@@ -234,7 +197,6 @@ function studio(turns: ScriptedTurn[]) {
       ? Promise.resolve({ key, sourceVersion: '2026-03', columns: ['material', 'speedMPerMin'], rows: [{ material: 'Aluminum 6061', speedMPerMin: 300 }, { material: 'Steel 1018', speedMPerMin: 120 }, { material: 'Titanium Gr5', speedMPerMin: 45 }] })
       : Promise.reject(new NotFoundException(`No staged lookup table "${key}" for machining`)))),
   };
-  /** The findings the engine gives: a test sets another reading (a part it cannot judge). */
   const judged: { dfm: PartDfm; report: DfmReport } = { dfm: DFM, report: NO_DRAWING };
   const dfm = { partReport: jest.fn(() => Promise.resolve({ report: judged.report, model: judged.dfm })) };
   const tolerances = { getMachiningNeed: jest.fn(() => Promise.resolve(NEED)), get: jest.fn(() => Promise.resolve(DRAWING_VIEW)), drawingReadingView: jest.fn((): Promise<unknown> => Promise.resolve(null)) };
@@ -256,7 +218,6 @@ function studio(turns: ScriptedTurn[]) {
   return { service, model, changes, materials, costTables, costing, quoteRates, run, shown, processes, dfm, judged, tolerances, reads, blankModels, timeActuals, inspection, bomItems, regionRates, mhr, routes };
 }
 const kinds = (events: StudioEvent[]): string[] => events.filter(e => e.type !== 'usage').map(e => (e.type === 'step' ? `step:${e.tool}:${e.state}` : e.type));
-/** What a tool call was answered with, found by the call's id (the fake model keeps one growing list of messages). */
 function answered(model: { requests: Record<string, any>[] }, callId: string): { content: string; is_error?: boolean } {
   const blocks = (model.requests.at(-1)?.messages as { content: unknown }[]).flatMap(m => (Array.isArray(m.content) ? m.content as { type: string; tool_use_id?: string; content: string; is_error?: boolean }[] : []));
   const found = blocks.find(b => b.type === 'tool_result' && b.tool_use_id === callId);
@@ -269,11 +230,9 @@ describe('the numbers of a change come from the person or a record', () => {
   it('reads numbers as people and records write them', () => {
     expect(numbersIn('make it 50,000 a year for 7 years, cooling 12.5 s')).toEqual([50_000, 7, 12.5]);
     expect(numbersIn('50k a year, or 1.5 lakh')).toEqual([50, 50_000, 1.5, 150_000]);
-    // A time in minutes or hours is the same time in seconds, the unit a cycle is set in, only where it is asked for: a view's figure is as written.
     expect(numbersIn('34.3 min, or 2.89 h and 1 hour', { seconds: true })).toEqual([34.3, 2058, 2.89, 10404, 1, 3600]);
     expect(numbersIn('34.3 min, 2 mm')).toEqual([34.3, 2]);
     expect(numbersIn('double it')).toEqual([]);
-    // Not a string (CodeQL alert 35): an object with a huge `length` is never looped over.
     expect(numbersIn({ length: 1e12 } as unknown as string)).toEqual([]);
   });
 
@@ -282,7 +241,6 @@ describe('the numbers of a change come from the person or a record', () => {
     expect(numbersIn('50,000x')).toEqual([50]);
     expect(numbersIn('50x or 7')).toEqual([7]);
     expect(numbersIn('50kg')).toEqual([]);
-    // A unit of length written against the number is not part of a name: a tolerance is written this way.
     expect(numbersIn('bore ±0.01mm, face 10um, 5 microns, Ra 3µm')).toEqual([0.01, 10, 5, 3]);
     expect(numbersIn('12.5mmx')).toEqual([12]);
     expect(numbersIn('3 lakhs, 2 Crore\t and 5\nk')).toEqual([3, 300_000, 2, 20_000_000, 5, 5_000]);
@@ -348,10 +306,8 @@ describe('CostStudioService', () => {
     expect(changes.change).toHaveBeenCalledTimes(1);
     expect(changes.change).toHaveBeenCalledWith('I1', { reason: 'make it 50,000 a year', scenario: { annualVolume: 50_000 } }, { userId: 'user-1', organizationId: 'org-1', token: 'token' });
     expect(events.find(e => e.type === 'change')).toEqual({ type: 'change', summary: 'make it 50,000 a year', ...changed });
-    // What the model is given of the part and of the change is what the services returned.
     expect(JSON.parse(answered(model, 't1').content)).toMatchObject({ name: 'Mirror cover', process: 'Plastic Molding', materialGrade: 'ABS, High Impact', madeIn: 'USA', quantityAYear: 10_000, appliedRevision: 3,
       settings: { cavityCount: 1, stockForm: null }, ownCalculatorValues: [{ calculator: 'Injection Cycle', field: 'coolingTime', value: 18, reason: 'measured' }] });
-    // Money goes to the model as the preview writes it, so it quotes what the person sees and rounds nothing itself.
     expect(JSON.parse(answered(model, 't2').content)).toEqual({ applied: true, currency: 'USD',
       costPerPartBefore: { total: '$1.91', material: '$0.412', process: '$0.900', setup: '$0.050', tooling: '$0.550', quote: '$2.43' },
       costPerPartAfter: { total: '$1.47', material: '$0.412', process: '$0.900', setup: '$0.050', tooling: '$0.110', quote: '$1.88' },
@@ -371,7 +327,7 @@ describe('CostStudioService', () => {
     expect(errorOf(model, 't2')).toMatch(/20000 for the quantity a year: not a number the person wrote or a record states\. Ask the person/);
     expect(kinds(events)).toEqual(['step:get_part:running', 'step:get_part:done', 'step:change_cost_inputs:running', 'step:change_cost_inputs:failed', 'step:ask_person:running', 'step:ask_person:done', 'question', 'done']);
     expect(events.find(e => e.type === 'question')).toEqual({ type: 'question', text: 'Do you mean 20,000 a year?', options: ['20,000 a year', 'Another number'] });
-    expect(model.requests).toHaveLength(3);                                 // a question ends the turn: no further model call
+    expect(model.requests).toHaveLength(3);
   });
 
   it('takes a number a record states, as read in this turn', async () => {
@@ -444,7 +400,6 @@ describe('CostStudioService', () => {
       say('Both are costed alike now.'),
     ]);
     const events = await run('make both the same scenario and tell me the cost');
-    // 10,000 a year is what the other part's record states: no number is asked for, and no part argument reaches the change itself.
     expect(changes.change).toHaveBeenCalledWith('I2', { reason: 'the same quantity as the other', scenario: { annualVolume: 10_000, location: 'USA' } }, { userId: 'user-1', organizationId: 'org-1', token: 'token' });
     expect(events.find(e => e.type === 'change')).toMatchObject({ type: 'change', bomItemId: 'I2', summary: 'Mirror cover drawn: the same quantity as the other' });
     expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? e.detail : ''))).toEqual(['3 parts', 'Mirror cover drawn: Applied (revision 4)', 'Mirror cover drawn: 2 operations']);
@@ -458,7 +413,7 @@ describe('CostStudioService', () => {
     expect(errorOf(model, 't1')).toBe('"p9" is no part of this BOM. Its parts are: p1 Mirror cover; p2 Mirror cover drawn; p3 Bracket.');
     expect(errorOf(model, 't2')).toMatch(/^The 3D model beside the chat is of the part the person is looking at\. Mirror cover drawn is shown when they open it/);
     expect(events.some(e => e.type === 'show')).toBe(false);
-    expect(bomItems.outlineOfBom).toHaveBeenCalledTimes(1);                         // read once in the turn: the ids are of that reading
+    expect(bomItems.outlineOfBom).toHaveBeenCalledTimes(1);
     expect(JSON.parse(answered(model, 't3').content)).toMatchObject({ name: 'Mirror cover' });
   });
 
@@ -481,7 +436,7 @@ describe('CostStudioService', () => {
   });
 
   it('keeps the instruction and the tools the same in every request, and lets the last round only speak', async () => {
-    const { run, model } = studio([use('t', 'get_applied_cost', {})]);                    // a model that never stops asking
+    const { run, model } = studio([use('t', 'get_applied_cost', {})]);
     const events = await run('what does it cost?');
     expect(model.requests).toHaveLength(MAX_ROUNDS);
     for (const request of model.requests) {
@@ -501,8 +456,8 @@ describe('CostStudioService', () => {
     changes.change.mockImplementationOnce(() => { stop.abort(); return Promise.resolve(changed); });
     const events = await run('make it 50,000 a year', stop.signal);
     expect(changes.change).toHaveBeenCalledTimes(1);
-    expect(events.some(e => e.type === 'change')).toBe(true);                // the page is told what was written
-    expect(model.requests).toHaveLength(1);                                  // and the model is not called again
+    expect(events.some(e => e.type === 'change')).toBe(true);
+    expect(model.requests).toHaveLength(1);
     expect(events.some(e => e.type === 'done' || e.type === 'text')).toBe(false);
   });
 
@@ -522,7 +477,6 @@ describe('CostStudioService', () => {
       { kind: 'phase', name: 'Cooling Time', cycle: '21 s', canSetTime: true },
       { kind: 'process', name: 'Visual Inspection', costPerPart: '$0.400', cycle: '58.9 s' },
     ],
-    // The price the part is quoted at: each addition with its rate and the amount it is a percentage of, money as the preview writes it.
     exWorksQuote: {
       factory: 'USA', ratesAre: 'the default rates for this factory', partCost: '$1.91',
       additions: [
@@ -559,7 +513,6 @@ describe('CostStudioService', () => {
     expect(STUDIO_SYSTEM_PROMPT).toContain('ex-works quote');
     expect(STUDIO_SYSTEM_PROMPT).toContain('get_quote_rates');
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/Never work a quote out or apply a rate yourself/);
-    // The rates are a company setting: no tool of the chat sets one.
     expect(JSON.stringify(STUDIO_TOOLS.find(t => t.name === 'change_cost_inputs')?.input_schema)).not.toMatch(/overheadPct|profitPct|sgaPct|rejectionPct|packingPct/);
   });
 
@@ -570,7 +523,6 @@ describe('CostStudioService', () => {
       say('Set.'),
     ]);
     await run('the molding cycle is 30 s and cooling is 15 s');
-    // The cycle's field is kept in seconds, the cooling's in minutes: 15 s is 0.25 min, worked out by the tool and not by the model.
     expect(changes.change).toHaveBeenCalledWith('I1', { reason: 'cycle 30 s, cooling 15 s', calculatorInputs: [
       { calculator: 'Injection Cycle', field: 'Cycle Time', value: 30 }, { calculator: 'Injection Cycle', field: 'Cooling Time', value: 0.25 },
     ] }, expect.anything());
@@ -618,18 +570,16 @@ describe('CostStudioService', () => {
     ] });
     expect(events.filter(e => e.type === 'show')).toEqual([
       { type: 'show', label: 'Simple holes Ø6.6 mm', faces: [[2], [3], [4], [5]], occurrence: null, ids: ['f1'] },
-      { type: 'show', label: 'Simple holes Ø6.6 mm', faces: [[2], [3], [4], [5]], occurrence: 1, ids: ['f1'] },          // the second, counted from 0 for the viewer
+      { type: 'show', label: 'Simple holes Ø6.6 mm', faces: [[2], [3], [4], [5]], occurrence: 1, ids: ['f1'] },
       { type: 'show', label: 'Undrafted Faces, Flat faces', faces: [[0], [1], [0], [1]], occurrence: null, ids: ['f2', 's:plane'] },
-      { type: 'show', label: '', faces: [], occurrence: null, ids: [] },                                                 // cleared
+      { type: 'show', label: '', faces: [], occurrence: null, ids: [] },
     ]);
     expect(JSON.parse(answered(model, 't3').content)).toEqual({ shown: [{ id: 'f1', name: 'Simple holes Ø6.6 mm', count: 4 }], occurrence: 2 });
     expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? `${e.title}: ${e.detail}` : ''))).toEqual([
       "Reading the part's features: 4 to show", 'Showing it in the 3D model: Simple holes Ø6.6 mm', 'Showing it in the 3D model: Simple holes Ø6.6 mm: 2 of 4',
       'Showing it in the 3D model: Undrafted Faces, Flat faces', 'Clearing the highlight: Nothing is highlighted',
     ]);
-    // Showing is not a change: nothing was written.
     expect(changes.change).not.toHaveBeenCalled();
-    // The panel beside the chat lists the same entries, with their faces.
     expect((await service.features('I1', caller)).map(f => f.id)).toEqual(['f1', 'f2', 's:plane', 's:cylinder']);
     await expect(service.features('other', caller)).rejects.toBeInstanceOf(NotFoundException);
   });
@@ -682,13 +632,11 @@ describe('CostStudioService', () => {
       use('t2', 'rebuild_model', { reason: 'the top is domed and the wall is 3 mm', look: { corners: null, top: 'domed', topEdge: null, taper: null, open: null }, sizeMm: null, wallMm: 3 }),
       say('It was not rebuilt.'),
     ]);
-    // A part an older version built a model for (its file is named "from drawing", a recipe is left in its settings) is a part like any other.
     jest.spyOn(service['bomItems' as never] as { findOne: jest.Mock }, 'findOne').mockResolvedValue({
       ...item, file3dPath: 'u/p/bom-items/I1/3d/1_mirror__from_drawing_.stl', fileStepPath: 'u/p/bom-items/I1/3d/1_mirror__from_drawing_.step', maxLength: 200, maxWidth: 150, maxHeight: 100,
       scenarioOverrides: { ...item.scenarioOverrides, modelRecipe: { shape: { kind: 'shell', lengthMm: 200, widthMm: 150, heightMm: 100, wallMm: 2.5 }, holes: [] } },
     });
     await run('the top is domed and the wall is 3 mm');
-    // get_part gives the size the analysis measured from the model, and nothing a model could be built from.
     expect(JSON.parse(answered(model, 't1').content).measurement).toMatchObject({ source: "its own CAD file, as the analysis measured it", sizeMm: { length: 200, width: 150, height: 100 } });
     expect(errorOf(model, 't2')).toBe('There is no tool called rebuild_model.');
     expect(changes.change).not.toHaveBeenCalled();
@@ -746,12 +694,10 @@ describe('CostStudioService', () => {
     expect(system[1]?.text).toMatch(/^The part: Mirror cover \(part number MC-1\)\./);
     expect(system[1]?.text).toContain("Selected in the 3D model (the person's message is about it unless they say otherwise):\nSimple holes Ø6.6 mm (id f1; 4 in the part). Selected: number 2 of 4.");
     expect(system[1]).not.toHaveProperty('cache_control');
-    // Chosen from a card in the chat: the entry's title is said as its name, with what it is of.
     const named = { bomItemId: 'I1', messages: [{ role: 'user' as const, content: 'how do I fix this?' }], about: { ids: ['f2'], occurrence: null, label: 'Faces without draft' } };
     const again = studio([say('Add draft.')]);
     await again.service.stream(named, await again.service.prepare(named, caller), () => undefined, new AbortController().signal);
     expect((again.model.requests[0]?.['system'] as { text: string }[])[1]?.text).toContain('Chosen from a card in the chat, where it is named "Faces without draft". It is of:\nUndrafted Faces (id f2; 2 in the part).');
-    // Nothing selected, or a selection that is not the part's any more: the part alone.
     for (const about of [undefined, { ids: ['f99'] }]) {
       const plain = studio([say('The part is a mirror cover.')]);
       const turn = { bomItemId: 'I1', messages: [{ role: 'user' as const, content: 'what is this?' }], ...(about ? { about } : {}) };
@@ -769,7 +715,6 @@ describe('CostStudioService', () => {
     const errorsOf = async (about: unknown) => (await validate(plainToInstance(StudioTurnDto, { bomItemId: '00000000-0000-4000-8000-000000000001', messages: [{ role: 'user', content: 'what is this?' }], about }), { whitelist: true, forbidNonWhitelisted: true })).length;
     expect(await errorsOf({ ids: ['f1', 's:plane'], occurrence: 0 })).toBe(0);
     expect(await errorsOf({ ids: ['f12'] })).toBe(0);
-    // The name the selection has on the card it was chosen from: words of at most 160 characters.
     expect(await errorsOf({ ids: ['f1'], occurrence: null, label: 'Faces without draft' })).toBe(0);
     expect(await errorsOf({ ids: ['f1'], label: 'x'.repeat(161) })).toBeGreaterThan(0);
     expect(await errorsOf({ ids: ['f1'], label: 7 })).toBeGreaterThan(0);
@@ -804,7 +749,6 @@ describe('CostStudioService', () => {
       shown: true, currency: 'INR', exchangeRate: '1 USD = 90.00 INR, the reference rate of 2026-12-02. The cost is kept in USD and shown in INR.',
       costPerPart: '₹172.08', exWorksQuote: '₹218.41', note: expect.stringContaining('Nothing was costed again'),
     });
-    // How a cost is shown is not a change of the cost: nothing is costed, and no change card is made.
     expect(changes.change).not.toHaveBeenCalled();
     expect(events.some(e => e.type === 'change')).toBe(false);
   });
@@ -866,14 +810,12 @@ describe('CostStudioService', () => {
     await pune.run('back to Pune');
     expect(pune.changes.change).toHaveBeenCalledWith('I1', expect.objectContaining({ scenario: { region: null } }), expect.anything());
 
-    // "Tamil Nadu" is the key of one region (Chennai) though two are in that state: the key as written wins. "nadu" alone fits two.
     const unclear = studio([use('t1', 'change_cost_inputs', { reason: 'south', scenario: { region: 'nadu' } }), say('Which one?')]);
     unclear.bomItems.findOne.mockResolvedValue(indiaItem() as never);
     await unclear.run('cost it in the south');
     expect(unclear.changes.change).not.toHaveBeenCalled();
     expect(JSON.parse(answered(unclear.model, 't1').content)).toEqual({ applied: false, error: expect.stringMatching(/"nadu" is not one region of India\. Its regions are: Pune \(Maharashtra\); Hosur \(Tamil Nadu\); Chennai \(Tamil Nadu\)/) });
 
-    // A move to India with its region, in one call: the region is looked up among the regions of the country it is moved to.
     const moved = studio([use('t1', 'change_cost_inputs', { reason: 'make it in Hosur', scenario: { location: 'India', region: 'Hosur (Tamil Nadu)' } }), say('Done.')]);
     await moved.run('make it in Hosur, India');
     expect(moved.changes.change).toHaveBeenCalledWith('I1', expect.objectContaining({ scenario: { location: 'India', region: 'Hosur' } }), expect.anything());
@@ -884,7 +826,6 @@ describe('CostStudioService', () => {
     expect(JSON.parse(answered(none.model, 't1').content).error).toMatch(/USA has no regions on file/);
   });
 
-  /** The engines' price of the route the part is costed on, at the rates of the region a costing asks for (none asked: the default region). */
   const pricedByRegion = (process: (region: string | null | undefined) => number | Error, asked: (string | null | undefined)[] = []) => (() => {
     const region = askedCostRegion() ? askedCostRegion()?.region : undefined;
     asked.push(region);
@@ -898,12 +839,11 @@ describe('CostStudioService', () => {
   it('costs the part in every region without changing it: the route it is costed on at each region\'s rates, the cheapest first, and its applied cost carried over', async () => {
     const { run, model, costing, changes, bomItems, shown } = studio([use('t1', 'get_cost_by_region', {}), say('Hosur is the cheapest.')]);
     bomItems.findOne.mockResolvedValue(indiaItem() as never);
-    shown.display = RUPEES;                                                 // the applied cost: ₹172.08 a part, of which ₹81.00 is its process
+    shown.display = RUPEES;
     const asked: (string | null | undefined)[] = [];
     costing.getRouteComparison.mockImplementation(pricedByRegion(region => (region === 'Hosur' ? 75.5 : region === 'Tamil Nadu' ? 78.25 : 81), asked));
     const events = await run('which region is cheapest');
     expect(kinds(events)).toEqual(['step:get_cost_by_region:running', 'step:get_cost_by_region:done', 'text', 'done']);
-    // Each region is asked for by its key; the default region asks for none.
     expect(asked).toEqual([null, 'Hosur', 'Tamil Nadu']);
     expect(costing.getRouteComparison).toHaveBeenCalledWith('I1', 'user-1', 'token', undefined, 'India');
     expect(changes.change).not.toHaveBeenCalled();
@@ -911,7 +851,6 @@ describe('CostStudioService', () => {
     expect(result).toMatchObject({ madeIn: 'India', costedInNow: 'Pune (Maharashtra)', currency: 'INR' });
     expect(result.whatTheFiguresAre).toMatch(/costPerPart is the part's applied cost per part with the difference in that process cost/);
     expect(result.theAppliedCostIsOlder).toBeUndefined();
-    // The applied route's process cost, not the cheaper route's; the applied ₹172.08 moves by each region's difference.
     expect(result.regions).toEqual([
       { region: 'Hosur (Tamil Nadu)', costPerPart: '₹166.58', process: '₹75.50', againstTheRegionItIsCostedIn: '-₹5.50', powerPerKwh: '₹10.40', factoryRentPerM2AMonth: '₹215.00' },
       { region: 'Chennai (Tamil Nadu)', costPerPart: '₹169.33', process: '₹78.25', againstTheRegionItIsCostedIn: '-₹2.75', powerPerKwh: '₹10.40', factoryRentPerM2AMonth: '₹300.00' },
@@ -923,7 +862,6 @@ describe('CostStudioService', () => {
     const { run, model, costing, bomItems, shown } = studio([use('t1', 'get_cost_by_region', {}), say('Chennai was not priced.')]);
     bomItems.findOne.mockResolvedValue(indiaItem('Hosur') as never);
     shown.display = RUPEES;
-    // Hosur, where the part is costed, is priced at ₹60.00 now: the applied cost holds ₹81.00, from before the rates changed.
     costing.getRouteComparison.mockImplementation(pricedByRegion(region => (region === 'Tamil Nadu' ? new UnprocessableEntityException('The machine rates of Tamil Nadu (India) could not be read') : region === 'Hosur' ? 60 : 66)));
     await run('cost by region');
     const result = JSON.parse(answered(model, 't1').content);
@@ -939,7 +877,6 @@ describe('CostStudioService', () => {
     expect(JSON.parse(answered(usa.model, 't1').content)).toEqual({ madeIn: 'USA', regions: [], note: 'USA has no regions on file: a part made there is costed with one set of rates.' });
     expect(usa.costing.getRouteComparison).not.toHaveBeenCalled();
 
-    // A route built by hand is not one the engines price by region.
     const byHand = studio([use('t1', 'get_cost_by_region', {}), say('That is set on the part\'s page.')]);
     byHand.bomItems.findOne.mockResolvedValue(indiaItem() as never);
     byHand.routes.appliedRoute.mockResolvedValue({ routeId: 'custom', custom: true });
@@ -961,7 +898,6 @@ describe('CostStudioService', () => {
       { region: 'Chennai (Tamil Nadu)', machineAnHour: '₹118.40', operatorAnHour: '₹93.75', together: '₹212.15' },
       { region: 'Pune (Maharashtra)', theCountrysDefault: true, machineAnHour: '₹129.29', operatorAnHour: '₹99.76', together: '₹229.05' },
     ] });
-    // A machine with no rate by region says so: it is not given another machine's.
     expect(result.machines[1]).toEqual({ machine: 'Laser 3 kW', processGroup: 'Sheet Metal', kind: 'fiber_laser', note: 'Not rated by region: it has one stored rate (search_machine_rates).', regions: [] });
   });
 
@@ -981,7 +917,6 @@ describe('CostStudioService', () => {
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/call set_display_currency with its ISO code/);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/Never convert an amount yourself and never apply a rate yourself/);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/A currency the person set stays when the part is moved to another factory/);
-    // The factory's own currency first: rupees for a part made in India, never dollars unless asked.
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/the currency of the country it is made in \(rupees for a part made in India\) unless the person set another/);
     expect(STUDIO_SYSTEM_PROMPT).not.toMatch(/the dollar unless another was set/);
     expect(STUDIO_TOOLS.find(t => t.name === 'get_applied_cost')?.description).not.toMatch(/the dollar unless another was set/);
@@ -1026,7 +961,6 @@ describe('CostStudioService', () => {
     expect(view).toMatchObject({ type: 'view', bomItemId: 'I1', title: 'Small press or standard press', revision: 3 });
     const blocks = (view as { blocks: Record<string, unknown>[] }).blocks;
     expect(blocks.map(b => b['kind'])).toEqual(['callout', 'metrics', 'bars', 'route', 'routes']);
-    // Bars are sized by the application from the figures as written; the route and the routes are the engines' own.
     expect(blocks[2]).toEqual({ kind: 'bars', title: 'Cost per part', items: [{ label: 'Small press', value: '$1.59', share: 1 }, { label: 'Standard press', value: '$1.54', share: 1.54 / 1.59 }] });
     expect(blocks[3]).toMatchObject({ kind: 'route', currency: 'USD', symbol: '$', route: { id: 'im-small-50t', canMake: true, costPerPart: 1.5926, toolingInvestment: 27_500, operations: [{ name: 'Injection Molding', cost: 1.5926 - 0.412 }] } });
     expect((blocks[4] as { routes: { id: string; canMake: boolean; applied: boolean }[] }).routes.map(r => [r.id, r.canMake, r.applied]))
@@ -1080,7 +1014,6 @@ describe('CostStudioService', () => {
     ]);
     const events = await run('any dfm issue i should take care');
     expect(kinds(events)).toEqual(['step:get_dfm_findings:running', 'step:get_dfm_findings:done', 'step:get_part_features:running', 'step:get_part_features:done', 'step:show_view:running', 'step:show_view:done', 'view', 'text', 'done']);
-    // The engine is asked once, as the person who is chatting: the card's entries name the findings of that one reading.
     expect(dfm.partReport).toHaveBeenCalledTimes(1);
     expect(dfm.partReport).toHaveBeenCalledWith('I1', { userId: 'user-1', token: 'token' });
     expect(JSON.parse(answered(model, 't1').content)).toEqual({
@@ -1095,12 +1028,9 @@ describe('CostStudioService', () => {
     const view = events.find(e => e.type === 'view') as unknown as { place: string; blocks: { kind: string; entries?: Record<string, unknown>[] }[] };
     expect(view).toMatchObject({ type: 'view', bomItemId: 'I1', title: 'Design for manufacturing', place: 'chat', revision: 3 });
     expect(view.blocks[1]?.entries).toEqual([
-      // A finding's entry is as grave as the engine graded it, and lights up that finding's places: named by the entry, and of the faces without draft.
       { title: 'Faces without draft', text: 'Two faces have 0.2 deg of draft, below the limit of 0.5 deg.', value: '0.2 deg', tone: 'critical', tag: 'Critical', shown: { label: 'Faces without draft', faces: [[0, 1]], occurrence: null, ids: ['f2'], partial: true } },
-      // The chat's own tone and badge do not replace the engine's severity; a finding with no place in the model cannot be pressed.
       { title: 'Long for its wall', text: 'The part is long for its wall.', value: '', tone: 'warning', tag: 'Major', shown: null },
       { title: 'Small holes', text: 'Two of the four holes are 6.6 mm, under 8 mm.', value: '', tone: 'info', tag: 'Minor', shown: { label: 'Small holes', faces: [[3], [5]], occurrence: null, ids: ['f1'], partial: true } },
-      // A feature's entry lights up all of that feature, or the one occurrence asked for.
       { title: 'All four holes', text: 'They are cored, not drilled.', value: '4', tone: 'info', tag: 'Watch', shown: { label: 'All four holes', faces: [[2], [3], [4], [5]], occurrence: null, ids: ['f1'] } },
       { title: 'The second hole', text: '', value: '', tone: 'info', tag: '', shown: { label: 'The second hole', faces: [[3]], occurrence: null, ids: ['f1'], partial: true } },
       { title: 'Draft and its flat faces', text: '', value: '', tone: 'info', tag: '', shown: { label: 'Draft and its flat faces', faces: [[0], [1], [0, 1]], occurrence: null, ids: ['s:plane', 'f2'], partial: true } },
@@ -1110,7 +1040,6 @@ describe('CostStudioService', () => {
     expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? `${e.title}: ${e.detail}` : ''))).toEqual([
       'Checking the design for manufacturing: 3 findings, 7 checks met', "Reading the part's features: 4 to show", 'Making a card in the chat: Design for manufacturing',
     ]);
-    // Nothing is lit up by the card itself, and nothing of the part is changed.
     expect(events.some(e => e.type === 'show')).toBe(false);
     expect(changes.change).not.toHaveBeenCalled();
   });
@@ -1163,7 +1092,6 @@ describe('CostStudioService', () => {
       use('k1', 'change_cost_inputs', { reason: 'the holes are bearing seats', tolerances: [{ features: ['f1'], category: 'diamTolerance', value: 0.01, unit: 'mm' }] }),
       say('Reaming is added for three holes.'),
     ]);
-    // After the change the engine judges the three holes it was entered on against drilling, and adds reaming.
     const reamed = { decision: 'add_operation', operations: ['Reaming'], requirements: [{ category: 'diamTolerance', value: 0.01, source: 'manual' }], reason: 'diameter 0.01 finer than Drilling best 0.05; Reaming holds it' };
     tolerances.getMachiningNeed.mockResolvedValueOnce(NEED).mockResolvedValue({ ...NEED, decisions: NEED.decisions.map(d => (d.featureType === 'SimpleHole' && d.featureKey ? { ...d, ...reamed } : d)) } as never);
     const events = await run('make the holes ±0.01mm, they are bearing seats');
@@ -1174,7 +1102,6 @@ describe('CostStudioService', () => {
     expect(JSON.parse(answered(model, 'k1').content)).toMatchObject({
       applied: true, tolerancesEntered: 3,
       warnings: ["1 of the features named has no lasting id in the part's analysis: nothing was entered on it."],
-      // Read again after the change, in the engine's words, with the ids of that reading.
       tolerancesNow: [{ id: 't1', features: 'Simple holes', count: 3, required: ['diameter ±0.01 mm (entered)'], judgedAgainst: 'Drilling', verdict: 'operation', operations: ['Reaming'], why: 'diameter 0.01 finer than Drilling best 0.05; Reaming holds it' }],
     });
     expect(tolerances.getMachiningNeed).toHaveBeenCalledTimes(2);
@@ -1184,10 +1111,8 @@ describe('CostStudioService', () => {
   it('enters it on one of a feature\'s, takes microns as the person wrote them, and returns a tolerance group to what the drawing states', async () => {
     const one = studio([use('k1', 'change_cost_inputs', { reason: 'second hole 10 microns', tolerances: [{ features: ['f1'], occurrence: 2, category: 'diamTolerance', value: 10, unit: 'um' }] }), say('Done.')]);
     await one.run('make the second hole ±10um');
-    // 10 µm is 0.01 mm: put in the category's own unit by the server, on that hole alone.
     expect(one.changes.change).toHaveBeenCalledWith('I1', { reason: 'second hole 10 microns', tolerances: [{ featureKey: 'SimpleHole:b', category: 'diamTolerance', value: 0.01 }] }, expect.anything());
 
-    // A roughness is kept in microns, as it is written.
     const rough = studio([use('k1', 'change_cost_inputs', { reason: 'faces to Ra 0.8', tolerances: [{ features: ['f2'], category: 'roughness', value: 0.8 }] }), say('Done.')]);
     await rough.run('the undrafted faces need Ra 0.8');
     expect(rough.changes.change).toHaveBeenCalledWith('I1', { reason: 'faces to Ra 0.8', tolerances: ['im_undrafted:a', 'im_undrafted:b'].map(featureKey => ({ featureKey, category: 'roughness', value: 0.8 })) }, expect.anything());
@@ -1201,7 +1126,6 @@ describe('CostStudioService', () => {
     const tolerance = (over: Record<string, unknown>) => ({ features: ['f1'], category: 'diamTolerance', value: 0.01, ...over });
     for (const [said, input, why] of [
       ['tighten the holes', { tolerances: [tolerance({})] }, /^0\.01 for diamTolerance: not a number the person wrote or a record states\. Ask the person/],
-      // The model may not convert: 10 was written, 0.01 was not.
       ['make the holes ±10 microns', { tolerances: [tolerance({})] }, /^0\.01 for diamTolerance: not a number the person wrote/],
       ['make them ±0.01mm', { tolerances: [tolerance({ features: ['f9'] })] }, /^f9 is not a feature of this part/],
       ['make them ±0.01mm', { tolerances: [tolerance({ features: ['s:plane'] })] }, /^s:plane is not a feature of this part: .*not on a kind of surface\.$/],
@@ -1244,7 +1168,6 @@ describe('CostStudioService', () => {
     expect(JSON.parse(answered(model, 't1').content)).toEqual({
       judgedAs: 'Machining', whatAFinerToleranceDoes: 'Each feature is judged by the operation that makes it. A finer operation is named, not added to the cost yet.',
       groups: [
-        // What needs a look comes first.
         { id: 't1', features: 'Simple holes', count: 2, required: ['Ra 1.6 µm (drawing)'], judgedAgainst: 'Drilling', verdict: 'review', operations: ['Reaming'],
           why: 'roughness 1.6 finer than Drilling best 3.2; a finer operation holds it (Reaming) and is not added to the cost yet', placesInThe3DModel: 2 },
         { id: 't2', features: 'Im undrafteds', count: 2, required: ['flatness 0.05 mm (entered)'], judgedAgainst: 'Milling Fine', verdict: 'held', why: 'flatness 0.05 ≥ Milling Fine best 0.02 [manual]', placesInThe3DModel: 2 },
@@ -1253,7 +1176,6 @@ describe('CostStudioService', () => {
     });
     const view = events.find(e => e.type === 'view') as unknown as { place: string; blocks: { entries?: Record<string, unknown>[] }[] };
     expect(view.place).toBe('chat');
-    // A group's entry is what the engine made of it (the chat's own tone does not replace that), and lights up that group's features alone.
     expect(view.blocks[0]?.entries).toEqual([
       { title: 'Holes: Ra 1.6', text: 'The drawing asks Ra 1.6 µm; drilling holds 3.2 at best. Reaming holds it and is not costed yet.', value: '', tone: 'warning', tag: 'Review', shown: { label: 'Holes: Ra 1.6', faces: [[2], [3]], occurrence: null, ids: ['f1'], partial: true } },
       { title: 'Flat faces', text: 'Flatness 0.05 mm, entered. Fine milling holds it.', value: '', tone: 'success', tag: 'Held', shown: { label: 'Flat faces', faces: [[0], [1]], occurrence: null, ids: ['f2'], partial: true } },
@@ -1285,7 +1207,6 @@ describe('CostStudioService', () => {
       say('Two of the four need a look: the thread count differs, and the flatness is not placed.'),
     ]);
     const events = await run('does the drawing match the 3D model?');
-    // Both engines are read once in the turn, for the tool and for the card's entries.
     expect(tolerances.get).toHaveBeenCalledTimes(1);
     expect(tolerances.get).toHaveBeenCalledWith('I1', 'token');
     expect(costing.getCostSummary).toHaveBeenCalledTimes(1);
@@ -1293,7 +1214,6 @@ describe('CostStudioService', () => {
     expect(JSON.parse(answered(model, 'k1').content)).toEqual({
       checked: true,
       items: [
-        // What does not agree comes first, then what is to place, then what was placed and what agrees.
         { id: 'c1', what: 'Thread count', drawing: '4', model: '0', outcome: 'mismatch', why: 'Thread count: the drawing has 4, the 3D model has 0.', placesInThe3DModel: 4 },
         { id: 'c2', what: 'flatness 0.05', drawing: 'flatness 0.05', model: 'not placed', outcome: 'to_place', why: 'Read from the drawing, which ties it to no feature of the model: enter it on the feature it applies to.', placesInThe3DModel: 0 },
         { id: 'c3', what: '2X Ø6.6 ±0.01', drawing: '2X Ø6.6 ±0.01', model: 'Simple holes (2)', outcome: 'placed', why: 'The drawing states it of 2 holes of 6.6 mm, and the model has 2.', placesInThe3DModel: 2 },
@@ -1303,7 +1223,6 @@ describe('CostStudioService', () => {
     });
     const view = events.find(e => e.type === 'view') as unknown as { place: string; blocks: { entries?: Record<string, unknown>[] }[] };
     expect(view.place).toBe('chat');
-    // An entry is how the engines left it (the chat's own tone does not replace that); one with no place in the model lights up nothing.
     expect(view.blocks[0]?.entries).toEqual([
       { title: 'Thread count', text: 'The drawing has 4, the 3D model has 0.', value: '', tone: 'critical', tag: 'Mismatch', shown: { label: 'Thread count', faces: [[2], [3], [4], [5]], occurrence: null, ids: ['f1'], partial: true } },
       { title: 'Flatness 0.05', text: 'Tied to no feature of the model.', value: '', tone: 'warning', tag: 'To place', shown: null },
@@ -1355,7 +1274,6 @@ describe('CostStudioService', () => {
   it('does not compare a part that has only its drawing with a 3D model it has not got: it points to the reading', async () => {
     const { run, model, service, costing } = studio([use('k1', 'get_drawing_check', {}), say('This part has no 3D model.')]);
     jest.spyOn(service['bomItems' as never] as { findOne: jest.Mock }, 'findOne').mockResolvedValue({ ...item, file3dPath: null, fileStepPath: null, file2dPath: 'u/p/bom-items/I1/2d/1_plate.pdf' });
-    // The cost summary of such a part compares the drawing's threads with a model that has none: that is not a finding.
     costing.getCostSummary.mockResolvedValue({ drawingCadConsistency: [{ fact: 'threadCount', label: 'Thread count', drawingValue: '6', cadValue: '0', status: 'mismatch', severity: 'critical', message: 'Thread count: drawing says 6, the 3D model has 0.' }] });
     const events = await run('does tapping appear in the drawing?');
     expect(JSON.parse(answered(model, 'k1').content)).toEqual({ checked: false, why: 'The part has no 3D model: its drawing has nothing to be compared with.', note: expect.stringContaining('get_drawing_reading') });
@@ -1376,7 +1294,6 @@ describe('CostStudioService', () => {
     expect(JSON.parse(answered(noted.model, 'k1').content)).toEqual({ checked: true, items: [], generalToleranceOnTheDrawing: 'ISO 2768-m', note: expect.stringContaining('Say that nothing could be compared, not that they match.') });
     expect(quiet.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? e.detail : ''))).toEqual(['Nothing to compare']);
 
-    // What only the model carries is listed, and is not something to look at.
     const agreed = studio([use('k1', 'get_drawing_check', {}), say('Nothing disagrees.')]);
     agreed.tolerances.get.mockResolvedValue({ detection: { ...DRAWING_VIEW.detection, detected: DRAWING_VIEW.detection.detected.slice(0, 1) }, instances: DRAWING_VIEW.instances });
     agreed.costing.getCostSummary.mockResolvedValue({ drawingCadConsistency: [{ ...DRAWING_FACTS[1]!, label: 'Overall dimensions', drawingValue: '—', status: 'cad_only', message: 'Overall dimensions: only the 3D model has this.' }] });
@@ -1489,7 +1406,6 @@ describe('CostStudioService', () => {
       },
       note: expect.stringContaining('the one difference between them is the piece the machine starts from'), toShowIt: expect.stringContaining('b1, b2'),
     });
-    // Each entry is what the comparison found of those faces (the chat's own tone does not replace that), and lights up those faces alone.
     const view = events.find(e => e.type === 'view') as unknown as { place: string; blocks: { entries?: Record<string, unknown>[] }[] };
     expect(view.place).toBe('chat');
     expect(view.blocks[0]?.entries).toEqual([
@@ -1508,11 +1424,9 @@ describe('CostStudioService', () => {
       fromStock: { startsFrom: 'Round bar 110 mm x 150 mm', boughtKg: 5.1, machinedOffKg: 3.3, material: '$10.20', machiningAndWhatFollows: '$20.05', timeOnTheMachines: '31.7 min', setups: 2, costPerPart: '$30.25' },
       note: expect.stringContaining('the section "Near-Net Blank"'),
     });
-    // No kind of face is linked on a part with no blank.
     expect(errorOf(none.model, 't2')).toMatch(/^"As forged": b1 is not an id of this part\..*a kind of the blank's faces from get_blank_comparison/);
     expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? `${e.title}: ${e.detail}` : ''))).toEqual(['Comparing the blank with stock: No blank attached']);
 
-    // A blank that is not in one frame with the part is kept and said, and the part is costed from stock.
     const skew = studio([use('t1', 'get_blank_comparison', {}), say('The blank could not be compared.')]);
     skew.reads.blankView = { fileName: 'wrong-export.step', comparedAt: 't', faces: null, comparison: { comparison_version: 'near-net-2', aligned: false, misalignment: 'The blank does not enclose the part: 38% of the part lies outside it.', target_volume_mm3: 229_000, source_volume_mm3: 305_000 } };
     await skew.run('what does the forging save?');
@@ -1521,7 +1435,6 @@ describe('CostStudioService', () => {
     expect(read).not.toHaveProperty('theBlankAgainstStock');
     expect(String(read['note'])).toMatch(/State no saving: none was computed\./);
 
-    // A part with no place it is made in is not priced either way.
     const nowhere = studio([use('t1', 'get_blank_comparison', {}), say('Where is it made?')]);
     (item.scenarioOverrides as Record<string, unknown>)['location'] = '';
     try { await nowhere.run('what does the forging save?'); } finally { (item.scenarioOverrides as Record<string, unknown>)['location'] = 'USA'; }
@@ -1551,7 +1464,6 @@ describe('CostStudioService', () => {
     });
     expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? `${e.title}: ${e.detail}` : ''))).toEqual(['Reading the measured times: 1 of 2 operations measured']);
 
-    // Nothing measured anywhere: the estimates are told, and the model is told to state no accuracy.
     const bare = studio([use('t1', 'get_measured_times', {}), say('Nothing has been measured yet.')]);
     await bare.run('are your cycle times 85% accurate?');
     const read = JSON.parse(answered(bare.model, 't1').content) as { operations: Record<string, unknown>[]; thisPart: unknown; everyMeasuredPartOfTheOrganization: unknown; note: string };
@@ -1559,7 +1471,6 @@ describe('CostStudioService', () => {
     expect([read.thisPart, read.everyMeasuredPartOfTheOrganization]).toEqual([null, null]);
     expect(read.note).toMatch(/^No cycle time has been measured, of this part or of any other.*State no accuracy figure and no percentage\./);
 
-    // The study of the other parts failing does not hide this part's own times.
     const alone = studio([use('t1', 'get_measured_times', {}), say('One operation was measured.')]);
     alone.reads.times = TIMES;
     alone.timeActuals.study.mockRejectedValue(new Error('down'));
@@ -1594,7 +1505,6 @@ describe('CostStudioService', () => {
       note: expect.stringContaining('it is not a list of what a shop owns'), toShowIt: expect.stringContaining('i1, i2'),
     });
     const view = events.find(e => e.type === 'view') as unknown as { blocks: { entries?: Record<string, unknown>[] }[] };
-    // A group's entry is the plan's own verdict, and lights up that group's features alone.
     expect(view.blocks[0]?.entries).toEqual([
       { title: 'Holes: air gauge', text: 'Diameter within 0.005 mm: an air gauge reads to 0.5 um, 20 to 1.', value: '', tone: 'success', tag: 'Recommended', shown: { label: 'Holes: air gauge', faces: [[2], [3]], occurrence: null, ids: ['f1'], partial: true } },
       { title: 'Flat face: CMM', text: 'Flatness 0.02 mm: 4.8 to 1, to be proven by a gauge study.', value: '', tone: 'warning', tag: 'Gauge study', shown: { label: 'Flat face: CMM', faces: [[0]], occurrence: null, ids: ['f2'], partial: true } },
@@ -1614,7 +1524,6 @@ describe('CostStudioService', () => {
     await missing.run('which gauges do I need?');
     expect(JSON.parse(answered(missing.model, 't1').content)).toEqual({ planned: false, why: 'The instrument catalogue is not on file.', note: expect.stringContaining('Name no instrument') });
 
-    // A change in the turn may move the plan (a tolerance entered): it is read again after it, never answered from before it.
     const after = studio([use('t1', 'get_inspection_plan', {}), use('t2', 'change_cost_inputs', { reason: 'ten thousand a year', scenario: { annualVolume: 10000 } }), use('t3', 'get_inspection_plan', {}), say('Done.')]);
     await after.run('make it 10000 a year, then which gauges do I need?');
     expect(after.inspection.plan).toHaveBeenCalledTimes(2);
@@ -1636,7 +1545,6 @@ describe('CostStudioService', () => {
     expect(kinds(events)).toEqual(['step:change_cost_inputs:running', 'step:change_cost_inputs:done', 'change', 'text', 'done']);
     expect(JSON.parse(answered(model, 't1').content)).toMatchObject({ applied: true, warnings: ['No Cost Feature (not costed, $0): the mold base.'] });
     expect(JSON.parse(answered(model, 't1').content)).not.toHaveProperty('shownInThePanel');
-    // The routes are not priced again for a view nobody asked for.
     expect(costing.getRouteComparison).not.toHaveBeenCalled();
   });
 });

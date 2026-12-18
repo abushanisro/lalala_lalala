@@ -41,15 +41,12 @@ export function AppLayout({ children }: AppLayoutProps) {
   const [shouldRedirect, setShouldRedirect] = useState(false);
 
   useEffect(() => {
-    // Only redirect after auth has fully loaded and there's definitively no user
     if (!loading && !user) {
-      // Store current URL for redirect after auth
       const currentUrl = window.location.pathname + window.location.search;
       if (currentUrl !== '/auth' && currentUrl !== '/') {
         sessionStorage.setItem('redirectAfterAuth', currentUrl);
       }
 
-      // Add a small delay to prevent flashing during normal auth resolution
       const timer = setTimeout(() => {
         setShouldRedirect(true);
         router.replace('/auth');
@@ -59,7 +56,6 @@ export function AppLayout({ children }: AppLayoutProps) {
     } else if (user) {
       setShouldRedirect(false);
 
-      // Check for stored redirect URL and navigate there
       const redirectUrl = sessionStorage.getItem('redirectAfterAuth');
       if (redirectUrl && window.location.pathname === '/') {
         sessionStorage.removeItem('redirectAfterAuth');
@@ -89,7 +85,6 @@ export function AppLayout({ children }: AppLayoutProps) {
     || user?.email?.[0]?.toUpperCase()
     || 'U';
 
-  // Show loading during auth resolution or when about to redirect
   if (loading || (!user && !shouldRedirect)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
@@ -105,7 +100,6 @@ export function AppLayout({ children }: AppLayoutProps) {
     );
   }
 
-  // If we're redirecting, show loading state
   if (shouldRedirect || !user) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">

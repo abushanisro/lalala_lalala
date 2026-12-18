@@ -1,6 +1,5 @@
 'use client';
 
-// Global window type augmentation for balloon persistence
 declare global {
   interface Window {
     savedBalloonData?: Record<string, any[]>;
@@ -48,20 +47,16 @@ import {
 } from '@/lib/api/hooks/useQualityControl';
 import { useAuth } from '@/lib/providers/auth';
 
-// This page's raw API fetches go same-origin through the BFF, which attaches the session's token.
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
-/** Shown for a value that is genuinely missing. */
 const MISSING = '—';
 
-/** The number the user entered, or null when the field is blank or not a number. A missing value is never 0. */
 function enteredNumber(value: unknown): number | null {
   if (value === null || value === undefined || String(value).trim() === '') return null;
   const n = parseFloat(String(value));
   return Number.isFinite(n) ? n : null;
 }
 
-/** A row's tolerance band, or null when its nominal or either tolerance is missing: no OK/NG verdict without them. */
 function toleranceLimits(row: { nominal?: unknown; plusTol?: unknown; minusTol?: unknown }): { lower: number; upper: number } | null {
   const nominal = enteredNumber(row.nominal);
   const plusTol = enteredNumber(row.plusTol);
@@ -70,7 +65,6 @@ function toleranceLimits(row: { nominal?: unknown; plusTol?: unknown; minusTol?:
   return { lower: nominal + minusTol, upper: nominal + plusTol };
 }
 
-// Display Field Component (read-only with edit mode toggle)
 interface DisplayFieldProps {
   label: string;
   value: string;
@@ -115,7 +109,6 @@ function DisplayField({
   );
 }
 
-// Display Textarea Component
 interface DisplayTextareaProps {
   label: string;
   value: string;
@@ -164,7 +157,6 @@ function DisplayTextarea({
   );
 }
 
-// Table Display Field Component (for table cells)
 interface TableDisplayFieldProps {
   value: string;
   onChange?: (value: string) => void;
@@ -201,7 +193,6 @@ function TableDisplayField({
   );
 }
 
-// Inline PDF Viewer Component
 function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDatabaseSilently, onTableDataExtracted }: { bomItem: any; onBalloonsChanged?: (balloons: any[]) => void; inspectionId: string; onSaveToDatabaseSilently?: () => void; onTableDataExtracted?: (tableData: any) => void }) {
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -227,26 +218,20 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
   const [isExtractingTable, setIsExtractingTable] = useState(false);
 
-  // Create unique key for this BOM item's balloons
   const balloonStorageKey = `balloons-${inspectionId}-${bomItem.id}`;
 
-  // Extract inspection table data from PDF
   const extractInspectionTableFromPDF = async () => {
     if (!pdfUrl || !onTableDataExtracted) return;
 
     setIsExtractingTable(true);
     try {
-      // Fetch the PDF
       const response = await fetch(pdfUrl);
       const arrayBuffer = await response.arrayBuffer();
 
-      // Get balloon coordinates if they exist
       const savedBalloons = localStorage.getItem(balloonStorageKey);
       const balloonCoordinates = savedBalloons ? JSON.parse(savedBalloons) : [];
 
 
-      // Send to backend for processing with balloon coordinates
-      // The PDF goes as a binary file, not a JSON number array (about 8x larger).
       const form = new FormData();
       form.append('pdf', new Blob([arrayBuffer], { type: 'application/pdf' }), 'drawing.pdf');
       form.append('fileName', bomItem.partNumber || bomItem.name || 'drawing');
@@ -289,16 +274,15 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
 
   const drawingFile = bomItem.file2dPath || bomItem.file_2d_path || bomItem.drawingFile || bomItem.cadFile2D || bomItem.drawing2DFile || bomItem.drawing_2d || bomItem.drawing_file;
 
-  // Handle clicking on the overlay to add balloons
   const handleOverlayClick = (event: React.MouseEvent<HTMLDivElement>) => {
     if (!isAnnotationMode) return;
 
     const rect = event.currentTarget.getBoundingClientRect();
-    const x = ((event.clientX - rect.left) / rect.width) * 100; // Convert to percentage
-    const y = ((event.clientY - rect.top) / rect.height) * 100; // Convert to percentage
+    const x = ((event.clientX - rect.left) / rect.width) * 100;
+    const y = ((event.clientY - rect.top) / rect.height) * 100;
 
     const balloonId = `balloon-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-    const nextNumber = balloons.length + 1; // Always use next sequential number across all sheets
+    const nextNumber = balloons.length + 1;
     const newBalloon = {
       id: balloonId,
       number: nextNumber,
@@ -313,10 +297,8 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
     if (onBalloonsChanged) onBalloonsChanged(updatedBalloons);
   };
 
-  // Delete balloon and renumber remaining balloons
   const deleteBalloon = (balloonId: string) => {
     const filtered = balloons.filter(b => b.id !== balloonId);
-    // Renumber balloons to maintain sequential order
     const updatedBalloons = filtered.map((balloon, index) => ({
       ...balloon,
       number: index + 1
@@ -326,7 +308,6 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
     setSelectedBalloon(null);
   };
 
-  // Update balloon position
   const updateBalloonPosition = (balloonId: string, x: number, y: number) => {
     const updatedBalloons = balloons.map(balloon =>
       balloon.id === balloonId ? { ...balloon, x, y } : balloon
@@ -335,7 +316,6 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
     if (onBalloonsChanged) onBalloonsChanged(updatedBalloons);
   };
 
-  // Update balloon shape
   const updateBalloonShape = (balloonId: string, shape: 'circle' | 'square' | 'diamond') => {
     const updatedBalloons = balloons.map(balloon =>
       balloon.id === balloonId ? { ...balloon, shape } : balloon
@@ -344,9 +324,7 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
     if (onBalloonsChanged) onBalloonsChanged(updatedBalloons);
   };
 
-  // Update balloon number
   const updateBalloonNumber = (balloonId: string, newNumber: number) => {
-    // Check if number already exists
     const existingBalloon = balloons.find(b => b.number === newNumber && b.id !== balloonId);
     if (existingBalloon) {
       toast.error(`Number ${newNumber} already exists`);
@@ -361,7 +339,6 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
     return true;
   };
 
-  // Handle mouse events for dragging
   const handleMouseDown = (e: React.MouseEvent, balloonId: string) => {
     if (!isAnnotationMode) return;
 
@@ -391,7 +368,6 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
     const x = ((e.clientX - dragOffset.x - containerRect.left) / containerRect.width) * 100;
     const y = ((e.clientY - dragOffset.y - containerRect.top) / containerRect.height) * 100;
 
-    // Constrain to container bounds
     const constrainedX = Math.max(2, Math.min(98, x));
     const constrainedY = Math.max(2, Math.min(98, y));
 
@@ -403,7 +379,6 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
     setDragOffset({ x: 0, y: 0 });
   };
 
-  // Handle double-click to edit number
   const handleDoubleClick = (e: React.MouseEvent, balloonId: string) => {
     if (!isAnnotationMode) return;
 
@@ -415,7 +390,6 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
     }
   };
 
-  // Save edited number
   const saveEditedNumber = () => {
     if (editingNumber && tempNumber > 0) {
       if (updateBalloonNumber(editingNumber, tempNumber)) {
@@ -427,24 +401,20 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
     }
   };
 
-  // Cancel editing
   const cancelEditNumber = () => {
     setEditingNumber(null);
     setTempNumber(0);
   };
 
-  // Toggle annotation mode
   const toggleAnnotationMode = () => {
     setIsAnnotationMode(!isAnnotationMode);
     if (isAnnotationMode) {
-      // Save balloons when exiting annotation mode
       localStorage.setItem(balloonStorageKey, JSON.stringify(balloons));
       toast.success(`Saved ${balloons.length} balloon annotations`);
-      setSelectedBalloon(null); // Clear selection when exiting
+      setSelectedBalloon(null);
     }
   };
 
-  // Download PDF with balloons as proper PDF file
   const downloadPDFWithBalloons = async () => {
     if (!pdfUrl) {
       toast.error('No PDF URL available');
@@ -452,17 +422,14 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
     }
 
     if (balloons.length === 0) {
-      // If no balloons, just download original PDF
       window.open(pdfUrl, '_blank');
       return;
     }
 
     setIsGeneratingPDF(true);
     try {
-      // Import required libraries
       const { PDFDocument, rgb } = await import('pdf-lib');
 
-      // Fetch the original PDF
       const response = await fetch(pdfUrl);
       if (!response.ok) {
         throw new Error('Failed to fetch original PDF');
@@ -471,20 +438,17 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
       const existingPdfBytes = await response.arrayBuffer();
       const pdfDoc = await PDFDocument.load(existingPdfBytes);
 
-      // Get all pages
       const pages = pdfDoc.getPages();
       if (pages.length === 0) {
         throw new Error('PDF has no pages');
       }
 
-      // Get the PDF container element that holds the iframe
       const pdfContainer = document.querySelector('[data-pdf-container]') as HTMLElement;
       if (!pdfContainer) {
         throw new Error('PDF container not found');
       }
       const containerRect = pdfContainer.getBoundingClientRect();
 
-      // Draw balloons on each specific sheet of the PDF with exact screen alignment
       balloons.forEach(balloon => {
         const pageNumber = balloon.page || 1;
         const pageIndex = Math.min(pages.length - 1, Math.max(0, pageNumber - 1));
@@ -493,7 +457,6 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
 
         const { width, height } = targetPage.getSize();
 
-        // Calculate actual displayed PDF dimensions considering view=Fit scaling
         const containerAspectRatio = containerRect.width / containerRect.height;
         const pdfAspectRatio = width / height;
 
@@ -510,17 +473,15 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
         const offsetX = (containerRect.width - displayedPDFWidth) / 2;
         const offsetY = (containerRect.height - displayedPDFHeight) / 2;
 
-        // Convert balloon percentage coordinates to actual PDF coordinates for targetPage
         const relativeX = (balloon.x / 100) * containerRect.width - offsetX;
         const relativeY = (balloon.y / 100) * containerRect.height - offsetY;
 
         const pdfX = (relativeX / displayedPDFWidth) * width;
-        const pdfY = height - ((relativeY / displayedPDFHeight) * height); // PDF coordinates are bottom-up
+        const pdfY = height - ((relativeY / displayedPDFHeight) * height);
 
-        // Draw outline shape with exact positioning on targetPage
         const shape = (balloon as any).shape || 'circle';
-        const redColor = rgb(0.85, 0.15, 0.15); // Crisp red outline & text (#DC2626)
-        const whiteColor = rgb(1, 1, 1); // White background so drawing lines don't bleed through text
+        const redColor = rgb(0.85, 0.15, 0.15);
+        const whiteColor = rgb(1, 1, 1);
 
         if (shape === 'square') {
           const size = 12.5;
@@ -543,28 +504,25 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
             borderWidth: 1.5,
           });
         } else {
-          // Circle outline
           targetPage.drawCircle({
             x: pdfX,
             y: pdfY,
-            size: 8, // Radius to match screen
+            size: 8,
             color: whiteColor,
             borderColor: redColor,
             borderWidth: 1.5,
           });
         }
 
-        // Draw balloon number centered inside the outline shape on targetPage
         const numberText = balloon.number.toString();
         targetPage.drawText(numberText, {
-          x: pdfX - (numberText.length > 1 ? 3.2 : 1.8), // Center the text horizontally
-          y: pdfY - 2.5, // Center vertically
-          size: 6.5, // Font size to match screen
-          color: redColor, // Red text inside white outline
+          x: pdfX - (numberText.length > 1 ? 3.2 : 1.8),
+          y: pdfY - 2.5,
+          size: 6.5,
+          color: redColor,
         });
       });
 
-      // Add annotation metadata
       pdfDoc.setTitle(`${bomItem.partNumber || bomItem.name || 'Drawing'} - Balloon Annotated`);
       pdfDoc.setSubject('Technical Drawing with Balloon Annotations');
       pdfDoc.setCreator('EMITHRAN Quality Control System');
@@ -572,10 +530,8 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
       pdfDoc.setCreationDate(new Date());
       pdfDoc.setModificationDate(new Date());
 
-      // Save the PDF
       const pdfBytes = await pdfDoc.save();
 
-      // Create download
       const blob = new Blob([pdfBytes.buffer as ArrayBuffer], { type: 'application/pdf' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -588,14 +544,12 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
 
     } catch (error) {
       toast.error('Failed to generate PDF with balloons. Downloading original PDF instead.');
-      // Fallback to original PDF
       window.open(pdfUrl, '_blank');
     } finally {
       setIsGeneratingPDF(false);
     }
   };
 
-  // Load balloons from localStorage on mount
   useEffect(() => {
     if (drawingFile && bomItem.id) {
       loadPDF();
@@ -603,7 +557,6 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
     }
   }, [drawingFile, bomItem.id]);
 
-  // Load balloons from localStorage
   const loadBalloonsFromStorage = () => {
     try {
       const savedBalloons = localStorage.getItem(balloonStorageKey);
@@ -612,7 +565,6 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
         setBalloons(parsed);
       }
 
-      // Also check global saved data
       if (window.savedBalloonData && window.savedBalloonData[bomItem.id]) {
         // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
         setBalloons(window.savedBalloonData[bomItem.id]!);
@@ -622,23 +574,19 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
     }
   };
 
-  // Save balloons to localStorage and database whenever they change
   useEffect(() => {
     if (balloons.length > 0 || localStorage.getItem(balloonStorageKey)) {
       localStorage.setItem(balloonStorageKey, JSON.stringify(balloons));
 
-      // Also save to global object for main persistence
       if (!window.balloonDataForSave) window.balloonDataForSave = {};
       window.balloonDataForSave[bomItem.id] = balloons;
 
     }
 
-    // Auto-save balloons to database when they change (debounced)
-    // Always set up timer cleanup regardless of balloon count
     if (balloons.length > 0 && onSaveToDatabaseSilently) {
       const timer = setTimeout(() => {
         onSaveToDatabaseSilently();
-      }, 2000); // Wait 2 seconds after balloon changes stop
+      }, 2000);
 
       return () => clearTimeout(timer);
     }
@@ -661,18 +609,13 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
       if (response.ok) {
         const data = await response.json();
 
-        // Try different possible response formats
         const signedUrl = data.url || data.signedUrl || data.downloadUrl || data.fileUrl || data.data?.url;
 
         if (signedUrl) {
-          // ⚡ CRITICAL: Never embed the file store's signed URL directly in an iframe.
-          // Chrome blocks cross-site iframes (sec-fetch-site: cross-site + sec-fetch-dest: iframe).
-          // Route through the same-origin proxy so the iframe src is localhost:3000.
           const proxyUrl = `/api/file-proxy?url=${encodeURIComponent(signedUrl)}`;
           setPdfUrl(proxyUrl);
           setCurrentPage(1);
 
-          // Detect total pages in PDF using pdf-lib
           try {
             const { PDFDocument } = await import('pdf-lib');
             const pdfResp = await fetch(proxyUrl, { credentials: 'include' });
@@ -715,7 +658,6 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
 
   return (
     <div className="w-full">
-      {/* PDF viewer — no padding, edge-to-edge */}
       <div className="w-full overflow-hidden">
         {loading ? (
           <div className="p-8 bg-muted/30 rounded-lg">
@@ -730,7 +672,6 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
           </div>
         ) : pdfUrl ? (
           <div>
-            {/* Responsive toolbar — stacks vertically on small screens */}
             <div className="flex flex-col lg:flex-row lg:items-center gap-2 px-3 py-2 bg-muted border-b">
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 <FileText className="h-4 w-4 text-primary shrink-0" />
@@ -900,7 +841,6 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
             </div>
 
 
-            {/* PDF + balloon overlay — full width, no padding */}
             <div
               className={`w-full relative ${isAnnotationMode ? 'cursor-crosshair' : ''} h-[50vh] lg:h-[85vh]`}
               onClick={isAnnotationMode ? handleOverlayClick : undefined}
@@ -909,7 +849,7 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
               onMouseLeave={handleMouseUp}
               onWheel={(e) => {
                 const now = Date.now();
-                if (now - lastScrollTimeRef.current < 400) return; // 400ms cooldown between flips
+                if (now - lastScrollTimeRef.current < 400) return;
                 if (Math.abs(e.deltaY) < 40) return;
                 lastScrollTimeRef.current = now;
                 if (e.deltaY > 0) {
@@ -926,7 +866,6 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
               }}
               data-pdf-container
             >
-              {/* PDF iframe — src is always the same-origin proxy with exact page parameter */}
               <iframe
                 key={`pdf-page-${currentPage}`}
                 src={`${pdfUrl}#view=Fit&zoom=page-fit&scrollbar=0&toolbar=0&navpanes=0&statusbar=0&messages=0&page=${currentPage}`}
@@ -946,7 +885,6 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
                 marginWidth={0}
               />
 
-              {/* Balloon Overlays filtered for currentPage */}
               {(isAnnotationMode || balloons.length > 0) && (
                 <>
                   {balloons.filter(balloon => (balloon.page || 1) === currentPage).map((balloon) => (
@@ -1078,7 +1016,6 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
                 </>
               )}
 
-              {/* Always-visible Left and Right edge navigation arrows & bottom sheet bar for seamless page switching even during balloon placement */}
               {pdfUrl && (
                 <>
                   {currentPage > 1 && (
@@ -1112,7 +1049,6 @@ function InlinePDFViewer({ bomItem, onBalloonsChanged, inspectionId, onSaveToDat
                     ›
                   </button>
 
-                  {/* Floating sheet switcher badge */}
                   <div className="absolute bottom-4 right-4 z-40 bg-card/95 backdrop-blur-sm border border-primary/40 rounded-lg shadow-lg px-3 py-1.5 flex items-center gap-2 select-none">
                     <span className="text-xs font-bold text-foreground">Sheet {currentPage} of {totalPages}</span>
                     <div className="flex items-center gap-1">
@@ -1165,14 +1101,11 @@ export default function QualityInspectionPage() {
   const projectId = params.id as string;
   const inspectionId = params.inspectionId as string;
 
-  // Debug auth state
   const { user } = useAuth();
 
-  // The inspection itself: its name, its BOM and the BOM items it covers
   const inspectionQuery = useQualityInspection(inspectionId);
   const { data: inspection, isLoading: inspectionLoading, error: inspectionError } = inspectionQuery;
 
-  // The BOM items of the inspection's BOM
   const bomItemsQuery = useQuery({
     queryKey: ['bom-items', 'list', inspection?.bomId],
     queryFn: async () => {
@@ -1191,7 +1124,6 @@ export default function QualityInspectionPage() {
 
   const { data: bomItemsData, isLoading: bomItemsLoading, error: bomItemsError } = bomItemsQuery;
 
-  // Only the items selected for this inspection
   const bomItems = useMemo(() => {
     const items: any[] = bomItemsData?.data?.items || bomItemsData?.items || [];
     const selected = new Set(inspection?.selectedItems ?? []);
@@ -1199,18 +1131,14 @@ export default function QualityInspectionPage() {
   }, [bomItemsData, inspection?.selectedItems]);
 
 
-  // Database hooks for saving/loading inspection reports
   const saveInspectionReport = useSaveDetailedInspectionReport();
   const updateInspection = useUpdateQualityInspection();
-  // Load existing report - now properly handles 404 errors
   const { data: existingReport, isLoading: reportLoading } = useDetailedInspectionReport(inspectionId);
 
-  // Edit mode states for each section
   const [balloonDrawingEditMode, setBalloonDrawingEditMode] = useState(false);
   const [finalInspectionEditMode, setFinalInspectionEditMode] = useState(false);
   const [inspectionTableEditMode, setInspectionTableEditMode] = useState(false);
 
-  // Single-part report switcher state
   const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
   const [, setPartReports] = useState<Record<string, any>>({});
 
@@ -1223,7 +1151,6 @@ export default function QualityInspectionPage() {
     if (selectedPartId === targetId) return;
     const currentId = selectedPartId || bomItems[0]?.id || bomItems[0]?.partNumber || 'item-0';
 
-    // Save current part data into cache before switching
     setPartReports(prev => ({
       ...prev,
       [currentId]: {
@@ -1268,14 +1195,12 @@ export default function QualityInspectionPage() {
     }
   };
 
-  // 1.3 BALLOON DRAWING fields
   const [partName, setPartName] = useState('');
   const [material, setMaterial] = useState('');
   const [surfaceTreatment, setSurfaceTreatment] = useState('');
   const [drawingTitle, setDrawingTitle] = useState('');
   const [drawingSize, setDrawingSize] = useState('A4');
 
-  // Balloon annotations state
   const [balloons, setBalloons] = useState<Array<{
     id: string,
     number: number,
@@ -1283,7 +1208,6 @@ export default function QualityInspectionPage() {
     y: number
   }>>([]);
 
-  // 1.4 FINAL INSPECTION REPORT fields
   const [companyName, setCompanyName] = useState('');
   const [revisionNumber, setRevisionNumber] = useState('');
   const [inspectionDate, setInspectionDate] = useState<string>(new Date().toISOString().split('T')[0] ?? '');
@@ -1291,10 +1215,8 @@ export default function QualityInspectionPage() {
   const [inspectionBy, setInspectionBy] = useState('');
   const [approvedBy, setApprovedBy] = useState('');
 
-  // Configurable sample count
   const [sampleCount, setSampleCount] = useState(5);
 
-  // Inspection table data with dynamic samples - persisted
   const [inspectionRows, setInspectionRows] = useState<any[]>([]);
 
   const [generalRemarks, setGeneralRemarks] = useState('');
@@ -1302,29 +1224,24 @@ export default function QualityInspectionPage() {
   const [lastSavedTime, setLastSavedTime] = useState<string>('');
 
 
-  // Persistence key for this specific inspection
   const persistenceKey = `qc-inspection-${inspectionId}`;
 
-  // Load persisted data on mount
   useEffect(() => {
     try {
       const savedData = localStorage.getItem(persistenceKey);
       if (savedData) {
         const parsed = JSON.parse(savedData);
 
-        // Restore inspection data
         if (parsed.inspectionRows && parsed.inspectionRows.length > 0) {
           setInspectionRows(parsed.inspectionRows);
         }
         if (parsed.generalRemarks) {
           setGeneralRemarks(parsed.generalRemarks);
         }
-        // The status is not restored from the local draft: the database holds it.
         if (parsed.sampleCount) {
           setSampleCount(parsed.sampleCount);
         }
 
-        // Restore form data
         if (parsed.partName) setPartName(parsed.partName);
         if (parsed.material) setMaterial(parsed.material);
         if (parsed.surfaceTreatment) setSurfaceTreatment(parsed.surfaceTreatment);
@@ -1337,9 +1254,7 @@ export default function QualityInspectionPage() {
         if (parsed.inspectionBy) setInspectionBy(parsed.inspectionBy);
         if (parsed.approvedBy) setApprovedBy(parsed.approvedBy);
 
-        // Restore balloon data for each BOM item
         if (parsed.balloonData) {
-          // We'll restore balloons when BOM items are loaded
           window.savedBalloonData = parsed.balloonData;
         }
 
@@ -1349,12 +1264,10 @@ export default function QualityInspectionPage() {
     }
   }, [inspectionId]);
 
-  // Save data to localStorage whenever it changes
   useEffect(() => {
     const dataToSave = {
       inspectionRows,
       generalRemarks,
-      // status removed - database is source of truth for status
       sampleCount,
       partName,
       material,
@@ -1377,13 +1290,12 @@ export default function QualityInspectionPage() {
       // Error saving inspection data to localStorage
     }
   }, [
-    inspectionRows, generalRemarks, /* status removed - database source of truth */ sampleCount,
+    inspectionRows, generalRemarks, sampleCount,
     partName, material, surfaceTreatment, drawingTitle, drawingSize,
     companyName, revisionNumber, inspectionDate, rawMaterial, inspectionBy, approvedBy,
     persistenceKey
   ]);
 
-  // Auto-populate fields when BOM items are available or active part changes
   useEffect(() => {
     if (bomItems.length > 0) {
       if (!selectedPartId) {
@@ -1399,14 +1311,11 @@ export default function QualityInspectionPage() {
     }
   }, [bomItems, activeBomItem, selectedPartId, partName]);
 
-  // Load existing report data from database when available (handle 404 gracefully)
   useEffect(() => {
 
-    // Only load if we actually have report data (not null/404 error)
     if (existingReport && !reportLoading && existingReport !== null && typeof existingReport === 'object' && existingReport.inspectionId) {
 
       try {
-        // Load balloon drawing data
         const { balloonDrawing } = existingReport;
         if (balloonDrawing) {
           setPartName(balloonDrawing.partName || '');
@@ -1415,13 +1324,11 @@ export default function QualityInspectionPage() {
           setDrawingTitle(balloonDrawing.drawingTitle || '');
           setDrawingSize(balloonDrawing.drawingSize || 'A4');
 
-          // Load balloon annotations - this is the key fix for balloon persistence
           if (balloonDrawing.balloonAnnotations && balloonDrawing.balloonAnnotations.length > 0) {
             setBalloons(balloonDrawing.balloonAnnotations);
           }
         }
 
-        // Load final inspection report data
         const { finalInspectionReport } = existingReport;
         if (finalInspectionReport) {
           const todayStr: string = new Date().toISOString().slice(0, 10);
@@ -1432,12 +1339,10 @@ export default function QualityInspectionPage() {
           setInspectionBy(finalInspectionReport.inspectionBy || '');
           setApprovedBy(finalInspectionReport.approvedBy || '');
           setGeneralRemarks(finalInspectionReport.generalRemarks || '');
-          // Always use database status as source of truth
           const dbStatus = finalInspectionReport.status || 'draft';
           setStatus(dbStatus);
         }
 
-        // Load inspection table data
         const { inspectionTable } = existingReport;
         if (inspectionTable && inspectionTable.measurements) {
           setSampleCount(inspectionTable.samples || 5);
@@ -1456,7 +1361,6 @@ export default function QualityInspectionPage() {
         toast.error('Failed to load existing report data');
       }
     } else if (existingReport === null && !reportLoading) {
-      // Initialize with default row if no existing report
       if (inspectionRows.length === 0) {
         setInspectionRows([
           {
@@ -1474,9 +1378,7 @@ export default function QualityInspectionPage() {
     }
   }, [existingReport, reportLoading]);
 
-  // Update sample count and adjust existing rows
   const updateSampleCount = (newCount: number) => {
-    // Limit to maximum of 5 samples
     const limitedCount = Math.min(Math.max(newCount, 1), 5);
     setSampleCount(limitedCount);
     setInspectionRows(inspectionRows.map(row => ({
@@ -1486,7 +1388,6 @@ export default function QualityInspectionPage() {
   };
 
   const addInspectionRow = () => {
-    // Create a consistent string ID
     const maxNumericId = inspectionRows.length > 0
       ? Math.max(...inspectionRows.map(row => {
         if (typeof row.id === 'string' && row.id.includes('row-')) {
@@ -1499,7 +1400,7 @@ export default function QualityInspectionPage() {
       : 0;
 
     const newRow = {
-      id: `row-${maxNumericId + 1}`, // Always create string IDs
+      id: `row-${maxNumericId + 1}`,
       specification: '',
       nominal: '',
       plusTol: '',
@@ -1529,7 +1430,6 @@ export default function QualityInspectionPage() {
     setInspectionRows(inspectionRows.filter(row => row.id !== id));
   };
 
-  // Validation function
   const validateRequiredFields = () => {
     const errors: string[] = [];
 
@@ -1546,9 +1446,7 @@ export default function QualityInspectionPage() {
     return true;
   };
 
-  // Silent database save for auto-saving balloons
   const saveToDatabaseSilently = async () => {
-    // Only auto-save if we have basic data filled in
     if (!partName || !material || !drawingTitle) {
       return;
     }
@@ -1598,7 +1496,6 @@ export default function QualityInspectionPage() {
     }
   };
 
-  // Complete the inspection
   const handleCompleteInspection = async () => {
     try {
       const updateData = {
@@ -1616,21 +1513,17 @@ export default function QualityInspectionPage() {
     }
   };
 
-  // Save inspection report to database
   const handleSaveReport = async (isDraft = true, silent = false) => {
-    // Validate required fields for final submission
     if (!isDraft && !validateRequiredFields()) {
       return;
     }
 
-    // Validate and normalize status before saving
     const validStatuses = ['draft', 'release', 'rejected'];
     let finalStatus = isDraft ? 'draft' : status.toLowerCase();
 
 
-    // Ensure status is one of the allowed values
     if (!validStatuses.includes(finalStatus)) {
-      finalStatus = 'draft'; // Default to draft for invalid values
+      finalStatus = 'draft';
     }
 
     const reportData: DetailedInspectionReport = {
@@ -1674,17 +1567,14 @@ export default function QualityInspectionPage() {
     try {
       const savedReport = await saveInspectionReport.mutateAsync(reportData);
 
-      // Update local status from the database response (not local state)
       if (savedReport?.finalInspectionReport?.status) {
         const newStatus = savedReport.finalInspectionReport.status;
         setStatus(newStatus);
 
-        // Update timestamp
         const now = new Date().toLocaleString();
         setLastSavedTime(now);
 
 
-        // Force a re-render by updating a state that affects UI
         if (!silent) {
           toast.success(`Inspection report ${isDraft ? 'saved as draft' : 'submitted'} successfully! Status: ${newStatus.toUpperCase()}`);
         }
@@ -1698,11 +1588,9 @@ export default function QualityInspectionPage() {
     }
   };
 
-  // Generate formatted output
   const generateFormattedOutput = () => {
     let output = "Inspection Table (Summary)\n\n";
 
-    // Header
     const headers = ["Sl. No", "Specification", "Nominal (mm)", "+ Tol", "- Tol", "Method"];
     for (let i = 1; i <= sampleCount; i++) {
       headers.push(`Sample ${i}`);
@@ -1711,7 +1599,6 @@ export default function QualityInspectionPage() {
 
     output += headers.join("\t") + "\n";
 
-    // Data rows
     inspectionRows.forEach(row => {
       const rowData = [
         row.id.toString(),
@@ -1744,17 +1631,14 @@ export default function QualityInspectionPage() {
     });
   };
 
-  // Generate comprehensive PDF report
   const generateComprehensivePDF = async () => {
     try {
-      // Import jsPDF dynamically
       const { jsPDF } = await import('jspdf');
 
       const doc = new jsPDF('p', 'mm', 'a4');
       const pageWidth = doc.internal.pageSize.getWidth();
       const pageHeight = doc.internal.pageSize.getHeight();
 
-      // Title and header
       doc.setFontSize(18);
       doc.text(`QC INSPECTION REPORT — PART: ${activeBomItem?.partNumber || activeBomItem?.name || partName || MISSING}`, pageWidth / 2, 20, { align: 'center' });
 
@@ -1764,7 +1648,6 @@ export default function QualityInspectionPage() {
 
       let yPos = 60;
 
-      // 1.3 BALLOON DRAWING Section
       doc.setFontSize(14);
       doc.text('1.3 BALLOON DRAWING', 20, yPos);
       yPos += 15;
@@ -1784,7 +1667,6 @@ export default function QualityInspectionPage() {
 
       yPos += 10;
 
-      // 1.4 FINAL INSPECTION REPORT Section
       doc.setFontSize(14);
       doc.text('1.4 FINAL INSPECTION REPORT', 20, yPos);
       yPos += 15;
@@ -1804,12 +1686,10 @@ export default function QualityInspectionPage() {
 
       yPos += 15;
 
-      // Inspection Table
       doc.setFontSize(14);
       doc.text('INSPECTION TABLE (SUMMARY)', 20, yPos);
       yPos += 10;
 
-      // Add color legend
       doc.setFontSize(8);
       doc.setTextColor(128, 128, 128);
       doc.text('Legend: ', 20, yPos);
@@ -1822,10 +1702,9 @@ export default function QualityInspectionPage() {
       doc.setTextColor(220, 20, 60);
       doc.text('Red = Out of Tolerance', legendX, yPos);
 
-      doc.setTextColor(0, 0, 0); // Reset to black
+      doc.setTextColor(0, 0, 0);
       yPos += 10;
 
-      // Table headers
       doc.setFontSize(8);
       const headers = ['Sl.No', 'Specification', 'Nominal', '+Tol', '-Tol', 'Method'];
       for (let i = 1; i <= sampleCount; i++) {
@@ -1836,7 +1715,6 @@ export default function QualityInspectionPage() {
       let xPos = 20;
       const colWidths = [15, 25, 20, 15, 15, 20, ...Array(sampleCount).fill(12), 25];
 
-      // Draw header
       doc.setFillColor(240, 240, 240);
       doc.rect(20, yPos - 5, pageWidth - 40, 8, 'F');
 
@@ -1847,17 +1725,14 @@ export default function QualityInspectionPage() {
 
       yPos += 10;
 
-      // Table rows with color coding
       inspectionRows.forEach((row, index) => {
         if (yPos > pageHeight - 30) {
           doc.addPage();
           yPos = 20;
         }
 
-        // Tolerance band; null when nominal or a tolerance is missing (then no OK/NG verdict)
         const limits = toleranceLimits(row);
 
-        // Alternate row colors
         if (index % 2 === 0) {
           doc.setFillColor(250, 250, 250);
           doc.rect(20, yPos - 5, pageWidth - 40, 8, 'F');
@@ -1865,7 +1740,6 @@ export default function QualityInspectionPage() {
 
         xPos = 20;
 
-        // Row basic data (Sl.No, Specification, Nominal, +Tol, -Tol, Method)
         const basicData = [
           (index + 1).toString(),
           row.specification || '',
@@ -1875,41 +1749,36 @@ export default function QualityInspectionPage() {
           row.method || ''
         ];
 
-        // Draw basic data columns (no color)
-        doc.setTextColor(0, 0, 0); // Black text
+        doc.setTextColor(0, 0, 0);
         basicData.forEach((data, colIndex) => {
           const text = data.toString().substring(0, 10);
           doc.text(text, xPos + 2, yPos);
           xPos += colWidths[colIndex];
         });
 
-        // Draw sample values with color coding
         row.samples.forEach((sample: string, sampleIndex: number) => {
           if (sample && sample.trim() !== '' && limits) {
             const sampleValue = parseFloat(sample);
             if (!isNaN(sampleValue)) {
-              // Check if sample is within tolerance
               const isInTolerance = sampleValue >= limits.lower && sampleValue <= limits.upper;
 
-              // Set color based on tolerance
               if (isInTolerance) {
-                doc.setTextColor(34, 139, 34); // Green for OK values
+                doc.setTextColor(34, 139, 34);
               } else {
-                doc.setTextColor(220, 20, 60); // Red for NG values
+                doc.setTextColor(220, 20, 60);
               }
             } else {
-              doc.setTextColor(0, 0, 0); // Black for non-numeric
+              doc.setTextColor(0, 0, 0);
             }
           } else {
-            doc.setTextColor(128, 128, 128); // Gray for empty values
+            doc.setTextColor(128, 128, 128);
           }
 
           const text = (sample || '').toString().substring(0, 8);
           doc.text(text, xPos + 2, yPos);
-          xPos += colWidths[6 + sampleIndex]; // Offset for sample columns
+          xPos += colWidths[6 + sampleIndex];
         });
 
-        // Calculate and draw result with color
         const allSamplesValid = limits !== null && row.samples.every((sample: string) => {
           const value = parseFloat(sample);
           return !isNaN(value) && value >= limits.lower && value <= limits.upper;
@@ -1921,19 +1790,17 @@ export default function QualityInspectionPage() {
         if (hasValues && limits) {
           resultText = allSamplesValid ? 'OK' : 'NG';
 
-          // Set result color
           if (resultText === 'OK') {
-            doc.setTextColor(34, 139, 34); // Green for OK
+            doc.setTextColor(34, 139, 34);
           } else {
-            doc.setTextColor(220, 20, 60); // Red for NG
+            doc.setTextColor(220, 20, 60);
           }
         } else {
-          doc.setTextColor(128, 128, 128); // Gray for no data
+          doc.setTextColor(128, 128, 128);
         }
 
         doc.text(resultText, xPos + 2, yPos);
 
-        // Reset text color to black
         doc.setTextColor(0, 0, 0);
 
         yPos += 8;
@@ -1941,7 +1808,6 @@ export default function QualityInspectionPage() {
 
       yPos += 15;
 
-      // General Remarks
       if (generalRemarks) {
         if (yPos > pageHeight - 40) {
           doc.addPage();
@@ -1958,27 +1824,24 @@ export default function QualityInspectionPage() {
         yPos += remarksLines.length * 5;
       }
 
-      // Status with color coding
       yPos += 10;
       doc.setFontSize(12);
       doc.text('STATUS: ', 20, yPos);
 
-      // Color code the status
       const statusValue = status || 'release';
       const statusX = doc.getTextWidth('STATUS: ') + 20;
 
       if (statusValue.toLowerCase().includes('release') || statusValue.toLowerCase().includes('pass')) {
-        doc.setTextColor(34, 139, 34); // Green for positive status
+        doc.setTextColor(34, 139, 34);
       } else if (statusValue.toLowerCase().includes('reject') || statusValue.toLowerCase().includes('fail')) {
-        doc.setTextColor(220, 20, 60); // Red for negative status
+        doc.setTextColor(220, 20, 60);
       } else {
-        doc.setTextColor(255, 165, 0); // Orange for neutral/pending status
+        doc.setTextColor(255, 165, 0);
       }
 
       doc.text(statusValue, statusX, yPos);
-      doc.setTextColor(0, 0, 0); // Reset to black
+      doc.setTextColor(0, 0, 0);
 
-      // Footer
       const totalPages = doc.internal.pages.length - 1;
       for (let i = 1; i <= totalPages; i++) {
         doc.setPage(i);
@@ -1987,7 +1850,6 @@ export default function QualityInspectionPage() {
         doc.text('Generated by EMITHRAN QC System', 20, pageHeight - 10);
       }
 
-      // Save the PDF specifically for this 1 part
       const safePartName = (activeBomItem?.partNumber || activeBomItem?.name || partName || inspectionId).replace(/[^a-zA-Z0-9-_]/g, '_');
       const filename = `QC-Part-Report-${safePartName}-${new Date().toISOString().split('T')[0]}.pdf`;
       doc.save(filename);
@@ -2000,12 +1862,10 @@ export default function QualityInspectionPage() {
   };
 
 
-  // Clear all data function
   const clearInspectionData = () => {
     try {
       localStorage.removeItem(persistenceKey);
 
-      // Reset to initial empty state
       setInspectionRows([]);
       setGeneralRemarks('');
       setStatus('release');
@@ -2017,10 +1877,8 @@ export default function QualityInspectionPage() {
     }
   };
 
-  // Handle extracted table data from PDF
   const handleExtractedTableData = (tableData: any) => {
     if (tableData.inspectionRows && tableData.inspectionRows.length > 0) {
-      // Map extracted data to our inspection row format
       const extractedRows = tableData.inspectionRows.map((row: any, index: number) => ({
         id: `row-${index + 1}`,
         specification: row.specification || '',
@@ -2032,10 +1890,8 @@ export default function QualityInspectionPage() {
         remarks: row.remarks || ''
       }));
 
-      // Replace existing rows with extracted data
       setInspectionRows(extractedRows);
 
-      // Update sample count if different
       if (tableData.sampleCount && tableData.sampleCount !== sampleCount) {
         setSampleCount(tableData.sampleCount);
       }
@@ -2044,7 +1900,6 @@ export default function QualityInspectionPage() {
     }
   };
 
-  // The inspection could not be loaded (not found, no access, or a server error): say so instead of showing a report.
   if (inspectionError) {
     return (
       <div className="flex flex-col items-center justify-center gap-3 p-8 border-2 border-dashed border-border rounded-lg">
@@ -2065,7 +1920,6 @@ export default function QualityInspectionPage() {
 
   return (
     <div className="flex flex-col gap-4 sm:gap-6 w-full min-w-0 max-w-full">
-      {/* Page Header */}
       <div className="flex flex-col gap-2">
         <div className="flex items-start gap-3 mb-3 sm:mb-4">
           <Button
@@ -2085,10 +1939,8 @@ export default function QualityInspectionPage() {
           </div>
         </div>
 
-        {/* Project sections: shared tab bar, Quality is the active tab */}
         <ProjectNav projectId={projectId} className="mb-3 sm:mb-4" />
 
-        {/* 2D Drawing Display */}
         <div className="w-full min-w-0">
           <Card>
             <CardHeader className="pb-2 sm:pb-3">
@@ -2109,7 +1961,6 @@ export default function QualityInspectionPage() {
                 </div>
               ) : bomItems.length > 0 ? (
                 <div className="space-y-4 p-3 sm:p-4">
-                  {/* Sleek Part Selector Bar & Tabs */}
                   {bomItems.length > 1 && (
                     <div className="bg-muted/30 border rounded-xl p-3 sm:p-4 shadow-xs space-y-3">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -2164,7 +2015,6 @@ export default function QualityInspectionPage() {
                     </div>
                   )}
 
-                  {/* Single Active Part Display */}
                   {activeBomItem && (
                     <div className="border rounded-lg overflow-hidden bg-card shadow-xs">
                       <div className="flex items-center justify-between px-3.5 py-2.5 bg-muted/50 border-b">
@@ -2192,7 +2042,6 @@ export default function QualityInspectionPage() {
                         onTableDataExtracted={handleExtractedTableData}
                       />
 
-                      {/* Item Details */}
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 bg-muted/30 border-t">
                         <div>
                           <p className="text-xs font-medium text-muted-foreground">Material</p>
@@ -2229,7 +2078,6 @@ export default function QualityInspectionPage() {
           </Card>
         </div> {/* end 2D Drawing container */}
 
-        {/* Rest of page content */}
         <div className="space-y-4 sm:space-y-6 w-full min-w-0 mb-8">
           <Card className="min-w-0">
             <CardHeader className="pb-3">
@@ -2312,7 +2160,6 @@ export default function QualityInspectionPage() {
             </CardContent>
           </Card>
 
-          {/* Final Inspection Report */}
           <Card className="min-w-0">
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between">
@@ -2405,7 +2252,6 @@ export default function QualityInspectionPage() {
             </CardContent>
           </Card>
 
-          {/* Inspection Table */}
           <Card className="min-w-0">
             <CardHeader className="pb-2 sm:pb-3 p-3 sm:p-6">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 sm:gap-3">
@@ -2470,7 +2316,6 @@ export default function QualityInspectionPage() {
             <CardContent className="p-3 sm:p-6 pt-0">
               <div className="overflow-x-auto w-full pb-2">
                 <div className="space-y-3 min-w-max">
-                  {/* Table Header */}
                   <div className={`grid gap-2 text-xs font-medium bg-muted p-2 rounded`} style={{ gridTemplateColumns: `50px 120px 90px 70px 70px 80px repeat(${sampleCount}, 80px) 120px` }}>
                     <div>Sl. No</div>
                     <div>Specification</div>
@@ -2484,7 +2329,6 @@ export default function QualityInspectionPage() {
                     <div>Remarks</div>
                   </div>
 
-                  {/* Table Rows */}
                   {inspectionRows.map((row, index) => (
                     <div key={row.id} className="grid gap-2 items-center" style={{ gridTemplateColumns: `50px 120px 90px 70px 70px 80px repeat(${sampleCount}, 80px) 120px` }}>
                       <div className="text-sm text-center">{index + 1}</div>
@@ -2641,7 +2485,6 @@ export default function QualityInspectionPage() {
             </CardContent>
           </Card>
 
-          {/* Action Buttons */}
           <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3 sm:gap-4 pt-3 sm:pt-4 border-t">
             <div className="flex flex-wrap gap-2 justify-center sm:justify-start">
               <Button
@@ -2666,7 +2509,6 @@ export default function QualityInspectionPage() {
               </Button>
             </div>
             <div className="flex flex-wrap gap-2 justify-center sm:justify-end">
-              {/* Status Indicator */}
               <div className={`flex items-center gap-2 sm:gap-3 px-2 sm:px-3 py-2 rounded-md border text-xs sm:text-sm ${status === 'draft' ? 'bg-warning/10 border-warning/40 text-warning' :
                 status === 'release' ? 'bg-primary/10 border-primary/20 text-primary' :
                   status === 'rejected' ? 'bg-destructive/10 border-destructive/40 text-destructive' :
@@ -2717,9 +2559,7 @@ export default function QualityInspectionPage() {
                   size="sm"
                   className="flex items-center gap-2 text-xs sm:text-sm"
                   onClick={async () => {
-                    // First save the report silently
                     await handleSaveReport(false, true);
-                    // Then complete the inspection
                     await handleCompleteInspection();
                   }}
                   disabled={saveInspectionReport.isPending || updateInspection.isPending || !inspectionBy}

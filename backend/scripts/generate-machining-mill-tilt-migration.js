@@ -1,13 +1,3 @@
-/**
- * Writes migration 1265 (the 5 axis mills' tilt limit) from memory/:
- *   node scripts/generate-machining-mill-tilt-migration.js
- *
- * A mill's setups are planned from its own axes (costing/machining/setup-axis-rule.ts planSetups): on a 5 axis mill a side of the part
- * is reached in a clamping when it leans no further from the table's normal than the machine tilts. The machine reference states that
- * tilt for every 5 axis mill (memory/machining/machine/machiningusa.csv limits.maxTiltAngleDeg: 120, 110 or 40 degrees) but it was never
- * staged on mhr_records, so every 5 axis mill was given one or two clampings whatever its tilt. Written by machine class and name to
- * every location's rows, as the specs key max_tilt_angle_deg.
- */
 const { writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
@@ -15,7 +5,6 @@ const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
 const MEMORY = join(__dirname, '../../memory');
 const OUT = join(__dirname, '../migrations/1265_machining_mill_tilt_limit.sql');
 const SOURCE = 'machining/machine/machiningusa.csv';
-// The classes the setup rule plans by their tilt. A 5 axis router's tilt is in the same file; the rule does not rank routers.
 const CLASS_OF = { '5 Axis Mill': '5_axis_mill' };
 
 const q = (s) => `$str$${s}$str$`;

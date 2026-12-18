@@ -3,7 +3,6 @@ import { loadRotoBlowCalculatorSpec } from './roto-blow-calculator-spec';
 
 export const ROTO_BLOW_CALCULATORS_MIGRATION = 1108;
 
-/** The SQL of migrations/1108_roto_blow_calculators.sql, built from the spec. */
 export function buildRotoBlowCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadRotoBlowCalculatorSpec(), {
     number: ROTO_BLOW_CALCULATORS_MIGRATION,

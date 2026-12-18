@@ -6,7 +6,6 @@ describe('a machine\'s place in its class', () => {
   it('is the share of the class priced below it, as the rate function takes it', () => {
     const prices = [100, 200, 300, 400, 500];
     expect([placeInClass(100, prices), placeInClass(300, prices), placeInClass(500, prices)]).toEqual([0, 0.5, 1]);
-    // Ties share the lower place.
     expect(placeInClass(200, [100, 200, 200, 400])).toBeCloseTo(1 / 3, 10);
   });
 
@@ -20,15 +19,12 @@ describe('a machine\'s place in its class', () => {
 });
 
 describe('a machine\'s place in a class placed by price', () => {
-  // Five presses from 10 to 1,000 (thousand dollars): the middle one is 100, so each end is ten times the middle away.
   const prices = [10, 30, 100, 300, 1000];
 
   it('is where its price lies between the cheapest and the middle, or the middle and the dearest, on a ratio scale', () => {
     expect([placeByPrice(10, prices), placeByPrice(100, prices), placeByPrice(1000, prices)]).toEqual([0, 0.5, 1]);
-    // 31.6 is halfway from 10 to 100 by ratio, and 316 halfway from 100 to 1,000: a quarter and three quarters.
     expect(placeByPrice(Math.sqrt(1000), prices)).toBeCloseTo(0.25, 10);
     expect(placeByPrice(Math.sqrt(100_000), prices)).toBeCloseTo(0.75, 10);
-    // By rank the 30 and the 300 would be a quarter and three quarters whatever their prices.
     expect(placeByPrice(30, prices)).toBeCloseTo(0.5 * Math.log(3) / Math.log(10), 10);
   });
 

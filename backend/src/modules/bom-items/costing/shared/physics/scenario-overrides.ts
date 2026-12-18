@@ -1,21 +1,3 @@
-// Generic Cost Guide manual-override resolution — see migration 420's own
-// comment for the root cause this replaces (a thickness override that either
-// would have been silently ignored by costing, or would have destroyed the
-// real CAD-extracted reference value, if it had been wired into the same
-// column CAD analysis writes to).
-//
-// One override bag (bom_items.scenario_overrides, a JSONB column) instead of
-// a dedicated "<field>_override" column per scenario input — a new override
-// (material, batch size, blank stock, ...) is one new resolveEffective()
-// call at each costing entry point, not a new migration + new column + new
-// plumbing duplicated into getCostSummary/getRouteComparison/getCandidateRoutes
-// each time.
-//
-// Priority, identical for every override key: manual override (if the admin
-// explicitly set one) > real CAD-extracted/auto-detected value (if analysis
-// found one) > the bom_items row's own fallback column. This function is the
-// SINGLE place that priority is encoded — every costing entry point calls it
-// instead of duplicating the `??` chain, so they can never drift apart.
 export function resolveEffective<T>(
   overrideValue: T | null | undefined,
   detectedValue: T | null | undefined,
@@ -26,10 +8,6 @@ export function resolveEffective<T>(
   return fallbackValue;
 }
 
-// Sheet thickness specifically — reads the override bag's 'sheetThicknessMm'
-// key. Kept as a named wrapper (rather than every call site reaching into
-// scenarioOverrides directly) so the JSON key name and its numeric coercion
-// live in exactly one place.
 export function resolveEffectiveSheetThicknessMm(
   scenarioOverrides: Record<string, unknown> | null | undefined,
   detectedSheetThicknessMm: number | null | undefined,
@@ -39,16 +17,6 @@ export function resolveEffectiveSheetThicknessMm(
   const overrideValue = typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null;
   return resolveEffective(overrideValue, detectedSheetThicknessMm, fallbackSheetThicknessMm);
 }
-
-// ── Currency & Ask Price (see common/fx/* for the FX architecture these feed) ──
-//
-// scenarioCurrency / askPrice / fxSnapshot are written by the Currency & Ask
-// Price widget via the SAME merge_scenario_overrides RPC as every other key
-// above — no new persistence endpoint. fxSnapshot is the auditable record of
-// EXACTLY which rate was applied (provider/source/rate/date/type) so that
-// reopening a scenario reproduces the same cost even if today's reference
-// rate has since changed (see resolveDisplayCurrency in bom-items.service.ts,
-// which uses this stored rate directly and never re-fetches).
 
 type ScenarioFxRateType = 'reference' | 'budget' | 'custom';
 
@@ -69,7 +37,6 @@ interface ScenarioAskPrice {
   currency: string;
 }
 
-/** The user-selected scenario/display currency (ISO 4217), if one has ever been set. */
 export function resolveScenarioCurrency(
   scenarioOverrides: Record<string, unknown> | null | undefined,
 ): string | null {
@@ -77,7 +44,6 @@ export function resolveScenarioCurrency(
   return typeof raw === 'string' && /^[A-Z]{3}$/.test(raw) ? raw : null;
 }
 
-/** The last resolved FX snapshot, if one is on file and well-formed. Never guesses a shape. */
 export function resolveScenarioFxSnapshot(
   scenarioOverrides: Record<string, unknown> | null | undefined,
 ): ScenarioFxSnapshot | null {
@@ -107,7 +73,6 @@ export function resolveScenarioFxSnapshot(
   };
 }
 
-/** The scenario's Ask Price, if one has ever been entered and is well-formed. */
 export function resolveScenarioAskPrice(
   scenarioOverrides: Record<string, unknown> | null | undefined,
 ): ScenarioAskPrice | null {
@@ -118,21 +83,6 @@ export function resolveScenarioAskPrice(
   return { amount: s.amount, currency: s.currency };
 }
 
-// ── Scenario costing inputs (batch size / location / production life) ─────────
-//
-// Named readers for the three costing-input keys the Cost Guide persists into
-// this same bag via merge_scenario_overrides. Same contract as
-// resolveEffectiveSheetThicknessMm above: validate the shape, never guess,
-// return null when the key is absent or malformed so the caller's own priority
-// chain decides what happens next.
-//
-// These are deliberately readers ONLY — they hold no defaults. The single place
-// a costing-input default is written is COSTING_INPUT_DEFAULTS in
-// costing-inputs.ts, which composes these with the request and the bom_items
-// row. Putting a `?? 1` here would recreate exactly the per-consumer-default
-// problem that work exists to remove.
-
-/** Persisted scenario batch size (parts per order). null when unset or not a positive integer. */
 export function resolveScenarioBatchSize(
   scenarioOverrides: Record<string, unknown> | null | undefined,
 ): number | null {
@@ -140,7 +90,6 @@ export function resolveScenarioBatchSize(
   return typeof raw === 'number' && Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : null;
 }
 
-/** Persisted scenario digital-factory location. null when unset or not a non-empty string. */
 export function resolveScenarioLocation(
   scenarioOverrides: Record<string, unknown> | null | undefined,
 ): string | null {
@@ -148,17 +97,6 @@ export function resolveScenarioLocation(
   return typeof raw === 'string' && raw.trim().length > 0 ? raw.trim() : null;
 }
 
-/**
- * Persisted scenario production life in years — how long this part is quoted to
- * stay in production, used to amortise tooling. null when unset or not a
- * positive number.
- *
- * This key has no bom_items column by design: the JSONB bag already carries
- * every other scenario input (thickness, batch size, location, currency, ask
- * price), and merge_scenario_overrides has no key whitelist, so a new column
- * would add a second home for the same value and a second place its default
- * could drift.
- */
 export function resolveScenarioProductionLifeYears(
   scenarioOverrides: Record<string, unknown> | null | undefined,
 ): number | null {
@@ -166,11 +104,6 @@ export function resolveScenarioProductionLifeYears(
   return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null;
 }
 
-// ── Injection-molding cavities per mold ─────────────────────────────────────
-// The reference says cavities per mold default to defaultNumCavities and the
-// user may override it (variables, memory/Plastic Modeling). Any positive
-// integer is returned; the engine checks it against the reference mold
-// layouts (layoutNumCav) and reports an invalid one instead of replacing it.
 export function resolveScenarioCavityCount(
   scenarioOverrides: Record<string, unknown> | null | undefined,
 ): number | null {
@@ -178,21 +111,12 @@ export function resolveScenarioCavityCount(
   return typeof raw === 'number' && Number.isInteger(raw) && raw > 0 ? raw : null;
 }
 
-// ── The molding route chosen for a part (Cost Guide key moldingRoute) ──
-//
-// A plain molded part is quoted on the route that costs least. When the request names the process ("as vacuum castings") that is the
-// part's route whatever costs least: the route id is kept under this key, the recommendation honours it while the route can be priced,
-// and Auto routing clears it. Only a non-empty string is a choice; whether it is one of the part's routes is decided where they are known.
 export const MOLDING_ROUTE_KEY = 'moldingRoute';
 export function resolveScenarioMoldingRoute(scenarioOverrides: Record<string, unknown> | null | undefined): string | null {
   const raw = scenarioOverrides?.[MOLDING_ROUTE_KEY];
   return typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : null;
 }
 
-// ── Molding secondary checks (Cost Guide switches) ──
-//
-// A molded part is quoted without the insert pull test and the weight check unless the Cost Guide switches them on for it (user decision
-// 2026-11-25). Only a literal true switches one on.
 export function resolveMoldingSecondaryChecks(
   scenarioOverrides: Record<string, unknown> | null | undefined,
 ): { insertPullTest: boolean; weightCheck: boolean } {
@@ -202,17 +126,9 @@ export function resolveMoldingSecondaryChecks(
   };
 }
 
-// ── Machining Stock Form (the stock model's form, set by hand) ──
-//
-// Persisted scenario stock-form choice for machined parts, e.g. "Round Bar" picked explicitly over the
-// form the part's shape asks for (costing/stock/stock-selection.ts): the six forms the reference prices for
-// machining stock (memory/Stock Maching materials: round, hex, rectangular and square bar, plate, round tube)
-// plus the explicit 'billet'. An unrecognized value is treated the same as unset (auto-decide), never coerced
-// into a form.
 type ScenarioStockForm = 'round_bar' | 'hex_bar' | 'rectangular_bar' | 'square_bar' | 'plate' | 'round_tube' | 'billet';
 const VALID_SCENARIO_STOCK_FORMS: ReadonlySet<string> = new Set(['round_bar', 'hex_bar', 'rectangular_bar', 'square_bar', 'plate', 'round_tube', 'billet']);
 
-/** Persisted scenario Stock Form override. null = unset ("Let eMithran Decide"). */
 export function resolveScenarioStockForm(
   scenarioOverrides: Record<string, unknown> | null | undefined,
 ): ScenarioStockForm | null {
@@ -220,31 +136,21 @@ export function resolveScenarioStockForm(
   return typeof raw === 'string' && VALID_SCENARIO_STOCK_FORMS.has(raw) ? (raw as ScenarioStockForm) : null;
 }
 
-// ── Stock settings of a part machined from stock (costing/stock, memory/Stock Maching) ──
-//
-// The Cost Guide's replacements for the stock rules, beside the Stock Form above. Readers only, as the rest of this file: each is null when
-// the key is unset or not a value of its kind, and the stock model then applies the reference data's own rule (stock-reference.ts) or the
-// engine's stated value (stock-research.ts).
-
 const nonNegative = (raw: unknown): number | null => (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? raw : null);
 const flag = (raw: unknown): boolean | null => (typeof raw === 'boolean' ? raw : null);
 
-/** The stock left on each side of the part (mm), replacing the allowance rule; 0 is a choice (the stock's surface as supplied). */
 export function resolveScenarioStockAllowanceMm(scenarioOverrides: Record<string, unknown> | null | undefined): number | null {
   return nonNegative(scenarioOverrides?.['stockAllowanceMm']);
 }
 
-/** Whether the stock's size snaps up to the next preferred size, replacing snapStockSize / hexSnapStockSize. */
 export function resolveScenarioStockSnap(scenarioOverrides: Record<string, unknown> | null | undefined): boolean | null {
   return flag(scenarioOverrides?.['stockSnap']);
 }
 
-/** The end of a bar that makes no part (mm), replacing the engine's bar end. */
 export function resolveScenarioStockRemnantMm(scenarioOverrides: Record<string, unknown> | null | undefined): number | null {
   return nonNegative(scenarioOverrides?.['stockRemnantMm']);
 }
 
-/** Whether the chips are sold back, replacing enableScrapMaterialCredit. */
 export function resolveScenarioStockScrapCredit(scenarioOverrides: Record<string, unknown> | null | undefined): boolean | null {
   return flag(scenarioOverrides?.['stockScrapCredit']);
 }
@@ -252,10 +158,6 @@ export function resolveScenarioStockScrapCredit(scenarioOverrides: Record<string
 type ScenarioStockRoughingTechnique = 'all_bulk_milling' | 'perimeter_milling_dropoff' | 'plate_cutting_dropoff';
 const VALID_SCENARIO_ROUGHING_TECHNIQUES: ReadonlySet<string> = new Set(['all_bulk_milling', 'perimeter_milling_dropoff', 'plate_cutting_dropoff']);
 
-/**
- * How a part cut from plate is separated from the plate and roughed out (costing/stock/plate-roughing.ts), replacing the data's
- * defaultRoughingTechnique. It applies to plate stock only: bar stock has one technique. Any other value is unset.
- */
 export function resolveScenarioStockRoughingTechnique(scenarioOverrides: Record<string, unknown> | null | undefined): ScenarioStockRoughingTechnique | null {
   const raw = scenarioOverrides?.['stockRoughingTechnique'];
   return typeof raw === 'string' && VALID_SCENARIO_ROUGHING_TECHNIQUES.has(raw) ? (raw as ScenarioStockRoughingTechnique) : null;

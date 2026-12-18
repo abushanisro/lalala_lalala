@@ -2,10 +2,6 @@ import { test, expect } from '@playwright/test';
 
 import { referencePartUrl } from './reference-parts';
 
-// Phase 9: the secondary-operations picker on 830-001720-00 (SECC steel, no
-// surface callout) lists Wet Coat Line with a cost and Anodize as not costed
-// (no anodizing type on the drawing). Read-only: it only expands the list.
-
 test('Phase 9: Wet Coat Line is costed, Anodize says what it needs', async ({ page }) => {
   const writes: string[] = [];
   page.on('request', (req) => {

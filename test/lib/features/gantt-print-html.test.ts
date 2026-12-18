@@ -37,8 +37,6 @@ function input(overrides: Partial<GanttPrintInput> = {}): GanttPrintInput {
   };
 }
 
-// Regression: the print window of the production Gantt (ScheduleView export) is written with innerHTML in the app's origin, and
-// operator, task, part and lot names are user-editable.
 describe('buildGanttPrintHtml', () => {
   const page = buildGanttPrintHtml(input());
 
@@ -52,7 +50,6 @@ describe('buildGanttPrintHtml', () => {
   });
 
   it('cannot break out of an attribute through a BOM status', () => {
-    // An unknown status falls back to a fixed class; the raw status is never written into the class attribute.
     expect(page).toContain('class="bom-available"');
     expect(page).not.toContain(`class="x"`);
   });

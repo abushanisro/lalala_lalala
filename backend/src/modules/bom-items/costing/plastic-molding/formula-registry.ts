@@ -1,46 +1,23 @@
-// The plastic molding formula registry: every calculation the plastic cost model makes (or cannot make yet), with its authority, units, inputs,
-// dependencies, version, assumptions and validation state. Data, not behaviour: nothing here computes a cost.
-//
-// Why it exists: memory/Plastic Modeling holds data but no formula documents (docs/plastic-modeling/README.md, finding 1), so each formula in the model
-// was written by an engineer from literature or from a variable's note. The registry says which, in one place, so a quote can state how far it can be
-// trusted and a reviewer can see what a change touches.
-//
-// Rules (enforced by formula-registry.spec.ts):
-//   - ids are unique; `dependsOn` names registered formulas and has no cycle;
-//   - VALIDATED: a reference source, no assumption. ASSUMED: at least one stated assumption. UNSUPPORTED: no implementation, no amount;
-//   - an implemented formula names its file, and that file names the formula id in a comment (so the code and the registry cannot drift apart silently);
-//   - `version` goes up whenever the expression or a constant changes. A saved calculation records the versions it used (P3).
-//
-// Adding or changing an ASSUMED or UNSUPPORTED formula's behaviour needs explicit approval: provisional models are never enabled by default.
-
 export type ValidationState = 'VALIDATED' | 'ASSUMED' | 'UNSUPPORTED';
 
 export interface FormulaInput {
   name: string;
   unit: string;
-  /** Where the value comes from: a staged dataset, a machine or material record, the CAD analysis, the scenario, or a constant in code. */
   source: string;
 }
 
 export interface FormulaEntry {
-  /** F-nn for an implemented calculation, G-nn for one the model cannot make yet. */
   id: string;
   version: number;
   name: string;
-  /** The expression, in words and symbols, with its units. Empty for an UNSUPPORTED entry. */
   expression: string;
-  /** The unit of the result (or of the amount the formula would give). */
   outputUnit: string;
   inputs: readonly FormulaInput[];
-  /** Registered formulas whose results this one uses. */
   dependsOn: readonly string[];
-  /** The authority: a staged dataset, a standard, or published literature. Empty only for an UNSUPPORTED entry with no source at all. */
   referenceSource: string;
   assumptions: readonly string[];
   state: ValidationState;
-  /** Path under costing/plastic-molding/ (or ../shared/...) of the implementation; null when UNSUPPORTED. */
   implementedIn: string | null;
-  /** What data is staged for an UNSUPPORTED formula, so the work to enable it is visible. */
   stagedData?: string;
   note?: string;
 }
@@ -603,7 +580,6 @@ export const PLASTIC_FORMULAS: readonly FormulaEntry[] = [
     state: 'ASSUMED', implementedIn: 'calculators/mold-tooling-calculator.ts',
   },
 
-  // What the model cannot compute yet: data is staged, no authoritative formula exists (README section 8).
   ...([
     ['G-03', 'Slides and lifters of CAD bundles not recognised or not sized (the sized ones are F-28); the slide movement in the cycle', 'tblSlideSizes; slideCycleRate; costPerHydraulicEjector'],
     ['G-04', 'Rib inserts of CAD ribs not measured, or too large for an insert class (the others are F-31; heat treatment is F-29)', 'machinedRibThreshold; *InsertArea'],
@@ -622,7 +598,6 @@ export const PLASTIC_FORMULAS: readonly FormulaEntry[] = [
 
 const ORDER: Record<ValidationState, number> = { VALIDATED: 0, ASSUMED: 1, UNSUPPORTED: 2 };
 
-/** The weakest state among the given states: a quote is only as trustworthy as its weakest step. */
 export function weakestState(states: readonly ValidationState[]): ValidationState {
   return states.reduce<ValidationState>((worst, s) => (ORDER[s] > ORDER[worst] ? s : worst), 'VALIDATED');
 }

@@ -9,7 +9,6 @@ describe('databaseClientConfig', () => {
     const config = databaseClientConfig(`${remote}?sslmode=require`, 'PEM');
     expect(config.ssl).toEqual({ rejectUnauthorized: true, ca: 'PEM' });
     expect(config.connectionString).toBe(remote);
-    // What node-postgres actually ends up with once it has parsed the URL too.
     expect((new Client(config) as unknown as { ssl: unknown }).ssl).toEqual({ rejectUnauthorized: true, ca: 'PEM' });
   });
 

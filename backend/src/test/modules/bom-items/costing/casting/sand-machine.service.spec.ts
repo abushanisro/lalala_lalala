@@ -29,10 +29,10 @@ describe('SandMachineService', () => {
     const svc = new SandMachineService({ engineHourRate: (row: Record<string, any>) => { seen.push(row); return { ratePerHr: 12.5, assumedDefaults: ['paybackPeriodYears=5 (default)'] }; } } as never);
     const out = await runWithRequestCache(() => svc.getMachinesByClass(c as never, ['sand_casting_pour', 'sand_casting_melting'], 'USA'));
     expect(c.calls.map((x) => x.select === '*')).toEqual([false, true]);
-    expect(c.calls[1]!.filters['id']).toEqual(['b']); // only the unpriced machine
+    expect(c.calls[1]!.filters['id']).toEqual(['b']);
     expect(out['sand_casting_pour']![0]).toMatchObject({ name: 'Pour A', machineRatePerHr: 30, rateSource: 'stored', powerKw: 25, preferred: true });
     expect(out['sand_casting_melting']![0]).toMatchObject({ name: 'Furnace B', machineRatePerHr: 12.5, rateSource: 'engine', assumedDefaults: ['paybackPeriodYears=5 (default)'] });
-    expect(seen[0]!['landed_machine_cost']).toBe(8700); // the engine got the full row
+    expect(seen[0]!['landed_machine_cost']).toBe(8700);
   });
 
   it('a machine the engine cannot price has no rate, and a read error gives no machines', async () => {

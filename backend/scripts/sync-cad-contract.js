@@ -1,13 +1,6 @@
 #!/usr/bin/env node
 'use strict';
 
-/**
- * Regenerates the TypeScript copy of the cad-engine assembly JSON Schema. The canonical file is
- * cad-engine/contract/assembly.schema.json (the backend Docker build context cannot reach it). Never hand-edit the
- * generated file; a spec fails when it drifts.
- * Run from backend/:  npm run cad:sync-contract
- */
-
 const fs = require('fs');
 const path = require('path');
 

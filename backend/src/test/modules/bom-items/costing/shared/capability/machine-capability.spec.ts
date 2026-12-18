@@ -18,12 +18,7 @@ function capability(overrides: Partial<MachineCapability> = {}): MachineCapabili
 
 describe('checkMachineCapability — turret punch tonnage', () => {
   it('is capable when the real TPP force is within the registered machine tonnage', () => {
-    // Theoretical force = (cutLength * thickness * shear) / 9810, recommended = *1.25
-    // (500mm * 3mm * 400MPa) / 9810 = 61.16t theoretical -> 76.45t recommended
-    // exceeds SM-PUNCH-CNC's 30t rating — should be INcapable; use a smaller
-    // cut length to stay under the real 30t rating instead.
     const g = geometry({ punchCutLengthMm: 100, materialShearStrengthMpa: 400 });
-    // (100*3*400)/9810 = 12.23t theoretical -> 15.28t recommended, under 30t
     const result = checkMachineCapability('turret_punch', 'SM-PUNCH-CNC', g);
     expect(result.capable).toBe(true);
     expect(result.estimatedTonnage).toBeCloseTo(15.28, 1);
@@ -41,7 +36,6 @@ describe('checkMachineCapability — turret punch tonnage', () => {
     const g = geometry({ punchCutLengthMm: null, materialShearStrengthMpa: null });
     const result = checkMachineCapability('turret_punch', 'SM-PUNCH-CNC', g);
     expect(result.estimatedTonnage).toBeNull();
-    // Still gated by the flat thickness limit + bed size, just not by tonnage
     expect(result.reasonCodes).not.toContain('TONNAGE_EXCEEDED');
   });
 
@@ -53,12 +47,6 @@ describe('checkMachineCapability — turret punch tonnage', () => {
   });
 });
 
-// Root-caused 2026-09-16: cost-machining-engine.ts's checkMachiningCapability used to be
-// the only domain-level check in the platform still using a hardcoded
-// per-CLASS bounding box (MACHINE_ENVELOPE) instead of real per-machine
-// capability — these branches (added the same day, migration 755 stages the
-// real data they read) close that gap for CNC turning/milling the same way
-// every other machine class already works here.
 describe('checkMachineCapability — CNC turning (real per-machine chuck swing / bar length)', () => {
   function cncGeometry(overrides: Partial<PartGeometryForCapability> = {}): PartGeometryForCapability {
     return {
@@ -91,8 +79,6 @@ describe('checkMachineCapability — CNC turning (real per-machine chuck swing /
   });
 
   it('never applies the turning diameter/length check to a milling class', () => {
-    // Same numbers that fail 2_axis_lathe above must not spuriously fail
-    // 3_axis_mill via the turning branch (milling has its own, separate XYZ check).
     const cap = capability({ maxDiameterMm: 100, maxLengthMm: 400, maxXMm: 2000, maxYMm: 2000, maxZMm: 2000 });
     const g = cncGeometry({ partDiameterMm: 200, partLengthMm: 500, partWidthMm: 200, partHeightMm: 200 });
     const result = checkMachineCapability('3_axis_mill', null, g, cap, 'imported');
@@ -123,9 +109,6 @@ describe('checkMachineCapability — CNC milling (real per-machine table travel,
   });
 
   it('allows length/width to swap orientation to fit the bed (part can be rotated in X/Y before fixturing)', () => {
-    // maxXMm/maxYMm swapped relative to part length/width — only fits when
-    // the check tries both orientations. Real headroom (not exact-boundary
-    // numbers) so BED_MARGIN's 10% safety margin doesn't itself fail this.
     const cap = capability({ maxXMm: 600, maxYMm: 2200 });
     const g = cncGeometry({ partLengthMm: 2000, partWidthMm: 500 });
     const result = checkMachineCapability('3_axis_mill', null, g, cap, 'imported');
@@ -159,7 +142,6 @@ describe('checkMachineCapability — CNC milling (real per-machine table travel,
 });
 
 describe('checkMachineCapability — press brake recommended force', () => {
-  // 2 mm, 1000 mm bend, UTS 410: 4 x 1000 x 410 x 1.33 / 16 / 9810 = 13.90 t; recommended 13.90 x 1.25 = 17.38 t.
   const g = () => geometry({ sheetThicknessMm: 2, bendLengthMm: 1000, materialUtsMpa: 410 });
 
   it('reports the recommended force (theoretical x 1.25) as the estimated tonnage', () => {
@@ -188,22 +170,12 @@ describe('checkMachineCapability — press brake tonnage (no regression)', () =>
   });
 });
 
-// P0.1 — machine-selection/selector.ts's real, DB-first hydrated capability
-// (mhr_records -> seed registry -> class defaults) now takes priority over
-// the static MACHINE_CAPABILITY_REGISTRY whenever it's available. These
-// tests prove the exact live defect the audit found is fixed, and that the
-// static-registry fallback is unchanged when no real capability is passed.
 describe('checkMachineCapability — real per-machine capability (P0.1)', () => {
   it('rejects a job the real machine cannot bend, even with no commodity code — the confirmed live defect', () => {
-    // 10mm mild steel, 3000mm bend -> recommended 260.6t (Bending calculator:
-    // 10^2*3000*410*1.33/80/9810 = 208.4t theoretical, x 1.25)
     const g = geometry({
       sheetThicknessMm: 10, bendLengthMm: 3000, materialUtsMpa: 410,
       flatPatternLengthMm: 3000, flatPatternWidthMm: 1500,
     });
-    // Old behaviour for this exact input: no commodity code -> assumed capable.
-    // This is the bug: the real selector already proved no machine on file
-    // could do this job (200T < 260.6t recommended) and passed null through.
     const oldResult = checkMachineCapability('press_brake', null, g);
     expect(oldResult.capable).toBe(true);
 
@@ -216,10 +188,10 @@ describe('checkMachineCapability — real per-machine capability (P0.1)', () => 
 
   it('judges a real machine whose commodity code is not in the static registry on its own real numbers, not a default-capable guess', () => {
     const g = geometry({ sheetThicknessMm: 12, flatPatternLengthMm: 2000, flatPatternWidthMm: 1000 });
-    const oldResult = checkMachineCapability('press_brake', 'BEND-BRAKE-01', g); // not a registry key
-    expect(oldResult.capable).toBe(true); // SPEC_NOT_ON_FILE -> old "assumed capable"
+    const oldResult = checkMachineCapability('press_brake', 'BEND-BRAKE-01', g);
+    expect(oldResult.capable).toBe(true);
 
-    const realCap = capability({ maxThicknessMm: 8 }); // this real machine can't actually do 12mm
+    const realCap = capability({ maxThicknessMm: 8 });
     const newResult = checkMachineCapability('press_brake', 'BEND-BRAKE-01', g, realCap);
     expect(newResult.capable).toBe(false);
     expect(newResult.reasonCodes).toContain('THICKNESS_EXCEEDED');
@@ -230,8 +202,6 @@ describe('checkMachineCapability — real per-machine capability (P0.1)', () => 
       sheetThicknessMm: 10, materialGrade: 'SS304',
       flatPatternLengthMm: 1000, flatPatternWidthMm: 500,
     });
-    // Generic limit (20mm) would pass 10mm, but the real stainless-specific
-    // limit (6mm) must govern for an SS304 part.
     const realCap = capability({ maxThicknessMm: 20, maxThicknessSsMm: 6, maxXMm: 4000, maxYMm: 2000 });
     const result = checkMachineCapability('fiber_laser', 'SM-LASER-4K', g, realCap);
     expect(result.capable).toBe(false);
@@ -251,8 +221,6 @@ describe('checkMachineCapability — real per-machine capability (P0.1)', () => 
 
   it('checks the real bed footprint rotation-aware, like machine-selection/selector.ts does', () => {
     const g = geometry({ sheetThicknessMm: 2, flatPatternLengthMm: 1900, flatPatternWidthMm: 900 });
-    // Bed is 1000 x 2200 — the part (with 10% margin: 2090 x 990) only fits
-    // when rotated 90 degrees on the bed, not as drawn.
     const realCap = capability({ maxThicknessMm: 10, maxXMm: 1000, maxYMm: 2200 });
     const result = checkMachineCapability('fiber_laser', 'SM-LASER-2K', g, realCap);
     expect(result.capable).toBe(true);
@@ -265,13 +233,6 @@ describe('checkMachineCapability — real per-machine capability (P0.1)', () => 
     expect(result.confidence).toBe('high');
   });
 
-  // Identity + provenance: capabilitySource must come from the SAME candidate
-  // realCapability was read off (see bom-items.service.ts's call sites — both
-  // fields are read from one local `cand`/`candidate`, so they can never point
-  // at two different machines). Confidence must reflect how real that data
-  // actually is, not just "a realCapability object was passed at all" — a
-  // class-wide default guess is not the same certainty as imported DB data,
-  // even though both take this same code path.
   it('reports medium confidence (with a verify-against-plate caveat) when capability came from a name-matched seed guess, not real DB data', () => {
     const g = geometry({ sheetThicknessMm: 4 });
     const realCap = capability({ maxThicknessMm: 8, maxXMm: 3000, maxYMm: 1500 });

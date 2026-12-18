@@ -1,7 +1,3 @@
-// Writes the identifier of the plastic cost engine's code (a hash of every runtime source file it reaches) to
-// src/modules/bom-items/costing/plastic-molding/engine-build.generated.ts, or with --check compares it to the committed file.
-//   npm run engine-build          regenerate (commit the result with the engine change)
-//   npm run engine-build:check    fail if the committed file is out of date (the test suite also runs this check)
 import * as fs from 'fs';
 import * as path from 'path';
 import { computeEngineBuild } from '../src/test-tools/engine-build-id';

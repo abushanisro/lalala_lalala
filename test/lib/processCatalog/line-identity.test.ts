@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { keepsSavedOperation, resolveLineIdentity } from '@/lib/processCatalog/line-identity';
 
-// Live catalog rows (process_calculator_mappings): CMM Inspection and Black Oxide.
 const blackOxide = { processRoute: 'Black Oxide', operation: 'Black Oxide' };
 const inspectionLine = { savedMachineClass: 'cmm', savedProcessRoute: 'Inspection', savedOperation: 'Inspection' };
 

@@ -1,13 +1,5 @@
-// Draws a triangle mesh as a picture, without a graphics card: the server has none, and until now a part's picture existed only if
-// some browser had downloaded the whole mesh and drawn it. A depth buffer and one flat colour per triangle is all a picture of a
-// machined or moulded part needs, and it is fast enough to run for every model stored (a million triangles in well under a second).
-//
-// The view is the one the 3D viewer opens a part in (the frontend's DEFAULT_FIT_DIRECTION: up and to the right of the part, Y up),
-// so the model takes its picture's place without turning. It looks straight on (no perspective), the part filling the frame. The
-// background stays transparent, so the picture sits on any page.
 import { MeshError } from './read-mesh';
 
-/** The picture: `width * height` pixels, four bytes each (red, green, blue, opacity), rows from the top. */
 export interface MeshPicture {
   width: number;
   height: number;
@@ -25,37 +17,23 @@ const along = (a: Vec, b: Vec, c: Vec, x: number, y: number, z: number): Vec => 
   a[0] * x + b[0] * y + c[0] * z, a[1] * x + b[1] * y + c[1] * z, a[2] * x + b[2] * y + c[2] * z,
 ]);
 
-// From the part toward the camera (lib/geometry/camera-fit.ts DEFAULT_FIT_DIRECTION); the frame's sideways and upward directions
-// follow from it.
 const TOWARD_CAMERA = normalize([1, 0.7, 1]);
 const SIDEWAYS = normalize(cross([0, 1, 0], TOWARD_CAMERA));
 const UPWARD = cross(TOWARD_CAMERA, SIDEWAYS);
-/** The frame the picture is drawn in: a point's place in it is its distance along each of these. */
 export const VIEW = { towardCamera: TOWARD_CAMERA, sideways: SIDEWAYS, upward: UPWARD } as const;
-// Two lamps fixed to the camera, so a part is lit the same whichever way it lies: a strong one from the upper left, a soft one
-// from the right that keeps the shaded side readable.
 const KEY_LAMP = along(SIDEWAYS, UPWARD, TOWARD_CAMERA, -0.45, 0.7, 0.6);
 const FILL_LAMP = along(SIDEWAYS, UPWARD, TOWARD_CAMERA, 0.8, -0.15, 0.45);
 const AMBIENT = 0.4;
 const KEY_STRENGTH = 0.62;
 const FILL_STRENGTH = 0.26;
-/** The slate the lists and the viewer draw a part in. */
 const PART_COLOUR: Vec = [0x88, 0x99, 0xaa];
-/** The share of the frame left empty on each side. */
 const MARGIN = 0.06;
-/** How much darker a pixel on an outline or a step in depth is drawn; the step counts from this share of the part's depth. */
 const OUTLINE_SHADE = 0.55;
 const DEPTH_STEP = 0.012;
 
-/**
- * The picture of `corners` (nine numbers per triangle, as readMesh returns them). Both sides of a triangle are drawn: stored
- * meshes do not all wind their triangles the same way. Throws MeshError when the mesh has no size (every point the same) or no
- * surface (no triangle with an area).
- */
 export function drawMesh(corners: Float32Array, width: number, height: number): MeshPicture {
   const count = Math.floor(corners.length / 9);
 
-  // Where the part lies in the frame's own directions.
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (let i = 0; i < count * 9; i += 3) {
     const px = corners[i], py = corners[i + 1], pz = corners[i + 2];
@@ -75,7 +53,7 @@ export function drawMesh(corners: Float32Array, width: number, height: number): 
   }
   const scale = Math.min((width * (1 - 2 * MARGIN)) / (spanX || 1e-9), (height * (1 - 2 * MARGIN)) / (spanY || 1e-9));
   const offsetX = width / 2 - ((minX + maxX) / 2) * scale;
-  const offsetY = height / 2 + ((minY + maxY) / 2) * scale; // the picture's rows run downward
+  const offsetY = height / 2 + ((minY + maxY) / 2) * scale;
 
   const depth = new Float32Array(width * height).fill(-Infinity);
   const rgba = new Uint8Array(width * height * 4);
@@ -86,12 +64,11 @@ export function drawMesh(corners: Float32Array, width: number, height: number): 
     const bx = corners[i + 3], by = corners[i + 4], bz = corners[i + 5];
     const cx = corners[i + 6], cy = corners[i + 7], cz = corners[i + 8];
 
-    // The triangle's own direction, turned to face the camera, decides how brightly it is lit.
     let nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
     let ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
     let nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
     const length = Math.hypot(nx, ny, nz);
-    if (!(length > 0)) continue; // no area (or not a number): nothing to draw
+    if (!(length > 0)) continue;
     nx /= length; ny /= length; nz /= length;
     if (nx * TOWARD_CAMERA[0] + ny * TOWARD_CAMERA[1] + nz * TOWARD_CAMERA[2] < 0) { nx = -nx; ny = -ny; nz = -nz; }
     const light = Math.min(1.08, AMBIENT
@@ -115,7 +92,6 @@ export function drawMesh(corners: Float32Array, width: number, height: number): 
 
     const area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
     if (area === 0) {
-      // Seen edge on, or smaller than a pixel: it still closes a gap between its neighbours, so its middle is drawn.
       const px = Math.min(width - 1, Math.max(0, Math.round((x0 + x1 + x2) / 3 - 0.5)));
       const py = Math.min(height - 1, Math.max(0, Math.round((y0 + y1 + y2) / 3 - 0.5)));
       const z = (z0 + z1 + z2) / 3, at = py * width + px;
@@ -123,7 +99,6 @@ export function drawMesh(corners: Float32Array, width: number, height: number): 
       continue;
     }
     const inverse = 1 / area;
-    // How each corner's weight changes one pixel to the right; the weights at a row's first pixel are worked out once a row.
     const step0 = (y1 - y2) * inverse, step1 = (y2 - y0) * inverse, step2 = (y0 - y1) * inverse;
     let drawn = false;
     for (let y = top; y <= bottom; y++) {
@@ -141,7 +116,6 @@ export function drawMesh(corners: Float32Array, width: number, height: number): 
       }
     }
     if (!drawn) {
-      // A sliver that covers no pixel's middle: its own middle is drawn, so a thin wall or a fine mesh leaves no holes.
       const px = Math.min(width - 1, Math.max(0, Math.floor((x0 + x1 + x2) / 3)));
       const py = Math.min(height - 1, Math.max(0, Math.floor((y0 + y1 + y2) / 3)));
       const z = (z0 + z1 + z2) / 3, at = py * width + px;
@@ -149,17 +123,12 @@ export function drawMesh(corners: Float32Array, width: number, height: number): 
     }
   }
 
-  // Every triangle without area (or with a corner that is not a number) was passed over: such a file has nothing to show.
   if (!rgba.some((value, index) => index % 4 === 3 && value !== 0)) throw new MeshError('The model has no surface: a picture cannot be drawn from it.');
 
   outline(depth, rgba, width, height, (maxZ - minZ || Math.max(spanX, spanY)) * DEPTH_STEP);
   return { width, height, rgba };
 }
 
-/**
- * Darkens the pixels where the part ends or where its surface steps back, the way a drawing outlines a part: without it a hole, a
- * boss or a wall of the same grey as what lies behind it cannot be told apart in a small picture.
- */
 function outline(depth: Float32Array, rgba: Uint8Array, width: number, height: number, step: number): void {
   const edge = new Uint8Array(width * height);
   for (let y = 0; y < height; y++) {
@@ -168,7 +137,6 @@ function outline(depth: Float32Array, rgba: Uint8Array, width: number, height: n
       if (z === -Infinity) continue;
       const beside = x + 1 < width ? depth[at + 1] : -Infinity, below = y + 1 < height ? depth[at + width] : -Infinity;
       const before = x > 0 ? depth[at - 1] : -Infinity, above = y > 0 ? depth[at - width] : -Infinity;
-      // the nearer side of a step is the one outlined: the line then lies on the part in front
       if (z - beside > step || z - below > step || z - before > step || z - above > step) edge[at] = 1;
     }
   }

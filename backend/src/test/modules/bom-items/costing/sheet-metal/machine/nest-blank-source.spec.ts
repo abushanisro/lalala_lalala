@@ -1,6 +1,5 @@
 import { chooseNestBlank, gridNest, GRID_PLACEMENT_CAP } from '../../../../../../modules/bom-items/costing/sheet-metal/machine/nest-blank-source';
 
-// The Nest view never fails: it nests the true outline when there is one, else the best blank there is, and says which (display only).
 const SQUARE = [[0, 0], [100, 0], [100, 50], [0, 50]];
 const WHY = 'No flat-pattern outline is stored for this part.';
 
@@ -24,7 +23,6 @@ describe('the blank the Nest view nests', () => {
   });
 
   it('no flat pattern at all (a part that is not a sheet): its footprint, as an estimate; nothing measured, nothing to nest', () => {
-    // R_M-0230-032 LEAD NUT HOUSING: 24.5 x 30 x 21 mm, its Process Sheet Metal while its geometry reads as machining.
     const conflict = 'No flat pattern for this part: its geometry reads as Machining (milled).';
     expect(chooseNestBlank({ blankIndex: 0, partSizesMm: [24.5, 30, 21], whyNoOutline: conflict })).toMatchObject({
       source: 'part_footprint', outlinePointsMm: [[0, 0], [30, 0], [30, 24.5], [0, 24.5]],
@@ -45,13 +43,11 @@ describe('the blank the Nest view nests', () => {
 
 describe('the grid the Nest view falls back to when the cad-engine cannot nest the outline', () => {
   it('places the rectangle kerf apart inside the edge margin, in the orientation that fits more', () => {
-    // 1000 x 500 sheet, 10 mm edge, 5 mm kerf: a 100 x 50 blank upright fits 9 x 8 = 72, turned (50 x 100) 17 x 4 = 68.
     const g = gridNest(SQUARE, 1000, 500, 5, 10, 200);
     expect(g.partsPerSheet).toBe(72);
     expect(g.placements[1]).toEqual({ xMm: 115, yMm: 10, rotationDeg: 0 });
     expect(g.utilizationPct).toBeCloseTo((72 * 5000 * 100) / 500000, 2);
     expect(g.sheetsRequired).toBe(3);
-    // A tall sheet turns it: 500 x 1000, the same blank fits 4 x 17 = 68 upright, 8 x 9 = 72 turned (its outline is turned a quarter).
     const t = gridNest(SQUARE, 500, 1000, 5, 10, 1);
     expect(t.partsPerSheet).toBe(72);
     expect(t.outlinePointsMm).toEqual([[50, 0], [50, 100], [0, 100], [0, 0]]);

@@ -7,7 +7,6 @@ import { isCostedProcessGroup, processGroupOptionLabel, processGroupToFamilyHint
 import { multiShotRouteKeyOf } from '@/lib/routing/multi-shot-route-id';
 import { multiSpindleRouteKeyOf } from '@/lib/routing/multi-spindle-route-id';
 
-// The 5/8" bar of a Ø14 x 32 mm part in USA (backend multi-spindle-stock.ts selectBar).
 const bar: MultiSpindleSummary['bar'] = {
   form: 'round', sizeMm: 15.875, sizeLabel: '5/8" round bar', unitSystem: 'US', snapped: true, requiredMm: 15.624, allowancePerSideMm: 0.794,
   partingWidthMm: 2.5, facingStockMm: 0.794, lengthPerPartMm: 35.296, barLengthMm: 4500, remnantMm: 152.4,

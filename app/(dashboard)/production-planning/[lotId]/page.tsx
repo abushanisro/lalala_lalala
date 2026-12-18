@@ -38,18 +38,15 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
   const [lotId, setLotId] = useState<string>('');
   const [tabClickCounts, setTabClickCounts] = useState<Record<string, number>>({});
 
-  // Track tab clicks for analytics and user behavior with schedule name tracking
   const trackTabClick = (tabValue: string, currentLotId: string) => {
     const timestamp = new Date().toISOString();
     const sessionId = typeof window !== 'undefined' ? window.sessionStorage.getItem('sessionId') || 'anonymous' : 'anonymous';
     
-    // Update local state for immediate feedback
     setTabClickCounts(prev => ({
       ...prev,
       [tabValue]: (prev[tabValue] || 0) + 1
     }));
 
-    // Enhanced tracking data with schedule details
     const trackingData = {
       event: 'tab_click',
       tab: tabValue,
@@ -65,20 +62,15 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
       userAgent: typeof window !== 'undefined' ? window.navigator.userAgent : 'server'
     };
 
-    // Log to console for now (replace with actual analytics service)
-
-// Store in localStorage for persistence
     if (typeof window !== 'undefined') {
       const existing = JSON.parse(localStorage.getItem('scheduleTrackingAnalytics') || '[]');
       existing.push(trackingData);
-      // Keep only last 100 entries to prevent storage bloat
       if (existing.length > 100) {
         existing.splice(0, existing.length - 100);
       }
       localStorage.setItem('scheduleTrackingAnalytics', JSON.stringify(existing));
     }
 
-    // Enhanced Schedule name tracking
     if (tabValue === 'schedule') {
       const scheduleTrackingEvent = {
         event: 'schedule_name_tracking',
@@ -102,7 +94,6 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
         sessionId
       };
 
-// Store schedule-specific tracking separately
       if (typeof window !== 'undefined') {
         const scheduleHistory = JSON.parse(localStorage.getItem('scheduleNameHistory') || '[]');
         scheduleHistory.push(scheduleTrackingEvent);
@@ -111,7 +102,6 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
         }
         localStorage.setItem('scheduleNameHistory', JSON.stringify(scheduleHistory));
         
-        // Also track unique schedule names accessed
         const uniqueSchedules = JSON.parse(localStorage.getItem('uniqueScheduleNames') || '[]');
         const scheduleName = scheduleTrackingEvent.scheduleName;
         if (!uniqueSchedules.includes(scheduleName)) {
@@ -139,21 +129,15 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
       try {
         setLoading(true);
         
-        // Fetch lot details
-        
         const lotResponse = await productionPlanningApi.getProductionLotById(lotId) as any;
 
-// Fetch processes for this lot
-        
         const processesRaw = await productionPlanningApi.getProcessesByLot(lotId);
         const processesResponse: any[] = Array.isArray(processesRaw) ? processesRaw : [];
 
-        // Calculate real statistics from processes and subtasks
         const processCount = processesResponse.length;
         const completedProcesses = processesResponse.filter((p: any) => p.status === 'COMPLETED').length;
         const inProgressProcesses = processesResponse.filter((p: any) => p.status === 'IN_PROGRESS').length;
         
-        // Include subtasks in progress calculation for more granular tracking
         let totalTasks = processCount;
         let completedTasks = completedProcesses;
         
@@ -163,11 +147,9 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
           completedTasks += subtasks.filter((st: any) => st.status === 'COMPLETED').length;
         });
         
-        // Calculate progress percentage based on total tasks (processes + subtasks)
         const progress = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
         
         
-        // Calculate total estimated hours from all processes and subtasks
         const totalEstimatedHours = processesResponse.reduce((total: number, process: any) => {
           const processHours = process.estimated_hours || process.estimatedHours || 0;
           const subtaskHours = (process.subtasks || []).reduce((subSum: number, subtask: any) => 
@@ -175,7 +157,6 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
           return total + processHours + subtaskHours;
         }, 0) || 0;
         
-        // Calculate actual hours (if tracking is implemented)
         const totalActualHours = processesResponse.reduce((total: number, process: any) => {
           const processHours = process.actual_hours || process.actualHours || 0;
           const subtaskHours = (process.subtasks || []).reduce((subSum: number, subtask: any) => 
@@ -183,7 +164,6 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
           return total + processHours + subtaskHours;
         }, 0) || 0;
         
-        // Calculate material costs from BOM requirements
         let totalMaterialCost = 0;
         processesResponse.forEach((process: any) => {
           (process.subtasks || []).forEach((subtask: any) => {
@@ -221,8 +201,6 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
         setLoading(false);
       } catch (error) {
         console.error('Error fetching lot details:', error);
-        // Fallback to basic data if API fails
-        // Show error state instead of fallback data
         console.error('Failed to fetch lot data:', error);
         setLot(null);
         setLoading(false);
@@ -270,7 +248,6 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex items-center gap-4">
         <Button 
           variant="ghost" 
@@ -294,12 +271,10 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
         </div>
       </div>
 
-      {/* INTEGRATED MONITORING & MATERIALS - TOP OF LOT DETAIL */}
       <div className="mb-6">
         <IntegratedMonitoringBOM lotId={lotId} />
       </div>
 
-      {/* Overview Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -380,7 +355,6 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
         </Card>
       </div>
 
-      {/* Timeline */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -407,7 +381,6 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
         </CardContent>
       </Card>
 
-      {/* Main Content Tabs */}
       <Tabs defaultValue="vendors" className="space-y-6">
         <TabsList className="grid w-full grid-cols-5">
           <TabsTrigger value="vendors" onClick={() => trackTabClick('vendors', lotId)}>Vendors</TabsTrigger>

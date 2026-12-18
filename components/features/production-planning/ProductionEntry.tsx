@@ -122,13 +122,10 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
       try {
         setLoading(true);
 
-        // Fetch production entries from API
         const entriesData = await productionEntriesApi.getEntriesByLot(lotId);
 
-        // API client returns data directly
         const entries = Array.isArray(entriesData) ? entriesData : (entriesData as any)?.data || [];
 
-        // Check if entries is an array before mapping
         if (Array.isArray(entries)) {
           setEntries(entries.map(entry => ({
             id: entry.id,
@@ -151,10 +148,8 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
           setEntries([]);
         }
 
-        // Fetch weekly summary from API
         const weeklyData = await productionEntriesApi.getWeeklySummary(lotId);
 
-        // Check if weeklyData is an array before mapping
         if (Array.isArray(weeklyData)) {
           setWeeklyEntries(weeklyData.map(week => ({
             week: week.week,
@@ -217,20 +212,18 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
       setSaving(true);
 
       const entryData: CreateProductionEntryRequest = {
-        lot_id: lotId, // This will be extracted for URL path
+        lot_id: lotId,
         productionLotId: lotId,
-        // productionProcessId omitted: optional and not selected in this form
-        entryDate: formData.entryDate, // Should be in YYYY-MM-DD format
+        entryDate: formData.entryDate,
         entryType: 'daily',
         plannedQuantity: Math.floor(Number(formData.targetQuantity) || 0),
         actualQuantity: Math.floor(Number(formData.producedQuantity) || 0),
         rejectedQuantity: Math.floor(Number(formData.rejectedQuantity) || 0),
         reworkQuantity: Math.floor(Number(formData.reworkQuantity) || 0),
-        downtimeHours: Number(((formData.downtimeMinutes || 0) / 60).toFixed(2)), // Convert minutes to hours with 2 decimal places
+        downtimeHours: Number(((formData.downtimeMinutes || 0) / 60).toFixed(2)),
         downtimeReason: formData.downtimeReason || '',
         shift: formData.shift,
         operatorsCount: 1,
-        // supervisor omitted: optional and not collected in this form
         remarks: formData.operatorNotes || '',
         issuesEncountered: formData.qualityIssues || ''
       };
@@ -238,10 +231,8 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
 
       await productionEntriesApi.createEntry(entryData as any);
 
-      // Refresh data after successful save
       await refreshData();
 
-      // Reset form and close dialog
       setFormData({
         lotId: lotId,
         entryDate: new Date().toISOString().split('T')[0] || '',
@@ -307,10 +298,8 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
         operatorNotes: formData.operatorNotes
       });
 
-      // Refresh data after successful update
       await refreshData();
 
-      // Reset form and close dialog
       setFormData({
         lotId: lotId,
         entryDate: new Date().toISOString().split('T')[0] || '',
@@ -345,7 +334,6 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
 
       await productionEntriesApi.deleteEntry(entryId);
 
-      // Refresh data after successful delete
       await refreshData();
 
     } catch (error) {
@@ -382,7 +370,6 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
     return matchesDate && matchesProcess;
   });
 
-  // Calculate totals
   const totalTarget = entries.reduce((sum, entry) => sum + entry.targetQuantity, 0);
   const totalProduced = entries.reduce((sum, entry) => sum + entry.producedQuantity, 0);
   const totalRejected = entries.reduce((sum, entry) => sum + entry.rejectedQuantity, 0);
@@ -397,7 +384,6 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
 
   return (
     <div className="space-y-6">
-      {/* Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -454,7 +440,6 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
         </Card>
       </div>
 
-      {/* Production Entry Tabs */}
       <Card>
         <CardHeader>
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -605,7 +590,6 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
               </DialogContent>
             </Dialog>
 
-            {/* Edit Entry Dialog */}
             <Dialog open={showEditEntry} onOpenChange={setShowEditEntry}>
               <DialogContent className="max-w-2xl">
                 <DialogHeader>
@@ -750,7 +734,6 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
             </TabsList>
 
             <TabsContent value="daily" className="space-y-4">
-              {/* Filters */}
               <div className="flex flex-col sm:flex-row gap-4">
                 <div className="flex-1">
                   <Label htmlFor="date-filter">Filter by Date</Label>
@@ -777,7 +760,6 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
                 </div>
               </div>
 
-              {/* Daily Entries Table */}
               <div className="border rounded-lg">
                 <Table>
                   <TableHeader>
@@ -908,7 +890,6 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
             </TabsContent>
 
             <TabsContent value="weekly" className="space-y-4">
-              {/* Weekly Summary Table */}
               <div className="border rounded-lg">
                 <Table>
                   <TableHeader>

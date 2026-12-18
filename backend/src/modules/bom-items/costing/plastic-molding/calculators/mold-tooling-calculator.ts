@@ -1,8 +1,4 @@
-/**
- * The injection mold tooling cost, by its stored calculator (plastic-molding-calculators.json "Injection Mold - Tooling", migration 1012). The engine
- * supplies what the staged reference says for this mold (mold-tooling-engine.ts: which components, their subtotal, the design and assembly hours) and
- * the scenario; every price, hour and amortization step is a formula of the calculator, shown on the line and changeable for a part.
- */
+// formula-registry: F-27, F-28, F-29, F-31, F-33, F-37
 import type { CalculationTraceStep, SourceRef } from '../../../dto/cost-breakdown.dto';
 import { runReferenceCalculator, type CalcSeed, type ReferenceCalculators } from '../../shared/calculators/reference-calculator';
 import type { MoldBaseReference, MoldExtrasReference, MoldToolingTables, ToolroomRates } from '../plastic-reference';
@@ -20,80 +16,51 @@ import { referencePackageRef } from '../../shared/served-reference-tables';
 export const MOLD_TOOLING_CALCULATOR = 'Injection Mold - Tooling';
 const OUTPUT = 'Tooling Cost Per Part';
 const REF = 'memory/Plastic Modeling';
-/** The injection mold's own component variables (2026-AssyPlastic). */
 const COMPONENTS = 'memory/Assembly plastic molding/plastic_molding_variables';
-// Formula registry (plastic-molding/formula-registry.ts): F-27 (assembly extras), F-28 (slide and lifter blocks), F-29 (heat treatment), F-30 (cooling), F-31 (rib inserts, EDM), F-33 (hot drops), F-37 (water baffles) are this
-// calculator's formulas; the seeds below supply their inputs.
-/** timePerTryoutBase's note: "basic hrs per tryout for <500T (x2 for bigger)". */
 const TRYOUT_DOUBLE_ABOVE_TONNES = 500;
-/** The approved cooling rule (F-30): water lines 3 line diameters apart. No pitch is on file; the input shows it and a part can change it. */
 const WATER_LINE_PITCH_FACTOR = 3;
 
 export interface MoldToolingFacts {
-  /** The standard components the mold needs, priced (mold-tooling-engine.ts). */
   components: ReadonlyArray<{ componentName: string; qty: number; unitCostUsd: number }>;
   componentsSubtotalUsd: number;
   moldBaseAreaMm2: number;
   designHours: number;
-  /** The mold_base_area_mm2 of the cmMoldBaseDesignHours row the design hours were read from; absent when not known. */
   designHoursRowAreaMm2?: number | null;
   assemblyHours: number;
   tables: MoldToolingTables;
-  /** The quote location's toolroom rates; null when memory/ holds none for it (USA only). */
   toolroomRates: ToolroomRates | null;
   location: string;
   annualVolume: number;
   productionLifeYears: number;
   cavityCount: number;
   toolLifeShots: number;
-  /** Where the tool life came from: the tblToolLife row of the material type, or the reference default. */
   toolLifeSource: string;
-  /** The Material Type of the tblToolLife row the tool life was read from; null when it is the reference default (defaultToolLife). Absent: not known. */
   toolLifeMaterialType?: string | null;
-  /** The standard mold base chosen for the part (mold-base.ts), or what is missing to choose one. */
   moldBase: MoldBaseChoice | { missing: string[] };
   moldBaseRef: MoldBaseReference;
-  /** The part's height along the pull (the bounding box's smallest side), mm. */
   partHeightMm: number | null;
-  /** The cavity machining rate for the part's complexity and size (mold-cavity.ts), or what is missing to choose it. */
   cavity: MoldCavityLookup | { missing: string[] };
   partSurfaceAreaMm2: number | null;
-  /** The ejector pins, sprue bushing, locating ring and try-out (F-27). */
   extras: MoldExtrasReference;
-  /** The press the part runs on (t): the try-out hours double above 500 t. Null when no press is chosen. */
   pressClampTonnes: number | null;
-  /** The recognised slide and lifter bundles by size class (side-action-signals.ts); null when the CAD features were not recognised. */
   sideActionBlocks: SideActionSignals['blocks'] | null;
-  /** The sized bundles behind those blocks (plastic feature graph ids), by kind: what the block volumes light. Absent with an older signal. */
   sideActionBundleIds?: { slide: string[]; lifter: string[] } | null;
-  /** The ribs the CAD engine measured (rib-inserts.ts); null when the graph has none to read. */
   ribs: RibSignals | null;
-  /** How the default tool steel grade is treated (reference/mold-steel-treatment-reference.csv); null when the grade has no row. */
   steelTreatment: SteelTreatment | null;
-  /** The runner and the gates per cavity: a hot runner has one drop per gate (F-33). */
   runner: 'hot' | 'cold';
   gatesPerCavity: number;
-  /** Where the runner was decided: the part's gate signal, the reference default (defaultRunnerSystem), or an LSR cold deck. Absent: not known. */
   runnerBasis?: 'gate' | 'reference' | 'lsr';
-  /** How the cavity count was chosen (plastic-derived-refs.ts cavitiesRef): the Cavities per Mold input's eye. Absent: not known. */
   cavitiesRef?: SourceRef | null;
-  /** The part's bounding box, longest side first (mm): the part height is its smallest side. Absent: not known. */
   bboxMm?: readonly [number, number, number] | null;
-  /** Where the projected area per cavity came from (the CAD projected area, or the bounding box's footprint). Absent: not known. */
   projectedAreaSource?: string | null;
 }
 
 const SIZE_ORDER: readonly BlockSize[] = ['small', 'medium', 'large'];
 
-/** The bundles a block volume was counted from, as the ref its eye lights; nothing when none is named. */
 function bundlesRef(label: string, ids: readonly string[] | null | undefined) {
   return ids && ids.length > 0 ? { ref: { kind: 'features' as const, label, features: ids.map((featureId) => ({ featureId })) } } : {};
 }
 
-/**
- * The slide and lifter blocks the mold needs (F-28): their volume by size class, and their surface as cubes of that volume (6 x V^(2/3)). Unsized
- * bundles and an unrecognised part add nothing; the scope warning names them (mold-tooling-engine.ts).
- */
 export function sideActionBlocks(blocks: SideActionSignals['blocks'] | null, x: MoldExtrasReference) {
   const list: Array<{ kind: 'slide' | 'lifter'; size: BlockSize; volumeIn3: number }> = [];
   for (const kind of ['slide', 'lifter'] as const) {
@@ -116,17 +83,10 @@ export function sideActionBlocks(blocks: SideActionSignals['blocks'] | null, x: 
   };
 }
 
-/** A variable of the injection mold's own component data (memory/Assembly plastic molding, staged as assembly_plastic_molding). */
 const componentVariable = (name: string): SourceRef => ({ kind: 'variable', domain: MOLD_COMPONENT_DOMAIN, name });
 
-/** The capitalised size of a class, for the variable names that spell it (smallSlideVolume, cmDesignHrsRibInsertSmall). */
 const cap = (size: BlockSize) => `${size[0]!.toUpperCase()}${size.slice(1)}`;
 
-/**
- * Where the calculator's inputs the engine sums or decides come from, step by step (the calculations they are): the component subtotal and
- * assembly hours over the components, each from its variable or table row; the plate setups; the mold window; the part height; the try-out
- * multiplier; the slide and lifter blocks; the rib inserts by size class; the steel treatment row; the hot drops.
- */
 function toolingRefs(f: MoldToolingFacts, sa: ReturnType<typeof sideActionBlocks>, rq: ReturnType<typeof ribInsertQuantities>, plan: ReturnType<typeof planRibInserts>) {
   const v = plasticVariable;
   const x = f.extras;
@@ -218,7 +178,6 @@ function toolingRefs(f: MoldToolingFacts, sa: ReturnType<typeof sideActionBlocks
     inputStep('Blocks', null, sa.count, 'The sized slide and lifter bundles, one block each', sideActions),
     resultStep('Side Action Block Surface', 'in2', sa.surfaceIn2, 'The sum over the blocks of 6 x V^(2/3) (a cube of the block\'s volume)'),
   ]);
-  // The rib inserts by class: the CAD ribs taller than the threshold, each classed by its footprint against the class insert areas.
   const ribClass = (label: string, unit: string, variable: (size: BlockSize) => string, value: (size: BlockSize) => number, total: number, formula: string, extra: CalculationTraceStep[] = []) =>
     calc(`${label}: the rib inserts by size class`, [
       ...SIZE_ORDER.flatMap((size) => [
@@ -249,7 +208,6 @@ function toolingRefs(f: MoldToolingFacts, sa: ReturnType<typeof sideActionBlocks
   };
 }
 
-/** Where the steel treatment flags were read: the steel grade's row of the reference package, or that it has none (not charged, a named gap). */
 function treatmentRef(st: SteelTreatment | null, steelName: string, column: 'heat_treatment_required' | 'stress_relief_required', label: string): SourceRef {
   if (st) return referencePackageRef('mold-steel-treatment-reference.csv', column, { steel_grade: st.steelGrade });
   return calc(`${label}: no row for ${steelName}`, [
@@ -258,7 +216,6 @@ function treatmentRef(st: SteelTreatment | null, steelName: string, column: 'hea
   ]);
 }
 
-/** The hot drops: one per gate of every cavity on a hot runner; none on a cold one. */
 function hotDropsRef(f: MoldToolingFacts): SourceRef {
   const runnerSource = f.runnerBasis === 'reference' ? `${REF}/variables: defaultRunnerSystem (no gate on the part)`
     : f.runnerBasis === 'lsr' ? 'An LSR mold: a self-degating cold deck' : 'The part\'s gate';
@@ -276,7 +233,6 @@ export type MoldToolingRun =
   | { derivable: true; outputs: Record<string, number>; perPartUsd: number; trace: CalculationTraceStep[]; calculator: { id: string | null; version: number | null; name: string; fingerprint: string } }
   | { derivable: false; missing: string[]; calculatorProblem?: string };
 
-/** The calculator's inputs from the facts, or what is missing. Nothing is defaulted: a location without toolroom rates is a named gap. */
 export function moldToolingSeeds(f: MoldToolingFacts): { seeds: Record<string, CalcSeed> } | { missing: string[] } {
   const missing: string[] = [];
   if (!f.toolroomRates) missing.push(`toolroom rates for ${f.location} (memory/ holds digital_factory_settings_usa only)`);
@@ -303,20 +259,15 @@ export function moldToolingSeeds(f: MoldToolingFacts): { seeds: Record<string, C
   const steel = `${REF}/process/digital_factory_tool_materials_usa: ${mb.steel.name} (digital_factory_settings_usa defaultToolMaterialName)`;
   const listed = f.components.map((c) => `${c.componentName} ${c.qty} x ${c.unitCostUsd}`).join(', ');
   const settings = `${REF}/process/digital_factory_settings_usa: Default`;
-  // Where each value was read (plastic-input-sources.ts): the staged variable, or the lookup table's column and row. A value summed or multiplied over
-  // several rows or variables (the component subtotal, the assembly hours, the plate setups, the block volumes, the rib insert quantities), a CAD
-  // bounding-box size and the try-out and hot-drop rules open the calculation they are (toolingRefs); the scenario opens the part's costing inputs.
   const v = plasticVariable;
   const settingsRef = (column: string) => plasticLookup('digital_factory_settings_usa', column, { name: 'Default' });
   const steelRef = (column: string) => plasticLookup('digital_factory_tool_materials_usa', column, { name: mb.steel.name });
   const machiningRate = (rowName: string) => plasticLookup('cmToolMachiningRates', 'rate', { name: rowName });
-  /** A component's staged row name (the tables spell components differently: componentNameKey), for its row. */
   const stagedName = (rows: ReadonlyArray<{ name: string }>, wanted: string) => rows.find((r) => componentNameKey(r.name) === componentNameKey(wanted))?.name;
   const rowNamed = (table: string, column: string, rows: ReadonlyArray<{ name: string }>, wanted: string) => {
     const name = stagedName(rows, wanted);
     return name ? plasticLookup(table, column, { name }) : undefined;
   };
-  // A base name repeats in the table (two 11X12 sizes in inches): the row is the one with this name, unit and size, in the table's own unit.
   const baseUnitMm = mb.system === 'Imperial' ? 25.4 : 1;
   const baseRow = {
     'Mold Base Name': b.base.name, 'Reference Uom': mb.system === 'Imperial' ? 'inches' : 'mm',
@@ -407,7 +358,6 @@ export function moldToolingSeeds(f: MoldToolingFacts): { seeds: Record<string, C
       },
       'Number of Tryouts': { value: x.tryouts, source: `${vars}: defaultNumTryOuts`, ref: v('defaultNumTryOuts') },
       'Tryout Rate': { value: f.toolroomRates.tryoutUsdPerHr, source: `${settings} tryoutRateUsdPerHr`, ref: settingsRef('tryoutRateUsdPerHr') },
-      // The bundles the volume was counted from light their CAD faces; with none, the volume opens its calculation (no bundles, so 0).
       'Slide Block Volume': withRef({ value: sa.slideVolumeIn3, source: `CAD slide bundles: ${sa.slideSource}`, lookup: true, ...bundlesRef('slide bundles', f.sideActionBundleIds?.slide) }, f.sideActionBundleIds?.slide?.length ? undefined : r.slideVolume),
       'Lifter Block Volume': withRef(
         { value: sa.lifterVolumeIn3, source: `CAD lifter bundles (a bundle a slide could also serve is costed as a lifter): ${sa.lifterSource}`, lookup: true, ...bundlesRef('lifter bundles', f.sideActionBundleIds?.lifter) },
@@ -485,7 +435,6 @@ export function moldToolingSeeds(f: MoldToolingFacts): { seeds: Record<string, C
   };
 }
 
-/** The mold tooling cost by the stored calculator, or what is missing (an input, or the calculator itself). */
 export function runMoldTooling(f: MoldToolingFacts, calculators: ReferenceCalculators | null | undefined): MoldToolingRun {
   const seeded = moldToolingSeeds(f);
   if ('missing' in seeded) return { derivable: false, missing: seeded.missing };

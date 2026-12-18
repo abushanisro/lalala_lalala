@@ -3,9 +3,6 @@ import { join } from "path";
 import { measurementsFromCastingResult } from "./casting-measurements";
 import { parseCastingResult } from "./casting-result";
 
-// The worker's own output for a synthetic hollow box (backend/test/fixtures/casting/README.md): 100 x 60 x 40 mm with a closed 60 x 20 x 20 mm void.
-// Hand-worked from that shape: volume 100 x 60 x 40 - 24 000 = 216 000 mm³; drawn along x, the footprint is 60 x 40 and the depth 100; the parting
-// line is the section at x = 50 (the box's middle), 2 x (60 + 40) = 200 mm long; the casting stands 100 - 50 = 50 mm above it; one core of 24 000 mm³.
 const fixture = JSON.parse(readFileSync(join(__dirname, "../../../test/fixtures/casting/hollow-box.result.json"), "utf8"));
 
 describe("measurementsFromCastingResult (the worker's result for a hollow box)", () => {

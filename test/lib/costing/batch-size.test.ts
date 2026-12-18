@@ -18,7 +18,6 @@ describe('the batch size a cost uses when none is set', () => {
     expect(batchSizeFor(0)).toBe(1);
   });
 
-  // The backend decides a cost; the page only shows the same number before a cost exists. The two must not drift apart.
   it('is the backend rule: the same runs a year, the same batch of one with no quantity', () => {
     const backend = fs.readFileSync(path.resolve(process.cwd(), 'backend/src/modules/bom-items/costing/shared/physics/costing-inputs.ts'), 'utf8');
     expect(Number(/export const BATCHES_PER_YEAR = (\d+);/.exec(backend)?.[1])).toBe(BATCHES_PER_YEAR);

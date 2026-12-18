@@ -1,6 +1,5 @@
 'use client';
 
-// Updated: Removed all icons, compact design - Version 2.0
 import { useMemo } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -56,7 +55,6 @@ export function BOMSelectionCard({
 }: BOMSelectionCardProps) {
   const selectedBom = boms.find(b => b.id === selectedBomId);
 
-  // Filter items based on search and filters
   const filteredItems = useMemo(() => {
     if (!selectedBom) return [];
 
@@ -76,7 +74,6 @@ export function BOMSelectionCard({
   const completedItems = selectedBom?.items.filter(i => i.status === 'completed').length || 0;
   return (
     <div className="card border rounded-lg overflow-hidden bg-card">
-      {/* Compact Header */}
       <div className="border-b bg-muted/40 py-2 px-3">
         <div className="flex items-center justify-between">
           <h6 className="m-0 text-sm font-semibold text-foreground">BOM & Part Selection</h6>
@@ -89,9 +86,7 @@ export function BOMSelectionCard({
       </div>
 
       <div className="bg-card p-3 space-y-3">
-        {/* Main Selection Row - BOM + Quick Stats */}
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-3">
-          {/* BOM Selection */}
           <div className="lg:col-span-2">
             <label className="text-xs font-semibold text-muted-foreground mb-1.5 block">
               Select BOM
@@ -110,7 +105,6 @@ export function BOMSelectionCard({
             </Select>
           </div>
 
-          {/* Quick Stats - Only show when BOM selected */}
           {selectedBomId && (
             <>
               <div className="bg-primary/10 dark:bg-primary/50 rounded-lg p-2 border border-primary/40 dark:border-primary/40">
@@ -125,13 +119,10 @@ export function BOMSelectionCard({
           )}
         </div>
 
-        {/* Filters and Part Selection - Only show when BOM is selected */}
         {selectedBomId && (
           <>
-            {/* Filter Bar */}
             <div className="bg-muted/50 rounded-lg p-2 border">
               <div className="grid grid-cols-1 md:grid-cols-6 gap-2">
-                {/* Search */}
                 <div className="md:col-span-3">
                   <Input
                     placeholder="Search parts by number or description..."
@@ -141,7 +132,6 @@ export function BOMSelectionCard({
                   />
                 </div>
 
-                {/* Status Filter */}
                 <div className="md:col-span-1.5">
                   <Select value={statusFilter} onValueChange={onStatusFilterChange}>
                     <SelectTrigger className="h-8 bg-background text-xs">
@@ -156,7 +146,6 @@ export function BOMSelectionCard({
                   </Select>
                 </div>
 
-                {/* Type Filter */}
                 <div className="md:col-span-1.5">
                   <Select value={typeFilter} onValueChange={onTypeFilterChange}>
                     <SelectTrigger className="h-8 bg-background text-xs">
@@ -179,7 +168,6 @@ export function BOMSelectionCard({
               </div>
             </div>
 
-            {/* Part Selection */}
             <div className="bg-accent/20 rounded-lg p-2 border border-primary/20">
               <label className="text-xs font-semibold text-foreground mb-2 flex items-center justify-between">
                 <span>Select Part to Create Process Plan</span>
@@ -225,7 +213,6 @@ export function BOMSelectionCard({
           </>
         )}
 
-        {/* Empty State - Only show if no BOMs available */}
         {boms.length === 0 && (
           <div className="text-center py-6 px-4">
             <p className="text-sm font-medium text-muted-foreground mb-1">No BOMs Available</p>

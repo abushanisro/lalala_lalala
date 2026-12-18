@@ -1,31 +1,3 @@
-// Heat treatment, costed only from memory/Heat treatment (migration 823:
-// variables and lookups under source_version 2026-HeatTreat; 826: machines,
-// class heat_treat_<process>, each machine row naming its own process) and the
-// part's own facts (material cut code and type, mass, size, batch).
-//
-// Models, all from the reference data:
-//   priced by weight   Unit Weight Cost x batch weight, or Min Batch Cost below
-//                      Min Batch Weight, per part; plus the handling time for
-//                      the part's weight (tblHandlingTimes) at the row's own
-//                      labour and overhead.
-//   Carburize /        the same, only for a carburizable cut code
-//   Carbonitride       (tblCarburizableMaterialCutCodes), x the case-depth
-//                      multiplier for the drawing's case depth (tblCaseDepthMultiplier).
-//   Certification      Certification Cost once per batch.
-//   Straighten         parts per hour for the part's weight class
-//                      (small/medium/large rates and weight limits).
-//   Age                oven loads (parts + agingPartNestingAllowance in the oven's
-//                      internal size) x the material's aging time.
-//   Hot Isostatic      heat-up + hold + cool-down (material rates and hold, else
-//   Pressing           the reference averages) + pressurizing + vacuum purge per
-//                      load; parts per load within the hot-zone solid-volume limit;
-//                      programming once per batch; argon for the free hot-zone
-//                      volume at hold pressure, less the reused share.
-// The time and price formulas are database calculators (migration 907, heat/calculators/
-// heat-treatment-calculators.json): the engine seeds each input with its source and runs the
-// stored formulas, it holds none. A process with no machine in the reference, no calculator, or
-// a missing input is a 'gap'.
-
 import {
   costed, notCosted, pickMachine, variable, num, sorted, maxPartsInBox,
   type SecondaryCalculatorRun, type SecondaryMachine, type SecondaryPartFacts, type SecondaryProcessResult, type SecondaryReference, type SecondaryTraceStep,
@@ -49,15 +21,12 @@ export const HEAT_TREATMENT_PROCESSES: ReadonlyArray<{ process: string; machineC
 type Base = { process: string; machineClass: string };
 
 export interface HeatTreatmentFacts extends SecondaryPartFacts {
-  /** Case depth (mm) read from the drawing's heat-treatment callout, when stated. */
   caseDepthMm?: number | null;
-  /** Part volume (mm3), for hot-zone loading. */
   volumeMm3?: number | null;
 }
 
 const seed = (value: number, source: string): CalcSeed => ({ value, source });
 
-/** The calculator's inputs and formulas as trace steps, each input with the source the engine gave it. */
 function calcTrace(run: ReferenceCalcRun): SecondaryTraceStep[] {
   return run.trace.map((s) => ({
     label: s.displayLabel,
@@ -78,7 +47,6 @@ function calcRecord(run: ReferenceCalcRun, name: string, seeds: Record<string, C
   return { calculatorId: run.calculatorId!, name, version: run.calculatorVersion ?? 1, inputs, provenance };
 }
 
-/** Runs the process's calculator; a missing calculator or input is a gap naming it. */
 function runCalc(
   base: Base, calculators: ReferenceCalculators | null | undefined, seeds: Record<string, CalcSeed>,
 ): { run: ReferenceCalcRun; record: SecondaryCalculatorRun } | { gap: SecondaryProcessResult } {
@@ -114,7 +82,6 @@ function byWeight(
   if (hs == null) return notCosted(base, 'gap', 'tblHandlingTimes is not staged or covers no row for this weight.');
   const minCost = num(m.specs['min_batch_cost_usd']);
   const minKg = num(m.specs['min_batch_weight_kg']);
-  // A service states a minimum batch as a cost and a weight together; without both there is no minimum.
   const hasMin = minCost != null && minKg != null;
   const svc = `service ${m.name}`;
   const seeds: Record<string, CalcSeed> = {
@@ -128,9 +95,6 @@ function byWeight(
   };
   const r = runCalc(base, calculators, seeds);
   if ('gap' in r) return r.gap;
-  // Handling runs on the row's own crew/overhead; the treatment itself is the
-  // priced service, added as per-part material.
-  // The service is never priced below the market price per kg, where its row carries one (weightFloor).
   const serviceUsd = r.run.outputs['Service Cost per Part'] ?? 0;
   const floor = weightFloor(m, part);
   const atFloor = floor != null && serviceUsd < floor.usdPerPart;
@@ -153,14 +117,6 @@ function byWeight(
   };
 }
 
-/**
- * The least a service priced by weight charges for a part, where its row carries a researched market price per kg
- * (`specs.market_floor_price_per_kg` with `market_floor_currency`): gas carburising in India (migration 1243; the project owner's
- * decision of 2026-12-09). The reference's India price per kg comes out at about a third of what Indian heat treaters ask. The price is
- * in the row's own currency and is converted at the rate the result is shown with, so it reads as stated. Null: the row has none, or the
- * part's weight or that currency's rate is not known (a floor is never converted at a guessed rate). Handling is charged on top, as it is
- * on the reference's own price.
- */
 function weightFloor(m: SecondaryMachine, part: HeatTreatmentFacts) {
   const perKg = num(m.specs['market_floor_price_per_kg']);
   const currency = typeof m.specs['market_floor_currency'] === 'string' ? m.specs['market_floor_currency'] : null;
@@ -234,7 +190,6 @@ function age(base: Base, part: HeatTreatmentFacts, ref: SecondaryReference, pool
   if (!part.materialTypeName) return notCosted(base, 'gap', 'The material type is needed for its aging time (tblMaterialAgingTime).');
   const row = table.find((r) => r['Material Type'] === part.materialTypeName);
   const tabled = row ? num(row['Aging Time (hr)']) : null;
-  // The reference defines the fallback itself: defaultAgingTime, "default aging time if Material Type does not exist in tblMaterialAgingTime".
   const fallback = tabled == null ? variable(ref, 'defaultAgingTime') : null;
   const hours = tabled ?? fallback;
   if (hours == null) return notCosted(base, 'gap', `No aging time for material type "${part.materialTypeName}" in ${SRC_LOOKUP('tblMaterialAgingTime')}, and no defaultAgingTime variable.`);
@@ -314,20 +269,12 @@ function hip(base: Base, part: HeatTreatmentFacts, ref: SecondaryReference, pool
   }, ref, part.batchSize);
 }
 
-// ── provisional services: processes the reference gives economics for but no price ──
-// memory/Countries data holds a machine-economics row for Induction Harden, Stainless Steel Harden,
-// Stress Relief and Vacuum Air Harden with High Temper, but memory/Heat treatment/Machine has no
-// service row (Unit Weight Cost, Min Batch Cost, Min Batch Weight) for them. Their economics rows
-// are the same as a sibling service's (same footprint, same overhead rate), so they are priced as
-// that sibling's service, flagged provisional, and the line says so.
-
 const provisionalNote = (r: SecondaryProcessResult, note: string): SecondaryProcessResult => {
   if (r.status !== 'costed') return r;
   const warnings = [`Provisional: ${note}`, ...r.warnings];
   return { ...r, provisional: true, reason: `Provisional estimate, not reference data: ${warnings[0]}`, warnings };
 };
 
-/** The sibling's machines the economics row equals, as the pool this process prices on. */
 const poolOf = (all: ReadonlyArray<SecondaryMachine>, process: string) => all.filter((m) => m.machineClass === classOf(process));
 
 type PooledModel = (base: Base, part: HeatTreatmentFacts, ref: SecondaryReference, all: ReadonlyArray<SecondaryMachine>, calculators: ReferenceCalculators | null | undefined) => SecondaryProcessResult;
@@ -339,7 +286,6 @@ const asSibling = (sibling: string, note: string): PooledModel => (base, part, r
   return provisionalNote(r, `${base.process} has no service price in the reference; its machine-economics row equals ${sibling}'s, so it is priced as the ${sibling} service. ${note}`);
 };
 
-/** Harden, then temper: the two reference services added. */
 const hardenAndTemper: PooledModel = (base, part, ref, all, calculators) => {
   const parts = ['Vacuum Air Harden', 'Vacuum Temper'].map((p) => ({ p, r: poolOf(all, p).length ? byWeight({ ...base, process: base.process }, part, ref, poolOf(all, p), calculators) : null }));
   const missing = parts.find((x) => x.r == null || x.r.status !== 'costed');
@@ -361,7 +307,6 @@ const hardenAndTemper: PooledModel = (base, part, ref, all, calculators) => {
   }, `${base.process} has no service price in the reference; it is the Vacuum Air Harden service plus the Vacuum Temper service (hardening, then the high temper), each priced from its own reference row. The temper is billed as its own minimum batch.`);
 };
 
-/** A seconds-per-part process on its sibling furnace's economics: no weight charge, no furnace load. */
 const induction: PooledModel = (base, part, ref, all) => {
   const pool = poolOf(all, 'Vacuum Air Harden');
   if (pool.length === 0) return notCosted(base, 'gap', 'Induction Harden is timed on the Vacuum Air Harden economics row, which has no machine for this location.');
@@ -405,11 +350,9 @@ export function computeHeatTreatments(
   part: HeatTreatmentFacts,
   ref: SecondaryReference,
   machines: ReadonlyArray<SecondaryMachine>,
-  /** The heat-treatment calculators by operation (migration 907). */
   calculators: ReferenceCalculators | null | undefined,
 ): SecondaryProcessResult[] {
   return HEAT_TREATMENT_PROCESSES.map((base) => {
-    // Heat treatment changes a metal's structure; a polymer is not heat treated. A material with no class on file is assessed as before.
     if (part.materialClass === PLASTIC_CLASS) {
       return notCosted(base, 'not_applicable', `Heat treatment is for metals: the part's material is ${PLASTIC_CLASS} (raw_materials.material_class).`);
     }
@@ -422,9 +365,6 @@ export function computeHeatTreatments(
 }
 
 const OPTIONAL = new Set(['heat', 'treat', 'process', 'with']);
-/** The reference heat-treatment process a drawing callout names (most specific wins), or null.
- *  Every process word must begin a callout word on its first five letters
- *  ("carbu" is Carburize, "carbo" Carbonitride; "aged" is Age). */
 export function matchHeatTreatmentCallout(callout: string | null | undefined): string | null {
   const words = (callout ?? '').toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 3);
   if (words.length === 0) return null;
@@ -437,7 +377,6 @@ export function matchHeatTreatmentCallout(callout: string | null | undefined): s
   return best?.p ?? null;
 }
 
-/** "case depth 0.8 mm" / "0.8mm case" in a callout, in mm; null when not stated. */
 export function caseDepthFromCallout(callout: string | null | undefined): number | null {
   const m = /case[^0-9]{0,12}([\d.]+)\s*mm|([\d.]+)\s*mm[^a-z]{0,4}case/i.exec(callout ?? '');
   const v = m ? Number(m[1] ?? m[2]) : NaN;

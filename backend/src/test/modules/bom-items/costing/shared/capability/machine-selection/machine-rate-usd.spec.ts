@@ -4,8 +4,6 @@ import { fetchMachinePool } from '../../../../../../../modules/bom-items/costing
 import { RateResolutionService } from '../../../../../../../modules/bom-items/services/rate-resolution.service';
 import { averageMachineRateUsd } from '../../../../../../../modules/costing/location-comparison.service';
 
-// HR Rates holds the reference machines in USD whatever their location. A machine a person saves for a location with another
-// currency holds its total in that currency and its dollar figure in mhr_usd_per_hour. Every reader must end up with dollars.
 describe('a machine\'s rate in dollars', () => {
   it('is the stored total of a reference machine, which is in dollars for every location', () => {
     expect(machineRateUsd({ total_machine_hour_rate: 19.72, currency: 'USD' })).toBe(19.72);
@@ -50,7 +48,6 @@ describe('the machine pool', () => {
 });
 
 describe('the inspection resources of a sheet-metal part', () => {
-  // The cmm pool of a location: a CMM and a manual bench, both in dollars as the reference holds them.
   const rows = [
     { id: 'cmm', machine_name: 'CMM Machine', machine_class: 'cmm', total_machine_hour_rate: 8, currency: 'USD', commodity_code: null, setup_time_hr: 0.5 },
     { id: 'bench', machine_name: 'Manual Inspection Bench', machine_class: 'cmm', total_machine_hour_rate: 5, currency: 'USD', commodity_code: null, setup_time_hr: null },

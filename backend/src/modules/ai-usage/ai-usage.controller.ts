@@ -14,7 +14,6 @@ import type { AiCall, ProjectAiSpend } from './ai-spend';
 import type { AiUsageSummary } from './ai-usage';
 import type { AiAccount } from '../../common/ai/ai-account';
 
-/** The AI tokens the organization has spent, from the usage each model response reported. Read-only: it spends no AI itself. */
 @ApiTags('AI usage')
 @ApiBearerAuth()
 @OrgRole('viewer')
@@ -34,10 +33,6 @@ export class AiUsageController {
   }
 }
 
-/**
- * What a project has cost in AI: the tokens and the dollars of every model call made for it, in all and for each of its BOMs. Each
- * call was priced as it was made, at its model's published prices. Read-only: it spends no AI itself.
- */
 @ApiTags('AI usage')
 @ApiBearerAuth()
 @OrgRole('viewer')
@@ -59,14 +54,9 @@ export class AiUsageProjectsController {
   }
 }
 
-/** How many of a person's latest calls are given when no number is asked for, and the most that can be asked for. */
 const CALLS_SHOWN = 20;
 const MAX_CALLS = 50;
 
-/**
- * A person's own latest model calls, one by one: what each prompt spent, the moment it finished. Read-only: it spends no AI itself.
- * A member sees their own calls only (the table's row policy), never another member's.
- */
 @ApiTags('AI usage')
 @ApiBearerAuth()
 @OrgRole('viewer')
@@ -88,10 +78,6 @@ export class AiUsageCallsController {
   }
 }
 
-/**
- * The AI a chat of the New page spent, kept under the chat until the chat makes its project: a drawing is read and the questions
- * are asked before anything exists to spend them on. Once the chat has made its BOM, the page says so here.
- */
 @ApiTags('AI usage')
 @ApiBearerAuth()
 @OrgRole('member')
@@ -114,11 +100,6 @@ export class AiUsageChatsController {
   }
 }
 
-/**
- * The Anthropic account's own spend and usage, as the Claude Console shows them: the platform's bill, every organization together.
- * Shown to every signed-in person (owner's decision, 2026-11-28), so it belongs to no organization and needs none. Read-only: it
- * spends no AI itself, and the Admin API key it is read with never leaves the server.
- */
 @ApiTags('AI usage')
 @ApiBearerAuth()
 @Controller({ path: 'ai-account-totals', version: '1' })

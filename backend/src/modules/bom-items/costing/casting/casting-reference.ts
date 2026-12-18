@@ -1,37 +1,8 @@
-// Die-casting reference data the casting engines read, resolved from the
-// staged rows of memory/Die Casting (machining_reference_data, source_version
-// from the manifest's die_casting entry, migration 846). Pure: the caller
-// loads the rows (CastingReferenceService); nothing here holds a value.
-//
-//   variables  clampForceSafetyFactor    margin on required clamp force
-//              partSurfaceQuality        default tblPercentSolids index
-//              solidificationConstantHPDC, ladleFillTime, ladleRate,
-//              lubeTimeConstant, lubeTimeCoefficient, ejectTimeHPDC,
-//              cycleTimeAdjustmentFactor, defaultToolLife
-//   tblPercentSolids                     quality index -> percent solids
-//   tblLatentHeatConstant                material type -> latent heat constant
-//   tblToolLife                          material type -> shots per die
-//   tblWallThickness                     material type x process -> wall limits
-//   tblOverflowDim                       wall thickness -> overflow volume ratio (High/Low)
-//   tblMinHoleDiameter                   material type x process -> smallest castable hole
-//   tblMaxHoleDepth                      hole diameter x material type x process -> deepest
-//   tblHighPressureDieCastingProximity   hole diameter -> minimum wall to the next hole (HPDC)
-//   layoutNumCav                         die layouts: cavities lengthwise x widthwise = count
-//   tblGrindingDimensions                part weight -> parting-line flash thickness and height (mm)
-//   tblGrindingSpeedMaterialFactor       alloy Cut Code -> grinding speed factor
-//   variables  defaultNumCavities, largePartThreshold (kg: one cavity above it)
-//   alloy (Raw Material/materials_master.csv), promoted by migration 855 to
-//   raw_materials (material_group 'Die Casting') + raw_material_properties
-//
-// Any missing value is named in `missing`; the engines then decide nothing
-// that depends on it rather than substitute a number.
-
 import MANIFEST from '../../../processes/memory-reference-domains.json';
 
 export const CASTING_REFERENCE_SOURCE_VERSION: string =
   MANIFEST.domains.find((d) => d.key === 'die_casting')!.sourceVersion;
 
-/** Source version of memory/Sand casting (migration 853): its own lookup tables, staged under the file names. */
 export const SAND_CASTING_REFERENCE_SOURCE_VERSION: string =
   MANIFEST.domains.find((d) => d.key === 'sand_casting')!.sourceVersion;
 
@@ -53,24 +24,15 @@ export const CASTING_LOOKUP_KEYS = [
   'layoutNumCav', 'tblGrindingDimensions', 'tblGrindingSpeedMaterialFactor',
 ] as const;
 
-/**
- * Chamber type, from materials_master "Chamber Type". The codes are read off
- * the data itself: every Aluminum, Copper and Brass row (alloys that attack
- * a submerged hot-chamber gooseneck, so are always cold-chamber cast) is 2;
- * every Zinc, Lead and Zinc-Aluminum row is 1.
- */
 type ChamberType = 'hot' | 'cold';
 const CHAMBER_BY_CODE: Record<number, ChamberType> = { 1: 'hot', 2: 'cold' };
 
 export interface CastingMaterial {
-  /** The raw_materials record the alloy was read from (its values' source); null when not known. */
   id: string | null;
   name: string;
   materialType: string | null;
   densityKgM3: number | null;
-  /** Cavity pressure the die must hold closed against (MPa). */
   clampingPressureMpa: number | null;
-  /** Solidification time per mm of wall (s/mm). */
   coolingFactorSPerMm: number | null;
   injectionTempC: number | null;
   liquidusTempC: number | null;
@@ -80,43 +42,29 @@ export interface CastingMaterial {
   dieLifeCycles: number | null;
   unitCostUsdPerKg: number | null;
   yieldLossFactor: number | null;
-  /** materials_master Cut Code (raw_materials.cut_code): keys tblGrindingSpeedMaterialFactor. */
   cutCode: number | null;
-  /** materials_master Shear Strength (MPa): the trim press force. */
   shearStrengthMpa: number | null;
 }
 
-/**
- * Switches of the die casting variables, staged as text (true / false), read beside the numbers. usePreferredMachines: "If true the model
- * will first try to select a preferred machine": of the machines that can make the part, the preferred ones are chosen from first.
- */
 export const CASTING_SWITCH_KEYS = ['usePreferredMachines'] as const;
 
 export interface CastingReference {
-  /** variables usePreferredMachines: the preferred machines come first among the capable ones. False when not staged. */
   usePreferredMachines: boolean;
   clampForceSafetyFactor: number;
-  /** variables partSurfaceQuality -> tblPercentSolids row. */
   defaultSurfaceQuality: { index: number; label: string; percentSolids: number } | null;
   percentSolids: Array<{ index: number; label: string; percentSolids: number }>;
   latentHeatConstantByType: Map<string, number>;
   toolLifeShotsByType: Map<string, number>;
   defaultToolLifeShots: number;
   wallLimits: Array<{ materialType: string; process: string; maxMm: number; minMm: number }>;
-  /** Overflow volume / part volume by wall thickness breakpoint, ascending. */
   overflow: Array<{ wallMm: number; high: number; low: number }>;
   minHoleDiameter: Array<{ materialType: string; process: string; diameterMm: number }>;
   maxHoleDepth: Array<{ diameterMm: number; depthMm: number; materialType: string; process: string }>;
   holeProximity: Array<{ process: string; diameterMm: number; minDistanceMm: number }>;
-  /** tblVisualInspection: inspection rate (min/m2) by part weight band. */
   visualInspection: Array<{ maxWeightKg: number; internalMinPerM2: number; externalMinPerM2: number }>;
-  /** tblGrindingDimensions: flash to grind, by part weight band (ascending Max Weight). */
   grindingDimensions: Array<{ maxWeightKg: number; partingLineThicknessMm: number; partingLineHeightMm: number; ingateHeightMm: number }>;
-  /** tblGrindingSpeedMaterialFactor: grinding speed factor by alloy Cut Code. */
   grindingSpeedFactorByCutCode: Map<number, number>;
-  /** layoutNumCav: the die layouts a cavity count may take, ascending by count. */
   cavityLayouts: Array<{ lengthWise: number; widthWise: number; count: number }>;
-  /** Raw variable values for the cycle-time model (named, unit as staged). */
   variables: Readonly<Record<(typeof CASTING_VARIABLE_KEYS)[number], number>>;
 }
 
@@ -133,8 +81,6 @@ const num = (v: unknown): number | null => {
 
 type LookupRows = ReadonlyArray<Record<string, unknown>>;
 
-// Row mappers shared by the die-casting reference and the sand-casting castability reference: the column headers are the
-// same in both memory folders.
 const wallLimitRows = (rows: LookupRows): CastingReference['wallLimits'] => rows.map((r) => ({
   materialType: String(r['Material Type']), process: String(r['Process Name']),
   maxMm: num(r['Maximum Wall Thickness (mm)']) ?? NaN, minMm: num(r['Minimum Wall Thickness (mm)']) ?? NaN,
@@ -150,24 +96,13 @@ const holeProximityRows = (rows: LookupRows): CastingReference['holeProximity'] 
   process: String(r['Process Name']), diameterMm: num(r['Hole Diameter (mm)']) ?? NaN, minDistanceMm: num(r['Minimum Distance (mm)']) ?? NaN,
 }));
 
-/**
- * What deciding whether a feature can be cast needs, for any casting process: the wall and hole limits. The die-casting reference
- * carries these among much else; a process with its own folder (sand casting) supplies just these. A limit table the process's
- * data does not have is an empty list: the checks then say what they could not decide, or skip a limit the data never had.
- */
 export type CastabilityReference = Pick<CastingReference, 'wallLimits' | 'minHoleDiameter' | 'maxHoleDepth' | 'holeProximity'>;
 
-/** The sand-casting lookup tables castability reads, as staged by migration 853 (named after their files). */
 export const SAND_CASTABILITY_LOOKUP_KEYS = [
   'lookupTables_Component_tblMinHoleDiameter',
   'lookupTables_Component_tblWallThickness',
 ] as const;
 
-/**
- * The sand-casting castability reference from memory/Sand casting. It has a minimum hole diameter and wall limits by material
- * type; it has no maximum hole depth and no hole-to-hole proximity table (those two are die-casting limits), so those stay empty
- * rather than borrowing the die-casting numbers.
- */
 export function resolveSandCastabilityReference(
   lookups: Readonly<Record<string, LookupRows | undefined>>,
 ): { reference: CastabilityReference | null; missing: string[] } {
@@ -271,14 +206,6 @@ export function resolveCastingReference(rows: CastingReferenceRows): { reference
   return { reference: missing.length ? null : reference, missing };
 }
 
-/**
- * One die-casting alloy as promoted by migration 855: its raw_materials row
- * (name, material_type, density_kg_m3, cost_usa) and its raw_material_properties
- * values keyed by property_key. The property keys are the materials_master
- * headers normalized; "Chamber Type" is chamber_type. ("Chamber Type [ID]",
- * promoted as chamber_type_id, is a different column: it reads 2 for the Zinc
- * and Zinc-Aluminum rows that Chamber Type marks 1, so it is not used.)
- */
 interface CastingMaterialRows {
   row: { id?: unknown; name: string | null; material_type: string | null; density_kg_m3: unknown; cost_usa: unknown; cut_code: unknown };
   properties: Readonly<Record<string, number | null>>;
@@ -306,17 +233,11 @@ export function resolveCastingMaterial({ row, properties: p }: CastingMaterialRo
   };
 }
 
-/** The raw_material_properties keys resolveCastingMaterial reads. */
 export const CASTING_MATERIAL_PROPERTY_KEYS = [
   'chamber_type', 'clamping_pressure', 'cooling_factor', 'injection_temp', 'liquidus_temp',
   'solidus_temp', 'mold_temp', 'die_life', 'yield_loss_factor', 'shear_strength',
 ] as const;
 
-/**
- * Can `process` cast this part's walls in this material type? The part's
- * nominal wall must be at least, and its thickest wall at most, the process
- * tblWallThickness row. null when there is no row (or no measurement).
- */
 export function wallFeasibility(
   ref: CastabilityReference, process: string, materialType: string | null, wallNominalMm: number | null, wallMaxMm: number | null,
 ): { feasible: boolean | null; detail: string } {
@@ -334,17 +255,6 @@ export type HoleCastability =
   | { castable: false; detail: string }
   | { castable: null; detail: string };
 
-/**
- * Can `process` cast a hole of this diameter and depth in this material type?
- *   below tblMinHoleDiameter            not castable (drilled from solid)
- *   deeper than tblMaxHoleDepth         not castable: the limit for diameter d
- *                                       is d x (depth / diameter) of the table
- *                                       row at or below d (the table is a
- *                                       depth-to-diameter ratio by size band;
- *                                       a hole larger than its last row uses
- *                                       that row ratio)
- * null when the table has no row for the material type and process.
- */
 export function holeCastability(
   ref: CastabilityReference, process: string, materialType: string | null, diameterMm: number, depthMm: number | null,
 ): HoleCastability {
@@ -355,7 +265,6 @@ export function holeCastability(
     return { castable: false, detail: `Ø${diameterMm} mm < ${process} minimum Ø${min.diameterMm} mm for ${materialType} (tblMinHoleDiameter)` };
   }
   if (depthMm == null || !(depthMm > 0)) return { castable: true, detail: `Ø${diameterMm} mm ≥ minimum Ø${min.diameterMm} mm; depth not measured` };
-  // A reference with no depth limits at all (sand casting's data has none) has nothing to decide on: the hole is castable by diameter.
   if (ref.maxHoleDepth.length === 0) return { castable: true, detail: `Ø${diameterMm} mm ≥ minimum Ø${min.diameterMm} mm; the reference data has no depth limit for ${process}` };
   const rows = ref.maxHoleDepth.filter((r) => r.materialType === materialType && r.process === process).sort((a, b) => a.diameterMm - b.diameterMm);
   const band = [...rows].reverse().find((r) => r.diameterMm <= diameterMm);
@@ -366,14 +275,6 @@ export function holeCastability(
     : { castable: true, detail: `depth ${depthMm} mm ≤ max ${maxDepth.toFixed(2)} mm for Ø${diameterMm} mm` };
 }
 
-/**
- * Can `process` core a hole this close to its neighbour? The wall between two
- * parallel holes (axis-to-axis distance minus both radii) must be at least the
- * tblHighPressureDieCastingProximity minimum for the hole's diameter: the row
- * at or below it, the last row beyond the table. Holes whose axes are not
- * parallel, and distances to the part's outer walls, are not measured here.
- * null when the process has no proximity rows (the table is HPDC only).
- */
 export function holeProximityCastability(
   ref: CastabilityReference,
   process: string,
@@ -388,11 +289,11 @@ export function holeProximityCastability(
   let nearest: { label: string; wall: number } | null = null;
   for (const o of others) {
     const dot = Math.abs(a[0] * o.axis[0] + a[1] * o.axis[1] + a[2] * o.axis[2]);
-    if (dot < 0.9999) continue; // not parallel: wall not measured
+    if (dot < 0.9999) continue;
     const d = [o.centroidMm[0] - hole.centroidMm[0], o.centroidMm[1] - hole.centroidMm[1], o.centroidMm[2] - hole.centroidMm[2]];
     const cx = d[1]! * a[2] - d[2]! * a[1], cy = d[2]! * a[0] - d[0]! * a[2], cz = d[0]! * a[1] - d[1]! * a[0];
     const axisDistance = Math.sqrt(cx * cx + cy * cy + cz * cz);
-    if (axisDistance < 1e-6) continue; // coaxial: the same hole line, not a neighbour
+    if (axisDistance < 1e-6) continue;
     const wall = axisDistance - hole.diameterMm / 2 - o.diameterMm / 2;
     if (!nearest || wall < nearest.wall) nearest = { label: o.label, wall };
   }

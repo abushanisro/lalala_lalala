@@ -1,5 +1,3 @@
-// The rest of Stock Machining's reference data (migration 1114): its remaining lookup tables, processes and operations staged under
-// 2026-Stock-Machining, the Material Stock machine for USA and India, and the machine classes of its catalog rows, from memory/Stock Maching.
 import { execFileSync } from 'child_process';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -14,7 +12,6 @@ const DIR = join(MEMORY, 'Stock Maching');
 const migration = () => readFileSync(join(BACKEND, 'migrations/1114_stock_machining_reference.sql'), 'utf8');
 const JSONB = '$jsonb$';
 
-/** The rows a lookup table is staged with: the `rows` of its jsonb. */
 function stagedRows(table: string): Record<string, unknown>[] {
   const line = migration().split('\n').find((l) => l.startsWith(`  ($str$lookup_table$str$, 'USA', $str$2026-Stock-Machining$str$, $str$${table}$str$,`));
   if (!line) throw new Error(`${table} is not staged`);
@@ -37,10 +34,8 @@ describe("the rest of Stock Machining's reference data (migration 1114)", () => 
     const partial = readCsv(join(DIR, 'lookup/tblPreferredSizes_PARTIAL.csv')).rows;
     expect(partial).toHaveLength(507);
     for (const r of partial) expect(staged.has(key(r['Unit System'], r['Size (mm)']))).toBe(true);
-    // The export in memory/Stock Maching has no size between 1016 mm (40 in) and 4394.2 mm: the whole table has them.
     expect(staged.has(key('US', 1219.2))).toBe(true);
     expect(partial.some((r) => r['Unit System'] === 'US' && Number(r['Size (mm)']) === 1219.2)).toBe(false);
-    // Inch sizes for the USA, metric elsewhere: 5/8 in and 16 mm are each in their own series.
     expect(whole).toContainEqual({ sizeMm: 15.875, unitSystem: 'US', comment: '5/8"' });
     expect(whole).toContainEqual({ sizeMm: 16, unitSystem: 'metric', comment: '16 mm' });
     expect(new Set(whole.map((r) => r.unitSystem))).toEqual(new Set(['US', 'metric', 'both']));
@@ -51,7 +46,6 @@ describe("the rest of Stock Machining's reference data (migration 1114)", () => 
     const spacing = stagedRows('tblPartSpacing');
     expect(spacing).toEqual(readCsv(join(DIR, 'lookup/tblPartSpacing.csv')).rows);
     expect(spacing).toHaveLength(199);
-    // A laser leaves the plate's own thickness between parts, a plasma torch twice it, a waterjet 5.08 mm whatever the thickness.
     expect(spacing).toContainEqual({ 'Part Spacing (mm)': 6, Process: 'Laser Cut', 'Thickness (mm)': 6 });
     expect(spacing).toContainEqual({ 'Part Spacing (mm)': 12, Process: 'Plasma Cut', 'Thickness (mm)': 6 });
     expect(spacing).toContainEqual({ 'Part Spacing (mm)': 5.08, Process: 'Waterjet Cut', 'Thickness (mm)': 6 });
@@ -78,11 +72,8 @@ describe("the rest of Stock Machining's reference data (migration 1114)", () => 
       expect(l).toContain('$str$Default Material Stock$str$, $str$USD$str$');
       expect(l).toContain('$str$Stock Machining$str$, 0, 0, 0, 0, 1, 0, $str$0 - Metal$str$, 0.78, 1,');
       expect(l).toContain('"standard_stock_length_mm":6096');
-      // The baseline the machine came from is written under one name, whichever copy of the file the generator reads: a copy naming the
-      // reference's vendor in that cell is read as "reference export baseline", and must regenerate this same migration (CI's copy does).
       expect(l).toContain('"data_source":"eMithran Baseline"');
     }
-    // No export lists a rate for it: the India row is the India export's, at none.
     const india = readCsv(join(MEMORY, 'Countries data/India_XML_Data_.csv')).rows
       .find((r) => r.Commodity === 'Stock Machining' && r['Machine Type'] === 'Material Stock');
     expect(india).toMatchObject({ name: 'Default Material Stock', customWorkCenterDirectOverheadRate: 0, customWorkCenterIndirectOverheadRate: 0, numOperators: 0 });
@@ -94,7 +85,6 @@ describe("the rest of Stock Machining's reference data (migration 1114)", () => 
     expect(sql).toContain("SELECT $str$Stock Machining$str$, 'User-Defined Process', 'non_mfg', true, 1502,");
     expect(sql).not.toContain('UPDATE mhr_records');
     expect(sql).not.toContain('INSERT INTO material_stock_prices');
-    // The India export lists the reference file's 13 saws with the file's own data (the generator checks all 14 exports).
     const saws = readCsv(join(DIR, 'Machine/machines_band_saw.csv')).rows;
     const india = readCsv(join(MEMORY, 'Countries data/India_XML_Data_.csv')).rows.filter((r) => r.Commodity === 'Stock Machining' && r['Machine Type'] === 'Band Saw');
     expect(india.map((r) => r.name).sort()).toEqual(saws.map((m) => m.Name).sort());

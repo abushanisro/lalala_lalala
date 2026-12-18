@@ -1,13 +1,3 @@
-/**
- * Die-casting feature tree, built only from feature_graph_v2 — grouped the
- * way a casting cost review reads a part: Volume (cored/undercut cavities),
- * Holes, Surfaces, and the faces no detector explains (Not Supported).
- *
- * Feature type names are the reference catalog's own (memory/Die Casting/
- * Processes/operations.csv via cad-engine/shared/reference_features.json), so
- * no display-name table is kept here. The category a type belongs to is a
- * presentation choice, not costing data.
- */
 import type { FeatureNodeV2, FeatureOccurrence } from '@/lib/types/manufacturing';
 
 export const DIE_CAST_CATEGORIES = [
@@ -21,7 +11,6 @@ export interface DieCastOccurrenceRow {
   feature: FeatureNodeV2;
   occurrence: FeatureOccurrence;
   index: number;
-  /** Per-type running number, e.g. MultiStepHole:5 — stable within one analysis. */
   label: string;
 }
 
@@ -55,11 +44,6 @@ export function groupDieCastFeatures(features: readonly FeatureNodeV2[]): DieCas
   });
 }
 
-/**
- * Plain property/value pairs for one occurrence — every scalar the CAD engine
- * reported for it, nothing derived here. Geometry ids and nested provenance
- * are left out; they are not properties a reviewer reads.
- */
 export function occurrenceProperties(row: DieCastOccurrenceRow): { name: string; value: string }[] {
   const skip = new Set(['face_ids', 'source_face_stable_ids']);
   const fmt = (v: unknown): string | null => {

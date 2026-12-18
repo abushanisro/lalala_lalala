@@ -1,52 +1,28 @@
-/**
- * Plan mode on the intake page, as a planner: the model studies what the person wrote and what their file shows, looks things up
- * (the organization's Master Data, and the public web when that is on), asks only what it must, each question with reasoned answers
- * to choose from, and then writes a plan. The person approves the plan, and the platform creates the part and its own cost engines
- * cost it from the part's own CAD file. The planner never works out a cost, and a part is never planned from a picture or a drawing
- * alone: no 3D model is made from one, so there would be nothing to cost it from.
- *
- * This file is what a turn is made of: what the page sends (the conversation and what is known of the part), what it is told back
- * (the events), the two things a turn can end in (a question, a written plan) and the checks on both. Nothing the model writes is
- * taken as it is: a plan's process and place are ones the platform lists, and its sources are pages a search really returned.
- *
- * Pure: no model call, no database.
- */
 import { INTAKE_TOOLS, pickedCard, pickedFrom, type PickedWork } from './intake-tools';
 
 import type { ProcessReview } from './process-options';
 import type Anthropic from '@anthropic-ai/sdk';
 import { TIME_UNITS_RULE } from '../../common/ai/time-units';
 
-/** Model calls one turn may make: lookups, searches, and then a question or the plan. */
 export const MAX_PLAN_ROUNDS = 8;
-/** After this many calls of a turn the model is told to stop looking things up and to ask, or to write the plan. */
 export const PLAN_ROUNDS_TO_LOOK_UP = 4;
 export const PLAN_WRAP_UP = 'Enough has been looked up in this step. Do not look anything else up: now give the processes to review with suggest_processes when the person has not approved them yet; else ask the person your question with ask_person, or write the plan.';
 export const MAX_PLAN_MESSAGES = 30;
 export const MAX_PLAN_MESSAGE_CHARS = 4000;
-/** Web searches one plan may make, over all its turns. */
 export const MAX_WEB_SEARCHES = 5;
 export const MAX_QUESTION_OPTIONS = 5;
 const MAX_MM = 20_000;
-/** A money figure in words the model wrote: a plan and a suggestion are about inputs, and a figure in them would be a cost nobody computed. */
 export const MONEY_FIGURE = /[$€£₹]\s?\d|\b\d[\d,.]*\s?(usd|eur|inr|dollars?|rupees?)\b/i;
 
 export interface PlanUsage { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; iterations: number }
-/** `cut_short`: the model's answer ran out of room before it asked or wrote the plan; the person is told, and can say to go on. */
 export type PlanErrorCode = 'rate_limited' | 'budget_exhausted' | 'upstream_unavailable' | 'refused' | 'tool_limit' | 'cut_short' | 'internal';
 
-/** A question to the person: why it matters, and the answers offered, the recommended one first, each with what it rests on. */
 export interface PlanQuestion { text: string; why: string; options: { label: string; why: string }[] }
 export interface PlanSource { title: string; url: string }
 
-/** What the platform needs to create and cost the part. Its size, its walls and its features are its CAD file's: none is planned. */
 export interface PlannedPart {
   name: string;
   processGroup: string;
-  /**
-   * The process of the group the part is made by, when the request names one ("as vacuum castings"): a process the group holds, as
-   * the catalogue lists it. Absent: the group's cost engine chooses among its processes.
-   */
   process?: string;
   materialGrade: string;
   location: string;
@@ -54,47 +30,26 @@ export interface PlannedPart {
   productionLifeYears: number;
 }
 
-/** Where a value of the plan comes from. */
 export const DECISION_FROM = ['you', 'picture', 'master_data', 'web', 'assumed', 'your_work'] as const;
 export interface PlanDecision { what: string; value: string; from: (typeof DECISION_FROM)[number]; why: string }
 
-/** The plan as the person reads it, with the part it creates. */
 export interface WrittenPlan {
   part: PlannedPart;
-  /** What the part is and what was asked, in a few sentences. */
   understood: string;
-  /** Each value of the plan: what it is, where it comes from and why. */
   decisions: PlanDecision[];
-  /** How the cost engines will cost it, in words. No figure. */
   costing: string;
-  /** What is still not known, and how it could change the cost. */
   open: string[];
-  /** The web pages relied on. Only pages a search returned. */
   sources: PlanSource[];
 }
 
-/**
- * A CAD file's distinct parts as its reading found them (cad-uploads, held before anything is created): true sizes and volumes from
- * the CAD, not estimates. `key` is the part's definition id, by which the plan names it.
- */
 export interface AssemblyPartContext {
   key: string; name: string; quantity: number; sizeMm: [number, number, number] | null; volumeMm3: number | null; within: string;
-  /** What the part's own drawing in the pack states, when the pack held one and it was read (cad-uploads). */
   drawing?: PartDrawing;
 }
-/**
- * What a part's drawing states, as the drawing reader read it: its material, finish and weight as written, the process it
- * indicates, and its notes. Facts of the part: a plan may not contradict them.
- */
 export interface PartDrawing { file: string; material: string; finish: string; weightG: number | null; process: string; notes: string[] }
 export interface AssemblyContext { file: string; parts: AssemblyPartContext[]; partsTotal: number }
 
-/** How one part of a CAD file is made: the process and the material, and why. */
 export interface PlannedAssemblyPart { key: string; processGroup: string; process?: string; materialGrade: string; why: string }
-/**
- * The plan of a CAD file (a zip of STEP files, or one assembly): where, how many and for how long; how each part is made; and how a
- * part not named is made (`fallback`). No size: the CAD has every part's true size.
- */
 export interface WrittenAssemblyPlan {
   name: string; location: string; annualVolume: number; productionLifeYears: number;
   fallback: { processGroup: string; process?: string; materialGrade: string };
@@ -102,31 +57,17 @@ export interface WrittenAssemblyPlan {
   understood: string; decisions: PlanDecision[]; costing: string; open: string[]; sources: PlanSource[];
 }
 
-/**
- * What the planner did in earlier turns of a plan, kept by the page and sent back with each turn. A turn is given the conversation
- * in words only, so without this a later turn did not know what its own lookups and searches had found, or which answers it had
- * offered, and looked the same things up again.
- */
 export interface KeptLookup {
-  /** What was looked up and how much was found, as the page showed it: `Raw Materials: "6061" in Machining, 2 records`. */
   looked: string;
-  /** What was found, in short: the records' names, or what the lookup said instead. */
   found: string;
 }
-/** A web search that was made: its words, what the pages said, and the pages. */
 export interface KeptSearch { query: string; found: string; pages: PlanSource[] }
 export interface PlanWork { lookups: KeptLookup[]; searches: KeptSearch[] }
 
-/** The most lookups kept (the latest), and how long each kept text may be. */
 export const MAX_KEPT_LOOKUPS = 12, MAX_KEPT_LOOKED_CHARS = 200, MAX_KEPT_FOUND_CHARS = 300;
 export const MAX_SEARCH_QUERY_CHARS = 200, MAX_KEPT_SEARCH_FOUND_CHARS = 700, MAX_KEPT_SEARCH_PAGES = 4;
-/** What the kept work may come to as JSON: it travels with every turn and is stored with a kept chat. */
 export const MAX_WORK_CHARS = 8000;
 
-/**
- * The kept work within its limits: the latest lookups, every search (their words are what stops one being made twice), and no more
- * than MAX_WORK_CHARS in all. The oldest goes first: lookups, then the reports and pages of the oldest searches.
- */
 export function workWithin(work: PlanWork, maxChars = MAX_WORK_CHARS): PlanWork {
   const lookups = work.lookups.slice(-MAX_KEPT_LOOKUPS);
   const searches = work.searches.map(search => ({ ...search, pages: search.pages.slice(0, MAX_KEPT_SEARCH_PAGES) }));
@@ -136,37 +77,27 @@ export function workWithin(work: PlanWork, maxChars = MAX_WORK_CHARS): PlanWork 
   return { lookups, searches };
 }
 
-/** What the page is told, in order. */
 export type PlanEvent =
   | { type: 'text'; delta: string }
   | { type: 'step'; id: string; tool: string; title: string; state: 'running' | 'done' | 'failed'; detail?: string }
   | { type: 'question'; question: PlanQuestion }
-  /** The processes each part could be made by, for the person to review and approve (process-options.ts): the turn ends, as with a question. */
   | { type: 'processes'; review: ProcessReview }
   | { type: 'plan'; plan: WrittenPlan }
   | { type: 'assembly_plan'; plan: WrittenAssemblyPlan }
-  /** Web searches made so far in this plan, and the pages they returned: the page sends both back with the next turn. */
   | { type: 'searches'; used: number; sources: PlanSource[] }
-  /** What the planner has looked up and searched so far in this plan, within its limits: the page keeps it and sends it back. */
   | { type: 'work'; work: PlanWork }
   | { type: 'usage'; usage: PlanUsage }
   | { type: 'done'; usage: PlanUsage }
   | { type: 'error'; code: PlanErrorCode };
 
-/** What is known of the part when a turn starts: what was read from the file, and what the person's own words state. */
 export interface PlanPartContext {
   file: string;
   name: string;
-  /** What the drawing reader said of the file, in words. */
   seen: string;
-  /** What the reader could not make out, each in its own words: what a question may be worth asking about. */
   unsure: string[];
   materialRead: string;
-  /** The overall size the drawing states, as a fact about the part. Empty: none. */
   sizeRead: string;
-  /** The part's own 3D model: the name of the CAD file the person gave. The part is analysed and costed from it. */
   model: string;
-  /** What the person's own words state, each as a short phrase ("made by Machining", "5,000 a year"). */
   stated: string[];
 }
 
@@ -177,33 +108,17 @@ export interface PlanState {
   locations: string[];
   searchesUsed: number;
   sources: PlanSource[];
-  /** False when the person has switched web research off. */
   webResearch: boolean;
-  /** What the planner looked up and searched in earlier turns of this plan. Empty in a plan's first turn. */
   work: PlanWork;
-  /** A CAD file's parts, when the plan is of one: the turn ends in write_assembly_plan instead of write_plan. */
   assembly?: AssemblyContext;
-  /** BOMs and parts of the organization's own work the person picked to compare with (read with read_your_work). */
   picked?: PickedWork[];
-  /**
-   * The processes each listed group holds, read by the server from the process catalogue (never taken from the request): "Plastic
-   * Molding" holds Injection Molding, Reaction Injection Molding and the rest. Absent when the catalogue could not be read.
-   */
   processesOf?: Record<string, string[]>;
 }
 
-/** What the optional process of a plan is, said the same in each tool. */
 const PROCESS_FIELD = 'Only when the person, the file or its name asks for one process by name: that process, exactly as the chosen group lists it. Leave it out otherwise: the group\'s cost engine then chooses among its processes.';
-/** How many of a group's processes are named to the planner; a group with more says how many more it holds. */
 const MOST_PROCESSES_NAMED = 12;
-/** A row of the catalogue that is not a way of making anything: what an operation with no data is written as. */
 const NOT_A_PROCESS = new Set(['No Cost Feature']);
 
-/**
- * What a group makes, said where its name and the processes it holds do not: the catalogue lists a group's own rows only, and these
- * groups are costed with their machining as well (costing/stock-machining, shared/tolerance/secondary-machining-cost.ts,
- * costing/two-model). Read by its rows alone, Stock Machining was taken for a saw cut with no machining in it.
- */
 const CAST_AND_MACHINED = 'casting plus machining: cast, then machined where the casting cannot hold the drawing';
 const GROUP_MAKES: Readonly<Record<string, string>> = {
   'Stock Machining': 'machined from bar or plate: the stock, its saw cut and all of its machining on mills, lathes and grinders',
@@ -213,7 +128,6 @@ const GROUP_MAKES: Readonly<Record<string, string>> = {
   '2-Model Machining': 'a sand-cast blank worked out from the part\'s 3D model, machined all over',
 };
 
-/** What the planner is told the platform can cost: the groups, with each the processes it holds when the catalogue was read, and what a group makes where that does not say it. */
 export function groupsCard(state: Pick<PlanState, 'processGroups' | 'processesOf'>): string[] {
   const held = state.processesOf ?? {};
   const makes = state.processGroups.flatMap(group => (GROUP_MAKES[group] ? [`- ${group} is ${GROUP_MAKES[group]}`] : []));
@@ -235,15 +149,10 @@ export class IntakePlanError extends Error {}
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const words = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const prose = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
-/**
- * A sentence or two as a person reads them: on one line, and when longer than `max`, cut where a sentence ends, else where a word
- * ends with an ellipsis. Never in the middle of a word: a reason that stopped at "Master Data hol" read as a fault of the page.
- */
 export function sentences(v: unknown, max: number): string {
   const text = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';
   if (text.length <= max) return text;
   const cut = text.slice(0, max);
-  // The last sentence end that keeps at least half of what may be shown; a shorter keep would throw away most of the reason.
   const ends = [...cut.matchAll(/[.!?](?=\s|$)/g)].map(match => match.index + 1).filter(end => end >= max / 2);
   const end = ends.at(-1);
   if (end !== undefined) return cut.slice(0, end);
@@ -254,18 +163,12 @@ const list = (v: unknown, max: number, chars: number): string[] => (Array.isArra
 const within = (v: unknown, min: number, max: number): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : null);
 const listed = (given: unknown, allowed: readonly string[]): string | null => { const name = words(given, 120).toLowerCase(); return allowed.find(entry => entry.toLowerCase() === name) ?? null; };
 
-/** A page a search returned, with a link a person can open. Null for anything else. */
 export function sourceFrom(raw: unknown): PlanSource | null {
   if (!isRecord(raw)) return null;
   const url = words(raw.url, 500), title = words(raw.title, 200);
   return /^https?:\/\/[^\s]+$/i.test(url) ? { title: title || url, url } : null;
 }
 
-/**
- * The process groups a plan may name: of those the page sent, the ones that have a cost engine (`costed`,
- * part-family-process-group.ts costedProcessGroups). The page sends every group of the process catalogue; a group with no engine
- * was once told to the model as one "the platform can cost", and a part planned with it was created and never costed.
- */
 export function costedGroupsOf(sent: readonly string[], costed: readonly string[]): string[] {
   const has = new Set(costed.map(group => group.toLowerCase()));
   const groups = sent.filter(group => has.has(group.toLowerCase()));
@@ -273,7 +176,6 @@ export function costedGroupsOf(sent: readonly string[], costed: readonly string[
   return groups;
 }
 
-/** The kept work as the page sent it, checked: every text cut to its length, and the whole within its limits. */
 export function workFrom(raw: unknown): PlanWork {
   const given = isRecord(raw) ? raw : {};
   const lookups = (Array.isArray(given.lookups) ? given.lookups : []).flatMap((lookup): KeptLookup[] => {
@@ -291,7 +193,6 @@ export function workFrom(raw: unknown): PlanWork {
   return workWithin({ lookups, searches });
 }
 
-/** What the page sent, checked. Throws IntakePlanError when it is not a turn's state. */
 export function planStateFrom(raw: unknown): PlanState {
   if (!isRecord(raw)) throw new IntakePlanError('Send the state of the plan.');
   const given = Array.isArray(raw.messages) ? raw.messages : [];
@@ -306,7 +207,6 @@ export function planStateFrom(raw: unknown): PlanState {
   const processGroups = list(raw.processGroups, 80, 80), locations = list(raw.locations, 80, 80);
   if (processGroups.length === 0 || locations.length === 0) throw new IntakePlanError('Send the process groups and the places a part can be made in.');
   const used = within(raw.searchesUsed, 0, 1000);
-  // A plan ends in a cost, and a cost is made from a CAD file only: a part with none (a picture or a drawing alone) is not planned.
   const model = words(part.model, 200);
   if (!isRecord(raw.assembly) && !model) throw new IntakePlanError("A part is planned from its CAD file. Add the part's STEP or Parasolid file: no 3D model is made from a picture or a drawing.");
   return {
@@ -325,7 +225,6 @@ export function planStateFrom(raw: unknown): PlanState {
   };
 }
 
-/** The most parts of a CAD file listed to the model; a larger file's others are made as the plan's fallback says. */
 export const MAX_ASSEMBLY_PARTS = 60;
 
 function assemblyFrom(raw: Record<string, unknown>): AssemblyContext {
@@ -348,7 +247,6 @@ function assemblyFrom(raw: Record<string, unknown>): AssemblyContext {
   return { file: words(raw.file, 200), parts, partsTotal: total === null ? parts.length : Math.round(total) };
 }
 
-/** What a part's drawing states as the page sent it, checked; null when it states nothing. */
 function partDrawingFrom(raw: unknown): PartDrawing | null {
   if (!isRecord(raw)) return null;
   const drawing: PartDrawing = {
@@ -358,7 +256,6 @@ function partDrawingFrom(raw: unknown): PartDrawing | null {
   return drawing.material || drawing.finish || drawing.weightG !== null || drawing.process || drawing.notes.length > 0 ? drawing : null;
 }
 
-/** What a part's drawing states, in one clause of the part's line. */
 export function drawingStated(drawing: PartDrawing): string {
   const stated = [
     ...(drawing.material ? [`material "${drawing.material}"`] : []),
@@ -370,7 +267,6 @@ export function drawingStated(drawing: PartDrawing): string {
   return `Its drawing${drawing.file ? ` (${drawing.file})` : ''} states: ${stated.join('; ')}`;
 }
 
-/** A CAD file's parts as the model is told them, and what its plan must say. */
 function assemblyCard(assembly: AssemblyContext): string[] {
   const size = (part: AssemblyPartContext) => (part.sizeMm ? `${part.sizeMm.map(side => Number(side.toFixed(1))).join(' × ')} mm` : 'size not read');
   const volume = (part: AssemblyPartContext) => (part.volumeMm3 !== null ? `, ${Number((part.volumeMm3 / 1000).toFixed(1))} cm³` : '');
@@ -379,20 +275,17 @@ function assemblyCard(assembly: AssemblyContext): string[] {
     'This plan is of a CAD file: its parts were read from the CAD itself, so every size and volume below is true, not estimated.',
     `- File: ${assembly.file || '(none)'}: ${assembly.partsTotal} distinct ${assembly.partsTotal === 1 ? 'part' : 'parts'}${assembly.partsTotal > assembly.parts.length ? `, the first ${assembly.parts.length} listed` : ''}`,
     ...assembly.parts.map(part => `- [${part.key}] ${part.name}: ${part.quantity} per product, ${size(part)}${volume(part)}${part.within ? `, in ${part.within}` : ''}${part.drawing ? `. ${drawingStated(part.drawing)}` : ''}`),
-    // The pack held drawings and they were read: what one states is the part's, whatever the pack or its files are called.
     ...(drawn ? ['What a part\'s drawing states is fact about that part. Its material is the one its drawing states: never one guessed from the name of the pack, a folder or a file. A part with no drawing listed has none in the pack.'] : []),
     'End this plan with write_assembly_plan (write_plan is for one part with its drawing). Never ask for or plan a size: the CAD has it. Decide where they are made, how many products a year and for how long, and for each part the process group and the material grade (a Raw Materials record you found), judging from its name, its size and shape, the quantity and the person\'s words. Parts alike may share a process and grade. A part you do not name is made as `fallback` says. Ask the person only what you cannot settle, with your recommended answer first.',
   ];
 }
 
-/** What is known of the part and what the platform can cost with, as the model is told it. */
 export function planCard(state: PlanState): string {
   const card = partCard(state);
   const picked = pickedCard(state.picked ?? []), work = workCard(state);
   return [card, ...(work.length > 0 ? [work.join('\n')] : []), ...(picked.length > 0 ? [picked.join('\n')] : [])].join('\n\n');
 }
 
-/** The planner's own earlier work in this plan, as it is told it: what it looked up, and what it searched. Empty in a first turn. */
 export function workCard(state: Pick<PlanState, 'work' | 'searchesUsed'>): string[] {
   const { lookups, searches } = state.work;
   return [
@@ -432,15 +325,12 @@ function partCard(state: PlanState): string {
     '',
     ...groupsCard(state),
     `Places a part can be made in: ${state.locations.join(', ')}`,
-    // The pages earlier searches of this plan returned: a later turn has only its own words of them, so they are listed to be cited.
     ...(state.sources.length > 0 ? ['', 'Pages your web searches returned earlier in this plan (cite the ones the plan relies on, with the link as it is here):', ...state.sources.slice(0, 20).map(source => `- ${source.title}: ${source.url}`)] : []),
   ].join('\n');
 }
 
-/** How long a question, an answer and a reason may be on the page. The model is told (the tool's schema), and longer text is cut at a sentence. */
 export const MAX_QUESTION_CHARS = 300, MAX_LABEL_CHARS = 120, MAX_REASON_CHARS = 300;
 
-/** A question as the model asked it, checked: two to five answers, each with its reason. */
 export function planQuestionFrom(raw: unknown): { question: PlanQuestion } | { refused: string } {
   const given = isRecord(raw) ? raw : {};
   const text = sentences(given.question, MAX_QUESTION_CHARS), why = sentences(given.why, MAX_REASON_CHARS);
@@ -457,11 +347,6 @@ export function planQuestionFrom(raw: unknown): { question: PlanQuestion } | { r
   return { question: { text, why, options } };
 }
 
-/**
- * The process a plan names for a group, checked against the catalogue: one the group holds, written as the catalogue has it. None
- * given is none (the group's engine chooses). One the group does not hold is refused with the processes it does hold, so a plan never
- * names a process the platform cannot cost. With no catalogue read there is nothing to check against, and no process is kept.
- */
 export function plannedProcess(given: unknown, group: string, state: Pick<PlanState, 'processesOf'>): { process?: string } | { refused: string } {
   const asked = words(given, 120);
   if (!asked) return {};
@@ -471,11 +356,6 @@ export function plannedProcess(given: unknown, group: string, state: Pick<PlanSt
   return process ? { process } : { refused: `"${asked}" is not a process ${group} holds. Its processes: ${held.join(', ')}. Name one exactly as listed, or leave process out.` };
 }
 
-/**
- * The plan as the model wrote it, checked against what the platform can do. `found` are the pages the searches of this plan returned:
- * a source that is not one of them is left out, so a plan never cites a page nobody opened. Whether the material grade is a record of
- * the Master Data is checked by the caller, which can look it up.
- */
 export function writtenPlanFrom(raw: unknown, state: PlanState, found: readonly PlanSource[]): { plan: WrittenPlan } | { refused: string } {
   const given = isRecord(raw) ? raw : {};
   const processGroup = listed(given.processGroup, state.processGroups), location = listed(given.location, state.locations);
@@ -490,7 +370,6 @@ export function writtenPlanFrom(raw: unknown, state: PlanState, found: readonly 
   if (productionLifeYears === null) return { refused: 'productionLifeYears is for how many years the part is made. Ask the person when it is not known.' };
   const understood = prose(given.understood, 1200), costing = prose(given.costing, 1200);
   if (!understood || !costing) return { refused: 'Write what you understood, and how the part will be costed.' };
-  // A plan is words about inputs. A money figure in it would be a cost nobody computed.
   if ([understood, costing, ...list(given.open, 8, 400)].some(text => MONEY_FIGURE.test(text))) return { refused: 'The plan holds no cost, price or rate of yours: the cost engines compute the cost once the part is created.' };
   const decisions = (Array.isArray(given.decisions) ? given.decisions : []).flatMap((decision): PlanDecision[] => {
     if (!isRecord(decision)) return [];
@@ -510,7 +389,6 @@ export function writtenPlanFrom(raw: unknown, state: PlanState, found: readonly 
 const object = (properties: Record<string, unknown>, required: string[]) => ({ type: 'object' as const, properties, required });
 const text = { type: 'string' };
 
-/** What a turn ends in. The lookups are the intake's own (intake-tools.ts); the web search is the model API's, added by the service when it is on. */
 export const PLAN_END_TOOLS: Anthropic.Tool[] = [
   {
     name: 'ask_person',
@@ -552,7 +430,6 @@ export const PLAN_END_TOOLS: Anthropic.Tool[] = [
 ];
 export const PLAN_TOOLS: Anthropic.Tool[] = [...INTAKE_TOOLS, ...PLAN_END_TOOLS];
 
-/** The decisions and the pages of a written plan, as both kinds of plan take them. */
 function decisionsAndSources(given: Record<string, unknown>, found: readonly PlanSource[]): { decisions: PlanDecision[]; sources: PlanSource[] } {
   const decisions = (Array.isArray(given.decisions) ? given.decisions : []).flatMap((decision): PlanDecision[] => {
     if (!isRecord(decision)) return [];
@@ -564,11 +441,6 @@ function decisionsAndSources(given: Record<string, unknown>, found: readonly Pla
   return { decisions, sources };
 }
 
-/**
- * The plan of a CAD file as the model wrote it, checked: every process group and place one of those listed, every part named one of
- * the file's, how many and how long within reason, and no money figure. Whether each grade is a Raw Materials record is checked by the
- * caller, which can look it up.
- */
 export function writtenAssemblyPlanFrom(raw: unknown, state: PlanState, found: readonly PlanSource[]): { plan: WrittenAssemblyPlan } | { refused: string } {
   const assembly = state.assembly;
   if (!assembly) return { refused: 'This plan is of one part with its drawing: write it with write_plan.' };
@@ -615,7 +487,6 @@ export function writtenAssemblyPlanFrom(raw: unknown, state: PlanState, found: r
 }
 
 const ASK_PERSON = PLAN_END_TOOLS.find(tool => tool.name === 'ask_person') as Anthropic.Tool;
-/** The tools of a CAD file's plan: the same lookups and question, and write_assembly_plan in place of write_plan. */
 export const ASSEMBLY_PLAN_TOOLS: Anthropic.Tool[] = [
   ...INTAKE_TOOLS,
   ASK_PERSON,

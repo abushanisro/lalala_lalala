@@ -1,7 +1,3 @@
-// Storage egress / request-count reductions (Phase 1–3): the signed-link
-// reuse, the path-only file lookup, clearing a stale thumbnail, and the
-// memoised reference lookups. Mocked-dependency pattern as in
-// bom-items.currency.spec.ts.
 import { NotFoundException } from '@nestjs/common';
 import { BOMItemsService } from '../../../modules/bom-items/bom-items.service';
 import { MachiningLookupService } from '../../../modules/bom-items/costing/machining/lookup/machining-lookup.service';
@@ -18,7 +14,6 @@ function buildService(database: unknown = {}) {
   return new BOMItemsService(database as DatabaseService, none);
 }
 
-/** A user client whose bom_items select resolves to `rows`, recording the columns asked for. */
 function userClientReturning(rows: unknown[] | null, error: { message: string } | null = null) {
   const select = jest.fn();
   const chain: any = {
@@ -85,7 +80,6 @@ describe('stored thumbnail on a new 3D model', () => {
 });
 
 describe('memoised machining reference lookups', () => {
-  /** A privileged client whose variable read fails `failures` times, then succeeds. */
   function lookupWithVariableReads(failures: number) {
     let calls = 0;
     const variableRead = jest.fn(() => {

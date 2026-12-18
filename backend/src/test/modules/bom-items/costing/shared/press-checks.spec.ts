@@ -59,13 +59,10 @@ describe('checkPress: the one rule for whether a press can run a part', () => {
   });
 });
 
-// The Cost Summary picks its press with the shared selector (isCapable) and the Route Comparison with the plastic tier evaluator: for every real press and
-// a range of parts they must agree, which is the point of having one rule.
 describe('the Cost Summary selector and the Route Comparison evaluator agree on every real press', () => {
   const REF = realPlasticReference();
   const CLAMP = realMaterialClamp('Nylon, Type 66');
   const RESIN = realResinInputs('Nylon, Type 66');
-  // A synthetic daylight window per press so the tool-height check is exercised too (the staged presses carry none in this fixture).
   const pool: MachineCandidate[] = allRealPresses().map((p, i) => ({
     machineId: p.name, machineName: p.name, machineClass: 'injection_molding', hourlyRate: p.mhrUsd, availabilityStatus: 'available',
     capability: { maxTonnage: p.maxTonnage, shotCapacityGrams: p.shotCapacityGrams, tieBarXMm: p.tieBarXMm, tieBarYMm: p.tieBarYMm, minMoldHeightMm: 100 + (i % 5) * 25, maxMoldHeightMm: 500 + (i % 7) * 100 },
@@ -93,7 +90,6 @@ describe('the Cost Summary selector and the Route Comparison evaluator agree on 
       expect(tier.blockReasons.length === 0).toBe(tier.capable);
       if (tier.capable) capableCount += 1;
     }
-    // The grid is not vacuous: the small parts have capable presses and the largest has none.
     if (p.volumeMm3 <= 600_000) expect(capableCount).toBeGreaterThan(0);
   });
 });

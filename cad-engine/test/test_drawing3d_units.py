@@ -1,13 +1,3 @@
-"""The unit contract of the drawing-to-solid reconstruction (drawing3d/units.py).
-
-A drawing dimensioned in inches was once built with its numbers as millimetres and verified: the builder and the
-verifier agreed with each other at any unit. The cases here are that defect and every way a sheet can say, not say or
-contradict its unit: millimetres, inches, both, neither, a note against the scale.
-
-The sheets of the first half are PDFs written stroke by stroke and read by the real reader; a 2 x 1 x 0.417 inch plate
-is 50.8 x 25.4 x 10.5918 mm, drawn at 1:1 (144 x 72 points, 30 deep). The second half uses the exact plate of
-test_drawing3d_verify.py, whose every size is dimensioned, so that the solid's status is the unit's alone.
-"""
 from __future__ import annotations
 
 import copy
@@ -28,11 +18,10 @@ from test_drawing3d_verify import _exact_plate  # noqa: E402
 
 INCH = ("2.000", "1.000", ".417")
 MM = ("50.8", "25.4", "10.58")
-BOX = (2.0, 1.0, 30 * MM_PER_POINT / MM_PER_INCH)          # the plate as drawn, in inches
+BOX = (2.0, 1.0, 30 * MM_PER_POINT / MM_PER_INCH)
 
 
 def _block(sizes, *notes, scale="SCALE 1:1"):
-    """A plain block, front view and side view, its width, height and depth dimensioned, with the notes given."""
     width, height, depth = sizes
     content = (
         _frame() + (_text(570, 530, scale) if scale else "")
@@ -53,7 +42,6 @@ def _values(sheet):
 
 
 def _built(sheet):
-    """The block built from its sheet and checked against it: the body and the verdict."""
     ids = {t["text"]: t["id"] for t in sheet["tokens"]}
     sizes = [t["id"] for t in sheet["tokens"] if t["kind"] == "linear" and not t.get("inTable")]
     interp = _interpretation("extrude", "v1", sizes)
@@ -63,10 +51,6 @@ def _built(sheet):
     body = build(sheet, interp)
     return body, verify(body.shape, sheet, interp, body.coordinates)
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# What a sheet says of its unit
-# ---------------------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("note, unit", [
     ("ALL DIMENSIONS ARE IN INCHES", "inch"), ("ALL DIMENSIONS ARE IN INCH", "inch"), ("DIMENSIONS IN MILLIMETERS", "mm"),
@@ -110,19 +94,14 @@ def test_a_number_with_its_own_unit_and_a_dual_dimension_are_found():
 
 
 def test_the_scale_shows_a_unit_only_when_most_dimensions_measure_in_it():
-    title = MM_PER_POINT                                    # 1:1
+    title = MM_PER_POINT
     assert by_scale([(50.8, 144), (25.4, 72)], title) == {"dimensions": 2, "mm": 2, "inch": 0}
     assert by_scale([(2.0, 144), (1.0, 72)], title) == {"dimensions": 2, "mm": 0, "inch": 2}
     assert by_scale([(2.0, 144)], None) is None and by_scale([], title) is None
-    # An A2 sheet printed on an A3 page is 0.707 of its size: still the unit it is.
     assert by_scale([(50.8, 144 * 0.707), (25.4, 72 * 0.707)], title)["mm"] == 2
     assert resolve([], [], {"dimensions": 4, "mm": 2, "inch": 2})["status"] == "unknown"
-    assert resolve([], [], {"dimensions": 1, "mm": 1, "inch": 0})["status"] == "unknown"   # one dimension shows nothing
+    assert resolve([], [], {"dimensions": 1, "mm": 1, "inch": 0})["status"] == "unknown"
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# The reader: one record, and the one conversion
-# ---------------------------------------------------------------------------------------------------------------------
 
 def test_millimetres_stated_are_read_as_they_are_printed():
     sheet = _block(MM, "ALL DIMENSIONS ARE IN MM")
@@ -148,7 +127,6 @@ def test_inches_stated_become_millimetres_and_keep_what_was_printed():
     assert _values(sheet) == pytest.approx({"2.000": 50.8, "1.000": 25.4, ".417": 10.5918})
     printed = {t["text"]: t["printed"] for t in sheet["tokens"] if "printed" in t}
     assert printed == {"2.000": {"value": 2.0, "unit": "inch"}, "1.000": {"value": 1.0, "unit": "inch"}, ".417": {"value": 0.417, "unit": "inch"}}
-    # Converted before the dimensions are laid against the scale: the paper's millimetres agree with the title block.
     assert all(d["mmPerPt"] == pytest.approx(MM_PER_POINT, rel=2e-3) and d["agrees"] is True for d in sheet["dimensions"])
     assert all(v["scale"]["from"] == "title" for v in sheet["views"])
 
@@ -168,8 +146,8 @@ def test_a_tolerance_is_converted_with_its_size_and_an_angle_or_a_thread_is_not(
     assert size.tolerance == pytest.approx({"upper": 0.127, "lower": -0.127})
     assert by_text["Ø.500 +.001/-.000"].value == pytest.approx(12.7) and by_text["Ø.500 +.001/-.000"].tolerance == pytest.approx({"upper": 0.0254, "lower": 0.0})
     assert by_text["R.125"].value == pytest.approx(3.175) and by_text["4X Ø.250 THRU"].value == pytest.approx(6.35) and by_text["4X Ø.250 THRU"].count == 4
-    assert (by_text["45°"].value, by_text["45°"].printed) == (45.0, None)                  # degrees are degrees
-    assert by_text["1/4-20 UNC"].value is None and by_text["1/4-20 UNC"].thread == "1/4-20 UNC"   # a thread is read from its own callout
+    assert (by_text["45°"].value, by_text["45°"].printed) == (45.0, None)
+    assert by_text["1/4-20 UNC"].value is None and by_text["1/4-20 UNC"].thread == "1/4-20 UNC"
 
 
 def test_inches_not_stated_are_inferred_from_the_scale_and_converted():
@@ -186,7 +164,7 @@ def test_no_note_and_no_scale_is_an_unknown_unit_never_millimetres_in_silence(si
     units = sheet["units"]
     assert (units["unit"], units["status"], units["mmPerUnit"], units["converted"]) == (None, "unknown", None, False)
     assert "built as millimetres" in units["why"] and not trusted(units)
-    assert list(_values(sheet).values()) == [float(s) for s in sizes]          # as printed: nothing is converted on a guess
+    assert list(_values(sheet).values()) == [float(s) for s in sizes]
 
 
 def test_a_note_against_the_scale_is_a_conflict():
@@ -198,7 +176,7 @@ def test_a_note_against_the_scale_is_a_conflict():
 @pytest.mark.parametrize("notes, unit", [
     (("DIMENSIONS ARE IN INCHES [MM]",), "inch"),
     (("ALL DIMENSIONS ARE IN INCHES", "DIMENSIONS IN BRACKETS ARE IN MILLIMETERS"), "inch"),
-    (("ALL DIMENSIONS ARE IN INCHES", "ALL DIMENSIONS ARE IN MM"), None),      # two statements, neither the second of a pair
+    (("ALL DIMENSIONS ARE IN INCHES", "ALL DIMENSIONS ARE IN MM"), None),
     (("UNITS: MM", "DIMENSIONS ARE IN INCHES"), None),
 ])
 def test_both_units_stated_is_mixed_and_never_trusted(notes, unit):
@@ -210,17 +188,13 @@ def test_a_dimension_that_carries_another_unit_makes_the_sheet_mixed():
     units = _block(INCH, "ALL DIMENSIONS ARE IN INCHES", "50.8 mm")["units"]
     assert (units["unit"], units["status"]) == ("inch", "mixed")
     assert [o["unit"] for o in units["ownUnits"]] == ["mm"]
-    assert _block(INCH, "ALL DIMENSIONS ARE IN INCHES", '2.000"')["units"]["status"] == "stated"   # its own unit is the drawing's
+    assert _block(INCH, "ALL DIMENSIONS ARE IN INCHES", '2.000"')["units"]["status"] == "stated"
 
 
 def test_a_sheet_without_a_record_has_an_unknown_unit():
     assert record_of({})["status"] == "unknown" and record_of({"units": {"status": "fine"}})["status"] == "unknown"
     assert not trusted(record_of({})) and not trusted({"status": "stated", "unit": "inch", "converted": False})
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# The solid: the right size, or with an engineer
-# ---------------------------------------------------------------------------------------------------------------------
 
 def test_a_drawing_in_inches_is_built_in_millimetres_at_its_true_size():
     body, verdict = _built(_block(INCH, "ALL DIMENSIONS ARE IN INCHES"))
@@ -251,11 +225,10 @@ def test_inches_no_note_states_are_converted_and_wait_for_an_engineer():
 
 
 def test_the_defect_inch_numbers_with_no_unit_evidence_are_never_verified():
-    """What was verified before: the numbers taken as millimetres, 25.4 times too small in every direction."""
     body, verdict = _built(_block(INCH, scale=None))
     small = sorted(_extent(body.shape))
-    assert small == pytest.approx(sorted(BOX), abs=2e-3)                       # 2 x 1 x 0.417 "mm"
-    assert _volume(body.shape) * MM_PER_INCH ** 3 == pytest.approx(50.8 * 25.4 * 10.5918, rel=2e-3)   # 16,387 times too little
+    assert small == pytest.approx(sorted(BOX), abs=2e-3)
+    assert _volume(body.shape) * MM_PER_INCH ** 3 == pytest.approx(50.8 * 25.4 * 10.5918, rel=2e-3)
     assert verdict.status == "needs_review"
     assert "does not state its unit" in verdict.reason and "built as millimetres" in verdict.reason
     assert verdict.units["status"] == "unknown" and verdict.units["ok"] is False
@@ -275,7 +248,6 @@ def test_a_note_against_the_scale_is_never_verified():
 
 
 def _as_inches(sheet):
-    """The exact plate with its numbers in inches and nothing that says so: what a reader without the contract gave."""
     sheet = copy.deepcopy(sheet)
     for t in sheet["tokens"]:
         if "value" in t:
@@ -289,14 +261,14 @@ def _as_inches(sheet):
 
 def test_a_sheet_read_before_the_contract_is_never_verified():
     sheet, interp = _exact_plate()
-    assert verify(build(sheet, interp).shape, sheet, interp).status == "verified"          # millimetres, stated: as before
+    assert verify(build(sheet, interp).shape, sheet, interp).status == "verified"
     old = _as_inches(sheet)
     del old["units"]
     body = build(old, interp)
     verdict = verify(body.shape, old, interp, body.coordinates)
-    assert max(_extent(body.shape)) == pytest.approx(40 / MM_PER_INCH, abs=1e-5)           # the wrong solid is still buildable
+    assert max(_extent(body.shape)) == pytest.approx(40 / MM_PER_INCH, abs=1e-5)
     assert verdict.status == "needs_review" and "read without its unit" in verdict.reason
-    assert verdict.mismatches == [verdict.reason]                                          # the unit is its only fault
+    assert verdict.mismatches == [verdict.reason]
 
 
 @pytest.mark.parametrize("status", ["inferred", "unknown", "conflict", "mixed"])
@@ -308,10 +280,8 @@ def test_no_record_but_a_trusted_one_lets_a_solid_be_verified(status):
 
 
 def test_the_paper_contradicts_a_record_that_claims_the_wrong_unit():
-    """The verifier's own evidence: the solid against the arrow spans at the title block's scale. A record that says
-    millimetres over numbers that are inches is caught by the paper, with nothing taken from the builder."""
     sheet, interp = _exact_plate(k=5.0)
-    wrong = _as_inches(sheet)                                     # the record still says millimetres, stated
+    wrong = _as_inches(sheet)
     wrong["scale"] = {"text": "5:1", "mmPerPt": 1 / 5.0}
     body = build(wrong, interp)
     verdict = verify(body.shape, wrong, interp, body.coordinates)
@@ -320,7 +290,7 @@ def test_the_paper_contradicts_a_record_that_claims_the_wrong_unit():
     right = copy.deepcopy(sheet)
     right["scale"] = {"text": "5:1", "mmPerPt": 1 / 5.0}
     good = verify(build(right, interp).shape, right, interp)
-    assert good.status == "verified" and good.units["paper"] == {"sizes": 5, "agree": 5, "unitOff": 0, "result": "agrees"}   # the five arrowed sizes
+    assert good.status == "verified" and good.units["paper"] == {"sizes": 5, "agree": 5, "unitOff": 0, "result": "agrees"}
 
 
 def test_the_paper_check_allows_a_page_printed_to_fit_and_says_nothing_without_a_scale():
@@ -329,7 +299,7 @@ def test_the_paper_check_allows_a_page_printed_to_fit_and_says_nothing_without_a
     assert paper_check([(40.0 / 25.4, 200.0), (20.0 / 25.4, 100.0)], 0.2)["result"] == "unit_off"
     assert paper_check([(40.0 * 25.4, 200.0)], 0.2)["result"] == "unit_off"
     assert paper_check([(40.0, 200.0)], None)["result"] == "none" and paper_check([], 0.2)["result"] == "none"
-    assert paper_check([(8.0, 200.0)], 0.2)["result"] == "none"                # a view at its own scale says neither
+    assert paper_check([(8.0, 200.0)], 0.2)["result"] == "none"
 
 
 def test_sizes_converted_from_inches_under_a_record_that_does_not_say_so_are_not_verified():

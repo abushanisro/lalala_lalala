@@ -11,28 +11,14 @@ import type { PmiDatumMark, PmiFrame } from '@/lib/features/pmi-frames';
 import type { PmiGraphicsBuffers } from '@/lib/features/pmi-graphics';
 import { LABEL_CHAR_PX, LABEL_HEIGHT_PX, LABEL_PAD_PX, separateLabels } from '@/lib/viewer/label-separation';
 
-/**
- * Diameter / radius callouts drawn over the model: a teal label joined by a
- * thin leader and an arrowhead to the feature it measures. The callouts are
- * model-space objects inside the model's own group, so they stay on their
- * feature through rotate, pan and zoom with no per-frame layout work; only the
- * text is a DOM label, which drei projects each frame.
- *
- * Each anchor is read from the rendered mesh itself (the triangles of the
- * feature's B-Rep faces, via the engine's face_map), never from a stored
- * coordinate, so the callout is on the geometry the user sees.
- */
 export interface DimensionOverlayState {
   annotations: DimensionAnnotation[];
   faceMap: readonly FaceMapEntry[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
-  /** GD&T frames and datum marks placed on a callout, by callout id (shown with that callout). */
   frames?: ReadonlyMap<string, readonly PmiFrame[]>;
   datums?: ReadonlyMap<string, readonly PmiDatumMark[]>;
-  /** The STEP's own PMI graphics, drawn as authored ('PMI graphics' mode). */
   graphics?: PmiGraphicsBuffers | null;
-  /** Faces to highlight (the record the engineer is reviewing), independent of any callout. */
   highlightFaces?: readonly number[];
 }
 
@@ -40,8 +26,8 @@ export const DimensionOverlayCtx = React.createContext<DimensionOverlayState | n
 
 const TEAL = '#2dd4bf';
 const TEAL_SELECTED = '#fbbf24';
-const LEADER_REACH = 0.1;     // of the model diagonal
-const LEADER_STAGGER = 0.035; // extra reach for every third callout, so neighbours do not sit on one spot
+const LEADER_REACH = 0.1;
+const LEADER_STAGGER = 0.035;
 
 interface Placed {
   annotation: DimensionAnnotation;
@@ -50,7 +36,6 @@ interface Placed {
   triangles: Int32Array;
 }
 
-/** Anchor, label position and highlight triangles of each callout on this mesh. */
 export function placeAnnotations(
   geometry: THREE.BufferGeometry, faceMap: readonly FaceMapEntry[], annotations: readonly DimensionAnnotation[],
 ): { placed: Placed[]; diagonal: number } {
@@ -62,10 +47,9 @@ export function placeAnnotations(
   const diagonal = box.getSize(new THREE.Vector3()).length() || 1;
   const placed: Placed[] = [];
   annotations.forEach((annotation) => {
-    // Drawn on the first feature of the group; a click highlights all of them.
     const triangles = trianglesOfFaces(index, annotation.faceIds);
     const b = boundsOf(positions, trianglesOfFaces(index, annotation.instances[0] ?? annotation.faceIds));
-    if (!b) return; // the faces are not on this mesh: no callout rather than a misplaced one
+    if (!b) return;
     const anchor = new THREE.Vector3((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
     const dir = anchor.clone().sub(centre);
     if (dir.lengthSq() < 1e-9) dir.set(0, 1, 0);
@@ -79,7 +63,6 @@ export function placeAnnotations(
 const SETTLE_MS = 150;
 
 function Arrowhead({ from, to, size, color }: { from: THREE.Vector3; to: THREE.Vector3; size: number; color: string }) {
-  // A cone at `to`, its tip pointing along from -> to.
   const quaternion = useMemo(
     () => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize()),
     [from, to],
@@ -93,7 +76,6 @@ function Arrowhead({ from, to, size, color }: { from: THREE.Vector3; to: THREE.V
   );
 }
 
-/** The PMI the CAD drew (leaders, frames, glyph text), in the mesh's frame, on top of the model like the CAD shows it. */
 function PmiGraphicsLayer({ buffers }: { buffers: PmiGraphicsBuffers }) {
   const lineGeometry = useMemo(() => {
     const g = new THREE.BufferGeometry();
@@ -118,7 +100,6 @@ function PmiGraphicsLayer({ buffers }: { buffers: PmiGraphicsBuffers }) {
   );
 }
 
-/** One cell row of a feature control frame: [ symbol | value ] or a datum box [ A ]. */
 function FrameBox({ color, title, children }: { color: string; title: string; children: React.ReactNode }) {
   return (
     <div
@@ -156,13 +137,11 @@ export function DimensionOverlay({ geometry }: { geometry: THREE.BufferGeometry 
   }, [placement, state?.selectedId, state?.highlightFaces, state?.faceMap, geometry]);
   React.useEffect(() => () => { highlight?.dispose(); }, [highlight]);
 
-  // Label positions after the screen-space separation; the placement's own positions until the camera settles.
   const groupRef = React.useRef<THREE.Group>(null);
   const { camera, size } = useThree();
   const [spread, setSpread] = React.useState<{ source: unknown; labels: THREE.Vector3[] } | null>(null);
   const lastView = React.useRef(new THREE.Matrix4());
   const movedAt = React.useRef<number | null>(0);
-  // A new set of labels (another mode, another selection of callouts) must be spread too, even though the camera has not moved.
   React.useEffect(() => { movedAt.current = performance.now(); }, [placement]);
   useFrame(() => {
     const group = groupRef.current;

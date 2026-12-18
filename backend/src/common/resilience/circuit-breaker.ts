@@ -1,15 +1,3 @@
-// A circuit breaker for calls to an external service (the Python CAD engine). After `failureThreshold`
-// consecutive failures the breaker opens and every call fails at once with CircuitOpenError, instead of each request
-// waiting out the full timeout while the service is down. After `openMs` one trial call is let through (half-open):
-// success closes the breaker, failure opens it again.
-//
-// Only failures that mean "the service is unavailable" count (the caller decides, with `isFailure`): a network error,
-// a timeout, a 502/503/504. A 4xx is the service answering that the input is wrong, and a plain 500 is the engine's own
-// answer to one input it could not handle (an unexpected exception on one model); neither is a reason to stop calling it for
-// everybody, and a user must not be able to open the breaker for all tenants with their own files.
-//
-// State is per process. With several backend instances each keeps its own breaker, which is what a breaker needs: it
-// protects this process's requests from this process's view of the service.
 import { Logger } from '@nestjs/common';
 
 export type BreakerState = 'closed' | 'open' | 'half_open';
@@ -24,7 +12,6 @@ export class CircuitOpenError extends Error {
 export interface BreakerOptions {
   failureThreshold: number;
   openMs: number;
-  /** Clock, for tests. */
   now?: () => number;
 }
 
@@ -60,7 +47,6 @@ export class CircuitBreaker {
     const state = this.currentState();
     if (state === 'open') throw new CircuitOpenError(this.service, this.options.openMs - (this.now() - (this.openedAt ?? this.now())));
     if (state === 'half_open') {
-      // One trial at a time; everything else keeps failing fast until it settles.
       if (this.trialInFlight) throw new CircuitOpenError(this.service, 0);
       this.trialInFlight = true;
     }
@@ -70,7 +56,7 @@ export class CircuitBreaker {
       return value;
     } catch (error) {
       if (isFailure(error)) this.onFailure();
-      else if (state === 'half_open') this.onSuccess(); // the service answered: it is up
+      else if (state === 'half_open') this.onSuccess();
       throw error;
     } finally {
       if (state === 'half_open') this.trialInFlight = false;
@@ -103,7 +89,6 @@ function envInt(name: string, fallback: number): number {
   return Number.isInteger(value) && value > 0 ? value : fallback;
 }
 
-/** The process-wide breaker for one external service. ENGINE_BREAKER_FAILURES / ENGINE_BREAKER_OPEN_MS tune it. */
 export function breakerFor(service: string): CircuitBreaker {
   let breaker = breakers.get(service);
   if (!breaker) {
@@ -114,12 +99,6 @@ export function breakerFor(service: string): CircuitBreaker {
 }
 
 
-/**
- * Whether an HTTP call's error means the service is unavailable: no response (refused, reset, DNS, timeout or abort) or a gateway
- * answer that says it is down or not ready (502, 503, 504). A 4xx and a plain 500 are the service's answer to this one request (a
- * file it cannot read, an unexpected error on it), so they do not count: otherwise one tenant's bad files could open the breaker
- * shared by all. Works for axios errors (error.response.status) and fetch (a thrown TypeError/AbortError has no status).
- */
 export function isServiceUnavailable(error: unknown): boolean {
   if (error instanceof CircuitOpenError) return false;
   const status = (error as { response?: { status?: number } } | null)?.response?.status;

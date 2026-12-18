@@ -16,7 +16,6 @@ describe('what a call costs', () => {
   });
 
   it("comes to what Anthropic billed: the account's Claude Sonnet 5.5 calls of the week to 2026-11-30", () => {
-    // Anthropic's own usage and cost reports for that week: 364 requests, billed 1.6361 dollars.
     const week = used({ uncachedInputTokens: 342_986, cacheReadTokens: 687_130, cacheWrite5mTokens: 164_291, outputTokens: 47_065 });
     expect(aiCallCostUsd('claude-sonnet-5-5', week)).toBeCloseTo(1.6361, 4);
   });
@@ -27,7 +26,6 @@ describe('what a call costs', () => {
   });
 
   it('keeps a small call from rounding to nothing', () => {
-    // 100 tokens read from the cache on Claude Sonnet 5.5: a thousandth of a cent
     expect(aiCallCostUsd('claude-sonnet-5-5', used({ cacheReadTokens: 100 }))).toBe(0.00001);
     expect(aiCallCostUsd('claude-sonnet-5-5', used({}))).toBe(0);
   });

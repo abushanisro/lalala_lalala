@@ -1,13 +1,3 @@
-/**
- * Child Part Cost DTOs
- *
- * Data Transfer Objects for child part cost calculations API
- * Provides validation, type safety, and OpenAPI documentation
- *
- * @author Manufacturing Cost Engineering Team
- * @version 1.0.0
- */
-
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import {
   IsString,
@@ -22,17 +12,11 @@ import {
 import { Type } from 'class-transformer';
 import { IsOptionalBoolean } from '../../../common/decorators/validation.decorators';
 
-/**
- * Make/Buy enum for child parts
- */
 enum MakeBuyType {
   MAKE = 'make',
   BUY = 'buy',
 }
 
-/**
- * DTO for creating a child part cost record
- */
 export class CreateChildPartCostDto {
   @ApiProperty({ description: 'BOM item ID this cost record belongs to' })
   @IsUUID()
@@ -61,7 +45,6 @@ export class CreateChildPartCostDto {
   @IsEnum(MakeBuyType)
   makeBuy: MakeBuyType;
 
-  // Purchased Part Fields (makeBuy = 'buy')
   @ApiPropertyOptional({
     description: 'Unit cost for purchased parts (INR)',
     example: 125.50,
@@ -102,7 +85,6 @@ export class CreateChildPartCostDto {
   @Max(500)
   overhead?: number;
 
-  // Manufactured Part Fields (makeBuy = 'make')
   @ApiPropertyOptional({
     description: 'Raw material cost for manufactured parts (INR)',
     example: 75.25,
@@ -121,7 +103,6 @@ export class CreateChildPartCostDto {
   @Min(0)
   processCost?: number;
 
-  // Quality Parameters
   @ApiPropertyOptional({
     description: 'Scrap percentage (0-50%)',
     example: 2.0,
@@ -142,7 +123,6 @@ export class CreateChildPartCostDto {
   @Max(50)
   defectRate?: number;
 
-  // Quantity Parameters
   @ApiPropertyOptional({
     description: 'Quantity per parent assembly',
     example: 4,
@@ -171,7 +151,6 @@ export class CreateChildPartCostDto {
   @Max(365)
   leadTimeDays?: number;
 
-  // Currency
   @ApiPropertyOptional({
     description: 'Currency code',
     example: 'USD',
@@ -181,7 +160,6 @@ export class CreateChildPartCostDto {
   @IsString()
   currency?: string;
 
-  // Supplier Information
   @ApiPropertyOptional({ description: 'Supplier ID' })
   @IsOptional()
   @IsUUID()
@@ -197,7 +175,6 @@ export class CreateChildPartCostDto {
   @IsString()
   supplierLocation?: string;
 
-  // Metadata
   @ApiPropertyOptional({ description: 'Additional notes' })
   @IsOptional()
   @IsString()
@@ -209,14 +186,8 @@ export class CreateChildPartCostDto {
   isActive?: boolean;
 }
 
-/**
- * DTO for updating a child part cost record
- */
 export class UpdateChildPartCostDto extends PartialType(CreateChildPartCostDto) { }
 
-/**
- * DTO for querying child part cost records
- */
 export class QueryChildPartCostsDto {
   @ApiPropertyOptional({ description: 'BOM item ID to filter by' })
   @IsOptional()
@@ -253,9 +224,6 @@ export class QueryChildPartCostsDto {
   limit?: number;
 }
 
-/**
- * DTO for child part cost response
- */
 export class ChildPartCostResponseDto {
   @ApiProperty({ description: 'Unique identifier' })
   id: string;
@@ -278,7 +246,6 @@ export class ChildPartCostResponseDto {
   @ApiProperty({ description: 'Currency code' })
   currency: string;
 
-  // Cost Components
   @ApiProperty({ description: 'Base cost (unit cost or raw+process)' })
   baseCost: number;
 
@@ -306,7 +273,6 @@ export class ChildPartCostResponseDto {
   @ApiProperty({ description: 'Extended cost (total × quantity)' })
   extendedCost: number;
 
-  // Quality Parameters
   @ApiProperty({ description: 'Scrap percentage' })
   scrapPercentage: number;
 
@@ -316,7 +282,6 @@ export class ChildPartCostResponseDto {
   @ApiProperty({ description: 'Quality factor (combined scrap & defect)' })
   qualityFactor: number;
 
-  // Quantity Economics
   @ApiProperty({ description: 'Quantity per parent assembly' })
   quantity: number;
 
@@ -329,11 +294,9 @@ export class ChildPartCostResponseDto {
   @ApiProperty({ description: 'Extended cost for MOQ' })
   moqExtendedCost: number;
 
-  // Detailed Breakdown
   @ApiProperty({ description: 'Complete calculation breakdown', type: 'object', additionalProperties: true })
   calculationBreakdown: Record<string, any>;
 
-  // Metadata
   @ApiProperty({ description: 'Is record active' })
   isActive: boolean;
 
@@ -355,9 +318,6 @@ export class ChildPartCostResponseDto {
   @ApiProperty({ description: 'Updated at timestamp' })
   updatedAt: Date;
 
-  /**
-   * Transform database record to DTO
-   */
   static fromDatabase(record: any): ChildPartCostResponseDto {
     return {
       id: record.id,
@@ -395,9 +355,6 @@ export class ChildPartCostResponseDto {
   }
 }
 
-/**
- * DTO for child part cost list response with pagination
- */
 export class ChildPartCostListResponseDto {
   @ApiProperty({ description: 'Child part cost records', type: [ChildPartCostResponseDto] })
   childPartCosts: ChildPartCostResponseDto[];
@@ -412,9 +369,6 @@ export class ChildPartCostListResponseDto {
   limit: number;
 }
 
-/**
- * DTO for calculating child part cost without saving
- */
 export class CalculateChildPartCostDto {
   @ApiProperty({
     enum: MakeBuyType,

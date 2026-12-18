@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-// Corrects mhr_records.operators for the plastic presses from their source files (memory/Plastic Modeling/machine/*.csv), and checks the result.
-//
-// Why a script and not a migration: reference rows may not be written by a migration after 935 (migrations/REFERENCE_DATA.json). Migration 971 makes the
-// column fractional; this prints the statements that put the source values in it, for a person with database access to run:
-//
-//   node backend/scripts/restage-machine-operators.cjs            > fix.sql    # UPDATEs, one transaction, idempotent
-//   node backend/scripts/restage-machine-operators.cjs --check    > check.sql  # lists every press whose database value differs from the source (expect 0 rows)
-//   psql "$DATABASE_URL" -f fix.sql ; psql "$DATABASE_URL" -f check.sql
-//
-// Only `operators` is touched; nothing is read from or written to the database by this script. Presses are matched on machine class, location (USA) and name.
 const fs = require('fs');
 const path = require('path');
 
@@ -40,7 +30,7 @@ const sources = [];
 for (const [file, cls] of FILES) {
   for (const r of parseCsv(fs.readFileSync(path.join(MEM, file), 'utf8'))) {
     const n = r['accounting.numberOfOperators'];
-    if (n === '' || n === undefined) continue; // the source states none: the database keeps what it has
+    if (n === '' || n === undefined) continue;
     const v = Number(n);
     if (!Number.isFinite(v) || v < 0) throw new Error(`${file}: ${r.name}: operators "${n}" is not a number`);
     sources.push({ cls, name: r.name, operators: v });

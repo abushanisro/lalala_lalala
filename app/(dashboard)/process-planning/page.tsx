@@ -27,7 +27,6 @@ export default function ProcessPlanningPage() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
 
-  // Fetch BOMs from API
   const { data: bomsData, isLoading: isLoadingBOMs } = useBOMs();
   const { data: bomItemsData, isLoading: isLoadingItems } = useBOMItems(selectedBomId || undefined);
 
@@ -57,22 +56,19 @@ export default function ProcessPlanningPage() {
     setTypeFilter('all');
   };
   
-  // Transform BOMs data into the format expected by BOMSelectionCard
   const boms = useMemo<LocalBOM[]>(() => {
     if (!bomsData?.boms) return [];
 
     return bomsData.boms.map((bom) => ({
       id: bom.id,
       name: bom.name,
-      items: [], // Items will be fetched separately when BOM is selected
+      items: [],
     }));
   }, [bomsData]);
 
-  // Transform BOM items data
   const bomItems = useMemo<LocalBOMItem[]>(() => {
     if (!bomItemsData?.items) return [];
 
-    // A specification (a document listed in an assembly) has no process to plan.
     return bomItemsData.items.filter((item) => item.itemType !== 'specification').map((item) => ({
       id: item.id,
       partNumber: item.partNumber || 'N/A',
@@ -89,7 +85,6 @@ export default function ProcessPlanningPage() {
   const selectedBom = boms.find(b => b.id === selectedBomId);
   const selectedPart = bomItems.find(i => i.partNumber === selectedPartNumber);
 
-  // Add items to selected BOM
   if (selectedBom) {
     selectedBom.items = bomItems;
   }
@@ -105,7 +100,6 @@ export default function ProcessPlanningPage() {
       .catch((e) => console.error('Failed to fetch 3D URL:', e));
   }, [selectedPart?.id, selectedPart?.file3dPath]);
 
-  // Show loading state
   if (isLoadingBOMs || (selectedBomId && isLoadingItems)) {
     return (
       <div>
@@ -117,7 +111,6 @@ export default function ProcessPlanningPage() {
   return (
     <div className="animate-fade-in">
       <div className="space-y-6">
-        {/* PAGE HEADER */}
         <PageHeader
           title="Process Planning & Costing"
           description="Simplified workflow for creating manufacturing process routes"
@@ -132,7 +125,6 @@ export default function ProcessPlanningPage() {
           )}
         </PageHeader>
 
-        {/* BOM SELECTION CARD WITH FILTERS */}
         <BOMSelectionCard
           boms={boms}
           selectedBomId={selectedBomId}
@@ -147,10 +139,8 @@ export default function ProcessPlanningPage() {
           onTypeFilterChange={setTypeFilter}
         />
 
-        {/* PROCESS PLANNING SECTIONS - Only show if part is selected */}
         {selectedPartNumber && selectedPart && (
           <>
-            {/* Selected Part Details Card */}
             <div className="rounded-lg border bg-card shadow-xs overflow-hidden">
               <div className="border-b bg-muted/40 py-2.5 px-4">
                 <h6 className="m-0 text-sm font-semibold text-foreground">
@@ -191,7 +181,6 @@ export default function ProcessPlanningPage() {
                     </div>
                   </div>
 
-                  {/* Part Envelope — live 3D render with projected dimension arrows */}
                   {(file3dUrl || selectedPart.maxLength != null || selectedPart.maxWidth != null) && (
                     <div className="shrink-0 flex flex-col items-center border border-border/60 rounded-md p-1.5 bg-muted/20">
                       <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground block mb-1">
@@ -206,7 +195,6 @@ export default function ProcessPlanningPage() {
                             maxHeight={selectedPart.maxHeight ?? null}
                           />
                         ) : (
-                          /* Fallback bounding box rectangle */
                           (() => {
                             const L = selectedPart.maxLength ?? 0;
                             const W = selectedPart.maxWidth ?? 0;
@@ -271,30 +259,22 @@ export default function ProcessPlanningPage() {
               </div>
             </div>
 
-            {/* Raw Materials Section */}
             <RawMaterialsSection bomItemId={selectedPart.id} bomItem={selectedPart} />
 
-            {/* Manufacturing Process Section */}
             <ManufacturingProcessSection bomItemId={selectedPart.id} bomItem={selectedPart} />
 
-            {/* Packaging & Logistics Section */}
             <PackagingLogisticsSection bomItemId={selectedPart.id} />
 
-            {/* Child Parts Section - Only show for assembly and sub_assembly */}
             {selectedPart && selectedPart.itemType !== 'child_part' && (
               <ChildPartsSection bomItemId={selectedPart.id} bomId={selectedBomId} />
             )}
 
-            {/* Procured Parts Section */}
             <ProcuredPartsSection bomItemId={selectedPart.id} />
 
-            {/* Parent Estimates Section */}
             <ParentEstimatesSection />
 
-            {/* Tooling & Fixtures Section - Moved to last */}
             <ToolingSection bomItemId={selectedPart.id} bomItem={selectedPart} />
 
-            {/* Action Buttons */}
             <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="text-sm font-semibold">Complete Process Plan</p>
@@ -310,7 +290,6 @@ export default function ProcessPlanningPage() {
           </>
         )}
 
-        {/* Empty State - No Part Selected */}
         {!selectedPartNumber && selectedBomId && (
           <div className="text-center py-12 bg-card border border-dashed border-border rounded-lg">
             <p className="text-muted-foreground mb-2 text-sm font-semibold">
@@ -322,7 +301,6 @@ export default function ProcessPlanningPage() {
           </div>
         )}
 
-        {/* Empty State - No BOM Selected */}
         {!selectedBomId && (
           <div className="text-center py-12 bg-card border border-dashed border-border rounded-lg">
             <p className="text-muted-foreground mb-2 text-sm font-semibold">

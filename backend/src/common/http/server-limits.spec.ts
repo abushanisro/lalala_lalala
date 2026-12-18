@@ -37,7 +37,6 @@ describe('applyServerLimits', () => {
   });
 
   it('closes a connection whose headers never finish (slowloris)', async () => {
-    // Node checks deadlines every connectionsCheckingInterval; a short one keeps the test fast.
     const server = http.createServer({ connectionsCheckingInterval: 50 }, (_req, res) => res.end('ok'));
     applyServerLimits(server, { ...DEFAULTS, headersTimeoutMs: 1_000, requestTimeoutMs: 2_000 });
     const port = await listen(server);

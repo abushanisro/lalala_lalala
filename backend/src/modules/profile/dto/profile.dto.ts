@@ -8,7 +8,6 @@ export class UpdateProfileDto {
   @MaxLength(100)
   displayName?: string;
 
-  // Uploads record the stored key server-side (POST /profile/avatar); here only clearing (null or '') or an https image URL is accepted.
   @ApiPropertyOptional({ description: 'https URL of an avatar image, or null/empty to clear it', nullable: true })
   @ValidateIf((_dto, value) => value !== '' && value != null)
   @IsUrl({ protocols: ['https'], require_protocol: true })

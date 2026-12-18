@@ -1,11 +1,3 @@
-"""STL meshes are converted to STEP: mesh/triangles.py (the mesh), mesh/regions.py (its faces), mesh/solid_builder.py (the solid) and
-mesh/convert.py (the checks).
-
-Each part is built here with the kernel, so its true faces and volume are known; it is written as STL with the kernel's own mesher
-(what a CAD system's export is: the triangles' corners on the true faces, stored as 32 bit numbers), read back, and compared with
-what it was written from. No customer file is in the repository: to run the conversion on real files, point MESH_SAMPLES at a
-directory of .stl files (the last test).
-"""
 import json
 import math
 import os
@@ -42,14 +34,11 @@ from mesh.triangles import looks_like_stl, read_mesh  # noqa: E402
 
 AUTH = {"X-API-Key": main._CAD_API_KEY}
 KINDS = {0: "plane", 1: "cylinder", 2: "cone", 3: "sphere", 4: "torus"}
-#: How finely a part is cut into triangles (the chord's height in mm, the turn between two triangles in radians): a fine export, the
-#: engine's own, and a coarse one.
 FINE, USUAL, COARSE = (0.02, 0.2), (0.1, 0.5), (0.5, 0.8)
 TRIANGLE = np.dtype([("normal", "<f4", 3), ("points", "<f4", (3, 3)), ("unused", "<u2")])
 
 
 def stl_of(shape, cut=USUAL, text=False, tmp=None) -> bytes:
-    """The shape as an STL file's bytes. The shape must be freshly made: the kernel keeps the first mesh it is given."""
     import tempfile
     BRepMesh_IncrementalMesh(shape, cut[0], False, cut[1], True).Perform()
     writer = StlAPI_Writer()
@@ -65,14 +54,12 @@ def stl_of(shape, cut=USUAL, text=False, tmp=None) -> bytes:
 
 
 def changed(stl: bytes, change) -> bytes:
-    """A binary STL with its triangles put through `change`."""
     count = struct.unpack("<I", stl[80:84])[0]
     triangles = change(np.frombuffer(stl, dtype=TRIANGLE, count=count, offset=84).copy())
     return stl[:80] + struct.pack("<I", len(triangles)) + triangles.tobytes()
 
 
 def without_one_side(stl: bytes) -> bytes:
-    """A binary STL of a box with the two triangles of one of its sides left out: a hole with four open edges round it."""
     def drop(triangles):
         normals = np.cross(triangles["points"][:, 1] - triangles["points"][:, 0], triangles["points"][:, 2] - triangles["points"][:, 0])
         return triangles[~(normals[:, 2] > 0)]
@@ -96,7 +83,6 @@ def volume_of(shape) -> float:
 
 
 def found_in(stl: bytes) -> dict:
-    """The kinds of face found in a mesh, counted."""
     found = {}
     for face in Regions(read_mesh(stl)).find():
         found[face.surface.kind] = found.get(face.surface.kind, 0) + 1
@@ -104,7 +90,6 @@ def found_in(stl: bytes) -> dict:
 
 
 def with_edges(shape, wanted, make, size):
-    """The shape with a fillet or a chamfer on each edge `wanted` picks."""
     maker = make(shape)
     seen = []
     explorer = TopExp_Explorer(shape, TopAbs_EDGE)
@@ -118,12 +103,10 @@ def with_edges(shape, wanted, make, size):
 
 
 def filleted_block():
-    """A 60 x 40 x 20 block with every edge rounded 3: twelve quarter cylinders and eight ball corners between six flats."""
     return with_edges(BRepPrimAPI_MakeBox(60, 40, 20).Shape(), lambda curve: True, BRepFilletAPI_MakeFillet, 3.0)
 
 
 def countersunk_block():
-    """A block with a Ø6 hole countersunk to Ø14 and a ball-nosed dimple R6 in its top."""
     block = BRepPrimAPI_MakeBox(60, 40, 12).Shape()
     block = BRepAlgoAPI_Cut(block, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(20, 20, -1), gp_Dir(0, 0, 1)), 3.0, 20).Shape()).Shape()
     block = BRepAlgoAPI_Cut(block, BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(20, 20, 8), gp_Dir(0, 0, 1)), 3.0, 7.0, 4.0).Shape()).Shape()
@@ -131,15 +114,12 @@ def countersunk_block():
 
 
 def shaft_with_fillet():
-    """A Ø20 x 30 shaft with a Ø40 x 10 collar and an R3 fillet between them: a torus."""
     shaft = BRepAlgoAPI_Fuse(BRepPrimAPI_MakeCylinder(10, 30).Shape(), BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 30), gp_Dir(0, 0, 1)), 20, 10).Shape()).Shape()
     at_the_step = lambda curve: curve.GetType() == GeomAbs_Circle and abs(curve.Circle().Radius() - 10) < 1e-6 and abs(curve.Circle().Location().Z() - 30) < 1e-6
     return with_edges(shaft, at_the_step, BRepFilletAPI_MakeFillet, 3.0)
 
 
 def tube_with_both_end_edges_chamfered():
-    """A Ø40 tube with a Ø20 bore, 30 long, the inner and the outer edge of one end chamfered 2 x 45 degrees. Seen in section that end
-    is chamfer, flat, chamfer: four corners that mirror each other, which always lie on one circle."""
     tube = BRepAlgoAPI_Cut(BRepPrimAPI_MakeCylinder(20, 30).Shape(), BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, -1), gp_Dir(0, 0, 1)), 10, 32).Shape()).Shape()
     at_the_top = lambda curve: curve.GetType() == GeomAbs_Circle and abs(curve.Circle().Location().Z() - 30) < 1e-6
     return with_edges(tube, at_the_top, BRepFilletAPI_MakeChamfer, 2.0)
@@ -180,7 +160,6 @@ class TestTheFile:
             assert mesh.flipped > 0 and sum(mesh.skin_volumes) == pytest.approx(true)
 
     def test_a_missing_triangle_is_put_back(self):
-        # three open edges in a ring are one triangle that was left out: there is one way to close them, and it changes no shape
         mesh = read_mesh(changed(stl_of(BRepPrimAPI_MakeBox(10, 20, 30).Shape()), lambda triangles: triangles[:-1]))
         assert mesh.closed and mesh.filled == 1 and mesh.skin_volumes[0] == pytest.approx(6000.0)
 
@@ -189,7 +168,6 @@ class TestTheFile:
         assert not mesh.closed and mesh.open_edges == 4 and mesh.filled == 0
 
     def test_a_slit_between_two_faces_cut_into_triangles_apart_is_closed(self):
-        # one face's edge runs corner to corner; its neighbour has a corner of its own half way along it
         def split_one_edge(triangles):
             points = triangles["points"]
             first = points[0]
@@ -221,11 +199,9 @@ class TestTheFacesFound:
         assert found_in(stl_of(make(), cut)) == faces_of(make())
 
     def test_a_hexagon_stays_six_flats(self):
-        # its corners lie on a circle too, but its sides turn 60 degrees from one to the next: no CAD system cuts a round face that coarsely
         assert found_in(stl_of(parts.hex_bar_with_bore())) == {"plane": 8, "cylinder": 1}
 
     def test_a_flat_milled_on_a_bore_stays_a_flat(self):
-        # the flat's four corners are on the bore's cylinder, but its middle lies far deeper under it than any strip of the bore
         assert found_in(stl_of(parts.shaft_with_d_bore()))["plane"] == 3
 
     def test_an_end_chamfered_on_its_inner_and_outer_edge_is_not_read_as_a_torus(self):
@@ -237,7 +213,7 @@ class TestTheFacesFound:
         radii = sorted(round(face.surface.radius, 5) for face in faces if face.surface.kind == "cylinder")
         assert radii == [9.0, 15.0]
         bore = next(face for face in faces if face.surface.kind == "cylinder" and face.surface.radius < 10)
-        assert bore.inward   # a hole: the part's material is outside the cylinder
+        assert bore.inward
 
 
 class TestTheSolid:
@@ -250,7 +226,6 @@ class TestTheSolid:
         assert report["volume_mm3"] == pytest.approx(volume_of(make()), rel=1e-4)
 
     def test_a_round_part_has_its_true_volume_not_its_triangles(self):
-        # eight flat strips enclose 2.6 % less than the bar they were cut from: the part is costed from the bar
         shape, report = build_solid(stl_of(BRepPrimAPI_MakeCylinder(10, 30).Shape(), COARSE))
         assert report["mesh_volume_mm3"] < 0.98 * math.pi * 100 * 30
         assert report["volume_mm3"] == pytest.approx(math.pi * 100 * 30, rel=1e-6)
@@ -331,7 +306,6 @@ class TestWhatIsRefused:
         blob = changed(stl_of(BRepPrimAPI_MakeSphere(12).Shape(), COARSE), waved)
         refused = self.refusal(blob)
         assert refused.code == "free_form" and "could not be rebuilt" in refused.message and "export the part from its CAD system as STEP" in refused.message
-        # let through, every triangle of it is a face of its own: it is still a solid, of the mesh's own volume
         monkeypatch.setattr(convert, "MAX_PIECES_LEFT", 10_000)
         shape, report = build_solid(blob)
         assert report["faces"] == report["triangles"] == report["pieces_left_flat"] and report["faces_by_kind"] == {"plane": report["triangles"]}
@@ -391,7 +365,6 @@ class TestTheRoute:
         assert mesh["extensions"] == [".stl"] and "mm" in mesh["units"] and "in" in mesh["units"]
 
     def test_the_analysis_routes_still_refuse_an_stl_file(self):
-        # an STL part is analysed from the STEP it is converted to, never from its triangles
         with TestClient(main.app) as client:
             answer = client.post("/analyze/geometry", headers=AUTH, files={"file": ("part.stl", stl_of(BRepPrimAPI_MakeBox(10, 20, 30).Shape()), "application/octet-stream")})
         assert answer.status_code == 400

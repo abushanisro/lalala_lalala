@@ -30,10 +30,6 @@ export class SetSandVariableOverrideDto {
 
 const VARIABLE = /^[A-Za-z][A-Za-z0-9_]{0,79}$/;
 
-/**
- * A sand-cast part's own values for plant variables. The costing uses them for this part only and shows the plant value beside them;
- * removing one returns the part to the plant value. Setting or removing is audited with the reason.
- */
 @ApiTags('Sand casting')
 @UseGuards(OrganizationContextGuard)
 @ApiBearerAuth()

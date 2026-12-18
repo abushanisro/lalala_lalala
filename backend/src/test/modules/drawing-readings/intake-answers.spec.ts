@@ -45,7 +45,6 @@ describe('the question and the answer', () => {
   });
 });
 
-/** Master Data services that are never reached: for the tests that ask nothing of them. */
 const unused = (): never => new Proxy({}, { get: () => () => { throw new Error('not expected to be looked up'); } }) as never;
 const NO_DATA: [RawMaterialsService, MHRService, VendorsService, ProcessesService, CalculatorsServiceV2, BOMsService, BOMItemsService] = [unused(), unused(), unused(), unused(), unused(), unused(), unused()];
 
@@ -66,7 +65,6 @@ describe('IntakeAnswersService', () => {
     expect(open).toHaveBeenCalledWith(caller, 'drawing_question');
     const [params] = sent(create);
     expect(params.model).toBe('claude-sonnet-5-5');
-    // The instruction is the cached block; what may be suggested for the file's parts follows it, uncached.
     const system = params.system as { text: string; cache_control?: unknown }[];
     expect(system[0]).toEqual({ type: 'text', text: INTAKE_ANSWER_SYSTEM, cache_control: { type: 'ephemeral' } });
     expect(system).toHaveLength(2);
@@ -127,11 +125,11 @@ describe('IntakeAnswersService', () => {
 
     const second = (create.mock.calls[1] as [Sent])[0].messages;
     expect(second).toHaveLength(3);
-    expect(second[1]).toMatchObject({ role: 'assistant', content: [{ type: 'thinking' }, { type: 'tool_use', id: 't1' }, { type: 'tool_use', id: 't2' }] });   // sent back whole
+    expect(second[1]).toMatchObject({ role: 'assistant', content: [{ type: 'thinking' }, { type: 'tool_use', id: 't1' }, { type: 'tool_use', id: 't2' }] });
     const results = second[2]?.content as { type: string; tool_use_id: string; content: string; is_error?: boolean }[];
     expect(results.map(r => [r.type, r.tool_use_id, r.is_error ?? false])).toEqual([['tool_result', 't1', false], ['tool_result', 't2', true]]);
     expect(JSON.parse(results[0]?.content ?? '{}')).toMatchObject({ total: 1, materials: [{ id: 'm1', material: 'Generic ABS', materialGroup: 'Plastic', cost: 2.31, currency: 'USD' }] });
-    expect(results[0]?.content).not.toContain('userId');                                            // only the named fields that hold something
+    expect(results[0]?.content).not.toContain('userId');
     expect(close).toHaveBeenCalledTimes(1);
   });
 
@@ -178,7 +176,7 @@ describe('IntakeAnswersService', () => {
     const result = await answers.ask('How is a bracket usually made?', [], caller);
     expect(result.processes).toBeUndefined();
     const [params] = sent(create);
-    expect(params.system).toEqual([{ type: 'text', text: INTAKE_ANSWER_SYSTEM, cache_control: { type: 'ephemeral' } }]);   // no list of processes either
+    expect(params.system).toEqual([{ type: 'text', text: INTAKE_ANSWER_SYSTEM, cache_control: { type: 'ephemeral' } }]);
     const [told] = (create.mock.calls[1] as [Sent])[0].messages[2]?.content as { content: string; is_error?: boolean }[];
     expect(told).toMatchObject({ is_error: true, content: expect.stringContaining('No part is attached') as string });
   });

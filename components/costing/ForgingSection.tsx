@@ -8,9 +8,7 @@ import { parsePositive } from '@/lib/costing/sand-scenario';
 
 interface Props {
   forging: ForgingSummary | null | undefined;
-  /** The part's scenario overrides (unset keys: the engine decides). */
   overrides: Record<string, unknown> | null | undefined;
-  /** Writes one scenario key; null clears it. */
   onChange: (patch: Record<string, string | number | null>) => void;
 }
 
@@ -18,11 +16,6 @@ const rowClass = 'flex items-center gap-2 py-0.5';
 const labelClass = 'text-xs text-muted-foreground w-24 shrink-0';
 const controlClass = 'flex-1 min-w-0 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40';
 
-/**
- * The Cost Guide's forging settings. Every one is the engine's until set: complexity, the bar, the heating, the blows and the flash land, each
- * field showing the engine's value as its placeholder. The mult length and the forming force are results, shown, not set. The routes are
- * compared and picked in the Workflow Builder (Process Routing: Manual).
- */
 export function ForgingSection({ forging, overrides, onChange }: Props) {
   const number = (key: string) => (typeof overrides?.[key] === 'number' ? overrides[key] : null);
   const text = (key: string) => (typeof overrides?.[key] === 'string' ? overrides[key] : '');
@@ -32,8 +25,6 @@ export function ForgingSection({ forging, overrides, onChange }: Props) {
   const complexity = number(FORGING_SCENARIO_KEYS.complexity);
   return (
     <div className="space-y-1 text-xs">
-      {/* The part complexity score sets the flash the forging carries and the pressure its finishing blow needs (memory/Forging
-          partComplexityBasedData). Unset, the data's least score for a 3D part is used and the Cost tab says so. */}
       <div className={rowClass}>
         <span className={labelClass}>Complexity</span>
         <select

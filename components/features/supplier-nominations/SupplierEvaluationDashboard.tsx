@@ -27,9 +27,7 @@ import { Recommendation, getRiskLevelColor, getRecommendationColor, type VendorE
 
 import { toneClasses } from './tone';
 
-// Helper functions for score calculation with evaluation data priority
 const getCostScore = (evaluation: VendorEvaluation, evaluationData?: any, realTimeCostScore?: number): number => {
-    // Priority: real-time score from CostCompetencyAnalysis, then database evaluation data, then criteria scores, then fallback
     if (realTimeCostScore && realTimeCostScore > 0) {
         return realTimeCostScore;
     }
@@ -38,7 +36,6 @@ const getCostScore = (evaluation: VendorEvaluation, evaluationData?: any, realTi
         return evaluationData.cost_analysis.score;
     }
 
-    // Cost Competency is derived from cost-related criteria scores
     const costCriteria = evaluation.scores.filter(score =>
         score.criteriaId.toLowerCase().includes('cost') ||
         score.criteriaId.toLowerCase().includes('price') ||
@@ -54,7 +51,6 @@ const getCostScore = (evaluation: VendorEvaluation, evaluationData?: any, realTi
 };
 
 const getVendorRatingScore = (evaluation: VendorEvaluation, evaluationData?: any, realTimeRatingScore?: number): number => {
-    // Priority: real-time score from VendorRatingEngine, then database evaluation data, then criteria scores, then fallback
     if (realTimeRatingScore && realTimeRatingScore > 0) {
         return realTimeRatingScore;
     }
@@ -63,7 +59,6 @@ const getVendorRatingScore = (evaluation: VendorEvaluation, evaluationData?: any
         return evaluationData.rating_engine.score;
     }
 
-    // Vendor Rating is derived from risk mitigation and vendor quality criteria
     const vendorCriteria = evaluation.scores.filter(score =>
         score.criteriaId.toLowerCase().includes('vendor') ||
         score.criteriaId.toLowerCase().includes('quality') ||
@@ -79,7 +74,6 @@ const getVendorRatingScore = (evaluation: VendorEvaluation, evaluationData?: any
 };
 
 const getCapabilityScore = (evaluation: VendorEvaluation, evaluationData?: any, realTimeCapabilityScore?: number): number => {
-    // Priority: real-time score from capability scoring, then database evaluation data, then criteria scores, then fallback
     if (realTimeCapabilityScore && realTimeCapabilityScore > 0) {
         return realTimeCapabilityScore;
     }
@@ -88,7 +82,6 @@ const getCapabilityScore = (evaluation: VendorEvaluation, evaluationData?: any, 
         return evaluationData.capability.score;
     }
 
-    // Capability Score is derived from technical and capability criteria
     const capabilityCriteria = evaluation.scores.filter(score =>
         score.criteriaId.toLowerCase().includes('capability') ||
         score.criteriaId.toLowerCase().includes('technical') ||
@@ -113,7 +106,6 @@ const calculateOverallScore = (
     realTimeRatingScore?: number,
     realTimeCapabilityScore?: number
 ): number => {
-    // Priority: use overall score from database if available
     if (evaluationData?.overall_score) {
         return evaluationData.overall_score;
     }
@@ -122,24 +114,19 @@ const calculateOverallScore = (
     const vendorScore = getVendorRatingScore(evaluation, evaluationData, realTimeRatingScore);
     const capabilityScore = getCapabilityScore(evaluation, evaluationData, realTimeCapabilityScore);
 
-    // Convert percentages to decimals
     return (costScore * (costWeight / 100)) + (vendorScore * (vendorWeight / 100)) + (capabilityScore * (capabilityWeight / 100));
 };
 
 const calculateCostRatio = (evaluation: VendorEvaluation, evaluationData?: any): number => {
-    // Priority: use cost ratio from evaluation data if available
     if (evaluationData?.cost_analysis?.details?.cost_ratio) {
         return evaluationData.cost_analysis.details.cost_ratio;
     }
 
-    // Calculate cost ratio based on cost criteria scores
     const costScore = getCostScore(evaluation, evaluationData);
-    // Convert percentage to ratio (higher score = lower cost ratio)
     return (100 - costScore) / 100 + 0.5;
 };
 
 const calculateResponseRate = (evaluation: VendorEvaluation, evaluationData?: any): string => {
-    // Priority: use response rate from evaluation data if available
     if (evaluationData?.rating_engine?.details?.response_rate) {
         return evaluationData.rating_engine.details.response_rate;
     }
@@ -151,12 +138,10 @@ const calculateResponseRate = (evaluation: VendorEvaluation, evaluationData?: an
 };
 
 const calculateCompliance = (evaluation: VendorEvaluation, evaluationData?: any): number => {
-    // Priority: use compliance from evaluation data if available
     if (evaluationData?.capability?.details?.compliance_percentage !== undefined) {
         return evaluationData.capability.details.compliance_percentage;
     }
 
-    // Calculate compliance based on capability and vendor rating scores
     const capabilityScore = getCapabilityScore(evaluation, evaluationData);
     const vendorScore = getVendorRatingScore(evaluation, evaluationData);
     return (capabilityScore + vendorScore) / 2;
@@ -179,16 +164,8 @@ export function SupplierEvaluationDashboard({
 }: SupplierEvaluationDashboardProps) {
     const { data: nomination, isLoading } = useSupplierNomination(nominationId);
     const updateEvaluationMutation = useUpdateVendorEvaluation(nominationId);
-    // const storeEvaluationMutation = useStoreEvaluationData();
 
-    // Find the evaluation ID for this supplier
-    /* const evaluationId = useMemo(() => {
-        return nomination?.vendorEvaluations?.find(e => e.vendorId === supplierId)?.id;
-    }, [nomination, supplierId]); */
-
-    // Note: For now, using VendorEvaluation data directly instead of detailed evaluation sections
     const evaluationData: any = null;
-    // const isEvaluationLoading = false;
 
     const [isEditing, setIsEditing] = useState(false);
     const [isEditingWeights, setIsEditingWeights] = useState(false);
@@ -211,7 +188,6 @@ export function SupplierEvaluationDashboard({
         if (!nomination?.vendorEvaluations) return null;
         const vendorEval = nomination.vendorEvaluations.find(e => e.vendorId === supplierId);
 
-        // Initialize editable data from evaluation data or vendor evaluation
         if (!isEditing && (evaluationData || vendorEval)) {
             setEditableData({
                 evaluationNotes: evaluationData?.overview?.evaluation_notes || '',
@@ -260,10 +236,8 @@ export function SupplierEvaluationDashboard({
     const handleWeightChange = (type: 'costWeight' | 'vendorWeight' | 'capabilityWeight', value: number) => {
         const newWeights = { ...weights, [type]: value };
 
-        // Auto-adjust other weights to maintain 100% total
         const total = newWeights.costWeight + newWeights.vendorWeight + newWeights.capabilityWeight;
         if (total !== 100) {
-            // Proportionally adjust the other two weights
             const remaining = 100 - value;
             const otherKeys = Object.keys(newWeights).filter(key => key !== type) as Array<keyof typeof weights>;
             const otherTotal = otherKeys.reduce((sum, key) => sum + weights[key], 0);
@@ -273,7 +247,6 @@ export function SupplierEvaluationDashboard({
                     newWeights[key] = Math.round((weights[key] / otherTotal) * remaining);
                 });
 
-                // Ensure exact 100% by adjusting the last weight
                 const finalTotal = Object.values(newWeights).reduce((sum, val) => sum + val, 0);
                 if (finalTotal !== 100 && otherKeys[0]) {
                     newWeights[otherKeys[0]] += (100 - finalTotal);
@@ -307,9 +280,7 @@ export function SupplierEvaluationDashboard({
     return (
         <div className="space-y-6 animate-in fade-in duration-500">
 
-            {/* Top Metrics */}
             <div className="space-y-4">
-                {/* Header with Edit Weights Button */}
                 <div className="flex items-center justify-between">
                     <div>
                         <h2 className="text-xl font-semibold text-foreground">Scoring Breakdown</h2>
@@ -473,7 +444,6 @@ export function SupplierEvaluationDashboard({
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Recommendation Panel */}
                 <Card className="bg-card border-border lg:col-span-1">
                     <CardHeader>
                         <CardTitle className="text-lg text-foreground flex items-center gap-2">
@@ -507,7 +477,6 @@ export function SupplierEvaluationDashboard({
                     </CardContent>
                 </Card>
 
-                {/* Detailed Insights */}
                 <Card className="bg-card border-border lg:col-span-2">
                     <CardHeader>
                         <div className="flex items-center justify-between">

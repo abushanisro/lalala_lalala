@@ -130,7 +130,6 @@ describe("the Anthropic account's figures, worded as the Claude Console words th
 
 
 describe("what was spent on a BOM or a project", () => {
-  // The chat that made a BOM of ten parts: most of its tokens were read from the prompt cache, most of its price is new input and output.
   const spend: AiSpend = { calls: 23, tokens: 316_998, uncachedInputTokens: 104_000, cacheReadTokens: 168_000, cacheWriteTokens: 32_000, outputTokens: 12_998, costUsd: 0.7495 };
 
   it("says the price first and then the tokens, and none when no AI call was made", () => {

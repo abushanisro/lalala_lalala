@@ -8,7 +8,6 @@ import {
 } from '../../../modules/tooling-costs/catalog/tooling-catalog';
 import { MEMORY_DOMAINS } from '../../../modules/processes/reference-domains';
 
-// Rows copied from the staged reference data (machining_reference_data), one or two per table.
 const PLASTIC_COMPONENT = { name: 'Air Poppet', notes: null, quantity: 30, file_path: 'lookupTables/Component/cmStandardToolingComponents.csv', unit_cost_usd: 25 };
 const TOOL_STEEL = { name: 'AISI 1020', hardness: 143, densityKgPerM3: 7850, materialCostUsdPerKg: 1.54 };
 const TRANSFER_DIE = { Name: 'aerialCamUnit', Model: '1000Series', 'Size (mm)': '1,000.00', 'Cost (USD)': '16,080.00', 'Weight (kg)': 543 };
@@ -79,7 +78,6 @@ describe('tooling catalog', () => {
         details: 'MonsterJaws 6MJV621A, for a piece up to 152.4 mm, set of 2, USA price',
         unitCostUsd: 26, unit: 'each', typicalQuantity: null, source: { dataset: '2026-03', table: 'tblWorkholdingItemPrices', row: 0 },
       });
-      // No piece size and one to a pack: neither is said.
       expect(items[1]).toMatchObject({ name: 'Rest button', details: 'Carr Lane CL-5-RB, USA price', unitCostUsd: 6.12 });
     });
 

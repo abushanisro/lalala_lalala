@@ -1,13 +1,9 @@
-// The injection-molding reference package (this folder's *.csv, from the costing engineer's research): read by the cost model where a
-// decision needs it. The CSVs are the one source; nest-cli.json ships them with the build. Each row keeps its confidence and source, so a
-// cost that uses one says how far it can be trusted.
 import { readFileSync } from 'fs';
 import { Logger } from '@nestjs/common';
 import { join } from 'path';
 import type { SourceRef } from '../../../dto/cost-breakdown.dto';
 import { referencePackageRef, type PlasticReferencePackageFile } from '../../shared/served-reference-tables';
 
-/** RFC 4180: quoted fields, "" for a quote inside one. */
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -31,10 +27,6 @@ export function parseCsv(text: string): string[][] {
 const logger = new Logger('InjectionMoldingReference');
 const reportedMissing = new Set<string>();
 
-/**
- * A reference file's rows. A file that is not there (a build that did not copy the CSVs) gives no rows, so every value read from it is a named gap
- * on the quote, and the error is logged once with the file: a missing data file never fails the whole cost summary.
- */
 export function readReferenceCsv(file: string): Array<Record<string, string>> {
   let text: string;
   try {
@@ -51,13 +43,8 @@ export function readReferenceCsv(file: string): Array<Record<string, string>> {
   return body.filter((r) => r.some((c) => c !== '')).map((r) => Object.fromEntries(header!.map((h, i) => [h, r[i] ?? ''])));
 }
 
-/**
- * A value of the reference package with its unit, confidence and source, for a calculator input, and the row it was read from (its file
- * served as a lookup: the eye opens it with the row outlined).
- */
 export interface ReferenceValue { value: number; unit: string; confidence: string; source: string; ref: SourceRef }
 
-/** The row matching `keys` (each column/value), its `value` column as a ReferenceValue; null when the file has no such row or no number in it. */
 function referenceValue(rows: ReadonlyArray<Record<string, string>>, keys: Record<string, string>, file: PlasticReferencePackageFile): ReferenceValue | null {
   const r = rows.find((x) => Object.entries(keys).every(([k, v]) => x[k] === v));
   const value = r ? Number(r['value']) : NaN;
@@ -65,7 +52,6 @@ function referenceValue(rows: ReadonlyArray<Record<string, string>>, keys: Recor
   return { value, unit: r['unit'] ?? '', confidence: r['confidence'] ?? '', source: `reference/${file}: ${r['source_name']}`, ref: referencePackageRef(file, 'value', keys) };
 }
 
-/** The weight check (quality-inspection-reference.csv) and the equipment economics its scale rate is derived with (equipment-economics-reference.csv). */
 export function weightCheckReference(
   quality: ReadonlyArray<Record<string, string>> = readReferenceCsv('quality-inspection-reference.csv'),
   economics: ReadonlyArray<Record<string, string>> = readReferenceCsv('equipment-economics-reference.csv'),
@@ -80,7 +66,6 @@ export function weightCheckReference(
 }
 export type WeightCheckReference = ReturnType<typeof weightCheckReference>;
 
-/** The insert pull test (quality-inspection-reference.csv insert_pull_test) and the economics its tester rate is derived with. */
 export function insertPullTestReference(
   quality: ReadonlyArray<Record<string, string>> = readReferenceCsv('quality-inspection-reference.csv'),
   economics: ReadonlyArray<Record<string, string>> = readReferenceCsv('equipment-economics-reference.csv'),
@@ -96,20 +81,12 @@ export function insertPullTestReference(
 }
 export type InsertPullTestReference = ReturnType<typeof insertPullTestReference>;
 
-/** A resin's drying row (material-drying-reference.csv), with the row's key for the eye: its material and grade. */
 export interface DryingCondition { material: string; grade: string; tempC: string; timeH: string; confidence: string; source: string; row: { material: string; material_grade: string } }
-/** A dryer model's row (dryer-models-reference.csv), keyed by its model. */
 export interface DryerModel { model: string; throughputKgH: number; ratedKw: number | null; priceUsd: number | null; priceBasis: string; confidence: string; source: string }
 
-/** The drying row's cell a value was read from (drying_temp_c_max, drying_time_h_max). */
 export const dryingRef = (c: DryingCondition, column: string): SourceRef => referencePackageRef('material-drying-reference.csv', column, c.row);
-/** A dryer model's cell a value was read from (nylon_throughput_kg_h, rated_kw, price_usd). */
 export const dryerRef = (d: DryerModel, column: string): SourceRef => referencePackageRef('dryer-models-reference.csv', column, { model: d.model });
 
-/**
- * The drying row of a resin grade (material-drying-reference.csv), matched on the polymer and the glass fill: "Nylon, Type 11 40% Glass" is PA11 GF.
- * A polymer with no row (PA66 has none: it does not inherit PA6) is null, never another resin's conditions.
- */
 export function dryingConditionFor(grade: string | null, rows: ReadonlyArray<Record<string, string>> = readReferenceCsv('material-drying-reference.csv')): DryingCondition | null {
   const g = ` ${(grade ?? '').toLowerCase().replace(/[^a-z0-9%]+/g, ' ')} `;
   const glass = /\bglass\b|\bgf\b|\bgf\d+|\d+% glass/.test(g);
@@ -132,7 +109,6 @@ export function dryingConditionFor(grade: string | null, rows: ReadonlyArray<Rec
   };
 }
 
-/** The dryer models (dryer-models-reference.csv): throughput and rated power, and the one published price. */
 export function dryerModels(rows: ReadonlyArray<Record<string, string>> = readReferenceCsv('dryer-models-reference.csv')): DryerModel[] {
   const n = (s: string | undefined) => (s == null || s === '' ? null : Number(s));
   return rows.map((r) => ({
@@ -141,7 +117,6 @@ export function dryerModels(rows: ReadonlyArray<Record<string, string>> = readRe
   }));
 }
 
-/** The equipment economics (equipment-economics-reference.csv) for a machine-hour rate by the migration 580 pattern. */
 export function equipmentEconomics(rows: ReadonlyArray<Record<string, string>> = readReferenceCsv('equipment-economics-reference.csv')) {
   const e = (p: string) => referenceValue(rows, { parameter: p }, 'equipment-economics-reference.csv');
   return {
@@ -150,7 +125,6 @@ export function equipmentEconomics(rows: ReadonlyArray<Record<string, string>> =
   };
 }
 
-/** The edge-gate width constant n of a material type (gate-sizing-reference.csv), with the row it came from; the "*" row for a type Pye does not list. */
 export function gateWidthConstant(
   materialType: string | null | undefined, rows: ReadonlyArray<Record<string, string>> = readReferenceCsv('gate-sizing-reference.csv'),
 ): { n: number; family: string; confidence: string; source: string; ref: SourceRef } | null {
@@ -166,7 +140,6 @@ export function gateWidthConstant(
 export interface SteelTreatment {
   steelGrade: string;
   deliveryCondition: string;
-  /** Charged by default: only a grade the reference says is always treated. "when_specified", a certificate or "not_default" is not a default charge. */
   hardening: boolean;
   stressRelief: boolean;
   confidence: string;
@@ -174,7 +147,6 @@ export interface SteelTreatment {
   source: string;
 }
 
-/** The heat treatment a tool steel grade gets by default (mold-steel-treatment-reference.csv), or null when the grade has no row. */
 export function steelTreatment(grade: string, rows: ReadonlyArray<Record<string, string>> = readReferenceCsv('mold-steel-treatment-reference.csv')): SteelTreatment | null {
   const r = rows.find((x) => x['steel_grade'] === grade);
   if (!r) return null;

@@ -1,47 +1,8 @@
-// Plastic Molding reference data the injection-molding engines read, resolved
-// from the staged rows of memory/Plastic Modeling (machining_reference_data,
-// source_version '2026-Plastic', migration 823). Pure: the caller loads the
-// rows (PlasticReferenceService); nothing here holds a reference value.
-//
-//   variables  clampForceSafetyFactor   margin on required clamp force
-//              shotSizeSafetyFactor     margin on required shot size
-//              flowRatioThreshold{Easy,Medium}Flow, minimumPercentClampForce
-//              {Easy,Medium,Hard}Flow, {conventional,hot}RunnerMaxPressure-
-//              ReductionFactor, minInjectionPressure   the clamp-force model
-//              (clamp-force.ts)
-//              cycleTimeAdjustmentFactor, defaultMoldTemperatureIncrease,
-//              defaultRunnerSystem       the cycle-time model (cycle-time.ts)
-//   injectionTimeAdjustmentFactors      fill-time factors by cavities per mold / gates per cavity
-//   layoutNumCav                        the cavity counts a mold layout exists for
-//   material "Polystyrene"              GPPS: press shot size is rated in GPPS grams. The
-//                                       reference row at the reference GPPSMeltTemperature
-//                                       (230 C) is the GPPS identity; its melt density
-//                                       converts a press's GPPS grams to melt volume.
-//   tblSpiType                          SPI mold classes 101-105 (Num Annual Mold Cycles)
-//   injection mold components           memory/Assembly plastic molding variables (INJECTION_MOLD_COMPONENTS):
-//                                       leader / return / ejector guide pins and bushings, side locks
-//   cmStandardToolingComponents         purchased mold components the injection list does not cover
-//   cmToolAssemblyTimes                 their assembly hours
-//   cmToolAssemblyNumOperators          operators by mold-base area (m2, bracket upper bound)
-//   cmMoldBaseDesignHours               design hours by mold-base area (mm2, bracket upper bound)
-//   cmToolMachiningRates                "Cavity Core Plate General Machining" rate (m2/hr)
-//   cmToolMachiningSetups               "Cavity / Core Plate General Machining" setups x hours
-//   tblToolLife + variables defaultToolLife   shots one mold lasts, by material type
-//                                       (defaultToolLife: the reference median, for types
-//                                       with no row)
-//   digital_factory_settings_usa        USA toolroom rates (design / machining / assembly);
-//                                       memory/ has no other location's settings
-//
-// Any missing value leaves the reference null with the value named: the
-// engine then decides no mold class, tooling cost or machine fit rather than
-// deciding on a number the database does not hold.
-
 import type { RibInsertReference } from './process/rib-inserts';
 import MANIFEST from '../../../processes/memory-reference-domains.json';
 import { fingerprintRows } from './reference-fingerprint';
 import { REFERENCE_TOOL_SHOP_LOCATION, toolShopLocationSlug } from '../casting/tool-shop';
 
-/** The reference-data domain of memory/Plastic Modeling (processes/memory-reference-domains.json): the Process page and the calculator dialog open it by this key. */
 export const PLASTIC_REFERENCE_DOMAIN = 'injection_molding';
 export const PLASTIC_REFERENCE_SOURCE_VERSION: string =
   MANIFEST.domains.find((d) => d.key === PLASTIC_REFERENCE_DOMAIN)!.sourceVersion;
@@ -53,45 +14,27 @@ export const PLASTIC_VARIABLE_KEYS = [
   'flowRatioThresholdEasyFlow', 'flowRatioThresholdMediumFlow',
   'minimumPercentClampForceEasyFlow', 'minimumPercentClampForceMediumFlow', 'minimumPercentClampForceHardFlow',
   'conventionalRunnerMaxPressureReductionFactor', 'hotRunnerMaxPressureReductionFactor', 'minInjectionPressure',
-  // Feature rules (which core method a recognised feature needs): optional, read by plastic-catalog-operation-resolver.ts.
   'maxNoCoreInsertDiameter', 'drawDirectionOrthogonalEpsilonForSlides', 'drawDirectionOrthogonalEpsilonForLifters',
   'cmAutoIncludeManualFlashTrimming', 'cmManualFlashTrimmingRate', 'slideCycleRate', 'manualTrimRate',
-  // The mold base and its plate stack (mold-base.ts).
   'aPlateFlatCavityRatio', 'aPlateMinThickness', 'bPlateMinThickness', 'betweenPartsMoldBorder',
   'topClampPlateThickness', 'bottomClampPlateThickness', 'supportPlateThickness', 'useMetricOrImperialValues',
-  // The cavity and core: machining by complexity and the polish of the default finish (mold-cavity.ts).
   'defaultCavityFinishIM', 'cmMoldSurfaceCountThresholdSimple', 'cmMoldSurfaceCountThresholdAverage',
-  // The mold assembly extras (mold-tooling-calculator.ts, F-27): ejector pins, sprue, locating ring, try-out; and the default cavity texture.
   'areaCoveredPerEjectorPin', 'sprueBushingCost', 'locatingRingsCost', 'timePerTryoutBase', 'defaultNumTryOuts', 'cavityTexture_IM',
-  // The slide and lifter blocks (F-28): their volume by size class, and the CMM hours to inspect them.
   'smallSlideVolume', 'mediumSlideVolume', 'largeSlideVolume', 'smallLifterVolume', 'mediumLifterVolume', 'largeLifterVolume',
   'cmmInspectionMultiplier', 'cmmInspectionAdder',
-  // The cooling lines (F-30): the line diameter and the water hardware prices.
   'defaultWaterLineDiameter', 'waterHosesCost', 'waterManifoldFittingsCost', 'waterManifoldsCost',
-  // The rib inserts and their EDM (F-31).
   'machinedRibThreshold', 'smallInsertArea', 'mediumInsertArea', 'largeInsertArea',
   'smallCalcRibInsertElectrodeSize', 'mediumCalcRibInsertElectrodeSize', 'largeCalcRibInsertElectrodeSize',
   'numSmallInsertsBurns', 'numMediumInsertsBurns', 'numLargeInsertsBurns',
   'cmDesignHrsRibInsertSmall', 'cmDesignHrsRibInsertMedium', 'cmDesignHrsRibInsertLarge',
   'cutterPathHrsPerInsert', 'spottingHrsPerInsert', 'edmElectrodeVolumeBurn',
-  // The hot drops of a hot runner (F-33).
   'costPerStandardHotDrop', 'costPerSVGHotDrop', 'defaultHotDropType',
 ] as const;
-/**
- * Variables of memory/Secondary process (source_version 2026-Secondary) the plastic model reads: the visual inspection time per surface area and the
- * share of parts inspected (F-34). Loaded next to the plastic variables; no key repeats a plastic one.
- */
 export const SECONDARY_PROCESS_DOMAIN = 'secondary_process';
 export const SECONDARY_PROCESS_SOURCE_VERSION: string = MANIFEST.domains.find((d) => d.key === SECONDARY_PROCESS_DOMAIN)!.sourceVersion;
 export const SECONDARY_VARIABLE_KEYS = ['visualInspectTimeStandard', 'defaultPercentToBeTested', 'defaultCMMInspection'] as const;
-/** The AQL sample sizes by batch (memory/Secondary process lookup CMMInspection): the destructive insert pull test samples by them (F-40). */
 export const SECONDARY_LOOKUP_KEYS = ['CMMInspection'] as const;
 
-/**
- * The injection mold's standard components, from memory/Assembly plastic molding (source_version 2026-AssyPlastic): each one's unit cost, quantity
- * per tool and assembly hours. They replace the compression-molding rows (cmStandardToolingComponents, cmToolAssemblyTimes) of the same part; the
- * compression rows stay only for what this list does not cover (air poppets, limit switches, the hydraulic cylinder).
- */
 export const MOLD_COMPONENT_DOMAIN = 'assembly_plastic_molding';
 export const MOLD_COMPONENT_SOURCE_VERSION: string = MANIFEST.domains.find((d) => d.key === MOLD_COMPONENT_DOMAIN)!.sourceVersion;
 export const INJECTION_MOLD_COMPONENTS = [
@@ -100,9 +43,7 @@ export const INJECTION_MOLD_COMPONENTS = [
   { name: 'Ejector Guide Pins And Bushings', cost: 'ejectorGuidePinsBushingsCost', quantity: 'ejectorGuidePinsAndBushings', hours: 'assemblyTimeHrsEjectorGuidePinsAndBushings', replaces: ['Ejector Guide Pin Bushing'] },
   { name: 'Side Locks', cost: 'sideLocksCost', quantity: 'sideLocksTotal', hours: 'assemblyTimeHrsSideLocks', replaces: ['Side Lock'] },
 ] as const;
-/** Assembly hours the injection data holds for a component it has no price for: the price stays the compression row's, the hours are the injection mold's. */
 export const INJECTION_ASSEMBLY_HOURS = [{ name: 'Hydraulic Cylinder', hours: 'assemblyTimeHrsHydraulicCylinder' }] as const;
-/** The water baffles (F-37), from the same injection mold variables. */
 export const WATER_BAFFLE_VARIABLE_KEYS = ['waterBafflesCost', 'baffleSpacing', 'assemblyTimeHrsWaterBaffles', 'baffleTappingTimeHrs', 'baffleTapSetup'] as const;
 export const MOLD_COMPONENT_VARIABLE_KEYS = [
   ...INJECTION_MOLD_COMPONENTS.flatMap((c) => [c.cost, c.quantity, c.hours]), ...INJECTION_ASSEMBLY_HOURS.map((a) => a.hours), ...WATER_BAFFLE_VARIABLE_KEYS,
@@ -125,13 +66,11 @@ export const PLASTIC_LOOKUP_KEYS = [
   'tblHrsPerSqInchSimple', 'tblHrsPerSqInchAverage', 'tblHrsPerSqInchComplex', 'SPIFinishes',
 ] as const;
 
-/** The reference material whose melt density converts GPPS-rated shot size (see header). */
 export const GPPS_REFERENCE_MATERIAL = 'Polystyrene';
 
 export type MoldClass = 'Class101' | 'Class102' | 'Class103' | 'Class104' | 'Class105';
 
 export interface MoldToolingTables {
-  /** Where each component's price is from: the injection mold's variables, or the compression-molding table for what they do not cover. */
   components: Array<{ name: string; unitCostUsd: number | null; quantity: number | null; source?: 'injection' | 'compression' }>;
   assemblyTimes: Array<{ name: string; hours: number }>;
   operatorsByArea: Array<{ areaM2: number; operators: number }>;
@@ -141,47 +80,31 @@ export interface MoldToolingTables {
   corePlateSetupHr: number;
 }
 
-/** The reference clamp-force model's parameters (clamp-force.ts). */
 export interface ClampModel {
   clampForceSafetyFactor: number;
-  /** Material flow length ratio at or above which flow is Easy / Medium (else Hard). */
   easyFlowRatio: number;
   mediumFlowRatio: number;
-  /** Share of adjusted injection pressure acting as cavity pressure, per flow class (%). */
   percentClampForce: { easy: number; medium: number; hard: number };
-  /** Injection pressure reduction through the runner, by runner system. */
   runnerPressureReduction: { cold: number; hot: number };
-  /** Floor on the adjusted injection pressure (MPa). */
   minInjectionPressureMpa: number;
 }
 
-/** The reference cycle-time parameters (cycle-time.ts). */
 export interface CycleModel {
-  /** variables cycleTimeAdjustmentFactor: global multiplier on the cycle. */
   cycleTimeAdjustmentFactor: number;
-  /** variables defaultMoldTemperatureIncrease (C), added to the mold wall temperature. */
   moldTemperatureIncreaseC: number;
-  /** variables defaultRunnerSystem: the runner a mold gets unless the part says otherwise. */
   defaultRunner: 'hot' | 'cold';
-  /** injectionTimeAdjustmentFactors, bracket upper bounds, ascending. */
   fillFactorByCavities: Array<{ upTo: number; factor: number }>;
   fillFactorByGates: Array<{ upTo: number; factor: number }>;
-  /** GPPS melt density (kg/m3), for press shot sizes rated in GPPS grams. */
   gppsMeltDensityKgM3: number;
 }
 
-/** What sizes and prices a mold base, from memory/Plastic Modeling. Lengths in mm. */
 export interface MoldBaseReference {
-  /** tblStandardMoldBaseSizes of the system useMetricOrImperialValues names (Metric: the mm sizes, Imperial: the inch sizes, converted). */
   bases: Array<{ name: string; widthMm: number; lengthMm: number }>;
   system: 'Metric' | 'Imperial';
-  /** tblEdgeMoldBorderX / Y: the steel beside the cavities, by the press force (first row whose force covers it). */
   edgeBorderXByKn: Array<{ maxKn: number; mm: number }>;
   edgeBorderYByKn: Array<{ maxKn: number; mm: number }>;
-  /** tblCavityPlateDepthBorder / tblCorePlateDepthBorder (inches in the table, mm here): the steel behind the cavity, by the press force. */
   cavityDepthBorderByKn: Array<{ maxKn: number; mm: number }>;
   coreDepthBorderByKn: Array<{ maxKn: number; mm: number }>;
-  /** layoutNumCav: how a cavity count is laid out. */
   layouts: Array<{ cavities: number; widthWise: number; lengthWise: number; runnerCoefficient: number }>;
   betweenPartsMm: number;
   aPlateCavityRatio: number;
@@ -190,147 +113,87 @@ export interface MoldBaseReference {
   topClampMm: number;
   bottomClampMm: number;
   supportPlateMm: number;
-  /** digital_factory_settings_usa defaultToolMaterialName, and its row of digital_factory_tool_materials_usa. */
   steel: { name: string; densityKgM3: number; priceUsdPerKg: number; moldBaseCostFactor: number };
-  /** tblHrsPerSqInch{Simple,Average,Complex}: cavity machining hours per square inch of part surface, by the surface area (in2, the first row covering it). */
   cavityHoursPerSqInByComplexity: Record<MoldComplexity, Array<{ upToSqIn: number; hoursPerSqIn: number }>>;
-  /** cmMoldSurfaceCountThreshold{Simple,Average}: the face counts up to which a part is simple, then average (staged for compression molding). */
   complexityFaceThresholds: { simple: number; average: number };
-  /** defaultCavityFinishIM and its SPIFinishes row: the polish hours per square meter of cavity surface. */
   finish: { name: string; hoursPerSqM: number };
 }
 
 export type MoldComplexity = 'Simple' | 'Average' | 'Complex';
 
 export interface PlasticReference {
-  /** The staged dataset these rows belong to (e.g. '2026-Plastic') and a fingerprint of the exact rows read: a saved calculation records both (calculation-snapshot.ts). */
   sourceVersion: string;
   datasetFingerprint: string;
   clampForceSafetyFactor: number;
   clampModel: ClampModel;
   cycleModel: CycleModel;
-  /** variables defaultNumCavities: cavities per mold unless the user sets it. */
   defaultNumCavities: number;
-  /** layoutNumCav: the cavity counts a reference mold layout exists for, ascending. */
   cavityLayouts: number[];
-  /** variables defaultNumberOfGatesPerCavity. */
   defaultGatesPerCavity: number;
-  /**
-   * The AQL sample size by batch at the reference's default inspection type (memory/Secondary process: CMMInspection at defaultCMMInspection), batch
-   * upper bounds ascending; null when not staged. The destructive insert pull test samples by it (F-40).
-   */
   aqlSamples: { inspectionType: string; rows: Array<{ batch: number; sample: number }> } | null;
   shotSizeSafetyFactor: number;
-  /** Ordered cheapest (lowest rating) first. useInsert: tblSpiType Use Insert, whether the class builds its cavity as inserts (null when not staged). */
   spiClasses: Array<{ moldClass: MoldClass; cycleRating: number; useInsert: boolean | null }>;
   tooling: MoldToolingTables;
-  /** tblToolLife: shots one mold lasts, by raw_materials material_type. */
   toolLifeShotsByType: Array<{ materialType: string; shots: number }>;
-  /** variables defaultToolLife: for a material type with no tblToolLife row. */
   defaultToolLifeShots: number;
-  /** digital_factory_settings_usa, Default profile: the reference's tool room. */
   toolroomRatesUsa: ToolroomRates;
-  /**
-   * The Default tool room of every location that has one staged (digital_factory_settings_<location>, migration 1227 for India), by the
-   * location as its key writes it ("india"); the reference's is under "usa". A location not in it has no tool room on file.
-   */
   toolroomRatesByLocation: Readonly<Record<string, ToolroomRates>>;
-  /** The mold assembly extras: the ejector pins, sprue bushing, locating ring and try-out, and the default cavity texture (F-27). */
   moldExtras: MoldExtrasReference;
-  /** The mold base: standard sizes, borders, the plate stack and the default tool steel (mold-base.ts). */
   moldBase: MoldBaseReference;
-  /**
-   * Variables that decide which catalog operation a recognised feature needs. Optional, unlike the rest of the reference: a database without them
-   * still costs the part, and the operations the missing variable would decide are reported undecided (plastic-catalog-operation-resolver.ts).
-   */
   featureRules: FeatureRules;
 }
 
-/** The tool room a mould made at `location` is priced at: the location's own where one is on file, else none (never another location's). */
 export function toolroomRatesFor(reference: Pick<PlasticReference, 'toolroomRatesByLocation'>, location: string | null | undefined): ToolroomRates | null {
   return location ? reference.toolroomRatesByLocation[toolShopLocationSlug(location)] ?? null : null;
 }
 
-/** A tool room's rates (digital_factory_settings_<location>), USD per hour. */
 export interface ToolroomRates {
   designUsdPerHr: number; machiningUsdPerHr: number; assemblyUsdPerHr: number; tryoutUsdPerHr: number;
-  /** edmRateUsdPerHr: the EDM burn (F-31). */
   edmUsdPerHr: number;
-  /** heatTreatRateUsdPerKg and stressReliefRateUsdPerKg: hardening and stress relief of the tool steel, per kg (F-29). */
   heatTreatUsdPerKg: number; stressReliefUsdPerKg: number;
 }
 
-/** What the mold's assembly extras cost, from memory/Plastic Modeling (F-27). */
 export interface MoldExtrasReference {
-  /** variables areaCoveredPerEjectorPin (mm2): one ejector pin per this much of the molded area. */
   areaPerEjectorPinMm2: number;
-  /** cmStandardToolingComponents Ejector Pin unit cost (its quantity "is calculated in the cost model") and cmToolAssemblyTimes Ejector Pin hours. */
   ejectorPinUsd: number;
   ejectorPinAssemblyHours: number;
-  /** variables sprueBushingCost and locatingRingsCost: one of each per mold. */
   sprueBushingUsd: number;
   locatingRingUsd: number;
-  /** variables timePerTryoutBase (hours per try-out below 500 t, twice that above) and defaultNumTryOuts. */
   tryoutBaseHours: number;
   tryouts: number;
-  /** variables cavityTexture_IM: the default cavity texture ("None": no texture). */
   cavityTexture: string;
-  /** variables {small,medium,large}{Slide,Lifter}Volume (in3): the block steel of a slide or lifter of each size class (F-28). */
   slideVolumeIn3: { small: number; medium: number; large: number };
   lifterVolumeIn3: { small: number; medium: number; large: number };
-  /** variables cmmInspectionMultiplier and cmmInspectionAdder: the CMM hours to inspect the slides and lifters. */
   cmmHoursPerSideAction: number;
   cmmBaseHours: number;
-  /** The cooling lines (F-30): variables defaultWaterLineDiameter (mm) and the water hardware prices; cmToolMachiningRates Heater Line Drilling (mm/min). */
   waterLineDiameterMm: number;
   waterHoseUsd: number;
   waterFittingUsd: number;
   waterManifoldUsd: number;
   lineDrillingMmPerMin: number;
-  /**
-   * The water baffles (F-37), memory/Assembly plastic molding: waterBafflesCost (USD each), baffleSpacing (mm between baffle holes in the cavity and core
-   * plates), assemblyTimeHrsWaterBaffles (h each), baffleTappingTimeHrs (h each) and baffleTapSetup (h per tool).
-   */
   baffle: { usd: number; spacingMm: number; assemblyHours: number; tappingHours: number; tapSetupHours: number };
-  /** The rib inserts and their EDM (F-31, process/rib-inserts.ts). */
   ribInsert: RibInsertReference;
-  /** variables defaultHotDropType and its price (costPerStandardHotDrop or costPerSVGHotDrop), USD per drop (F-33). */
   hotDrop: { type: string; usd: number };
 }
 
 export interface FeatureRules {
-  /** variables maxNoCoreInsertDiameter (mm): an obscured hole this small or smaller is made with an insert and needs no core. */
   maxNoCoreInsertDiameterMm: number | null;
-  /** variable drawDirectionOrthogonalEpsilonForSlides (deg): how far from square to the pull a feature's axis may be and still be served by a slide (side core). */
   slideEpsilonDeg: number | null;
-  /** variable drawDirectionOrthogonalEpsilonForLifters (deg): the same for a lifter. */
   lifterEpsilonDeg: number | null;
-  /** variable cmAutoIncludeManualFlashTrimming: manual flash trimming is included by default for parts with no internal cutouts (compression molding). */
   autoManualFlashTrimming: boolean | null;
-  /** variable cmManualFlashTrimmingRate (Length/Time, read as mm/s): the linear rate of manual flash removal; null when not staged. */
   manualFlashTrimmingRateMmPerS?: number | null;
-  /** variables manualTrimRate (12.7, read as mm/s: its unit in memory/Roto & blow molding): the gate trim rate (F-38). */
   manualTrimRateMmPerS?: number | null;
-  /** variable slideCycleRate (Velocity, read as mm/s): how fast a hydraulic slide moves (F-32); null when not staged. */
   slideCycleRateMmPerS?: number | null;
-  /** memory/Secondary process visualInspectTimeStandard (min/m2) and defaultPercentToBeTested (%): visual inspection (F-34); null when not staged. */
   visualInspectMinPerM2?: number | null;
   inspectedPercent?: number | null;
 }
 
 export interface PlasticReferenceRows {
   variables: ReadonlyArray<{ key: string; value: string | number | null }>;
-  /** The GPPS reference material row (raw), or undefined when not staged. */
   gppsMaterial?: Record<string, unknown>;
-  /** lookup_table key -> its staged rows. */
   lookups: Readonly<Record<string, ReadonlyArray<Record<string, unknown>> | undefined>>;
 }
 
-/**
- * The staged rows in the one canonical form that is fingerprinted and stored (reference_data_snapshots.rows): variables sorted by key, the GPPS row or
- * null. resolvePlasticReference(restoreReferenceRows(canonicalReferenceRows(r))) equals resolvePlasticReference(r), so a stored copy rebuilds the
- * same reference the calculation read.
- */
 export interface CanonicalReferenceRows {
   variables: Array<{ key: string; value: string | number | null }>;
   lookups: Record<string, ReadonlyArray<Record<string, unknown>> | undefined>;
@@ -353,9 +216,6 @@ const num = (v: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
-/** Component names are spelled differently between tables for the same part
- *  ("Side Lock" / "Side Locks", "Ejector Guide Pin Bushing" / "Ejector Guide
- *  Pin And Bushing"): compare on lower case, without "and", singular words. */
 export function componentNameKey(name: string): string {
   return name.toLowerCase().split(/\s+/).filter((w) => w && w !== 'and')
     .map((w) => (/(ch|sh|x|ss)es$/.test(w) ? w.slice(0, -2) : /[^s]s$/.test(w) ? w.slice(0, -1) : w))
@@ -411,7 +271,6 @@ export function resolvePlasticReference(rows: PlasticReferenceRows): { reference
   }));
   if (spiClasses.some((c) => c.cycleRating == null)) missing.push('tblSpiType: Num Annual Mold Cycles');
 
-  // The injection mold's own components first; the compression rows only for the parts they do not cover.
   const injection = INJECTION_MOLD_COMPONENTS.map((c) => ({ name: c.name, unitCostUsd: variable(c.cost), quantity: variable(c.quantity), hours: variable(c.hours) }));
   const replaced = new Set(INJECTION_MOLD_COMPONENTS.flatMap((c) => c.replaces.map(componentNameKey)));
   const notReplaced = (r: Record<string, unknown>) => !replaced.has(componentNameKey(String(r['name'])));
@@ -466,8 +325,6 @@ export function resolvePlasticReference(rows: PlasticReferenceRows): { reference
     stressReliefUsdPerKg: rate('stressReliefRateUsdPerKg'),
     edmUsdPerHr: rate('edmRateUsdPerHr'),
   };
-  // A location's own tool room, staged under a key of its own. One with a figure missing is not offered: a mould is never priced at
-  // a tool room that is half another's.
   const toolroomRatesByLocation: Record<string, ToolroomRates> = { [toolShopLocationSlug(REFERENCE_TOOL_SHOP_LOCATION)]: toolroomRatesUsa };
   for (const [key, staged] of Object.entries(rows.lookups)) {
     const location = /^digital_factory_settings_([a-z0-9_]+)$/.exec(key)?.[1];
@@ -615,7 +472,7 @@ export function resolvePlasticReference(rows: PlasticReferenceRows): { reference
   const cycleModel: CycleModel = {
     cycleTimeAdjustmentFactor: variable('cycleTimeAdjustmentFactor'),
     moldTemperatureIncreaseC: moldIncrease ?? NaN,
-    defaultRunner: defaultRunner as 'hot' | 'cold', // null already recorded in missing
+    defaultRunner: defaultRunner as 'hot' | 'cold',
     fillFactorByCavities,
     fillFactorByGates,
     gppsMeltDensityKgM3: gppsMelt ?? NaN,

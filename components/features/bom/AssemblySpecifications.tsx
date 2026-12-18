@@ -7,10 +7,6 @@ import type { BOMItem } from '@/lib/api/hooks/useBOMItems';
 
 import { documentNameOf, useSpecificationDocument } from './SpecificationView';
 
-/**
- * An assembly's specifications (documents its CAD file lists with no 3D body: an anodizing spec, a cleaning procedure), inside the
- * assembly's own view: one folded list, each with its document opened or attached there. They are not parts, so nothing of them is drawn.
- */
 export function AssemblySpecifications({ specs, onOpenSpecification }: {
   specs: readonly Pick<BOMItem, 'id' | 'name' | 'partNumber' | 'file2dPath'>[];
   onOpenSpecification: (id: string) => void;

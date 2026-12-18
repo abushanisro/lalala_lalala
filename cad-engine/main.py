@@ -1,13 +1,3 @@
-"""
-CAD Engine - STEP to STL Conversion Service
-
-Professional implementation using OpenCascade (pythonocc-core)
-Refactored with clean code principles, SOLID design, and security best practices
-
-Author: mithran Platform
-Standards: ISO 10303 (STEP), STL Binary Format
-"""
-
 import json
 import os
 import logging
@@ -66,22 +56,14 @@ from pcb.extraction.board import ExtractionError, extract_board
 from pcb.extraction.render import render_board
 from pcb.service import Refusal, board_capabilities, parse_manifest, read_board_files, refused
 
-# ============================================================================
-# CONFIGURATION & LOGGING
-# ============================================================================
-
-# Load configuration from environment
 config = AppConfig.from_env()
 config.validate()
 
-# Configure logging
 logging.basicConfig(
     level=getattr(logging, config.log_level),
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 
-# Errors only are kept, in a daily file deleted after 15 days -- never in a
-# database. ERROR_LOG_DIR (default "logs"); ERROR_LOG_FILE=false turns it off.
 if os.getenv("ERROR_LOG_FILE", "true").lower() != "false":
     import logging.handlers
     _error_log_dir = os.getenv("ERROR_LOG_DIR", "logs")
@@ -97,44 +79,26 @@ if os.getenv("ERROR_LOG_FILE", "true").lower() != "false":
         logging.getLogger(__name__).warning(f"error log file disabled: {_e}")
 logger = logging.getLogger(__name__)
 
-# Log startup configuration (sanitized)
 logger.info(f"Starting CAD Engine in {config.environment} mode")
 logger.info(f"Port: {config.port}")
 logger.info(f"Max file size: {config.max_file_size_bytes / (1024 * 1024):.2f}MB")
 logger.info(f"Rate limit: {config.rate_limit_per_minute} requests/minute")
 logger.info(f"CORS origins: {config.cors_origins}")
 
-# ============================================================================
-# RATE LIMITING
-# ============================================================================
-
-# Initialize rate limiter
 limiter = Limiter(key_func=get_remote_address)
-
-# ============================================================================
-# APPLICATION LIFECYCLE
-# ============================================================================
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Application lifespan manager - handles startup and shutdown"""
     
-    # Startup
     logger.info("Initializing CAD Engine services...")
 
-    # Create temp directory if it doesn't exist
     os.makedirs(config.temp_dir, exist_ok=True)
     logger.info(f"Temp directory: {config.temp_dir}")
 
     app.state.component_cache = ComponentFeatureCache(Path(config.temp_dir) / "cf_disk_cache")
-    # A finished analysis is kept under what it was made from (kept_results.analysis_key), so the same model asked the same way is answered
-    # from the file. What each step of an analysis took is kept beside it: the next one's progress is measured against it.
     app.state.analysis_results = KeptResults(
         Path(config.temp_dir) / "analysis_results", ttl_seconds=config.kept_analysis_days * 24 * 3600, max_files=config.kept_analyses,
     )
-    # A part's generated NC programs are kept the same way: planning them takes minutes on a large part, and a caller that stopped waiting
-    # asks again for the same programs. A large part's are about 10 MB of G-code, and the backend stores them with the part once it has
-    # them, so only the newest few are kept here.
     app.state.cam_results = KeptResults(
         Path(config.temp_dir) / "cam_results", ttl_seconds=config.kept_analysis_days * 24 * 3600, max_files=KEPT_CAM_RESULTS,
     )
@@ -143,33 +107,28 @@ async def lifespan(app: FastAPI):
     )
     analysis_gate.start_watchdog()
 
-    # Initialize services with dependency injection
     step_reader = StepReader()
     shape_mesher = ShapeMesher(
         linear_deflection=config.linear_deflection,
         angular_deflection=config.angular_deflection
     )
-    stl_writer = StlWriter(ascii_mode=False)  # Binary STL for smaller files
+    stl_writer = StlWriter(ascii_mode=False)
     
-    # Create conversion service
     conversion_service = ConversionService(
         step_reader=step_reader,
         shape_mesher=shape_mesher,
         stl_writer=stl_writer
     )
     
-    # Create file validator
     file_validator = FileValidator(
         max_file_size_bytes=config.max_file_size_bytes
     )
     
-    # Create advanced memory optimizer
     memory_optimizer = AdvancedCADMemoryOptimizer(
         cache_dir=config.temp_dir,
         max_memory_mb=2048
     )
     
-    # Store in app state
     app.state.conversion_service = conversion_service
     app.state.file_validator = file_validator
     app.state.memory_optimizer = memory_optimizer
@@ -179,13 +138,8 @@ async def lifespan(app: FastAPI):
     
     yield
     
-    # Shutdown
     logger.info("Shutting down CAD Engine...")
-    telemetry.shutdown()  # bounded flush; a no-op when telemetry is off
-
-# ============================================================================
-# FASTAPI APPLICATION
-# ============================================================================
+    telemetry.shutdown()
 
 app = FastAPI(
     title="mithran CAD Engine",
@@ -194,20 +148,13 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# Add rate limiter to app state
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
-
-# ============================================================================
-# API KEY AUTHENTICATION
-# ============================================================================
 
 _CAD_API_KEY = os.getenv("CAD_ENGINE_API_KEY", "")
 _api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 async def require_api_key(api_key: str = Security(_api_key_header)):
-    # Fail closed in every environment: an unset key refuses every protected route instead of opening
-    # them. Local runs set CAD_ENGINE_API_KEY like any other deployment (docker-compose.yml requires it).
     if not _CAD_API_KEY:
         raise HTTPException(
             status_code=503,
@@ -217,41 +164,25 @@ async def require_api_key(api_key: str = Security(_api_key_header)):
         raise HTTPException(status_code=403, detail="Invalid or missing API key")
 
 def _internal_error(operation: str, status_code: int = 500) -> HTTPException:
-    """An error response for the exception being handled: the traceback goes to the log under a fresh error id, the caller gets
-    only the id. Exception text can carry file paths, library internals or customer content, so it never goes into the response."""
     return HTTPException(status_code=status_code, detail=report_failure(operation, logger))
 
 
-# 2D Drawing analysis (text read from the PDF with PDFium; no AI)
 app.include_router(drawing_router, prefix="/drawing", tags=["drawing"], dependencies=[Security(require_api_key)])
 app.include_router(drawing_sheet_router, prefix="/drawing", tags=["drawing"], dependencies=[Security(require_api_key)])
 app.include_router(drawing_build_router, prefix="/drawing", tags=["drawing"], dependencies=[Security(require_api_key)])
 
-# ============================================================================
-# MIDDLEWARE
-# ============================================================================
-
-# CORS configuration
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.cors_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
-    max_age=3600,  # Cache preflight requests for 1 hour
+    max_age=3600,
 )
 
-# Off unless OTEL_EXPORTER_OTLP_ENDPOINT is set (see shared/telemetry.py). Continues an inbound traceparent from the backend.
 telemetry.setup(app, service_name="mithran-cad-engine", environment=config.environment)
 
-# ============================================================================
-# UTILITY FUNCTIONS
-# ============================================================================
-
 def cleanup_files(*file_paths):
-    """
-    Background task to cleanup temporary files after response is sent
-    """
     for file_path in file_paths:
         try:
             if file_path and os.path.exists(file_path):
@@ -262,19 +193,12 @@ def cleanup_files(*file_paths):
 
 
 def read_checked_upload(file: UploadFile, file_validator: FileValidator, allowed: Optional[set] = None) -> tuple:
-    """The upload's allowed extension and content, refused with 400 before any temp file exists (wrong extension, too large).
-    The temp file is then named with the checked extension, never the client's own suffix. `allowed` is given by the one route
-    that reads more than the analysis routes do (the conversion: IGES too)."""
     try:
         if allowed is not None:
             return file_validator.read_upload(file.file, file.filename, allowed)
         return file_validator.read_upload(file.file, file.filename)
     except FileValidationError as e:
         raise HTTPException(status_code=400, detail=str(e))
-
-# ============================================================================
-# HEALTH & STATUS ENDPOINTS
-# ============================================================================
 
 @app.get("/")
 async def root() -> Dict[str, Any]:
@@ -288,15 +212,11 @@ async def root() -> Dict[str, Any]:
     }
 
 
-# Heavy OCC work runs in the threadpool (the handlers are plain `def`); the gate bounds how many run at once and
-# restarts the process if one hangs (see shared/analysis_gate.py).
 analysis_gate = AnalysisGate(config.max_concurrent_analyses, config.queue_wait_seconds, config.analysis_hard_limit_seconds)
 analysis_slot = analysis_gate.slot
-# The same slot for a handler that takes it part way through, not for its whole request.
 holding_analysis_slot = contextmanager(analysis_gate.slot)
 MAX_ASSEMBLY_FILES = 500
 KEPT_CAM_RESULTS = 30
-
 
 
 @app.get("/ready")
@@ -361,9 +281,7 @@ async def health() -> Dict[str, Any]:
             "max_files": config.max_board_files,
             "libraries": {"gerbonara": _package_version("gerbonara"), "openpyxl": _package_version("openpyxl")},
         },
-        # Parasolid transmit files are converted to STEP (POST /convert/parasolid-to-step); "unknown" where this build has no parser.
         "parasolid": {"extensions": sorted(PARASOLID_EXTENSIONS), "parser": _package_version("parasolid-kit")},
-        # STL meshes are rebuilt as solids and converted to STEP (POST /convert/mesh-to-step); an STL file has no unit, the caller names it.
         "mesh": {"extensions": sorted(MESH_EXTENSIONS), "units": sorted(MESH_UNITS)},
         "performance_targets": {
             "analysis_time_large_files": "< 10 seconds",
@@ -372,10 +290,6 @@ async def health() -> Dict[str, Any]:
             "cache_hit_rate": "> 85%"
         }
     }
-
-# ============================================================================
-# CONVERSION ENDPOINTS
-# ============================================================================
 
 @app.post("/convert/step-to-stl")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
@@ -420,15 +334,12 @@ def convert_step_to_stl(
     file_ext, content = read_checked_upload(file, file_validator, CONVERTIBLE_EXTENSIONS)
 
     try:
-        # Create temporary file for uploaded content
         with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_step:
             step_path = temp_step.name
 
-            # Write uploaded file to temp location
             temp_step.write(content)  # type: ignore
             temp_step.flush()
         
-        # Validate file (size, extension, magic number)
         try:
             validated_ext, file_size = file_validator.validate_file(step_path, file.filename, CONVERTIBLE_EXTENSIONS)
             logger.info(f"File validated: {file.filename} ({file_size} bytes)")
@@ -437,7 +348,6 @@ def convert_step_to_stl(
             logger.warning(f"File validation failed: {str(e)}")
             raise HTTPException(status_code=400, detail=str(e))
         
-        # SolidWorks files need FreeCAD conversion to STEP before OpenCascade can read them
         if file_ext == '.sldprt':
             try:
                 converted = sldprt_converter.convert(step_path, config.temp_dir)
@@ -447,10 +357,8 @@ def convert_step_to_stl(
                 cleanup_files(step_path)
                 raise HTTPException(status_code=422, detail=str(e))
 
-        # Create output STL path
         stl_path = str(Path(step_path).with_suffix('.stl'))
 
-        # Convert STEP to STL
         try:
             output_path, stl_tri_count = conversion_service.convert(step_path, stl_path)
             logger.info(f"Conversion successful: {file.filename} → STL ({stl_tri_count} triangles)")
@@ -458,11 +366,8 @@ def convert_step_to_stl(
             cleanup_files(step_path, stl_path)
             raise _internal_error("Conversion", status_code=422)
 
-        # Schedule cleanup after response is sent
         background_tasks.add_task(cleanup_files, step_path, stl_path)
 
-        # Return STL file — X-STL-Triangle-Count header used for face_map ordering verification:
-        # compare this value to face_map_tri_total logged by /analyze/geometry.
         return FileResponse(
             output_path,
             media_type="application/octet-stream",
@@ -479,7 +384,6 @@ def convert_step_to_stl(
     except HTTPException:
         raise
     except Exception as e:
-        # Cleanup on unexpected error
         cleanup_files(step_path, stl_path)
         logger.error(f"Unexpected error: {str(e)}", exc_info=True)
         raise HTTPException(
@@ -489,7 +393,6 @@ def convert_step_to_stl(
 
 
 def parasolid_refusal(refused: ParasolidRefused) -> HTTPException:
-    """The 422 for a Parasolid file that is not converted: the refusal's own code and sentence."""
     return HTTPException(status_code=422, detail={"code": refused.code, "message": refused.message})
 
 
@@ -529,7 +432,6 @@ def convert_parasolid_to_step(
         try:
             made = convert_to_step(source_path, step_path, stem)
         except ParasolidRefused as refused:
-            # The engine's own refusal: its code and its sentence were written for the caller (parasolid/convert.py), no library's text.
             cleanup_files(source_path, step_path)
             logger.warning(f"Parasolid conversion refused ({refused.code}): {refused.message}")
             raise parasolid_refusal(refused)
@@ -554,7 +456,6 @@ def convert_parasolid_to_step(
 
 
 def mesh_refusal(refused: MeshRefused) -> HTTPException:
-    """The 422 for an STL mesh that is not converted: the refusal's own code and sentence."""
     return HTTPException(status_code=422, detail={"code": refused.code, "message": refused.message})
 
 
@@ -600,7 +501,6 @@ def convert_mesh_to_step_route(
         try:
             made = convert_mesh_to_step(source_path, step_path, stem, unit)
         except MeshRefused as refused:
-            # The engine's own refusal: its code and its sentence were written for the caller (mesh/convert.py), no library's text.
             cleanup_files(source_path, step_path)
             logger.warning(f"Mesh conversion refused ({refused.code}): {refused.message}")
             raise mesh_refusal(refused)
@@ -656,20 +556,17 @@ def convert_step_to_stl_base64(
     file_ext, content = read_checked_upload(file, file_validator)
 
     try:
-        # Create temporary file
         with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_step:
             step_path = temp_step.name
             temp_step.write(content)  # type: ignore
             temp_step.flush()
         
-        # Validate file
         try:
             validated_ext, file_size = file_validator.validate_file(step_path, file.filename)
         except FileValidationError as e:
             cleanup_files(step_path)
             raise HTTPException(status_code=400, detail=str(e))
 
-        # SolidWorks files need FreeCAD conversion to STEP before OpenCascade can read them
         if file_ext == '.sldprt':
             try:
                 converted = sldprt_converter.convert(step_path, config.temp_dir)
@@ -681,14 +578,12 @@ def convert_step_to_stl_base64(
 
         stl_path = str(Path(step_path).with_suffix('.stl'))
 
-        # Convert
         try:
             output_path, stl_tri_count = conversion_service.convert(step_path, stl_path)
         except ConversionError:
             cleanup_files(step_path, stl_path)
             raise _internal_error("Conversion", status_code=422)
 
-        # Read STL and encode to base64
         with open(output_path, 'rb') as f:
             stl_data = f.read()
 
@@ -708,13 +603,8 @@ def convert_step_to_stl_base64(
         }
     
     finally:
-        # Always cleanup
         cleanup_files(step_path, stl_path)
 
-
-# ============================================================================
-# ADVANCED MEMORY OPTIMIZATION ENDPOINTS
-# ============================================================================
 
 @app.post("/analyze/geometry")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
@@ -762,9 +652,8 @@ def analyze_geometry_advanced(
 
     logger.info(f"Received advanced analysis request: {file.filename} with strategy: {strategy}")
 
-    pull_axis_vector = _pull_axis_vector(pull_direction)  # refused before any file work when it is not x, y or z
+    pull_axis_vector = _pull_axis_vector(pull_direction)
 
-    # Parse user_processes JSON if provided
     parsed_processes = []
     if user_processes:
         try:
@@ -788,14 +677,11 @@ def analyze_geometry_advanced(
             logger.info(f"Analysis of {file.filename} answered from the kept result {result_key[:12]}")
             return JSONResponse(content=kept)
 
-    # One analysis of a model at a time: the same question asked again while it is worked (by a caller that stopped waiting) waits for that
-    # answer and is given it, instead of working the model a second time beside the first.
     with results.once(result_key) as waited:
         kept = results.get(result_key) if waited else None
         if kept is not None:
             logger.info(f"Analysis of {file.filename} answered from the result {result_key[:12]} it waited for")
             return JSONResponse(content=kept)
-        # Only an analysis holds a slot (analysis_gate): a kept answer is a read, and never waits behind another part's analysis.
         with holding_analysis_slot():
             progress: AnalysisProgress = request.app.state.analysis_progress
             followed = run_id if _RUN_ID.fullmatch(run_id) else ""
@@ -815,14 +701,13 @@ def analyze_geometry_advanced(
                     cleanup_files(step_path)
                     raise HTTPException(status_code=400, detail=str(e))
 
-                # SolidWorks files need FreeCAD conversion to STEP before OpenCascade can read them
                 converted_path = None
                 if file_ext == '.sldprt':
                     try:
                         converted_path = sldprt_converter.convert(step_path, config.temp_dir)
                         cleanup_files(step_path)
                         step_path = converted_path
-                        converted_path = None  # ownership transferred to step_path
+                        converted_path = None
                     except RuntimeError as e:
                         cleanup_files(step_path)
                         raise HTTPException(status_code=422, detail=str(e))
@@ -842,12 +727,9 @@ def analyze_geometry_advanced(
                         shape=shape, step_path=step_path, filename=file.filename, file_hash=file_hash,
                         memory_optimizer=memory_optimizer, component_cache=request.app.state.component_cache,
                         face_graph_max_faces=config.face_graph_max_faces, strategy=strategy,
-                        # Worked afresh, always: the kept result above is the one answer that is reused, and its key names the engine's code. The
-                        # caches further in are keyed by hand-kept versions and must not answer for code that has changed since they were written.
                         force_reanalysis=True, user_processes=parsed_processes, family_hint=family_hint,
                     )
                     logger.info(f"Advanced analysis completed for {file.filename}")
-                    # Encoded once: what is kept is exactly what is sent, now and every time it is asked for again.
                     answer = jsonable_encoder(response)
                     results.put(result_key, answer)
                     completed = True
@@ -880,7 +762,6 @@ _RUN_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 
 
 def _pull_axis_vector(axis: str) -> Optional[Tuple[float, float, float]]:
-    """The mold-opening axis the engineer fixed ('x' | 'y' | 'z'), as a unit vector; None for the automatic choice. Anything else is refused, never guessed."""
     a = (axis or "").strip().lower()
     if not a:
         return None
@@ -903,11 +784,6 @@ class NestHoleIn(BaseModel):
 
 
 class NestRequest(BaseModel):
-    # Real flat-pattern outline points from /analyze/geometry's
-    # flat_pattern_outline_points_mm -- this endpoint does NOT re-parse a
-    # CAD file; the caller already has the extracted geometry and is only
-    # asking "how would this real shape pack onto this stock/quantity."
-    # Bounded: the nesting work grows with the points, holes and rotations sent. The limits are far above a real flat pattern.
     outline_points_mm: list[list[float]] = Field(max_length=NEST_MAX_OUTLINE_POINTS)
     holes_mm: list[NestHoleIn] = Field(default=[], max_length=NEST_MAX_HOLES)
     sheet_width_mm: float
@@ -988,7 +864,7 @@ def simulate_fill(
 
     from injection_molding.fill_simulation import FillRequest, simulate
 
-    if not config.fill_simulation_enabled:   # 404, not 503: the backend's circuit breaker reads a 5xx as an engine outage
+    if not config.fill_simulation_enabled:
         raise HTTPException(status_code=404, detail="Fill simulation is switched off on this server")
     try:
         fill_request = FillRequest.model_validate_json(params)
@@ -998,7 +874,7 @@ def simulate_fill(
     file_ext, content = read_checked_upload(file, file_validator)
     paths: List[str] = []
 
-    def load_shape():   # only run when this file has not been meshed yet
+    def load_shape():
         with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_step:
             paths.append(temp_step.name)
             temp_step.write(content)
@@ -1029,7 +905,6 @@ def simulate_fill(
 
 
 def _stage_step_uploads(request: Request, files: List[UploadFile], paths: List[str]) -> List[tuple]:
-    """Writes the uploaded STEP files to temp files (their paths are appended to `paths` for cleanup) and validates them."""
     if len(files) > MAX_ASSEMBLY_FILES:
         raise HTTPException(status_code=400, detail=f"At most {MAX_ASSEMBLY_FILES} files per assembly")
     file_validator: FileValidator = request.app.state.file_validator
@@ -1105,15 +980,11 @@ class NcMachine(BaseModel):
     tool_change_s: float
     block_rate_per_s: Optional[float] = None
     spindle_start_s: float = 0.0
-    # The table's turn to another work plane inside a program (a setup's program, cam/setup_program.py): the machine's index time.
     index_s: float = 0.0
-    # The spindle's Z travel between the part and its tool-change position; 0: not timed (cam/motion.py change_travel_mm).
     change_travel_mm: float = Field(default=0.0, ge=0.0, le=20_000.0)
-    # A wire EDM's time to thread its wire (cam/motion.py thread_s); 0: not timed.
     thread_s: float = Field(default=0.0, ge=0.0, le=600.0)
 
 
-# The largest NC program read in one request: a long 3D finishing program runs to tens of megabytes of text.
 NC_PROGRAM_MAX_BYTES = 50 * 1024 * 1024
 
 
@@ -1168,7 +1039,6 @@ class NcMachineAt(BaseModel):
     spindle_limit_rpm: Optional[float] = None
 
 
-# A part's programs on the machines its routes are priced on, in one call: the engine allows the backend a few calls a minute.
 NC_TIMES_MAX_PROGRAMS = 24
 NC_TIMES_MAX_MACHINES = 16
 NC_TIMES_MAX_BYTES = 4 * NC_PROGRAM_MAX_BYTES
@@ -1236,17 +1106,13 @@ async def cam_nc_times(
 
 
 class NcMachineSetups(NcMachineAt):
-    """A machine and its setups (POST /cam/setup-times): each setup the places, from 0, of the side programs it holds."""
     setups: List[List[StrictInt]]
 
 
-# A part's sides: one planned program for each side it is cut from. A part with many angled holes has dozens.
 NC_SETUP_MAX_SIDES = 96
 
 
 async def _side_programs(programs: List[UploadFile], stated: str) -> List[Dict[str, Any]]:
-    """The planned side programs of a setup call, each with what its planner states of its operations (`stated`: a JSON list in the
-    programs' order, an entry a list of {operation, faces} or null)."""
     import json as _json
     if not 1 <= len(programs) <= NC_SETUP_MAX_SIDES:
         raise HTTPException(status_code=422, detail=f"programs: 1 to {NC_SETUP_MAX_SIDES} side programs")
@@ -1402,7 +1268,6 @@ async def cam_setup_times(
         timed_on.append((m.key, limits, m.spindle_limit_rpm, _setups_of(m.setups, len(sides))))
 
     def run() -> Dict[str, Any]:
-        # Machines that hold the part the same way run the same programs: they are written once.
         written: Dict[str, List[Dict[str, Any]]] = {}
         out: Dict[str, Any] = {}
         for key, limits, rpm, grouped in timed_on:
@@ -1422,9 +1287,6 @@ async def cam_setup_times(
         raise _internal_error("Timing the setup programs")
 
 
-# The toolpaths of several programs in one call (all of a part's setups played together): one request of the engine's per-minute
-# allowance, not one a setup. Each program keeps the single route's own point budget, up to its share of this many in all
-# (cam/point_shares.py: half shared equally, half by the programs' size).
 NC_TOOLPATHS_MAX_POINTS = 600_000
 
 
@@ -1532,7 +1394,6 @@ async def cam_nc_toolpath(
 
     def run() -> Dict[str, Any]:
         from cam.generate import read_frame  # type: ignore
-        # A program generated from the model carries its setup frame: its toolpath is then given in the model's coordinates.
         frame = read_frame(text)
         return toolpath(parse(text, kind, peck_clearance_mm, tapping_reverse_s), limits, reading_kind(text, kind), max_points, frame)
 
@@ -1542,12 +1403,10 @@ async def cam_nc_toolpath(
         raise _internal_error("Reading the NC program's toolpath")
 
 
-# The reference workbook's cutting data for a part's material, as the backend sends them: a few ranges and the ball nose rows.
 REFERENCE_CUTTING_MAX_CHARS = 20_000
 
 
 def _reference_cutting(raw: Optional[str]) -> Optional[Dict[str, Any]]:
-    """The `reference` field of a generate call (cam/cutting_data.py within_reference): a JSON object, or None when absent."""
     if raw is None or raw == "":
         return None
     try:
@@ -1723,7 +1582,6 @@ def cam_generate(
         if kept is not None:
             logger.info(f"NC programs of {file.filename} answered from the kept result {result_key[:12]}")
             return JSONResponse(content=kept)
-        # A slot is held only while the programs are planned (analysis_gate): a kept answer, and a request waiting for one, hold none.
         with holding_analysis_slot():
             try:
                 with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_step:
@@ -1745,7 +1603,6 @@ def cam_generate(
                 try:
                     if kind == "lathe":
                         from cam.turning import generate_turning  # type: ignore
-                        # A lathe's piece is a bar: its section (twice) then its length, with a tube's bore beside it.
                         bar = (max(piece[0], piece[1]), piece[2], stock_bore_mm or 0.0) if piece else None
                         programs = generate_turning(shape, material, max_rpm, max_feed_mm_min, bar, called, on_diameters, other_process)
                     else:
@@ -1762,7 +1619,6 @@ def cam_generate(
                 cleanup_files(*paths)
 
 
-# A part's slots cut by wire: a route has a handful, a die plate some dozens.
 WIRE_MAX_SLOTS = 500
 
 
@@ -1851,7 +1707,6 @@ class DrawingCamRequest(BaseModel):
     max_rpm: float = 12000.0
     max_feed_mm_min: float = 10000.0
     spindle_kw: Optional[float] = None
-    # The reference workbook's cutting data for the material and whether the material was recognised (as /cam/generate takes them).
     reference: Optional[Dict[str, Any]] = None
     material_assumed: bool = False
 
@@ -2036,24 +1891,17 @@ def nest_true_shape(
         allowed_rotations_deg=body.allowed_rotations_deg,
     )
     if result is None:
-        # Real, disclosed failure (degenerate/oversized outline, or the
-        # sheet's usable area is non-positive) -- never a fabricated layout.
         logger.warning(f"[nest] failed: {reason}")
         raise HTTPException(status_code=422, detail=f"Could not compute a true nest: {reason}")
     logger.info(f"[nest] success: parts_per_sheet={result['parts_per_sheet']} utilization_pct={result['utilization_pct']} capped={result['capped']}")
     return result
 
 
-# ============================================================================
-# PRINTED CIRCUIT BOARDS (Gerber, Excellon, drill report, Pick Place)
-# ============================================================================
-
 def _board_request_id(request: Request) -> str:
     return request.headers.get("x-request-id") or "-"
 
 
 async def _board_inputs(files: List[UploadFile], manifest_text: str):
-    """(files, manifest), or the refusal of the request."""
     manifest = parse_manifest(manifest_text)
     if isinstance(manifest, Refusal):
         return manifest
@@ -2077,12 +1925,11 @@ async def extract_board_set(
         return read.response()
     inputs, described = read
     try:
-        # A refusal of the files (ExtractionError, unreadable file) is an outcome "rejected", not a failure.
         with telemetry.stage("extract_board", expected=(ExtractionError, ValueError)):
             result = await run_in_threadpool(extract_board, inputs, described.lookups, described.supplied, described.tier)
     except ExtractionError:
         return refused("extraction_failed", "The board files could not be extracted.", _board_request_id(request))
-    except ValueError:  # a file that cannot be read
+    except ValueError:
         return refused("unreadable_file", "A board file could not be read.", _board_request_id(request))
     except Exception:
         raise _internal_error("Board extraction")
@@ -2184,17 +2031,14 @@ async def optimize_memory_only(
     file_ext, content = read_checked_upload(file, file_validator)
 
     try:
-        # Process file similar to analysis endpoint but focus on memory optimization
         with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_step:
             step_path = temp_step.name
             file_hash = hashlib.sha256(content).hexdigest()
             temp_step.write(content)
             temp_step.flush()
         
-        # Validate file
         validated_ext, file_size = file_validator.validate_file(step_path, file.filename)
         
-        # Read STEP file
         step_reader = StepReader()
         shape = step_reader.read(step_path)
         
@@ -2234,10 +2078,6 @@ async def optimize_memory_only(
         cleanup_files(step_path)
 
 
-# ============================================================================
-# ERROR HANDLERS
-# ============================================================================
-
 @app.exception_handler(CADEngineException)
 async def cad_engine_exception_handler(request: Request, exc: CADEngineException):
     """Handle CAD engine specific exceptions"""
@@ -2250,10 +2090,6 @@ async def cad_engine_exception_handler(request: Request, exc: CADEngineException
             "type": exc.__class__.__name__
         }
     )
-
-# ============================================================================
-# MAIN
-# ============================================================================
 
 if __name__ == "__main__":
     logger.info(f"Starting CAD Engine on {config.host}:{config.port}")

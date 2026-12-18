@@ -6,7 +6,6 @@ import type { CalculatorRun } from '@/lib/costing/sand-calculations';
 const kg = (v: number) => `${(Math.round(v * 1000) / 1000).toString()} kg`;
 const row = 'flex items-baseline justify-between gap-2 text-[11px]';
 
-/** The metal of one sand casting, as the route computed it: what is poured, lost and remelted, and what is bought. Nothing when the route has no material-cost run. */
 export function SandMetalBalance({ runs }: { runs: Record<string, CalculatorRun> | undefined }) {
   const metal = metalBalance(runs);
   if (!metal) return null;

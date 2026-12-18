@@ -2,8 +2,6 @@ import { DRAWING_MEASURE_VERSION, drawingAnalysis, familyOfForm, measureDrawing,
 
 import type { DrawingFeature } from '../../../modules/drawing-readings/drawing-reading';
 
-// A part with only its 2D drawing is measured by hand from the sizes the drawing states: each figure is a formula on the drawing's own
-// numbers, kept with its working. These check the formulas against the part worked out on paper.
 const QUARTER_PI = Math.PI / 4;
 
 describe('measureDrawing', () => {
@@ -11,11 +9,9 @@ describe('measureDrawing', () => {
     const m = measureDrawing({ kind: 'turned', segments: [{ diameterMm: 74, lengthMm: 8 }], boreDiameterMm: 62 }, [])!;
     expect(m.extractionVersion).toBe(DRAWING_MEASURE_VERSION);
     expect(m.volumeMm3).toBeCloseTo(QUARTER_PI * (74 ** 2 - 62 ** 2) * 8, 1);
-    // outside wall + two annular end faces + bore wall
     expect(m.surfaceAreaMm2).toBeCloseTo(Math.PI * 74 * 8 + 2 * QUARTER_PI * (74 ** 2 - 62 ** 2) + Math.PI * 62 * 8, 1);
     expect(m.box).toEqual({ lengthMm: 8, widthMm: 74, heightMm: 74 });
     expect(m.working.map(w => w.label)).toEqual(['Ø74 step', 'Ø62 bore', 'Turned diameters', 'End faces', 'Bore wall', 'Sharp edges']);
-    // the rims of both end faces and both ends of the bore
     expect(m.sharpEdgeLengthMm).toBeCloseTo(Math.PI * (2 * 74 + 2 * 62), 1);
   });
 
@@ -35,7 +31,6 @@ describe('measureDrawing', () => {
     expect(m.surfaceAreaMm2).toBeCloseTo(2 * (6000 + 2000 + 1200) + 4 * (Math.PI * 10 * 20 - 2 * QUARTER_PI * 100), 1);
     expect(m.holes).toEqual([{ diameterMm: 10, count: 4, depthMm: 20, through: true, thread: null }]);
     expect(m.assumptions).toEqual(["The Ø10 holes are taken through the block's 20 mm thickness."]);
-    // the block's twelve edges and a rim at each end of each hole
     expect(m.sharpEdgeLengthMm).toBeCloseTo(4 * (100 + 60 + 20) + 4 * 2 * Math.PI * 10, 1);
   });
 
@@ -76,22 +71,20 @@ describe('measureDrawing', () => {
 
   it('keeps a feature it could not measure with the most it could take out: its outline through the part, when only its depth is missing', () => {
     const block = { kind: 'block' as const, lengthMm: 600, widthMm: 600, heightMm: 400 };
-    // A main bore whose depth the reading does not give: most of the block, left out of the volume.
     const bore = feature({ kind: 'bore', lengthMm: 500, widthMm: 500, depthMm: null, stated: 'Main bore Ø500' });
     const m = measureDrawing(block, [], [bore, feature({ kind: 'pocket', lengthMm: 40, widthMm: null, depthMm: 5, stated: 'window' }), feature({ kind: 'other', stated: 'lay pattern' })])!;
     expect(m.volumeMm3).toBeCloseTo(600 * 600 * 400, 1);
     expect(m.unmeasured).toEqual([
       { feature: 'A bore (Main bore Ø500)', upToMm3: Math.round(Math.PI / 4 * 500 * 500 * 400 * 10) / 10 },
-      { feature: 'A pocket (window)', upToMm3: null },      // its outline is not known either
-      { feature: 'A other (lay pattern)', upToMm3: null },   // a kind that is not measured at all
+      { feature: 'A pocket (window)', upToMm3: null },
+      { feature: 'A other (lay pattern)', upToMm3: null },
     ]);
-    // What was measured is not in the list.
     expect(measureDrawing(block, [], [feature()])!.unmeasured).toEqual([]);
   });
 
   describe('how far the measurement can be stood behind', () => {
-    const block = { kind: 'block' as const, lengthMm: 200, widthMm: 100, heightMm: 50 };   // 1,000,000 mm3
-    const pocket = feature({ kind: 'pocket', face: 'top', lengthMm: 80, widthMm: 40, depthMm: 10 });   // 32,000 mm3
+    const block = { kind: 'block' as const, lengthMm: 200, widthMm: 100, heightMm: 50 };
+    const pocket = feature({ kind: 'pocket', face: 'top', lengthMm: 80, widthMm: 40, depthMm: 10 });
 
     it('is complete, and its range is its volume, when every feature read is in it and none can lie in another', () => {
       const m = measureDrawing(block, [], [pocket])!;
@@ -101,12 +94,11 @@ describe('measureDrawing', () => {
     });
 
     it('is incomplete when a feature is left out: the least it can be is less the most that feature could take', () => {
-      const noDepth = feature({ kind: 'pocket', face: 'top', lengthMm: 50, widthMm: 20, depthMm: null, stated: 'window' });   // through the 50: 50,000
+      const noDepth = feature({ kind: 'pocket', face: 'top', lengthMm: 50, widthMm: 20, depthMm: null, stated: 'window' });
       const m = measureDrawing(block, [], [pocket, noDepth])!;
       expect(m.status).toBe('incomplete');
       expect(m.unmeasured).toHaveLength(1);
       expect(m.volumeRangeMm3).toEqual({ minMm3: 918_000, maxMm3: 968_000 });
-      // One with no outline either has no bound: the least is then not known, and is not made up.
       const noSize = feature({ kind: 'pocket', face: 'top', lengthMm: null, widthMm: null, depthMm: null, stated: 'relief' });
       const open = measureDrawing(block, [], [pocket, noDepth, noSize])!;
       expect(open.unmeasured).toHaveLength(2);
@@ -128,15 +120,13 @@ describe('measureDrawing', () => {
     });
 
     it('names features that may lie inside a larger pocket or bore on the same face, and how much more the part could then be', () => {
-      const inFloor = { diameterMm: 10, depthMm: 20, count: 2, thread: null, face: 'top' as const };   // each pi/4 x 100 x 20 = 1,570.8
+      const inFloor = { diameterMm: 10, depthMm: 20, count: 2, thread: null, face: 'top' as const };
       const m = measureDrawing(block, [inFloor], [pocket])!;
-      // Both are taken out in full: 1,000,000 - 3,141.59 - 32,000. Over the pocket's 10 mm the holes could be inside it: half of each.
       expect(m.volumeMm3).toBeCloseTo(964_858.41, 1);
       expect(m.volumeRangeMm3.maxMm3).toBeCloseTo(964_858.41 + 1_570.8, 0);
       expect(m.checks).toHaveLength(1);
       expect(m.checks[0]).toMatch(/^One feature may lie inside a larger one on the same face \(2 × Ø10 holes inside pocket\): each is taken out in full, so the part could be up to 1570\.8 mm³ more\.$/);
       expect(m.status).toBe('complete');
-      // Two hole sizes on one face are two patterns, not one inside the other; a hole on another face is not in the pocket.
       expect(measureDrawing(block, [inFloor, { ...inFloor, diameterMm: 20 }], [])!.checks).toEqual([]);
       expect(measureDrawing(block, [{ ...inFloor, face: 'front' as const }], [pocket])!.checks).toEqual([]);
     });
@@ -150,12 +140,10 @@ describe('measureDrawing', () => {
         ['Ø60 hole openings', '− 2 × π/4 × 60²', -5654.9],
       ]);
       expect(m.working.filter(w => w.label.endsWith('walls')).every(w => w.value >= 0)).toBe(true);
-      // 2 x (200x100 + 200x10 + 100x10) + the wall - the two openings
       expect(m.surfaceAreaMm2).toBeCloseTo(46_000 + 1884.96 - 5654.87, 1);
     });
 
     it("takes a bore on a turned part's axis round the part's own bore: only the ring between them, not its disc again", () => {
-      // A Ø52 x 11.68 ring bored Ø42.6: pi/4 x (52² - 42.6²) x 11.68 = 8,157.4 mm3. A Ø48 recess 5.18 deep takes pi/4 x (48² - 42.6²) x 5.18 = 1,990.4.
       const ring = { kind: 'turned' as const, segments: [{ diameterMm: 52, lengthMm: 11.68 }], boreDiameterMm: 42.6, boreDepthMm: null };
       const recess = feature({ kind: 'bore', face: 'axis', lengthMm: 48, widthMm: 48, depthMm: 5.18, stated: 'Ø48 recess' });
       const m = measureDrawing(ring, [], [recess])!;
@@ -164,14 +152,13 @@ describe('measureDrawing', () => {
       expect(m.status).toBe('complete');
       expect(m.working.find(w => w.label === 'bore (Ø48 recess)')).toMatchObject({ formula: '− π/4 × (48² − 42.6²) × 5.18' });
       expect(m.assumptions).toContain("A bore (Ø48 recess) is taken round the part's own Ø42.6 bore, on the axis: only the ring between them is cut.");
-      // The part's own bore read again as a feature takes nothing more.
       const own = measureDrawing(ring, [], [feature({ kind: 'bore', face: 'axis', lengthMm: 42.6, widthMm: 42.6, depthMm: 11.68, stated: 'Ø42.6' })])!;
       expect(own.volumeMm3).toBeCloseTo(8157.4, 0);
     });
 
     it('is not complete when its features are left out for taking out nearly all of the part: each is listed, unbounded', () => {
-      const small = { kind: 'block' as const, lengthMm: 20, widthMm: 20, heightMm: 20 };   // 8,000 mm3
-      const huge = feature({ kind: 'pocket', face: 'top', lengthMm: 20, widthMm: 19.5, depthMm: 19.5, stated: 'cavity' });   // 7,605: over nine tenths
+      const small = { kind: 'block' as const, lengthMm: 20, widthMm: 20, heightMm: 20 };
+      const huge = feature({ kind: 'pocket', face: 'top', lengthMm: 20, widthMm: 19.5, depthMm: 19.5, stated: 'cavity' });
       const m = measureDrawing(small, [], [huge])!;
       expect(m.volumeMm3).toBe(8000);
       expect(m.status).toBe('incomplete');
@@ -188,7 +175,6 @@ describe('measureDrawing', () => {
       expect(from('Ø6 hole')).toBeUndefined();
       expect(from('pocket')).toBe('Sheet 2');
       expect(from('slot')).toBe('DETAIL C');
-      // Only the line that takes the sizes off the drawing names it: the form's own lines and the walls do not.
       expect(m.working.filter(w => w.source !== undefined)).toHaveLength(3);
     });
 
@@ -201,13 +187,13 @@ describe('measureDrawing', () => {
   });
 
   describe('a finished weight known for the part', () => {
-    const block = { kind: 'block' as const, lengthMm: 600, widthMm: 600, heightMm: 400 };   // 144,000,000 mm3: 388.8 kg in aluminium
+    const block = { kind: 'block' as const, lengthMm: 600, widthMm: 600, heightMm: 400 };
     const bore = feature({ kind: 'bore', lengthMm: 500, widthMm: 500, depthMm: null, stated: 'Main bore Ø500' });
     const known = (over: Record<string, unknown> = {}) => ({ weightG: 135_000, source: 'person' as const, densityKgM3: 2700, materialGrade: 'AL 6061', ...over });
 
     it('sets the volume, over the density of the material: what the reading left out is in the weight', () => {
       const m = measureDrawing(block, [], [bore], known())!;
-      expect(m.volumeMm3).toBeCloseTo(50_000_000, 0);   // 135 kg / 2700 kg/m3
+      expect(m.volumeMm3).toBeCloseTo(50_000_000, 0);
       expect(m.volumeBasis).toEqual({ from: 'weight', known: { weightG: 135_000, source: 'person', materialGrade: 'AL 6061' }, formAndFeaturesMm3: 144_000_000 });
       expect(m.unmeasured).toEqual([]);
       expect(m.working.find(w => w.label === 'Volume from the finished weight entered for the part')).toMatchObject({ formula: '135 kg ÷ 2700 kg/m³ × 10⁹', unit: 'mm³' });
@@ -240,12 +226,12 @@ describe('measureDrawing', () => {
     it('the part is measured again when the entry or the material changes, and not otherwise', () => {
       const measured = measureDrawing(block, [], [], known())!;
       expect(knownWeightChanged(measured, { finishedWeightKg: 135 }, 'AL 6061')).toBe(false);
-      expect(knownWeightChanged(measured, { finishedWeightKg: 140 }, 'AL 6061')).toBe(true);    // another weight
-      expect(knownWeightChanged(measured, { finishedWeightKg: 135 }, 'AISI 304')).toBe(true);   // another density
-      expect(knownWeightChanged(measured, {}, 'AL 6061')).toBe(true);                           // the entry was cleared
+      expect(knownWeightChanged(measured, { finishedWeightKg: 140 }, 'AL 6061')).toBe(true);
+      expect(knownWeightChanged(measured, { finishedWeightKg: 135 }, 'AISI 304')).toBe(true);
+      expect(knownWeightChanged(measured, {}, 'AL 6061')).toBe(true);
       const plain = measureDrawing(block, [], [])!;
       expect(knownWeightChanged(plain, {}, 'AL 6061')).toBe(false);
-      expect(knownWeightChanged(plain, { finishedWeightKg: 135 }, 'AL 6061')).toBe(true);       // one was entered
+      expect(knownWeightChanged(plain, { finishedWeightKg: 135 }, 'AL 6061')).toBe(true);
       const stated = measureDrawing(block, [], [], known({ source: 'drawing' }))!;
       expect(knownWeightChanged(stated, {}, 'AL 6061')).toBe(false);
       expect(knownWeightChanged(stated, {}, 'AISI 304')).toBe(true);
@@ -267,8 +253,6 @@ describe('measureDrawing', () => {
     expect(m.assumptions.at(-1)).toMatch(/would take out nearly all of the part: they overlap or are misread/);
   });
 
-  // A hollow block as a housing's drawing gives it: a Ø80 bore 40 deep from the top of a 100 x 100 x 60 block, a window "through" its
-  // front wall into the bore and an opening "through" the floor under it.
   const HOLLOW = { kind: 'block' as const, lengthMm: 100, widthMm: 100, heightMm: 60 };
   const bore = feature({ kind: 'bore', lengthMm: 80, widthMm: 80, depthMm: 40, stated: 'main bore' });
 
@@ -277,7 +261,6 @@ describe('measureDrawing', () => {
     const floor = feature({ kind: 'bore', face: 'bottom', lengthMm: 30, widthMm: 30, depthMm: null, through: true, stated: 'opening' });
     const m = measureDrawing(HOLLOW, [], [bore, window, floor]);
     if (!m) throw new Error('not measured');
-    // the bore, the window through the 10 mm wall ((100 - 80) / 2), the opening through the 20 mm floor (60 - 40)
     expect(m.volumeMm3).toBeCloseTo(600000 - QUARTER_PI * 6400 * 40 - 800 * 10 - QUARTER_PI * 900 * 20, 1);
     expect(m.features.map(f => f.depthMm)).toEqual([40, 10, 20]);
     expect(m.assumptions).toEqual([
@@ -287,7 +270,6 @@ describe('measureDrawing', () => {
   });
 
   it('cuts a through feature through the whole block when it does not fit within the cavity, whichever way it is turned', () => {
-    // Seen from the front the bore is 80 wide and 40 deep: 90 is wider, and 50 x 42 fits neither way.
     const wide = feature({ face: 'front', lengthMm: 90, widthMm: 5, depthMm: null, through: true });
     const tall = feature({ face: 'front', lengthMm: 50, widthMm: 42, depthMm: null, through: true });
     const m = measureDrawing(HOLLOW, [], [bore, wide, tall]);

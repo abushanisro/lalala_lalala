@@ -1,22 +1,3 @@
-/**
- * What the workholding made for one part costs: the soft jaws of a second chucking or of a thin-walled part in a vise, and the mandrel
- * a tube or a thin bored part is turned on (the project owner's decisions of 2026-12-02). A vise, a chuck, a collet chuck and table
- * clamps belong to the machine and cost nothing here: workholding-selection.ts names them, and which items each setup charges.
- *
- * Each item is an investment, spread over the parts the job makes (annual volume x production life). It is kept out of the piece
- * cost and written as a tooling record on Apply (shared/route-tooling.ts), as a die or a mold is.
- *
- * - Soft jaws: the price of one set on the seller's own page (tblWorkholdingItemPrices), for the smallest chuck that holds the piece.
- *   Boring them to the diameter they grip is inside the install time the reference gives the holder ("3 Jaw Chuck with Soft Jaw"
- *   25 min against 15 for the plain chuck), so it is not charged a second time here.
- * - Mandrel: the round bar the stock model cuts for a cylinder of the bore's diameter and the part's length (costing/stock, as for
- *   any part), at the location's own bar price, plus setting the lathe up for the one piece (the route's own lathe's setup time) and
- *   its rough and finish turning by the app's own calculators, at the build rate (the project owner's decision of 2026-12-02: a
- *   one-off is not made without a setup).
- *
- * A location with no price row of its own reads the USA row converted, and the item says so. What has no data is an item at no cost
- * with the reason ("Not costed: ..."): nothing here throws, and nothing is guessed.
- */
 import { isStockOption, stockOption, type StockPart } from '../../stock/stock-selection';
 import { MACHINING_REFERENCE_DOMAIN, inputStep, resultStep } from '../calculators/machining-source-refs';
 import { MACHINING_REFERENCE_SOURCE_VERSION } from '../lookup/machining-lookup-tables';
@@ -30,11 +11,9 @@ import type { CalcSeed } from '../calculators/machining-calculator';
 
 export const WORKHOLDING_ITEM_PRICE_TABLE = 'tblWorkholdingItemPrices';
 
-/** A row of tblWorkholdingItemPrices (memory/machining/tooling, migration 1188): one published price, read on the seller's own page. */
 export interface WorkholdingItemPrice {
   Item: string;
   Region: string;
-  /** The piece sizes the row is for (mm): a chuck's or a vise's own size is the largest piece it holds. */
   SizeMinMm: number;
   SizeMaxMm: number;
   Price: number;
@@ -48,17 +27,12 @@ export interface WorkholdingItemPrice {
   Basis: string | null;
 }
 
-/** What an item made in the toolroom is costed with. */
 export interface WorkholdingShop {
-  /** US dollars an hour of building is costed at, and where the rate is from. Null: no rate on file. */
   buildRate: { usdPerHr: number; source: string; ref?: SourceRef } | null;
-  /** The round bar a mandrel is turned from: the cheapest steel bar the location prices. Null: none priced there. */
   mandrelBar: { material: string; densityKgM3: number; pricePerKgUsd: number; source: string } | null;
-  /** The stock model's rules and settings (costing/stock), as the part's own stock is chosen with. Null: not staged. */
   stock: { reference: StockReference; unitSystem: UnitSystem; remnantMm: number } | null;
 }
 
-/** The seconds one cut takes in a material, by the app's own calculator for the operation; null with what is missing. */
 export type WorkholdingCutTimer = (operation: string, material: string, seeds: Record<string, CalcSeed>) => { sec: number | null; missing: string[] };
 
 export interface WorkholdingToolingInput {
@@ -66,47 +40,27 @@ export interface WorkholdingToolingInput {
   location: string;
   prices: readonly WorkholdingItemPrice[];
   shop: WorkholdingShop;
-  /** US dollars per rupee. Null when the rate is not on file. */
   inrToUsd: number | null;
-  /** The parts an investment is spread over: annual volume x production life. Null with no annual volume: shown, not spread. */
   amortizationParts: number | null;
-  /** The piece the machine starts from: its largest dimension, a bar's diameter, a tube's bore. */
   piece: { largestMm: number | null; barDiameterMm: number | null; tubeIdMm: number | null };
-  /**
-   * A turned part's largest turned diameter and its length along the turning axis, and the hole through the whole part on that axis
-   * (the largest round that passes it) where it has one: what a mandrel holds a part cut from solid bar by.
-   */
   turned: { diameterMm: number; lengthMm: number; throughBoreMm?: number | null } | null;
-  /** The setup time of the route's own machine, minutes: what setting it up to make a one-off item takes. Null: none on file. */
   machineSetup: { minutes: number; source: string; ref?: SourceRef } | null;
   time: WorkholdingCutTimer;
 }
 
 export interface MachiningWorkholdingItem {
-  /** Stable for the item and its setup, so a re-apply finds and replaces the same tooling record. */
   key: string;
   item: ChargedWorkholdingItem;
   setup: number;
   description: string;
-  /** What the figure is made of, and what is not in it. */
   detail: string;
-  /** The investment, USD. Null when not costed. */
   costUsd: number | null;
   perPartUsd: number | null;
   amortizationParts: number | null;
-  /** Why the item has no cost; null when it has one. */
   notCosted: string | null;
-  /** 'regional': the location's own price row. 'reference_converted': the USA row, for a location with none of its own. */
   priceBasis: 'regional' | 'reference_converted' | null;
-  /** The seller's page a bought item's price was read on. */
   sourceUrl: string | null;
-  /**
-   * The price row a bought item was priced from, as the tooling catalog names it (dataset:table:row; tooling-costs/catalog): the
-   * tooling record written for the item names this row, so the item is one of the catalog's and not a custom one. Null for an item
-   * made in the toolroom or not costed.
-   */
   catalogSource: string | null;
-  /** How the investment is made up, step by step. */
   steps: CalculationTraceStep[];
 }
 
@@ -124,7 +78,6 @@ function notCosted(
   return { key, item, setup, description, detail: `Not costed: ${why}`, ...spread(null, parts), notCosted: why, priceBasis: null, sourceUrl: null, catalogSource: null, steps };
 }
 
-/** The price row of an item for a piece of the given size: the location's own, else the USA's. */
 function priceRow(
   prices: readonly WorkholdingItemPrice[], item: string, location: string, sizeMm: number,
 ): { row: WorkholdingItemPrice; basis: 'regional' | 'reference_converted' } | { largestMm: number | null } {
@@ -144,7 +97,6 @@ const priceRef = (row: WorkholdingItemPrice): SourceRef => ({
   row: { Item: row.Item, Region: row.Region, SizeMaxMm: row.SizeMaxMm },
 });
 
-/** One set of soft jaws: for the chuck that holds the piece on a lathe, for the vise on a mill. */
 function softJaws(input: WorkholdingToolingInput, setup: number): MachiningWorkholdingItem {
   const onMill = input.selection.machineKind === 'mill';
   const key = `soft-jaws-setup-${setup}`;
@@ -184,17 +136,14 @@ function softJaws(input: WorkholdingToolingInput, setup: number): MachiningWorkh
     key, item: 'soft_jaws', setup, description,
     detail: `One set of ${row.PackQty} (${seller !== '' ? seller : (row.Seller ?? 'catalogue')}) for a piece up to ${mm(row.SizeMaxMm)}: ${row.Price} ${row.Currency}.${converted} ${boring}`,
     ...spread(costUsd, input.amortizationParts), notCosted: null, priceBasis: basis, sourceUrl: row.Source,
-    // The prices are the staged table's rows in its own order, so the row's place is its place in the catalog.
     catalogSource: `${MACHINING_REFERENCE_SOURCE_VERSION}:${WORKHOLDING_ITEM_PRICE_TABLE}:${input.prices.indexOf(row)}`, steps,
   };
 }
 
-/** The mandrel a tube or a thin bored part is turned on: its bar and its turning. */
 function mandrel(input: WorkholdingToolingInput, setup: number): MachiningWorkholdingItem {
   const key = `mandrel-setup-${setup}`;
   const description = `Mandrel (setup ${setup})`;
   const none = (why: string, steps: CalculationTraceStep[] = []) => notCosted(key, 'mandrel', setup, description, why, input.amortizationParts, steps);
-  // The bore it holds the part by: a tube's own, else the hole through the part on its turning axis, which the first holding makes.
   const tubeMm = input.piece.tubeIdMm;
   const ofTube = tubeMm != null && tubeMm > 0;
   const boreMm = ofTube ? tubeMm : (input.turned?.throughBoreMm ?? null);
@@ -236,7 +185,6 @@ function mandrel(input: WorkholdingToolingInput, setup: number): MachiningWorkho
   if (rough.sec == null || finish.sec == null) return none(`its turning could not be timed (missing: ${missing.join('; ') || 'the turning calculators'}).`, steps);
   const hours = (rough.sec + finish.sec) / 3600;
   const buildUsd = hours * buildRate.usdPerHr;
-  // One mandrel is a batch of one: it carries the whole of the lathe's setup.
   const setupUsd = (lathe.minutes / 60) * buildRate.usdPerHr;
   const costUsd = barUsd + setupUsd + buildUsd;
   steps.push(
@@ -257,10 +205,6 @@ function mandrel(input: WorkholdingToolingInput, setup: number): MachiningWorkho
   };
 }
 
-/**
- * The items made for the one part that the chosen workholding charges, each with its investment and what it is per part. A dedicated
- * fixture and a gear machine's own fixture are named and not costed here yet: they are costed where their blank and machine are.
- */
 export function workholdingTooling(input: WorkholdingToolingInput): MachiningWorkholdingItem[] {
   const items: MachiningWorkholdingItem[] = [];
   for (const setup of input.selection.setups) {
@@ -277,7 +221,6 @@ export function workholdingTooling(input: WorkholdingToolingInput): MachiningWor
   return items;
 }
 
-/** What the costed items add to each part, USD: the investments spread over the job's parts. */
 export function workholdingToolingPerPartUsd(items: readonly MachiningWorkholdingItem[]): number {
   return items.reduce((sum, i) => sum + (i.perPartUsd ?? 0), 0);
 }

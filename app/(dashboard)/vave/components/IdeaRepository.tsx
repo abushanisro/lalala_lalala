@@ -21,8 +21,6 @@ interface Props {
 
 type IdeaView = 'table' | 'kanban' | 'cards';
 
-// ── Constants ─────────────────────────────────────────────────────────────────
-
 const FRAMEWORK_COLORS: Record<string, string> = {
   SCAMPER: 'bg-primary/10 text-primary border-primary/30',
   TRIZ:    'bg-primary/10 text-primary border-primary/30',
@@ -64,8 +62,6 @@ function formatUSD(n: number) {
   return `$${n.toFixed(0)}`;
 }
 
-// ── Status select (shared between views) ─────────────────────────────────────
-
 interface StatusSelectProps {
   idea: VaveIdea;
   onUpdate: (ideaId: string, status: VaveIdea['status']) => void;
@@ -92,8 +88,6 @@ function StatusSelect({ idea, onUpdate }: StatusSelectProps) {
     </Select>
   );
 }
-
-// ── Table view ────────────────────────────────────────────────────────────────
 
 interface TableViewProps {
   ideas: VaveIdea[];
@@ -195,8 +189,6 @@ function TableView({ ideas, selected, onToggleSelect, onUpdate, onDelete }: Tabl
   );
 }
 
-// ── Kanban view ───────────────────────────────────────────────────────────────
-
 interface KanbanViewProps {
   ideas: VaveIdea[];
   onUpdate: (ideaId: string, status: VaveIdea['status']) => void;
@@ -216,7 +208,6 @@ function KanbanView({ ideas, onUpdate, onDelete }: KanbanViewProps) {
             key={col.status}
             className={`flex flex-col rounded-lg border bg-muted/20 min-w-[220px] ${style.border}`}
           >
-            {/* Column header */}
             <div className={`flex items-center justify-between px-3 py-2.5 border-b ${style.border}`}>
               <div className="flex items-center gap-2">
                 <span className={`text-xs font-semibold ${style.header}`}>{col.label}</span>
@@ -229,7 +220,6 @@ function KanbanView({ ideas, onUpdate, onDelete }: KanbanViewProps) {
               )}
             </div>
 
-            {/* Cards */}
             <div className="flex flex-col gap-2 p-2 overflow-y-auto max-h-[520px]">
               {colIdeas.length === 0 && (
                 <p className="text-xs text-muted-foreground/50 text-center py-6">No ideas</p>
@@ -239,7 +229,6 @@ function KanbanView({ ideas, onUpdate, onDelete }: KanbanViewProps) {
                   key={idea.id}
                   className="rounded-md border bg-card p-3 space-y-2 hover:border-primary/20 transition-colors group"
                 >
-                  {/* Card header */}
                   <div className="flex items-start justify-between gap-1">
                     <p className="text-xs font-medium leading-snug line-clamp-2 flex-1">{idea.title}</p>
                     <Button
@@ -252,7 +241,6 @@ function KanbanView({ ideas, onUpdate, onDelete }: KanbanViewProps) {
                     </Button>
                   </div>
 
-                  {/* Badges row */}
                   <div className="flex items-center gap-1 flex-wrap">
                     <Badge variant="outline" className={`text-[9px] px-1.5 py-0 ${FRAMEWORK_COLORS[idea.framework] ?? ''}`}>
                       {idea.framework}
@@ -260,7 +248,6 @@ function KanbanView({ ideas, onUpdate, onDelete }: KanbanViewProps) {
                     <Badge variant="outline" className="text-[9px] px-1.5 py-0">{idea.complexity}</Badge>
                   </div>
 
-                  {/* Metrics row */}
                   <div className="flex items-center justify-between text-[10px]">
                     <span className="text-success font-semibold">{formatUSD(idea.estSavingsUsd)}</span>
                     <div className="flex items-center gap-1">
@@ -270,7 +257,6 @@ function KanbanView({ ideas, onUpdate, onDelete }: KanbanViewProps) {
                     <span className={`${RISK_COLORS[idea.risk] ?? ''}`}>{idea.risk} risk</span>
                   </div>
 
-                  {/* Status select */}
                   <StatusSelect idea={idea} onUpdate={onUpdate} />
                 </div>
               ))}
@@ -281,8 +267,6 @@ function KanbanView({ ideas, onUpdate, onDelete }: KanbanViewProps) {
     </div>
   );
 }
-
-// ── Cards view ────────────────────────────────────────────────────────────────
 
 interface CardsViewProps {
   ideas: VaveIdea[];
@@ -301,7 +285,6 @@ function CardsView({ ideas, onUpdate, onDelete }: CardsViewProps) {
             className={`border transition-colors hover:border-primary/20 ${style.border}`}
           >
             <CardContent className="p-4 space-y-3">
-              {/* Header row */}
               <div className="flex items-start justify-between gap-2">
                 <p className="font-semibold text-sm leading-snug flex-1">{idea.title}</p>
                 <Button
@@ -314,12 +297,10 @@ function CardsView({ ideas, onUpdate, onDelete }: CardsViewProps) {
                 </Button>
               </div>
 
-              {/* Description */}
               {idea.description && (
                 <p className="text-xs text-muted-foreground line-clamp-2">{idea.description}</p>
               )}
 
-              {/* Framework + complexity */}
               <div className="flex items-center gap-2 flex-wrap">
                 <Badge variant="outline" className={`text-[10px] ${FRAMEWORK_COLORS[idea.framework] ?? ''}`}>
                   {idea.framework}
@@ -328,7 +309,6 @@ function CardsView({ ideas, onUpdate, onDelete }: CardsViewProps) {
                 <Badge variant="outline" className="text-[10px]">{idea.complexity}</Badge>
               </div>
 
-              {/* Metrics grid */}
               <div className="grid grid-cols-3 gap-2 text-xs">
                 <div className="rounded-md bg-success/10 border border-success/20 px-2 py-1.5">
                   <p className="text-muted-foreground text-[9px] mb-0.5">Savings</p>
@@ -347,7 +327,6 @@ function CardsView({ ideas, onUpdate, onDelete }: CardsViewProps) {
                 </div>
               </div>
 
-              {/* Affected parts */}
               {idea.affectedParts.length > 0 && (
                 <div className="flex gap-1 flex-wrap">
                   {idea.affectedParts.slice(0, 4).map((pn) => (
@@ -361,7 +340,6 @@ function CardsView({ ideas, onUpdate, onDelete }: CardsViewProps) {
                 </div>
               )}
 
-              {/* Status select */}
               <StatusSelect idea={idea} onUpdate={onUpdate} />
             </CardContent>
           </Card>
@@ -370,8 +348,6 @@ function CardsView({ ideas, onUpdate, onDelete }: CardsViewProps) {
     </div>
   );
 }
-
-// ── Main component ────────────────────────────────────────────────────────────
 
 export function IdeaRepository({ projectId }: Props) {
   const [view, setView] = useState<IdeaView>('table');
@@ -411,7 +387,6 @@ export function IdeaRepository({ projectId }: Props) {
     }
     setGenerating(true);
     try {
-      // The server reads this project's BOM and should-cost gaps itself and builds the prompt.
       const generated = await vaveApi.aiIdeation(projectId);
       if (!generated.length) {
         toast.error('AI returned no ideas — try adding more BOM data');
@@ -443,7 +418,6 @@ export function IdeaRepository({ projectId }: Props) {
     });
   };
 
-  // Bulk actions
   const handleBulkApprove = () => {
     selected.forEach((id) => updateIdea.mutate({ ideaId: id, data: { status: 'approved' } }));
     setSelected(new Set());
@@ -464,10 +438,8 @@ export function IdeaRepository({ projectId }: Props) {
 
   return (
     <div className="space-y-4">
-      {/* Toolbar */}
       <div className="flex items-center gap-3 flex-wrap justify-between">
         <div className="flex items-center gap-2 flex-wrap">
-          {/* View toggle — segmented control */}
           <div className="flex items-center border rounded-lg p-0.5 gap-0.5">
             <Button
               variant={view === 'table' ? 'secondary' : 'ghost'}
@@ -498,7 +470,6 @@ export function IdeaRepository({ projectId }: Props) {
             </Button>
           </div>
 
-          {/* Filters */}
           <Select value={filterFramework} onValueChange={setFilterFramework}>
             <SelectTrigger className="h-8 w-32 text-xs">
               <SelectValue placeholder="Framework" />
@@ -547,7 +518,6 @@ export function IdeaRepository({ projectId }: Props) {
         </Button>
       </div>
 
-      {/* Summary bar */}
       {allIdeas.length > 0 && (
         <div className="flex items-center gap-6 px-4 py-2.5 rounded-lg bg-muted/30 text-sm flex-wrap">
           <span><strong>{allIdeas.length}</strong> ideas</span>
@@ -568,7 +538,6 @@ export function IdeaRepository({ projectId }: Props) {
         </div>
       )}
 
-      {/* Main content */}
       {filtered.length === 0 ? (
         <Card>
           <CardContent className="p-0">
@@ -600,7 +569,6 @@ export function IdeaRepository({ projectId }: Props) {
         <CardsView ideas={filtered} onUpdate={handleUpdate} onDelete={handleDelete} />
       )}
 
-      {/* Floating bulk action bar (table view only, when rows selected) */}
       {view === 'table' && selected.size > 0 && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-4 py-2.5 rounded-xl border bg-card shadow-xl">
           <span className="text-xs text-muted-foreground mr-1">

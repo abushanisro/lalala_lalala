@@ -17,7 +17,6 @@ describe('where on the drawing a hole or a feature is called out', () => {
     const [older] = featuresFrom([pocket]).features;
     expect(older).not.toHaveProperty('sheet');
     expect(older).not.toHaveProperty('view');
-    // What is not a sheet number is no sheet.
     expect(holesFrom([{ ...hole, sheet: 2.5, view: 'A' }]).holes[0]).toEqual({ diameterMm: 10, depthMm: 20, count: 2, thread: null, face: 'top', view: 'A' });
   });
 
@@ -39,9 +38,9 @@ describe('where on the drawing a hole or a feature is called out', () => {
 
     it('leaves a hole without one when no sheet calls it out by its size, when several do, or when the callout only points at another view', () => {
       const out = holesWithSources(joined, [
-        sheet(2, [sheetHole({}), sheetHole({ mark: '7', diameterMm: null })]),       // the insert's holes are called out by item number
-        sheet(4, [sheetHole({ view: 'DETAIL R' })]),                                    // the Ø10 again on another sheet
-        sheet(5, [sheetHole({ diameterMm: 5, reference: true })]),                      // a reference to a callout elsewhere
+        sheet(2, [sheetHole({}), sheetHole({ mark: '7', diameterMm: null })]),
+        sheet(4, [sheetHole({ view: 'DETAIL R' })]),
+        sheet(5, [sheetHole({ diameterMm: 5, reference: true })]),
       ]);
       expect(out).toEqual(joined);
     });

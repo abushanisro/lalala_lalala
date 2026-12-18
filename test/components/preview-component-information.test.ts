@@ -6,9 +6,6 @@ import { ComponentInformationView } from '@/components/features/workspace/Compon
 import { ShownFeature } from '@/components/features/workspace/ShownFeature';
 import type { ShownFeatures } from '@/lib/api/cost-studio-turns';
 
-// What the preview beside the chat draws under its bill of material: the part's Component Information, and (only while the model
-// lights something up) the bar that names it.
-
 const text = (markup: string) => markup.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
 const holes: ShownFeatures = { label: 'Simple holes Ø3.2 mm, blind', faces: [[1], [2], [3], [4], [5], [6], [7], [8]], occurrence: null, ids: ['f4'] };
 const nothing = () => undefined;

@@ -36,7 +36,6 @@ describe('ProjectNav', () => {
     expect(activeLabels('/projects/p10')).toEqual([]);
   });
 
-  // A switched-off module's pages answer "not found" (lib/features/modules.ts), so a tab leading there is not offered.
   describe('where modules are switched off', () => {
     const labels = (disabled: string) => getProjectNavTabs(id, parseDisabledModules(disabled)).map((t) => t.label);
 

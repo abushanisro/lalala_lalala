@@ -1,6 +1,5 @@
 import { ToolingCostService } from '../../../modules/tooling-costs/services/tooling-cost.service';
 
-/** The service over a database that keeps what is inserted and hands it back as the stored row. */
 function build() {
   const inserted: Record<string, unknown>[] = [];
   const client = {
@@ -22,7 +21,6 @@ describe("a tooling record's currency", () => {
     const made = await service.create(mold as never, 'u', 't', 'o', { currency: 'USD' });
     expect(inserted[0]).toMatchObject({ table: 'tooling_cost_records', currency: 'USD', cost_currency_basis: 'local', cost_currency_local: 'USD', cost_fx_rate_from_local: null });
     expect(made.costCurrencyBasis).toBe('local');
-    // the figures are what they were: only what the money may be trusted as changes
     expect(inserted[0]).toMatchObject({ unit_cost: 9808.59, total_tooling_investment: 9808.59, amortization_parts: 5000 });
     expect(inserted[0]?.total_cost).toBeCloseTo(1.9617, 4);
   });

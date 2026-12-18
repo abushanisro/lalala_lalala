@@ -9,24 +9,15 @@ export interface CapabilityCriteria {
   vendorScores: Record<string, number>;
 }
 
-/**
- * Get capability scoring data for a nomination
- */
 export async function getCapabilityScores(nominationId: string): Promise<CapabilityCriteria[]> {
   const response = await apiClient.get(`/supplier-nominations/${nominationId}/capability-scores`);
   return Array.isArray(response) ? response : [];
 }
 
-/**
- * Initialize capability scoring criteria for a nomination
- */
 export async function initializeCapabilityScores(nominationId: string): Promise<void> {
   await apiClient.post(`/supplier-nominations/${nominationId}/capability-scores`);
 }
 
-/**
- * Update capability score for specific vendor and criteria
- */
 async function updateCapabilityScore(
   nominationId: string,
   criteriaId: string,
@@ -38,9 +29,6 @@ async function updateCapabilityScore(
   });
 }
 
-/**
- * Batch update capability scores - ENTERPRISE BEST PRACTICE
- */
 export interface BatchCapabilityUpdate {
   criteriaId: string;
   vendorId: string;
@@ -52,14 +40,11 @@ export async function batchUpdateCapabilityScores(
   updates: BatchCapabilityUpdate[]
 ): Promise<void> {
   try {
-    // Try batch endpoint first (preferred)
     await apiClient.put(`/supplier-nominations/${nominationId}/capability-scores`, {
       updates
     });
   } catch (error) {
 
-// Fallback to individual requests if batch fails
-    // This ensures compatibility during API rollout
     const updatePromises = updates.map(update =>
       updateCapabilityScore(nominationId, update.criteriaId, update.vendorId, update.score)
     );
@@ -68,9 +53,6 @@ export async function batchUpdateCapabilityScores(
   }
 }
 
-/**
- * Transform capability data from API format to component format
- */
 export function transformCapabilityDataToTable(
   capabilityData: any[],
   vendors: Array<{ id: string; name: string }>

@@ -8,11 +8,6 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Table2 } from '@/components/ui/icons';
 import type { Display } from "@/lib/costing/cost-table";
 
-/**
- * The Cost tab's entry to the Excel view: the part's applied cost as a sheet (each operation with its machine, cycle time, setup, rates and where they
- * came from) in a near full-screen dialog over the page. The cost sections of the tab stay the working view; the sheet is a separate place to read the
- * same stored cost.
- */
 export function CostTablePanel({ itemId, refreshKey, display }: { itemId: string; refreshKey: number; display: Display }) {
   const [open, setOpen] = useState(false);
   return (

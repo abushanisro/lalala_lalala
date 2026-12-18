@@ -5,27 +5,20 @@ import { drawingMaterial, ScenarioApplicationService } from '../../../modules/bo
 
 const READY = { cad: 'ready', drawing: 'not_required', casting: 'not_required', ready: true, missing: [] };
 
-/** The quote the cost table states for the applied part (its figures are the table's; the apply only passes them on). */
 const QUOTE = { location: 'USA', source: 'default', total: 130, partCost: 100 };
 
 function build(over: {
   analysis?: object;
-  /** The part's files: a 3D model of its own unless a test says otherwise. */
   files?: { file2dPath?: string; file3dPath?: string; fileStepPath?: string };
   begin?: { data?: unknown; error?: { message: string } };
   routeError?: Error;
   notes?: Array<{ notes: string | null }>;
-  /** The active records once the route step has run (the route service can remove a route of the part's previous process). */
   notesAfterRoute?: Array<{ notes: string | null }>;
   machine?: jest.Mock;
-  /** The material the cost summary priced ('' = the part's grade, as an unpriced summary says). */
   pricedGrade?: string;
-  /** What the route could not cost, as RouteApplicationService reports it. */
   noCostFeatures?: string[];
-  /** The part's BOM children, and whether its cost summary says its material is its parts' (an assembly or weldment of them). */
   children?: object[];
   materialOfParts?: boolean;
-  /** A machined part's CAM status as the status service reads it, and whether generating its programs fails (step 3b). */
   cam?: string;
   camError?: Error;
 } = {}) {
@@ -40,7 +33,6 @@ function build(over: {
     setMachineOverride: over.machine ?? jest.fn().mockResolvedValue({}),
   };
   let routeRan = false;
-  // The same chain answers every table asked: the part's notes, and (not, in) the builds of its drawing that were made its model.
   const chain = { select: () => chain, eq: () => chain, not: () => chain, in: () => chain, then: (r: (v: unknown) => void) => r({ data: (routeRan ? over.notesAfterRoute ?? over.notes : over.notes) ?? [], error: null }) };
   const database = {
     getUserClient: () => ({
@@ -58,7 +50,6 @@ function build(over: {
   };
   const status = (over.analysis ?? READY) as { ready: boolean; missing: string[] };
   const routes = {
-    // The one rule (RouteApplicationService.requireAnalysis): the status is read, never made current here.
     requireAnalysis: jest.fn().mockImplementation(() => {
       calls.push('analysis');
       return status.ready ? Promise.resolve() : Promise.reject(new ConflictException({ code: 'analysis_not_ready', missing: status.missing }));
@@ -71,15 +62,12 @@ function build(over: {
     }),
     applyCustomRoute: jest.fn().mockImplementation(() => { calls.push('custom-route'); return Promise.resolve({ created: 2, operations: ['x'], routeLabel: 'Custom', needsManualCycleTime: [] }); }),
   };
-  // The audit trail keeps only the metadata keys listed for an action and drops the rest without a word: a key the apply writes and
-  // the list does not name fails here instead.
   const audit = { recordBestEffort: jest.fn(async (event: { action: string; meta?: Record<string, unknown> }) => {
     const allowed: readonly string[] = AUDIT_ACTIONS[event.action as AuditAction];
     const dropped = Object.keys(event.meta ?? {}).filter(key => !allowed.includes(key));
     if (dropped.length > 0) throw new Error(`${event.action} would lose ${dropped.join(', ')}: not in AUDIT_ACTIONS`);
   }) };
   const shownCosts = { refreshUpward: jest.fn().mockImplementation(() => { calls.push('shown-cost'); return Promise.resolve(); }) };
-  // The stored cost table of the part, read last for the ex-works quote of what was applied.
   const costTables = { forItem: jest.fn().mockImplementation(() => { calls.push('quote'); return Promise.resolve({ quote: QUOTE }); }) };
   const camStatuses = { forItem: jest.fn().mockResolvedValue({ cam: over.cam ?? 'not_required' }), costedFrom: jest.fn().mockResolvedValue('costed-from-now') };
   const ncPrograms = { generate: jest.fn().mockImplementation(() => { calls.push('cam'); return over.camError ? Promise.reject(over.camError) : Promise.resolve([]); }) };
@@ -101,7 +89,6 @@ describe('ScenarioApplicationService.keep: what was decided is kept with the par
 
     expect(bomItems.update).toHaveBeenCalledWith('i1', { annualVolume: 500, materialGrade: 'Generic Aluminum, ANSI 6061', materialSource: 'manual' }, 'u', 't');
     expect(patches).toEqual([{ location: 'USA', batchSize: 50, productionLifeYears: 5, costRegion: null }]);
-    // No analysis asked for, no apply begun, no route, no cost record, and the applied scenario's own state is not touched.
     expect(calls).toEqual(['item.update', 'overrides']);
     expect(stateWritten(patches)).toEqual([]);
     expect(answer).toEqual({ location: 'USA', materialGrade: 'Generic Aluminum, ANSI 6061', annualVolume: 500, batchSize: 50, productionLifeYears: 5 });
@@ -171,7 +158,7 @@ describe('ScenarioApplicationService: the applied cost against what it was worke
     bomItems.findOne.mockResolvedValue({ id: 'i1', name: 'Tray', materialGrade: 'ABS', scenarioOverrides: { location: 'India', appliedScenario: { revision: 1, status: 'applied' } } });
     await svc.reapply({ bomItemId: 'i1', userId: 'u', organizationId: 'o', token: 't', familyChanged: true });
     expect(routes.applyRoute.mock.calls[0][1]).toMatchObject({ routeId: 'auto', location: 'India' });
-    expect(routes.applyRoute.mock.calls[0][4]).toBeUndefined();          // not a kept route with a fallback: the recommendation itself
+    expect(routes.applyRoute.mock.calls[0][4]).toBeUndefined();
   });
 
   it('reapply refuses a part with no place it is made in: it has no saved cost to work out again', async () => {
@@ -254,9 +241,7 @@ describe('ScenarioApplicationService.apply', () => {
     const r = await svc.apply(input({}));
     expect(materials.ensure).toHaveBeenCalledWith(expect.objectContaining({ grade: 'ABS', location: 'USA' }));
     expect(r.material).toMatchObject({ grade: 'ABS', action: 'replaced' });
-    // The grade itself is not touched: it was not this Apply's to set.
     expect(bomItems.update).not.toHaveBeenCalled();
-    // A part with no grade at all has no material to record.
     const none = build();
     expect((await none.svc.apply(input({}))).material).toBeNull();
     expect(none.materials.ensure).not.toHaveBeenCalled();
@@ -270,7 +255,6 @@ describe('ScenarioApplicationService.apply', () => {
       expect(withGrade.materials.retireOwnMaterial).toHaveBeenCalledWith('i1', 'u', 't');
       expect(r.material).toBeNull();
       expect(r.warnings).toContain("Frame's material is its parts' (each part's is in the BOM roll-up): its own material record was retired.");
-      // No grade sent: a record from an older Apply, or from the part's previous process, is retired all the same.
       const noGrade = build({ children: [{ id: 'a' }], materialOfParts: true });
       await noGrade.svc.apply(input({}));
       expect(noGrade.materials.retireOwnMaterial).toHaveBeenCalled();
@@ -283,7 +267,6 @@ describe('ScenarioApplicationService.apply', () => {
     expect(alone.materials.retireOwnMaterial).not.toHaveBeenCalled();
     const machined = build({ children: [{ id: 'a' }] });
     expect((await machined.svc.apply(input({ materialGrade: 'ABS' }))).material).toMatchObject({ grade: 'ABS', action: 'replaced' });
-    // Nothing to price and nothing it could have: no grade and no parts leaves the material step out.
     const bare = build();
     await bare.svc.apply(input({}));
     expect(bare.bomItems.getCostSummary).toHaveBeenCalledTimes(1);
@@ -361,7 +344,7 @@ describe('ScenarioApplicationService.apply', () => {
     await expect(stale.svc.apply(input({ expectedRevision: 3 }))).rejects.toMatchObject({ response: { code: 'scenario_revision_conflict', message: 'the scenario is at revision 5, not 3' } });
     const busy = build({ begin: { error: { message: 'scenario_apply_in_progress: another apply of this scenario started at 12:00' } } });
     await expect(busy.svc.apply(input({}))).rejects.toBeInstanceOf(ConflictException);
-    expect(stale.calls).toEqual(['analysis', 'begin']); // nothing was written
+    expect(stale.calls).toEqual(['analysis', 'begin']);
   });
 
   it('records a failed route on the item, keeps the revision, and rethrows: the page can no longer show "applied" over a refused route', async () => {
@@ -401,7 +384,7 @@ describe('ScenarioApplicationService.apply', () => {
   it('applying again after a failure converges: the second apply succeeds from the same revision', async () => {
     const first = build({ routeError: new Error('refused') });
     await expect(first.svc.apply(input({}))).rejects.toThrow();
-    const second = build(); // the revision is still 3: the failure did not move it
+    const second = build();
     expect((await second.svc.apply(input({}))).scenario.revision).toBe(4);
   });
 
@@ -416,7 +399,6 @@ describe('ScenarioApplicationService.apply', () => {
 
     const keep = build({ notes: [{ notes: 'x' }, { notes: 'auto_fill_from_route:im-large-500t' }] });
     await keep.svc.apply(input({ route: { mode: 'keep' } }));
-    // Kept, unless it is no longer a route for the part (its process changed): then the recommendation, said in a warning.
     expect(keep.routes.applyRoute).toHaveBeenCalledWith('i1', { routeId: 'im-large-500t', location: 'USA' }, expect.anything(), 't', { fallbackToRecommended: true });
 
     const none = build();

@@ -2,7 +2,6 @@ import { ConflictException } from '@nestjs/common';
 
 import { RouteApplicationService } from '../../../modules/bom-items/services/route-application.service';
 
-/** The part's active process records, by their notes; a delete removes the rows its filters match. */
 function recordsDb(notes: Array<string | null>) {
   const rows = notes.map((n) => ({ notes: n }));
   const deleted: string[] = [];
@@ -22,10 +21,6 @@ function recordsDb(notes: Array<string | null>) {
   return { databaseService: { getClient: () => ({ from: () => query(false) }) }, rows, deleted };
 }
 
-/**
- * Applying a route writes cost records from the part's analysis. Until the analyses the part needs are finished and current, the
- * apply is refused (409 analysis_not_ready) before anything is computed or written.
- */
 describe('applying a route requires the part to be analysed', () => {
   const ready = { cad: 'ready', drawing: 'not_required', casting: 'not_required', ready: true, missing: [] };
   const notReady = { cad: 'none', drawing: 'not_required', casting: 'not_required', ready: false, missing: ['cad_features'] };
@@ -46,7 +41,6 @@ describe('applying a route requires the part to be analysed', () => {
 
   it.each([
     ['applyRoute', (c: RouteApplicationService) => c.applyRoute('i', dto, user, 't')],
-    // Called by the scenario apply (scenario-application.service.ts), which has no route of its own.
     ['applyCustomRoute', (c: RouteApplicationService) => c.applyCustomRoute('i', { location: 'USA' } as never, user, 't')],
   ])('%s is refused with analysis_not_ready, before the route is computed', async (_name, apply) => {
     const { c, getRouteComparison } = controller(notReady);
@@ -67,10 +61,6 @@ describe('applying a route requires the part to be analysed', () => {
   });
 });
 
-/**
- * Apply never fails (the user's decision 2026-11-20, memory failNotSupportedGcds false): with no route both feasible and fully costed, the best route
- * there is is applied (selectAppliableRoute) and what it cannot make or cost is written as a No Cost Feature.
- */
 describe('applying "auto" when no route is both feasible and fully costed', () => {
   const ready = { cad: 'ready', drawing: 'not_required', casting: 'not_required', ready: true, missing: [] };
   const base = { capability: { overallCapable: true, warnings: [] as string[] }, cycleTimes: { totalMin: 1 }, dataComplete: true, dataGaps: [] as unknown[] };
@@ -79,7 +69,6 @@ describe('applying "auto" when no route is both feasible and fully costed', () =
     compatibility: { status: 'incompatible', notAssessed: [], warnings: [], incompatibilities: [{ featureType: 'SlideBundle', variant: '', count: 2, featureIds: ['s'], kind: 'not_in_process_vocabulary', reason: 'The reference lists no SlideBundle for it.' }] },
   });
 
-  /** The records the apply writes: the lines it hands to the writer (the database write itself is the writer's own spec). */
   function service(comparison: object) {
     const getRouteComparison = jest.fn().mockResolvedValue(comparison);
     const write = jest.fn().mockImplementation((_id: string, lines: Array<{ process: string }>) => Promise.resolve(lines.map((l) => l.process)));
@@ -156,11 +145,6 @@ describe('applying "auto" when no route is both feasible and fully costed', () =
   });
 });
 
-/**
- * Apply Scenario's "keep" re-applies the route the active records came from. When the part's process changed (sheet metal -> sand casting), that
- * route is no longer one of the part's routes: keep falls back to the engine's recommendation, from the same comparison, and says which route it
- * replaced. A route the caller chose by id is never swapped: it stays an error.
- */
 describe('a kept route that is no longer a route for the part', () => {
   const ready = { cad: 'ready', drawing: 'not_required', casting: 'not_required', ready: true, missing: [] };
   const comparison = {
@@ -192,11 +176,6 @@ describe('a kept route that is no longer a route for the part', () => {
   });
 });
 
-/**
- * A part whose process has no route at all, after it changed process: the operations of its earlier process's route price a process the part is no
- * longer made by, so they are removed with the refusal, not left in its total. Hand-added rows stay. (A part with any route has it applied, which
- * replaces them.)
- */
 describe('a refused apply after the part changed process', () => {
   const ready = { cad: 'ready', drawing: 'not_required', casting: 'not_required', ready: true, missing: [] };
   function service(notes: Array<string | null>) {

@@ -2,7 +2,6 @@ import {
   USD_DISPLAY, costDisplayOf, displayCurrencyOf, factoryCurrencyOf, moneyIn, shownInAnotherCurrency,
 } from '../../../../../modules/bom-items/costing/shared/core/display-currency';
 
-// The organization's budget rates: 80 rupees and 0.9 euros to the dollar.
 const PER_USD: Record<string, number> = { USD: 1, INR: 80, EUR: 0.9 };
 const rates = {
   convertStrict: (from: string, to: string): number => {
@@ -16,7 +15,6 @@ const snapshot = (factoryCurrency: string, scenarioCurrency: string, rate: numbe
 describe('the currency a cost is shown in', () => {
   it("is the scenario's own, at the exact rate it keeps, where that rate was taken for the factory the part is made in", () => {
     expect(displayCurrencyOf({ fxSnapshot: snapshot('USD', 'INR', 89.92) }, 'USD', rates)).toEqual({ currency: 'INR', currencySymbol: '₹', rate: 89.92, usdToDisplayRate: 89.92 });
-    // A factory of another currency: the dollar reaches it at the budget rate, and the kept rate goes on from there.
     const euros = displayCurrencyOf({ fxSnapshot: snapshot('INR', 'EUR', 0.0102) }, 'INR', rates);
     expect(euros).toMatchObject({ currency: 'EUR', currencySymbol: '€', rate: 0.0102 });
     expect(euros.usdToDisplayRate).toBeCloseTo(80 * 0.0102, 12);
@@ -58,9 +56,7 @@ describe('how the stored cost table is shown', () => {
     expect(costDisplayOf(usa, rates)).toEqual({ currency: 'INR', symbol: '₹', fromUsd: 89.92, note: '1 USD = 89.92 INR, the reference rate of 2026-12-02' });
     expect(costDisplayOf({ ...usa, fxSnapshot: snapshot('USD', 'INR', 85, { rateType: 'budget', rateDate: null }) }, rates).note).toBe("1 USD = 85.00 INR, the organization's budget rate");
     expect(costDisplayOf({ ...usa, fxSnapshot: snapshot('USD', 'INR', 100, { rateType: 'custom', rateDate: null }) }, rates).note).toBe('1 USD = 100.00 INR, a rate entered by hand');
-    // Made in India, shown in rupees: the factory's own currency, which the dollar reaches at the budget rate.
     expect(costDisplayOf({ location: 'India', scenarioCurrency: 'INR', fxSnapshot: snapshot('INR', 'INR', 1) }, rates)).toEqual({ currency: 'INR', symbol: '₹', fromUsd: 80, note: "1 USD = 80.00 INR, the organization's budget rate" });
-    // Made in India, shown in euros: both rates are named, and a rate under one keeps its figures.
     expect(costDisplayOf({ location: 'India', scenarioCurrency: 'EUR', fxSnapshot: snapshot('INR', 'EUR', 0.0102) }, rates))
       .toEqual({ currency: 'EUR', symbol: '€', fromUsd: 80 * 0.0102, note: "1 USD = 0.816 EUR: the organization's budget rate to INR, then the reference rate of 2026-12-02 to EUR" });
   });
@@ -72,7 +68,7 @@ describe('how the stored cost table is shown', () => {
     expect(dollars(0)).toBe('$0.00');
     expect(rupees(6.25)).toBe('₹562.50');
     expect(rupees(27_500)).toBe('₹2,475,000.00');
-    expect(rupees(0.001)).toBe('₹0.090');          // a real cost below one unit is not rounded to nothing
+    expect(rupees(0.001)).toBe('₹0.090');
     expect(rupees('1.5')).toBe('₹135.00');
     for (const none of [null, undefined, '', 'n/a']) expect(rupees(none)).toBeNull();
   });

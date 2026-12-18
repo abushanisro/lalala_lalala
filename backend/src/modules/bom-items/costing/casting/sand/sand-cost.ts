@@ -1,5 +1,3 @@
-// What the cost summary needs of a sand casting, around the pure route (sand-route.ts): the scenario the user set, the part's measurements as the
-// route takes them, the material row, and the route's costs in the location's currency. Pure.
 import { electricityUsd, type LocationElectricity } from '../../shared/location-electricity';
 import { roundPerPart } from '../machine-choice';
 import { roundLineCost } from '../casting-finishing';
@@ -17,34 +15,22 @@ const positive = (v: unknown): number | null => {
   return n != null && n > 0 ? n : null;
 };
 
-/** The scenario keys of a sand casting (Cost Guide): all optional, nothing is assumed when one is unset. */
 export const SAND_SCENARIO_KEYS = {
   mouldingProcess: 'sandMouldingProcess',
   coreProcess: 'sandCoreProcess',
   energyPrice: 'energyPriceUsdPerKwh',
   cavities: 'cavityCount',
-  // The plant's hot box settings: the core box temperature, the binder's cure temperature and the depth of core cured before it is stripped.
   hotBoxCoreboxTemp: 'hotBoxCoreboxTempC',
   hotBoxCureTemp: 'hotBoxCureTempC',
   hotBoxCuredDepth: 'hotBoxCuredDepthMm',
-  // The refractory coating (none unless chosen), how it is dried, the plant's drying time for a load, and the coating's price.
   refractoryCoat: 'sandRefractoryCoat',
   refractoryDryMethod: 'sandRefractoryDryMethod',
   refractoryDryMinutes: 'sandRefractoryDryMinutes',
   refractoryCoatPrice: 'refractoryCoatingUsdPerKg',
 } as const;
 
-/**
- * The scenario as the route takes it. The core-box tooling is amortised over annual volume x production life; with either missing there is
- * no lifetime volume (null), and the tooling is not costed rather than spread over a made-up volume.
- */
-/** A location's electricity price as stored (location_electricity_prices, migration 1004): in its own currency, with its source. */
 export type { LocationElectricity } from '../../shared/location-electricity';
 
-/**
- * The energy price the route charges: the Cost Guide's for this part, else the location's sourced electricity price converted to USD, else
- * none (energy is then not charged, and each line says so). Never assumed.
- */
 export function energyPrice(override: number | null, location: string | undefined, row: LocationElectricity | null | undefined, toUsd: (value: number, currency: string) => number | null, warnings: string[]): { usdPerKwh: number; source: string; ref?: SourceRef } | null {
   if (override != null) return { usdPerKwh: override, source: 'energy price set in the Cost Guide (USD/kWh)', ref: costGuideEnergyRef(override, SAND_SCENARIO_KEYS.energyPrice) };
   if (!row) return null;
@@ -58,10 +44,8 @@ export function sandScenario(input: {
   batchSize: number;
   annualVolume: number | null;
   productionLifeYears: number | null;
-  /** The Digital Factory location and its electricity price (null when the location has none). */
   location?: string;
   locationElectricity?: LocationElectricity | null;
-  /** Converts an amount in a currency to USD with the app's exchange rates; null when there is no rate. */
   toUsd?: (value: number, currency: string) => number | null;
 }): { scenario: Omit<SandScenario, 'lifetimeVolume'> & { lifetimeVolume: number | null }; warnings: string[] } {
   const o = input.overrides ?? {};
@@ -98,27 +82,18 @@ export function sandScenario(input: {
   };
 }
 
-/** The measurements of the casting as the summary has them (cad-engine casting extractor, via auto-fill's casting* keys). */
 export interface SandMeasurements {
   volumeMm3: number | null;
   surfaceAreaMm2: number | null;
-  /** The bounding box of the part, any order (mm). */
   bboxMm: readonly number[];
   footprintMm: readonly [number, number] | null;
-  /** The part's extent along the draw direction (mm). */
   drawDepthMm: number | null;
   wallNominalMm: number | null;
   partingPerimeterMm: number | null;
-  /** The cores the extractor measured: volume and box; null when the analysis predates it. */
   rawCores: unknown;
-  /** The casting's height above the parting plane (mm), where the analysis measured it. */
   abovePartingMm?: number | null;
 }
 
-/**
- * The part as the route takes it: length and width across the draw direction and the height along it when the casting extractor measured them,
- * otherwise the box sorted by size (said to be an estimate). Cores null (analysis predates them) are not guessed: no core is costed, and it is said.
- */
 export function sandPart(m: SandMeasurements): { part: SandPartInput | null; warnings: string[]; missing: string[] } {
   const missing: string[] = [];
   if (!(m.volumeMm3 != null && m.volumeMm3 > 0)) missing.push('the part volume');
@@ -145,39 +120,28 @@ export function sandPart(m: SandMeasurements): { part: SandPartInput | null; war
   };
 }
 
-/** The raw_materials row of a sand material as the route reads it (columns by their raw_materials names). */
 export const SAND_MATERIAL_COLUMNS = [
   'density_kg_m3', 'heat_of_fusion_j_kg', 'specific_heat_rt_j_kg_k', 'specific_heat_solidus_j_kg_k', 'injection_temp_c', 'liquidus_temp_c', 'cut_code', 'cost_usa',
 ] as const;
 
-/**
- * The raw_materials price column of a costing location (cost_india for India), or null where the location is the USA, is not
- * known, or has no column of its own. raw_materials holds every location's price in USD per kg.
- */
 export function sandLocationPriceColumn(location: string | null | undefined): string | null {
   const column = location ? LOCATION_INFO[location]?.materialCol : undefined;
   return column && column !== SAND_PRICE_COLUMN ? column : null;
 }
 
-/**
- * A sand material from its raw_materials row. `locationPriceColumn` is the costing location's price column, when the row was
- * read with it: the metal is priced from it where the material has a price there, and from the USA price otherwise.
- */
 export function sandMaterialFromRow(row: Record<string, any>, locationPriceColumn?: string | null): SandMaterial {
   const columns: Record<string, number | null> = Object.fromEntries(SAND_MATERIAL_COLUMNS.map((k) => [k, num(row[k])]));
   const local = locationPriceColumn ? num(row[locationPriceColumn]) : null;
   if (locationPriceColumn && local != null && local > 0) columns[locationPriceColumn] = local;
   return {
     id: String(row.id ?? ''),
-    name: String(row.name ?? row.grade ?? ''), // migration 865: name was material_grade, grade was material
+    name: String(row.name ?? row.grade ?? ''),
     materialType: row.material_type ? String(row.material_type) : null,
     columns,
     ...(locationPriceColumn && local != null && local > 0 ? { priceColumn: locationPriceColumn } : {}),
   };
 }
 
-/** One route cost in the location's currency (the route is built in USD, the units of HR Rates and the sand reference data). */
-/** One route line in the location's currency (a casting route is built in USD, the units of HR Rates). */
 export function lineToLocal(l: ProcessLineCost, usdToLocal: number): ProcessLineCost {
   return {
     ...l,
@@ -186,7 +150,6 @@ export function lineToLocal(l: ProcessLineCost, usdToLocal: number): ProcessLine
     labourRate: l.labourRate != null ? Math.round(l.labourRate * usdToLocal * 100) / 100 : l.labourRate,
     ...(l.machineCostPerPart != null ? { machineCostPerPart: roundPerPart(l.machineCostPerPart * usdToLocal) } : {}),
     ...(l.laborCostPerPart != null ? { laborCostPerPart: roundPerPart(l.laborCostPerPart * usdToLocal) } : {}),
-    // The line's other charge in its own currency, beside the USD figure its detail text states (ProcessLineCost.otherCostPerPart).
     ...(l.otherCostPerPartUsd != null ? { otherCostPerPart: roundPerPart(l.otherCostPerPartUsd * usdToLocal) } : {}),
     ...(l.machineChoice ? { machineChoice: { ...l.machineChoice, candidates: l.machineChoice.candidates.map((x) => ({ ...x, perPartCost: x.perPartCost != null ? roundPerPart(x.perPartCost * usdToLocal) : null })) } } : {}),
   };

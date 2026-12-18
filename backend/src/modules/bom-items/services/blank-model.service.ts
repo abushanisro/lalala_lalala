@@ -6,32 +6,26 @@ import { cadEngineHttp } from '../../../common/resilience/engine-http';
 import { BOMItemsService } from '../bom-items.service';
 import { FileStorageService } from './file-storage.service';
 
-/** Two STEP files are read and cut against each other: as long as an analysis of a large model. */
 const ENGINE_TIMEOUT_MS = 600_000;
 
-/** One face of the finished part as the comparison read it (cad-engine/near_net/compare.py). */
 export interface BlankFace {
   face_id: number;
   stable_face_id: string | null;
   surface: string;
   area_mm2: number;
-  /** as_supplied: the blank's own surface; allowance: stock on it; cut_from_solid: a cut the blank does not have; not_read: no mesh. */
   state: 'as_supplied' | 'allowance' | 'cut_from_solid' | 'not_read';
   allowance_mm: { min: number; mean: number; max: number } | null;
   stock_mm: number | null;
 }
 
-/** The engine's comparison of a finished part with the blank it is machined from. */
 export interface BlankComparison {
   comparison_version: string;
   aligned: boolean;
   misalignment: string | null;
   target_volume_mm3: number;
   source_volume_mm3: number;
-  /** Each model's box in the one frame they share: [xmin, ymin, zmin, xmax, ymax, zmax] (mm). */
   target_bbox?: number[];
   source_bbox?: number[];
-  /** The stock a face must carry before it counts as machined (mm). */
   face_tolerance_mm?: number;
   removed_volume_mm3?: number;
   faces?: BlankFace[];
@@ -42,7 +36,6 @@ export interface BlankComparison {
   other_removed_volume_mm3?: number;
 }
 
-/** What the app shows of a part's blank: the file, when it was compared, and the comparison with the faces counted by state. */
 export interface BlankModelView {
   fileName: string | null;
   comparedAt: string | null;
@@ -50,13 +43,8 @@ export interface BlankModelView {
   faces: { asSupplied: number; allowance: number; cutFromSolid: number; notRead: number } | null;
 }
 
-/** An empty setting is no setting. */
 const setting = (value: string | undefined, fallback: string): string => (value === undefined || value === '' ? fallback : value);
 
-/**
- * A comparison is usable only when it says what it measured: both volumes read, as positive numbers. One that claims to be aligned without them (a
- * solid the engine could not measure) is said not to be, with why, so the page never shows a blank it cannot size and nothing is costed from it.
- */
 export function trustedComparison(comparison: BlankComparison | null): BlankComparison | null {
   if (!comparison || !comparison.aligned) return comparison;
   const read = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0;
@@ -79,14 +67,6 @@ function view(row: { blank_model_name: string | null; blank_compared_at: string 
   };
 }
 
-/**
- * The blank a part is machined from, as its own CAD model: a near-net forging or a casting. The blank's STEP file is kept beside the
- * part's, and the CAD engine compares the two solids (POST /analyze/near-net): the volume really machined off, and every face of the
- * finished part as left as supplied, carrying stock (with the allowance on it, which differs from surface to surface on a forging)
- * or cut from solid metal. A block or a bar cannot say any of that.
- *
- * This service keeps the model and the comparison with the part (migration 1202). It decides nothing about cost.
- */
 @Injectable()
 export class BlankModelService {
   private readonly logger = new Logger(BlankModelService.name);
@@ -100,16 +80,11 @@ export class BlankModelService {
   ) {}
 
   async get(id: string, userId: string, token: string): Promise<BlankModelView> {
-    await this.bomItems.findOne(id, userId, token); // read as the user: a part of another organization is "not found"
+    await this.bomItems.findOne(id, userId, token);
     const row = await this.read(id, token);
     return row.blank_model_path ? view(row) : NONE;
   }
 
-  /**
-   * Keeps `file` as the part's blank and compares it with the part's own model. The part must already have its STEP model: the
-   * comparison is solid against solid. A blank that is not this part's (the two models are not in one frame) is kept and the
-   * comparison says so, so the person sees why and can upload the right export; nothing is costed from a comparison that is not aligned.
-   */
   async attach(id: string, file: Express.Multer.File, userId: string, token: string): Promise<BlankModelView> {
     const item = await this.bomItems.findOne(id, userId, token);
     const partPath = item.fileStepPath;
@@ -120,7 +95,6 @@ export class BlankModelService {
 
     const projectId = await this.bomItems.getProjectIdForBOM(item.bomId, token);
     const previous = (await this.read(id, token)).blank_model_path;
-    // The store keeps the bytes and the name; the transfer encoding of the upload means nothing to it.
     const stored = await this.files.uploadFile(
       { fieldname: file.fieldname, originalname: file.originalname, encoding: '', mimetype: file.mimetype, size: file.size, buffer: file.buffer },
       'blank', userId, projectId, id,
@@ -128,14 +102,13 @@ export class BlankModelService {
     const row = { blank_model_path: stored.storagePath, blank_model_name: file.originalname, blank_comparison: comparison, blank_compared_at: new Date().toISOString() };
     const { error } = await this.database.getUserClient(token).from('bom_items').update(row).eq('id', id);
     if (error) {
-      await this.files.deleteFile(stored.storagePath).catch(() => undefined); // the row does not name it: do not leave it behind
+      await this.files.deleteFile(stored.storagePath).catch(() => undefined);
       throw new InternalServerErrorException(`The blank model could not be kept with the part: ${error.message}`);
     }
     if (previous && previous !== stored.storagePath) await this.discard(previous);
     return view(row);
   }
 
-  /** Takes the blank away from the part: the comparison with it, and its file. */
   async remove(id: string, userId: string, token: string): Promise<void> {
     await this.bomItems.findOne(id, userId, token);
     const previous = (await this.read(id, token)).blank_model_path;
@@ -165,7 +138,6 @@ export class BlankModelService {
     return bytes;
   }
 
-  /** A file the part no longer names is removed from the store; a failure there is logged and does not undo what the person did. */
   private async discard(path: string): Promise<void> {
     await this.files.deleteFile(path).catch((err: unknown) => {
       this.logger.warn(`a replaced blank model was not removed from storage (${path}): ${err instanceof Error ? err.message : String(err)}`);
@@ -189,7 +161,6 @@ export class BlankModelService {
       const failure = e as { response?: { status?: number; data?: { detail?: unknown } }; message?: string };
       const status = failure.response?.status;
       const detail = typeof failure.response?.data?.detail === 'string' ? failure.response.data.detail : (failure.message ?? 'no answer');
-      // No answer or busy: not something another file can fix.
       if (!status || status === 429 || status >= 500) {
         this.logger.warn(`blank comparison not run: ${detail}`);
         throw new ServiceUnavailableException(status === 429 ? detail : `The CAD engine did not answer, so the blank was not compared with the part (${detail}).`);

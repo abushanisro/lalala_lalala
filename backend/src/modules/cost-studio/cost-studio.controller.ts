@@ -16,15 +16,8 @@ import type { PartFeature } from './part-features';
 import type { StudioEvent } from './studio-turn';
 import type { Response } from 'express';
 
-/** How often a line is written while a tool runs and nothing is said: a silent stream is cut by the proxies in front of the API. */
 const PING_MS = 15_000;
 
-/**
- * One turn of the chat beside a part, as a stream of events (text/event-stream): the model's words as they are written, each tool
- * as a step, a change with the stored cost before and after, a question for the person, then `done` or `error`. Written straight to
- * the response, so the global response wrapper does not touch it. What can fail with a normal status (a bad body, a part that is not
- * the caller's, AI off or over budget) is raised before the stream opens. It spends the caller's AI budget.
- */
 @ApiTags('Cost studio')
 @ApiBearerAuth()
 @OrgRole('member')
@@ -35,7 +28,7 @@ export class CostStudioTurnsController {
 
   @Post()
   @HttpCode(200)
-  @SpendsAi() // each turn runs up to six model calls on the server's key
+  @SpendsAi()
   @ApiOperation({ summary: "One turn of the chat beside a part: answers about its cost and changes its cost's inputs (event stream)." })
   async turn(
     @Body() dto: StudioTurnDto, @CurrentUser() user: { id: string }, @AccessToken() token: string, @CurrentOrganization() organizationId: string, @Res() res: Response,
@@ -51,17 +44,12 @@ export class CostStudioTurnsController {
       await this.studio.stream(dto, prepared, emit, abort.signal);
     } finally {
       clearInterval(ping);
-      prepared.session.close();   // stream() closes it too; this covers a failure before it ran
+      prepared.session.close();
       res.end();
     }
   }
 }
 
-/**
- * A change to the inputs of a part's cost, made from the chat beside the part: the inputs are kept as a checkpoint, written through
- * the services that own them, and one Apply has the cost engines compute the cost again. The body holds inputs only (no cost, price
- * or rate); the answer's cost before and after is read from the stored cost table.
- */
 @ApiTags('Cost studio')
 @ApiBearerAuth()
 @OrgRole('member')
@@ -71,7 +59,7 @@ export class CostStudioChangesController {
   constructor(private readonly changes: CostChangeService) {}
 
   @Post()
-  @HttpCode(200) // the outcome of the change, answered in full
+  @HttpCode(200)
   @ApiOperation({ summary: "Change inputs of a part's cost (material, quantity, life, batch, place, process settings, own calculator values) and apply once; undoable." })
   @ApiResponse({ status: 200, description: 'The checkpoint to undo it by, the applied revision, and the cost before and after as stored' })
   @ApiResponse({ status: 409, description: 'analysis_not_ready, scenario_revision_conflict or scenario_apply_in_progress' })
@@ -81,10 +69,6 @@ export class CostStudioChangesController {
   }
 }
 
-/**
- * What of a part can be shown in its 3D model: the features its analysis recognised and its faces by kind of surface, each with the
- * faces of every occurrence. The panel beside the chat lists them; the chat shows the same ones (the show_features tool).
- */
 @ApiTags('Cost studio')
 @ApiBearerAuth()
 @OrgRole('viewer')
@@ -100,7 +84,6 @@ export class CostStudioFeaturesController {
   }
 }
 
-/** The changes of a part made from the chat that can be undone, and undoing one. */
 @ApiTags('Cost studio')
 @ApiBearerAuth()
 @UseGuards(OrganizationContextGuard)
@@ -109,7 +92,7 @@ export class CostStudioCheckpointsController {
   constructor(private readonly changes: CostChangeService) {}
 
   @Post(':id/restorations')
-  @HttpCode(200) // the outcome of the undo, answered in full
+  @HttpCode(200)
   @OrgRole('member')
   @ApiOperation({ summary: 'Undo a change: write the inputs its checkpoint kept back and apply once. Every later change of the part is undone with it.' })
   @ApiResponse({ status: 409, description: 'checkpoint_superseded (the part was changed since; send force to discard that too) or checkpoint_already_restored' })

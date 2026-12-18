@@ -1,16 +1,10 @@
 import { loadMachiningCalculatorSpec, specFieldToRow, STATION_OPERATION, type MachiningCalculatorSpec } from './machining-calculator-spec';
 
-/**
- * The SQL of migrations/804_machining_calculators.sql, built from the spec.
- * scripts/generate-machining-calculators-migration.ts writes it to disk; a
- * test asserts the committed migration still equals it.
- */
 const q = (v: string | number | null | undefined) =>
   v === null || v === undefined ? 'NULL' : typeof v === 'number' ? String(v) : `$q$${v}$q$`;
 
 type SpecCalculator = MachiningCalculatorSpec['calculators'][number];
 
-/** One calculator: its row, its fields, and its catalog mapping on every machine class that runs it. */
 function calculatorSql(spec: MachiningCalculatorSpec, c: SpecCalculator, displayOrder: number): string {
   const rows = c.fields.map((f, i) => specFieldToRow(f, i + 1));
   const operation = c.operation === STATION_OPERATION ? 's.station' : q(c.operation);
@@ -38,11 +32,6 @@ $calc$;
 `;
 }
 
-/**
- * The calculator's catalogue rows: one for each machine class that runs its operation. A calculator that computes no operation of its own
- * (Machining - Tool Wear: the engine runs it for each tool of an operation) names no machine class and gets no row, so it is never
- * offered as an operation of a process.
- */
 function mappingSql(spec: MachiningCalculatorSpec, c: SpecCalculator, operation: string, displayOrder: number): string {
   if (c.machineClasses.length === 0) return '';
   return `
@@ -61,8 +50,6 @@ function mappingSql(spec: MachiningCalculatorSpec, c: SpecCalculator, operation:
 }
 
 export function buildMachiningCalculatorsMigrationSql(fullSpec: MachiningCalculatorSpec = loadMachiningCalculatorSpec({ includeSuperseded: true })): string {
-  // Migration 804 holds the calculators with no migration of their own; later ones ship separately
-  // (buildMachiningCalculatorMigrationSql) so this file never changes once applied.
   const spec = { ...fullSpec, calculators: fullSpec.calculators.filter((c) => !c.migration) };
   const out: string[] = [];
 
@@ -159,10 +146,8 @@ COMMIT;
   return out.join('');
 }
 
-/** A calculator's place in the current spec; a superseded entry has the place of the entry that replaced it. */
 const order = (spec: MachiningCalculatorSpec, c: SpecCalculator) => spec.calculators.findIndex((x) => x.name === c.name);
 
-/** One paragraph as SQL comment lines, wrapped at the header's width. */
 function commentParagraph(text: string, width = 96): string {
   const lines: string[] = [];
   let line = '';
@@ -174,10 +159,6 @@ function commentParagraph(text: string, width = 96): string {
   return lines.map((l) => `-- ${l}\n`).join('');
 }
 
-/**
- * The header's account of every default the spec gives a source for (SpecField.note): the calculator, the field, its value and the source. Empty
- * when no field of the migration's calculators has one, so a migration generated before notes existed does not change.
- */
 function defaultSources(added: readonly SpecCalculator[]): string {
   return added
     .flatMap((c) => c.fields.flatMap((f) => (f.note ? [`${c.name}, ${f.name}${f.default != null ? ` = ${f.default}` : ''}. ${f.note}`] : [])))
@@ -185,13 +166,7 @@ function defaultSources(added: readonly SpecCalculator[]): string {
     .join('');
 }
 
-/**
- * The SQL of a later migration that adds the calculators the spec marks with
- * that migration number (migrations/<n>_machining_<...>_calculator.sql).
- * Same per-calculator block as migration 804, with its own post-check.
- */
 export function buildMachiningCalculatorMigrationSql(migration: number, spec: MachiningCalculatorSpec = loadMachiningCalculatorSpec()): string {
-  // A calculator this migration shipped and a later one replaced is still generated here, as it was: an applied migration never changes.
   const shipped = loadMachiningCalculatorSpec({ includeSuperseded: true }).calculators.filter((c) => c.supersededBy && c.migration === migration);
   const added = [...spec.calculators.filter((c) => (c.migration ?? c.reissue) === migration), ...shipped]
     .sort((x, y) => order(spec, x) - order(spec, y));

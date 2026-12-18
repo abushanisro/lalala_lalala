@@ -1,16 +1,9 @@
-/**
- * The material price every family's quote is built on (MaterialResolutionService.resolveMaterialForFamily) and the sheet-metal scrap
- * price (BomItemCostingService.sheetScrapPricePerKg) read raw_materials' location prices as USD per kg and convert them to the quote's
- * currency (material-location-price.ts). The defect: the location's column was taken as the location's currency, so Aluminum AA 7003
- * (cost_usa 5.726, cost_india 2.72 on the local database) cost 2.72 rupees a kg in India, 0.029 USD.
- */
 import { BomItemCostingService } from '../../../../modules/bom-items/bom-item-costing.service';
 import { LOCATION_INFO } from '../../../../modules/bom-items/costing/shared/core/default-rates.constants';
 import { MaterialResolutionService } from '../../../../modules/bom-items/services/material-resolution.service';
 
 import type { RateSnapshot } from '../../../../common/exchange-rate/exchange-rate.service';
 
-/** A snapshot as ExchangeRateService builds one (USD per unit), at the reference rates of 2026-11-16. */
 function snapshot(usdPer: Record<string, number>): RateSnapshot {
   const per = new Map(Object.entries({ USD: 1, ...usdPer }));
   const convertOptional = (from: string, to: string) => {
@@ -28,7 +21,6 @@ function snapshot(usdPer: Record<string, number>): RateSnapshot {
 }
 const RATES = snapshot({ INR: 1 / 93.93, CNY: 1 / 6.6665 });
 
-/** A data API that answers every raw_materials read with `rows` and every other table with nothing: no alias, no stock price. */
 function client(rows: Record<string, unknown>[]) {
   return {
     from: (table: string) => {
@@ -42,7 +34,6 @@ function client(rows: Record<string, unknown>[]) {
   };
 }
 
-// The general catalog's Aluminum AA 7003 (Ferrous & Non-Ferrous), as the local database holds it; it has no China price of its own here.
 const AA_7003 = {
   id: 'aa7003', name: 'Aluminum, AA 7003', grade: 'Generic Aluminum, AA 7003', material_group: 'Ferrous & Non-Ferrous', material_type: 'Aluminum',
   density_kg_m3: 2700, cost_usa: 5.726, cost_india: 2.72, cost: 2.72, cost_china: null,

@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-/**
- * Writes migration 1109 (the Sheet Metal - Hydroforming machines: the hydroform presses' rates and forming time, the offline blanking presses'
- * stroke and handling data, and the India twins of all 56) from memory/Sheetmetal Hydroforming and memory/Countries data:
- *   node scripts/generate-hydroforming-machines-migration.js
- * Re-run and diff instead of editing the migration.
- */
 const { readdirSync, writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv, sqlStr, sqlNum, sqlJsonb, twinMachinesSql } = require('../migrations/scripts/lib/memory-machine-seed.js');
@@ -16,21 +10,15 @@ const OUT = join(__dirname, '../migrations/1109_hydroforming_machines.sql');
 const GROUP = 'Sheet Metal - Hydroforming';
 const CLASS = { Hydroform: 'hydroform', 'Offline Blank': 'hydroform_offline_blank' };
 const USA_FILE = { Hydroform: 'machines_hydroform.csv', 'Offline Blank': 'machines_offline_blank.csv' };
-// The USA press rate: no export lists the USA, so the overheads are the Netherlands export's (the user's decision, 2026-11-21: of the 14 exports
-// it is the closest to the USA file on the 18 blanking presses both list, as migration 1070 took Netherlands rates for the USA).
 const USA_PROXY = 'Netherlands_XML_Data_.csv';
 const INDIA = 'India_XML_Data_.csv';
-// The labour of each wage grade (USD/hr): the rate the rows of that grade carry in HR Rates (USA 36.30 on 522 rows, as the blanking presses'
-// own file; India 1.73 on 238 rows, as migrations 1049, 1063 and 1089 took it).
 const GRADE_RATE = { '3 - Metal': { USA: 36.30, India: 1.73 } };
-// Offline blank stroke and handling data the exports carry per press (identical in every export); the specs key each is stored under.
 const BLANK_SPECS = {
   pressCycleTime: 'press_cycle_time_s', massCoeffHandlingTime: 'mass_coeff_handling_time_s_per_kg', constCoeffHandlingTime: 'const_coeff_handling_time_s',
   maxPartLength: 'max_part_length_mm', maxPartWidth: 'max_part_width_mm', pitchMargin: 'pitch_margin_mm', sideMargin: 'side_margin_mm',
   trimStrip: 'trim_strip_mm', shutHeight: 'shut_height_mm',
 };
 
-/** A number as an export writes it: plain, or "$ 56.26" (Canada, China, Mexico, Singapore). */
 const num = (v) => {
   if (v == null) return null;
   const s = String(v).replace(/[$\s,]/g, '');
@@ -42,7 +30,6 @@ const cents = (v, what) => {
   return Math.round(n * 100) / 100;
 };
 
-// The USA machines (names) and the wage grade of each process.
 const grades = Object.fromEntries(readCsv(join(MEMORY, DIR, 'hydroforming_wage_grade_associations.csv')).rows.map((r) => [r['Process Name'], r['Wage Grade Name']]));
 const usa = {};
 for (const [process, file] of Object.entries(USA_FILE)) {
@@ -51,7 +38,6 @@ for (const [process, file] of Object.entries(USA_FILE)) {
 }
 const usaBlank = new Map(readCsv(join(MEMORY, DIR, 'Machine', USA_FILE['Offline Blank'])).rows.map((r) => [r['Name'], r]));
 
-// Every export's Sheet Metal - Hydroforming rows, by machine name; the columns are matched by their trimmed header (Singapore pads them).
 function exportRows(file) {
   const t = readCsv(join(MEMORY, COUNTRIES, file));
   const col = (name) => t.columns.find((c) => c.trim() === name);
@@ -65,7 +51,6 @@ for (const [file, rows] of Object.entries(exportsByFile)) {
     if (JSON.stringify(listed) !== JSON.stringify([...names].sort())) throw new Error(`${file}: its ${process} machines are not the USA file's`);
   }
 }
-// The press timing is the press's own: the same in every export (checked), so it is taken from the Netherlands export.
 const proxy = exportsByFile[USA_PROXY];
 for (const [file, rows] of Object.entries(exportsByFile)) {
   for (const [name, r] of rows) {
@@ -75,14 +60,12 @@ for (const [file, rows] of Object.entries(exportsByFile)) {
   }
 }
 
-// USA hydroform presses: the Netherlands overheads, the USA labour, the forming cycle time.
 const presses = usa.Hydroform.map((name) => {
   const r = proxy.get(name);
   const fct = num(r.get('machineFormingCycleTime'));
   if (!(fct > 0)) throw new Error(`${name}: no forming cycle time`);
   return { name, direct: cents(r.get('customWorkCenterDirectOverheadRate'), name), indirect: cents(r.get('customWorkCenterIndirectOverheadRate'), name), fct };
 });
-// Offline blanking presses: their stroke and handling data (their USA rates are in their own file, migration 828).
 const blanks = usa['Offline Blank'].map((name) => {
   const r = proxy.get(name);
   const specs = {};
@@ -94,7 +77,6 @@ const blanks = usa['Offline Blank'].map((name) => {
   if (!(specs.press_cycle_time_s > 0)) throw new Error(`${name}: no press cycle time`);
   return { name, specs };
 });
-// The evidence for the proxy: on the blanking presses, which both the USA file and the Netherlands export rate, the largest difference.
 const proxyGap = usa['Offline Blank'].reduce((worst, name) => {
   const u = usaBlank.get(name);
   const r = proxy.get(name);
@@ -103,7 +85,6 @@ const proxyGap = usa['Offline Blank'].reduce((worst, name) => {
   return d > worst.d ? { d, name } : worst;
 }, { d: 0, name: '' });
 
-// India twins of all 56: the India export's overheads, the India labour of the grade.
 const india = exportsByFile[INDIA];
 const twins = Object.entries(usa).flatMap(([process, names]) => names.map((name) => {
   const r = india.get(name);

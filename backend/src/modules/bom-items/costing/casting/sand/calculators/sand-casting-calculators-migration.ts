@@ -3,9 +3,7 @@ import { loadSandCastingCalculatorSpec } from './sand-casting-calculator-spec';
 
 export const SAND_CASTING_CALCULATORS_MIGRATION = 956;
 
-/** The SQL of migrations/956_sand_casting_calculators.sql, built from the spec. */
 export function buildSandCastingCalculatorsMigrationSql(): string {
-  // The calculators as 956 shipped them: an entry a later migration replaced is written as it was, its replacement (which names its migration) is not.
   return buildDomainCalculatorsMigrationSql(loadSandCastingCalculatorSpec({ includeSuperseded: true }), {
     number: SAND_CASTING_CALCULATORS_MIGRATION,
     title: 'Sand casting calculators -- every sand step time and sizing rule as a real database calculator.',
@@ -22,11 +20,6 @@ export function buildSandCastingCalculatorsMigrationSql(): string {
 
 export const SAND_HOT_BOX_PHYSICS_MIGRATION = 958;
 
-/**
- * The SQL of migrations/958_sand_hot_box_physics.sql: the hot box calculator alone, as the spec has it now. Migration 956 created it with the cure
- * and strip times as literals (30 s, 10 s); a database that already ran 956 needs this one to get the physics (calculators are matched by name and
- * their fields replaced, so it is also harmless after a fresh 956).
- */
 export function buildSandHotBoxPhysicsMigrationSql(): string {
   const spec = loadSandCastingCalculatorSpec();
   return buildDomainCalculatorsMigrationSql(
@@ -50,14 +43,7 @@ export function buildSandHotBoxPhysicsMigrationSql(): string {
 
 export const SAND_GATING_VELOCITY_MIGRATION = 959;
 
-/**
- * The SQL of migrations/959_sand_gating_velocity.sql: the gating and riser calculators alone, as the spec has them now. The gating calculator gains the
- * metal's velocity at the choke, in the runner and in the ingates; the riser calculator's feeding efficiency, a rule with no source that could be
- * verified, is named as such. A database that already ran 956 needs this one (calculators are matched by name and their fields replaced, so it is also
- * harmless after a fresh 956).
- */
 export function buildSandGatingVelocityMigrationSql(): string {
-  // The riser calculator as 959 shipped it (version 1; migration 1160 replaced it).
   const spec = loadSandCastingCalculatorSpec({ includeSuperseded: true });
   return buildDomainCalculatorsMigrationSql(
     { ...spec, calculators: spec.calculators.filter((c) => (c.name === 'Sand Casting - Gating system' || c.name === 'Sand Casting - Risers') && c.migration == null) },
@@ -78,10 +64,6 @@ export function buildSandGatingVelocityMigrationSql(): string {
 
 export const SAND_REFRACTORY_MIGRATION = 964;
 
-/**
- * The SQL of migrations/964_sand_refractory_calculators.sql: the refractory coat, refractory drying and core assembly calculators alone, as the spec has
- * them. They are new, so a database that ran 956 needs this one (calculators are matched by name; it is harmless after a fresh 956).
- */
 export function buildSandRefractoryMigrationSql(): string {
   const names = new Set(['Sand Casting - Refractory coat', 'Sand Casting - Refractory drying', 'Sand Casting - Core assembly']);
   const spec = loadSandCastingCalculatorSpec();
@@ -105,10 +87,6 @@ export function buildSandRefractoryMigrationSql(): string {
 
 export const SAND_RISER_FEED_EFFICIENCY_MIGRATION = 1160;
 
-/**
- * The SQL of migrations/1160_sand_riser_feed_efficiency.sql: the riser calculator, version 2. Its feed efficiency is Foseco's 10 % for a natural
- * feeder that is not live (it was 14 %, the live-feeder figure, labelled an unverified rule since 959).
- */
 export function buildSandRiserFeedEfficiencyMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadSandCastingCalculatorSpec(), {
     number: SAND_RISER_FEED_EFFICIENCY_MIGRATION,

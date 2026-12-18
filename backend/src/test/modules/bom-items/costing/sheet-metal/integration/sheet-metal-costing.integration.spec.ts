@@ -2,10 +2,6 @@ import { computeCostSummary, type CostEngineInput, type MHRRateInput } from '../
 import { computeNesting } from '../../../../../../modules/bom-items/costing/sheet-metal/machine/sheet-metal-nesting.engine';
 import { computePressStrokeCost } from '../../../../../../modules/bom-items/costing/sheet-metal/process/press-stroke-engine';
 
-// Inputs -> nesting -> cost summary with the real engines (no mocks). Only the
-// calculator-resolved cycle seconds are supplied, exactly as resolvePhysicsQuantity
-// hands them to computeCostSummary in production.
-
 const rate = (value: number, machineClass: string, extra: Partial<MHRRateInput> = {}): MHRRateInput => ({
   rate: value, source: 'mhr_database', machineClass, machineName: `T ${machineClass}`, commodityCode: null, labourRate: 12, ...extra,
 });
@@ -66,12 +62,10 @@ function assertSane(result: ReturnType<typeof computeCostSummary>) {
     expect(Number.isFinite(n)).toBe(true);
     expect(n).toBeGreaterThanOrEqual(0);
   }
-  // Roll-up: total = material + process, within cent rounding of the rounded lines.
   const lineSum = result.processLines.reduce((s, l) => s + l.totalCost, 0);
   expect(Math.abs(result.totalProcessCost - lineSum)).toBeLessThanOrEqual(0.005 * result.processLines.length + 1e-9);
   expect(Math.abs(result.totalCost - (result.materialCost + result.totalProcessCost))).toBeLessThanOrEqual(0.0101);
   for (const l of result.processLines) {
-    // inspection and yield loss are added on top of setup + run, never subtracted
     expect(l.totalCost).toBeGreaterThanOrEqual(l.setupCost + l.runCost - 0.0101);
   }
 }
@@ -83,7 +77,6 @@ describe('sheet metal costing — inputs to cost summary', () => {
     const names = r.processLines.map((l) => l.process);
     expect(names).toContain('Laser Cutting');
     expect(names).not.toContain('Press Brake');
-    // 300x200 on 1250x2500 at 2 mm: gross weight per part = sheet weight / parts per sheet.
     const nest = flatLaser().nestingResult!;
     expect(r.grossWeightKg).toBeCloseTo(nest.grossWeightPerPartKg, 3);
     expect(r.materialCost).toBeCloseTo(nest.netMaterialCost, 2);
@@ -97,7 +90,6 @@ describe('sheet metal costing — inputs to cost summary', () => {
     const pb = r.processLines.find((l) => l.process === 'Press Brake')!;
     expect(pb).toBeDefined();
     expect(pb.cycleTimeMin).toBeCloseTo(48 / 60, 3);
-    // 30 min tool loading over the lot of 100, at machine 18.39 + labour 12 per hour.
     expect(pb.setupTimeMin).toBeCloseTo(30, 6);
     expect(pb.setupCost).toBeCloseTo((0.3 / 60) * (18.39 + 12), 2);
     expect(r.totalProcessCost).toBeGreaterThan(flat.totalProcessCost);

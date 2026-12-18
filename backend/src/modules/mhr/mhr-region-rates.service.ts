@@ -15,17 +15,12 @@ import {
   toMachineRegionRate,
 } from './region-rates';
 
-/**
- * The cost of machines by region of a location (migration 1225): India's states and Hosur. Read as the caller, so row-level
- * security decides what is seen. Costing itself reads mhr_records, which holds the default region's figures.
- */
 @Injectable()
 export class MhrRegionRatesService {
   private readonly logger = new Logger(MhrRegionRatesService.name);
 
   constructor(private readonly databaseService: DatabaseService) {}
 
-  /** The regions of a location with their power price and rent. A location with no regions gives an empty list. */
   async regions(location: string, accessToken: string): Promise<CostRegionDto[]> {
     const client = this.databaseService.getUserClient(accessToken);
     const [regions, inputs] = await Promise.all([
@@ -42,7 +37,6 @@ export class MhrRegionRatesService {
     return toCostRegions(regions.data ?? [], inputs.data ?? []);
   }
 
-  /** Every machine's rate in one region of a location, in the region's currency. */
   async machineRates(location: string, region: string, accessToken: string): Promise<MachineRegionRateDto[]> {
     const { data, error } = await readAllRows<MachineRegionRateRow>((from, to) => this.databaseService
       .getUserClient(accessToken)
@@ -60,7 +54,6 @@ export class MhrRegionRatesService {
     return data.map(toMachineRegionRate).filter((rate): rate is MachineRegionRateDto => rate !== null);
   }
 
-  /** The rates of a few machines in every region they are rated in, in each region's currency: what a person compares regions by. */
   async ratesOfMachines(machineIds: readonly string[], accessToken: string): Promise<{ machineId: string; region: string; currency: string; machineRate: number; labourRate: number | null }[]> {
     if (machineIds.length === 0) return [];
     const { data, error } = await this.databaseService.getUserClient(accessToken)
@@ -77,12 +70,6 @@ export class MhrRegionRatesService {
     });
   }
 
-  /**
-   * Everything one machine's hour rate in a region is worked out from: the machine's own facts, the region's power price and rent, the
-   * location's parameters, its class's Indian price range and running power, the labour of its grade, the stored result with its parts,
-   * and what the market asks for the class. `region` absent: the location's default region. A machine not rated by region comes back
-   * with `rated` false and its own facts only. Read as the caller.
-   */
   async rateBasis(machineId: string, region: string | undefined, accessToken: string): Promise<MachineRateBasisDto> {
     const client = this.databaseService.getUserClient(accessToken);
     type Row = Record<string, unknown>;
@@ -119,7 +106,6 @@ export class MhrRegionRatesService {
     ]);
     if (!rate || !inputs || !parameters || !classRow) return unratedBasis(machine);
 
-    // The reference prices of the class's machines of the same group: the machine's place among them sets its price and power.
     const group = machine.processGroup;
     const classmates = await client.from('mhr_records').select('machine_price_usd, process_group, commodity_code')
       .eq('location', machine.location).eq('machine_class', machine.machineClass).is('organization_id', null);

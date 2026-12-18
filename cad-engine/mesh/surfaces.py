@@ -1,14 +1,3 @@
-"""
-The exact surfaces a CAD system's triangles were cut from: a plane, a cylinder, a cone, a sphere, a torus.
-
-A CAD system writes an STL file by placing points on each face's surface and joining them with flat triangles. The triangles are an
-approximation; the points are not: each lies on the true surface, to the precision the file stores numbers with. So a surface is
-recovered by finding the one its points lie on, and it is accepted only when every point does, to that precision. A surface that
-merely passes near the points (a cylinder through a spline's points) is not one.
-
-Each surface answers two questions for a set of points: how far each is from it (signed, positive on the side its own normal points
-to) and what its normal is there.
-"""
 from __future__ import annotations
 
 import math
@@ -23,7 +12,6 @@ def unit(v: np.ndarray) -> np.ndarray:
 
 
 def perpendicular(axis: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Two unit vectors that make a right-handed frame with the axis."""
     helper = np.array([1.0, 0.0, 0.0]) if abs(axis[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
     u = unit(np.cross(axis, helper))
     return u, np.cross(axis, u)
@@ -31,11 +19,6 @@ def perpendicular(axis: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 @dataclass
 class Surface:
-    """kind: plane | cylinder | cone | sphere | torus | free (a free-form face: its surface is the kernel's, held by its region;
-    here it has only a middle `origin` and a mean normal `axis`, and answers neither question).
-    plane: `origin` a point, `axis` the normal. cylinder: `origin` a point of the axis, `radius`. cone: `origin` the apex, `axis`
-    from the apex into the cone, `angle` the half angle. sphere: `origin` the centre, `radius`. torus: `origin` the centre,
-    `radius` of the circle the tube runs round, `minor` of the tube."""
     kind: str
     origin: np.ndarray
     axis: np.ndarray = field(default_factory=lambda: np.array([0.0, 0.0, 1.0]))
@@ -44,7 +27,6 @@ class Surface:
     angle: float = 0.0
 
     def _split(self, points: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """Each point as its height along the axis, its distance from it, and the unit direction from the axis to it."""
         v = points - self.origin
         height = v @ self.axis
         radial = v - np.outer(height, self.axis)
@@ -61,7 +43,7 @@ class Surface:
             return rho - self.radius
         if self.kind == "cone":
             return rho * math.cos(self.angle) - height * math.sin(self.angle)
-        return np.hypot(rho - self.radius, height) - self.minor   # torus
+        return np.hypot(rho - self.radius, height) - self.minor
 
     def normal(self, points: np.ndarray) -> np.ndarray:
         if self.kind == "plane":
@@ -79,14 +61,10 @@ class Surface:
         return radial * ((rho - self.radius) / across)[:, None] + np.outer(height / across, self.axis)
 
     def off(self, points: np.ndarray) -> float:
-        """How far the worst of the points is from the surface."""
         return float(np.abs(self.distance(points)).max()) if len(points) else 0.0
 
 
-# --- fitting ------------------------------------------------------------------------------------------------------------------------
-
 def _refined(residual, start: np.ndarray, steps: np.ndarray, rounds: int = 60) -> np.ndarray:
-    """Least squares by Levenberg-Marquardt with a numerical Jacobian: the parameters that bring the residuals closest to zero."""
     p = start.astype(np.float64).copy()
     r = residual(p)
     cost = float(r @ r)
@@ -123,7 +101,6 @@ def _refined(residual, start: np.ndarray, steps: np.ndarray, rounds: int = 60) -
 
 
 def _circle(x: np.ndarray, y: np.ndarray) -> tuple[float, float, float] | None:
-    """The circle through points of a plane (centre x, centre y, radius), by linear least squares."""
     if len(x) < 3:
         return None
     system = np.column_stack([2.0 * x, 2.0 * y, np.ones(len(x))])
@@ -135,7 +112,6 @@ def _circle(x: np.ndarray, y: np.ndarray) -> tuple[float, float, float] | None:
 
 
 def cylinder_along(axis: np.ndarray, points: np.ndarray) -> Surface | None:
-    """The cylinder with this axis direction through the points."""
     u, v = perpendicular(axis)
     centre = points.mean(axis=0)
     local = points - centre
@@ -146,7 +122,6 @@ def cylinder_along(axis: np.ndarray, points: np.ndarray) -> Surface | None:
 
 
 def fit_cylinder(points: np.ndarray, start: Surface) -> Surface:
-    """The cylinder closest to the points, starting from one near them."""
     size = float(np.linalg.norm(points.max(axis=0) - points.min(axis=0))) or 1.0
 
     def made(p: np.ndarray) -> Surface:
@@ -155,13 +130,11 @@ def fit_cylinder(points: np.ndarray, start: Surface) -> Surface:
     best = _refined(lambda p: made(p).distance(points), np.r_[start.origin, start.axis, start.radius],
                     np.r_[[size * 1.0e-6] * 3, [1.0e-6] * 3, size * 1.0e-6])
     surface = made(best)
-    # The axis point nearest the points' middle: the same cylinder, and a point a reader can place.
     surface.origin = surface.origin + ((points.mean(axis=0) - surface.origin) @ surface.axis) * surface.axis
     return surface
 
 
 def cone_through(apex: np.ndarray, axis: np.ndarray, points: np.ndarray) -> Surface | None:
-    """The cone with this apex and axis line through the points: the axis turned to run into the cone, the half angle from the points."""
     v = points - apex
     height = v @ axis
     if abs(float(height.mean())) < 1.0e-12:
@@ -186,7 +159,6 @@ def fit_cone(points: np.ndarray, start: Surface) -> Surface | None:
 
 
 def sphere_through(points: np.ndarray) -> Surface | None:
-    """The sphere through the points, by linear least squares (exact through four)."""
     if len(points) < 4:
         return None
     centre = points.mean(axis=0)
@@ -200,8 +172,6 @@ def sphere_through(points: np.ndarray) -> Surface | None:
 
 
 def torus_about(origin: np.ndarray, axis: np.ndarray, points: np.ndarray) -> Surface | None:
-    """The torus about this axis line through the points: the circle through them in the half plane of (distance from the axis,
-    height along it)."""
     v = points - origin
     height = v @ axis
     rho = np.linalg.norm(v - np.outer(height, axis), axis=1)
@@ -224,12 +194,6 @@ def fit_torus(points: np.ndarray, start: Surface) -> Surface:
 
 
 def axis_of_revolution(points: np.ndarray, normals: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
-    """
-    The axis a surface of revolution turns about, from points of it and its normals there: every normal line of such a surface
-    meets the axis. A line through x along n has moment m = x × n, and meets the axis (direction a, moment b) when n·b + m·a = 0;
-    the axis is the (a, b) that comes closest to that for all the lines, with a of length one. Returns (a point of the axis, its
-    direction), or None when the normals do not single one out (a plane, a sphere).
-    """
     centre = points.mean(axis=0)
     local = points - centre
     moments = np.cross(local, normals)
@@ -240,7 +204,7 @@ def axis_of_revolution(points: np.ndarray, normals: np.ndarray) -> tuple[np.ndar
         return None
     values, vectors = np.linalg.eigh(schur)
     if values[1] <= 0.0 or values[0] > 1.0e-3 * values[1]:
-        return None   # no single direction is clearly the best: not a surface of revolution about one axis
+        return None
     a = unit(vectors[:, 0])
     b = -np.linalg.solve(bb, ab.T @ a)
     return centre + np.cross(a, b), a

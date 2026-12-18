@@ -1,8 +1,3 @@
-/**
- * plastic-reference.ts resolves the injection-molding reference values from
- * the staged memory/Plastic Modeling rows; checked against the real files
- * migration 823 stages.
- */
 import { componentNameKey, resolvePlasticReference, toolroomRatesFor } from '../../../../../modules/bom-items/costing/plastic-molding/plastic-reference';
 import { computeMoldToolingCost, toolingGapIds, toolingScopeWarning } from '../../../../../modules/bom-items/costing/plastic-molding/process/mold-tooling-engine';
 import { realPlasticReference, realReferenceRows } from './real-plastic-reference';
@@ -11,13 +6,13 @@ const REF = realPlasticReference();
 
 describe('resolvePlasticReference', () => {
   it('reads the safety factors and SPI classes from the real files', () => {
-    expect(REF.clampForceSafetyFactor).toBe(1.1);   // variables clampForceSafetyFactor
-    expect(REF.shotSizeSafetyFactor).toBe(1.02);    // variables shotSizeSafetyFactor
+    expect(REF.clampForceSafetyFactor).toBe(1.1);
+    expect(REF.shotSizeSafetyFactor).toBe(1.02);
     expect(REF.spiClasses.map((c) => [c.moldClass, c.cycleRating])).toEqual([
       ['Class105', 5_000], ['Class104', 100_000], ['Class103', 500_000], ['Class102', 1_000_000], ['Class101', 9_999_999_999],
     ]);
     expect(REF.tooling.plateMachiningRateM2PerHr).toBe(0.32);
-    expect(REF.tooling.cavityPlateSetupHr).toBe(2);  // 2 setups x 1 hr
+    expect(REF.tooling.cavityPlateSetupHr).toBe(2);
     expect(REF.tooling.corePlateSetupHr).toBe(2);
   });
 
@@ -58,12 +53,8 @@ describe('computeMoldToolingCost on the real tables (the lookups; the prices are
   it('names only the gaps that apply to the mold: no hot drops on a cold runner, no inserts for a class built without, no texture for None', () => {
     expect(toolingGapIds(COLD)).toEqual(['G-03', 'G-04']);
     expect(toolingGapIds({ runner: 'hot', classUsesInserts: true, cavityTexture: 'Mold-Tech-A-11000 10.2um (400uin) depth', sideActionsPriced: false, ribInsertsPriced: false, steelTreatmentKnown: true })).toEqual(['G-03', 'G-04', 'G-05', 'G-07', 'G-08']);
-    // every bundle recognised and sized: the slides and lifters are priced (F-28), not a gap
     expect(toolingGapIds({ ...COLD, sideActionsPriced: true })).toEqual(['G-04']);
-    // every rib measured and classed: the rib inserts are priced (F-31), not a gap
     expect(toolingGapIds({ ...COLD, sideActionsPriced: true, ribInsertsPriced: true })).toEqual([]);
-    // One line: only what the mold leaves out.
-    // Everything priced: no note at all.
     expect(toolingScopeWarning({ ...COLD, sideActionsPriced: true, ribInsertsPriced: true })).toBe('');
     expect(toolingScopeWarning(COLD)).toBe('Mold tooling excludes slides and lifters, rib inserts (no data yet): the real investment is higher.');
     expect(toolingScopeWarning({ runner: 'hot', classUsesInserts: true, cavityTexture: 'None', sideActionsPriced: false, ribInsertsPriced: false, steelTreatmentKnown: true })).toContain('rib inserts, the hot-runner manifold, cavity inserts');
@@ -71,11 +62,9 @@ describe('computeMoldToolingCost on the real tables (the lookups; the prices are
 
   it('assembles the injection mold\'s own pins and bushings (memory/Assembly plastic molding), so no component lacks an assembly time', () => {
     const r = computeMoldToolingCost({ moldBaseAreaMm2: 50_000, cavityCount: 1, undercutCount: 0, slideBundles: null, slideOrLifterBundles: 0, tables: REF.tooling, scope: COLD });
-    // air poppets 30 x 0.006 + limit switches 4 x 1 + leader pins and bushings 6 x 1 + return pins and bushings 6 x 1 + ejector guide pins and bushings 6 x 2 + side locks 2 x 0.5
     expect(r.estimatedAssemblyHrs).toBeCloseTo(30 * 0.006 + 4 * 1 + 6 * 1 + 6 * 1 + 6 * 2 + 2 * 0.5, 6);
     expect(r.warnings.some((w) => w.includes('No assembly time on file'))).toBe(false);
     expect(r.items.map((i) => i.componentName)).not.toEqual(expect.arrayContaining(['Guide Pin', 'Guide Bush']));
-    // Side-action hardware only with an undercut.
     expect(r.items.some((i) => i.componentName === 'Hydraulic Cylinder')).toBe(false);
   });
 
@@ -109,7 +98,6 @@ describe('the tool room a mould is priced at', () => {
     expect(toolroomRatesFor(ref, 'India')).toEqual({ designUsdPerHr: 6.4733, machiningUsdPerHr: 8.0916, assemblyUsdPerHr: 3.7761, tryoutUsdPerHr: 16.1833, heatTreatUsdPerKg: 0.1942, stressReliefUsdPerKg: 0.1079, edmUsdPerHr: 7.0128 });
     expect(toolroomRatesFor(ref, 'USA')).toEqual(REF.toolroomRatesUsa);
     expect(toolroomRatesFor(ref, 'China')).toBeNull();
-    // The staged tool room is part of the dataset a calculation is identified by.
     expect(ref.datasetFingerprint).not.toBe(REF.datasetFingerprint);
   });
 

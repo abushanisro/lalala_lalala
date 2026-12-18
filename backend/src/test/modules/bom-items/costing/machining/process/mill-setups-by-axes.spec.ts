@@ -1,7 +1,3 @@
-// A milled route's setups are the clampings its machine's own axes need for the sides of the part it is given (setup-axis-rule.ts
-// clampingsOnMill), not a figure per machine class: a 3 axis mill clamps once per side, a 4 axis mill once for all the sides square to
-// its rotary axis, a 5 axis mill once or twice. The same count times the part's loading and turning over (Part Setup), so a machine
-// with more axes is quoted the handling it saves.
 import { specAsCalculators } from '../../../../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
 import {
   computeMillingCostSummary,
@@ -20,13 +16,11 @@ const rate = (machineClass: string, over: Partial<MHRRateInput> = {}): MHRRateIn
 const side = (x: number, y: number, z: number, principal = true) => ({ axis: [x, y, z] as [number, number, number], principal });
 const TOP = side(0, 0, 1), BOTTOM = side(0, 0, -1), FRONT = side(0, -1, 0), BACK = side(0, 1, 0), LEFT = side(-1, 0, 0), RIGHT = side(1, 0, 0);
 const SIX = [TOP, BOTTOM, FRONT, BACK, LEFT, RIGHT];
-// componentLoadTime, the row for a part handled by hand (memory/Machining/lookup), and the machining centre's own clamping times.
 const PART_SETUP = {
   loadTable: [{ equipment: 'None', weight_kg: 5, part_max_dimension_mm: 915, load_time_s: 10, unload_time_s: 10, reorientation_time_s: 10 }],
   clampingSec: 2, unclampingSec: 2, blowDownSec: 10,
 };
 
-// The part's generated CAM programs, 10 min of milling, each setup stating the side it is cut from (cam-time.ts CamTime.approaches).
 const camOf = (approaches: ReturnType<typeof side>[]): CamTime => ({
   source: 'generated', programs: approaches.map((_, i) => `model-setup-${i + 1}.nc`), machineName: 'Test mill', millMin: 10, drillMin: 0, tapMin: 0,
   operations: [], unreachedPct: 0, notes: [], notGenerated: [], estimated: [], skipped: [],
@@ -88,14 +82,11 @@ describe('the setups of a milled route are the clampings its machine needs', () 
   });
 
   it('the sides the part\'s CAM setups cut from are counted before its features\' tool axes, and where none were read', () => {
-    // A part with no tool axes on its analysis (one costed from its drawing), planned from the top, the bottom and its left side.
     const planned = camOf([TOP, BOTTOM, LEFT]);
     expect(['3_axis_mill', '4_axis_mill', '5_axis_mill'].map((cls) => quote(cls, null, null, planned).cost.setupCount)).toEqual([3, 1, 1]);
     const { setupsSeed } = quote('3_axis_mill', null, null, planned);
     expect(setupsSeed).toMatchObject({ value: 3, source: 'CAM programs and the machine\'s axes: 3 sides to cut, each a clamping of its own on a 3 axis mill' });
-    // The programs' sides stand where the features' tool axes say fewer (the stock's own faces are planned too).
     expect(quote('3_axis_mill', [TOP], 1, planned).cost.setupCount).toBe(3);
-    // Programs that state no side (kept before it was recorded, or the shop's own): the features' tool axes, as before.
     expect(quote('3_axis_mill', [TOP, FRONT], 2, camOf([])).cost.setupCount).toBe(2);
   });
 
@@ -112,10 +103,8 @@ describe('the setups of a milled route are the clampings its machine needs', () 
   });
 });
 
-// A 5 axis mill's setups follow its own tilt (mhr_records.specs.max_tilt_angle_deg), and the route says which programs each setup runs.
 describe('a 5 axis mill\'s setups are planned from its own tilt, each with the programs run in it', () => {
   const LEANS_30 = side(0, 0.5, 0.866025, false), LEANS_150 = side(0, 0.5, -0.866025, false);
-  // Planned from the six sides, a side leaning 150 degrees from the top (30 from the bottom) and one leaning 30 degrees.
   const planned = camOf([...SIX, LEANS_150, LEANS_30]);
   const on = (maxTiltDeg: number | null) => quote('5_axis_mill', null, null, planned, { maxTiltDeg });
 
@@ -139,7 +128,6 @@ describe('a 5 axis mill\'s setups are planned from its own tilt, each with the p
     const { cost, partSetup } = on(40);
     expect(cost.setupPlan?.setups.map((s) => s.sides)).toEqual([2, 2, 1, 1, 1, 1]);
     expect(cost.setupCount).toBe(6);
-    // More clampings are more handling: the Part Setup line is timed for them.
     expect(partSetup?.cycleTimeMin ?? 0).toBeGreaterThan(on(120).partSetup?.cycleTimeMin ?? 0);
   });
 

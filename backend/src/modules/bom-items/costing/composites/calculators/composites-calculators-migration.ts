@@ -3,7 +3,6 @@ import { loadCompositesCalculatorSpec } from './composites-calculator-spec';
 
 export const COMPOSITES_CALCULATORS_MIGRATION = 1065;
 
-/** The SQL of migrations/1065_composites_calculators.sql, built from the spec. */
 export function buildCompositesCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadCompositesCalculatorSpec(), {
     number: COMPOSITES_CALCULATORS_MIGRATION,

@@ -1,5 +1,3 @@
-// The Multi-Spindle Machining data: its calculators (migration 1095), its machines' limits and slide layout (migration 1093) and its catalog
-// (migration 1094), from memory/.
 import { execFileSync } from 'child_process';
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
@@ -27,7 +25,6 @@ const variables: Record<string, number> = Object.fromEntries(
   readCsv(join(DIR, 'variables.csv')).rows.map((r) => [r['variableName']!, Number(r['stringValue'])]),
 );
 
-/** Runs a calculator on `values` (by field name); every variable input is seeded from memory/Multi-Spindle Maching/variables.csv. */
 function run(name: string, values: Record<string, number>) {
   const spec = all.find((c) => c.name === name)!;
   const seeds: Record<string, CalcSeed> = {};
@@ -76,7 +73,6 @@ describe('the Multi-Spindle Machining calculators (migration 1095)', () => {
     });
   });
 
-  // Hand-worked: a Ø14 x 32 mm steel part on 5/8 in (15.875 mm) round bar, USA (AISI 1006 round bar 1.473 USD/kg, density 7850).
   it('bar stock: (32 + 2.5 parting + 0.79375 facing) mm per part, floor((4500 - 152.4) / 35.29375) = 123 parts per bar, each a 123rd of the bar', () => {
     const area = (Math.PI / 4) * 15.875 ** 2;
     const r = run('Multi-Spindle Machining - Bar Stock', {
@@ -112,7 +108,6 @@ describe('the multi-spindle machines (migration 1093)', () => {
     expect(names).toHaveLength(15);
     for (const n of names) expect(sql()).toContain(`($str$${n}$str$,`);
     expect(sql()).not.toMatch(/WHERE m\.machine_class = 'simultaneous_turning' AND m\.location/);
-    // a 6-spindle (back work on its 6th spindle), an 8-spindle (7 and 8) and a twin-spindle center (two turrets per spindle)
     expect(sql()).toContain("($str$Index MS32-6$str$, $str$CNC Multi-Spindle$str$, 32, 100, '[1,2,3,4,5,6]'::jsonb, '[1,2,3,4,5,6]'::jsonb, '[1,2,3,4,5,6]'::jsonb, '[6]'::jsonb,");
     expect(sql()).toContain("'[7,8]'::jsonb, 7000, 24,");
     expect(sql()).toContain("($str$HAAS DS-30Y$str$, $str$CNC Turning Center with Sub Spindle$str$, 76, 584, '[1,1,2,2]'::jsonb, '[1,2]'::jsonb, '[1,2]'::jsonb, '[2]'::jsonb,");

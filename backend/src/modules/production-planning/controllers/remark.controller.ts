@@ -130,7 +130,6 @@ export class RemarkController {
     return this.remarkService.deleteRemark(id, userId);
   }
 
-  // Comment endpoints
   @Post(':remarkId/comments')
   @ApiOperation({ 
     summary: 'Add a comment to a remark',
@@ -151,7 +150,6 @@ export class RemarkController {
     const userId = req.user?.id;
     const userName = req.user?.name || req.user?.email;
     
-    // Ensure remarkId matches the one in the DTO
     createCommentDto.remarkId = remarkId;
     
     return this.remarkService.createComment(createCommentDto, userId, userName);

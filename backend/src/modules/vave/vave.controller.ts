@@ -26,8 +26,6 @@ import { OrgRole } from '../../common/authz/authz-policy';
 export class VaveController {
   constructor(private readonly vaveService: VaveService) {}
 
-  // ─── Projects ─────────────────────────────────────────────────────────────
-
   @OrgRole('viewer')
   @Get()
   @ApiOperation({ summary: 'List all VAVE projects for the current user' })
@@ -83,8 +81,6 @@ export class VaveController {
     return this.vaveService.deleteProject(id, user.id, token);
   }
 
-  // ─── BOM Items ────────────────────────────────────────────────────────────
-
   @OrgRole('viewer')
   @Get(':id/bom')
   @ApiOperation({ summary: 'List BOM items for a VAVE project' })
@@ -115,8 +111,6 @@ export class VaveController {
   ) {
     return this.vaveService.deleteBomItem(projectId, itemId, token);
   }
-
-  // ─── Ideas ────────────────────────────────────────────────────────────────
 
   @OrgRole('viewer')
   @Get(':id/ideas')
@@ -159,8 +153,6 @@ export class VaveController {
   ) {
     return this.vaveService.deleteIdea(projectId, ideaId, token);
   }
-
-  // ─── Should Costs ─────────────────────────────────────────────────────────
 
   @OrgRole('viewer')
   @Get(':id/should-costs')

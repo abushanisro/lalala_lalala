@@ -1,29 +1,15 @@
-// The 2D path's facts: a drawing reading (drawing-readings/drawing-reading.ts) in the shared representation (dfm-report.ts), with what
-// the drawing leaves open and where its own dimensions disagree. Pure.
-//
-// Every value is the reader's, as written on the drawing (converted to mm): `drawing_reading`, inferred, since the reading is not traced
-// to sheet tokens. Two values are worked out here, and only where they are certain (`drawing_derived`): a through hole's depth in a
-// sheet is the sheet's thickness, and a turned part's bore through it is its length. A block's or a turned part's overall size is not the
-// material at a hole (a box section, a hollow frame, a flange): a through hole there has no depth the drawing gives, and it is listed as
-// missing rather than taken as the whole part. A size the drawing does not give stays absent and is listed as missing.
-
 import { PMI_CATEGORY } from '../bom-items/costing/shared/tolerance/feature-tolerances';
 
 import type { DfmEvidence, EngDimension, EngFacts, EngFeature, EngFeatureKind, EngTolerance, MissingInfo } from './dfm-report';
 import type { GtolCategory } from '../bom-items/costing/shared/tolerance/process-capability';
 import type { DrawingFeature, DrawingHole, DrawingQuestion, DrawingShape, DrawingTolerance } from '../drawing-readings/drawing-reading';
 
-/**
- * The parts of a drawing reading the 2D path reads. A full reading (DrawingReading) has them all; a kept one (bom_items.drawing_reading)
- * lacks some. A field that is absent (undefined) is not known to this input and is never reported missing; null is the drawing not giving it.
- */
 export interface DrawingFactsInput {
   units?: 'mm' | 'inch' | null;
   material?: string | null;
   shape?: DrawingShape | null;
   holes?: readonly DrawingHole[];
   features?: readonly DrawingFeature[];
-  /** As the reader returns them, or as the part keeps them (a kept reading's characteristic is plain text). */
   tolerances?: readonly (Omit<DrawingTolerance, 'characteristic'> & { characteristic: string | null })[];
   generalTolerance?: string | null;
   surfaceFinishRaUm?: number | null;
@@ -32,17 +18,14 @@ export interface DrawingFactsInput {
   questions?: readonly DrawingQuestion[];
 }
 
-/** A reading's geometric characteristics the capability table names differently from the model's PMI (feature-tolerances.ts PMI_CATEGORY). */
 const READING_CATEGORY: Readonly<Partial<Record<string, GtolCategory>>> = { ...PMI_CATEGORY, profile_of_a_surface: 'profileOfSurface' };
 
-/** A drawing writes a nominal to this many mm at the least: a hole within this of a toleranced diameter is that diameter. */
 const NOMINAL_STEP_MM = 0.005;
 
 const fmt = (n: number) => String(Number(n.toFixed(3)));
 const read = (ref: string, says: string): DfmEvidence => ({ source: 'drawing_reading', ref, says, knowledge: 'inferred' });
 const dim = (valueMm: number, ref: string, says: string): EngDimension => ({ valueMm, evidence: read(ref, says) });
 
-/** The part's thickness along a face's normal, and the two sizes in that face's plane, from the overall form; null when the form does not give it. */
 function across(shape: DrawingShape | null | undefined, face: string | null | undefined): { thicknessMm: number; planeMm: [number, number]; says: string } | null {
   if (!shape || !face) return null;
   if (shape.kind === 'sheet') return { thicknessMm: shape.thicknessMm, planeMm: [shape.lengthMm, shape.widthMm], says: `the sheet's thickness ${fmt(shape.thicknessMm)} mm` };
@@ -53,7 +36,6 @@ function across(shape: DrawingShape | null | undefined, face: string | null | un
     if (face === 'left' || face === 'right') return { thicknessMm: l, planeMm: [w, h], says: `the block's length ${fmt(l)} mm` };
     return null;
   }
-  // A turned part: along the axis from an end face its whole length; across it the diameter differs step to step, so it is not worked out.
   if (face !== 'axis' || shape.segments.length === 0) return null;
   const length = shape.segments.reduce((s, x) => s + x.lengthMm, 0);
   const dia = Math.max(...shape.segments.map((s) => s.diameterMm));
@@ -83,16 +65,11 @@ const FEATURE_KIND: Readonly<Record<string, EngFeatureKind>> = {
 
 export interface DrawingFacts { facts: EngFacts; missing: MissingInfo[] }
 
-/**
- * The 2D path's facts and open points from a drawing reading. `bandOfGrade`: the ISO 286 band of an IT grade at a size (process-capability.ts
- * itBandMm over the staged table), to read a fit class (H7) as a tolerance; absent, a fit with no deviation stays unread and is listed.
- */
 export function drawingFacts(reading: DrawingFactsInput, bandOfGrade?: (grade: number, sizeMm: number) => number | null): DrawingFacts {
   const missing: MissingInfo[] = [];
   const open = (kind: MissingInfo['kind'], what: string, why: string, holds: string[]) => missing.push({ what, why, path: '2d', kind, holds });
   const shape = reading.shape ?? null;
 
-  // ── Units ──
   const units: EngFacts['units'] = reading.units === undefined
     ? { unit: null, knowledge: 'unavailable', why: 'This reading does not keep the unit the drawing is dimensioned in.' }
     : reading.units === null
@@ -102,14 +79,12 @@ export function drawingFacts(reading: DrawingFactsInput, bandOfGrade?: (grade: n
     open('missing', 'The unit the drawing is dimensioned in', 'Every size depends on it: a size read in the wrong unit is 25.4 times off.', ['ToleranceCapability', 'HoleDepthToDiameter', 'ToolReach', 'PartShape']);
   }
 
-  // ── Overall form, material, weight ──
   const envelopeMm = envelopeOf(shape);
   if (shape === null) open('missing', 'The overall size of the part', 'The drawing reader found no overall length, width and height (or diameters and lengths).', ['PartShape', 'HoleDepthToDiameter']);
   const material = reading.material ? { stated: reading.material, evidence: read('material', reading.material) } : null;
   if (reading.material === null) open('missing', 'The material', 'No material is stated: whether the process can use it, and the minimum wall for it, cannot be judged.', ['MaterialForProcess', 'ThinWall']);
   const weightKg = reading.weightG != null && reading.weightG > 0 ? dim(reading.weightG / 1000, 'weight', `${fmt(reading.weightG)} g`) : null;
 
-  // ── Holes and machined features ──
   const features: EngFeature[] = [];
   (reading.holes ?? []).forEach((h, i) => {
     const id = `hole ${i + 1}`;
@@ -168,7 +143,6 @@ export function drawingFacts(reading: DrawingFactsInput, bandOfGrade?: (grade: n
     features.push(f);
   });
 
-  // ── Tolerances and finish ──
   const holeDiameters = features.filter((f) => f.kind === 'hole' || f.kind === 'threaded_hole' || f.kind === 'bore').flatMap((f) => (f.diameter ? [f.diameter.valueMm] : []));
   const outsideDiameters = shape?.kind === 'turned' ? shape.segments.map((s) => s.diameterMm) : [];
   const tolerances: EngTolerance[] = [];
@@ -177,7 +151,6 @@ export function drawingFacts(reading: DrawingFactsInput, bandOfGrade?: (grade: n
     if (t.unsure) { open('unsure', t.stated, 'The drawing reader was not sure of this tolerance or of what it is on: it is not judged.', ['ToleranceCapability']); return; }
     const category: GtolCategory | null = t.kind === 'size' ? (t.diameter ? 'diamTolerance' : 'tolerance') : READING_CATEGORY[t.characteristic ?? ''] ?? null;
     if (!category) { open('missing', t.stated, `The capability tables have no ${t.characteristic?.replace(/_/g, ' ') ?? 'such'} tolerance: it is not judged.`, ['ToleranceCapability']); return; }
-    // A size is +/- half its band; a fit class is the band of its ISO grade at the dimension (as auto-detect.ts reads it). A geometric tolerance is its zone.
     const grade = t.kind === 'size' && t.bandMm == null && t.fit ? Number(/\d+$/.exec(t.fit)?.[0]) : NaN;
     const band = t.bandMm ?? (Number.isFinite(grade) && t.nominalMm != null ? bandOfGrade?.(grade, t.nominalMm) ?? null : null);
     if (band == null || !(band > 0)) {
@@ -198,7 +171,6 @@ export function drawingFacts(reading: DrawingFactsInput, bandOfGrade?: (grade: n
     open('missing', 'A general tolerance note', 'Dimensions without a tolerance of their own have no stated limit (ISO 2768 or a "±" note).', ['ToleranceCapability']);
   }
 
-  // ── What the reader itself left open ──
   for (const u of reading.unsure ?? []) open('unsure', u, 'The drawing reader could not read this clearly or had to interpret it.', []);
   for (const q of reading.questions ?? []) open('missing', q.question, 'The drawing leaves this open, and it changes how the part is made.', []);
 

@@ -15,7 +15,6 @@ const byName = compositesCalculatorsByName();
 const variables: Record<string, number> = Object.fromEntries(
   readCsv(join(DIR, 'composite_variables.csv')).rows.map((r: Record<string, string>) => [r['Variable Name'], Number(r['String Value'])]),
 );
-/** Runs a calculator on `values` (by field name); every variable input is seeded from composite_variables.csv. */
 function run(name: string, values: Record<string, number>, output?: string) {
   const def = byName[name]!;
   const spec = all.find((c) => c.name === name)!;
@@ -39,7 +38,6 @@ describe('composites calculator spec', () => {
     const ops = all.flatMap((c) => c.operations);
     expect(ops.filter((o) => !catalog.has(o))).toEqual([]);
     expect(new Set(ops).size).toBe(ops.length);
-    // Every costed process of the catalog has its calculator (No Cost Feature and User-Defined Process cost nothing).
     expect([...catalog].filter((p) => !ops.includes(p as string) && p !== 'No Cost Feature' && p !== 'User-Defined Process')).toEqual([]);
   });
 
@@ -76,7 +74,6 @@ describe('composites calculator spec', () => {
   });
 });
 
-// Hand-worked on a 300 x 200 mm laminate, 3 mm thick (tool side 60,000 mm², trim length 1,000 mm), memory/Composites variables.
 describe('composites calculators, worked by hand', () => {
   const plate = { 'Tool Side Area': 60000, 'Trim Length': 1000 };
 

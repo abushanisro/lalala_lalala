@@ -7,7 +7,6 @@ import { type SessionActivityService } from '../../../common/session/session-act
 import { type DatabaseService } from '../../../common/database/database.service';
 import { type AuthenticatedRequestUser, type IdentityService } from '../../../modules/auth/identity.service';
 
-/** The guard only calls these few methods; the fakes implement exactly them. */
 const fake = <T>(impl: Partial<T>): T => impl as T;
 
 interface Request {
@@ -49,7 +48,6 @@ function setup(
     fake<SessionActivityService>({ assertActive }),
     fake<IdentityService>({ authenticate }),
   );
-  /** The headers the guard set on the answer (Retry-After). */
   const responseHeaders: Record<string, string> = {};
   const response = { setHeader: (name: string, value: string) => { responseHeaders[name] = value; } };
   const run = (request: Request) =>
@@ -124,8 +122,6 @@ describe('RequestAuthGuard (Auth0)', () => {
   });
 });
 
-// The rate limiter runs once the caller is known, so a request refused at sign-in is never counted by it. A login that Auth0 accepts
-// but that is not invited here costs database calls (and a row in the link log) on every attempt.
 describe('RequestAuthGuard: a login that keeps being refused', () => {
   const bearer = (token: string): Request => ({ headers: { authorization: `Bearer ${token}` } });
   const statusOf = async (attempt: Promise<boolean>): Promise<number> => attempt.then(() => 200, (e: unknown) => (e instanceof HttpException ? e.getStatus() : 0));
@@ -189,7 +185,6 @@ describe('RequestAuthGuard: a login that keeps being refused', () => {
     expect(assertActive).toHaveBeenCalledTimes(30);
     expect(await statusOf(run(bearer('idle')))).toBe(429);
     expect(assertActive).toHaveBeenCalledTimes(30);
-    // only that token is held back: a fresh sign-in of the same person (a new token) is looked at as usual
     assertActive.mockResolvedValue({ lastActivityAt: 0, lastJobAt: null });
     expect(await statusOf(run(bearer('new-sign-in')))).toBe(200);
   });

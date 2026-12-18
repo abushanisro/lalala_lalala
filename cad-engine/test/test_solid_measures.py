@@ -15,7 +15,6 @@ def test_box_volume_area_and_sorted_extents():
     m = measure_solid(BRepPrimAPI_MakeBox(20.0, 50.0, 40.0).Shape())
     assert m["volume"] == pytest.approx(40_000.0, rel=1e-9)
     assert m["surface_area"] == pytest.approx(2 * (20 * 50 + 20 * 40 + 50 * 40), rel=1e-9)
-    # Sorted length >= width >= height, whatever the STEP axes.
     assert [m["bounding_box"][k] for k in ("length", "width", "height")] == [50.0, 40.0, 20.0]
 
 
@@ -29,7 +28,6 @@ def test_a_through_hole_takes_its_volume_and_adds_its_wall():
 
 
 def _domed_block():
-    """A 250 x 120 x 90 block whose top is part of a large sphere: the form of a moulded cover."""
     from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Common
     from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeSphere
 

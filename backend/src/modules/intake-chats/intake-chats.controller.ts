@@ -9,10 +9,6 @@ import { CurrentOrganization } from '../../common/decorators/current-organizatio
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { OrganizationContextGuard } from '../../common/guards/organization-context.guard';
 
-/**
- * The New page's chats, kept with the person who wrote them, so signing out or another browser does not lose them. Each person
- * reads and changes their own chats only, in the organization they were written in. Conversation text only: files by name, no cost.
- */
 @ApiTags('Intake chats')
 @ApiBearerAuth()
 @OrgRole('viewer')

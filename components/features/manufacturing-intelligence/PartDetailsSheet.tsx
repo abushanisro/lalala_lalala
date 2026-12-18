@@ -12,17 +12,11 @@ import { useCostTable } from "@/lib/api/hooks/useCostTable";
 import { cellChange, cellChangeReason, notModelled, type Display } from "@/lib/costing/cost-table";
 import { cn } from "@/lib/utils";
 
-/**
- * The Excel tab: the part's whole applied cost as one sheet, every column, the cost object tree down the side (part, material, process groups and their
- * operations, logistics, procured parts, tooling). Same table and data path as the Part details dialog (one endpoint, the stored records), so the two
- * cannot disagree. A column the cost model holds no data for stays in the sheet, empty, with the reason in the legend.
- */
 export function PartDetailsSheet({ itemId, refreshKey, display, inDialog = false }: { itemId: string; refreshKey: number; display: Display; inDialog?: boolean }) {
   const { data: table, isLoading, error } = useCostTable(itemId, refreshKey);
   const [expanded, setExpanded] = useState(false);
   const queryClient = useQueryClient();
 
-  // A pencil sets the part's input (POST cost-studio-changes) and the cost is applied again; then everything an Apply changes is read again.
   const editCell: EditCell = async (row, column, edit, value, text) => {
     try {
       await costStudioApi.change({ bomItemId: itemId, reason: cellChangeReason(row, column, text), ...cellChange(edit, value) });
@@ -61,7 +55,6 @@ export function PartDetailsSheet({ itemId, refreshKey, display, inDialog = false
       )}
       {table && (
         <>
-          {/* The sheet is wider than the window: it scrolls sideways inside this box, with the scrollbars always drawn (a trackpad hides overlay ones). */}
           <div className="min-h-0 min-w-0 flex-1 overflow-auto rounded border border-border/60 [&::-webkit-scrollbar]:h-3 [&::-webkit-scrollbar]:w-3 [&::-webkit-scrollbar-corner]:bg-muted [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:bg-muted-foreground/40 [&::-webkit-scrollbar-track]:bg-muted">
             <CostTable table={table} columns="all" display={display} onEditCell={editCell} />
           </div>

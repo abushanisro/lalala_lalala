@@ -11,7 +11,6 @@ import { loadBomTotals, readAllRows } from '../boms/bom-totals';
 import { pickMainBoms } from './project-main-bom';
 import { pickThumbnailItems } from './project-thumbnail';
 
-// One answer for an unknown account and for an account of another organization, so adding a member reveals nobody's account.
 const NOT_AN_ORG_MEMBER = 'No member of this organization with that email or user id. Invite them to the organization first.';
 
 @Injectable()
@@ -44,7 +43,6 @@ export class ProjectsService {
       let result;
 
       if (query.search && query.status) {
-        // Combined search and status filter
         const searchResult = await this.projectsRepository.findBySearch(client, query.search, options);
         result = {
           ...searchResult,
@@ -52,13 +50,10 @@ export class ProjectsService {
         };
         result.total = result.data.length;
       } else if (query.search) {
-        // Search filter only
         result = await this.projectsRepository.findBySearch(client, query.search, options);
       } else if (query.status) {
-        // Status filter only
         result = await this.projectsRepository.findByStatus(client, query.status, options);
       } else {
-        // No filters
         result = await this.projectsRepository.findAll(client, options);
       }
 
@@ -156,13 +151,11 @@ export class ProjectsService {
 
       const client = this.database.getUserClient(accessToken);
 
-      // Check if project name already exists
       const nameExists = await this.projectsRepository.isNameExists(client, createProjectDto.name);
       if (nameExists) {
         throw new ConflictException('A project with this name already exists. Please choose a different name.');
       }
 
-      // Auto-set currency based on country
       const getCurrencyByCountry = (country?: string): string => {
         if (!country) return 'USD';
         const countryLower = country.toLowerCase();
@@ -170,12 +163,11 @@ export class ProjectsService {
         if (countryLower.includes('india')) return 'INR';
         if (countryLower.includes('united states') || countryLower.includes('usa')) return 'USD';
         if (countryLower.includes('united kingdom') || countryLower.includes('uk')) return 'GBP';
-        // European countries
         if (['germany', 'france', 'italy', 'spain', 'netherlands', 'belgium', 'austria', 'portugal', 'finland', 'ireland', 'luxembourg', 'slovenia', 'slovakia', 'estonia', 'latvia', 'lithuania', 'malta', 'cyprus'].some(eu => countryLower.includes(eu))) {
           return 'EUR';
         }
         
-        return 'USD'; // Default fallback
+        return 'USD';
       };
 
       const projectData = {
@@ -226,7 +218,6 @@ export class ProjectsService {
 
       const client = this.database.getUserClient(accessToken);
 
-      // Check if updating name and it conflicts with existing project
       if (updateProjectDto.name) {
         const nameExists = await this.projectsRepository.isNameExists(client, updateProjectDto.name, id);
         if (nameExists) {
@@ -234,7 +225,6 @@ export class ProjectsService {
         }
       }
 
-      // Auto-set currency based on country if not explicitly provided
       const getCurrencyByCountry = (country?: string): string => {
         if (!country) return 'USD';
         const countryLower = country.toLowerCase();
@@ -242,12 +232,11 @@ export class ProjectsService {
         if (countryLower.includes('india')) return 'INR';
         if (countryLower.includes('united states') || countryLower.includes('usa')) return 'USD';
         if (countryLower.includes('united kingdom') || countryLower.includes('uk')) return 'GBP';
-        // European countries
         if (['germany', 'france', 'italy', 'spain', 'netherlands', 'belgium', 'austria', 'portugal', 'finland', 'ireland', 'luxembourg', 'slovenia', 'slovakia', 'estonia', 'latvia', 'lithuania', 'malta', 'cyprus'].some(eu => countryLower.includes(eu))) {
           return 'EUR';
         }
         
-        return 'USD'; // Default fallback
+        return 'USD';
       };
 
       const updateData = {
@@ -264,7 +253,6 @@ export class ProjectsService {
         updated_at: new Date().toISOString(),
       };
 
-      // Remove undefined values
       Object.keys(updateData).forEach(key => {
         if ((updateData as any)[key] === undefined) {
           delete (updateData as any)[key];
@@ -338,7 +326,6 @@ export class ProjectsService {
       const client = this.database.getUserClient(accessToken);
       const project = await this.projectsRepository.findById(client, id);
 
-      // Get BOM data for the project
       const { data: bomData, error: bomError } = await client
         .from('boms')
         .select(`
@@ -388,7 +375,6 @@ export class ProjectsService {
     }
   }
 
-  /** The BOM to open for each project (project-main-bom.ts). A read that fails leaves the project without one; it never fails the list. */
   private async projectMainBoms(client: ReturnType<DatabaseService['getUserClient']>, projectIds: string[]): Promise<Map<string, string>> {
     try {
       const boms = await readAllRows<{ id: string; project_id: string; created_at: string; bom_items: Array<{ count: number }> | null }>((from, to) => client.from('boms')
@@ -408,7 +394,6 @@ export class ProjectsService {
     }
   }
 
-  /** The display name of each owner (their email when they have none). A directory that cannot be read leaves the names out; it never fails the list. */
   private async ownerNames(ownerIds: ReadonlyArray<string | undefined>): Promise<Map<string, string>> {
     try {
       const found = await this.directory.findByIds(ownerIds.filter((id): id is string => !!id));
@@ -419,10 +404,6 @@ export class ProjectsService {
     }
   }
 
-  /**
-   * One stored item picture per project (project-thumbnail.ts). Only which items have one is read first; then the few pictures chosen.
-   * Only the transparent PNGs the BOM page draws now: its older pictures are JPEGs on a dark background, which it redraws when it shows the part.
-   */
   private async projectThumbnails(client: ReturnType<DatabaseService['getUserClient']>, projectIds: string[]): Promise<Map<string, string>> {
     try {
       const boms = await readAllRows<{ id: string; project_id: string }>((from, to) => client.from('boms')
@@ -470,10 +451,6 @@ export class ProjectsService {
     return resultMap;
   }
 
-  /**
-   * The ids among `userIds` that are active members of the organization, read with the caller's own client (organization_members
-   * RLS shows a member the rows of their own organizations). No organization or no visible row means no one: fails closed.
-   */
   private async activeOrgMemberIds(client: ReturnType<DatabaseService['getUserClient']>, organizationId: string | null | undefined, userIds: string[]): Promise<Set<string>> {
     const unique = [...new Set(userIds.filter(Boolean))];
     if (!organizationId || unique.length === 0) return new Set();
@@ -501,15 +478,12 @@ export class ProjectsService {
 
       const client = this.database.getUserClient(accessToken);
       
-      // Verify project exists and user has access
       const project = await this.projectsRepository.findById(client, id);
 
-      // Check if project_team_members table exists, if not return empty team
       let teamMembers: any[] = [];
       let error: any = null;
       
       try {
-        // Try to select with email column, fallback if column doesn't exist
         let result;
         try {
           result = await client
@@ -539,7 +513,6 @@ export class ProjectsService {
         error = result.error;
       } catch (tableError) {
         this.logger.warn(`project_team_members table not found: ${tableError.message}`);
-        // Gracefully handle missing table in production - return empty team
         teamMembers = [];
         error = null;
       }
@@ -549,9 +522,6 @@ export class ProjectsService {
         throw new InternalServerErrorException('Unable to retrieve team members.');
       }
 
-      // Get user details separately to avoid relationship issues
-      // Directory data (account email, name) only for active members of the project's organization; a leftover row of
-      // anyone else shows just what the row itself holds.
       const userIds = (teamMembers || []).map(m => m.user_id).filter(Boolean);
       const orgMemberIds = await this.activeOrgMemberIds(client, project.organization_id, userIds);
       const userDetails = await this.directory.findByIds([...orgMemberIds]);
@@ -609,18 +579,14 @@ export class ProjectsService {
 
       const client = this.database.getUserClient(accessToken);
       
-      // Verify project exists and user has access
       const project = await this.projectsRepository.findById(client, id);
 
-      // Only active members of the project's organization can be added. An unknown account and an account of another
-      // organization get the same answer, so this endpoint cannot be used to learn who has an account.
       const candidateId = dto.userId ?? (dto.email ? await this.directory.findIdByEmail(dto.email) : null);
       const members = candidateId ? await this.activeOrgMemberIds(client, project.organization_id, [candidateId]) : new Set<string>();
       if (!candidateId || !members.has(candidateId)) {
         throw new NotFoundException(NOT_AN_ORG_MEMBER);
       }
       const targetUserId = candidateId;
-      // The stored and returned email is the account's own, never the text the caller typed.
       const account = (await this.directory.findByIds([targetUserId])).get(targetUserId);
 
       const { data: existingMember, error: existingError } = await client
@@ -655,7 +621,6 @@ export class ProjectsService {
         .single();
 
       if (insertError) {
-        // The unique index on (project_id, user_id) catches a concurrent add of the same person.
         if (insertError.code === '23505') {
           throw new ConflictException('This person is already a member of this project.');
         }
@@ -703,10 +668,8 @@ export class ProjectsService {
 
       const client = this.database.getUserClient(accessToken);
       
-      // Verify project exists and user has access
       const project = await this.projectsRepository.findById(client, id);
 
-      // Update team member
       const { data: updatedMember, error } = await client
         .from('project_team_members')
         .update({ role: dto.role })
@@ -728,12 +691,10 @@ export class ProjectsService {
         throw new InternalServerErrorException('Unable to update team member.');
       }
 
-      // Get user details from auth separately if needed
       let userEmail = '';
       let userName = '';
       
       try {
-        // Directory data only for an active member of the project's organization.
         const orgMembers = updatedMember.user_id
           ? await this.activeOrgMemberIds(client, project.organization_id, [updatedMember.user_id])
           : new Set<string>();
@@ -788,10 +749,8 @@ export class ProjectsService {
 
       const client = this.database.getUserClient(accessToken);
       
-      // Verify project exists and user has access
       await this.projectsRepository.findById(client, id);
 
-      // Remove team member
       const { error } = await client
         .from('project_team_members')
         .delete()

@@ -11,9 +11,7 @@ import type { FlatPatternBlank } from '@/lib/types/manufacturing';
 export interface FlatPatternHole { cx_mm: number; cy_mm: number; diameter_mm: number }
 
 interface FlatPatternViewProps {
-  /** Offers a Reanalyze when no outline is stored: the outline comes from the last CAD analysis. */
   bomItemId?: string | undefined;
-  /** The chosen process and the geometry disagree: shown instead of the outline message, with no Reanalyze. */
   processConflict?: string | null | undefined;
   partName?: string | undefined;
   outlinePointsMm?: number[][] | undefined;
@@ -21,14 +19,6 @@ interface FlatPatternViewProps {
   outlineSource?: 'wire_walk' | 'unavailable' | undefined;
   boundingLengthMm?: number | undefined;
   boundingWidthMm?: number | undefined;
-  // Independently-computed true flat-pattern area (item.flatPatternAreaMm2 --
-  // panel-area + bend-allowance mass-property summation, a completely
-  // different code path from the wire-walk outline itself). This is the
-  // EXACT number cad-engine's own _compute_flat_pattern_outline already
-  // reconciled the outline against (10% tolerance) before ever returning
-  // outlineSource: 'wire_walk' -- see feature_extractors.py. Showing the
-  // real numbers here (not just trusting that pass/fail) is what actually
-  // lets the user verify the outline themselves.
   flatPatternAreaMm2?: number | undefined;
   materialLabel?: string | undefined;
   gradeLabel?: string | undefined;
@@ -37,7 +27,6 @@ interface FlatPatternViewProps {
   bendCount?: number | undefined;
   holeCount?: number | undefined;
   pierceCount?: number | undefined;
-  /** Every blank the part is cut from (one per solid body); with several, the view shows one at a time. */
   blanks?: FlatPatternBlank[] | undefined;
 }
 
@@ -50,17 +39,6 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-// The single unfolded 2D outline for one part -- a real flat-pattern
-// drawing, not a placeholder rectangle. This is the SAME geometry Nest
-// places multiple copies of (cad-engine's wire-walk extractor, see
-// feature_extractors.py's _compute_flat_pattern_outline); this view just
-// shows it on its own, before any sheet/nesting decision is made. Reads
-// straight off the already-loaded BOM item's featureGraph -- no true-nest
-// (or any other) network call needed, since the outline is CAD-static.
-/**
- * The part's flat pattern. A part cut from several blanks (a multi-body file: a channel and its end plate) shows a
- * switcher and each blank's own outline, holes, size and area; an ordinary part shows its one flat pattern.
- */
 export function FlatPatternView(props: FlatPatternViewProps) {
   const { blanks } = props;
   const [index, setIndex] = useState(0);
@@ -104,10 +82,6 @@ function SingleFlatPatternView({
 }: FlatPatternViewProps) {
   const bbox = useMemo(() => normalizeFlatPattern(outlinePointsMm, holesMm), [outlinePointsMm, holesMm]);
 
-  // The same reconciliation cad-engine already performed server-side before
-  // ever accepting this outline (see this prop's own doc comment) -- surfaced
-  // here as real numbers, not just a pass/fail badge, so the user can verify
-  // it themselves rather than trust an opaque "verified" label.
   const areaCheck = useMemo(() => {
     if (!bbox) return null;
     const grossAreaMm2 = shoelaceAreaMm2(bbox.points);

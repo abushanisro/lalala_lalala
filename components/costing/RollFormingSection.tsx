@@ -8,11 +8,8 @@ import {
 
 interface Props {
   rollForming: RollFormingSummary | null | undefined;
-  /** The quoted route's rolls and press dies (USD): investments spread over the job, kept out of the piece cost. */
   tooling?: RollFormingTooling | undefined;
-  /** The part's scenario overrides (unset keys: the engine decides). */
   overrides: Record<string, unknown> | null | undefined;
-  /** Writes one scenario key; null clears it. */
   onChange: (patch: Record<string, string | number | boolean | null>) => void;
 }
 
@@ -22,12 +19,6 @@ const controlClass = 'flex-1 min-w-0 text-xs border border-border rounded px-2 p
 const n = (v: number) => (Math.round(v * 10) / 10).toLocaleString('en-US');
 const whole = (v: string) => (v === '' ? null : Math.max(1, Math.round(Number(v))));
 
-/**
- * The Cost Guide's Sheet Metal Roll Forming panel: the coil line a profile is made on. The cut-off (memory's rule: a closed section by blade,
- * an open one by scissor, unless set here), the welding of a closed section, the roll stations (the data's rule unless set here) and the roll
- * tooling multiplier; then the strip, the mill, the line speed and what limits it, the coil and its change, the punching in the flat strip,
- * the tooling, and both routes compared.
- */
 export function RollFormingSection({ rollForming: r, tooling, overrides, onChange }: Props) {
   const set = rollFormingOverridesOf(overrides);
   const closed = r?.section.closed ?? false;

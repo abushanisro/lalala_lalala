@@ -46,7 +46,6 @@ export function ProjectSelection({
       />
 
       <div className="w-full max-w-2xl mx-auto">
-        {/* Header */}
         <div className="text-center mb-10">
           <div className="inline-flex items-center justify-center h-14 w-14 rounded-2xl bg-primary/10 mb-4">
             <FolderOpen className="h-7 w-7 text-primary" />
@@ -60,7 +59,6 @@ export function ProjectSelection({
               : "Choose a project to analyze its BOMs and identify cost drivers and VAVE opportunities."}
           </p>
 
-          {/* Mode toggle */}
           <div className="flex items-center justify-center gap-4 mt-4">
             <Button
               variant={!multiProjectMode ? "default" : "outline"}
@@ -78,7 +76,6 @@ export function ProjectSelection({
             </Button>
           </div>
 
-          {/* Selected project badges */}
           {multiProjectMode && selectedProjects.length > 0 && (
             <div className="mt-4">
               <p className="text-sm text-muted-foreground mb-2">
@@ -106,7 +103,6 @@ export function ProjectSelection({
           )}
         </div>
 
-        {/* Search */}
         <div className="space-y-4 mb-8">
           <div className="relative">
             <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
@@ -118,7 +114,6 @@ export function ProjectSelection({
             />
           </div>
 
-          {/* Project list */}
           <div className="space-y-2 max-h-96 overflow-auto">
             {filtered.length > 0 ? (
               filtered.map((project) => {
@@ -163,7 +158,6 @@ export function ProjectSelection({
             )}
           </div>
 
-          {/* Compare button (multi-mode) */}
           {multiProjectMode && selectedProjects.length >= 2 && (
             <Button onClick={onCompareProjects} className="w-full" size="lg">
               <GitCompare className="h-4 w-4 mr-2" />

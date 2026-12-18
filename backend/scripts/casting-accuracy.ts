@@ -1,8 +1,3 @@
-// The accuracy gate of the sand casting analysis (design step S3): reads a manifest of labelled parts and the worker's results for them, prints every miss
-// and the verdict. The comparison is src/test-tools/casting-accuracy.ts; casting-worker/accuracy.sh runs the worker and calls this.
-//   ts-node scripts/casting-accuracy.ts <manifest.json> <results-dir>      (results-dir/<part id>/result.json, one per part)
-// Exit: 0 the measurements are within tolerance; 1 they are not; 2 the manifest is invalid; 64 usage. Whether S3 is claimed is in the last line of the
-// output: only a corpus declared "real" can claim it.
 import * as fs from "fs";
 import * as path from "path";
 import {

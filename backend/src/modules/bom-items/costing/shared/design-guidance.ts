@@ -1,21 +1,7 @@
-// The Design Guidance of a part: what in its design drives its cost, read from what the engines already measured.
-//
-// A projection, like the Part Summary: nothing is priced and no limit is decided here. Every number is one of
-//   - a measurement of the CAD analysis (feature_graph_v2 occurrences: tool axes, diameters, radii, walls),
-//   - a limit of the staged reference data (the DFM rule tables, the wall tables, the setup-axis variables),
-//   - a value of the applied cost (the cost table), or
-//   - a row of the material library (price and density of the materials the process draws from).
-// A value none of them holds is null, with its reason in `notModelled`: a panel never shows a guessed number.
-//
-// The panels are the ones a costing engineer reviews a design by: cost drivers, material, thickness, special mold
-// tooling, machining, tolerances, machining setups, holes and fillets. A panel that does not apply to the part's
-// process is null (a machined part has no mold tooling; a molded part with no machining has no setups).
-
 import { partSetups, type SetupAxisRule } from '../machining/setup-axis-rule';
 
 export type GuidanceSeverity = 'critical' | 'major' | 'minor';
 
-/** Something to look at on the model: the feature instances and faces it points at (what the viewer highlights). */
 export interface ReviewItem {
   label: string;
   detail: string | null;
@@ -24,7 +10,6 @@ export interface ReviewItem {
   faces: number[];
 }
 
-/** A value and where it sits among the comparable materials (min and max of the same quantity over them). */
 export interface RangedValue { value: number | null; min: number | null; max: number | null }
 
 export type GuidanceGap =
@@ -38,13 +23,9 @@ export interface DesignGuidance {
   costDrivers: { count: number | null; items: ReviewItem[] };
   material: {
     name: string | null;
-    /** The currency of the library prices compared (the factory location's price column, held in USD). */
     currency: string;
-    /** Price x density, per cm3: what a unit of the part's volume costs in this material. */
     costPerCm3: RangedValue;
-    /** The part's volume in this material, and in the lightest and the heaviest comparable material. */
     massKg: RangedValue;
-    /** How many library materials the range spans, and the material groups they are (the groups the process draws from). */
     comparedWith: number;
     comparedGroups: string[];
   };
@@ -54,27 +35,20 @@ export interface DesignGuidance {
     partMinMm: number | null;
     partMaxMm: number | null;
     maxMinRatio: number | null;
-    /** The table the recommended limits were read from. */
     source: string | null;
     items: ReviewItem[];
   };
-  /** Null on a process with no mold or die. */
   moldTooling: { slides: number | null; lifters: number | null; cores: number | null; items: ReviewItem[] } | null;
-  /** Null when the part has no machining. */
   machining: { routing: string | null; scrapPct: number | null; machinedFeatures: number | null; items: ReviewItem[] } | null;
   tolerances: {
     withTolerances: number | null; drivingMachining: number | null; drivingFinishing: number | null;
     items: ReviewItem[]; machiningItems: ReviewItem[]; finishingItems: ReviewItem[];
-    /** The features whose operation has a capability on file, each with what that operation holds on it (size, form, finish). Null when that was not assessed. */
     heldByOperations: number | null;
     heldItems: ReviewItem[];
-    /** Tolerances in the part's files that could not be read as a requirement, and toleranced features its process leaves undecided: none adds a cost. */
     needsReview: number | null;
     reviewItems: ReviewItem[];
   };
-  /** Null when the part has no machined features. */
   setups: { count: number | null; perpendicular: number | null; oblique: number | null; fewFeatureSetups: number | null; fewFeatureLimit: number; items: ReviewItem[] } | null;
-  /** Null when the part has no machined features. */
   holesAndFillets: {
     holeDiametersMm: number[]; filletRadiiMm: number[]; nonStandardTools: number | null;
     holeItems: ReviewItem[]; filletItems: ReviewItem[]; nonStandardItems: ReviewItem[];
@@ -82,7 +56,6 @@ export interface DesignGuidance {
   notModelled: Partial<Record<GuidanceGap, string>>;
 }
 
-/** A feature of the analysis (feature_graph_v2), as far as the guidance reads it. */
 export interface GuidanceFeature {
   id: string;
   feature_type: string;
@@ -92,24 +65,19 @@ export interface GuidanceFeature {
     face_ids?: number[]; tool_axis?: number[] | null; tool_axis_bidirectional?: boolean | null;
     radius_mm?: number | null; min_wall_mm?: number | null;
   }>;
-  /** Set by the builder on a part that is not machined: which instances its primary process leaves to machining. Absent = all. */
   inScope?: boolean[];
 }
 
 export interface DesignGuidanceInput {
   family: string;
   processGroup: string | null;
-  /** Machined features of the analysis; empty when the part has none. */
   features: readonly GuidanceFeature[];
-  /** Whether the part's primary process is machining (its features are all machined, and its scrap is the chips). */
   machined: boolean;
-  /** The DFM findings of the part's process; null when the process has no DFM engine or it could not run (why in findingsReason). */
   findings: ReviewItem[] | null;
   findingsReason: string | null;
   material: {
     name: string | null;
     currency: string;
-    /** The part's material in the library: price per kg (the location's column) and density. Null when it is not one library row. */
     row: { pricePerKg: number | null; densityKgM3: number | null } | null;
     volumeMm3: number | null;
     comparables: ReadonlyArray<{ pricePerKg: number | null; densityKgM3: number | null }>;
@@ -119,34 +87,20 @@ export interface DesignGuidanceInput {
     partMinMm: number | null; partMaxMm: number | null;
     recommendedMinMm: number | null; recommendedMaxMm: number | null;
     source: string | null;
-    /** Why a limit is missing, by which limit. */
     reasons: Partial<Record<'measured' | 'min' | 'max', string>>;
     items: ReviewItem[];
   };
   moldTooling: { slides: number | null; lifters: number | null; cores: number | null; liftersReason?: string; coresReason?: string; items: ReviewItem[] } | null;
-  /** The applied machining process rows, in order; null when no cost is applied. */
   routing: string[] | null;
-  /** The applied material utilization (%); null when no cost is applied. */
   utilizationPct: number | null;
-  /**
-   * The features whose tolerances their process cannot hold: on a cast or molded part the ones machined after it, on a machined part the ones that need a finer
-   * operation than the one that makes them. Null when that was not assessed (why in the reason).
-   */
   secondaryMachining: { items: ReviewItem[]; finishingItems: ReviewItem[]; heldItems: ReviewItem[] } | null;
   secondaryMachiningReason: string | null;
-  /** The features carrying a tolerance requirement; null when they could not be read. */
   toleranced: ReviewItem[] | null;
   toleranceReview: ReviewItem[] | null;
   setupRule: SetupAxisRule | null;
-  /** The holes no standard drill makes (the machining DFM check); null when the check did not run. */
   nonStandardHoles: ReviewItem | null | 'none';
 }
 
-/**
- * A setup that reaches fewer features than this is worth a second look: the part is re-fixtured for little work. The
- * count is the review convention of the panel (the reference data sets no limit), so it is reported with the number
- * and is never a pass or a fail.
- */
 export const FEW_FEATURE_SETUP_LIMIT = 5;
 
 const HOLE_TYPES = new Set(['SimpleHole', 'MultiStepHole']);
@@ -177,8 +131,6 @@ const axisLabel = (a: readonly number[]) => {
 export function buildDesignGuidance(input: DesignGuidanceInput): DesignGuidance {
   const { material, thickness } = input;
   const notModelled: DesignGuidance['notModelled'] = {};
-  // The features that are machined: all of a machined part's, and on any other part the instances its primary process leaves to machining. The setups, the
-  // hole sizes and the fillets are read from these alone: a molded hole is not a drill, and a cast face needs no setup.
   const needed = new Set((input.secondaryMachining?.items ?? []).flatMap((i) => i.occurrences.map((o) => `${o.featureId}:${o.occurrenceIndex}`)));
   const features: GuidanceFeature[] = input.machined
     ? [...input.features]
@@ -188,10 +140,8 @@ export function buildDesignGuidance(input: DesignGuidanceInput): DesignGuidance 
         .map((f) => ({ ...f, occurrences: f.occurrences.map((o) => o ?? {}), inScope: f.occurrences.map((o) => o != null) }));
   const hasFeatures = features.length > 0;
 
-  // ── Cost drivers: the findings of the process's own DFM checks ─────────────────────────────────────────────────
   if (input.findings == null) notModelled.costDrivers = input.findingsReason ?? 'The part\'s process has no design check on file.';
 
-  // ── Material: price x density per unit volume, and the mass, among the materials the process draws from ────────
   const perCm3 = (r: { pricePerKg: number | null; densityKgM3: number | null }) =>
     positive(r.pricePerKg) != null && positive(r.densityKgM3) != null ? (r.pricePerKg! * r.densityKgM3!) / 1e6 : null;
   const volumeMm3 = positive(material.volumeMm3);
@@ -201,20 +151,17 @@ export function buildDesignGuidance(input: DesignGuidanceInput): DesignGuidance 
   if (material.comparables.length === 0) notModelled.materialRange = `No library material is linked to ${input.processGroup ?? 'the part\'s process'}: there is nothing to compare with.`;
   if (!material.row) notModelled.materialValue = material.name ? `"${material.name}" is not one row of the material library: its price and density are not read.` : 'The part has no material.';
 
-  // ── Thickness ──────────────────────────────────────────────────────────────────────────────────────────────────
   const partMin = positive(thickness.partMinMm);
   const partMax = positive(thickness.partMaxMm);
   if (partMin == null || partMax == null) notModelled.thicknessMeasured = thickness.reasons.measured ?? 'The analysis did not measure the wall thickness.';
   if (thickness.recommendedMinMm == null) notModelled.thicknessRecommendedMin = thickness.reasons.min ?? 'No minimum wall is staged for this process and material.';
   if (thickness.recommendedMaxMm == null) notModelled.thicknessRecommendedMax = thickness.reasons.max ?? 'No maximum wall is staged for this process and material.';
 
-  // ── Special mold tooling ───────────────────────────────────────────────────────────────────────────────────────
   if (input.moldTooling) {
     if (input.moldTooling.lifters == null) notModelled.lifters = input.moldTooling.liftersReason ?? 'Lifters are not counted for this process.';
     if (input.moldTooling.cores == null) notModelled.cores = input.moldTooling.coresReason ?? 'Cores are not counted for this process.';
   }
 
-  // ── Machining ──────────────────────────────────────────────────────────────────────────────────────────────────
   const anyMachining = input.machined || (input.secondaryMachining?.items.length ?? 0) > 0;
   let machining: DesignGuidance['machining'] = null;
   if (anyMachining) {
@@ -239,7 +186,6 @@ export function buildDesignGuidance(input: DesignGuidanceInput): DesignGuidance 
     machining = { routing: input.routing && input.routing.length > 0 ? input.routing.join(' → ') : null, scrapPct, machinedFeatures, items: machinedItems };
   }
 
-  // ── Tolerances ─────────────────────────────────────────────────────────────────────────────────────────────────
   if (input.toleranced == null) notModelled.tolerances = 'The tolerance requirements of the features could not be read.';
   if (input.secondaryMachining == null) {
     const why = input.secondaryMachiningReason ?? 'Which tolerances the operations cannot hold was not assessed.';
@@ -247,7 +193,6 @@ export function buildDesignGuidance(input: DesignGuidanceInput): DesignGuidance 
     notModelled.drivingFinishing = why;
   }
 
-  // ── Machining setups: the directions the features are reached from, with the features in each ──────────────────
   let setups: DesignGuidance['setups'] = null;
   if (hasFeatures) {
     if (!input.setupRule) {
@@ -280,7 +225,6 @@ export function buildDesignGuidance(input: DesignGuidanceInput): DesignGuidance 
     }
   }
 
-  // ── Holes and fillets: each distinct size is a tool to stock and a tool change ─────────────────────────────────
   let holesAndFillets: DesignGuidance['holesAndFillets'] = null;
   if (hasFeatures) {
     const holes = features.filter((f) => HOLE_TYPES.has(f.feature_type) && positive(f.diameter_mm) != null);

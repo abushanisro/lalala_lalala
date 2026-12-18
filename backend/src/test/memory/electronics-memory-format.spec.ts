@@ -25,8 +25,6 @@ function must<T>(value: T | undefined, what: string): T {
 }
 const specNamed = (file: string) => must(specs.find((s) => s.file === file), file);
 
-// A row that satisfies every column rule, built from the format itself. A column whose value has its own
-// shape (a file extension) is given one valid value here.
 const SHAPED: Record<string, Record<string, string>> = { 'gerber_file_roles.csv': { extension: 'gtl' } };
 function validRow(spec: Spec): Record<string, string> {
   const sample: Record<string, string> = { url: 'https://example.com/datasheet.pdf', date: '2026-01-15', positive: '5', nonNegative: '0', integer: '2', text: 'sample' };

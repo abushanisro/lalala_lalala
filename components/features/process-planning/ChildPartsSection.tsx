@@ -46,16 +46,13 @@ export function ChildPartsSection({ bomItemId, bomId }: ChildPartsSectionProps) 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editPart, setEditPart] = useState<ChildPart | null>(null);
 
-  // API hooks
   const { data: childPartsData, refetch } = useChildPartCosts({ bomItemId });
   const createChildPartCost = useCreateChildPartCost();
   const updateChildPartCost = useUpdateChildPartCost();
   const deleteChildPartCost = useDeleteChildPartCost();
 
-  // Auto-recalculate hook
   const { triggerRecalculation } = useAutoRecalculateCost({ bomId, bomItemId });
 
-  // Transform API data to local format
   const childParts: ChildPart[] = (childPartsData?.childPartCosts || []).map((record: any) => ({
     id: record.id,
     estimateName: record.partName,
@@ -90,7 +87,6 @@ export function ChildPartsSection({ bomItemId, bomId }: ChildPartsSectionProps) 
   const handleDialogSubmit = async (data: any) => {
     try {
       if (data.id) {
-        // Update existing part
         toast.loading('Updating child part...', { id: 'child-part-update' });
         await updateChildPartCost.mutateAsync({
           id: data.id,
@@ -116,7 +112,6 @@ export function ChildPartsSection({ bomItemId, bomId }: ChildPartsSectionProps) 
         });
         toast.success('Child part updated successfully', { id: 'child-part-update' });
       } else {
-        // Create new part
         toast.loading('Adding child part...', { id: 'child-part-create' });
         await createChildPartCost.mutateAsync({
           bomItemId,
@@ -140,10 +135,8 @@ export function ChildPartsSection({ bomItemId, bomId }: ChildPartsSectionProps) 
         toast.success('Child part added successfully', { id: 'child-part-create' });
       }
 
-      // Refetch to show updated data
       refetch();
 
-      // Auto-recalculate BOM costs
       await triggerRecalculation();
 
       setDialogOpen(false);
@@ -164,7 +157,6 @@ export function ChildPartsSection({ bomItemId, bomId }: ChildPartsSectionProps) 
       toast.success('Child part deleted successfully', { id: 'child-part-delete' });
       refetch();
 
-      // Auto-recalculate BOM costs
       await triggerRecalculation();
     } catch (error: any) {
       toast.error(error.message || 'Failed to delete child part');

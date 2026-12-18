@@ -3,15 +3,10 @@ import { BadGatewayException, BadRequestException, Injectable } from '@nestjs/co
 import { INTAKE_TITLE_SCHEMA, INTAKE_TITLE_SYSTEM, IntakeTitleError, titleFrom, titlePrompt } from './intake-title';
 import { AiBudgetService, type AiCaller } from '../../common/ai/ai-budget.service';
 
-/** Two words from a few lines of text: the model the page's short answers come from, at its lowest effort. */
 export const INTAKE_TITLE_MODEL = 'claude-sonnet-5-5';
 
 export interface IntakeTitle { title: string; model: string }
 
-/**
- * Names a chat of the intake page in two words, through AiBudgetService like every other AI call: the caller's budget pays for it.
- * Nothing is saved and nothing is created.
- */
 @Injectable()
 export class IntakeTitlesService {
   constructor(private readonly ai: AiBudgetService) {}
@@ -19,7 +14,7 @@ export class IntakeTitlesService {
   async name(raw: unknown, caller: AiCaller): Promise<IntakeTitle> {
     let prompt: string;
     try {
-      prompt = titlePrompt(raw);                       // refused here, before any AI is spent
+      prompt = titlePrompt(raw);
     } catch (error) {
       if (error instanceof IntakeTitleError) throw new BadRequestException({ code: 'bad_title_request', message: error.message });
       throw error;

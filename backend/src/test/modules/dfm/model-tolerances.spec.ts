@@ -9,8 +9,6 @@ import { modelToleranceChecks, modelTolerances } from '../../../modules/dfm/mode
 import type { CapabilityReference } from '../../../modules/dfm/capability-checks';
 import type { PartDfm } from '../../../modules/cost-studio/part-dfm';
 
-// The PMI goes through the real readers: the engine's records (pmi-records.ts), the feature graph (feature-tolerances.ts) and their placement
-// on features (auto-detect.ts), as FeatureToleranceService.get does. The capability tables are the real ones (memory/).
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { readCsv } = require('../../../../migrations/scripts/lib/memory-machine-seed.js');
 const MEM = join(__dirname, '../../../../../memory');
@@ -20,7 +18,6 @@ const REF: CapabilityReference = {
   links: resolveOperationLinks(readCsv(join(MEM, 'machining/lookup/operation_capability_process.csv')).rows),
 };
 
-/** Two Ø10 holes (faces 3-4 and 5-6), one Ø20 hole (faces 7-8) and an 80 mm planar face (face 9). */
 const GRAPH_V2 = {
   features: [
     { id: 'h10', feature_type: 'SimpleHole', diameter_mm: 10, occurrences: [
@@ -57,7 +54,6 @@ const readTol = (t: Partial<ReadTolerance>): ReadTolerance => ({
 
 describe('3D DFM: the model\'s own PMI tolerances against the process', () => {
   it('a verified diameter finer than the process holds is a verified finding on the hole\'s faces, with what can finish it', () => {
-    // Ø10 0/+0.015 is IT7 at 10 mm; Stock Machining holds IT11 (memory/Machining tblGtolProcessCapabilities).
     const r = judge([diameter('D1', [3, 4, 5, 6], 10, 0.015)]);
     expect(r.checks).toEqual([expect.objectContaining({ check: 'ToleranceCapability', path: '3d', status: 'failed' })]);
     expect(r.findings).toHaveLength(1);
@@ -70,7 +66,6 @@ describe('3D DFM: the model\'s own PMI tolerances against the process', () => {
 
   it('one record on features of different sizes is graded at each size apart', () => {
     const r = judge([diameter('D2', [3, 4, 7, 8], 10, 0.5)]);
-    // Two holes of different diameters are not one diameter dimension: the reader ties it to both, and each is graded at its own size.
     expect(r.mt.tolerances.map((t) => [t.id, t.sizeMm, t.count])).toEqual([['PMI D2 (1)', 10, 1], ['PMI D2 (2)', 20, 1]]);
   });
 

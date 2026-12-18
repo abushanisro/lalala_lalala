@@ -2,31 +2,8 @@ import {
   computeTapPhysics, TAP_UNLOAD_SEC,
 } from '../bom-items/costing/shared/core/default-rates.constants';
 
-/**
- * Physics-backed calculator execution — see backend/migrations/056 and
- * calculators.service.ts's execute(). For a calculator whose `physics_key`
- * is set, execute() calls the matching function here instead of evaluating
- * the calculator's own calculator_fields.default_value formula strings. Each
- * function takes the SAME inputValues shape (keyed by field_name) the DB-
- * formula path already receives, and returns results keyed by the SAME
- * field names the calculator's own fields define, so the frontend needs no
- * changes at all — only the actual computation source changes, from a
- * duplicated DB formula to the one real function cost-engine.ts also uses.
- *
- * calculator_fields.default_value formula strings are left in the DB
- * unchanged for these calculators — they still drive the "Why: {formula}"
- * caption text, just not the actual computed value.
- */
-
 const num = (v: any): number => (typeof v === 'number' ? v : parseFloat(v)) || 0;
 
-// A missing rate input (dialog never passed a machine/labor rate) and a
-// genuine $0 rate look identical after num()'s `|| 0` coercion — Machine
-// Cost/Labour Cost silently compute as $0 either way, with nothing in the
-// returned result distinguishing "no rate provided" from "real $0 rate".
-// rateWarnings() flags the missing case so callers can disclose it (see
-// calculators.service.ts's execute(), which lifts `_warnings` into the
-// response's own `warnings` array) instead of a silent $0.
 function missingRateWarnings(inputValues: Record<string, any>, keys: string[], costLabels: Record<string, string>): string[] {
   const warnings: string[] = [];
   for (const key of keys) {
@@ -83,12 +60,6 @@ function tapping(inputValues: Record<string, any>): Record<string, any> {
   };
 }
 
-// Deslag / deburr: the burr sits on the cut edge, so time = burr edge length
-// x the machine's own time per mm of edge (a Deslag machine's
-// perimeter_allowance_s_per_mm, or Manual Deburr's 1 / tblDeburring speed —
-// see DeburrRequirement in machine-selection/physics.ts). Both inputs are
-// required: a missing one leaves Total Time unresolved (a reported gap),
-// never a default rate.
 function deburring(inputValues: Record<string, any>): Record<string, any> {
   const edgeMm = inputValues['Burr Edge Length'];
   const secPerMm = inputValues['Deburr Time Per mm'];
@@ -106,7 +77,7 @@ function deburring(inputValues: Record<string, any>): Record<string, any> {
   const machineCost = (mhrPerHour * totalTime) / 3600;
   const labourCost = (lhrPerHour * totalTime) / (3600 * (ole / 100));
   const processCost = machineCost + labourCost;
-  const setupCost = 0; // matches cost-engine.ts's explicit setupTimeMin: 0 for Deburring
+  const setupCost = 0;
   return {
     'Total Time': totalTime,
     'Machine Cost': machineCost,

@@ -1,9 +1,3 @@
-// Focused, heavily-mocked unit tests for the two sheet-metal material-usage
-// calculators' physics_key implementations:
-//   - resolveNetUsagePhysics (pure function) -- Net Usage
-//   - BOMItemsService.resolveGrossUsageForCalculator -- Gross Usage
-// Same instantiate-with-mocked-DI-and-spy-on-public-methods pattern already
-// established in bom-items.true-nest-costing.spec.ts.
 import { BOMItemsService } from '../../../modules/bom-items/bom-items.service';
 import { NestingCostService } from '../../../modules/bom-items/services/nesting-cost.service';
 import { resolveNetUsagePhysics } from '../../../modules/bom-items/costing/sheet-metal/raw-material/sheet-metal-net-usage.physics';
@@ -17,19 +11,15 @@ const OUTLINE = [[0, 0], [50, 0], [50, 100], [0, 100]];
 const NET_WEIGHT_KG = 1.234;
 const DENSITY_KG_M3 = 7850;
 const THICKNESS_MM = 1.6;
-// Solved backward from netUsageKg = (area * thickness / 1e9) * density
 const AREA_MM2 = (NET_WEIGHT_KG * 1e9) / (THICKNESS_MM * DENSITY_KG_M3);
 
 function buildService(computeTrueNest: jest.Mock, summary: Record<string, unknown> = {}) {
   const cadAnalysisService = { computeTrueNest } as unknown as CADAnalysisService;
-  // The item records the costing reads and writes: stubbed below.
   const items = new BOMItemsService({} as never, {} as never);
   const service = new NestingCostService(
     items,
     {
       getPartSpacingTable: async () => realPartSpacingTable(),
-      // No laser sheet resolvable here; the reference standard sheet is
-      // standardSheetWidth/Length = 1219.2 x 2438.4 (migration 479).
       getNominalSheetForMachine: async () => null,
       getStandardSheet: async () => ({ widthMm: 1219.2, lengthMm: 2438.4 }),
     } as unknown as SheetMetalLookupService,
@@ -57,25 +47,12 @@ describe('resolveNetUsagePhysics — "Sheet Metal - Net Material Usage" calculat
     expect(resolveNetUsagePhysics({})['Net Usage']).toBe(0);
   });
 
-  // Regression guard: sheet metal net usage must come from the FLAT PATTERN
-  // area, never a folded/3D-solid volume. For a part with real bends, the
-  // folded bounding-box volume is always LARGER than the flat-pattern volume
-  // (the bend adds air/void inside the box) — if a future change accidentally
-  // fed a folded/bounding-box volume into this calculator instead of the
-  // real flat-pattern area, this test fails by construction rather than
-  // silently drifting.
   it('produces a materially different (smaller) result than a folded/3D bounding-box volume would — proves flat-pattern area is actually used', () => {
     const flatResult = resolveNetUsagePhysics({
       'Flat Pattern Area': AREA_MM2,
       'Thickness': THICKNESS_MM,
       'Material Density': DENSITY_KG_M3,
     });
-    // A folded bounding box for the same part is always >= the flat-pattern
-    // area (bending folds the flat sheet into a smaller footprint but the
-    // bounding box must still contain the bend radius/void) — model it here
-    // as a conservative 1.5x area inflation, a realistic folded-box/flat-area
-    // ratio for a simple L-bracket, to prove the two inputs are NOT
-    // interchangeable, not to assert an exact real-world ratio.
     const foldedBoundingBoxAreaMm2 = AREA_MM2 * 1.5;
     const wrongResult = resolveNetUsagePhysics({
       'Flat Pattern Area': foldedBoundingBoxAreaMm2,
@@ -110,7 +87,7 @@ describe('BOMItemsService.resolveGrossUsageForCalculator — "Sheet Metal - Gros
   });
 
   it('returns the exact gap message when the bound item has no verified flat-pattern outline (never a rectangle-grid number under this identity)', async () => {
-    const { service } = buildService(jest.fn(), {}); // no flatPatternOutlinePointsMm
+    const { service } = buildService(jest.fn(), {});
     const result = await service.resolveGrossUsageForCalculator(validInputs, { itemId: 'item-1', userId: 'u', accessToken: 't' });
     expect(result._gapReason).toBe(NestingCostService.GROSS_USAGE_GAP_REASON);
     expect(result['Gross Weight Per Part']).toBeUndefined();
@@ -120,7 +97,6 @@ describe('BOMItemsService.resolveGrossUsageForCalculator — "Sheet Metal - Gros
     const computeTrueNest = jest.fn(() => Promise.resolve({ result: { partsPerSheet: 19, utilizationPct: 0 }, reason: '' }));
     const { service } = buildService(computeTrueNest, {
       flatPatternOutlinePointsMm: OUTLINE, flatPatternHolesMm: [],
-      // a cache from another kerf: its SHEET is still the costed sheet
       trueNestCostingCache: { sheetWidthMm: 1524, sheetLengthMm: 3048, kerfMm: 9, edgeMarginMm: 2 },
     });
     await service.resolveGrossUsageForCalculator(validInputs, { itemId: 'item-1', userId: 'u', accessToken: 't' });
@@ -136,8 +112,6 @@ describe('BOMItemsService.resolveGrossUsageForCalculator — "Sheet Metal - Gros
   });
 
   it('nests on the sheet the cost engine hands in and reproduces the RTP2 MAG2 FRONTFRAME figures end-to-end', async () => {
-    // RTP2 was nested on a 1250x2500mm sheet at 19 parts/sheet -- same
-    // fixture as the true-nest-costing regression spec.
     const computeTrueNest = jest.fn(({ sheetWidthMm, sheetLengthMm }: { sheetWidthMm: number; sheetLengthMm: number }) =>
       Promise.resolve(
         sheetWidthMm === 1250 && sheetLengthMm === 2500
@@ -164,9 +138,6 @@ describe('BOMItemsService.resolveGrossUsageForCalculator — "Sheet Metal - Gros
   });
 
   it('includes batch-disclosure fields only when Batch Quantity is provided, and never uses them to derive Gross Weight Per Part', async () => {
-    // Only 1250x2500mm fits -- same fixture as the RTP2 end-to-end test above,
-    // so the expected batch figures (14 sheets, 266 planned, 16 excess,
-    // ~549.5kg) are the same known-correct numbers.
     const computeTrueNest = jest.fn(({ sheetWidthMm, sheetLengthMm }: { sheetWidthMm: number; sheetLengthMm: number }) =>
       Promise.resolve(
         sheetWidthMm === 1250 && sheetLengthMm === 2500
@@ -188,7 +159,6 @@ describe('BOMItemsService.resolveGrossUsageForCalculator — "Sheet Metal - Gros
     expect(withBatch['Planned Parts']).toBe(266);
     expect(withBatch['Excess Positions']).toBe(16);
     expect(withBatch['Actual Batch Gross Material']).toBeCloseTo(549.5, 0);
-    // Per-part figure must be identical regardless of batch quantity.
     expect(withBatch['Gross Weight Per Part']).toBe(withoutBatch['Gross Weight Per Part']);
   });
 });

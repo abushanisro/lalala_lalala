@@ -99,7 +99,6 @@ class MeasurementDto {
   @IsString()
   specification: string;
 
-  // A value nobody entered is null, never 0: a stored 0 would read as a real measurement.
   @ApiProperty({ description: 'Nominal value; null when not entered', nullable: true, type: Number })
   @IsOptional()
   @IsNumber()

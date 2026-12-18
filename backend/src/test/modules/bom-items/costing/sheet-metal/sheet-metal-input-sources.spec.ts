@@ -11,13 +11,6 @@ import {
 import { sourceGaps } from '../source-ref-guard';
 import { planInspection, type InspectionInput, type InspectionOperationDefaultRow } from '../../../../../modules/bom-items/costing/shared/process/inspection-engine';
 
-// Every sheet-metal calculator input the engine reads from a table, a variable or a record says which (SourceRef), so the calculator
-// dialog's eye opens that table with that row outlined: the real SheetMetalLookupService resolves the rows (over a fake database holding
-// reference rows), the real seed-ref builders name them, and BOMItemsService's own calculator resolution (resolvePhysicsQuantity, the one
-// every sheet-metal line runs through) writes them onto the trace. CAD-measured inputs carry their faces; a value with no single source row
-// (an interpolated stroke time, a rule of thumb, a batch size) carries none.
-
-// ── A fake database: each query answers with the rows of its table that match its eq/like filters ──────────────────────────────────────
 type Row = Record<string, unknown>;
 function fakeDb(tables: Record<string, Row[]>) {
   const query = (table: string) => {
@@ -53,7 +46,6 @@ function fakeDb(tables: Record<string, Row[]>) {
   return { getPrivilegedClient: () => client, getClient: () => client } as any;
 }
 
-// Reference rows (values as seeded: sm_lookup_laser_cut fiber/Carbon Steel, Lookup Table 4 at 80 t, the machine library).
 const DB = fakeDb({
   sm_lookup_laser_cut: [
     { material: 'Carbon Steel', laser_technology: 'fiber', thickness_mm: 2, laser_power_w: 3000, cutting_speed_m_per_min: 8.5, pierce_time_min: 0.005, kerf_mm: 0.2 },
@@ -79,7 +71,6 @@ const DB = fakeDb({
 });
 const lookup = new SheetMetalLookupService(DB);
 
-// ── The calculators as seeded (calculator_fields): inputs, then the formulas the cost engine evaluates ──────────────────────────────────
 const field = (calculator_id: string, field_name: string, display_order: number, default_value: string | null = null) =>
   ({ calculator_id, field_name, display_label: field_name, field_type: default_value ? 'calculated' : 'number', default_value, display_order, unit: null });
 const CALCULATORS: Record<string, { machineClass: string; operation?: string; fields: ReturnType<typeof field>[] }> = {
@@ -168,8 +159,8 @@ const catalog = {
 
 const service = new BomItemCostingService(
     new BOMItemsService({} as never, {} as never),
-    {} as never, {} as never, // MachineRateService, CostOverridesService
-    {} as never, // NestingCostService
+    {} as never, {} as never,
+    {} as never,
   DB, {} as never, lookup, {} as never, {} as never,
   { loadCalculatorCatalog: async () => catalog } as unknown as CalculatorCatalogService,
   {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
@@ -196,7 +187,6 @@ describe('sheet-metal calculator inputs carry where they were read (SourceRef)',
       seedRefs: laserCutSeedRefs(params),
     });
     expect(run.gap).toBeNull();
-    // Nearest thickness (2 mm), then nearest power (6000 W for 5000 W): the row whose speed is in use.
     const row = { material: 'Carbon Steel', laser_technology: 'fiber', thickness_mm: 2, laser_power_w: 6000 };
     expect(params.cuttingSpeedMPerMin).toBe(14);
     expect(refOf(run.trace, 'Cutting Speed')).toEqual({ kind: 'smTable', table: 'sm_lookup_laser_cut', column: 'cutting_speed_m_per_min', row });
@@ -237,7 +227,6 @@ describe('sheet-metal calculator inputs carry where they were read (SourceRef)',
     expect(refOf(run.trace, 'UTS')).toEqual({ kind: 'material', materialId: 'rm-crca', materialName: 'CRCA', column: 'uts_mpa' });
     expect(refOf(run.trace, 'Bending Line Length')).toEqual({ kind: 'cad', evidence: 'bend_line_length' });
     expect(refOf(run.trace, 'No Of Bends')).toEqual({ kind: 'cad', evidence: 'bend_count' });
-    // The thickness is the CAD's (no scenario override), over the BOM item's; the shoulder is 8 of them; the lot is the part's batch.
     const thickness = refOf(run.trace, 'Thickness') as Extract<SourceRef, { kind: 'calculation' }>;
     expect(thickness).toMatchObject({ kind: 'calculation', name: 'Sheet thickness of the part' });
     expect(thickness.steps.map((st) => [st.fieldName, st.value])).toEqual([
@@ -277,7 +266,6 @@ describe('sheet-metal calculator inputs carry where they were read (SourceRef)',
 
   it('Turret Punching: the machine\'s row of the Turret Press table, and Lookup Table 1\'s row and complexity column', async () => {
     const params = await lookup.getTurretPunchMachineParams('Amada EM-3510 ZRB', 'inter');
-    // 300 kN = 30.6 t: the 30 t row, intermediate column.
     expect(params.strokeRateFactor).toBe(0.62);
     const run = await resolve('t', {
       machineClass: 'turret_punch', process: 'Turret Punching', targetFieldNames: ['Cycle Time (sec)'],
@@ -351,9 +339,7 @@ describe('sheet-metal calculator inputs carry where they were read (SourceRef)',
     expect(refOf(run.trace, 'Visual Pass Base')).toEqual(row('visual_base'));
     expect(refOf(run.trace, 'Hole Check Time')).toEqual(row('hole'));
     expect(refOf(run.trace, 'Dimension Check Time')).toEqual(row('dimension'));
-    // A feature not checked (no bends): its time is 0 for that reason, shown as such, not a table row.
     expect(refOf(run.trace, 'Bend Check Time')).toMatchObject({ kind: 'calculation', name: 'Bend Check Time: nothing to check' });
-    // Without the plan's input the sample counts name no source; with it, each is the sampling calculation.
     expect(refOf(run.trace, 'Holes to Inspect')).toBeUndefined();
   });
 
@@ -382,8 +368,6 @@ describe('sheet-metal calculator inputs carry where they were read (SourceRef)',
   });
 });
 
-// The guard: each sheet-metal calculator seeded as the engine seeds it (bom-item-costing.service.ts: every input, the engine's provenance
-// for the CAD ones, the engine's ref builders), and no input may be without a ref or carry one that opens nothing.
 describe('every sheet-metal calculator input says where its value came from', () => {
   const material = { id: 'rm-crca', name: 'CRCA', columns: { densityKgM3: 'density_kg_m3' as const, utsMpa: 'uts_mpa' as const, shearStrengthMpa: null } };
   const thickness = (mm: number) => ({ mm, ref: sheetThicknessRef({ scenarioOverrides: null, detectedMm: mm, bomMm: null }) });
@@ -498,7 +482,6 @@ describe('every sheet-metal calculator input says where its value came from', ()
       pemTotalSec: number | undefined; reamCycleTimeSec: number | undefined;
     }>;
     const runs: { process: string; calculationTrace: CalculationTraceStep[] }[] = [];
-    // Each run's trace as the line would carry it (PEM and Reaming record theirs by calculator id, so they are captured here).
     const captured = service as unknown as { resolvePhysicsQuantity: Resolve };
     const original = captured.resolvePhysicsQuantity;
     captured.resolvePhysicsQuantity = async (t, params) => {
@@ -519,7 +502,6 @@ describe('every sheet-metal calculator input says where its value came from', ()
     } finally {
       captured.resolvePhysicsQuantity = original;
     }
-    // Hole Extrusion takes its stroke time from the hole-forming machine's tonnage (MachineRateService): run as the engine seeds it.
     const stroke = await lookup.getManualStrokeTime(1.5, 80, 'simple');
     const burring = await resolve('t', {
       machineClass: 'hole_forming', process: 'Hole Extrusion (Burring)', targetFieldNames: ['Total Time'],

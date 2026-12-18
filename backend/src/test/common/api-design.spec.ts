@@ -1,12 +1,3 @@
-// API design rules (docs/API.md), checked against the route inventory (authz/__snapshots__/route-policies.spec.ts.snap):
-//   verbs     the path names a thing, the HTTP method is the verb; only state changes (POST /things/:id/approve) are actions
-//   plural    a collection is a plural noun (singletons such as /auth, /profile excepted)
-//   paging    every request `limit` is capped (@Max), so no list can be asked for "everything"
-//   depth     at most two levels of nesting: collection/:id/child/:id (4 segments); deeper children are top-level, filtered by the parent
-//
-// Existing routes that break a rule are listed in api-design-violations.json. The list can only shrink: a NEW violation fails, and
-// so does an entry that is no longer a violation (remove it). After renaming or flattening routes:
-//   UPDATE_API_DESIGN_VIOLATIONS=1 npx jest src/test/common/api-design.spec.ts
 import * as fs from 'fs';
 import * as path from 'path';
 import { RequestMethod } from '@nestjs/common';
@@ -15,13 +6,10 @@ import { HTTP_CODE_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/comm
 const SNAPSHOT = path.resolve(__dirname, 'authz/__snapshots__/route-policies.spec.ts.snap');
 const ALLOWLIST = path.resolve(__dirname, 'api-design-violations.json');
 
-/** Resources that exist once per caller or per deployment, so they have no plural. */
 const SINGLETONS = new Set(['auth', 'profile', 'copilot', 'health', 'ping', 'me']);
 
-/** State changes: POST /<collection>/:id/<action>. Anything else that reads like a verb is a violation. */
 const ACTIONS = new Set(['send', 'close', 'approve', 'reject', 'submit', 'activate', 'archive', 'apply', 'discard', 'refresh', 'execute', 'reset', 'complete', 'resolve', 'reparse', 'reanalyze', 'reorder']);
 
-/** An action is a POST; an existing one may be a PUT or PATCH. */
 const ACTION_METHODS = new Set(['POST', 'PUT', 'PATCH']);
 
 const VERB = /^(get|create|update|delete|remove|add|set|list|fetch|find|import|upload|download|export|analy[sz]e|calculate|recalculate|generate|select|validate|reanalyze|reparse|convert|start|complete|init|initialize|batch|bulk|store|save|check|match|detect|extract|run|record|compare|resolve|reorder|reset|clear|sync|verify|lookup|apply|discard|send|close|approve|reject|submit|activate|archive|refresh|execute)(-|$)/i;
@@ -34,7 +22,7 @@ function routes(): Route[] {
     const m = /^"?(\S+)\s+(GET|POST|PUT|PATCH|DELETE)\s+(\S+)\s+\w+\.\w+/.exec(line);
     if (!m) continue;
     const full = m[3];
-    if (!full.startsWith('/api/v1/')) continue; // health and ping live outside the versioned API
+    if (!full.startsWith('/api/v1/')) continue;
     const segments = full.replace(/^\/api\/v1\//, '').split('/').filter(Boolean);
     out.push({ method: m[2], segments, text: `${m[2]} /${segments.join('/')}` });
   }
@@ -44,7 +32,7 @@ function routes(): Route[] {
 export function violationsOf(r: Route): string[] {
   const found: string[] = [];
   const named = r.segments.filter((s) => !s.startsWith(':'));
-  const lastIsAction = r.segments.length >= 2 && !r.segments[r.segments.length - 1].startsWith(':'); // POST /things/:id/<action> or POST /things/<action>
+  const lastIsAction = r.segments.length >= 2 && !r.segments[r.segments.length - 1].startsWith(':');
   for (const s of named) {
     if (!VERB.test(s)) continue;
     const isAction = ACTION_METHODS.has(r.method) && lastIsAction && s === r.segments[r.segments.length - 1] && ACTIONS.has(s);
@@ -73,7 +61,6 @@ describe('API design rules', () => {
     const added = current.filter((v) => !allowed.includes(v));
     const stale = allowed.filter((v) => !current.includes(v));
     expect({ added, stale }).toEqual({ added: [], stale: [] });
-    // added: a new route breaks a rule (docs/API.md): fix the route.  stale: a route was fixed: remove it from api-design-violations.json.
   });
 
   it.each([
@@ -118,7 +105,7 @@ describe('API design rules', () => {
       lines.forEach((line, i) => {
         if (!/^\s*limit\??\s*:\s*number\b/.test(line) && !/^\s*limit\s*:\s*number\s*=/.test(line)) return;
         const above = lines.slice(Math.max(0, i - 8), i).join('\n');
-        const isRequestField = /@(IsInt|IsNumber|Type)\b/.test(above); // a response type has no validators
+        const isRequestField = /@(IsInt|IsNumber|Type)\b/.test(above);
         if (isRequestField && !/@Max\(/.test(above)) uncapped.push(`${path.relative(path.resolve(__dirname, '../..'), file)}:${i + 1}`);
       });
     }

@@ -1,8 +1,3 @@
-/**
- * 1-based ascending ranks (smallest value = rank 1) over the values that are
- * present and positive. A missing (null) or non-positive value gets rank 0,
- * meaning "not ranked" — it must never win rank 1 by counting as 0.
- */
 export function rankAscending(values: readonly (number | null | undefined)[]): number[] {
   const ranks: number[] = Array.from({ length: values.length }, () => 0);
   values
@@ -15,10 +10,6 @@ export function rankAscending(values: readonly (number | null | undefined)[]): n
   return ranks;
 }
 
-/**
- * Weighted sum of one vendor's ranks (weights in percent), rounded to 2 dp.
- * 0 when any rank is missing: a score over partial data is not comparable.
- */
 export function weightedRankScore(
   ranks: readonly number[],
   weightsPct: readonly number[],

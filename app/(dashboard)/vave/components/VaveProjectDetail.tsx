@@ -102,7 +102,6 @@ export function VaveProjectDetail({ projectId, sourceProjectId, onBack }: Props)
 
   return (
     <div className="animate-fade-in space-y-4">
-      {/* Header */}
       <div className="flex items-start gap-3">
         <Button variant="outline" size="icon" className="mt-0.5 h-8 w-8 shrink-0" aria-label="Back to projects" onClick={onBack}>
           <ArrowLeft className="h-4 w-4" />
@@ -130,7 +129,6 @@ export function VaveProjectDetail({ projectId, sourceProjectId, onBack }: Props)
         </div>
       </div>
 
-      {/* Stats row */}
       <div className="flex items-center gap-6 text-sm border rounded-lg px-4 py-3 bg-muted/30">
         <div><span className="font-semibold">{project.bomCount ?? 0}</span> <span className="text-muted-foreground">parts</span></div>
         <div className="w-px h-4 bg-border" />
@@ -144,7 +142,6 @@ export function VaveProjectDetail({ projectId, sourceProjectId, onBack }: Props)
         </div>
       </div>
 
-      {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="grid w-full grid-cols-5">
           <TabsTrigger value="bom">BOM Explorer</TabsTrigger>
@@ -171,7 +168,6 @@ export function VaveProjectDetail({ projectId, sourceProjectId, onBack }: Props)
         </TabsContent>
       </Tabs>
 
-      {/* Edit dialog */}
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -222,7 +218,6 @@ export function VaveProjectDetail({ projectId, sourceProjectId, onBack }: Props)
         </DialogContent>
       </Dialog>
 
-      {/* Delete confirmation */}
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>

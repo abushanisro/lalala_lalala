@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import type { CalculationTraceStep } from '@/lib/api/hooks/useBOMItems';
 import { cycleFields, formatFieldValue, runsSetTogether, summedOperations } from '@/lib/costing/cycle-fields';
 
-// The Cost panel's Cycle section: the line's Cycle Time, the phases its formula adds up (shown first, editable), and every other field of the calculation.
 const input = (fieldName: string, value: number, unit: string | null, source: string): CalculationTraceStep => ({ fieldName, displayLabel: fieldName, kind: 'input', value, unit, source });
 const calc = (fieldName: string, value: number, unit: string | null, formula: string): CalculationTraceStep => ({ fieldName, displayLabel: fieldName, kind: 'calculated', value, unit, formula });
 
@@ -59,8 +58,6 @@ describe('cycleFields for another result (a tooling cost)', () => {
   });
 });
 
-// A mill line: its calculator adds up the times of the operations sequenced on the part, each timed by a calculator of its own. The line's steps come
-// first, then each operation's under its name, numbered by its place in the sequence (two pockets rough milled are two operations of one name).
 describe('a line that adds up operations of their own (a mill line)', () => {
   const ROUGH = { calculator: 'Machining - Rough Milling' };
   const pocket = (operation: number, length: number, depth: number, seconds: number): CalculationTraceStep[] => [
@@ -92,7 +89,6 @@ describe('a line that adds up operations of their own (a mill line)', () => {
   if (!fields) throw new Error('no cycle');
   const [, roughTime, contouringTime] = mill;
   if (!roughTime || !contouringTime) throw new Error('no time inputs');
-  /** The three operations of the Rough Milling Time: the bulk milling, the wide pocket, the narrow pocket. */
   const operations = () => {
     const [bulk, wide, narrow] = summedOperations(mill, roughTime);
     if (!bulk || !wide || !narrow) throw new Error('not three operations');

@@ -1,5 +1,3 @@
-// Rapid Prototyping priced by the additive engine in its own domain (additive-domain.ts RAPID_PROTOTYPING), on the real memory/Rapid prototyping
-// data: the routes its materials take, the machines that take them, the post steps, and cleaning timed per hole and void.
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { loadRapidPrototypingCalculatorSpec, rapidPrototypingCalculatorsByName } from '../../../../../modules/bom-items/costing/additive/calculators/rapid-prototyping-calculator-spec';
@@ -18,18 +16,16 @@ const angles = (overhang: number, support: number, contact: number, regions: num
   30: { overhangAreaMm2: overhang, overhangProjectedAreaMm2: overhang, supportVolumeMm3: support, plateContactAreaMm2: contact, overhangRegions: regions },
   45: { overhangAreaMm2: overhang, overhangProjectedAreaMm2: overhang, supportVolumeMm3: support, plateContactAreaMm2: contact, overhangRegions: regions },
 });
-// One of each feature cleaning times, with its size and depth in a known band of memory/Rapid prototyping's limits.
 const FEATURES: CleaningFeature[] = [
-  { id: 'hole-1', type: 'SimpleHole', size: 5, depthMm: 25 }, // small (< 10 mm) x2, deep (> 20 mm) x2: 30 x 2 x 2 = 120 s
-  { id: 'hole-2', type: 'MultiStepHole', size: 20, depthMm: 8 }, // medium x1, shallow (< 10 mm) x0.5: 60 x 0.5 = 30 s
-  { id: 'hole-3', type: 'RingedHole', size: 8, depthMm: 12 }, // small x2, medium x1: 60 x 2 = 120 s
-  { id: 'void-1', type: 'ComplexHole', size: 40, depthMm: 15 }, // large (> 30 mm) x0.5, medium x1: 45 x 0.5 = 22.5 s
-  { id: 'void-2', type: 'Void', size: 3000, depthMm: 5 }, // medium volume x1, shallow x0.5: 30 x 0.5 = 15 s
-  { id: 'void-3', type: 'Ring', size: 6000, depthMm: 15 }, // large (> 5000 mm³) x0.5, medium x1: 30 x 0.5 = 15 s
-  { id: 'void-4', type: 'ComplexVoid', size: 500, depthMm: 25 }, // small (< 1000 mm³) x2, deep x2: 45 x 4 = 180 s
+  { id: 'hole-1', type: 'SimpleHole', size: 5, depthMm: 25 },
+  { id: 'hole-2', type: 'MultiStepHole', size: 20, depthMm: 8 },
+  { id: 'hole-3', type: 'RingedHole', size: 8, depthMm: 12 },
+  { id: 'void-1', type: 'ComplexHole', size: 40, depthMm: 15 },
+  { id: 'void-2', type: 'Void', size: 3000, depthMm: 5 },
+  { id: 'void-3', type: 'Ring', size: 6000, depthMm: 15 },
+  { id: 'void-4', type: 'ComplexVoid', size: 500, depthMm: 25 },
 ];
 const FEATURE_SECONDS = 120 + 30 + 120 + 22.5 + 15 + 15 + 180;
-// The tee of the additive tests: on its side (+y) it needs no support and is 10 mm tall.
 const TEE: AdditivePart = {
   partVolumeMm3: 10 * 10 * 30 + 50 * 10 * 5, surfaceAreaMm2: 3400, measuredAxis: '+y', cleaningFeatures: FEATURES,
   candidates: {
@@ -66,7 +62,6 @@ describe('the routes a material takes (its own SLS, SLA or 3D Printing)', () => 
     expect(processes(r)).toEqual(['Laser Sintering', 'Cleaning']);
     expect(r.complete).toBe(true);
     expect(r.lines.every((l) => l.processGroup === 'Rapid Prototyping')).toBe(true);
-    // The powder bed stacks the parts: more than one layer of them on the bed.
     expect(r.partsPerBuild).toBeGreaterThan(1);
   });
 
@@ -103,7 +98,6 @@ describe('the routes a material takes (its own SLS, SLA or 3D Printing)', () => 
     const { routes, gaps } = buildAdditiveRoutes(input('Default'));
     expect(gaps).toEqual([]);
     expect(routes.map((r) => r.key)).toEqual(['laser_sintering', 'printing', 'resin_curing']);
-    // Priced per kg at each route's default (slsDefaultMaterialCost 125, slaDefaultMaterialCost 175, printingDefaultMaterialCost 225 USD/kg).
     const sls = routes.find((r) => r.key === 'laser_sintering')!.material.runs.material!;
     expect(sls.value! / ((sls.outputs['Part Mass'] ?? 0) + (sls.outputs['Spent Powder Mass'] ?? 0))).toBeCloseTo(125, 6);
     const sla = routes.find((r) => r.key === 'resin_curing')!.material.runs.material!;
@@ -122,7 +116,6 @@ describe('cleaning, timed per hole and void (memory/Rapid prototyping cleaning* 
     expect(times).toEqual({ 'hole-1': 120, 'hole-2': 30, 'hole-3': 120, 'void-1': 22.5, 'void-2': 15, 'void-3': 15, 'void-4': 180 });
     const cleaning = r.lines.find((l) => l.process === 'Cleaning')!;
     expect(cleaning.cycleTimeMin * 60).toBeCloseTo(300 + FEATURE_SECONDS, 6);
-    // The process tree lists each feature's time under the step.
     expect(cleaning.featureBreakdown?.map((o) => o.featureIds?.[0])).toEqual(FEATURES.map((f) => f.id));
   });
 

@@ -73,8 +73,6 @@ export default function Projects() {
   const [countryCode, setCountryCode] = useState('');
   const [stateCode, setStateCode] = useState('');
   
-  // Location options for the searchable comboboxes. All countries / all of a
-  // country's states / all of a state's cities -- sorted, never truncated.
   const countryOptions = useMemo<ComboboxOption[]>(
     () =>
       Country.getAllCountries()
@@ -102,13 +100,9 @@ export default function Projects() {
         : [],
     [countryCode, stateCode],
   );
-  // The country-state-city dataset has no states for some countries and no
-  // cities for some states. In those cases we fall back to a free-text input
-  // so the user is never stuck.
   const statesListed = !!countryCode && stateOptions.length > 0;
   const citiesListed = !!stateCode && cityOptions.length > 0;
 
-  // Open dialog if ?new=true in URL
   useEffect(() => {
     if (searchParams?.get('new') === 'true') {
       setCreateOpen(true);
@@ -123,9 +117,6 @@ export default function Projects() {
 
   const projects = projectsData?.projects || [];
 
-  // Handle country selection
-  // (Combobox passes '' when the user clicks the already-selected option,
-  // which clears the field and everything below it.)
   const handleCountryChange = (value: string) => {
     const selectedCountry = countryOptions.find(c => c.value === value);
     setCountryCode(selectedCountry ? value : '');
@@ -135,7 +126,6 @@ export default function Projects() {
     setCity('');
   };
 
-  // Handle state selection
   const handleStateChange = (value: string) => {
     const selectedState = stateOptions.find(s => s.value === value);
     setStateCode(selectedState ? value : '');
@@ -143,13 +133,10 @@ export default function Projects() {
     setCity('');
   };
 
-  // Handle city selection
   const handleCityChange = (value: string) => {
     setCity(cityOptions.some(c => c.value === value) ? value : '');
   };
 
-  // Country / State / City fields, shared by the Create and Edit dialogs.
-  // idPrefix keeps the element ids unique ('' for create, 'edit-' for edit).
   const renderLocationFields = (idPrefix: string) => (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
       <div>
@@ -221,7 +208,6 @@ export default function Projects() {
     </div>
   );
 
-  // The server's rule for the name, if it refused the last save (QA BUG-07). Typing a new name clears it.
   const createNameError = serverFieldError(createMutation.error, 'name');
   const editNameError = serverFieldError(updateMutation.error, 'name');
 
@@ -283,7 +269,6 @@ export default function Projects() {
     setState(project.state || '');
     setCity(project.city || '');
     
-    // Set codes for dropdowns if data exists
     if (project.country) {
       const selectedCountry = Country.getAllCountries().find(c => c.name === project.country);
       if (selectedCountry) {
@@ -352,7 +337,6 @@ export default function Projects() {
   };
 
 
-  // Figures for the four summary cards, all read from the loaded project list.
   const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
   const now = Date.now();
   const withinWeek = (iso?: string) => !!iso && now - new Date(iso).getTime() <= WEEK_MS;
@@ -379,8 +363,6 @@ export default function Projects() {
     cancelled: byStatus('cancelled').length,
   };
 
-  // Project status badge: label + icon, coloured by status. The shared StatusBadge has no entries for
-  // project statuses, so they get their own clear styling here; anything else falls back to it.
   const renderStatusBadge = (status: string) => {
     const styles: Record<string, { icon: React.ReactNode; className: string }> = {
       draft: { icon: <Clock className="h-3 w-3" />, className: 'border-border bg-muted text-muted-foreground' },
@@ -417,9 +399,7 @@ export default function Projects() {
         </Button>
       </PageHeader>
 
-      {/* Summary cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {/* Total */}
         <Card className="rounded-xl shadow-sm">
           <CardContent className="flex h-full flex-col p-5">
             <div className="flex items-start justify-between gap-2">
@@ -444,7 +424,6 @@ export default function Projects() {
           </CardContent>
         </Card>
 
-        {/* Active */}
         <Card className="rounded-xl shadow-sm">
           <CardContent className="flex h-full flex-col p-5">
             <p className="text-base font-semibold text-foreground">Active Projects</p>
@@ -469,7 +448,6 @@ export default function Projects() {
           </CardContent>
         </Card>
 
-        {/* Draft */}
         <Card className="rounded-xl shadow-sm">
           <CardContent className="flex h-full flex-col p-5">
             <p className="text-base font-semibold text-foreground">Draft Projects</p>
@@ -495,7 +473,6 @@ export default function Projects() {
           </CardContent>
         </Card>
 
-        {/* Completed */}
         <Card className="rounded-xl shadow-sm">
           <CardContent className="flex h-full flex-col p-5">
             <p className="text-base font-semibold text-foreground">Completed Projects</p>
@@ -514,7 +491,6 @@ export default function Projects() {
         </Card>
       </div>
 
-      {/* Projects: the table, as it was, or cards with a picture each */}
       <Card className="overflow-hidden rounded-xl shadow-sm">
         <Tabs defaultValue="table">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 border-b px-6 py-4">
@@ -729,7 +705,6 @@ export default function Projects() {
         </Tabs>
       </Card>
 
-      {/* Create Project Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-[800px] max-h-[85vh] p-0 pointer-events-auto">
           <DialogHeader className="px-6 pt-6 pb-4 border-b border-border">
@@ -741,7 +716,6 @@ export default function Projects() {
           
           <div className="flex-1 overflow-y-auto max-h-[60vh]">
             <div className="divide-y divide-border">
-              {/* Project Basic Information */}
               <div className="space-y-5 px-6 py-6">
                 <div>
                   <h3 className="text-lg font-semibold text-foreground">Project Information</h3>
@@ -820,7 +794,6 @@ export default function Projects() {
                   </div>
                 </div>
               </div>
-              {/* Project Metrics */}
               <div className="space-y-5 px-6 py-6">
                 <div>
                   <h3 className="text-lg font-semibold text-foreground">Project Metrics</h3>
@@ -874,7 +847,6 @@ export default function Projects() {
                 </div>
               </div>
 
-              {/* Location Information */}
               <div className="space-y-5 px-6 py-6">
                 <div>
                   <h3 className="text-lg font-semibold text-foreground">Location</h3>
@@ -922,7 +894,6 @@ export default function Projects() {
         </DialogContent>
       </Dialog>
 
-      {/* Edit Project Dialog */}
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent className="sm:max-w-[800px] max-h-[85vh] p-0 pointer-events-auto">
           <DialogHeader className="px-6 pt-6 pb-4 border-b border-border">
@@ -934,7 +905,6 @@ export default function Projects() {
           
           <div className="flex-1 overflow-y-auto max-h-[60vh]">
             <div className="divide-y divide-border">
-              {/* Project Basic Information */}
               <div className="space-y-5 px-6 py-6">
                 <div>
                   <h3 className="text-lg font-semibold text-foreground">Project Information</h3>
@@ -1014,7 +984,6 @@ export default function Projects() {
                 </div>
               </div>
               
-              {/* Project Metrics */}
               <div className="space-y-5 px-6 py-6">
                 <div>
                   <h3 className="text-lg font-semibold text-foreground">Project Metrics</h3>
@@ -1068,7 +1037,6 @@ export default function Projects() {
                 </div>
               </div>
 
-              {/* Location Information */}
               <div className="space-y-5 px-6 py-6">
                 <div>
                   <h3 className="text-lg font-semibold text-foreground">Location</h3>
@@ -1131,7 +1099,6 @@ export default function Projects() {
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirmation Dialog */}
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>

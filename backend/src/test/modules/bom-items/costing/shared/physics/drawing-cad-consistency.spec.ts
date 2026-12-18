@@ -15,9 +15,6 @@ describe('detectDrawingCadMismatches', () => {
     expect(results.every((r) => r.status === 'match')).toBe(true);
   });
 
-  // The exact 830-002176-00-style disagreement this feature exists to catch:
-  // today resolveSheetGeometryInputs silently takes the drawing's higher
-  // count with NO warning when CAD is already nonzero.
   it('flags a real CAD=2 vs drawing=3 bend disagreement as a critical mismatch', () => {
     const r = find(detectDrawingCadMismatches(
       { ...bothEmpty, bendCount: 3 }, { ...cadEmpty, bendCount: 2, bendFeatureIds: ['f1', 'f2'] },
@@ -72,7 +69,6 @@ describe('detectDrawingCadMismatches', () => {
     expect(onlyDrawing.status).toBe('drawing_only');
     const onlyCad = find(detectDrawingCadMismatches(bothEmpty, { ...cadEmpty, bendCount: 2 }), 'bendCount');
     expect(onlyCad.status).toBe('cad_only');
-    // What only the model has still carries the model's features, so it can be pointed at; what only the drawing has carries none.
     const threads = find(detectDrawingCadMismatches(bothEmpty, { ...cadEmpty, threadCount: 2, threadFeatureIds: ['t1', 't2'] }), 'threadCount');
     expect(threads).toMatchObject({ status: 'cad_only', v2FeatureIds: ['t1', 't2'] });
     expect(onlyCad.v2FeatureIds).toBeUndefined();
@@ -81,7 +77,6 @@ describe('detectDrawingCadMismatches', () => {
 
   it('a fact absent from both sources has no row: neither a fabricated mismatch nor an agreement on nothing', () => {
     expect(detectDrawingCadMismatches(bothEmpty, cadEmpty)).toEqual([]);
-    // A machined part: bends and sheet thickness are in neither source, threads only in the model.
     const facts = detectDrawingCadMismatches(bothEmpty, { ...cadEmpty, threadCount: 8 }).map((r) => r.fact);
     expect(facts).toEqual(['threadCount']);
   });
@@ -116,21 +111,18 @@ describe('drawingStatedBendCount', () => {
 describe('drawingStatedThreadCount', () => {
   it('sums the counts when every callout states one', () => {
     expect(drawingStatedThreadCount([{ count: 4, countStated: true }, { count: 2, countStated: true }])).toBe(6);
-    // An AI reading's count, or a text count above 1 from before the analyser marked countStated, was stated.
     expect(drawingStatedThreadCount([{ count: 1, extractionSource: 'drawing_ai' }, { count: 3, extractionSource: 'drawing_text' }])).toBe(4);
   });
 
   it('is null when a callout names the size alone, or there are no callouts', () => {
     expect(drawingStatedThreadCount([{ count: 1, countStated: false }])).toBeNull();
     expect(drawingStatedThreadCount([{ count: 4, countStated: true }, { count: 1, countStated: false }])).toBeNull();
-    // A record from before countStated: a text count of 1 is the analyser's default.
     expect(drawingStatedThreadCount([{ count: 1, extractionSource: 'drawing_text' }])).toBeNull();
     expect(drawingStatedThreadCount([])).toBeNull();
     expect(drawingStatedThreadCount(null)).toBeNull();
   });
 
   it('so a bare "M3" callout on a part the model taps twelve times is "only the 3D model has this", never "drawing says 1 threads"', () => {
-    // R_M-0230-031 CANNULA END BEARING HOUSING: its drawing calls out "M3" once; the CAD taps six M3 and two M4 holes (twelve in its count).
     const r = find(detectDrawingCadMismatches(
       { ...bothEmpty, threadCount: drawingStatedThreadCount([{ size: 'M3', count: 1, countStated: false, extractionSource: 'drawing_text' }]) },
       { ...cadEmpty, threadCount: 12 },

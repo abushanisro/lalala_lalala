@@ -1,8 +1,3 @@
-/**
- * PMI engineering records on the canonical feature model, on the REAL records the CAD engine produced for
- * RMP-00015 (src/test/fixtures/rmp15-pmi-records.json): native values are the only ones that may drive a
- * decision; a decoded value reaches a feature flagged, and never as automation-ready.
- */
 import * as fixture from '../../../../fixtures/rmp15-pmi-records.json';
 import { featureInstances } from '../../../../../modules/bom-items/costing/shared/tolerance/feature-tolerances';
 import {
@@ -52,12 +47,12 @@ describe('PMI records on the canonical feature model (RMP-00015)', () => {
 describe('joined to feature instances by the engine faces', () => {
   it('the slot instance receives its width record only when flagged records are asked for', () => {
     const slots = instances.filter((i) => i.featureType === 'Slot');
-    expect(slots).toHaveLength(2); // the 15 x 29 centre slot and a small 6 x 12 one
-    const slot = slots.find((i) => i.faceIds.includes(118))!; // the centre slot: its end arcs' faces
+    expect(slots).toHaveLength(2);
+    const slot = slots.find((i) => i.faceIds.includes(118))!;
     expect(slot).toBeDefined();
     const small = slots.find((i) => i !== slot)!;
-    expect(pmiRecordsForInstance(records, small, { automationOnly: false })).toEqual([]); // the other slot gets nothing
-    expect(pmiRecordsForInstance(records, slot)).toEqual([]); // automation only: the decoded value is not offered
+    expect(pmiRecordsForInstance(records, small, { automationOnly: false })).toEqual([]);
+    expect(pmiRecordsForInstance(records, slot)).toEqual([]);
     const flagged = pmiRecordsForInstance(records, slot, { automationOnly: false });
     expect(flagged.map((r) => r.annotationRef)).toContain('Width2@Width1(15)');
     expect(pmiLimitsForInstance(records, slot)).toBeNull();

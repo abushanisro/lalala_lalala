@@ -29,30 +29,14 @@ type CalculatorBuilderProps = {
   calculatorId: string;
 };
 
-// Field updates may deliberately clear a lookup-related property back to
-// undefined (e.g. when switching a field's type away from database_lookup),
-// so these three properties explicitly allow assigning undefined.
 type CalculatorFieldUpdate = Partial<Omit<CalculatorField, 'dataSource' | 'sourceTable' | 'sourceField'>> & {
   dataSource?: DataSource | undefined;
   sourceTable?: string | undefined;
   sourceField?: string | undefined;
 };
 
-/**
- * CalculatorBuilder - Enterprise Grade V2
- *
- * PRINCIPLES:
- * 1. Single source of truth (calculator object contains everything)
- * 2. Atomic saves (one Save button saves everything)
- * 3. Strict types (no any, no optional chaining abuse)
- * 4. Explicit state handling (loading, error, empty states)
- */
 export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
   const router = useRouter();
-
-  // ============================================================================
-  // DATA FETCHING
-  // ============================================================================
 
   const { data: calculator, isLoading, error } = useCalculator(calculatorId);
   const updateCalculator = useUpdateCalculator();
@@ -60,28 +44,18 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
   const updateField = useUpdateField();
   const deleteField = useDeleteField();
 
-  // ============================================================================
-  // LOCAL STATE (Transient Edit State - NOT Persisted Until Save)
-  // ============================================================================
-
-  // This is the ONLY state - one unified object
   const [draftCalculator, setDraftCalculator] = useState<Calculator | null>(null);
 
-  // Process data
   const [processes, setProcesses] = useState<Process[]>([]);
   const [processesLoading, setProcessesLoading] = useState(false);
 
-  // Track which field is being saved or deleted
   const [savingFieldId, setSavingFieldId] = useState<string | null>(null);
   const [deletingFieldId, setDeletingFieldId] = useState<string | null>(null);
 
-  // Track which fields are saved (not in edit mode)
   const [savedFieldIds, setSavedFieldIds] = useState<Set<string>>(new Set());
 
-  // Track which fields are in edit mode
   const [editingFieldIds, setEditingFieldIds] = useState<Set<string>>(new Set());
 
-  // BOM field selection state
   const [bomFieldSelection, setBomFieldSelection] = useState<{
     fieldIndex: number | null;
     isOpen: boolean;
@@ -92,23 +66,20 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
     selectedFields: new Set()
   });
 
-  // Determine which data to use (draft or fetched)
   const currentData = draftCalculator || calculator;
 
-  // Initialize saved fields when calculator loads (only on first load)
   const [isInitialLoad, setIsInitialLoad] = useState(true);
 
   useEffect(() => {
     if (calculator?.fields && isInitialLoad) {
       const existingFieldIds = calculator.fields
         .map(f => f.id)
-        .filter(id => !id.startsWith('temp-')); // Only mark persisted fields as saved
+        .filter(id => !id.startsWith('temp-'));
       setSavedFieldIds(new Set(existingFieldIds));
       setIsInitialLoad(false);
     }
   }, [calculator, isInitialLoad]);
 
-  // Fetch processes on component mount
   useEffect(() => {
     const fetchProcesses = async () => {
       setProcessesLoading(true);
@@ -124,10 +95,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
 
     fetchProcesses();
   }, []);
-
-  // ============================================================================
-  // HANDLERS
-  // ============================================================================
 
   const handleMetadataChange = <K extends keyof Calculator>(key: K, value: Calculator[K]) => {
     if (!currentData) return;
@@ -145,8 +112,8 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
     const newFieldId = `temp-${Date.now()}`;
 
     const newField: Partial<CalculatorField> = {
-      id: newFieldId, // Temporary ID, will be replaced by backend
-      fieldName: '', // Will be generated from displayLabel
+      id: newFieldId,
+      fieldName: '',
       displayLabel: '',
       fieldType: 'number',
       isRequired: false,
@@ -163,7 +130,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
       fields: [...(currentData.fields || []), newField as CalculatorField],
     });
 
-    // New fields start in edit mode
     setEditingFieldIds(prev => new Set(prev).add(newFieldId));
   };
 
@@ -172,10 +138,8 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
     const field = fields?.[index];
     if (!field || !fields) return;
 
-    // Set field name from display label, but don't trim the displayLabel during editing
     if (updates.displayLabel !== undefined) {
       updates.fieldName = updates.displayLabel.trim();
-      // Don't trim displayLabel here - allow spaces during editing
     }
 
     const updatedFields = [...fields];
@@ -187,7 +151,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
       fields: updatedFields,
     });
 
-    // Mark field as being edited (remove from saved state)
     if (savedFieldIds.has(fieldId)) {
       setEditingFieldIds(prev => new Set(prev).add(fieldId));
       setSavedFieldIds(prev => {
@@ -208,14 +171,13 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
 
     setDeletingFieldId(fieldId);
 
-    // Persist delete to server if it's not a temp field
     if (!fieldId.startsWith('temp-')) {
       try {
         await deleteField.mutateAsync({ calculatorId, fieldId });
       } catch (err) {
         console.error('Delete failed:', err);
         setDeletingFieldId(null);
-        return; // Stop if delete failed
+        return;
       }
     }
 
@@ -224,7 +186,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
       fields: fields.filter((_, i) => i !== index),
     });
 
-    // Clean up tracking sets
     setSavedFieldIds(prev => {
       const newSet = new Set(prev);
       newSet.delete(fieldId);
@@ -238,7 +199,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
     setDeletingFieldId(null);
   };
 
-  // Available BOM fields with their configurations
   const AVAILABLE_BOM_FIELDS = [
     {
       key: 'weight',
@@ -320,17 +280,14 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
     const selectedFieldKeys = Array.from(bomFieldSelection.selectedFields);
     
     if (selectedFieldKeys.length === 0) {
-      // Close selector if no fields selected
       setBomFieldSelection({ fieldIndex: null, isOpen: false, selectedFields: new Set() });
       return;
     }
 
     const currentFields = currentData.fields || [];
     
-    // Remove the original field that was changed to BOM
     const fieldsWithoutOriginal = currentFields.filter((_, i) => i !== replaceIndex);
     
-    // Create selected BOM fields
     const bomFields = selectedFieldKeys.map(fieldKey => {
       const fieldConfig = AVAILABLE_BOM_FIELDS.find(f => f.key === fieldKey);
       if (!fieldConfig) return null;
@@ -344,7 +301,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
       };
     }).filter(Boolean);
 
-    // Create the new fields with temporary IDs
     const newFields = bomFields.map((bomField, idx) => {
       if (!bomField) return null;
       
@@ -369,7 +325,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
       } as CalculatorField;
     }).filter(Boolean) as CalculatorField[];
 
-    // Insert new fields at the original position
     const updatedFields = [
       ...fieldsWithoutOriginal.slice(0, replaceIndex),
       ...newFields,
@@ -384,7 +339,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
       fields: updatedFields,
     });
 
-    // Mark all new BOM fields as being in edit mode
     const newFieldIds = newFields.map(f => f.id);
     setEditingFieldIds(prev => {
       const newSet = new Set(prev);
@@ -392,17 +346,9 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
       return newSet;
     });
 
-    // Close the BOM selector
     setBomFieldSelection({ fieldIndex: null, isOpen: false, selectedFields: new Set() });
   };
 
-  // Formula management removed as it's now integrated into fields
-  // handleAddFormula, handleUpdateFormula, handleDeleteFormula were unused
-
-  /**
-   * SAVE INDIVIDUAL FIELD
-   * Saves a single field immediately
-   */
   const handleSaveField = async (fieldId: string) => {
     if (!currentData || !currentData.fields) return;
 
@@ -422,7 +368,7 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
         ...(field.dataSource !== undefined ? { dataSource: field.dataSource } : {}),
         ...(field.sourceTable !== undefined ? { sourceTable: field.sourceTable } : {}),
         ...(field.sourceField !== undefined ? { sourceField: field.sourceField } : {}),
-        ...(sourceProperty !== undefined ? { sourceProperty } : {}),  // Include sourceProperty for auto-population
+        ...(sourceProperty !== undefined ? { sourceProperty } : {}),
         lookupConfig: field.lookupConfig,
         ...(field.defaultValue !== undefined ? { defaultValue: field.defaultValue } : {}),
         ...(field.unit !== undefined ? { unit: field.unit } : {}),
@@ -449,7 +395,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
         });
       }
 
-      // Update ONLY this specific field in the local draft to preserve other unsaved changes
       setDraftCalculator(prev => {
         if (!prev || !prev.fields) return prev;
         const updatedFields = [...prev.fields];
@@ -457,7 +402,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
         return { ...prev, fields: updatedFields };
       });
 
-      // Mark this specific field as saved
       setSavedFieldIds(prev => new Set(prev).add(savedField.id));
       setEditingFieldIds(prev => {
         const newSet = new Set(prev);
@@ -473,9 +417,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
     }
   };
 
-  /**
-   * Enable editing mode for a field
-   */
   const handleEditField = (fieldId: string) => {
     setEditingFieldIds(prev => new Set(prev).add(fieldId));
     setSavedFieldIds(prev => {
@@ -485,10 +426,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
     });
   };
 
-  /**
-   * ATOMIC SAVE
-   * Saves calculator + fields + formulas in ONE request
-   */
   const handleSave = async () => {
     if (!currentData) return;
 
@@ -503,7 +440,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
           isTemplate: currentData.isTemplate,
           isPublic: currentData.isPublic,
           displayConfig: currentData.displayConfig,
-          // ATOMIC: All fields and formulas in one payload
           ...(currentData.fields ? { fields: currentData.fields.map(f => ({
             fieldName: (f.fieldName || f.displayLabel || '').trim(),
             displayLabel: (f.displayLabel || '').trim(),
@@ -542,27 +478,19 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
         },
       });
 
-      // Clear draft state after successful save
       setDraftCalculator(null);
 
-      // Mark all fields as saved
       if (savedCalculator?.fields) {
         const allFieldIds = savedCalculator.fields.map((f: any) => f.id);
         setSavedFieldIds(new Set(allFieldIds));
         setEditingFieldIds(new Set());
       }
 
-      // Navigate back to calculators list
       router.push('/calculators');
     } catch (err) {
       console.error('Save failed:', err);
-      // Error toast is handled by the mutation hook
     }
   };
-
-  // ============================================================================
-  // RENDER STATES (Explicit Handling)
-  // ============================================================================
 
   if (isLoading) {
     return (
@@ -584,7 +512,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
     );
   }
 
-  // DEFENSIVE: This should never happen due to React Query, but TypeScript safety
   if (!currentData) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -593,13 +520,8 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
     );
   }
 
-  // ============================================================================
-  // MAIN RENDER
-  // ============================================================================
-
   return (
     <div className="space-y-6 p-6">
-      {/* Header */}
       <div className="flex items-center gap-4">
         <Button variant="ghost" size="icon" onClick={() => router.push('/calculators')}>
           <ArrowLeft className="h-5 w-5" />
@@ -610,7 +532,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
         </div>
       </div>
 
-      {/* Basic Information */}
       <Card>
         <CardHeader>
           <CardTitle>Basic Information</CardTitle>
@@ -697,7 +618,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
         </CardContent>
       </Card>
 
-      {/* Fields */}
       <Card>
         <CardHeader>
           <CardTitle>Fields</CardTitle>
@@ -719,7 +639,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
                       isFieldEditing && "bg-primary/5 border-primary/20"
                     )}
                   >
-                    {/* Status Badge */}
                     <div className="flex items-center justify-end mb-2 h-6">
                       {field.fieldName && (
                         <span className="text-xs text-muted-foreground font-mono">
@@ -742,13 +661,11 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
                             value={field.fieldType}
                             disabled={isFieldSaved}
                             onValueChange={(value: FieldType) => {
-                              // Handle BOM selection - open selector for field choices
                               if (value === 'bom') {
                                 handleOpenBOMSelector(index);
                                 return;
                               }
                               
-                              // Clear type-specific fields when switching types
                               if (value !== 'database_lookup') {
                                 handleUpdateField(index, {
                                   fieldType: value,
@@ -760,7 +677,7 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
                               } else {
                                 handleUpdateField(index, {
                                   fieldType: value,
-                                  dataSource: 'raw_materials', // Set default data source
+                                  dataSource: 'raw_materials',
                                   lookupConfig: {}
                                 });
                               }
@@ -786,7 +703,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
                           />
                         </div>
 
-                        {/* Constant Number Input for Number type */}
                         {field.fieldType === 'number' && (
                           <div className="space-y-2">
                             <Label className="text-xs">Default/Constant Value (Optional)</Label>
@@ -801,7 +717,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
                           </div>
                         )}
 
-                        {/* User Input for Text type */}
                         {field.fieldType === 'text' && (
                           <div className="space-y-2 p-3 bg-secondary/20 border border-primary/10 rounded-md">
                             <Label className="text-xs font-semibold">User Input</Label>
@@ -868,7 +783,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
                       </div>
                     </div>
 
-                    {/* Database Lookup Configuration */}
                     {
                       field.fieldType === 'database_lookup' && (
                         <div className="pl-4 border-l-2 border-primary/20 space-y-3">
@@ -879,7 +793,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
                                 value={field.dataSource || 'raw_materials'}
                                 disabled={isFieldSaved}
                                 onValueChange={(value: DataSource) => {
-                                  // Clear selected record when changing data source
                                   handleUpdateField(index, {
                                     dataSource: value,
                                     lookupConfig: {}
@@ -908,8 +821,8 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
                               onFieldSelect={(selectedField) => {
                                 handleUpdateField(index, {
                                   sourceField: selectedField,
-                                  sourceProperty: selectedField,  // Store both for compatibility
-                                  lookupConfig: {} // reset lookupConfig when field changes
+                                  sourceProperty: selectedField,
+                                  lookupConfig: {}
                                 });
                               }}
                               onLookupConfigChange={(config) => {
@@ -922,7 +835,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
                       )
                     }
 
-                    {/* Custom Formula Configuration */}
                     {
                       field.fieldType === 'calculated' && (
                         <div className="pl-4 border-l-2 border-primary/20 space-y-3">
@@ -932,11 +844,8 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
                             availableFields={
                               (currentData.fields || [])
                                 .filter((f, i) => {
-                                  // Exclude the current field itself
                                   if (i === index) return false;
-                                  // Only include calculated fields that come BEFORE this one (prevent circular deps)
                                   if (f.fieldType === 'calculated' && i >= index) return false;
-                                  // Must have a label or field name
                                   return f.displayLabel || f.fieldName;
                                 })
                                 .map((f) => ({
@@ -959,7 +868,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
             <p className="text-center text-muted-foreground py-8">No fields yet. Add one to get started.</p>
           )}
 
-          {/* Add Field Button - Always at bottom */}
           <div className="mt-4 pt-4 border-t">
             <Button onClick={handleAddField} variant="outline" size="sm" className="w-full">
               <Plus className="h-4 w-4 mr-2" />
@@ -969,7 +877,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
         </CardContent>
       </Card>
 
-      {/* Action Buttons */}
       <div className="flex justify-end gap-2 sticky bottom-0 bg-background py-4 border-t">
         <Button variant="outline" onClick={() => router.push(`/calculators/${calculatorId}`)}>
           <Eye className="h-4 w-4 mr-2" />
@@ -981,7 +888,6 @@ export function CalculatorBuilder({ calculatorId }: CalculatorBuilderProps) {
         </Button>
       </div>
 
-      {/* BOM Field Selector Modal */}
       {bomFieldSelection.isOpen && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-card border border-border rounded-lg max-w-2xl w-full max-h-[80vh] overflow-hidden shadow-lg">

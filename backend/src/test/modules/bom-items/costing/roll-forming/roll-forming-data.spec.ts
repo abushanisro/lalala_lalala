@@ -1,5 +1,3 @@
-// The Sheet Metal Roll Forming machine data (migration 1112): the USA line machines at the Netherlands overheads and the USA labour of their
-// wage grade, their India twins, and the process group's material group, from memory/Sheet metal roll forming and memory/Countries data.
 import { execFileSync } from 'child_process';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -15,7 +13,6 @@ const DIR = join(MEMORY, 'Sheet metal roll forming');
 const machinesSql = () => readFileSync(join(MIGRATIONS, '1112_roll_forming_machines.sql'), 'utf8');
 const cents = (v: unknown) => Math.round(Number(String(v).replace(/[$\s,]/g, '')) * 100) / 100;
 
-/** The export's roll forming row of a machine of a process (the exports spell one press "Mulitpress"). */
 function exportRow(country: string, process: string, name: string): Record<string, unknown> {
   const t = readCsv(join(MEMORY, 'Countries data', `${country}_XML_Data_.csv`));
   const row = t.rows.find((r) => r.Commodity === 'Sheet Metal - Roll Forming' && r['Machine Type'] === process
@@ -40,7 +37,6 @@ describe('the Sheet Metal Roll Forming machines (migration 1112)', () => {
       expect(machinesSql()).toContain(
         `$str$${String(m.Name)}$str$, ${cents(nl.customWorkCenterDirectOverheadRate)}::numeric, ${cents(nl.customWorkCenterIndirectOverheadRate)}::numeric, 43.21::numeric, ${seeded},`);
     }
-    // memory/Countries data/Netherlands: the default mill 25.06 + 14.95 USD/hr (World Average 22.22 + 15.25, labour 43.99).
     expect(machinesSql()).toContain('$str$Bradbury 2.5" Shaft Diameter 12 stand$str$, 25.06::numeric, 14.95::numeric, 43.21::numeric, 22.22::numeric, 15.25::numeric, 43.99::numeric');
     expect(machinesSql()).toContain('AND m.direct_overhead_rate = v.seed_direct AND m.indirect_overhead_rate = v.seed_indirect AND COALESCE(m.usd_labor_rate_per_hr, 0) = v.seed_labour;');
   });
@@ -60,7 +56,6 @@ describe('the Sheet Metal Roll Forming machines (migration 1112)', () => {
   it("twins all 125 in India at the India export's overheads and the grade's India labour", () => {
     const twins = machinesSql().split('\n').filter((l) => l.startsWith('    ($str$India$str$'));
     expect(twins).toHaveLength(125);
-    // memory/Countries data/India: the default mill 17.97 + 1.26 USD/hr, labour 4 - Metal 2.30.
     expect(twins.join('\n')).toContain('$str$sheet_roll_forming_roll_forming_mill$str$, $str$Bradbury 2.5" Shaft Diameter 12 stand$str$, 2.3, 17.97, 1.26,');
     const press = exportRow('India', 'Cut-Off Press', '4 Post Hydraulic Press 150 Ton 2" Press Stroke');
     expect(twins.join('\n')).toContain(

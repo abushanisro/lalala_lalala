@@ -1,13 +1,3 @@
-// A printed circuit board's assembly (PCBA), priced on the sourced memory/PCBA/Assembly data (migrations 1133, 1134). Pure.
-//
-// The board files say what goes on the board: the Pick Place file's surface-mount placements by side and footprint, the through-hole parts
-// and their joints, the paste openings and the nets. Each populated side goes down the SMT line (stencil print, solder paste inspection,
-// pick and place, reflow, AOI), the line set up once per side and batch (the line changeover) and held, in line, for its slowest machine
-// (the line balance). Through-hole parts are inserted by hand and soldered by wave, selective or hand soldering, the cheapest that can; the
-// board is tested in circuit (a fixture is tooling) or by flying probe, the cheaper over the job; boards made in an array are routed out.
-//
-// Assembly is included automatically when the board has parts to place (the Pick Place file) or BOM children; the Cost Guide can include
-// it, or price the bare board only. The parts themselves are the BOM children's own cost, never counted here.
 import type { ProcessLineCost } from '../../dto/cost-breakdown.dto';
 import type { CalcSeed, ReferenceCalcRun } from '../shared/calculators/reference-calculator';
 import { machineValue, type SandMachine } from '../casting/sand/sand-machines';
@@ -19,7 +9,6 @@ import { saySourced, sourcedRef, type SourcedValue } from './pcb-reference';
 import { batchSizeSeed, derivedSeed, inputStep, resultStep, seedStep } from '../shared/calculators/seed-refs';
 import type { SourceRef } from '../../dto/cost-breakdown.dto';
 
-/** The HR Rates machine class of each assembly process (migration 1133); insertion and hand soldering are bench work. */
 export const PCBA_CLASS = {
   print: 'pcba_stencil_printer', spi: 'pcba_solder_paste_inspection', place: 'pcba_pick_and_place', reflow: 'pcba_reflow', aoi: 'pcba_aoi',
   wave: 'pcba_wave_solder', selective: 'pcba_selective_solder', ict: 'pcba_in_circuit_test', flyingProbe: 'pcba_flying_probe',
@@ -40,22 +29,17 @@ export type PcbAssemblyTest = (typeof PCBA_TESTS)[number];
 const THT_LABEL: Readonly<Record<PcbThtSolder, string>> = { wave: 'Wave Solder', selective: 'Selective Solder', hand: 'Hand Solder' };
 const TEST_LABEL: Readonly<Record<PcbAssemblyTest, string>> = { ict: 'In-Circuit Test', flying_probe: 'Assembly Flying Probe' };
 
-/** What the Cost Guide states about the assembly. */
 export interface PcbAssemblyChoice {
   mode: PcbAssemblyMode;
   thtSolder: PcbThtSolder | null;
   test: PcbAssemblyTest | null;
 }
 
-/** The region whose sourced prices the assembly takes, and how its currency converts. */
 export interface PcbAssemblyRegion {
-  /** The location quoted. */
   location: string;
-  /** Indian rupees per US dollar (the app's rate), for an India quote; null elsewhere. */
   inrPerUsd: number | null;
 }
 
-/** The route builder's own tools, so an assembly step is selected, timed and costed exactly as a fabrication step is. */
 export interface PcbAssemblyKit {
   ref: SandReference;
   part: PcbPart;
@@ -68,7 +52,6 @@ export interface PcbAssemblyKit {
   timed: (process: string, m: SandMachine, engine?: Record<string, CalcSeed | undefined>) => StepOutcome;
   run: (calculator: string, m: SandMachine | null, engine: Record<string, CalcSeed | undefined>) => { run: ReferenceCalcRun } | { reasons: string[] };
   fail: (...reasons: string[]) => StepOutcome;
-  /** A line of material or consumable (no machine time), carrying its calculator run. */
   consumableLine: (process: string, machineClass: string, r: ReferenceCalcRun, detail: string) => ProcessLineCost;
   gapLine: (process: string, machineClass: string, reason: string) => ProcessLineCost;
 }
@@ -80,9 +63,7 @@ export interface PcbAssemblyOption<K extends string> { key: K; label: string; pe
 export interface PcbAssembly {
   included: boolean;
   mode: PcbAssemblyMode;
-  /** Why it is included or not, in words. */
   basis: string;
-  /** The processes the quote includes, each group with its steps and whether it was decided automatically or set by the user. */
   processes: { group: string; steps: string[]; basis: 'auto' | 'user' }[];
   counts: {
     placements: number; placementsBySide: Partial<Record<BoardSide, number>>; feeders: number; sides: BoardSide[];
@@ -90,7 +71,6 @@ export interface PcbAssembly {
   };
   lines: ProcessLineCost[];
   tooling: PcbAssemblyTool[];
-  /** The SMT line the board runs on: the placers in series (the cheapest line of 1 to the most a source runs) and its takt; null without SMT. */
   smtLine: { placers: number; maxPlacers: number; taktSec: number } | null;
   thtSolder: { chosen: PcbThtSolder | null; basis: 'auto' | 'user'; options: PcbAssemblyOption<PcbThtSolder>[] } | null;
   test: { chosen: PcbAssemblyTest | null; basis: 'auto' | 'user'; options: PcbAssemblyOption<PcbAssemblyTest>[] } | null;
@@ -102,7 +82,6 @@ const num = (v: unknown): number | null => (v == null || v === '' || !Number.isF
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r4 = (n: number) => Math.round(n * 10000) / 10000;
 
-/** A keyed sourced value of memory/PCBA/Assembly (assembly_rates or assembly_costs), its rows narrowed to a region when given. */
 function sourcedOf(rows: readonly Row[], key: string, table: string, region?: string): SourcedValue | null {
   const keyed = rows.filter((r) => r['item_key'] === key && (region == null || r['region'] === region || r['region'] === 'any'));
   const lows = keyed.map((r) => num(r['value_min'])).filter((x): x is number => x != null);
@@ -119,7 +98,6 @@ function sourcedOf(rows: readonly Row[], key: string, table: string, region?: st
 export const assemblyRate = (ref: SandReference, key: string): SourcedValue | null => sourcedOf(ref.table('assembly_rates'), key, 'assembly_rates');
 export const assemblyCost = (ref: SandReference, key: string, region: string): SourcedValue | null => sourcedOf(ref.table('assembly_costs'), key, 'assembly_costs', region);
 
-/** Whether the board is assembled, and why. */
 export function assemblyIncluded(part: PcbPart, mode: PcbAssemblyMode, bomComponents: number): { included: boolean; basis: string } {
   const placed = part.placements.reduce((s, p) => s + p.count, 0);
   const tht = part.thtParts.reduce((s, t) => s + t.count, 0);
@@ -134,19 +112,16 @@ export function assemblyIncluded(part: PcbPart, mode: PcbAssemblyMode, bomCompon
   return { included: false, basis: 'Bare board: the board files place no parts and the board has no BOM children (set Assembly to Include in the Cost Guide to assemble it)' };
 }
 
-/** The assembly of a board: its lines (each step on the cheapest capable machine), tooling, and the choices made. */
 export function buildPcbAssembly(kit: PcbAssemblyKit, choice: PcbAssemblyChoice, region: PcbAssemblyRegion, bomComponents: number): PcbAssembly {
   const { ref, part, nest } = kit;
   const warnings: string[] = [];
   const seed = (value: number, source: string): CalcSeed => ({ value, source });
   const sourced = (v: SourcedValue, what: string, scale = 1, unit = ''): CalcSeed =>
     ({ value: r4(v.mid * scale), source: `${what}: ${saySourced(v)}${scale !== 1 ? ` x ${scale}${unit ? ` ${unit}` : ''}` : ''} (${v.sources.map((s) => s.url).join(', ')})`, ref: sourcedRef(v, what, scale, unit) });
-  // The placements of the Pick Place file, each side's, as the steps a count is made of.
   const placedOn = (side: BoardSide) => part.placements.filter((p) => p.side === side && p.count > 0);
   const placementSteps = (sidesOf: readonly BoardSide[]) => sidesOf.flatMap((s) => placedOn(s).map((p) =>
     inputStep(`${s}: ${p.footprint ?? p.packageClass}`, null, p.count, `${part.placementsSource ?? 'the Pick Place file'}: ${p.packageClass}`)));
   const machineRef = (m: SandMachine, column: string): SourceRef => ({ kind: 'machine', machineId: m.id, machineName: m.name, machineClass: m.machineClass, location: m.location, column });
-  /** A machine's hourly rate as the line charges it: its machine rate and its crew's labour. */
   const rateSteps = (m: SandMachine, times = 1) => [
     inputStep(`${times > 1 ? `${times} x ` : ''}${m.name} machine rate`, 'USD/h', m.machineRatePerHr ?? 0, `machine ${m.name}: mhr_usd_per_hour`, machineRef(m, 'mhr_usd_per_hour')),
     inputStep(`${m.name} labour rate`, 'USD/h', m.labourRatePerHr ?? 0, `machine ${m.name}: usd_labor_rate_per_hr`, machineRef(m, 'usd_labor_rate_per_hr')),
@@ -182,7 +157,6 @@ export function buildPcbAssembly(kit: PcbAssemblyKit, choice: PcbAssemblyChoice,
     return { ...empty, processes: [{ group: 'Assembly', steps: ['Pick Place file needed'], basis: userBasis }], lines };
   }
 
-  // The array the line carries (the fabrication nest's array, else the board alone).
   const array = nest.array ?? { lengthMm: part.lengthMm.value, widthMm: part.widthMm.value };
   const perArray = nest.array ? nest.boardsPerArray : 1;
   const arrayWidth = r2(Math.min(array.lengthMm, array.widthMm));
@@ -208,7 +182,6 @@ export function buildPcbAssembly(kit: PcbAssemblyKit, choice: PcbAssemblyChoice,
     return v;
   };
 
-  // ── The SMT line, per populated side ─────────────────────────────────────────────────────────────────────────────────────────────
   const smt: { key: 'print' | 'spi' | 'place' | 'reflow' | 'aoi'; step: CostedStep }[] = [];
   let smtLine: PcbAssembly['smtLine'] = null;
   if (sides.length) {
@@ -248,9 +221,6 @@ export function buildPcbAssembly(kit: PcbAssemblyKit, choice: PcbAssemblyChoice,
     lines.push(...smt.map((s) => s.step.line));
     processes.push(...sides.map((s) => ({ group: `SMT ${s}`, steps: ['Stencil Print', 'Solder Paste Inspection', 'Pick and Place', 'Reflow Solder', 'Assembly AOI'], basis: userBasis })));
 
-    // The line: its machines in series, held for its slowest one (its takt). Placement is usually the slowest, so a line runs placers in series
-    // (the line studies run 1 to 3: assembly_rates.csv smt_line_placers): the placers the line runs are the number, up to the most a source
-    // runs, that makes the line cheapest for the board. Each machine's own time is its line; the time the line waits is the line balance.
     const rateOf = (m: SandMachine | null) => (m ? (m.machineRatePerHr ?? 0) + (m.labourRatePerHr ?? 0) * (m.operators ?? 0) : 0);
     const complete = smt.every((s) => s.step.machine && s.step.outcome);
     if (complete) {
@@ -260,7 +230,6 @@ export function buildPcbAssembly(kit: PcbAssemblyKit, choice: PcbAssemblyChoice,
       const otherRate = smt.filter((s) => s.key !== 'place').reduce((t, x) => t + rateOf(x.step.machine), 0);
       const placersRange = need('smt_line_placers', 'The line balance');
       const maxPlacers = Math.max(1, Math.round(placersRange?.max ?? 1));
-      // Each side's time on the other machines (the same for every side) and on placement (its own parts).
       const otherSec = Math.max(...smt.filter((s) => s.key !== 'place').map((s) => s.step.outcome!.sec / sides.length));
       const effective = placer.outcome!.run.outputs['Effective Rate'] ?? null;
       const placeSec = sides.map((s) => (effective ? ((bySide[s] ?? 0) / effective) * 3600 : (placer.outcome!.sec * (bySide[s] ?? 0)) / placements));
@@ -311,7 +280,6 @@ export function buildPcbAssembly(kit: PcbAssemblyKit, choice: PcbAssemblyChoice,
       if (placers > 1) for (const g of processes) g.steps = g.steps.map((x) => (x === 'Pick and Place' ? `Pick and Place (${placers} placers in series)` : x));
     }
 
-    // Solder paste: the paste openings of the populated sides, through the stencil.
     const area = sides.reduce((s, x) => s + (part.pasteAreaBySideMm2?.[x] ?? 0), 0);
     const thickness = assemblyCost(ref, 'stencil_thickness_mm', 'any');
     const density = assemblyCost(ref, 'paste_g_per_cm3', 'any');
@@ -336,7 +304,6 @@ export function buildPcbAssembly(kit: PcbAssemblyKit, choice: PcbAssemblyChoice,
     });
   }
 
-  // ── Through-hole: insertion and the cheapest soldering that can ─────────────────────────────────────────────────────────────────
   let thtSolder: PcbAssembly['thtSolder'] = null;
   if (thtParts > 0) {
     const rate = need('tht_insertion_parts_per_hr', 'THT insertion');
@@ -376,7 +343,6 @@ export function buildPcbAssembly(kit: PcbAssemblyKit, choice: PcbAssemblyChoice,
     processes.push({ group: 'THT', steps: ['THT Insertion', THT_LABEL[chosen]], basis: user ? 'user' : 'auto' });
   }
 
-  // ── Test: in circuit (a fixture) or flying probe, the cheaper over the job ─────────────────────────────────────────────────────────
   let test: PcbAssembly['test'];
   {
     const netsFact = part.nets ?? part.testPoints;
@@ -428,7 +394,6 @@ export function buildPcbAssembly(kit: PcbAssemblyKit, choice: PcbAssemblyChoice,
     processes.push({ group: 'Test', steps: [TEST_LABEL[chosen]], basis: user ? 'user' : 'auto' });
   }
 
-  // ── Depanel: boards assembled in an array are routed out ──────────────────────────────────────────────────────────────────────────
   if (perArray > 1) {
     const speed = need('depanel_router_mm_per_s', 'Depaneling');
     lines.push(kit.step('Depanel Router', PCBA_CLASS.depanel, (m) => (speed
@@ -443,20 +408,17 @@ export function buildPcbAssembly(kit: PcbAssemblyKit, choice: PcbAssemblyChoice,
   return { included, mode: choice.mode, basis, processes, counts, lines, tooling, smtLine, thtSolder, test, warnings };
 }
 
-/** A gap line's reason in words. */
 function gapReason(l: ProcessLineCost): string {
   const g = l.physicsGap!;
   return 'reason' in g ? g.reason : (g as { requiredAction?: string }).requiredAction ?? 'not priced';
 }
 
-/** The key of the cheapest priced option, or null when none is priced. */
 function cheapestOf<K extends string>(options: readonly PcbAssemblyOption<K>[]): K | null {
   let best: PcbAssemblyOption<K> | null = null;
   for (const o of options) if (o.perBoardUsd != null && (best?.perBoardUsd == null || o.perBoardUsd < best.perBoardUsd)) best = o;
   return best?.key ?? null;
 }
 
-/** A keyed price of the quote's region in USD: India's in rupees at the app's rate, the USA's in dollars; another location takes the USA's. */
 function priceOf(ref: SandReference, region: PcbAssemblyRegion, usdKey: string, inrKey: string): { usd: number; say: string; ref: (scale: number, why: string) => SourceRef } | null {
   if (region.location === 'India' && region.inrPerUsd) {
     const v = assemblyCost(ref, inrKey, 'India');

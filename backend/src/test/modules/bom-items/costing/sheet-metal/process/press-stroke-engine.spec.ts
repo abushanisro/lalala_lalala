@@ -1,8 +1,6 @@
 import { computePressStrokeCost, PressStrokeEngine, type PressStrokeInput } from '../../../../../../modules/bom-items/costing/sheet-metal/process/press-stroke-engine';
 import type { MHRRateInput } from '../../../../../../modules/bom-items/costing/shared/core/cost-engine';
 
-// Real staged values for "Standard Press - 1,500kN Press Force" (migration 608,
-// sourced from sm_reference_data.raw's press_cycle_time_s/handling coefficients).
 function realRate(overrides: Partial<MHRRateInput> = {}): MHRRateInput {
   return {
     rate: 32.27,
@@ -33,7 +31,6 @@ describe('computePressStrokeCost — real per-machine cycle time', () => {
     const input = baseInput();
     const result = computePressStrokeCost('Standard Press', 'standard_press', input);
 
-    // 0.5s stroke + (0 + 0.03*2)s handling = 0.56s -> /60 min
     const expectedMin = (0.5 + 0.03 * 2) / 60;
     expect(result.cuttingMin).toBeCloseTo(expectedMin, 6);
     expect(result.abrasiveCost).toBe(0);
@@ -107,21 +104,14 @@ describe('computePressStrokeCost — direct labour cost', () => {
   });
 });
 
-// Real staged values for "Progressive Die Press - 5,000kN Press Force"
-// (2026-09-01, machine_library.json — one of the 14 category-exclusive
-// safe machines; see default-rates.ts's progressive_die_press entry for
-// why the other 12 are excluded). strokes_per_min=20 converts to
-// press_cycle_time_s = 60/20 = 3 at the data-seeding layer, so this engine
-// reads it through the exact same rate.pressCycleTimeS field Standard/
-// Tandem Press already use.
 function realProgressiveDieRate(overrides: Partial<MHRRateInput> = {}): MHRRateInput {
   return {
-    rate: 62.2 + 17.44, // direct_overhead_rate_usd_hr + indirect_overhead_rate_usd_hr, USA
+    rate: 62.2 + 17.44,
     source: 'mhr_database',
     machineClass: 'progressive_die_press',
     machineName: 'Progressive Die Press - 5,000kN Press Force',
     commodityCode: null,
-    pressCycleTimeS: 3, // 60 / strokes_per_min(20)
+    pressCycleTimeS: 3,
     handlingConstS: 0,
     handlingMassCoeffSPerKg: 0.03,
     ...overrides,
@@ -132,13 +122,12 @@ describe('computePressStrokeCost — Progressive Die Press (real strokes_per_min
   it('computes cycle time from the real per-machine strokes_per_min-derived press_cycle_time_s, same formula as Standard/Tandem Press', () => {
     const result = computePressStrokeCost('Progressive Die', 'progressive_die_press', {
       numberOfStrokes: 1,
-      batchSize: 500, yieldPct: 0.98, // every input on file, yield included: no warnings
+      batchSize: 500, yieldPct: 0.98,
       partWeightKg: 1.5,
       pressRate: realProgressiveDieRate(),
-      setupMin: 0.53 * 60, // setup_time_hr(0.53) -> min
+      setupMin: 0.53 * 60,
     });
 
-    // 3s stroke + (0 + 0.03*1.5)s handling = 3.045s -> /60 min
     const expectedMin = (3 + 0.03 * 1.5) / 60;
     expect(result.cuttingMin).toBeCloseTo(expectedMin, 6);
     expect(result.abrasiveCost).toBe(0);
@@ -159,14 +148,8 @@ describe('computePressStrokeCost — Progressive Die Press (real strokes_per_min
   });
 });
 
-// Real hardcoded-fallback audit finding (2026-09-02): Progressive Die's real
-// setup_time_hr varies 0.47-0.72hr (28.2-43.2min) across the 14 safe
-// machines, correlating with press-force tier — unlike Standard/Tandem
-// Press, where the real value genuinely is uniform (0.5hr/30min). Collapsing
-// it to one shared 30min class constant was wrong.
 describe('computePressStrokeCost — Progressive Die Press real per-machine setup time', () => {
   it('uses the real per-machine setup time when no op-level setupMin is resolved', () => {
-    // "Progressive Die Press - 5,000kN Press Force" real setup_time_hr=0.53 -> 31.8min
     const result = computePressStrokeCost('Progressive Die', 'progressive_die_press', {
       numberOfStrokes: 1,
       batchSize: 500,
@@ -198,8 +181,6 @@ describe('computePressStrokeCost — Progressive Die Press real per-machine setu
     expect(result.processLines[0]!.setupTimeMin).toBe(0);
     expect(result.processLines[0]!.setupTimeSource).toBe('none');
     expect(result.processLines[0]!.setupCost).toBe(0);
-    // The shared resolveSetupMinutes disclosure, naming both real sources
-    // that were missing — no Progressive-Die-specific generic-constant message.
     expect(result.warnings.some((w) =>
       w.startsWith('Progressive Die: setup not costed')
       && w.includes('setup_time_hr')

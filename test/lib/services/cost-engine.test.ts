@@ -23,7 +23,7 @@ describe('costResultFromAnalysis', () => {
       toolingCost: 5,
       packagingLogisticsCost: 0,
       procuredPartsCost: 10,
-      sgaCost: 0, // a real 0 stays 0, not total * 12.5%
+      sgaCost: 0,
       profitAmount: 8.5,
       totalCost: 85,
       sellingPrice: 93.5,
@@ -77,7 +77,6 @@ describe('aggregateBomCosts', () => {
   });
 });
 
-// BUG-09 (QA 2026-12-03): the BOM cost report said '1/1 Costed' for a part that was never analysed and costs $0.00.
 describe('isCosted', () => {
   it('is false for a part that was never analysed: the analysis answers every amount 0', () => {
     const neverAnalysed = { rawMaterialCost: 0, processCost: 0, toolingCost: 0, packagingCost: 0, procuredPartCost: 0, manufacturingCost: 0, sgaCost: 0, profitCost: 0, sellingPrice: 0 };

@@ -8,16 +8,12 @@ import { findRouteDataGaps } from '../../../../../modules/bom-items/costing/shar
 import { FORGING_CLASS } from '../../../../../modules/bom-items/costing/forging/forging-route';
 import { allForgingMachines, forgingMaterial, realForgingReference } from './forging-test-data';
 
-// The forging routes on the real memory/Forging data. The part: 150 cm³ of AISI 4140 (1.17 kg), 6,000 mm² in outline along the die direction
-// with a 320 mm parting line, 40 mm deep, 100 x 70 mm in plan; in batches of 1,000, 50,000 over its life.
 const ZERO = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
 const BLOCK: ForgingPart = { volumeMm3: 150_000, projectedAreaMm2: 6_000, partingPerimeterMm: 320, dieDepthMm: 40, planLengthMm: 100, planWidthMm: 70, holes: [] };
-// A ring 200 mm outside, 120 mm bore, 50 mm high, the bore along the die direction.
 const RING: ForgingPart = {
   volumeMm3: (Math.PI / 4) * (200 ** 2 - 120 ** 2) * 50, projectedAreaMm2: (Math.PI / 4) * (200 ** 2 - 120 ** 2), partingPerimeterMm: Math.PI * 200,
   dieDepthMm: 50, planLengthMm: 200, planWidthMm: 200, holes: [{ diameterMm: 120, depthMm: 50, angleToDieDeg: 0, variant: 'through' }],
 };
-// 6 litres: a mult too thick for the induction coils.
 const BIG: ForgingPart = { volumeMm3: 6_000_000, projectedAreaMm2: 60_000, partingPerimeterMm: 1_000, dieDepthMm: 120, planLengthMm: 300, planWidthMm: 200, holes: [] };
 
 const input = (over: Partial<ForgingRouteInput> = {}): ForgingRouteInput => ({
@@ -42,7 +38,6 @@ describe('closed-die forging on a hydraulic press: the metal', () => {
   const route = routeOf('closed_die_press');
 
   it('forges the part with the flash of its complexity and the scale of induction heating', () => {
-    // Complexity 7 (min3DComplexityScore): 21 % flash -> 181,500 mm³ forged; 1 % scale -> 183,315 mm³ mult.
     expect(route.complexity).toBe(7);
     expect(route.heating).toBe('induction');
     expect(route.flash!.volumeMm3).toBeCloseTo(31_500, 0);
@@ -81,7 +76,6 @@ describe('closed-die forging on a hydraulic press: the steps and dies', () => {
   });
 
   it('forges on the cheapest press that delivers the finishing blow', () => {
-    // Flow stress 41.28 x 10^0.25 MPa over 6,000 + 320 x flash width mm², x 10 (complexity 7 is complex).
     const flow = 41.28 * 10 ** 0.25;
     expect(route.forming).toEqual({ quantity: 'force_kn', value: expect.closeTo((10 * flow * (6000 + 320 * route.flash!.widthMm)) / 1000, -1) });
     const rejected = lineOf(route, 'Press').machineChoice!.candidates.filter((c) => c.status === 'rejected');
@@ -131,7 +125,6 @@ describe('the other closed-die routes', () => {
   it("the hammer's blow energy counts the material once, through its own flow law: a softer metal needs less", () => {
     const energy = (grade: string) => routeOf('closed_die_hammer', { material: forgingMaterial(grade) }).forming.value;
     const steel = routeOf('closed_die_hammer');
-    // The deformation work: flow stress at the hammer's strain rate (100 /s) x forged volume x ln(mult length / part depth).
     const flow = 41.28 * 100 ** 0.25;
     expect(steel.forming.value).toBeCloseTo((flow * (150_000 * 1.21) * Math.log(steel.multLengthMm / 40)) / 1000, -1);
     expect(energy('Aluminum, ANSI 1050A')).toBeLessThan(steel.forming.value);
@@ -143,7 +136,6 @@ describe('the other closed-die routes', () => {
     expect(route.complete).toBe(true);
     expect(processes(route)).toEqual(['Band Saw', 'Conveyor Induction Heat', 'Mechanical Press', 'Trim']);
     expect(route.hits).toBe(3);
-    // Same finishing blow as the hydraulic press: the force reduction is on the machine's side.
     expect(route.forming.value).toBeCloseTo(routeOf('closed_die_press').forming.value, 2);
   });
 
@@ -186,7 +178,7 @@ describe('ring rolling', () => {
   it('a part round in plan with a through bore along the die direction is a ring', () => {
     expect(ringOf(RING, 10)).toEqual({ outsideMm: 200, boreMm: 120, heightMm: 50 });
     expect(ringOf(BLOCK, 10)).toBeNull();
-    expect(ringOf({ ...RING, holes: [{ ...RING.holes[0]!, angleToDieDeg: 90 }] }, 10)).toBeNull(); // a cross bore is drilled, not rolled
+    expect(ringOf({ ...RING, holes: [{ ...RING.holes[0]!, angleToDieDeg: 90 }] }, 10)).toBeNull();
     expect(ringOf({ ...RING, holes: [{ ...RING.holes[0]!, variant: 'blind' }] }, 10)).toBeNull();
   });
 
@@ -195,7 +187,6 @@ describe('ring rolling', () => {
     expect(route.complete).toBe(true);
     expect(processes(route)).toEqual(['Band Saw', 'Conveyor Induction Heat', 'Open Die Press', 'Ring Rolling']);
     expect(route.forming.value).toBeGreaterThan(0);
-    // The mult carries the pierced slug, so it is heavier than the ring.
     expect(route.material.forgedKg).toBeGreaterThan(route.material.netKg);
   });
 
@@ -203,8 +194,6 @@ describe('ring rolling', () => {
     expect(routesOf().gaps.find((g) => g.key === 'ring_rolling')!.reason).toMatch(/not a ring/);
   });
 
-  // A square block 500 mm a side, 300 mm high, with a 200 mm bore through it: as long as it is wide, so its two plan extents are equal, but
-  // its outline is a square (parting line 4 x 500 = 2,000 mm, not pi x 500 = 1,571 mm). It is not rolled: it was quoted as a ring before.
   const SQUARE_WITH_BORE: ForgingPart = {
     volumeMm3: (500 ** 2 - (Math.PI / 4) * 200 ** 2) * 300, projectedAreaMm2: 500 ** 2 - (Math.PI / 4) * 200 ** 2, partingPerimeterMm: 2000,
     dieDepthMm: 300, planLengthMm: 500, planWidthMm: 500, holes: [{ diameterMm: 200, depthMm: 300, angleToDieDeg: 0, variant: 'through' }],
@@ -213,12 +202,10 @@ describe('ring rolling', () => {
   it('a square block with a bore through it is not a ring: round in plan is the outline, not two equal extents', () => {
     expect(ringOf(SQUARE_WITH_BORE, 25.4)).toBeNull();
     expect(routesOf({ part: SQUARE_WITH_BORE }).gaps.find((g) => g.key === 'ring_rolling')!.reason).toMatch(/not a ring/);
-    // Its outline area is right for a circle of its width but its parting line is not; and a round outline whose area is a square's is not either.
     expect(ringOf({ ...RING, projectedAreaMm2: 200 ** 2 - (Math.PI / 4) * 120 ** 2 }, 10)).toBeNull();
   });
 
   it('rolls a plain ring over the part: a stepped ring is rolled to its outside, bore and height with stock all round', () => {
-    // The ring with a 20 mm deep, 30 mm wide groove turned in its outside: less metal than the plain ring it is rolled as.
     const grooved: ForgingPart = { ...RING, volumeMm3: RING.volumeMm3 - Math.PI * 200 * 30 * 20 };
     expect(rolledRingVolumeMm3({ outsideMm: 200, boreMm: 120, heightMm: 50 }, 0.25, grooved.volumeMm3))
       .toBeCloseTo((Math.PI / 4) * (200.5 ** 2 - 119.5 ** 2) * 50.5, 3);
@@ -234,7 +221,6 @@ describe('open-die forging makes a plain block of the outline, not the part', ()
     const filled = 6_000 + (Math.PI / 4) * 30 ** 2 + 320 * 0.25;
     expect(openDieVolumeMm3(plate, 0.25)).toBeCloseTo(filled * 40.5, 3);
     expect(openDieVolumeMm3({ ...plate, dieDepthMm: null }, 0.25)).toBeNull();
-    // A part as full as its block is its own volume.
     expect(openDieVolumeMm3({ ...BLOCK, volumeMm3: 1e9 }, 0.25)).toBe(1e9);
     const route = routeOf('open_die', { ...complexity(2), part: plate });
     expect(route.material.forgedKg).toBeCloseTo(filled * 40.5 * 1e-9 * 7830, 4);
@@ -264,13 +250,12 @@ describe("the engineer's settings over the engine's (Cost Guide)", () => {
     const auto = routeOf('closed_die_press');
     const route = routeOf('closed_die_press', set({ barDiameterMm: 80 }));
     expect(route.barDiameterMm).toBe(80);
-    // An 80 mm mult is too short for an induction coil (inductionHeatMinMultRatio): it is furnace heated, with the furnace's larger scale loss.
     expect(route.heating).toBe('furnace');
     const multVolume = route.multLengthMm * (Math.PI * 80 ** 2 / 4);
     expect(multVolume).toBeGreaterThan(183_315);
     expect(multVolume).toBeLessThan(181_500 * 1.05);
     expect(route.multLengthMm).toBeLessThan(auto.multLengthMm);
-    expect(route.warnings.join(' ')).toMatch(/The bar is 80 mm as set in the Cost Guide\./); // 0.46 diameters: within 0.3 to 3.5
+    expect(route.warnings.join(' ')).toMatch(/The bar is 80 mm as set in the Cost Guide\./);
     const stubby = routeOf('closed_die_press', set({ barDiameterMm: 120 }));
     expect(stubby.warnings.join(' ')).toMatch(/set in the Cost Guide: its mult is 0\.1\d diameters long, outside the billet ratio range 0\.3 to 3\.5/);
   });
@@ -299,8 +284,6 @@ describe("the engineer's settings over the engine's (Cost Guide)", () => {
   });
 });
 
-// Technical first, then cost: a step compares only the machines that meet every technical requirement the forging data gives a limit for,
-// each requirement stated with the number the part needs; the forming machine's kind is then the cheapest of the routes that are complete.
 describe('machines are chosen technically first, then by cost', () => {
   const specsOf = (machineClass: string, name: string) => allForgingMachines()[machineClass]!.find((m) => m.name === name)!.specs as Record<string, unknown>;
   const without = (machineClass: string, spec: string) => ({
@@ -326,11 +309,9 @@ describe('machines are chosen technically first, then by cost', () => {
     const route = routeOf('closed_die_press');
     const choice = lineOf(route, 'Press').machineChoice!;
     const presses = allForgingMachines()[FORGING_CLASS.press]!;
-    // Capable: every press of the data with the force, preferred or not.
     expect(choice.capableCount).toBe(presses.filter((m) => Number(m.specs['press_force_kn']) >= route.forming.value).length);
     expect(choice.capableCount).toBeGreaterThan(presses.filter((m) => m.preferred).length);
     expect(choice.rule).toContain("of them the plant's preferred machines (usePreferredMachines)");
-    // Chosen from the preferred ones, the cheapest first; no machine below the force is listed.
     const listed = choice.candidates.map((c) => presses.find((m) => m.name === c.name)!);
     expect(listed.every((m) => m.preferred && Number(m.specs['press_force_kn']) >= route.forming.value)).toBe(true);
     expect(choice.candidates[0]).toMatchObject({ name: choice.chosen, status: 'chosen' });
@@ -348,23 +329,19 @@ describe('machines are chosen technically first, then by cost', () => {
   });
 
   it("a mechanical press must open for the part and its transfer: the part's depth plus mechanicalPressPartTransferHeightAllowance", () => {
-    // 40 mm deep + 152.4 mm: every press of the data has the stroke (300 mm and more).
     const shallow = lineOf(routeOf('closed_die_mechanical_press'), 'Mechanical Press').machineChoice!;
     expect(shallow.criteria[2]).toBe("A stroke of at least 192.4 mm: the part's depth and the height its transfer needs (mechanicalPressPartTransferHeightAllowance)");
     expect(shallow.capableCount).toBe(shallow.checkedCount);
-    // 200 mm deep needs 352.4 mm: the presses with a 300 mm stroke (Schuler PK1250, PK2000) are out, whatever their force.
     const deep = routeOf('closed_die_mechanical_press', { part: { ...BLOCK, dieDepthMm: 200 } });
     const choice = lineOf(deep, 'Mechanical Press').machineChoice!;
     expect(deep.complete).toBe(true);
     expect(Number(specsOf(FORGING_CLASS.mechanicalPress, choice.chosen!)['max_stroke_length_mm'])).toBeGreaterThanOrEqual(352.4);
     expect(choice.capableCount).toBe(allForgingMachines()[FORGING_CLASS.mechanicalPress]!.filter((m) => Number(m.specs['max_stroke_length_mm']) >= 352.4).length);
     expect(choice.capableCount).toBeLessThan(choice.checkedCount);
-    // The shut height is in the data but has no die block height to be checked against: said, not guessed.
     expect(deep.warnings.join(' ')).toMatch(/shut height is not checked/);
   });
 
   it('a part too deep for every mechanical press leaves that route incomplete, and the quote goes to a kind that can make it', () => {
-    // 400 mm deep needs a 552.4 mm stroke; the longest in the data is 540 mm (Sumitomo FPA-10000, whose table does take the die blocks).
     const deep = { part: { ...BLOCK, dieDepthMm: 400 } };
     const { routes, gaps } = routesOf(deep);
     const mech = routes.find((r) => r.key === 'closed_die_mechanical_press')!;
@@ -423,8 +400,6 @@ describe('forging: what it refuses, the part and the summary', () => {
     const { route, note } = chooseForgingRoute(routes, gaps, 'closed_die_press');
     const s = buildForgingCostSummary({ forging: { route, routes, gaps, note, missing: [], warnings: [] }, materialGrade: 'Steel, AISI 4140, Medium-Carbon', materialCostPerKg: 99, materialSource: 'db', batchSize: 1000, warnings: [], ratesSource: 'test' });
     expect(s.family).toBe('forged');
-    // The price per kg is the one the route charged for the bar (round_bar_unit_cost 0.968), not the material resolution's (99 here): the
-    // material record is written from it and the charged mass, and gives the material cost.
     expect(s.materialCostPerKg).toBeCloseTo(0.968, 6);
     expect(s.materialCostPerKg * s.castingMetal!.chargedKg).toBeCloseTo(s.materialCost, 2);
     expect(s.materialCost).toBeCloseTo(route!.material.costUsd, 2);
@@ -433,7 +408,6 @@ describe('forging: what it refuses, the part and the summary', () => {
     expect(s.forging!.options.map((o) => o.route).sort()).toEqual([...routes.map((r) => r.key), ...gaps.map((g) => g.key)].sort());
     expect(routeToolingItems(s).map((t) => t.key)).toEqual(['forging-dies']);
     expect(forgingRouteFor('closed_die_press', { ...s, currency: 'USD' } as never)).toMatchObject({ routeId: 'forging-closed_die_press', isFeasible: true, dataComplete: true });
-    // A route the summary does not quote is not feasible from it, and says why.
     expect(forgingRouteFor('ring_rolling', { ...s, currency: 'USD' } as never)).toMatchObject({ isFeasible: false });
   });
 
@@ -480,7 +454,6 @@ describe('the raw material of a forged part', () => {
     expect(blank.netWeightKg).toBeCloseTo(finishedKg, 3);
     expect(blank.utilizationPct).toBeCloseTo((100 * finishedKg) / route.material.boughtKg, 1);
     expect(blank.wasteKg).toBeCloseTo(route.material.boughtKg - finishedKg, 3);
-    // A flashless ring is its forged mass.
     const ring = routeOf('ring_rolling', { part: RING });
     expect(forgingBlankSpec(ring, null).forgedWeightKg).toBeCloseTo(ring.material.forgedKg, 3);
   });

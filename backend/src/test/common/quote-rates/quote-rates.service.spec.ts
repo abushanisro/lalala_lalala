@@ -3,8 +3,6 @@ import { ForbiddenException, UnprocessableEntityException } from '@nestjs/common
 import { AuditService } from '../../../common/audit/audit.service';
 import { QuoteRatesService } from '../../../common/quote-rates/quote-rates.service';
 
-// Quote rates are per company and per factory (migration 1192): a factory's default applies to everyone, an organization's own
-// row overrides it for that organization only, and only its admins write one.
 const ORG_A = 'aaaaaaaa-0000-4000-8000-000000000001';
 const ORG_B = 'bbbbbbbb-0000-4000-8000-000000000002';
 const DEFAULT = { material_overhead_pct: '2.000', process_overhead_pct: '3.000', rejection_pct: '2.000', sga_pct: '10.000', profit_pct: '10.000', packing_pct: '3.000' };
@@ -13,7 +11,6 @@ const RATES = { materialOverheadPct: 2, processOverheadPct: 3, rejectionPct: 2, 
 interface Row { organization_id: string | null; location: string; set_by: string | null; reason: string; updated_at: string; [pct: string]: unknown }
 const defaultRow = (location: string): Row => ({ organization_id: null, location, ...DEFAULT, set_by: null, reason: 'Default ex-works quote rates', updated_at: 't0' });
 
-/** `rows`: the active rows of the table. A token sees the defaults and the rows of the organizations in `members[token]`, as the select policy does. */
 function makeService(rows: Row[], members: Record<string, string[]>, admins: Record<string, string[]> = members) {
   const calls = { rpc: [] as Array<{ fn: string; args: Record<string, unknown>; token: string }> };
   const client = (token: string) => {
@@ -43,7 +40,6 @@ function makeService(rows: Row[], members: Record<string, string[]>, admins: Rec
   };
   const database = { getUserClient: (token: string) => client(token), getPrivilegedClient: () => { throw new Error('the privileged client must not be used'); } };
   const directory = { findByIds: async (ids: string[]) => new Map(ids.map((id) => [id, { email: `${id}@example.com` }])) };
-  // The audit trail is the real AuditService; its database is the record_audit_event() function, captured here.
   const audited: Array<Record<string, unknown>> = [];
   const auditDatabase = { getPrivilegedClient: () => ({ rpc: async (_fn: string, row: Record<string, unknown>) => { audited.push(row); return { error: null }; } }) };
   return { service: new QuoteRatesService(database as never, directory as never, new AuditService(auditDatabase as never)), calls, audited, rows };

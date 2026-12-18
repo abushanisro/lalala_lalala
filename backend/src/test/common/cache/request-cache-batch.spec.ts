@@ -1,7 +1,5 @@
 import { cachedBatch, cachedRead, requestScoped, runWithFreshRequestCache, runWithRequestCache } from '../../../modules/bom-items/costing/shared/core/request-cache';
 
-// The shape measured on the live database: route comparison attaches every route; each route's machine
-// set differs but shares the same two machines, which were re-read 14 times in one second.
 describe('cachedBatch (one request, per id)', () => {
   const makeLoader = () => {
     const calls: string[][] = [];
@@ -71,7 +69,6 @@ describe('requestScoped (one value per key for one request)', () => {
       await Promise.resolve();
       expect(requestScoped(KEY, init)).toBe(first);
       expect(first).toEqual({ n: 1 });
-      // Another key is another value.
       expect(requestScoped(Symbol('another'), () => 'other')).toBe('other');
     });
     expect(made).toBe(1);
@@ -97,10 +94,10 @@ describe('runWithFreshRequestCache (a costing that must not read another costing
     const read = () => cachedRead('rates', () => Promise.resolve(++reads));
     await runWithRequestCache(async () => {
       expect(await read()).toBe(1);
-      expect(await read()).toBe(1);                                       // the request's cache
-      expect(await runWithFreshRequestCache(async () => [await read(), await read()])).toEqual([2, 2]);   // a cache of its own
-      expect(await runWithFreshRequestCache(read)).toBe(3);               // and another
-      expect(await read()).toBe(1);                                       // the request's cache still holds its own read
+      expect(await read()).toBe(1);
+      expect(await runWithFreshRequestCache(async () => [await read(), await read()])).toEqual([2, 2]);
+      expect(await runWithFreshRequestCache(read)).toBe(3);
+      expect(await read()).toBe(1);
     });
   });
 });

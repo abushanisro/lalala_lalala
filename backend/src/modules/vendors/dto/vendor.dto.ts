@@ -16,10 +16,6 @@ export enum VendorType {
   BOTH = 'both',
 }
 
-// ============================================================================
-// VENDOR DTOs
-// ============================================================================
-
 export class CreateVendorDto {
   @ApiProperty({ example: 'Acme Manufacturing Co.' })
   @IsString()
@@ -65,7 +61,6 @@ export class CreateVendorDto {
   @IsString()
   companyTurnover?: string;
 
-  // Services
   @ApiPropertyOptional({ example: ['Automotive', 'Aerospace', 'Defense'] })
   @IsOptional()
   @IsArray()
@@ -81,7 +76,6 @@ export class CreateVendorDto {
   @IsArray()
   materials?: string[];
 
-  // Quality
   @ApiPropertyOptional({ example: ['ISO 9001', 'IATF 16949'] })
   @IsOptional()
   @IsArray()
@@ -102,7 +96,6 @@ export class CreateVendorDto {
   @IsString()
   qmsProcedures?: string;
 
-  // Facility
   @ApiPropertyOptional({ example: '10000 sq ft' })
   @IsOptional()
   @IsString()
@@ -153,7 +146,6 @@ export class CreateVendorDto {
   @IsBoolean()
   inHouseMaterialTesting?: boolean;
 
-  // Staff
   @ApiPropertyOptional({ example: 50 })
   @IsOptional()
   @IsNumber()
@@ -169,7 +161,6 @@ export class CreateVendorDto {
   @IsNumber()
   numProductionManagers?: number;
 
-  // Location
   @ApiPropertyOptional({ example: 'Bangalore' })
   @IsOptional()
   @IsString()
@@ -185,7 +176,6 @@ export class CreateVendorDto {
   @IsString()
   country?: string;
 
-  // Documents: rendered as links, so only http(s) URLs (never javascript: or data:); an empty string clears the value.
   @ApiPropertyOptional({ example: 'https://...' })
   @ValidateIf((_dto, value) => value !== '' && value != null)
   @IsUrl(DOCUMENT_URL_OPTIONS)
@@ -198,7 +188,6 @@ export class CreateVendorDto {
   @MaxLength(2048)
   machineListUrl?: string;
 
-  // Status
   @ApiPropertyOptional({ example: VendorStatus.ACTIVE, enum: VendorStatus })
   @IsOptional()
   @IsEnum(VendorStatus)
@@ -273,7 +262,6 @@ export class QueryVendorsDto {
   })
   certifications?: string[];
 
-  // Equipment filters
   @ApiPropertyOptional({ description: 'Filter by equipment type' })
   @IsOptional()
   @IsString()
@@ -317,10 +305,6 @@ export class QueryVendorsDto {
   @IsOptional()
   limit?: number;
 }
-
-// ============================================================================
-// VENDOR EQUIPMENT DTOs
-// ============================================================================
 
 export class CreateVendorEquipmentDto {
   @ApiProperty()

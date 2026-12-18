@@ -9,7 +9,6 @@ import { useLineCam } from '@/lib/api/hooks/useLineCam';
 import { formatSeconds, operationStart, type CamSetupPlan, type ToolpathOverlay } from '@/lib/cam/nc-programs';
 import { timeSplit, type LineCamOperation } from '@/lib/cam/operation-playback';
 
-/** A process line's CAM time, as the cost summary sends it (ProcessLineCost.camTime). */
 export interface CamLineTime {
   source: 'uploaded' | 'generated';
   programs: string[];
@@ -19,28 +18,19 @@ export interface CamLineTime {
   unreachedPct: number;
 }
 
-/** What plays a line's own CAM on the model: the part, the route its setups follow, and the page's viewer. */
 export interface LineCamView {
   itemId: string;
   route: { machines: readonly { label: string }[] | null | undefined; plan: CamSetupPlan | null | undefined };
-  /** The button beside the line's Cycle Time is on: its operations play on the model. */
   shown: boolean;
   onToolpath?: ((overlay: ToolpathOverlay | null) => void) | undefined;
-  /** Lights these faces of the model (an operation's own), or nothing. */
   onFaces?: ((faceIds: readonly number[] | null, label: string) => void) | undefined;
 }
 
 const NO_SHIFT: [number, number, number] = [0, 0, 0];
 const COLUMNS = [['Cutting', 'cuttingS'], ['Rapid', 'rapidS'], ['To tool change', 'retractS'], ['Tool change', 'toolChangeS'], ['Table turn', 'turnS']] as const;
-/** A wire EDM changes no tool and turns no table: its time is its cuts, its positioning and its wire threading. */
 const WIRE_COLUMNS = [['Cutting', 'cuttingS'], ['Positioning', 'rapidS'], ['Wire threading', 'threadS']] as const;
 const part = (seconds: number): string => (seconds > 0 ? formatSeconds(seconds) : '—');
 
-/**
- * A line timed by its CAM programs: each of its operations with what its machine time is made of, and the line's total. A row lights
- * the faces its operation cuts; with the line's Cycle Time button on, the line's own operations play on the model, by themselves, and a row puts the
- * tool where its operation starts. The programs' files, the machine and the whole setups are on the CAM tab.
- */
 export function CamTimePanel({ cam, lineMin, view }: { cam: CamLineTime; lineMin: number; view?: LineCamView }) {
   return view ? <PlayedPanel cam={cam} lineMin={lineMin} view={view} /> : <Rows cam={cam} lineMin={lineMin} />;
 }
@@ -53,7 +43,6 @@ function PlayedPanel({ cam, lineMin, view }: { cam: CamLineTime; lineMin: number
   const { setT, setPlaying, clock } = playback;
   const [picked, setPicked] = useState<number | null>(null);
 
-  // The viewer draws this line's operations while its button is on, and is cleared by the line that put them there, not by another.
   const drawn = useRef(false);
   useEffect(() => {
     if (shown && line.toolpath) {
@@ -65,7 +54,6 @@ function PlayedPanel({ cam, lineMin, view }: { cam: CamLineTime; lineMin: number
     }
   }, [shown, line.toolpath, clock, picked, onToolpath]);
   useEffect(() => () => { if (drawn.current) onToolpath?.(null); }, [onToolpath]);
-  // The button turned on plays from the start; turned off, the playback stops.
   useEffect(() => { setPlaying(shown && total > 0); if (!shown) setT(0); }, [shown, total, setPlaying, setT]);
 
   const pick = (row: number) => {

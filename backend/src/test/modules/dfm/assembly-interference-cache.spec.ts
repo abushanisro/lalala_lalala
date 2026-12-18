@@ -4,9 +4,6 @@ import { AssemblyInterferenceService, KEEP_MS } from '../../../modules/dfm/assem
 
 import type { InterferenceResult } from '../../../modules/dfm/assembly-interference';
 
-// The engine's answer is a function of what is sent: the same tree and file bytes are worked once, a change in either is worked again,
-// and only an answer is kept.
-
 const at = (x: number) => [1, 0, 0, 0, 1, 0, 0, 0, 1, x, 0, 0];
 const ROWS = [
   { id: 'A', parent_item_id: null, name: 'Top', item_type: 'assembly', instance_placements: null, file_step_path: null, file_3d_path: null },
@@ -24,7 +21,6 @@ describe('the interference check is worked once per input', () => {
   let bytes: Record<string, Buffer>;
   const database = { getUserClient: () => ({ from: () => ({ select: () => ({ eq: async () => ({ data: ROWS, error: null }) }) }) }) };
   const plain = () => new AssemblyInterferenceService(database as never, { download: async (p: string) => bytes[p] ?? null } as never);
-  /** The service as a request of organization `org` calls it (the heavy-work slot is counted per organization). */
   const asOrg = (s: AssemblyInterferenceService, org: string) => ({
     check: (id: string, bom: string, token: string) => runWithRequestAuth({ accessToken: token, userId: 'u', organizationId: org }, () => s.check(id, bom, token)),
   });
@@ -92,7 +88,7 @@ describe('the interference check holds a heavy-work slot', () => {
     const s = new AssemblyInterferenceService(database as never, { download: async (p: string) => bytes[p] ?? null } as never);
     const check = asOrg(s, 'org-busy');
     const first = check('A');
-    await new Promise((r) => setImmediate(r));                 // the first holds the slot and waits on the engine
+    await new Promise((r) => setImmediate(r));
     const second = await check('A');
     expect(second.check).toMatchObject({ status: 'not_evaluated', detail: 'The server is busy with other large files: try again shortly.' });
     answer({ data: ANSWER });
@@ -104,9 +100,9 @@ describe('the interference check holds a heavy-work slot', () => {
     const post = jest.spyOn(cadEngineHttp, 'post').mockRejectedValueOnce(new Error('engine down')).mockResolvedValue({ data: ANSWER });
     const s = new AssemblyInterferenceService(database as never, { download: async (p: string) => bytes[p] ?? null } as never);
     const check = asOrg(s, 'org-freed');
-    expect((await check('A')).check.status).toBe('not_evaluated');   // the engine failed
-    expect((await check('A')).check.status).toBe('failed');          // the slot was free again, and the engine answered
-    expect((await check('A')).check.status).toBe('failed');          // the kept answer, still through a free slot
+    expect((await check('A')).check.status).toBe('not_evaluated');
+    expect((await check('A')).check.status).toBe('failed');
+    expect((await check('A')).check.status).toBe('failed');
     expect(post).toHaveBeenCalledTimes(2);
   });
 });

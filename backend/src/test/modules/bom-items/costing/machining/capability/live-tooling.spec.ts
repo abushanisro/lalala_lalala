@@ -1,8 +1,6 @@
 import { fetchMachinePool } from '../../../../../../modules/bom-items/costing/shared/capability/machine-selection/selector';
 import { liveToolHoles, liveToolMilledFeatures, liveToolingVerdict, splitHoleGroups } from '../../../../../../modules/bom-items/costing/machining/capability/live-tooling';
 
-// R_M-0230-032 lead nut housing, its machining_features as the CAD engine stored them (local database). The two bores on the turning axis
-// need no driven tool; the cross holes do. The off-axis axial bores carry distance_from_axis_mm once the CAD engine exports it for them.
 const leadNut = [
   { type: 'SimpleHole', variant: 'through', params: { diameter_mm: 20, centroid: [0, 0, 0] } },
   { type: 'SimpleHole', variant: 'blind', params: { diameter_mm: 16, centroid: [0, 30, 0] } },
@@ -46,8 +44,6 @@ describe('liveToolHoles: the holes a lathe drills only with a driven tool', () =
   });
 });
 
-// Lead Screw side shaft, its feature_graph_v2 as the CAD engine stores it once the keyway on its turned diameter is recognised: one closed
-// keyway (a broach cannot enter it, so it is milled) and two Ø2.529 cross holes.
 const shaftKeyway = {
   id: 'Keyway-default_c1', feature_type: 'Keyway', variant: 'default',
   occurrences: [{ face_ids: [13, 14, 15, 25, 26], material_removed_mm3: 107.91, depth_mm: 2.951, walled_fraction: 1.0, length_mm: 9.971, width_mm: 4.0 }],
@@ -125,7 +121,6 @@ describe('liveToolingVerdict: can this lathe make what the part needs a live too
       expect(liveToolingVerdict(work, notOnFile, 'Lathe X')).toEqual({
         capable: true, warnings: ['Live tooling of Lathe X is not on file: whether it can mill the part\'s 1 keyway and 2 slots is not checked.'],
       });
-      // No capability resolved for the machine at all is the same unknown.
       expect(liveToolingVerdict(work, null, 'Lathe X').capable).toBe(true);
     });
   });
@@ -156,7 +151,6 @@ describe('liveToolingVerdict: can this lathe make what the part needs a live too
   });
 
   describe('flats: a flat milled on a turned diameter needs the live tool as a keyway does', () => {
-    // Two wrench flats on the shaft, as the CAD engine's feature_graph_v2 carries them (one group, an occurrence per flat).
     const flats = { id: 'Flat-default_c2', feature_type: 'Flat', variant: 'default', occurrences: [{ material_removed_mm3: 290.12 }, { material_removed_mm3: 290.12 }] };
     const work = { holes: [], milled: liveToolMilledFeatures([flats]) };
 
@@ -187,8 +181,6 @@ describe('liveToolingVerdict: can this lathe make what the part needs a live too
   });
 });
 
-// The machine pool reads each lathe's own live-tool spindle (mhr_records.live_tooling_power_kw, migration 1043). It is a fact of the machine,
-// carried with whichever limits it has: it neither makes a record "staged" nor is replaced by a seed or a class default.
 describe('fetchMachinePool carries each machine\'s live-tool spindle', () => {
   const row = (id: string, name: string, cls: string, kw: number | null) => ({
     id, machine_name: name, machine_class: cls, process_group: 'Machining', total_machine_hour_rate: 60, live_tooling_power_kw: kw,

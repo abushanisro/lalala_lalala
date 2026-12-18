@@ -3,7 +3,6 @@ import { MaterialResolutionService } from '../../../modules/bom-items/services/m
 const token = (sub: string) => `h.${Buffer.from(JSON.stringify({ sub })).toString('base64url')}.s`;
 const rows = [{ raw_material_name: 'Grade X' }] as never;
 
-/** A raw_materials client that answers with the material types `owned` for this caller. */
 const clientOf = (materialType: string, reads: { n: number }) => ({
   from: () => {
     const chain: any = {
@@ -27,7 +26,7 @@ describe('stock price materials', () => {
     const a2 = await svc.loadStockPriceMaterials(token('user-a'), clientOf('changed', reads), 'India', rows);
     expect(a.get('grade x').materialType).toBe('Private A');
     expect(b.get('grade x').materialType).toBe('Private B');
-    expect(a2.get('grade x').materialType).toBe('Private A'); // kept for the same caller
+    expect(a2.get('grade x').materialType).toBe('Private A');
     expect(reads.n).toBe(2);
   });
 

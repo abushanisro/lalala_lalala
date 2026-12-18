@@ -36,7 +36,7 @@ describe('where the instances of a part sit', () => {
   });
 
   it('applies the inner placement first when the outer one turns', () => {
-    const turn90 = [0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0]; // 90 degrees about z
+    const turn90 = [0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0];
     const tree = treeOf([item('top', undefined), item('sub', 'top', [turn90]), item('p', 'sub', [at(10)])]);
     const [m] = instanceMatrices(tree, 'p');
     expect([m?.[3], m?.[7]]).toEqual([0, 10]);

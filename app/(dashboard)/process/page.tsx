@@ -59,25 +59,20 @@ import { hasOperationDetail } from '@/lib/processCatalog/operation-detail';
 import { adaptMappingsToProcessCatalogTree } from '@/lib/processCatalog/process-catalog-tree';
 import { useAuth } from '@/lib/providers/auth';
 
-// Helper function to convert snake_case to camelCase
 const snakeToCamel = (str: string): string => {
   return str.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
 };
 
-// Helper function to get value from row data with fallback for both naming conventions
 const getRowValue = (row: any, columnName: string): any => {
-  // Try exact match first
   if (row[columnName] !== undefined) {
     return row[columnName];
   }
 
-  // Try camelCase version
   const camelCaseName = snakeToCamel(columnName);
   if (row[camelCaseName] !== undefined) {
     return row[camelCaseName];
   }
 
-  // Return undefined if neither exists
   return undefined;
 };
 
@@ -85,10 +80,6 @@ export default function ProcessPage() {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
   const [selectedProcessId, setSelectedProcessId] = useState<string | null>(null);
-  // Operation pill whose taxonomy detail (feature types, default machine,
-  // aliases — process_taxonomy, migration 609/610) is expanded inline.
-  // Single-select accordion — opening one closes any other, so the page
-  // never accumulates several open detail panels at once.
   const [expandedOpId, setExpandedOpId] = useState<string | null>(null);
   const toggleOpExpanded = (id: string) => {
     setExpandedOpId((prev) => (prev === id ? null : id));
@@ -96,12 +87,10 @@ export default function ProcessPage() {
   const [editingTableId, setEditingTableId] = useState<string | null>(null);
   const [editedTableData, setEditedTableData] = useState<Record<string, any[]>>({});
 
-  // Import dialog state
   const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
   const [pendingImportFile, setPendingImportFile] = useState<File | null>(null);
   const [importMode, setImportMode] = useState<'replace' | 'append'>('append');
 
-  // Calculator Mapping States
   const [isAddMappingDialogOpen, setIsAddMappingDialogOpen] = useState(false);
   const [editingMapping, setEditingMapping] = useState<ProcessCalculatorMapping | null>(null);
   const [mappingFormData, setMappingFormData] = useState({
@@ -111,16 +100,11 @@ export default function ProcessPage() {
     calculatorName: '',
   });
 
-  // Filter states
   const [filterProcessGroup] = useState<string>('');
   const [filterProcessRoute] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  // State for per-route inline lookup tables
   const [modalProcessId, setModalProcessId] = useState<string | null>(null);
   const [modalProcessName, setModalProcessName] = useState<string>('');
-  // Process group of the currently-open Lookup Tables dialog — needed only to
-  // scope the live sm_lookup_* bridge (route names like "Inspection" repeat
-  // across unrelated groups; group+route together identify the real tables).
   const [modalProcessGroup, setModalProcessGroup] = useState<string>('');
 
   const [inlineEditorTables, setInlineEditorTables] = useState<any[]>([]);
@@ -128,15 +112,8 @@ export default function ProcessPage() {
   const [expandedTableId, setExpandedTableId] = useState<string | null>(null);
   const [showAddTableEditor, setShowAddTableEditor] = useState(false);
 
-  // Domain reference-data Variables section (sm_reference_data /
-  // im_reference_data — backend migrations 479 and 636). Collapsed by
-  // default: this is supplementary reference data (515-row-plus lists),
-  // not the page's primary purpose, but shown "on top" per the request —
-  // above Process Calculator Mappings — with a visible count so it's
-  // discoverable without pushing the primary content down by default.
   const [isVariablesExpanded, setIsVariablesExpanded] = useState(false);
   const [variablesDomain, setVariablesDomain] = useState<ReferenceDomain>('sheet_metal');
-  // A staged lookup table opened from the reference-data list (its key).
   const [openLookupKey, setOpenLookupKey] = useState<string | null>(null);
   const { data: referenceDomains } = useReferenceDomains();
   const { data: openLookup, isLoading: openLookupLoading } = useReferenceLookup(variablesDomain, openLookupKey);
@@ -147,10 +124,8 @@ export default function ProcessPage() {
     { search: variablesSearch || undefined, category: variablesCategory || undefined },
   );
 
-  // Fetch processes from database
   const { data: processesData, isLoading: processesLoading, error: processesError } = useProcesses();
 
-  // Auto-select Injection Molding process when data loads
   useEffect(() => {
     if (processesData?.processes && !selectedProcessId) {
       const injectionMoldingProcess = processesData.processes.find(
@@ -162,54 +137,33 @@ export default function ProcessPage() {
     }
   }, [processesData, selectedProcessId]);
 
-  // Fetch reference tables for selected process (from old functionality)
   const { data: referenceTables } = useReferenceTables(selectedProcessId || undefined);
 
-  // Fetch reference tables for modal process (only if modalProcessId is a valid UUID)
   const { data: modalReferenceTables, isLoading: loadingModalTables, refetch: refetchModalTables } = useReferenceTables(
     modalProcessId && modalProcessId !== 'test' ? modalProcessId : undefined
   );
-  // Live sm_lookup_* cost-engine tables for this route — separate source,
-  // merged with modalReferenceTables below for display only.
   const { data: modalSmLookupTables, isLoading: loadingSmLookupTables } = useSmLookupTables(
     modalProcessGroup || undefined, modalProcessName || undefined,
   );
   const modalAllTables = [...(modalSmLookupTables ?? []), ...(modalReferenceTables ?? [])];
 
-  // Fetch calculator mappings with filters
   const { data: calculatorMappings, isLoading: loadingMappings } = useProcessCalculatorMappings({
     ...(filterProcessGroup && filterProcessGroup !== 'all' ? { processGroup: filterProcessGroup } : {}),
     ...(filterProcessRoute && filterProcessRoute !== 'all' ? { processRoute: filterProcessRoute } : {}),
     ...(searchQuery ? { search: searchQuery } : {}),
-    // Always fetch both active and inactive rows — an operation with no
-    // real cost engine yet stays visible (dashed/opacity + "inactive"
-    // label), an honest view of what's actually built vs. not, rather
-    // than hiding the gap behind a toggle.
     limit: 1000,
   });
-  // Always-unfiltered fetch for the Add/Edit Mapping dialog's own group/
-  // route/operation pickers — deliberately NOT the page-filtered
-  // `calculatorMappings` above (would wrongly narrow the picker to
-  // whatever group/route the page's own filter happens to be set to) and
-  // NOT useProcessHierarchy() (process_calculator_mappings.process_group
-  // WHERE is_active=true — hides real, existing-but-inactive groups like
-  // "Machining", whose 43 rows have no calculator wired yet but are still
-  // real rows an admin should be able to select/edit here). Only fetched
-  // while the dialog is actually open.
   const { data: allMappingsForPicker } = useProcessCalculatorMappings(
     { limit: 1000 },
     { enabled: isAddMappingDialogOpen },
   );
 
 
-  // Bulk update mutation
   const bulkUpdateMutation = useBulkUpdateTableRows();
   const updateSmLookupRowMutation = useUpdateSmLookupRow();
 
-  // Process create mutation (for auto-creating process records when clicking route buttons)
   const createProcessMutation = useCreateProcess();
 
-  // Calculator mapping mutations
   const createMappingMutation = useCreateProcessCalculatorMapping();
   const updateMappingMutation = useUpdateProcessCalculatorMapping();
   const deleteMappingMutation = useDeleteProcessCalculatorMapping();
@@ -219,7 +173,6 @@ export default function ProcessPage() {
 
   const handleEditTable = (tableId: string) => {
     setEditingTableId(tableId);
-    // Initialize edited data with current table rows - try all sources
     const table = modalReferenceTables?.find(t => t.id === tableId)
       || referenceTables?.find(t => t.id === tableId)
       || modalSmLookupTables?.find(t => t.id === tableId);
@@ -229,15 +182,12 @@ export default function ProcessPage() {
         [tableId]: table.rows.map(row => {
           const rowData = (row as any).row_data || row.rowData || {};
 
-          // Normalize data to have both snake_case and camelCase keys
           const normalizedData: any = { ...rowData };
 
-          // For each column definition, ensure both naming conventions exist
           table.columnDefinitions.forEach(col => {
             const snakeCase = col.name;
             const camelCase = snakeToCamel(col.name);
 
-            // If we have the value in either format, copy to both
             if (rowData[snakeCase] !== undefined) {
               normalizedData[camelCase] = rowData[snakeCase];
             } else if (rowData[camelCase] !== undefined) {
@@ -266,11 +216,6 @@ export default function ProcessPage() {
       return;
     }
 
-    // Live sm_lookup_* tables: per-row UPDATE against the real cost-engine
-    // table (never a bulk delete-and-reinsert — see useUpdateSmLookupRow).
-    // Only real column names (from columnDefinitions) are sent, since edited
-    // rows also carry a duplicate camelCase copy of each field for display
-    // that the backend would reject as an unknown column.
     if (tableId.startsWith('live:')) {
       const sourceTable = tableId.slice('live:'.length);
       const originalTable = modalSmLookupTables?.find(t => t.id === tableId);
@@ -295,7 +240,6 @@ export default function ProcessPage() {
       return;
     }
 
-    // Convert to the format expected by the API
     const rows = tableData.map((row, index) => ({
       row_data: Object.fromEntries(
         Object.entries(row).filter(([key]) => !key.startsWith('_'))
@@ -313,17 +257,15 @@ export default function ProcessPage() {
     }
   };
 
-  // Generic handlers for any table
   const handleAddRow = (tableId: string) => {
     const table = modalReferenceTables?.find(t => t.id === tableId) || referenceTables?.find(t => t.id === tableId);
     if (!table) return;
 
-    // Create empty row based on column definitions with both naming conventions
     const newRow: Record<string, any> = {};
     table.columnDefinitions.forEach(col => {
       const defaultValue = col.type === 'number' ? 0 : '';
-      newRow[col.name] = defaultValue;  // snake_case
-      newRow[snakeToCamel(col.name)] = defaultValue;  // camelCase
+      newRow[col.name] = defaultValue;
+      newRow[snakeToCamel(col.name)] = defaultValue;
     });
 
     const currentData = editedTableData[tableId] || [];
@@ -345,14 +287,13 @@ export default function ProcessPage() {
     const currentData = editedTableData[tableId] || [];
     const updated = [...currentData];
 
-    // Store in both snake_case and camelCase for compatibility
     const camelCaseField = snakeToCamel(field);
     const processedValue = fieldType === 'number' ? Number(value) : value;
 
     updated[index] = {
       ...updated[index],
-      [field]: processedValue,  // snake_case (for backend)
-      [camelCaseField]: processedValue  // camelCase (for display)
+      [field]: processedValue,
+      [camelCaseField]: processedValue
     };
 
     setEditedTableData({
@@ -363,17 +304,11 @@ export default function ProcessPage() {
 
   const renderEditableTable = (table: ReferenceTable) => {
     const isEditing = editingTableId === table.id;
-    // Live sm_lookup_* tables support editing existing values only — no
-    // add/delete row here, since that's a structural change to the real
-    // cost-engine table's row set, not a value correction.
     const isLive = table.id.startsWith('live:');
 
-    // Enhanced data mapping - handle both snake_case and camelCase
     const mapRowData = (row: any) => {
-      // Try row_data (snake_case from DB) first, then rowData (camelCase)
       const rowData = row.row_data || row.rowData || row;
 
-      // Handle empty row data
       if (!rowData || Object.keys(rowData).length === 0) {
         // Row data is empty or malformed
       }
@@ -512,7 +447,6 @@ export default function ProcessPage() {
     );
   };
 
-  // Calculator Mapping Handlers
   const handleAddMapping = () => {
     setEditingMapping(null);
     setMappingFormData({
@@ -605,7 +539,6 @@ export default function ProcessPage() {
 
   const handleDownloadJson = () => {
     const allMappings = calculatorMappings?.mappings ?? [];
-    // Build grouped hierarchy for readability
     const grouped: Record<string, Record<string, { id: string; operation: string; calculatorName: string }[]>> = {};
     for (const m of allMappings) {
       if (!grouped[m.processGroup]) grouped[m.processGroup] = {};
@@ -637,14 +570,12 @@ export default function ProcessPage() {
     }
   };
 
-  // Show loading spinner during auth initialization
   if (authLoading) {
     return (
       <ListSkeleton rows={4} label="Loading..." className="py-10" />
     );
   }
 
-  // Redirect if not authenticated
   if (!user) {
     router.push('/auth');
     return null;
@@ -666,10 +597,8 @@ export default function ProcessPage() {
       </div>
 
       <div className="space-y-6">
-        {/* BUDGET EXCHANGE RATES — exchange_rates (migration 803) */}
         <ExchangeRatesCard />
 
-        {/* DOMAIN REFERENCE VARIABLES — sm_reference_data / im_reference_data */}
         <Card>
           <CardHeader>
             <button
@@ -787,7 +716,6 @@ export default function ProcessPage() {
           )}
         </Card>
 
-        {/* CALCULATOR MAPPINGS */}
         <Card>
           <CardHeader>
             <div className="flex items-center justify-between">
@@ -849,7 +777,6 @@ export default function ProcessPage() {
             </div>
           </CardHeader>
           <CardContent>
-            {/* Search bar */}
             <div className="flex items-center gap-3 mb-4">
               <div className="relative flex-1 max-w-sm">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -867,14 +794,6 @@ export default function ProcessPage() {
                 </Button>
               )}
               {calculatorMappings && (() => {
-                // Distinct real-process count — matches the flat pill list
-                // below exactly. Keyed by canonical_process_id (migration
-                // 609/610) when present, since that's the real "is this the
-                // same manufacturing process" signal (collapses same-name
-                // cross-route rows like Waterjet Cutting AND resolved
-                // spelling/typo duplicates like Laser Puch/Laser Punch onto
-                // one count) — falls back to (group, operation) only for a
-                // row with no canonical link.
                 const distinctOps = new Set(calculatorMappings.mappings.map(m => m.canonicalProcessId ? `cpid:${m.canonicalProcessId}` : `${m.processGroup}\x00${m.operation?.trim()}`));
                 const distinctGroups = new Set(calculatorMappings.mappings.map(m => m.processGroup));
                 return (
@@ -884,7 +803,6 @@ export default function ProcessPage() {
                 );
               })()}
             </div>
-            {/* GROUPED TREE VIEW */}
             {loadingMappings ? (
               <ListSkeleton rows={4} label="Loading..." className="py-6" />
             ) : (() => {
@@ -896,33 +814,11 @@ export default function ProcessPage() {
                   m.operation.toLowerCase().includes(q)
                 ));
 
-              // Group by process_group only — process_taxonomy (migration 609)
-              // is itself keyed by (process_group, process_name) with NO
-              // route tier, so this page now matches that shape directly:
-              // one pill per distinct REAL PROCESS per group, not one per
-              // raw row. Consolidation key is canonical_process_id
-              // (migration 609/610) when present — the real "is this the
-              // same manufacturing process" signal, covering BOTH same-name
-              // cross-route duplicates (e.g. Sheet Metal's "Waterjet
-              // Cutting" under both "Cutting" and "Sheet Cutting") AND
-              // resolved spelling/typo duplicates that consolidate onto one
-              // canonical row but keep different operation text (e.g.
-              // "Laser Puch" now shares "Laser Punch"'s canonical_process_id
-              // — see the process-duplicate-audit fix). Falls back to
-              // (group, operation name) only for a row with no canonical
-              // link at all.
-              //
-              // When two rows share a key, the ACTIVE one always wins as
-              // the representative pill, regardless of array/display order
-              // — an inactive duplicate must never hide its active
-              // counterpart (or vice versa: an inactive duplicate must
-              // never itself become the only visible pill for a real,
-              // active process).
               const grouped: Record<string, typeof allMappings> = {};
               const byConsolidationKey = new Map<string, typeof allMappings[number]>();
               for (const m of filtered) {
                 const op = m.operation?.trim();
-                if (!op) continue; // skip blank operations
+                if (!op) continue;
                 const key = m.canonicalProcessId ? `cpid:${m.canonicalProcessId}` : `${m.processGroup}\x00${op}`;
                 const existing = byConsolidationKey.get(key);
                 if (!existing || (existing.isActive === false && m.isActive !== false)) {
@@ -969,7 +865,6 @@ export default function ProcessPage() {
                 <div className="space-y-2">
                   {Object.entries(grouped).map(([group, ops]) => (
                     <div key={group} className="border border-border rounded-lg overflow-hidden">
-                      {/* Process Group header */}
                       <div className="px-4 py-2.5 bg-secondary/50 border-b border-border flex items-center justify-between">
                         <h3 className="font-semibold text-sm text-foreground">{group}</h3>
                         <div className="flex items-center gap-2">
@@ -985,22 +880,9 @@ export default function ProcessPage() {
                           </button>
                         </div>
                       </div>
-                      {/* Operations — flat list, real machine_category (migration 732)
-                          shown as an inline label on each pill rather than a
-                          collapsible group: Sheet Metal today is ~1 operation per
-                          real category, so grouping (as HR Rates does for its many-
-                          machines-per-category case) would wrap every single pill in
-                          its own single-item header — real information, zero
-                          consolidation value. Reported live 2026-09-10 ("fully
-                          duplicate Sheet Metal, 24 ops" — 17 singleton categories). */}
                       <div className="p-3">
                               <div className="flex flex-wrap gap-1.5 items-start">
                                 {ops.map((op) => {
-                                  // Detail is offered for active rows, and for an inactive row that IS
-                                  // its own canonical process (a real process seeded from a source
-                                  // folder that has no costing engine yet). An inactive DUPLICATE that
-                                  // merely shares another row canonical id (Laser Puch -> Laser Punch)
-                                  // still shows none -- see hasOperationDetail.
                                   const hasDetail = hasOperationDetail(op);
                                   const isExpanded = expandedOpId === op.id;
                                   return (
@@ -1084,14 +966,6 @@ export default function ProcessPage() {
                                       <X className="h-2.5 w-2.5" />
                                     </button>
                                   </div>
-                                  {/* Taxonomy detail — feature types, default machine,
-                                      aliases (process_taxonomy, migration 609/610).
-                                      w-full forces a line break in the flex-wrap pill
-                                      row, so this renders immediately under ITS pill
-                                      rather than batched separately at the end. Only
-                                      one operation can be expanded at a time (see
-                                      expandedOpId), so at most one of these ever
-                                      renders. */}
                                   {isExpanded && op.taxonomy && (
                                     <div className="w-full rounded-md border border-border/60 bg-muted/20 px-3 py-2 text-xs space-y-1.5">
                                       <div className="font-medium text-foreground">{op.operation}</div>
@@ -1105,9 +979,6 @@ export default function ProcessPage() {
                                         <div className="text-muted-foreground">aka: {op.taxonomy.aliases.join(', ')}</div>
                                       )}
                                       {op.taxonomy.operations.length > 0 && (
-                                        // Catalog rows are paths (Operation//Feature[:Child...]);
-                                        // shown as a tree so a child operation sits under the
-                                        // feature it is done inside, once, instead of repeating.
                                         <CatalogOperationList nodes={catalogOperationTree(op.taxonomy.operations)} />
                                       )}
                                     </div>
@@ -1125,7 +996,6 @@ export default function ProcessPage() {
           </CardContent>
         </Card>
 
-        {/* STATUS INFO */}
         {processesLoading && (
           <Card className="border-primary/40 bg-primary/10">
             <CardContent className="p-4">
@@ -1149,7 +1019,6 @@ export default function ProcessPage() {
 
       </div>
 
-      {/* STAGED REFERENCE LOOKUP TABLE */}
       <Dialog open={openLookupKey != null} onOpenChange={(open) => { if (!open) setOpenLookupKey(null); }}>
         <DialogContent className="sm:max-w-[900px]">
           <DialogHeader>
@@ -1185,7 +1054,6 @@ export default function ProcessPage() {
         </DialogContent>
       </Dialog>
 
-      {/* IMPORT EXCEL DIALOG */}
       <Dialog open={isImportDialogOpen} onOpenChange={(open) => { if (!open) { setIsImportDialogOpen(false); setPendingImportFile(null); } }}>
         <DialogContent className="sm:max-w-[440px]">
           <DialogHeader>
@@ -1248,7 +1116,6 @@ export default function ProcessPage() {
         </DialogContent>
       </Dialog>
 
-      {/* ADD/EDIT CALCULATOR MAPPING DIALOG */}
       <Dialog open={isAddMappingDialogOpen} onOpenChange={setIsAddMappingDialogOpen}>
         <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
@@ -1259,33 +1126,6 @@ export default function ProcessPage() {
           </DialogHeader>
           <div className="grid gap-4 py-4">
             {(() => {
-              // The real, complete, unfiltered taxonomy — allMappingsForPicker
-              // is fetched with no group/route/search filter (see its own
-              // declaration above), so it never wrongly narrows this dialog's
-              // pickers to the page's current filter state, and never hides
-              // a real-but-inactive group (e.g. "Machining", whose 43 rows
-              // have no calculator wired yet but are still real, editable
-              // rows).
-              //
-              // Built through the SAME shared catalog-tree adapter every other
-              // taxonomy surface uses, with includeInactive so real-but-inactive
-              // rows stay authorable here (see the note above).
-              //
-              // The presets below are strictly SCOPED to the level above them.
-              // They used to fall back to "every route in the catalog" whenever
-              // no group was chosen yet, and "every operation in the catalog"
-              // whenever no group AND no route were chosen — the exact same
-              // three-unrelated-flat-lists defect that made the retired
-              // /calculator-mappings/hierarchy endpoint unusable, except here it
-              // was on the one screen that WRITES this taxonomy. An admin who
-              // picked Machining's "Drilling" or "Tapping" while intending a
-              // Sheet Metal mapping created precisely the cross-group pollution
-              // the picking surfaces then had to display.
-              //
-              // Scoped, not restricted: ComboboxWithPresets still accepts a
-              // freely typed value, so adding a genuinely new group, route or
-              // operation works exactly as before — it is only the *suggestions*
-              // that now stay within the parent selection.
               const pickerTree = adaptMappingsToProcessCatalogTree(
                 allMappingsForPicker?.mappings ?? [],
                 { includeInactive: true },
@@ -1294,22 +1134,7 @@ export default function ProcessPage() {
               const pickerRouteNode = pickerGroupNode?.children.find(r => r.label === mappingFormData.processRoute);
 
               const availableGroups = pickerTree.map(g => g.label).sort();
-              // No group chosen yet => nothing to suggest. An empty preset list
-              // is honest ("pick a group first, or type a new route"); a list of
-              // every route in the database is not.
               const availableRoutes = (pickerGroupNode?.children ?? []).map(r => r.label).sort();
-              // Real per-feature-type operation names (process_taxonomy_operations,
-              // migration 609/754) for the selected route — additive to the tree's
-              // own operation nodes, not a replacement. A group like Machining has
-              // exactly one process_calculator_mappings row per route today (its
-              // own "operation" column just duplicates the route name, since no
-              // calculator is wired per real operation yet — see the taxonomy
-              // panel this same page already renders), so the tree above offers
-              // only that one duplicate string. The real, feature-type-granular
-              // names live one join away on the SAME mapping row's taxonomy hint,
-              // already fetched for the expanded-pill panel — reused here rather
-              // than re-derived, so this can never drift from what that panel
-              // shows. Same "<Category> // <FeatureType>" display convention.
               const routeTaxonomyOps = new Set<string>();
               for (const m of allMappingsForPicker?.mappings ?? []) {
                 if (m.processGroup !== mappingFormData.processGroup || m.processRoute !== mappingFormData.processRoute) continue;
@@ -1387,7 +1212,6 @@ export default function ProcessPage() {
         </DialogContent>
       </Dialog>
 
-      {/* LOOKUP TABLES DIALOG */}
       <Dialog open={isLookupDialogOpen} onOpenChange={(open) => {
         if (!open) {
           setIsLookupDialogOpen(false);

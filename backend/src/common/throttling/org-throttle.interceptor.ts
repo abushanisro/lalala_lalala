@@ -7,12 +7,6 @@ import { orgThrottleOptions } from './throttlers';
 
 import type { Response } from 'express';
 
-/**
- * The per-organization limit (throttlers.ts orgThrottleOptions), next to ClientIpThrottlerGuard's per-user one and in the same
- * storage. It is an interceptor because the organization is known only after OrganizationContextGuard has resolved it for the
- * route (request.organizationId), and every guard, including the global rate limiter, runs before that guard. A route that
- * resolves no organization is left to the per-user limit.
- */
 @Injectable()
 export class OrgThrottleInterceptor implements NestInterceptor {
   private readonly options: { limit: number; ttl: number };

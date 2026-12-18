@@ -67,7 +67,6 @@ describe('checking a value against the plant variable it replaces', () => {
 import { SandVariableOverridesService } from '../../../../../modules/bom-items/costing/casting/sand/sand-variable-overrides.service';
 import { SandSnapshotsService } from '../../../../../modules/bom-items/costing/casting/sand/sand-snapshots.service';
 
-/** A client whose table read answers with the given error (select ... eq ... [order]). */
 const failingClient = (error: { code: string; message: string }) => {
   const q: Record<string, unknown> = {};
   q.select = () => q; q.eq = () => q;

@@ -1,20 +1,6 @@
-/**
- * Component-Level Logging Utilities
- * 
- * Production-ready logging for React components and API services
- * - Structured logging with context
- * - Environment-aware log levels
- * - Performance tracking
- * - Error boundary integration
- */
-
 import { createSecureLogger } from './secure-logger';
 import { isDevelopment } from '../config';
 
-/**
- * Component logger with contextual information
- * Uses secure logging that automatically masks sensitive data
- */
 export class ComponentLogger {
   private secureLogger: ReturnType<typeof createSecureLogger>;
 
@@ -22,37 +8,22 @@ export class ComponentLogger {
     this.secureLogger = createSecureLogger(context);
   }
 
-  /**
-   * Log debug information (development only, secure)
-   */
   debug(message: string, data?: Record<string, any>): void {
     this.secureLogger.debug(message, data);
   }
 
-  /**
-   * Log informational events (production visible, secure)
-   */
   info(message: string, data?: Record<string, any>): void {
     this.secureLogger.info(message, data);
   }
 
-  /**
-   * Log warnings (always visible, secure)
-   */
   warn(message: string, data?: Record<string, any>): void {
     this.secureLogger.warn(message, data);
   }
 
-  /**
-   * Log errors (always visible, secure)
-   */
   error(message: string, error?: Error | Record<string, any>): void {
     this.secureLogger.error(message, error);
   }
 
-  /**
-   * Track async operation performance
-   */
   async trackOperation<T>(
     operationName: string,
     operation: () => Promise<T>,
@@ -88,16 +59,12 @@ export class ComponentLogger {
     }
   }
 
-  /**
-   * Log data loading operations with smart filtering
-   */
   logDataLoad(operation: string, data: any, options?: {
     skipEmpty?: boolean;
     includeSize?: boolean;
   }): void {
     const { skipEmpty = true, includeSize = true } = options || {};
     
-    // Skip logging empty data loads unless explicitly requested
     if (skipEmpty && (!data || (Array.isArray(data) && data.length === 0))) {
       return;
     }
@@ -116,9 +83,6 @@ export class ComponentLogger {
     this.debug(`Data loaded: ${operation}`, logData);
   }
 
-  /**
-   * Log component lifecycle events
-   */
   logLifecycle(event: 'mount' | 'unmount' | 'update', data?: Record<string, any>): void {
     if (isDevelopment) {
       this.debug(`Component ${event}`, data);
@@ -127,26 +91,17 @@ export class ComponentLogger {
 }
 
 
-/**
- * API operation logger - specialized for API calls
- */
 export class ApiLogger extends ComponentLogger {
   constructor(service: string) {
     super(`API:${service}`);
   }
 
-  /**
-   * Log API operation start (development only)
-   */
   logRequestStart(method: string, endpoint: string, metadata?: Record<string, any>): void {
     if (isDevelopment) {
       this.debug(`${method} ${endpoint}`, metadata);
     }
   }
 
-  /**
-   * Log successful API response
-   */
   logResponse(
     method: string, 
     endpoint: string, 
@@ -172,9 +127,6 @@ export class ApiLogger extends ComponentLogger {
     }
   }
 
-  /**
-   * Log API requests with context
-   */
   logApiRequest(
     method: string,
     endpoint: string,
@@ -190,9 +142,6 @@ export class ApiLogger extends ComponentLogger {
     this.info(`API Request: ${method} ${endpoint}`, requestData);
   }
 
-  /**
-   * Log API responses with context
-   */
   logApiResponse(
     method: string,
     endpoint: string,
@@ -210,9 +159,6 @@ export class ApiLogger extends ComponentLogger {
     this.info(`API Response: ${method} ${endpoint}`, responseData);
   }
 
-  /**
-   * Log API errors with context
-   */
   logApiError(
     method: string,
     endpoint: string,
@@ -231,9 +177,6 @@ export class ApiLogger extends ComponentLogger {
   }
 }
 
-/**
- * Create an API logger instance
- */
 export function createApiLogger(serviceName: string): ApiLogger {
   return new ApiLogger(serviceName);
 }

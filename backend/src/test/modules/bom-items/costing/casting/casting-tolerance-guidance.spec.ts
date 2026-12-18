@@ -1,12 +1,8 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-// The open-source sand-casting tolerance / machining-allowance guidance (reference/casting-tolerance-guidance.csv): grade ranges only, each
-// with the source it was read from. It is guidance for an engineer choosing a grade, never a value the costing uses: copyrighted ISO
-// tables (grade x size band -> mm) are not copied, a family without an open source says so instead of borrowing another's grades.
 const FILE = join(__dirname, '../../../../../modules/bom-items/costing/casting/sand/reference/casting-tolerance-guidance.csv');
 
-/** RFC 4180: quoted fields, "" for a quote inside one. */
 function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -30,8 +26,6 @@ function parseCsv(text: string): string[][] {
 const [header, ...body] = parseCsv(readFileSync(FILE, 'utf8'));
 const rows = body.map((r) => Object.fromEntries(header!.map((h, i) => [h, r[i] ?? ''])));
 
-// The material types of memory/Sand casting/Raw Material/raw_materials.csv (117 materials; three have no type and are listed as
-// unmapped in the README, not guessed).
 const FAMILIES = ['Aluminum', 'Aluminum Bronze', 'Brass', 'Bronze', 'Copper', 'Ductile Iron', 'Gray Iron', 'Magnesium', 'Malleable Cast Iron',
   'Manganese Bronze', 'Silicon Brass', 'Stainless Steel', 'Steel', 'Zinc', 'Zinc-Aluminum'];
 
@@ -66,7 +60,6 @@ describe('casting tolerance guidance', () => {
     for (const r of rows) {
       if (r.rmag_grade_range) expect(r.rmag_grade_range).toMatch(/^[A-K](-[A-K])?$/);
       if (r.ct_grade_range) expect(r.ct_grade_range).toMatch(/^(CT|DCTG) \d{1,2}(-\d{1,2})?/);
-      // one typical range per row at most, never a list of size bands
       expect((r.typical_allowance_mm!.match(/\d+(\.\d+)?/g) ?? []).length).toBeLessThanOrEqual(2);
     }
   });

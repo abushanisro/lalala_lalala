@@ -19,14 +19,11 @@ const MODEL = realPlasticReference().cycleModel;
 const BY_NAME = plasticMoldingCalculatorsByName();
 const BY_OPERATION = plasticMoldingCalculatorsFromSpec();
 
-/** The calculator of a name, run on seeds, as the engine will run it. */
 function run(name: string, seeds: Record<string, import('../../../../../modules/bom-items/costing/shared/calculators/reference-calculator').CalcSeed>) {
   const calculators: ReferenceCalculators = { [name]: BY_NAME[name]! };
   return runReferenceCalculator(calculators, name, seeds);
 }
 
-// Migration 1161 (user decisions 2026-11-25): each constant the cycle-time calculators state has its source, in the spec's note, laid over the
-// database's fields by whoever loads them (withDomainSpecNotes): the trace step's source and the eye's table of defaults show it.
 describe('the constants of the cycle-time calculators state their sources', () => {
   const spec = loadPlasticMoldingCalculatorSpec();
 
@@ -42,14 +39,12 @@ describe('the constants of the cycle-time calculators state their sources', () =
 
   it('a database calculator takes the spec\'s notes: the constant\'s step names its source and opens the table of defaults, which lists it', () => {
     const inj = BY_NAME[INJECTION_CALCULATOR]!;
-    // as the catalog loads it: the database row has no note, the spec's is laid over it
     const fromDb = { ...inj, calculatorId: 'db-uuid', fields: withDomainSpecNotes(spec, INJECTION_CALCULATOR, inj.fields.map(({ note: _note, ...f }) => f)) };
     const ratio = fromDb.fields.find((f) => f.field_name === 'Pack to Cooling Ratio')!;
     expect(ratio.note).toMatch(/Priamus/);
     expect(isConstantField(ratio)).toBe(true);
     const defaults = calculatorFieldDefaults(fromDb);
     expect(defaults.find((d) => d.field === 'Pack to Cooling Ratio')).toMatchObject({ value: 0.2, source: expect.stringMatching(/Priamus/) });
-    // a formula over other fields is not a default
     expect(defaults.some((d) => d.field === 'Pack Time Minimum' || d.field === 'Pack Time')).toBe(false);
   });
 });
@@ -87,10 +82,7 @@ describe('plastic molding calculator spec', () => {
     const committed = (file: string) => readFileSync(join(__dirname, '../../../../../../migrations', file), 'utf8');
     expect(committed('976_plastic_rim_fill_time_calculator.sql')).toBe(buildPlasticMoldingCalculatorsMigrationSql(976));
     expect(committed('1008_plastic_injection_cycle_restore_v1.sql')).toBe(buildPlasticMoldingCalculatorsMigrationSql(1008));
-    // the plain injection calculator's name is a part of the RIM one's, so the name as it is quoted in the SQL is what is looked for
     const quoted = (name: string) => '$q$' + name + '$q$';
-    // RIM is at version 2 (976); injection and structural foam at version 4 and LSR at version 2 (1161, the sourced pack and cure constants; 1008's
-    // version 3 and the LSR's 977 entry are kept, superseded, as they shipped); the rest at version 1
     expect(spec.calculators.filter((c) => (c.version ?? 1) > 1).map((c) => [c.name, c.version, c.migration]))
       .toEqual([[INJECTION_CALCULATOR, 4, 1161], [LSR_CALCULATOR, 2, 1161], [STRUCTURAL_FOAM_CALCULATOR, 4, 1161], [RIM_CALCULATOR, 2, 976], ['Injection Mold - Tooling', 10, 1082]]);
     expect(committed('1161_plastic_sourced_cycle_constants.sql')).toBe(buildPlasticMoldingCalculatorsMigrationSql(1161));
@@ -99,18 +91,15 @@ describe('plastic molding calculator spec', () => {
     expect(m1161).toContain('$q$max(2 * {Fill Time}, 1)$q$');
     expect(m1161).toContain('$q$0.2$q$');
     expect(m1161).toContain('$q$0.0022$q$');
-    // 1008 writes the version-1 cycle again: fill + pack + cooling + mold open/close, no plasticizing or ejection field
     const m1008 = committed('1008_plastic_injection_cycle_restore_v1.sql');
     expect(m1008).toContain('version = 3');
     expect(m1008).toContain('$q$Pack Time$q$');
     expect(m1008).not.toContain('Plasticizing Time');
     expect(m1008).not.toContain('Ejection Time');
     for (const name of [LSR_CALCULATOR, COMPRESSION_CALCULATOR, RIM_CALCULATOR]) expect(m1008).not.toContain(quoted(name));
-    // the history files keep what they wrote
     expect(committed('975_plastic_molding_calculators.sql')).toContain(quoted(INJECTION_CALCULATOR));
     for (const name of [INJECTION_CALCULATOR, LSR_CALCULATOR, STRUCTURAL_FOAM_CALCULATOR]) expect(committed('977_plastic_fill_factor_lookup_tables.sql')).toContain(quoted(name));
     expect(committed('1007_plastic_injection_cycle_plasticizing_ejection.sql')).toContain('Plasticizing Time');
-    // exactly the two fill factors of each carry a table, and it is the staged one
     const tabled = spec.calculators.flatMap((c) => c.fields.filter((f) => f.sourceTable).map((f) => `${c.key}:${f.name}:${f.dataSource}:${f.sourceTable}.${f.sourceField}`));
     expect(tabled.sort()).toEqual(['injection', 'injection_lsr', 'structural_foam'].flatMap((k) => ['Fill Factor for Cavities', 'Fill Factor for Gates'].map((n) => `${k}:${n}:machining_lookup:injectionTimeAdjustmentFactors.adjustment_factor`)).sort());
   });
@@ -130,7 +119,6 @@ describe('plastic molding calculator spec', () => {
   });
 });
 
-// ── parity: the stored calculators give exactly the numbers the engines give today ──────────────────────────────────
 describe('injection and structural foam: the calculator gives the numbers of the frozen oracle (the in-code math it replaced)', () => {
   const presses = allRealPresses().filter((_, i) => i % 6 === 0);
   const resins = realMaterialNames().filter((_, i) => i % 4 === 0);
@@ -148,7 +136,6 @@ describe('injection and structural foam: the calculator gives the numbers of the
         const seeded = injectionCycleTimeSeeds(input);
         if (!engine.derivable) {
           notDerivable += 1;
-          // not derivable for the engine: the seeds must say so too (never a number the engine would not give)
           expect('missing' in seeded).toBe(true);
           continue;
         }
@@ -161,7 +148,6 @@ describe('injection and structural foam: the calculator gives the numbers of the
         expect(r.outputs['Cooling Time']).toBe(engine.coolSec);
         expect(r.outputs['Fill Time']).toBe(engine.fillSec);
         expect(r.outputs['Pack Time']).toBe(engine.packSec);
-        // and the engine's own path (seeds, stored calculator, trace) gives the same numbers for both injection and structural foam
         for (const process of ['injection', 'structural_foam'] as const) {
           const viaEngine = runInjectionCycleTime(input, BY_NAME, process);
           if (!viaEngine.derivable) throw new Error(viaEngine.missing.join());
@@ -173,7 +159,6 @@ describe('injection and structural foam: the calculator gives the numbers of the
         compared += 1;
       }
     }
-    // the grid is real: it exercises both outcomes
     expect(derivable).toBeGreaterThan(1000);
     expect(notDerivable).toBeGreaterThan(0);
     expect(compared).toBe(derivable);
@@ -268,7 +253,6 @@ describe('compression: the calculator gives the numbers the engine gave', () => 
       const seeded = pressCycleTimeSeeds({ pressCycleTimeS: press, cureTimeMin: cure });
       if (!('seeds' in seeded)) throw new Error('seeds expected');
       const r = run(COMPRESSION_CALCULATOR, seeded.seeds);
-      // the oracle: what the engine did before the calculators: the press cycle plus the cure time when one is on file, over 60, for one stroke
       const legacyMin = (press + (cure != null ? cure * 60 : 0)) / 60;
       expect(r.value! / 60).toBeCloseTo(legacyMin, 12);
       const viaEngine = computeCompressionMoldingCost({ ...input(press, cure), calculators: BY_NAME });
@@ -306,7 +290,6 @@ describe('reaction injection (version 2): dry cycle + fill + cure, the fill bein
       const seeded = rimCycleTimeSeeds({ machineCycleTimeS: m.dryCycleTimeS, partVolumeMm3: volume, injectionRateMm3PerS: m.injectionRateMm3PerS, cureTimeMin: cure });
       if (!('seeds' in seeded)) throw new Error('seeds expected');
       const r = run(RIM_CALCULATOR, seeded.seeds);
-      // independent arithmetic: seconds = mm3 / (mm3/s); the cure in minutes is converted once
       const fill = volume / m.injectionRateMm3PerS;
       const cureSec = cure != null && cure > 0 ? cure * 60 : 0;
       expect(r.outputs['Fill Time']).toBeCloseTo(fill, 12);
@@ -367,6 +350,6 @@ describe('the written report of the calculators', () => {
       expect(doc).toContain(`## ${process}`);
       expect(doc).toContain(`Operations the reference lists for ${process}`);
     }
-    expect(doc).toContain('| PartingLine | Manual Flash Trimming |'); // compression only
+    expect(doc).toContain('| PartingLine | Manual Flash Trimming |');
   });
 });

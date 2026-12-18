@@ -12,10 +12,6 @@ import {
 } from '../dto/auto-fill.dto';
 import { DrawingIntelligenceDto } from '../dto/drawing-intelligence.dto';
 
-// Bumped whenever drawing-intelligence.dto.ts's expected shape changes, so a
-// stored drawing_intelligence row can be told apart from one written under a
-// future, differently-shaped parser response.
-// v2: threads keep countStated, pitchStated, toleranceClass, threadKind and lengthMm; knurl callouts (knurls).
 const DRAWING_PARSER_VERSION = 'v2';
 import { machiningRouteFamilyOf, resolveCanonicalOperation } from '../costing/machining/process/canonical-operation';
 import { REFERENCE_FEATURE_OPERATIONS } from '../costing/shared/reference-features.generated';
@@ -32,10 +28,8 @@ import { plasticCostDrivers } from '../costing/plastic-molding/plastic-cost-driv
 import { parseFlatPatternBlanks, type FlatPatternBlank } from '../costing/sheet-metal/machine/flat-pattern-blanks';
 import type { MachiningStockSummary } from '../costing/stock/stock-envelope';
 
-/** The engine answers a progress read in milliseconds unless one long geometry call holds it; then this read is skipped, not waited for. */
 const CAD_PROGRESS_TIMEOUT_MS = 1_500;
 
-/** The CAD engine's own account of an analysis in progress. */
 export interface CadAnalysisProgress {
   step: string;
   percent: number | null;
@@ -51,62 +45,15 @@ export interface RawGeometry {
   thinWallCount: number;
   bendCount: number;
   cutLengthMm: number;
-  // Breakdown of cutLengthMm by category — lets the UI show a checkable
-  // total instead of one opaque number. Undefined for CNC/mesh-inference
-  // parts (no panel-wire-walk data available there); the frontend falls
-  // back to showing only the combined total when absent.
   cutLengthBreakdown?: { outerProfileMm: number; circularHolesMm: number; internalProfilesMm: number };
-  // Length of the single longest unbroken laser path (whole-part outer
-  // profile treated as ONE continuous loop, vs. each individual hole rim /
-  // internal cutout wire on its own) — laser machines slow down on long
-  // contours, so this is the DFM-relevant number, not the summed total.
-  // Undefined for CNC/mesh-inference parts, same as cutLengthBreakdown.
   longestContinuousCutMm?: number;
-  // Corner turn-angle counts — how many discrete corners on the cut path
-  // need the laser/punch head to decelerate. sharpCornerCount: turn angle
-  // > 60deg (ordinary right-angle-ish corners). acuteCornerCount: turn
-  // angle > 150deg / interior angle < 30deg (near-reversal spike/notch
-  // tips) — always a SUBSET of sharpCornerCount, not a separate bucket.
-  // Undefined for CNC/mesh-inference parts, same as cutLengthBreakdown.
   sharpCornerCount?: number;
   acuteCornerCount?: number;
-  // Count of holes under 2x sheet thickness in diameter — a laser/punch
-  // must run a reduced feed rate piercing these (heat buildup relative to
-  // hole size and taper/dross risk both increase below ~2x thickness).
-  // Undefined for CNC/mesh-inference parts, same as cutLengthBreakdown.
   smallHoleCount?: number;
-  // New in cad-engine geo_v38. extrudedFlangeCount: real, pierced/extruded
-  // hole flanges (a raised collar formed around a hole on thin sheet to
-  // gain thread-engagement depth before tapping) — a heuristic over coaxial
-  // stepped-hole clustering, coarsely corrected for counterbore/countersink
-  // overlap; see memory_optimizer.py's CACHE_VERSION changelog for the full
-  // disclosed limitation. thinWebCount: holes whose true edge-to-edge gap
-  // to a neighbouring hole is below 1.5x sheet thickness (excludes holes
-  // already counted in smallHoleCount, so no double-count). internalProfileCount:
-  // discrete count of internal cutout wires (slots/scalloped profiles/
-  // keyholes — anything that isn't the outer boundary or a plain round
-  // hole), alongside the existing cutLengthBreakdown.internalProfilesMm length.
   extrudedFlangeCount?: number;
-  // Confident continuous-curvature (roll-bent) detections only — see
-  // cad-engine/sheet_metal/features/rolled_form.py. Ambiguous candidates are
-  // deliberately NOT counted here.
   rolledFormCount?: number;
-  // Confident formed-feature (dimple/emboss) detections only — see
-  // cad-engine/sheet_metal/features/formed_feature.py. A candidate is only
-  // counted here when the sheet's opposite face has its own local void at
-  // the same footprint (material worked from both faces, not just removed).
-  // No costing engine consumes this yet — detection only, same as
-  // thinWebCount/internalProfileCount below until a real forming cost model
-  // is built.
   formedFeatureCount?: number;
-  // Confident lance detections only — see cad-engine/sheet_metal/features/
-  // lance.py. No costing engine consumes this yet.
   lanceCount?: number;
-  // Real bend-to-bend/bend-to-flange geometric facts (flange_width_mm,
-  // fold_relative_orientation) — see cad-engine/sheet_metal/bend_
-  // relationships.py. NOT a hem/return-flange verdict; that decision belongs
-  // to DFM scoring, which applies its own reconciled hemReturnFlangeLengthMin
-  // threshold to these real facts. Not yet read by any consumer.
   bendFlangeRelationships?: Array<{
     bendAFaceIds: number[];
     bendBFaceIds: number[];
@@ -117,40 +64,18 @@ export interface RawGeometry {
   }>;
   thinWebCount?: number;
   internalProfileCount?: number;
-  // Nesting/material-utilization metrics (bounding rectangle of the TRUE
-  // unfolded flat pattern, via the cad-engine's 2D unfold solver — NOT the
-  // 3D part's bbox, a completely different number for a bent part).
-  // Undefined when the solver couldn't confidently walk this part's
-  // panel/bend graph (e.g. non-manifold topology) — never guessed.
   boundingRectMm2?: number;
-  // The two dimensions the cad-engine's unfold solver actually resolves
-  // (boundingRectMm2 is just their product) -- the real unfolded flat
-  // pattern's own length/width, as opposed to the folded 3D part's
-  // maxLength/maxWidth (a different rectangle for any bent part). Same
-  // undefined-when-unresolved rule as boundingRectMm2 above.
   flatPatternBoundingLengthMm?: number;
   flatPatternBoundingWidthMm?: number;
-  // Real flat-pattern outline polygon (ordered [x,y] mm points, same
-  // unfolded 2D frame as the bounding-length/width fields above) + hole
-  // positions -- for true (non-rectangle) nesting visualization, NOT used
-  // by costing. Undefined when the cad-engine's wire-walk/merge couldn't
-  // resolve one for this part's topology (flatPatternOutlineSource then
-  // reads 'unavailable') -- never a fabricated rectangle standing in.
   flatPatternOutlinePointsMm?: number[][];
   flatPatternHolesMm?: Array<{ cx_mm: number; cy_mm: number; diameter_mm: number }>;
-  /** Holes on panels outside the flat-pattern layout, so absent from flatPatternHolesMm. */
   flatPatternHolesUnplaced?: number;
   flatPatternOutlineSource?: 'wire_walk' | 'unavailable';
-  /** Every blank the part is cut from, one per solid body (see FlatPatternBlank); undefined from an older engine. */
   flatPatternBlanks?: FlatPatternBlank[];
   materialUtilizationPct?: number;
   scrapAreaMm2?: number;
   sheetThicknessMm: number;
   pierceCount: number;
-  // Non-cutting head-repositioning ("rapid traverse") time between real
-  // pierce locations (nearest-neighbour tour over hole/slot centroids) —
-  // additive on top of cutting+piercing time. Undefined when the cad
-  // engine had no dominant-face reference point to anchor the tour on.
   rapidTraverseSec?: number;
   flatPatternAreaMm2: number;
   holeDiameters: number[];
@@ -158,22 +83,11 @@ export interface RawGeometry {
   counterboreGroups: Array<{ diameter_mm: number; count: number }>;
   countersinkGroups: Array<{ diameter_mm: number; count: number }>;
   bendRadii: number[];
-  // Real per-bend length/angle, aligned index-for-index with bendRadii (all
-  // three come from the SAME cad-engine clustering pass — see
-  // _collect_dedup_bends). Empty when that pass wasn't usable (mesh-
-  // inference-only parts, or a sharp-fold/no-bend-radius part) — never
-  // guessed or backfilled from a flat-pattern-dimension proxy.
   bendLengths: number[];
   bendAngles: number[];
   featureSource: 'step_topology' | 'mesh_inference';
 }
 
-/**
- * What a sheet-metal part is measured for hydroforming (cad-engine sheet_metal/features/hydroform.py, its "hydroform" result), as
- * feature_graph.summary.hydroformGeometry: the top-level keys camelCase, the objects inside (plan, mainSurface, drawn, blank, flanges,
- * holes) as the engine writes them, snake_case -- as rotoBlowGeometry carries its engine objects. null when the engine did not measure
- * the part (an analysis from before hf_v1, or a part with no sheet frame).
- */
 export function hydroformGeometry(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== 'object') return null;
   const hf = raw as HydroformMeasurement;
@@ -193,7 +107,6 @@ export function hydroformGeometry(raw: unknown): Record<string, unknown> | null 
   };
 }
 
-/** The engine's "hydroform" result as it arrives (its values are passed on as measured). */
 interface HydroformMeasurement {
   version?: unknown;
   normal?: unknown;
@@ -208,12 +121,6 @@ interface HydroformMeasurement {
   holes?: unknown;
 }
 
-/**
- * What a sheet-metal part is measured for roll forming (cad-engine sheet_metal/features/roll_form.py, its "roll_form" result), as
- * feature_graph.summary.rollFormGeometry: the top-level keys camelCase, the objects inside (section, stripWidthCheck, bends, tube, curve,
- * features, ends) as the engine writes them, snake_case -- as hydroformGeometry(). null when the engine found the part is not a profile (no cross-section
- * bends running one way, or flat) or did not measure it (an analysis from before rf_v3).
- */
 export function rollFormGeometry(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== 'object') return null;
   const rf = raw as RollFormMeasurement;
@@ -239,7 +146,6 @@ export function rollFormGeometry(raw: unknown): Record<string, unknown> | null {
   };
 }
 
-/** The engine's "roll_form" result as it arrives (its values are passed on as measured). */
 interface RollFormMeasurement {
   version?: unknown;
   axis?: unknown;
@@ -260,11 +166,6 @@ interface RollFormMeasurement {
   ends?: unknown;
 }
 
-/**
- * What a machined part is measured for its raw stock (cad-engine machining/stock_envelope.py, the "stock" of its machining_features), as
- * feature_graph.summary.machiningStock: the top-level keys camelCase, the objects inside (round, rect, hex, bore, endFaces, stockSurface,
- * plate) as the engine writes them, snake_case -- as rollFormGeometry(). null when the engine could not measure the part.
- */
 export function machiningStock(raw: unknown): MachiningStockSummary | null {
   if (!raw || typeof raw !== 'object') return null;
   const stock = raw as MachiningStockMeasurement;
@@ -284,18 +185,12 @@ export function machiningStock(raw: unknown): MachiningStockSummary | null {
   };
 }
 
-/**
- * The stock's "plate" block (the part as a piece cut out of plate: its thinnest direction, its thickness and its outline seen along it), as
- * the engine wrote it. null when the measurement has none (an analysis made before the block, or the engine could not measure it) and when
- * it carries no version: not the engine's block.
- */
 function machiningPlate(raw: unknown): Readonly<Record<string, unknown>> | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const plate = raw as Record<string, unknown>;
   return typeof plate.version === 'string' ? plate : null;
 }
 
-/** The engine's "stock" result as it arrives (its values are passed on as measured). */
 interface MachiningStockMeasurement {
   version?: unknown;
   axis?: unknown;
@@ -310,10 +205,6 @@ interface MachiningStockMeasurement {
   plate?: unknown;
 }
 
-/**
- * The CAD engine gave no answer at all (not running, restarting, or its connection timed out): said to the person as that, with a
- * code so the words reach them (a 5xx without one is answered with a reference only). The engine's own reason is in the log.
- */
 export const cadEngineNotAnswering = (fileName: string, done: 'analysed' | 'processed'): ServiceUnavailableException =>
   new ServiceUnavailableException({
     code: 'CAD_ENGINE_NOT_ANSWERING',
@@ -334,22 +225,13 @@ export class AutoFillService {
     this.cadEngineApiKey = process.env.CAD_ENGINE_API_KEY || '';
   }
 
-  // ── Background analysis jobs ─────────────────────────────────────────────────
-  // Large/complex STEP files can spend several minutes in the CAD engine
-  // (mostly OCC's own STEP transfer, unrelated to app code). Rather than hold
-  // one HTTP request open that long, the controller starts a job here and
-  // returns immediately; the frontend polls getJobStatus() for the result.
-  // In-memory is sufficient — single dev instance, no queue infra needed.
   private readonly jobs = new Map<string, {
     status: 'processing' | 'ready' | 'error';
     result?: AutoFillResponseDto;
     error?: string;
     createdAt: number;
   }>();
-  private static readonly JOB_TTL_MS = 30 * 60 * 1000; // 30 min
-  // Each running job holds its file (up to MAX_UPLOAD_MB) and a call to the shared CAD engine, so a start is refused (429 for the
-  // caller's organization at its share, 503 when this process is full, both with Retry-After) instead of piling jobs up. The
-  // frontend's polling loop reports the refusal; nothing is queued behind work the caller cannot see.
+  private static readonly JOB_TTL_MS = 30 * 60 * 1000;
   private readonly jobSlots = new HeavyWorkSlots(RESOURCE_LIMITS.analysisJobs, {
     tenant: 'Several analyses of yours are still running. Try again shortly.',
     server: 'The server is analysing other files. Try again shortly.',
@@ -362,17 +244,13 @@ export class AutoFillService {
     accessToken: string,
     location?: string,
     familyHint?: string,
-    // The dropped file as the STEP that is analysed: given by the caller for a file that is converted first (a Parasolid file, an
-    // STL mesh), so that the conversion is part of the job and not of the request that starts it.
     asStep?: (file: { originalname: string; buffer: Buffer }) => Promise<{ name: string; buffer: Buffer }>,
   ): string {
-    // Sweep stale jobs on each new start — bounds Map growth without a background timer.
     const now = Date.now();
     for (const [id, job] of this.jobs) {
       if (now - job.createdAt > AutoFillService.JOB_TTL_MS) this.jobs.delete(id);
     }
 
-    // Takes the caller's slot (throws 429/503 when none is free); given back when the job ends, however it ends.
     const releaseSlot = this.jobSlots.acquire(currentTenant());
     const jobId = crypto.randomUUID();
     this.jobs.set(jobId, { status: 'processing', createdAt: now });
@@ -381,8 +259,6 @@ export class AutoFillService {
       .then((model) => this.analyzeAndSuggest(model.buffer, model.name, userId, accessToken, location, false, familyHint))
       .then((result) => this.jobs.set(jobId, { status: 'ready', result, createdAt: now }))
       .catch((e: any) => {
-        // Background job: nothing else ever sees this error, so log it with
-        // its stack here -- the client only receives the message.
         this.logger.error(`[auto-fill] analysis of ${fileName} failed (job ${jobId}): ${e?.message ?? e}`, e?.stack);
         this.jobs.set(jobId, { status: 'error', error: e?.message ?? 'Analysis failed', createdAt: now });
       })
@@ -402,81 +278,37 @@ export class AutoFillService {
     accessToken: string,
     location?: string,
     forceReanalysis = false,
-    // Manual, disclosed family override (Create BOM Item's process dropdown) --
-    // see cad-engine/main.py's family_hint. Passed through only when the
-    // caller explicitly set one; absent, the real geometric classifier chain
-    // runs exactly as it always has.
     familyHint?: string,
-    // The engineer's mold-opening axis (x | y | z) for a plastic part; absent, the engine chooses it.
     pullDirection?: string,
-    // The caller's id for this analysis, to follow it while it runs (cadAnalysisProgress).
     runId?: string,
   ): Promise<AutoFillResponseDto> {
-    // 1. The CAD engine is the only source of geometry and features. When it
-    // cannot analyse the file there is nothing real to return, so the request
-    // fails with the engine's own reason.
-    //
-    // It used to fall back instead: zeroed geometry (or an STL bounding box),
-    // which the process heuristic below then labelled "Machining" at 0.6
-    // confidence, plus a made-up make/buy, item type, cycle time and
-    // confidence score, all returned as a normal 200. The upload form filled
-    // itself from that, and a re-analysis wrote it over a real analysis.
     let cadResult: any;
     try {
       cadResult = await this.callCADEngineStateless(fileBuffer, fileName, forceReanalysis, familyHint, pullDirection, runId);
     } catch (e) {
       const reason = (e.response?.data?.detail as string | undefined) || e.message;
       this.logger.warn(`CAD engine could not analyse ${fileName} (${reason})`);
-      // No HTTP response at all = the engine is not reachable (not running,
-      // wrong port, refused, timed out), and a busy or not-ready answer is the
-      // same to the caller: asked again later it may well analyse the file.
-      // Any other response means it ran and rejected this file: a different
-      // problem with a different fix.
       if (engineMayAnswerLater(e)) throw cadEngineNotAnswering(fileName, 'analysed');
       throw new UnprocessableEntityException(`CAD engine could not analyse ${fileName}: ${reason}`);
     }
     const rawGeometry: RawGeometry = this.sanitizeGeometry(this.extractGeometryFromCADResult(cadResult));
     const cadFamilyClassification = this.extractFamilyClassification(cadResult);
 
-    // 2. The part family is the CAD engine's own classification
-    // (detect_part_family, cad-engine/shared/component_feature_analyzer.py),
-    // used as is.
-    //
-    // A TypeScript rule set, classifyProcess(), used to run here as well:
-    // bounding-box / fill-ratio / feature-count thresholds that returned a
-    // fixed process string ("Machining" as the catch-all at 0.6 confidence,
-    // "Die Casting" for any part over 500 cm3 with 8+ features), a fixed
-    // cycle time (15 / 45 / 60 / 120 / 180 min), a fixed make/buy and an item
-    // type by volume. Four more steps then let that rule override the engine
-    // family or be overridden by it. None of it was derived from the part:
-    // the engine already applies its own sheet-metal gates and vetoes, with
-    // reasons, and the real route engines decide process, machine and time.
     const family = { family: cadFamilyClassification.family, confidence: cadFamilyClassification.confidence };
 
-    // 3. Material is NOT suggested: the engineer chooses it. (suggestMaterial()
-    // used to return the median-density ferrous row, a guess shown as an
-    // extraction.) 4. Weight is therefore not known either: weight = volume x
-    // density. 0 means "not known"; the client fills only a positive value.
     const geometry: AutoFillGeometryDto = {
       ...rawGeometry,
       weight: 0,
     };
 
-    // No rate, cycle time or cost is estimated here. getMHR() read a table
-    // no migration creates, getLHR() took whichever labour row was newest,
-    // runMatchingCalculator() keyword-matched a calculator by the invented
-    // process string, and the cycle time came from fixed speed tables with a
-    // 2 mm / carbon-steel default. The quote is computed by the cost engine
-    // once a material is chosen, from the real machine, rate and route.
     const suggestions: AutoFillSuggestionsDto = {
       name: this.inferName(fileName),
       partNumber: this.generatePartNumber(fileName),
       materialGrade: '',
       materialId: null,
       density: null,
-      // The family's real process_taxonomy group, or null: never a guessed name.
       processType: family.family ? await this.resolveDbDrivenProcessLabel(family.family, accessToken) : null,
-      suggestedMachine: null, // resolved from the feature graph below
+      suggestedMachine: null,
       familyClassification: family.family,
       familyConfidence: family.confidence,
     };
@@ -498,33 +330,8 @@ export class AutoFillService {
     if (geo.flatPatternAreaMm2 > 0) signals.push('Flat pattern detected');
     if (geo.holeCount > 0) signals.push(`${geo.holeCount} holes detected`);
 
-    // No process route is recommended here, and none is invented.
-    //
-    // This used to be a hardcoded processMap: a coarse process-type string in,
-    // a fixed list of process names out. 'Sheet Metal Bending' always produced
-    // ['Fiber Laser Cutting', 'CNC Press Brake', 'Deburring'] regardless of what
-    // the CAD actually contained -- the same three steps for a flat blank with
-    // no bends as for a 12-bend chassis, and never the burring, tapping or
-    // inspection a real part might need. It was a generic sequence presented as
-    // a recommendation.
-    //
-    // It was also load-bearing in a way that made it worse than cosmetic: the
-    // list always contained 'CNC Press Brake', and cost-summary reads it
-    // (`routeHasBending`) to estimate 1 bend whenever CAD and the drawing both
-    // report zero. So a genuinely flat part was given a fabricated bend, sourced
-    // from a map that had never looked at it.
-    //
-    // The real authority already exists and is the one that quotes: the
-    // registered ManufacturingProcessEngine set, gated by real detected
-    // features and real machine capability, assembled by getRouteComparison and
-    // applied through apply-route. Emitting an empty list here means the Cost
-    // Guide shows no operations until that authority has actually run, which is
-    // exactly what its own Direct Process Costs panel already promises:
-    // "Operations and costs are computed from the applied scenario against the
-    // refreshed geometry -- never before it."
     const processRecommendations: Array<{ sequence: number; process: string; status: string }> = [];
 
-    // Phase 1 aggregate cost drivers — typed for formula routing in Phase 2
     type CostDriverType =
       | 'laser_time' | 'press_brake_hits' | 'pierce_count'
       | 'material_usage' | 'drill_time' | 'setup_time';
@@ -548,10 +355,6 @@ export class AutoFillService {
 
     const isSheetMetal = family.family === 'sheet_metal';
     const isInjectionMolded = family.family === 'plastic_molded';
-    // Casting (die / sand / investment): reached only via cad-engine's explicit
-    // family_hint (the user's chosen process). The engine reports which
-    // process catalog its features were validated against — read that, not a
-    // second family->catalog table kept here.
     const castingDomain: string | null =
       cadResult?.geometry_features?.manufacturing_features
         ?.manufacturing_intelligence?.features?.casting_domain ?? null;
@@ -564,9 +367,6 @@ export class AutoFillService {
       ?? null;
     const machiningFeatures: any = (cadResult as any)?.machining_features ?? null;
 
-    // STL ordering verification: compare face_map triangle total to STL header count.
-    // STL header count is logged by /convert-step as X-STL-Triangle-Count.
-    // face_map_tri_total is logged here. If they match, face_map ordinals are valid.
     if (cadV2?.metadata?.face_map?.length) {
       const faceMapTriTotal = (cadV2.metadata.face_map as any[]).reduce(
         (sum: number, e: any) => sum + (e.tri_count ?? 0), 0
@@ -579,46 +379,32 @@ export class AutoFillService {
 
     const cadMI = cadResult?.geometry_features?.manufacturing_features?.manufacturing_intelligence;
     const imSummary = isInjectionMolded ? {
-          // Phase 1 — wall thickness
           wallThicknessNominalMm: cadMI?.features?.wall_thickness_nominal_mm ?? 0,
           wallThicknessMinMm:     cadMI?.features?.wall_thickness_min_mm ?? 0,
           wallThicknessMaxMm:     cadMI?.features?.wall_thickness_max_mm ?? 0,
-          // Phase 1 — cylindrical features (hole/boss lumped)
           holeOrBossCount:        cadMI?.features?.hole_or_boss_count ?? 0,
           filletCount:            cadMI?.features?.fillet_count ?? 0,
-          // Phase 1 — rib proxy (pocket-floor count, kept for backward compat)
           ribCountProxy:          cadMI?.features?.rib_count_proxy ?? 0,
-          // Phase 4 — real rib count (antiparallel wall-face pairs at rib separation)
-          // Falls back to rib_count_proxy when CAD engine is pre-Phase 4.
           ribCount:               cadMI?.features?.rib_count ?? cadMI?.features?.rib_count_proxy ?? 0,
-          // Phase 2 — wall uniformity (null when CAD engine is pre-Phase 2)
           wallThicknessStdDevMm:    cadMI?.features?.wall_thickness_std_dev_mm ?? null,
           thinWallViolationCount:   cadMI?.features?.thin_wall_violation_count ?? 0,
           thickWallViolationCount:  cadMI?.features?.thick_wall_violation_count ?? 0,
           wallUniformityRatio:      cadMI?.features?.wall_uniformity_ratio ?? null,
-          // Phase 2 — blind feature split
           throughHoleCount:     cadMI?.features?.through_hole_count ?? 0,
           blindFeatureCount:    cadMI?.features?.blind_feature_count ?? 0,
-          // Phase 3 — insert candidates (blind holes at standard insert OD sizes)
           insertCandidateCount: cadMI?.features?.insert_candidate_count ?? 0,
-          // Phase 2 — draft angles
           undraftedFaceCount:   cadMI?.features?.undrafted_face_count ?? 0,
           draftedFaceCount:     cadMI?.features?.drafted_face_count ?? 0,
           undercutFaceCount:    cadMI?.features?.undercut_face_count ?? 0,
           partingComplexity:    cadMI?.features?.parting_complexity ?? null,
           avgDraftAngleDeg:     cadMI?.features?.avg_draft_angle_deg ?? null,
-          // The recognised features (holes, faces, ribs) the catalog operations are resolved from; null on an older CAD engine.
           plasticFeatureGraph:  cadMI?.features?.recognition_core?.feature_graph ?? null,
-          // The wall at each face (the diameter of the largest ball inside the material touching it): what the DFM thin and thick section rules grade and highlight.
-          // Null on a CAD engine that does not measure it.
           plasticWallResolutionMm: typeof cadMI?.features?.recognition_core?.wall?.resolution_mm === 'number' ? cadMI.features.recognition_core.wall.resolution_mm : null,
           plasticWallFaces: Array.isArray(cadMI?.features?.recognition_core?.wall?.faces)
             ? (cadMI.features.recognition_core.wall.faces as Array<Record<string, unknown>>)
                 .filter((f) => typeof f['thickness_mm'] === 'number')
                 .map((f) => ({ face: f['face_id'] as number, mm: f['thickness_mm'] as number }))
             : null,
-          // The draft of each wall face the analysis judged (id, the draft it is judged by, on what basis, its class): what the DFM draft rule grades and highlights.
-          // Null on an older CAD engine, which does not record it.
           plasticDraftFaces: Array.isArray(cadMI?.features?.recognition_core?.draft?.faces)
             ? (cadMI.features.recognition_core.draft.faces as Array<Record<string, unknown>>)
                 .filter((f) => typeof f['judged_draft_deg'] === 'number')
@@ -628,12 +414,7 @@ export class AutoFillService {
     const featureGraph = {
       extractedAt: new Date().toISOString(),
       classification: {
-        // null when the CAD engine could not classify the part. Never a
-        // default family: 'milled' at 0.65 here is what showed unclassified
-        // parts as "Machining".
         family: family.family,
-        // What the shape alone reads as (cad-engine geometric_family), which differs from `family` when the user's
-        // chosen process overrode it. Undefined on an older engine.
         geometricFamily: cadMI?.geometric_family ?? undefined,
         confidence: family.confidence,
         signals,
@@ -659,8 +440,6 @@ export class AutoFillService {
         flatPatternHolesUnplaced: geo.flatPatternHolesUnplaced,
         flatPatternOutlineSource: geo.flatPatternOutlineSource,
         flatPatternBlanks: geo.flatPatternBlanks,
-        // A molded part's drivers are the molding cost model's own inputs (what each one does is on the driver); the sheet-metal drivers above would read
-        // its holes as drill points.
         costDrivers: isInjectionMolded
           ? plasticCostDrivers({ volumeMm3: geo.volume, surfaceAreaMm2: geo.surfaceArea, boundingBox: geo.boundingBox, summary: { ...imSummary, holeCount: geo.holeCount, holeDiameters: geo.holeDiameters } })
           : costDrivers,
@@ -675,14 +454,8 @@ export class AutoFillService {
         bendRadii:          geo.bendRadii ?? [],
         bendLengths:        geo.bendLengths ?? [],
         bendAngles:         geo.bendAngles ?? [],
-        // Already computed on RawGeometry (see extractGeometryFromCADResult)
-        // but never copied into summary before now — the "Detected" feature-
-        // checklist panel (manufacturing-intelligence/page.tsx) needs these
-        // at this top level, not nested under a feature's own recognition object.
         sharpCornerCount:     geo.sharpCornerCount,
         acuteCornerCount:     geo.acuteCornerCount,
-        // The cut path, measured by the CAD engine panel-wire walk (absent on
-        // mesh-only parts: only the combined cutLengthMm is known there).
         cutLengthBreakdownMm: geo.cutLengthBreakdown
           ? {
               outerProfile: geo.cutLengthBreakdown.outerProfileMm,
@@ -692,7 +465,6 @@ export class AutoFillService {
           : undefined,
         longestContinuousCutMm: geo.longestContinuousCutMm ?? undefined,
         rapidTraverseSec:     geo.rapidTraverseSec ?? undefined,
-        // Flat-pattern nesting metrics, when the 2D unfold resolved them.
         flatPatternBoundingRectMm2: geo.boundingRectMm2 ?? undefined,
         materialUtilizationPct: geo.boundingRectMm2 ? geo.materialUtilizationPct : undefined,
         scrapAreaMm2:         geo.boundingRectMm2 ? geo.scrapAreaMm2 : undefined,
@@ -704,14 +476,7 @@ export class AutoFillService {
         bendFlangeRelationships: geo.bendFlangeRelationships,
         thinWebCount:         geo.thinWebCount,
         internalProfileCount: geo.internalProfileCount,
-        // Injection-molded features — promoted from InjectionMoldedFeatureExtractor
-        // output (cadMI.features). Phase 1 fields are always present; Phase 2 fields
-        // are present when extraction_version >= im_v2_phase2 and fall back to safe
-        // defaults (0 / null) so older CAD engine responses keep working unchanged.
         ...imSummary,
-        // Closed-die forging and powder metal: measured along the die (press) direction (cad-engine forging/feature_extractor.py). The forging
-        // cost reads the outline and its parting line, the powder metal cost the outline, height and plan; the rest is shown and judged against
-        // the reference. null = not measured, never 0.
         ...(family.family === 'forged' || family.family === 'powder_metal' ? {
           forgingExtractionVersion:   cadMI?.features?.extraction_version ?? null,
           forgingDieDirection:        cadMI?.features?.die_direction?.vector ?? null,
@@ -724,8 +489,6 @@ export class AutoFillService {
           forgingPlanWidthMm:         cadMI?.features?.plan?.width_mm ?? null,
           forgingSectionMinMm:        cadMI?.features?.section_thickness?.min_mm ?? null,
           forgingSectionMaxMm:        cadMI?.features?.section_thickness?.max_mm ?? null,
-          // What the forging DFM judges, per face (forging-dfm.ts): each wall's draft to the die direction and how much of it is covered from its
-          // own die half, the section behind each face, the rounded edges, the edges with no radius, and the trapped volumes.
           forgingDraftFaces: ((cadMI?.features?.draft?.faces ?? null) as Array<Record<string, unknown>> | null)?.map((f) => ({
             faceId: Number(f.face_id), draftDeg: f.draft_deg == null ? null : Number(f.draft_deg), undercutFraction: Number(f.undercut_fraction ?? 0),
           })) ?? null,
@@ -740,14 +503,11 @@ export class AutoFillService {
             externalCount: Number(cadMI.features.sharp_edges.external_count ?? 0),
           } : null,
           forgingTrappedVolumeCount:  cadMI?.features?.trapped_volumes?.count ?? null,
-          // The holes, with their angle to the die direction: a bore along it makes a ring; one too small or across it is machined.
           forgingHoles: ((cadMI?.features?.holes ?? []) as Array<Record<string, unknown>>).map((h) => ({
             diameterMm: Number(h.diameter_mm), depthMm: h.depth_mm == null ? null : Number(h.depth_mm),
             angleToDieDeg: h.angle_to_die_deg == null ? null : Number(h.angle_to_die_deg), variant: String(h.variant ?? ''),
           })).filter((h) => Number.isFinite(h.diameterMm) && h.diameterMm > 0),
         } : {}),
-        // A laid-up composite: the laminate on its tool (cad-engine composites/feature_extractor.py). The composites cost reads the skins, the
-        // thickness levels (the plies and the core are read from them), the outline and the curvature. null = not measured, never 0.
         ...(family.family === 'composite' ? {
           compositeLaminate: cadMI?.features?.extraction_version ? {
             extractionVersion: cadMI.features.extraction_version,
@@ -767,9 +527,6 @@ export class AutoFillService {
             })),
           } : null,
         } : {}),
-        // An additive build (cad-engine additive/feature_extractor.py): each of the six build directions with its height, footprint and, at each
-        // self-supporting angle, the overhang, supports and plate contact; the additive cost picks the direction at the material's own angle.
-        // The holes and voids (additive/voids.py) are what Rapid Prototyping's cleaning is timed by; an analysis before them has no voids.
         ...(family.family === 'additive' ? {
           additiveBuild: cadMI?.features?.extraction_version ? {
             extractionVersion: cadMI.features.extraction_version,
@@ -787,8 +544,6 @@ export class AutoFillService {
             }])),
           } : null,
         } : {}),
-        // A printed circuit board given as a 3D model (cad-engine pcb/feature_extractor.py): the board found among the model's bodies, its
-        // thickness, outline, holes, cutouts and the bodies on each side. The PCB cost reads it when the item has no board files (pcbGeometry).
         ...(family.family === 'pcb' ? {
           pcbModelGeometry: cadMI?.features?.extraction_version ? {
             extractionVersion: cadMI.features.extraction_version,
@@ -799,8 +554,6 @@ export class AutoFillService {
             unresolved: cadMI.features.unresolved ?? [],
           } : null,
         } : {}),
-        // A blow molded or rotomolded shell (cad-engine roto_blow/feature_extractor.py): its envelope, wall, the air it closes in, spouts, parting
-        // line and perimeter, holes and voids. The Roto & Blow Molding cost prices both routes and the operations its features take from it.
         ...(family.family === 'roto_blow' ? {
           rotoBlowGeometry: cadMI?.features?.extraction_version ? {
             extractionVersion: cadMI.features.extraction_version,
@@ -817,28 +570,11 @@ export class AutoFillService {
             voids: cadMI.features.voids ?? null,
           } : null,
         } : {}),
-        // What every sheet-metal part is measured for hydroforming (cad-engine sheet_metal/features/hydroform.py): the press axis, forming
-        // depth, plan, projected and developed area, the main surface, the drawn form, the blank, the straight and curved flanges and the
-        // holes. The Sheet Metal - Hydroforming cost routes and prices from it; null until the part is analysed by an engine that measures
-        // it (its next analysis). See hydroformGeometry().
-        //
-        // What every sheet-metal part is measured for roll forming (cad-engine sheet_metal/features/roll_form.py): the long axis and length,
-        // whether it is one section along it, the section, the strip width, the cross-section bends in order across the strip with the flat
-        // before each and their level, the curve along the length, the punched features at their stations and the end cuts. The Sheet Metal
-        // Roll Forming cost prices from it; null when the part is not a profile, or until it is analysed by an engine that measures it (its
-        // next analysis). See rollFormGeometry().
         ...(isSheetMetal ? {
           hydroformGeometry: hydroformGeometry((cadMI as { features?: { hydroform?: unknown } } | undefined)?.features?.hydroform),
           rollFormGeometry: rollFormGeometry((cadMI as { features?: { roll_form?: unknown } } | undefined)?.features?.roll_form),
         } : {}),
-        // What every machined part is measured for its raw stock (cad-engine machining/stock_envelope.py): the axis the stock runs along, its
-        // length, the round, rectangle and hexagon around the part, a through bore, the end faces and the faces already on the stock's
-        // surface; and, as a piece cut out of plate, its outline seen along its thinnest direction (plate). The Stock Machining cost
-        // chooses and prices the stock from it. Absent until the part is analysed by an engine that measures it (its next analysis);
-        // null when that engine could not. See machiningStock().
         ...(machiningFeatures && 'stock' in machiningFeatures ? { machiningStock: machiningStock(machiningFeatures.stock) } : {}),
-        // A bar, tube or profile (cad-engine bar_tube/feature_extractor.py): its stock form and section, the centreline's developed length, the
-        // bends, the holes and openings through the wall, the end cuts and the end forms. The bar and tube cost prices its stock and routes from it.
         ...(family.family === 'bar_tube' ? {
           barTubeGeometry: cadMI?.features?.extraction_version ? {
             extractionVersion: cadMI.features.extraction_version,
@@ -855,24 +591,14 @@ export class AutoFillService {
             plate: cadMI.features.plate ?? null,
           } : null,
         } : {}),
-        // Die Casting Phase 1 — promoted from DieCastingFeatureExtractor output
-        // (cadMI.features). Detection + highlighting only; process routing and
-        // costing are a later phase (see the Die Casting Phase 1 plan).
         ...(isCasting ? {
           castingDomain,
           castingSetupAxis:             cadMI?.features?.primary_setup_axis ?? null,
           castingPartingPlaneOffsetMm:  cadMI?.features?.parting_plane_offset_mm ?? null,
-          // Measured from the solid (cad-engine shared/casting_geometry.py):
-          // silhouette on the parting plane (clamp force) and local wall
-          // thickness (solidification). null = not measured, never 0.
           castingProjectedAreaMm2:      cadMI?.features?.projected_area_mm2 ?? null,
-          // Silhouette extents on the parting plane [a, b] mm (tie-bar fit).
           castingPartingFootprintMm:    cadMI?.features?.parting_footprint_mm ?? null,
           castingPullExtentMm:          cadMI?.features?.pull_extent_mm ?? null,
-          // Outer boundary of the parting-plane silhouette: the parting line (mm).
           castingPartingPerimeterMm:    cadMI?.features?.parting_perimeter_mm ?? null,
-          // Cores (shared/core_geometry.py): air no die half reaches by a straight
-          // pull, each with volume, box and area. null = not measured.
           castingCores:                 cadMI?.features?.core_count == null ? null : (cadMI?.features?.cores ?? []),
           castingWallNominalMm:         cadMI?.features?.wall_thickness_nominal_mm ?? null,
           castingWallMinMm:             cadMI?.features?.wall_thickness_min_mm ?? null,
@@ -887,7 +613,6 @@ export class AutoFillService {
           castingCurvedSurfaceCount:    cadMI?.features?.curved_surface_count ?? 0,
           castingSharpEdgeCount:        cadMI?.features?.sharp_edge_count ?? 0,
           castingNotSupportedFaceCount: (cadMI?.features?.not_supported_face_ids ?? []).length,
-          // Pull axes the engine proved undercut-free (recognized only), drawn as setup-axis arrows.
           castingSetupAxes: ((cadMI?.features?.setup_axis_candidates ?? []) as Array<{ recognition_status?: string; axis?: number[] }>)
             .filter((c) => c.recognition_status === 'recognized' && Array.isArray(c.axis) && c.axis.length === 3)
             .map((c) => c.axis as number[]),
@@ -902,9 +627,7 @@ export class AutoFillService {
       analyzed_at:            new Date().toISOString(),
       ...(cadV2 ? { feature_graph_v2: this.attachCanonicalOperations(cadV2, family.family, castingDomain) } : {}),
       ...(machiningFeatures ? { machining_features: machiningFeatures } : {}),
-      // Semantic GD&T from the STEP model itself (cad-engine shared/step_pmi.py).
       ...(cadResult?.pmi ? { pmi: cadResult.pmi } : {}),
-      // Per-face attributes + edge convexity (cad-engine shared/face_attributes.py)
       ...(cadResult?.face_graph ? { face_graph: cadResult.face_graph } : {}),
       ...(cadResult?.geometry_features?.manufacturing_features?.component_features
         ? { component_features: cadResult.geometry_features.manufacturing_features.component_features }
@@ -917,20 +640,8 @@ export class AutoFillService {
     return featureGraph;
   }
 
-  /**
-   * Attaches a real `canonical_operation` string (e.g. "Drilling // SimpleHole")
-   * to each CNC feature_graph_v2 entry whose feature_type resolves via
-   * canonical-operation.ts. Non-CNC families (sheet_metal, plastic_molded, ...)
-   * and any feature_type not in that table are passed through unchanged — no
-   * fabricated label is ever attached.
-   */
   private attachCanonicalOperations(cadV2: any, cadFamily: string | null | undefined, castingDomain?: string | null): any {
     if (!cadV2?.features?.length) return cadV2;
-    // Die casting: attach the real operations the catalog pairs with each
-    // feature type (memory/Die Casting/Processes/operations.csv, via the
-    // generated vocabulary). Which one applies to a given instance (As Cast
-    // vs Insert Coring vs Unscrewing, ...) has no sourced selection rule yet,
-    // so the full allowed list is attached and nothing is picked for it.
     if (castingDomain && castingDomain in REFERENCE_FEATURE_OPERATIONS) {
       const ops = REFERENCE_FEATURE_OPERATIONS[castingDomain as keyof typeof REFERENCE_FEATURE_OPERATIONS] as Readonly<Record<string, readonly string[]>>;
       return {
@@ -956,7 +667,6 @@ export class AutoFillService {
     const normalize = (raw: any): number | undefined => {
       const n = parseFloat(raw);
       if (!isFinite(n)) return undefined;
-      // CAD engines may return 0–1 float or 0–100 int; treat ≤ 1 as float
       return n <= 1 ? Math.round(n * 100) : Math.round(n);
     };
     const mi = cadResult?.geometry_features?.manufacturing_features?.manufacturing_intelligence;
@@ -976,7 +686,6 @@ export class AutoFillService {
     const cadMI = cadResult?.geometry_features?.manufacturing_features?.manufacturing_intelligence;
     const isIM = cadMI?.detected_family === 'plastic_molded';
 
-    // ── Injection Molding DFM ──────────────────────────────────────────────────
     if (isIM && cadMI?.features) {
       const f = cadMI.features;
       const undercut: number = f.undercut_face_count ?? 0;
@@ -987,10 +696,6 @@ export class AutoFillService {
       const filletCount: number = f.fillet_count ?? 0;
       const insertCount: number = f.insert_candidate_count ?? 0;
 
-      // Draft, thin and thick wall, and the nominal wall range are judged by the rule-based engine (plastic-molding/dfm/plastic-dfm.ts) against the staged
-      // thresholds of the part's material, per face; the fixed numbers that stood here (0.3 degrees, 60 % of nominal, 1.0 to 6.0 mm) are gone.
-
-      // 2. Undercuts — side-action or lifter required
       if (undercut > 0) {
         warnings.push({
           id: `dfm_im_undercut_${id++}`,
@@ -1003,7 +708,6 @@ export class AutoFillService {
         });
       }
 
-      // 6. High wall thickness variation → differential shrinkage → warpage
       if (wallNominal > 0 && uniformityRatio > 0.40) {
         warnings.push({
           id: `dfm_im_wall_variation_${id++}`,
@@ -1016,7 +720,6 @@ export class AutoFillService {
         });
       }
 
-      // 7. Complex parting geometry — stepped shutoff / flash risk
       if (partingComplexity >= 0.50) {
         warnings.push({
           id: `dfm_im_parting_${id++}`,
@@ -1029,7 +732,6 @@ export class AutoFillService {
         });
       }
 
-      // 8. Ribs without confirmed fillets — stress concentration + sink marks
       if (ribCount > 0 && filletCount === 0) {
         warnings.push({
           id: `dfm_im_rib_fillet_${id++}`,
@@ -1042,7 +744,6 @@ export class AutoFillService {
         });
       }
 
-      // 9. Threaded insert candidates — flag for procurement and drawing callout
       if (insertCount > 0) {
         warnings.push({
           id: `dfm_im_inserts_${id++}`,
@@ -1059,7 +760,6 @@ export class AutoFillService {
       return warnings;
     }
 
-    // ── Sheet Metal DFM ────────────────────────────────────────────────────────
     if (geo.sheetThicknessMm > 0 && geo.sheetThicknessMm < 1.0) {
       warnings.push({
         id: `dfm_thin_wall_${id++}`,
@@ -1103,7 +803,6 @@ export class AutoFillService {
     const cadMI = cadResult?.geometry_features?.manufacturing_features?.manufacturing_intelligence;
     const isIM = family === 'plastic_molded';
 
-    // ── Injection Molding validation checks ───────────────────────────────────
     if (isIM && cadMI?.features) {
       const f = cadMI.features;
       const undercut: number = f.undercut_face_count ?? 0;
@@ -1142,7 +841,6 @@ export class AutoFillService {
         ...(partingOk ? {} : { recommendation: 'Simplify parting plane to reduce flash risk and tooling cost.' }),
       });
 
-      // Common manufacturability score check
       const score = this.extractManufacturabilityScore(cadResult);
       if (score != null) {
         const passed = score >= 60;
@@ -1160,7 +858,6 @@ export class AutoFillService {
       return checks;
     }
 
-    // ── Sheet Metal / CNC validation checks ───────────────────────────────────
     const isSheetMetal = family === 'sheet_metal';
 
     if (geo.sheetThicknessMm > 0) {
@@ -1192,7 +889,6 @@ export class AutoFillService {
       });
     }
 
-    // Only validate hole count from OCC topology — STL mesh artifacts produce false positives
     if (geo.holeCount > 0 && geo.featureSource === 'step_topology') {
       const passed = geo.holeCount < 200;
       checks.push({
@@ -1223,19 +919,6 @@ export class AutoFillService {
     return checks;
   }
 
-  // ────────────────────────────────────────────────────────────────────────────
-  // CAD ENGINE (STATELESS)
-  // ────────────────────────────────────────────────────────────────────────────
-
-  /**
-   * The process-independent fields of a dropped model, before its process is
-   * known: Name and Part Number from the file name (the same rules as the full
-   * analysis) and volume, surface area and the sorted bounding box from
-   * cad-engine POST /measure/geometry (shared/solid_measures.py -- the same
-   * measurement the full analysis reports). No family classification and no
-   * feature extraction: those run once the process is chosen. Weight needs
-   * the material's density and is not returned.
-   */
   async measureForAutoFill(fileBuffer: Buffer, fileName: string): Promise<{
     suggestions: { name: string; partNumber: string };
     geometry: { volume: number; surfaceArea: number; boundingBox: { length: number; width: number; height: number } };
@@ -1246,7 +929,6 @@ export class AutoFillService {
     form.append('file', fileBuffer, { filename: `model.${ext}`, contentType: 'application/octet-stream' });
     const response = await cadEngineHttp.post(`${this.cadEngineUrl}/measure/geometry`, form, {
       headers: { ...form.getHeaders(), ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }) },
-      // OCC's STEP transfer dominates and can take minutes on large files (see callCADEngineStateless).
       timeout: 600_000,
       maxContentLength: 150 * 1024 * 1024,
     });
@@ -1262,11 +944,6 @@ export class AutoFillService {
     };
   }
 
-  /**
-   * Where the CAD analysis started with this run id is (cad-engine GET /analyze/progress/:id); null when the engine has no such run (not
-   * started yet, over, or answered from a kept result) or does not answer in time. A plain request, outside the circuit breaker: the
-   * engine is busy by definition while this is asked, and a slow answer here says nothing about its health.
-   */
   async cadAnalysisProgress(runId: string): Promise<CadAnalysisProgress | null> {
     try {
       const { data } = await axios.get<{ step?: unknown; percent?: unknown; elapsed_seconds?: unknown; remaining_seconds?: unknown }>(
@@ -1311,13 +988,9 @@ export class AutoFillService {
     form.append('strategy', 'balanced');
     form.append('bypass_format_check', 'true');
     form.append('force_reanalysis', String(forceReanalysis));
-    // Real, disclosed manual override only -- main.py's family_hint short-
-    // circuits detect_part_family's result. Never sent when unset, so the
-    // real geometric classifier chain is what runs by default.
     if (familyHint) {
       form.append('family_hint', familyHint);
     }
-    // The engineer's pull axis: the engine analyses the part along it instead of choosing one (cad-engine main.py pull_direction).
     if (pullDirection) {
       form.append('pull_direction', pullDirection);
     }
@@ -1333,11 +1006,6 @@ export class AutoFillService {
           ...form.getHeaders(),
           ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }),
         },
-        // Large/complex STEP files can spend several minutes inside OCC's
-        // STEPControl_Reader.TransferRoots() alone (a raw OCC call, not
-        // anything in this codebase) — 180s was too tight for real production
-        // parts (e.g. a 48MB single-part STEP timed out here with TransferRoots
-        // still running). 10 min gives large files a real chance to finish.
         timeout: 600_000,
         maxContentLength: 150 * 1024 * 1024,
       },
@@ -1353,7 +1021,6 @@ export class AutoFillService {
     const gf = cadResult?.geometry_features ?? {};
     const bbox = gf?.bounding_box ?? {};
     const mf = gf?.manufacturing_features ?? {};
-    // Correct path: manufacturing_intelligence.features (only present for sheet_metal family)
     const smf = mf?.manufacturing_intelligence?.features ?? {};
 
     this.logger.debug(
@@ -1368,9 +1035,6 @@ export class AutoFillService {
       return isFinite(n) ? n : fallback;
     };
 
-    // Fix 1: For CNC parts, use the feature recognizer's breakdown (through + blind holes)
-    // instead of manufacturing_features.holes.count which counts every cylindrical face
-    // (OD steps, groove IDs, etc.) — not just drilled/bored holes.
     const cncSummary = machiningFeatureCounts(cadResult?.machining_features);
     const resolvedHoleCount = cncSummary
       ? cncSummary.drilledHoles
@@ -1430,21 +1094,17 @@ export class AutoFillService {
       pierceCount: safe(smf?.pierce_count, 0),
       rapidTraverseSec: smf?.rapid_traverse_sec != null ? safe(smf.rapid_traverse_sec, 0) : undefined,
       flatPatternAreaMm2: safe(smf?.flat_pattern_area_mm2, 0),
-      // Prefer SheetMetalExtractor full-per-hole list → OCC _detect_holes_real all_diameters → unique fallback
       holeDiameters: Array.isArray(smf?.hole_diameters_mm) && smf.hole_diameters_mm.length > 0
         ? smf.hole_diameters_mm
         : Array.isArray(mf?.holes?.all_diameters) && mf.holes.all_diameters.length > 0
           ? mf.holes.all_diameters
           : [],
-      // holeGroups: prefer SMF data for sheet metal; synthesize from CNC feature_graph_v2
-      // for milled/turned parts where smf.hole_groups is always empty.
       holeGroups: (() => {
         if (Array.isArray(smf?.hole_groups) && smf.hole_groups.length > 0) {
           return (smf.hole_groups as Array<{ diameter_mm: number; count: number }>).filter(
             (g) => typeof g.diameter_mm === 'number' && g.diameter_mm > 0 && g.count > 0,
           );
         }
-        // Synthesize from feature_graph_v2 when available (CNC parts)
         const fgv2Features = cadResult?.machining_features?.feature_graph_v2?.features;
         if (Array.isArray(fgv2Features) && fgv2Features.length > 0) {
           const map = new Map<number, number>();
@@ -1455,17 +1115,13 @@ export class AutoFillService {
             if (!isHole) continue;
             const diam = f.diameter_mm as number | undefined;
             if (!diam || diam <= 0) continue;
-            const rounded = Math.round(diam * 10) / 10; // group by 0.1mm
+            const rounded = Math.round(diam * 10) / 10;
             map.set(rounded, (map.get(rounded) ?? 0) + ((f.occurrences as any[])?.length ?? 1));
           }
           return Array.from(map.entries()).map(([diameter_mm, count]) => ({ diameter_mm, count }));
         }
         return [];
       })(),
-      // Counterbore/countersink: sheet-metal-only signal (see feature_extractors.py
-      // SheetMetalFeatureExtractor._detect_counterbore_countersink) — always empty
-      // for CNC/other families, and empty on the STL mesh-inference fallback since
-      // coaxial face pairs require real STEP topology.
       counterboreGroups: Array.isArray(smf?.counterbore_groups)
         ? smf.counterbore_groups.filter((g: any) => typeof g.diameter_mm === 'number' && g.diameter_mm > 0 && g.count > 0)
         : [],
@@ -1479,24 +1135,15 @@ export class AutoFillService {
     };
   }
 
-  // ────────────────────────────────────────────────────────────────────────────
-  // FAMILY CLASSIFICATION EXTRACTION
-  // ────────────────────────────────────────────────────────────────────────────
-
   private extractFamilyClassification(
     cadResult: any,
   ): { family: string | null; confidence: number | null; sheetMetalVetoed: boolean } {
     try {
       const mi = cadResult?.geometry_features?.manufacturing_features?.manufacturing_intelligence;
       if (!mi || mi.error) return { family: null, confidence: null, sheetMetalVetoed: false };
-      // The CAD engine emits the platform's own family names
-      // (cad-engine/shared/part_family.py), so the value is used as-is.
       const family: string | null = typeof mi.detected_family === 'string' ? mi.detected_family : null;
       const rawConfidence = mi.family_confidence;
       const confidence = rawConfidence != null ? parseFloat(rawConfidence) : null;
-      // Python's sheet-metal impossibility veto (min bbox between ~1.4× and
-      // ~3.5× the gauge → stepped solid thickness) is a hard geometric proof,
-      // not a low-confidence guess — it must survive the TS heuristic override.
       const reasons: unknown[] = Array.isArray(mi.classification_reason) ? mi.classification_reason : [];
       const sheetMetalVetoed = reasons.some(
         (r) => typeof r === 'string' && r.includes('Sheet-metal veto'),
@@ -1511,45 +1158,12 @@ export class AutoFillService {
     }
   }
 
-  // A CAD-detected family (detect_part_family()'s literal output) is not a
-  // process/route id anywhere else in this platform — it maps to the real
-  // process_taxonomy.process_group it belongs to. Previously this went
-  // through MANUFACTURING_PROCESS_REGISTRY's static engine-family machine-
-  // class list (a second, independent hardcoded enumeration of the granular
-  // CNC classes, redundant with MachineDiscoveryService's DB-driven
-  // discovery already used by the real costing path) — removed in favor of
-  // a direct real-process_group mapping, since that machine-class detour
-  // never changed the actual returned value (every CNC family's machine
-  // classes share the same real 'Machining' process_group; the query only
-  // ever needed to confirm SOME real production row exists for that group).
-  // The map itself is shared with material resolution.
   private static readonly CAD_FAMILY_TO_PROCESS_GROUP = CAD_FAMILY_TO_PROCESS_GROUP;
 
-  /**
-   * The cad-engine family_hint for a user-chosen process_group label
-   * (familyHintOfProcessGroup, part-family-process-group.ts): the family the
-   * group is costed as, so the analysis and the costing can never disagree.
-   * Machining covers milled/turned/mill_turn, so its hint is "machined": the
-   * part is analysed as a machined part and the geometry picks the family
-   * (a shaft is turned, not forced to milled). Sand Casting is sand_cast;
-   * Casting is analysed as a die casting. A group with no cost model, or
-   * whose family the cad-engine has no extractor for (Assembly and Part
-   * Assembly: costed from the BOM children and the Cost Guide, with no model
-   * of their own to read), returns undefined: there is no extractor to force,
-   * so the real classifier chain runs.
-   */
   familyHintForProcessGroup(processGroup: string | null | undefined): string | undefined {
     return familyHintOfProcessGroup(processGroup);
   }
 
-  /**
-   * Resolves a CAD-detected family to a real, live process_taxonomy label —
-   * never a hardcoded process-name string. Confirms process_taxonomy has a
-   * real, currently-'production' row for that family's real process_group
-   * and returns it. Returns null (a disclosed gap, not a guess) when no
-   * real production row exists for the group — the caller must never
-   * fabricate a label itself.
-   */
   private async resolveDbDrivenProcessLabel(
     cadFamily: string,
     accessToken: string,
@@ -1565,26 +1179,9 @@ export class AutoFillService {
       .eq('roadmap_status', 'production')
       .limit(1);
     if (error || !data || data.length === 0) return null;
-    // The Process the part is given: its family's group, and Stock Machining for a machined part (the Machining group is its route).
     return processOfFamily(cadFamily) ?? null;
   }
 
-  /**
-   * The real catalog machine (memory/machining/processes.csv, mirrored in
-   * process_taxonomy under process_group 'Machining') this part needs, for the
-   * upload badge -- or null when it cannot be derived.
-   *
-   *  - milled:    the SAME minimum milling class the route comparison gates on
-   *               (requiredMilledClassFromToolAxes over the features' tool
-   *               axes), so the badge can never name a machine the quote
-   *               would reject; null while the axes are not available.
-   *  - turned:    '2 Axis Lathe' -- the engine only calls a part turned when it
-   *               has no secondary milling features, which a 2-axis lathe covers.
-   *  - mill_turn: 'MillTurn' -- turned with secondary milling features.
-   *
-   * The name is confirmed against a live, production process_taxonomy row;
-   * a name the taxonomy does not carry yields null, never a fabricated label.
-   */
   private async resolveSuggestedMachine(
     family: string | null,
     featureGraph: any,
@@ -1592,8 +1189,6 @@ export class AutoFillService {
   ): Promise<string | null> {
     let processName: string | null = null;
     if (family === 'milled') {
-      // Same setup-axis rule the route comparison gates on. When it cannot be
-      // derived (no tool axes yet) there is no badge machine, not a guess.
       const { rule } = await this.machiningLookup.getSetupAxisRule();
       const { required } = requiredMilledClassFromToolAxes(featureGraph?.feature_graph_v2?.features, rule);
       if (!required) return null;
@@ -1622,10 +1217,6 @@ export class AutoFillService {
     }
     return (data[0] as { process_name: string }).process_name;
   }
-
-  // ────────────────────────────────────────────────────────────────────────────
-  // HELPERS
-  // ────────────────────────────────────────────────────────────────────────────
 
   private sanitizeGeometry(geo: RawGeometry): RawGeometry {
     const clamp = (v: number, max: number): number =>
@@ -1699,16 +1290,6 @@ export class AutoFillService {
     return `${base}-${date}-${rand}`;
   }
 
-  // Calls cad-engine/drawing_analyzer.py's real POST /drawing/analyze —
-  // PDFium text-block extraction of the 2D drawing's title block, thread
-  // callouts, dimensions, etc. (see drawing-intelligence.dto.ts for the exact
-  // shape this validates against). Vector PDFs only — the parser itself
-  // returns a real, disclosed fallback (not an error) for image/scanned
-  // drawings, since it does text extraction, not OCR.
-  //
-  // The parser is treated as authoritative: this method validates its
-  // response shape (never persist something malformed) but does not
-  // reinterpret or reshape its field values.
   async analyzeDrawing(pdfBuffer: Buffer, partNumber?: string): Promise<DrawingIntelligenceDto> {
     const imageBase64 = pdfBuffer.toString('base64');
     const response = await cadEngineHttp.post(

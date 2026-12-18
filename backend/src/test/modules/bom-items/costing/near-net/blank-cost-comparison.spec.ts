@@ -5,8 +5,6 @@ import { BomItemCostingService } from '../../../../../modules/bom-items/bom-item
 
 import type { CostSummaryDto } from '../../../../../modules/bom-items/dto/cost-breakdown.dto';
 
-// blankCostComparison quotes one part twice at the same moment: once as it is (from its blank) and once as if it had none. The
-// "as if it had none" must reach only its own quote: the two run side by side in one process, and so do other people's requests.
 const COMPARISON = {
   comparison_version: 'near-net-1', aligned: true, misalignment: null, target_volume_mm3: 320_000, source_volume_mm3: 357_120,
   removed_volume_mm3: 37_120, allowance_mm: { min: 2, mean: 3, max: 6 }, allowance_volume_mm3: 35_200, other_removed_volume_mm3: 1_920,
@@ -26,11 +24,9 @@ function serviceWith(row: unknown) {
       from: () => ({ select: () => ({ eq: (_c: string, id: string) => ({ maybeSingle: async () => { reads.push(id); await new Promise((r) => setTimeout(r, 5)); return { data: row, error: null }; } }) }) }),
     }),
   };
-  // The real class with only its database replaced: the comparison's own code and the blank lookup run as written.
   const service = new (BomItemCostingService as unknown as new (...deps: unknown[]) => BomItemCostingService)();
   const internals = service as unknown as Internals;
   internals.databaseService = databaseService;
-  // A quote that, like the real one, looks the blank up part-way through and prices the part by what it finds.
   internals.getCostSummary = jest.fn(async (id: string, _user: string, token: string) => {
     await new Promise((r) => setTimeout(r, 2));
     const { blank } = await internals.nearNetBlankOfItem(id, token);
@@ -57,7 +53,6 @@ describe('the cost of a part from its blank beside the cost of the same part fro
   it('the from-stock quote does not read the blank at all, and the from-blank quote beside it still does', async () => {
     const { service, reads } = serviceWith({ blank_model_name: 'forging.step', blank_comparison: COMPARISON });
     await service.blankCostComparison('part-1', 'user-1', 'token', undefined, 'india');
-    // Two reads: the look before quoting (is there a blank at all) and the from-blank quote's own. The from-stock quote makes none.
     expect(reads).toEqual(['part-1', 'part-1']);
   });
 

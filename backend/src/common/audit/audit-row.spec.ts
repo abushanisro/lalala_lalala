@@ -48,8 +48,8 @@ describe('sanitizeMeta', () => {
   });
 
   it.each([
-    ['a JWT', ['eyJhbGciOiJIUzI1NiJ9', 'eyJyb2xlIjoic2VydmljZV9yb2xlIn0', 'signature'].join('.')], // built at run time: no token-shaped literal in source
-    ['a Supabase secret key', ['sb', 'secret', 'x'.repeat(12)].join('_')], // built at run time, like the JWT above
+    ['a JWT', ['eyJhbGciOiJIUzI1NiJ9', 'eyJyb2xlIjoic2VydmljZV9yb2xlIn0', 'signature'].join('.')],
+    ['a Supabase secret key', ['sb', 'secret', 'x'.repeat(12)].join('_')],
     ['a bearer header', 'Bearer abcdefghijklmnop'],
     ['an Anthropic key', 'sk-ant-api03-xxxxxxxxxxxx'],
   ])('drops %s even under an allowed key', (_label, value) => {

@@ -1,4 +1,3 @@
-"""OCC-built bar, tube and profile parts with known dimensions, for the bar and tube measurements."""
 import math
 
 from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut
@@ -28,7 +27,6 @@ def annulus_face(od, wall, at=(0, 0, 0), normal=(1, 0, 0)):
 
 
 def polygon_face(points_yz, x=0.0, holes=()):
-    """A planar face in the plane x = const from (y, z) outlines."""
     def poly(pts):
         mk = BRepBuilderAPI_MakePolygon()
         for y, z in pts:
@@ -44,10 +42,6 @@ def polygon_face(points_yz, x=0.0, holes=()):
 
 
 def centreline(straights, bends):
-    """
-    A path in the XY plane starting at the origin along +X: straights[i] mm, then a bend of radius bends[i][0] turning bends[i][1] degrees
-    (positive = left), alternating; len(straights) == len(bends) + 1.
-    """
     x, y, heading = 0.0, 0.0, 0.0
     edges = []
     for i, s in enumerate(straights):
@@ -87,7 +81,6 @@ def prism(face, length):
 
 
 def drill(shape, x, diameter, through_y=True, z=0.0):
-    """A hole of `diameter` across the part at x, along Y (both walls of a tube)."""
     cyl = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x, -500, z), gp_Dir(0, 1, 0)), diameter / 2.0, 1000).Shape()
     return BRepAlgoAPI_Cut(shape, cyl).Shape()
 
@@ -111,7 +104,6 @@ def box(x, y, z):
 
 
 def revolved_tube(profile_xr):
-    """A tube revolved about X from its wall profile: (x, r) points, closed (outer then inner, or any closed outline)."""
     from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeRevol
     from OCC.Core.gp import gp_Ax1
     mk = BRepBuilderAPI_MakePolygon()
@@ -135,7 +127,6 @@ def expanded_tube(od, wall, length, transition, exp_len, grow):
 
 
 def mitre(shape, x_end, angle_deg, size=500):
-    """Cut the part's +X end on a plane through (x_end, 0, 0), tilted angle_deg about Z from square."""
     from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeHalfSpace
     from OCC.Core.gp import gp_Pln
     a = math.radians(angle_deg)
@@ -151,7 +142,6 @@ def cut_box(shape, at, size):
 
 
 def stepped_shaft():
-    """A 12 mm shaft 30 mm long with a 20 mm collar 8 mm long at one end: a turned part, not bar stock as it stands."""
     from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Fuse
     shaft = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)), 6, 30).Shape()
     collar = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(30, 0, 0), gp_Dir(1, 0, 0)), 10, 8).Shape()

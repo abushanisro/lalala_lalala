@@ -29,8 +29,6 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Edit2, Trash2, Plus, ChevronDown, ChevronRight, FileText, Box, GripVertical, Cpu, Info, Layers, Layers3, Package, Search, StarGlyph, X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 
-// ✅ Fix 6133: Removed unused imports: ArrowRight, Move
-
 import { TableSkeleton } from '@/components/ui/loading-skeleton';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useStarredBOMItems, useToggleBOMItemStar } from '@/lib/api/hooks/useBOMItemStars';
@@ -48,31 +46,20 @@ import { useQueryClient } from '@tanstack/react-query';
 
 import { BOMItemType } from '@/lib/types/bom.types';
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
 interface BOMItemsFlatProps {
   bomId: string;
   onEditItem: (item: BOMItem) => void;
   onViewItem?: (item: BOMItem, viewType?: '2d' | '3d' | 'intelligence') => void;
   onAddChildItem?: (parentId: string, childType: BOMItemType) => void;
-  /** BOM totals exactly as the server reports them; shown in the fixed footer row. */
   totalCost?: number;
-  /** The currency totalCost is in, as the server reports it (default: the rollup's dollar). */
   totalCostCurrency?: string;
-  /** The page's own buttons (add an item), shown at the right of the list's toolbar, as Gmail keeps its actions above the list. */
   toolbarActions?: React.ReactNode;
-  /** Open every branch as it arrives (a panel beside the chat, where the list is what is looked at). What the person then closes stays closed. */
   expandAll?: boolean;
 }
 
-/** From how many open rows the list draws only those on screen (see `windowed` in the component). */
 const WINDOW_FROM = 200;
-/** A row's height before it is measured: one line of name and details. Rows that wrap are measured as they are drawn. */
 const ROW_ESTIMATE_PX = 56;
 
-/** The nearest element above that scrolls up and down, or null when the page itself does. */
 function scrollParentOf(node: HTMLElement): HTMLElement | null {
   for (let at = node.parentElement; at; at = at.parentElement) {
     const { overflowY } = getComputedStyle(at);
@@ -85,10 +72,6 @@ interface TreeNode extends BOMItem {
   children: TreeNode[];
   depth: number;
 }
-
-// ---------------------------------------------------------------------------
-// Helpers (pure, defined outside component to avoid re-creation)
-// ---------------------------------------------------------------------------
 
 const TYPE_ORDER: Record<string, number> = {
   assembly: 0,
@@ -122,7 +105,6 @@ function sortNodes(nodes: TreeNode[]): void {
   });
 }
 
-/** The BOM level a row shows: its own, or its type's default when it has none. */
 function levelOf(item: { bomLevel?: string; itemType: string }): string {
   const own = item.bomLevel?.trim() ?? '';
   return own.length > 0 ? own : getDefaultBomLevel(item.itemType);
@@ -138,17 +120,10 @@ function getDefaultBomLevel(itemType: string): string {
   }
 }
 
-/**
- * Each item type's colour: assembly green, sub-assembly blue, child part yellow. The row's left bar, its tree lines (an assembly's lines down
- * to its sub-assemblies are green, a sub-assembly's down to its parts blue), a faint tint on the parent rows, the type's name (coloured text,
- * no box; a shade darker in light mode, so it reads on white), and the icon of a part with no file. Static class names: Tailwind
- * cannot build them at runtime.
- */
 interface TypeStyle {
   label: string; Icon: React.ComponentType<{ className?: string }>;
   accent: string; line: string; tint: string; badge: string; icon: string;
 }
-/** A document listed in the assembly with no 3D body (an anodizing spec, a coating requirement): grey, a page for its icon. */
 const SPECIFICATION_STYLE: TypeStyle = {
   label: 'Specification', Icon: FileText, accent: 'border-l-4 border-l-muted-foreground/40', line: 'border-muted-foreground/40', tint: '',
   badge: 'text-muted-foreground', icon: 'text-muted-foreground',
@@ -169,9 +144,7 @@ const TYPE_STYLE: Record<string, TypeStyle> = {
   specification: SPECIFICATION_STYLE,
 };
 const LEGEND_TYPES = ['assembly', 'sub_assembly', 'child_part'] as const;
-/** Gmail's selection box: a grey outline until it is ticked, then the accent colour. */
 const SELECT_BOX = 'border-muted-foreground/60 data-[state=checked]:border-primary data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary data-[state=indeterminate]:text-primary-foreground';
-/** The box over the list, when only some rows are selected: a dash in place of the tick. */
 const SELECT_ALL_BOX = `${SELECT_BOX} relative data-[state=indeterminate]:[&_svg]:hidden data-[state=indeterminate]:after:absolute data-[state=indeterminate]:after:left-1/2 data-[state=indeterminate]:after:top-1/2 data-[state=indeterminate]:after:h-0.5 data-[state=indeterminate]:after:w-2.5 data-[state=indeterminate]:after:-translate-x-1/2 data-[state=indeterminate]:after:-translate-y-1/2 data-[state=indeterminate]:after:rounded data-[state=indeterminate]:after:bg-primary-foreground data-[state=indeterminate]:after:content-['']`;
 
 function typeStyleOf(type: string): TypeStyle {
@@ -182,7 +155,6 @@ function typeStyleOf(type: string): TypeStyle {
   };
 }
 
-/** The item's type as a word in its type's colour: no box around it (the row's bar and tree lines already carry the colour). */
 function getItemTypeBadge(type: string): React.ReactElement {
   const style = typeStyleOf(type);
   return <span className={`shrink-0 text-[11px] font-medium leading-none ${style.badge}`}>{style.label}</span>;
@@ -196,7 +168,6 @@ function getChildType(parentType: string): BOMItemType | null {
   }
 }
 
-// ✅ Fix 2339: proper unknown → typed error extraction
 function getErrorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === 'object' && error !== null && 'message' in error) {
@@ -205,11 +176,6 @@ function getErrorMessage(error: unknown): string {
   return 'An unexpected error occurred';
 }
 
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
-
-// What a row shows as its cost, and how an amount is written: shared with the tree view (lib/bom/item-cost.ts).
 const costOf = shownCostOf;
 const money = moneyOf;
 
@@ -224,16 +190,11 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
   const [dragOverItem, setDragOverItem]         = useState<string | null>(null);
   const [isUpdating, setIsUpdating]             = useState(false);
   const [detailItem, setDetailItem]             = useState<BOMItem | null>(null);
-  // Gmail's selection: a box on every row and one over the list; Edit and Delete on top act on the rows selected.
   const [selected, setSelected]                 = useState<ReadonlySet<string>>(new Set());
   const [bulkDeleteOpen, setBulkDeleteOpen]     = useState(false);
   const [isBulkDeleting, setIsBulkDeleting]     = useState(false);
 
   const items = data?.items ?? [];
-
-  // -------------------------------------------------------------------------
-  // Tree builder
-  // -------------------------------------------------------------------------
 
   const buildTree = useCallback((flatItems: BOMItem[]): TreeNode[] => {
     if (flatItems.length === 0) return [];
@@ -262,7 +223,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
 
     sortNodes(roots);
 
-    // An assembly's specifications sit inside it, folded into one line after its parts (lib/bom/spec-group.ts).
     return foldSpecifications(roots, (parent, specs) => ({
       ...parent, id: specGroupId(parent.id), name: 'Specifications', partNumber: '', parentItemId: parent.id,
       itemType: SPEC_GROUP as unknown as BOMItem['itemType'], depth: parent.depth + 1,
@@ -275,20 +235,14 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       items.length,
-      // What a row shows that changes while the item itself does not (its `updatedAt` stays): its cost, recomputed from its cost
-      // records; and its 3D model and picture, prepared in the background after it was stored. Left out, a part costed a moment
-      // ago stayed at 0.00 and a model made ready stayed a grey box until the page was loaded again.
       items.map(i => `${i.id}-${i.parentItemId}-${i.itemType}-${i.bomLevel}-${i.updatedAt}-${i.createdAt}-${i.sortOrder}-${i.computedCost ?? ''}-${i.computedCostCurrency ?? ''}-${i.file3dPath ?? ''}-${i.thumbnailUrl?.length ?? 0}`).join(','),
       buildTree,
     ],
   );
 
-  // Search by name or part number: the matches with their ancestors (their place in the BOM), the branches to them opened.
   const [query, setQuery] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
   const search = query.trim();
-  // Each person's own stars, as Gmail's: a star on every row, and "Starred" narrows the list to the starred items (each with its place in
-  // the BOM), together with the search when there is one.
   const { data: starredIds } = useStarredBOMItems(bomId);
   const starred = useMemo(() => new Set(starredIds ?? []), [starredIds]);
   const toggleStar = useToggleBOMItemStar(bomId);
@@ -299,7 +253,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
       : null),
     [treeData, search, starredOnly, starred],
   );
-  // "/" puts the cursor in the search box, unless one is already typing somewhere.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -311,13 +264,11 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('keydown', onKey); };
   }, []);
-  // The matched words, marked in a name or a part number.
   const marked = (text: string): React.ReactNode =>
     search
       ? highlightParts(text, search).map(([part, hit], i) => (hit ? <mark key={i} className="rounded-sm bg-yellow-200 px-0.5 text-foreground dark:bg-yellow-500/40">{part}</mark> : part))
       : text;
 
-  // Auto-expand root assemblies on first load
   useEffect(() => {
     if (items.length === 0) return;
 
@@ -333,19 +284,12 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
     });
   }, [items.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // -------------------------------------------------------------------------
-  // UI actions
-  // -------------------------------------------------------------------------
-
-  // The BOM's items as counted: an assembly's specifications are documents inside it, not items of the BOM.
   const madeItems = items.filter(i => i.itemType !== 'specification');
 
-  // Every item that has children, opened or closed at once: one button, "Collapse all" once every branch is open, else "Expand all".
   const parentIds = new Set(items.map(i => i.parentItemId?.trim()).filter((id): id is string => !!id));
   const branchIds = items.filter(i => parentIds.has(i.id)).map(i => i.id);
   const allExpanded = branchIds.length > 0 && branchIds.every(id => expandedItems.has(id));
   const toggleExpandAll = () => { setExpandedItems(allExpanded ? new Set() : new Set(branchIds)); };
-  // With expandAll, a branch opens the first time it is seen; one the person closed is not opened again.
   const openedOnce = useRef<Set<string>>(new Set());
   const branchKey = branchIds.join('|');
   useEffect(() => {
@@ -390,12 +334,9 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
     }
   };
 
-  // The selected items still in the list (a selection outlives a refetch; an item deleted elsewhere drops out of it).
   const selectedItems = items.filter(item => selected.has(item.id));
   const onlySelected  = selectedItems.length === 1 ? selectedItems[0] : undefined;
 
-  // Every selected item through the same delete as a row's own button, children before their parents. What could not be deleted
-  // stays selected and is named, with the reason the server gave.
   const handleBulkDeleteConfirm = async () => {
     setIsBulkDeleting(true);
     const deleted: BOMItem[] = [];
@@ -418,16 +359,8 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
     void refetch();
   };
 
-  // -------------------------------------------------------------------------
-  // Drag & Drop
-  // -------------------------------------------------------------------------
-
-  // The browser's own drag and drop, done properly: the image under the cursor is a small card of the dragged item (drawn below, off
-  // screen), not a snapshot of the whole table row; only the row under the cursor shows what dropping there does (lib/bom/drop-intent.ts),
-  // and a row where the move is not allowed is no drop target, so the browser shows its not-allowed cursor.
   const dragCardRef = useRef<HTMLDivElement>(null);
   const expandTimer = useRef<number | null>(null);
-  // A drop ends on a row; the click the browser may send after it must not open that row.
   const lastDropAt  = useRef(0);
   const isDragging  = draggedItem !== null;
 
@@ -439,7 +372,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
   const handleDragStart = (e: React.DragEvent, item: BOMItem) => {
     if (isUpdating) { e.preventDefault(); return; }
     e.stopPropagation();
-    // Draw the drag card for this item now, so the browser takes it (not the row) as the drag image, held where the cursor grabbed it.
     flushSync(() => { setDraggedItem(item); setDragOverItem(null); });
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', item.id);
@@ -454,12 +386,10 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
     if (dragOverItem !== target.id) {
       setDragOverItem(target.id);
       clearExpandTimer();
-      // Resting on a closed parent it can go into opens it, so a part deeper down can be reached.
       if (intent.kind === 'into' && !expandedItems.has(target.id) && items.some(c => c.parentItemId === target.id)) {
         expandTimer.current = window.setTimeout(() => { setExpandedItems(prev => new Set(prev).add(target.id)); }, 700);
       }
     }
-    // Only a real move is a drop target; elsewhere the browser shows the not-allowed cursor and a drop does nothing.
     if (intent.kind === 'none' || intent.kind === 'invalid') return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
@@ -481,7 +411,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
       setIsUpdating(true);
 
       if (intent.kind === 'reorder') {
-        // Same parent, same type: the dragged item takes the target's place.
         const siblings = items
           .filter(i => i.parentItemId === dragged.parentItemId && i.itemType === dragged.itemType)
           .sort((a, b) => a.sortOrder - b.sortOrder);
@@ -495,7 +424,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
         toast.success('Assemblies reordered', { description: `${dragged.name} ↔ ${target.name}`, duration: 3000 });
       } else {
         await updateBOMItem(dragged.id, { parentItemId: intent.parentId, bomLevel: intent.bomLevel, itemType: dragged.itemType });
-        // Open the new parent, so the moved item is in view where it landed.
         setExpandedItems(prev => new Set(prev).add(intent.parentId));
         toast.success(`Moved “${dragged.name}”`, { description: `into “${target.name}”`, duration: 3000 });
       }
@@ -510,24 +438,13 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
     }
   };
 
-  // -------------------------------------------------------------------------
-  // Render helpers
-  // -------------------------------------------------------------------------
-
-  // Round icon buttons, as Gmail's; their hover a shade darker than the row's (the row is already the hover colour).
   const actionButton = 'h-7 w-7 rounded-full text-muted-foreground hover:bg-foreground/10 hover:text-foreground';
   const formatCost = (cost: number | undefined, currency?: string): string => money(cost, currency) ?? '—';
-  // Gmail's hover: the row's actions take the place of its cost while the pointer is on the row (or a key has focus in it); a touch screen,
-  // with no hover, shows them all the time. Not while dragging: then the rows show where a drop would go.
   const costHidden   = isDragging ? '' : 'group-hover:invisible group-focus-within:invisible pointer-coarse:invisible';
   const actionsShown = isDragging
     ? ''
     : 'group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100';
 
-  /**
-   * The folded line of an assembly's specifications: "Specifications · N", opened and closed by a click; its documents are listed under it
-   * when open. Not an item: no selection, star, drag or cost.
-   */
   const renderSpecGroup = (node: TreeNode, depth: number, guides: boolean[], isLast: boolean, path: TreeNode[],
     windowAt?: { index: number; measure: (row: HTMLTableRowElement | null) => void }): React.ReactElement => {
     const open = expandedItems.has(node.id);
@@ -589,10 +506,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
     );
   };
 
-  /**
-   * One row of the tree. `guides`: for each ancestor level below the root, whether its line continues past this row (that ancestor has
-   * more children below); `isLast`: this row is the last of its parent's children, so its connector ends here (└) instead of going on (├).
-   */
   const renderRow = (item: TreeNode, depth: number, guides: boolean[] = [], isLast = true, path: TreeNode[] = [],
     windowAt?: { index: number; measure: (row: HTMLTableRowElement | null) => void }): React.ReactElement => {
     if (item.itemType === (SPEC_GROUP as string)) return renderSpecGroup(item, depth, guides, isLast, path, windowAt);
@@ -608,11 +521,7 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
     const facts          = rowFacts(item, levelOf(item));
     const isStarred      = starred.has(item.id);
     const isSelected     = selected.has(item.id);
-    // Every line takes the colour of the items it leads to: this row's connector its own type's (a child part's yellow, a sub-assembly's
-    // blue), a line running past it the colour of the branch it joins (path[i + 1], the ancestor whose next sibling it reaches), and the
-    // line down from an open parent its children's.
     const lineOf         = (node: TreeNode | undefined) => typeStyleOf(node?.itemType ?? '').line;
-    // What dropping the dragged item here would do: shown on this row only, while it is under the cursor.
     const overIntent     = isDraggedOver && draggedItem ? dropIntent(draggedItem, item, items) : null;
     const dropClass      = !overIntent ? ''
       : overIntent.kind === 'into' ? 'bg-primary/10 [&>td]:shadow-[inset_0_2px_0_0_hsl(var(--primary)),inset_0_-2px_0_0_hsl(var(--primary))]'
@@ -635,29 +544,21 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
         onDrop={e => { void handleDrop(e, item); }}
         onClick={e => {
           if (isDragging || Date.now() - lastDropAt.current < 300) { e.preventDefault(); e.stopPropagation(); return; }
-          // Clicking a row opens Manufacturing Intelligence -- the same
-          // destination as the Cpu button. Explicit controls keep their own meaning.
           if ((e.target as HTMLElement).closest('button, a, input, select, textarea, [role="button"]')) return;
           e.stopPropagation();
           onViewItem?.(item, 'intelligence');
         }}
         className={[
           'group border-b transition-colors',
-          // Gmail's hover: the row lifts (a soft shadow) in an opaque colour, so the actions shown over the end of its details (same colour)
-          // cover them cleanly.
           isDragging ? '' : 'hover:relative hover:z-[1] hover:bg-accent hover:shadow-[inset_1px_0_0_hsl(var(--border)),inset_-1px_0_0_hsl(var(--border)),0_1px_2px_0_rgb(60_64_67/0.3),0_1px_3px_1px_rgb(60_64_67/0.15)]',
-          // The row being dragged stays in place, faded, so you see where it came from.
           isBeingDragged ? 'bg-muted/40 opacity-40' : '',
           dropClass,
           isUpdating ? 'cursor-wait opacity-75' : 'cursor-pointer',
-          // Gmail's selected row: a light tint of the accent colour, over the type's own tint.
           dropClass ? '' : isSelected ? 'bg-primary/10' : style.tint,
         ].join(' ')}
       >
         <td className={`p-0 ${style.accent}`}>
-          {/* At least one line high, and as high as the whole name needs where it wraps (the BOM beside the chat): it never runs into the next row. */}
           <div className="flex min-h-14 min-w-0 items-stretch pr-2">
-            {/* Drag handle: the whole row is draggable; the grip shows where to take it. */}
             <span className="flex w-6 shrink-0 items-center justify-center">
               <GripVertical
                 className={`h-3.5 w-3.5 cursor-grab active:cursor-grabbing transition-opacity ${
@@ -666,7 +567,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
                 aria-hidden="true"
               />
             </span>
-            {/* Gmail's box: selects the row for the Edit and Delete on top of the list. */}
             <span className="flex w-7 shrink-0 items-center justify-center">
               <Checkbox
                 checked={isSelected}
@@ -676,7 +576,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
                 className={SELECT_BOX}
               />
             </span>
-            {/* Gmail's star: grey outline, yellow and filled when starred; the person's own mark. */}
             <span className="flex w-7 shrink-0 items-center justify-center">
               <button
                 type="button"
@@ -692,7 +591,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
                 />
               </button>
             </span>
-            {/* Tree guides: a line under each ancestor with more children below, then this row's connector (├ or └). */}
             {guides.map((continues, i) => (
               <span key={i} className="relative w-5 shrink-0" aria-hidden="true">
                 {continues && <span className={`absolute inset-y-0 left-1/2 border-l-2 ${lineOf(path[i + 1])}`} />}
@@ -705,7 +603,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
               </span>
             )}
             <div className="flex min-w-0 flex-1 items-center gap-2 py-1">
-              {/* Expand / collapse, with the line down to the first child when open. */}
               <span className="relative flex w-5 shrink-0 items-center justify-center self-stretch">
                 {hasChildren ? (
                   <>
@@ -735,13 +632,11 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
                 </span>
               )}
               <div className="min-w-0">
-                {/* The whole name, wrapping onto a second line where the column is narrow (the BOM beside the chat): never cut short. */}
                 <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
                   <span className="min-w-0 break-words text-[13px] font-medium leading-5 text-foreground" title={item.name}>{marked(item.name)}</span>
                   {getItemTypeBadge(item.itemType)}
                   {hasChildren && (
                     <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                      {/* Its items: the folded line of its specifications is not one (it says its own count). */}
                       {madeChildren} {madeChildren === 1 ? 'item' : 'items'}
                     </span>
                   )}
@@ -763,7 +658,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
             </div>
           </div>
         </td>
-        {/* Gmail's subject and snippet: the part number, then the row's details in one line, cut short at the edge (all of it on hover). */}
         <td className="max-w-0 px-2 py-0">
           <div className="truncate text-[13px] leading-5" title={[item.partNumber, ...facts].filter(Boolean).join(' · ')}>
             {item.partNumber && <span className="text-foreground">{marked(item.partNumber)}</span>}
@@ -771,7 +665,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
             <span className="text-muted-foreground">{facts.join(' · ')}</span>
           </div>
         </td>
-        {/* Gmail's date: the cost, which the row's actions replace on hover. */}
         <td className="relative whitespace-nowrap py-0 pl-2 pr-4 text-right">
           {item.itemType === 'specification'
             ? <span className={`text-[13px] ${costHidden}`} title="A specification is a document listed in the assembly: it is not costed" />
@@ -841,26 +734,19 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
 
   const rowsTree     = filtered ? filtered.nodes : treeData;
   const rowsExpanded = filtered ? new Set([...expandedItems, ...filtered.expand]) : expandedItems;
-  // The rows currently visible, with the tree each draws (lib/bom/tree-rows.ts).
   const treeRows     = visibleTreeRows(rowsTree, rowsExpanded);
-  // The folded specifications line is not an item: it is never selected, edited or deleted.
   const shownIds     = treeRows.map(r => r.node.id).filter(id => !isSpecGroupId(id));
   const allState     = selectionState(shownIds, selected);
 
-  // A large BOM (an imported assembly of hundreds of parts) draws only the rows on screen and a little around them: every row is some
-  // 80 elements, so 2,000 open rows were 167,000 on the page. Spacer rows above and below keep the list's full height, so the page's
-  // own scroll (the list has none of its own) and its scrollbar stay true. A smaller BOM draws every row, as before.
   const large = treeRows.length > WINDOW_FROM;
   const listRef = useRef<HTMLDivElement>(null);
   const [scrollParent, setScrollParent] = useState<HTMLElement | null>(null);
-  // Only inside a panel that scrolls (the app's main area): where the whole window scrolls instead, every row is drawn, as before.
   const windowed = large && scrollParent !== null;
   const [listTop, setListTop] = useState(0);
   useLayoutEffect(() => {
     if (!large || !listRef.current) return;
     const parent = scrollParentOf(listRef.current);
     setScrollParent(parent);
-    // Where the list starts within what scrolls: rows are placed from there.
     const place = () => {
       if (!listRef.current) return;
       if (!parent) return;
@@ -896,12 +782,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
     ];
   };
 
-  // -------------------------------------------------------------------------
-  // Loading / empty states
-  // -------------------------------------------------------------------------
-
-  // Gmail's toolbar: one flat row on top of the list (no box of its own: it is part of the page), the page's add buttons and the list's own
-  // tools at the left, the count and the total cost at the right, in line with the costs below (the same right padding, pr-4).
   const toolbarClass = 'mb-3 flex flex-wrap items-center gap-1 border-b pb-2.5 pt-1.5 pr-4';
   const actionsOnly  = toolbarActions
     ? <div className={toolbarClass}><div className="flex flex-wrap items-center gap-1">{toolbarActions}</div></div>
@@ -934,10 +814,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
     );
   }
 
-  // -------------------------------------------------------------------------
-  // Detect orphaned items (items missing from the rendered tree)
-  // -------------------------------------------------------------------------
-
   const renderedIds = new Set<string>();
   const collectIds  = (nodes: TreeNode[]) => nodes.forEach(n => { renderedIds.add(n.id); collectIds(n.children); });
   collectIds(treeData);
@@ -947,16 +823,8 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
     console.warn('Orphaned items found:', orphanedItems.map(i => ({ name: i.name, id: i.id, parentId: i.parentItemId })));
   }
 
-  // -------------------------------------------------------------------------
-  // Main render
-  // -------------------------------------------------------------------------
-
   return (
     <>
-      {/*
-        One toolbar row: Gmail's search box (a soft pill, white with a shadow while typing; "/" puts the cursor in it), then the page's add
-        buttons, the whole tree opened or closed at once, and the count and total cost at the right (Gmail's "1–50 of 283").
-      */}
       <div className={toolbarClass}>
         <div className="relative w-full sm:w-auto sm:min-w-[14rem] sm:max-w-sm sm:flex-1">
           <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -1011,10 +879,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
           {madeItems.length} {madeItems.length === 1 ? 'item' : 'items'} · Total cost <span className="font-semibold text-foreground">{totalLabel}</span>
         </span>
       </div>
-      {/*
-        Gmail's row over the list: the box that selects every row shown (in line with the rows' own boxes), then Edit and Delete for the
-        selection. Edit takes one item (it opens that item's form); Delete takes any number.
-      */}
       <div className="-mt-3 flex min-h-10 flex-wrap items-center gap-1 border-b py-1 pl-1 pr-4" role="toolbar" aria-label="Selected items">
         <span className="w-6 shrink-0" aria-hidden="true" />
         <span className="flex w-7 shrink-0 items-center justify-center">
@@ -1051,10 +915,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
           <span className="px-1 text-xs text-muted-foreground">Tick items to edit or delete them</span>
         )}
       </div>
-      {/*
-        The drag image: a card of the item being dragged, drawn off screen for the browser to take under the cursor (handleDragStart). Only
-        while dragging, so no empty box is ever left on the page.
-      */}
       {draggedItem && (() => {
         const s = typeStyleOf(draggedItem.itemType);
         return (
@@ -1072,10 +932,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
           </div>
         );
       })()}
-      {/*
-        No height or box of its own: the list is part of the page (one scroll, the page's). Three columns of fixed share, as Gmail's sender,
-        subject and date, so the list always fits the page's width (no sideways scroll); only a phone-narrow screen scrolls it sideways.
-      */}
       <div
         ref={listRef}
         className="overflow-x-auto"
@@ -1083,7 +939,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
       >
         <table role="treegrid" aria-label="BOM items" className="w-full min-w-[720px] table-fixed border-collapse text-sm">
           <colgroup>
-            {/* The item (tree, thumbnail, name, type): wide enough for a long part name two levels down, so the details start close to it. */}
             <col className="w-[42%]" />
             <col />
             <col className="w-32" />
@@ -1125,7 +980,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
               </>
             )}
           </tbody>
-          {/* Under the list: how many items of each type at the left; at the right, under the costs, the total beside its own name. */}
           <tfoot>
             <tr>
               <td colSpan={2} className="border-t py-2.5 pl-3 pr-3 text-xs text-muted-foreground">
@@ -1191,9 +1045,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
     </>
   );
 }
-// ---------------------------------------------------------------------------
-// Part detail sheet: read-only view of fields already on the BOM item
-// ---------------------------------------------------------------------------
 
 function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (

@@ -55,7 +55,6 @@ describe('watched: a long engine call ends once the engine has been silent too l
     expect(error).toBeInstanceOf(EngineSilentError);
     expect((error as Error).message).toMatch(/has not answered for \d+ s/);
     expect(Date.now() - started).toBeLessThan(1_000);
-    // An outage like a timeout: the breaker counts it and the run is tried again.
     expect(isServiceUnavailable(error)).toBe(true);
     expect(engineMayAnswerLater(error)).toBe(true);
   });
@@ -66,7 +65,7 @@ describe('watched: a long engine call ends once the engine has been silent too l
 
   it('leaves a call alone for as long as the engine answers, however long the call takes', async () => {
     const asked = jest.fn().mockResolvedValue(true);
-    await expect(watched(() => after(200, 'programs'), asked, watch)).resolves.toBe('programs');      // over three times the silence allowed
+    await expect(watched(() => after(200, 'programs'), asked, watch)).resolves.toBe('programs');
     expect(asked.mock.calls.length).toBeGreaterThan(3);
   });
 
@@ -97,7 +96,6 @@ describe('cadEngineHttp: the watch on a real socket', () => {
   const listening = (server: net.Server) => new Promise<number>((resolve) => { server.listen(0, '127.0.0.1', () => { resolve((server.address() as AddressInfo).port); }); });
 
   it('a ten-minute call to an engine whose process is gone behind an open socket ends in about a second, not in ten minutes', async () => {
-    // What a development reloader leaves when its worker is killed: the port accepts, and nothing ever answers.
     const sockets: net.Socket[] = [];
     const dead = net.createServer((socket) => { sockets.push(socket); });
     const port = await listening(dead);
@@ -114,7 +112,7 @@ describe('cadEngineHttp: the watch on a real socket', () => {
     let asked = 0;
     const busy = http.createServer((request, response) => {
       if (request.url === '/health') { asked++; response.end('{"status":"healthy"}'); return; }
-      setTimeout(() => { response.setHeader('content-type', 'application/json'); response.end('{"programs":2}'); }, 900);      // three times the silence allowed
+      setTimeout(() => { response.setHeader('content-type', 'application/json'); response.end('{"programs":2}'); }, 900);
     });
     const port = await listening(busy);
     const answer = await cadEngineHttp.post(`http://127.0.0.1:${port}/cam/generate`, { model: 'x' }, { timeout: 600_000, headers: { 'X-API-Key': 'k' } });

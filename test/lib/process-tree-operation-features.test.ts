@@ -6,8 +6,6 @@ import { buildProcessTree, type ProcessTreeNode } from '@/lib/features/process-t
 import { makesNoFeature } from '@/lib/features/process-tree-family';
 import type { FeatureGraph, FeatureGraphSummary } from '@/lib/types/manufacturing';
 
-// A milled part whose route is its CAM programs' catalog operations: each operation's step lists the features it makes, as the
-// reference lists a feature under every operation that makes it. No step holds the part's features as one lump.
 const item = { id: 'i1', name: 'Housing', partNumber: 'P-1', material: 'Aluminium', materialGrade: '6061', quantity: 1 } as unknown as BOMItem;
 const summary = {} as FeatureGraphSummary;
 const occ = (...faces: number[]) => ({ centroid: [0, 0, 0], face_ids: faces });
@@ -92,7 +90,6 @@ describe('buildProcessTree: each catalog operation lists the features it makes',
     const row = holders[0]?.children?.find((c) => c.label.startsWith('Listed by no operation'));
     expect(row?.label).toBe('Listed by no operation ×2');
     expect(row?.children?.map((c) => c.label)).toEqual(['Keyway ×2']);
-    // The step's own features are still its own.
     expect((holders[0]?.children ?? []).map((c) => c.label)).toEqual(['PlanarFace ×3', 'PocketV2 ×1', 'Listed by no operation ×2']);
   });
 });

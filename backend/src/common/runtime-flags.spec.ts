@@ -4,7 +4,7 @@ describe('apiDocsEnabled', () => {
   it('keeps /docs off in production', () => {
     expect(apiDocsEnabled({ NODE_ENV: 'production' })).toBe(false);
     expect(apiDocsEnabled({ NODE_ENV: 'production', ENABLE_API_DOCS: 'false' })).toBe(false);
-    expect(apiDocsEnabled({ NODE_ENV: 'production', ENABLE_API_DOCS: '1' })).toBe(false); // only the exact opt-in counts
+    expect(apiDocsEnabled({ NODE_ENV: 'production', ENABLE_API_DOCS: '1' })).toBe(false);
   });
 
   it('turns /docs on in production only when explicitly asked', () => {

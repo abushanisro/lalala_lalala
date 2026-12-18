@@ -7,7 +7,6 @@ function required(id: string | undefined): string {
   return id;
 }
 
-/** The part's fill mesh (no gate yet): what the engineer clicks a gate on. Fetched once the workspace is open; the mesh of a file does not change. */
 export function useFillMesh(bomItemId: string | undefined, enabled: boolean) {
   return useQuery({
     queryKey: ["bom-items", bomItemId, "fill-mesh"],
@@ -19,7 +18,6 @@ export function useFillMesh(bomItemId: string | undefined, enabled: boolean) {
   });
 }
 
-/** What the reference data recommends for the part's grade (melt temperature, pressure, flow length ratio): the setup starts from it. */
 export function useFillSimulationInputs(bomItemId: string | undefined, enabled: boolean) {
   return useQuery({
     queryKey: ["bom-items", bomItemId, "fill-simulation-inputs"],
@@ -30,7 +28,6 @@ export function useFillSimulationInputs(bomItemId: string | undefined, enabled: 
   });
 }
 
-/** One fill simulation run. Nothing is stored server-side, so nothing is invalidated. */
 export function useRunFillSimulation(bomItemId: string | undefined) {
   return useMutation({
     mutationFn: (body: FillSimulationRequest) => fillSimulationApi.run(required(bomItemId), body),

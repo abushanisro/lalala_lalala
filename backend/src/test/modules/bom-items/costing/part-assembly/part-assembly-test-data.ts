@@ -1,13 +1,9 @@
-// The real memory/Part Assembly data as the staged rows and HR Rates machines the engine reads, for the Part Assembly tests. Nothing is copied
-// into a test: the lookups and variables are read from the folder, the machines from its machine files with the specs and crew migration 1098
-// writes (read from the migration itself).
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 
 import { sandMachineFromRow, type SandMachine } from '../../../../../modules/bom-items/costing/casting/sand/sand-machines';
 import { resolveSandReference } from '../../../../../modules/bom-items/costing/casting/sand/sand-reference';
 
-/** A cell as the migration generators' readCsv gives it: a number, a boolean or text, null when empty (undefined: no such column). */
 export type CsvCell = string | number | boolean | null | undefined;
 interface Csv { columns: string[]; rows: Record<string, CsvCell>[] }
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -21,7 +17,6 @@ const stagedVariables = readCsv(join(DIR, 'variables_welding_group.csv')).rows
   .map((r) => ({ key: String(r['Variable Name']), value: text(r['String Value']), unit_type: text(r['Unit Type Name']) }));
 const stagedLookups = readdirSync(join(DIR, 'Lookup')).filter((f) => f.endsWith('.csv'))
   .map((f) => ({ key: f.replace(/\.csv$/, ''), raw: { rows: readCsv(join(DIR, 'Lookup', f)).rows } }));
-/** `value`, or a test failure naming what was missing. */
 export function must<T>(value: T | null | undefined, what: string): T {
   if (value == null) throw new Error(`missing: ${what}`);
   return value;
@@ -29,7 +24,6 @@ export function must<T>(value: T | null | undefined, what: string): T {
 
 export const realPartAssemblyReference = () => resolveSandReference({ variables: stagedVariables, lookups: stagedLookups });
 
-/** Migration 1098's spec and crew rows, by class and name. */
 const written = new Map<string, { specs: Record<string, unknown>; operators: number | null }>(
   [...readFileSync(MIGRATION_1098, 'utf8').matchAll(/^ {2}\(\$str\$([^$]+)\$str\$, \$str\$([^$]+)\$str\$, \$jsonb\$(\{.*?\})\$jsonb\$::jsonb, (NULL|[\d.]+)::numeric\)/gm)]
     .map((m) => [`${m[1]}|${m[2]}`, { specs: JSON.parse(m[3]) as Record<string, unknown>, operators: m[4] === 'NULL' ? null : Number(m[4]) }]),
@@ -44,14 +38,12 @@ function machine(machineClass: string, i: number, row: { name: string; labour: n
   }, () => ({ ratePerHr: 0, assumedDefaults: [] }));
 }
 
-/** The machines of a snake_case memory machine file (the welders, wire brushing). */
 function snake(file: string, machineClass: string): SandMachine[] {
   return readCsv(join(DIR, 'Machine', file)).rows.map((r, i) => machine(machineClass, i, {
     name: String(r.name), labour: Number(r.labor_rate_usd_hr), direct: Number(r.direct_overhead_rate_usd_hr), indirect: Number(r.indirect_overhead_rate_usd_hr),
     operators: Number(r.number_of_operators), setupHr: Number(r.setup_time_hr), specs: {},
   }));
 }
-/** The one machine of a default grinding or bevel cutting file (headers with units). */
 function titled(file: string, machineClass: string): SandMachine[] {
   const r = readCsv(join(DIR, 'Machine', file)).rows[0];
   const speed = r['Grinding Speed (mm / s)'];
@@ -60,7 +52,6 @@ function titled(file: string, machineClass: string): SandMachine[] {
     operators: Number(r['Number of Operators']), setupHr: Number(r['Setup Time (hr)']), specs: typeof speed === 'number' ? { grinding_speed_mm_per_s: speed } : {},
   })];
 }
-/** The laser seam welder (a parameter,value file): its power and load and unload times, as migration 864 wrote them. */
 function laser(): SandMachine[] {
   const p = Object.fromEntries(readCsv(join(DIR, 'Machine/laser_seam_weld_machine.csv')).rows.map((r) => [String(r.parameter), Number(r.value)]));
   return [machine('laser_seam_welding', 0, {

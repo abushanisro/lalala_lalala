@@ -25,7 +25,6 @@ describe('the Sheet Metal Roll Forming Cost Guide', () => {
       forming: 6, leadIn: 0, finishing: 1, rule: 7, total: 7, override: null, panel: false, levelSource: 'the cad-engine',
       levels: [{ level: 1, bends: 2, maxAngleDeg: 90, passes: 6 }],
     })).toBe('level 1: 2 bends to 90° → 6 · finishing 1 = 7');
-    // A long flange limits the angle a pass forms (the engine's breakdown names it).
     expect(stationsLine({
       forming: 11, leadIn: 0, finishing: 1, rule: 12, total: 12, override: null, panel: false, levelSource: 'the cad-engine', standSpacingMm: 508,
       levels: [{ level: 1, bends: 2, maxAngleDeg: 90, passes: 11, flangeCarriedMm: 100, degreesPerPass: 8.32, governedBy: 'flange length' }],

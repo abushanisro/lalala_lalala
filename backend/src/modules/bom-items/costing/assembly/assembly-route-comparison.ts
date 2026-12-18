@@ -1,22 +1,16 @@
-// An assembly's entries in the route comparison: one per route (manual, robotic welding), each its cost summary priced on that route (the
-// same lines, the same totals, the same code path as the quote, so the comparison cannot disagree with it). Apply saves a route's lines as the
-// assembly's process records. Pure.
 import { ASSEMBLY_ROUTES, type AssemblyRouteKey } from './assembly-route';
 import { findRouteDataGaps, unpricedReason } from '../shared/core/engine-kernel';
 
 import type { CostSummaryResponseDto } from '../../dto/cost-breakdown.dto';
 import type { RouteResultDto } from '../../dto/route-comparison.dto';
 
-/** The route id of an assembly route ("assembly-manual"). */
 export const assemblyRouteId = (key: string) => `assembly-${key}`;
 export const ASSEMBLY_ROUTE_IDS: readonly string[] = ASSEMBLY_ROUTES.map((r) => assemblyRouteId(r.key));
 
-/** The route of `key` from the summary priced on it; a summary that quotes another route (this one is not a route for the assembly) says why. */
 export function assemblyRouteFor(key: AssemblyRouteKey, summary: CostSummaryResponseDto): RouteResultDto {
   const assembly = summary.assembly;
   const label = ASSEMBLY_ROUTES.find((r) => r.key === key)!.label;
   const isThis = assembly?.route === key;
-  // Priced on a summary that priced nothing (no material grade): not feasible, and the missing input is the reason.
   const unpriced = unpricedReason(summary);
   const feasible = !unpriced && isThis && assembly.complete && summary.totalCost != null;
   const gaps = isThis ? findRouteDataGaps(summary.processLines) : [];

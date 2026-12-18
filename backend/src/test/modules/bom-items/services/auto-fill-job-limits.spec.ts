@@ -4,9 +4,6 @@ import { runWithRequestAuth } from '../../../../common/request-context/request-a
 import { RESOURCE_LIMITS } from '../../../../common/resource-limits';
 import { AutoFillService } from '../../../../modules/bom-items/services/auto-fill.service';
 
-// A background analysis holds its file and a call to the shared CAD engine until it ends, so one organization may have only so many
-// at once and the process only so many in all; the share comes back when a job ends, however it ends.
-
 interface Priv { analyzeAndSuggest: jest.Mock }
 
 function service(): { svc: AutoFillService; analyse: jest.Mock } {
@@ -50,14 +47,14 @@ describe('background analysis job limits', () => {
     start(svc, 'orgA');
     await settle();
     analyse.mockImplementation(never);
-    for (let i = 0; i < perTenant; i++) start(svc, 'orgA'); // all slots free again
+    for (let i = 0; i < perTenant; i++) start(svc, 'orgA');
     expect(() => start(svc, 'orgA')).toThrow();
   });
 
   it('counts a job whose file conversion fails', async () => {
     const { svc } = service();
     const failing = () => as('orgA', 'u1', () => svc.startAnalysis(Buffer.from('x'), 'a.x_t', 'u1', 't', undefined, undefined, () => Promise.reject(new Error('bad file'))));
-    for (let i = 0; i < perTenant * 2; i++) { failing(); await settle(); } // never accumulates past the share
+    for (let i = 0; i < perTenant * 2; i++) { failing(); await settle(); }
   });
 
   it('refuses with 503 when the process is full, whoever asks', () => {

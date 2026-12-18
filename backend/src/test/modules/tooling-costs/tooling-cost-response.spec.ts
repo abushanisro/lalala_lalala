@@ -1,8 +1,6 @@
 import { ToolingCostResponseDto } from '../../../modules/tooling-costs/dto/tooling-cost.dto';
 import { ROUTE_TOOLING_NOTE_PREFIX, isRouteToolingNote } from '../../../modules/tooling-costs/route-tooling-note';
 
-// A tool an applied route's engine wrote carries the engine's own marker in its notes. The record says so plainly, so a page shows
-// the tool as the engine's and never shows the marker as a reason a person typed.
 describe('a tooling record written by an applied route', () => {
   const row = (notes: string | null, over: object = {}) => ToolingCostResponseDto.fromDatabase({ id: 'r1', tooling_type: 'fixture', description: 'Vise soft jaws (setup 1)', unit_cost: '26', notes, ...over });
 

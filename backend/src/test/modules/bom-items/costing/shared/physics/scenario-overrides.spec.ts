@@ -72,7 +72,7 @@ describe('resolveScenarioFxSnapshot', () => {
     expect(resolveScenarioFxSnapshot({ fxSnapshot: 'not-an-object' })).toBeNull();
     expect(resolveScenarioFxSnapshot({ fxSnapshot: { ...WELL_FORMED, rate: -1 } })).toBeNull();
     expect(resolveScenarioFxSnapshot({ fxSnapshot: { ...WELL_FORMED, rate: 'fast' } })).toBeNull();
-    expect(resolveScenarioFxSnapshot({ fxSnapshot: { scenarioCurrency: 'USD', rate: 1 } })).toBeNull(); // missing factoryCurrency
+    expect(resolveScenarioFxSnapshot({ fxSnapshot: { scenarioCurrency: 'USD', rate: 1 } })).toBeNull();
   });
   it('defaults an unrecognized rateType to reference rather than throwing', () => {
     const result = resolveScenarioFxSnapshot({ fxSnapshot: { ...WELL_FORMED, rateType: 'bogus' } });
@@ -97,17 +97,13 @@ describe('resolveScenarioAskPrice', () => {
     expect(resolveScenarioAskPrice({})).toBeNull();
     expect(resolveScenarioAskPrice({ askPrice: { amount: -1, currency: 'USD' } })).toBeNull();
     expect(resolveScenarioAskPrice({ askPrice: { amount: 'lots', currency: 'USD' } })).toBeNull();
-    expect(resolveScenarioAskPrice({ askPrice: { amount: 12.5 } })).toBeNull(); // missing currency
+    expect(resolveScenarioAskPrice({ askPrice: { amount: 12.5 } })).toBeNull();
   });
   it('allows a zero ask price (not yet quoted) without treating it as absent', () => {
     expect(resolveScenarioAskPrice({ askPrice: { amount: 0, currency: 'USD' } }))
       .toEqual({ amount: 0, currency: 'USD' });
   });
 });
-
-// ── Costing-input readers ─────────────────────────────────────────────────────
-// Readers only: they hold NO defaults. Every one returns null for an absent or
-// malformed key so the canonical resolver (costing-inputs.ts) owns the chain.
 
 describe('resolveScenarioBatchSize', () => {
   it('reads a persisted batch size', () => {
@@ -154,11 +150,6 @@ describe('resolveScenarioProductionLifeYears', () => {
   });
 });
 
-// Root-caused live (2026-09-17): the Machining "Blank Stock" panel had no
-// way to force a specific stock form — it always trusted the auto-decided
-// stock, matching the reference USA Digital Factory tool's own
-// "Let [system] Decide" default but missing its explicit Round Bar/Hex
-// Bar/Rectangular Bar/Billet override options entirely.
 describe('resolveScenarioMoldingRoute', () => {
   it('is the route id kept under moldingRoute, and nothing when none is set', () => {
     expect(MOLDING_ROUTE_KEY).toBe('moldingRoute');
@@ -194,8 +185,6 @@ describe('resolveScenarioStockForm', () => {
   });
 });
 
-// The Cost Guide's stock settings of a part machined from stock (costing/stock): each replaces a rule of memory/Stock Maching, and each is
-// null when unset so the rule itself applies.
 describe('the stock settings of a part machined from stock', () => {
   it('the stock on each side and the bar end are lengths of 0 or more: 0 is a choice (the stock as supplied, a bar used to its end), not "unset"', () => {
     expect(resolveScenarioStockAllowanceMm({ stockAllowanceMm: 1.5 })).toBe(1.5);

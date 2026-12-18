@@ -3,9 +3,7 @@ import { buildDomainCalculatorsMigrationSql } from '../../shared/calculators/dom
 
 export const STOCK_MACHINING_CALCULATORS_MIGRATION = 1116;
 
-/** The SQL of migrations/1116_stock_machining_calculators.sql, built from the spec. */
 export function buildStockMachiningCalculatorsMigrationSql(): string {
-  // The calculators 1116 created, as it created them: an entry a later migration replaced is still generated here, and a later one is not.
   return buildDomainCalculatorsMigrationSql(loadStockMachiningCalculatorSpec({ includeSuperseded: true }), {
     number: STOCK_MACHINING_CALCULATORS_MIGRATION,
     title: 'Stock Machining calculators -- the stock a machined part is cut from, its yield and the band saw as real database calculators.',
@@ -25,7 +23,6 @@ export function buildStockMachiningCalculatorsMigrationSql(): string {
 
 export const STOCK_MACHINING_PERIMETER_CUT_MIGRATION = 1119;
 
-/** The SQL of migrations/1119_stock_machining_perimeter_cut.sql: the cut round a part's outline of Perimeter Milling with Drop-off. */
 export function buildStockMachiningPerimeterCutMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadStockMachiningCalculatorSpec(), {
     number: STOCK_MACHINING_PERIMETER_CUT_MIGRATION,
@@ -47,7 +44,6 @@ export function buildStockMachiningPerimeterCutMigrationSql(): string {
 
 export const STOCK_MACHINING_SCRAP_RECOVERY_MIGRATION = 1144;
 
-/** The SQL of migrations/1144_stock_machining_scrap_recovery.sql: the scrap credit, version 2, of which only the recovered scrap is sold. */
 export function buildStockMachiningScrapRecoveryMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadStockMachiningCalculatorSpec(), {
     number: STOCK_MACHINING_SCRAP_RECOVERY_MIGRATION,

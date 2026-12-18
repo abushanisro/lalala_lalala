@@ -4,8 +4,6 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
-// ─── Project DTOs ─────────────────────────────────────────────────────────────
-
 export class CreateVaveProjectDto {
   @ApiProperty({ example: 'Motor Assembly VAVE 2026' })
   @IsString()
@@ -29,8 +27,6 @@ export class UpdateVaveProjectDto extends PartialType(CreateVaveProjectDto) {
   @IsIn(['phase1', 'phase2', 'phase3', 'complete'])
   status?: string;
 }
-
-// ─── BOM Item DTOs ────────────────────────────────────────────────────────────
 
 export class CreateVaveBomItemDto {
   @ApiProperty({ example: 'MTR-001' })
@@ -108,8 +104,6 @@ export class BulkImportVaveBomDto {
   @Type(() => CreateVaveBomItemDto)
   items: CreateVaveBomItemDto[];
 }
-
-// ─── Idea DTOs ────────────────────────────────────────────────────────────────
 
 export class CreateVaveIdeaDto {
   @ApiProperty({ example: 'Substitute steel bracket with aluminium casting' })
@@ -196,8 +190,6 @@ export class BulkCreateVaveIdeasDto {
   ideas: CreateVaveIdeaDto[];
 }
 
-// ─── Should Cost DTOs ─────────────────────────────────────────────────────────
-
 export class CreateVaveShouldCostDto {
   @ApiProperty({ example: 'MTR-001' })
   @IsString()
@@ -252,8 +244,6 @@ export class CreateVaveShouldCostDto {
   @IsString()
   benchmarkSource?: string;
 }
-
-// ─── Response DTOs ────────────────────────────────────────────────────────────
 
 export class VaveProjectResponseDto {
   id: string;

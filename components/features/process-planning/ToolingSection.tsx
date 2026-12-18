@@ -19,14 +19,12 @@ import { ToolingCostDialog } from './ToolingCostDialog';
 interface ToolingSectionProps {
   bomItemId?: string;
   bomItem?: any;
-  /** The part's process group (the Cost Guide's Process Group): a new tooling item opens on its tooling catalog. */
   partProcessGroup?: string | null;
   compact?: boolean;
-  currencySymbol?: string; // e.g. '₹', '$', '€' — default '$'
-  conversionRate?: number; // multiply stored USD values by this to get factory currency — default 1
+  currencySymbol?: string;
+  conversionRate?: number;
 }
 
-/** The fields of a saved tooling record the compact row reads. */
 interface ToolingRowView {
   manufacturingProcess?: string | null;
   subProcess?: string | null;
@@ -36,11 +34,9 @@ interface ToolingRowView {
   usagePercentage?: number | string | null;
   isCustom?: boolean | null;
   catalogSource?: string | null;
-  /** A tool the applied route's cost engine wrote: the engine's, never labelled a custom item. */
   fromAppliedRoute?: boolean | null;
 }
 const row = (item: unknown): ToolingRowView => item as ToolingRowView;
-/** A tool's name: its description, else its record type, else "Tooling" (an empty text is no name). */
 const toolName = (r: ToolingRowView): string => [r.description, r.toolingType?.replace(/_/g, ' ')].find((t) => t != null && t.trim() !== '') ?? 'Tooling';
 
 export function ToolingSection({ bomItemId, bomItem, partProcessGroup = null, compact, currencySymbol = '$', conversionRate = 1 }: ToolingSectionProps) {
@@ -50,13 +46,11 @@ export function ToolingSection({ bomItemId, bomItem, partProcessGroup = null, co
   const [selectedSubProcess, setSelectedSubProcess] = useState<string | null>(null);
 
 
-  // Fetch tooling costs from database
   const { data, isLoading, error } = useToolingCosts({
     bomItemId: bomItemId ?? '',
     enabled: !!bomItemId,
   });
 
-  // Mutations
   const createMutation = useCreateToolingCost();
   const updateMutation = useUpdateToolingCost();
   const deleteMutation = useDeleteToolingCost();
@@ -117,13 +111,11 @@ export function ToolingSection({ bomItemId, bomItem, partProcessGroup = null, co
       };
 
       if (editTooling?.id) {
-        // Update existing tooling
         await updateMutation.mutateAsync({
           id: editTooling.id,
           data: submitData,
         });
       } else {
-        // Create new tooling
         await createMutation.mutateAsync({
           bomItemId,
           ...submitData,
@@ -161,9 +153,6 @@ export function ToolingSection({ bomItemId, bomItem, partProcessGroup = null, co
     return tooling.reduce((sum, item) => sum + computeToolCost(item), 0);
   };
 
-  // Same small-value-aware precision used across the other cost sections
-  // (RawMaterialsSection's fmtCurrency) — a flat 2 decimal places rounds any
-  // sub-cent total to "0.00" even though the real value is non-zero.
   const fmtCurrency = (v: number): string =>
     v > 0 && v < 0.01 ? v.toFixed(4) : v.toFixed(2);
 
@@ -185,14 +174,12 @@ export function ToolingSection({ bomItemId, bomItem, partProcessGroup = null, co
                 return (
                   <div key={item.id} className="flex items-center gap-2 px-3 py-2 hover:bg-muted/30 transition-colors">
                     <div className="flex-1 min-w-0">
-                      {/* The tool by what it is (its description: "Injection mold (SPI Class104)"), not its record type ("die"). */}
                       <p className="text-xs font-medium truncate">{toolName(row(item))}</p>
                       <p className="text-[11px] text-muted-foreground">
                         {[
                           process,
                           catalogSourceLabel(row(item)),
                           row(item).amortizationParts ? `spread over ${Number(row(item).amortizationParts).toLocaleString()} parts` : null,
-                          // A tool shared with other parts is charged in part; a tool this part uses alone needs no note.
                           row(item).usagePercentage != null && Number(row(item).usagePercentage) !== 100 ? `${Number(row(item).usagePercentage)}% of the tool charged to this part` : null,
                         ].filter(Boolean).join(' · ')}
                       </p>
@@ -262,7 +249,6 @@ export function ToolingSection({ bomItemId, bomItem, partProcessGroup = null, co
           </div>
         ) : (
           <div className="space-y-4">
-            {/* Table View Only */}
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse">
                     <thead>
@@ -422,7 +408,6 @@ export function ToolingSection({ bomItemId, bomItem, partProcessGroup = null, co
         )}
       </div>
 
-      {/* Tooling Dialog */}
       <ToolingCostDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

@@ -1,5 +1,3 @@
-// What a machined part's workholding is chosen from, on the reference data as it is on file: the rules (memory/machining/tooling,
-// migration 1188), the reference export's two workholder install tables, the vise limit and the ferromagnetic cut-code families.
 import { join } from 'path';
 
 import type { WorkholderInstall, WorkholdingReference, WorkholdingRule } from '../../../../../../modules/bom-items/costing/machining/workholding/workholding-selection';
@@ -28,7 +26,6 @@ export function realWorkholdingReference(): WorkholdingReference {
 
 let prices: WorkholdingItemPrice[] | null = null;
 
-/** The published prices of the workholding items made for one part (memory/machining/tooling/tblWorkholdingItemPrices.csv, migration 1188). */
 export function realWorkholdingItemPrices(): WorkholdingItemPrice[] {
   prices ??= machining('tooling/tblWorkholdingItemPrices.csv') as WorkholdingItemPrice[];
   return prices;

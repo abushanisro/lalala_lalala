@@ -1,18 +1,4 @@
-/**
- * The inputs of the plastic-molding cycle-time calculators (plastic-molding-calculators.json), seeded from what the cost engine already holds: the material's
- * reference thermal properties, the selected press's timing, the staged Plastic reference (variables and the injectionTimeAdjustmentFactors table), the CAD wall
- * and the route's shot volume. Each seed names its source, as the other domains' seeds do (reference-calculator.ts), so the cost dialog can show where every
- * number came from. The formulas are the calculator's, stored in the database; nothing here computes a time.
- *
- * What the engine decides stays here, not in a formula: whether an input exists, and whether the Menges equation has a solution (the eject temperature must lie
- * between the mold wall and the melt). Both come back as named missing inputs, never a default.
- *
- * Each seed also carries where it was read, structured (plastic-input-sources.ts), so the calculator dialog's eye opens it: a staged variable or lookup row,
- * the press's HR Rates record, the resin's Raw Materials record, the CAD faces or feature it was measured on, a row of the bundled reference package
- * (reference/*.csv, served as a lookup: served-reference-tables.ts), the location's electricity price, the part's costing inputs; a value the engine works
- * out from several facts (the shot melt volume, the resin per part, the cavity count, a cure time with none on file) is the calculation it is, step by step,
- * passed in by the engine that worked it out.
- */
+// formula-registry: F-32, F-34, F-35, F-36, F-38, F-40
 import { dryerRef, dryingRef, type DryerModel, type DryingCondition, type InsertPullTestReference, type ReferenceValue, type WeightCheckReference } from '../reference/im-reference';
 import type { CalcSeed } from '../../shared/calculators/reference-calculator';
 import type { CalculationTraceStep, SourceRef } from '../../../dto/cost-breakdown.dto';
@@ -29,7 +15,6 @@ export const COMPRESSION_CALCULATOR = 'Compression Molding - Cycle Time';
 export const RIM_CALCULATOR = 'Reaction Injection Molding - Cycle Time';
 export const DEFLASH_CALCULATOR = 'Injection Molding - Deflashing';
 
-/** Seeds for the deflashing calculator: the CAD parting line length and the reference trimming rate, or the ones that are missing. */
 export function deflashingSeeds(input: { partingLineLengthMm: number | null; partingLineFeatureId?: string | null; rateMmPerS: number | null }): SeedResult {
   const missing: string[] = [];
   if (!positive(input.partingLineLengthMm)) missing.push('parting line length (CAD PartingLine feature)');
@@ -38,7 +23,6 @@ export function deflashingSeeds(input: { partingLineLengthMm: number | null; par
   return { seeds: {
     'Parting Line Length': {
       value: input.partingLineLengthMm!, source: 'CAD PartingLine feature: measured parting line length',
-      // The PartingLine feature it was measured on (plastic feature graph id): its eye lights the parting line.
       ...(input.partingLineFeatureId ? { ref: { kind: 'features' as const, label: 'parting line', features: [{ featureId: input.partingLineFeatureId }] } } : {}),
     },
     'Manual Flash Trimming Rate': { value: input.rateMmPerS!, source: `${REF}/variables: cmManualFlashTrimmingRate (compression molding, borrowed for injection; read as mm/s)`, ref: plasticVariable('cmManualFlashTrimmingRate') },
@@ -47,7 +31,6 @@ export function deflashingSeeds(input: { partingLineLengthMm: number | null; par
 
 export const GATE_TRIM_CALCULATOR = 'Injection Molding - Gate Trimming';
 
-/** Seeds for the gate trimming calculator (F-38, formula registry): the part surface, the edge-gate width constant, the gates per cavity and the manual trim rate. */
 export function gateTrimmingSeeds(input: {
   surfaceAreaMm2: number | null; gateConstant: { n: number; family: string; confidence: string; source: string; ref: SourceRef } | null;
   gatesPerCavity: number | null; rateMmPerS: number | null;
@@ -69,7 +52,6 @@ export function gateTrimmingSeeds(input: {
 
 export const SLIDE_MOVEMENT_CALCULATOR = 'Injection Molding - Slide Movement';
 
-/** Seeds for the slide movement calculator (F-32): the longest CAD slide stroke, the reference slide speed and the cavities, or what is missing. */
 export function slideMovementSeeds(input: { slideStrokeMm: number | null; slideStrokeBundleId?: string | null; rateMmPerS: number | null; cavities: number; cavitiesRef?: SourceRef | null }): SeedResult {
   const missing: string[] = [];
   if (!positive(input.slideStrokeMm)) missing.push('the slide stroke (CAD SlideBundle stroke)');
@@ -78,7 +60,6 @@ export function slideMovementSeeds(input: { slideStrokeMm: number | null; slideS
   return { seeds: {
     'Slide Stroke': {
       value: input.slideStrokeMm!, source: 'CAD SlideBundle: the longest stroke (the slides move out and back together each shot)',
-      // The bundle it was measured on (plastic feature graph id): its eye lights that slide.
       ...(input.slideStrokeBundleId ? { ref: { kind: 'features' as const, label: 'slide bundle', features: [{ featureId: input.slideStrokeBundleId }] } } : {}),
     },
     'Slide Cycle Rate': { value: input.rateMmPerS!, source: `${REF}/variables: slideCycleRate (Velocity, read as mm/s)`, ref: plasticVariable('slideCycleRate') },
@@ -86,10 +67,8 @@ export function slideMovementSeeds(input: { slideStrokeMm: number | null; slideS
   } };
 }
 
-// Formula registry (plastic-molding/formula-registry.ts): F-34 is the visual inspection calculator's formula.
 export const VISUAL_INSPECTION_CALCULATOR = 'Injection Molding - Visual Inspection';
 
-/** Seeds for the visual inspection calculator (F-34): the CAD surface area and the secondary-process inspection rate and share, or what is missing. */
 export function visualInspectionSeeds(input: { surfaceAreaMm2: number | null; minPerM2: number | null; percent: number | null }): SeedResult {
   const missing: string[] = [];
   if (!positive(input.surfaceAreaMm2)) missing.push('the part surface area (CAD)');
@@ -106,10 +85,8 @@ export function visualInspectionSeeds(input: { surfaceAreaMm2: number | null; mi
   } };
 }
 
-// Formula registry (plastic-molding/formula-registry.ts): F-35 is the weight check calculator's formula.
 export const WEIGHT_CHECK_CALCULATOR = 'Injection Molding - Weight Check';
 
-/** Seeds for the weight check calculator (F-35) from the reference package, or what is missing. Each input says its confidence and source. */
 export function weightCheckSeeds(ref: WeightCheckReference): SeedResult {
   const fields: Array<[string, keyof WeightCheckReference]> = [
     ['Time Per Check', 'timePerCheckS'], ['Sampling Interval', 'samplingInterval'], ['Scale Price', 'scalePriceUsd'], ['Equipment Life', 'lifeYr'],
@@ -124,24 +101,18 @@ export function weightCheckSeeds(ref: WeightCheckReference): SeedResult {
   })) };
 }
 
-// Formula registry (plastic-molding/formula-registry.ts): F-40 is the insert pull test calculator's formula.
 export const INSERT_PULL_TEST_CALCULATOR = 'Injection Molding - Insert Pull Test';
 
 export interface InsertPullTestInput {
   ref: InsertPullTestReference;
   insertsPerPart: number | null;
   batchSize: number;
-  /** The reference's AQL sample sizes (memory/Secondary process CMMInspection at defaultCMMInspection), or null when not staged. */
   aql: { inspectionType: string; rows: ReadonlyArray<{ batch: number; sample: number }> } | null;
-  /** What one tested (scrapped) part has cost by then: its material and its molding lines, USD. */
   testedPartUsd: number | null;
-  /** How the tested part's cost was summed (its material and each line so far), for that input's eye; absent when not given. */
   testedPartRef?: SourceRef | null;
-  /** Where the inserts per part were counted (the BOM, the Cost Guide or the CAD insert candidates), for that input's eye; absent when not given. */
   insertsRef?: SourceRef | null;
 }
 
-/** Seeds for the insert pull test calculator (F-40): the sample of the batch pulled to failure, its time and tester, and the parts it destroys. */
 export function insertPullTestSeeds(input: InsertPullTestInput): SeedResult {
   const r = input.ref;
   const fields: Array<[string, keyof InsertPullTestReference]> = [
@@ -166,7 +137,6 @@ export function insertPullTestSeeds(input: InsertPullTestInput): SeedResult {
   } };
 }
 
-/** The AQL sample of the batch: the CMMInspection row's sample, or the whole batch when it is smaller (the calculation then shows both). */
 function sampleSizeSeed(aql: NonNullable<InsertPullTestInput['aql']>, row: { batch: number; sample: number }, batchSize: number): CalcSeed {
   const source = `memory/Secondary process/lookup/CMMInspection: ${aql.inspectionType}, batch up to ${row.batch} -> ${row.sample} (defaultCMMInspection; a destructive test samples at a special level, ISO 2859-1)`;
   const rowRef: SourceRef = { kind: 'lookup', domain: SECONDARY_PROCESS_DOMAIN, table: 'CMMInspection', column: 'Sample Size', row: { 'Inspection Type': aql.inspectionType, 'Batch Size': row.batch } };
@@ -181,7 +151,6 @@ function sampleSizeSeed(aql: NonNullable<InsertPullTestInput['aql']>, row: { bat
   };
 }
 
-// Formula registry (plastic-molding/formula-registry.ts): F-36 is the material drying calculator's formula.
 export const MATERIAL_DRYING_CALCULATOR = 'Injection Molding - Material Drying';
 
 export interface MaterialDryingInput {
@@ -189,19 +158,13 @@ export interface MaterialDryingInput {
   condition: DryingCondition | null;
   resinPerPartKg: number | null;
   pressTimePerPartSec: number | null;
-  /** The cycle calculation the press time per part comes from (its steps), for that input's source; absent when not given. */
   pressTimeRef?: SourceRef | null;
-  /** How the resin per part was worked out (the shot weight per part), for that input's eye; absent when not given. */
   resinPerPartRef?: SourceRef | null;
   dryers: readonly DryerModel[];
   electricity: { usdPerKwh: number; source: string; ref?: SourceRef } | null;
   economics: Record<'lifeYr' | 'maintenancePct' | 'installationPct' | 'salvagePct' | 'uptimePct' | 'utilization' | 'scheduledHours', ReferenceValue | null>;
 }
 
-/**
- * Seeds for the material drying calculator (F-36), or what is missing. The dryer is the smallest model whose nylon throughput covers the press's resin
- * demand; its price is the priced model of a throughput at least as large (the only published price, used); a demand no priced model covers is a gap.
- */
 export function materialDryingSeeds(input: MaterialDryingInput): SeedResult {
   const missing: string[] = [];
   if (!input.condition) missing.push(`the drying conditions of ${input.grade ?? 'the resin'} (reference/material-drying-reference.csv has no row for it)`);
@@ -222,7 +185,6 @@ export function materialDryingSeeds(input: MaterialDryingInput): SeedResult {
   const e = input.economics;
   const econSeed = (v: ReferenceValue): CalcSeed => ({ value: v.value, source: `${v.source} (${v.confidence})`, lookup: true, ref: v.ref });
   return { seeds: {
-    // The upper end of the row's range (the slower drying): the row's _max column.
     'Drying Temperature': { value: Number(c.tempC.split('-').pop()), source: `${c.source}: ${c.material} (${c.grade}) ${c.tempC} degC (${c.confidence})`, lookup: true, ref: dryingRef(c, 'drying_temp_c_max') },
     'Drying Time': {
       value: Number(c.timeH.split('-').pop()), source: `${c.source}: ${c.material} (${c.grade}) ${c.timeH} h (${c.confidence}); the dryer's nylon throughput is rated at a 5-6 h residence`,
@@ -245,20 +207,16 @@ export function materialDryingSeeds(input: MaterialDryingInput): SeedResult {
 export type SeedResult = { seeds: Record<string, CalcSeed> } | { missing: string[] };
 
 const r4 = (v: number) => (Math.abs(v) >= 100 ? Math.round(v * 100) / 100 : Math.round(v * 10000) / 10000);
-/** An input step of a calculation ref: a value and where it came from, with its own ref when it has one. */
 export const inputStep = (label: string, unit: string | null, value: number | string, source: string, ref?: SourceRef): CalculationTraceStep => ({
   fieldName: label, displayLabel: unit ? `${label} (${unit})` : label, kind: 'input', value: typeof value === 'number' ? r4(value) : value, unit, source, ...(ref ? { ref } : {}),
 });
-/** The calculated step of a calculation ref: its value and the formula that gives it. */
 export const resultStep = (label: string, unit: string | null, value: number, formula: string): CalculationTraceStep => ({
   fieldName: label, displayLabel: unit ? `${label} (${unit})` : label, kind: 'calculated', value: r4(value), unit, formula, stepType: 'physics',
 });
-/** A calculation ref: the value worked out step by step (each step with its own source), and the CAD faces it rests on when there are any. */
 export const calc = (name: string, steps: CalculationTraceStep[], evidence: 'part_volume' | null = null): SourceRef => ({ kind: 'calculation', name, evidence, steps });
 
 const REF = 'memory/Plastic Modeling';
 
-/** The seeds shared by the injection, structural foam and LSR calculators: wall, shot volume, press rate and dry cycle, the two fill factors and the global factor. */
 function commonSeeds(input: CycleTimeInput, missing: string[]): Record<string, CalcSeed> {
   const seeds: Record<string, CalcSeed> = {};
   if (positive(input.wallMm)) seeds['Nominal Wall Thickness'] = { value: input.wallMm, source: 'CAD nominal wall thickness', ref: { kind: 'cad', evidence: 'wall_thickness' } };
@@ -278,7 +236,6 @@ function commonSeeds(input: CycleTimeInput, missing: string[]): Record<string, C
   }
   else missing.push('press dry cycle time (dryCycleTimeS)');
 
-  // Computed by the engine from the CAD volume, the runner allowance, the cavities and the melt density: its eye opens that calculation (shotMeltVolumeRef).
   if (positive(input.shotMeltVolumeMm3)) {
     seeds['Shot Melt Volume'] = withRef({ value: input.shotMeltVolumeMm3, source: 'CAD part volume x cavities + runner, at the material melt density' }, input.shotMeltVolumeRef ?? undefined);
   }
@@ -304,12 +261,10 @@ function commonSeeds(input: CycleTimeInput, missing: string[]): Record<string, C
   return seeds;
 }
 
-/** The calculator that computes this input's cycle, by name: the LSR variant for a liquid silicone, otherwise the process's own (injection, or structural foam). */
 export function injectionCalculatorName(isLsr: boolean, process: 'injection' | 'structural_foam'): string {
   return isLsr ? LSR_CALCULATOR : process === 'structural_foam' ? STRUCTURAL_FOAM_CALCULATOR : INJECTION_CALCULATOR;
 }
 
-/** Seeds for the injection / structural foam / LSR cycle-time calculators, or the inputs that are missing (each named). */
 export function injectionCycleTimeSeeds(input: CycleTimeInput): SeedResult {
   const missing: string[] = [];
   const seeds = commonSeeds(input, missing);
@@ -323,7 +278,6 @@ export function injectionCycleTimeSeeds(input: CycleTimeInput): SeedResult {
         missing.push('material temperatures give no Menges solution (eject must lie between mold and melt)');
       }
       const material = 'Material reference (raw_materials)';
-      // Each property is the raw_materials column material-resolution.service.ts reads it from.
       const property = (value: number, label: string, column: string): CalcSeed => withRef({ value, source: `${material}: ${label}` }, materialColumn(input.material, column));
       seeds['Melt Temperature'] = property(r.meltingTempC!, 'melting temperature', 'melting_temp_c');
       seeds['Mold Temperature'] = property(r.moldTempC!, 'mold temperature', 'mold_temp_c');
@@ -337,10 +291,6 @@ export function injectionCycleTimeSeeds(input: CycleTimeInput): SeedResult {
   return missing.length > 0 ? { missing } : { seeds };
 }
 
-/**
- * Seeds for the compression calculator: the machine's press open/close time and the material's cure time in minutes. A grade with no cure time on file is seeded 0, as
- * the engine always has (it then costs the press motion alone and says the cycle is understated): never a typical value.
- */
 export function pressCycleTimeSeeds(input: { pressCycleTimeS: number | null; cureTimeMin: number | null; machine?: MachineRecord | null; material?: MaterialRecord | null }): SeedResult {
   if (!positive(input.pressCycleTimeS)) return { missing: ['press open/close time (press_cycle_time_s)'] };
   return {
@@ -351,10 +301,6 @@ export function pressCycleTimeSeeds(input: { pressCycleTimeS: number | null; cur
   };
 }
 
-/**
- * The material's cure time. A grade without one is seeded 0: its eye opens that statement, the material record's empty cure_time_min cell
- * and the 0 it gives (never a typical value).
- */
 function cureSeed(cureTimeMin: number | null, material: MaterialRecord | null | undefined): CalcSeed {
   if (positive(cureTimeMin)) return withRef({ value: cureTimeMin!, source: 'Material reference (raw_materials.cure_time_min)' }, materialColumn(material, 'cure_time_min'));
   const source = 'No cure time on file for this material grade: not included, so the cycle is understated (not a default)';
@@ -367,14 +313,8 @@ function cureSeed(cureTimeMin: number | null, material: MaterialRecord | null | 
   };
 }
 
-/**
- * Seeds for the reaction injection calculator: the machine's dry cycle (s), the part volume (mm3), the machine's injection rate (mm3/s) and the material's cure time (min).
- * Units are the staged ones and are stated on the fields: the shot volume in mm3 over the rate in mm3/s gives seconds. A missing, zero, negative or non-finite volume,
- * rate or dry cycle is named, never defaulted: the fill time has no value without them. No runner volume is staged for RIM, so none is added.
- */
 export function rimCycleTimeSeeds(input: {
   machineCycleTimeS: number | null; partVolumeMm3: number | null; injectionRateMm3PerS: number | null; cureTimeMin: number | null;
-  /** The machine and material records the rate and the cure time were read from; absent when not known. */
   machine?: MachineRecord | null; material?: MaterialRecord | null;
 }): SeedResult {
   const missing: string[] = [];

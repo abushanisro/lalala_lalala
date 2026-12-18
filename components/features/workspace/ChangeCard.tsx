@@ -9,16 +9,10 @@ import { displayOf, money } from '@/lib/workspace/mini-mi';
 
 type Change = Extract<Entry, { kind: 'change' }>;
 type Ask = Extract<Entry, { kind: 'ask' }>;
-/** Why an undo could not be done, and whether it can be done anyway (the part was changed elsewhere since). Null: it was done. */
 export type UndoRefusal = { why: string; canForce: boolean } | null;
 
 const SHOWN_ROWS = 5;
 
-/**
- * A change the chat made to the inputs of a part's cost: what was asked, the cost per part before and after as the cost engines
- * stored it, the cost rows that moved, any warning of the costing, and Undo. Every figure is the engines'; nothing is worked out here.
- * Each side is written in the currency the part was shown in then (a change that moves the part to another factory takes the rate again).
- */
 export function ChangeCard({ entry, busy, onUndo }: { entry: Change; busy: boolean; onUndo: (force: boolean) => Promise<UndoRefusal> }) {
   const [refused, setRefused] = useState<UndoRefusal>(null);
   const [undoing, setUndoing] = useState(false);
@@ -74,7 +68,6 @@ export function ChangeCard({ entry, busy, onUndo }: { entry: Change; busy: boole
   );
 }
 
-/** A question the chat beside a part asks: its words, and the answers offered, each sent as the person's reply with one click. */
 export function AskOptions({ entry, busy, onChoose }: { entry: Ask; busy: boolean; onChoose: (option: string) => void }) {
   return (
     <div className="space-y-2">

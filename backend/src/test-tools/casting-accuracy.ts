@@ -1,45 +1,27 @@
-// The accuracy gate of the sand casting analysis (design step S3): the worker's measurements of a part compared with an engineer's labels of the same
-// part, under tolerances the manifest itself states. Pure: the caller reads the manifest and the worker's result.json files.
-//
-// Nothing is defaulted. A tolerance, the pass rate and the minimum corpus size must be written in the manifest (they are an agreement between
-// the people who judge the analysis, not a constant of the code), and a part the worker could not measure counts as a miss, never as a skip. A synthetic
-// corpus can only ever say "development check"; only a corpus declared "real" can pass the gate.
-
 export type DrawAxis = "x" | "y" | "z";
 
 export interface Labels {
-  /** The part's net weight, kg, from the drawing or a weighed casting. */
   weightKg?: number;
-  /** How many sand cores the pattern shop makes for it. */
   coreCount?: number;
-  /** The thinnest wall of the casting, mm, from the drawing. */
   minWallMm?: number;
-  /** The axis the engineer would open the mould along. */
   drawAxis?: DrawAxis;
 }
 
 export interface ManifestPart {
   id: string;
-  /** The part's STEP file, relative to the manifest. */
   file: string;
-  /** The casting material's density, kg/m3, for the weight. Required when weightKg is labelled. */
   densityKgM3?: number;
   labels: Labels;
 }
 
 export interface Tolerances {
-  /** A weight may differ from the label by this many percent. */
   weightPct?: number;
-  /** A minimum wall may differ from the label by this many mm. */
   minWallMm?: number;
 }
 
 export interface AccuracyManifest {
-  /** "real": parts from production, judged by an engineer; "synthetic": hand-worked parts of the checks (can never pass the gate). */
   corpus: "real" | "synthetic";
-  /** The share of the labelled parts of a metric that must be within tolerance, in (0, 1]. */
   requiredPassRate: number;
-  /** The fewest parts the corpus must have for the gate to mean anything. */
   minParts: number;
   tolerances: Tolerances;
   parts: ManifestPart[];
@@ -50,7 +32,6 @@ export type MetricName = (typeof METRICS)[number];
 
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
-/** Everything wrong with a manifest, or the manifest. */
 export function validateManifest(
   raw: unknown,
 ): { manifest: AccuracyManifest } | { errors: string[] } {
@@ -122,9 +103,7 @@ export function validateManifest(
 export interface MetricResult {
   metric: MetricName;
   expected: number | string;
-  /** null: the worker did not measure it. */
   actual: number | string | null;
-  /** The difference in the metric's own unit (percent for a weight, mm for a wall, a count, or "match" for an axis); null when not measured. */
   error: number | null;
   tolerance: number | null;
   ok: boolean;
@@ -133,7 +112,6 @@ export interface MetricResult {
 
 export interface PartReport {
   id: string;
-  /** The worker's own words when it could not analyse the part at all. */
   problem: string | null;
   metrics: MetricResult[];
 }
@@ -144,10 +122,6 @@ interface Casting {
   cores?: unknown[];
 }
 
-/**
- * One part's measurements against its labels. `result` is the worker's result.json for the part's file (null: the worker produced none).
- * A label whose measurement is missing is a miss with the reason, never skipped.
- */
 export function comparePart(
   part: ManifestPart,
   result: unknown,
@@ -258,7 +232,6 @@ export function comparePart(
         ok: axis === l.drawAxis,
       });
   }
-  // A part the worker could not analyse misses every label, whatever the metrics above found.
   return {
     id: part.id,
     problem,
@@ -280,11 +253,8 @@ export interface GateResult {
   corpus: AccuracyManifest["corpus"];
   parts: number;
   summaries: MetricSummary[];
-  /** Why the measurements are not good enough (empty when they are). */
   failures: string[];
-  /** Every labelled metric is within tolerance at the required rate, on enough parts. */
   measurementsOk: boolean;
-  /** The claim the design reserves for production parts: measurements ok on a corpus declared "real". A synthetic corpus can never make it. */
   s3Passed: boolean;
 }
 
@@ -336,7 +306,6 @@ const fmt = (v: number | string | null): string =>
         : v.toFixed(3)
       : v;
 
-/** The report as text: every miss with its numbers, then the verdict. */
 export function formatReport(reports: readonly PartReport[], result: GateResult): string {
   const lines: string[] = [];
   for (const r of reports) {

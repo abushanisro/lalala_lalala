@@ -6,8 +6,6 @@ import { DesignGuidanceView, guidanceHighlight, rangePosition } from '@/componen
 import type { DesignGuidance } from '@/lib/api/hooks/useBOMItems';
 import type { FeatureNodeV2 } from '@/lib/types/manufacturing';
 
-// The Design Guidance tab, rendered from the guidance the backend returned for the real Cannula Holder (aluminium 6061, 5 axis mill).
-
 const CANNULA: DesignGuidance = {
   family: 'milled', processGroup: 'Machining',
   costDrivers: { count: 1, items: [{ label: 'The part needs a 5 axis mill: 1 oblique setup', detail: 'Bring the features square to the part.', severity: 'major', occurrences: [{ featureId: 'h', occurrenceIndex: 1 }], faces: [17] }] },

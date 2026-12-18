@@ -13,16 +13,9 @@ import { FileStorageService } from '../bom-items/services/file-storage.service';
 
 import type { DfmCheck, DfmFinding } from './dfm-report';
 
-/** Bounds of one check: what is sent to the engine, so a BOM of thousands of lines does not hold the API process or the engine. */
 export const MAX_PART_FILES = 300;
 export const MAX_SENT_BYTES = 300 * 1024 * 1024;
-/** The engine bounds its own work at 90 s; this leaves room for reading the files. */
 const ENGINE_TIMEOUT_MS = 150_000;
-/**
- * How long an engine answer is kept, and for how many inputs. The answer is a function of what is sent (the tree and the bytes of each
- * part file), so the same input is not worked twice: an assembly's report is asked on every view of its Design tab and by the chat. An
- * engine release within this time can leave an older answer standing until it runs out.
- */
 export const KEEP_MS = 6 * 60 * 60 * 1000;
 export const KEEP_ENTRIES = 32;
 
@@ -30,19 +23,6 @@ export type AssemblyInterference = { findings: Omit<DfmFinding, 'id'>[]; check: 
 
 const notEvaluated = (detail: string): AssemblyInterference => ({ findings: [], check: { check: 'Interference', name: 'Geometric interference', path: '3d', status: 'not_evaluated', detail } });
 
-/**
- * Interference between the placed parts of a BOM assembly: its lines read as the caller (RLS), each part's STEP file read from the store,
- * the tree sent to the CAD engine. Worked when asked; nothing stored in the database. What it could not do is the check's outcome (not
- * evaluated, with why), never an error of the whole report.
- *
- * The engine's answer is kept in this process by the caller's organization and the SHA-256 of exactly what is sent: the tree and each
- * part file's bytes (a stored path is no proof of content: several writers put a STEP at a fixed path). An organization never gets an
- * answer another one asked for, so how fast it comes says nothing about anyone else's files. Requests for the same input while the
- * engine works share its one run. Only an answer is kept: a failure is asked again next time.
- *
- * Reading the part files (up to MAX_SENT_BYTES) and waiting on the engine hold a heavy-work slot (common/heavy-work): only so many run
- * in this process, and one organization gets one at a time. A request over either is the check not evaluated, never a queue.
- */
 @Injectable()
 export class AssemblyInterferenceService {
   private readonly logger = new Logger(AssemblyInterferenceService.name);
@@ -71,7 +51,6 @@ export class AssemblyInterferenceService {
     }
   }
 
-  /** The part files read and sent to the engine, or the kept answer for exactly these files and this tree. */
   private async measure(assemblyId: string, built: NonNullable<ReturnType<typeof assemblyTree>>): Promise<AssemblyInterference> {
     const form = new FormData();
     const input = createHash('sha256').update(`${currentTenant()}\n${JSON.stringify(built.tree)}`);
@@ -79,7 +58,7 @@ export class AssemblyInterferenceService {
     for (const [name, path] of built.files) {
       const bytes = await this.files.download(path).catch(() => null);
       input.update(`\n${name}:${bytes ? createHash('sha256').update(bytes).digest('hex') : 'not stored'}`);
-      if (!bytes) continue;                                    // not stored here: the engine lists the part as not checked (no file)
+      if (!bytes) continue;
       sent += bytes.length;
       if (sent > MAX_SENT_BYTES) return notEvaluated(`The assembly's part files are larger than ${MAX_SENT_BYTES / 1024 / 1024} MB in all: not checked here.`);
       form.append('files', bytes, { filename: name, contentType: 'application/step' });
@@ -96,7 +75,6 @@ export class AssemblyInterferenceService {
     return run;
   }
 
-  /** The engine's answer as findings, kept by `key`; a failure is the check not evaluated, and is not kept. */
   private async ask(assemblyId: string, form: FormData, key: string): Promise<AssemblyInterference> {
     try {
       const apiKey = process.env.CAD_ENGINE_API_KEY || '';

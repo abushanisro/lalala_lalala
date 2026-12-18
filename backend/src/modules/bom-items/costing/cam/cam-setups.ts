@@ -1,38 +1,17 @@
-/**
- * A milled part's planned sides as a mill runs them: in its setups, one program a setup. Pure: the rows and the engine's answer are
- * read by the caller (NcProgramService).
- *
- * Three things, each with one owner:
- *   - the plan: the toolpaths of each side the part is cut from, one generated program a side, the same for every machine (cad-engine
- *     cam/generate.py; kept as the part's generated programs);
- *   - the setups: which sides one clamping on a machine reaches, from the machine's own axes (setup-axis-rule.ts planSetups);
- *   - the setup program: all the operations of a setup's sides as one program, by stage then by tool, with the table's turns between
- *     sides (cad-engine cam/setup_program.py). Its time is the machine time: the cost lines and the CAM tab read the same figures.
- *
- * So a part is planned once and timed on each machine it is priced on in that machine's own setups (user decisions 2026-12-17).
- */
 import { planSetups, type SetupApproach } from '../machining/setup-axis-rule';
 
 import { camTimeOf, GENERATED_PREFIX, type CamApproach, type MachineTiming, type SetupProgramTiming, type StoredNcOperation, type StoredNcProgram } from './cam-time';
 
-/** What of a mill decides its setups: its class and, on a 5 axis mill, the tilt its record states. */
 export interface MillSetupAxes { machineClass: string | null; maxTiltDeg: number | null }
 
-/** A machine record's axes, read as its rate reads them (machine-selection/selector.ts: specs.max_tilt_angle_deg). */
 export function millAxesOf(record: { machine_class?: string | null; specs?: Record<string, unknown> | null }): MillSetupAxes {
   const raw = record.specs?.max_tilt_angle_deg;
   const tilt = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
   return { machineClass: record.machine_class ?? null, maxTiltDeg: Number.isFinite(tilt) ? tilt : null };
 }
 
-/** The part's planned sides: its generated programs in the order they are planned, each with the side it cuts from. */
 export interface PlannedSides<P extends StoredNcProgram> { rows: P[]; approaches: CamApproach[] }
 
-/**
- * The programs a mill runs in setups: those the part is costed by (camTimeOf), when they are the sides planned from its 3D model and
- * every one states the side it cuts from. Null otherwise: the shop's own programs are run as they are written, a plan kept before the
- * sides were stated says nothing of setups, and a drawing's programs are not written in the model's coordinates.
- */
 export function plannedSides<P extends StoredNcProgram>(rows: readonly P[]): PlannedSides<P> | null {
   const base = camTimeOf(rows);
   if (base?.source !== 'generated' || base.approaches.length === 0 || base.approaches.length !== base.programs.length) return null;
@@ -42,11 +21,6 @@ export function plannedSides<P extends StoredNcProgram>(rows: readonly P[]): Pla
   return sides.length === base.programs.length ? { rows: sides, approaches: base.approaches } : null;
 }
 
-/**
- * The sides each of a mill's setups holds, as places among the part's planned sides: the machine's setup plan (planSetups), in the
- * order the setups are run. A machine the setup rule does not rank (a router, a mill-turn) and a plan that does not hold every side
- * once run each side as a setup of its own: nothing is combined on a guess.
- */
 export function camSetupGroups(approaches: readonly SetupApproach[], axes: MillSetupAxes, toleranceDeg: number): number[][] {
   const each = approaches.map((_, at) => [at]);
   const plan = planSetups(approaches, axes.machineClass ?? '', toleranceDeg, { maxTiltDeg: axes.maxTiltDeg });
@@ -56,12 +30,10 @@ export function camSetupGroups(approaches: readonly SetupApproach[], axes: MillS
   return held.length === approaches.length && held.every((at, i) => at === i) ? groups : each;
 }
 
-/** One machine's setups as the engine answers them (cad-engine POST /cam/setup-times): each with its sides, its run order and its time. */
 export interface EngineSetupTimes {
   setups?: {
     name?: string;
     sides?: { index?: number }[];
-    /** In run order, one for each operation the program's time lists: the side (its place among the programs sent) and the place in it. */
     operations?: { side?: number; index?: number }[];
     times?: Record<string, unknown> & { total_s?: number; complete?: boolean; warnings?: { code?: string }[]; operations?: StoredNcOperation[] };
   }[];
@@ -69,12 +41,6 @@ export interface EngineSetupTimes {
 
 const seconds = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
 
-/**
- * Each planned side's time on a machine, from the engine's answer for the machine's setups: a side's operations with the time each
- * takes in its setup's program (its tool change when the tool is not already in the spindle, the table's turn when the side changes).
- * A setup's time outside any operation is its first side's. The setup's own program timing is kept with its first side.
- * Null when the answer does not account for every operation of every side once: it is then no time to cost by.
- */
 export function sideTimings(
   sides: readonly { fileName: string; operations: number }[], answer: EngineSetupTimes, machine: { fingerprint: string; name: string },
 ): MachineTiming[] | null {
@@ -109,7 +75,6 @@ export function sideTimings(
       times: kept,
     };
     head.setup = { number: k + 1, of: setups.length, program };
-    // What the program takes outside any operation (its start and end) is the setup's first side's.
     head.total_s += Math.max(0, seconds(times.total_s) - timed.reduce((sum, o) => sum + seconds(o.total_s), 0));
   }
   for (const [at, timing] of out.entries()) {
@@ -121,22 +86,15 @@ export function sideTimings(
   return out as MachineTiming[];
 }
 
-/** One setup of the part on a machine, as the CAM tab lists it: its program's time as the engine gave it, and the sides it is written from. */
 export interface CamSetupOnMachine {
   number: number;
   of: number;
   name: string;
-  /** The side programs it is written from, in the order they are planned. */
   sides: StoredNcProgram[];
-  /** For each operation in the order it runs: the side (its place in `sides`) and the place in that side's own program it comes from. */
   run: [number, number][];
   times: Record<string, unknown>;
 }
 
-/**
- * The part's setups on one machine, in the order they are run, from what is kept with its planned sides (result.byMachine). Null when
- * its sides are not all timed in setups on that machine as it is now: the caller says so, and nothing is put together from part of them.
- */
 export function camSetupsOn(rows: readonly StoredNcProgram[], machineId: string, fingerprintOf: (sides: PlannedSides<StoredNcProgram>) => string): CamSetupOnMachine[] | null {
   const planned = plannedSides(rows);
   if (!planned) return null;
@@ -155,17 +113,11 @@ export function camSetupsOn(rows: readonly StoredNcProgram[], machineId: string,
   return whole && of > 0 ? setups : null;
 }
 
-/** A planned side's name: its program's without the number it was planned under ("SETUP 7 - INDEXED, TILTED 90.0 DEG" is "INDEXED, TILTED 90.0 DEG"). */
 export function workPlaneOf(side: StoredNcProgram): string {
   const title = side.result?.generated?.setup ?? side.file_name;
   return title.replace(/^SETUP \d+\s*-\s*/i, '').trim() || title;
 }
 
-/**
- * A setup's program as the app shows one program: the engine's time of it, each operation naming the side it is cut on, and what its
- * sides' plan says of it (`generated`: the tools of all its sides by their number, what each operation is in the order it runs, what
- * the plan assumed and left uncut). Nothing is timed or added up here.
- */
 export function setupResultOf(setup: CamSetupOnMachine): Record<string, unknown> {
   const plans = setup.sides.map((side) => side.result?.generated as Record<string, unknown> | null | undefined).filter((g) => g != null);
   const first = plans[0];

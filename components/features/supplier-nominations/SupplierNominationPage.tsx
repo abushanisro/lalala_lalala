@@ -61,10 +61,6 @@ import {
 import { toneClasses } from './tone';
 import { VendorSelectionModal } from './VendorSelectionModal';
 
-// ---------------------------------------------------------------------------
-// Score calculation helpers
-// ---------------------------------------------------------------------------
-
 const getCostScore = (
   costData: any[],
   vendorIndex: number
@@ -109,7 +105,6 @@ const getCostScore = (
     }
   }
 
-  // Fallback: stored score or 0 — costPercentage does not exist on VendorEvaluation
   return 0;
 };
 
@@ -179,10 +174,6 @@ const calculateOverallScore = (
   );
 };
 
-// ---------------------------------------------------------------------------
-// CircularProgress
-// ---------------------------------------------------------------------------
-
 interface CircularProgressProps {
   value: number;
   size?: number;
@@ -244,10 +235,6 @@ function CircularProgress({
     </div>
   );
 }
-
-// ---------------------------------------------------------------------------
-// SupplierCard
-// ---------------------------------------------------------------------------
 
 interface SupplierCardProps {
   evaluation: VendorEvaluation;
@@ -444,7 +431,6 @@ function SupplierCard({
       </CardHeader>
 
       <CardContent className="space-y-4">
-        {/* Quick Stats */}
         <div className="grid grid-cols-3 gap-4">
           <div className="text-center">
             <div className="text-lg font-semibold text-foreground">{costScore.toFixed(0)}%</div>
@@ -460,7 +446,6 @@ function SupplierCard({
           </div>
         </div>
 
-        {/* Risk Assessment */}
         <div className="flex items-center justify-between p-3 bg-muted/50 rounded-lg">
           <div>
             <div className="text-sm font-medium text-foreground">Risk Level</div>
@@ -498,7 +483,6 @@ function SupplierCard({
           </div>
         </div>
 
-        {/* Quick Approval Actions */}
         <div className="flex items-center justify-between p-3 bg-muted/30 rounded-lg">
           <div className="text-sm font-medium text-foreground">Quick Actions:</div>
           <div className="flex gap-2">
@@ -535,13 +519,11 @@ function SupplierCard({
           </div>
         </div>
 
-        {/* Expanded Details */}
         {isExpanded && (
           <div className="space-y-4 border-t border-border pt-4">
             <h4 className="text-sm font-medium text-foreground mb-3">Score Calculation Breakdown</h4>
 
 
-            {/* Vendor Rating */}
             <div className="p-4 bg-muted/30 rounded-lg">
               <div className="flex items-center justify-between mb-3">
                 <h5 className="text-sm font-medium text-foreground">
@@ -567,7 +549,6 @@ function SupplierCard({
               </div>
             </div>
 
-            {/* Capability Assessment */}
             <div className="p-4 bg-muted/30 rounded-lg">
               <div className="flex items-center justify-between mb-3">
                 <h5 className="text-sm font-medium text-foreground">
@@ -599,7 +580,6 @@ function SupplierCard({
               </div>
             </div>
 
-            {/* Final Score Calculation */}
             <div className="p-4 bg-muted-foreground/50 rounded-lg border border-border">
               <h5 className="text-sm font-medium text-foreground mb-3">Final Score Calculation</h5>
               <div className="space-y-2 text-xs">
@@ -629,7 +609,6 @@ function SupplierCard({
               </div>
             </div>
 
-            {/* Configured Evaluation Criteria */}
             {criteria.length > 0 && (
               <div className="p-4 bg-muted/20 rounded-lg">
                 <h5 className="text-sm font-medium text-foreground mb-3">
@@ -689,7 +668,6 @@ function SupplierCard({
               </div>
             )}
 
-            {/* Notes */}
             {evaluation.evaluationNotes && (
               <div>
                 <h4 className="text-sm font-medium text-foreground mb-2">Evaluation Notes</h4>
@@ -699,7 +677,6 @@ function SupplierCard({
               </div>
             )}
 
-            {/* Technical Discussion */}
             {evaluation.technicalDiscussion && (
               <div>
                 <h4 className="text-sm font-medium text-foreground mb-2">Technical Discussion</h4>
@@ -714,10 +691,6 @@ function SupplierCard({
     </Card>
   );
 }
-
-// ---------------------------------------------------------------------------
-// SupplierNominationPage
-// ---------------------------------------------------------------------------
 
 interface SupplierNominationPageProps {
   nominationId: string;
@@ -747,7 +720,6 @@ export function SupplierNominationPage({
 
   const [weights] = useState({ costWeight: 70, vendorWeight: 20, capabilityWeight: 10 });
 
-  // Fetch sibling nominations for group-level BOM — only when nomination is loaded
   useSupplierNominations(nomination?.projectId ?? '');
 
   const updateEvaluationMutation = useUpdateVendorEvaluation(nominationId);
@@ -757,7 +729,6 @@ export function SupplierNominationPage({
 
   const vendors = vendorsResponse?.vendors ?? [];
 
-  // Load real-time scores for all vendors in nomination
   useEffect(() => {
     const loadAllVendorScores = async () => {
       if (!nomination?.vendorEvaluations?.length) return;
@@ -817,7 +788,6 @@ export function SupplierNominationPage({
     }));
   }, [nomination]);
 
-  // Pre-compute scores to avoid re-running calculateOverallScore inside sort comparator
   const evaluationsWithScores = useMemo(() => {
     if (!nomination?.vendorEvaluations) return [];
     return nomination.vendorEvaluations.map((evaluation, index) => ({
@@ -938,7 +908,6 @@ export function SupplierNominationPage({
   return (
     <div className="animate-fade-in">
       <div className="space-y-6">
-        {/* Header */}
         <div className="flex items-start gap-3">
           {onBack && (
             <Button
@@ -982,7 +951,6 @@ export function SupplierNominationPage({
           </div>
         </div>
 
-        {/* BOM Details */}
         {groupBomParts.length > 0 && (
           <Card className="bg-card border-border">
             <CardHeader>
@@ -1091,7 +1059,6 @@ export function SupplierNominationPage({
           </Card>
         )}
 
-        {/* Summary Statistics */}
         {summaryStats && (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <Card className="bg-card border-border">
@@ -1131,7 +1098,6 @@ export function SupplierNominationPage({
           </div>
         )}
 
-        {/* Filter Bar */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
             <h2 className="text-xl font-semibold text-foreground">Supplier Evaluations</h2>
@@ -1174,7 +1140,6 @@ export function SupplierNominationPage({
           </div>
         </div>
 
-        {/* Evaluation Cards */}
         <div>
           {sortedEvaluations.length === 0 ? (
             <Card className="bg-card border-border">
@@ -1230,7 +1195,6 @@ export function SupplierNominationPage({
           )}
         </div>
 
-        {/* Loading indicator for background score fetch */}
         {isLoadingScores && (
           <div className="fixed bottom-4 right-4 bg-card border border-border rounded-lg px-4 py-2 flex items-center gap-2 text-sm text-foreground/80">
             <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-primary/40" />

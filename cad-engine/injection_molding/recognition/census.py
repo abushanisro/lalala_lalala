@@ -1,4 +1,3 @@
-"""What a part is made of: face and area counts per surface type, over every face (the old analysis looked at planar faces only)."""
 from __future__ import annotations
 
 from typing import Any, Dict, List

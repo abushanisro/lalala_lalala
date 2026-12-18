@@ -48,7 +48,6 @@ describe('a view the chat asks for', () => {
 });
 
 describe('the numbers of a view the chat wrote', () => {
-  // What the tools returned in the turn: two costs, a cycle, a rate, and the routes' names with their numbers.
   const given = [3.5, 4, 12.35, 548.28, 3, 5];
   const written = (blocks: unknown[], title = 'Routes'): AskedView => asked({ title, blocks });
 
@@ -71,7 +70,6 @@ describe('the numbers of a view the chat wrote', () => {
   });
 
   it('lets a sentence, a label or a heading hold a small whole number (a count, part of a name), but never a figure cell', () => {
-    // "7 operations" and "2 setups" are counts; 250 and 1.5 are figures wherever they stand.
     expect(ungroundedInView(written([
       { kind: 'text', text: 'The route has 7 operations in 2 setups.' },
       { kind: 'callout', tone: 'warning', text: 'A 250 mm table is too small by 1.5 mm.' },
@@ -96,10 +94,8 @@ describe('a list the person can press', () => {
     ] }] }).blocks).toEqual([{ kind: 'list', title: 'Design points', entries: [
       { title: 'Deep holes', text: 'Six holes are deep for their size.', tone: 'critical', tag: 'Critical', value: '6 holes', features: ['d1', 'f3'], occurrence: null },
       { title: 'The second pocket', text: '', tone: null, tag: '', value: '', features: ['f2'], occurrence: 2 },
-      // A tone that is none is left to the application; ids that are not a list are no ids.
       { title: 'The part as a whole', text: '', tone: null, tag: '', value: '', features: [], occurrence: null },
     ] }]);
-    // A list of no entries is no block.
     expect(viewFrom({ title: 'Empty', blocks: [{ kind: 'list', entries: [{ title: '' }] }] })).toEqual({ error: expect.stringContaining('A view needs at least one block') });
   });
 
@@ -128,7 +124,6 @@ describe('where a view is put', () => {
   it('is the conversation for a list and the panel for anything else, when the chat does not say', () => {
     expect(asked({ title: 'A', blocks: [blocks.text, blocks.list] }).place).toBe('chat');
     expect(asked({ title: 'A', blocks: [blocks.text] }).place).toBe('panel');
-    // A route beside a list is read in the panel.
     expect(asked({ title: 'A', blocks: [blocks.list, blocks.routes] }).place).toBe('panel');
     expect(asked({ title: 'A', place: 'window', blocks: [blocks.list] }).place).toBe('chat');
   });

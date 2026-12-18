@@ -39,10 +39,8 @@ describe('deriveAnalysisStatus', () => {
 
   it('an analysis of another model file is stale: a part whose model was replaced is analysed again', () => {
     const kept = (over: Record<string, unknown>) => ({ ...analysed('milled'), ...over });
-    // The analysis says which file it is of.
     expect(deriveAnalysisStatus(part({ file3dPath: 'org/2000000000000_right.stl', fileStepPath: 'org/2000000000000_right.step', featureGraph: kept({ analysed_model: 'org/1000000000000_wrong.step' }) }), 'none', CURRENT).cad).toBe('stale');
     expect(deriveAnalysisStatus(part({ file3dPath: 'org/2000000000000_right.stl', fileStepPath: 'org/2000000000000_right.step', featureGraph: kept({ analysed_model: 'org/2000000000000_right.step' }) }), 'none', CURRENT).cad).toBe('ready');
-    // A part with only a mesh is analysed from it.
     expect(deriveAnalysisStatus(part({ file3dPath: 'org/2000000000000_right.stl', featureGraph: kept({ analysed_model: 'org/2000000000000_right.stl' }) }), 'none', CURRENT).cad).toBe('ready');
   });
 
@@ -53,7 +51,6 @@ describe('deriveAnalysisStatus', () => {
     expect(analysisOfAnotherModel(at('2026-12-16T04:32:20.303Z'), model)).toBe(true);
     expect(deriveAnalysisStatus(part({ file3dPath: model, featureGraph: at('2026-12-16T04:32:20.303Z') }), 'none', CURRENT).cad).toBe('stale');
     expect(deriveAnalysisStatus(part({ file3dPath: model, featureGraph: at('2026-12-16T05:06:00.000Z') }), 'none', CURRENT).cad).toBe('ready');
-    // Nothing to go by: no claim. A file not named by its time, an analysis with no time, no file.
     expect(analysisOfAnotherModel(at('2020-01-01T00:00:00.000Z'), 'org/part.step')).toBe(false);
     expect(analysisOfAnotherModel(analysed('milled'), model)).toBe(false);
     expect(analysisOfAnotherModel(at('2020-01-01T00:00:00.000Z'), null)).toBe(false);
@@ -63,37 +60,28 @@ describe('deriveAnalysisStatus', () => {
 
   it('features from another process\'s extractor are stale; a 2-Model Machining part analysed as machined is its own analysis', () => {
     expect(deriveAnalysisStatus(part({ chosenFamilyHint: 'die_cast' }), 'none', CURRENT).cad).toBe('stale');
-    // Cannula Holder Left: Process 2-Model Machining (hint two_model), stored as milled. It was stale for ever: each run said the
-    // features could not be extracted and Apply was blocked.
     expect(deriveAnalysisStatus(part({ chosenFamilyHint: 'two_model' }), 'none', CURRENT)).toMatchObject({ cad: 'ready', ready: true });
     expect(deriveAnalysisStatus(part({ chosenFamilyHint: 'two_model', featureGraph: analysed('turned') }), 'none', CURRENT).cad).toBe('ready');
     expect(deriveAnalysisStatus(part({ chosenFamilyHint: 'two_model', featureGraph: analysed('sand_cast') }), 'none', CURRENT).cad).toBe('stale');
   });
 
   it('a Machining part (hint machined) analysed as any machining family is its own analysis; analysed as another process it is stale', () => {
-    // Lead Screw side shaft: Process Machining, analysed as the mill-turn part it is. With the hint "milled" it read as another extractor's
-    // analysis and was analysed again, forced to milled.
     for (const family of ['milled', 'turned', 'mill_turn']) {
       expect(deriveAnalysisStatus(part({ chosenFamilyHint: 'machined', featureGraph: analysed(family) }), 'none', CURRENT)).toMatchObject({ cad: 'ready', ready: true });
     }
     expect(deriveAnalysisStatus(part({ chosenFamilyHint: 'machined', featureGraph: analysed('sheet_metal') }), 'none', CURRENT)).toMatchObject({ cad: 'stale', missing: ['cad_features'] });
     expect(deriveAnalysisStatus(part({ chosenFamilyHint: 'machined', featureGraph: analysed('die_cast') }), 'none', CURRENT).cad).toBe('stale');
-    // A process costed as one machining family still needs that family (Multi-Spindle Machining: turned).
     expect(deriveAnalysisStatus(part({ chosenFamilyHint: 'turned', featureGraph: analysed('milled') }), 'none', CURRENT).cad).toBe('stale');
   });
 
   it('a part set to a process priced from a measurement its analysis predates is stale until its analysis measures it', () => {
-    // Cannula Holder bottom: Process Sheet Metal - Hydroforming, analysed as sheet metal (feature graph v4) before the hydroform measurement
-    // existed. It was taken as analysed: Apply wrote $0 "not measured" lines and nothing analysed the part again.
     const sheet = (summary: Record<string, unknown> | undefined) => ({ ...analysed('sheet_metal'), ...(summary ? { summary } : {}) });
     const hydro = (summary: Record<string, unknown> | undefined) => part({ featureGraph: sheet(summary), chosenFamilyHint: 'sheet_metal', chosenProcessGroup: 'Sheet Metal - Hydroforming' });
     expect(deriveAnalysisStatus(hydro({ bendCount: 6 }), 'none', CURRENT)).toMatchObject({ cad: 'stale', ready: false, missing: ['cad_features'] });
     expect(deriveAnalysisStatus(hydro(undefined), 'none', CURRENT).cad).toBe('stale');
     expect(deriveAnalysisStatus(hydro({ hydroformGeometry: { extractionVersion: 'hf_v0' } }), 'none', CURRENT).cad).toBe('stale');
     expect(deriveAnalysisStatus(hydro({ hydroformGeometry: { extractionVersion: 'hf_v1' } }), 'none', CURRENT)).toMatchObject({ cad: 'ready', ready: true });
-    // The current engine found no sheet to measure: analysing again gives the same, so it is current (the quote says what is missing).
     expect(deriveAnalysisStatus(hydro({ hydroformGeometry: null }), 'none', CURRENT).cad).toBe('ready');
-    // A plain sheet-metal part (or no Process) needs no such measurement.
     expect(deriveAnalysisStatus(part({ featureGraph: sheet({ bendCount: 6 }), chosenProcessGroup: 'Sheet Metal' }), 'none', CURRENT).cad).toBe('ready');
     expect(deriveAnalysisStatus(part({ featureGraph: sheet({ bendCount: 6 }) }), 'none', CURRENT).cad).toBe('ready');
   });
@@ -101,18 +89,13 @@ describe('deriveAnalysisStatus', () => {
   it('a part set to Sheet Metal Roll Forming is stale until its analysis measures it for roll forming (rf_v3)', () => {
     const sheet = (summary: Record<string, unknown> | undefined) => ({ ...analysed('sheet_metal'), ...(summary ? { summary } : {}) });
     const rolled = (summary: Record<string, unknown> | undefined) => part({ featureGraph: sheet(summary), chosenFamilyHint: 'sheet_metal', chosenProcessGroup: 'Sheet Metal Roll Forming' });
-    // Analysed as sheet metal before the roll-forming measurement existed (it has the hydroforming one, not this).
     expect(deriveAnalysisStatus(rolled({ hydroformGeometry: { extractionVersion: 'hf_v1' } }), 'none', CURRENT)).toMatchObject({ cad: 'stale', ready: false, missing: ['cad_features'] });
     expect(deriveAnalysisStatus(rolled(undefined), 'none', CURRENT).cad).toBe('stale');
     expect(deriveAnalysisStatus(rolled({ rollFormGeometry: { extractionVersion: 'rf_v0' } }), 'none', CURRENT).cad).toBe('stale');
-    // rf_v1 measured neither sharp-cornered profiles nor round tubes: analysed again, such a part is measured.
     expect(deriveAnalysisStatus(rolled({ rollFormGeometry: { extractionVersion: 'rf_v1' } }), 'none', CURRENT).cad).toBe('stale');
-    // rf_v2 took the widest flat for the web (a channel deeper than its web read levels [1, 2]) and had no fold directions.
     expect(deriveAnalysisStatus(rolled({ rollFormGeometry: { extractionVersion: 'rf_v2' } }), 'none', CURRENT).cad).toBe('stale');
     expect(deriveAnalysisStatus(rolled({ rollFormGeometry: { extractionVersion: 'rf_v3' } }), 'none', CURRENT)).toMatchObject({ cad: 'ready', ready: true });
-    // The current engine found the part is not a profile: analysing again gives the same, so it is current (the quote says why).
     expect(deriveAnalysisStatus(rolled({ rollFormGeometry: null }), 'none', CURRENT).cad).toBe('ready');
-    // The hydroforming measurement does not stand in for it, nor it for the hydroforming one.
     const hydro = part({ featureGraph: sheet({ rollFormGeometry: { extractionVersion: 'rf_v3' } }), chosenFamilyHint: 'sheet_metal', chosenProcessGroup: 'Sheet Metal - Hydroforming' });
     expect(deriveAnalysisStatus(hydro, 'none', CURRENT).cad).toBe('stale');
   });
@@ -120,25 +103,16 @@ describe('deriveAnalysisStatus', () => {
   it('a part set to Stock Machining is stale until its analysis measures its stock (stk_v3)', () => {
     const machined = (family: string, summary: Record<string, unknown> | undefined) => ({ ...analysed(family), ...(summary ? { summary } : {}) });
     const stock = (summary: Record<string, unknown> | undefined, family = 'milled') => part({ featureGraph: machined(family, summary), chosenProcessGroup: 'Stock Machining' });
-    // Analysed as a machined part before the stock envelope existed.
     expect(deriveAnalysisStatus(stock({ holeCount: 4 }), 'none', CURRENT)).toMatchObject({ cad: 'stale', ready: false, missing: ['cad_features'] });
     expect(deriveAnalysisStatus(stock(undefined), 'none', CURRENT).cad).toBe('stale');
     expect(deriveAnalysisStatus(stock({ machiningStock: { extractionVersion: 'stk_v0' } }), 'none', CURRENT).cad).toBe('stale');
     expect(deriveAnalysisStatus(stock({ machiningStock: { extractionVersion: 'stk_v3' } }), 'none', CURRENT)).toMatchObject({ cad: 'ready', ready: true });
-    // stk_v1 chose any of several stocks of one size (a ring's bore in a block was missed, and tube with it); stk_v2 took a hole through the
-    // middle of a plate for such a bore. Measured again.
     for (const older of ['stk_v1', 'stk_v2']) expect(deriveAnalysisStatus(stock({ machiningStock: { extractionVersion: older } }), 'none', CURRENT).cad).toBe('stale');
-    // Whichever machining family the geometry read: a shaft's stock is measured as a block's is.
     expect(deriveAnalysisStatus(stock({ holeCount: 4 }, 'mill_turn'), 'none', CURRENT).cad).toBe('stale');
     expect(deriveAnalysisStatus(stock({ machiningStock: { extractionVersion: 'stk_v3' } }, 'turned'), 'none', CURRENT).cad).toBe('ready');
-    // The current engine could not measure the stock: analysing again gives the same, so it is current (the quote says what is missing).
     expect(deriveAnalysisStatus(stock({ machiningStock: null }), 'none', CURRENT).cad).toBe('ready');
-    // An analysis as another family carries no stock envelope, and analysing it again as that family would not measure one: it does not
-    // predate the measurement (it was stale for ever otherwise). Whether to analyse it as a machined part is the family hint's question.
     expect(deriveAnalysisStatus(stock({ bendCount: 2 }, 'sheet_metal'), 'none', CURRENT).cad).toBe('ready');
-    // With the hint a machining process is analysed with, it is: stale by the family, then measured as the machined part it becomes.
     expect(deriveAnalysisStatus(part({ featureGraph: machined('sheet_metal', { bendCount: 2 }), chosenProcessGroup: 'Stock Machining', chosenFamilyHint: 'machined' }), 'none', CURRENT).cad).toBe('stale');
-    // A plain Machining part (or no Process) needs no stock envelope, and the sheet-metal measurements do not stand in for it.
     expect(deriveAnalysisStatus(part({ featureGraph: machined('milled', { holeCount: 4 }), chosenProcessGroup: 'Machining' }), 'none', CURRENT).cad).toBe('ready');
     expect(deriveAnalysisStatus(part({ featureGraph: machined('milled', { holeCount: 4 }) }), 'none', CURRENT).cad).toBe('ready');
     expect(deriveAnalysisStatus(stock({ rollFormGeometry: { extractionVersion: 'rf_v3' } }), 'none', CURRENT).cad).toBe('stale');
@@ -162,8 +136,6 @@ describe('deriveAnalysisStatus', () => {
       expect(deriveAnalysisStatus(sand(), 'ready', CURRENT)).toMatchObject({ casting: 'ready', ready: true, missing: [] });
     });
 
-    // Without a casting worker (none deployed, or CASTING_ANALYSIS_RUNNER=off) the analysis can never finish: it is not waited for, and the
-    // part is costed with the cad-engine's casting measurements (SandCostService's fallback). Where a worker runs, it still is.
     it('does not wait for a casting analysis when no casting worker is available', () => {
       expect(deriveAnalysisStatus(sand(), 'running', CURRENT, false)).toMatchObject({ casting: 'not_required', ready: true, missing: [] });
       expect(deriveAnalysisStatus(sand(), 'none', CURRENT, false)).toMatchObject({ casting: 'not_required', ready: true });
@@ -210,7 +182,6 @@ describe('deriveAnalysisStatus: a part with board files', () => {
   });
 });
 
-// A part with only its 2D drawing is measured from the sizes the drawing states (drawing-measure.ts): that is its analysis.
 describe('deriveAnalysisStatus: a part with only its drawing', () => {
   const drawing = 'u/p/bom-items/item/2d/1_ring.pdf';
   const measured = (extractionVersion: string, family = 'turned') => ({ classification: { family }, summary: { drawingMeasure: { extractionVersion } } });
@@ -228,7 +199,6 @@ describe('deriveAnalysisStatus: a part with only its drawing', () => {
     expect(deriveAnalysisStatus(part({ scenarioOverrides: { finishedWeightKg: 140 } }), 'none', 4).cad).toBe('stale');
     expect(deriveAnalysisStatus(part({ scenarioOverrides: {} }), 'none', 4).cad).toBe('stale');
     expect(deriveAnalysisStatus(part({ materialGrade: 'AISI 304' }), 'none', 4).cad).toBe('stale');
-    // A part measured with no weight known is measured again once one is entered.
     expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v6'), scenarioOverrides: { finishedWeightKg: 135 } }, 'none', 4).cad).toBe('stale');
   });
 
@@ -262,7 +232,6 @@ describe('castingStatusOf', () => {
 });
 
 describe('a machined part\'s CAM programs (user decisions 2026-12-09: cutting timed from CAM only, generated automatically)', () => {
-  /** A machined part that has its place: the machine its programs are planned for is its route's there. */
   const milled = (over: Partial<AnalysisStatusInput> = {}) => part({ featureGraph: analysed('milled'), materialGrade: 'Aluminum 6061', scenarioOverrides: { location: 'India' }, ...over });
 
   it('are needed once the features are current, for a machined part made by machining', () => {
@@ -277,25 +246,21 @@ describe('a machined part\'s CAM programs (user decisions 2026-12-09: cutting ti
   it('are current while the model, the material\'s cutting group and the process are what they were generated from', () => {
     const item = milled();
     expect(deriveAnalysisStatus(item, 'none', CURRENT, true, [camFingerprint(item)])).toMatchObject({ cam: 'ready', ready: true, missing: [] });
-    // Another aluminium grade cuts the same; steel does not.
     expect(camFingerprint(milled({ materialGrade: 'Aluminum 7075' }))).toBe(camFingerprint(item));
     const steel = milled({ materialGrade: 'AISI 1045 steel' });
     expect(deriveAnalysisStatus(steel, 'none', CURRENT, true, [camFingerprint(item)])).toMatchObject({ cam: 'stale', missing: ['cam_programs'] });
-    // Kept before fingerprints were recorded: generated again once.
     expect(camStatusOf([null], camFingerprint(item))).toBe('stale');
   });
 
   it('are not missing while the part has no place it is made in: there is no machine to plan them for until it is costed there', () => {
     const unplaced = milled({ scenarioOverrides: { processGroup: 'Stock Machining' } });
     expect(deriveAnalysisStatus(unplaced, 'none', CURRENT, true, [])).toMatchObject({ cam: 'not_required', ready: true, missing: [] });
-    // Given its place, they are asked for; programs it already has are judged whatever its place.
     expect(deriveAnalysisStatus(milled({ scenarioOverrides: { processGroup: 'Stock Machining', location: 'India' } }), 'none', CURRENT, true, []))
       .toMatchObject({ cam: 'none', missing: ['cam_programs'] });
     expect(deriveAnalysisStatus(unplaced, 'none', CURRENT, true, ['kept from another model']).cam).toBe('stale');
   });
 
   it('wait for the features, and are not asked about where CAM is not read', () => {
-    // The family is known once the features are extracted: CAM is asked about then (the run reads the status again before it).
     expect(deriveAnalysisStatus(milled({ featureGraph: null }), 'none', CURRENT, true, [])).toMatchObject({ missing: ['cad_features'] });
     expect(deriveAnalysisStatus(milled(), 'none', CURRENT)).toMatchObject({ cam: 'not_required', ready: true });
   });
@@ -305,20 +270,16 @@ describe('a machined part\'s CAM programs (user decisions 2026-12-09: cutting ti
     const status = deriveAnalysisStatus(drawing, 'none', CURRENT, true, []);
     expect(status.cam).toBe('not_required');
     expect(status.missing).not.toContain('cam_programs');
-    // The same part once it has a model is planned from the model, as ever.
     expect(deriveAnalysisStatus({ ...drawing, file3dPath: 'p.step' }, 'ready', CURRENT, true, []).cam).toBe('none');
   });
 
   it('are planned again when the planning, the drawing\'s finish and tolerances, the part\'s threads or the bought piece change', () => {
     const item = milled();
     expect(JSON.parse(camFingerprint(item))).toContain(CAM_PLANNING_VERSION);
-    // The drawing asks for a finish or a toleranced hole: the programs ream and semi-finish, so they are planned again.
     expect(camFingerprint({ ...item, surfaceFinishRa: 0.8 })).not.toBe(camFingerprint(item));
     const holes = (span: number) => milled({ drawingIntelligence: { clearanceHoles: [{ diameterMm: 8, tolerancePlus: span, toleranceMinus: 0 }] } });
     expect(camFingerprint(holes(0.02))).not.toBe(camFingerprint(holes(0.03)));
-    // A thread read from the drawing later: the programs tap it.
     expect(camFingerprint(milled({ drawingIntelligence: { threads: [{ size: 'M6', count: 4 }] } }))).not.toBe(camFingerprint(item));
-    // The stock form or the place (the piece's sizes) the quote buys from.
     expect(camFingerprint(milled({ scenarioOverrides: { stockForm: 'plate' } }))).not.toBe(camFingerprint(item));
   });
 
@@ -331,7 +292,6 @@ describe('a machined part\'s CAM programs (user decisions 2026-12-09: cutting ti
     const classified = (v?: string) => part({ featureGraph: { feature_graph_version: CURRENT, machining_features_version: MACHINING_FEATURES_VERSION, classification: { family: 'mill_turn', ...(v ? { classificationSignals: { classification_version: v } } : {}) } } });
     expect(deriveAnalysisStatus(classified('v6'), 'none', CURRENT)).toMatchObject({ cad: 'stale', ready: false, missing: ['cad_features'] });
     expect(deriveAnalysisStatus(classified(CLASSIFICATION_VERSION), 'none', CURRENT).cad).toBe('ready');
-    // No stamp at all: no telling which rules made it, left as it is.
     expect(deriveAnalysisStatus(classified(), 'none', CURRENT).cad).toBe('ready');
   });
 

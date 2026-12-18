@@ -3,7 +3,6 @@ import { loadRapidPrototypingCalculatorSpec } from './rapid-prototyping-calculat
 
 export const RAPID_PROTOTYPING_CALCULATORS_MIGRATION = 1105;
 
-/** The SQL of migrations/1105_rapid_prototyping_calculators.sql, built from the spec. */
 export function buildRapidPrototypingCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadRapidPrototypingCalculatorSpec(), {
     number: RAPID_PROTOTYPING_CALCULATORS_MIGRATION,

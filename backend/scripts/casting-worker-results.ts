@@ -1,7 +1,3 @@
-// Casting worker checks used by casting-worker/check.sh (see casting-worker/README.md).
-//   compare <expected.json> <results-dir> <schema.json>   compare every sample's run with its hand-worked answers
-//   shift-vertex <in.step>                                 print the file with one vertex moved 0.5 mm (stdout)
-// <results-dir> holds, per sample: <name>.exit, <name>.out and <name>/result.json (+ GLB files).
 import * as fs from "fs";
 import * as path from "path";
 import {

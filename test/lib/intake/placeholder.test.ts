@@ -4,7 +4,6 @@ import { FIRST_HELD_TICK, placeholderAt, PROMPT_EXAMPLES, PROMPT_LEAD, STILL_PLA
 
 const LEAD = 'For example: ';
 const at = (tick: number) => placeholderAt(tick, ['abcd', 'xy'], LEAD);
-// 'abcd': 4 ticks typed, held, 2 ticks taken back, pause. 'xy': 2 typed, held, 1 taken back, pause.
 const FIRST = 4 + TYPING.hold + 2 + TYPING.gap;
 const SECOND = 2 + TYPING.hold + 1 + TYPING.gap;
 

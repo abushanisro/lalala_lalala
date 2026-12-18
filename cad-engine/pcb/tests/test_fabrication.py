@@ -1,7 +1,3 @@
-"""Narrowest-trace and smallest-hole measurement on the smallest possible hand-written layers.
-
-These strings exercise the measuring functions only; they are not sample boards. A real set is verified by uploading it.
-"""
 from __future__ import annotations
 
 from pcb.extraction.fabrication import measure_trace_width, smallest_hole_mm

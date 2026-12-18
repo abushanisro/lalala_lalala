@@ -22,25 +22,8 @@ import { LHRService } from '../lhr/lhr.service';
 import { orIlikeContains } from '../../common/db/postgrest-filter';
 import { readWorkbook } from '../../common/heavy-work/heavy-work';
 
-/**
- * MHR Service
- *
- * Implements manufacturing cost engineering business logic following industry best practices.
- * Provides CRUD operations with automatic MHR calculation and validation.
- *
- * Architecture:
- * - Separation of Concerns: Business logic separate from calculation logic
- * - Dependency Injection: Clean testable design
- * - Input Validation: Industry-standard validation rules
- * - Error Handling: Proper exception handling with logging
- * - Data Integrity: Recalculation on fetch ensures accuracy
- *
- * @version 2.0.0
- */
-/** Rows per request when pricing unpriced picker rows (keeps the id list well inside a URL). */
 const PICKER_ENGINE_BATCH = 100;
 
-/** A distinct-values read failed. Internal: the public methods answer [] (as they always did) but the cache never keeps that answer. */
 class DistinctReadFailed extends Error {
   constructor() {
     super('distinct values could not be read');
@@ -52,7 +35,6 @@ export class MHRService {
   private readonly calculationEngine: MHRCalculationEngine;
   private readonly validator: MHRInputValidator;
 
-  /** The distinct-value lists below (see CallerTtlCache): identical between page loads, so computed once per user per few minutes. Writers clear it. */
   private readonly distinct = new CallerTtlCache(5 * 60_000);
 
   constructor(
@@ -65,20 +47,11 @@ export class MHRService {
     this.validator = new MHRInputValidator();
   }
 
-  /**
-   * Create a complete MHRCalculationResult for manual entries.
-   * Hours derived from operational parameters when available.
-   */
   private createManualEntryCalculation(
     manualMHRValue: number,
     row?: any,
   ): MHRCalculationResult {
     const { DEFAULTS } = MHR_CALCULATION_CONSTANTS;
-    // Disclosed, not silent: effectiveHoursPerYear/totalAnnualCost below are
-    // DERIVED from these operational values (the manually-entered rate itself
-    // is unaffected). A stored value is used as stored, a real 0 included;
-    // only an absent one takes the single default from DEFAULTS, and each
-    // default used is listed on the result as assumedDefaults.
     const fields = row ?? {};
     const usedDefaults: string[] = [];
     const orDefault = (snake: string, label: string, fallback: number): number => {
@@ -104,8 +77,6 @@ export class MHRService {
     const effectiveHrs = availableHrs * (utilPct / 100);
 
     const storedFixed  = row?.total_fixed_cost_per_hour ? parseFloat(row.total_fixed_cost_per_hour) : manualMHRValue;
-    // MRO/maintenance is a fixed cost — any non-zero stored variable cost is legacy MRO data
-    // that was incorrectly classified; fold it back into the fixed bucket for display purposes.
     const storedVar    = row?.total_variable_cost_per_hour ? parseFloat(row.total_variable_cost_per_hour) : 0;
     const storedAnnual = row?.total_annual_cost ? parseFloat(row.total_annual_cost) : manualMHRValue * effectiveHrs;
     const maintenanceFromVar = storedVar > 0 && storedFixed < storedVar ? storedVar : 0;
@@ -145,16 +116,6 @@ export class MHRService {
     };
   }
 
-  /**
-   * Derives currency from location and computes USD equivalents for MHR and fully-burdened rates.
-   * For India (INR): uses lhrInrPerHr for the labor component.
-   * For all other locations: uses usdLhrTotal as the labor USD rate directly.
-   *
-   * FX rate comes from the caller's RateSnapshot (one FX read per request —
-   * see ExchangeRateService.getSnapshot), not a hardcoded constant — an admin
-   * maintains the rate; this method never invents one, and never silently
-   * treats local currency as USD when a rate is missing (throws instead).
-   */
   private computeUsdAndBurdenedRates(
     totalMachineHourRate: number,
     location: string,
@@ -179,7 +140,6 @@ export class MHRService {
       fullyBurdenedLocalPerHr = parseFloat((totalMachineHourRate + lhrInrPerHr).toFixed(2));
       fullyBurdenedUsdPerHr = parseFloat((fullyBurdenedLocalPerHr * usdPerLocal).toFixed(4));
     } else if (currency !== 'INR' && usdLhrTotal && usdLhrTotal > 0) {
-      // Convert USD labor back to local for the local burdened rate
       const lhrInLocal = usdLhrTotal / usdPerLocal;
       fullyBurdenedLocalPerHr = parseFloat((totalMachineHourRate + lhrInLocal).toFixed(2));
       fullyBurdenedUsdPerHr = parseFloat((mhrUsdPerHour + usdLhrTotal).toFixed(4));
@@ -188,11 +148,6 @@ export class MHRService {
     return { currency, currencySymbol: symbol, mhrUsdPerHour, fullyBurdenedLocalPerHr, fullyBurdenedUsdPerHr };
   }
 
-  /**
-   * Returns global MHR benchmark rates from mhr_benchmark_rates (no user_id — shared).
-   * Used as a fallback when the user has no custom MHR records for the selected location.
-   * Response shape mirrors the subset of MHRRecord that the Process Cost dialog needs.
-   */
   async getBenchmarkRates(location?: string, processGroup?: string, machineClass?: string) {
     let query = this.databaseService
       .getPrivilegedClient('reference-data: mhr_benchmark_rates, global shared, no user_id')
@@ -225,18 +180,12 @@ export class MHRService {
     }));
   }
 
-  /**
-   * Calculate all MHR metrics based on input parameters
-   * Uses the calculation engine for clean separation of concerns
-   */
   calculateMHR(dto: CreateMHRDto | UpdateMHRDto, skipValidation = false): MHRCalculationResult {
     try {
-      // Validate inputs according to industry standards (skip for recalculations from DB)
       if (!skipValidation) {
         this.validator.validateAndThrow(dto);
       }
 
-      // Delegate calculation to the specialized engine
       return this.calculationEngine.calculate(dto);
     } catch (error) {
       this.logger.error(`MHR calculation failed: ${error.message}`, 'MHRService');
@@ -244,27 +193,16 @@ export class MHRService {
     }
   }
 
-  /**
-   * The machine hour rate (in the row's currency) the engine gives a stored machine row: what the pickers and the list show for a row
-   * with no stored rate. Cost engines use it for a machine that has none, instead of a second formula of their own. `assumedDefaults` names
-   * the fields the row lacked and the engine filled with its defaults: the rate must not look measured when it is not.
-   */
   engineHourRate(row: Record<string, any>): { ratePerHr: number; assumedDefaults: string[] } {
     const result = this.calculateFromRow(row);
     return { ratePerHr: result.totalMachineHourRate, assumedDefaults: result.assumedDefaults ?? [] };
   }
 
-  /**
-   * Every machine at a location, slim (MHRPickerRowDto), for the process
-   * dialog's pickers. findAll() returns the full row (~2.7 KB each, ~11 MB for
-   * one location), which outran the browser's request timeout.
-   */
   async findPickerRows(location: string | undefined, accessToken?: string): Promise<MHRPickerRowDto[]> {
     const { data, error } = await readAllRowsConcurrent<MHRPickerDbRow>((from, to) => {
       let q = this.databaseService
         .getUserClient(accessToken)
         .from('mhr_records')
-        // The total comes with the first page; the other pages are then read together.
         .select(MHR_PICKER_COLUMNS, from === 0 ? { count: 'exact' } : undefined)
         .order('created_at', { ascending: false })
         .order('id', { ascending: true })
@@ -276,13 +214,10 @@ export class MHRService {
       this.logger.error(`Error fetching MHR picker rows: ${error.message}`, 'MHRService');
       throw new InternalServerErrorException('Unable to retrieve machines. Please try again later.');
     }
-    // A row with no stored rate is priced by the engine, exactly as findAll()
-    // does — only those rows' full columns are read, and they stay server-side.
     const unpriced = data.filter((row) => pickerRateUsdPerHour(row) === null).map((row) => row.id);
     const engineRate = new Map<string, number>();
     const batches: string[][] = [];
     for (let i = 0; i < unpriced.length; i += PICKER_ENGINE_BATCH) batches.push(unpriced.slice(i, i + PICKER_ENGINE_BATCH));
-    // The batches are independent reads: together, not one after another.
     const priced = await Promise.all(batches.map((ids) => this.databaseService
       .getUserClient(accessToken)
       .from('mhr_records')
@@ -309,9 +244,6 @@ export class MHRService {
     const from = (page - 1) * limit;
     const to = from + limit - 1;
 
-    // Read through readAllRows: one request is capped at 1000 rows whatever
-    // range is asked for (see POSTGREST_MAX_ROWS). Ordered by created_at then
-    // id so pages never overlap or skip rows that share a created_at.
     const { data, error, count } = await readAllRows((rangeFrom, rangeTo) => {
       let q = this.databaseService
         .getUserClient(accessToken)
@@ -332,12 +264,10 @@ export class MHRService {
     if (error) {
       this.logger.error(`Error fetching MHR records: ${error.message}`, 'MHRService');
       
-      // Handle access permissions
       if (error.message.includes('row-level security policy')) {
         throw new ForbiddenException('You do not have permission to access these MHR records.');
       }
       
-      // Handle query parameter issues
       if (error.message.includes('invalid input syntax')) {
         throw new BadRequestException('Invalid search parameters provided. Please check your filters and try again.');
       }
@@ -346,20 +276,13 @@ export class MHRService {
     }
 
     const records = (data || []).map(row => {
-      // Prefer stored computed values on reads — the engine ran at write time (create/update/import)
-      // and wrote total_machine_hour_rate / total_fixed_cost_per_hour / total_variable_cost_per_hour.
-      // Re-running the engine per-row on every GET is redundant and O(N) CPU for list pages.
-      // Only fall back to full engine for legacy rows that somehow have no stored total.
       let calculations: MHRCalculationResult;
 
       if (row.is_manual_entry && row.manual_mhr_value) {
         calculations = this.createManualEntryCalculation(parseFloat(row.manual_mhr_value), row);
       } else if (Number(row.total_machine_hour_rate ?? 0) > 0) {
-        // Use stored total (covers both import/eMithran records and full-capex records).
-        // createManualEntryCalculation picks up stored fixed/variable/annual from the row object.
         calculations = this.createManualEntryCalculation(Number(row.total_machine_hour_rate), row);
       } else {
-        // Fallback: legacy record with no stored total — run engine once to populate it.
         calculations = this.calculateFromRow(row);
       }
 
@@ -412,7 +335,6 @@ export class MHRService {
       (data.landed_machine_cost == null || Number(data.landed_machine_cost) === 0) &&
       Number(data.total_machine_hour_rate ?? 0) > 0
     ) {
-      // Import/eMithran record: use stored total directly (same logic as findAll).
       calculations = this.createManualEntryCalculation(Number(data.total_machine_hour_rate), data);
     } else {
       calculations = this.calculateFromRow(data);
@@ -421,15 +343,6 @@ export class MHRService {
     return MHRResponseDto.fromDatabase({ ...data, calculations: JSON.stringify(calculations) });
   }
 
-  // ── Machine Economics provenance (Phase 1, see docs/ENGINEERING.md "Machine Economics") ──
-
-  /**
-   * Live, unambiguous exact-name lookup against sm_reference_data's staged
-   * machine_library.json (category='machine') — the same matching discipline
-   * migration 537's one-time bulk promotion uses, done live so a machine
-   * created/renamed AFTER that migration still gets matched. Returns all-null
-   * on no match OR an ambiguous match (>1 row with this name) — never guesses.
-   */
   private async lookupMachineLibraryBenchmark(
     accessToken: string,
     machineName: string | undefined,
@@ -457,21 +370,6 @@ export class MHRService {
     };
   }
 
-  /**
-   * Read-only full machine reference detail for one mhr_records row —
-   * powers the HR Rates edit dialog's "Capability" tab read-only lookup
-   * (replaces a free-text "paste raw JSON yourself" field with the real,
-   * sourced data). Matches by benchmark_source_key first (exact, set at
-   * import/create time — see resolveEconomicsForCreate); falls back to an
-   * unambiguous machine-name match for older rows saved before that column
-   * existed, or for Injection Molding's 127 real machines (migration 633),
-   * which have no benchmark_source_key at all. Checks sm_reference_data
-   * (Sheet Metal's machine_library.json, migration 479), then
-   * im_reference_data (Injection Molding's real machine JSON, migration
-   * 648), then machining_reference_data (Machining's real machine JSON,
-   * migration 692) — never guesses: an ambiguous or missing match returns
-   * found:false rather than a wrong machine's specs.
-   */
   async getReferenceDetail(id: string, accessToken: string): Promise<MHRReferenceDetailDto> {
     if (!this.isValidUUID(id)) {
       throw new BadRequestException('Invalid MHR record ID format provided.');
@@ -489,9 +387,6 @@ export class MHRService {
     const empty: MHRReferenceDetailDto = { found: false, sourceKey: null, raw: null };
     const client = this.databaseService.getClient(accessToken);
 
-    // One key is staged once per region (USA machine_library + 836's
-    // India/China/Mexico/France rate rows), so this reads every row of the key
-    // and picks one, rather than .maybeSingle() (which errors on several).
     if (row.benchmark_source_key) {
       const { data } = await client
         .from('sm_reference_data')
@@ -504,18 +399,12 @@ export class MHRService {
 
     if (row.machine_name?.trim()) {
       const nameLower = row.machine_name.trim().toLowerCase();
-      // ILIKE "%name%" with the name's own LIKE wildcards escaped narrows the
-      // read to a handful of rows (a source name may carry stray whitespace);
-      // the trimmed, exact comparison below still decides the match.
       const likeExact = `%${row.machine_name.trim().replace(/[\\%_]/g, (c: string) => `\\${c}`)}%`;
 
       const { data: smData } = await client
         .from('sm_reference_data')
         .select('key, raw, source_region')
         .eq('category', 'machine')
-        // Filtered in the query: these tables hold more machine rows than
-        // PostgREST returns unpaginated (1000), so an unfiltered read could
-        // drop the very row being looked up.
         .ilike('raw->>name', likeExact);
       const smMatches = (smData ?? []).filter((r: any) => String(r.raw?.name ?? '').trim().toLowerCase() === nameLower);
       const smHit = pickRegionalReferenceRow(smMatches, row.location);
@@ -523,18 +412,10 @@ export class MHRService {
         return { found: true, sourceKey: smHit.key, raw: smHit.raw ?? null };
       }
 
-      // The Plastic Molding presses (migration 633) are keyed
-      // "<Category>:<Machine>" (633 / 734), but their full source record is
-      // staged in im_reference_data category='machine' (migration 648) under
-      // its own keys, so it is found by name — mirrors the sm_reference_data
-      // block above.
       const { data: imData } = await client
         .from('im_reference_data')
         .select('key, raw, source_region')
         .eq('category', 'machine')
-        // Filtered in the query: these tables hold more machine rows than
-        // PostgREST returns unpaginated (1000), so an unfiltered read could
-        // drop the very row being looked up.
         .ilike('raw->>name', likeExact);
       const imMatches = (imData ?? []).filter((r: any) => String(r.raw?.name ?? '').trim().toLowerCase() === nameLower);
       const imHit = pickRegionalReferenceRow(imMatches, row.location);
@@ -542,18 +423,10 @@ export class MHRService {
         return { found: true, sourceKey: imHit.key, raw: imHit.raw ?? null };
       }
 
-      // Machining's real machine dataset (migration 692, partial — more
-      // categories/regions to follow) also has no benchmark_source_key set,
-      // so it only ever reaches this name-match fallback — mirrors the
-      // sm_reference_data/im_reference_data blocks above exactly, just
-      // against machining_reference_data category='machine'.
       const { data: machData } = await client
         .from('machining_reference_data')
         .select('key, raw, source_region')
         .eq('category', 'machine')
-        // Filtered in the query: these tables hold more machine rows than
-        // PostgREST returns unpaginated (1000), so an unfiltered read could
-        // drop the very row being looked up.
         .ilike('raw->>name', likeExact);
       const machMatches = (machData ?? []).filter((r: any) => String(r.raw?.name ?? '').trim().toLowerCase() === nameLower);
       const machHit = pickRegionalReferenceRow(machMatches, row.location);
@@ -562,30 +435,12 @@ export class MHRService {
       }
     }
 
-    // Domains seeded from memory/ machine csvs (Die Casting, Forging, ...) have
-    // no reference table: the machine's full source row is its own specs.
     const fromSpecs = specsReferenceDetail(row.specs, row.benchmark_source_key);
     if (fromSpecs.found) return fromSpecs;
 
     return empty;
   }
 
-  /**
-   * Resolves direct/indirect overhead + labor rate for a CREATE, with
-   * provenance — see economics-resolver.ts's doc comment. Only queries
-   * sm_reference_data when at least one of the three fields was left blank
-   * by the caller (an explicit value from the form is always 'shop_override'
-   * and never needs a benchmark lookup).
-   *
-   * Labor rate specifically: completes migration 568's stated intent (never
-   * actually wired — root-caused 2026-08-30). Before falling back to the
-   * generic, non-location-aware per-machine-name catalog lookup, try the
-   * real, (location, process_group)-aware LHRService.getEffectiveRate() —
-   * the same shop-average/benchmark precedence bom-items.service.ts's
-   * resolveLHRRates() already uses for real quote costing. This is what
-   * keeps Machine Selection/Machine Economics from silently diverging from
-   * Cost Summary's labor rate for the same machine/location/process.
-   */
   private async resolveEconomicsForCreate(
     accessToken: string,
     machineName: string | undefined,
@@ -639,13 +494,9 @@ export class MHRService {
   async create(createMHRDto: CreateMHRDto, userId: string, accessToken: string, organizationId: string): Promise<MHRResponseDto> {
     this.logger.log(`Creating MHR record for user: ${userId}`, 'MHRService');
 
-    // Handle manual entry mode
     let calculations: MHRCalculationResult;
     if (createMHRDto.isManualEntry && createMHRDto.manualMHRValue) {
       this.logger.log(`Using manual MHR value: ${createMHRDto.manualMHRValue}`, 'MHRService');
-      // Previously called with no row at all — any real shiftsPerDay/hoursPerShift/
-      // workingDaysPerYear/capacityUtilizationRate the caller submitted alongside
-      // the manual value was silently discarded in favor of DEFAULTS below.
       calculations = this.createManualEntryCalculation(createMHRDto.manualMHRValue, {
         working_days_per_year: createMHRDto.workingDaysPerYear,
         shifts_per_day: createMHRDto.shiftsPerDay,
@@ -669,12 +520,6 @@ export class MHRService {
       },
     );
 
-    // No fabrication (2026-08-30): total_machine_hour_rate = Direct + Indirect
-    // OH, and there is no existing row to preserve on a brand-new create() —
-    // so if either component has no real value AND no benchmark data
-    // (economics-resolver.ts's 'no_rate' tier, value: null), silently
-    // treating it as 0 would persist a fabricated machine-hour rate. Refuse
-    // instead, with an actionable message, rather than writing a false number.
     const resolvedDirectOverheadRate = economicsFields.direct_overhead_rate;
     const resolvedIndirectOverheadRate = economicsFields.indirect_overhead_rate;
     const missingOverhead: string[] = [];
@@ -687,23 +532,10 @@ export class MHRService {
       );
     }
 
-    // A new machine belongs to the caller's organization (the row-level rule accepts no other row), so its own budget rates apply.
     const rates = await this.exchangeRateService.getSnapshot(accessToken, organizationId);
 
-    // Canonical MHR (2026-08-27 decision): Machine Hour Rate = Total Overhead
-    // = Direct OH + Indirect OH, always. Direct/indirect are the sole
-    // authoritative MHR inputs — this overrides whatever the manual-entry/
-    // capex-engine branch above computed for totalMachineHourRate (their
-    // other breakdown fields — depreciation, interest, etc. — are left
-    // alone; only the headline total is canonical). Direct/indirect are
-    // USD-denominated (economics-resolver.ts) while total_machine_hour_rate
-    // is this record's LOCAL currency (computeUsdAndBurdenedRates multiplies
-    // it by usdPerLocal below), so the sum must be FX-converted here — never
-    // a raw same-number substitution, or a non-USD location's MHR would be
-    // wrong by the FX factor.
     const { currency: createCurrency } = getCurrencyForLocation(createMHRDto.location);
     const createUsdPerLocal = rates.convertStrict(createCurrency, 'USD');
-    // Both guaranteed non-null by the guard above — no `?? 0` fabrication.
     const createTotalOhUsd = resolvedDirectOverheadRate + resolvedIndirectOverheadRate;
     calculations.totalMachineHourRate = Math.round((createTotalOhUsd / createUsdPerLocal) * 100) / 100;
 
@@ -715,10 +547,6 @@ export class MHRService {
       economicsFields.usd_lhr_total,
     );
 
-    // Machine capability — same shape/convention as importFromExcel()'s
-    // `capability`/`hasCapability` (see that method's own comment): a human
-    // explicitly entering a real limit via this dialog is exactly as real as
-    // an imported one, so it gets the same 'imported' tag, never a guess.
     const capability = {
       max_x_mm: createMHRDto.maxXMm ?? null,
       max_y_mm: createMHRDto.maxYMm ?? null,
@@ -769,12 +597,7 @@ export class MHRService {
         admin_overhead_percentage: createMHRDto.adminOverheadPercentage,
         profit_margin_percentage: createMHRDto.profitMarginPercentage,
         is_manual_entry: createMHRDto.isManualEntry || false,
-        // Kept in lockstep with total_machine_hour_rate (canonical Direct+
-        // Indirect OH) rather than whatever the caller submitted, so the two
-        // legacy fallback columns pickRate() can read never diverge from
-        // the authoritative figure.
         manual_mhr_value: calculations.totalMachineHourRate || null,
-        // India 2026 extended fields
         process_group: createMHRDto.processGroup || null,
         process_route: createMHRDto.processRoute || null,
         operation: createMHRDto.operation || null,
@@ -808,7 +631,6 @@ export class MHRService {
         capability_version: hasCapability ? 1 : null,
         capability_updated_at: hasCapability ? new Date().toISOString() : null,
         capability_updated_by: hasCapability ? userId : null,
-        // Derived currency and USD rates from location
         currency:                    usdRates.currency,
         currency_symbol:             usdRates.currencySymbol,
         mhr_usd_per_hour:            usdRates.mhrUsdPerHour,
@@ -825,21 +647,18 @@ export class MHRService {
     if (error) {
       this.logger.error(`Error creating MHR record: ${error.message}`, 'MHRService');
       
-      // Handle duplicate machine name constraint
       if (error.message.includes('duplicate key') && error.message.includes('machine_name')) {
         throw new ConflictException(
           'A machine with this name already exists in your workspace. Please choose a different machine name.'
         );
       }
       
-      // Handle foreign key constraints
       if (error.message.includes('violates foreign key constraint')) {
         if (error.message.includes('user_id')) {
           throw new BadRequestException('User account is not valid. Please log in again.');
         }
       }
       
-      // Handle validation constraints
       if (error.message.includes('violates check constraint')) {
         if (error.message.includes('positive_values')) {
           throw new BadRequestException('All cost and rate values must be positive numbers.');
@@ -871,20 +690,13 @@ export class MHRService {
       throw new BadRequestException('Invalid MHR record ID format provided. Please check the ID and try again.');
     }
 
-    // Verify record exists
     const existing = await this.findOne(id, userId, accessToken);
 
-    // Merge existing data with updates for calculation
     const mergedData = { ...mapMhrRowToDto(existing).dto, ...updateMHRDto };
     
-    // Handle manual entry mode
     let calculations: MHRCalculationResult;
     if (updateMHRDto.isManualEntry && updateMHRDto.manualMHRValue) {
       this.logger.log(`Using manual MHR value for update: ${updateMHRDto.manualMHRValue}`, 'MHRService');
-      // Previously called with no row at all — any real operational data already
-      // stored on the existing record (or newly submitted in this update) was
-      // silently discarded in favor of DEFAULTS. mergedData already combines
-      // existing + this update's changes (see its own construction above).
       calculations = this.createManualEntryCalculation(updateMHRDto.manualMHRValue, {
         working_days_per_year: mergedData.workingDaysPerYear,
         shifts_per_day: mergedData.shiftsPerDay,
@@ -893,7 +705,6 @@ export class MHRService {
         capacity_utilization_rate: mergedData.capacityUtilizationRate,
       });
     } else {
-      // Calculate all metrics using the engine
       calculations = this.calculateMHR(mergedData);
     }
 
@@ -924,9 +735,6 @@ export class MHRService {
     if (updateMHRDto.adminOverheadPercentage !== undefined) updateData.admin_overhead_percentage = updateMHRDto.adminOverheadPercentage;
     if (updateMHRDto.profitMarginPercentage !== undefined) updateData.profit_margin_percentage = updateMHRDto.profitMarginPercentage;
     if (updateMHRDto.isManualEntry !== undefined) updateData.is_manual_entry = updateMHRDto.isManualEntry;
-    // manual_mhr_value is set later, unconditionally, from the canonical
-    // Direct+Indirect total — never taken directly from the DTO (see below).
-    // India 2026 extended fields
     if (updateMHRDto.processGroup !== undefined) updateData.process_group = updateMHRDto.processGroup;
     if (updateMHRDto.processRoute !== undefined) updateData.process_route = updateMHRDto.processRoute;
     if (updateMHRDto.operation !== undefined) updateData.operation = updateMHRDto.operation;
@@ -941,11 +749,6 @@ export class MHRService {
     if (updateMHRDto.usdLaborRatePerHr !== undefined) updateData.usd_labor_rate_per_hr = updateMHRDto.usdLaborRatePerHr;
     if (updateMHRDto.usdLhrBase !== undefined) updateData.usd_lhr_base = updateMHRDto.usdLhrBase;
     if (updateMHRDto.usdLhrBurden !== undefined) updateData.usd_lhr_burden = updateMHRDto.usdLhrBurden;
-    // Economics provenance: a value explicitly present in this PATCH is a
-    // human confirming it right now, so it's always 'shop_override' — never
-    // a benchmark lookup on update (that only applies to a brand-new record
-    // via resolveEconomicsForCreate). An explicit null clears both the value
-    // and its source, rather than mislabeling "cleared" as "shop-confirmed".
     let economicsTouched = false;
     if (updateMHRDto.usdLhrTotal !== undefined) {
       updateData.usd_lhr_total = updateMHRDto.usdLhrTotal;
@@ -972,11 +775,6 @@ export class MHRService {
       updateData.specs = updateMHRDto.specs && Object.keys(updateMHRDto.specs).length ? updateMHRDto.specs : null;
     }
 
-    // Machine capability — a value explicitly present in this PATCH is a
-    // human confirming it right now, tagged 'imported' (same convention as
-    // create(), matching the Excel-import path's own capability tagging —
-    // real is real regardless of which of the three write paths it came
-    // through). Bumps capability_version, mirroring economics_version above.
     let capabilityTouched = false;
     const capabilityFieldMap: [keyof UpdateMHRDto, string][] = [
       ['maxXMm', 'max_x_mm'], ['maxYMm', 'max_y_mm'], ['maxZMm', 'max_z_mm'],
@@ -1003,25 +801,11 @@ export class MHRService {
       updateData.capability_updated_by = userId;
     }
 
-    // Recompute currency and USD rates based on (possibly updated) location
     const effectiveLocation = updateMHRDto.location ?? existing.location;
     const effectiveLhrInr   = updateMHRDto.lhrInrPerHr ?? (existing as any).lhrInrPerHr ?? null;
     const effectiveUsdLhr   = updateMHRDto.usdLhrTotal ?? (existing as any).usdLhrTotal ?? null;
-    // The record's own organization's budget rates (global defaults for a record without one).
     const rates = await this.exchangeRateService.getSnapshot(accessToken, organizationIdOf(existing));
 
-    // Canonical MHR (2026-08-27 decision): Machine Hour Rate = Total Overhead
-    // = Direct OH + Indirect OH, always — mirrors create()'s override above.
-    // `existing.directOverheadRate`/`indirectOverheadRate` are already
-    // resolved (real value OR benchmark), collapsing to `undefined` only for
-    // a true 'no_rate' (economics-resolver.ts) — so distinguishing
-    // "real/benchmark data on file" from "nothing on file at all" requires
-    // the *source* tag, not just the value. When this PATCH doesn't touch a
-    // field, the effective raw input for resolveMachineEconomics must be the
-    // ORIGINAL raw column (only equal to existing.directOverheadRate when
-    // its source was genuinely 'shop_override'/'imported' — a 'benchmark'-
-    // sourced existing value is a resolved number, not a raw one, and must
-    // be re-derived from benchmarkDirectOverheadRateUsdHr instead).
     const isDirectRealExisting = existing.directOverheadSource === 'shop_override' || existing.directOverheadSource === 'imported';
     const isIndirectRealExisting = existing.indirectOverheadSource === 'shop_override' || existing.indirectOverheadSource === 'imported';
     const effectiveDirectRaw = updateMHRDto.directOverheadRate !== undefined
@@ -1050,29 +834,17 @@ export class MHRService {
     });
 
     const existingTotalLocal = Number((existing as any).calculations?.totalMachineHourRate ?? 0);
-    // No fabrication (2026-08-30): EITHER component missing (economics-
-    // resolver.ts's 'no_rate' tier, value: null) means the total can't be
-    // truthfully computed — a partial zero-fill (real direct + fabricated-
-    // zero indirect) is exactly as dishonest as fabricating both.
     const noRealOverheadDataAnywhere =
       resolvedForTotal.directOverheadRate.value == null ||
       resolvedForTotal.indirectOverheadRate.value == null;
 
     if (noRealOverheadDataAnywhere && existingTotalLocal > 0) {
-      // Documented gap (e.g. the pre-2026-08-27 seed rows with a real,
-      // deliberately-entered MHR but no Direct/Indirect breakdown ever
-      // captured) — preserve the existing total rather than fabricating a
-      // breakdown or silently zeroing a real, currently-quoted rate. Real
-      // quote costing for this row is unaffected by this update.
       calculations.totalMachineHourRate = existingTotalLocal;
       this.logger.warn(
         `MHR update ${id}: no Direct/Indirect overhead on file — preserving existing total_machine_hour_rate=${existingTotalLocal} instead of deriving $0`,
         'MHRService',
       );
     } else if (noRealOverheadDataAnywhere) {
-      // No existing positive total to fall back on either — refuse rather
-      // than persist a fabricated $0 (this row's frontend already blocks
-      // this in the common case; this closes the gap for any other caller).
       const missingOverhead: string[] = [];
       if (resolvedForTotal.directOverheadRate.value == null) missingOverhead.push('Direct Overhead Rate');
       if (resolvedForTotal.indirectOverheadRate.value == null) missingOverhead.push('Indirect Overhead Rate');
@@ -1083,7 +855,6 @@ export class MHRService {
     } else {
       const { currency: updCurrency } = getCurrencyForLocation(effectiveLocation);
       const updUsdPerLocal = rates.convertStrict(updCurrency, 'USD');
-      // Both guaranteed non-null here (noRealOverheadDataAnywhere is false).
       const totalOhUsd = resolvedForTotal.directOverheadRate.value! + resolvedForTotal.indirectOverheadRate.value!;
       calculations.totalMachineHourRate = Math.round((totalOhUsd / updUsdPerLocal) * 100) / 100;
     }
@@ -1101,10 +872,7 @@ export class MHRService {
     updateData.fully_burdened_local_per_hr = usdRates.fullyBurdenedLocalPerHr;
     updateData.fully_burdened_usd_per_hr   = usdRates.fullyBurdenedUsdPerHr;
 
-    // Update calculated values
     updateData.total_machine_hour_rate = calculations.totalMachineHourRate;
-    // Kept in lockstep with total_machine_hour_rate — see create()'s
-    // identical rationale.
     updateData.manual_mhr_value = calculations.totalMachineHourRate || null;
     updateData.total_fixed_cost_per_hour = calculations.totalFixedCostPerHour;
     updateData.total_variable_cost_per_hour = calculations.totalVariableCostPerHour;
@@ -1121,21 +889,18 @@ export class MHRService {
     if (error) {
       this.logger.error(`Error updating MHR record: ${error.message}`, 'MHRService');
       
-      // Handle concurrent update conflicts
       if (error.message.includes('row was updated by another user')) {
         throw new ConflictException(
           'This MHR record has been modified by another user. Please refresh and try again.'
         );
       }
       
-      // Handle duplicate machine name constraint
       if (error.message.includes('duplicate key') && error.message.includes('machine_name')) {
         throw new ConflictException(
           'A machine with this name already exists in your workspace. Please choose a different machine name.'
         );
       }
       
-      // Handle validation constraints
       if (error.message.includes('violates check constraint')) {
         if (error.message.includes('positive_values')) {
           throw new BadRequestException('All cost and rate values must be positive numbers.');
@@ -1172,7 +937,6 @@ export class MHRService {
     if (error) {
       this.logger.error(`Error deleting MHR record: ${error.message}`, 'MHRService');
       
-      // Handle foreign key constraint violations (MHR record referenced elsewhere)
       if (error.message.includes('violates foreign key constraint')) {
         throw new ConflictException(
           'This MHR record cannot be deleted as it is being used in other calculations or processes. Please remove those references first.'
@@ -1194,18 +958,12 @@ export class MHRService {
     organizationId: string,
   ): Promise<{ imported: number; skipped: number; errors: string[] }> {
     this.logger.log(`Importing MHR records from Excel for user ${userId}`, 'MHRService');
-    const workbook = await readWorkbook(fileBuffer); // gated and parsed in a heavy-work worker
+    const workbook = await readWorkbook(fileBuffer);
 
-    // Loaded once for the whole import — every row's USD→local conversion below
-    // reads from this live DB-backed rate map, never a hardcoded FX table.
-    // Imported machines belong to the caller's organization, so its own budget rates apply.
     const importRates = await this.exchangeRateService.getSnapshot(accessToken, organizationId);
     const missingRateCurrencies = new Set<string>();
-    // Populated per-sheet below (shiftsCol etc. are scoped inside the sheet
-    // loop) — aggregated here so one disclosure covers every sheet processed.
     const missingOperationalColsSet = new Set<string>();
 
-    // Sheet name → commodity code for the multi-sheet eMithran format
     const SHEET_COMMODITY: Record<string, string> = {
       '01_machining': 'Machining', '02_sheet_metal': 'Sheet Metal',
       '03_die_casting': 'Die Casting', '04_invest_cast': 'Investment Casting',
@@ -1218,14 +976,12 @@ export class MHRService {
       '17_sheet_plastic': 'Sheet Plastic', '18_rapid_proto': 'Rapid Prototyping',
     };
 
-    // Collect candidate sheets: explicit "MHR" names first, then numbered process sheets
     const namedSheet = workbook.worksheets.find(ws =>
       ['mhr', 'machine hour rate', 'machine hour rates'].includes(ws.name.toLowerCase().trim())
     );
     const processSheets = workbook.worksheets.filter(ws =>
       /^\d{2}_/.test(ws.name.trim()) && ws.name.toLowerCase().trim() !== '00_index'
     );
-    // Fallback: if no named or process sheets found, try all sheets (Combined format)
     const sheetsToProcess = namedSheet ? [namedSheet]
       : processSheets.length > 0 ? processSheets
       : workbook.worksheets;
@@ -1240,7 +996,6 @@ export class MHRService {
       const n = parseFloat(String(v).replace(/[^0-9.-]/g, ''));
       return isNaN(n) ? fallback : n;
     };
-    // Operators are fractional (0.5 = one operator for two machines); a missing or non-positive cell is one operator, as before.
     const positiveOrOne = (n: number): number => (n > 0 ? n : 1);
     const toStr = (v: ExcelJS.CellValue, fallback = ''): string =>
       v != null ? String(v).trim() : fallback;
@@ -1251,7 +1006,6 @@ export class MHRService {
       const sheetKey = sheet.name.toLowerCase().trim();
       const commodityFromSheet = SHEET_COMMODITY[sheetKey] ?? sheetKey;
 
-      // Build header → column-number map from row 1
       const colMap: Record<string, number> = {};
       sheet.getRow(1).eachCell((cell, colNum) => {
         const h = toStr(cell.value).toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -1263,11 +1017,9 @@ export class MHRService {
         return null;
       };
 
-      // Support both standard format ("Machine Name") and eMithran multi-sheet format ("Primary ID")
       const machineNameCol      = getCol('machine name', 'primary id', 'name');
       if (!machineNameCol) continue;
 
-      // Detect Combined_All_Countries format by presence of overhead breakdown columns
       const isCombinedFormat = colMap['direct overhead rate'] !== undefined && colMap['indirect overhead rate'] !== undefined;
 
       const locationCol         = getCol('location', 'manufacturer information', 'machine manufacturer location', 's');
@@ -1290,7 +1042,6 @@ export class MHRService {
       const footprintCol        = getCol('machine footprint m', 'machine footprint sqm', 'machine footprint', 'machine_footprint_m2');
       const rentCol             = getCol('rent per m per month local', 'rent sqm month', 'rent per sqm per month', 'rent_per_m2_per_month_inr');
       const maintenanceCol      = getCol('maintenance cost', 'maintenance_cost_pct');
-      // Disclosed, not silent — see missingOperationalColsSet's declaration above.
       if (!shiftsCol) missingOperationalColsSet.add('shifts/day');
       if (!hoursCol) missingOperationalColsSet.add('hours/shift');
       if (!daysCol) missingOperationalColsSet.add('working days/yr');
@@ -1305,10 +1056,8 @@ export class MHRService {
       const adminCol            = getCol('admin overhead', 'admin_overhead_pct');
       const profitCol           = getCol('profit margin', 'profit_margin_pct');
       const mhrValueCol         = getCol('mhr local hour', 'mhr local hr', 'mhr hour', 'mhr', 'mhr value', 'mhr_inr_per_hour', 'accounting', 'labour rate', 'total overhead rate');
-      // Combined format overhead breakdown columns
       const directOverheadCol   = getCol('direct overhead rate');
       const indirectOverheadCol = getCol('indirect overhead rate');
-      // India 2026 extended columns
       const processGroupCol     = getCol('process group', 'process_group', 'process goup');
       const processCategoryCol  = getCol('process category', 'process_category');
       const machineClassCol     = getCol('machine class', 'machine_class', 'process sequence');
@@ -1319,19 +1068,16 @@ export class MHRService {
       const mfrCountryCol       = getCol('manufacturer country', 'manufacturer_country');
       const setupTimeCol        = getCol('setup time hr', 'setup_time_hr');
       const lhrInrCol           = getCol('lhr local hr', 'lhr hr india', 'lhr inr hr', 'lhr_inr_per_hr_india', 'lhr_inr_per_hour');
-      // USD LHR columns embedded in the MHR sheet
       const usdLaborRateCol     = getCol('labor rate usd hr', 'labor rate usd hr person', 'usd labor rate', 'labor_rate_usd_per_hr');
       const usdLhrBaseCol       = getCol('lhr base usd hr', 'usd lhr base', 'lhr_base_usd_per_hr');
       const usdLhrBurdenCol     = getCol('lhr burden 38 usd hr', 'usd lhr burden', 'lhr_burden_38pct_usd_per_hr');
       const usdLhrTotalCol      = getCol('lhr total usd hr', 'usd lhr total', 'lhr_total_usd_per_hr', 'skill based labor rate');
-      // Multi-currency and fully-burdened rate columns (new combined format)
       const currencyCol              = getCol('currency');
       const currencySymbolCol        = getCol('currency symbol');
       const lhrUsdEffectiveCol       = getCol('lhr usd hr', 'lhr usd hour');
       const mhrUsdCol                = getCol('mhr usd hour', 'mhr usd hr');
       const fullyBurdenedLocalCol    = getCol('fully burdened rate incl labor local hr');
       const fullyBurdenedUsdCol      = getCol('fully burdened rate incl labor usd hr');
-      // Per-hour breakdown columns for calculations JSONB
       const depPerHrCol          = getCol('depreciation local hr');
       const intPerHrCol          = getCol('interest local hr');
       const insPerHrCol          = getCol('insurance local hr');
@@ -1340,7 +1086,6 @@ export class MHRService {
       const mroPerHrCol          = getCol('mro local hr');
       const elecPerHrCol         = getCol('electricity local hr');
       const totalOpCostPerHrCol  = getCol('total operating cost local hr');
-      // Per-annum breakdown columns
       const depPaCol             = getCol('depreciation p a local');
       const intPaCol             = getCol('interest on capital p a local');
       const insPaCol             = getCol('insurance p a local');
@@ -1355,7 +1100,6 @@ export class MHRService {
       const totalCapInvCol       = getCol('total capital investment local');
       const capacityUnitCol      = getCol('capacity unit');
       const floorAreaCol         = getCol('floor area sqft');
-      // Machine capability columns (optional — physics-based machine selection)
       const maxXCol             = getCol('max x mm', 'max x', 'bed length mm');
       const maxYCol             = getCol('max y mm', 'max y', 'bed width mm');
       const maxZCol             = getCol('max z mm', 'max z', 'bed height mm');
@@ -1370,26 +1114,17 @@ export class MHRService {
       const thkAlCol            = getCol('max thickness al mm', 'max thickness al');
       const thkCuCol            = getCol('max thickness cu mm', 'max thickness cu');
       const cuttableMatsCol     = getCol('cuttable materials', 'material grades');
-      // Availability columns (optional)
       const availStatusCol      = getCol('availability status', 'availability');
       const nextAvailCol        = getCol('next available at', 'next available');
       const schedLoadCol        = getCol('scheduled load', 'scheduled load pct');
       const maintStartCol       = getCol('maintenance window start');
       const maintEndCol         = getCol('maintenance window end');
-      // specs sub-columns (optional)
       const maxCapacityCol      = getCol('max capacity', 'max_capacity');
       const toleranceCol        = getCol('tolerance mm', 'tolerance_mm');
       const raCol               = getCol('surface finish ra um', 'surface_finish_ra_um');
       const materialsCol        = getCol('material compatibility', 'material_compatibility');
       const applicationsCol     = getCol('typical applications', 'typical_applications');
       const processNotesCol     = getCol('process notes', 'process_notes');
-      // Generic catch-all: any machine-category-specific field that doesn't have
-      // its own dedicated column (press_force_kn, roll_working_length_mm, bed
-      // dimensions, etc. — see memory/sheetmetal/machine/machine_library.json)
-      // rides through as one JSON blob per row, merged into specs below. This is
-      // the durable, re-importable counterpart to one-off SQL backfills: any
-      // future re-export of machine_library.json that includes this column
-      // carries its full category-specific data through import automatically.
       const specsJsonCol        = getCol('specs json', 'specs_json', 'machine specs json');
 
       let isHeaderRow = true;
@@ -1402,17 +1137,14 @@ export class MHRService {
         const mhrRaw = mhrValueCol ? row.getCell(mhrValueCol).value : null;
         const mhrNum = mhrRaw != null ? parseFloat(String(mhrRaw).replace(/[^0-9.-]/g, '')) : NaN;
 
-        // Skip sub-header rows (row 2 in eMithran sheets has labels like "Name", "Labor Rate (USD/hr)")
-        // Detected by: mhrValueCol exists but cell is a non-numeric string
         if (mhrValueCol && typeof mhrRaw === 'string' && isNaN(mhrNum)) return;
 
         const isManual = mhrValueCol !== null && !isNaN(mhrNum) && mhrNum > 0;
         const rawLandedCost = landedCostCol ? toNum(row.getCell(landedCostCol).value, 0) : 0;
         const rawMachinePriceUsd = machinePriceUsdCol ? toNum(row.getCell(machinePriceUsdCol).value, 0) : 0;
 
-        // Derive utilization: eMithran stores it as 0-1 fraction, convert to percentage
         let utilRaw = utilCol ? toNum(row.getCell(utilCol).value, 0.85) : 0.85;
-        if (utilRaw > 0 && utilRaw <= 1) utilRaw = utilRaw * 100; // 0.5 → 50%
+        if (utilRaw > 0 && utilRaw <= 1) utilRaw = utilRaw * 100;
 
         const processGroupVal = processGroupCol ? toStr(row.getCell(processGroupCol).value) || commodityFromSheet : commodityFromSheet;
         const specsObj: Record<string, any> = {};
@@ -1466,7 +1198,6 @@ export class MHRService {
         if (capacityUnitCol) { const v = toStr(row.getCell(capacityUnitCol).value); if (v) specsObj.capacity_unit = v; }
         if (floorAreaCol)    { const v = toNum(row.getCell(floorAreaCol).value, 0);  if (v) specsObj.floor_area_sqft = v; }
 
-        // Capability columns — nullable; any populated value marks the row 'imported'
         const capNum = (col: number | null): number | null => {
           if (!col) return null;
           const v = toNum(row.getCell(col).value, 0);
@@ -1505,8 +1236,6 @@ export class MHRService {
 
         const locationVal = locationCol ? toStr(row.getCell(locationCol).value, 'India') || 'India' : 'India';
         const currencyVal = currencyCol ? toStr(row.getCell(currencyCol).value) || null : null;
-        // If Excel has no local landed cost column, derive from USD machine price × location FX
-        // rate — read live from exchange_rates (loaded once above), never a hardcoded table.
         const { currency: locCurrency, symbol: locSymbol } = getCurrencyForLocation(locationVal);
         const localPerUsd = importRates.convertOptional('USD', locCurrency);
         if (localPerUsd == null) missingRateCurrencies.add(locCurrency);
@@ -1514,7 +1243,6 @@ export class MHRService {
           ? rawLandedCost
           : (rawMachinePriceUsd > 0 && localPerUsd != null ? Math.round(rawMachinePriceUsd * localPerUsd) : 0);
 
-        // Reconcile USD LHR: prefer computed base+burden sum over the raw column value
         const rawUsdLhrBase   = usdLhrBaseCol   ? toNum(row.getCell(usdLhrBaseCol).value,   0) || null : null;
         const rawUsdLhrBurden = usdLhrBurdenCol ? toNum(row.getCell(usdLhrBurdenCol).value, 0) || null : null;
         const rawUsdLhrTotal  = usdLhrTotalCol  ? toNum(row.getCell(usdLhrTotalCol).value,  0) || null : null;
@@ -1522,17 +1250,14 @@ export class MHRService {
         const reconciledLhrTotal = computedLhrTotal ?? rawUsdLhrTotal;
 
         const rawLhrUsdEffective = lhrUsdEffectiveCol ? toNum(row.getCell(lhrUsdEffectiveCol).value, 0) || null : null;
-        // If "lhr usd hr" and the computed base+burden total differ by >15%, log a warning
         if (rawLhrUsdEffective && reconciledLhrTotal && Math.abs(rawLhrUsdEffective - reconciledLhrTotal) / reconciledLhrTotal > 0.15) {
           this.logger.warn(
             `${machineName} (${locationVal}): lhr_usd_effective=${rawLhrUsdEffective} vs base+burden=${reconciledLhrTotal.toFixed(2)} — using base+burden as authoritative total`,
             'MHRService.importFromExcel',
           );
         }
-        // Use reconciledLhrTotal as lhr_usd_effective when the raw column is absent or contradicts the breakdown
         const finalLhrUsdEffective = reconciledLhrTotal ?? rawLhrUsdEffective;
 
-        // Warn on currency/location mismatch (e.g., CNY assigned to USA/UK/EU locations)
         const nonCnyLocations = ['usa', 'united states', 'uk', 'united kingdom', 'germany', 'france', 'europe',
           'mexico', 'japan', 'taiwan', 'korea', 'australia', 'canada', 'spain', 'italy', 'sweden'];
         if (currencyVal === 'CNY' && nonCnyLocations.some(l => locationVal.toLowerCase().includes(l))) {
@@ -1542,14 +1267,6 @@ export class MHRService {
           );
         }
 
-        // Combined format: force manual entry, compute total OH from breakdown columns.
-        // The Combined_All_Countries benchmark sheet is USD-denominated regardless of
-        // the row's location — direct/indirect overhead rate columns are USD/hr. Every
-        // other code path (pickRate, cost engine, MHR list UI) treats manual_mhr_value /
-        // fully_burdened_local_per_hr / total_machine_hour_rate as the row's LOCAL
-        // currency, so the raw USD figure must be FX-converted before being stored in
-        // those fields — storing it unconverted understates cost by the FX factor
-        // (e.g. ~84x for India) everywhere the rate is used, including live BOM costing.
         let effectiveMhrNum = mhrNum;
         let effectiveIsManual = isManual;
         let directOHVal: number | null = null;
@@ -1559,12 +1276,8 @@ export class MHRService {
           directOHVal = directOverheadCol ? toNum(row.getCell(directOverheadCol).value, 0) || null : null;
           indirectOHVal = indirectOverheadCol ? toNum(row.getCell(indirectOverheadCol).value, 0) || null : null;
           const computedTotal = directOHVal && indirectOHVal ? directOHVal + indirectOHVal : null;
-          // Use Total OH column if present and nonzero, otherwise sum the breakdown
           const usdMhr = (isNaN(mhrNum) || mhrNum === 0) && computedTotal != null ? computedTotal : (isNaN(mhrNum) ? 0 : mhrNum);
           combinedUsdMhr = usdMhr;
-          // No rate on file for this location's currency — leave the figure in USD
-          // rather than guessing a conversion; missingRateCurrencies flags it in the
-          // returned errors[] so the caller knows exactly which rows need attention.
           effectiveMhrNum = localPerUsd != null ? Math.round(usdMhr * localPerUsd * 100) / 100 : usdMhr;
           effectiveIsManual = true;
         }
@@ -1603,7 +1316,6 @@ export class MHRService {
           total_fixed_cost_per_hour:          null as number | null,
           total_variable_cost_per_hour:       null as number | null,
           total_annual_cost:                  null as number | null,
-          // India 2026 extended fields
           process_group:        processGroupVal || null,
           process_category:     processCategoryCol ? toStr(row.getCell(processCategoryCol).value) || null : null,
           machine_class:        machineClassCol ? toStr(row.getCell(machineClassCol).value) || null : null,
@@ -1618,7 +1330,6 @@ export class MHRService {
           usd_lhr_base:          rawUsdLhrBase,
           usd_lhr_burden:        rawUsdLhrBurden,
           usd_lhr_total:         reconciledLhrTotal,
-          // Multi-currency and fully-burdened fields
           currency:                    isCombinedFormat ? locCurrency : currencyVal,
           currency_symbol:             isCombinedFormat ? locSymbol : (currencySymbolCol ? toStr(row.getCell(currencySymbolCol).value) || null : null),
           lhr_usd_effective:           finalLhrUsdEffective,
@@ -1627,11 +1338,8 @@ export class MHRService {
           fully_burdened_usd_per_hr:   isCombinedFormat ? combinedUsdMhr : (preCalcValues?.fullyBurdenedUsd || null),
           specs:                Object.keys(specsObj).length ? specsObj : null,
           _pre_calc:            preCalcValues,
-          // Combined format overhead breakdown
           direct_overhead_rate:   directOHVal,
           indirect_overhead_rate: indirectOHVal,
-          // Machine capability (physics-based selection) — insertChunk strips these
-          // automatically if migration 324 hasn't been applied yet
           ...capability,
           capability_source:      hasCapability ? 'imported' : null,
           capability_updated_at:  hasCapability ? new Date().toISOString() : null,
@@ -1650,16 +1358,12 @@ export class MHRService {
       return { imported: 0, skipped: 0, errors: [] };
     }
 
-    // Compute stored calculated fields and serialize calculations JSONB
     for (const record of rows) {
       const pc = record._pre_calc as Record<string, number> | null;
       delete record._pre_calc;
       try {
         let calcResult: any;
         if (pc) {
-          // Pre-calculated import: build rich calculations object from Excel values.
-          // Sanity guard: if mroPerHr is >20× depreciation, the Excel formula was USD-based
-          // without FX conversion — recompute from standard engine formula using corrected landed cost.
           const D = MHR_CALCULATION_CONSTANTS.DEFAULTS;
           const mroPerHrRaw = pc.mroPerHr || 0;
           const depPerHr = pc.depPerHr || 0;
@@ -1680,17 +1384,15 @@ export class MHRService {
               'MHRService.importFromExcel',
             );
           }
-          // MRO/maintenance is a FIXED cost (matches engine); only electricity is variable
           const fixedPerHr = (pc.costOfOwnPerHr || 0) + mroPerHr;
           const varPerHr   = (pc.elecPerHr || 0);
           const annualCost = (pc.depPa || 0) + (pc.intPa || 0) + (pc.insPa || 0) +
                              (pc.rentPa || 0) + (pc.mroPa || 0) + (pc.elecPa || 0);
-          // Recompute total operating cost if MRO was corrected
           const totalOpCostPerHr = mroPerHr !== mroPerHrRaw
             ? (pc.costOfOwnPerHr || 0) + mroPerHr + varPerHr
             : (pc.totalOpCostPerHr || 0);
           const totalMhr = mroPerHr !== mroPerHrRaw
-            ? totalOpCostPerHr  // no admin/profit on these pre-calc records
+            ? totalOpCostPerHr
             : (record.manual_mhr_value || 0);
           calcResult = {
             workingHoursPerYear:       pc.totalHrsPerYear || 0,
@@ -1726,7 +1428,6 @@ export class MHRService {
           record.total_fixed_cost_per_hour    = fixedPerHr;
           record.total_variable_cost_per_hour = varPerHr;
           record.total_annual_cost            = annualCost;
-          // When MRO was corrected, the original Excel MHR is also wrong — update it
           if (mroPerHr !== mroPerHrRaw) record.manual_mhr_value = parseFloat(totalMhr.toFixed(2));
         } else if (record.is_manual_entry) {
           calcResult = this.createManualEntryCalculation(record.manual_mhr_value);
@@ -1741,7 +1442,6 @@ export class MHRService {
           record.total_variable_cost_per_hour = calcResult.totalVariableCostPerHour;
           record.total_annual_cost            = calcResult.totalAnnualCost;
         }
-        // calculations is never stored in DB — it is recomputed on every read by findAll/findOne
       } catch {
         record.total_machine_hour_rate      = 0;
         record.total_fixed_cost_per_hour    = 0;
@@ -1750,8 +1450,6 @@ export class MHRService {
       }
     }
 
-    // Dedup by composite (machine_name, location, machine_class)
-    // machine_class is needed for Combined format where same machine name exists at same location across process sequences
     const client = this.databaseService.getUserClient();
     const { data: existing } = await readAllRows((from, to) => client
       .from('mhr_records')
@@ -1774,8 +1472,6 @@ export class MHRService {
       chunks.push(newRows.slice(offset, offset + CHUNK_SIZE));
     }
 
-    // Insert one chunk, auto-retrying after stripping any column that doesn't exist yet
-    // (handles cases where migration 322/323 haven't been applied to the DB yet).
     const insertChunk = async (
       chunk: any[],
       chunkIdx: number,
@@ -1794,9 +1490,6 @@ export class MHRService {
       const { data, error } = await client.from('mhr_records').insert(rows).select('id');
       if (!error) return { data, error };
 
-      // Handle both PostgreSQL native and PostgREST schema-cache error formats:
-      //   PostgreSQL: column "xyz" of relation "mhr_records" does not exist
-      //   PostgREST:  Could not find the 'xyz' column of 'mhr_records' in the schema cache
       const miss = /column "([^"]+)" of relation "mhr_records" does not exist|Could not find the '([^']+)' column of 'mhr_records' in the schema cache/.exec(error.message);
       const missingCol = miss?.[1] ?? miss?.[2];
       if (missingCol) {
@@ -1811,7 +1504,6 @@ export class MHRService {
       return { data, error };
     };
 
-    // Parallel insert — all chunks fire simultaneously to stay within HTTP timeout
     const results = await Promise.all(chunks.map((chunk, i) => insertChunk(chunk, i)));
 
     let imported = 0;
@@ -1834,11 +1526,6 @@ export class MHRService {
       );
     }
 
-    // Disclosed, not silent: columns entirely absent from the workbook (not
-    // just a blank cell in a present column) fall back to
-    // MHR_CALCULATION_CONSTANTS.DEFAULTS with no prior disclosure anywhere —
-    // every affected row's totalAnnualCost/depreciation/etc. is derived from
-    // an assumed operational parameter, not the shop's real one.
     if (missingOperationalColsSet.size > 0) {
       const list = [...missingOperationalColsSet].join(', ');
       this.logger.warn(`MHR import: workbook has no column for ${list} — all rows used assumed defaults for these fields`, 'MHRService');
@@ -1881,11 +1568,6 @@ export class MHRService {
     }
   }
 
-  /**
-   * Engine rate for a stored row. Any field the row lacks is filled from
-   * MHR_CALCULATION_CONSTANTS.DEFAULTS by mapMhrRowToDto and listed on the
-   * result as assumedDefaults, so the rate never looks measured when it is not.
-   */
   private calculateFromRow(row: Record<string, any>): MHRCalculationResult {
     const { dto, assumedDefaults } = mapMhrRowToDto(row);
     const calculations = this.calculateMHR(dto, true);
@@ -1897,27 +1579,6 @@ export class MHRService {
     return { ...calculations, assumedDefaults };
   }
 
-  /**
-   * Real machine_class values that unambiguously belong to one real Sheet
-   * Metal category, verified against each row's own machine_description
-   * (live-DB check, 2026-08-27) — not a generic rule for every possible use
-   * of that class. machine_class is a many-categories-to-one-class
-   * cost-engine grouping (migration 569 maps BOTH "3D Laser Cutting Machine"
-   * and "Fiber Laser Cutting Machine" to fiber_laser; BOTH "Bend Press Brake"
-   * and "Progressive Die Press" to press_brake), so resolving it to a single
-   * category is only safe once a specific row's real machine has been read
-   * and confirmed. The 13 legacy rows with no benchmark_source_key are: two
-   * "Fiber Laser {2,6}kW" (flatbed sheet cutters, not 3D/robotic — verified
-   * "Fiber Laser Cutting Machine"), one "Press Brake 160T" (bending, not
-   * progressive-die stamping — verified "Bend Press Brake"), and ten others
-   * (deburring, cmm, cnc_lathe, cnc_3ax_vmc, cnc_5ax_mc, injection_molding)
-   * from manufacturing domains this app hasn't built yet (docs/ENGINEERING.md's
-   * domain-by-domain roadmap) or a genuinely distinct process (a general
-   * deburring bench isn't the same thing as "Deslag Machine") — kept as
-   * their own real category via mhrCategoryOf, not merged into a Sheet Metal
-   * one; this mirrors the frontend's lib/utils/mhrCategoryOf.ts exactly so
-   * the suggestions list and every record's own display agree.
-   */
   private static readonly VERIFIED_CLASS_CATEGORY: Record<string, string> = {
     fiber_laser: 'Fiber Laser Cutting Machine',
     press_brake: 'Bend Press Brake',
@@ -1931,47 +1592,11 @@ export class MHRService {
       .join(' ');
   }
 
-  /**
-   * Real, computed machine categories — not a raw column. Mirrors the HR
-   * Rates table's own mhrCategoryOf(): benchmark_source_key's category
-   * (before ':') when a benchmark match exists, otherwise the row's
-   * machine_class resolved through the same verified mapping / humanizer as
-   * mhrCategoryOf.ts, instead of the raw internal slug (e.g. "fiber_laser")
-   * — which both reads badly and looks like a near-duplicate of the real
-   * category name it's a coarser version of. Not scoped to userId — most
-   * real category variety lives in the global/benchmark rows every user
-   * shares.
-   *
-   * `processGroup`, when given, scopes the result to that real process
-   * group — the row's own process_group, else its commodity_code, the rule
-   * HR Rates itself groups by. A row with neither has no group.
-   */
   async getDistinctCategories(accessToken: string, processGroup?: string): Promise<string[]> {
     const withClass = await this.getDistinctCategoriesWithClass(accessToken, processGroup);
     return withClass.map((c) => c.category);
   }
 
-  /**
-   * Same real category derivation as getDistinctCategories, but also carries
-   * each category's real underlying machine_class — the value the cost
-   * engine's rate resolvers actually filter on (e.g. resolveCmmSpecificRate's
-   * `.eq('machine_class', 'cmm')`), which the display-only category string
-   * alone cannot reconstruct.
-   *
-   * Root cause this closes: the HR Rates form's Category field is a free-text
-   * combobox whose presets are these display categories (mhrApi.getCategories
-   * -> string[]). Selecting an EXISTING category like "Inspection" (derived
-   * here from a real cmm-classed row's benchmark_source_key) and saving a
-   * BRAND NEW record wrote the literal display string "Inspection" as that
-   * new row's machine_class — a value the resolvers' exact `.eq('machine_class',
-   * 'cmm')` filter can never match, silently orphaning the new machine's real
-   * rate from ever being found by inspection costing (confirmed live,
-   * 2026-09-18: a real "Inspection" row with real MHR $14.20/hr and LHR
-   * $43.21/hr on file, unresolvable, logging "No MHR machine or benchmark
-   * rate on file in USA for: cmm"). The form now resolves a chosen KNOWN
-   * category back to this real machine_class before saving a new record,
-   * instead of persisting the human label as if it were the class itself.
-   */
   async getDistinctCategoriesWithClass(
     accessToken: string,
     processGroup?: string,
@@ -1983,8 +1608,6 @@ export class MHRService {
     accessToken: string,
     processGroup?: string,
   ): Promise<{ category: string; machineClass: string | null }[]> {
-    // The distinct combinations of the four columns, in the order each first appears by id (migration 986): the loop below only depends on a
-    // combination's first appearance, so it decides exactly as it did over every row.
     const { data, error } = await this.databaseService.getClient(accessToken).rpc('mhr_distinct_category_sources');
 
     if (error) {
@@ -1995,17 +1618,11 @@ export class MHRService {
     const machineClassByCategory = new Map<string, string | null>();
     for (const r of (data ?? []) as any[]) {
       const fromKey = r.benchmark_source_key?.split(':')[0]?.trim();
-      // Same group rule as the HR Rates table and the Process picker
-      // (effectiveProcessGroupOf): the row's process_group, else its commodity_code.
       const rowGroup = r.process_group || r.commodity_code || undefined;
       if (processGroup && rowGroup !== processGroup) continue;
       const category = fromKey
         || (r.machine_class ? (MHRService.VERIFIED_CLASS_CATEGORY[r.machine_class] ?? MHRService.humanizeMachineClass(r.machine_class)) : null);
       if (!category) continue;
-      // First real machine_class seen for this category wins — in practice
-      // one display category maps to exactly one real machine_class (see
-      // this method's own doc comment); an existing null placeholder is
-      // upgraded if a later row for the same category does carry one.
       if (!machineClassByCategory.has(category) || (!machineClassByCategory.get(category) && r.machine_class)) {
         machineClassByCategory.set(category, r.machine_class ?? null);
       }
@@ -2016,35 +1633,14 @@ export class MHRService {
       .sort((a, b) => a.category.localeCompare(b.category));
   }
 
-  /**
-   * Real distinct process_group values on file in mhr_records — the direct,
-   * authoritative column (reliably set across every domain as of migrations
-   * 646/647 for Plastic Molding and 694 for Machining; Sheet Metal has
-   * always had it). Not scoped to userId — migration 578 made every
-   * machine_library row global (user_id NULL), so a per-user query here
-   * would return nothing for most real rows.
-   *
-   * Deliberately NOT the same source as the Process Calculator Mappings
-   * page's useProcessHierarchy() (process_calculator_mappings.process_group
-   * WHERE is_active=true) — that table's is_active flag reflects whether a
-   * calculator is wired to a route, an unrelated concept from "does this
-   * process group have real HR Rates machines on file". Migration 691 left
-   * every Machining process_calculator_mappings row inactive (no
-   * machine_class registered yet — see that migration's own comment), which
-   * silently hid "Machining" from the MHR form's Process suggestions even
-   * though 141 real machines already exist for it in mhr_records.
-   */
-  /** Every process group with machines on file (process_group, set on every row). */
   async getDistinctProcessGroups(accessToken: string): Promise<string[]> {
     return this.distinct.get(accessToken, 'processGroups', () => this.readGetDistinctProcessGroups(accessToken));
   }
 
   private async readGetDistinctProcessGroups(accessToken: string): Promise<string[]> {
-    // One DISTINCT in the database (migration 986) instead of every row in pages; it runs as the caller, so row-level security still decides the list.
     const { data, error } = await this.databaseService.getClient(accessToken).rpc('mhr_distinct_values', { p_column: 'process_group' });
 
     if (error) {
-      // A failed read is an error, never an empty list (an empty picker hid it).
       this.logger.error(`Error fetching distinct process groups: ${error.message}`, 'MHRService');
       throw new InternalServerErrorException('Unable to retrieve process groups. Please try again later.');
     }
@@ -2052,7 +1648,6 @@ export class MHRService {
     return [...new Set(((data ?? []) as Array<string | null>).filter((g): g is string => !!g))].sort();
   }
 
-  /** The old behaviour on a failed read (an empty list, the error logged) without the cache keeping it: a thrown failure is never remembered. */
   private async orEmptyWhenUnreadable<T>(read: () => Promise<T[]>): Promise<T[]> {
     try {
       return await read();
@@ -2067,7 +1662,6 @@ export class MHRService {
   }
 
   private async readGetDistinctManufacturerCountries(accessToken: string): Promise<string[]> {
-    // One DISTINCT in the database (migration 986) instead of every row in pages; it runs as the caller, so row-level security still decides the list.
     const { data, error } = await this.databaseService.getClient(accessToken).rpc('mhr_distinct_values', { p_column: 'manufacturer_country' });
 
     if (error) {
@@ -2078,20 +1672,11 @@ export class MHRService {
     return [...new Set(((data ?? []) as Array<string | null>).filter(Boolean) as string[])].sort();
   }
 
-  // Real distinct wage_grade values actually live on mhr_records — replaces
-  // the "Add/Edit MHR" form's old hardcoded 3-option Skilled/Semi-Skilled/
-  // Unskilled dropdown (migration 577's fabricated classification, now
-  // corrected by migrations 643/649 to real per-process grades like
-  // '3 - Metal', '3 - Plastic'). A hardcoded option list would otherwise go
-  // stale the moment real data adds a new grade string, and would silently
-  // let a user overwrite a real value with a fabricated one by picking the
-  // only options offered.
   async getDistinctWageGrades(accessToken: string): Promise<string[]> {
     return this.orEmptyWhenUnreadable(() => this.distinct.get(accessToken, 'wageGrades', () => this.readGetDistinctWageGrades(accessToken)));
   }
 
   private async readGetDistinctWageGrades(accessToken: string): Promise<string[]> {
-    // One DISTINCT in the database (migration 986) instead of every row in pages; it runs as the caller, so row-level security still decides the list.
     const { data, error } = await this.databaseService.getClient(accessToken).rpc('mhr_distinct_values', { p_column: 'wage_grade' });
 
     if (error) {
@@ -2107,7 +1692,6 @@ export class MHRService {
   }
 
   private async readGetDistinctLocations(accessToken: string): Promise<string[]> {
-    // One DISTINCT in the database (migration 986) instead of every row in pages; it runs as the caller, so row-level security still decides the list.
     const { data, error } = await this.databaseService.getClient(accessToken).rpc('mhr_distinct_values', { p_column: 'location' });
 
     if (error) {

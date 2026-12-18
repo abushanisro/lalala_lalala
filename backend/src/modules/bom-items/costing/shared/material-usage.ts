@@ -1,27 +1,6 @@
 import type { BlankSpecDto } from '../../dto/blank-spec.dto';
 
 
-// Moved from the front end (lib/costing/material-usage.ts), unchanged: the Raw Material record an Apply writes takes its usage from the engine's own
-// results, and that derivation belongs with the cost summary it reads, not in the browser.
-/**
- * Where a Raw Material record's Net/Gross Usage comes from.
- *
- * - `sheet_nesting`: the real per-part yield from the sheet-metal nesting engine.
- * - `stock_blank`: machining -- the weight of the stock bought for one part
- *   (the stock model's: the part's share of a whole bar or plate, x material
- *   density). The engine prices material on this same figure, so the record
- *   must agree with it.
- * - `casting_charge`: die casting -- Net is the part metal, Gross the metal
- *   charged (part x the alloy Yield Loss Factor), the same figures the engine
- *   prices material on (cost summary castingMetal).
- * - `molding_allowance`: plastic molding -- Net is the part (volume x density), Gross the weight the molding engine
- *   charges per part (the part plus its material allowance): the cost summary's own gross weight.
- * - `scrap_allowance_fallback`: no real stock/nesting result is available yet
- *   (cost summary still loading, or material density unresolved), so Gross is
- *   estimated as Net / (1 - scrap allowance). A disclosed estimate, never
- *   used when a real stock or nesting result exists.
- * - `none`: nothing to derive from.
- */
 export type MaterialUsageSource =
   | 'sheet_nesting'
   | 'stock_blank'
@@ -50,13 +29,6 @@ const STOCK_DRIVEN_FORMS: ReadonlyArray<BlankSpecDto['form']> = [
   'extrusion',
 ];
 
-/**
- * True when `blankSpec` describes a real, density-resolved machining stock
- * whose weight can drive Gross Usage. Requires both weights to be real and the
- * stock to be at least as heavy as the part: a blank smaller than the part it
- * is cut into is physically impossible (the backend already warns that the
- * geometry/units are inconsistent in that case), so it is not trusted.
- */
 export function isStockDrivenBlank(
   blankSpec: Pick<BlankSpecDto, 'form' | 'grossWeightKg' | 'netWeightKg'> | null | undefined,
 ): boolean {
@@ -73,32 +45,18 @@ const r2 = (n: number) => parseFloat(n.toFixed(2));
 export interface DeriveMaterialUsageInput {
   blankSpec: BlankSpecDto | null | undefined;
   isSheetMetal: boolean;
-  /** Engine's live per-part gross weight (cost summary `grossWeightKg`). */
   engineGrossKg: number | null;
-  /** Engine's live per-part net weight (`blankSpec.netWeightKg`). */
   engineNetKg: number | null;
   itemVolumeMm3: number | null | undefined;
   densityKgM3: number | null | undefined;
   cadWeightKg: number | null | undefined;
-  /** A casting's per-part metal (cost summary castingMetal: die casting and sand casting). */
   castingMetal?: { partKg: number; chargedKg: number } | null;
-  /** Plastic molding: the gross weight per part the molding engine charges (cost summary `grossWeightKg`). */
   moldingGrossKg?: number | null;
 }
 
 const r4 = (n: number) => parseFloat(n.toFixed(4));
-/** A cost summary states the gross weight to the gram: less than a gram's worth between it and the engine's cost is rounding. */
 const GRAM_KG = 0.001;
 
-/**
- * What a material record needs for its total to be the engine's material cost, at the engine's price per kg. The engine's cost is its
- * gross weight at that price, less what it credits for the scrap (a machined part's chips, a sheet's offcut):
- *  - a cost more than a gram's worth below the gross weight at the price is that credit: the gross stays the stock bought, and the
- *    credit is the record's reclaim, per kg of scrap;
- *  - anything else is the summary's rounding of the weight: the gross is the cost over the price, to the 0.1 g a record keeps, and
- *    nothing is reclaimed.
- * Without a price, a cost or a weight there is nothing to fit: the usage is returned as it is.
- */
 export function usageAtEngineCost(usage: Pick<MaterialUsage, 'grossUsage' | 'netUsage'>, pricePerKg: number, engineCost: number): { grossUsage: number; reclaimRate: number } {
   const { grossUsage, netUsage } = usage;
   if (!(pricePerKg > 0) || !(engineCost > 0) || !(grossUsage > 0)) return { grossUsage, reclaimRate: 0 };
@@ -107,13 +65,6 @@ export function usageAtEngineCost(usage: Pick<MaterialUsage, 'grossUsage' | 'net
   return { grossUsage: r4(Math.max(engineCost / pricePerKg, netUsage)), reclaimRate: 0 };
 }
 
-/**
- * Net/Gross/Scrap for a Raw Material record, in order of trustworthiness:
- * real sheet nesting, then real machining stock, then a disclosed
- * scrap-allowance estimate. Scrap % is always derived from the resulting
- * gross/net, never assumed, except inside the estimate branch where it is the
- * stated allowance.
- */
 export function deriveMaterialUsage(input: DeriveMaterialUsageInput): MaterialUsage {
   const { blankSpec, isSheetMetal, engineGrossKg, engineNetKg, itemVolumeMm3, densityKgM3, cadWeightKg } = input;
 
@@ -146,7 +97,6 @@ export function deriveMaterialUsage(input: DeriveMaterialUsageInput): MaterialUs
     };
   }
 
-  // Plastic molding: the engine already charges the part plus its allowance. A second, different allowance here would make the record disagree with it.
   const partKg = itemVolumeMm3 && densityKgM3 ? (itemVolumeMm3 * densityKgM3) / 1e9 : 0;
   if (input.moldingGrossKg != null && partKg > 0 && input.moldingGrossKg >= partKg) {
     const grossUsage = r6(input.moldingGrossKg);

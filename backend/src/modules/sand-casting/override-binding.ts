@@ -1,22 +1,13 @@
-// Whether an engineer's draw direction still applies to the item's file. It was chosen on the geometry of the file the item had then. While the item's file is
-// the same, it applies. When the file has been replaced it applies only if the new file is shown to be the same geometry; otherwise it is held back (the part is
-// analysed automatically) and the engineer is asked to confirm or remove it. It is never silently kept on geometry it was not chosen for. Pure.
 import { compareGeometry, type GeometryFingerprint } from './geometry-fingerprint';
 
 export type OverrideBinding =
-  /** Applies: the same file, or a replaced file shown to be the same geometry. */
   | { state: 'in_force'; basis: 'same_file' | 'same_geometry'; notice: null }
-  /** Held back for now: the new file has not been analysed, so it cannot be compared yet. */
   | { state: 'pending'; notice: string }
-  /** Held back: the geometry changed, or there is nothing to compare it with. The engineer confirms (sets it again) or removes it. */
   | { state: 'needs_confirmation'; notice: string };
 
 export function overrideBinding(input: {
-  /** The item's file when the override was set, and the geometry then (null: not recorded). */
   override: { sourcePath: string | null; geometry: GeometryFingerprint | null };
-  /** The item's file now (null: it has none). */
   currentPath: string | null;
-  /** The geometry of the item's file now, from its automatic analysis (null: not analysed yet). */
   current: GeometryFingerprint | null;
 }): OverrideBinding {
   const { override, currentPath, current } = input;

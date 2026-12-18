@@ -6,26 +6,15 @@ import { noRateFallback, eMithranTerms, resolveSetupMinutes } from '../../shared
 import { BaseCuttingEngine, buildCuttingProcessLine } from '../../shared/core/engine-orchestrator';
 
 interface LaserPunchInput {
-  pierceCount: number;   // total punched holes
-  holeCount: number;     // unique hole diameters -> one tool change each
-  cutLengthMm: number;   // contour length to nibble
+  pierceCount: number;
+  holeCount: number;
+  cutLengthMm: number;
   batchSize: number;
   laserPunchRate?: MHRRateInput;
   processIdentity?: { processGroup: string; processRoute: string; operation: string };
-  // Real, per-SELECTED-MACHINE punch/nibble physics from sm_reference_data's
-  // 'laserPunchMachine:*' rows (migration 2026-09-01), resolved by the
-  // caller via SheetMetalLookupService.getLaserPunchMachineParams(). See
-  // manufacturing-process-engine.ts's LaserPunchParams doc comment for the
-  // nibbleMmPerMin derivation. Missing real data means an honest $0/0-min
-  // punch+nibble line, never a guess.
   punchRateCyclesPerMin?: number;
   nibbleMmPerMin?: number;
   toolChangeSec?: number;
-  // Per-batch setup time (min) — resolved by the caller from
-  // sm_lookup_op_setup_time via SheetMetalLookupService.getOpSetupTime
-  // ('laser_punch'). The selected machine's
-  // real per-machine setup_time_hr wins; with neither, setup is not costed
-  // (resolveSetupMinutes returns source 'none' with a warning).
   setupMin?: number;
   dlrPerHr?: number;
   qairPerHr?: number;
@@ -40,8 +29,6 @@ interface LaserPunchInput {
 interface LaserPunchResult {
   processLines: ProcessLineCost[];
   cuttingMin: number;
-  // Always 0 — laser punching has no abrasive consumable. Kept only so this
-  // result shape satisfies the shared CuttingProcessResult contract.
   abrasiveCost: number;
   warnings: string[];
 }
@@ -69,9 +56,6 @@ export function computeLaserPunchCost(input: LaserPunchInput): LaserPunchResult 
 
   const cuttingMin = (punchingSec + toolChangeSec + nibblingSec) / 60;
 
-  // Real setup time, most-specific real source first: this machine's own
-  // mhr_records.setup_time_hr, then the per-operation sm_lookup_op_setup_time
-  // row, then the cited class constant. See resolveSetupMinutes().
   const setup = resolveSetupMinutes({
     process: "Laser Punch",
     machineSetupTimeHr: rate.setupTimeHr,
@@ -115,11 +99,6 @@ export function computeLaserPunchCost(input: LaserPunchInput): LaserPunchResult 
   return { processLines, cuttingMin, abrasiveCost: 0, warnings };
 }
 
-// Thin ManufacturingProcessEngine wrapper around the real formula above —
-// registered in manufacturing-process-registry.ts. machine_class
-// 'laser_punch' is wired to the 26 real machines in machine_library.json's
-// "Laser Punch / Punch Press" category (2026-09-01) — a genuinely distinct
-// combo laser+punch machine pool from turret_punch (no name overlap).
 export class LaserPunchEngine extends BaseCuttingEngine {
   readonly machineClass = 'laser_punch';
   readonly processFamily = 'sheet_metal_cutting';

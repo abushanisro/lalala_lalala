@@ -14,15 +14,10 @@ export class SessionActivityDto {
 
 export interface SessionStatusDto {
   policy: typeof SESSION_IDLE_POLICY;
-  /** False for the development bypass (no sign-in session) and when the inactivity timeout is switched off. */
   enforced: boolean;
   deadline: number | null;
 }
 
-/**
- * The session endpoints: inactivity-timeout status and heartbeat, and ending the session at logout. RequestAuthGuard has already run
- * (and rejected an expired or ended session) before any handler is reached.
- */
 @ApiTags('Session')
 @ApiBearerAuth()
 @Authenticated()

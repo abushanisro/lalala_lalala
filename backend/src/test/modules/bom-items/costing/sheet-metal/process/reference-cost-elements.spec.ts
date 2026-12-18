@@ -5,8 +5,6 @@ import { computeLaserCuttingCost } from '../../../../../../modules/bom-items/cos
 import { computePressStrokeCost } from '../../../../../../modules/bom-items/costing/sheet-metal/process/press-stroke-engine';
 import type { MHRRateInput } from '../../../../../../modules/bom-items/costing/shared/core/cost-engine';
 
-// Hand-calculated from Sheet-Metal-Cost-Model-Algorithm.md section 3.3 / 4 / 5.3.
-// Yield 100 %, no scrap, so only machine + setup + labour + inspection remain.
 const noYieldLoss = { yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
 
 describe('eMithranTerms — reference cost elements', () => {
@@ -15,7 +13,7 @@ describe('eMithranTerms — reference cost elements', () => {
       mhrPerHr: 26.47, dlrPerHr: 13.55, qairPerHr: 19.67, setupNDL: 0.5, cycleNDL: 0.5,
       cycleTimeMin: 312.6 / 60, setupTimeMin: 5.0, inspTimeMin: 5.0, samplingRate: 0.01, ...noYieldLoss,
     });
-    expect(t.machineCost).toBeCloseTo(312.6 / 3600 * 26.47, 6);   // 2.2985
+    expect(t.machineCost).toBeCloseTo(312.6 / 3600 * 26.47, 6);
     expect(t.machineCost).toBeCloseTo(2.30, 2);
     expect(t.setupCost).toBeCloseTo((5 / 60) * (26.47 + 13.55 * 0.5), 6);
     expect(t.setupCost).toBeCloseTo(2.77, 2);
@@ -60,8 +58,6 @@ describe('eMithranTerms — reference cost elements', () => {
 
 describe('press brake tonnage — section 5.1', () => {
   it('equals the reference formula with the engine\'s 8 x t shoulder width', () => {
-    // NR-528064_A: coefficient 1.33, UTS 440, L 1222.4, t 1.5. Reference uses shoulder 25 -> 6.56 t.
-    // The engine uses V = 8 t = 12 mm, so the force scales by 25/12: 6.56 x 25/12 = 13.67 t.
     const theoretical = estimateBendTonnage(440, 1.5, 1222.4)!;
     expect(theoretical).toBeCloseTo((1.33 * 440 * 1222.4 * 1.5 ** 2) / (12 * 9810), 2);
     expect(theoretical * 12 / 25).toBeCloseTo(6.56, 1);
@@ -81,7 +77,6 @@ const brakeRate: MHRRateInput = {
 
 describe('computePressBrakeCost — setup amortisation', () => {
   it('the calculator setup is already per piece: not divided by the lot a second time', () => {
-    // 0.30 min/piece at lot 100 = 30 min die loading. Setup cost per piece = 0.30/60 x (18.39 + 13.55).
     const r = computePressBrakeCost({
       bendCount: 16, batchSize: 100, rate: brakeRate,
       cycleTimeSecFromCalculator: 192, setupTimeMinFromCalculator: 0.3,

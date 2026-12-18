@@ -1,4 +1,3 @@
-"""Gear quality, gear shaving / shaping and polygon callouts in the drawing analyzer (text only)."""
 from shared.drawing_analyzer import (
     _GEAR_SHAPING_RE, _GEAR_SHAVING_RE, _POLYGON_RE, _extract_gear_quality, _match_or_none,
 )
@@ -22,7 +21,6 @@ def test_shaving_and_shaping_callouts():
     assert _match_or_none(_GEAR_SHAVING_RE, "GEAR SHAVING REQUIRED") == "GEAR SHAVING"
     assert _match_or_none(_GEAR_SHAPING_RE, "INTERNAL TEETH: GEAR SHAPING") == "GEAR SHAPING"
     assert _match_or_none(_GEAR_SHAPING_RE, "SHAPED SPLINE 24T") == "SHAPED SPLINE"
-    # "SHAPE" alone (e.g. a form note) is not gear shaping
     assert _match_or_none(_GEAR_SHAPING_RE, "SHAPE PER MODEL") == "None"
     assert _match_or_none(_GEAR_SHAVING_RE, "SHAPE PER MODEL") == "None"
 

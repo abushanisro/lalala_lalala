@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-// The export goes same-origin through the BFF; browser code sends no Authorization header (it once sent "Bearer null").
-
 const { downloadBomItemExcel } = await import('@/lib/utils/download-bom-item-excel');
 
 afterEach(() => {

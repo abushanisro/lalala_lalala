@@ -1,24 +1,10 @@
-// The 2D DFM path: what a drawing alone says about making the part, as a DFM report. Pure: the reference tables and the material's
-// database match are passed in (dfm.service.ts reads them).
-//
-// It runs, on the drawing's facts (drawing-facts.ts):
-//   - tolerance and surface finish against the process (capability-checks.ts, shared with the 3D path);
-//   - on a machining process, the design-for-machining rules (costing/machining/dfm/machining-dfm.ts, the same rules the 3D path runs on
-//     the CAD features) on the holes, pockets and slots the drawing dimensions, and on the part's overall size and stated weight;
-//   - whether the database holds the stated material for the process (process_material_groups);
-//   - the drawing's own missing, unsure and conflicting dimensions.
-// The checks that need the solid (actual walls, tool access, undercuts, draft, interference) are listed as unavailable: a drawing does not
-// show them, and nothing is assumed in their place.
-
 import { capabilityChecks, type CapabilityReference } from './capability-checks';
 import { confidenceOf, reportOf, type DfmCheck, type DfmEvidence, type DfmFinding, type DfmReport, type EngFacts, type EngFeature } from './dfm-report';
 import { drawingFacts, type DrawingFactsInput } from './drawing-facts';
 import { evaluateMachiningDfm, type MachiningDfmReference } from '../bom-items/costing/machining/dfm/machining-dfm';
 
-/** Why a check that needs the solid is not run on a drawing. */
 export const NEEDS_MODEL = 'Needs the 3D model: a drawing does not show it, and it is not assumed.';
 
-/** The checks that only the solid can answer, per kind of process. */
 export function geometryChecks(machined: boolean): { check: string; name: string }[] {
   return [
     { check: 'ThinWall', name: 'Actual wall thickness' },
@@ -29,14 +15,11 @@ export function geometryChecks(machined: boolean): { check: string; name: string
   ];
 }
 
-/** How the database's materials hold the drawing's stated material for the process (raw-materials stated-material.ts StatedMaterialMatch). */
 export interface MaterialMatch { found: 'in_process' | 'elsewhere' | 'nowhere'; reason: string; options: string[] }
 
 export interface DrawingDfmInput {
   reading: DrawingFactsInput;
-  /** The process group the part is judged as made by. */
   process: string | null;
-  /** The process is a machining process (its families are machining families). */
   machined: boolean;
   capability: CapabilityReference | null;
   capabilityMissing?: readonly string[];
@@ -44,7 +27,6 @@ export interface DrawingDfmInput {
   material: MaterialMatch | null;
 }
 
-/** The drawing's features as the machining rules read CAD features: one occurrence per feature the drawing counts, sizes as dimensioned. */
 function asMachiningFeatures(features: readonly EngFeature[]): Record<string, unknown>[] {
   return features.flatMap((f) => {
     const times = Math.max(1, Math.min(f.count, 500));
@@ -64,7 +46,6 @@ function asMachiningFeatures(features: readonly EngFeature[]): Record<string, un
   });
 }
 
-/** The evidence behind a machining finding: the features it names (with the sizes it read), or the part's size and weight. */
 function evidenceOf(featureIds: readonly string[], facts: EngFacts, rule: string): DfmEvidence[] {
   if (featureIds.length === 0) {
     return rule === 'HeavyPart' ? (facts.weightKg ? [facts.weightKg.evidence] : []) : (facts.envelopeMm ?? []).map((d) => d.evidence);
@@ -84,7 +65,6 @@ function machiningChecks(facts: EngFacts, ref: MachiningDfmReference): { finding
     .filter((c) => !geometric.has(c.rule))
     .map((c) => ({
       check: c.rule, name: c.name, path: '2d' as const,
-      // A corner check the drawing gives no radius for is the solid's to answer.
       ...(c.status === 'not_evaluated' && c.detail === NEEDS_MODEL ? { status: 'unavailable' as const, needs: 'model' as const } : { status: c.status }),
       detail: c.status === 'not_evaluated' || c.status === 'passed' ? c.detail : `${c.detail} (limit: ${c.limit}; ${c.source})`,
     }));
@@ -119,7 +99,6 @@ function materialCheck(facts: EngFacts, process: string | null, match: MaterialM
   };
 }
 
-/** The 2D DFM report of a drawing reading. */
 export function drawingDfm(input: DrawingDfmInput): DfmReport {
   const bandOfGrade = input.capability
     ? (grade: number, sizeMm: number) => {
@@ -169,7 +148,6 @@ export function drawingDfm(input: DrawingDfmInput): DfmReport {
   for (const g of geometryChecks(input.machined)) checks.push({ ...g, path: '2d', status: 'unavailable', needs: 'model', detail: NEEDS_MODEL });
 
   if (facts.units.knowledge === 'unavailable' && input.reading.units !== undefined) {
-    // Every finding stands on sizes whose unit is not stated: said once on each, so none reads as settled.
     for (const f of findings) f.recommendation = `${f.recommendation} (The drawing's unit is not stated: confirm it first.)`;
   }
 

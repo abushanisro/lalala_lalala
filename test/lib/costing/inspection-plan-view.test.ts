@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { checksInOrder, featureLabel, planSentence, requirementLabel, verdictLabel, type GaugeChoice, type PlannedCheck } from '@/lib/costing/inspection-plan-view';
 
-// A part's inspection plan as the Cost Guide writes it.
 const gauge = (verdict: GaugeChoice['verdict'], ratio: number | null = null, instrument: string | null = 'Air gauge'): GaugeChoice =>
   ({ verdict, instrument, accuracyUm: 0.5, ratio, reason: '', basis: null, source: null });
 const check = (label: string, category: string, value: number, toleranceUm: number, g: GaugeChoice, unit: PlannedCheck['unit'] = 'mm'): PlannedCheck =>

@@ -1,5 +1,3 @@
-// The real memory/Roto & blow molding data as the staged rows, HR Rates machines and materials the engine reads, for the Roto & Blow Molding
-// tests. Everything is read from the folder.
 import { readdirSync } from 'fs';
 import { join } from 'path';
 import { resolveSandReference } from '../../../../../modules/bom-items/costing/casting/sand/sand-reference';
@@ -28,7 +26,6 @@ export const allRotoBlowMachines = (): Record<string, SandMachine[]> => ({
   [ROTO_BLOW_CLASS.grind]: machines('machines_grind.csv', ROTO_BLOW_CLASS.grind),
 });
 
-/** A material of memory/Roto & blow molding/Raw materials, as the cost service reads it (raw_materials and its properties). */
 export function rotoBlowMaterial(name: string): RotoBlowMaterial {
   const r = rows('Raw materials/raw_materials.csv').find((m) => m['Name'] === name);
   if (!r) throw new Error(`no Roto & Blow Molding material ${name}`);

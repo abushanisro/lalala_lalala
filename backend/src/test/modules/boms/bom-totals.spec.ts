@@ -88,7 +88,6 @@ describe('shared persisted BOM/project totals', () => {
   });
 
   it('leaves a specification line out: it has no cost, and neither prices nor blocks the total', async () => {
-    // An anodizing spec listed in the assembly (no 3D body): no cost row is ever made for it.
     const tables = hierarchy();
     tables.bom_items.push({ ...item('spec', 'assembly', 1), item_type: 'specification' } as ReturnType<typeof item>);
     const { client } = database(tables);

@@ -1,15 +1,3 @@
-// The cut round a plate part's outline of Perimeter Milling with Drop-off (perimeter-cut.ts), timed by the stored calculator "Stock Machining
-// - Perimeter Cut" (migration 1119):
-//
-//   Spindle Speed = min(Max Spindle Speed, Cutting Speed * 1000 / (pi * Cutter Diameter))                 [rpm]
-//   Feed Rate     = Spindle Speed * Teeth * Feed per Tooth per Diameter * Cutter Diameter                 [mm/min]
-//   Passes        = ceil(Plate Thickness / (Slotting Depth Ratio * Cutter Diameter))
-//   Path per Pass = Outline Perimeter + Cutter Diameter                                                   [mm]
-//   Cycle Time    = Passes * Path per Pass / Feed Rate * 60                                               [s]
-//
-// The cutter is the material class's tblMillingFinishing row (aluminium: Ø10, 3 teeth, 183 m/min, 0.008 per diameter; mild steel: Ø10, 4
-// teeth, 76 m/min, 0.008). Max Spindle Speed 10 000 rpm and Slotting Depth Ratio 1 (migration 1158) are read off the keyway's stored calculator,
-// "Machining - Obround Slot Milling". Every expected number is worked out by hand from these.
 import { specAsCalculators } from '../../../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
 import { buildOperationSequence, type MillingFinishingRow, type SequenceOptions } from '../../../../../modules/bom-items/costing/machining/operation/operation-sequencer';
 import { timeOperations } from '../../../../../modules/bom-items/costing/machining/operation/time-operations';
@@ -25,7 +13,6 @@ const SLOTTING = slottingRuleOf(MACHINING)!;
 const ALUMINIUM: MillingFinishingRow = { toolDiameterMm: 10, teeth: 3, cuttingSpeedMPerMin: 183, feedPerToothPerDiameter: 0.008 };
 const MILD_STEEL: MillingFinishingRow = { toolDiameterMm: 10, teeth: 4, cuttingSpeedMPerMin: 76, feedPerToothPerDiameter: 0.008 };
 
-// STIFFNER 2's outline (397.81 mm) through a 1/2 in (12.7 mm) plate.
 const cutOf = (over: Partial<Parameters<typeof perimeterCutOperation>[0]> = {}) => perimeterCutOperation({
   calculators: STOCK_CALCS, outlinePerimeterMm: 397.81, plateThicknessMm: 12.7, finishing: ALUMINIUM, matClass: 'aluminum', machinabilityFactor: 1, slotting: SLOTTING, ...over,
 });
@@ -48,21 +35,17 @@ describe('the perimeter cut: the catalog\'s operation and its calculator', () =>
   });
 
   it('reads the slotting rule off the keyway\'s stored calculator, and has none without it', () => {
-    // The depth ratio only: the spindle is the mill's own (migration 1150), not a speed stated on the keyway's calculator.
     expect(SLOTTING).toEqual({ depthRatio: 1 });
     expect(slottingRuleOf({})).toBeNull();
     expect(slottingRuleOf(null)).toBeNull();
     const { 'Obround Slot Milling': keyway, ...rest } = MACHINING;
     expect(slottingRuleOf(rest)).toBeNull();
-    // A keyway calculator that states no depth ratio gives no rule: nothing is assumed in its place.
     expect(slottingRuleOf({ ...rest, 'Obround Slot Milling': { ...keyway!, fields: keyway!.fields.filter((f) => f.field_name !== 'Slotting Depth Ratio') } })).toBeNull();
   });
 });
 
 describe('Stock Machining - Perimeter Cut: the calculator, by hand', () => {
   it('aluminium, 12.7 mm plate: 5825 rpm, 1398 mm/min, 2 passes of 407.81 mm = 35.00 s', () => {
-    // 183 000 / (pi x 10) = 5825.07 rpm (under the 10 000 limit). Feed 5825.07 x 3 x 0.008 x 10 = 1398.017 mm/min.
-    // Passes ceil(12.7 / (1 x 10)) = ceil(1.27) = 2. Path 397.81 + 10 = 407.81 mm. 2 x 407.81 / 1398.017 x 60 = 35.005 s.
     const op = cutOf();
     expect(step(op, 'Spindle Speed')!.value).toBeCloseTo(5825.07, 1);
     expect(step(op, 'Feed Rate')!.value).toBeCloseTo(1398.017, 2);
@@ -74,18 +57,15 @@ describe('Stock Machining - Perimeter Cut: the calculator, by hand', () => {
   });
 
   it('mild steel: 2419 rpm, 774 mm/min = 63.22 s', () => {
-    // 76 000 / (pi x 10) = 2419.16 rpm. Feed 2419.16 x 4 x 0.008 x 10 = 774.13 mm/min. 2 x 407.81 / 774.13 x 60 = 63.22 s.
     const op = cutOf({ finishing: MILD_STEEL, matClass: 'mild_steel' });
     expect(step(op, 'Feed Rate')!.value).toBeCloseTo(774.13, 1);
     expect(op.timeSec).toBeCloseTo(63.22, 1);
   });
 
   it('a free-machining aluminium (machinability 150: factor 2) on a 10 000 rpm mill runs at the mill\'s limit: 2400 mm/min = 20.39 s', () => {
-    // 2 x 183 000 / (pi x 10) = 11 650 rpm, held to the mill's 10 000. Feed 10 000 x 0.24 = 2400 mm/min. 2 x 407.81 / 2400 x 60 = 20.3905 s.
     const [onMill] = timeOperations([cutOf({ machinabilityFactor: 2 })], null, onAMill(10000));
     expect(step(onMill!, 'Spindle Speed')!.value).toBe(10000);
     expect(onMill!.timeSec).toBeCloseTo(20.3905, 2);
-    // On a 15 000 rpm mill it turns at its cutting speed, 11 650 rpm: 2796 mm/min.
     const [faster] = timeOperations([cutOf({ machinabilityFactor: 2 })], null, onAMill(15000));
     expect(step(faster!, 'Spindle Speed')!.value).toBeCloseTo(11650.14, 1);
     expect(faster!.timeSec).toBeCloseTo((2 * 407.81) / ((2 * 183000 / (Math.PI * 10)) * 0.24) * 60, 4);
@@ -100,11 +80,9 @@ describe('Stock Machining - Perimeter Cut: the calculator, by hand', () => {
   });
 
   it('takes one pass more for each slotting depth of plate, and none more for an exact number of them', () => {
-    // 1 x 10 = 10 mm a pass: 20 mm is 2 passes exactly, 20.01 mm is 3, 25.4 mm is ceil(2.54) = 3.
     expect(step(cutOf({ plateThicknessMm: 20 }), 'Passes')!.value).toBe(2);
     expect(step(cutOf({ plateThicknessMm: 20.01 }), 'Passes')!.value).toBe(3);
     expect(step(cutOf({ plateThicknessMm: 25.4 }), 'Passes')!.value).toBe(3);
-    // 3 passes of 407.81 mm at 1398.017 mm/min: 52.51 s.
     expect(cutOf({ plateThicknessMm: 25.4 }).timeSec).toBeCloseTo(52.51, 1);
   });
 

@@ -1,5 +1,3 @@
-// A part's weight is its volume times its material's density, kept on the part (bom_items.weight) and read by the material cost.
-// It is worked out again whenever an update changes either side: a new material grade, or a new volume (a part measured again).
 import { weightRecalcNeeds } from '../../../modules/bom-items/bom-items.service';
 
 describe('weightRecalcNeeds', () => {

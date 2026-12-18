@@ -32,7 +32,6 @@ const DEADLINE_MS = Number(process.env.CASTING_WORKER_DEADLINE_MS) || 600_000;
 const MAX_OUTPUTS = 200;
 const MAX_OUTPUT_BYTES = 512 * 1024 * 1024;
 
-/** A failure a retry cannot fix. */
 class PermanentFailure extends Error {
   constructor(
     readonly code: string,
@@ -42,10 +41,6 @@ class PermanentFailure extends Error {
   }
 }
 
-// The background half of casting analysis. Rows are claimed with claim_next_casting_analysis (migration 955); one runner handles one
-// analysis at a time, and more API replicas simply claim more rows, so concurrency is bounded by how many replicas run it.
-// The runner holds credentials and never parses CAD: it sends the STEP bytes to the sandboxed worker host over a Unix socket
-// (CASTING_WORKER_SOCKET) and stores what comes back. Without the socket setting it does nothing and rows stay queued.
 @Injectable()
 export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(CastingAnalysisRunner.name);
@@ -92,14 +87,12 @@ export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.timer);
   }
 
-  /** Start now instead of waiting for the next poll: called when an analysis has just been queued. */
   wake(): void {
     if (!this.enabled) return;
     this.wakeRequested = true;
     void this.tick();
   }
 
-  /** Runs queued analyses until none is left. Single-flight: a tick that finds one running does nothing, but remembers it was asked. */
   async tick(): Promise<void> {
     if (!this.enabled) return;
     if (this.busy) {
@@ -138,7 +131,6 @@ export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
         `casting analysis ${row.id} done in ${Date.now() - startedAt} ms (attempt ${row.attempts})`,
       );
     } catch (error) {
-      // A retryable failure ends this drain: the retry waits for the next poll instead of hammering a crashing worker.
       if (await this.fail(row, error)) return false;
     }
     return true;
@@ -160,7 +152,6 @@ export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
         "cad_file_missing",
         "The stored 3D file could not be read.",
       );
-    // The item's file may have been replaced since the request: this row is about the file it asked for. A new request makes a new row.
     if (createHash("sha256").update(bytes).digest("hex") !== row.input_sha256) {
       throw new PermanentFailure(
         "input_changed",
@@ -168,11 +159,9 @@ export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    // The configuration is the row's own: a row whose configuration this backend does not know is not run with a guess.
     const config = parseCastingConfig(row.config);
     if (!config)
       throw new PermanentFailure("invalid_config", "The analysis has a configuration this backend does not know.");
-    // Another item's analysis of this same file may have finished while this one waited in the queue: the worker is not run twice for one file.
     const twin = await this.finishedTwin(row);
     if (twin) {
       await this.adopt(row, twin);
@@ -210,15 +199,12 @@ export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
       result.diagnostics.worker_version !== CASTING_WORKER_VERSION ||
       result.schema_version !== CASTING_SCHEMA_VERSION
     ) {
-      // Deployment skew: the worker is not the one this backend was built for. Failing makes it visible instead of storing
-      // a result under the wrong version key.
       throw new PermanentFailure(
         "worker_version_mismatch",
         `expected worker ${CASTING_WORKER_VERSION} (schema ${CASTING_SCHEMA_VERSION}), got ${result.diagnostics.worker_version} (schema ${result.schema_version})`,
       );
     }
 
-    // The worker must have done what was asked: a result along another axis would be stored as an answer to a question it did not answer.
     const mismatch = drawDirectionMismatch(result, config);
     if (mismatch) throw new PermanentFailure("draw_direction_mismatch", mismatch);
 
@@ -228,7 +214,6 @@ export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
         upsert: true,
       });
 
-    // Only a row this runner still holds is finished: a row failed or reclaimed meanwhile is left as it is.
     const { error: saveError } = await this.admin
       .from("casting_analyses")
       .update({
@@ -244,7 +229,6 @@ export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
     if (saveError) throw new Error(`could not save the result: ${saveError.message}`);
   }
 
-  /** A finished analysis of the same file, worker, schema and configuration for this organization (made for another item), or null. */
   private async finishedTwin(row: CastingAnalysisRow): Promise<CastingAnalysisRow | null> {
     const { data, error } = await this.admin
       .from("casting_analyses")
@@ -257,13 +241,11 @@ export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
       .in("status", ["succeeded", "partial"])
       .neq("id", row.id)
       .limit(1);
-    // A failed look-up is not a reason to fail the analysis: the worker simply runs.
     if (error) return null;
     const twin = ((data as CastingAnalysisRow[] | null) ?? [])[0];
     return twin && twin.result != null && twin.output_prefix ? twin : null;
   }
 
-  /** Finishes this row with a twin's result and files (its output_prefix points at the original's, as for a reuse at request time). */
   private async adopt(row: CastingAnalysisRow, twin: CastingAnalysisRow): Promise<void> {
     const { error } = await this.admin
       .from("casting_analyses")
@@ -280,8 +262,6 @@ export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
     if (error) throw new Error(`could not save the reused result: ${error.message}`);
   }
 
-  /** Records the failure; true when the analysis was put back in the queue for another attempt. */
-  /** The one call to the sandboxed worker host; a seam for tests. */
   protected runWorker(bytes: Buffer, config: CastingAnalysisConfig) {
     return (this.host as WorkerHostClient).run(workerInputs(bytes, config));
   }
@@ -295,7 +275,6 @@ export class CastingAnalysisRunner implements OnModuleInit, OnModuleDestroy {
         ? error.code
         : "analysis_failed";
     const detail = (error instanceof Error ? error.message : String(error)).slice(0, 500);
-    // A retryable failure goes back to the queue until the attempts are used up (claim_next_casting_analysis counts them).
     const retry = !permanent && row.attempts < MAX_ATTEMPTS;
     this.logger.warn(
       `casting analysis ${row.id} ${retry ? "will be retried" : "failed"} (${code}): ${detail}`,

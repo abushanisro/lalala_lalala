@@ -14,15 +14,10 @@ interface ProjectNavProps {
 interface ProjectNavTab {
   label: string;
   href: string;
-  /** Path prefixes that mark this tab as the current page. */
   match: string[];
   exact?: boolean;
 }
 
-/**
- * The project's workflow tabs. Hrefs are the same links the overview page has always used. A tab whose page belongs to a module this
- * deployment has switched off is left out (the page itself answers "not found" there).
- */
 export function getProjectNavTabs(projectId: string, off?: ReadonlySet<OptionalModule>): ProjectNavTab[] {
   const base = `/projects/${projectId}`;
   const tabs: ProjectNavTab[] = [
@@ -45,7 +40,6 @@ export function isProjectNavTabActive(tab: ProjectNavTab, pathname: string): boo
   );
 }
 
-/** Horizontal project tab bar with an active state, shared by the project pages. */
 export function ProjectNav({ projectId, className }: ProjectNavProps) {
   const pathname = usePathname();
   const tabs = getProjectNavTabs(projectId);

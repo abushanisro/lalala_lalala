@@ -1,25 +1,16 @@
-// Interference between the parts of a BOM assembly, as the unified DFM report states it. Pure: the BOM rows in, the engine's result out.
-//
-// A BOM made from an import keeps each part's own STEP file and where its instances sit (bom_items.instance_placements, in the parent's
-// frame; parent_item_id), not the assembly file: the assembly is described to the CAD engine as that tree (/assembly/interference/tree,
-// contract clash_2), and every interference it measures on the solids is a finding (cad_geometry, verified).
-
 import type { DfmCheck, DfmFinding } from './dfm-report';
 
-/** One BOM line as the tree reads it. */
 export interface AssemblyRow {
   id: string;
   parentId: string | null;
   name: string;
   itemType: string;
   placements: number[][] | null;
-  /** The part's own STEP file (its stored path); null when it has none (a line with no 3D model, a mesh only). */
   stepPath: string | null;
 }
 
 export interface TreeNode { name: string; kind: 'assembly' | 'part'; placements?: number[][]; children?: TreeNode[]; file?: string }
 
-/** The engine's interference result (cad-engine contract/interference.schema.json, clash_2), as far as the report reads it. */
 export interface InterferenceResult {
   version: string;
   status: 'complete' | 'partial';
@@ -36,10 +27,6 @@ const fmt = (n: number, digits = 2) => String(Number(n.toFixed(digits)));
 const validPlacements = (p: number[][] | null): number[][] | undefined =>
   Array.isArray(p) && p.length > 0 && p.every((x) => Array.isArray(x) && x.length === 12 && x.every((v) => typeof v === 'number' && Number.isFinite(v))) ? p : undefined;
 
-/**
- * The assembly under `rootId` as the engine's tree, and the part files it names (file name -> stored path, one per distinct path).
- * A specification line (no body) is left out; a part with no STEP file is sent without a file, so the engine lists it as not checked.
- */
 export function assemblyTree(rootId: string, rows: readonly AssemblyRow[]): { tree: TreeNode; files: Map<string, string> } | null {
   const byId = new Map(rows.map((r) => [r.id, r]));
   const root = byId.get(rootId);
@@ -50,7 +37,7 @@ export function assemblyTree(rootId: string, rows: readonly AssemblyRow[]): { tr
   const fileOf = new Map<string, string>();
   const seen = new Set<string>();
   const node = (row: AssemblyRow, isRoot: boolean): TreeNode | null => {
-    if (seen.has(row.id)) return null;                                                   // a loop in stored data is cut, never followed
+    if (seen.has(row.id)) return null;
     seen.add(row.id);
     const placements = isRoot ? undefined : validPlacements(row.placements);
     const kids = children.get(row.id) ?? [];
@@ -72,10 +59,6 @@ export function assemblyTree(rootId: string, rows: readonly AssemblyRow[]): { tr
 
 const REFERENCE = 'CAD engine interference of the placed parts (/assembly/interference/tree, the solids as modelled at nominal size)';
 
-/**
- * The engine's result as findings and the Interference check. Interferences of the same two parts are one finding with their count, the
- * largest volume first. A part not checked (no STEP file, unreadable) or a work bound reached keeps the check from reading as passed.
- */
 export function interferenceFindings(result: InterferenceResult): { findings: Omit<DfmFinding, 'id'>[]; check: DfmCheck } {
   const groups = new Map<string, { a: string; b: string; volumes: number[]; first: InterferenceResult['interferences'][number] }>();
   for (const hit of result.interferences) {

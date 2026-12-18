@@ -1,7 +1,3 @@
-// A machined part as the stock model takes it (stock-part.ts): read from the cad-engine's stock measurement (the analysis summary's
-// machiningStock), or off the bounding box of an analysis that has none. The measurements below are the cad-engine's own output for the
-// Lead Screw side shaft and R_M-0230-039 STIFFNER 2, as the summary stores them: its own keys camelCase, the objects inside as the engine
-// writes them.
 import { realStockMachiningReference } from './stock-test-data';
 import { withoutAsSuppliedFaces } from '../../../../../modules/bom-items/costing/machining/operation/as-supplied-faces';
 import { predatesProcessMeasurement } from '../../../../../modules/bom-items/analysis-status';
@@ -57,7 +53,6 @@ describe('a measured part', () => {
       end_faces: { min: [1], max: [2] }, stock_surface: { round: [], rect: [], hex: [{ faceId: 3, kind: 'PlanarFace', areaMm2: 554 }, { face_id: 4, kind: 'PlanarFace', area_mm2: 554 }] },
     };
     const { part, faces } = stockPartOf({ machiningStock: snake, family: 'milled', box: { length: 40, width: 27.713, height: 24 }, volumeMm3: 18000 });
-    // The rectangle's width is its longer side, whichever way the measurement names them.
     expect(part).toMatchObject({ source: 'measured', lengthMm: 40, roundOdMm: 27.713, widthMm: 27.713, heightMm: 24, hexAcrossFlatsMm: 24 });
     expect(faces.endFaceIds).toEqual([1, 2]);
     expect(faces.surface.hex.map((f) => f.faceId)).toEqual([3, 4]);
@@ -65,7 +60,6 @@ describe('a measured part', () => {
 });
 
 describe('the measurement as the analysis stores it', () => {
-  // The cad-engine's own "stock" result for the Lead Screw side shaft (machining/stock_envelope.py), as auto-fill writes it to the summary.
   const engine = {
     version: 'stk_v3', axis: [0, 1, 0], axis_source: 'turned', length_mm: 32.0, round: { od_mm: 14.0 }, rect: { width_mm: 14.0, height_mm: 14.0, angle_deg: 158.886 },
     hex: null, bore: { diameter_mm: 6.0 }, end_faces: { min: [5], max: [22] },
@@ -98,7 +92,6 @@ describe('the measurement as the analysis stores it', () => {
 describe('a part with no measurement is read off its bounding box', () => {
   it('an analysis made before the measurement: the box\'s longest side is the length, the circle the one round its other two sides', () => {
     const { part, faces, note } = stockPartOf({ machiningStock: undefined, family: 'milled', box: { length: 8, width: 159.5, height: 42 }, volumeMm3: 15208.37 });
-    // sqrt(42² + 8²) = sqrt(1828) = 42.7551.
     expect(part).toEqual({ source: 'bounding box', family: 'milled', lengthMm: 159.5, roundOdMm: Math.hypot(42, 8), widthMm: 42, heightMm: 8, hexAcrossFlatsMm: null, boreMm: null, volumeMm3: 15208.37 });
     expect(part!.roundOdMm).toBeCloseTo(42.7551, 4);
     expect(faces).toEqual(NO_STOCK_FACES);
@@ -108,10 +101,8 @@ describe('a part with no measurement is read off its bounding box', () => {
   it('a turned part lies along its turning axis: the bar holds its turned diameter, the box\'s sides across the axis are its rectangle', () => {
     const shaft = stockPartOf({ machiningStock: undefined, family: 'mill_turn', box: SHAFT_BOX, volumeMm3: 2646.02, turned: { diameterMm: 14, lengthMm: 32.0018 } }).part;
     expect(shaft).toMatchObject({ source: 'bounding box', lengthMm: 32.0018, roundOdMm: 14, widthMm: 14.0364, heightMm: 14.0019 });
-    // A Ø17.6 x 3 disc is fed 3 mm a part, not 17.6: its axis is the box side nearest its turned length.
     const disc = stockPartOf({ machiningStock: undefined, family: 'turned', box: { length: 17.6, width: 17.6, height: 3 }, volumeMm3: 700, turned: { diameterMm: 17.6, lengthMm: 3 } }).part;
     expect(disc).toMatchObject({ lengthMm: 3, roundOdMm: 17.6, widthMm: 17.6, heightMm: 17.6 });
-    // The same shaft priced on a mill (family milled) lies along its longest side, as any prismatic part.
     const milled = stockPartOf({ machiningStock: undefined, family: 'milled', box: SHAFT_BOX, volumeMm3: 2646.02, turned: { diameterMm: 14, lengthMm: 32.0018 } }).part;
     expect(milled).toMatchObject({ lengthMm: 32.0018, widthMm: 14.0364, heightMm: 14.0019 });
     expect(milled!.roundOdMm).toBeCloseTo(Math.hypot(14.0364, 14.0019), 9);
@@ -155,22 +146,17 @@ describe('the faces left as the stock supplies them', () => {
       expect(stock).toMatchObject({ form, allowancePerSideMm: 0 });
       expect(asSuppliedFaces(stock, stiffener.part!, stiffener.faces)).toEqual({ curvedWall: [], planarFace: [1, 2, 3, 4, 7, 8] });
     }
-    // Round bar holds the stiffener too, but none of its faces lies on a cylinder.
     expect(asSuppliedFaces(selectStock(stiffener.part!, STOCK, exact, 'round_bar').chosen!, stiffener.part!, stiffener.faces)).toEqual({ curvedWall: [], planarFace: [] });
   });
 
   it('an allowance of 0 on stock snapped up to a larger size still leaves stock to machine', () => {
     const snapped = { ...USA, allowanceMm: 0 };
-    // Ø14 takes the next inch size, 9/16 in (14.2875): 0.14 mm a side is turned off.
     const bar = selectStock(shaft.part!, STOCK, snapped).chosen!;
     expect(bar).toMatchObject({ aMm: 14.2875, allowancePerSideMm: 0, snapped: true });
     expect(asSuppliedFaces(bar, shaft.part!, shaft.faces)).toEqual({ curvedWall: [], planarFace: [] });
-    // The 42 x 8 section takes the next inch sizes, a 1.75 x 3/8 in bar (44.45 x 9.525): neither side is the part's own.
     const rectangular = selectStock(stiffener.part!, STOCK, snapped, 'rectangular_bar').chosen!;
     expect(rectangular).toMatchObject({ aMm: 44.45, bMm: 9.525, allowancePerSideMm: 0 });
     expect(asSuppliedFaces(rectangular, stiffener.part!, stiffener.faces)).toEqual({ curvedWall: [], planarFace: [] });
-    // Plate: the 8 mm height takes 3/8 in plate (its two faces are milled); the blank is sawn to the part's own 42 mm width (its w+ and w-
-    // sides are left).
     const plate = selectStock(stiffener.part!, STOCK, snapped, 'plate').chosen!;
     expect(plate).toMatchObject({ aMm: 9.525, blank: { widthMm: 42, thicknessMm: 9.525 } });
     expect(asSuppliedFaces(plate, stiffener.part!, stiffener.faces)).toEqual({ curvedWall: [], planarFace: [2, 4] });
@@ -183,7 +169,6 @@ describe('the faces left as the stock supplies them', () => {
     const hex = selectStock(part, STOCK, USA).chosen!;
     expect(hex).toMatchObject({ form: 'hex_bar', aMm: 24, allowancePerSideMm: 0 });
     expect(asSuppliedFaces(hex, part, faces)).toEqual({ curvedWall: [], planarFace: [3, 4, 6, 8, 10, 12] });
-    // A part that is no hexagon, put on hex bar by the Cost Guide, has no face on a flat.
     expect(asSuppliedFaces(selectStock(shaft.part!, STOCK, USA, 'hex_bar').chosen!, shaft.part!, shaft.faces)).toEqual({ curvedWall: [], planarFace: [] });
   });
 
@@ -205,10 +190,8 @@ describe('the mill does not finish a face left as supplied', () => {
   it('takes those faces out of the planar faces and curved walls; a face feature left with none goes; every other feature stays', () => {
     const kept = withoutAsSuppliedFaces(features, new Set([1, 3, 9]))!;
     expect(kept.map((f) => f.id)).toEqual(['f1', 'f3', 'f4']);
-    // Of f1's three faces only face 5 (400 mm²) is still finished; f4 spans a supplied and a machined face, so it stays whole.
     expect(kept[0].occurrences).toEqual([{ face_ids: [5], area_mm2: 400 }]);
     expect(kept[2]).toBe(features[3]);
-    // A hole through a supplied surface is still drilled.
     expect(kept[1]).toBe(features[2]);
   });
 

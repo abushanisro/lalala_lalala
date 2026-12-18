@@ -34,7 +34,6 @@ export function PartsTab({
 }: Props) {
   const hasItems = bomMetrics.some((b) => b.items && b.items.length > 0);
 
-  // Build unified parts map
   const buildPartsMap = () => {
     const map = new Map<
       string,
@@ -68,7 +67,6 @@ export function PartsTab({
 
   const allPartsMap = buildPartsMap();
 
-  // Summary metrics
   const uniquePartCount = allPartsMap.size;
 
   const commonPartsCount = Array.from(allPartsMap.values()).filter(
@@ -89,7 +87,6 @@ export function PartsTab({
 
   return (
     <div className="space-y-6 mt-4">
-      {/* Summary cards */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         {[
           { label: "Total Unique Parts", color: "text-primary", value: uniquePartCount, sub: "Across all BOMs" },
@@ -105,7 +102,6 @@ export function PartsTab({
         ))}
       </div>
 
-      {/* Main comparison table */}
       <Card>
         <CardHeader>
           <CardTitle>Part-by-Part Comparison</CardTitle>
@@ -318,7 +314,6 @@ export function PartsTab({
         </CardContent>
       </Card>
 
-      {/* Analysis cards */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <HighVarianceCard bomMetrics={bomMetrics} />
         <StandardizationCard bomMetrics={bomMetrics} />
@@ -328,8 +323,6 @@ export function PartsTab({
     </div>
   );
 }
-
-// ─── Sub-cards ────────────────────────────────────────────────────────────────
 
 function HighVarianceCard({ bomMetrics }: { bomMetrics: BOMMetricEntry[] }) {
   const map = new Map<

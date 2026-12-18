@@ -27,7 +27,6 @@ describe('the one-setup rule (user decision 2026-12-09)', () => {
   });
 
   it('asks for a 4-axis mill when the faces all turn about one axis', () => {
-    // Top, bottom and front: all square to the X axis.
     const faces = drawingFaceDirections(['top', 'bottom', 'front']);
     expect(commonRotation(faces)).not.toBeNull();
     expect(oneSetupRequirement(faces, [{ zoneMm: 0.03, datums: ['A'], stated: '⌖ 0.03 A' }]).required).toBe('4_axis_mill');

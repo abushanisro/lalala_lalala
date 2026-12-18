@@ -19,16 +19,9 @@ const linkClass = "text-left underline decoration-dotted underline-offset-2 hove
 
 interface Props {
   itemId: string;
-  /** Shows a feature's faces in the 3D view. Without it the features are plain text. */
   onSelectHighlight?: ((node: FeatureNodeV2 | null) => void) | undefined;
 }
 
-/**
- * The part's inspection plan, under the tolerance editor on the GD&T tab: the instruments the part needs, then every tolerance of its features with
- * the instrument that checks it, how fine that instrument is against the tolerance, and why. A tolerance nothing on file can check
- * is listed first and said plainly. The choices come from a catalogue of instruments with their makers' published accuracy and the
- * shop rule of ten to one; nothing here is priced.
- */
 export function InspectionPlanSection({ itemId, onSelectHighlight }: Props) {
   const plan = useInspectionPlan(itemId, true);
   const [lit, setLit] = useState<string | null>(null);

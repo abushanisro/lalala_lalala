@@ -1,22 +1,3 @@
-// Surface treatment, costed only from memory/SurfaceTreatment (migrations 819
-// variables/lookups/processes, 820 machines) and the part's own CAD facts.
-//
-// Two real cost shapes exist in the reference data:
-//   per-area price   plating lines (Application Cost Per Area, USD/m²) and
-//                    e-coat painting (Surface Area Cost, USD/m²): a priced
-//                    service, no machine time.
-//   machine time     dot peen, laser engraving, manual paint, shot peen and the
-//                    conveyor lines: seconds per part on a real machine, costed
-//                    at that machine's MHR + crew rate (same assembly as the
-//                    secondary processes).
-//   batch loads      Passivation (tank window) and the loadbar lines Anodize
-//                    and Wet Coat Line: parts per load from the window and its
-//                    spacing factor (partsPerLoad), time per load from the
-//                    reference (treatment time; Load Window Time per loadbar).
-// A process whose reference data does not define its time or price (for
-// example Black Oxide: every stage time is on file except the blackening
-// immersion) is a disclosed 'gap' naming what is missing, never an estimate.
-
 import {
   costed, notCosted, pickMachine, variable, num, sorted, envelopeCapable, partsPerLoad, maxPartsInBox,
   type SecondaryMachine, type SecondaryPartFacts, type SecondaryProcessResult, type SecondaryReference, type SecondaryTraceStep,
@@ -43,7 +24,6 @@ type Base = { process: string; machineClass: string };
 
 const PLATING = new Set(['Cadmium Plating', 'Decorative Chrome Plating', 'Hard Chrome Plating', 'Nickel Plating', 'Zinc Nickel Plating', 'Zinc Plating']);
 
-/** A per-area priced service: cost only, no machine time. */
 function priced(base: Base, m: SecondaryMachine, usdPerPart: number, trace: SecondaryTraceStep[], warnings: string[]): SecondaryProcessResult {
   return {
     ...base,
@@ -89,7 +69,6 @@ function plating(base: Base, part: SecondaryPartFacts, ref: SecondaryReference, 
   } else {
     warnings.push('Part weight not known yet (no material chosen): the weight-based handling fee is not applied.');
   }
-  // Never below the market price per plated area, where the line's row carries one (hard chrome in India, migration 1243).
   const floor = marketFloor(m, part, areaM2);
   const r = priced(base, m, usd, trace, warnings);
   return floor ? chargedAtMarketPrice(r, floor, `${base.process} on ${m.name}`) : r;
@@ -139,8 +118,6 @@ function laserEngraving(base: Base, part: SecondaryPartFacts, ref: SecondaryRefe
   const materials = ref.lookups.get('tblLaserEngraving');
   if ([len, wid, step, speed, passes].some((v) => v == null) || !materials) return notCosted(base, 'gap', 'Laser engraving reference data is not staged: run migration 819.');
   if (!part.materialTypeName) return notCosted(base, 'gap', 'The part material type is needed to check laser-engraving compatibility (tblLaserEngraving).');
-  // tblLaserEngraving lists the material types the process is not used on (flame-retardant plastics and composites: their additives and resins
-  // give off toxic or corrosive fumes under the beam). It was read as the list of materials that can be engraved, which ruled out every metal.
   const excluded = materials.map((r) => String(r['Material Type Name'] ?? '')).filter(Boolean);
   if (excluded.includes(part.materialTypeName)) {
     return notCosted(base, 'not_applicable', `Material type "${part.materialTypeName}" is not laser engraved (${SRC_LOOKUP('tblLaserEngraving')} lists the materials the process is not used on: ${excluded.join(', ')}).`);
@@ -208,7 +185,6 @@ function shotPeen(base: Base, part: SecondaryPartFacts, ref: SecondaryReference,
   }, ref, part.batchSize);
 }
 
-/** Conveyor pitch: part length plus the reference part spacing. */
 function conveyorPitch(part: SecondaryPartFacts, ref: SecondaryReference, trace: SecondaryTraceStep[]): number | string {
   const f = variable(ref, 'conveyorPartSpacingFactor');
   const lo = variable(ref, 'conveyorMinPartSpacing');
@@ -221,7 +197,6 @@ function conveyorPitch(part: SecondaryPartFacts, ref: SecondaryReference, trace:
   return L + spacing;
 }
 
-/** A conveyor takes the part when its cross-section passes the opening. */
 function conveyorCapable(pool: SecondaryMachine[], part: SecondaryPartFacts): SecondaryMachine[] {
   if (!part.bboxMm) return pool;
   const [, W, H] = sorted(part.bboxMm);
@@ -249,7 +224,7 @@ function conveyorDry(base: Base, part: SecondaryPartFacts, ref: SecondaryReferen
   if (!m) return notCosted(base, 'gap', 'No conveyor dryer opening takes this part.');
   const stage = num(m.specs['dry_stage_length_mm'])!;
   const dryMin = num(m.specs['part_dry_time_min'])!;
-  const speed = stage / (dryMin * 60); // the part must spend the dry time in the stage
+  const speed = stage / (dryMin * 60);
   trace.push({ label: 'Line speed', value: Number(speed.toFixed(3)), unit: 'mm/s', source: `dry stage ${stage} mm / dry time ${dryMin} min (machine ${m.name})` });
   return costed(base, m, { perPartSec: pitch / speed, trace, highlight: 'whole_part' }, ref, part.batchSize);
 }
@@ -291,7 +266,6 @@ function conveyorAbrasiveFinishing(base: Base, part: SecondaryPartFacts, ref: Se
   return costed(base, m, { perPartSec: sec, trace, highlight: 'whole_part' }, ref, part.batchSize);
 }
 
-/** One handling of a part (picked up and put down once): the reference row for its weight, or why there is none. */
 function handlingOf(part: SecondaryPartFacts, ref: SecondaryReference): { eq: string; s: number; kg: number } | { missing: string } {
   const table = ref.lookups.get('tblHandlingTimes');
   if (!table) return { missing: 'tblHandlingTimes is not staged: run migration 819.' };
@@ -334,19 +308,11 @@ function blastByWeight(base: Base, part: SecondaryPartFacts, ref: SecondaryRefer
   ], []);
 }
 
-/** pickMachine over the machines that take the part, with the chosen one's fit. */
 function pickFit<F extends { m: SecondaryMachine }>(process: string, fitted: F[], ref: SecondaryReference): F | undefined {
   const m = pickMachine(process, fitted.map((x) => x.m), ref);
   return m ? fitted.find((x) => x.m === m) : undefined;
 }
 
-/**
- * Passivation: a batch tank. Parts per load from the tank window (spacing
- * factor, height and weight limits), each load immersed for the treatment
- * time of the part cut code (passivationTreatments). The reference lists a hot
- * and a cold bath per cut code with no rule between them; the shortest (hot)
- * one is used and the other is shown (user decision 2026-10-09).
- */
 function passivation(base: Base, part: SecondaryPartFacts, ref: SecondaryReference, pool: SecondaryMachine[]): SecondaryProcessResult {
   const table = ref.lookups.get('passivationTreatments');
   if (!table) return notCosted(base, 'gap', 'passivationTreatments is not staged: run migration 819.');
@@ -388,11 +354,6 @@ function passivation(base: Base, part: SecondaryPartFacts, ref: SecondaryReferen
   return costed(base, fit.m, { perPartSec: (loads * chosen.min * 60) / batch, trace, warnings, highlight: 'whole_part' }, ref, batch);
 }
 
-/**
- * The anodizing type a callout names, in the reference line naming ("Type I",
- * "Type IB", "Type IC", "Type II", "Type III"): "Anodize Type II", "type 3",
- * "TYPE IC". null = the callout names no type.
- */
 export function anodizeTypeFromCallout(callout: string | null | undefined): string | null {
   const key = /\btype\s*(iii|ii|ib|ic|i|3|2|1)\b/i.exec(callout ?? '')?.[1];
   if (!key) return null;
@@ -400,11 +361,6 @@ export function anodizeTypeFromCallout(callout: string | null | undefined): stri
   return `Type ${arabic[key] ?? key.toUpperCase()}`;
 }
 
-/**
- * A loadbar line (Anodize, Wet Coat Line): one loaded bar leaves the line
- * every Load Window Time (user decision 2026-10-09), so a part takes the
- * window divided by the parts on its loadbar. null = the part does not fit.
- */
 function loadbarFit(part: SecondaryPartFacts, m: SecondaryMachine, areaLimit: boolean) {
   const L = num(m.specs.loadbar_window_length_mm);
   const H = num(m.specs.loadbar_window_height_mm);
@@ -423,15 +379,9 @@ function loadbarFit(part: SecondaryPartFacts, m: SecondaryMachine, areaLimit: bo
   return r.count > 0 ? { m, n: r.count, by: r.governedBy, f, windowHr } : null;
 }
 
-/** The machines of a pool that take the part on their loadbar, with the fit. */
 const loadbarFits = (part: SecondaryPartFacts, pool: SecondaryMachine[], areaLimit: boolean) =>
   pool.flatMap((m) => loadbarFit(part, m, areaLimit) ?? []);
 
-/**
- * A part's time on a loadbar line: its share of the window the line gives up one loadbar in, and the two handlings that hang it on the
- * loadbar and take it off (the reference's handling time for its weight, tblHandlingTimes, as the conveyor lines' loading and
- * unloading). With no handling time to be had the line is still timed by its window, and says the racking is not in it.
- */
 function loadbarTiming(fit: NonNullable<ReturnType<typeof loadbarFit>>, part: SecondaryPartFacts, ref: SecondaryReference) {
   const shareSec = (fit.windowHr * 3600) / fit.n;
   const trace: SecondaryTraceStep[] = [
@@ -449,17 +399,8 @@ function loadbarTiming(fit: NonNullable<ReturnType<typeof loadbarFit>>, part: Se
   return { perPartSec: shareSec + rackSec, trace, warnings: [] as string[] };
 }
 
-/** Millimetres in a mil (a thousandth of an inch), the unit the anodizing rule below is stated in. */
 const MM_PER_MIL = 0.0254;
 
-/**
- * How long a loadbar is in an anodizing line: the line's own stage times and, between them, the anodizing bath. The reference states the
- * coating thickness of each type and the line's voltage, current and ramp time, and no bath time; for the sulfuric acid types (II and
- * III) the bath time follows from those by the anodizer's "720 rule": minutes = thickness in mils x 720 / current density in A/ft2. The
- * line's current is read as that density (12 on the Type II lines, 30 on the Type III lines: the usual densities of the two). For the
- * chromic acid types the rule does not hold, so their bath is not in the figure, and the step says so. This is how long the work takes;
- * it is not charged per part, because the line gives up one loadbar every load window whatever a loadbar's own time in it is.
- */
 function anodizeLineTime(m: SecondaryMachine, type: string, ref: SecondaryReference): SecondaryTraceStep | null {
   const stages: [string, number | null][] = [
     ['clean', num(m.specs.clean_time_s)], ['etch', num(m.specs.etch_time_s)], ['deoxidize', num(m.specs.deoxidize_time_s)],
@@ -496,13 +437,10 @@ function anodizeLineTime(m: SecondaryMachine, type: string, ref: SecondaryRefere
   };
 }
 
-/** Seconds as whole minutes where they are, for a step's wording. */
 const minutes = (s: number) => (s >= 60 ? `${Number((s / 60).toFixed(1))} min` : `${Number(s.toFixed(0))} s`);
 
 function anodize(base: Base, part: SecondaryPartFacts, ref: SecondaryReference, pool: SecondaryMachine[]): SecondaryProcessResult {
   const stated = anodizeTypeFromCallout(part.surfaceCallout);
-  // The reference runs one line per type and defines no default: with no type on the drawing the most common, Type II
-  // (sulfuric acid, MIL-A-8625), is assumed, and the line is provisional and says so.
   const type = stated ?? 'Type II';
   if (!part.bboxMm) return notCosted(base, 'gap', 'Part size is needed to load the loadbar.');
   if (part.surfaceAreaMm2 == null || part.surfaceAreaMm2 <= 0) return notCosted(base, 'gap', 'Part surface area is needed (each loadbar has a maximum load surface area).');
@@ -528,26 +466,16 @@ function anodize(base: Base, part: SecondaryPartFacts, ref: SecondaryReference, 
     ],
     ...(stated ? {} : { provisional: true }),
   }, ref, batch);
-  // The line charge for a batch never falls below the line minimum batch cost.
   const minBatch = num(fit.m.specs.min_batch_cost_usd);
   if (r.costPerPartUsd != null && minBatch != null && r.costPerPartUsd * batch < minBatch) {
     r.trace.push({ label: 'Minimum batch cost', value: minBatch, unit: 'USD', source: `line ${fit.m.name}: batch below the minimum, charged at it` });
     r.costPerPartUsd = Number((minBatch / batch).toFixed(4));
     r.chargedAtLeast = `the minimum batch cost of ${fit.m.name}, ${minBatch} USD a batch, over a batch of ${batch}`;
   }
-  // Nor below the market price per area, where the line's row carries one (marketFloor).
   const floor = marketFloor(fit.m, part);
   return floor ? chargedAtMarketPrice(r, floor, `${type} anodizing on ${fit.m.name}`) : r;
 }
 
-/**
- * The least a line charges for a part, where its row carries a researched market price per area (`specs.market_floor_*`): hard anodizing
- * in India (migration 1194; the project owner's decision of 2026-12-03) and hard chrome plating in India, on the plated area (migration
- * 1243; decision of 2026-12-09). The reference prices an anodizing line by its time and its
- * minimum batch, which for Type III in India comes out far below what job shops quote per area. The price is in the row's own currency
- * and is converted at the rate the result is shown with, so it reads as stated. Null: the row has none, or the part's area or that
- * currency's rate is not known (a floor is never converted at a guessed rate).
- */
 function marketFloor(m: SecondaryMachine, part: SecondaryPartFacts, areaM2: number | null = part.surfaceAreaMm2 == null ? null : part.surfaceAreaMm2 / 1e6) {
   const perM2 = num(m.specs.market_floor_price_per_m2);
   const currency = typeof m.specs.market_floor_currency === 'string' ? m.specs.market_floor_currency : null;
@@ -562,11 +490,6 @@ function marketFloor(m: SecondaryMachine, part: SecondaryPartFacts, areaM2: numb
   };
 }
 
-/**
- * A line's result charged at its row's researched market price, where the reference's own figure for the part is lower: the price
- * replaces it, and the line is marked provisional and names the price, its span and its source. A result at or above the floor is
- * returned as it is.
- */
 function chargedAtMarketPrice(r: SecondaryProcessResult, floor: NonNullable<ReturnType<typeof marketFloor>>, what: string): SecondaryProcessResult {
   if (r.costPerPartUsd == null || r.costPerPartUsd >= floor.usdPerPart) return r;
   const warning = `Provisional: ${what} is charged at the researched market price of ${floor.perM2} ${floor.currency} per m² `
@@ -605,16 +528,8 @@ function wetCoatLine(base: Base, part: SecondaryPartFacts, ref: SecondaryReferen
 }
 
 
-// ── provisional models ──────────────────────────────────────────────────────
-// The reference defines the machines and some stage times of these processes but not
-// the rule that turns them into a time per part. Each model below combines what the
-// reference does define with a stated rule or a published figure
-// (provisional-reference.ts); the line is flagged `provisional`, never presented as reference data.
-
-/** Parts of one batch load: loads needed, and the machine seconds per part they spend. */
 const perPartFromLoads = (loadSec: number, perLoad: number, batch: number) => (Math.ceil(batch / perLoad) * loadSec) / batch;
 
-/** An empty pool means no machine of the class has a complete rate on file (a machine missing its labour rate, crew or setup is left out when machines are loaded), not that the part does not fit one. */
 const noMachineRate = (what: string) =>
   `No ${what} machine with a complete rate is on file for this location (a machine row missing its labour rate, wage grade, crew or setup time is not costed); add the missing value to the machine file in memory/SurfaceTreatment/Machine.`;
 
@@ -661,7 +576,7 @@ function conveyorOvenCure(base: Base, part: SecondaryPartFacts, ref: SecondaryRe
   if (!m) return notCosted(base, 'gap', 'No conveyor oven opening takes this part.');
   const ovenLen = num(m.specs.oven_length_mm)!;
   const dwell = PROVISIONAL.powderCureDwellMin;
-  const speed = ovenLen / (dwell.value * 60); // the part must spend the dwell inside the oven
+  const speed = ovenLen / (dwell.value * 60);
   trace.push(provisionalTrace('Cure dwell', dwell));
   trace.push({ label: 'Line speed', value: Number(speed.toFixed(3)), unit: 'mm/s', source: `oven length ${ovenLen} mm / dwell ${dwell.value} min (machine ${m.name})` });
   return costed(base, m, {
@@ -684,7 +599,6 @@ function blackOxide(base: Base, part: SecondaryPartFacts, ref: SecondaryReferenc
   const fitted = pool.flatMap((m) => {
     const L = num(m.specs.bath_length_mm), W = num(m.specs.bath_width_mm), H = num(m.specs.bath_height_mm);
     if (L == null || W == null || H == null) return [];
-    // the reference spacing is a length added to each side of the part
     const r = partsPerLoad({ partMm: sorted(bbox).map((d) => d + gap!) as [number, number, number], windowMm: [L, W, H], spacingFactor: 0, partKg: part.weightKg, weightLimitKg: num(m.specs.max_allowable_weight_kg) });
     return r.count > 0 ? [{ m, n: r.count, by: r.governedBy }] : [];
   });
@@ -714,8 +628,6 @@ function vibratoryFinishing(base: Base, part: SecondaryPartFacts, ref: Secondary
   if (batch == null || batch <= 0) return notCosted(base, 'gap', 'Batch size is needed to count container loads.');
   const ratio = variable(ref, 'defaultVibratoryFinishingMediaRatio'), fill = variable(ref, 'vibratoryFinishingContainerFillPercent');
   if (ratio == null || fill == null) return notCosted(base, 'gap', 'The vibratory finishing media ratio and fill are not staged: run migration 819.');
-  // The CAD facts carry no solid volume: the bounding box stands in for it, which can only
-  // overstate the space a part takes (fewer parts per load, a higher price).
   const partVol = bbox.length * bbox.width * bbox.height;
   if (pool.length === 0) return notCosted(base, 'gap', noMachineRate('vibratory finishing'));
   const fitted = pool.flatMap((m) => {
@@ -793,14 +705,13 @@ function degrease(base: Base, part: SecondaryPartFacts, ref: SecondaryReference,
   }, ref, part.batchSize);
 }
 
-/** Powder spray: grams of powder = area x film thickness x specific gravity / transfer efficiency; time = grams / gun flow rate. */
 function powderSpray(part: SecondaryPartFacts, ref: SecondaryReference): { sec: number; trace: SecondaryTraceStep[]; warnings: string[] } | string {
   const frac = variable(ref, 'defaultFractionOfSurfaceAreaPowderCoated'), eff = variable(ref, 'powderCoatSprayEfficiency'), flow = variable(ref, 'defaultPowderCoatingTopCoatFlowRate');
   if (frac == null || eff == null || flow == null || eff <= 0 || flow <= 0) return 'The powder coating variables are not staged: run migration 819.';
   if (part.surfaceAreaMm2 == null || part.surfaceAreaMm2 <= 0) return 'Part surface area is needed.';
   const t = PROVISIONAL.powderFilmThicknessUm, sg = PROVISIONAL.powderSpecificGravity;
   const areaM2 = (part.surfaceAreaMm2 / 1e6) * frac;
-  const grams = (areaM2 * t.value * sg.value) / eff;   // 1 µm x 1 g/cm³ = 1 g/m²
+  const grams = (areaM2 * t.value * sg.value) / eff;
   return {
     sec: (grams / flow) * 60,
     trace: [
@@ -868,7 +779,6 @@ function screenPrinting(base: Base, part: SecondaryPartFacts, ref: SecondaryRefe
   if (colors == null || colorMult == null || !sizes) return notCosted(base, 'gap', 'The screen printing variables are not staged: run migration 819.');
   const m = pickMachine(base.process, pool.filter((x) => num(x.specs.application_cost_usd_per_m2) != null), ref);
   if (!m) return notCosted(base, 'gap', 'No screen printing machine with an application cost is on file.');
-  // The printed region is not a CAD fact: the part's largest face (its two longest sizes) is assumed.
   const [L, W] = sorted(part.bboxMm);
   const row = sizes.map((r) => ({ len: num(r['Length (mm)']), wid: num(r['Width (mm)']), mult: num(r['Multiplier']) }))
     .filter((r): r is { len: number; wid: number; mult: number } => r.len != null && r.wid != null && r.mult != null)
@@ -907,7 +817,6 @@ function maskBench(base: Base, part: SecondaryPartFacts, ref: SecondaryReference
   }, ref, part.batchSize);
 }
 
-/** The part's holes that carry both a measured diameter and a measured depth (mm), one per occurrence; empty when any hole lacks either. */
 function measuredBores(part: SecondaryPartFacts): Array<{ diameterMm: number; depthMm: number }> {
   const holes = part.features.filter((f) => /hole/i.test(String(f.feature_type)))
     .flatMap((f) => (f.occurrences as Array<Record<string, unknown>>).map((o) => ({
@@ -921,7 +830,6 @@ function maskSpray(base: Base, part: SecondaryPartFacts, ref: SecondaryReference
   if (pool.length === 0) return notCosted(base, 'gap', noMachineRate('mask spray booth'));
   const layers = variable(ref, 'defaultNumMaskantLayers');
   if (layers == null) return notCosted(base, 'gap', 'defaultNumMaskantLayers is not staged: run migration 819.');
-  // Each hole is masked as deep as it is: its measured depth where the analysis has one (a machined or cast part), else the wall it goes through (a sheet).
   const bores = measuredBores(part);
   const dias = bores.length > 0 ? bores.map((b) => b.diameterMm) : part.holeDiametersMm ?? [];
   if (dias.length === 0) return notCosted(base, 'not_applicable', 'The part has no CAD-counted hole to mask; the reference does not say which other surfaces are masked.');
@@ -932,7 +840,6 @@ function maskSpray(base: Base, part: SecondaryPartFacts, ref: SecondaryReference
   const m = pickMachine(base.process, pool.filter((x) => num(x.specs.spray_rate_mm2_per_s) != null && num(x.specs.spray_rate_mm2_per_s)! > 0), ref);
   if (!m) return notCosted(base, 'gap', 'No mask spray booth with a spray rate is on file.');
   const rate = num(m.specs.spray_rate_mm2_per_s)!;
-  // Masked area = the bore of every hole: pi x diameter x depth.
   const areaMm2 = byWall
     ? dias.reduce((a, d) => a + Math.PI * d * part.wallThicknessMm!, 0)
     : bores.reduce((a, b) => a + Math.PI * b.diameterMm * b.depthMm, 0);
@@ -951,11 +858,6 @@ function maskSpray(base: Base, part: SecondaryPartFacts, ref: SecondaryReference
   }, ref, part.batchSize);
 }
 
-/**
- * Conveyor Conversion Coating (a pretreatment washer: clean, rinse, coat, rinse, drain). The line runs no faster than lets a part spend the
- * minimum time in a rinse stage and in a drain zone, and a part takes its pitch on the load bar at that speed. The material must take a chromate
- * or a phosphate coat (tblConversionCoating).
- */
 function conveyorConversionCoating(base: Base, part: SecondaryPartFacts, ref: SecondaryReference, pool: SecondaryMachine[]): SecondaryProcessResult {
   const minRinse = variable(ref, 'conversionCoatingMinRinseTime');
   const minDrain = variable(ref, 'conversionCoatingMinDrainTime');
@@ -986,12 +888,10 @@ function conveyorConversionCoating(base: Base, part: SecondaryPartFacts, ref: Se
   }, ref, part.batchSize);
 }
 
-/** Why each remaining process cannot be timed from the reference data. */
 const UNDEFINED: Record<string, string> = {};
 
 type Model = (base: Base, part: SecondaryPartFacts, ref: SecondaryReference, pool: SecondaryMachine[]) => SecondaryProcessResult;
 
-/** Every process the reference data defines a time or price for. */
 const MODELS: Record<string, Model> = {
   ...Object.fromEntries([...PLATING].map((p) => [p, plating])),
   'Painting': painting,
@@ -1023,8 +923,6 @@ const MODELS: Record<string, Model> = {
   'Mask-Spray': maskSpray,
 };
 
-/** The processes this engine can cost. The process catalog marks exactly these
- *  production and the rest not_modeled (migration 821 is checked against it). */
 export const SURFACE_MODELED_PROCESSES: ReadonlySet<string> = new Set(Object.keys(MODELS));
 
 export function computeSurfaceTreatments(
@@ -1041,17 +939,9 @@ export function computeSurfaceTreatments(
   });
 }
 
-/** Words a callout often leaves out ("Hard Chrome" for Hard Chrome Plating). */
 const OPTIONAL_WORDS = new Set(['plating', 'coating', 'finishing']);
 const stem = (w: string) => w.slice(0, 4);
 
-/**
- * The reference surface-treatment process a drawing callout names, or null.
- * Every non-optional word of the process name must appear in the callout (as
- * a 4-letter stem, so "Zinc plated" names Zinc Plating and "Passivate" names
- * Passivation); the most specific match wins ("Zinc Nickel Plating" over
- * "Nickel Plating"). No match is null, never a nearest guess.
- */
 export function matchSurfaceTreatmentCallout(callout: string | null | undefined): string | null {
   const text = (callout ?? '').toLowerCase();
   if (!text.trim() || /^(none|n\/a|na|nil|no|-|as.?required)$/i.test(text.trim())) return null;

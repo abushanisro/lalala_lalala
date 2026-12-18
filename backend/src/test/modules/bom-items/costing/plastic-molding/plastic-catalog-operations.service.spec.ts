@@ -1,13 +1,11 @@
 import { PlasticCatalogOperationsService, type PlasticFeatureGraph } from '../../../../../modules/bom-items/costing/plastic-molding/operation/plastic-catalog-operations.service';
 import type { ProcessLineCost } from '../../../../../modules/bom-items/dto/cost-breakdown.dto';
 
-// The staged catalog rows of each molding process (process_taxonomy_operations): compression has no core or lifter operation for a hole.
 const CATALOG: Record<string, string[]> = {
   inj: ['Injection Molding:As Molded//SimpleHole', 'Injection Molding:HoleSideCore//SimpleHole', 'Injection Molding:HoleLifter//SimpleHole', 'Injection Molding:HoleNoCore//SimpleHole', 'Injection Molding:As Molded//PlanarFace', 'Injection Molding:Slides//SlideBundle'],
   rim: ['Reaction Injection Molding:As Molded//SimpleHole', 'Reaction Injection Molding:HoleSideCore//SimpleHole', 'Reaction Injection Molding:HoleNoCore//SimpleHole', 'Reaction Injection Molding:As Molded//PlanarFace'],
   sfm: ['Structural Foam Molding:As Molded//SimpleHole', 'Structural Foam Molding:HoleSideCore//SimpleHole', 'Structural Foam Molding:HoleNoCore//SimpleHole', 'Structural Foam Molding:As Molded//PlanarFace'],
   cm: ['Compression Molding:As Molded//SimpleHole', 'Compression Molding:As Molded//PlanarFace'],
-  // memory/Assembly molding/Processes/operations.csv (migration 862): insert molding's own rows.
   iim: ['Insert Injection Molding:As Molded//SimpleHole', 'Insert Injection Molding:HoleUnscrewMandrel//SimpleHole', 'Insert Injection Molding:As Molded//PlanarFace', 'Insert Injection Molding:Slides//SlideBundle'],
   ipp: ['Insert Pick and Place:Manual Load//AssemblyComponentGcd', 'Insert Pick and Place:Robotic Load//AssemblyComponentGcd', 'Insert Pick and Place:Insert Slides//SlideBundle'],
 };
@@ -56,11 +54,9 @@ describe('PlasticCatalogOperationsService', () => {
     const lines = ['injection_molding', 'reaction_injection_molding', 'structural_foam_molding', 'compression_molding'].map(line);
     await service().attach({ lines, graph, rules, family: 'plastic_molded', accessToken: 't' });
     const hole = (l: ProcessLineCost) => l.catalogOperations?.find((o) => o.featureType === 'SimpleHole');
-    // injection: side core or lifter, undecided; RIM and structural foam have no lifter: a side core, resolved
     expect(hole(lines[0])).toMatchObject({ status: 'undecided', operations: ['HoleLifter', 'HoleSideCore'] });
     expect(hole(lines[1])).toMatchObject({ status: 'resolved', operations: ['HoleSideCore'] });
     expect(hole(lines[2])).toMatchObject({ status: 'resolved', operations: ['HoleSideCore'] });
-    // compression has no core of any kind: the obscured hole cannot be made, and it says so
     expect(hole(lines[3])).toMatchObject({ status: 'infeasible', operations: [] });
     for (const l of lines) expect(l.catalogOperations?.find((o) => o.featureType === 'PlanarFace')).toMatchObject({ status: 'resolved', operations: ['As Molded'] });
   });
@@ -93,7 +89,6 @@ describe('PlasticCatalogOperationsService', () => {
     const inj = await svc.attach({ lines: [line('injection_molding')], graph: withSlide, rules, family: 'plastic_molded', accessToken: 't' });
     const cm = await svc.attach({ lines: [line('compression_molding')], graph: withSlide, rules, family: 'plastic_molded', accessToken: 't' });
     expect(inj.featureRecognition).toMatchObject({ process: 'Injection Molding' });
-    // injection has side cores and a slide: nothing is incompatible (the hole's core is undecided, not impossible)
     expect(inj.featureRecognition?.incompatibilities).toEqual([]);
     expect(cm.featureRecognition).toMatchObject({ process: 'Compression Molding' });
     expect(cm.featureRecognition?.incompatibilities.map((i) => `${i.featureType}:${i.kind}`).sort()).toEqual(['SimpleHole:no_operation_can_make', 'SlideBundle:not_in_process_vocabulary']);

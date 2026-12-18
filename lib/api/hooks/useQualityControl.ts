@@ -26,7 +26,6 @@ export interface QualityInspection {
   rejection_reason?: string;
   created_at: string;
   updated_at: string;
-  // as the backend returns them (QualityInspectionResponseDto is camelCase)
   bomId?: string;
   selectedItems?: string[];
 }
@@ -79,17 +78,16 @@ export interface DetailedInspectionReport {
     status: 'draft' | 'release' | 'rejected';
   };
   inspectionTable: {
-    samples: number; // 1-5
+    samples: number;
     measurements: Array<{
       id: string;
       slNo: number;
       specification: string;
-      // null: not entered (never stored as 0)
       nominal: number | null;
       plusTolerance: number | null;
       minusTolerance: number | null;
       method: string;
-      sampleValues: Array<number | null>; // Array of sample values (1-5)
+      sampleValues: Array<number | null>;
       remarks?: string;
     }>;
   };
@@ -104,7 +102,6 @@ const QUERY_KEYS = {
   metrics: (projectId: string) => ['quality-metrics', projectId],
 } as const;
 
-// Fetch all quality inspections
 export function useQualityInspections(
   projectId?: string,
   filters?: { status?: string; type?: string; inspector?: string }
@@ -124,11 +121,10 @@ export function useQualityInspections(
       return response;
     },
     enabled: !!projectId,
-    staleTime: 1000 * 60 * 2, // 2 minutes
+    staleTime: 1000 * 60 * 2,
   });
 }
 
-// Fetch single quality inspection
 export function useQualityInspection(id: string) {
   return useQuery({
     queryKey: QUERY_KEYS.inspection(id),
@@ -137,11 +133,10 @@ export function useQualityInspection(id: string) {
       return response;
     },
     enabled: !!id,
-    staleTime: 1000 * 60 * 2, // 2 minutes
+    staleTime: 1000 * 60 * 2,
   });
 }
 
-// Create quality inspection
 export function useCreateQualityInspection() {
   const queryClient = useQueryClient();
 
@@ -153,12 +148,10 @@ export function useCreateQualityInspection() {
     onSuccess: (_newInspection, variables) => {
       toast.success('Quality inspection created successfully');
       
-      // Invalidate and refetch inspections list
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.inspections(variables.project_id),
       });
       
-      // Invalidate dashboard metrics
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.dashboard(variables.project_id),
       });
@@ -169,7 +162,6 @@ export function useCreateQualityInspection() {
   });
 }
 
-// Update quality inspection
 export function useUpdateQualityInspection() {
   const queryClient = useQueryClient();
 
@@ -181,13 +173,11 @@ export function useUpdateQualityInspection() {
     onSuccess: (updatedInspection) => {
       toast.success('Quality inspection updated successfully');
       
-      // Update the specific inspection in cache
       queryClient.setQueryData(
         QUERY_KEYS.inspection(updatedInspection.id),
         updatedInspection
       );
       
-      // Invalidate inspections list
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.inspections(updatedInspection.project_id),
       });
@@ -198,7 +188,6 @@ export function useUpdateQualityInspection() {
   });
 }
 
-// Save detailed inspection report (draft or final)
 export function useSaveDetailedInspectionReport() {
   const queryClient = useQueryClient();
 
@@ -213,12 +202,10 @@ export function useSaveDetailedInspectionReport() {
     onSuccess: (savedReport) => {
       toast.success('Inspection report saved successfully');
       
-      // Update the inspection query cache
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.inspection(savedReport.inspectionId),
       });
       
-      // Invalidate inspections list
       queryClient.invalidateQueries({
         queryKey: ['quality-inspections'],
       });
@@ -229,7 +216,6 @@ export function useSaveDetailedInspectionReport() {
   });
 }
 
-// Helper: patch a single inspection in every cached list
 function patchInspectionInLists(queryClient: ReturnType<typeof useQueryClient>, updated: QualityInspection) {
   queryClient.setQueriesData<any>(
     { queryKey: ['quality-inspections'], exact: false },
@@ -240,11 +226,9 @@ function patchInspectionInLists(queryClient: ReturnType<typeof useQueryClient>, 
       return Array.isArray(old) ? patched : { ...old, data: patched };
     },
   );
-  // Also update the single-inspection cache
   queryClient.setQueryData(QUERY_KEYS.inspection(updated.id), updated);
 }
 
-// Approve quality inspection
 export function useApproveQualityInspection() {
   const queryClient = useQueryClient();
 
@@ -264,7 +248,6 @@ export function useApproveQualityInspection() {
   });
 }
 
-// Reject quality inspection
 export function useRejectQualityInspection() {
   const queryClient = useQueryClient();
 
@@ -287,7 +270,6 @@ export function useRejectQualityInspection() {
   });
 }
 
-// Reset inspection status (undo approve or reject)
 export function useResetInspectionStatus() {
   const queryClient = useQueryClient();
 
@@ -307,7 +289,6 @@ export function useResetInspectionStatus() {
   });
 }
 
-// Delete quality inspection
 export function useDeleteQualityInspection() {
   const queryClient = useQueryClient();
 
@@ -319,17 +300,14 @@ export function useDeleteQualityInspection() {
     onSuccess: (_, inspectionId) => {
       toast.success('Quality inspection deleted successfully');
       
-      // Invalidate all inspections queries to refresh the list
       queryClient.invalidateQueries({
         queryKey: ['quality-inspections'],
       });
       
-      // Invalidate dashboard metrics
       queryClient.invalidateQueries({
         queryKey: ['quality-dashboard'],
       });
       
-      // Remove the specific inspection from cache
       queryClient.removeQueries({
         queryKey: ['quality-inspection', inspectionId],
       });
@@ -340,7 +318,6 @@ export function useDeleteQualityInspection() {
   });
 }
 
-// Load detailed inspection report
 export function useDetailedInspectionReport(inspectionId: string) {
   return useQuery({
     queryKey: ['detailed-inspection-report', inspectionId],

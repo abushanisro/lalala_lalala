@@ -1,7 +1,6 @@
 import { computeNesting, computeMassBasedUtilizationPct } from '../../../../../../modules/bom-items/costing/sheet-metal/machine/sheet-metal-nesting.engine';
 import { selectBestTrueNestCandidate } from '../../../../../../modules/bom-items/costing/sheet-metal/machine/true-nest-costing.engine';
 
-// Sheet-Metal-Cost-Model-Algorithm.md sections 1-3.
 describe('computeNesting — reference algorithm', () => {
   it('sheet weight: 1250 x 2500 x 1.5 mm at 7850 kg/m3 = 36.797 kg (reference 36,796.88 g)', () => {
     const r = computeNesting({
@@ -13,9 +12,6 @@ describe('computeNesting — reference algorithm', () => {
   });
 
   it('grid count: floor(usable / (blank + allowance)) in the better orientation, edge allowance 2 mm', () => {
-    // usable 1246 x 2496, part cell 102 x 52:
-    //   upright  floor(1246/52)=23 x floor(2496/102)=24 = 552
-    //   rotated  floor(1246/102)=12 x floor(2496/52)=48 = 576
     const r = computeNesting({
       flatPatternLengthMm: 100, flatPatternWidthMm: 50, thicknessMm: 1.5,
       netWeightKg: 0.088, densityKgM3: 7850, materialPricePerKg: 1,
@@ -54,14 +50,11 @@ describe('computeNesting — reference algorithm', () => {
   });
 
   it('REGRESSION: a sheet recorded long-side-as-width still nests a part that fits only rotated', () => {
-    // 2000 x 500 part on a 1250 x 3000 sheet recorded as width 3000 / length 1250.
-    // It used to be skipped for that sheet and silently costed as 1 part per sheet.
     const r = computeNesting({
       flatPatternLengthMm: 2000, flatPatternWidthMm: 500, thicknessMm: 2,
       netWeightKg: 15, densityKgM3: 7850, materialPricePerKg: 1,
       partAllowanceMm: 2, sheets: [{ widthMm: 3000, lengthMm: 1250 }],
     });
-    // usable 2996 x 1246, cell 2002 x 502: floor(2996/2002)=1 x floor(1246/502)=2
     expect(r.partsPerSheet).toBe(2);
     const same = computeNesting({
       flatPatternLengthMm: 2000, flatPatternWidthMm: 500, thicknessMm: 2,

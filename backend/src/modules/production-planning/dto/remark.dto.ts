@@ -335,7 +335,6 @@ export class CreateCommentDto {
   parentCommentId?: string;
 }
 
-// Response DTOs (interfaces for clean separation)
 export interface RemarkResponseDto {
   id: string;
   lotId: string;

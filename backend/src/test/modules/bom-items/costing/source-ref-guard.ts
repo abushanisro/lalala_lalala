@@ -1,6 +1,3 @@
-// The checks every family's "every input has a source" guard runs on the lines its engines produce: an input step with no SourceRef has no
-// eye, and a ref that opens nothing is an eye that opens an empty panel. Both are listed as "process | field | source" so a failing guard
-// names exactly what to fix.
 import type { CalculationTraceStep, ProcessLineCost, SourceRef } from '../../../../modules/bom-items/dto/cost-breakdown.dto';
 import {
   COSTING_TABLES, COSTING_TABLES_DOMAIN, PLASTIC_REFERENCE_PACKAGE_DOMAIN, PLASTIC_REFERENCE_PACKAGE_FILES,
@@ -8,7 +5,6 @@ import {
 
 type Line = Pick<ProcessLineCost, 'process' | 'calculationTrace'>;
 
-/** Every input step of these lines that carries no ref: "process | field | source". */
 export function inputsWithoutRef(lines: readonly Line[]): string[] {
   const out: string[] = [];
   for (const l of lines) {
@@ -20,11 +16,6 @@ export function inputsWithoutRef(lines: readonly Line[]): string[] {
   return [...new Set(out)];
 }
 
-/**
- * Every ref that opens nothing (no eye may open an empty panel): a features or faces ref with none to light, a calculation with no step, a
- * calculator's defaults table without the field, a lookup with no table or column (or a served table the endpoint does not serve), a
- * machine or material with no record. Each step of a calculation is checked the same way.
- */
 export function refsOpeningNothing(lines: readonly Line[]): string[] {
   const out: string[] = [];
   const check = (where: string, ref: SourceRef): void => {
@@ -50,15 +41,10 @@ export function refsOpeningNothing(lines: readonly Line[]): string[] {
   return [...new Set(out)];
 }
 
-/**
- * A calculator run of a route (its material, its stock, a consumable), as the cost summary shows it under calculatorRuns: checked like a line,
- * named by its key. Runs that are null (not made) are left out.
- */
 export function runsAsLines(runs: Readonly<Record<string, { trace: readonly CalculationTraceStep[] } | null | undefined>>): Line[] {
   return Object.entries(runs).flatMap(([key, run]) => (run ? [{ process: `calculatorRuns.${key}`, calculationTrace: [...run.trace] }] : []));
 }
 
-/** Both checks at once, for an `expect(...).toEqual({ withoutRef: [], openingNothing: [] })`. */
 export function sourceGaps(lines: readonly Line[]): { withoutRef: string[]; openingNothing: string[] } {
   return { withoutRef: inputsWithoutRef(lines), openingNothing: refsOpeningNothing(lines) };
 }

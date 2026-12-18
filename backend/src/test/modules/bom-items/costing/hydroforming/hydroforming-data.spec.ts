@@ -1,5 +1,3 @@
-// The Sheet Metal - Hydroforming machine data (migration 1109): the hydroform presses' rates and forming time, the offline blanking presses'
-// stroke and handling data, and the India twins, from memory/Sheetmetal Hydroforming and memory/Countries data.
 import { execFileSync } from 'child_process';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -14,7 +12,6 @@ const MEMORY = join(BACKEND, '../memory');
 const DIR = join(MEMORY, 'Sheetmetal Hydroforming');
 const machinesSql = () => readFileSync(join(MIGRATIONS, '1109_hydroforming_machines.sql'), 'utf8');
 
-/** The export's Sheet Metal - Hydroforming row of a machine. */
 function exportRow(country: string, name: string): Record<string, unknown> {
   const t = readCsv(join(MEMORY, 'Countries data', `${country}_XML_Data_.csv`));
   const row = t.rows.find((r) => r.Commodity === 'Sheet Metal - Hydroforming' && r.name === name);
@@ -39,7 +36,6 @@ describe('the Sheet Metal - Hydroforming machines (migration 1109)', () => {
       expect(machinesSql()).toContain(`($str$${String(p.Name)}$str$, ${d}::numeric, ${i}::numeric)`);
       expect(machinesSql()).toContain(`($str$${String(p.Name)}$str$, ${Number(nl.machineFormingCycleTime)}::numeric)`);
     }
-    // memory/Countries data/Netherlands: 69.14 + 18.76 USD/hr, a 45 s forming cycle.
     expect(machinesSql()).toContain('($str$Hydroform Press - Deep Draw - 456 Dia$str$, 69.14::numeric, 18.76::numeric)');
     expect(machinesSql()).toContain('usd_labor_rate_per_hr = 36.3, usd_lhr_total = 36.3, benchmark_labor_rate_usd_hr = 36.3');
     expect(machinesSql()).toContain('AND m.mhr_usd_per_hour IS NULL;');

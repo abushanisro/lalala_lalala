@@ -1,13 +1,3 @@
-/**
- * What a part's drawing states, as the chat beside the part reads it: its material, its overall form, every hole callout with its
- * thread and where on the drawing it is called out, its machined features, its tolerances by count, and what the reader could not
- * read clearly. It is the reading kept with the part (feature-tolerance.service.ts drawingReadingView), put in one shape.
- *
- * It answers "is it on the drawing?": a thread, a material, a note. The drawing check (part-drawing-check.ts) compares a drawing
- * with a 3D model and says nothing of a part that has only its drawing.
- *
- * Pure: no engine, no database.
- */
 import type { DrawingReadingView } from '../bom-items/services/feature-tolerance.service';
 
 const where = (source: { sheet?: number | null; view?: string | null }): string | undefined => {
@@ -20,7 +10,6 @@ export interface PartDrawingReading {
   generalTolerance: string | null;
   overallForm: DrawingReadingView['shape'];
   holes: { diameterMm: number; depthMm: number | null; through: boolean; count: number; thread: string | null; face?: string; calledOutOn?: string }[];
-  /** How many holes the drawing calls out, and how many of them carry a thread (a tapped hole or one for a thread insert). */
   holeCount: number;
   threadedHoleCount: number;
   machinedFeatures: { kind: string; count: number; lengthMm: number | null; widthMm: number | null; depthMm: number | null; through: boolean; stated: string; notReadClearly?: true; calledOutOn?: string }[];

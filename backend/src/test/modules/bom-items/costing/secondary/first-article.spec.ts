@@ -1,4 +1,3 @@
-// The first article inspection (formula registry F-39): a one-off per part number on the CMM, from the CMM Inspection model of memory/Secondary process.
 import { FIRST_ARTICLE_PARTS, firstArticleInspection } from '../../../../../modules/bom-items/costing/secondary/secondary-process-engine';
 import { firstArticleSummary } from '../../../../../modules/bom-items/costing/secondary/first-article';
 

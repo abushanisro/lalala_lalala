@@ -37,7 +37,6 @@ interface Props {
 }
 
 export function SelectedPartsAnalysis({ bomMetrics, selectedParts, onBack }: Props) {
-  // Filter BOM metrics to only selected parts. Kept between renders so the weight pie below is not redrawn for nothing.
   const filteredBomMetrics: ResolvedBOMMetricEntry[] = useMemo(() => bomMetrics.map((bd) => ({
     ...bd,
     items: (bd.items ?? []).filter((item) => {
@@ -48,7 +47,6 @@ export function SelectedPartsAnalysis({ bomMetrics, selectedParts, onBack }: Pro
 
   return (
     <div className="animate-fade-in space-y-6">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" onClick={onBack}>
@@ -69,7 +67,6 @@ export function SelectedPartsAnalysis({ bomMetrics, selectedParts, onBack }: Pro
         </Button>
       </div>
 
-      {/* Tabs */}
       <Tabs defaultValue="cost-weight" className="w-full">
         <TabsList className="grid w-full grid-cols-4">
           <TabsTrigger value="cost-weight">Cost & Weight Analysis</TabsTrigger>
@@ -78,22 +75,18 @@ export function SelectedPartsAnalysis({ bomMetrics, selectedParts, onBack }: Pro
           <TabsTrigger value="vave">VAVE Opportunities</TabsTrigger>
         </TabsList>
 
-        {/* ── Cost & Weight ── */}
         <TabsContent value="cost-weight" className="space-y-6 mt-4">
           <CostWeightContent filteredBomMetrics={filteredBomMetrics} />
         </TabsContent>
 
-        {/* ── Materials & Processes ── */}
         <TabsContent value="materials" className="space-y-6 mt-4">
           <MaterialsContent filteredBomMetrics={filteredBomMetrics} />
         </TabsContent>
 
-        {/* ── Assembly & Design ── */}
         <TabsContent value="assembly" className="space-y-6 mt-4">
           <AssemblyContent filteredBomMetrics={filteredBomMetrics} />
         </TabsContent>
 
-        {/* ── VAVE ── */}
         <TabsContent value="vave" className="space-y-6 mt-4">
           <VAVEContent filteredBomMetrics={filteredBomMetrics} />
         </TabsContent>
@@ -102,11 +95,7 @@ export function SelectedPartsAnalysis({ bomMetrics, selectedParts, onBack }: Pro
   );
 }
 
-// ─── Cost & Weight content ────────────────────────────────────────────────────
-
 function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedBOMMetricEntry[] }) {
-  // recharts 3 replays a pie's animation, hiding its labels meanwhile, every time the chart re-renders; recharts 2 kept them
-  // in place. The chart element is therefore reused until the selected parts change.
   const weightPie = useMemo(() => (
     <PieChart accessibilityLayer={false}>
       <Pie
@@ -125,14 +114,12 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
           <Cell key={index} fill={`hsl(${220 + index * 40}, 70%, ${45 + index * 10}%)`} />
         ))}
       </Pie>
-      {/* recharts 3 colours a pie's tooltip row like its slice; it was black before. */}
       <Tooltip itemStyle={{ color: "#000" }} formatter={(v) => [`${Number(v).toFixed(2)}kg`, "Weight"]} />
     </PieChart>
   ), [filteredBomMetrics]);
 
   return (
     <>
-      {/* Cost analysis table */}
       <Card>
         <CardHeader>
           <CardTitle>Cost Analysis - Selected Parts</CardTitle>
@@ -155,7 +142,6 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
                 </tr>
               </thead>
               <tbody>
-                {/* Total cost */}
                 <tr className="border-b hover:bg-muted/25">
                   <td className="py-3 px-2 font-medium">Total Selected Parts Cost</td>
                   {filteredBomMetrics.map((bd) => {
@@ -195,7 +181,6 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
                   </td>
                 </tr>
 
-                {/* Average cost */}
                 <tr className="border-b hover:bg-muted/25">
                   <td className="py-3 px-2 font-medium">Average Cost per Part</td>
                   {filteredBomMetrics.map((bd) => {
@@ -218,7 +203,6 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
                   </td>
                 </tr>
 
-                {/* Weight */}
                 <tr className="border-b hover:bg-muted/25">
                   <td className="py-3 px-2 font-medium">Total Weight (kg)</td>
                   {filteredBomMetrics.map((bd) => (
@@ -248,7 +232,6 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
         </CardContent>
       </Card>
 
-      {/* Cost data status */}
       <Card className="border-border bg-card">
         <CardHeader>
           <CardTitle className="text-foreground">Cost Data Status</CardTitle>
@@ -309,7 +292,6 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
         </CardContent>
       </Card>
 
-      {/* Part details table */}
       <Card>
         <CardHeader>
           <CardTitle>Part Details</CardTitle>
@@ -320,7 +302,6 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
         </CardContent>
       </Card>
 
-      {/* Cost & weight charts */}
       <div>
         <h2 className="text-xl font-bold mb-2">Cost & Weight Charts</h2>
         <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6 mb-6">
@@ -338,7 +319,6 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
                 <XAxis dataKey="name" tick={{ fontSize: 10 }} angle={-45} textAnchor="end" height={70} />
                 <YAxis tick={{ fontSize: 11 }} />
                 <Tooltip formatter={(v) => [`$${Number(v).toFixed(0)}`, "Total Cost"]} />
-                {/* recharts 3 draws the axes over the series; the bars cover the axis line again, as before. */}
                 <Bar dataKey="cost" fill="hsl(var(--chart-4))" radius={[4, 4, 0, 0]} zIndex={DefaultZIndexes.axis + 1} />
               </BarChart>
             </ResponsiveContainer>
@@ -375,7 +355,6 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
                   stroke="hsl(160, 60%, 40%)"
                   fill="hsl(160, 60%, 40%)"
                   fillOpacity={0.6}
-                  // recharts 3 draws the axes and the hover line over the area; recharts 2 drew both behind it.
                   zIndex={DefaultZIndexes.cursorLine + 1}
                 />
               </AreaChart>
@@ -386,8 +365,6 @@ function CostWeightContent({ filteredBomMetrics }: { filteredBomMetrics: Resolve
     </>
   );
 }
-
-// ─── Part details table ───────────────────────────────────────────────────────
 
 function PartDetailsTable({ filteredBomMetrics }: { filteredBomMetrics: ResolvedBOMMetricEntry[] }) {
   const allParts = new Map<
@@ -497,8 +474,6 @@ function PartDetailsTable({ filteredBomMetrics }: { filteredBomMetrics: Resolved
   );
 }
 
-// ─── Materials content ────────────────────────────────────────────────────────
-
 function MaterialsContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedBOMMetricEntry[] }) {
   const inferProcess = (item: EnrichedBOMItem): string => {
     if (item.makeBuy === "buy") return "Procurement";
@@ -535,7 +510,6 @@ function MaterialsContent({ filteredBomMetrics }: { filteredBomMetrics: Resolved
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-                {/* Material distribution */}
                 <Card className="p-3">
                   <h5 className="text-sm font-semibold mb-3">Material Distribution</h5>
                   <div className="space-y-2">
@@ -568,7 +542,6 @@ function MaterialsContent({ filteredBomMetrics }: { filteredBomMetrics: Resolved
                   </div>
                 </Card>
 
-                {/* Process requirements */}
                 <Card className="p-3">
                   <h5 className="text-sm font-semibold mb-3">Process Requirements</h5>
                   <div className="space-y-2">
@@ -603,7 +576,6 @@ function MaterialsContent({ filteredBomMetrics }: { filteredBomMetrics: Resolved
                 </Card>
               </div>
 
-              {/* Part-wise list */}
               {bd.items.length > 0 && (
                 <Card className="p-3">
                   <h5 className="text-sm font-semibold mb-3">Part-wise Material Analysis</h5>
@@ -654,8 +626,6 @@ function MaterialsContent({ filteredBomMetrics }: { filteredBomMetrics: Resolved
   );
 }
 
-// ─── Assembly content ─────────────────────────────────────────────────────────
-
 function AssemblyContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedBOMMetricEntry[] }) {
   return (
     <Card>
@@ -688,7 +658,6 @@ function AssemblyContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedB
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-                  {/* Part hierarchy */}
                   <Card className="p-3">
                     <h5 className="text-sm font-semibold mb-3">Part Hierarchy</h5>
                     <div className="space-y-2 text-sm">
@@ -705,7 +674,6 @@ function AssemblyContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedB
                     </div>
                   </Card>
 
-                  {/* Make vs buy */}
                   <Card className="p-3">
                     <h5 className="text-sm font-semibold mb-3">Manufacturing Strategy</h5>
                     <div className="space-y-2 text-sm">
@@ -731,7 +699,6 @@ function AssemblyContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedB
                     </div>
                   </Card>
 
-                  {/* Complexity score */}
                   <Card className="p-3">
                     <h5 className="text-sm font-semibold mb-3">Design Complexity</h5>
                     <div className="space-y-2 text-sm">
@@ -753,7 +720,6 @@ function AssemblyContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedB
                   </Card>
                 </div>
 
-                {/* Part list */}
                 {bd.items.length > 0 && (
                   <Card className="p-3">
                     <h5 className="text-sm font-semibold mb-3">Part-wise Analysis</h5>
@@ -799,12 +765,9 @@ function AssemblyContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedB
   );
 }
 
-// ─── VAVE content ─────────────────────────────────────────────────────────────
-
 function VAVEContent({ filteredBomMetrics }: { filteredBomMetrics: ResolvedBOMMetricEntry[] }) {
   const opportunities: React.ReactNode[] = [];
 
-  // High cost parts
   const highCostParts: HighCostPart[] = [];
   filteredBomMetrics.forEach((bd) =>
     bd.items.forEach((item) => {

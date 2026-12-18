@@ -9,9 +9,6 @@ import { computeReactionInjectionMoldingCost } from '../../../../../modules/bom-
 import type { MHRRateInput } from '../../../../../modules/bom-items/costing/shared/core/cost-engine';
 import { realMaterialClamp, realPlasticReference, realPress, realReferenceRows, realResinInputs } from './real-plastic-reference';
 
-// "Calculator driven": the cost engine does not compute a molding cycle time itself. It seeds the stored calculator of the line's process and passes the result on, and the line
-// carries the run, so the cost dialog opens that calculator filled with the engine's inputs, the way heat treatment, machining and die casting do.
-
 const CALCULATORS = plasticMoldingCalculatorsByName();
 const PRESS = realPress('Arburg Allrounder 420 C 1300 - 350');
 const rate = (machineClass: string, usd: number, name: string | null) => ({ rate: usd, labourRate: 34.48, operators: 0.5, source: 'mhr_database' as const, machineClass, machineName: name, commodityCode: null });
@@ -28,7 +25,7 @@ const moldingLine = (r: ReturnType<typeof computeInjectionMoldedCostSummary>) =>
 describe('the injection line is driven by its stored calculator', () => {
   it('carries the calculator id and version and the run: every input with its source, every formula with its value', () => {
     const line = moldingLine(computeInjectionMoldedCostSummary(part()));
-    expect(line.calculatorId).toBe('Injection Molding - Cycle Time'); // the spec's calculators carry their name as id; the database's carry the uuid
+    expect(line.calculatorId).toBe('Injection Molding - Cycle Time');
     expect(line.calculatorVersion).toBe(4);
     const trace = line.calculationTrace!;
     const inputs = trace.filter((t) => t.kind === 'input');
@@ -44,7 +41,7 @@ describe('the injection line is driven by its stored calculator', () => {
     const cycle = line.calculationTrace!.find((t) => t.fieldName === 'Cycle Time')!.value as number;
     expect(r.cycleTimes.totalMin).toBeGreaterThan(0);
     expect(line.cycleTimeMin).toBeGreaterThan(0);
-    expect(cycle).toBeGreaterThan(10); // seconds, an ABS part of this size
+    expect(cycle).toBeGreaterThan(10);
   });
 
   it('structural foam is computed by its own calculator through the same engine', () => {
@@ -127,14 +124,13 @@ describe('compression and reaction injection lines are driven by their calculato
   const rateOf = (pressCycleTimeS: number | null) =>
     ({ rate: 60, source: 'mhr_database', machineClass: 'x', machineName: 'M', commodityCode: null, pressCycleTimeS, setupTimeHr: 0.5 }) as unknown as MHRRateInput;
   const input = (cure: number | null) => ({ batchSize: 1000, partWeightKg: 0.2, rate: rateOf(20), cureTimeMinFromMaterial: cure });
-  // RIM: an 80,000 mm3 part on a machine that injects 100,000 mm3/s fills in 0.8 s
   const rimFill = { partVolumeMm3: 80_000, injectionRateMm3PerS: 100_000 };
 
   it('compression: the line carries the calculator and its run, and the cycle is press time plus cure', () => {
     const r = computeCompressionMoldingCost({ ...input(3), calculators: CALCULATORS });
     const line = r.processLines[0]!;
     expect(line.calculatorId).toBe('Compression Molding - Cycle Time');
-    expect(line.calculationTrace!.find((t) => t.fieldName === 'Cycle Time')!.value).toBe(200); // 20 s + 3 min x 60
+    expect(line.calculationTrace!.find((t) => t.fieldName === 'Cycle Time')!.value).toBe(200);
     expect(r.cuttingMin).toBeCloseTo(200 / 60, 12);
   });
 
@@ -143,7 +139,7 @@ describe('compression and reaction injection lines are driven by their calculato
     const line = r.processLines[0]!;
     expect(line.calculatorId).toBe('Reaction Injection Molding - Cycle Time');
     expect(line.calculatorVersion).toBe(2);
-    expect(line.calculationTrace!.find((t) => t.fieldName === 'Cycle Time')!.value).toBeCloseTo(200.8, 9); // 20 + 0.8 + 180
+    expect(line.calculationTrace!.find((t) => t.fieldName === 'Cycle Time')!.value).toBeCloseTo(200.8, 9);
     expect(r.cuttingMin).toBeCloseTo(200.8 / 60, 12);
   });
 

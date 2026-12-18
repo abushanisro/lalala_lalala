@@ -1,11 +1,3 @@
-// Which molding processes a material can be run on, as the staged dataset records it (raw_material_properties: process_compatibility_can_im_sfm,
-// _can_rim, _can_cm, _can_vc). A route is offered for a material only when its flag says so: a thermoplastic such as ABS is injection / structural
-// foam only, so a compression or reaction-injection press is never a real alternative for it. A material with no flag on file is not assumed
-// compatible; the reason names the missing flag.
-//
-// _can_vc (migration 1179) marks a polyurethane casting resin for vacuum casting. The reference export's own materials carry no such flag: for
-// them vacuum casting reads as "no data on file", which is true (a thermoplastic is not cast; it is imitated by a casting resin).
-
 export type MoldingProcess = 'injection_or_foam' | 'reaction_injection' | 'compression' | 'vacuum_casting';
 
 export interface ProcessCompatibility {
@@ -41,7 +33,6 @@ export function parseProcessCompatibility(rows: ReadonlyArray<{ property_key: st
   return out;
 }
 
-/** Why this material cannot be run on the process, or null when the dataset says it can. */
 export function processCompatibilityGap(compat: ProcessCompatibility, process: MoldingProcess, grade: string | null): string | null {
   const label = grade ? `"${grade}"` : 'This material';
   const flag = compat[process];

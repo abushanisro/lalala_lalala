@@ -1,9 +1,3 @@
-/**
- * memory-reference-domains.json is the one list of memory/ reference folders.
- * These checks keep it true to the repo: every folder exists, versions are
- * unique and fit machining_reference_data.source_version (VARCHAR(20)), the
- * engines read the same versions, and migration 823 stages what it claims.
- */
 import * as fs from 'fs';
 import * as path from 'path';
 import { MEMORY_DOMAINS, REFERENCE_DOMAINS, REFERENCE_GROUP_DOMAIN, RESEARCHED_DOMAINS } from '../../../modules/processes/reference-domains';
@@ -46,7 +40,6 @@ describe('memory reference domains', () => {
   });
 
   it('migration 823 stages every folder marked stagedBy 823', () => {
-    // Split into parts that fit the SQL editor (823_stage_memory_domains_partNofM.sql).
     const dir = path.join(REPO, 'backend/migrations');
     const parts = fs.readdirSync(dir).filter((f) => /^823_stage_memory_domains/.test(f));
     expect(parts.length).toBeGreaterThan(0);
@@ -75,7 +68,6 @@ describe('memory reference domains', () => {
     expect(staged.length).toBeGreaterThan(0);
     for (const d of staged) {
       expect(sql).toContain(`'USA', $str$${d.sourceVersion}$str$`);
-      // Migration 862 seeds the catalog group of the same name.
       expect(REFERENCE_GROUP_DOMAIN[d.processGroup!]).toBe(d.key);
     }
   });
@@ -85,14 +77,12 @@ describe('memory reference domains', () => {
     const dir = path.join(REPO, 'backend/migrations');
     const sql = fs.readdirSync(dir).filter((f) => /^823_stage_memory_domains/.test(f))
       .map((f) => fs.readFileSync(path.join(dir, f), 'utf-8')).join(' ');
-    // Each split export (X__records + X__fields/__columns) is ONE lookup table X.
     const lookups = fs.readdirSync(path.join(REPO, 'memory/plastic modeling/lookup'))
       .map((f) => f.replace(/__(records|rows|columns|fields)\.csv$/i, '').replace(/\.csv$/i, ''));
     for (const t of new Set(lookups)) {
       expect(sql).toContain(`($str$lookup_table$str$, 'USA', $str$2026-Plastic$str$, $str$${t}$str$`);
     }
     for (const lost of ['tblHrsPerSqInchComplex', 'tblHrsPerSqInchSimple', 'tblCorePlateDepthBorder']) expect(lookups).toContain(lost);
-    // Wage grades (transcribed from memory/Plastic Modeling/wagegrade.png) stay on the Plastic list.
     expect(sql).toContain(`($str$wage_grade$str$, 'USA', $str$2026-Plastic$str$, $str$Injection Molding$str$, $str$3 - Plastic$str$`);
   });
 });

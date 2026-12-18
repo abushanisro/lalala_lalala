@@ -2,13 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { hasDfmRiskFactor } from '@/lib/dfm/hasRiskFactor';
 import type { DFMScoresResponse } from '@/lib/types/manufacturing';
 
-// P0.3 — ManufacturingFeaturesTab.holeRisk and .springbackRisk used to
-// independently recompute "is this hole undersized" (flat 1.5x thickness)
-// and "is this bend radius too tight" (flat 2.0x thickness), which could
-// disagree with the authoritative backend scorer (dfm-scoring.service.ts's
-// material/UTS-bracketed UNDERSIZED_HOLE and CRACK_RISK checks). These tests
-// prove the tab now reflects the backend's own finding instead.
-
 function scoresWith(featureType: string, code: string | null): DFMScoresResponse {
   return {
     bomItemId: 'item-1',
@@ -38,10 +31,6 @@ describe('hasDfmRiskFactor — single DFM authority, presentation-only lookup (P
   });
 
   it('holeRisk case: a real hole below the old flat 1.5x-thickness heuristic but NOT flagged by the material/UTS-bracketed backend check reports false, not true', () => {
-    // This is the exact scenario the old independent judgment got wrong: a
-    // hole a naive flat threshold would call "undersized," but the real
-    // material-specific backend rule (which knows the actual UTS) did not
-    // flag. The tab must defer to the backend, not re-derive its own answer.
     const scores = scoresWith('hole', null);
     expect(hasDfmRiskFactor(scores, 'hole', 'UNDERSIZED_HOLE')).toBe(false);
   });
@@ -65,9 +54,6 @@ describe('hasDfmRiskFactor — single DFM authority, presentation-only lookup (P
   });
 
   it('aggregates across ALL hole occurrences, not just the first — one flagged hole among several is enough', () => {
-    // A real part has many holes; the tab's old flat-threshold logic only
-    // ever looked at the single smallest diameter in the part. The backend
-    // scorer evaluates every occurrence, so the aggregation here must too.
     const manyHoles: DFMScoresResponse = {
       bomItemId: 'item-1',
       sheetThicknessMm: 2,

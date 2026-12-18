@@ -17,7 +17,6 @@ export default function CalculatorsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [searchQuery, setSearchQuery] = useState('');
-  // The process group tab shown ('' = all).
   const [activeGroup, setActiveGroup] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({
@@ -111,7 +110,6 @@ export default function CalculatorsPage() {
   };
 
   const allCalculators = useMemo(() => data?.calculators ?? [], [data]);
-  // Each calculator's process groups, and the tabs they make (lib/calculators/process-group-tabs.ts).
   const groupsById = useMemo(() => calculatorProcessGroups(allCalculators), [allCalculators]);
   const groupTabs = useMemo(() => processGroupTabs(groupsById), [groupsById]);
 
@@ -148,7 +146,6 @@ export default function CalculatorsPage() {
     return true;
   });
 
-  // Under the tab's process group, or (All) under each group a calculator belongs to, groups by name.
   const groupedCalculators: Record<string, typeof filteredCalculators> = {};
   for (const calc of filteredCalculators) {
     for (const group of activeGroup ? [activeGroup] : groupsById.get(calc.id) ?? []) (groupedCalculators[group] ??= []).push(calc);
@@ -159,7 +156,6 @@ export default function CalculatorsPage() {
 
   return (
     <div className="flex flex-col gap-8 p-8 max-w-[1400px] mx-auto">
-      {/* Header */}
       <div className="flex items-center justify-between border-b border-border pb-6">
         <div className="flex items-center gap-4">
           <Button
@@ -232,7 +228,6 @@ export default function CalculatorsPage() {
         </div>
       </div>
 
-      {/* Process group tabs: every process group with a calculator, from the database */}
       <div className="flex gap-1 flex-wrap border-b border-border pb-2">
         {[{ group: '', label: 'All', count: allCalculators.length }, ...groupTabs.map((t) => ({ ...t, label: t.group }))].map((tab) => (
           <button
@@ -249,7 +244,6 @@ export default function CalculatorsPage() {
         ))}
       </div>
 
-      {/* Search */}
       <div className="flex gap-4">
         <div className="relative flex-1 max-w-md">
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -262,7 +256,6 @@ export default function CalculatorsPage() {
         </div>
       </div>
 
-      {/* Calculator List - Grouped by Process */}
       {isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {Array.from({ length: 6 }).map((_, i) => (
@@ -297,7 +290,6 @@ export default function CalculatorsPage() {
         <div className="space-y-8">
           {groupOrder.map((groupName) => [groupName, groupedCalculators[groupName] ?? []] as const).map(([groupName, groupCalcs]) => (
             <div key={groupName} className="space-y-4">
-              {/* Group Header */}
               <div className="flex items-center gap-2">
                 <h2 className="text-lg font-semibold text-foreground">{groupName}</h2>
                 <Badge variant="secondary" className="text-xs">
@@ -305,7 +297,6 @@ export default function CalculatorsPage() {
                 </Badge>
               </div>
 
-              {/* Group Calculator Grid */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {groupCalcs.map((calc) => {
                   const isEditing = editingId === calc.id;
@@ -318,7 +309,6 @@ export default function CalculatorsPage() {
                     >
                       <CardContent className="p-4 flex flex-col h-full">
                         <div className="space-y-3 flex-1">
-                          {/* Header with Actions */}
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex-1 min-w-0">
                               {isEditing ? (
@@ -372,7 +362,6 @@ export default function CalculatorsPage() {
                             </div>
                           </div>
 
-                          {/* Quick Info */}
                           <div className="flex items-center gap-2 flex-wrap">
                             {calc.calcCategory && (
                               <Badge variant="outline" className="text-xs capitalize">
@@ -394,7 +383,6 @@ export default function CalculatorsPage() {
                             )}
                           </div>
 
-                          {/* Fields Preview */}
                           {calc.fields && calc.fields.length > 0 && (
                             <div className="border-t border-border pt-3 space-y-2 flex-1 overflow-hidden">
                               <h4 className="text-xs font-semibold text-muted-foreground uppercase">
@@ -449,7 +437,6 @@ export default function CalculatorsPage() {
                             </div>
                           )}
 
-                          {/* Action Footer */}
                           <div className="border-t border-border pt-3 mt-auto">
                             <Button
                               size="sm"

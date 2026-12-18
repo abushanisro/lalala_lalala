@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { drawingCadConsistencyNodes } from '@/lib/features/drawing-cad-consistency-nodes';
 import type { FactMismatch } from '@/lib/api/hooks/useBOMItems';
 
-// Shaped as the backend emits them (costing/shared/physics/drawing-cad-consistency.ts).
 const bendMismatch: FactMismatch = {
   fact: 'bendCount', label: 'Bend count', drawingValue: '3 bends', cadValue: '2 bends',
   status: 'mismatch', severity: 'critical',

@@ -3,7 +3,6 @@ import { IsNotEmpty, IsNumber, IsString, Max, MaxLength, Min } from 'class-valid
 
 import type { QuoteRates } from '../ex-works-quote';
 
-/** Body of PUT /api/quote-rates/:location: an organization's own ex-works quote rates for one factory, in percent (2 = 2%). */
 export class SetQuoteRatesDto implements QuoteRates {
   @ApiProperty({ example: 2, description: 'Percent of the material cost' })
   @IsNumber()

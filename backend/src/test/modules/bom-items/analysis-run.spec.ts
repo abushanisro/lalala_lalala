@@ -23,10 +23,8 @@ describe('deriveAnalysisStatus: the chosen process against the analysed family',
     expect(s.missing).toEqual(['cad_features']);
   });
 
-  // R_M-0230-033 Carriage Mount: analysed as a die casting, its Process then set to Forging. The die-casting features carry no die direction,
-  // projected area or parting line, so the part must be analysed again as a forging before it can be costed.
   it('a part analysed as a die casting whose Process is now Forging is analysed again as a forging', () => {
-    const hint = familiesOfProcessGroup('Forging')[0]; // AutoFillService.familyHintForProcessGroup
+    const hint = familiesOfProcessGroup('Forging')[0];
     expect(hint).toBe('forged');
     const s = deriveAnalysisStatus({ file3dPath: 'p.stl', featureGraph: graph('die_cast'), chosenFamilyHint: hint }, 'none', V);
     expect(s).toMatchObject({ cad: 'stale', ready: false, missing: ['cad_features'] });
@@ -42,20 +40,16 @@ describe('the family hint a chosen Process sends the cad-engine', () => {
 
   it('is the first family the Process is costed as; none for a Process with no cost model', () => {
     expect(hint('Forging')).toBe('forged');
-    // Rapid Prototyping is analysed for its build as an additive part, and priced in its own domain.
     expect(hint('Rapid Prototyping')).toBe('additive');
-    // A blow or roto molded part is measured as a hollow shell.
     expect(hint('Roto & Blow Molding')).toBe('roto_blow');
     expect(hint('Sheet Plastic')).toBeUndefined();
   });
 
   it('is "machined" for Machining, so the geometry picks the machining family; a process costed as one family still names it', () => {
     expect(hint('Machining')).toBe('machined');
-    // Stock Machining is costed as the same three families, so it is analysed the same way.
     expect(hint('Stock Machining')).toBe('machined');
     expect(hint('Multi-Spindle Machining')).toBe('turned');
     expect(hint('2-Model Machining')).toBe('two_model');
-    // A shaft analysed under it is stored as turned or mill-turn, and that is the Machining part's own analysis.
     expect(deriveAnalysisStatus({ file3dPath: 'p.step', featureGraph: graph('mill_turn'), chosenFamilyHint: hint('Machining') }, 'none', V).cad).toBe('ready');
   });
 
@@ -137,7 +131,7 @@ describe('AnalysisRunService.ensureCurrent', () => {
     reanalysis.analyzeDrawing.mockRejectedValue(new Error('not a vector PDF'));
     const r = await svc.ensureCurrent(input);
     expect(reanalysis.analyzeDrawing).toHaveBeenCalledTimes(1);
-    expect(r.ran).toEqual(['cad_features']); // the drawing did not run, the geometry stands
+    expect(r.ran).toEqual(['cad_features']);
   });
 
   it('fails the run when the CAD analysis fails: nothing after it means anything without the features', async () => {
@@ -210,7 +204,6 @@ describe('AnalysisRunService.ensureCurrent', () => {
     const [a, b] = await Promise.all([first, second]);
     expect(reanalysis.reanalyze).toHaveBeenCalledTimes(1);
     expect(a).toBe(b);
-    // the lock is released: the next call starts a new run
     reanalysis.reanalyze.mockResolvedValue({});
     const next = build([needsCad, ready]);
     await next.svc.ensureCurrent(input);
@@ -249,7 +242,6 @@ describe('AnalysisRunService.start: the analysis starts by itself and the status
   const castingRunning = { ...needsCasting, casting: 'running' };
   const tick = () => new Promise((r) => setImmediate(r));
 
-  /** `statusNow` is what the stored data says at each read; `item` is the part as stored. */
   function build(statusNow: () => object, item: { id: string; file3dPath?: string; file2dPath?: string | null; scenarioOverrides?: object } = { id: 'i1', file3dPath: 'a.step' }) {
     const reanalysis = { reanalyze: jest.fn().mockResolvedValue({}), analyzeDrawing: jest.fn().mockResolvedValue({}) };
     const casting = { request: jest.fn().mockResolvedValue({}) };
@@ -290,13 +282,11 @@ describe('AnalysisRunService.start: the analysis starts by itself and the status
     let release!: () => void;
     reanalysis.reanalyze.mockReturnValue(new Promise((res) => { release = () => { analysed = true; res({}); }; }));
 
-    // Before the engine has named a step, the run still says it has started and for how long.
     expect((await svc.start(input)).status.progress).toEqual({ step: 'Starting the analysis', percent: null, elapsedSeconds: 0, remainingSeconds: null });
     await tick();
 
     engine.cadAnalysisProgress.mockResolvedValue({ step: 'Measuring the geometry', percent: 40, remainingSeconds: 12 });
     expect((await svc.liveStatus(item as never, 't')).progress).toEqual({ step: 'Measuring the geometry', percent: 40, elapsedSeconds: 0, remainingSeconds: 12 });
-    // The engine is asked about the very run the analysis was started with.
     const runId = reanalysis.reanalyze.mock.calls[0][3];
     expect(runId).toEqual(expect.stringMatching(/^[0-9a-f-]{36}$/));
     expect(engine.cadAnalysisProgress).toHaveBeenLastCalledWith(runId);
@@ -317,7 +307,7 @@ describe('AnalysisRunService.start: the analysis starts by itself and the status
       engine.cadAnalysisProgress.mockResolvedValue({ step: 'Measuring the geometry', percent: 40, remainingSeconds: 12 });
       await svc.liveStatus(item as never, 't');
 
-      engine.cadAnalysisProgress.mockResolvedValue(null); // busy inside one long geometry call
+      engine.cadAnalysisProgress.mockResolvedValue(null);
       now.mockReturnValue(1_005_000);
       expect((await svc.liveStatus(item as never, 't')).progress).toEqual({ step: 'Measuring the geometry', percent: 40, elapsedSeconds: 5, remainingSeconds: 7 });
       now.mockReturnValue(1_030_000);
@@ -371,7 +361,6 @@ describe('AnalysisRunService.start: the analysis starts by itself and the status
     await tick(); await tick();
     expect(await svc.liveStatus(item as never, 't')).toMatchObject({ running: false, failure: 'CAD engine unreachable' });
 
-    // Retry: the failure is cleared when the next run starts.
     let release!: () => void;
     reanalysis.reanalyze.mockReturnValue(new Promise((res) => { release = () => res({}); }));
     expect((await svc.start(input)).status).toMatchObject({ running: true, failure: null });
@@ -409,12 +398,10 @@ describe('AnalysisRunService.start: the analysis starts by itself and the status
     reanalysis.reanalyze.mockReturnValueOnce(new Promise((res) => { release = () => res({}); }));
     await svc.start(input);
     await tick();
-    // Machining is chosen while the part is analysed as a forging; the features that come back are the forging's.
     part.scenarioOverrides = { processGroup: 'Machining' };
     release();
     await tick(); await tick();
     expect(await svc.liveStatus({ ...part } as never, 't')).toMatchObject({ ready: false, running: false, failure: null });
-    // The page starts the next run by itself, and that one is the analysis of the part as it is now.
     await svc.start(input);
     await tick(); await tick();
     expect(reanalysis.reanalyze).toHaveBeenCalledTimes(2);
@@ -457,8 +444,6 @@ describe('AnalysisRunService.start: the analysis starts by itself and the status
       expect(live.failure).toBe('Its CAM programs could not be generated (the drawing gives no overall size), so its cutting is not costed.');
     });
 
-    // A part costed from its drawing as turned, then given the solid built from that drawing, which the analysis mills: its saved cost
-    // lines are a lathe's. Programs planned on that lathe time none of the milling route its cost is then applied on.
     it('are planned on the new route\'s machine, and the cost applied on that route, when the analysis has just changed the part\'s family; on its saved cost\'s machine and kept route otherwise', async () => {
       const needsAll = { cad: 'none', drawing: 'not_required', casting: 'not_required', cam: 'none', ready: false, missing: ['cad_features', 'cam_programs'] };
       const run = async (familyAfter: string) => {
@@ -483,7 +468,6 @@ describe('AnalysisRunService.start: the analysis starts by itself and the status
       const moved = await run('milled');
       expect(moved.generateOnNewRoute).toHaveBeenCalledWith(part);
       expect(moved.generate).not.toHaveBeenCalled();
-      // And its saved scenario is applied on the route recommended for the family it now is, not on the route kept for the old one.
       expect(moved.reapply).toHaveBeenCalledWith({ ...cost, familyChanged: true });
       const same = await run('turned');
       expect(same.generate).toHaveBeenCalledWith(part);
@@ -502,7 +486,6 @@ describe('AnalysisRunService.start: the analysis starts by itself and the status
   describe('a run that fails because the engine was busy or did not answer is tried again by itself (nobody is asked to retry)', () => {
     const needsCam = { cad: 'ready', drawing: 'not_required', casting: 'not_required', cam: 'none', ready: false, missing: ['cam_programs'] };
     const done = { ...needsCam, cam: 'ready', ready: true, missing: [] };
-    /** The waits the run asked for, none of them sat through. */
     const unwaited = (svc: AnalysisRunService) => {
       const waits: number[] = [];
       Object.assign(svc, { pause: (ms: number) => { waits.push(ms); return Promise.resolve(); } });

@@ -17,7 +17,6 @@ interface Props {
 const materialOf = (i: EnrichedBOMItem): string | undefined => i.material ?? i.materialGrade ?? undefined;
 
 export function MaterialsTab({ bomMetrics }: Props) {
-  // Each material's stored class (raw_materials.material_class), not a keyword guess.
   const names = bomMetrics.flatMap((bd) => (bd.items ?? []).map(materialOf).filter((m): m is string => !!m));
   const { data: classes } = useMaterialClasses(names);
   const classOf = (m?: string): MaterialCategory => {
@@ -25,7 +24,6 @@ export function MaterialsTab({ bomMetrics }: Props) {
     return c === "Ferrous" || c === "Non-Ferrous" || c === "Plastic & Rubber" ? c : "Unclassified";
   };
 
-  // Build full material analysis map
   const materialAnalysis = new Map<
     string,
     {
@@ -71,7 +69,6 @@ export function MaterialsTab({ bomMetrics }: Props) {
 
   return (
     <div className="space-y-6 mt-4">
-      {/* Summary benchmarking table */}
       <Card>
         <CardHeader>
           <CardTitle>Material Benchmarking</CardTitle>
@@ -121,7 +118,6 @@ export function MaterialsTab({ bomMetrics }: Props) {
         </CardContent>
       </Card>
 
-      {/* Materials by category */}
       <Card>
         <CardHeader>
           <CardTitle>Materials by Category</CardTitle>
@@ -130,7 +126,6 @@ export function MaterialsTab({ bomMetrics }: Props) {
         <CardContent>
           {materialAnalysis.size > 0 ? (
             <div className="space-y-8">
-              {/* Category summary */}
               <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
                 {(Object.entries(categorized) as [MaterialCategory, CatEntry[]][])
                   .filter(([, items]) => items.length > 0)
@@ -143,7 +138,6 @@ export function MaterialsTab({ bomMetrics }: Props) {
                   ))}
               </div>
 
-              {/* Detailed table */}
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>

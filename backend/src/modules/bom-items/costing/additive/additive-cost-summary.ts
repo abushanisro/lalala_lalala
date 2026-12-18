@@ -1,6 +1,3 @@
-// Cost Summary of a part built layer by layer (Additive Manufacturing or Rapid Prototyping), from its route (additive-route.ts) in the
-// location's currency. Pure. A route that could not be built is one named, uncosted line saying what kept it from being built; never priced
-// as another process.
 import type { CostSummaryDto, ProcessLineCost } from '../../dto/cost-breakdown.dto';
 import { runView } from '../casting/casting-calculator-seeds';
 import { computeSustainability } from '../shared/core/cost-engine';
@@ -10,7 +7,6 @@ import type { AdditiveRoute, AdditiveRouteGap } from './additive-route';
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
-/** The sentence a summary that could not be costed starts its warning with (the route comparison reads it). */
 export const notCostedPrefix = (domain: AdditiveDomain) => `${domain.processGroup} cannot be costed`;
 
 function uncosted(domain: AdditiveDomain, reason: string): ProcessLineCost {
@@ -23,13 +19,11 @@ function uncosted(domain: AdditiveDomain, reason: string): ProcessLineCost {
   };
 }
 
-/** The calculator that priced a route's material. */
 function materialCalculator(domain: AdditiveDomain, route: AdditiveRoute['key']): string {
   return route === 'metal_sintering' ? domain.calc.metalMaterial! : route === 'laser_sintering' ? domain.calc.polymerMaterial : domain.calc.resinMaterial;
 }
 
 export function buildAdditiveCostSummary(input: {
-  /** The quoted route and every route, in the location's currency. */
   additive: { domain: AdditiveDomain; route: AdditiveRoute | null; routes: AdditiveRoute[]; gaps: AdditiveRouteGap[]; note: string | null; missing: string[]; warnings: string[] };
   materialGrade: string | null;
   materialCostPerKg: number;
@@ -68,7 +62,6 @@ export function buildAdditiveCostSummary(input: {
     warnings: warnings.filter(Boolean),
     ratesSource: input.ratesSource,
     ...(Object.keys(calculatorRuns).length ? { calculatorRuns } : {}),
-    // The material Apply records: the part's mass and what is bought for it (supports, powder lost and spent), not a stock allowance.
     ...(route ? { castingMetal: { partKg: route.material.partKg, chargedKg: Math.max(route.material.massKg, route.material.partKg) } } : {}),
     ...(route && c && at ? {
       additive: {

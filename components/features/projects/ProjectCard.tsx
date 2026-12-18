@@ -10,7 +10,6 @@ import { OwnerAvatar, ProjectPicture } from './project-visuals';
 
 export interface ProjectCardProps {
   project: Project;
-  /** The owner's photo. Only the signed-in user's own is available (a photo is signed for its owner alone); others show initials. */
   ownerAvatarUrl?: string | undefined;
   statusBadge: React.ReactNode;
   onEdit: () => void;
@@ -18,7 +17,6 @@ export interface ProjectCardProps {
   onOpen: () => void;
 }
 
-/** One project as a card: its picture, who owns it and when it was last edited. */
 export function ProjectCard({ project, ownerAvatarUrl, statusBadge, onEdit, onDelete, onOpen }: ProjectCardProps) {
   const href = `/projects/${project.id}`;
 

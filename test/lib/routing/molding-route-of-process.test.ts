@@ -30,7 +30,6 @@ describe('the route a named molding process means', () => {
     for (const process of ['Vacuum Casting', 'Structural foam molding', 'Compression Molding', 'Reaction Injection Molding']) {
       expect(moldingRouteOf('Plastic Molding', process)).toMatch(/^im-(vacuum-casting|structural-foam-molding|compression-molding|reaction-injection-molding)$/)
     }
-    // The three that develop's apply endpoint already takes are in the page's list of routes that can be set.
     for (const process of ['Structural foam molding', 'Compression Molding', 'Reaction Injection Molding']) expect(MOLDING_APPLY_ROUTE_IDS.has(moldingRouteOf('Plastic Molding', process)!)).toBe(true)
   })
 })

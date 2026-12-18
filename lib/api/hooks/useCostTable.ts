@@ -4,10 +4,6 @@ import type { CostTable } from "@/lib/costing/cost-table";
 
 import { apiClient } from "../client";
 
-/**
- * The part's applied cost as a table. It is read from the stored records, so it changes when Apply (or an edit of a cost record) does: `refreshKey` is
- * the time the cost summary last updated, which every one of those ends with, and a new value reads the table again.
- */
 export function useCostTable(bomItemId: string | undefined, refreshKey: number) {
   return useQuery({
     queryKey: ["bom-items", bomItemId, "cost-table", refreshKey],

@@ -104,10 +104,6 @@ export class CalculatorsController {
     return this.calculatorsService.execute(id, dto, user.id, token);
   }
 
-  // ========================================
-  // SHEET METAL LOOKUP ENDPOINT
-  // ========================================
-
   @Post('sheet-metal/lookups')
   @ApiOperation({ summary: 'Resolve a sheet metal parameterized lookup table' })
   @ApiResponse({ status: 200, description: 'Lookup resolved' })
@@ -116,10 +112,6 @@ export class CalculatorsController {
   ) {
     return this.calculatorsService.resolveSheetMetalLookup(dto.tableName, dto.params);
   }
-
-  // ========================================
-  // FIELD ENDPOINTS
-  // ========================================
 
   @OrgRole('admin')
   @Post(':id/fields')

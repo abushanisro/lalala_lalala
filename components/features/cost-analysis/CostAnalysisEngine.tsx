@@ -14,8 +14,6 @@ import { useBomItemCostAnalysis } from '@/lib/api/hooks/useCostAnalysis';
 
 import { LocationComparisonPanel } from './LocationComparisonPanel';
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
 const fmt = (v: number) => `$${v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const pct = (v: number) => `${v.toFixed(1)}%`;
 
@@ -26,8 +24,6 @@ const COLORS = {
   procured_part: '#8b5cf6',
   packaging:     '#10b981',
 };
-
-// ─── Compact pie chart ────────────────────────────────────────────────────────
 
 const MiniPie = ({ data }: { data: Array<{ label: string; value: number; color: string }> }) => {
   const total = data.reduce((s, d) => s + d.value, 0);
@@ -60,8 +56,6 @@ const MiniPie = ({ data }: { data: Array<{ label: string; value: number; color: 
   );
 };
 
-// ─── Props ───────────────────────────────────────────────────────────────────
-
 interface CostAnalysisEngineProps {
   bomId: string;
   bomName?: string;
@@ -72,8 +66,6 @@ interface CostAnalysisEngineProps {
   material?: string;
   location?: string;
 }
-
-// ─── Main component ───────────────────────────────────────────────────────────
 
 export const CostAnalysisEngine: React.FC<CostAnalysisEngineProps> = ({
   bomId,
@@ -86,8 +78,6 @@ export const CostAnalysisEngine: React.FC<CostAnalysisEngineProps> = ({
   location,
 }) => {
   const { data: analysis, isLoading, error, refetch } = useBomItemCostAnalysis(bomItemId);
-
-  // ── No item selected ──────────────────────────────────────────────────────
 
   if (!bomItemId) {
     return (
@@ -105,8 +95,6 @@ export const CostAnalysisEngine: React.FC<CostAnalysisEngineProps> = ({
     );
   }
 
-  // ── Loading ───────────────────────────────────────────────────────────────
-
   if (isLoading) {
     return (
       <div className="space-y-4">
@@ -119,8 +107,6 @@ export const CostAnalysisEngine: React.FC<CostAnalysisEngineProps> = ({
       </div>
     );
   }
-
-  // ── Error ─────────────────────────────────────────────────────────────────
 
   if (error || !analysis) {
     return (
@@ -159,11 +145,9 @@ export const CostAnalysisEngine: React.FC<CostAnalysisEngineProps> = ({
   return (
     <div id="cost-engine-part-report" className="space-y-4">
 
-      {/* ── 1. Part Header ──────────────────────────────────────────────── */}
       <Card>
         <CardContent className="p-4">
           <div className="flex items-start gap-4">
-            {/* Thumbnail */}
             {thumbnailUrl ? (
               <img
                 src={thumbnailUrl}
@@ -176,7 +160,6 @@ export const CostAnalysisEngine: React.FC<CostAnalysisEngineProps> = ({
               </div>
             )}
 
-            {/* Part metadata */}
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap mb-1">
                 <Badge variant="secondary" className="text-[10px] py-0 font-semibold tracking-wide">
@@ -211,10 +194,8 @@ export const CostAnalysisEngine: React.FC<CostAnalysisEngineProps> = ({
         </CardContent>
       </Card>
 
-      {/* ── 2 & 3. Cost Summary + Cost Drivers side-by-side ─────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
 
-        {/* Cost Summary Table */}
         <Card>
           <CardHeader className="py-3 px-4">
             <CardTitle className="text-sm">Cost Summary</CardTitle>
@@ -248,7 +229,6 @@ export const CostAnalysisEngine: React.FC<CostAnalysisEngineProps> = ({
                   </tr>
                 ))}
 
-                {/* Subtotal */}
                 <tr className="border-t-2 border-border font-semibold">
                   <td className="py-1.5">Total Mfg Cost</td>
                   <td className="py-1.5 text-right tabular-nums font-mono">{fmt(mfg)}</td>
@@ -274,7 +254,6 @@ export const CostAnalysisEngine: React.FC<CostAnalysisEngineProps> = ({
           </CardContent>
         </Card>
 
-        {/* Top Cost Drivers + Pie */}
         <Card>
           <CardHeader className="py-3 px-4">
             <CardTitle className="text-sm flex items-center gap-1.5">
@@ -288,11 +267,9 @@ export const CostAnalysisEngine: React.FC<CostAnalysisEngineProps> = ({
             ) : (
               <>
                 <div className="flex gap-4 items-start">
-                  {/* Pie */}
                   <div className="shrink-0">
                     <MiniPie data={chartData} />
                   </div>
-                  {/* Legend */}
                   <div className="flex-1 min-w-0 space-y-1 pt-1">
                     {chartData.map(d => (
                       <div key={d.label} className="flex items-center gap-1.5 text-[10px]">
@@ -322,7 +299,6 @@ export const CostAnalysisEngine: React.FC<CostAnalysisEngineProps> = ({
         </Card>
       </div>
 
-      {/* ── 5. Process Cost Breakdown (per-op) ──────────────────────────── */}
       {analysis.processLines.length > 0 && (
         <Card>
           <CardHeader className="py-3 px-4">
@@ -374,10 +350,8 @@ export const CostAnalysisEngine: React.FC<CostAnalysisEngineProps> = ({
         </Card>
       )}
 
-      {/* ── 6. Location Cost Comparison ─────────────────────────────────── */}
       <LocationComparisonPanel bomItemId={bomItemId} bomId={bomId} {...(location !== undefined ? { location } : {})} />
 
-      {/* ── 7. Raw Material Breakdown ────────────────────────────────────── */}
       {analysis.materialLines.length > 0 && (
         <Card>
           <CardHeader className="py-3 px-4">

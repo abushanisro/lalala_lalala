@@ -17,10 +17,6 @@ function Line({ label, value }: { label: string; value: string }) {
   );
 }
 
-/**
- * What the AI reading of the part's drawing states, as the New page chat showed it: the general tolerance, every tolerance as written,
- * the hole callouts, and the values the reader could not read clearly (amber: a person checks them; nothing is decided by them).
- */
 export function DrawingReadingSection({ reading }: { reading: DrawingReadingView }) {
   const clear = reading.tolerances.filter((t) => !t.unsure);
   const unclear = reading.tolerances.filter((t) => t.unsure);

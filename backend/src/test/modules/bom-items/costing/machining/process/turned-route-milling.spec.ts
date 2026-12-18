@@ -1,20 +1,3 @@
-// A turned part's keyways and slots on a lathe route: the turning engine prices the sequencer's milling operations on them as lines of
-// the lathe (lathe-milling.ts). Before, it read none of them, so a closed keyway or a slot on a shaft cost nothing on every lathe route.
-// Every expected time is worked out by hand from the stored calculators' formulas:
-//
-//   Obround Slot Milling (a keyway, cut by an end mill of its width in passes between its two end centres):
-//     Spindle Speed = min(10 000, Cutting Speed * 1000 / (pi * Keyway Width))                                   [rpm]
-//     Feed Rate     = Spindle Speed * Teeth * Feed per Tooth per Diameter * Keyway Width                        [mm/min]
-//     Passes        = ceil(Keyway Depth / (1 * Keyway Width))
-//     Path per Pass = max(Keyway Length - Keyway Width, 0) + Keyway Depth / Passes                              [mm]
-//     Cycle Time    = Keyways * Passes * Path per Pass / Feed Rate * 60                                         [s]
-//   Slot Milling  (the workbook's Slot Milling sheet) = Slots * ceil((Slot Length + 10 + D) / (fz * Teeth * n) * Depth Passes * 60)    [s]
-//   Rough Milling (the workbook's End Milling sheet)  = Cuts * ceil((Cut Length + 10 + D / 2) / (fz * Teeth * n) * Width x Depth Passes * 60)  [s]
-//
-// with the fixture's aluminium (the workbook's 450 m/min and 0.15 mm/tooth; the tblMillingFinishing end mill, 10 mm and 3 teeth; a
-// keyway's run at 183 m/min with a feed per tooth of 0.008 of its diameter), on a lathe at 900 per hour (0.25 per second) whose live
-// tool turns at most 10 000 rpm. An end mill's wear is the workbook's Rs 1337.5 over 1000 parts, Rs 1.3375 a run, at the test's Rs 84 to
-// the dollar.
 import { specAsCalculators } from '../../../../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
 import { buildOperationSequence } from '../../../../../../modules/bom-items/costing/machining/operation/operation-sequencer';
 import {
@@ -40,7 +23,6 @@ const mc = (s: string) => s as MachineClassId;
 const rate = (r: number, extra: Partial<MHRRateInput> = {}): MHRRateInput =>
   ({ rate: r, source: 'mhr_database', machineClass: 'x', machineName: 'M', commodityCode: null, ...extra } as MHRRateInput);
 
-// Lead Screw side shaft: the closed keyway on its turned diameter, as feature_graph_v2 stores it.
 const KEYWAY = {
   id: 'Keyway-default_c1', feature_type: 'Keyway', variant: 'default',
   occurrences: [{
@@ -48,24 +30,16 @@ const KEYWAY = {
     length_mm: 9.971, width_mm: 4.0, extents_mm: [10.005, 4.0, 2.951],
   }],
 };
-// A radial slot, 8 x 4 x 3 mm: its floor's box and measured depth. Cut by a 4 mm end mill (its width): 390 m/min (Range Position 0.3) holds
-// the live tool's 10 000 rpm; 0.13 x 3 x 10 000 = 3900 mm/min; a pass as deep as the cutter is wide, 1 pass of 8 + 10 + 4 = 22 mm:
-// 22 / 3900 = 0.00564 min = 0.34 s -> 1 s (plunging, 3 plunges of 13 mm, is no quicker). At 0.25 per second = 0.25, and the end mill's wear.
 const SLOT = { id: 'Slot-radial_c1', feature_type: 'Slot', variant: 'radial', occurrences: [{ extents_mm: [8, 4, 0], depth_mm: 3, material_removed_mm3: 96 }] };
 const SLOT_SEC = 1;
 
 const FINISHING = { toolDiameterMm: 10, teeth: 3, cuttingSpeedMPerMin: 183, feedPerToothPerDiameter: 0.008 };
-// The keyway, 9.971 x 4 x 2.951 mm: 183 000 / (pi x 4) = 14 563 rpm, held to 10 000; feed 10 000 x 3 x 0.008 x 4 = 960 mm/min;
-// ceil(2.951 / 4) = 1 pass of 5.971 + 2.951 = 8.922 mm; 8.922 / 960 x 60 = 0.5576 s. At 0.25 per second = 0.1394,
-// not rounded to cents.
 const KEYWAY_SEC = 0.5576;
 const KEYWAY_COST = (8.922 / 960) * 60 * 0.25;
 
-/** The lathe's milling of these features: the real sequencer's operations on them (the fixture's cutter row and workbook unless one is not on file). */
 const millingOf = (features: unknown[], finishing: typeof FINISHING | null = FINISHING, workbook: MachiningWorkbookInput = workbookFixture()) =>
   latheMillingOps(buildOperationSequence(features, { matClass: 'aluminum', machinabilityFactor: 1.0, materialGrade: 'Aluminum, ANSI 6061', calculators: CALCS, removalRateMm3PerMin: 60000, finishing, workbook }));
 
-// The stepped shaft of turning-each-diameter.spec.ts: Ø14 in the middle, a Ø12 step at each end, from a Ø16 bar.
 const RINGS: TurnedRing[] = [
   { id: 'od_0', diameterMm: 14, lengthMm: 8, faceIds: [9] },
   { id: 'od_1', diameterMm: 12, lengthMm: 18, faceIds: [17] },
@@ -76,7 +50,6 @@ const bar = (diameterMm: number) => ({
   endAllowanceMm: 0.5,
 });
 
-// The lathe: 900 per hour, a 30 min setup over a batch of 100 = 0.3 min per part = 4.50.
 const SETUP_COST = 4.5;
 function shaft(overrides: Partial<MachiningCostInput> = {}): MachiningCostInput {
   return {
@@ -85,7 +58,6 @@ function shaft(overrides: Partial<MachiningCostInput> = {}): MachiningCostInput 
     materialGrade: 'Aluminum, ANSI 6061', materialCostPerKg: 5.875, materialDensityKgM3: 2700,
     materialSource: 'db', threads: [], tightestToleranceMm: null, gdtFeatureCount: 0,
     batchSize: 100, family: 'turned', finishedWeightKg: 0.011,
-    // The Haas DS-30's 4000 rpm spindle (migration 1136).
     mhrRate: rate(900, { machineClass: LATHE, setupTimeHr: 0.5, maxSpindleRpm: 4000, liveToolingMaxRpm: 10000 }),
     tappingRate: rate(900, { machineClass: 'tapping' }),
     deburrRate: rate(300, { machineClass: 'manual_deburr' }),
@@ -109,7 +81,6 @@ const cost = (input: MachiningCostInput) => computeTurningCostSummary(input, mc(
 const lineOf = (lines: ProcessLineCost[], process: string) => lines.find((l) => l.process === process);
 const sec = (l: ProcessLineCost | undefined) => (l ? l.cycleTimeMin * 60 : null);
 const latheLines = (lines: ProcessLineCost[]) => lines.filter((l) => l.machineClass === LATHE).map((l) => l.process);
-/** The lathe's own lines that charge a setup. */
 const setupCarriers = (lines: ProcessLineCost[]) => lines.filter((l) => l.machineClass === LATHE && l.setupCost > 0).map((l) => l.process);
 
 describe('a closed keyway on a turned shaft: milled on the lathe, as a line of the lathe', () => {
@@ -123,7 +94,6 @@ describe('a closed keyway on a turned shaft: milled on the lathe, as a line of t
   });
 
   it('is timed by the Obround Slot Milling calculator on the keyway\'s length, width and depth, not on its volume at the bulk removal rate', () => {
-    // (A line keeps its cycle to four decimals of a minute: 0.0093 min = 0.56 s.)
     expect(sec(keyway)).toBeCloseTo(KEYWAY_SEC, 2);
     expect(keyway.runCost).toBeCloseTo(KEYWAY_COST, 10);
     expect(keyway.totalCost).toBeCloseTo(KEYWAY_COST, 10);
@@ -172,7 +142,6 @@ describe('a closed keyway on a turned shaft: milled on the lathe, as a line of t
 });
 
 describe('the lathe\'s setup when the milling is its only work', () => {
-  // The bar is the part's only diameter and a saw cuts the piece off: nothing is turned, drilled or parted.
   const plain = (overrides: Partial<MachiningCostInput> = {}) => shaft({
     blankResult: bar(14), turnedGeometry: { ...shaft().turnedGeometry!, rings: [{ id: 'od_0', diameterMm: 14, lengthMm: 32, faceIds: [9] }] },
     stockCutOff: 'saw', ...overrides,
@@ -203,7 +172,6 @@ describe('a slot on a turned part: cut by Slot Milling, a line of the lathe', ()
   it('one Slot Milling line, the workbook\'s Slot Milling sheet on the slot\'s length, width and depth: no separate roughing of its volume', () => {
     expect(latheLines(result.processLines)).toEqual(['End Facing', 'Rough Turning', 'Finish Turning', 'Slot Milling', 'Parting']);
     expect(sec(slot)).toBeCloseTo(SLOT_SEC, 2);
-    // The line is its machine time alone: no cutting tool is costed on a machining line (owner decision 2026-12-17).
     expect(slot.runCost).toBeCloseTo(0.25, 10);
     expect(slot.otherCostPerPart).toBeUndefined();
     expect(slot.totalCost).toBeCloseTo(0.25, 10);
@@ -228,9 +196,6 @@ describe('a slot on a turned part: cut by Slot Milling, a line of the lathe', ()
 });
 
 describe('flats on a turned part: roughed on the lathe, as a line of the lathe', () => {
-  // Two wrench flats, as the CAD engine stores them: 20 mm long, 10.583 mm across and 2 mm deep. The 10 mm end mill: one width pass, one
-  // depth pass; (20 + 10 + 5) / 4500 = 0.00778 min = 0.47 s -> 1 s a flat, 2 s for the two; at 0.25 per second = 0.50, and the end mill's
-  // wear (one run for the two).
   const FLATS = {
     id: 'Flat-default_c2', feature_type: 'Flat', variant: 'default',
     occurrences: [4, 8].map((face) => ({ face_ids: [face], material_removed_mm3: 290.12, depth_mm: 2, length_mm: 20, width_mm: 10.583, diameter_mm: 16 })),
@@ -270,7 +235,6 @@ describe('flats on a turned part: roughed on the lathe, as a line of the lathe',
 });
 
 describe('an operation the sequencer could not time is a named gap on its line, never a silent zero', () => {
-  // The workbook's milling conditions were not read: the slot's Slot Milling has no cutting speed or feed. The keyway needs none.
   const result = cost(shaft({ latheMilling: millingOf([KEYWAY, SLOT], FINISHING, workbookFixture({ tables: {} })) }));
   const slot = lineOf(result.processLines, 'Slot Milling')!;
 
@@ -329,7 +293,6 @@ describe('a mill does not read the lathe\'s milling: a milled part is costed fro
   });
 });
 
-// The sequencer plans the keyway's calculator run before any machine is chosen; the lathe times it on its own driven-tool spindle.
 describe('the keyway is timed on the lathe\'s own live-tool spindle (timeOperations)', () => {
   const at = (liveToolingMaxRpm: number | null) => lineOf(cost(shaft({
     mhrRate: rate(900, { machineClass: LATHE, setupTimeHr: 0.5, maxSpindleRpm: 4000, liveToolingMaxRpm }),
@@ -337,19 +300,16 @@ describe('the keyway is timed on the lathe\'s own live-tool spindle (timeOperati
   })).processLines, 'Obround Slot Milling')!;
 
   it('a 5000 rpm live tool: the cutter turns at half the speed of a 10 000 rpm one, so the keyway takes twice as long', () => {
-    // 8.922 / (5000 x 3 x 0.008 x 4 = 480 mm/min) x 60 = 1.1153 s.
     const keyway = at(5000);
     expect(keyway.calculationTrace!.find((s) => s.fieldName === 'Max Spindle Speed')).toMatchObject({ value: 5000, source: expect.stringContaining('live_tooling_speed_rpm') });
     expect(sec(keyway)).toBeCloseTo(2 * KEYWAY_SEC, 2);
   });
 
   it('a live tool faster than the cutter needs (20 000 rpm): 183 000 / (pi x 4) = 14 563 rpm, the cutting speed\'s own', () => {
-    // feed 14 563.4 x 0.096 = 1398.1 mm/min; 8.922 / 1398.1 x 60 = 0.3829 s.
     expect(sec(at(20000))).toBeCloseTo(0.3829, 2);
   });
 
   it('a lathe with no live-tool speed on file cannot time the keyway: a named gap, never a stand-in 10 000 rpm', () => {
-    // Every live-tool lathe class on file has its speed (migration 1136); a record without one says so rather than borrow a speed.
     const keyway = at(null);
     expect(sec(keyway)).toBe(0);
     expect(keyway.physicsGap).toBeDefined();

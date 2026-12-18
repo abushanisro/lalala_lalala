@@ -1,14 +1,9 @@
-// Load the root .env. On a local development machine its values win over stale shell exports; anywhere else the environment the
-// deployment set wins over a stray file (runtime-flags.ts).
 import * as dotenv from 'dotenv';
 import * as path from 'node:path';
 import { apiDocsEnabled, dotenvOverride } from './common/runtime-flags';
-// The one local env file lives at the repo root (backend/dist/main.js -> ../../.env). Deployed containers have no file: compose sets the
-// variables, and a missing file is not an error.
+
 dotenv.config({ path: path.resolve(__dirname, '..', '..', '.env'), override: dotenvOverride(process.env) });
 
-// Telemetry starts here, after .env is loaded and before http/express are required by the imports below,
-// so the instrumentations can patch them. A no-op (and loads no SDK) unless OTEL_EXPORTER_OTLP_ENDPOINT is set.
 import { startTelemetry, flushOnTermination } from './telemetry/start';
 const telemetry = startTelemetry();
 if (telemetry) flushOnTermination(telemetry);
@@ -42,39 +37,28 @@ import { trustProxySetting } from './common/client-ip';
 
 async function bootstrap() {
   startErrorLogCleanup();
-  // Debug lines (one per privileged-client call, hundreds per page load) only with LOG_LEVEL=debug.
   const logLevels: LogLevel[] = process.env.LOG_LEVEL === 'debug' ? ['log', 'warn', 'error', 'debug'] : ['log', 'warn', 'error'];
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: true,
-    // Nest's own parsers are off: configureBodyParsers installs the only ones, with a small limit (common/http/body-limits.ts).
     bodyParser: false,
-    // Same levels either way; with telemetry on, each line also carries the active trace and span id.
-    // Errors from every logger are also kept in the rotating error file (common/logger/error-log-file.ts).
     logger: telemetry ? new CorrelatedConsoleLogger({ logLevels }) : new FileErrorConsoleLogger({ logLevels }),
   });
 
   const configService = app.get(ConfigService);
   const logger = app.get(Logger);
 
-  // A stop (SIGTERM from Docker on a restart or a release) stops the background runners and finishes the requests in flight before
-  // the process ends, instead of cutting them. Docker waits stop_grace_period for that (docker-compose.prod.yml), then kills.
   app.enableShutdownHooks();
 
-  // First middleware, so it times (and counts) every request, including ones rejected by guards.
   if (telemetry) app.use(httpMetricsMiddleware);
 
-  configureApiPrefix(app); // /api/v1/<resource> (common/http/api-prefix.ts)
+  configureApiPrefix(app);
 
-  // Bodies are parsed before any guard runs, so the limit is small for every route; a larger body gets 413 unread.
   configureBodyParsers(app);
 
-  // Slow or header-flooding connections are cut off (common/http/server-limits.ts, limits in common/resource-limits.ts).
   applyServerLimits(app.getHttpServer(), RESOURCE_LIMITS.http);
-  // X-Forwarded-For is followed only for the configured hops (default none); the client address is common/client-ip.ts.
   app.set('trust proxy', trustProxySetting(process.env.TRUST_PROXY));
 
 
-  // Enhanced security headers
   app.use(
     helmet({
       contentSecurityPolicy: {
@@ -86,15 +70,15 @@ async function bootstrap() {
         },
       },
       hsts: {
-        maxAge: 31536000, // 1 year
+        maxAge: 31536000,
         includeSubDomains: true,
         preload: true,
       },
       frameguard: {
-        action: 'deny', // Prevent clickjacking
+        action: 'deny',
       },
-      noSniff: true, // Prevent MIME type sniffing
-      xssFilter: true, // Enable XSS filter
+      noSniff: true,
+      xssFilter: true,
       referrerPolicy: {
         policy: 'strict-origin-when-cross-origin',
       },
@@ -123,23 +107,18 @@ async function bootstrap() {
       'x-client-version',
       'X-Client-Platform',
       'x-client-platform',
-      // W3C Trace Context headers for distributed tracing
       'traceparent',
       'tracestate',
-      // Session and user tracking headers
       'x-session-id',
       'x-user-id',
-      // Idempotency headers
       'Idempotency-Key',
       'idempotency-key',
-      // Development auth bypass headers — never advertised as an accepted transport-layer
-      // header unless ALLOW_DEV_AUTH_BYPASS=true outside production, so no other deployment offers this surface.
       ...(app.get(DatabaseService).isDevAuthBypassEnabled()
         ? ['x-auth-bypass', 'x-mock-user', 'x-dev-mode', 'x-mock-user-id', 'x-mock-user-email']
         : []),
     ],
     exposedHeaders: ['X-Request-ID', 'X-Correlation-ID'],
-    maxAge: 3600, // Cache preflight for 1 hour
+    maxAge: 3600,
   });
 
   app.useGlobalPipes(
@@ -161,14 +140,13 @@ async function bootstrap() {
     new RequestAuthInterceptor(),
   );
 
-  // The API map at /docs is unauthenticated, so production does not mount it unless ENABLE_API_DOCS=true (runtime-flags.ts).
   const docs = apiDocsEnabled(process.env);
   if (docs) {
     const document = createOpenApiDocument(app);
     SwaggerModule.setup('docs', app, document);
   }
 
-  const configuredPort = process.env.BACKEND_PORT ?? process.env.PORT; // BACKEND_PORT in the shared local .env; PORT in containers
+  const configuredPort = process.env.BACKEND_PORT ?? process.env.PORT;
   const port = configuredPort ? parseInt(configuredPort, 10) : configService.get<number>('PORT', 4000);
   await app.listen(port, '0.0.0.0');
 
@@ -179,7 +157,6 @@ async function bootstrap() {
   if (docs) logger.log(`API Documentation: ${baseUrl}/docs`, 'Bootstrap');
 }
 
-/** Where data, files and logins actually go, for the startup log. Hosts only: never a key. */
 function backends(setting: (name: string) => string | undefined): string {
   const host = (url: string | undefined) => {
     try {

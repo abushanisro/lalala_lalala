@@ -31,10 +31,6 @@ export class SupplierEvaluationController {
 
   constructor(private readonly evaluationService: SupplierEvaluationService) {}
 
-  // ============================================================================
-  // CRUD OPERATIONS
-  // ============================================================================
-
   @Post()
   @ApiOperation({ summary: 'Create a new supplier evaluation' })
   @ApiResponse({
@@ -82,11 +78,6 @@ export class SupplierEvaluationController {
   }
 
 
-
-
-  // ============================================================================
-  // STATE TRANSITION COMMANDS
-  // ============================================================================
 
 
 }

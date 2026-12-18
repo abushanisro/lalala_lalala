@@ -9,11 +9,6 @@ import {
 export class ProductionEntryService {
   constructor(private readonly databaseService: DatabaseService) {}
 
-  /**
-   * The caller must be able to see the lot through the user client, so the
-   * owner policy on production_lots decides. Unknown or foreign lots read as
-   * not found, the same answer for both.
-   */
   private async assertLotVisible(lotId: string): Promise<void> {
     const database = this.databaseService.getUserClient();
     const { data, error } = await database
@@ -48,7 +43,6 @@ export class ProductionEntryService {
   async deleteProductionEntry(id: string): Promise<void> {
     const database = this.databaseService.getUserClient();
 
-    // Check if entry exists
     await this.getProductionEntryById(id);
 
     const { error } = await database
@@ -65,7 +59,6 @@ export class ProductionEntryService {
     await this.assertLotVisible(lotId);
     const database = this.databaseService.getUserClient();
 
-    // Get production entries for the lot and group them manually
     const { data, error } = await database
       .from('production_entries')
       .select('*')
@@ -76,16 +69,15 @@ export class ProductionEntryService {
       throw new Error(`Failed to fetch weekly summary: ${error.message}`);
     }
 
-    // Group entries by week and calculate totals
     const weeklyData = new Map<string, any>();
     
     for (const entry of data || []) {
       const entryDate = new Date(entry.entry_date);
       const weekStart = new Date(entryDate);
-      weekStart.setDate(entryDate.getDate() - entryDate.getDay()); // Start of week (Sunday)
+      weekStart.setDate(entryDate.getDate() - entryDate.getDay());
       
       const weekEnd = new Date(weekStart);
-      weekEnd.setDate(weekStart.getDate() + 6); // End of week (Saturday)
+      weekEnd.setDate(weekStart.getDate() + 6);
       
       const weekKey = `${weekStart.getFullYear()}-W${Math.ceil(weekStart.getDate() / 7)}`;
       

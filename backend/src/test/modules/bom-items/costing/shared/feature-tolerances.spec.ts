@@ -6,9 +6,6 @@ import {
 } from '../../../../../modules/bom-items/costing/shared/tolerance/feature-tolerances';
 import type { GdtCallout } from '../../../../../modules/bom-items/costing/shared/physics/gdt-callouts';
 
-// feature_graph_v2 in the shape the cad-engine extractors emit (die_casting/
-// feature_extractor.py): per entry feature_type/variant, occurrences with
-// face_ids and source_face_stable_ids.
 const graph = (stableHole2 = 'h2a') => ({
   features: [
     {

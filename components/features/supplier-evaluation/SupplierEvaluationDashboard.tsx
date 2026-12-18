@@ -48,14 +48,12 @@ export function SupplierEvaluationDashboard({
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [groupToEdit, setGroupToEdit] = useState<any>(null);
 
-  // Fetch vendors for OEM network statistics
   const vendorsQuery = useMemo(() => ({ status: 'active' as const, limit: 1000 }), []);
   const { data: vendorsData } = useVendors(vendorsQuery);
 
   const vendors = vendorsData?.vendors || [];
   const totalVendorsInDb = vendorsData?.total || vendors.length;
 
-  // Filter evaluation groups by search & status
   const filteredGroups = useMemo(() => {
     return (evaluationGroups || []).filter(group => {
       const matchesSearch =
@@ -67,7 +65,6 @@ export function SupplierEvaluationDashboard({
     });
   }, [evaluationGroups, searchTerm, statusFilter]);
 
-  // Aggregate stats
   const totalParts = useMemo(
     () => (evaluationGroups || []).reduce((acc, group) => acc + (group.bomItemsCount || group.bomItems?.length || 0), 0),
     [evaluationGroups]
@@ -97,7 +94,6 @@ export function SupplierEvaluationDashboard({
 
   return (
     <div className="space-y-6">
-      {/* KPI strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {kpis.map(({ label, icon: Icon, value, hint }) => (
           <Card key={label}>
@@ -121,7 +117,6 @@ export function SupplierEvaluationDashboard({
         ))}
       </div>
 
-      {/* Toolbar: search, status filter, primary action */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative w-full sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -161,7 +156,6 @@ export function SupplierEvaluationDashboard({
         </Button>
       </div>
 
-      {/* Program table (same layout as the Projects list) */}
       {isLoading ? (
         <Card className="overflow-hidden rounded-xl shadow-sm">
           <CardContent className="p-6">
@@ -229,7 +223,6 @@ export function SupplierEvaluationDashboard({
         </Card>
       )}
 
-      {/* Edit Dialog */}
       <EditSupplierEvaluationDialog
         open={editDialogOpen}
         onOpenChange={setEditDialogOpen}
@@ -281,7 +274,6 @@ function OEMEvaluationRow({ group, onClick, onEdit }: OEMEvaluationRowProps) {
 
   const currentStatusConfig = statusBadgeConfigs[status];
 
-  // Compute qualification funnel stage (for OEM visual indicator)
   const funnelStage = useMemo(() => {
     if (status === 'completed') return 4;
     if (processesCount > 0 && partsCount > 0) return 3;

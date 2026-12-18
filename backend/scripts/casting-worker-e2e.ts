@@ -1,6 +1,3 @@
-// End to end: one STEP file through the real casting worker host over its Unix socket, with the backend's own client (WorkerHostClient), and the
-// result checked against the worker's contract. Run by casting-worker/e2e.sh inside a container that shares the host's socket volume.
-//   ts-node scripts/casting-worker-e2e.ts <socket> <good.step> <corrupt.step> <hollow-box.step>
 import * as fs from 'fs';
 import { parseCastingResult } from '../src/modules/sand-casting/casting-result';
 import { CASTING_SCHEMA_VERSION, CASTING_WORKER_VERSION } from '../src/modules/sand-casting/casting-analysis.types';
@@ -20,7 +17,6 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 };
 
 async function main(): Promise<void> {
-  // A good part: result.json comes back, valid against the contract, with the worker version this backend was built for, and a mesh per part.
   const out = await host.run([{ name: 'part.step', bytes: fs.readFileSync(goodPath!) }]);
   check('a result.json comes back', out.result !== null);
   const result = parseCastingResult(JSON.parse(out.result!.toString('utf8')));
@@ -29,8 +25,6 @@ async function main(): Promise<void> {
   check('the part was read completely', result.status === 'complete', result.status);
   check('there is a part with a casting analysis and a mesh file', result.parts.length > 0 && result.parts.every((p) => p.casting != null) && result.parts.every((p) => !p.glb || out.parts.has(p.glb.replace(/^parts\//, ''))), result.parts.length);
 
-  // The engineer's draw direction, through the host's real sandbox: the axis travels as the draw-axis input, the adapter turns it into --draw-axis,
-  // and the worker measures along it. hollow-box.step is 100 x 60 x 40 mm, so along x, y, z it is 100, 60, 40 mm deep; automatic picks x.
   const box = fs.readFileSync(boxPath!);
   const measured = async (config: { drawDirection: 'auto' | 'x' | 'y' | 'z' }) => {
     const run = await host.run(workerInputs(box, config));
@@ -51,7 +45,6 @@ async function main(): Promise<void> {
     check('a draw-axis input that is not x, y or z is refused, not guessed', error instanceof WorkerRunError, String(error));
   }
 
-  // A file that is not STEP: the file's fault (exit code 2), permanent, with the stable code.
   try {
     await host.run([{ name: 'part.step', bytes: fs.readFileSync(corruptPath!) }]);
     check('a corrupt file is refused', false, 'it ran');

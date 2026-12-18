@@ -25,7 +25,6 @@ export class CopilotController {
     private readonly memory: CopilotMemoryService,
   ) {}
 
-  /** What the copilot has saved for this user (their own row only, RLS). */
   @Get('memory')
   @OrgRole('viewer')
   @ApiOperation({ summary: 'List the preferences the copilot has saved for the current user' })
@@ -33,7 +32,6 @@ export class CopilotController {
     return { preferences: await this.memory.load(user.id, token) };
   }
 
-  /** Forget everything the copilot has saved for this user. */
   @Delete('memory')
   @HttpCode(204)
   @ApiOperation({ summary: 'Clear the preferences the copilot has saved for the current user' })
@@ -41,7 +39,6 @@ export class CopilotController {
     await this.memory.clear(user.id, token);
   }
 
-  /** Forget one saved preference (its exact text). */
   @HttpCode(HttpStatus.OK)
   @Delete('memory/preferences')
   @ApiOperation({ summary: 'Delete one preference the copilot has saved for the current user' })
@@ -54,10 +51,6 @@ export class CopilotController {
     return { preferences: change.preferences };
   }
 
-  /**
-   * The user pressed Save on a memory change the copilot proposed. The only way the copilot's proposals reach saved memory:
-   * single use, within 10 minutes, for the same conversation and turn (410 otherwise).
-   */
   @Post('memory-proposals/:id/confirm')
   @HttpCode(200)
   @ApiOperation({ summary: 'Save a memory change the copilot proposed' })
@@ -70,17 +63,9 @@ export class CopilotController {
     return this.memory.confirm(user.id, token, id, dto.conversationId, dto.turn);
   }
 
-  /**
-   * Streams the answer as server-sent events, one JSON object per frame
-   * (CopilotEvent). The response is written directly (not returned) so the
-   * global TransformInterceptor does not wrap the stream. Anything that can
-   * fail with a normal HTTP status (bad body, AI off or over budget, part not
-   * visible to this user) is raised by prepare() before the stream opens.
-   * Spend is charged to the organization the request acts for.
-   */
   @Post('chat')
   @HttpCode(200)
-  @SpendsAi() // each request runs up to 5 model calls on the server's key
+  @SpendsAi()
   @UseGuards(OrganizationContextGuard)
   @ApiOperation({ summary: 'Ask the manufacturing copilot about one part (SSE stream)' })
   async chat(
@@ -109,7 +94,7 @@ export class CopilotController {
       });
       await this.copilot.stream(dto, prepared, emit, abort.signal);
     } finally {
-      prepared.session.close(); // stream() closes it too; this covers a failure before it ran
+      prepared.session.close();
       res.end();
     }
   }

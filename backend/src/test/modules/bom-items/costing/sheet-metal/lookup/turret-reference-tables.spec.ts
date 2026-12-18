@@ -2,7 +2,6 @@ import {
   pressBrakeMachinesTable, pressForceKnOf, pressForceTonnes, strokeRateFactorTable, turretMachinesTable, turretNibbleMmPerMin, waterjetMachinesTable,
 } from '../../../../../../modules/bom-items/costing/sheet-metal/lookup/turret-reference-tables';
 
-// Amada EM-3510 ZRB as staged (machine library nibble data, Countries punchRate, library press force 300 kN).
 const AMADA = {
   punch_rate_cycles_min: 500, nibble_rate_cycles_min: 410, nibble_tool_diameter_mm: 6.35, nibble_tool_overlap_mm: 0.5, tool_change_time_s: 1.5,
 };

@@ -1,15 +1,3 @@
-/**
- * The part a model file is of, when the file is an assembly.
- *
- * A part's model is one product's solid. A STEP file of a part with the hardware fitted to it (its thread inserts, its dowel and
- * locator pins) is an assembly: the part, and beside it the bodies of the items bought and pressed or screwed into it. Read as one
- * shape, every insert is taken for holes machined in the part: the part's holes and threads are counted twice, its programs drill
- * and tap the inserts, and threads and holes are left "not cut" that are not the part's at all (2026-12-16: a housing with 132
- * fitted items was costed at 19 hours with two uncosted lines; its own body is 12 hours with none).
- *
- * The engine already reads a file's products (POST /analyze/assembly) and writes any one of them as its own STEP (POST
- * /assembly/parts): the import of an assembly as a BOM is made of the two. Here they give a single part its own body.
- */
 import FormData from 'form-data';
 
 import { type AssemblyReport, parseAssemblyReport } from '../../modules/cad-uploads/assembly-report';
@@ -18,28 +6,16 @@ import { cadEngineHttp } from '../resilience/engine-http';
 import { RESOURCE_LIMITS } from '../resource-limits';
 import { MAX_CAD_FILE_BYTES } from '../upload-limits';
 
-/** An item of the file that is not the part: bought, and fitted to it. */
 export interface FittedItem { name: string; quantity: number }
 
 export interface MainPart { id: string; name: string; fitted: FittedItem[] }
 
-/**
- * How much of the file's solid volume one part must hold for the file to be that part with items fitted to it: all but a hundredth.
- * Inserts, pins and screws are far under that. A file where no part is (a weldment of plates, a real assembly of several parts)
- * is left as it is: which of its parts the BOM line is, is not for a rule to say.
- */
 export const MAIN_PART_VOLUME_SHARE = 0.99;
 
-/**
- * A STEP file states an assembly with NEXT_ASSEMBLY_USAGE_OCCURRENCE (one for each placed product; ISO 10303-44). A file with none
- * is one product: it is not asked about. The entity's name cannot occur in a file's data by chance: a text value is in quotes and a
- * name in one would be a string, not an instance, so at worst a file is asked about that need not have been.
- */
 export function statesAnAssembly(step: Buffer): boolean {
   return step.includes('NEXT_ASSEMBLY_USAGE_OCCURRENCE');
 }
 
-/** The part a file is of, with the items fitted to it; null when the file is one part, or no part of it is nearly all of it. */
 export function mainPartOf(report: Pick<AssemblyReport, 'parts'>): MainPart | null {
   const parts = report.parts.filter(part => (part.volume_mm3 ?? 0) > 0 && part.quantity_total > 0);
   if (report.parts.length < 2 || parts.length === 0) return null;
@@ -50,13 +26,8 @@ export function mainPartOf(report: Pick<AssemblyReport, 'parts'>): MainPart | nu
   return { id: main.id, name: main.name, fitted };
 }
 
-/** The entry name the engine gives a part in /assembly/parts (cad-engine shared/assembly_report.py part_file_name). */
 const partFileName = (id: string): string => `${id.replace(/:/g, '_')}.step`;
 
-/**
- * The file's own part as a STEP, with what was fitted to it; null when the file is not an assembly of one part and its fittings.
- * A failure of the engine is thrown: the caller decides whether the part is analysed from the whole file all the same.
- */
 export async function partOfAssemblyFile(engineUrl: string, engineKey: string, fileName: string, bytes: Buffer): Promise<(MainPart & { bytes: Buffer }) | null> {
   if (!statesAnAssembly(bytes)) return null;
   const headers = (form: FormData) => ({ ...form.getHeaders(), ...(engineKey && { 'X-API-Key': engineKey }) });

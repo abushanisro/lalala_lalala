@@ -21,7 +21,6 @@ import {
 import { FlowSimulationCanvas } from "./FlowSimulationCanvas";
 
 
-/** The whole fill plays in this many seconds, whatever the real fill time. */
 const PLAY_SECONDS = 6;
 const STORAGE_PREFIX = "emithran:fill-simulation:";
 
@@ -44,21 +43,18 @@ function saveSetup(itemId: string, form: SetupForm): void {
 
 export interface FlowSimulationWorkspaceProps {
   itemId: string;
-  /** The fill time the cost engine calculated for the part, and its runner system: the setup starts from them. */
   costFillTimeS?: number | null | undefined;
   runner?: "hot" | "cold" | null | undefined;
 }
 
-/** The fill simulation of one part: the mesh and the melt on the left, setup and results on the right. */
 export function FlowSimulationWorkspace({ itemId, costFillTimeS, runner }: FlowSimulationWorkspaceProps) {
   const meshQuery = useFillMesh(itemId, true);
   const inputsQuery = useFillSimulationInputs(itemId, true);
-  // What the reference data and the cost engine give for this part: the setup fills its empty fields from it, and shows where each came from.
   const suggestions = useMemo(
     () => suggestionsOf(inputsQuery.data, { fillTimeS: costFillTimeS ?? null, runner: runner ?? null }),
     [inputsQuery.data, costFillTimeS, runner],
   );
-  const pullAxis = usePlasticPullDirection(itemId).data?.axis ?? null;   // the axis already fixed for the part, if any: the setup starts from it
+  const pullAxis = usePlasticPullDirection(itemId).data?.axis ?? null;
   const runMutation = useRunFillSimulation(itemId);
   const [form, setForm] = useState<SetupForm>(() => loadSetup(itemId));
   const [tab, setTab] = useState<"setup" | "results">("setup");
@@ -292,7 +288,6 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
 
 function Field({ id, label, unit, value, onChange, placeholder, suggestion }: {
   id: string; label: string; unit?: string; value: string; onChange: (v: string) => void; placeholder?: string;
-  /** The value the reference data or the cost engine gives for this field, and where from. */
   suggestion?: { value: string; source: string } | undefined;
 }) {
   const own = suggestion !== undefined && value.trim() !== "" && value.trim() !== suggestion.value;
@@ -329,7 +324,6 @@ function SetupPanel({ form, setForm, report, wallMm, suggestions, notes, materia
   report: FillMeshReport | null;
   wallMm: { min: number; max: number } | null;
   suggestions: Suggestions;
-  /** What the reference data could not give, and why. */
   notes: readonly string[];
   material: string | null;
   meshing: boolean;
@@ -539,7 +533,6 @@ function ResultsPanel({ run, kind, setKind, scale, time, show, setShow, stale }:
   );
 }
 
-/** X, Y or Z for a direction along an axis; its components otherwise. */
 function axisName(vector: Vec3): string {
   const along = vector.findIndex((c) => Math.abs(Math.abs(c) - 1) < 1e-3);
   return along >= 0 ? (["X", "Y", "Z"][along] ?? "") : vector.map((c) => formatValue(c, 2)).join(", ");

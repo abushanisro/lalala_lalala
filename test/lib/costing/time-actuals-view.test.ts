@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { accuracySentence, deviationLabel, fmtCycle, machineClassLabel, readMeasuredTime, todayIso, type TimeAccuracy } from '@/lib/costing/time-actuals-view';
 
-// Estimated cycle times beside measured ones, as the Cost Guide writes them.
 describe('a cycle time as a shop reads it', () => {
   it('is seconds under two minutes, minutes and seconds above', () => {
     expect(fmtCycle(31.1206)).toBe('31.1 s');

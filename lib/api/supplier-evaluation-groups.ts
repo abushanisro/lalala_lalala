@@ -1,13 +1,4 @@
-/**
- * Supplier Evaluation Groups API
- * Manages BOM + Process selections for vendor evaluation
- */
-
 import { apiClient } from './client';
-
-// ============================================================================
-// TYPES
-// ============================================================================
 
 export type BomItemForEvaluation = {
   id: string;
@@ -71,13 +62,6 @@ export type UpdateSupplierEvaluationGroupData = {
   processes?: ProcessForEvaluation[];
 };
 
-// ============================================================================
-// API FUNCTIONS
-// ============================================================================
-
-/**
- * Create a new supplier evaluation group
- */
 export async function createSupplierEvaluationGroup(
   data: CreateSupplierEvaluationGroupData
 ): Promise<SupplierEvaluationGroup> {
@@ -88,9 +72,6 @@ export async function createSupplierEvaluationGroup(
   return response;
 }
 
-/**
- * Get all supplier evaluation groups for current user
- */
 export async function getAllSupplierEvaluationGroups(): Promise<SupplierEvaluationGroupSummary[]> {
   const response = await apiClient.get<SupplierEvaluationGroupSummary[]>(
     '/supplier-evaluation-groups'
@@ -98,9 +79,6 @@ export async function getAllSupplierEvaluationGroups(): Promise<SupplierEvaluati
   return response || [];
 }
 
-/**
- * Get all supplier evaluation groups for a project
- */
 export async function getSupplierEvaluationGroupsByProject(
   projectId: string
 ): Promise<SupplierEvaluationGroupSummary[]> {
@@ -110,9 +88,6 @@ export async function getSupplierEvaluationGroupsByProject(
   return response || [];
 }
 
-/**
- * Get supplier evaluation group by ID
- */
 export async function getSupplierEvaluationGroup(
   groupId: string
 ): Promise<SupplierEvaluationGroup> {
@@ -122,9 +97,6 @@ export async function getSupplierEvaluationGroup(
   return response;
 }
 
-/**
- * Update supplier evaluation group
- */
 export async function updateSupplierEvaluationGroup(
   groupId: string,
   data: UpdateSupplierEvaluationGroupData
@@ -136,9 +108,6 @@ export async function updateSupplierEvaluationGroup(
   return response;
 }
 
-/**
- * Validate if supplier evaluation group can be deleted
- */
 export async function validateSupplierEvaluationGroupDeletion(groupId: string): Promise<{
   canDelete: boolean;
   warnings: string[];
@@ -149,9 +118,6 @@ export async function validateSupplierEvaluationGroupDeletion(groupId: string): 
   return response;
 }
 
-/**
- * Delete supplier evaluation group
- */
 export async function deleteSupplierEvaluationGroup(groupId: string): Promise<void> {
   await apiClient.delete(`/supplier-evaluation-groups/${groupId}`);
 }

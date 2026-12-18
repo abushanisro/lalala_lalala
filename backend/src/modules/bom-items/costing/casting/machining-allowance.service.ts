@@ -16,7 +16,6 @@ import {
 
 export const ALLOWANCE_BASES = ['engineering_drawing', 'cad_model_pmi', 'customer_specification', 'engineering_estimate'] as const;
 
-/** An engineer's decision on one feature: machined with an allowance from a named source, or not machined. Always with a reason. */
 export interface AllowanceDecisionRequest {
   featureKey: string;
   machined: boolean;
@@ -26,10 +25,6 @@ export interface AllowanceDecisionRequest {
   reason: string;
 }
 
-/**
- * The machining allowance of a cast part (machining-allowance.ts), read as the user: the part's current decisions, its organization's licensed
- * datasets and approved profiles (migration 1002). Display only: the result is shown on the cost summary and changes no cost.
- */
 @Injectable()
 export class MachiningAllowanceService {
   constructor(private readonly databaseService: DatabaseService) {}
@@ -41,7 +36,6 @@ export class MachiningAllowanceService {
     largestDimensionMm: number | null;
     materialFamily: string | null;
     mouldingMethod: MouldingMethod | null;
-    /** The part's RMAG grade (A-K), when the engineer has set one; never inferred. */
     rmag: string | null;
   }): Promise<{ result: MachiningAllowanceResult | null; warnings: string[] }> {
     const { need } = input;
@@ -75,7 +69,6 @@ export class MachiningAllowanceService {
         occurrenceIndex: f.occurrenceIndex, sizeMm: sizeOf.get(f.featureKey) ?? null, verdict: f.verdict,
       }));
 
-    // The latest approved version of each profile.
     const latest = new Map<string, any>();
     for (const p of (profiles.data ?? []) as any[]) if (!latest.has(p.name)) latest.set(p.name, p);
 
@@ -108,10 +101,6 @@ export class MachiningAllowanceService {
     return { result, warnings: [] };
   }
 
-  /**
-   * Records an engineer's decision (set_machining_allowance, migration 1002): the database checks the role, binds the part's geometry and
-   * supersedes the previous decision; this checks the shape first so the caller gets a precise error.
-   */
   async decide(bomItemId: string, accessToken: string, body: AllowanceDecisionRequest): Promise<void> {
     const reason = typeof body?.reason === 'string' ? body.reason.trim() : '';
     if (typeof body?.featureKey !== 'string' || !body.featureKey || body.featureKey.length > 200) throw new BadRequestException('featureKey is required');

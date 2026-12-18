@@ -1,7 +1,3 @@
-/**
- * Projects API
- */
-
 import { apiClient } from './client';
 
 export type Project = {
@@ -20,17 +16,13 @@ export type Project = {
   targetBomCostCurrency?: string;
   createdAt: string;
   updatedAt: string;
-  // Enriched aggregate fields from BOM data
   bomCount?: number;
   bomItemCount?: number;
   actualCost?: number | null;
   actualCostCurrency?: string;
-  /** Who created the project, and the name to show for them. */
   ownerId?: string;
   ownerName?: string;
-  /** The BOM to open for the project: the one that holds its main assembly, else the one with the most items. Absent when it has none. */
   mainBomId?: string;
-  /** A picture of the project (a data URL): its main assembly's, else a sub-assembly's, else a part's. Absent until one has been drawn. */
   thumbnailUrl?: string;
 };
 
@@ -65,9 +57,6 @@ export type ProjectsResponse = {
 };
 
 export const projectsApi = {
-  /**
-   * Get all projects
-   */
   getAll: async (query?: ProjectQuery): Promise<ProjectsResponse> => {
     const params = new URLSearchParams();
     if (query?.search) params.append('search', query.search);
@@ -81,37 +70,22 @@ export const projectsApi = {
     );
   },
 
-  /**
-   * Get project by ID
-   */
   getById: async (id: string): Promise<Project> => {
     return apiClient.get<Project>(`/projects/${id}`);
   },
 
-  /**
-   * Create new project
-   */
   create: async (data: CreateProjectData): Promise<Project> => {
     return apiClient.post<Project>('/projects', data);
   },
 
-  /**
-   * Update project
-   */
   update: async (id: string, data: UpdateProjectData): Promise<Project> => {
     return apiClient.put<Project>(`/projects/${id}`, data);
   },
 
-  /**
-   * Delete project
-   */
   delete: async (id: string): Promise<void> => {
     return apiClient.delete(`/projects/${id}`);
   },
 
-  /**
-   * Get project cost analysis
-   */
   getCostAnalysis: async (id: string): Promise<any> => {
     return apiClient.get(`/projects/${id}/cost-analysis`);
   },

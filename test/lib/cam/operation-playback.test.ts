@@ -7,7 +7,6 @@ const op = (index: number, o: Partial<NcOperation> = {}): NcOperation => ({
   index, tool: String(index + 1), label: `OP ${String(index)}`, firstLine: 0, lastLine: 0,
   totalS: 10, cuttingS: 6, rapidS: 2, toolChangeS: 1, dwellS: 0, cuttingMm: 100, ...o,
 });
-/** A run of `segments` moves along X, one a second from `t0`. */
 const run = (kind: ToolpathRun['kind'], o: number, t0: number, segments: number, y = 0): ToolpathRun => ({
   kind, op: o, tStart: t0, tEnd: t0 + segments,
   points: Array.from({ length: segments + 1 }, (_, i) => [i, y, 0]).flat(),
@@ -16,22 +15,17 @@ const run = (kind: ToolpathRun['kind'], o: number, t0: number, segments: number,
 const path = (runs: ToolpathRun[], o: Partial<Toolpath> = {}): Toolpath => ({
   version: 'toolpath-1', frame: 'model', totalS: runs[runs.length - 1]?.tEnd ?? 0, operations: [], runs, points: 0, thinned: false, bounds: null, toolAxis: [0, 0, 1], ...o,
 });
-// A setup's program of four operations. A second passes before each operation's first move (its tool change), which no run covers.
-// op 0: 1-5, op 1: 6-9 (a rapid 6-7, then a cut), op 2: 10-12, op 3: 13-16.
 const setupPath = path([run('cut', 0, 1, 4), run('rapid', 1, 6, 1), run('cut', 1, 7, 2), run('cut', 2, 10, 2), run('cut', 3, 13, 3)], { toolAxis: [1, 0, 0] });
 
 describe("a cost line's own CAM operations, played by themselves", () => {
   it('plays only the operations of the line, one after another, each with the wait before its first move', () => {
     const tp = lineToolpath([{ toolpath: setupPath, operations: [{ index: 1, row: 0 }, { index: 3, row: 1 }] }], ['DRILL A', 'DRILL B']);
     if (!tp) throw new Error('no toolpath');
-    // Operation 1 is 5 s to 9 s of its program (the move before it ends at 5): 4 s. Operation 3 is 12 s to 16 s: 4 s.
     expect(tp.totalS).toBe(8);
     expect(tp.runs.map((r) => [r.kind, r.op, r.tStart, r.tEnd])).toEqual([['rapid', 0, 1, 2], ['cut', 0, 2, 4], ['cut', 1, 5, 8]]);
     expect(tp.runs.every((r) => r.times[r.times.length - 1] === r.tEnd)).toBe(true);
-    // Nothing of the other operations is in it, and the rows name what is drawn.
     expect(new Set(tp.runs.map((r) => r.op))).toEqual(new Set([0, 1]));
     expect(tp.operations).toEqual([{ index: 0, tool: null, label: 'DRILL A' }, { index: 1, tool: null, label: 'DRILL B' }]);
-    // Each run stands the tool along its own program's spindle.
     expect(tp.runs.every((r) => r.toolAxis?.[0] === 1)).toBe(true);
   });
 
@@ -59,7 +53,6 @@ describe("a cost line's own CAM operations, played by themselves", () => {
     expect(lineToolpath([{ toolpath: setupPath, operations: [{ index: 99, row: 0 }] }], ['X'])).toBeNull();
     const own = path([run('cut', 0, 0, 2)], { frame: 'xyz' });
     expect(lineToolpath([{ toolpath: own, operations: [{ index: 0, row: 0 }] }, { toolpath: setupPath, operations: [{ index: 0, row: 1 }] }], ['A', 'B'])).toBeNull();
-    // One program in its own coordinates plays as it is drawn.
     expect(lineToolpath([{ toolpath: own, operations: [{ index: 0, row: 0 }] }], ['A'])?.frame).toBe('xyz');
   });
 });

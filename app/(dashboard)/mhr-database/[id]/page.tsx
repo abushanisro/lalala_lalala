@@ -38,11 +38,6 @@ export default function MHRDetailPage() {
   const { data: record, isLoading, error, isError } = useMHRRecord(id);
   const updateMHR = useUpdateMHR();
 
-  // Live reference FX rate (ECB/Frankfurter via useFxRatesForCurrencies) --
-  // same hook hr-rates/page.tsx already uses, never a hardcoded rate table.
-  // Called unconditionally (before the loading/error guard below) per the
-  // rules of hooks; record?.location is undefined until the record loads,
-  // and getCurrencyForLocation('') resolves to its own documented default.
   const { currency: locCurr, symbol: locSym } = getCurrencyForLocation(record?.location || '');
   const fxRates = useFxRatesForCurrencies([locCurr]);
   const locPerUsd = fxRates[locCurr];
@@ -130,8 +125,6 @@ export default function MHRDetailPage() {
   };
 
   const handleFixUsdToInr = async () => {
-    // locPerUsd is the live reference rate resolved above -- never persist a
-    // corrected cost computed from an unavailable/loading rate.
     if (!record?.machinePriceUsd || locPerUsd == null) return;
     const correctedLandedCost = Math.round(record.machinePriceUsd * locPerUsd);
     try {
@@ -200,9 +193,7 @@ export default function MHRDetailPage() {
 
   const calc = liveCalculations || record.calculations;
 
-  // Currency-aware formatter: uses record's actual currency symbol
   const currSym = record.currencySymbol ?? (record.currency === 'INR' ? '$' : '$');
-  // A record may have no value for a field (e.g. no landed machine cost): show a dash rather than crash the page.
   const fmtLocal = (v: number | null | undefined) =>
     v == null ? '—' : `${currSym}${v.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
   const isPreCalc = record.isManualEntry && !!record.mhrUsdPerHour;
@@ -210,15 +201,10 @@ export default function MHRDetailPage() {
   const headlineMHR = isPreCalc && record.fullyBurdenedLocalPerHr
     ? record.fullyBurdenedLocalPerHr
     : calc.totalMachineHourRate;
-  // LHR component added on top of machine MHR (shown explicitly in breakdown)
   const lhrComponent = record.lhrInrPerHr && record.lhrInrPerHr > 0 && headlineMHR > machineOnlyMHR
     ? headlineMHR - machineOnlyMHR
     : null;
 
-  // Detect USD stored as INR: machine_price_usd > 0 but landed_machine_cost ≤ machine_price_usd × 20
-  // (legitimate INR landed cost should be ~84.5× the USD price; anything below 20× is clearly USD)
-  // locCurr/locSym/locPerUsd are resolved once, near the top of the component
-  // (hook rules), from the live reference FX rate -- never a hardcoded table.
   const isUsdStoredAsInr = !!(
     record.machinePriceUsd && record.machinePriceUsd > 0 &&
     record.landedMachineCost > 0 &&
@@ -227,7 +213,6 @@ export default function MHRDetailPage() {
   const correctedLandedCost = record.machinePriceUsd && locPerUsd != null
     ? Math.round(record.machinePriceUsd * locPerUsd) : null;
 
-  // Detect whether the Excel provided individual cost components or only aggregated totals
   const hasFixedBreakdown = calc.depreciationPerHour > 0 || calc.interestPerHour > 0 ||
     calc.insurancePerHour > 0 || calc.rentPerHour > 0 || calc.maintenancePerHour > 0;
   const hasAnnualBreakdown = calc.depreciationPerAnnum > 0 || calc.interestPerAnnum > 0 ||
@@ -248,7 +233,6 @@ export default function MHRDetailPage() {
 
   return (
     <div className="space-y-4 print:space-y-4">
-      {/* Header */}
       <div className="flex items-center justify-between print:hidden">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" onClick={() => router.push('/hr-rates')}>
@@ -275,9 +259,7 @@ export default function MHRDetailPage() {
         </div>
       </div>
 
-      {/* Machine Overview — 4 cards */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-        {/* Machine Identity */}
         <Card className="border-l-4 border-l-blue-500 md:col-span-2">
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Machine</CardTitle>
@@ -301,7 +283,6 @@ export default function MHRDetailPage() {
           </CardContent>
         </Card>
 
-        {/* MHR */}
         <Card className="border-2 border-primary bg-linear-to-br from-primary/5 to-primary/10">
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-semibold text-primary uppercase tracking-wide">MHR ({currSym}/hr)</CardTitle>
@@ -337,7 +318,6 @@ export default function MHRDetailPage() {
           </CardContent>
         </Card>
 
-        {/* LHR */}
         <Card className="border-2 border-primary/40 bg-linear-to-br from-brand-50/50 to-brand-100/30 dark:from-brand-950/30 dark:to-brand-900/20">
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-semibold text-primary uppercase tracking-wide">LHR (Labour)</CardTitle>
@@ -371,10 +351,8 @@ export default function MHRDetailPage() {
         </Card>
       </div>
 
-      {/* Capability & process data (typed columns + specs) */}
       <MachineCapabilityCard record={record} />
 
-      {/* USD-stored-as-INR warning banner */}
       {isUsdStoredAsInr && !isEditMode && (
         <div className="flex items-center justify-between gap-3 px-4 py-3 bg-amber-50 border border-amber-300 rounded-lg print:hidden">
           <div className="flex items-center gap-2 text-sm text-amber-800">
@@ -404,7 +382,6 @@ export default function MHRDetailPage() {
         </div>
       )}
 
-      {/* Pre-calc edit banner */}
       {isEditMode && isPreCalc && (
         <div className="px-4 py-2 bg-primary/10 border border-primary/40 rounded text-xs text-primary print:hidden">
           Pre-calculated import — MHR and Fully Burdened rates are sourced from the Excel file.
@@ -412,7 +389,6 @@ export default function MHRDetailPage() {
         </div>
       )}
 
-      {/* Input Parameters (edit mode) */}
       {!isPreCalc && <Card className={isEditMode ? 'border-2 border-primary print:hidden' : 'print:hidden'}>
         <CardHeader className="pb-2">
           <CardTitle className="text-base font-bold">
@@ -421,7 +397,6 @@ export default function MHRDetailPage() {
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {/* Operational */}
             <div className="space-y-2">
               <h4 className="font-bold text-xs text-primary uppercase tracking-wide">Operational</h4>
               <div className="space-y-1.5 text-sm">
@@ -442,7 +417,6 @@ export default function MHRDetailPage() {
               </div>
             </div>
 
-            {/* Capital & Financial */}
             <div className="space-y-2">
               <h4 className="font-bold text-xs text-primary uppercase tracking-wide">Capital & Financial</h4>
               <div className="space-y-1.5 text-sm">
@@ -465,7 +439,6 @@ export default function MHRDetailPage() {
               </div>
             </div>
 
-            {/* Physical & Other */}
             <div className="space-y-2">
               <h4 className="font-bold text-xs text-primary uppercase tracking-wide">Physical & Other</h4>
               <div className="space-y-1.5 text-sm">
@@ -490,9 +463,7 @@ export default function MHRDetailPage() {
         </CardContent>
       </Card>}
 
-      {/* Cost Analysis */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Operating Hours + Capital */}
         <div className="space-y-4">
           <Card className="border-l-4 border-l-blue-500">
             <CardHeader className="pb-2"><CardTitle className="text-base font-bold">Operating Hours</CardTitle></CardHeader>
@@ -548,7 +519,6 @@ export default function MHRDetailPage() {
           )}
         </div>
 
-        {/* Hourly Cost + Final MHR */}
         <div className="space-y-4">
           <Card className="border-l-4 border-l-orange-500">
             <CardHeader className="pb-2"><CardTitle className="text-base font-bold">Hourly Cost Components</CardTitle></CardHeader>
@@ -622,7 +592,6 @@ export default function MHRDetailPage() {
         </div>
       </div>
 
-      {/* Annual Cost Analysis */}
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base font-bold">Annual Cost Analysis</CardTitle></CardHeader>
         <CardContent>

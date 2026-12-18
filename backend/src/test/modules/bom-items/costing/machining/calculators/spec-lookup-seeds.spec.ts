@@ -3,7 +3,6 @@ import { loadMachiningCalculatorSpec } from '../../../../../../modules/bom-items
 import { readMachiningMemoryCsv } from '../real-reference-tables';
 import { workbookFixture } from '../workbook-fixture';
 
-// The reference tables themselves, with numbers as numbers (as the staged rows are).
 const table = (file: string) => readMachiningMemoryCsv(`lookup/${file}`).map((r) =>
   Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v !== '' && Number.isFinite(Number(v)) ? Number(v) : v])));
 const SPEC = loadMachiningCalculatorSpec();
@@ -83,7 +82,6 @@ describe('specLookupSeeds: rows keyed by material type or by a size band (chemic
   });
 });
 
-// The machining workbook's tables (migration 1137): read by the material's workbook group, the band holding an input, or `where` alone.
 describe('specLookupSeeds: the machining workbook\'s tables', () => {
   const wb = workbookFixture().tables;
   const workbook = (matClass: SpecLookupData['matClass']): SpecLookupData => ({ matClass, cutCode: null, tables: wb, variables: {} });

@@ -1,8 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { sequenceProcessRows } from '@/lib/routing/process-sequence';
 
-// The engine line order for a Laser Punch route on the part that reproduced
-// the report, in the order cost-engine.ts emits processLines.
 const ENGINE_LINES = [
   { process: 'Laser Punch', machineClass: 'laser_punch' },
   { process: 'Press Brake', machineClass: 'press_brake' },
@@ -10,10 +8,6 @@ const ENGINE_LINES = [
   { process: 'Inspection', machineClass: 'cmm' },
 ];
 
-// The rows actually persisted for that part, verified live via
-// GET /api/v1/process-costs. Note the catalog operation names ("Bend Brake",
-// "Deslag", "CMM Inspection") differ from the engine labels above for the
-// very same machine classes.
 const STORED = [
   { id: 'a', opNbr: 10, machineClass: 'laser_punch', operation: 'Laser Punch' },
   { id: 'b', opNbr: 20, machineClass: 'press_brake', operation: 'Bend Brake' },
@@ -29,9 +23,6 @@ function labels(rows: ReturnType<typeof sequenceProcessRows>): string[] {
 
 describe('sequenceProcessRows', () => {
   it('keeps saved rows in their real persisted op_nbr order', () => {
-    // The reported bug: this rendered Bend Brake, Deslag, CMM Inspection,
-    // Laser Punch because laser_punch was absent from the hardcoded rank
-    // table and fell through to rank 99.
     const rows = sequenceProcessRows(STORED, [], ENGINE_LINES);
     expect(labels(rows)).toEqual(['Laser Punch', 'Bend Brake', 'Deslag', 'CMM Inspection']);
   });
@@ -42,8 +33,6 @@ describe('sequenceProcessRows', () => {
   });
 
   it('orders a cutting class the ordering model has never seen, purely from persisted data', () => {
-    // Every class the retired rank table omitted must sort correctly with no
-    // entry anywhere: the persisted op_nbr already carries the answer.
     for (const cls of ['plasma_punch', 'oxyfuel_cut', 'shear', 'router_2axis', 'progressive_die_press', 'roll_bending_3']) {
       const stored = [
         { id: '1', opNbr: 10, machineClass: cls, operation: 'Cut' },
@@ -55,8 +44,6 @@ describe('sequenceProcessRows', () => {
   });
 
   it('interleaves an unsaved engine line at its real position, not after every saved row', () => {
-    // The original defect this merge was built for: a saved Deburr must not
-    // outrank an unsaved cutting operation just because it is persisted.
     const storedTail = STORED.filter((s) => s.machineClass !== 'laser_punch');
     const rows = sequenceProcessRows(storedTail, [ENGINE_LINES[0]!], ENGINE_LINES);
     expect(labels(rows)).toEqual(['Laser Punch', 'Bend Brake', 'Deslag', 'CMM Inspection']);
@@ -70,8 +57,6 @@ describe('sequenceProcessRows', () => {
   });
 
   it('matches a saved row to its engine line by machine class, not by name', () => {
-    // "Bend Brake" (catalog) and "Press Brake" (engine) are the same class;
-    // a name-only join would fail to anchor around it.
     const onlyBend = [{ id: 'b', opNbr: 20, machineClass: 'press_brake', operation: 'Bend Brake' }];
     const rows = sequenceProcessRows(onlyBend, [ENGINE_LINES[0]!, ENGINE_LINES[3]!], ENGINE_LINES);
     expect(labels(rows)).toEqual(['Laser Punch', 'Bend Brake', 'Inspection']);

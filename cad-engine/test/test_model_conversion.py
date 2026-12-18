@@ -1,8 +1,3 @@
-"""POST /convert/step-to-stl makes the mesh a browser shows: from STEP and from IGES, off the event loop, behind the analysis gate.
-
-It used to be an `async def` outside the gate: one conversion froze the whole engine (its /health too), so the backend saw the
-engine as down and dropped the conversions that followed.
-"""
 import os
 import struct
 import threading
@@ -45,7 +40,6 @@ def box_iges(tmp_path) -> bytes:
 
 
 def _triangles(stl: bytes) -> int:
-    """A binary STL: 80-byte header, a triangle count, 50 bytes per triangle."""
     count = struct.unpack("<I", stl[80:84])[0]
     assert len(stl) == 84 + 50 * count
     return count
@@ -55,7 +49,7 @@ def test_a_step_file_becomes_a_binary_stl(box_step):
     with TestClient(main.app) as client:
         r = client.post("/convert/step-to-stl", files={"file": ("box.step", box_step, "application/step")}, headers=AUTH)
     assert r.status_code == 200
-    assert _triangles(r.content) == 12  # a box: six faces, two triangles each
+    assert _triangles(r.content) == 12
     assert r.headers["x-stl-triangle-count"] == "12"
 
 
@@ -76,7 +70,6 @@ def test_a_file_that_is_not_iges_is_refused_by_its_content():
 
 
 def test_the_analysis_routes_still_refuse_iges(box_iges):
-    """Nothing is measured from an IGES file: only the conversion reads one."""
     with TestClient(main.app) as client:
         r = client.post("/measure/geometry", files={"file": ("box.igs", box_iges, "application/octet-stream")}, headers=AUTH)
     assert r.status_code == 400
@@ -96,8 +89,8 @@ def test_health_answers_while_a_slow_conversion_is_running(monkeypatch, box_step
         time.sleep(0.3)
         started = time.monotonic()
         assert client.get("/health").status_code == 200
-        assert time.monotonic() - started < 1.0  # an async def here blocked the event loop for the whole conversion
-        assert client.get("/health").json()["load"]["analyses_running"] == 1  # and it counts against the gate
+        assert time.monotonic() - started < 1.0
+        assert client.get("/health").json()["load"]["analyses_running"] == 1
         worker.join()
         assert answered["r"].status_code == 422
 

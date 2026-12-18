@@ -8,10 +8,6 @@ import { OrganizationContextGuard } from '../guards/organization-context.guard';
 import { SetQuoteRatesDto } from './dto/set-quote-rates.dto';
 import { QuoteRatesService, type FactoryQuoteRates } from './quote-rates.service';
 
-/**
- * The rates of an ex-works quote (material overhead, process overhead, rejection, SG&A, profit, packing), per company and per
- * factory. Members read their organization's effective rates; its admins set its own for a factory or return it to the default.
- */
 @ApiTags('quote-rates')
 @ApiBearerAuth()
 @OrgRole('viewer')
@@ -31,7 +27,6 @@ export class QuoteRatesController {
     return location ? rates.filter((r) => r.location === location.trim()) : rates;
   }
 
-  /** An organization-wide setting, so admins only (the database agrees, migration 1192). */
   @Put(':location')
   @OrgRole('admin')
   @ApiOperation({ summary: "Set the caller's organization's own ex-works quote rates for one factory; the replaced rates are kept as history" })

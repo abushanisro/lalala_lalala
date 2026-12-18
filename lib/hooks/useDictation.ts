@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 
 import { dictationProblem, transcriptOf, type HeardResults } from '@/lib/intake/dictation';
 
-/** The browser's speech recognition, as far as dictation uses it (it is not in TypeScript's DOM types, and Chrome and Safari prefix it). */
 interface Recognizer {
   lang: string; continuous: boolean; interimResults: boolean;
   onresult: ((event: { results: HeardResults }) => void) | null;
@@ -17,14 +16,7 @@ function recognizerClass(): RecognizerClass | null {
 }
 const never = () => () => undefined;
 
-/**
- * Dictation into a text box with the browser's own speech recognition, where it has one (`available`; the browser decides where the
- * audio is recognised). While it listens, everything heard so far is handed to `onHeard` each time it firms up. It stops on `stop`, when
- * the browser ends it, or on a failure, which `problem` says in plain words. `cancel` stops it and drops what was not handed over yet,
- * for a box that is emptied the moment its text is sent.
- */
 export function useDictation(onHeard: (heard: string) => void) {
-  // Known only in the browser: the server renders the box without the microphone, and the page adds it once it runs.
   const available = useSyncExternalStore(never, () => recognizerClass() !== null, () => false);
   const [listening, setListening] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);

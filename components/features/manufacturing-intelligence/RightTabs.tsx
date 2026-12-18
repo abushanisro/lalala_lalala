@@ -3,11 +3,6 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { RightTabKey } from '@/lib/features/mi-right-tabs';
 
-/**
- * The tab bar of the Manufacturing Intelligence page's right-hand panel and the panel under it, on the shared Tabs: a tab list a
- * keyboard moves through with the arrow keys, each tab saying whether it is selected, and the panel named by its tab. The bar wraps to
- * a second row so every tab stays visible at any panel width.
- */
 export function RightTabs({ tabs, value, onChange, children }: {
   tabs: readonly { key: RightTabKey; label: string }[]; value: RightTabKey; onChange: (key: RightTabKey) => void; children: React.ReactNode;
 }) {

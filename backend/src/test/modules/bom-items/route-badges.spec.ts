@@ -2,7 +2,6 @@ import { BomItemCostingService } from '../../../modules/bom-items/bom-item-costi
 
 import type { RouteResultDto } from '../../../modules/bom-items/dto/route-comparison.dto';
 
-/** A made-up machining route as the comparison states it: only what the badges read. */
 const route = (routeId: string, over: Partial<RouteResultDto> & { totalMin: number }): RouteResultDto => ({
   routeId, autoRoutable: true, isFeasible: true, dataComplete: true, totalCost: 100, setupCount: 2,
   capability: { overallCapable: true }, cycleTimes: { totalMin: over.totalMin },
@@ -26,7 +25,6 @@ describe('the Fastest and Best quality badges of a machined part\'s routes', () 
 
   it('never go to a route whose cutting is not costed: the time it states is not its whole time', () => {
     const mill = route('5_axis_mill', { totalMin: 960, setupCount: 3 });
-    // Its turning has no time: the route states the minutes of its other lines only, and one setup fewer.
     const uncosted = route('2_axis_lathe', { totalMin: 140, setupCount: 2, dataComplete: false });
     const notForTheEngine = route('3_axis_lathe', { totalMin: 150, setupCount: 1, autoRoutable: false });
     badge([uncosted, notForTheEngine, mill]);

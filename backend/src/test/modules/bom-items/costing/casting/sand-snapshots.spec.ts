@@ -11,7 +11,6 @@ const stored = (over: Record<string, unknown> = {}) => ({
   reviewed_by: null, reviewed_at: null, review_note: null, ...over,
 });
 
-/** A chainable fake of the query builders: every call is recorded, the awaited result is the one set for the table and verb. */
 function setup(options: { item?: object | null; found?: object | null; inserted?: object; updated?: object | null; list?: object[] } = {}) {
   const { item = { id: 'item-1' }, found = null, inserted = stored(), updated = stored({ status: 'approved', reviewed_by: 'user-2', reviewed_at: 't', review_note: 'ok ok' }), list = [] } = options;
   const calls: Array<{ table: string; verb: string; payload?: unknown; filters: Array<[string, unknown]> }> = [];

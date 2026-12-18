@@ -11,7 +11,6 @@ describe("a Command or Control shortcut", () => {
   });
 
   it("is not read from a keydown that names no key: the browser sends one when it fills a field in by itself", () => {
-    // The page crashed on this event ("Cannot read properties of undefined (reading 'toLowerCase')").
     expect(isCommandShortcut({ metaKey: true }, "k")).toBe(false);
     expect(isCommandShortcut(new Event("keydown") as KeyboardEvent, "k")).toBe(false);
     expect(isCommandShortcut({ key: undefined, ctrlKey: true }, "k")).toBe(false);

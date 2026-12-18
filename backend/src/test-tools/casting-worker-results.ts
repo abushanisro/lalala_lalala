@@ -1,6 +1,3 @@
-// Compares the casting worker's results with casting-worker/tests/expected.json (hand-worked answers) and its
-// result.schema.json. A TypeScript port of the check the worker had in the retired petrus-demo prototype (`emithran-checks worker-results`),
-// same rules, so the worker's own golden file is used unchanged. Pure functions: files are read by the caller.
 import Ajv2020 from "ajv8/dist/2020";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -12,10 +9,6 @@ export interface Check {
   detail?: unknown;
 }
 
-/**
- * Fields in `expected` only; numbers within 0.1 % (0.001 absolute near zero), everything else exactly.
- * `{ approx: n, within_pct: p }` accepts a number within p % of n (measurements taken by sampling, e.g. ray casting).
- */
 export function same(expected: Json, actual: Json | undefined): boolean {
   if (
     expected !== null &&
@@ -49,7 +42,6 @@ export function same(expected: Json, actual: Json | undefined): boolean {
   return expected === actual;
 }
 
-/** A GLB file's JSON chunk if the file is a well-formed glTF 2.0 binary (header, declared length = file size). */
 export function glbJson(bytes: Buffer | undefined): Obj | null {
   if (!bytes || bytes.length < 20) return null;
   if (bytes.toString("latin1", 0, 4) !== "glTF") return null;
@@ -74,10 +66,6 @@ const HOLE_KINDS = [
 ];
 const one = (n: number) => n.toFixed(1);
 
-/**
- * Holes, rings and voids as one sorted line each: "SimpleHole d=12.0 L=15.0 blind", "Ring d=16.0 w=10.0 inner in
- * RingedHole", "Void 30.0x10.0x10.0 core=1 in ComboVoid", "ComboVoid members=2 core=1". Hidden ones end in " hidden".
- */
 export function holesAndRings(features: Obj[] | undefined): string[] {
   const lines = (features ?? [])
     .filter((f) => HOLE_KINDS.includes(f.type))
@@ -104,7 +92,6 @@ export function holesAndRings(features: Obj[] | undefined): string[] {
   return lines.sort();
 }
 
-/** Adds to each part what expected.json compares for features: counts per type, concave sharp edges, hole lines. */
 export function summariseFeatures(result: Obj): void {
   for (const part of result.parts ?? []) {
     const counts: Record<string, number> = {};
@@ -127,12 +114,11 @@ function instanceIds(nodes: Obj[] | undefined, out: string[]): void {
   }
 }
 
-/** What one sample run left behind (written by check.sh): exit code, stdout, result.json and the GLB files. */
 export interface SampleRun {
   exit: number;
   out: string;
-  result?: string; // result.json text
-  file: (relative: string) => Buffer | undefined; // a file next to result.json
+  result?: string;
+  file: (relative: string) => Buffer | undefined;
 }
 
 export function compareSample(
@@ -178,7 +164,6 @@ export function compareSample(
       const meshes: Obj[] = json.meshes ?? [];
       const primitives = meshes.reduce((n, m) => n + (m.primitives?.length ?? 0), 0);
       const faces = (part.glb_faces ?? []).length;
-      // One primitive per face, in the order `glb_faces` lists: what the page highlights.
       if (meshes.length === 0 || !part.triangles || primitives !== faces) {
         badGlb.push(`${part.glb}: ${primitives} primitives, ${faces} glb_faces`);
       }
@@ -245,7 +230,6 @@ export function compareSample(
   return checks;
 }
 
-/** A schema validator that returns the list of problems (empty = valid). */
 export function schemaValidator(schema: object): (result: unknown) => string[] {
   const validate = new Ajv2020({ allErrors: true, strict: false }).compile(schema);
   return (result) =>
@@ -254,10 +238,6 @@ export function schemaValidator(schema: object): (result: unknown) => string[] {
       : (validate.errors ?? []).map((e) => `${e.instancePath}: ${e.message}`);
 }
 
-/**
- * A copy of a STEP file with its first vertex moved 0.5 mm along X, off the edges that meet there: what an imprecise
- * export looks like (still a solid, no longer valid).
- */
 export function shiftVertex(text: string): string | null {
   const at = text.indexOf("VERTEX_POINT('");
   if (at < 0) return null;

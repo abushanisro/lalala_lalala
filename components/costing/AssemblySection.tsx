@@ -11,11 +11,8 @@ import { newRowId, tableOf, tablePatch, withRow, withoutRow } from '@/lib/costin
 
 interface Props {
   assembly: AssemblySummary | null | undefined;
-  /** The assembly's scenario overrides (unset keys: the engine decides). */
   overrides: Record<string, unknown> | null | undefined;
-  /** Writes scenario keys; null clears one. */
   onChange: (patch: Record<string, unknown>) => void;
-  /** The page of a component (a BOM child), to open it. */
   hrefOf?: (componentId: string) => string;
 }
 
@@ -23,7 +20,6 @@ const headClass = 'text-[11px] font-medium uppercase tracking-wide text-muted-fo
 const linkButton = 'text-xs text-primary hover:underline disabled:opacity-50';
 const seconds = (s: number) => (s >= 60 ? `${Math.round((s / 60) * 10) / 10} min` : `${Math.round(s * 10) / 10} s`);
 
-/** A joint as its table row: the stored row of its id, else one built from what the engine read (a derived joint not yet edited). */
 function rowOf(table: readonly JointRow[], j: AssemblyJointView): JointRow {
   const stored = table.find((r) => r.id === j.id);
   if (stored) return stored;
@@ -33,11 +29,6 @@ function rowOf(table: readonly JointRow[], j: AssemblyJointView): JointRow {
   return row;
 }
 
-/**
- * The Cost Guide's assembly inputs: the components (BOM children, or the part itself when it has none) and the joints. Screws are derived
- * from the threaded holes; every other joint (a press fit, a weld, a rivet, sealing, bonding) is added here. The route is chosen where every
- * process's is, in Process Routing (Workflow Builder); this panel only says which one is quoted.
- */
 export function AssemblySection({ assembly: a, overrides, onChange, hrefOf }: Props) {
   const table = tableOf<JointField>(ASSEMBLY_SCENARIO_KEYS.joints, overrides);
   const [editing, setEditing] = useState<{ row: JointRow; isNew: boolean } | null>(null);
@@ -120,7 +111,6 @@ export function AssemblySection({ assembly: a, overrides, onChange, hrefOf }: Pr
 
       {editing && (
         <TableRowDialog
-          // A joint found in the part's threaded holes stays a mechanical fastening: only those types are offered for it.
           key={editing.row.id} vocabulary={jointVocabulary(a.operationTimes, !editing.isNew && editing.row.id.startsWith('screw:'))}
           initial={editing.row} isNew={editing.isNew}
           noun="joint" kindLabel="Joint type" namePlaceholder="Optional, e.g. Bracket to frame"

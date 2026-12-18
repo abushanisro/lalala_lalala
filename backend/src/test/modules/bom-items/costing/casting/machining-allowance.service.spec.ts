@@ -1,9 +1,6 @@
 import { MachiningAllowanceService } from '../../../../../modules/bom-items/costing/casting/machining-allowance.service';
 import type { MachiningNeedView } from '../../../../../modules/bom-items/services/feature-tolerance.service';
 
-// The service reads, as the user, the part's geometry hash, its current decisions, its organization's licensed datasets and approved
-// profiles (migration 1002), and hands them to the resolver. Rows come back as Postgres numerics (strings); only the latest approved
-// version of a profile counts.
 const TABLES: Record<string, any> = {
   bom_items: { organization_id: 'org1', geometry_hash: 'geo-1' },
   bom_item_machining_allowances: [
@@ -77,8 +74,6 @@ describe('MachiningAllowanceService', () => {
   });
 });
 
-// An engineer's decision is written by set_machining_allowance() (migration 1002), which checks the role and binds the geometry; the
-// service checks the shape first so the caller gets a precise error, and maps the database's refusals.
 describe('MachiningAllowanceService.decide', () => {
   const rpcService = (rpcResult: { data?: unknown; error: { message: string; code?: string } | null }) => {
     const calls: Array<{ fn: string; args: Record<string, unknown> }> = [];

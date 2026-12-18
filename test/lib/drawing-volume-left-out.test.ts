@@ -28,7 +28,6 @@ describe("a drawing measurement's state", () => {
     expect(drawingMeasureStatusText({ status: 'incomplete', unmeasured: [{ feature: 'A bore', upToMm3: 5 }, { feature: 'A slot', upToMm3: null }] }))
       .toBe('Estimated from the drawing · incomplete: 2 features are not measured');
     expect(drawingMeasureStatusText({ status: 'weight', unmeasured: [] })).toBe('Estimated from the drawing · volume from the known weight');
-    // A part measured before the state was kept says so from its list.
     expect(drawingMeasureStatusText({ unmeasured: [{ feature: 'A bore', upToMm3: 5 }] })).toBe('Estimated from the drawing · incomplete: one feature is not measured');
   });
 });

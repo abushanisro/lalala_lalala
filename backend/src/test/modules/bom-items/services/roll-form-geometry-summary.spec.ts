@@ -1,9 +1,5 @@
 import { AutoFillService, rollFormGeometry } from '../../../../modules/bom-items/services/auto-fill.service';
 
-// A sheet-metal part's analysis carries what it is measured for roll forming (cad-engine sheet_metal/features/roll_form.py, "rf_v3") into
-// feature_graph.summary.rollFormGeometry, which the Sheet Metal Roll Forming cost reads: top-level keys camelCase, the objects inside as the
-// engine writes them (snake_case), as hydroformGeometry does.
-
 interface Priv {
   extractGeometryFromCADResult: (cad: unknown) => unknown;
   sanitizeGeometry: (geo: unknown) => unknown;
@@ -16,7 +12,6 @@ interface Stored {
 }
 const svc = new AutoFillService({} as never, {} as never) as unknown as Priv;
 
-// The engine's measurement of a 100 x 40 C channel, 1000 long, t 2, inner radii 3 (cad-engine/test/test_roll_form_measurements.py).
 const channel = {
   version: 'rf_v3', axis: [0, 0, 1], axis_source: 'bends', length_mm: 1000, constant_section: true, stock_fraction: 0.998,
   section: { height_mm: 40, width_mm: 100, area_mm2: 345.12, perimeter_mm: 349.13, closed: false, stock_form: 'GENERIC_EXTRUSION' },
@@ -32,13 +27,11 @@ const channel = {
     { end: 'end', kind: 'square', cut_angle_deg: 0, cut_perimeter_mm: 172.57, face_ids: [13] },
   ],
 };
-// The same channel swept round 400 mm through 60 deg, a 10 mm hole half way along.
 const curved = {
   ...channel, axis: [0, -0.5, 0.866], axis_source: 'curve', length_mm: 429.17, stock_fraction: 0.995,
   curve: { radius_mm: 409.82, angle_deg: 60, axis: [1, 0, 0] },
   features: [{ feature_type: 'SimpleHole', size_mm: 10, perimeter_mm: 31.42, area_mm2: 78.5, depth_mm: null, station_mm: 214.58, face_ids: [14] }],
 };
-// A round tube, OD 50, wall 2: two half turns meeting at the seam (the same test file).
 const tube = {
   ...channel, section: { height_mm: 50, width_mm: 50, area_mm2: 301.59, perimeter_mm: 301.59, closed: true, stock_form: 'ROUND_TUBE' },
   strip_width_mm: 150.8, strip_width_neutral_mm: 149.67, strip_width_check: { flats_mm: 0, bend_arcs_mm: 150.796, agrees: true },
@@ -108,6 +101,6 @@ describe('feature_graph.summary.rollFormGeometry', () => {
   it('reads nothing that is not a measurement', () => {
     expect(rollFormGeometry(undefined)).toBeNull();
     expect(rollFormGeometry('rf_v3')).toBeNull();
-    expect(rollFormGeometry({ strip_width_mm: 172.56 })).toBeNull(); // no version: not the engine's measurement
+    expect(rollFormGeometry({ strip_width_mm: 172.56 })).toBeNull();
   });
 });

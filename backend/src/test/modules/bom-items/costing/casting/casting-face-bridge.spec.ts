@@ -1,13 +1,11 @@
 import { castingFaceBridge, featureCadFaces, stableFaceHash, type WorkerFeature } from '../../../../../modules/bom-items/costing/casting/sand/casting-face-bridge';
 
-// The cad-engine's stable ids are sha256(key)[:16] of the same "<surface>|<area>|<cx>|<cy>|<cz>" key the worker writes (stable_face_id.py).
 const ids = (keys: string[], order: number[] = keys.map((_, i) => i)) =>
   Object.fromEntries(order.map((cadId, i) => [String(cadId), stableFaceHash(keys[i]!)]));
 
 describe('castingFaceBridge', () => {
   it('matches faces by geometry, not by index: a worker face finds the cad-engine face with its key wherever it is numbered', () => {
     const keys = ['plane|100.000|0.000|0.000|10.000', 'cylinder|62.832|5.000|5.000|5.000', 'plane|50.000|1.000|2.000|3.000'];
-    // The cad-engine numbers the same three faces 7, 3, 9.
     const bridge = castingFaceBridge(keys, ids(keys, [7, 3, 9]));
     expect([...bridge!.entries()]).toEqual([[0, 7], [1, 3], [2, 9]]);
   });
@@ -38,7 +36,6 @@ describe('castingFaceBridge', () => {
 describe('featureCadFaces', () => {
   const f = (id: string, faces: number[] = [], parent: string | null = null, edgeFaces: number[] = []): WorkerFeature =>
     ({ id, type: id.split(':')[0]!, parent, faces, edgeFaces });
-  // Worker face n is cad-engine face n + 100, except worker face 5, which found no match.
   const bridge = new Map([0, 1, 2, 3, 4, 6].map((n) => [n, n + 100]));
 
   it('gives a hole the faces of everything under it, and each child type its own (a hole has no faces of its own)', () => {

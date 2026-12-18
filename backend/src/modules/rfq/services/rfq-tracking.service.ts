@@ -34,17 +34,12 @@ export class RfqTrackingService {
 
   constructor(private readonly databaseService: DatabaseService) {}
 
-  /**
-   * Create RFQ tracking record when RFQ is sent
-   * Industry Standard: Enforce project isolation
-   */
   async createTracking(
     userId: string,
     accessToken: string,
     organizationId: string | undefined,
     data: CreateRfqTrackingData
   ): Promise<RfqTrackingResponseDto> {
-    // Validate project_id is provided (security requirement)
     if (!data.projectId) {
       throw new BadRequestException('Project ID is required for RFQ tracking creation');
     }
@@ -52,7 +47,6 @@ export class RfqTrackingService {
     const client = this.databaseService.getClient(accessToken);
 
     try {
-      // Create main tracking record
       const { data: trackingRecord, error: trackingError } = await client
         .from('rfq_tracking')
         .insert({
@@ -73,7 +67,6 @@ export class RfqTrackingService {
         throw new BadRequestException(`Failed to create RFQ tracking: ${trackingError.message}`);
       }
 
-      // Insert vendor records
       if (data.vendors.length > 0) {
         const vendorRecords = data.vendors.map(vendor => ({
           rfq_tracking_id: trackingRecord.id,
@@ -92,7 +85,6 @@ export class RfqTrackingService {
         }
       }
 
-      // Insert part records
       if (data.parts.length > 0) {
         const partRecords = data.parts.map(part => ({
           rfq_tracking_id: trackingRecord.id,
@@ -115,7 +107,6 @@ export class RfqTrackingService {
         }
       }
 
-      // Fetch complete tracking record with relationships
       return this.getTrackingById(trackingRecord.id, userId, accessToken);
 
     } catch (error) {
@@ -123,9 +114,6 @@ export class RfqTrackingService {
     }
   }
 
-  /**
-   * Get RFQ tracking by ID with full details
-   */
   async getTrackingById(
     trackingId: string,
     userId: string,
@@ -146,16 +134,11 @@ export class RfqTrackingService {
     return this.mapToTrackingResponseDto(data);
   }
 
-  /**
-   * Get all RFQ tracking records for a user
-   * Industry Standard: Always filter by project for data isolation
-   */
   async getTrackingByUser(
     userId: string,
     accessToken: string,
-    projectId: string  // Made mandatory for security
+    projectId: string
   ): Promise<RfqTrackingResponseDto[]> {
-    // Validate inputs
     if (!projectId) {
       throw new BadRequestException('Project ID is required for data isolation');
     }
@@ -164,7 +147,6 @@ export class RfqTrackingService {
 
     const client = this.databaseService.getClient(accessToken);
 
-    // Filter by project_id — RLS already scopes visibility to the caller's org
     let query = client
       .from('rfq_tracking_summary')
       .select('*')
@@ -188,9 +170,6 @@ export class RfqTrackingService {
   }
 
 
-  /**
-   * Update RFQ tracking status
-   */
   async updateTrackingStatus(
     trackingId: string,
     userId: string,
@@ -218,9 +197,6 @@ export class RfqTrackingService {
     }
   }
 
-  /**
-   * Delete RFQ tracking record (for cancel operation)
-   */
   async deleteTracking(
     trackingId: string,
     userId: string,
@@ -228,7 +204,6 @@ export class RfqTrackingService {
   ): Promise<void> {
     const client = this.databaseService.getClient(accessToken);
 
-    // First verify this tracking record is accessible (RLS enforces org scope)
     const { data: tracking, error: findError } = await client
       .from('rfq_tracking')
       .select('id')
@@ -239,7 +214,6 @@ export class RfqTrackingService {
       throw new NotFoundException(`RFQ tracking record not found: ${trackingId}`);
     }
 
-    // Delete the tracking record (cascading will delete related vendor and part records)
     const { error: deleteError } = await client
       .from('rfq_tracking')
       .delete()
@@ -249,7 +223,6 @@ export class RfqTrackingService {
       throw new BadRequestException(`Failed to delete RFQ tracking: ${deleteError.message}`);
     }
 
-    // Verify the record was actually deleted
     const { data: verificationResult, error: verifyError } = await client
       .rpc('verify_rfq_tracking_deleted', { tracking_id: trackingId });
 
@@ -266,23 +239,17 @@ export class RfqTrackingService {
     this.logger.log(`RFQ tracking record successfully deleted: ${trackingId}`);
   }
 
-  /**
-   * Get RFQ tracking statistics for dashboard
-   * Industry Standard: Always scoped to specific project
-   */
   async getTrackingStats(
     userId: string,
     accessToken: string,
-    projectId: string  // Made mandatory for security
+    projectId: string
   ): Promise<RfqTrackingStatsDto> {
-    // Validate inputs
     if (!projectId) {
       throw new BadRequestException('Project ID is required for data isolation');
     }
 
     const client = this.databaseService.getClient(accessToken);
 
-    // Filter by project_id — RLS already scopes visibility to the caller's org
     let query = client
       .from('rfq_tracking')
       .select('status, sent_at, first_response_at')
@@ -298,7 +265,6 @@ export class RfqTrackingService {
     const totalResponded = (data || []).filter(r => r.first_response_at).length;
     const totalCompleted = (data || []).filter(r => r.status === 'completed').length;
 
-    // Calculate average response time
     const respondedRecords = (data || []).filter(r => r.first_response_at);
     const avgResponseTime = respondedRecords.length > 0
       ? respondedRecords.reduce((acc, record) => {
@@ -309,7 +275,6 @@ export class RfqTrackingService {
         }, 0) / respondedRecords.length
       : 0;
 
-    // Count recent activity (last 7 days)
     const sevenDaysAgo = new Date();
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
     const recentActivity = (data || []).filter(r => new Date(r.sent_at) >= sevenDaysAgo).length;
@@ -318,14 +283,11 @@ export class RfqTrackingService {
       totalSent,
       totalResponded,
       totalCompleted,
-      avgResponseTime: Math.round(avgResponseTime * 10) / 10, // Round to 1 decimal
+      avgResponseTime: Math.round(avgResponseTime * 10) / 10,
       recentActivity
     };
   }
 
-  /**
-   * Private helper to map database record to DTO
-   */
   private mapToTrackingResponseDto(data: any): RfqTrackingResponseDto {
     return {
       id: data.id,

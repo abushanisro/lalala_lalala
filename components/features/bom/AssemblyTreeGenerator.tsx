@@ -10,8 +10,6 @@ import { useCadUpload, useStartCadUpload } from '@/lib/api/hooks/useCadUploads';
 import { describeFailure, isDrawingFile, isReadUpload, madeLine, packNameOf, rejectedFileMessage, sendingOf, summarize, UPLOAD_CARD_ACCEPT, visibleRows } from '@/lib/cad-uploads/upload-view';
 import { cn } from '@/lib/utils';
 
-// The one upload limit (MAX_UPLOAD_MB in the env file: the backend and the engine read the same value). Written as a literal
-// process.env reference so Next.js compiles it into the bundle; 50 matches the backend's MAX_UPLOAD_MB default.
 const MAX_UPLOAD_MB = Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_MB) || 50;
 const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 
@@ -19,7 +17,6 @@ interface AssemblyTreeGeneratorProps {
   className?: string;
   bomId?: string;
   projectId?: string;
-  /** Called once per upload when its BOM items exist, so the BOM table can refresh. */
   onUploaded?: () => void;
 }
 
@@ -28,19 +25,16 @@ interface Entry {
   file: File;
   uploadId: string | null;
   error: string | null;
-  /** Refused before upload (wrong kind, too large): sending it again cannot help, so it offers no retry. */
   refused: boolean;
 }
 
 const fileKey = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
 
-/** The files of one drop as one zip: the pack the server pairs each drawing in with the entry it names (sendingOf). */
 async function zipOf(files: readonly File[]): Promise<File> {
   const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
   const taken = new Set<string>();
   for (const file of files) {
-    // Two files of one name from different folders: the second is renamed, not lost.
     let name = file.name;
     for (let n = 2; taken.has(name.toLowerCase()); n += 1) name = file.name.replace(/(\.[^.]+)?$/, ` (${n})$1`);
     taken.add(name.toLowerCase());
@@ -70,12 +64,9 @@ export function AssemblyTreeGenerator({ className, bomId, onUploaded }: Assembly
     multiple: true,
     disabled: !bomId,
     onDrop: (files) => {
-      // The same file dropped twice is one upload (the server also treats identical bytes as one).
       const unseen = files.filter((f) => !entries.some((e) => e.key === fileKey(f)));
-      // A native CAD file or an archive that is not a zip can be chosen, so it is not greyed out without a word: it is refused here, with why.
       const taken = unseen.filter((f) => isReadUpload(f.name) || isDrawingFile(f.name));
       const refused = unseen.filter((f) => !taken.includes(f)).map((file) => ({ key: fileKey(file), file, uploadId: null, error: rejectedFileMessage(file, MAX_UPLOAD_MB), refused: true }));
-      // Drawings go in one zip with the models dropped beside them, so each is kept inside the entry it names.
       const { packed, alone } = sendingOf(taken);
       const fresh = alone.map((file) => ({ key: fileKey(file), file, uploadId: null, error: null, refused: false }));
       setEntries((prev) => [...prev, ...fresh, ...refused]);

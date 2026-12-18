@@ -1,8 +1,3 @@
-// Multi-Spindle Machining test data, read from memory/ as the database holds it:
-// - the bar stock reference of memory/Multi-Spindle Maching (variables.csv, lookup/), staged as 2026-Multi-Spindle (migrations 786, 787);
-// - the 15 Simultaneous Turning machines of memory/machining/machine/simultaneous_turning_usa.csv as HR Rates holds them (rates and
-//   crew: migration 738; index times: 788; limits and slide layout: 1093);
-// - the op-splitting rules of memory/machining/lookup (tblMultiSpindleOpSplitting and its thresholds, migration 785).
 import { join } from 'path';
 
 import { resolveSandReference, type SandReference } from '../../../../../modules/bom-items/costing/casting/sand/sand-reference';
@@ -18,9 +13,7 @@ const MEMORY = join(__dirname, '../../../../../../../memory');
 const STOCK = join(MEMORY, 'Multi-Spindle Maching');
 const MACHINING = join(MEMORY, 'machining');
 
-/** The staged Multi-Spindle reference: every variable, and the two lookup tables as the bare arrays migration 787 staged. */
 export function stockReferenceFromMemory(): SandReference {
-  // Staged as text (machining_reference_data.value), whatever the CSV reader made of the cell.
   const variables = readCsv(join(STOCK, 'variables.csv')).rows.map((r) => ({
     key: String(r.variableName), value: r.stringValue == null ? null : String(r.stringValue), unit_type: r.unitTypeName ? String(r.unitTypeName) : null,
   }));
@@ -31,7 +24,6 @@ export function stockReferenceFromMemory(): SandReference {
 const num = (v: string | undefined) => Number(String(v ?? '').trim());
 const spindles = (v: string | undefined) => String(v ?? '').split(',').map((s) => s.trim()).filter(Boolean).map(Number);
 
-/** The 15 multi-spindle machines, as HR Rates rows read through SandMachineService with the multi-spindle columns. */
 export function multiSpindleMachinesFromMemory(): SandMachine[] {
   return readCsv(join(MACHINING, 'machine/simultaneous_turning_usa.csv')).rows.map((r) => {
     const name = String(r.name).trim();
@@ -56,7 +48,6 @@ export function multiSpindleMachinesFromMemory(): SandMachine[] {
   });
 }
 
-/** tblMultiSpindleOpSplitting with its thresholds, as MultiSpindleCostService reads them through MachiningLookupService. */
 export function splitRulesFromMemory(): SplitRules {
   const thresholds = readCsv(join(MACHINING, 'lookup/tblMultiSpindleOpSplittingThresholds.csv')).rows;
   const splits = readCsv(join(MACHINING, 'lookup/tblMultiSpindleOpSplitting.csv')).rows;

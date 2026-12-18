@@ -14,11 +14,6 @@ const SEVERITY = {
 
 const PATH = { '2d': 'Drawing', '3d': '3D model' } as const
 
-/**
- * The part's unified DFM report: what the drawing and the 3D model each say about making it, every finding with where it is from and how
- * sure it is, and what could not be judged. Shown above the design guidance; nothing here is invented: a check that needs an input the part
- * does not have says so instead of passing.
- */
 export function DfmReportPanel({ itemId }: { itemId: string }) {
   const { data, isLoading, isError } = useDfmReport(itemId)
   if (isLoading) {

@@ -8,28 +8,13 @@ import { BaseCuttingEngine, buildCuttingProcessLine } from '../../shared/core/en
 export interface OxyfuelInput {
   sheetThicknessMm: number;
   cutLengthMm: number;
-  pierceCount: number; // contour/hole starts
+  pierceCount: number;
   batchSize: number;
   oxyfuelRate?: MHRRateInput;
   processIdentity?: { processGroup: string; processRoute: string; operation: string };
-  // Real, material+thickness-specific feed rate/pierce time from
-  // sm_reference_data's 'nestingCutRate:*:OxyFuelCut:*' rows (migration 492),
-  // resolved by the caller via SheetMetalLookupService.getOxyfuelParams().
-  // Only the large-feature (profile) feed rate is used — see
-  // OxyfuelParams' own doc comment (manufacturing-process-engine.ts) for
-  // why the source's small-feature rate is deliberately not applied here
-  // yet. Missing real data (material/thickness not covered by the 278
-  // staged rows) means an honest $0/0-min cutting line, never a guess.
   feedRateLargeFeaturesMmPerMin?: number;
   pierceTimeSec?: number;
-  // Per-batch setup time — resolved by the caller from
-  // sm_lookup_op_setup_time via SheetMetalLookupService.getOpSetupTime
-  // ('oxyfuel_cut'). The selected machine's
-  // real per-machine setup_time_hr wins; with neither, setup is not costed
-  // (resolveSetupMinutes returns source 'none' with a warning).
   setupMin?: number;
-  // eMithranTerms() inputs — see CuttingProcessContext's own doc comment for
-  // sourcing.
   dlrPerHr?: number;
   qairPerHr?: number;
   inspTimeMin?: number;
@@ -43,9 +28,6 @@ export interface OxyfuelInput {
 interface OxyfuelResult {
   processLines: ProcessLineCost[];
   cuttingMin: number;
-  // Always 0 — oxyfuel cutting (oxygen + fuel gas combustion) has no
-  // abrasive consumable like waterjet's garnet. Kept only so this result
-  // shape satisfies the shared CuttingProcessResult contract.
   abrasiveCost: number;
   warnings: string[];
 }
@@ -54,9 +36,6 @@ export function computeOxyfuelCost(input: OxyfuelInput): OxyfuelResult {
   const warnings: string[] = [];
   const rate = input.oxyfuelRate ?? noRateFallback("oxyfuel_cut");
 
-  // No hardcoded feed-rate/pierce-time table here — see OxyfuelInput's doc
-  // comment. Missing real data means an honest $0/0-min cutting line, not
-  // an estimate.
   let cuttingSec = 0;
   let pierceSec = 0;
   if (input.feedRateLargeFeaturesMmPerMin != null && input.pierceTimeSec != null) {
@@ -69,9 +48,6 @@ export function computeOxyfuelCost(input: OxyfuelInput): OxyfuelResult {
   }
   const cuttingMin = (cuttingSec + pierceSec) / 60;
 
-  // Real setup time, most-specific real source first: this machine's own
-  // mhr_records.setup_time_hr, then the per-operation sm_lookup_op_setup_time
-  // row, then the cited class constant. See resolveSetupMinutes().
   const setup = resolveSetupMinutes({
     process: "OxyFuel Cut",
     machineSetupTimeHr: rate.setupTimeHr,
@@ -115,12 +91,6 @@ export function computeOxyfuelCost(input: OxyfuelInput): OxyfuelResult {
   return { processLines, cuttingMin, abrasiveCost: 0, warnings };
 }
 
-// Thin ManufacturingProcessEngine wrapper around the real formula above —
-// registered in manufacturing-process-registry.ts. machine_class
-// 'oxyfuel_cut' is wired to the 18 real machines in machine_library.json's
-// "Oxyfuel Cutting Machine" category (2026-09-01) — no contamination issue
-// like Progressive/Standard/Tandem Press had, since Oxyfuel is not a
-// shared category with any other press/cutting family.
 export class OxyfuelCuttingEngine extends BaseCuttingEngine {
   readonly machineClass = 'oxyfuel_cut';
   readonly processFamily = 'sheet_metal_cutting';

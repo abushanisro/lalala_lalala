@@ -1,8 +1,5 @@
 import { computeWaterjetCost, waterjetMissingInputs, waterjetSpeedFactor, type WaterjetInput } from '../../../../../../modules/bom-items/costing/sheet-metal/process/waterjet-engine';
 
-// Cycle time is the waterjet calculator result (migration 905; the formula is checked in
-// test/migrations/905-waterjet-calculator.spec.ts). The engine prices that time, or reports why
-// there is none.
 function baseInput(overrides: Partial<WaterjetInput> = {}): WaterjetInput {
   return {
     sheetThicknessMm: 6,
@@ -35,7 +32,6 @@ describe('computeWaterjetCost — prices the calculator cycle time', () => {
     const garnet = result.processLines.filter((l) => l.process === 'Waterjet Abrasive');
     expect(garnet).toHaveLength(1);
     expect(garnet[0]).toMatchObject({ totalCost: result.abrasiveCost, runCost: result.abrasiveCost, setupCost: 0, cycleTimeMin: 0, rateSource: 'consumable_allowance', machineClass: 'waterjet', machineName: null });
-    // abrasiveCost states the same amount for display: the lines alone are the route's process cost
     const cutting = result.processLines.find((l) => l.process === 'Waterjet Cutting')!;
     expect(result.processLines.reduce((sum, l) => sum + l.totalCost, 0)).toBeCloseTo(cutting.totalCost + result.abrasiveCost, 6);
   });
@@ -103,7 +99,7 @@ describe('computeWaterjetCost — direct labour cost', () => {
     const result = computeWaterjetCost(input);
     const line = result.processLines[0]!;
 
-    const dlrMin = 60 / 60; // $1/min
+    const dlrMin = 60 / 60;
     const expectedSetupCost = (30 / 60) * 120 / input.batchSize + dlrMin * 30 / input.batchSize;
 
     expect(line.setupCost).toBeCloseTo(expectedSetupCost, 2);
@@ -141,7 +137,6 @@ describe('computeWaterjetCost — nozzle-wear cost (closeout Plan Phase 2b)', ()
 });
 
 describe('waterjetSpeedFactor — cut speed of a machine against the reference tier', () => {
-  // Mixing tubes from the machine library: Flow Mach 2 1313b 1.061 mm (the reference), OMAX 55100 0.762 mm.
   it('is the focusing tube diameter over the reference machine tube', () => {
     expect(waterjetSpeedFactor(1.061, 1.061)).toBe(1);
     expect(waterjetSpeedFactor(0.762, 1.061)).toBeCloseTo(0.718, 3);

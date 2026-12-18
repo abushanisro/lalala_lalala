@@ -16,7 +16,6 @@ import {
 
 const SOURCE_VERSION = '2026-RotoBlow';
 
-/** The Cost Guide keys of a blow molded or rotomolded part. */
 export const ROTO_BLOW_KEYS = {
   route: 'rotoBlowRoute', colored: 'rotoBlowColored', labels: 'rotoBlowLabels', inserts: 'rotoBlowInserts', ovenTime: 'rotoOvenTimeS',
 } as const;
@@ -29,7 +28,6 @@ const positive = (v: unknown): number | null => {
 type Obj = Record<string, unknown>;
 const arr = (v: unknown): Obj[] => (Array.isArray(v) ? (v as Obj[]) : []);
 
-/** The shell as auto-fill promotes it (rotoBlowGeometry, from cad-engine roto_blow/feature_extractor.py). */
 export interface RotoBlowGeometrySummary {
   extractionVersion?: string | null;
   envelopeMm?: { length?: number; width?: number; depth?: number } | null;
@@ -45,7 +43,6 @@ export interface RotoBlowGeometrySummary {
   voids?: unknown;
 }
 
-/** The part as the routes take it, or what the measurements lack (a part analysed before them, or as another process). */
 export function rotoBlowPart(g: RotoBlowGeometrySummary | null | undefined): { part: RotoBlowPart | null; missing: string[] } {
   const again = 'the shell measurements: the part is measured as a blow or roto molded shell by its analysis, which starts by itself';
   if (!g?.extractionVersion) return { part: null, missing: [again] };
@@ -84,13 +81,11 @@ export interface RotoBlowCostRequest {
   overrides: Record<string, unknown> | null | undefined;
   batchSize: number;
   amortizationParts: number | null;
-  /** USD -> the location's currency. */
   usdToLocal: number;
   costContext: CostContext;
 }
 
 export interface RotoBlowCostResult {
-  /** The quoted route in the location's currency; null when none can be built (see `missing`). */
   route: RotoBlowRoute | null;
   routes: RotoBlowRoute[];
   gaps: RotoBlowRouteGap[];
@@ -100,7 +95,6 @@ export interface RotoBlowCostResult {
   warnings: string[];
 }
 
-/** One route in the location's currency (it is built in USD, the units of HR Rates and the reference data); its tooling stays in USD. */
 function routeToLocal(route: RotoBlowRoute, usdToLocal: number): RotoBlowRoute {
   if (usdToLocal === 1) return route;
   return {
@@ -113,10 +107,6 @@ function routeToLocal(route: RotoBlowRoute, usdToLocal: number): RotoBlowRoute {
 
 const flag = (v: unknown) => String(v ?? '').trim().toLowerCase() === 'true';
 
-/**
- * Prices a blow molded or rotomolded part: loads the staged memory/Roto & blow molding reference, the calculators (from the database), the
- * machines of the location and the material, builds both routes (roto-blow-route.ts) and returns them in the location's currency.
- */
 @Injectable()
 export class RotoBlowCostService {
   constructor(
@@ -127,7 +117,6 @@ export class RotoBlowCostService {
 
   private cached: SandReference | null = null;
 
-  /** The staged memory/Roto & blow molding variables and lookup tables (read once; a read error is reported and not cached). */
   async reference(): Promise<{ reference: SandReference | null; missing: string[] }> {
     if (this.cached) return { reference: this.cached, missing: [] };
     const read = await readStagedReference(this.database, SOURCE_VERSION, ROTO_BLOW_PROCESS_GROUP, 863);
@@ -135,11 +124,6 @@ export class RotoBlowCostService {
     return read;
   }
 
-  /**
-   * The Roto & Blow Molding material whose name or grade equals `name`, case-insensitively: its density and price (raw_materials), and from
-   * its properties (raw_material_properties, migration 855) whether it is blow molded or rotomolded and its melt properties. Null when it is
-   * not one of the process group's.
-   */
   async getMaterial(client: DbClient, name: string | null): Promise<RotoBlowMaterial | null> {
     const g = (name ?? '').trim();
     if (!g) return null;

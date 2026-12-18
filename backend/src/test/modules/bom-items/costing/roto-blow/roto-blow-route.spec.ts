@@ -1,5 +1,3 @@
-// Roto & Blow Molding on the real memory/Roto & blow molding data: the routes a material and a part take, the cavities and molds per arm, the
-// inflation and cooling, the operations the features take, the tooling within its limits, the summary and the route comparison.
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { loadRotoBlowCalculatorSpec, rotoBlowCalculatorsByName } from '../../../../../modules/bom-items/costing/roto-blow/calculators/roto-blow-calculator-spec';
@@ -17,8 +15,6 @@ import type { CostSummaryResponseDto } from '../../../../../modules/bom-items/dt
 import { allRotoBlowMachines, realRotoBlowReference, rotoBlowMaterial } from './roto-blow-test-data';
 
 const ZERO = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
-// A bottle: 120 x 80 across the parting plane, 80 along the pull, 2 mm wall, 20 mm neck, a through hole and a recess; its parting line round
-// the outline.
 const BOTTLE: RotoBlowPart = {
   envelope: { lengthMm: 120, widthMm: 80, depthMm: 80 }, partVolumeMm3: 70000, surfaceAreaMm2: 35000, wallMm: 2, hollow: true, insideVolumeMm3: 435000,
   partingLineMm: 400, perimeterMm: 400,
@@ -26,7 +22,6 @@ const BOTTLE: RotoBlowPart = {
   holes: [{ id: 'hole-1', type: 'SimpleHole', variant: 'through', diameterMm: 6, depthMm: 2 }, { id: 'hole-2', type: 'SimpleHole', variant: 'blind', diameterMm: 8, depthMm: 15 }],
   voids: [{ id: 'void-1', type: 'Void', variant: 'simple', volumeMm3: 4000, depthMm: 40, equivalentDiameterMm: null }],
 };
-// A tank: 300 x 200 x 150, 4 mm wall, a 50 mm fill opening and a 60 mm square cut-out.
 const TANK: RotoBlowPart = {
   envelope: { lengthMm: 300, widthMm: 200, depthMm: 150 }, partVolumeMm3: 2 * (300 * 200 + 300 * 150 + 200 * 150) * 4, surfaceAreaMm2: 270000, wallMm: 4, hollow: true,
   insideVolumeMm3: 292 * 192 * 142, partingLineMm: 1000, perimeterMm: 1000,
@@ -89,13 +84,11 @@ describe('the blow molding cycle', () => {
       'Adjacent Margin': v('adjacent_cavity_margin_mm'), 'Parison Distance': v('parison_center_distance_mm'), 'Max Parisons': v('max_number_of_parisons'),
       'Part Length': 120, 'Part Width': 80, 'Part Depth': 80,
     });
-    // floor((480 - 2 x 25.4 + 12.7) / max(120 + 12.7, 100)) = floor(441.9 / 132.7) = 3, within 3 parisons.
     expect(r.value).toBe(3);
   });
 
   it('inflation is the inside through the blow pin\'s bore at the air\'s speed; cooling is Menges on twice the wall', () => {
     const route = routeOf('Polyethylene, High Density, HDPE', BOTTLE, 'blow');
-    // HDPE: k 0.39, ρ_melt 733, cp 2.63 -> α = 0.39 / (733 x 2.63 x 1000) x 1e6 mm²/s; Tm 260, Tw 40, Te 106; s = 2 x 2 mm.
     const alpha = (0.39 / (733 * 2.63 * 1000)) * 1e6;
     const cooling = ((4 * 4) / (Math.PI ** 2 * alpha)) * Math.log((4 / Math.PI) * ((260 - 40) / (106 - 40)));
     expect(route.coolingTimeS).toBeCloseTo(cooling, 1);
@@ -119,7 +112,6 @@ describe('the rotational molding cycle', () => {
       'Cylinder Diameter': machineValue(m, 'max_cylinder_dia_mm')!, 'Surfaces per Arm': machineValue(m, 'num_mounting_surfaces_per_arm')!,
       'Weight Capacity': machineValue(m, 'weight_capacity_kg')!, 'Charge Mass': 1.1,
     });
-    // Mold 474.1 x 371.1 mm; (1879 - 254 + 152.4) / (474.1 + 152.4) -> 2, / (371.1 + 152.4) -> 3: 6 a surface, 12 an arm.
     expect(r.value).toBe(12);
   });
 
@@ -128,7 +120,6 @@ describe('the rotational molding cycle', () => {
     expect(route.lines.map((l) => l.process)).toEqual(['Grind', 'Rotational Mold']);
     expect(route.complete).toBe(true);
     expect(route.features.map((f) => [f.featureType, f.operation])).toEqual([['Spout', 'Coring'], ['ComplexHole', 'Trimming']]);
-    // The cut-out's plug and its trim stock are bought with the part.
     expect(route.material.massKg).toBeGreaterThan(route.material.partKg);
   });
 
@@ -226,7 +217,6 @@ describe('the Roto & Blow Molding calculators', () => {
   });
 });
 
-// A blow mold and a rotational mold cost very differently: the routes are compared with their molds spread over the parts.
 describe('the route to quote counts its molds', () => {
   const route = (key: 'blow' | 'roto', totalUsd: number, moldsPerPart: Array<number | null>): RotoBlowRoute => ({
     key, label: key === 'blow' ? 'Blow molding' : 'Rotational molding', complete: true, totalUsd, lines: [],
@@ -234,8 +224,8 @@ describe('the route to quote counts its molds', () => {
   }) as unknown as RotoBlowRoute;
 
   it('blow molding is cheaper a part, but over a short run its mold makes rotational molding the cheaper route', () => {
-    const blow = route('blow', 1.2, [6.0, 0.8]);   // 8.00 with its molds
-    const roto = route('roto', 3.5, [1.0]);        // 4.50 with its mold
+    const blow = route('blow', 1.2, [6.0, 0.8]);
+    const roto = route('roto', 3.5, [1.0]);
     expect(rotoBlowRouteCostWithTooling(blow)).toBeCloseTo(8, 6);
     const { route: quoted, note } = chooseRotoBlowRoute([blow, roto], [], null);
     expect(quoted).toBe(roto);

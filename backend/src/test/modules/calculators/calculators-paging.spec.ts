@@ -1,6 +1,5 @@
 import { CalculatorsServiceV2 } from '../../../modules/calculators/calculators.service';
 
-/** 299 calculators, 100 a page: page 3 is the last (it says so), page 4 is empty, never a 500. */
 type Mapping = { calculator_id: string | null; calculator_name: string | null; process_group: string };
 function service(
   result: { data: unknown[] | null; error: { code: string; message: string } | null; count: number | null }, orders: string[] = [], mappings: Mapping[] = [],
@@ -9,7 +8,6 @@ function service(
     select: () => q, order: (column: string) => { orders.push(column); return q; }, range: () => q, or: () => q, eq: () => q,
     then: (resolve: (v: unknown) => void) => resolve(result),
   };
-  // process_calculator_mappings: rows linked by calculator id, or (calculator_id NULL) naming the calculator.
   const m = (filter: (r: Mapping) => boolean) => {
     const chain = { in: (col: keyof Mapping, values: string[]) => ({ then: (resolve: (v: unknown) => void) => resolve({ data: mappings.filter((r) => filter(r) && values.includes(String(r[col]))), error: null }) }) };
     return chain;
@@ -34,7 +32,6 @@ describe('the calculators list, page by page', () => {
   });
 
   it('is in a total order (newest first, ties by id), so no calculator is on two pages or on none', async () => {
-    // The calculators one migration creates share one created_at; ordered by it alone, their order changed from page to page.
     const orders: string[] = [];
     await service({ data: rows(10), error: null, count: 10 }, orders).findAll({ page: 1, limit: 100 } as never, 'u', 't');
     expect(orders).toEqual(['created_at', 'id']);

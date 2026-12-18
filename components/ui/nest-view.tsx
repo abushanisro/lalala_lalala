@@ -18,19 +18,15 @@ interface NestViewProps {
   sheetWidthMm?: number | undefined;
   sheetLengthMm?: number | undefined;
   kerfMm?: number | undefined;
-  /** Where the costed kerf comes from, when not sheet metal's part-spacing table (a hydroformed blank: memory's spacing and addendum). */
   kerfSource?: string | undefined;
   edgeMarginMm?: number | undefined;
   materialLabel?: string | undefined;
   gradeLabel?: string | undefined;
   thicknessMm?: number | undefined;
-  /** Where the costed sheet came from (selected laser's sheet / standard sheet). */
   sheetSource?: string | undefined;
-  /** Stock sheets to rank and recommend from (backend blankSpec.candidateSheets). */
   candidateSheets?: CandidateSheet[] | undefined;
 }
 
-/** What a nest's outline is, as the panel names it (backend nest-blank-source.ts). */
 export const OUTLINE_SOURCE_LABEL: Readonly<Record<TrueNestResultDto['outlineSource'], string>> = {
   wire_walk: 'verified geometry (the unfolded flat pattern)',
   hydroform_blank: 'the hydroform blank (measured)',
@@ -38,10 +34,6 @@ export const OUTLINE_SOURCE_LABEL: Readonly<Record<TrueNestResultDto['outlineSou
   part_footprint: "the part's footprint (an estimate: no flat pattern was measured)",
 };
 
-/**
- * Computes the flat pattern (a fresh CAD analysis of the part's stored file), then nests again: the analysis refreshes the true-nest query.
- * The nest itself never fails: until there is an outline, the panel nests the best blank there is and says which.
- */
 function ComputeFlatPatternButton({ bomItemId }: { bomItemId: string }) {
   const reanalyze = useReanalyzeBOMItem(bomItemId);
   return (
@@ -71,10 +63,6 @@ function polygonToPoints(pts: number[][]): string {
     .join(' ');
 }
 
-// translate(x,y) then rotate(deg) applied to the ORIGINAL outline points --
-// matches TrueNestResultDto's own doc comment (backend true-nest.dto.ts) and
-// SVG's own right-to-left transform-list application, so `transform`
-// attribute order below must read "translate(...) rotate(...)" verbatim.
 function placementTransform(xMm: number, yMm: number, rotationDeg: number): string {
   return `translate(${xMm.toString()} ${yMm.toString()}) rotate(${rotationDeg.toString()})`;
 }
@@ -83,10 +71,6 @@ export function NestView({
   bomItemId, quantity, sheetWidthMm, sheetLengthMm, kerfMm, edgeMarginMm,
   materialLabel, gradeLabel, thicknessMm, sheetSource, candidateSheets, kerfSource,
 }: NestViewProps) {
-  // Starts from what the cost engine nested with (the selected laser's sheet,
-  // the part-spacing kerf for this thickness, the edge allowance); every
-  // value stays editable for a what-if. The parent remounts this view when
-  // those costed values change, so it never shows a stale setup.
   const costed = {
     width: sheetWidthMm != null ? String(sheetWidthMm) : '',
     length: sheetLengthMm != null ? String(sheetLengthMm) : '',
@@ -105,8 +89,6 @@ export function NestView({
   const margin = Number(marginStr) || 0;
   const activeSheet = { widthMm: Number(widthStr) || 0, lengthMm: Number(lengthStr) || 0 };
 
-  // A part cut from several blanks (one per solid body of a multi-body file) is nested blank by blank: the view shows
-  // one at a time, and costing sums them (bom-items.service.ts resolveMultiBlankNestCosting).
   const [blank, setBlank] = useState(0);
   const { data, isLoading, isError, error } = useTrueNest(
     bomItemId, qty, activeSheet.widthMm, activeSheet.lengthMm, { kerfMm: kerf, edgeMarginMm: margin, blank },
@@ -114,8 +96,6 @@ export function NestView({
   const [blankCount, setBlankCount] = useState(1);
   useEffect(() => { if (data) setBlankCount(data.blankCount); }, [data]);
 
-  // The real part outline does not depend on the sheet, so once any nest has
-  // loaded it ranks every candidate sheet without more nest calls.
   const partGeometry = useMemo(() => {
     if (!data || data.outlinePointsMm.length < 3) return null;
     return { ...boundingBoxMm(data.outlinePointsMm), areaMm2: shoelaceAreaMm2(data.outlinePointsMm) };
@@ -131,24 +111,11 @@ export function NestView({
   const { svgRef, effectiveViewBox, handleWheel, handleMouseDown, handleMouseMove, handleMouseUp } =
     useSvgPanZoom(data?.sheetWidthMm, data?.sheetLengthMm);
 
-  // Changing the sheet/cutting setup invalidates any part/sheet selection made
-  // under the PREVIOUS true-nest result -- placements array is a fresh
-  // layout each time, so a stale `index` could point at the wrong part.
   const resetToCosted = () => {
     setWidthStr(costed.width); setLengthStr(costed.length);
     setKerfStr(costed.kerf); setMarginStr(costed.margin); setSelected(null);
   };
 
-  // ── Apply this view's sheet selection to the Raw Material record ─────────
-  // Self-contained: resolves the material's real density and the item's
-  // active raw-material-cost record itself (same lookups already used
-  // elsewhere in this app -- RawMaterialDialog's material search,
-  // autoAddMaterialCost's raw-material-cost fetch), rather than threading
-  // new props through the 3D viewer components above this one. Writes an
-  // explicit, auditable OVERRIDE (never silently) -- exactly the same
-  // grossUsageIsOverridden/grossUsageOverrideReason mechanism the "Edit —
-  // override manually" flow in RawMaterialDialog's Gross Usage calculator
-  // uses, so both entry points produce a record in the same shape.
   const queryClient = useQueryClient();
   const [applyState, setApplyState] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [applyMessage, setApplyMessage] = useState<string>('');
@@ -160,8 +127,6 @@ export function NestView({
     try {
       const { apiClient } = await import('@/lib/api/client');
 
-      // Resolve the real material density -- never fabricated. Same
-      // exact-then-tokenized search convention used elsewhere in this app.
       const grade = gradeLabel || materialLabel;
       if (!grade) throw new Error('No material/grade selected for this part yet.');
       const matResp = await apiClient.get<{ items: Array<{ material?: string; materialGrade?: string; densityKgM3?: number }> }>(
@@ -177,8 +142,6 @@ export function NestView({
       const sheetWeightKg = (data.sheetWidthMm * data.sheetLengthMm * thicknessMm / 1e9) * density;
       const grossWeightPerPartKg = sheetWeightKg / data.partsPerSheet;
 
-      // Find the item's current active raw-material-cost record -- update it
-      // in place (never create a duplicate, never silently pick one of many).
       const costResp = await apiClient.get<{ records: Array<{ id: string; materialName?: string }> }>(
         '/raw-material-costs', { params: { bomItemId, isActive: true, page: 1, limit: 10 } },
       );
@@ -244,7 +207,6 @@ export function NestView({
           </div>
         )}
 
-        {/* Not the true outline: what was nested and why, and the way to a real flat pattern. */}
         {data?.outlineNote && (
           <div role="status" className="flex items-start justify-between gap-3 rounded border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
             <p className="leading-snug">
@@ -311,14 +273,12 @@ export function NestView({
             <span className="text-sm">Computing true nest…</span>
           </div>
         ) : !(activeSheet.widthMm > 0 && activeSheet.lengthMm > 0) ? (
-          // No sheet means no nest was requested — not a geometry gap.
           <div className="flex flex-1 items-center justify-center text-white/70 text-sm text-center px-6">
             Choose a sheet above (or enter its width and length) to nest this part.
           </div>
         ) : isError || !data ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 text-white/70 text-sm text-center px-6">
             <p>{extractErrorDetail(error) ?? 'Real flat-pattern outline unavailable for this part — true nesting could not be computed.'}</p>
-            {/* Only a part with no measured size at all gets here: computing the flat pattern (a fresh analysis) measures it. */}
             <ComputeFlatPatternButton bomItemId={bomItemId} />
           </div>
         ) : (
@@ -335,8 +295,6 @@ export function NestView({
                 onMouseLeave={handleMouseUp}
                 preserveAspectRatio="xMidYMid meet"
               >
-                {/* Sheet flips Y so mm-space (Y-up, matches cad-engine's 2D frame)
-                    renders top-down like a real nesting drawing. */}
                 <g transform={`translate(0 ${data.sheetLengthMm.toString()}) scale(1 -1)`}>
                   <rect
                     x={0} y={0} width={data.sheetWidthMm} height={data.sheetLengthMm}
@@ -424,7 +382,6 @@ function SheetDetail({ data, materialLabel, gradeLabel, thicknessMm, quantity, o
   data: TrueNestResultDto; materialLabel?: string | undefined; gradeLabel?: string | undefined; thicknessMm?: number | undefined; quantity: number;
   onApply: () => void; applyState: 'idle' | 'loading' | 'success' | 'error'; applyMessage: string;
 }) {
-  // One blank's nest is not the part's material when the part is cut from several: costing sums every blank's nest.
   const multiBlank = data.blankCount > 1;
   const canApply = !multiBlank && data.partsPerSheet > 0 && typeof thicknessMm === 'number' && thicknessMm > 0;
   return (
@@ -478,12 +435,6 @@ function SheetDetail({ data, materialLabel, gradeLabel, thicknessMm, quantity, o
 function PartDetail({ data, index, materialLabel, gradeLabel, thicknessMm }: {
   data: TrueNestResultDto; index: number; materialLabel?: string | undefined; gradeLabel?: string | undefined; thicknessMm?: number | undefined;
 }) {
-  // Opens the same real flat-pattern drawing (with dimension lines) shown
-  // in the standalone Flat Pattern view, right here when a placed part is
-  // clicked -- so the user can validate this exact part's dimensions
-  // without leaving Nest. data.holesMm is TrueNestResultDto's own camelCase
-  // shape (cxMm/cyMm/diameterMm); normalizeFlatPattern expects the same
-  // snake_case shape the rest of the app uses for raw hole geometry.
   const bbox = useMemo(() => normalizeFlatPattern(
     data.outlinePointsMm,
     data.holesMm.map((h) => ({ cx_mm: h.cxMm, cy_mm: h.cyMm, diameter_mm: h.diameterMm })),

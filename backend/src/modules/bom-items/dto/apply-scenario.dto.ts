@@ -11,7 +11,6 @@ import type { GeometryState } from '../../drawing-readings/geometry-state';
 
 const SUPPORTED_LOCATIONS = Object.keys(LOCATION_INFO);
 
-/** How the scenario's route is applied. */
 export const SCENARIO_ROUTE_MODES = ['auto', 'keep', 'route', 'custom'] as const;
 export type ScenarioRouteMode = (typeof SCENARIO_ROUTE_MODES)[number];
 
@@ -55,11 +54,6 @@ export class ScenarioMachineOverrideDto {
   mhrRecordId?: string | null;
 }
 
-/**
- * The scenario the engineer staged, to be applied as one operation: the analysis is made current, the scenario fields are written, the material cost
- * record and the route are computed from the engine's own results and written, and the outcome is stored on the item (scenario_overrides.appliedScenario).
- */
-/** Machines one apply may set: a route has at most MAX_CUSTOM_ROUTE_STEPS steps, and each step has one machine. */
 export const MAX_MACHINE_OVERRIDES = 100;
 
 export class ApplyScenarioDto {
@@ -124,16 +118,10 @@ export class ApplyScenarioDto {
   machineOverrides?: ScenarioMachineOverrideDto[];
 }
 
-/** The scenario's own fields: what an apply writes to the part first, and what a keep keeps with it before it is analysed. */
 export type ScenarioFields = Pick<ApplyScenarioDto, 'location' | 'batchSize' | 'annualVolume' | 'productionLifeYears' | 'materialGrade' | 'scenarioPatch'>;
 
-/**
- * PUT /bom-items/:id/scenario: what was decided for the part, kept with it before it is analysed (ScenarioApplicationService.keep).
- * The fields of an apply without its route: nothing is costed.
- */
 export class KeepScenarioDto extends PickType(ApplyScenarioDto, ['location', 'batchSize', 'annualVolume', 'productionLifeYears', 'materialGrade', 'scenarioPatch'] as const) {}
 
-/** What the part holds of the scenario once it is kept. */
 export class ScenarioKept {
   @ApiProperty({ description: 'The Digital Factory the part is made in.' })
   location!: string;
@@ -151,41 +139,24 @@ export class ScenarioKept {
   productionLifeYears!: number | null;
 }
 
-/** The state stored on the item and returned by an apply: the one canonical record of the applied scenario. */
 export interface AppliedScenarioState {
-  /** Successful applies so far. */
   revision: number;
   status: 'applying' | 'applied' | 'failed';
   startedAt?: string;
   appliedAt?: string;
   failedAt?: string;
   error?: string;
-  /** The feature-graph version the analysis behind this apply was at. */
   analysisVersion?: number;
-  /**
-   * What the applied cost was worked out from: the analysis, the drawing and the NC programs (costedFromFingerprint). When the part's
-   * differ, the applied cost is out of date and the analysis run applies the scenario again (AnalysisRunService).
-   */
   costedFrom?: string;
-  /**
-   * Where the part's geometry came from when this cost was made (drawing-readings/geometry-state.ts): its own CAD model, a solid built
-   * from its drawing (verified, or approved by whom and when), or its drawing alone. A cost keeps what it was made from, whatever the
-   * part's files become afterwards. Absent on a cost applied before this was recorded.
-   */
   geometry?: GeometryState;
 }
 
 export interface ScenarioApplicationResult {
   scenario: AppliedScenarioState;
   material: { grade: string; action: 'kept' | 'replaced'; recordId: string | null } | null;
-  /** The mold (and die) the engine priced, written as tooling items. */
   tooling: { action: 'kept' | 'replaced' | 'none'; items: string[] };
   route: { mode: ScenarioRouteMode; routeId: string | null; routeLabel: string; created: number; operations: string[] };
   machineOverrides: { saved: number; failed: Array<{ processKey: string; message: string }> };
-  /**
-   * The part's ex-works quote after this apply, in USD: its applied cost and what the scenario's factory adds to it (material and process overhead,
-   * rejection, SG&A, profit, packing) at that factory's quote rates. Null when the factory has no quote rates on file.
-   */
   quote: CostTableQuote | null;
   warnings: string[];
 }

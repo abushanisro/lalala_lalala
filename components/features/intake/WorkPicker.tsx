@@ -15,11 +15,9 @@ import type { PickedWork } from '@/lib/api/intake-plans';
 import { formatProjectMoney } from '@/lib/costing/project-costs';
 import { useDebounce } from '@/lib/hooks/useDebounce';
 
-/** The most picks one message carries (backend intake-tools.ts MAX_PICKED). */
 export const MOST_PICKS = 5;
 const SHOWN = 10;
 
-/** One row to pick: a BOM or a part, with what tells it apart. */
 interface Row { id: string; name: string; kind: 'bom' | 'part'; facts: string; drawing: boolean }
 
 const bomRow = (bom: { id: string; name: string; projectName?: string | null; totalCost?: number | null; itemCount?: number | null }): Row => ({
@@ -33,11 +31,6 @@ const partRow = (item: BOMItem): Row => ({
     typeof item.computedCost === 'number' && item.computedCost > 0 ? formatProjectMoney(item.computedCost, item.computedCostCurrency ?? 'USD') : 'not costed'].filter(Boolean).join(' · '),
 });
 
-/**
- * "Add from your work": the organization's own BOMs and parts (and the parts' drawings), searched and picked to compare the new job
- * with. The picks go with the message; the AI reads them as the person (read_your_work), compares side by side with each figure as
- * stored, and recommends reusing a picked part's process and material where a new part is alike. Recent BOMs show before any search.
- */
 export function WorkPicker({ open, onClose, onAdd, already }: { open: boolean; onClose: () => void; onAdd: (picked: PickedWork[]) => void; already: readonly PickedWork[] }) {
   const [words, setWords] = useState('');
   const [chosen, setChosen] = useState<Map<string, string>>(new Map());

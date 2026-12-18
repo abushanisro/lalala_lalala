@@ -1,4 +1,3 @@
-// An imported part with no material gets the one its own name states (material-in-name.ts), through createForUpload.
 import { BOMItemsService } from '../../../modules/bom-items/bom-items.service';
 import { BOMItemType, CreateBOMItemDto } from '../../../modules/bom-items/dto/bom-items.dto';
 
@@ -9,7 +8,6 @@ const METALS = [
   { id: 'm2', name: 'Generic ISO JMB 500-5', grade: 'Generic ISO JMB 500-5', material_group: 'Ferrous & Non-Ferrous', material_type: 'Malleable Cast Iron', density_kg_m3: 7100 },
 ];
 
-/** A privileged client: raw_materials answers with `metals` (or an error), bom_items records the row inserted. */
 function setUp(metals: { data: unknown[] | null; error: { message: string } | null } = { data: METALS, error: null }) {
   const inserted: Record<string, unknown>[] = [];
   const scopes: string[] = [];
@@ -38,7 +36,6 @@ describe('an imported part gets the material its name states', () => {
     const { service, scopes } = setUp();
     await service.createForUpload(part('100-200300-001-a01_K_ AL ALY_6061-T6'), 'u', 'org-1');
     await service.createForUpload(part('100-200300-001-a01_K_ AL ALY_6061-T6'), 'u', null);
-    // The organization's id is quoted in the filter, as every value put into an .or() is (postgrest-filter.ts).
     expect(scopes).toEqual(['organization_id.is.null,organization_id.eq."org-1"', 'organization_id is null']);
   });
 

@@ -56,19 +56,12 @@ export class ProductionPlanningController {
     private readonly materialTrackingService: ProductionMaterialTrackingService,
   ) {}
 
-  /**
-   * Helper method to extract user ID from authenticated user object
-   */
   private getUserId(user: any): string {
     if (!user?.id) {
       throw new UnauthorizedException('User ID not found in authenticated request');
     }
     return user.id;
   }
-
-  // ============================================================================
-  // PRODUCTION LOTS ENDPOINTS
-  // ============================================================================
 
   @Post('production-lots')
   async createProductionLot(
@@ -189,7 +182,6 @@ export class ProductionPlanningController {
   }
 
   @Put('production-lots/:id')
-  // 20 per 15 minutes per client: production changes are deliberate, not bulk
   @Throttle({ default: { limit: 20, ttl: 15 * 60 * 1000 } })
   async updateProductionLot(
     @Param('id', ParseUUIDPipe) id: string,
@@ -199,7 +191,6 @@ export class ProductionPlanningController {
     try {
       this.logger.log(`Updating production lot ${id} for user ${this.getUserId(user)}`);
       
-      // Additional date validation
       if (updateDto.plannedStartDate && updateDto.plannedEndDate) {
         const startDate = new Date(updateDto.plannedStartDate);
         const endDate = new Date(updateDto.plannedEndDate);
@@ -211,7 +202,6 @@ export class ProductionPlanningController {
           );
         }
         
-        // Validate dates are not too far in the future (business rule)
         const maxFutureDate = new Date();
         maxFutureDate.setFullYear(maxFutureDate.getFullYear() + 2);
         
@@ -244,10 +234,6 @@ export class ProductionPlanningController {
   }
 
 
-  // ============================================================================
-  // PRODUCTION PROCESSES ENDPOINTS
-  // ============================================================================
-
   @Post('production-lots/:lotId/processes')
   async createProductionProcess(
     @Param('lotId', ParseUUIDPipe) lotId: string,
@@ -269,10 +255,6 @@ export class ProductionPlanningController {
     return createResponse(result);
   }
 
-  // ============================================================================
-  // PROCESS SUBTASKS ENDPOINTS
-  // ============================================================================
-
   @Post('production-processes/:processId/subtasks')
   async createProcessSubtask(
     @Param('processId', ParseUUIDPipe) processId: string,
@@ -281,7 +263,6 @@ export class ProductionPlanningController {
   ): Promise<ApiResponse<any>> {
     const userId = this.getUserId(user);
     
-    // Validate that processId in URL matches productionProcessId in DTO
     if (processId !== createDto.productionProcessId) {
       throw new BadRequestException('Process ID in URL must match productionProcessId in request body');
     }
@@ -309,10 +290,6 @@ export class ProductionPlanningController {
     await this.productionPlanningService.deleteProcessSubtask(id, this.getUserId(user));
     return createResponse(undefined);
   }
-
-  // ============================================================================
-  // DAILY PRODUCTION ENTRIES ENDPOINTS
-  // ============================================================================
 
   @Post('production-lots/:lotId/production-entries')
   async createDailyProductionEntry(
@@ -351,15 +328,6 @@ export class ProductionPlanningController {
     return createResponse(result);
   }
 
-  // ============================================================================
-  // DASHBOARD & REPORTING ENDPOINTS
-  // ============================================================================
-
-
-  // ============================================================================
-  // MATERIAL TRACKING ENDPOINTS
-  // ============================================================================
-
   @Post('production-lots/:lotId/materials')
   async initializeLotMaterials(
     @Param('lotId', ParseUUIDPipe) lotId: string,
@@ -390,10 +358,6 @@ export class ProductionPlanningController {
   }
 
 
-  // ============================================================================
-  // INTEGRATED MONITORING ENDPOINTS
-  // ============================================================================
-
   @OrgRole('viewer')
   @Get('production-lots/:lotId/monitoring')
   async getProductionMonitoring(
@@ -414,10 +378,6 @@ export class ProductionPlanningController {
     return createResponse(result);
   }
 
-
-  // ============================================================================
-  // ALERTS MANAGEMENT ENDPOINTS
-  // ============================================================================
 
   @OrgRole('viewer')
   @Get('production-lots/:lotId/alerts')

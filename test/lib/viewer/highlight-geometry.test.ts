@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { boundaryEdges, boundsOf, boundsOfPositions, buildFaceIndex, subsetPositions, trianglesOfFaces } from '@/lib/viewer/highlight-geometry';
 
-// A unit square in the XY plane (2 triangles = face 0) and a second square
-// above it (2 triangles = face 1), as non-indexed STL positions.
 const quad = (z: number) => [
   0, 0, z, 1, 0, z, 1, 1, z,
   0, 0, z, 1, 1, z, 0, 1, z,

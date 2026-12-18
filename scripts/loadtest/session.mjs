@@ -1,7 +1,3 @@
-// Logs in through the real Auth0 page with a headless browser and writes the session cookie header to a file (mode 600), so the load test can call the
-// app exactly as a signed-in customer's browser does (frontend proxy -> backend -> data API -> database).
-//   LOAD_BASE=https://app.emithran.com LOAD_EMAIL=... LOAD_PASSWORD=... node scripts/loadtest/session.mjs <out-file>
-// The credentials come from the environment and are never written anywhere; the output holds only the session cookie, which expires with the session.
 import { chromium } from '@playwright/test';
 import { chmodSync, writeFileSync } from 'node:fs';
 

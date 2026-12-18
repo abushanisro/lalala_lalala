@@ -1,6 +1,3 @@
-// Every calculator input on an assembly line says where its value came from (SourceRef), so the eye beside it opens that source: this guard
-// runs the manual and robotic routes on the housing-and-brackets assembly of the route tests with every joint the engine costs, and lists any
-// input with no ref, or a ref that opens nothing (source-ref-guard.ts).
 import { finishedAssembly } from '../../../../../modules/bom-items/costing/assembly/assembly-cost.service';
 import { componentOf, deriveJoints, mergeJoints, type AssemblyJoint } from '../../../../../modules/bom-items/costing/assembly/assembly-joints';
 import { buildAssemblyRoutes, type AssemblyRouteInput } from '../../../../../modules/bom-items/costing/assembly/assembly-route';

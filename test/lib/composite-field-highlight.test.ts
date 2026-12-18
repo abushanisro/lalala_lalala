@@ -3,8 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { checkAgainstInput, resolveFieldHighlight } from '@/lib/features/field-highlight';
 import type { FeatureGraphV2 } from '@/lib/types/manufacturing';
 
-// A composite part's calculator inputs (Tool Side Area, Trim Length, the footprint, the height, the skins): the eye lights the faces the CAD
-// analysis measured them on (cad-engine composites laminate_measurements).
 const graph = {
   features: [],
   metadata: { face_map: [0, 1, 2, 3, 4, 5].map((i) => ({ face_id: i, tri_start: 2 * i, tri_count: 2 })) },

@@ -1,28 +1,13 @@
 import type { MaterialClass } from '../process/cost-machining-engine';
 import { MACHINING_MATERIAL, nearestByHardness } from './machining-material-hardness';
 
-/**
- * Real grooving cutting data — tblGrooving (machining_reference_data, migration 746, memory/machining/lookup/tblGrooving.csv): one row
- * per material cut code (with its real Brinell hardness) x insert width ("Length (mm)": 1.75 and 8 mm), each with its cutting speed, its
- * feed and the deepest groove the insert reaches ("Depth Max (mm)").
- *
- * Selection, as Parting reads its part-off inserts (partoff-table.ts): the rows of the material nearest this part's hardness within its
- * cut-code family. The insert is as wide as the groove, up to the widest the table gives (a wider groove takes several plunges); its feed
- * is read between the two widths the table gives, in proportion to the insert's width (the table's feed grows with the insert: 0.06 mm/rev
- * at 1.75 mm, 0.27 at 8 mm for mild steel). An insert narrower than the narrowest row is fed at that row's feed: the table goes no
- * narrower, and the narrowest is the nearest data. A material with no row, or a groove deeper than every insert reaches, is null: the
- * caller names the gap.
- */
 export interface GroovingParams {
   cuttingSpeedMPerMin: number;
   feedMmPerRev: number;
-  /** The insert the groove is plunged with: as wide as the groove, at most the widest row. */
   insertWidthMm: number;
-  /** How the feed was read: one row's, or between two widths. */
   feedBasis: string;
   materialCutCode: number;
   hardnessHb: number;
-  /** The table rows read (their insert widths), for the line's lookup references. */
   rowWidthsMm: number[];
 }
 

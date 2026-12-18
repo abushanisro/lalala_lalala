@@ -1,16 +1,3 @@
-/**
- * Process Cost Controller
- *
- * Production-grade REST API controller for process costs
- * - RESTful endpoints with proper HTTP methods
- * - Authentication by the global RequestAuthGuard
- * - Request validation with DTOs
- * - Swagger API documentation
- *
- * @class ProcessCostController
- * @version 2.0.0
- */
-
 import {
   Controller,
   Get,
@@ -52,9 +39,6 @@ export class ProcessCostController {
 
   constructor(private readonly processCostService: ProcessCostService) {}
 
-  /**
-   * Get all process cost records with pagination and filtering
-   */
   @OrgRole('viewer')
   @Get()
   @ApiOperation({ summary: 'Get all process cost records' })
@@ -68,11 +52,9 @@ export class ProcessCostController {
     @CurrentUser('id') userId: string,
     @AccessToken() accessToken: string,
   ): Promise<ProcessCostListResponseDto> {
-    // Handle multiple bomItemId query parameters
-    // When multiple ?bomItemId=uuid1&bomItemId=uuid2 are sent, they are automatically parsed as array
     if (query.bomItemId && Array.isArray(query.bomItemId)) {
       query.bomItemIds = query.bomItemId;
-      delete query.bomItemId; // Remove single bomItemId to avoid conflicts
+      delete query.bomItemId;
     } else if (query.bomItemId && typeof query.bomItemId === 'string') {
       // If only one bomItemId is provided, keep it in the single field
       // No changes needed
@@ -87,9 +69,6 @@ export class ProcessCostController {
     }
   }
 
-  /**
-   * Create new process cost
-   */
   @Post()
   @UseGuards(OrganizationContextGuard)
   @ApiOperation({ summary: 'Create new process cost' })
@@ -114,9 +93,6 @@ export class ProcessCostController {
     }
   }
 
-  /**
-   * Update existing process cost
-   */
   @Put(':id')
   @ApiOperation({ summary: 'Update process cost' })
   @ApiResponse({
@@ -140,9 +116,6 @@ export class ProcessCostController {
     }
   }
 
-  /**
-   * Delete process cost
-   */
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete process cost' })
@@ -162,9 +135,6 @@ export class ProcessCostController {
     }
   }
 
-  /**
-   * Calculate process cost without saving (preview/what-if analysis)
-   */
   @Post('calculations')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Calculate process cost without saving' })

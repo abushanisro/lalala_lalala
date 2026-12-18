@@ -1,50 +1,3 @@
-// Sand cores of a gravity die casting: Coremaking, Core Refractory Coat,
-// Refractory Coat Air Dry / Oven Dry, and the corebox. Pure: the caller loads
-// the staged rows (CastingReferenceService.getCoreReference) and the HR Rates
-// machines; nothing here holds a reference value.
-//
-// Cores are the measured regions no die half reaches by a straight pull
-// (cad-engine shared/core_geometry.py): volume, box (sorted), outer area.
-//
-// Coremaking (HR Rates class die_casting_coremaking, memory/Die Casting/
-// Machine/core_making_machines.csv): a machine is capable when every core's
-// box plus the coreboxMaterial Corebox Length Allowance (each side, for the
-// machine's Corebox Material) fits its Max Corebox Length / Width / Height
-// (largest to largest) and the core's smallest side is at least its Smallest
-// Core. One core per blow at the machine Base Cycle Time; the cheapest per part
-// is chosen. Several cores per corebox (variable coreboxCalcMode
-// 'Opportunistic') has no rule in memory for how many fit, so one per blow.
-//
-// Core sand: each core's volume x the density and New Cost of the machine's
-// Core Sand Type (sand table), charged as its own consumable line.
-//
-// Core Refractory Coat (class die_casting_core_refractory_coat), when
-// defaultCoreRefractoryCoatingInclusion: core area / the tblRefractoryCoating
-// Application Rate of defaultCoreRefractoryCoatingMethod, x
-// defaultNumCoreRefractoryCoatingApplications, with
-// defaultCoreRefractoryCoatingNumOperators and the slurry preparation
-// defaultRefractoryCoatingCorePreparationTime as setup. The coating used is
-// Average Output Volume x coating time at the density of the
-// defaultRefractoryBaseLiquid coating (processConsumables): reported; memory
-// holds no coating price, so it is not charged.
-//
-// Drying: the batch's coated cores dry in loads; a load holds as many as the
-// bed volume allows (oven: x defaultRefractoryCoatOvenSpaceAvailableFactor)
-// by core box volume, at most the batch. Per part = loads x dry time / batch,
-// air (defaultAirDryAndCoolTime, Refractory Coat Air Dry machines) or oven
-// (defaultOvenDryAndCoolTime, Refractory Coat Oven Dry machines), preparation
-// time as setup; the cheaper is chosen. Loading labour is not charged: memory
-// gives the laborer counts but no load / unload time.
-//
-// Corebox (user decision 2026-10-04): one per core, the coreboxMaterial One
-// Cavity Cost of the coremaking machine's Corebox Material, lasting Refurb
-// Life x (Refurbs Per Tool + 1) cores; amortised over annual volume x
-// production life like the die (not costed when either is not set).
-//
-// Every number is computed by a die-casting calculator (Coremaking, Core Sand,
-// Core Refractory Coat, Refractory Coat Air / Oven Dry, Corebox; migration 893). Corebox Cost Intercept / Percent / Learning
-// Rate have no formula in memory and are not used.
-
 import type { CalculatorRunDto, ProcessLineCost, SourceRef } from '../../dto/cost-breakdown.dto';
 import { calculationRef, inputStep, measuredRef, resultStep } from './casting-source-refs';
 import { runReferenceCalculator, type ReferenceCalculators, runOnLine } from '../shared/calculators/reference-calculator';
@@ -70,7 +23,6 @@ export interface CoreReference {
   coat: boolean;
   coatMethod: { name: string; m2PerMin: number; litresPerMin: number };
   coatingLiquid: string;
-  /** kg/m3 of the defaultRefractoryBaseLiquid coating. */
   coatingDensityKgM3: number;
   sand: Map<string, { densityKgM3: number; newCostUsdPerKg: number }>;
   corebox: Map<string, { oneCavityCostUsd: number; lengthAllowanceMm: number; refurbLife: number; refurbsPerTool: number | null }>;
@@ -136,7 +88,6 @@ export function resolveCoreReference(rows: {
 
 interface CoreRouteInput {
   reference: CoreReference;
-  /** The die-casting calculators (database), keyed by calculator key. */
   calculators: ReferenceCalculators | null;
   cores: readonly CastingCore[];
   coremakers: readonly FinishingMachine[];
@@ -144,7 +95,6 @@ interface CoreRouteInput {
   airDryers: readonly FinishingMachine[];
   ovens: readonly FinishingMachine[];
   batchSize: number;
-  /** USD -> the line currency (machine rates are already converted by the caller). */
   usdToLocal: number;
   annualVolume: number | null;
   productionLifeYears: number | null;
@@ -153,7 +103,6 @@ interface CoreRouteInput {
 
 export interface CoreRouteResult {
   lines: ProcessLineCost[];
-  /** Coreboxes, USD (separate from the piece cost, like the die). */
   corebox: { boxes: number; costUsd: number; perPartUsd: number | null; detail: string; run: CalculatorRunDto } | null;
   warnings: string[];
 }
@@ -171,13 +120,11 @@ export function priceCoreRoute(input: CoreRouteInput): CoreRouteResult {
   const coreCount = input.cores.length;
   const coreCountSeed = castingSeed.engine(coreCount, 'CAD: sand cores (trapped regions no die half reaches)', measuredRef('Core count', null, coreCount,
     'CAD casting analysis (core_geometry trapped_cores): the regions of the part no die half reaches by a straight pull, each made as a sand core'));
-  // A figure summed over the cores (their volumes, areas, boxes), as the calculation it is: each core's own, from the casting analysis.
   const coreSum = (name: string, unit: string, per: (c: CastingCore) => number, what: string): SourceRef => calculationRef(name, [
     ...input.cores.map((c, i) => inputStep(`Core ${i + 1}`, unit, per(c), `CAD casting analysis (core_geometry): the ${what} of trapped region ${i + 1}`)),
     resultStep(name, unit, input.cores.reduce((t, c) => t + per(c), 0), 'The sum over the cores'),
   ]);
 
-  // ── Coremaking (calculator Coremaking) ──────────────────────────────────
   const cmEvals = input.coremakers.map((m) => {
     const mat = String(m.specs['corebox_material'] ?? '');
     const box = ref.corebox.get(mat);
@@ -235,7 +182,6 @@ export function priceCoreRoute(input: CoreRouteInput): CoreRouteResult {
     machineChoice: cmChoice,
   });
 
-  // Core sand, a consumable of the coremaking line (calculator Core Sand).
   const coreVolume = input.cores.reduce((s, c) => s + c.volumeMm3, 0);
   const sandRun = runReferenceCalculator(calcs, 'Core Sand', {
     'Core Volume': castingSeed.engine(coreVolume, `CAD: volume of the ${coreCount} core${coreCount === 1 ? '' : 's'} (mm³)`, coreSum('Core Volume', 'mm³', (c) => c.volumeMm3, 'volume')),
@@ -248,7 +194,6 @@ export function priceCoreRoute(input: CoreRouteInput): CoreRouteResult {
   else {
     lines.push({
       process: 'Core Sand', processGroup: GROUP, processRoute: 'Coremaking', operation: 'Core Sand',
-      // Unrounded, as every per-part charge: a small core's sand is a fraction of a cent, not 0.00.
       setupCost: 0, runCost: sandRun.value, totalCost: sandRun.value, cycleTimeMin: 0,
       hourlyRate: 0, rateSource: 'consumable_allowance', machineClass: 'die_casting_coremaking', machineName: cm.m.name,
       commodityCode: null, labourRate: null,
@@ -257,7 +202,6 @@ export function priceCoreRoute(input: CoreRouteInput): CoreRouteResult {
     });
   }
 
-  // ── Core Refractory Coat (calculator Core Refractory Coat) ───────────────
   const coreArea = input.cores.reduce((s, c) => s + c.areaMm2, 0);
   if (!ref.coat) {
     warnings.push('Cores are not refractory coated (defaultCoreRefractoryCoatingInclusion is false).');
@@ -299,7 +243,6 @@ export function priceCoreRoute(input: CoreRouteInput): CoreRouteResult {
     warnings.push(`Core coating used: ${r3(coatingKg)} kg ${ref.coatingLiquid} refractory coating per part, not charged (memory has no coating price).`);
   }
 
-  // ── Refractory dry: air or oven, the cheaper (calculators Refractory Coat Air / Oven Dry) ──
   const setVolume = input.cores.reduce((s, c) => s + c.boxMm[0] * c.boxMm[1] * c.boxMm[2], 0);
   const common = {
     'Core Set Box Volume': castingSeed.engine(setVolume, `CAD: box volume of one part's ${coreCount} core${coreCount === 1 ? '' : 's'} (mm³)`,
@@ -360,7 +303,6 @@ export function priceCoreRoute(input: CoreRouteInput): CoreRouteResult {
   }
   return withCorebox();
 
-  // Coreboxes (calculator Corebox), amortised over the production like the die.
   function withCorebox(): CoreRouteResult {
     const b = cm!.box;
     const seeds = new SeedSet()

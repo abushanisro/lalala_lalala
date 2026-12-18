@@ -10,10 +10,6 @@ import { BomItemReanalysisService } from '../bom-items/services/bom-item-reanaly
 import type { AiCaller } from '../../common/ai/ai-budget.service';
 import type { BOMItemResponseDto } from '../bom-items/dto/bom-item-response.dto';
 
-/**
- * Reads the stored drawing of a part that has no 3D model, keeps the reading with the part (tolerances, holes, overall form, then its
- * machined features and open questions) and measures the part from it (BomItemReanalysisService). It spends the caller's AI budget.
- */
 @Injectable()
 export class PartDrawingReadService {
   constructor(
@@ -24,17 +20,14 @@ export class PartDrawingReadService {
     private readonly reanalysis: BomItemReanalysisService,
   ) {}
 
-  /** Where the part's geometry comes from (geometry-state.ts), from its own files. A part of another organization is "not found". */
   async geometryOf(id: string, caller: Pick<AiCaller, 'userId' | 'accessToken'>): Promise<PartGeometry> {
     const part = await this.items.findOne(id, caller.userId, caller.accessToken);
     const state = geometryStateOf(part);
-    // Only a part with both has two sizes to compare: the drawing's is the form its kept reading states.
     if (state.state !== 'native' || !part.file2dPath) return { ...state, modelAgainstDrawing: null };
     const reading = await this.tolerances.drawingReadingView(id, caller.accessToken);
     return { ...state, modelAgainstDrawing: modelAgainstDrawing(part, reading?.shape) };
   }
 
-  /** Both readings, kept, then the measurement: the part's Refresh when its drawing was never read, or was read by an older reader. */
   async readAndMeasure(id: string, caller: AiCaller): Promise<BOMItemResponseDto> {
     const { buffer, name } = await this.drawingOf(id, caller);
     const { reading, sheets } = await this.readings.read({ buffer, originalname: name }, caller);
@@ -43,10 +36,6 @@ export class PartDrawingReadService {
     return this.reanalysis.reanalyze(id, caller.userId, caller.accessToken);
   }
 
-  /**
-   * The machining reading alone, on the reading already kept (the New page keeps the first reading as it creates the part), kept, then the
-   * part measured with its features. Says how many features and open questions were read.
-   */
   async readMachiningAndMeasure(id: string, caller: AiCaller): Promise<{ features: number; questions: number; leftOut: number }> {
     const { buffer } = await this.drawingOf(id, caller);
     const view = await this.tolerances.drawingReadingView(id, caller.accessToken);
@@ -56,7 +45,6 @@ export class PartDrawingReadService {
     return kept;
   }
 
-  /** The overall size the part most likely has, worked out from its stored drawing: offered when costing it again asks for its size. */
   async estimateSizes(id: string, caller: AiCaller): Promise<DrawingSizesResult> {
     const { buffer } = await this.drawingOf(id, caller);
     return this.readings.estimateSizes({ buffer }, caller);

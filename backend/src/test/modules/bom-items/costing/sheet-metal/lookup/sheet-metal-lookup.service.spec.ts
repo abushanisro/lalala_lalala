@@ -1,8 +1,5 @@
 import { SheetMetalLookupService, resolveNearestStandardTonnageClass } from '../../../../../../modules/bom-items/costing/sheet-metal/lookup/sheet-metal-lookup.service';
 
-// Manual-stroke rows actually seeded for tonnage=80/simple (migration 360) —
-// same three rows the live "Result Unavailable" trace showed as nearest
-// matches for a 0.5mm request (thicknessMm=1 -> 1.18, =2 -> 1.30, =3 -> 1.46).
 const MANUAL_STROKE_ROWS_80T_SIMPLE = [
   { thickness_mm: 1, tonnage: 80, complexity: 'simple', stroke_time_sec: 1.18 },
   { thickness_mm: 2, tonnage: 80, complexity: 'simple', stroke_time_sec: 1.30 },
@@ -36,7 +33,6 @@ describe('SheetMetalLookupService.getManualStrokeTime', () => {
     const svc = new SheetMetalLookupService(fakeDatabaseService(MANUAL_STROKE_ROWS_80T_SIMPLE));
     const result = await svc.getManualStrokeTime(1.5, 80, 'simple');
     expect(result.dataFound).toBe(true);
-    // Linear midpoint of 1.18 and 1.30.
     expect(result.secondsPerBend).toBeCloseTo(1.24, 2);
     expect(result.resolution.matchedRow?.columns['interpolated_between_thickness_mm']).toBe('1-2');
   });
@@ -45,8 +41,6 @@ describe('SheetMetalLookupService.getManualStrokeTime', () => {
     const svc = new SheetMetalLookupService(fakeDatabaseService(MANUAL_STROKE_ROWS_80T_SIMPLE));
     const result = await svc.getManualStrokeTime(0.5, 80, 'simple');
     expect(result.dataFound).toBe(true);
-    // Local slope between the two nearest real rows (1mm->1.18s, 2mm->1.30s)
-    // is 0.12s/mm; extrapolating half a step below 1mm: 1.18 - 0.5*0.12 = 1.12.
     expect(result.secondsPerBend).toBeCloseTo(1.12, 2);
     expect(result.resolution.matchedRow?.columns['extrapolated_from_thickness_mm']).toBe('1-2');
     expect(result.resolution.matchedRow?.columns['interpolated_between_thickness_mm']).toBeUndefined();
@@ -60,18 +54,12 @@ describe('SheetMetalLookupService.getManualStrokeTime', () => {
   });
 });
 
-// getWaterjetAbrasiveRateForMachine() — the real, selected machine's own
-// abrasive_flow_rate_kg_min from machine_library.json (staged into
-// sm_reference_data, category='machine'), which bom-items.service.ts now
-// prefers over the generic pump-tier average when the selected waterjet
-// machine happens to be one of the 281 named reference machines.
 function fakeMachineReferenceData(rows: Array<{ raw: Record<string, unknown> }>) {
   let matched = rows;
   const builder: any = {
     from: (_table: string) => builder,
     select: (_cols: string) => builder,
     eq: (_col: string, _val: unknown) => builder,
-    // ilike('raw->>name', pattern) with no wildcards = case-insensitive name equality.
     ilike: (_col: string, pattern: string) => {
       const name = pattern.replace(/\\(.)/g, '$1').toLowerCase();
       matched = rows.filter((r) => String(r.raw?.name ?? '').toLowerCase() === name);
@@ -143,13 +131,11 @@ describe('SheetMetalLookupService.getBendCycleTimeForMachine', () => {
 describe('SheetMetalLookupService.getManualStrokeTimeForPressBrake', () => {
   it('prefers the real per-machine cycle time outright over the generic curve, keeping resolution/roundedFromTonnage from the curve', async () => {
     const svc = new SheetMetalLookupService(fakeDatabaseService(MANUAL_STROKE_ROWS_80T_SIMPLE));
-    // Stub the real-machine lookup independently of the generic-curve fake DB.
     (svc as any).getBendCycleTimeForMachine = async () => ({ secondsPerBend: 0.9, dataFound: true });
 
     const result = await svc.getManualStrokeTimeForPressBrake(1, 80, 'simple', 'Real Machine');
     expect(result.secondsPerBend).toBe(0.9);
     expect(result.dataFound).toBe(true);
-    // Generic curve's own resolution trace still comes through unchanged.
     expect(result.resolution.policy).toBe('EXACT_MATCH');
   });
 
@@ -163,11 +149,6 @@ describe('SheetMetalLookupService.getManualStrokeTimeForPressBrake', () => {
   });
 });
 
-// getRollBendingCycleTime() — real per-machine 3/4-Roll Bender cycle time
-// from machine_library.json's rolling_speed_mm_s/prebend_time_s/pass limits
-// (staged into sm_reference_data, category='machine'). Single-pass parts get
-// a real computed time; multi-pass-capable parts get an honest gap (no
-// fabricated pass count); out-of-capability parts are marked not capable.
 describe('SheetMetalLookupService.getRollBendingCycleTime', () => {
   const machine = {
     name: 'Faccin HCU 2050 X 5',
@@ -181,14 +162,12 @@ describe('SheetMetalLookupService.getRollBendingCycleTime', () => {
 
   it('computes real single-pass cycle time (developed length / speed + 2x prebend) when within single-pass limits', async () => {
     const svc = new SheetMetalLookupService(fakeMachineReferenceData([{ raw: machine }]));
-    // developed length 4000mm at 80mm/s = 50s rolling + 2*45s prebend = 140s
     const result = await svc.getRollBendingCycleTime('Faccin HCU 2050 X 5', 4000, 10, 600);
     expect(result).toEqual({ secondsPerPart: 140, passMode: 'single', capable: true, dataFound: true });
   });
 
   it('flags multi-pass parts as capable with an honest gap instead of a fabricated pass count', async () => {
     const svc = new SheetMetalLookupService(fakeMachineReferenceData([{ raw: machine }]));
-    // 18mm exceeds single-pass max (15mm) but is within multi-pass max (20mm)
     const result = await svc.getRollBendingCycleTime('Faccin HCU 2050 X 5', 4000, 18, 600);
     expect(result.capable).toBe(true);
     expect(result.passMode).toBe('multi');
@@ -229,10 +208,6 @@ describe('SheetMetalLookupService.getRollBendingCycleTime', () => {
   });
 });
 
-// getToolingAnnualVolumeThresholds() — real sm_reference_data 'variable' rows
-// (migration 479): progDieAnnualVolumeLimit / stageToolingAnnualVolumeLimit,
-// the sourced annual-volume thresholds gating whether Progressive Die /
-// Tandem Press hard tooling is economical for a given part.
 function fakeVariableRows(rows: Array<{ key: string; value: string }>) {
   const builder: any = {
     from: (_table: string) => builder,
@@ -272,10 +247,6 @@ describe('SheetMetalLookupService.getToolingAnnualVolumeThresholds', () => {
   });
 });
 
-// resolveNearestStandardTonnageClass — root-caused live 2026-08-31: real USA
-// press brakes whose kN-derived tonnage sits 10-11% from their clearly-
-// intended standard class (previously excluded by a 10% cutoff) now resolve
-// correctly; genuinely different-sized real machines (13%+ away) still don't.
 describe('resolveNearestStandardTonnageClass', () => {
   it('rounds "11010 (Heller-hydraulic)" (1096kN -> 111.76t, 10.52% from 100T) to the 100T class', () => {
     const result = resolveNearestStandardTonnageClass(1096 / 9.80665);
@@ -300,9 +271,6 @@ describe('resolveNearestStandardTonnageClass', () => {
   });
 });
 
-// getProgressiveDieToolingVariables() — real sm_reference_data 'variable' rows
-// (migration 479) progressive-die-tooling-engine.ts needs to price the real
-// BOM subtotal and estimate real, unpriced toolmaker build hours.
 describe('SheetMetalLookupService.getProgressiveDieToolingVariables', () => {
   it('normalises whole-number percentages and leaves already-fractional ones alone', async () => {
     const svc = new SheetMetalLookupService(fakeVariableRows([
@@ -323,7 +291,6 @@ describe('SheetMetalLookupService.getProgressiveDieToolingVariables', () => {
     expect(result.assemblyHoursPct).toBeCloseTo(0.356, 5);
     expect(result.debugHoursPct).toBeCloseTo(0.041, 5);
     expect(result.reworkHoursPct).toBeCloseTo(0.02, 5);
-    // Not a percentage at all — a direct multiplier dial, left as-is.
     expect(result.progDieAssemblyDial).toBe(1.1);
   });
 
@@ -363,8 +330,6 @@ describe('SheetMetalLookupService.getProgressiveDieToolingVariables', () => {
   });
 });
 
-// getToolingComponentCosts() — real progressive-die/stage-tooling BOM costs
-// (migration 720, sm_lookup_tooling_component_costs).
 describe('SheetMetalLookupService.getToolingComponentCosts', () => {
   function fakeComponentCostRows(rows: Array<Record<string, unknown>>) {
     const builder: any = {
@@ -393,8 +358,6 @@ describe('SheetMetalLookupService.getToolingComponentCosts', () => {
   });
 });
 
-// getToolingCoatingCostPerKg() — real per-kg coating cost (migration 721,
-// sm_lookup_tooling_coating_cost).
 describe('SheetMetalLookupService.getToolingCoatingCostPerKg', () => {
   function fakeCoatingRow(row: Record<string, unknown> | null) {
     const builder: any = {
@@ -417,10 +380,6 @@ describe('SheetMetalLookupService.getToolingCoatingCostPerKg', () => {
   });
 });
 
-// tblPartSpacing is staged two ways from the same memory CSV: one row per
-// entry (migration 518) and one row for the whole table (migration 830). The
-// live dev DB has only the whole-table row (found 2026-10-08: no kerf resolved
-// for any part, so true-shape nesting fell into the part-spacing gap).
 describe('SheetMetalLookupService.getPartSpacingTable — both staging formats', () => {
   function fakeRows(rows: Array<{ raw: Record<string, unknown> }>) {
     const builder: any = {
@@ -454,8 +413,6 @@ describe('SheetMetalLookupService.getPartSpacingTable — both staging formats',
   });
 });
 
-// tblWaterjetAbrasiveNozzle is staged two ways, as tblPartSpacing is. The table migration 531 promoted it into is in no
-// database built from the baseline, so the nozzle rate is read from the staged rows.
 describe('SheetMetalLookupService.getWaterjetNozzleCostPerHr — both staging formats', () => {
   function fakeRows(rows: Array<{ raw: Record<string, unknown> }>) {
     const asked: { table?: string; or?: string } = {};

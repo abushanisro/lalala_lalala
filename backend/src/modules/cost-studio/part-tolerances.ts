@@ -1,46 +1,28 @@
-/**
- * A part's tolerances as the chat beside it reads them: its features grouped by what is required of them and what the part's
- * process makes of that (held, a finer operation, left for review), each group in the tolerance engine's own words and with the
- * faces of its features, as the part's 3D model numbers them. Nothing is judged here: the engine's decisions are put in one shape.
- *
- * Pure: no engine, no database.
- */
 import { drawnFaces, featureTypeWords } from './part-features';
 
 export type ToleranceVerdict = 'held' | 'operation' | 'review';
 
 export interface ToleranceGroup {
-  /** Names the group within this reading of the part ("t1", "t2"), what needs a look first: what a card's entry is linked to. */
   id: string;
-  /** The kind of feature, in words: "Planar faces". */
   what: string;
   count: number;
-  /** What is required of each, with where it was read: "Ra 1.6 µm (drawing)". */
   required: string[];
-  /** The process each was judged against (the operation that makes it, or the part's primary process); null when none was. */
   madeBy: string | null;
-  /** held: that process holds it. operation: the operations below are added to the cost. review: it is not decided, or a finer operation is named and not costed. */
   verdict: ToleranceVerdict;
   operations: string[];
-  /** The engine's reason, as it wrote it. */
   why: string;
-  /** The faces of each feature of the group. */
   places: number[][];
-  /** The group's features by their key in the part's tolerances, where they have one: what a tolerance is entered on. */
   featureKeys: string[];
 }
 
 export interface PartTolerances {
-  /** The process the part's tolerances are judged as, and what a finer tolerance does to its cost, in the engine's own sentence. */
   judgedAs: string;
   cost: 'priced' | 'reported' | 'none';
   note: string;
   groups: ToleranceGroup[];
-  /** How many features have nothing required of them. */
   unrequired: number;
 }
 
-/** A longer list is one nobody reads. */
 export const MAX_TOLERANCE_GROUPS = 24;
 const MAX_PLACES = 200;
 const ORDER: readonly ToleranceVerdict[] = ['operation', 'review', 'held'];
@@ -52,7 +34,6 @@ interface Decision {
 }
 interface Profile { process: string; cost: 'priced' | 'reported' | 'none'; note: string }
 
-/** A category as a drawing writes it, with its unit. */
 function stated(category: string, value: number): string {
   if (category === 'roughness') return `Ra ${value} µm`;
   if (category === 'roughnessRz') return `Rz ${value} µm`;
@@ -63,7 +44,6 @@ function stated(category: string, value: number): string {
   return `${name} ${value} mm`;
 }
 
-/** Where a requirement was read, in a word or two. */
 function sourceOf(requirement: Requirement): string {
   if (requirement.source === 'manual') return 'entered';
   if (requirement.source === 'policy_uniform') return 'policy';
@@ -74,10 +54,6 @@ function sourceOf(requirement: Requirement): string {
 
 const verdictOf = (decision: Decision['decision']): ToleranceVerdict => (decision === 'held' ? 'held' : decision === 'add_operation' ? 'operation' : 'review');
 
-/**
- * The part's toleranced features, grouped: features of one kind with the same requirements, judged against the same process with
- * the same outcome, are one group. Only faces the 3D model draws are given as places. Features with nothing required are counted.
- */
 export function partTolerances(profile: Profile, decisions: readonly Decision[], featureGraph: unknown): PartTolerances {
   const drawn = drawnFaces(featureGraph);
   const groups = new Map<string, Omit<ToleranceGroup, 'id'>>();

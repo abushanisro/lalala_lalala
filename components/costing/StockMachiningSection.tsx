@@ -16,18 +16,10 @@ import type { ReactNode } from 'react';
 
 interface Props {
   stockMachining: StockMachiningSummary | null | undefined;
-  /**
-   * Whether the part's Process costs sawing the stock to pieces: Stock Machining does. Any other machined part buys the same stock with no
-   * band saw on its quote, and the Band Saw row then gives the engine's reason as a note, not as something missing.
-   */
   sawCosted: boolean;
-  /** The summary's currency, for what each stock form costs a part. */
   currencySymbol: string;
-  /** The part's scenario overrides (unset keys: the data's rule decides). */
   overrides: Record<string, unknown> | null | undefined;
-  /** Writes one scenario key; null clears it. */
   onChange: (patch: Record<string, string | number | boolean | null>) => void;
-  /** Shows faces in the 3D view. Without it the face counts are plain text. */
   onSelectHighlight?: ((node: FeatureNodeV2 | null) => void) | undefined;
 }
 
@@ -47,7 +39,6 @@ function Field({ label, title, children }: { label: string; title?: string; chil
   );
 }
 
-/** A count of faces that shows them in the 3D view when clicked. */
 function Faces({ label, highlight, onSelectHighlight }: { label: string; highlight: FeatureNodeV2 | null; onSelectHighlight: Props['onSelectHighlight'] }) {
   if (!highlight || !onSelectHighlight) return <span>{label}</span>;
   return (
@@ -57,7 +48,6 @@ function Faces({ label, highlight, onSelectHighlight }: { label: string; highlig
   );
 }
 
-/** A yes / no stock rule: Auto leaves it to the data. */
 function FlagSelect({ label, title, value, auto, on, off, onCommit }: {
   label: string; title: string; value: boolean | null; auto: string; on: string; off: string; onCommit: (v: boolean | null) => void;
 }) {
@@ -73,17 +63,6 @@ function FlagSelect({ label, title, value, auto, on, off, onCommit }: {
   );
 }
 
-/**
- * The Cost Guide's stock panel of a machined part: the stock the part is cut from and why that form, the allowance left on it, the piece
- * cut for one part, what a bar or plate makes, the band saw's cycle (a Stock Machining part's; for any other machined part, why no saw is
- * costed), every other form that holds the part with its cost, how a part cut from plate is roughed out (each technique with its cost),
- * and the stock rules that can be set here over the data's. The faces left as the stock supplies them, and the two end cuts, are shown in
- * the 3D view when clicked. The mill's or lathe's own work is on the Cost tab.
- *
- * Everything is worked out from the part's model and the data's rules, so the panel reads as results. The rules a person may set over the
- * data's (allowance, stock size, bar end, scrap credit) and the notes on where values come from are folded under "Stock rules": closed
- * while every rule is the data's, open when one is set here, so a value set by hand is never out of sight.
- */
 export function StockMachiningSection({ stockMachining: s, sawCosted, currencySymbol, overrides, onChange, onSelectHighlight }: Props) {
   const set = stockMachiningOverridesOf(overrides);
   if (!s) return <p className="text-xs text-muted-foreground">The stock is not chosen yet: see the warning on the Cost tab.</p>;
@@ -93,7 +72,6 @@ export function StockMachiningSection({ stockMachining: s, sawCosted, currencySy
   const planar = facesHighlight('stock-as-supplied-planar', 'PlanarFace', s.asSuppliedFaceIds.planarFace);
   const ends = facesHighlight('stock-trim', 'StockTrim', s.endFaceIds);
   const asSupplied = s.asSuppliedFaceIds.curvedWall.length + s.asSuppliedFaceIds.planarFace.length;
-  // A plate part a drop-off technique cuts out of its plate: nothing is sawn, and the plate makes outlines or cut blanks.
   const dropoff = quotedDropoff(s);
   const setHere = [set.allowanceMm, set.snap, set.barEndMm, set.scrapCredit].filter((v) => v != null).length;
   return (
@@ -143,8 +121,6 @@ export function StockMachiningSection({ stockMachining: s, sawCosted, currencySy
             <span className="block text-muted-foreground">{sawTimesLine(s.saw)}</span>
           </>
         ) : (
-          // Amber only where a saw should be costed and is not; a lathe that parts the piece off, a Process that costs no saw, or a plate the
-          // part is cut out of with no saw, is a note.
           <span className={sawCosted && stock?.cutOff !== 'parting' && !dropoff ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}>{s.sawMissing ?? 'Not costed'}</span>
         )}
       </Field>
@@ -278,13 +254,11 @@ export function StockMachiningSection({ stockMachining: s, sawCosted, currencySy
           </div>
         )}
       </StockRules>
-      {/* A part with no stock chosen has no Material row to carry it. */}
       {!stock && <p className="text-muted-foreground leading-snug"><ScrapCredit s={s} currencySymbol={currencySymbol} sentence /></p>}
     </div>
   );
 }
 
-/** What the chips sold back take off the material cost a part, or that nothing is taken. */
 function ScrapCredit({ s, currencySymbol, sentence = false }: { s: StockMachiningSummary; currencySymbol: string; sentence?: boolean }) {
   if (!s.scrapCredit.enabled) return <span className="text-muted-foreground">{sentence ? 'No scrap credit is taken for the chips.' : 'None taken for the chips'}</span>;
   return (
@@ -295,10 +269,6 @@ function ScrapCredit({ s, currencySymbol, sentence = false }: { s: StockMachinin
   );
 }
 
-/**
- * The stock rules a person may set over the data's, and the notes on where the values come from, folded away: closed while every rule is
- * the data's (the trigger says so), open from the start when one is set here.
- */
 function StockRules({ setHere, children }: { setHere: number; children: ReactNode }) {
   const [open, setOpen] = useState(setHere > 0);
   return (

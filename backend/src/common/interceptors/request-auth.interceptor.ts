@@ -4,17 +4,6 @@ import { Observable } from 'rxjs';
 import { clientIp } from '../client-ip';
 import { runWithRequestAuth } from '../request-context/request-auth-context';
 
-/**
- * Opens the per-request auth scope read by DatabaseService.getUserClient().
- *
- * Interceptors run after guards, so request.accessToken / request.user are
- * already set by RequestAuthGuard. A request with no token (public route) simply
- * gets no scope, and getUserClient() then rejects: it never degrades to the
- * service-role client.
- *
- * Like RequestCacheInterceptor, the scope is opened around subscribe(): Nest runs
- * the route handler on subscription, after intercept() has returned.
- */
 @Injectable()
 export class RequestAuthInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {

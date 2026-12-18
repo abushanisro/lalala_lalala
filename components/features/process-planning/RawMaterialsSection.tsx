@@ -18,24 +18,14 @@ interface RawMaterialsSectionProps {
   bomItemId?: string;
   bomItem?: any;
   location?: string;
-  batchSize?: number; // order quantity — drives nesting sheetsRequired disclosure
-  /**
-   * The batch to REQUEST for the cost summary (undefined = the server resolves it from the
-   * item's scenario). Not the same as `batchSize`: that is the resolved quantity, and
-   * subscribing with it created a second cache entry (?batchSize=250) for the same data
-   * the page already holds under the request key, doubling a 40-95 s computation.
-   */
+  batchSize?: number;
   costBatchSize?: number;
-  compact?: boolean; // render without the outer card chrome (for embedding inside other panels)
-  /** Process-specific detail shown under each record's cost breakdown (a sand casting's metal balance and calculators). */
+  compact?: boolean;
   breakdownDetail?: React.ReactNode;
-  currencySymbol?: string; // e.g. '₹', '$', '€' — default '$'
-  conversionRate?: number; // multiply stored USD values by this to get factory currency — default 1
-  /** Called after the last material record for this item is deleted. Use to cascade-clear stale process records. */
+  currencySymbol?: string;
+  conversionRate?: number;
   onAllMaterialsDeleted?: () => void;
 }
-
-// ─── Breakdown helpers ────────────────────────────────────────────────────────
 
 function BRow({ label, value, sub, highlight, icon }: {
   label: string; value: string; sub?: string; highlight?: boolean;
@@ -65,16 +55,6 @@ function RawMaterialBreakdown({ m, currencySymbol = '$', conversionRate = 1, bla
   const overhead = Number(m.overhead    || 0);
   const reclaim  = Number(m.reclaimRate || 0);
 
-  // Prefer server-computed values, or derive locally for legacy records that
-  // pre-date the reclaimRate / 8-step engine (they have totalCost = 0) --
-  // but as ONE atomic choice per record, never mixed field-by-field. The
-  // engine intentionally computes scrapAdjustment = 0 for every record now
-  // (scrap is already captured in gross-vs-net usage; applying scrap% again
-  // as a cost multiplier would double-count the yield loss). A per-field
-  // `Number(m.scrapAdjustment) || localFallback` treated that legitimate
-  // zero as "missing" and silently resurrected the double-counted amount,
-  // which is why the 8-step breakdown summed to more than the displayed
-  // total cost per part.
   const hasServerCalc = Number(m.totalCost) > 0;
   const scrapAmt      = gross - net;
   const grossMatCost  = hasServerCalc ? Number(m.grossMaterialCost) : gross * unitCost;
@@ -86,16 +66,8 @@ function RawMaterialBreakdown({ m, currencySymbol = '$', conversionRate = 1, bla
   const total         = hasServerCalc ? Number(m.totalCost)         : subtotal + overheadCost;
   const utilRate      = hasServerCalc ? Number(m.materialUtilizationRate) : (gross > 0 ? (net / gross) * 100 : 0);
   const effPerUnit    = hasServerCalc ? Number(m.effectiveCostPerUnit)    : (net > 0 ? total / net : 0);
-  // Convert USD → factory currency for display only
   const c = (v: number) => v * conversionRate;
 
-  // Theoretical per-position nesting basis for the Gross Usage row above —
-  // only shown when nesting is genuinely trustworthy (packed against the
-  // verified true flat pattern). A 'fallback' result (folded 3D bounding
-  // box) is known to overcount capacity for a bent part and is NOT the
-  // source of the displayed Gross Usage figure in that case (RawMaterial-
-  // Dialog only auto-fills from a verified result) — showing its numbers
-  // here would misleadingly imply they explain the saved value.
   const nestingSub = blankSpec?.form === 'sheet'
     && blankSpec.nestingDimensionConfidence === 'verified'
     && typeof blankSpec.sheetWidthMm === 'number'
@@ -103,8 +75,6 @@ function RawMaterialBreakdown({ m, currencySymbol = '$', conversionRate = 1, bla
     && typeof blankSpec.partsPerSheet === 'number'
     ? `${blankSpec.sheetWidthMm}×${blankSpec.sheetLengthMm}mm · ${blankSpec.partsPerSheet} parts/sheet · ${blankSpec.utilizationPct.toFixed(1)}% util`
     : undefined;
-  // Actual batch sheet consumption for this order — a distinct concept from
-  // nestingSub above, never merged into the same row. Same verified-only gate.
   const batchSub = blankSpec?.form === 'sheet'
     && blankSpec.nestingDimensionConfidence === 'verified'
     && typeof blankSpec.sheetsRequired === 'number'
@@ -114,10 +84,6 @@ function RawMaterialBreakdown({ m, currencySymbol = '$', conversionRate = 1, bla
         sheetsRequired: blankSpec.sheetsRequired,
         plannedParts: blankSpec.plannedParts,
         excessPositions: blankSpec.excessPositions,
-        // Physical sheet weight actually consumed for this batch -- distinct
-        // from grossWeightKg above, which is the theoretical per-part nesting
-        // allocation (sheetWeightKg / partsPerSheet). Only defined when the
-        // engine had a batch quantity to plan sheets against.
         actualBatchGrossMaterialKg: typeof blankSpec.actualBatchGrossMaterialKg === 'number'
           ? blankSpec.actualBatchGrossMaterialKg
           : undefined,
@@ -126,7 +92,6 @@ function RawMaterialBreakdown({ m, currencySymbol = '$', conversionRate = 1, bla
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-      {/* Inputs */}
       <div>
         <p className="text-[9px] uppercase tracking-wider text-muted-foreground font-semibold mb-1">Inputs</p>
         <BRow label="Material"                         value={m.materialName || '—'} />
@@ -162,7 +127,6 @@ function RawMaterialBreakdown({ m, currencySymbol = '$', conversionRate = 1, bla
         <BRow label={`Effective ${currencySymbol}/kg (net)`} value={`${currencySymbol}${c(effPerUnit).toFixed(3)}`} />
       </div>
 
-      {/* 8-step formula breakdown */}
       <div>
         <p className="text-[9px] uppercase tracking-wider text-muted-foreground font-semibold mb-1">Cost Formula (8-step)</p>
         <BRow
@@ -208,8 +172,6 @@ function RawMaterialBreakdown({ m, currencySymbol = '$', conversionRate = 1, bla
   );
 }
 
-// ─── Main component ────────────────────────────────────────────────────────────
-
 export function RawMaterialsSection({ bomItemId, bomItem, location, batchSize, costBatchSize, compact, breakdownDetail, currencySymbol = '$', conversionRate = 1, onAllMaterialsDeleted }: RawMaterialsSectionProps) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editMaterial, setEditMaterial] = useState<any | null>(null);
@@ -219,9 +181,6 @@ export function RawMaterialsSection({ bomItemId, bomItem, location, batchSize, c
     bomItemId ? { bomItemId, isActive: true, enabled: true } : { enabled: false },
   );
 
-  // Real nesting result (if any) for the read-only breakdown's Gross Usage
-  // disclosure — same source of truth RawMaterialDialog uses, fetched
-  // independently here (React Query dedupes on the shared query key).
   const { data: costSummary } = useCostSummary(bomItemId, costBatchSize, location);
   const blankSpec = costSummary?.blankSpec;
 
@@ -277,8 +236,6 @@ export function RawMaterialsSection({ bomItemId, bomItem, location, batchSize, c
     if (confirm('Are you sure you want to delete this material?')) {
       try {
         await deleteMutation.mutateAsync({ id, bomItemId });
-        // When the last material record is deleted, notify the parent so it can
-        // cascade-clear process cost records that were computed from this material.
         if (materials.length === 1) {
           onAllMaterialsDeleted?.();
         }
@@ -291,23 +248,11 @@ export function RawMaterialsSection({ bomItemId, bomItem, location, batchSize, c
     return n > 0 && n < 0.01 ? n.toFixed(4) : n.toFixed(2);
   };
 
-  // Same small-value-aware precision as fmtUsage, for currency amounts —
-  // these materials are USD-denominated per kg (raw-material-cost.service.ts
-  // always resolves unitCost to USD before persisting), so a cheap material
-  // in a low-value-currency location (e.g. $0.0011/part) rounds to exactly
-  // "0.00" at a flat 2 decimal places even though the real value is non-zero.
   const fmtCurrency = (v: number): string =>
     v > 0 && v < 0.01 ? v.toFixed(4) : v.toFixed(2);
 
-  // Use the server-computed 8-step total — falls back to simplified estimate for
-  // legacy records that pre-date the reclaim/scrap-adjustment engine.
   const computeMatCost = (m: any): number => Number(m.totalCost) || 0;
 
-  // Returns a NUMBER, not a pre-rounded string — rounding here (as this used
-  // to, via .toFixed(2)) collapsed any sub-cent USD total to "0.00" BEFORE
-  // the currency conversion below even ran, making the displayed Total
-  // permanently $0.00/₹0.00 for cheap materials regardless of scenario
-  // currency. Precision is applied once, at final display, via fmtCurrency.
   const calculateTotal = () =>
     materials.reduce((sum, m) => sum + computeMatCost(m), 0);
 
@@ -328,9 +273,8 @@ export function RawMaterialsSection({ bomItemId, bomItem, location, batchSize, c
   }
 
   const fullColSpan = 10;
-  const colSpan = fullColSpan; // used by the full table (compact path uses flex-list, not table)
+  const colSpan = fullColSpan;
 
-  // ── Compact flex-list (no table) — fits any panel width ──────────────────
   const compactContent = (
     <>
       {isLoading ? (

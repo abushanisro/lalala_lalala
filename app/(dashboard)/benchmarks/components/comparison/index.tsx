@@ -67,7 +67,6 @@ export function ComparisonView({
     setShowSelectedOnly(false);
   };
 
-  // Show selected parts analysis
   if (showPartAnalysis && selectedParts.size > 0) {
     return (
       <SelectedPartsAnalysis
@@ -80,7 +79,6 @@ export function ComparisonView({
 
   return (
     <div className="animate-fade-in space-y-6">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" onClick={onBack}>
@@ -104,7 +102,6 @@ export function ComparisonView({
         </Button>
       </div>
 
-      {/* Overview table */}
       <Card>
         <CardHeader>
           <CardTitle>BOM Comparison Overview</CardTitle>
@@ -153,7 +150,6 @@ export function ComparisonView({
         </CardContent>
       </Card>
 
-      {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="grid w-full grid-cols-5">
           <TabsTrigger value="parts">Parts Comparison</TabsTrigger>

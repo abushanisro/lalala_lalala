@@ -256,8 +256,6 @@ export default function ProjectReportPage() {
   const [selectedDiagramId, setSelectedDiagramId] = useState<string | null>(null);
   const [isEditingDiagram, setIsEditingDiagram] = useState(false);
 
-  // This one project, not the first page of the project list: the page used to say "Project Not Found" while that list loaded,
-  // and for good for a project past its first page.
   const { data: currentProject, isLoading: isLoadingProject } = useProject(projectId);
   const { data: balloonDiagrams, refetch: refetchDiagrams } = useBalloonDiagrams(projectId);
   const { data: inspectionReport, isLoading: isLoadingReport } = useInspectionReport(projectId);
@@ -332,7 +330,6 @@ export default function ProjectReportPage() {
         inspectionReport={inspectionReport}
       />
 
-      {/* Project sections: shared tab bar, Reports is the active tab (hidden when printing the report) */}
       <ProjectNav projectId={projectId} className="print:hidden" />
 
       <Tabs defaultValue="overview" className="space-y-6">

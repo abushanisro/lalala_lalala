@@ -66,7 +66,6 @@ describe('SupplierNominationsService.getFactorWeights', () => {
 });
 
 describe('SupplierNominationsService capability scores', () => {
-  // The nomination is the caller's; the criteria id belongs to another nomination (the criteria lookup scoped to n1 finds nothing).
   const foreignCriteria = () => fakeClient(call => {
     if (call.table === 'capability_criteria') return { data: [], error: null };
     return { data: { id: 'n1' }, error: null };

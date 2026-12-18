@@ -1,11 +1,3 @@
-"""
-A bore wraps its axis; an arc of a cylinder is something else.
-
-Before: every internal cylinder face became a blind hole, so the R3 corners of a rounded pocket,
-the ends of a slot and inside fillets were reported as Ø6 holes. A bore is now a cylinder whose
-merged patches sweep (nearly) a full turn; a partial arc keeps its real radius as an Edge/round
-with the sweep and orientation that justify it. Real OCC solids, analytic and B-spline.
-"""
 import math
 
 import pytest
@@ -23,7 +15,6 @@ from machining.machining_feature_recognizer import MachiningFeatureRecognizer
 
 
 def _vertical_edges(shape):
-    """Edges parallel to Z."""
     from OCC.Core.BRepAdaptor import BRepAdaptor_Curve
     out = []
     exp = TopExp_Explorer(shape, TopAbs_EDGE)
@@ -38,7 +29,6 @@ def _vertical_edges(shape):
 
 
 def _plate_with_round_cornered_pocket():
-    """60 x 40 x 20 block, one Ø10 through hole, and a 20 x 14 pocket 5 deep with R3 corners."""
     body = BRepPrimAPI_MakeBox(60.0, 40.0, 20.0).Shape()
     through = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(15, 20, -1), gp_Dir(0, 0, 1)), 5.0, 22.0).Shape()
     body = BRepAlgoAPI_Cut(body, through).Shape()

@@ -4,11 +4,6 @@ import { Mark } from '@/components/ui/status-mark';
 import type { MachineChoiceDto } from '@/lib/api/hooks/useBOMItems';
 import { formatPerPartCost } from '@/lib/costing/format-cost';
 
-/**
- * Why a line runs on its machine (backend machine-choice.ts): the rule the engine chose by, the criteria a machine had to meet, the chosen machine
- * and the next cheapest capable ones (at most 3) with their cost on the rule's basis, and how many were capable of how many checked. When no machine
- * is capable, the machines are listed with the criteria they failed. Everything shown comes from the cost line.
- */
 export function MachineChoicePanel({ choice, currencySymbol }: { choice: MachineChoiceDto; currencySymbol: string }) {
   const capable = choice.candidates.filter((c) => c.status !== 'rejected');
   const rejected = choice.candidates.filter((c) => c.status === 'rejected');

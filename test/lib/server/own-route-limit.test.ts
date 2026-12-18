@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resetRateLimits } from '@/lib/server/rate-limit';
 
-// Who the session belongs to is switched per test; null means no session.
 const state = vi.hoisted(() => ({ user: null as string | null }));
 vi.mock('@/lib/auth0', () => ({
   getAuth0: () => ({ getAccessToken: () => (state.user ? Promise.resolve({ token: `token-of-${state.user}` }) : Promise.reject(new Error('no session'))) }),
@@ -27,7 +26,6 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-// This server's own routes (file relay, CAD conversion, document reading) are not seen by the backend's limits.
 describe('requireUserWithinLimit', () => {
   it('lets a signed-in person make 100 requests a minute on a route, the backend\'s own figure, and refuses the next with Retry-After', async () => {
     for (let i = 0; i < 100; i++) expect(await statusOf(requireUserWithinLimit('cad'))).toBe(200);
@@ -68,7 +66,6 @@ describe('requireUserWithinLimit', () => {
   });
 });
 
-// A new route under app/api is limited or it does not ship: only the three below may go without, each for the reason given.
 describe('every own API route', () => {
   const WITHOUT_OWN_LIMIT: Record<string, string> = {
     'health': 'public, answers from a remembered probe',
@@ -82,8 +79,6 @@ describe('every own API route', () => {
 
   it('holds each caller to a limit', () => {
     const found = routes(root).sort();
-    // The walk found the routes: the three named above and at least one with a limit. Not a count of them all: a floor of ten failed
-    // the day two unused routes were removed, though every route left was limited.
     expect(found).toEqual(expect.arrayContaining(Object.keys(WITHOUT_OWN_LIMIT)));
     expect(found.length).toBeGreaterThan(Object.keys(WITHOUT_OWN_LIMIT).length);
     const unlimited = found.filter((route) => !/requireUserWithinLimit\(|requireUserForAi\(/.test(fs.readFileSync(path.join(root, route, 'route.ts'), 'utf8')));

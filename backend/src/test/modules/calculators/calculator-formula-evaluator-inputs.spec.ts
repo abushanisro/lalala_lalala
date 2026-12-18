@@ -1,12 +1,8 @@
 import { evaluateCalculatorFormulas } from '../../../modules/calculators/calculator-formula-evaluator';
 import { loadMachiningCalculatorSpec, specFieldToRow } from '../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
 
-// The Edit Process Cost dialog runs a calculator on the inputs in its boxes. A box the engineer cleared arrived as 0 (or ''), and the
-// Rigid Tapping calculator then capped its spindle at 0 rpm: Machining Time = 2 x (depth + 4) / (pitch x 0) = Infinity, returned as a
-// result that JSON sent as null, so the dialog showed "Cycle Time (s) ... N/A" with no reason.
 const tapping = loadMachiningCalculatorSpec().calculators.find((c) => c.name === 'Machining - Rigid Tapping')!;
 const fields = tapping.fields.map((f, i) => ({ ...specFieldToRow(f, i + 1), id: f.name }));
-// R_M-0230-030 MOTOR MOUNT's M3 group on the Makino V22: 14 threads, the engine's inputs.
 const M3 = {
   'Thread Diameter': 3, 'Thread Depth': 6.5, Threads: 14, 'Thread Pitch': 0.5, 'Speed Min': 4.6, 'Speed Max': 7.6, 'Max Spindle Speed': 15000,
 };

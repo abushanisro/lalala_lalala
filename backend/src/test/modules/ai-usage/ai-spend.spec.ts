@@ -15,7 +15,6 @@ const row = (bom_id: string | null, calls: number, tokens: [number, number, numb
 });
 
 describe('projectAiSpend', () => {
-  // The database gives big numbers as text.
   const rows = [row(BOM_2, 2, [1000, 0, 0, 200], '0.004'), row(BOM_1, 3, [12_000, 11_000, 200, 2200], '0.0992'), row(null, 1, [100, 0, 0, 50], 0.0007)];
 
   it("adds the project up from every BOM and from what was spent on the project alone", () => {

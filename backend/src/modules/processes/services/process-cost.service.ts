@@ -1,13 +1,3 @@
-/**
- * Process Cost Service
- *
- * Business logic layer for process cost calculations
- * Integrates the calculation engine with database operations
- *
- * @author Manufacturing Cost Engineering Team
- * @version 1.0.0
- */
-
 import { Injectable, NotFoundException, InternalServerErrorException, BadRequestException, ForbiddenException, ConflictException } from '@nestjs/common';
 import { Logger } from '../../../common/logger/logger.service';
 import { DatabaseService } from '../../../common/database/database.service';
@@ -39,9 +29,6 @@ export class ProcessCostService {
     this.calculationEngine = new ProcessCostCalculationEngine();
   }
 
-  /**
-   * Get all process cost records with pagination and filtering
-   */
   async findAll(
     query: QueryProcessCostsDto,
     userId?: string,
@@ -61,12 +48,9 @@ export class ProcessCostService {
       .order('created_at', { ascending: false })
       .range(from, to);
 
-    // Apply filters
     if (query.isActive !== undefined) {
       queryBuilder = queryBuilder.eq('is_active', query.isActive);
     }
-
-    // Search removed - description field no longer exists
 
     if (query.processId) {
       queryBuilder = queryBuilder.eq('process_id', query.processId);
@@ -76,7 +60,6 @@ export class ProcessCostService {
       queryBuilder = queryBuilder.eq('bom_item_id', query.bomItemId);
     }
 
-    // Handle multiple BOM item IDs
     if (query.bomItemIds && query.bomItemIds.length > 0) {
       queryBuilder = queryBuilder.in('bom_item_id', query.bomItemIds);
     }
@@ -95,14 +78,12 @@ export class ProcessCostService {
       throw new InternalServerErrorException('Unable to retrieve process cost records. Please try again later.');
     }
 
-    // Back-fill process hierarchy for old AI-applied records that stored only process_id
     const rows = data || [];
     const missingIds = [...new Set(
       rows.filter(r => (!r.process_group || !r.operation) && r.process_id).map(r => String(r.process_id))
     )];
     const processMap = new Map<string, { process_name: string; process_category: string }>();
     if (missingIds.length > 0) {
-      // Note: machine_type column is optional — only select guaranteed columns
       const { data: procs } = await this.databaseService
         .getUserClient(accessToken)
         .from('processes')
@@ -136,10 +117,6 @@ export class ProcessCostService {
     };
   }
 
-  /**
-   * Get a single process cost record by ID
-   * Recalculates on fetch to ensure accuracy
-   */
   async findOne(id: string, userId: string, accessToken: string): Promise<ProcessCostResponseDto> {
     this.logger.log(`Fetching process cost: ${id}`, 'ProcessCostService');
 
@@ -169,7 +146,6 @@ export class ProcessCostService {
       throw new NotFoundException(`Process cost record with ID ${id} was not found or you do not have access to it.`);
     }
 
-    // Back-fill process hierarchy from master if missing
     let row = data;
     if ((!row.process_group || !row.operation) && row.process_id) {
       const { data: proc } = await this.databaseService
@@ -185,31 +161,12 @@ export class ProcessCostService {
       };
     }
 
-    // In USD, as every record is reported (see rowsInUsd), then recalculated to ensure fresh values
     const [rowUsd] = await this.rowsInUsd([row], accessToken);
     const recalculatedData = this.recalculateRecord(rowUsd);
 
     return ProcessCostResponseDto.fromDatabase(recalculatedData);
   }
 
-  /**
-   * Resolve machine_name/machine_class for a process cost record. Single source
-   * of truth for these two denormalized columns — create() and update() both
-   * funnel through here so the values can never drift from whatever machine was
-   * actually selected.
-   *
-   * Two valid sources, checked in order:
-   *   1. mhrId → a real mhr_records row (the common case).
-   *   2. benchmarkMhrId → a mhr_benchmark_rates row. Benchmark rates are shown in
-   *      the dialog (marked ★) whenever the user has no custom MHR data for a
-   *      machine class; their id is a bigint, never a UUID, so it can never be
-   *      sent as mhrId (that column FKs to mhr_records). Without this fallback,
-   *      picking a benchmark machine would silently store machine_name = null —
-   *      the record would look "not linked to a machine" even though a specific,
-   *      real (benchmark) machine was chosen.
-   *
-   * Neither given → both null (a genuine flat manual-rate entry, not an error).
-   */
   private async deriveMachineFields(
     mhrId: string | null | undefined,
     benchmarkMhrId: string | number | null | undefined,
@@ -240,20 +197,8 @@ export class ProcessCostService {
     }
 
     if (benchmarkMhrId) {
-      // mhr.service.ts#getBenchmarkRates() (the endpoint that populates the
-      // dialog's dropdown) prefixes every benchmark row's raw bigint id with
-      // 'bm-mhr-' before it ever reaches the frontend, so a selected benchmark
-      // machine's id always looks like 'bm-mhr-42', never the bare '42' that
-      // mhr_benchmark_rates.id (BIGSERIAL) actually stores. Strip the prefix
-      // before querying — matching against the raw string would never find a
-      // row, for any id, regardless of RLS or anything else.
       const rawId = String(benchmarkMhrId).replace(/^bm-mhr-/, '');
 
-      // This table is explicitly documented as global/shared with no user_id
-      // column (see migration 345) — getBenchmarkRates() itself reads it via
-      // the admin client for that reason. Use the same client here so a
-      // benchmark lookup can't fail due to RLS having no policy for a table
-      // that was never meant to be user-scoped in the first place.
       const { data, error } = await this.databaseService
         .getPrivilegedClient('reference-data: mhr/lhr benchmark rates, global shared')
         .from('mhr_benchmark_rates')
@@ -280,33 +225,6 @@ export class ProcessCostService {
     return { machine_name: null, machine_class: null };
   }
 
-  /**
-   * Resolve labor_type for a process cost record — the labour-side counterpart
-   * of deriveMachineFields(), same reasoning: single source of truth, derived
-   * server-side from whichever labour record was actually selected, never
-   * trusted from the client and never left to silently stay null.
-   *
-   * Two valid sources, checked in order:
-   *   1. lhrId → a real lhr_records row.
-   *   2. benchmarkLhrId → a lhr_benchmark_rates row (★ in the dialog, shown when
-   *      the user has no custom LHR data for a process group). Its id is a
-   *      bigint prefixed 'bm-lhr-' by lhr.service.ts#getBenchmarkRates() before
-   *      it reaches the frontend — strip the prefix before querying, same as
-   *      the MHR benchmark case.
-   *
-   *   3. mhrId → the selected machine's OWN labour classification. Edit
-   *      Process Cost no longer offers an independent labour picker: a
-   *      machine's labour rate is mhr_records.usd_lhr_total on its own row,
-   *      and resolveMHRRates() already treats that specific rate as
-   *      authoritative over a generic (location, process_group) wage-grade
-   *      lookup. Without this source every line saved that way would report
-   *      no labour identity at all, even though the rate charged is a real,
-   *      attributable value — so the identity is read from the same row the
-   *      rate came from: its wage_grade, which is the labour classification
-   *      HR Rates itself assigns the machine.
-   *
-   * None given → null (a genuine flat manual-rate entry, not an error).
-   */
   private async deriveLaborFields(
     lhrId: string | null | undefined,
     benchmarkLhrId: string | number | null | undefined,
@@ -337,10 +255,6 @@ export class ProcessCostService {
     if (benchmarkLhrId) {
       const rawId = String(benchmarkLhrId).replace(/^bm-lhr-/, '');
 
-      // lhr_benchmark_rates is global/shared with no user_id column (migration
-      // 361) — getBenchmarkRates() reads it via the admin client for that
-      // reason; do the same here so this lookup can't fail due to RLS having
-      // no policy for a table that was never meant to be user-scoped.
       const { data, error } = await this.databaseService
         .getPrivilegedClient('reference-data: mhr/lhr benchmark rates, global shared')
         .from('lhr_benchmark_rates')
@@ -369,12 +283,6 @@ export class ProcessCostService {
         .eq('id', mhrId)
         .maybeSingle();
 
-      // Deliberately NOT a BadRequestException like the two branches above.
-      // Those are explicit user selections, so an unresolvable id is a real
-      // error; this is a derivation from a machine that deriveMachineFields
-      // has already validated, and the labour IDENTITY is a label, not the
-      // rate. Failing the whole save over a missing label would be worse than
-      // recording the rate with no name attached.
       if (error) {
         this.logger.error(
           `Error resolving MHR ${mhrId} for labor_type derivation: ${error.message}`,
@@ -384,9 +292,6 @@ export class ProcessCostService {
       }
       if (!data) return { labor_type: null };
 
-      // Only claim a machine-derived labour identity when that machine really
-      // has a labour rate of its own; otherwise the rate on this line came from
-      // a manual entry and naming the machine would misattribute it.
       if (!(Number(data.usd_lhr_total) > 0)) return { labor_type: null };
 
       return {
@@ -399,9 +304,6 @@ export class ProcessCostService {
     return { labor_type: null };
   }
 
-  /**
-   * Create a new process cost record with calculation
-   */
   async create(
     createDto: CreateProcessCostDto,
     userId: string,
@@ -410,19 +312,10 @@ export class ProcessCostService {
   ): Promise<ProcessCostResponseDto> {
     this.logger.log('Creating process cost record', 'ProcessCostService');
 
-    // Every rate/value field here arrives in createDto.location's local currency
-    // (the frontend edits/displays in local currency) but process_cost_records
-    // always stores USD — convert once, here, via the real exchange_rates table,
-    // instead of trusting the caller's `currency` label with no actual
-    // conversion (previously: any non-USA location silently stored wrong-
-    // magnitude numbers mislabeled 'USD'). No location on the DTO defaults to
-    // 'USD' (a no-op conversion), matching this service's existing currency default.
-    // The new record's organization's budget rates (global defaults when it has none).
     const rates = await this.exchangeRateService.getSnapshot(accessToken, organizationId ?? null);
     const { currency: createLocalCurrency } = getCurrencyForLocation(createDto.location ?? '');
     const toUsdCreate = (v: number | undefined): number | undefined => v != null ? rates.toUsd(v, createLocalCurrency) : v;
 
-    // Prepare input for calculation engine
     const calculationInput: ProcessCostInput = {
       opNbr: createDto.opNbr,
       directRate: toUsdCreate(createDto.directRate)!,
@@ -444,7 +337,6 @@ export class ProcessCostService {
       shiftPatternId: createDto.shiftPatternId,
     };
 
-    // Calculate costs
     let calculationResult: ReturnType<typeof this.calculationEngine.calculate>;
     try {
       calculationResult = this.calculationEngine.calculate(calculationInput);
@@ -460,15 +352,11 @@ export class ProcessCostService {
       createDto.mhrId,
     );
 
-    // Prepare database record
     const recordData = {
-      // Input parameters
       op_nbr: createDto.opNbr || 0,
       process_group: createDto.processGroup,
       process_route: createDto.processRoute,
       operation: createDto.operation,
-      // Real HR Rates machine category (migration 719). NULL on engine-generated
-      // lines, which identify themselves through `operation` instead.
       category: createDto.category ?? null,
       location: createDto.location ?? null,
       mhr_id: createDto.mhrId,
@@ -500,10 +388,8 @@ export class ProcessCostService {
       cycle_time: createDto.cycleTime,
       parts_per_cycle: createDto.partsPerCycle,
       scrap: createDto.scrap,
-      // The calculator the cycle was computed with and its run (migration 1097), and the cycle's phases from that run; none for a typed cycle.
       ...calculatorColumnsFromClient(createDto),
 
-      // Calculated results
       total_cost_per_part: calculationResult.totalCostPerPart,
       setup_cost_per_part: calculationResult.setupCostPerPart,
       total_cycle_cost_per_part: calculationResult.totalCycleCostPerPart,
@@ -512,13 +398,11 @@ export class ProcessCostService {
       total_batch_cost: calculationResult.totalBatchCost,
       calculation_breakdown: calculationResult,
 
-      // Metadata
       is_active: createDto.isActive !== false,
       notes: createDto.notes,
       user_id: userId,
       organization_id: organizationId ?? null,
 
-      // Links
       process_id: createDto.processId,
       process_route_id: createDto.processRouteId,
       bom_item_id: createDto.bomItemId,
@@ -535,14 +419,12 @@ export class ProcessCostService {
       this.logger.error(`Error creating process cost: ${error?.message}`, 'ProcessCostService');
       
       if (error) {
-        // Handle duplicate constraint
         if (error.message.includes('duplicate key')) {
           throw new ConflictException(
             'A process cost record with this configuration already exists. Please modify your input or update the existing record.'
           );
         }
         
-        // Handle foreign key constraints
         if (error.message.includes('violates foreign key constraint')) {
           if (error.message.includes('process_id')) {
             throw new BadRequestException('The specified process does not exist or you do not have access to it.');
@@ -558,7 +440,6 @@ export class ProcessCostService {
           }
         }
         
-        // Handle validation constraints
         if (error.message.includes('violates check constraint')) {
           if (error.message.includes('positive_rates')) {
             throw new BadRequestException('All rate values must be positive numbers.');
@@ -581,10 +462,6 @@ export class ProcessCostService {
     return ProcessCostResponseDto.fromDatabase(data);
   }
 
-  /**
-   * Update an existing process cost record
-   * Recalculates automatically when relevant fields change
-   */
   async update(
     id: string,
     updateDto: UpdateProcessCostDto,
@@ -593,7 +470,6 @@ export class ProcessCostService {
   ): Promise<ProcessCostResponseDto> {
     this.logger.log(`Updating process cost: ${id}`, 'ProcessCostService');
 
-    // Get existing record
     const { data: existing, error: fetchError } = await this.databaseService
       .getClient(accessToken)
       .from('process_cost_records')
@@ -619,29 +495,16 @@ export class ProcessCostService {
       this.logger.error(`Process cost not found: ${id}`, 'ProcessCostService');
       throw new NotFoundException(`Process cost record with ID ${id} was not found or you do not have access to it.`);
     }
-    // A route applied in a non-USD factory is stored in that factory's currency (cost_currency_basis 'local'). The edit is made in USD,
-    // so the stored row is read in USD first and, below, written back whole in USD: patching USD rates onto a rupee row mixed the two.
     const storedCurrency = String(existing.currency ?? 'USD').trim().toUpperCase();
     const fromForeign = storedCurrency !== 'USD';
     const [existingUsd] = await this.rowsInUsd([existing], accessToken);
 
-    // Only re-derive machine_name/machine_class when mhrId or benchmarkMhrId is
-    // actually part of this update payload (new id, same id re-sent, or explicit
-    // null to clear it). If the caller didn't touch either at all, leave the
-    // existing denormalized values alone — no extra DB round trip for edits that
-    // don't involve the machine link.
     let machineFields: { machine_name: string | null; machine_class: string | null } | undefined;
     if (updateDto.mhrId !== undefined || updateDto.benchmarkMhrId !== undefined) {
       machineFields = await this.deriveMachineFields(updateDto.mhrId, updateDto.benchmarkMhrId, accessToken);
     }
 
-    // Same gating for labor_type — only re-derive when lhrId/benchmarkLhrId is
-    // actually part of this update payload.
     let laborFields: { labor_type: string | null } | undefined;
-    // mhrId is now a labour source too, so a patch that only changes the
-    // machine must re-derive the labour identity as well — otherwise a line
-    // re-pointed at a different machine keeps the previous machine's label
-    // beside the new machine's rate.
     if (
       updateDto.lhrId !== undefined
       || updateDto.benchmarkLhrId !== undefined
@@ -655,11 +518,6 @@ export class ProcessCostService {
       );
     }
 
-    // A rate field present in THIS patch arrives in the local currency for
-    // updateDto.location (or the record's existing location) — convert once,
-    // here — but `existing.*` fallbacks are already USD (create() above and
-    // the applyRoute/applyCustomRoute write path both store USD), so only the
-    // newly-supplied value gets converted, never the already-USD fallback.
     const rates = await this.exchangeRateService.getSnapshot(accessToken, organizationIdOf(existing));
     const { currency: updateLocalCurrency } = getCurrencyForLocation(updateDto.location ?? existing.location ?? '');
     const toUsdIfProvided = (v: number | undefined): number | undefined =>
@@ -671,7 +529,6 @@ export class ProcessCostService {
     const machineValueUsd = toUsdIfProvided(updateDto.machineValue) ?? existingUsd.machine_value;
     const laborRateUsd    = toUsdIfProvided(updateDto.laborRate)    ?? existingUsd.labor_rate;
 
-    // Merge with update values — already-USD (see toUsdIfProvided above)
     const merged = {
       opNbr: updateDto.opNbr ?? existing.op_nbr,
       directRate: directRateUsd,
@@ -693,13 +550,10 @@ export class ProcessCostService {
       shiftPatternId: updateDto.shiftPatternId ?? existing.shift_pattern_id,
     };
 
-    // Recalculate
     const calculationResult = this.calculationEngine.calculate(merged);
 
-    // Prepare update data
     const updateData: any = {};
 
-    // Update input fields if provided
     if (updateDto.opNbr !== undefined) updateData.op_nbr = updateDto.opNbr;
     if (updateDto.processGroup !== undefined) updateData.process_group = updateDto.processGroup;
     if (updateDto.processRoute !== undefined) updateData.process_route = updateDto.processRoute;
@@ -737,8 +591,6 @@ export class ProcessCostService {
     if (updateDto.batchSize !== undefined) updateData.batch_size = updateDto.batchSize;
     if (updateDto.heads !== undefined) updateData.heads = updateDto.heads;
     if (updateDto.cycleTime !== undefined) updateData.cycle_time = updateDto.cycleTime;
-    // The calculation behind the cycle (migration 1097). Sent: the calculator and run the cycle was computed with (none for a typed
-    // cycle), with the cycle's phases from that run. Not sent while the cycle changes: the stored run no longer describes it, so it goes.
     if (updateDto.calculatorId !== undefined || updateDto.calculatorRun !== undefined) {
       Object.assign(updateData, calculatorColumnsFromClient(updateDto));
     } else if (updateDto.cycleTime !== undefined && updateDto.cycleTime !== Number((existing as { cycle_time?: unknown }).cycle_time)) {
@@ -752,8 +604,6 @@ export class ProcessCostService {
     if (updateDto.processRouteId !== undefined) updateData.process_route_id = updateDto.processRouteId;
     if (updateDto.bomItemId !== undefined) updateData.bom_item_id = updateDto.bomItemId;
 
-    // Always update calculated fields. What the line charges beyond machine and crew time (a melt's energy: other_cost_per_part,
-    // migration 1005, "included in total_cost_per_part") stays in the total: the engine recalculates the time cost only.
     const otherCostPerPart = existingUsd.other_cost_per_part != null ? Number(existingUsd.other_cost_per_part) : 0;
     const totalCostPerPart = calculationResult.totalCostPerPart + otherCostPerPart;
     updateData.total_cost_per_part = totalCostPerPart;
@@ -766,8 +616,6 @@ export class ProcessCostService {
       ? { ...calculationResult, otherCostPerPart, totalCostPerPart, totalBatchCost: updateData.total_batch_cost }
       : calculationResult;
 
-    // A row stored in a factory currency is written back whole in USD: every money column the patch did not set, in USD, and the
-    // conversion recorded (migration 707: 'converted' names the local currency and the rate that reached USD).
     if (fromForeign) {
       for (const col of PROCESS_COST_MONEY_COLUMNS) {
         if (updateData[col] === undefined && existingUsd[col] !== undefined) updateData[col] = existingUsd[col];
@@ -778,7 +626,6 @@ export class ProcessCostService {
       updateData.cost_fx_rate_from_local = rates.toUsd(1, storedCurrency);
     }
 
-    // Any manual update via the dialog marks the row as engineer-overridden
     updateData.is_override = true;
 
     const { data, error } = await this.databaseService
@@ -793,14 +640,12 @@ export class ProcessCostService {
       this.logger.error(`Error updating process cost: ${error?.message}`, 'ProcessCostService');
       
       if (error) {
-        // Handle concurrent update conflicts
         if (error.message.includes('row was updated by another user')) {
           throw new ConflictException(
             'This process cost record has been modified by another user. Please refresh and try again.'
           );
         }
         
-        // Handle validation constraints
         if (error.message.includes('violates check constraint')) {
           if (error.message.includes('positive_rates')) {
             throw new BadRequestException('All rate values must be positive numbers.');
@@ -810,7 +655,6 @@ export class ProcessCostService {
           }
         }
         
-        // Handle foreign key constraints
         if (error.message.includes('violates foreign key constraint')) {
           if (error.message.includes('process_id')) {
             throw new BadRequestException('The specified process does not exist or you do not have access to it.');
@@ -827,9 +671,6 @@ export class ProcessCostService {
     return ProcessCostResponseDto.fromDatabase(data);
   }
 
-  /**
-   * Delete a process cost record
-   */
   async remove(id: string, userId: string, accessToken: string): Promise<{ message: string }> {
     this.logger.log(`Deleting process cost: ${id}`, 'ProcessCostService');
 
@@ -842,7 +683,6 @@ export class ProcessCostService {
     if (error) {
       this.logger.error(`Error deleting process cost: ${error.message}`, 'ProcessCostService');
       
-      // Handle foreign key constraint violations (process cost referenced elsewhere)
       if (error.message.includes('violates foreign key constraint')) {
         throw new ConflictException(
           'This process cost record cannot be deleted as it is being referenced by other calculations or processes. Please remove those references first.'
@@ -855,15 +695,10 @@ export class ProcessCostService {
     return { message: 'Process cost deleted successfully' };
   }
 
-  /**
-   * Calculate process cost without saving to database
-   * Useful for preview/what-if analysis
-   */
   async calculateOnly(input: ProcessCostInput): Promise<any> {
     this.logger.log('Calculating process cost (no save)', 'ProcessCostService');
 
     try {
-      // Validate input before calculation
       if (!input || typeof input !== 'object') {
         throw new BadRequestException('Invalid calculation input provided.');
       }
@@ -885,7 +720,6 @@ export class ProcessCostService {
       
       this.logger.error(`Calculation error: ${error.message}`, 'ProcessCostService');
       
-      // Handle specific calculation errors
       if (error.message.includes('division by zero')) {
         throw new BadRequestException('Invalid calculation parameters detected. Please check that all time and quantity values are greater than zero.');
       }
@@ -894,12 +728,6 @@ export class ProcessCostService {
         throw new BadRequestException('All numeric input values must be valid numbers.');
       }
 
-      // The engine validates its own inputs and throws a plain Error naming the
-      // exact field and bound. Those are 400-class input problems, not server
-      // faults, and collapsing them into a generic 500 threw away the one piece
-      // of information the caller needed: a real 0.6 s cycle time was being
-      // rejected by a bad floor, and every client saw only "failed due to an
-      // unexpected error" while the UI rendered a confident "$0.00".
       if (error.message.startsWith('Cycle Time must be')
         || error.message.startsWith('Batch Size must be')
         || error.message.startsWith('Parts Per Cycle must be')
@@ -914,10 +742,6 @@ export class ProcessCostService {
     }
   }
 
-  /**
-   * Recalculate an existing record
-   * Used when fetching records to ensure fresh calculations
-   */
   private recalculateRecord(record: any): any {
     const input: ProcessCostInput = {
       opNbr: record.op_nbr,
@@ -942,19 +766,6 @@ export class ProcessCostService {
 
     const calculationResult = this.calculationEngine.calculate(input);
 
-    // P1b-iv-b: a stored cost wins over a re-derivation.
-    //
-    // This method recomputed all three cost figures on EVERY read, which
-    // silently replaced the engine cost with a rate-only re-derivation --
-    // measured live, 51 of 55 rows that carry a stored value disagree with
-    // that re-derivation by more than 1%, ratios 0.285x to 1.963x.
-    //
-    // Recomputing here is not needed to reflect edits: create (line ~445) and
-    // update (line ~668) both persist what the calculation engine produced, so
-    // the stored value is always current for anything saved through this
-    // service. The engine still runs, because the other fields it returns
-    // (total_cost_before_scrap, scrap_adjustment) are not stored anywhere --
-    // only the three costs now defer to what is on the row.
     const stored = resolvePersistedProcessCost(record);
 
     return {
@@ -970,11 +781,6 @@ export class ProcessCostService {
   }
 
 
-  /**
-   * Records with their money in USD, the currency this API reports every record in (and that create() and update() store). A route applied in
-   * a non-USD factory is stored in the factory's currency (route-application.service.ts, cost_currency_basis 'local'); each such row is
-   * converted with its own organization's rates, the snapshot the cost engines priced it with.
-   */
   private rowsInUsd<T extends { currency?: string | null }>(rows: T[], accessToken?: string): Promise<T[]> {
     return processCostRowsInUsd(rows, (org) => this.exchangeRateService.getSnapshot(accessToken ?? null, org));
   }

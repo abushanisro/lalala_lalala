@@ -1,15 +1,5 @@
 import { splitWireEdmOccurrences, isRealHeatTreatmentCallout, tooDeepToMill } from '../../../../../../modules/bom-items/costing/machining/operation/wire-edm-routing';
 
-// Pure functions, zero DB dependency — no mocking needed or used, per this
-// project's standing rule against mocked-database spec files.
-//
-// Root-caused 2026-09-18: "Wire EDM" is a real, staged machine category
-// (migrations 737/738/753, 6 real machines) with real material cutting
-// physics (tblWireEDMing) but had ZERO cost engine. Real, disclosed trigger:
-// the same heat-treat-callout signal Jig Grind already uses (a hardened
-// slot cannot be conventionally milled any more than a hardened bore can be
-// conventionally bored).
-
 function slotFeature(occurrences: Array<{ length_mm?: number | null }>) {
   return { feature_type: 'Slot', variant: 'straight', occurrences };
 }
@@ -81,29 +71,22 @@ describe('splitWireEdmOccurrences', () => {
 });
 
 describe('a slot through the wall that is too deep for its width to mill easily is cut by wire EDM', () => {
-  // The reference variables: easyL2DRatio 3, toolHolderClearance 1 mm.
   const reach = { easyL2DRatio: 3, toolHolderClearanceMm: 1 };
   const slot = (occurrences: Record<string, unknown>[]) => ({ feature_type: 'Slot', variant: 'radial', occurrences });
 
   it('decides by (depth + holder clearance) / width against the easy reach', () => {
-    // A 0.8 mm slit through an 8 mm wall: 9 / 0.8 = 11.25 > 3.
     expect(tooDeepToMill({ width_mm: 0.8, depth_mm: 8, through_wall: true }, reach)).toBe(true);
-    // A 2.8 mm slot through it: 9 / 2.8 = 3.21 > 3.
     expect(tooDeepToMill({ width_mm: 2.8, depth_mm: 8, through_wall: true }, reach)).toBe(true);
-    // A 3 mm slot 1.9 mm deep: 2.9 / 3 < 3, and one exactly at the easy reach (2 mm wide, 5 mm deep: 6 / 2 = 3): milled.
     expect(tooDeepToMill({ width_mm: 3, depth_mm: 1.9, through_wall: true }, reach)).toBe(false);
     expect(tooDeepToMill({ width_mm: 2, depth_mm: 5, through_wall: true }, reach)).toBe(false);
-    // Not through the wall (the wire cannot pass), size not known, or no rule: milled.
     expect(tooDeepToMill({ width_mm: 0.8, depth_mm: 8, through_wall: false }, reach)).toBe(false);
     expect(tooDeepToMill({ width_mm: 0.8, through_wall: true }, reach)).toBe(false);
     expect(tooDeepToMill({ width_mm: 0.8, depth_mm: 8, through_wall: true }, null)).toBe(false);
   });
 
   it('mills a cut that gives onto a bore: its width is how far the cutter cuts out from the step, not what the cutter must fit', () => {
-    // A gap between the lugs of a ring, 2.8 mm out to the bore through an 8 mm step, and a lug cut back 1 mm: the cutter stands in the bore.
     expect(tooDeepToMill({ width_mm: 2.8, depth_mm: 8, through_wall: true, open_to_bore: true }, reach)).toBe(false);
     expect(tooDeepToMill({ width_mm: 1, depth_mm: 8, through_wall: true, open_to_bore: true }, reach)).toBe(false);
-    // The slit beside them lies between two walls 0.8 mm apart: wire EDM, as before.
     expect(tooDeepToMill({ width_mm: 0.8, depth_mm: 8, through_wall: true, open_to_bore: false }, reach)).toBe(true);
   });
 

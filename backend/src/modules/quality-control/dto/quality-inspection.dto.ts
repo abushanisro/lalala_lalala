@@ -278,7 +278,6 @@ export class QualityInspectionResponseDto {
   @ApiPropertyOptional()
   metadata?: Record<string, any>;
 
-  // Related data
   @ApiPropertyOptional()
   project?: any;
 

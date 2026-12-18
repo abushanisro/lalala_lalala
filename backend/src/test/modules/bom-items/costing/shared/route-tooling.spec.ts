@@ -7,7 +7,7 @@ describe('routeToolingItems', () => {
   it('the injection mold is one tool: the whole investment spread over annual volume x production life', () => {
     const [m] = routeToolingItems({ family: 'plastic_molded', tooling: mold } as never);
     expect(m).toMatchObject({ key: 'mold', investmentUsd: 9808.59, amortizationParts: 5000, description: 'Injection mold (SPI Class104)' });
-    expect(m!.investmentUsd / m!.amortizationParts).toBeCloseTo(mold.moldCostPerPartUsd, 3); // the per-part figure the engine reports
+    expect(m!.investmentUsd / m!.amortizationParts).toBeCloseTo(mold.moldCostPerPartUsd, 3);
   });
 
   it('a route with no priced tooling has none', () => {
@@ -46,7 +46,6 @@ describe('routeToolingItems: casting', () => {
 });
 
 describe('routeToolingItems: hydroforming', () => {
-  // The E2E cup: 5,244.69 USD over 10,000 parts is 0.524469 a part, reported as 0.5245, which alone would recover 9,999 parts.
   const tool = { key: 'hydroform-deep-draw', description: 'Hydroform deep draw tool (punch and draw ring)', detail: '2 tool(s) a set', costUsd: 5244.69, toolCostUsd: 2622.35, perPartUsd: 0.5245, amortizationParts: 10000 };
   const die = { key: 'offline-blanking-die', description: 'Offline blanking die', detail: 'Not costed', costUsd: null, toolCostUsd: null, perPartUsd: null, amortizationParts: null };
 

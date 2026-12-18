@@ -1,7 +1,3 @@
-/**
- * RFQ (Request for Quotation) API client
- */
-
 import { apiClient } from './client';
 
 export interface CreateRfqData {
@@ -54,16 +50,10 @@ export interface RfqQuery {
 }
 
 export const rfqApi = {
-  /**
-   * Create a new RFQ
-   */
   async create(data: CreateRfqData): Promise<RfqRecord> {
     return apiClient.post<RfqRecord>('/rfqs', data);
   },
 
-  /**
-   * Get all RFQs for the current user
-   */
   async getAll(query?: RfqQuery): Promise<RfqSummary[]> {
     const params = new URLSearchParams();
     if (query?.projectId) {
@@ -74,23 +64,14 @@ export const rfqApi = {
     return apiClient.get<RfqSummary[]>(url);
   },
 
-  /**
-   * Get RFQ details by ID
-   */
   async getById(id: string): Promise<RfqRecord> {
     return apiClient.get<RfqRecord>(`/rfqs/${id}`);
   },
 
-  /**
-   * Send RFQ to vendors
-   */
   async send(id: string): Promise<{ message: string }> {
     return apiClient.patch<{ message: string }>(`/rfqs/${id}/send`, {});
   },
 
-  /**
-   * Close RFQ (no more responses accepted)
-   */
   async close(id: string): Promise<{ message: string }> {
     return apiClient.patch<{ message: string }>(`/rfqs/${id}/close`, {});
   },

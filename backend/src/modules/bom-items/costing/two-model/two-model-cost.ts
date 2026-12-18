@@ -1,41 +1,28 @@
-// 2-Model Machining (memory/"2 Mold Molding", the factory's 2-Model Machining data): a finished part machined from a cast or forged blank,
-// its source component. The blank is derived from the part's own model (derived-blank.ts, user decision 2026-11-18): its cost is the part's
-// material, at its fully burdened cost (useSourceModelFBCAsMaterialCost) or its piece part cost, shown in its own categories
-// (rollupSourceCostsInCategories); the part's machining is what the blank's casting cannot hold. Pure.
 import type { CostSummaryDto, ProcessLineCost } from '../../dto/cost-breakdown.dto';
 import { computeSustainability } from '../shared/core/cost-engine';
 
 export const TWO_MODEL_FAMILY = 'two_model';
 export const TWO_MODEL_PROCESS_GROUP = '2-Model Machining';
-/** The staged 2-Model Machining data (memory/"2 Mold Molding", migration 823): useSourceModelFBCAsMaterialCost. */
 export const TWO_MODEL_SOURCE_VERSION = '2026-2MoldMolding';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
-/** What the source component (the derived blank) contributes, in the summary's currency. */
 export interface SourceComponentCost {
   itemId: string;
   name: string;
-  /** 'fully_burdened': material + process + its tooling per part; 'piece_part': material + process. */
   basis: 'fully_burdened' | 'piece_part';
   materialCost: number;
   processCost: number;
   toolingCost: number;
   totalCost: number;
-  /** The source's mass (kg): what the part is machined from. */
   massKg: number | null;
 }
 
-/**
- * The machined part's summary with the source component as its material: no bar stock (its blank and waste are gone), the source's cost in
- * its own categories, and the total from them. The machining lines are the engine's, for the machined features only.
- */
 export function withSourceComponent<T extends CostSummaryDto>(
   summary: T, source: SourceComponentCost,
   extra: {
     asSuppliedCount: number; removedVolumeMm3: number | null; warnings: string[];
-    /** The part's machining when it is not the summary's own lines (a derived blank: its machining-after-casting lines). */
     lines?: ProcessLineCost[];
     derived?: { blankProcess: string; allowanceVolumeMm3: number; asSuppliedFaceIds: number[] };
   },
@@ -69,7 +56,6 @@ export function withSourceComponent<T extends CostSummaryDto>(
   } as T;
 }
 
-/** A 2-Model part that cannot be costed: one named, uncosted line saying what is missing; never priced from bar stock instead. */
 export function twoModelGapSummary(reason: string, base: { materialGrade: string | null; batchSize: number; ratesSource: string }): CostSummaryDto {
   const line: ProcessLineCost = {
     process: TWO_MODEL_PROCESS_GROUP, processGroup: TWO_MODEL_PROCESS_GROUP, processRoute: TWO_MODEL_PROCESS_GROUP, operation: TWO_MODEL_PROCESS_GROUP,

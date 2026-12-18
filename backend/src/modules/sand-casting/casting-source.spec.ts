@@ -1,6 +1,5 @@
 import { castingSourcePath } from "./casting-source";
 
-// The casting worker reads STEP only: a STEP upload's own file wins over its STL conversion for the viewer.
 describe("castingSourcePath", () => {
   it("prefers the STEP when the item has both", () => {
     expect(castingSourcePath({ file_3d_path: "a/part.stl", file_step_path: "a/part.step" })).toBe("a/part.step");

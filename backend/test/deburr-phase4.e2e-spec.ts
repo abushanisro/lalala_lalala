@@ -1,11 +1,3 @@
-// Phase 4 (Deslag / Manual Deburr) integration tests — REAL DatabaseService
-// against the dev project (`.env`), read-only, no mocks. Expected values come
-// from memory/ (machine_library.csv, Machining variables.csv), never typed in.
-//
-// Requirement → test traceability:
-//   R4.1  Each Deslag machine's time per mm is its own library allowance → "deslag allowance"
-//   R4.2  Manual Deburr passes per edge come from the machining variables  → "passes"
-//   R4.2  Manual Deburr speed is a real tblDeburring row for the material  → "manual speed"
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
 import * as fs from 'fs';

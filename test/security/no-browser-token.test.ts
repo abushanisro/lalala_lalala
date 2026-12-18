@@ -3,13 +3,8 @@ import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-/**
- * ADR-003: browser JavaScript never handles an access token. API calls go same-origin through the BFF, which attaches the token on the
- * server. No exceptions remain; add one only with the PR that removes it.
- */
 const ALLOWED: Record<string, string> = {};
 
-/** Ways browser code has fetched or carried a token. */
 const TOKEN_PATTERNS = [
   /\.getAccessToken\(/,
   /\.getAuthToken\(/,
@@ -19,7 +14,6 @@ const TOKEN_PATTERNS = [
 ];
 
 const ROOTS = ['app', 'components', 'hooks', 'lib'];
-// Server-only code may hold the token: that is the point of the BFF.
 const NOT_BROWSER_CODE = [/^app\/api\//, /^lib\/server\//, /^lib\/auth0\.ts$/, /^lib\/supabase\/server\.ts$/];
 
 function browserFiles(root: string): string[] {

@@ -14,12 +14,6 @@ import { bomPath } from '@/lib/intake/run';
 
 type PanelView = 'tree' | 'list';
 
-/**
- * What a CAD file put in its BOM, beside the chat. It opens as the list of the BOM's own page (rows, search, stars), with the tree
- * (the assembly, what is under it, each part's 3D picture and its cost on its card) next to it, opened with every level expanded. The BOM's total stays in view
- * at the foot of the panel. Pressing a part shows its Manufacturing Intelligence in the panel (`onChoose`); a sub-assembly or the
- * assembly opens on its own page.
- */
 export function BomPanel({ projectId, bomId, onChoose }: { projectId: string; bomId: string; onChoose: (itemId: string) => void }) {
   const { data: bom, isLoading } = useBOM(bomId, false);
   const { data: listed } = useBOMItems(bomId);
@@ -27,12 +21,10 @@ export function BomPanel({ projectId, bomId, onChoose }: { projectId: string; bo
   const page = bomPath({ projectId, bomId });
   const intelligence = (item: Pick<BOMItem, 'id'>) => `${page}/items/${item.id}/manufacturing-intelligence`;
   const open = (item: Pick<BOMItem, 'id' | 'itemType'>) => {
-    // A part opens beside the chat; an assembly, or a specification (a document listed in the assembly), on its own page.
     if (item.itemType === 'child_part') onChoose(item.id);
     else window.open(intelligence(item), '_blank', 'noopener,noreferrer');
   };
   const items = listed?.items;
-  // The tree names an item's type by its enum; the API's rows carry the same words as plain text.
   const tree = useMemo(() => nestItems(items ?? []) as unknown as TreeItem[], [items]);
   const count = items?.length ?? 0;
   const total = moneyOf(bom?.totalCost, bomTotalCurrency(bom));
@@ -58,7 +50,6 @@ export function BomPanel({ projectId, bomId, onChoose }: { projectId: string; bo
           <div className="min-h-0 flex-1 p-3">
             <BOMTreeView items={tree} projectName={bom?.name ?? 'Bill of material'} inPanel onOpenItem={item => { open({ id: item.id, itemType: item.itemType }); }} />
           </div>
-          {/* The total in view whatever part of the tree is on screen: the count at the left, the total beside its own name at the right. */}
           <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border px-4 py-2.5 text-xs">
             <span className="font-medium text-foreground">{count} {count === 1 ? 'item' : 'items'}</span>
             <span className="whitespace-nowrap tabular-nums">

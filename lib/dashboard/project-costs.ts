@@ -2,7 +2,6 @@ import type { CostAnalytics, CostElement } from "@/lib/api/cost-analytics";
 
 import { COST_ELEMENTS } from "./cost-analytics";
 
-/** The project fields the dashboard compares against: its name and its target BOM cost. */
 export interface ProjectTargetInput {
   id: string;
   name: string;
@@ -19,19 +18,14 @@ export interface ProjectCostRow {
   name: string;
   parts: number;
   costed: number;
-  /** Should-cost of one of each part in the project's BOMs, in the analytics currency. */
   unitCost: number;
   annualSpend: number;
   elements: Record<CostElement, number>;
   boms: ProjectBomCost[];
-  /** The project's target BOM cost in the analytics currency; null when none is set or it cannot be converted. */
   target: number | null;
   targetState: TargetState;
-  /** The target's own currency, when it is set. */
   targetCurrency: string | null;
-  /** Target less should-cost: positive is headroom, negative is over target. */
   gap: number | null;
-  /** The gap as a share of the target. */
   gapShare: number | null;
 }
 
@@ -39,7 +33,6 @@ export interface ProjectCostSummary {
   rows: ProjectCostRow[];
   shouldCost: number;
   annualSpend: number;
-  /** Of the projects with a target in a comparable currency. */
   targeted: number;
   target: number | null;
   shouldCostOfTargeted: number | null;
@@ -53,15 +46,11 @@ export interface ProjectCostSummary {
 const emptyElements = (): Record<CostElement, number> =>
   Object.fromEntries(COST_ELEMENTS.map((k) => [k, 0])) as Record<CostElement, number>;
 
-/**
- * A project's target in the analytics currency. Rates come from the analytics answer (`fxRates`, "1 unit of the key =
- * this many of `currency`"); a target in a currency with no rate there is left out rather than guessed.
- */
 function targetIn(a: CostAnalytics, p: ProjectTargetInput): { target: number | null; state: TargetState; currency: string | null } {
   const amount = Number(p.targetBomCost);
   if (!Number.isFinite(amount) || amount <= 0) return { target: null, state: "none", currency: null };
   const given = p.targetBomCostCurrency?.trim().toUpperCase();
-  const currency = given !== undefined && given.length > 0 ? given : a.currency;   // a blank currency means the workspace's
+  const currency = given !== undefined && given.length > 0 ? given : a.currency;
   if (currency === a.currency) return { target: amount, state: "set", currency };
   const rate = a.fxRates[currency];
   return rate && Number.isFinite(rate) && rate > 0
@@ -69,11 +58,6 @@ function targetIn(a: CostAnalytics, p: ProjectTargetInput): { target: number | n
     : { target: null, state: "unconverted", currency };
 }
 
-/**
- * Each project's should-cost, from the saved cost records the analytics endpoint totals per BOM (so a project shows its cost even
- * while one part's cached total is out of date), set beside the project's target BOM cost. Projects with neither a costed BOM nor a
- * target are left out. The costliest project comes first.
- */
 export function projectCosts(a: CostAnalytics, projects: readonly ProjectTargetInput[]): ProjectCostSummary {
   const byId = new Map<string, ProjectCostRow>();
   const names = new Map(projects.map((p) => [p.id, p]));
@@ -132,13 +116,9 @@ export function projectCosts(a: CostAnalytics, projects: readonly ProjectTargetI
   };
 }
 
-/** The workspace's savings in one figure, as the dashboard's Cost Savings tile reads it; nothing is shown that the user has not entered. */
 export type SavingsFigure =
-  /** Target BOM cost less should-cost, over the projects with a target: positive is headroom, negative is over target. */
   | { kind: "target"; amount: number; share: number | null; projects: number }
-  /** A year's ask prices above should-cost, over the parts that have an ask price. */
   | { kind: "ask"; amount: number; parts: number }
-  /** Neither a target nor an ask price yet: the should-cost of one set, to show what there is. */
   | { kind: "none"; shouldCost: number };
 
 export function savingsFigure(a: CostAnalytics, s: ProjectCostSummary): SavingsFigure {

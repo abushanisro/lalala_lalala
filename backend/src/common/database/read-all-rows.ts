@@ -1,11 +1,3 @@
-/**
- * PostgREST returns at most this many rows per request (its `db-max-rows` setting),
- * whatever `.limit()` or `.range()` asks for. A single request for more is
- * silently truncated: no error, just fewer rows. Confirmed live on this
- * project: 1734 USA machines came back as the newest 1000, dropping whole
- * process groups from HR Rates and every injection press from machine
- * selection.
- */
 export const POSTGREST_MAX_ROWS = 1000;
 
 export interface RowPage<T> {
@@ -14,16 +6,6 @@ export interface RowPage<T> {
   count?: number | null;
 }
 
-/**
- * Every row of a query, read in pages of POSTGREST_MAX_ROWS.
- *
- * `page(from, to)` must return the query with `.range(from, to)` applied and a
- * TOTAL ordering (end on a unique column such as `id`), or consecutive pages
- * can overlap or skip rows that tie on the sort key.
- *
- * `window` restricts the read to rows `from..to` (inclusive) of that ordering,
- * for a caller that itself serves one page of a larger result.
- */
 export async function readAllRows<T>(
   page: (from: number, to: number) => PromiseLike<RowPage<T>>,
   window: { from: number; to: number } = { from: 0, to: Number.MAX_SAFE_INTEGER },
@@ -42,16 +24,6 @@ export async function readAllRows<T>(
   return { data, error: null, count };
 }
 
-/**
- * readAllRows with the pages after the first read at the same time. A table of N rows is
- * ceil(N / 1000) pages; read one after another they cost N/1000 round trips of latency (the HR Rates
- * picker, 2,000+ rows for one location, was seconds of waiting for it), read together they cost one.
- *
- * The first page must return the total (`count`): ask for it on the first page only, e.g.
- * `.select(columns, from === 0 ? { count: 'exact' } : undefined)`. Without a total the remaining
- * pages are read one after another, as readAllRows does. The ordering contract is the same as
- * readAllRows (total ordering, ending on a unique column).
- */
 export async function readAllRowsConcurrent<T>(
   page: (from: number, to: number) => PromiseLike<RowPage<T>>,
   concurrency = 4,

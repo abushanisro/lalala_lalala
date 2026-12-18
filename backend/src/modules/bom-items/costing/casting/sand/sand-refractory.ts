@@ -1,9 +1,3 @@
-// The refractory coating of the mould and of the cores, its drying, and the gluing of the cores into an assembly: route steps the plant data defines
-// (memory/Sand casting: the coating methods' application rate and output, the coating densities, the preparation times, the oven beds, the crew sizes and
-// singleCoreAssemblyTime) and the calculators "Refractory coat", "Refractory drying" and "Core assembly" compute. What is coated and how it is dried follow the
-// plant's variables unless the Cost Guide says otherwise: the cores are coated (defaultCoreRefractoryCoatingInclusion), the mould is not (the data has no
-// inclusion default for it), the drying is the cheaper of the oven and air at the plant's times (defaultOvenDryAndCoolTime, defaultAirDryAndCoolTime). A drying
-// time neither set nor in the data is a named gap; the coating has no price in the data, so it is costed for time and drying only and says so.
 import type { CostContext } from '../casting-finishing';
 import type { CostedStep, SandRouteContext, StepOutcome } from './sand-steps';
 import { cavitiesSource, coresSeed, energyBasisOf, runStep, selectAndCost } from './sand-steps';
@@ -24,45 +18,31 @@ export type RefractoryChoice = (typeof COAT_CHOICES)[number];
 export const DRY_METHODS = ['oven', 'air'] as const;
 export type DryMethod = (typeof DRY_METHODS)[number];
 
-/** What the Cost Guide says of the coating; null is the plant's default (what is coated, the cheaper drying, the plant's drying time). */
 export interface RefractorySettings {
-  /** What is coated; null: the plant's default (the cores, defaultCoreRefractoryCoatingInclusion). */
   coat: RefractoryChoice | null;
-  /** Oven or air; null: the cheaper of the two. */
   dryMethod: DryMethod | null;
-  /** A load's drying time (minutes); null: the plant's (defaultOvenDryAndCoolTime, defaultAirDryAndCoolTime). */
   dryMinutes: number | null;
-  /** USD per kg of coating; unset: the coating is not charged and the line says so. */
   pricePerKg: number | null;
 }
 
-/** "Not coated", chosen in the Cost Guide. */
 export const NO_REFRACTORY: RefractorySettings = { coat: 'none', dryMethod: null, dryMinutes: null, pricePerKg: null };
-/** Nothing chosen: the plant's defaults throughout. */
 export const PLANT_REFRACTORY: RefractorySettings = { coat: null, dryMethod: null, dryMinutes: null, pricePerKg: null };
 
-/** What is coated: the Cost Guide's choice, else the cores when the plant includes their coating by default. */
 function coatOf(settings: RefractorySettings, ref: SandRouteContext['ref']): RefractoryChoice {
   return settings.coat ?? (ref.text('defaultCoreRefractoryCoatingInclusion') === 'true' ? 'cores' : 'none');
 }
 
 const DRY_TIME_VARIABLE = { oven: 'defaultOvenDryAndCoolTime', air: 'defaultAirDryAndCoolTime' } as const;
 
-// The dryers are the machines of the two refractory drying classes (seeded by migration 851). The people who coat, and who glue cores, are the work centre
-// the data names "Default" for the refractory processes: the air-dry file holds it (labour 30.49 and indirect overhead 14.09 USD/h, no machine), and the two
-// coat files (machines_default_2.csv and _3.csv, "placeholders" in 851) carry the identical row. Migrations no longer write reference rows (REFERENCE_DATA.json,
-// from 936), so the coating and the gluing are costed on that seeded Default work centre rather than on rows only a data package could add.
 const CLASSES = {
   oven: 'sand_casting_refractory_coat_oven_dry',
   air: 'sand_casting_refractory_coat_air_dry',
 } as const;
 const WORK_CENTRE = CLASSES.air;
-/** The machine classes the refractory steps read (the cost service loads them with the rest of the route's). */
 export const REFRACTORY_CLASSES: readonly string[] = Object.values(CLASSES);
 
 const fail = (...reasons: string[]): StepOutcome => ({ ok: false, reasons });
 
-/** The coating the plant's defaults name: its method's row of tblRefractoryCoating and its density in processConsumables. */
 function coating(ctx: SandRouteContext): { rate: number; output: number; density: number; method: string; liquid: string } | { missing: string[] } {
   const method = ctx.ref.text('defaultMoldRefractoryCoatingMethod');
   const liquid = ctx.ref.text('defaultRefractoryBaseLiquid');
@@ -79,12 +59,10 @@ function coating(ctx: SandRouteContext): { rate: number; output: number; density
   return { rate, output, density, method, liquid };
 }
 
-/** A machine with the plant's crew for the step: the data's own rows give the work centre no operators, the plant's variable gives them. */
 function crewed(machines: readonly SandMachine[], crew: number): SandMachine[] {
   return machines.map((m) => ({ ...m, operators: crew }));
 }
 
-/** Coating the surface of the mould's cavity, or of the casting's cores. The coating used is charged at the user's price when set. */
 export function coatStep(ctx: SandFinishContext, m: SandMachine, what: 'mould' | 'cores', areaMm2: number, price: number | null, areaRef?: SourceRef): StepOutcome {
   const c = coating(ctx);
   if ('missing' in c) return fail(...c.missing);
@@ -121,10 +99,6 @@ export function coatStep(ctx: SandFinishContext, m: SandMachine, what: 'mould' |
   return { ok: true, sec: r.run.value!, run: r.run, energyCostUsd: 0, materialCostUsd, notes };
 }
 
-/**
- * Drying the coated mould or cores. One load is what the bed less racking holds of the item (the flask, or the casting's cores together); the drying time is
- * the plant's own. The oven's energy is its power over the drying time, shared by the castings a load makes, priced with the energy price when set.
- */
 export function dryStep(ctx: SandFinishContext, m: SandMachine, method: DryMethod, minutes: CalcSeed, item: { volume: CalcSeed; perCasting: CalcSeed }): StepOutcome {
   const [itemVolumeMm3, itemsPerCasting] = [item.volume.value, item.perCasting.value];
   const oven = method === 'oven';
@@ -159,7 +133,6 @@ export function dryStep(ctx: SandFinishContext, m: SandMachine, method: DryMetho
   return { ok: true, sec: r.run.value!, run: r.run, energyCostUsd: priced ? kwh * ctx.energyPricePerKwh! : 0, notes, ...(priced && kwh > 0 ? { energyBasis: energyBasisOf(ctx) } : {}) };
 }
 
-/** Gluing the cores of a casting into an assembly: one glue for each core after the first. */
 export function coreAssemblyStep(ctx: SandFinishContext, m: SandMachine, cores: number): StepOutcome {
   const absent = ctx.ref.absent({ numbers: ['singleCoreAssemblyTime'] });
   if (absent.length) return fail(...absent);
@@ -175,9 +148,6 @@ interface Common {
   ref: SandRouteContext['ref'];
 }
 
-/**
- * The lines of the cores' side: the cores coated and dried, and glued together. Nothing when nothing is chosen. `cores` are the sand cores of one casting.
- */
 export function coreRefractoryLines(ctx: SandFinishContext, settings: RefractorySettings, cores: readonly CoreRegion[], common: Common): CostedStep[] {
   const out: CostedStep[] = [];
   const machines = (c: string) => common.machinesByClass[c] ?? [];
@@ -212,7 +182,6 @@ export function coreRefractoryLines(ctx: SandFinishContext, settings: Refractory
   return out;
 }
 
-/** The lines of the mould's side: the cavity coated and the mould dried. Nothing when the mould is not to be coated. */
 export function mouldRefractoryLines(ctx: SandFinishContext, settings: RefractorySettings, flaskVolumeMm3: number, common: Common): CostedStep[] {
   const coat = coatOf(settings, ctx.ref);
   if (!(coat === 'mould' || coat === 'both')) return [];
@@ -237,10 +206,6 @@ export function mouldRefractoryLines(ctx: SandFinishContext, settings: Refractor
 
 type StepFn = (process: string, cls: string, crew: number | null, evaluate: (m: SandMachine) => StepOutcome, criteria: string[]) => CostedStep;
 
-/**
- * The drying line of an item: the chosen method, else the cheaper of the oven and air; the time is the Cost Guide's, else the plant's for that method. A
- * method with no time in either is a named gap.
- */
 function dryLine(ctx: SandFinishContext, settings: RefractorySettings, step: StepFn, what: 'mould' | 'cores', item: { volume: CalcSeed; perCasting: CalcSeed }): CostedStep {
   const lineFor = (method: DryMethod): CostedStep => {
     const oven = method === 'oven';
@@ -258,7 +223,6 @@ function dryLine(ctx: SandFinishContext, settings: RefractorySettings, step: Ste
     ['A work-centre rate on file', 'The item fits the bed less racking', 'A drying time (Cost Guide, else the plant data)']);
   };
   if (settings.dryMethod) return lineFor(settings.dryMethod);
-  // The cheaper whole line of the two; a gap only when neither can be costed.
   const both = DRY_METHODS.map(lineFor);
   const costed = both.filter((s) => s.line.physicsGap == null).sort((a, b) => a.line.totalCost - b.line.totalCost);
   return costed[0] ?? both[0]!;

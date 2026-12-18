@@ -1,5 +1,3 @@
-// Cost Summary of a roll formed part, from its route (roll-forming-route.ts) in the location's currency. Pure. A part that could not be priced
-// is one named, uncosted line saying why; never priced as plain sheet metal in its place.
 import { RF_CALC, ROLL_FORMING_PROCESS_GROUP } from './roll-forming-route';
 import { runView } from '../casting/casting-calculator-seeds';
 import { computeSustainability } from '../shared/core/cost-engine';
@@ -10,7 +8,6 @@ import type { CostSummaryDto, ProcessLineCost } from '../../dto/cost-breakdown.d
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
-/** The sentence a summary that could not be costed starts its warning with (the route comparison reads it). */
 export const ROLL_FORMING_NOT_COSTED = `${ROLL_FORMING_PROCESS_GROUP} cannot be costed`;
 
 function uncosted(reason: string): ProcessLineCost {
@@ -54,7 +51,6 @@ export function buildRollFormingCostSummary(input: {
     materialGrade: input.rollForming.material?.name ?? input.materialGrade ?? 'Unknown',
     grossWeightKg: r3(grossKg),
     materialCostPerKg: perKg,
-    // The route priced the material from the roll forming material's own raw_materials row.
     materialSource: route ? 'db' : input.materialSource,
     processLines,
     totalProcessCost: r2(totalProcessCost),
@@ -66,7 +62,6 @@ export function buildRollFormingCostSummary(input: {
     warnings: warnings.filter(Boolean),
     ratesSource: input.ratesSource,
     ...(Object.keys(calculatorRuns).length ? { calculatorRuns } : {}),
-    // The strip a part uses off the coil: what Apply's material record holds (gross: the strip with its slug; net: the part, its punched holes out).
     ...(route && part ? {
       blankSpec: {
         form: 'sheet' as const,
@@ -76,7 +71,6 @@ export function buildRollFormingCostSummary(input: {
         sheetSource: `coil strip ${r2(route.material.stripWidthMm)} mm wide (the section's stretch-out${route.sharpBends?.stripChangeMm ? `, ${route.sharpBends.stripChangeMm < 0 ? 'narrower' : 'wider'} for its sharp bends formed at a radius` : ''})${route.material.slugMm > 0 ? `, ${r2(route.material.slugMm)} mm slug a part (slugDieCutOffLength)` : ''}`,
       },
     } : {}),
-    // The mill's rolls and the press dies (USD): listed in the Cost Guide's tooling and written on Apply, not in the piece cost.
     ...(route?.tooling.length ? {
       rollFormingTooling: route.tooling.map((t) => ({
         key: t.key, description: t.description, detail: t.detail, costUsd: t.investmentUsd, toolCostUsd: t.costUsd, perPartUsd: t.perPartUsd, amortizationParts: t.amortizationParts,

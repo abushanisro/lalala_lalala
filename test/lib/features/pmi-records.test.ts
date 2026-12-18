@@ -4,7 +4,6 @@ import { describeRecord, recordsNeedingReview, widthRecordOfSlot, type PmiRecord
 import { buildDimensionAnnotations } from '@/lib/features/dimension-annotations';
 import part from '../../fixtures/dimension-annotations/bspline-pmi.json';
 
-// The typed records the engine produced for RMP-00015 (cad-engine shared/pmi_records.py).
 const records = (part.pmi as any).records as PmiRecordView[];
 const byRef = (name: string) => records.find((r) => r.annotation_ref === name)!;
 

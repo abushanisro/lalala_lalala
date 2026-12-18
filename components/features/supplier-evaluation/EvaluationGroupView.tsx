@@ -38,8 +38,6 @@ interface BOMPart {
   file3dPath?: string;
 }
 
-// Use the real vendor interface from API - no custom mock interface needed
-
 interface EvaluationGroupViewProps {
   projectId: string;
   bomParts: BOMPart[];
@@ -50,7 +48,6 @@ interface EvaluationGroupViewProps {
 
 export function EvaluationGroupView({ projectId, bomParts, evaluationGroupName, onViewFile, onBack }: EvaluationGroupViewProps) {
 
-  // State declarations first
   const [selectedParts, setSelectedParts] = useState<string[]>([]);
   const [selectedVendors, setSelectedVendors] = useState<string[]>([]);
   const [partsSearchTerm, setPartsSearchTerm] = useState('');
@@ -60,10 +57,7 @@ export function EvaluationGroupView({ projectId, bomParts, evaluationGroupName, 
   const [partProcesses, setPartProcesses] = useState<Record<string, string[]>>({});
   const [isSubmittingRfq, setIsSubmittingRfq] = useState(false);
   const [selectedVendorForRating, setSelectedVendorForRating] = useState<string | null>(null);
-  // Remove local state - use database-backed tracking
-  // const [sentRfqs, setSentRfqs] = useState<...>([]);
 
-  // Fetch vendors from API
   const vendorsQuery = useMemo(() => ({ status: 'active' as const, limit: 1000 }), []);
   const { 
     data: vendorsResponse, 
@@ -72,17 +66,14 @@ export function EvaluationGroupView({ projectId, bomParts, evaluationGroupName, 
   
   const vendors = vendorsResponse?.vendors || [];
   
-  // Fetch existing processes from process planning for all BOM items
   const bomItemIds = bomParts.map(part => part.id);
   const { data: processData } = useProcessCosts({
     bomItemIds,
     enabled: bomItemIds.length > 0,
   });
   
-  // Fetch existing supplier nominations for this project
   const { data: supplierNominations, isLoading: isLoadingNominations } = useSupplierNominations(projectId);
   
-  // Production-ready RFQ tracking with graceful degradation
   const { 
     data: rfqTrackingRecords = [], 
     isLoading: isLoadingTracking,
@@ -93,7 +84,6 @@ export function EvaluationGroupView({ projectId, bomParts, evaluationGroupName, 
     error: statsError 
   } = useRfqTrackingStats(projectId);
   
-  // Production-ready feature detection
   const trackingFeatureStatus = analyzeTrackingFeature(
     trackingError,
     statsError,
@@ -104,7 +94,6 @@ export function EvaluationGroupView({ projectId, bomParts, evaluationGroupName, 
   const shouldShowFeatureNotice = !trackingFeatureStatus.isEnabled;
   const featureStatusMessage = getFeatureStatusMessage(trackingFeatureStatus);
   
-  // RFQ mutations and cache invalidation
   const createRfqMutation = useCreateRfq();
   const sendRfqMutation = useSendRfq();
   const createTrackingMutation = useCreateRfqTracking();
@@ -112,7 +101,6 @@ export function EvaluationGroupView({ projectId, bomParts, evaluationGroupName, 
   const deleteTrackingMutation = useDeleteRfqTracking(projectId);
   const invalidateRfqTracking = useInvalidateRfqTracking();
   
-  // Pre-populate part processes from existing process planning data
   useEffect(() => {
     if (processData?.records) {
       const processMap: Record<string, string[]> = {};
@@ -125,17 +113,14 @@ export function EvaluationGroupView({ projectId, bomParts, evaluationGroupName, 
           if (!processMap[bomItemId]) {
             processMap[bomItemId] = [];
           }
-          // Only add if not already exists
           if (!processMap[bomItemId].includes(processName)) {
             processMap[bomItemId].push(processName);
           }
         }
       });
       
-      // Update partProcesses state only if different
       setPartProcesses(prev => {
         const newProcesses = { ...prev, ...processMap };
-        // Check if actually different before updating
         const isDifferent = Object.keys(processMap).some(key => {
           const existing = prev[key] || [];
           const newProc = newProcesses[key] || [];
@@ -147,9 +132,6 @@ export function EvaluationGroupView({ projectId, bomParts, evaluationGroupName, 
     }
   }, [processData]);
 
-  // Removed vendor rating functionality - can be added later in supplier nomination
-
-  // Overview stats
   const stats = useMemo(() => ({
     totalParts: bomParts.length,
     activeVendors: vendors.length || 0,
@@ -157,7 +139,6 @@ export function EvaluationGroupView({ projectId, bomParts, evaluationGroupName, 
     sentRfqCount: rfqStats?.totalSent || 0,
   }), [bomParts, vendors, rfqStats]);
 
-  // Filter parts by search and category
   const filteredParts = useMemo(() => {
     let filtered = bomParts;
     
@@ -178,29 +159,23 @@ export function EvaluationGroupView({ projectId, bomParts, evaluationGroupName, 
     return filtered;
   }, [bomParts, partsSearchTerm, partProcesses]);
 
-// Filter vendors based on selected parts and their processes
   const matchedVendors = useMemo(() => {
     if (selectedParts.length === 0) {
       return [];
     }
 
-    // Get all processes from selected parts
     const allRequiredProcesses = selectedParts.reduce<string[]>((acc, partId) => {
       const partProcessesList = partProcesses[partId] || [];
       return [...acc, ...partProcessesList];
     }, []);
 
-    // Remove duplicates and convert to lowercase for matching
     const uniqueProcesses = [...new Set(allRequiredProcesses.map(p => p.toLowerCase()))];
 
-    // If no processes are defined for any selected parts, return empty array
     if (uniqueProcesses.length === 0) {
       return [];
     }
 
-    // Filter vendors that support ANY of the required processes
     const filteredVendors = vendors.filter(vendor => {
-      // Handle vendor.process as array or string
       const vendorProcesses = Array.isArray(vendor.process) 
         ? vendor.process 
         : typeof vendor.process === 'string' 
@@ -208,11 +183,9 @@ export function EvaluationGroupView({ projectId, bomParts, evaluationGroupName, 
           : [];
 
       if (vendorProcesses.length === 0) {
-        // Don't include vendors without process data
         return false;
       }
 
-      // Check if vendor supports any of the required processes
       const matches = vendorProcesses.some((vendorProcess: string) => {
         if (!vendorProcess || typeof vendorProcess !== 'string') return false;
         
@@ -220,12 +193,8 @@ export function EvaluationGroupView({ projectId, bomParts, evaluationGroupName, 
         return uniqueProcesses.some(reqProcess => {
           const reqProc = reqProcess.toLowerCase().trim();
           
-          // Very strict matching - only exact matches and close equivalents
-          
-          // 1. Exact match
           if (vp === reqProc) return true;
           
-          // 2. Handle specific equivalents only
           const processEquivalents: Record<string, string[]> = {
             'cnc milling': ['cnc machining', 'milling'],
             'cnc machining': ['cnc milling', 'milling'],
@@ -243,15 +212,12 @@ export function EvaluationGroupView({ projectId, bomParts, evaluationGroupName, 
             'lathe turning': ['turning']
           };
           
-          // Check if required process has specific equivalents that match vendor process
           const reqEquivalents = processEquivalents[reqProc] || [];
           if (reqEquivalents.includes(vp)) return true;
           
-          // Check if vendor process has specific equivalents that match required process
           const vendorEquivalents = processEquivalents[vp] || [];
           if (vendorEquivalents.includes(reqProc)) return true;
           
-          // No partial matching - must be exact or defined equivalent
           return false;
         });
       });
@@ -276,7 +242,6 @@ const handlePartToggle = (partId: string, checked: boolean) => {
 
   const selectedVendorData = vendors.filter(v => selectedVendors.includes(v.id));
 
-  // RFQ tracking action handlers
   const handleCancelRfq = async (trackingId: string) => {
     if (!confirm('Are you sure you want to cancel this RFQ? This action cannot be undone.')) {
       return;
@@ -319,15 +284,12 @@ const handlePartToggle = (partId: string, checked: boolean) => {
       toast.success(`RFQ approved with ${selectedApproveVendors.length} selected vendor${selectedApproveVendors.length !== 1 ? 's' : ''}`);
       setApproveModalOpen(null);
       setSelectedApproveVendors([]);
-      // Cache automatically updated by mutation
     } catch (error) {
       toast.error('Failed to approve RFQ');
     }
   };
 
-  // RFQ sending functionality
   const handleSendRfq = async () => {
-    // Prevent multiple submissions
     if (isSubmittingRfq || createRfqMutation.isPending || sendRfqMutation.isPending) {
       return;
     }
@@ -335,11 +297,9 @@ const handlePartToggle = (partId: string, checked: boolean) => {
     try {
       setIsSubmittingRfq(true);
 
-      // Ensure arrays are properly formatted
       const bomItemIds = Array.isArray(selectedParts) ? selectedParts : [];
       const vendorIds = Array.isArray(selectedVendors) ? selectedVendors : [];
       
-      // Validation
       if (bomItemIds.length === 0) {
         setIsSubmittingRfq(false);
         return;
@@ -350,13 +310,12 @@ const handlePartToggle = (partId: string, checked: boolean) => {
         return;
       }
 
-// Create RFQ with comprehensive details
       const rfqData = {
         rfqName: `RFQ for ${bomItemIds.length} Part${bomItemIds.length !== 1 ? 's' : ''}`,
         projectId: projectId,
         bomItemIds: bomItemIds,
         vendorIds: vendorIds,
-        quoteDeadline: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000), // 14 days from now
+        quoteDeadline: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
         selectionType: 'competitive' as const,
         buyerName: 'Procurement Team',
         emailBody: `Dear Vendor,
@@ -374,13 +333,10 @@ We look forward to your competitive proposal and establishing a successful partn
         emailSubject: `RFQ: Manufacturing Quotation Request - ${selectedParts.length} Components`
       };
 
-      // Create the RFQ
       const createdRfq = await createRfqMutation.mutateAsync(rfqData);
 
-      // Send the RFQ immediately
       await sendRfqMutation.mutateAsync(createdRfq.id);
 
-      // Create tracking record so RFQ Tracking tab shows data
       const selectedBomParts = bomParts.filter(p => selectedParts.includes(p.id));
       await createTrackingMutation.mutateAsync({
         rfqId: createdRfq.id,
@@ -406,14 +362,11 @@ We look forward to your competitive proposal and establishing a successful partn
         })),
       });
 
-      // Show success message
       toast.success(`RFQ sent successfully to ${vendorIds.length} vendor${vendorIds.length !== 1 ? 's' : ''} for ${bomItemIds.length} part${bomItemIds.length !== 1 ? 's' : ''}.`);
       
-      // Reset selections
       setSelectedParts([]);
       setSelectedVendors([]);
       
-      // Automatically switch to RFQ Tracking tab
       setActiveBomTab('rfq');
       
     } catch (error) {
@@ -423,14 +376,11 @@ We look forward to your competitive proposal and establishing a successful partn
     }
   };
 
-  // Helper function to extract filename from path
   const getFileName = (filePath: string): string => {
     if (!filePath) return '';
     
-    // Extract filename from path
     const fileName = filePath.split('/').pop() || filePath.split('\\').pop() || '';
     
-    // If filename has timestamp prefix (like "1234567_originalname.ext"), remove it
     if (fileName.includes('_') && /^\d+_/.test(fileName)) {
       return fileName.substring(fileName.indexOf('_') + 1);
     }
@@ -441,7 +391,6 @@ We look forward to your competitive proposal and establishing a successful partn
   return (
     <div className="animate-fade-in">
       <div className="space-y-6">
-        {/* Header */}
         <div className="flex items-start gap-3">
           {onBack && (
             <Button
@@ -475,7 +424,6 @@ We look forward to your competitive proposal and establishing a successful partn
           </div>
         </div>
 
-        {/* Overview Stats */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
             { label: 'Total Parts', value: stats.totalParts, hint: 'From active BOM', icon: Package, hintTone: 'text-success' },
@@ -498,7 +446,6 @@ We look forward to your competitive proposal and establishing a successful partn
           ))}
         </div>
 
-        {/* Block 1: SELECT BOM PARTS */}
         <Card className="bg-card border-border">
           <CardContent className="p-0">
             <div className="p-6 border-b border-border">
@@ -553,7 +500,6 @@ We look forward to your competitive proposal and establishing a successful partn
                 </TabsList>
                 <TabsContent value="overview" className="mt-0">
 
-            {/* Parts Table */}
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader className="bg-muted/40">
@@ -666,7 +612,6 @@ We look forward to your competitive proposal and establishing a successful partn
               Showing {filteredParts.length} of {bomParts.length} parts
             </div>
 
-            {/* Vendor Selection - Only show when parts are selected */}
             {selectedParts.length > 0 && (
               <div className="mt-6">
                 <div className="p-6 border-b border-border">
@@ -682,7 +627,6 @@ We look forward to your competitive proposal and establishing a successful partn
                     </div>
                   </div>
                   
-                  {/* Show what processes we're searching for */}
                   {(() => {
                     const selectedProcesses = selectedParts.reduce<string[]>((acc, partId) => {
                       const processes = partProcesses[partId] || [];
@@ -790,7 +734,6 @@ We look forward to your competitive proposal and establishing a successful partn
                             <div className="mt-3">
                               <div className="flex flex-wrap gap-1">
                                 {vendor.process?.map((cap) => {
-                                  // Check if this process is a match
                                   const selectedProcesses = selectedParts.reduce<string[]>((acc, partId) => {
                                     return [...acc, ...(partProcesses[partId] || [])];
                                   }, []);
@@ -864,7 +807,6 @@ We look forward to your competitive proposal and establishing a successful partn
                 </TabsContent>
 
                 <TabsContent value="rfq" className="mt-0">
-                  {/* RFQ Tracking Summary */}
                   {shouldShowTracking ? (
                     <div className="p-6">
                       <div className="flex justify-between items-center mb-6">
@@ -915,7 +857,6 @@ We look forward to your competitive proposal and establishing a successful partn
                                   {getStatusText(tracking.status)}
                                 </Badge>
                                 
-                                {/* Action Buttons */}
                                 {tracking.status === 'sent' && (
                                   <div className="flex gap-2">
                                     <Button
@@ -941,7 +882,6 @@ We look forward to your competitive proposal and establishing a successful partn
                                   </div>
                                 )}
                                 
-                                {/* Delete button for RFQs under evaluation */}
                                 {tracking.status === 'evaluated' && (
                                   <Button
                                     variant="outline"
@@ -957,9 +897,7 @@ We look forward to your competitive proposal and establishing a successful partn
                               </div>
                             </div>
                             
-                            {/* Detailed Information */}
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                              {/* Vendors */}
                               <div>
                                 <h5 className="text-sm font-medium text-foreground/80 mb-2 flex items-center gap-1">
                                   <Building2 className="h-4 w-4" />
@@ -999,7 +937,6 @@ We look forward to your competitive proposal and establishing a successful partn
                                 </div>
                               </div>
                               
-                              {/* Parts */}
                               <div>
                                 <h5 className="text-sm font-medium text-foreground/80 mb-2 flex items-center gap-1">
                                   <Package className="h-4 w-4" />
@@ -1034,7 +971,6 @@ We look forward to your competitive proposal and establishing a successful partn
                               </div>
                             </div>
                             
-                            {/* Response Summary */}
                             {tracking.responseCount > 0 && (
                               <div className="mt-4 pt-4 border-t border-border">
                                 <div className="flex justify-between text-sm">
@@ -1073,7 +1009,6 @@ We look forward to your competitive proposal and establishing a successful partn
                   <div className="p-6">
                     <h3 className="text-lg font-semibold text-foreground mb-4">Vendor Rating Analysis</h3>
                     
-                    {/* Vendor Selection for Rating */}
                     {matchedVendors.length === 0 ? (
                       <div className="text-center py-8 text-muted-foreground">
                         <div className="text-sm">Select BOM parts first to see matched vendors for rating</div>
@@ -1113,7 +1048,6 @@ We look forward to your competitive proposal and establishing a successful partn
                           </div>
                         </div>
 
-                        {/* Vendor Rating Engine */}
                         {selectedVendorForRating && (() => {
                           const selectedVendorName = matchedVendors.find(v => v.id === selectedVendorForRating)?.name;
                           return (
@@ -1122,7 +1056,7 @@ We look forward to your competitive proposal and establishing a successful partn
                               <VendorRatingEngine
                                 vendorId={selectedVendorForRating}
                                 {...(selectedVendorName !== undefined ? { vendorName: selectedVendorName } : {})}
-                                nominationId={supplierNominations[0].id} // Use the first supplier nomination
+                                nominationId={supplierNominations[0].id}
                                 onScoreUpdate={(_scores) => {
                                   // Optional: Handle score updates
                                 }}
@@ -1160,7 +1094,6 @@ We look forward to your competitive proposal and establishing a successful partn
           </CardContent>
         </Card>
 
-{/* Block 3: REVIEW & SEND RFQ - Only show when vendors are selected */}
         {selectedVendors.length > 0 && (
           <Card className="bg-card border-border">
             <CardContent className="p-0">
@@ -1253,7 +1186,6 @@ We look forward to your competitive proposal and establishing a successful partn
           </Card>
         )}
         
-        {/* Production Feature Status Notice */}
         {shouldShowFeatureNotice && (
           <Card className={`mt-6 ${
             trackingFeatureStatus.state === TrackingFeatureState.MIGRATION_REQUIRED 
@@ -1330,7 +1262,6 @@ We look forward to your competitive proposal and establishing a successful partn
           </Card>
         )}
 
-        {/* Approve Vendor Selection Modal */}
         {approveModalOpen && (
           <div className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
             <Card className="bg-card border-border w-full max-w-2xl max-h-[80vh] overflow-hidden">
@@ -1383,7 +1314,7 @@ We look forward to your competitive proposal and establishing a successful partn
                               <div className="flex items-center gap-2">
                                 <Checkbox
                                   checked={selectedApproveVendors.includes(vendor.id)}
-                                  onChange={() => {}} // Controlled by parent click
+                                  onChange={() => {}}
                                   className="border-border data-[state=checked]:bg-success"
                                 />
                                 <h4 className="font-medium text-foreground">{vendor.name}</h4>
@@ -1477,26 +1408,20 @@ We look forward to your competitive proposal and establishing a successful partn
   );
 }
 
-// Process Editor Component for editable multi-process selection
 interface ProcessEditorProps {
   partId: string;
   processes: string[];
   onProcessesChange: (processes: string[]) => void;
-  processData?: ProcessCostListResponse; // Process planning data from useProcessCosts
+  processData?: ProcessCostListResponse;
 }
 
 function ProcessEditor({ partId, processes, onProcessesChange, processData }: ProcessEditorProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [inputValue, setInputValue] = useState('');
 
-  // Fetch processes from API
   const { data: processesResponse, isLoading: isLoadingProcesses } = useProcesses();
   const apiProcesses = processesResponse?.processes || [];
 
-  // Get process planning data from parent component via props
-  // We'll get the processData that was already fetched at the parent level
-
-  // Get existing processes for this specific part
   const partSpecificProcesses = React.useMemo(() => {
     if (!processData?.records) return [];
 
@@ -1508,18 +1433,15 @@ function ProcessEditor({ partId, processes, onProcessesChange, processData }: Pr
     return Array.from(new Set(processNames));
   }, [processData, partId]);
 
-  // Combine all available processes from both sources
   const allAvailableProcesses = React.useMemo(() => {
     const processSet = new Set<string>();
     
-    // Add processes from API
     apiProcesses.forEach(process => {
       if (process.processName) {
         processSet.add(process.processName);
       }
     });
     
-    // Add processes from existing process planning data (all parts)
     if (processData?.records) {
       processData.records.forEach((record: ProcessCostRecord) => {
         const processName = record.description || record.operation || record.processGroup;
@@ -1532,23 +1454,18 @@ function ProcessEditor({ partId, processes, onProcessesChange, processData }: Pr
     return Array.from(processSet).sort();
   }, [apiProcesses, processData]);
 
-  // Filter suggestions based on input with fuzzy matching
   const getSuggestions = (input: string) => {
-    // If no input, show first 8 processes
     if (!input.trim()) return allAvailableProcesses.slice(0, 8);
     
     const searchTerm = input.toLowerCase();
     
-    // First try to find matches for the search term
     const matches = allAvailableProcesses.filter(process => {
       const processLower = process.toLowerCase();
-      // Exact match, starts with, or contains
       return processLower === searchTerm || 
              processLower.startsWith(searchTerm) || 
              processLower.includes(searchTerm);
     });
     
-    // If we have matches, return them sorted by relevance
     if (matches.length > 0) {
       return matches.sort((a, b) => {
         const aLower = a.toLowerCase();
@@ -1562,7 +1479,6 @@ function ProcessEditor({ partId, processes, onProcessesChange, processData }: Pr
       }).slice(0, 8);
     }
     
-    // If no matches found, show all processes so user can see what's available
     return allAvailableProcesses.slice(0, 12);
   };
 
@@ -1586,7 +1502,6 @@ function ProcessEditor({ partId, processes, onProcessesChange, processData }: Pr
 
   return (
     <div className="min-w-[200px]">
-      {/* Display processes */}
       <div className="flex flex-wrap gap-1 mb-2">
         {processes.map((process, index) => (
           <Badge
@@ -1605,7 +1520,6 @@ function ProcessEditor({ partId, processes, onProcessesChange, processData }: Pr
         )}
       </div>
 
-      {/* Add process section */}
       {isEditing ? (
         <div className="space-y-2">
           <Input
@@ -1617,13 +1531,11 @@ function ProcessEditor({ partId, processes, onProcessesChange, processData }: Pr
             autoFocus
           />
           
-          {/* Quick select from intelligent suggestions */}
           <div className="space-y-2 max-h-32 overflow-y-auto">
             {isLoadingProcesses ? (
               <span className="text-xs text-muted-foreground">Loading processes...</span>
             ) : (
               <>
-                {/* Show part-specific processes first if available */}
                 {partSpecificProcesses.length > 0 && (
                   <div>
                     <p className="text-xs text-primary mb-1">From this part's process planning:</p>
@@ -1645,7 +1557,6 @@ function ProcessEditor({ partId, processes, onProcessesChange, processData }: Pr
                   </div>
                 )}
                 
-                {/* Show other available processes */}
                 <div>
                   <p className="text-xs text-muted-foreground mb-1">
                     {partSpecificProcesses.length > 0 ? 'Other available processes:' : 'Available processes:'}
@@ -1653,7 +1564,7 @@ function ProcessEditor({ partId, processes, onProcessesChange, processData }: Pr
                   <div className="flex flex-wrap gap-1">
                     {getSuggestions(inputValue)
                       .filter(p => !processes.includes(p))
-                      .filter(p => !partSpecificProcesses.includes(p)) // Don't duplicate part-specific processes
+                      .filter(p => !partSpecificProcesses.includes(p))
                       .slice(0, 12)
                       .map((process) => (
                         <Badge

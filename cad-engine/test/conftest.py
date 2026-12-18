@@ -1,10 +1,7 @@
-"""STEP fixtures built with OpenCascade XDE, so assembly tests run against real files."""
 import os
 
 import pytest
 
-# The engine refuses every protected route without a key (main.require_api_key), and reads it once at import: set it before
-# any test module imports main.
 os.environ.setdefault("CAD_ENGINE_API_KEY", "test-key-for-the-cad-engine-tests")
 import re
 
@@ -40,7 +37,6 @@ def _write(doc, path: str) -> str:
 
 @pytest.fixture
 def nested_assembly(tmp_path) -> str:
-    """Top = 2 x Sub + 1 Cyl;  Sub = 2 x Box + 1 Cyl.  Two distinct part definitions, seven part instances in all."""
     doc = TDocStd_Document("test-assembly")
     tool = XCAFDoc_DocumentTool.ShapeTool(doc.Main())
     box = tool.AddShape(BRepPrimAPI_MakeBox(10, 20, 30).Shape(), False)
@@ -60,11 +56,6 @@ def nested_assembly(tmp_path) -> str:
 
 @pytest.fixture
 def assembly_with_specification(tmp_path) -> str:
-    """
-    Top = 1 Box + 1 "Spec", where Spec is a product with no shape: a placement and nothing else, as NX writes a specification
-    or requirement item listed in an assembly (an anodizing spec, a coating requirement). The kernel writes an empty
-    compound as exactly that.
-    """
     doc = TDocStd_Document("test-assembly")
     tool = XCAFDoc_DocumentTool.ShapeTool(doc.Main())
     empty = TopoDS_Compound()
@@ -81,7 +72,6 @@ def assembly_with_specification(tmp_path) -> str:
 
 @pytest.fixture
 def named_box(tmp_path) -> str:
-    """A loose part file called "Box", as exported next to an assembly that already uses a part of that name."""
     doc = TDocStd_Document("test-part")
     tool = XCAFDoc_DocumentTool.ShapeTool(doc.Main())
     TDataStd_Name.Set(tool.AddShape(BRepPrimAPI_MakeBox(10, 20, 30).Shape(), False), "Box")
@@ -97,30 +87,20 @@ def compound_of(*shapes):
 
 
 def loose_surfaces(count: int = 3):
-    """Small flat faces that belong to no solid, set apart from the box: the surfaces a CAD system writes beside a part's solid."""
     return compound_of(*[BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(50 + 10 * i, 0, 0), gp_Dir(0, 0, 1)), 0, 1, 0, 1).Face() for i in range(count)])
 
 
 def write_as_bodies(shape, path: str, product: str, one_solid_each: bool = False) -> str:
-    """
-    Writes `shape` as ONE product whose solids and whose surfaces are representations of their own, related to the product's
-    representation (which holds only a placement). That is how some CAD systems export a part with more than a solid in it,
-    and the kernel reads it back as if the product were an assembly of bodies named "SOLID" and "COMPOUND".
-
-    The kernel's own writer puts everything into one representation, so its file is rewritten into that form. With
-    `one_solid_each`, every solid gets a representation of its own.
-    """
-    writer = STEPControl_Writer()                               # the kernel's settings exist only once a writer does
+    writer = STEPControl_Writer()
     was = Interface_Static.IVal("write.step.assembly")
-    assert Interface_Static.SetIVal("write.step.assembly", 0)   # one product, not an assembly of the compound's members
+    assert Interface_Static.SetIVal("write.step.assembly", 0)
     try:
         assert writer.Transfer(shape, STEPControl_AsIs) == IFSelect_RetDone
         assert writer.Write(path) == IFSelect_RetDone
     finally:
-        Interface_Static.SetIVal("write.step.assembly", was)   # the kernel keeps the setting for the whole process
+        Interface_Static.SetIVal("write.step.assembly", was)
     with open(path) as handle:
         text = handle.read()
-    # The kernel's writer names the product itself (and numbers it): it is given the name the test asks for.
     text, named = re.subn(r"=\s*PRODUCT\s*\(\s*'[^']*'\s*,\s*'[^']*'", f"= PRODUCT('{product}','{product}'", text, count=1)
     assert named == 1
     kinds = dict(re.findall(r"#(\d+)\s*=\s*([A-Z0-9_]+)\s*\(", text))
@@ -143,5 +123,4 @@ def write_as_bodies(shape, path: str, product: str, one_solid_each: bool = False
 
 @pytest.fixture
 def solid_with_surfaces(tmp_path) -> str:
-    """One product "FRAME": a 10 x 20 x 30 box and three loose surfaces beside it, each kind in a representation of its own."""
     return write_as_bodies(compound_of(BRepPrimAPI_MakeBox(10, 20, 30).Shape(), loose_surfaces()), str(tmp_path / "frame.step"), "FRAME")

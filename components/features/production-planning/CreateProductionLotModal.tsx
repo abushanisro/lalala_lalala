@@ -147,7 +147,6 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
     }
   }, [open, form]);
 
-  // Sync selected items with form field
   useEffect(() => {
     form.setValue('selectedBomItemIds', selectedItemIds);
   }, [selectedItemIds, form]);
@@ -184,15 +183,12 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
-      {/* Backdrop */}
       <div 
         className="fixed inset-0 bg-black/80" 
         onClick={() => onOpenChange(false)}
       />
       
-      {/* Modal */}
       <div className="relative z-10 w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-background border rounded-lg shadow-lg">
-        {/* Header */}
         <div className="flex items-center justify-between p-6 border-b">
           <div>
             <h2 className="text-lg font-semibold">Create Production Lot</h2>
@@ -210,12 +206,10 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
           </Button>
         </div>
 
-        {/* Content */}
         <div className="p-6">
           <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
               <div className="grid grid-cols-2 gap-6">
-                {/* Left Column */}
                 <div className="space-y-6">
                   <FormField
                     control={form.control}
@@ -340,7 +334,6 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
                   />
                 </div>
 
-                {/* Right Column */}
                 <div className="space-y-6">
                   <FormField
                     control={form.control}
@@ -459,7 +452,6 @@ export function CreateProductionLotModal({ open, onOpenChange, projectId }: Crea
                 </div>
               </div>
 
-              {/* BOM Items Selection */}
               {selectedBomId && (
                 <Card className="mt-6">
                   <CardHeader>

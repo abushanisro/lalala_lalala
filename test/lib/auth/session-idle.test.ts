@@ -16,7 +16,6 @@ const SEC = 1_000;
 const MIN = 60 * SEC;
 const T0 = Date.parse('2026-10-15T09:00:00Z');
 
-/** localStorage shared by "tabs": a write in one notifies the others, like the storage event. */
 function sharedStorage() {
   const map = new Map<SharedField, string>();
   const listeners = new Set<{ owner: object; fn: (f: SharedField, v: string | null) => void }>();
@@ -39,7 +38,6 @@ function sharedStorage() {
   return { map, forTab };
 }
 
-/** Lets the fake server calls (which resolve as microtasks) and their handlers finish. */
 async function flush() {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 }
@@ -67,7 +65,6 @@ function makeTab(
   return { controller, deps, beats };
 }
 
-/** Advances the clock one second at a time, ticking every tab, like the 1 s interval. */
 async function run(clock: { now: number }, ms: number, ...tabs: SessionIdleController[]) {
   const end = clock.now + ms;
   while (clock.now < end) {
@@ -142,12 +139,10 @@ describe('SessionIdleController', () => {
       await run(clock, SEC, tab.controller);
     }
     expect(tab.beats.length).toBe(3);
-    // Activity just after a beat is still delivered, by the next one 5 minutes on...
     await run(clock, 5 * SEC, tab.controller);
     tab.controller.recordActivity();
     await run(clock, 10 * MIN, tab.controller);
     expect(tab.beats.length).toBe(4);
-    // ...and with no further activity nothing more is sent.
     await run(clock, 10 * MIN, tab.controller);
     expect(tab.beats.length).toBe(4);
   });
@@ -200,7 +195,7 @@ describe('SessionIdleController', () => {
     const first = makeTab(shared, clock);
     first.controller.start();
     first.controller.stop();
-    clock.now += 40 * MIN; // e.g. the browser restored the tab the next morning
+    clock.now += 40 * MIN;
     const restored = makeTab(shared, clock);
     expect(restored.controller.start().phase).toBe('expired');
     await flush();
@@ -261,7 +256,7 @@ describe('SessionIdleController', () => {
       let jobs = 1;
       const tab = makeTab(shared, clock, { localJobCount: () => jobs });
       tab.controller.start();
-      await run(clock, 33 * MIN, tab.controller); // last job beat sent at 33:00
+      await run(clock, 33 * MIN, tab.controller);
       jobs = 0;
       await run(clock, 2 * MIN - SEC, tab.controller);
       expect(tab.deps.onExpire).not.toHaveBeenCalled();

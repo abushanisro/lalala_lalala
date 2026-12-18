@@ -19,9 +19,6 @@ const input: SandRouteInput = {
   costContext,
 };
 
-// The time the route takes is the processor time this process spends on it, not the time on the clock: the clock also counts the
-// time the test waits for a core while the rest of the suite runs, and on a loaded machine that alone was over the limit (it failed in
-// four full runs of five on 2026-12-16 and never by itself). buildSandRoute is synchronous, so nothing else runs in this process meanwhile.
 const started = process.cpuUsage();
 const { route, missing } = buildSandRoute(input);
 const spent = process.cpuUsage(started);
@@ -43,7 +40,7 @@ describe('buildSandRoute on a gray iron casting with one core (real sand data)',
     const others = choice.candidates.slice(1).map((c) => c.perPartCost!);
     for (const t of others) expect(t).toBeGreaterThanOrEqual(route!.totalUsd!);
     expect(others).toEqual([...others].sort((x, y) => x - y));
-    expect(choice.checkedCount).toBeGreaterThan(choice.capableCount); // machines whose flask cannot hold the part are checked, not listed
+    expect(choice.checkedCount).toBeGreaterThan(choice.capableCount);
   });
 
   it('sets the designed yield beside the plant baseline for the alloy', () => {
@@ -152,10 +149,8 @@ describe('what the user can choose, and what the data cannot do', () => {
   it('says how fast the metal enters the casting, and which riser feeding efficiency it assumes', () => {
     const text = route!.warnings.join(' ');
     expect(text).toMatch(/Metal enters the casting at \d+\.\d\d m\/s through the ingates \(\d+\.\d\d m\/s at the choke\)/);
-    // the route is gray iron: no published limit is held for it, so the speed is reported and not judged
     expect(text).toMatch(/No published limit is held for Gray Iron, so it is not judged/);
     expect(text).toMatch(/natural \(unsleeved\) feeders that are not live, which feed 10 % of their volume \(Foseco/);
-    // the speed in the note is the one the design computed
     expect(text).toContain(`${route!.gating.ingateVelocityMs.toFixed(2)} m/s through the ingates`);
   });
 
@@ -164,8 +159,6 @@ describe('what the user can choose, and what the data cannot do', () => {
   });
 });
 
-// A small casting's melt costs a fraction of a cent: per good casting (divided by the route's good-part yield) it keeps its value and its
-// energy, so the saved record's total is not 0 (it was rounded to the cent).
 describe('a line below a cent, per good casting', () => {
   const small = buildSandRoute({ ...input, part: { ...input.part, volumeMm3: (0.05 / iron.columns['density_kg_m3']!) * 1e9, dimsMm: [42, 42, 20], surfaceAreaMm2: 7500, partingLineMm: 170, wallNominalMm: 4, cores: [] } }).route!;
   const melt = small.lines.find((l) => l.process === 'Melting')!;

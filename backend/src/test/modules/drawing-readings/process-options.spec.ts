@@ -58,7 +58,6 @@ describe('a review of processes, as the model gave it', () => {
     const out = processReviewFrom({ parts: [entry({ part: 'Sleeve', refs: ['[0:2]', '1:2'] }), entry({ part: 'Flange', refs: ['1:2', '2:2'] }), entry({ part: 'Again', refs: ['0:2'] })] }, choices, [], known);
     expect('review' in out && out.review.suggestions.map(one => [one.part, one.refs])).toEqual([['Sleeve', ['0:2', '1:2']], ['Flange', ['2:2']]]);
     expect(processReviewFrom({ parts: [entry({ refs: ['9:9'] })] }, choices, [], known)).toEqual({ refused: expect.stringContaining('"9:9" is not one of the parts') as string });
-    // With no keys to check against, the names are kept as they were given.
     expect(processReviewFrom({ parts: [entry({ refs: ['any name.step'] })] }, choices, [])).toMatchObject({ review: { suggestions: [{ refs: ['any name.step'] }] } });
   });
 
@@ -106,12 +105,10 @@ describe('the processes a suggestion may name', () => {
     const all = await processChoices(catalogue, 'token');
     expect(catalogue.processesByGroup).toHaveBeenCalledWith('token');
     expect(all.processGroups).toEqual(expect.arrayContaining(['Stock Machining', 'Forging', 'Die Casting', 'Plastic Molding']));
-    // The Machining group is Stock Machining's route, not a Process of its own.
     expect(all.processGroups).not.toContain('Machining');
-    // Putting parts together is not a way of making a part.
     expect(all.processGroups).not.toContain('Assembly');
     expect(all.processGroups).not.toContain('Part Assembly');
-    expect(all.costedHere).toEqual(all.processGroups);                                     // nothing is switched off
+    expect(all.costedHere).toEqual(all.processGroups);
     expect(all.processesOf).toEqual({ 'Stock Machining': ['Band Saw', 'Material Stock'] });
   });
 

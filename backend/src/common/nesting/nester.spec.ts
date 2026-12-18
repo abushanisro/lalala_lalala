@@ -17,7 +17,6 @@ const body: NestBody = {
 
 const OK = '{"ok":true,"result":{"sheet_width_mm":100,"sheet_length_mm":100,"parts_per_sheet":100,"placements":[],"utilization_pct":100,"sheets_required":1,"capped":false}}';
 
-/** A stand-in `nester`: a shell script, so the process handling is tested for real (spawn, pipes, exit codes, kill). */
 function fake(script: string): void {
   const dir = mkdtempSync(join(tmpdir(), 'nester-'));
   if (process.platform === 'win32') {
@@ -80,7 +79,6 @@ describe('runNester', () => {
 
   it('runs at most NESTER_CONCURRENCY children at a time', async () => {
     process.env.NESTER_CONCURRENCY = '1';
-    // each child holds a lock folder for 150 ms; a second child running at the same time would find it taken
     const lock = join(mkdtempSync(join(tmpdir(), 'nester-lock-')), 'held');
     fake(`cat > /dev/null; mkdir '${lock}' || exit 9; sleep 0.15; rmdir '${lock}'; printf '%s' '${OK}'`);
     const answers = await Promise.all([runNester(body), runNester(body), runNester(body)]);
@@ -107,7 +105,6 @@ describe('runNester', () => {
     const running = runNester(body);
     await expect(runNester(body)).rejects.toBeInstanceOf(TryAgainLaterException);
     await expect(running).resolves.toMatchObject({ ok: true });
-    // the place is free again and the timed-out waiter left no stale entry behind
     await expect(runNester(body)).resolves.toMatchObject({ ok: true });
   });
 });

@@ -1,9 +1,3 @@
-// Org-scoped tenancy Phase 4 (the internal plan):
-// BaseRepository.create() is the sole insert path for its one live subclass
-// (ProjectsRepository). Proves organization_id is written when resolved,
-// and omitted (not written as null) when the caller doesn't pass one —
-// BaseRepository is generic infra shared by any future subclass that may
-// not have this column at all.
 import { BaseRepository } from '../../../common/repositories/base.repository';
 import { type Logger } from '../../../common/logger/logger.service';
 

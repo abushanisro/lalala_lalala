@@ -1,23 +1,16 @@
-// The PMI (dimensions with their limits, geometric tolerances, datums) the part's model or drawing states on the faces that are
-// selected, as text: shown with the selection's measurements on the viewer's card and in the Selected tab. Pure. It reads the records
-// the PMI review already loads (GET /bom-items/:id/pmi-records); a record belongs to a selection when it names one of its faces.
 import type { ReviewablePmiRecord } from '@/lib/api/hooks/usePmiReview';
 
 import { rowState, SHORT_STATE } from './pmi-review-ui';
 
 export interface SelectionPmiLine {
   id: string;
-  /** "Diameter 15.2 +0.1/−0.05 mm (15.15 – 15.3)", "Position 0.15 | A-B-C", "Datum A". */
   text: string;
-  /** "native", "review", "approved", "conflict"…: how far the value can be trusted (pmi-review-ui SHORT_STATE). */
   state: string;
-  /** Not a native value and not approved by an engineer: shown, never to be taken as authoritative. */
   needsReview: boolean;
 }
 
 export interface SelectionPmi {
   lines: SelectionPmiLine[];
-  /** How many PMI records the part has in all: tells "none on these faces" from "the part has none". */
   partRecords: number;
 }
 
@@ -27,7 +20,6 @@ const words = (s: string) => {
   return t.charAt(0).toUpperCase() + t.slice(1);
 };
 
-/** What one record states, in words. */
 export function describePmiRecord(r: ReviewablePmiRecord): string {
   if (r.recordType === 'datum') return `Datum ${r.datumLetter ?? '?'}`;
   if (r.recordType === 'gdt') {
@@ -45,7 +37,6 @@ export function describePmiRecord(r: ReviewablePmiRecord): string {
 
 const ORDER: Record<ReviewablePmiRecord['recordType'], number> = { dimension: 0, gdt: 1, datum: 2 };
 
-/** The records that name any of the given faces: dimensions first, then geometric tolerances, then datums. */
 export function pmiOfFaces(records: readonly ReviewablePmiRecord[], faceIds: Iterable<number>): SelectionPmi {
   const faces = new Set(faceIds);
   const lines = records
@@ -58,7 +49,6 @@ export function pmiOfFaces(records: readonly ReviewablePmiRecord[], faceIds: Ite
   return { lines, partRecords: records.length };
 }
 
-/** The one sentence shown when no record names the selected faces: never a blank where the PMI would be. */
 export function noPmiReason(pmi: SelectionPmi): string {
   return pmi.partRecords > 0
     ? `None of the part's ${String(pmi.partRecords)} PMI ${pmi.partRecords === 1 ? 'record names' : 'records name'} these faces.`

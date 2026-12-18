@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-/**
- * Writes migration 1102 (the Powder Metal powders: their density, and the process's link to them) from
- * memory/Powder metal/Raw material/raw_materials.csv:
- *   node scripts/generate-powder-metal-materials-migration.js
- * Re-run and diff instead of editing the migration.
- */
 const { writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv, sqlStr, sqlNum } = require('../migrations/scripts/lib/memory-machine-seed.js');

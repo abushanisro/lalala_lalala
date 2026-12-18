@@ -1,6 +1,3 @@
-// resolveConsumablePrice (private, exercised via `as any` like bom-items.currency.spec.ts):
-// a missing price is null (so the waterjet engine can warn), a failed query is an error,
-// and the price is converted into the caller's costing currency — never a guessed location.
 import { BomItemCostingService } from '../../../modules/bom-items/bom-item-costing.service';
 import type { RateSnapshot } from '../../../common/exchange-rate/exchange-rate.service';
 
@@ -68,8 +65,6 @@ describe('BomItemCostingService.resolveConsumablePrice', () => {
   });
 });
 
-// waterjetNozzleRate: the reference data states a nozzle's cost in USD. The engine adds the wear to lines that are in the
-// quote's currency, so the rate is converted before it gets there; a rate that is not on file stays a reported gap.
 describe('BomItemCostingService.waterjetNozzleRate', () => {
   function serviceWithNozzle(nozzle: { costPerHr: number; dataFound: boolean }) {
     const smLookup = { getWaterjetNozzleCostPerHr: async () => nozzle };
@@ -88,7 +83,6 @@ describe('BomItemCostingService.waterjetNozzleRate', () => {
   it('leaves a rate that is not on file as it is: no conversion, no charge', async () => {
     const service = serviceWithNozzle({ costPerHr: 0, dataFound: false });
     await expect(service.waterjetNozzleRate('INR', rates)).resolves.toEqual({ costPerHr: 0, dataFound: false });
-    // no rate to convert, so a currency with no exchange rate is not an error here
     await expect(service.waterjetNozzleRate('GBP', rates)).resolves.toEqual({ costPerHr: 0, dataFound: false });
   });
 

@@ -1,7 +1,3 @@
-// Where the New page's chats are kept across a reload: the browser's own database (IndexedDB), which holds files as they are. One
-// record a chat, under the signed-in person's id, so whoever signs in next in the same browser is not given them. The chat a tab
-// has open is named in the tab's session storage, so a reload finds it and another tab starts its own. A chat a month old is
-// deleted, and so is the oldest beyond fifty. Nothing here leaves the browser.
 import type { ChatLabel, ChatSummary, DraftStorage, SavedDraft } from "./draft";
 
 const DATABASE = "emithran-intake";
@@ -9,7 +5,6 @@ const STORE = "drafts";
 const OPEN_KEY = "intake.chat.open";
 const KEEP_MS = 30 * 24 * 3_600_000;
 const KEEP_CHATS = 50;
-/** Changes come a keystroke at a time: they are written once they pause this long. */
 const WAIT_MS = 150;
 
 function opened(): Promise<IDBDatabase> {
@@ -30,7 +25,6 @@ const answered = <T>(request: IDBRequest<T>): Promise<T> => new Promise((resolve
 });
 const nothingIn = (draft: Omit<SavedDraft, "savedAt">): boolean => draft.note === "" && draft.files.length === 0 && draft.thread.length === 0;
 
-/** The storage of `owner` (the signed-in person's id) in this tab, or null where there is none to use (on the server, or a browser that refuses storage). */
 export function browserDraftStorage(owner: string, now: () => number = Date.now): DraftStorage | null {
   let open: string;
   try {
@@ -49,7 +43,6 @@ export function browserDraftStorage(owner: string, now: () => number = Date.now)
   let waiting: Omit<SavedDraft, "savedAt"> | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
-  /** Writes what is waiting, under the chat that was open when it was called: a change of chat straight after does not move it. */
   const write = async (): Promise<void> => {
     const draft = waiting, key = keyOf(open);
     waiting = null;
@@ -65,7 +58,6 @@ export function browserDraftStorage(owner: string, now: () => number = Date.now)
       database.close();
     } catch { /* the chat is then kept for this visit only */ }
   };
-  // What is still waiting is written as the page goes (a reload straight after a change).
   window.addEventListener("pagehide", () => { void write(); });
 
   const read = async (chat: string): Promise<SavedDraft | null> => {
@@ -85,7 +77,7 @@ export function browserDraftStorage(owner: string, now: () => number = Date.now)
     read,
     save: draft => {
       waiting = draft;
-      if (nothingIn(draft)) void write();              // a cleared chat is removed at once: it must not come back after a reload
+      if (nothingIn(draft)) void write();
       else timer ??= setTimeout(() => { void write(); }, WAIT_MS);
     },
     chats: async () => {
@@ -111,7 +103,6 @@ export function browserDraftStorage(owner: string, now: () => number = Date.now)
           };
           walk.onerror = () => { reject(walk.error ?? new Error("The chats were not read.")); };
         });
-        // The oldest beyond the limit go, but never a pinned chat.
         found.sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false) || b.updatedAt - a.updatedAt);
         for (const old of found.slice(KEEP_CHATS)) store.delete(old.key);
         await finished(transaction);
@@ -122,7 +113,7 @@ export function browserDraftStorage(owner: string, now: () => number = Date.now)
       }
     },
     turnTo: async chat => {
-      await write();                                   // what the tab had is written under its own chat first
+      await write();
       turnTo(chat);
       return read(chat);
     },
@@ -140,7 +131,6 @@ export function browserDraftStorage(owner: string, now: () => number = Date.now)
       } catch { /* it stays until it is a month old */ }
     },
     label: async (chat, change: Partial<ChatLabel>) => {
-      // The open chat's own text and conversation may be waiting to be written: they go first, so this does not write over them.
       if (chat === open) await write();
       try {
         const database = await opened();

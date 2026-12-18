@@ -14,7 +14,6 @@ import type { SandReference } from '../../casting/sand/sand-reference';
 import type { DomainCalculatorSpec } from '../../shared/calculators/domain-calculator-spec';
 import type { ReferenceCalculatorDef } from '../../shared/calculators/reference-calculator';
 
-/** What multi-shot molding is priced with, or what is missing to price it. */
 export type MultiShotInputs =
   | {
     ok: true; ref: SandReference; spec: DomainCalculatorSpec; calculators: Readonly<Record<string, ReferenceCalculatorDef>>;
@@ -24,10 +23,6 @@ export type MultiShotInputs =
 
 const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
-/**
- * Loads multi-shot molding's staged reference data (2026-AssyPlastic), its calculators (migration 1086), and the location's loaders and
- * multi-shot presses with their attributes (migration 1085).
- */
 @Injectable()
 export class MultiShotService {
   constructor(
@@ -53,7 +48,6 @@ export class MultiShotService {
     if (absent.length) return { ok: false, missing: [`the assembly plastic molding calculators are not in the database (run migration 1086): ${absent.join(', ')}`] };
     const tryouts = read.reference.number('defaultNumMultiShotTryOuts');
     if (tryouts == null || !(tryouts > 0)) return { ok: false, missing: ['Assembly Plastic Molding variable defaultNumMultiShotTryOuts'] };
-    // The presses' typed clamp and shot (migration 1085), and their timing as the injection engine reads it.
     const ids = pressRows.map((m) => m.id);
     const [{ data: typed }, timing] = await Promise.all([
       client.from('mhr_records').select('id, max_tonnage, shot_capacity_grams').in('id', ids),

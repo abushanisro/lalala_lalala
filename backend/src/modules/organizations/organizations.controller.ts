@@ -8,11 +8,6 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { CreateOrganizationDto, InviteMemberDto, UpdateOrganizationDto, WorkspaceDto } from './dto/organization.dto';
 import { OrganizationsService, type MemberView, type OrganizationRow, type WorkspaceRow } from './organizations.service';
 
-/**
- * The browser's organization settings, which used to query these tables straight from the browser. Changing an organization, its
- * members or its workspaces is for its admins (D5). Membership changes go through database functions that check the same role in
- * the organization itself (942).
- */
 @ApiTags('Organizations')
 @ApiBearerAuth()
 @OrgRole('admin')

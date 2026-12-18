@@ -6,12 +6,6 @@ import { AiBudgetService } from '../../common/ai/ai-budget.service';
 import type { DatabaseService } from '../../common/database/database.service';
 import { fakeClient, type Handler, type Result } from './fake-db-client';
 
-/**
- * Stand-ins for the two external boundaries the AI code talks to: the database client and the Anthropic API. The services under
- * test (AiBudgetService, CopilotService, CopilotMemoryService, VaveAiService) are the real ones.
- */
-
-/** What ai_budget_state answers: today's tokens, and the deployment's dollars this month (all of them, and since a moment). */
 export interface UsageToday {
   user_tokens: number;
   organization_tokens: number;
@@ -20,7 +14,6 @@ export interface UsageToday {
   cost_since_usd?: number | null;
 }
 
-/** A database whose ai_budget_state and ai_usage_today answer `today` (mutable) and whose other rpcs succeed; tables are answered by `tables`. */
 export function fakeAiDatabase(tables: Handler = () => ({ data: null, error: null }), today: UsageToday = { user_tokens: 0, organization_tokens: 0, global_tokens: 0 }) {
   const rpc = (fn: string): Result => (fn === 'ai_budget_state' || fn === 'ai_usage_today' ? { data: [{ month_cost_usd: 0, cost_since_usd: null, ...today }], error: null } : { data: null, error: null });
   const fake = fakeClient(tables, rpc);
@@ -43,7 +36,6 @@ export function configOf(values: Record<string, unknown>): ConfigService {
 
 export type ScriptedTurn = { stop_reason: string; content: unknown[]; usage?: Partial<Anthropic.Usage> };
 
-/** An Anthropic client that answers each call with the next scripted turn (the last one repeats) and records what it was sent. */
 export function fakeAnthropic(turns: ScriptedTurn[]) {
   const requests: Array<Record<string, any>> = [];
   let i = 0;
@@ -71,10 +63,6 @@ export function fakeAnthropic(turns: ScriptedTurn[]) {
   return { client, requests };
 }
 
-/**
- * A real AiBudgetService over the given database, calling the given (fake) Anthropic client. Its account service is the real one
- * too: with no Admin API key in `limits` it reads nothing from Anthropic, and the month's budget comes from the settings alone.
- */
 export function aiBudget(database: DatabaseService, anthropic: unknown, limits: Record<string, unknown> = AI_TEST_LIMITS, account: AiAccountService = new AiAccountService(configOf(limits))): AiBudgetService {
   const service = new AiBudgetService(configOf(limits), database, account);
   (service as unknown as { client: unknown }).client = anthropic;

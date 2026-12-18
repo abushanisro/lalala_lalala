@@ -1,30 +1,7 @@
-// Process-capability thresholds that decide whether a machining part needs a
-// finishing process (grinding, jig boring, jig grinding), read from the staged
-// reference data. Never a constant in code.
-//
-// Source (machining_reference_data, source_version '2026-03'):
-//   variables (memory/Machining/variables.csv, migration 639)
-//     finishGrindingDepth   0.1     stock a finish grinding pass removes (mm)
-//     jigBoreMaxPosTol      0.0254  loosest position tolerance that needs a jig
-//                                   borer/grinder (mm). tblGtol lists the same
-//                                   ceiling rounded to 0.026; the variable is the
-//                                   exact value the reference uses for this decision.
-//   tblGtolProcessCapabilities (memory/Machining/lookup, migration 747)
-//     Turning / Milling Fine  roughness  Best Achievable 0.4 um: a drawing Ra
-//                             finer than both cannot be turned or milled and
-//                             is ground.
-//     Jig Boring / Jig Grind  positionTolerance  Num Repetitions 3 / 4: the
-//                             finishing passes each process repeats.
-//
-// With any value missing there is no rule: the engine adds none of these
-// lines and says which value is absent.
-
 import { MACHINING_REFERENCE_SOURCE_VERSION } from './lookup/machining-lookup-tables';
 import type { GrindingCamRules } from './operation/grinding-time';
 
 export const CAPABILITY_RULES_SOURCE_VERSION = MACHINING_REFERENCE_SOURCE_VERSION;
-// The grinding values the workbook does not have (migration 1246, the project's decision of 2026-12-09): the stock each grinding takes and
-// the grinder's motion past the part. Read with the others; when one is missing only the grinding CAM time is off (grindingCam null).
 export const GRINDING_CAM_VARIABLE_KEYS = [
   'surfaceGrindingStock', 'internalGrindingStock', 'cylindricalGrindingStock', 'grindingOvertravel', 'grindingSparkOutPasses',
 ] as const;
@@ -32,18 +9,11 @@ export const CAPABILITY_VARIABLE_KEYS = ['finishGrindingDepth', 'jigBoreMaxPosTo
 export const CAPABILITY_GTOL_TABLE = 'tblGtolProcessCapabilities';
 
 export interface MachiningCapabilityRules {
-  /** variables: finishGrindingDepth (mm). */
   finishGrindingDepthMm: number;
-  /** variables: jigBoreMaxPosTol (mm). At or below it a hole goes to a jig borer / grinder. */
   jigBorePositionToleranceMm: number;
-  /** tblGtol roughness Best Achievable: the finer of Turning and Milling Fine (um).
-   *  A drawing Ra strictly below it is ground. */
   grindingRaTriggerUm: number;
-  /** tblGtol Jig Boring positionTolerance Num Repetitions. */
   jigBoringRepetitions: number;
-  /** tblGtol Jig Grind positionTolerance Num Repetitions. */
   jigGrindRepetitions: number;
-  /** The grinding stock and motion (GRINDING_CAM_VARIABLE_KEYS); null when one is not staged: grinding is then timed by its calculators. */
   grindingCam?: GrindingCamRules | null;
 }
 

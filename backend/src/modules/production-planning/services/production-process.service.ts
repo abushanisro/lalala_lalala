@@ -16,7 +16,6 @@ export class ProductionProcessService {
 
     const database = this.databaseService.getUserClient();
 
-    // Verify the production lot exists and user has access
     const { data: lotData, error: lotError } = await database
       .from('production_lots')
       .select('id, created_by')
@@ -28,7 +27,6 @@ export class ProductionProcessService {
       throw new NotFoundException('Production lot not found or access denied');
     }
 
-    // Now get processes for this lot with simplified query
     const { data, error } = await database
       .from('production_processes')
       .select(`
@@ -128,11 +126,7 @@ export class ProductionProcessService {
           status: req.requirement_status
         })) || []
       })) || [],
-      // created_at: data.created_at, // Not in DTO? Check DTO if needed later. DTO has no created_at/updated_at?
-      // updated_at: data.updated_at
-    } as any; // Cast to any to avoid missing property errors if DTO is stricter or missing fields. Actually DTO has specific fields. Let's try to match exactly.
-    // DTO for ProductionProcessResponseDto has: id, productionLotId, processId, processSequence, processName, description...
-    // Let's remove the "as any" and see if it fits. I will match properties exactly.
+    } as any;
   }
 
 }

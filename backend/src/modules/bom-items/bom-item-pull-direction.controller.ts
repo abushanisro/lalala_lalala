@@ -26,10 +26,6 @@ export class SetPullDirectionDto {
   reason!: string;
 }
 
-/**
- * The engineer's pull (mold-opening) axis of a plastic part. Without one the CAD engine chooses it. Setting or removing it analyses the part again
- * along the new choice (the stored analysis is what recognition and costing read) and is recorded in the audit trail with the reason.
- */
 @ApiTags('Plastic molding')
 @UseGuards(OrganizationContextGuard)
 @ApiBearerAuth()
@@ -48,7 +44,7 @@ export class BomItemPullDirectionController {
     return this.pullDirections.get(id, token);
   }
 
-  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // heavy: analyses the part again
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Put()
   @ApiOperation({ summary: 'Fix the pull axis of the part (with the reason) and analyse it again along it. Audited.' })
   async set(
@@ -63,7 +59,7 @@ export class BomItemPullDirectionController {
     return { pullDirection };
   }
 
-  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // heavy: analyses the part again
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Delete()
   @HttpCode(200)
   @ApiOperation({ summary: 'Return the part to the automatic pull direction and analyse it again. Audited.' })

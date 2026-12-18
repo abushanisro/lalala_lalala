@@ -21,7 +21,6 @@ describe('what a saved cost says of the geometry it was made from', () => {
     expect(costGeometryText({ state: 'drawing_only', says: 'No 3D model: read and costed from the drawing.' })?.text).toBe('Costed from the drawing (no 3D model)');
   });
 
-  // Solids are no longer built from drawings, but a cost applied while they were keeps what it was made from.
   it('still says so for a cost that was made from a solid built from the drawing', () => {
     expect(costGeometryText({ state: 'reconstructed', says: 'Built from the drawing and verified against it.' }))
       .toEqual({ text: 'Costed from a model built from the drawing', detail: 'Built from the drawing and verified against it.' });

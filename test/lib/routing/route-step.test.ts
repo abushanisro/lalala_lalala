@@ -77,7 +77,6 @@ describe('chainCostDelta', () => {
       step({ key: 'Press Brake', totalCost: 0.16 }),
       step({ key: 'Deburring', totalCost: 0.25 }),
     ], 0.04);
-    // 0.02 + 0.16 + 0.25 + 0.04 accumulates float noise well under a cent.
     expect(chainCostDelta(totals, 0.47)).toBe(0);
   });
 

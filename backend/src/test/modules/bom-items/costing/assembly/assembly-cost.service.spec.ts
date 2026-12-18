@@ -5,7 +5,6 @@ import { componentOf } from '../../../../../modules/bom-items/costing/assembly/a
 import type { BOMItemResponseDto } from '../../../../../modules/bom-items/dto/bom-item-response.dto';
 import { allAssemblyMachines, realAssemblyReference } from './assembly-test-data';
 
-// The service on the real memory/Assembly data, with the database stood in for by what it would return.
 function service(): AssemblyCostService {
   const s = new AssemblyCostService(
     {} as never,
@@ -15,7 +14,6 @@ function service(): AssemblyCostService {
   s.reference = () => Promise.resolve({ reference: realAssemblyReference(), missing: [] });
   return s;
 }
-// Cannula Holder Left as the BOM holds it: analysed, with ten threaded holes (M4 x5, M3 x3, M2.5 x2), and no parts under it.
 const threaded = (id: string, spec: string, n: number) => ({ id, feature_type: 'SimpleHole', variant: 'threaded', occurrences: Array.from({ length: n }, () => ({ spec })) });
 const holder = {
   id: 'holder', name: 'Cannula Holder Left', quantity: 1, weight: 0.041, volume: 15075.73, materialGrade: 'Aluminum, ANSI 1050A',
@@ -87,7 +85,6 @@ describe('a part set to Assembly with no parts under it in the BOM', () => {
   });
 
   it('a small child with neither weight nor material is loaded in the lightest band: at any density it weighs less than 5 kg', async () => {
-    // 38,354 mm³ weigh at most 0.74 kg even in tungsten (19,300 kg/m³): every material puts it in componentLoadTimes' 5 kg, 915 mm row.
     const child = { ...holder, id: 'c', name: 'Bracket', weight: undefined, materialGrade: undefined, volume: 38354.17, featureGraph: null } as unknown as BOMItemResponseDto;
     const r = await service().price(request({ children: [child] }));
     expect(r.components[0]).toMatchObject({ massKg: null, massAtMostKg: 0.740236 });
@@ -98,7 +95,6 @@ describe('a part set to Assembly with no parts under it in the BOM', () => {
   });
 
   it('a child too heavy for its band to be known without its material says what to set', async () => {
-    // 49 litres: 133 kg in aluminium, 950 kg in tungsten: the load time differs, so the material decides it.
     const child = { ...holder, id: 'c', name: 'Housing', weight: undefined, materialGrade: undefined, volume: 49_240_626, maxLength: 600, featureGraph: null } as unknown as BOMItemResponseDto;
     const r = await service().price(request({ children: [child] }));
     const gap = r.route!.lines.find((l) => l.physicsGap)!;
@@ -107,7 +103,6 @@ describe('a part set to Assembly with no parts under it in the BOM', () => {
 });
 
 describe('every Assembly process of memory/Assembly has an engine', () => {
-  // memory/Assembly 'processes (1).csv': every process but No Cost Feature and User-Defined Process (no calculator by definition).
   const COSTED = [
     'Adhesive Bonding', 'Cap Sealing', 'Electron Beam Welding', 'Fay Sealing', 'Fillet Sealing', 'Laser Welding', 'Lock Bolt', 'Manual MIG Welding',
     'Manual Spot Welding', 'Manual TIG Welding', 'Mechanical Assembly', 'Pick and Place', 'Rivet', 'Robotic MIG Welding', 'Robotic Spot Welding',

@@ -1,14 +1,3 @@
-// Parity harness helper (geometry-worker/tests/real/run.py). Three jobs, each printing one JSON document on stdout:
-//
-//   ts-node -r tsconfig-paths/register scripts/cad-parity.ts archive <file.zip> <out-dir>
-//       The backend's extractor on its own (no geometry): entries (bytes written to <out-dir>/<index>) and skipped files.
-//   ts-node ... cad-parity.ts python-path <file.zip> <engine-url> <out-dir>
-//       The backend's real CadUploadRunner, CAD_CORE=python, against a running cad-engine: unzip -> /analyze/assembly -> /assembly/parts ->
-//       the BOM items it would create. The database, the object store and the BOM service are recording fakes; nothing is written anywhere.
-//   ts-node ... cad-parity.ts rust-path <file.zip> <analysed.json> <parts-dir> <out-dir>
-//       The same runner with CAD_CORE=rust, materializing what the Rust runner left (its report and one STEP file per part).
-//
-// Customer files are read from the paths given; nothing is committed.
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -38,7 +27,6 @@ const row = (over: Partial<CadUploadRow>): CadUploadRow => ({
   result: null, created_item_ids: [], created_at: '', started_at: '', finished_at: null, source_deleted_at: null, ...over,
 });
 
-/** The runner with recording fakes; resolves with what it did. */
 async function runRunner(claimed: CadUploadRow, objects: { get: (bucket: string, p: string) => Promise<Buffer | null>; remove?: (bucket: string, paths: string[]) => Promise<void> }, outDir: string) {
   const updates: Record<string, unknown>[] = [];
   let claims = 0;

@@ -1,23 +1,12 @@
-// =============================================================================
-// MATERIAL TYPES & CONSTANTS
-// =============================================================================
-
-// Countries/Regions 
 export type Country = 'INDIA' | 'US' | 'CHINA' | 'NORTHERN_EUROPE' | 'WESTERN_EUROPE';
 
-// Currencies
 export type Currency = 'INR' | 'USD' | 'EUR' | 'CNY' | 'GBP';
 
-// Material Shapes
 export type MaterialShape = 
   | 'GRANULES' | 'PELLETS' | 'POWDER' | 'FLAKES' 
   | 'SHEETS' | 'RODS' | 'TUBES' | 'PROFILES'
   | 'INGOTS' | 'BARS' | 'PLATES' | 'COILS' 
   | 'WIRE' | 'FOAM' | 'LIQUID';
-
-// =============================================================================
-// DISPLAY LABELS
-// =============================================================================
 
 export const COUNTRY_LABELS = {
   INDIA: 'India',
@@ -53,10 +42,6 @@ export const MATERIAL_SHAPE_LABELS = {
   LIQUID: 'Liquid',
 } as const;
 
-// =============================================================================
-// BUSINESS RULES & MAPPINGS
-// =============================================================================
-
 export const COUNTRY_DEFAULT_CURRENCY = {
   INDIA: 'INR' as Currency,
   US: 'USD' as Currency,
@@ -64,10 +49,6 @@ export const COUNTRY_DEFAULT_CURRENCY = {
   NORTHERN_EUROPE: 'EUR' as Currency,
   WESTERN_EUROPE: 'EUR' as Currency,
 } as const;
-
-// =============================================================================
-// HELPER FUNCTIONS
-// =============================================================================
 
 export function getCurrencyForCountry(country: Country): Currency {
   return COUNTRY_DEFAULT_CURRENCY[country];

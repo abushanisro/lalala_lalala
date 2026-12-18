@@ -1,5 +1,4 @@
 #!/usr/bin/env ts-node
-/** Creates the local bucket if it is not there yet (safe to repeat). Reads the S3_* settings from the environment. */
 import { CreateBucketCommand, S3Client } from '@aws-sdk/client-s3';
 
 const need = (name: string): string => {

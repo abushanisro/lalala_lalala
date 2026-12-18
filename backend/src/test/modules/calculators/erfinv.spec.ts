@@ -2,7 +2,6 @@ import { erf } from 'mathjs';
 import { erfInverse } from '../../../modules/calculators/calculator-formula-evaluator';
 
 describe('erfInverse (ERFINV in calculator formulas)', () => {
-  // Tabulated values: erf(0.5) = 0.5204998778, erf(1) = 0.8427007929, erf(0.3) = 0.3286267595 (Abramowitz and Stegun table 7.1).
   it.each([[0.5204998778, 0.5], [0.8427007929, 1], [0.3286267595, 0.3]])('erfinv(%f) = %f', (y, x) => {
     expect(erfInverse(y)).toBeCloseTo(x, 8);
   });

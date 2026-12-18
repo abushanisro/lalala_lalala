@@ -3,7 +3,6 @@ import { join } from "node:path";
 
 import { compareGeometry, fingerprintOf, parseFingerprint, type GeometryFingerprint } from "./geometry-fingerprint";
 
-// The worker's own result for the hollow box: 100 x 60 x 40 mm with a closed 60 x 20 x 20 mm cavity.
 const hollowBox = JSON.parse(readFileSync(join(__dirname, "../../../test/fixtures/casting/hollow-box.result.json"), "utf8"));
 
 const g = (over: Partial<GeometryFingerprint> = {}): GeometryFingerprint => ({ solids: 1, faces: 12, edges: 24, volumeMm3: 216000, areaMm2: 31200, boxMm: [100, 60, 40], ...over });
@@ -39,7 +38,6 @@ describe("compareGeometry", () => {
   });
 
   it("a different part is different, and the differences are named with both values", () => {
-    // a rib added: more faces and edges, more volume, a taller box
     const r = compareGeometry(g(), g({ faces: 17, edges: 33, volumeMm3: 250000, areaMm2: 35000, boxMm: [100, 60, 55] }));
     expect(r.same).toBe(false);
     expect(r.differences).toEqual(["faces 12 to 17", "edges 24 to 33", "volume 216000 to 250000 mm3", "surface 31200 to 35000 mm2", "size along z 40.00 to 55.00 mm"]);

@@ -58,7 +58,6 @@ function fmtShort(n: number) {
   return `$${n.toFixed(0)}`;
 }
 
-/** Dark-theme Pareto band colors */
 function getSpendColor(spend: number, items: VaveBomItem[]) {
   if (!items.length) return '';
   const sorted = [...items].sort((a, b) => b.annualSpend - a.annualSpend);
@@ -75,8 +74,6 @@ function getSpendColor(spend: number, items: VaveBomItem[]) {
   }
   return '';
 }
-
-// ── Drawing analysis popover ──────────────────────────────────────────────────
 
 interface AnalysisPopoverProps {
   item: VaveBomItem;
@@ -123,8 +120,6 @@ function AnalysisPopover({ item, analysis, analyzingId, onAnalyze }: AnalysisPop
     </Popover>
   );
 }
-
-// ── Flat table row ────────────────────────────────────────────────────────────
 
 interface FlatRowProps {
   item: VaveBomItem;
@@ -202,8 +197,6 @@ function BomTableRow({ item, items, allProcesses, analysis, analyzingId, onAnaly
   );
 }
 
-// ── Table header ──────────────────────────────────────────────────────────────
-
 function BomTableHead() {
   return (
     <thead>
@@ -223,8 +216,6 @@ function BomTableHead() {
   );
 }
 
-// ── Hierarchy tree view ───────────────────────────────────────────────────────
-
 interface HierarchyViewProps {
   items: VaveBomItem[];
   allProcesses: Process[];
@@ -241,7 +232,6 @@ function HierarchyView({ items, allProcesses, analysisResults, analyzingId, onAn
     return s;
   });
 
-  // Build tree: roots are level === 1, children matched by parentPn
   const roots = useMemo(() => items.filter((i) => i.level === 1), [items]);
   const childrenOf = useMemo(() => {
     const map = new Map<string, VaveBomItem[]>();
@@ -264,7 +254,6 @@ function HierarchyView({ items, allProcesses, analysisResults, analyzingId, onAn
     });
   };
 
-  // Recursively render item rows
   const renderRows = (item: VaveBomItem, depth: number): React.ReactNode => {
     const children = childrenOf.get(item.partNumber) ?? [];
     const hasChildren = children.length > 0;
@@ -331,8 +320,6 @@ function HierarchyView({ items, allProcesses, analysisResults, analyzingId, onAn
     );
   };
 
-  // Items without parentPn and level > 1 are rendered as children of roots
-  // Items that have no matching parent are rendered as orphan roots
   const orphans = useMemo(
     () => items.filter((i) => i.level !== 1 && !i.parentPn),
     [items]
@@ -365,8 +352,6 @@ function HierarchyView({ items, allProcesses, analysisResults, analyzingId, onAn
   );
 }
 
-// ── Spend Analysis view ───────────────────────────────────────────────────────
-
 const CHART_COLORS = [
   'hsl(175 84% 32%)',
   'hsl(173 66% 50%)',
@@ -377,7 +362,6 @@ const CHART_COLORS = [
   'hsl(30 90% 55%)',
   'hsl(350 70% 55%)',
 ];
-// The index is always inside the palette; recharts 3 no longer takes an undefined fill.
 const chartColor = (index: number) => CHART_COLORS[index % CHART_COLORS.length] ?? '';
 
 interface SpendAnalysisViewProps {
@@ -388,13 +372,11 @@ function SpendAnalysisView({ items }: SpendAnalysisViewProps) {
   const total = items.reduce((s, i) => s + i.annualSpend, 0);
   const avgUnitCost = items.length ? items.reduce((s, i) => s + i.unitCost, 0) / items.length : 0;
 
-  // Top 5 by spend
   const top5 = useMemo(
     () => [...items].sort((a, b) => b.annualSpend - a.annualSpend).slice(0, 5),
     [items]
   );
 
-  // Top supplier
   const supplierMap = useMemo(() => {
     const map = new Map<string, number>();
     items.forEach((i) => {
@@ -406,7 +388,6 @@ function SpendAnalysisView({ items }: SpendAnalysisViewProps) {
 
   const topSupplierSpend = Math.max(0, ...supplierMap.values());
 
-  // Material group bar data
   const materialData = useMemo(() => {
     const map = new Map<string, number>();
     items.forEach((i) => {
@@ -419,7 +400,6 @@ function SpendAnalysisView({ items }: SpendAnalysisViewProps) {
       .slice(0, 8);
   }, [items]);
 
-  // Supplier bar data
   const supplierData = useMemo(
     () =>
       [...supplierMap.entries()]
@@ -462,7 +442,6 @@ function SpendAnalysisView({ items }: SpendAnalysisViewProps) {
 
   return (
     <div className="space-y-6 p-1">
-      {/* Stat cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {statCards.map((card) => (
           <div
@@ -475,7 +454,6 @@ function SpendAnalysisView({ items }: SpendAnalysisViewProps) {
         ))}
       </div>
 
-      {/* Top 5 parts table */}
       <div>
         <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
           Top 5 Parts by Spend
@@ -514,9 +492,7 @@ function SpendAnalysisView({ items }: SpendAnalysisViewProps) {
         </Card>
       </div>
 
-      {/* Charts row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Spend by material */}
         <div>
           <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
             Spend by Material Group
@@ -562,7 +538,6 @@ function SpendAnalysisView({ items }: SpendAnalysisViewProps) {
           </Card>
         </div>
 
-        {/* Spend by supplier */}
         <div>
           <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
             Spend by Supplier
@@ -612,8 +587,6 @@ function SpendAnalysisView({ items }: SpendAnalysisViewProps) {
   );
 }
 
-// ── Main component ────────────────────────────────────────────────────────────
-
 export function BOMExplorer({ projectId, sourceProjectId }: Props) {
   const [view, setView] = useState<BomView>('flat');
   const [importOpen, setImportOpen] = useState(false);
@@ -624,7 +597,6 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
   const [analysisResults, setAnalysisResults] = useState<Record<string, DrawingAnalysisResult>>({});
   const [enrichProgress, setEnrichProgress] = useState<{ done: number; total: number } | null>(null);
 
-  // Filter state
   const [filterOpen, setFilterOpen] = useState(false);
   const [filterLevel, setFilterLevel] = useState<string>('all');
   const [filterSupplier, setFilterSupplier] = useState<string>('all');
@@ -643,14 +615,12 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
   const { data: bomsData } = useBOMs(selectedProjectId ? { projectId: selectedProjectId } : undefined);
   const boms = (bomsData as any)?.boms ?? [];
 
-  // Auto-open import dialog when VAVE BOM is empty and we have a source project
   useEffect(() => {
     if (!isLoading && (bomItems as VaveBomItem[] | undefined)?.length === 0 && sourceProjectId) {
       setImportOpen(true);
     }
   }, [isLoading, bomItems, sourceProjectId]);
 
-  // Auto-select the first BOM once boms load in the dialog
   useEffect(() => {
     if (boms.length === 1 && !selectedBomId) {
       setSelectedBomId(boms[0].id);
@@ -662,7 +632,6 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
 
   const items = (bomItems as VaveBomItem[]) ?? [];
 
-  // Unique suppliers for filter dropdown
   const uniqueSuppliers = useMemo(() => {
     const set = new Set<string>();
     items.forEach((i) => { if (i.supplierName) set.add(i.supplierName); });
@@ -779,7 +748,6 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
 
   return (
     <div className="space-y-4">
-      {/* Toolbar */}
       <div className="flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 min-w-48">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
@@ -791,7 +759,6 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
           />
         </div>
 
-        {/* View selector */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" size="sm" className="gap-2 min-w-[160px] justify-between">
@@ -812,7 +779,6 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
           </DropdownMenuContent>
         </DropdownMenu>
 
-        {/* Filter toggle */}
         <Button
           variant="outline"
           size="sm"
@@ -828,7 +794,6 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
           )}
         </Button>
 
-        {/* Enrich with AI */}
         <Button
           variant="outline"
           size="sm"
@@ -855,10 +820,8 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
         </Button>
       </div>
 
-      {/* Filter panel */}
       {filterOpen && (
         <div className="flex items-center gap-3 flex-wrap px-4 py-3 rounded-lg border bg-muted/20">
-          {/* Level badges */}
           <div className="flex items-center gap-1.5">
             <span className="text-xs text-muted-foreground mr-1">Level:</span>
             {(['all', 'L1', 'L2', 'L3+'] as const).map((lvl) => (
@@ -876,7 +839,6 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
             ))}
           </div>
 
-          {/* Supplier filter */}
           <Select value={filterSupplier} onValueChange={setFilterSupplier}>
             <SelectTrigger className="h-7 w-44 text-xs">
               <SelectValue placeholder="Supplier" />
@@ -889,7 +851,6 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
             </SelectContent>
           </Select>
 
-          {/* Spend threshold */}
           <Select value={filterSpend} onValueChange={setFilterSpend}>
             <SelectTrigger className="h-7 w-36 text-xs">
               <SelectValue placeholder="Spend" />
@@ -902,7 +863,6 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
             </SelectContent>
           </Select>
 
-          {/* Process filter — populated from the Processes API */}
           <Select value={filterProcess} onValueChange={setFilterProcess}>
             <SelectTrigger className="h-7 w-48 text-xs">
               <SelectValue placeholder="Process" />
@@ -931,7 +891,6 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
         </div>
       )}
 
-      {/* Content area */}
       {view === 'spend' ? (
         <div>
           {isLoading ? (
@@ -1012,7 +971,6 @@ export function BOMExplorer({ projectId, sourceProjectId }: Props) {
         </p>
       )}
 
-      {/* Import dialog */}
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>

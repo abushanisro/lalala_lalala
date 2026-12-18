@@ -21,8 +21,6 @@ describe('forging calculator spec', () => {
     expect(readFileSync(join(MIGRATIONS, '1054_forging_routes_calculators.sql'), 'utf8')).toBe(buildForgingRoutesCalculatorsMigrationSql());
   });
 
-  // 1054 multiplied the hammer energy by materialTypeFactor's impact energy factor, the material's flow stress relative to carbon steel, on top of
-  // the material's own flow stress. 1057 ships version 2; the superseded entry stays only so 1054 regenerates as applied.
   it('the hammer energy is what migration 1057 creates, and the engine reads only that version', () => {
     expect(readFileSync(join(MIGRATIONS, '1057_forging_hammer_energy.sql'), 'utf8')).toBe(buildForgingHammerEnergyMigrationSql());
     const hammer = all.filter((c) => c.name === 'Forging - Hammer energy');

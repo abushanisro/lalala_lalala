@@ -1,8 +1,3 @@
-/**
- * How many times the part is held for the work of one cost line (line-setups.ts): the setups of its machine in which the features the
- * line makes are reached. Read from the features' approach directions (partSetups), the mill's axes (clampingsOnMill) and, on a lathe, the
- * two ends of the part. A line whose features state no approach has no count of its own.
- */
 import { BomItemCostingService, DEBURR_SETUPS_BASIS } from '../../../../../../modules/bom-items/bom-item-costing.service';
 import { camLineSetups, lineMembers, lineSetups, setupsText } from '../../../../../../modules/bom-items/costing/machining/process/line-setups';
 
@@ -12,7 +7,6 @@ import { partSetups, type SetupAxisRule } from '../../../../../../modules/bom-it
 const RULE: SetupAxisRule = { perpendicularCountFor3AM: 4, maxOblique4AMSetups: 0, allowedAngleDeviationDeg: 0 };
 const TOL = 0.02;
 
-// A block with holes from the top (two), from the bottom (one), from one side (one), a hole through it top to bottom, and a face.
 const TOP = [0, 0, 1], BOTTOM = [0, 0, -1], SIDE = [1, 0, 0];
 const FEATURES = [
   { id: 'top-holes', occurrences: [{ tool_axis: TOP }, { tool_axis: TOP }] },
@@ -66,8 +60,6 @@ describe('a line on a mill: the clampings its features need on that mill', () =>
   });
 
   it('on a route made on two machines, only the directions this machine cuts along are its own', () => {
-    // The 3 axis mill takes the top and the bottom; the side is left to the other mill. A row that names all three kinds of hole is, on
-    // the 3 axis mill, the two sides it takes; on the other mill, the one side left to it.
     const members = membersOf('top-holes', 'bottom-hole', 'side-hole');
     const base = { members, partSetups: SETUPS, turningAxis: null, toleranceDeg: TOL };
     const stay = [{ axis: TOP as [number, number, number], principal: true }, { axis: BOTTOM as [number, number, number], principal: true }];
@@ -78,13 +70,11 @@ describe('a line on a mill: the clampings its features need on that mill', () =>
     expect(lineSetups({ ...base, machineClass: '5_axis_mill', machineSetups: 1, machineApproaches: away })).toMatchObject({
       count: 1, basis: expect.stringContaining('1 side to cut'),
     });
-    // A line none of whose features is reached along this machine's directions has no count on it.
     expect(lineSetups({ ...base, members: membersOf('top-holes'), machineClass: '5_axis_mill', machineSetups: 1, machineApproaches: away })).toBeNull();
   });
 });
 
 describe('a line on a lathe: the ends of the part its features are reached from', () => {
-  // The part is turned about Z: the top and the bottom holes open to its two ends, the side hole is across the axis.
   const on = (machineClass: string, machineSetups: number | null, ...ids: string[]) =>
     lineSetups({ members: membersOf(...ids), partSetups: SETUPS, machineClass, machineSetups, turningAxis: [0, 0, 1], toleranceDeg: TOL });
 
@@ -149,18 +139,14 @@ describe('each line of a route says its own setups (BomItemCostingService.attach
     service.attachLineSetups(route, { ...ctx, deburrSetups: 1 }, [{ machineClass: '3_axis_lathe', label: '3 Axis Lathe', setups: 2 }]);
     expect(route[3]?.setups).toEqual({ count: 1, basis: DEBURR_SETUPS_BASIS });
     expect(DEBURR_SETUPS_BASIS).toContain('defaultNumberDeburrSetups');
-    // The lines on the route's own machine are counted from their features, as before.
     expect(route.slice(0, 3).map((l) => l.setups?.count ?? null)).toEqual([null, 2, 1]);
-    // With the variable not staged the deburring line says nothing: no figure is made up.
     const unstaged = lines();
     service.attachLineSetups(unstaged, ctx, [{ machineClass: '3_axis_lathe', label: '3 Axis Lathe', setups: 2 }]);
     expect(unstaged[3]?.setups).toBeUndefined();
   });
 });
 
-// A line its CAM programs time: the setups of its machine's plan that hold those programs (camLineSetups).
 describe('a CAM-timed line: the setups that hold the programs its operations are in', () => {
-  // A 5 axis mill's plan for a part of five programs: the top, two sides and a leaning side in one clamping, the bottom after turning over.
   const PLAN: MachineSetupPlan = {
     from: 'cam', basis: '5 sides to cut', assumed: null, maxTiltDeg: 120,
     setups: [
@@ -195,7 +181,6 @@ describe('a CAM-timed line: the setups that hold the programs its operations are
   });
 });
 
-// On a route, a CAM-timed line takes its count from the machine's plan, and a line with no program still from its features.
 describe('a route\'s lines: the CAM-timed ones by the plan, the others by their features', () => {
   const service = Object.create(BomItemCostingService.prototype) as {
     attachLineSetups: (lines: unknown[], ctx: unknown, machines: unknown) => void;

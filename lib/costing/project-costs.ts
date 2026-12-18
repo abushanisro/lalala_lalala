@@ -10,7 +10,6 @@ export function projectSavings(project: ProjectMoney): number | null {
   return project.targetBomCost - project.actualCost;
 }
 
-/** Portfolio figures are complete USD totals, never partial sums or mixed currencies. */
 export function summarizeProjectCosts(projects: readonly ProjectMoney[]) {
   const actual = projects.every(p => finiteMoney(p.actualCost) && projectCostCurrency(p) === 'USD')
     ? projects.reduce((sum, p) => sum + p.actualCost!, 0) : null;

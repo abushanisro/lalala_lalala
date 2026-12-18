@@ -1,9 +1,3 @@
-// The secondary checks of a molded part (user decision 2026-11-25): the insert pull test and the weight check are not in the default quote;
-// the Cost Guide switches each on for the part (scenario overrides moldingInsertPullTest, moldingWeightCheck). Their USD rates are converted
-// with the line, so a rupee quote charges them as a dollar one does.
-//
-// Run: npm run test -- secondary-checks
-
 import { buildMoldingCommonInput } from '../../../../../../modules/bom-items/costing/plastic-molding/molding-input';
 import { computeInjectionMoldedCostSummary, type InjectionMoldingCostInput } from '../../../../../../modules/bom-items/costing/plastic-molding/process/cost-injection-molding-engine';
 import { buildInjectionMoldingRoute } from '../../../../../../modules/bom-items/costing/plastic-molding/process/routing-engine';
@@ -16,7 +10,6 @@ const PRESS = realPress('Arburg Allrounder 420 C 1300 - 350');
 const rate = (machineClass: string, usd: number, machineName: string | null, fx: number) =>
   ({ rate: usd * fx, labourRate: 30 * fx, source: 'mhr_database' as const, machineClass, machineName, commodityCode: null });
 
-// An insert-molded ABS part with two inserts, priced in USD (fx 1) or rupees (fx 83).
 const part = (fx: number, over: Partial<InjectionMoldingCostInput> = {}): InjectionMoldingCostInput => ({
   volume: 50_000, surfaceArea: 40_000, wallThicknessNominalMm: 2, materialGrade: 'ABS', materialCostPerKg: 3.046 * fx, materialDensityKgM3: 1040,
   materialSource: 'db', batchSize: 1000, family: 'plastic_molded', usdToLocal: fx, moldingSubtype: 'insert',

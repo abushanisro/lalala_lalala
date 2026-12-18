@@ -25,20 +25,15 @@ import {
   } from './real-reference-tables';
 import { workbookFixture } from './workbook-fixture';
 
-// Every machining calculator input read from a table, a variable, a machine record or a calculation says which (SourceRef), so the
-// calculator dialog's eye opens it with the row outlined: a lookup through the `machining` reference domain (GET /processes/reference-lookup,
-// the table flattened as flattenMachiningLookupTable serves it), a variable by name, the machine's HR Rates record and column.
 const CALCS = specAsCalculators();
 const RULES = realCapabilityRules();
 const WORKBOOK = workbookFixture();
-// The test mill's own spindle limit (mhr_records.specs spindle_speed_rpm, migration 1136).
 const SPINDLE = { 'Max Spindle Speed': { value: 8000, source: 'Machine: Test VMC specs.spindle_speed_rpm (mhr_records)' } };
 
 function rate(value: number, overrides: Partial<MHRRateInput> = {}): MHRRateInput {
   return { rate: value, source: 'mhr_database', machineClass: '3_axis_mill', machineName: 'Test VMC', commodityCode: 'CNC-VMC-3AX', maxSpindleRpm: 8000, ...overrides };
 }
 
-// A steel bracket: one hole size, one thread size, sharp edges to deburr.
 const milled: MachiningCostInput = {
   volume: 100_000, surfaceArea: 40_000, maxLength: 83, maxWidth: 62, maxHeight: 32,
   holeCount: 4, holeGroups: [{ diameter_mm: 8, count: 4, depth_mm: 20 }], pocketCount: 0,
@@ -61,14 +56,11 @@ const traceOf = (process: string): CalculationTraceStep[] => {
 };
 const inputStep = (trace: CalculationTraceStep[], field: string) => trace.find((s) => s.kind === 'input' && s.fieldName === field);
 
-/** The rows of a flattened machining table a lookup ref's row identifies. */
 const rowsOf = (table: { rows: Array<Record<string, unknown>> }, ref: Extract<SourceRef, { kind: 'lookup' }>) =>
   table.rows.filter((r) => Object.entries(ref.row ?? {}).every(([k, v]) => String(r[k]) === String(v)));
 
 describe('machining calculator inputs carry where they were read (SourceRef)', () => {
-  // A hole-size group's drilling run (the mill sums it into its own line; a turned part has a Drilling line of it).
   const drill = computeDrillCycle(8, milled.materialGrade, 20, WORKBOOK, CALCS, 4, undefined, SPINDLE);
-  /** The workbook table's rows a lookup ref's row identifies. */
   const workbookRows = (ref: Extract<SourceRef, { kind: 'lookup' }>) =>
     (WORKBOOK.tables[ref.table] ?? []).filter((r: Record<string, unknown>) => Object.entries(ref.row ?? {}).every(([k, v]) => String(r[k]) === String(v)));
 
@@ -153,7 +145,6 @@ describe('machining lookup seeds: variables, multi-value rows and computed value
     expect(teeth).toMatchObject({ kind: 'lookup', domain: 'machining', column: 'Teeth', row: { Id: expect.any(Number), 'Material Cut Code Name': expect.anything() } });
     expect(seeds['Cutting Speed']!.ref).toMatchObject({ table: teeth.table, column: 'Cutting Speed (m / min)', row: teeth.row });
     expect(seeds['Positioning Time']!.ref).toMatchObject({ kind: 'variable', domain: 'machining' });
-    // Passes: the table's Passes column for a pull broach, or Shims + 1 for a shim broach.
     const passes = seeds['Passes']!.ref!;
     if (teeth.table === 'tblPullTypeKeywayBroach') expect(passes).toMatchObject({ kind: 'lookup', column: 'Passes' });
     else expect(passes).toMatchObject({ kind: 'calculation', name: 'Shim keyway broach passes' });
@@ -186,7 +177,6 @@ describe('Max Spindle Speed is read from the machine the calculator runs on (mhr
   it('the calculators that read it name it as a machine input, for the dialog to read from the machine chosen there', () => {
     expect(machineSourcedFields('Machining - Rigid Tapping')).toEqual(['Max Spindle Speed']);
     expect(machineSourcedFields('Machining - Drilling')).toEqual(['Max Spindle Speed']);
-    // A calculator that reads nothing from its machine.
     expect(machineSourcedFields('Machining - Deburring')).toEqual([]);
     expect(machineSourcedFields('no such calculator')).toEqual([]);
   });

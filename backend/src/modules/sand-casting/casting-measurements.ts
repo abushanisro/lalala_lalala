@@ -1,7 +1,3 @@
-// The sand cost route's measurements from a casting analysis (the C++ casting worker's result.json, casting-worker/result.schema.json), instead of
-// the cad-engine's casting* keys. The worker measures on the exact solid: the draw axis and the part's extent along it, the parting line and its height,
-// the nominal wall, and each core with its true volume and size, so the route no longer estimates the height above the parting line or leaves the cores out.
-// Pure; a measurement the result does not hold is null, never a guess, and what the route needs but the result lacks is named.
 import type { SandMeasurements } from '../bom-items/costing/casting/sand/sand-cost';
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -9,13 +5,9 @@ const AXES = { x: 0, y: 1, z: 2 } as const;
 
 export interface AnalysisMeasurements {
   measurements: SandMeasurements | null;
-  /** Why the result cannot be used for the route (the route then falls back to the cad-engine's measurements). */
   missing: string[];
 }
 
-/**
- * The route's measurements from one analysed part. An analysis of an assembly (several distinct parts) is not a casting: the cost route is for one part.
- */
 export function measurementsFromCastingResult(result: unknown): AnalysisMeasurements {
   const r = result as { parts?: any[]; status?: string } | null;
   const parts = Array.isArray(r?.parts) ? r!.parts! : [];
@@ -32,7 +24,6 @@ export function measurementsFromCastingResult(result: unknown): AnalysisMeasurem
   if (area == null) missing.push('the part surface area');
   if (missing.length) return { measurements: null, missing };
 
-  // The casting's height above the parting plane: its top along the draw axis less the parting height, both in the part's own coordinates.
   const axis = AXES[casting.draw_axis as keyof typeof AXES];
   const top = axis != null ? num(part.box_mm?.max?.[axis]) : null;
   const partingHeight = num(casting.parting?.height_mm);

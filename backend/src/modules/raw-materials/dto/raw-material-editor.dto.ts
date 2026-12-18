@@ -3,9 +3,6 @@ import { IsArray, IsIn, IsNumber, IsNotEmpty, IsOptional, IsString, Min, Validat
 import { Type } from 'class-transformer';
 import { STOCK_FORMS, STOCK_LOCATIONS } from './material-stock-price.dto';
 
-// The one edit form: core fields, every property value, every stock price. The
-// service applies the whole payload in a single transaction (migration 862).
-
 class EditorCoreDto {
   @ApiProperty() @IsString() @IsNotEmpty() materialGroup: string;
   @ApiProperty() @IsString() @IsNotEmpty() material: string;

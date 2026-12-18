@@ -1,10 +1,8 @@
 import { mergeThreads, tappedHolesOfDrawing, tappedHolesOfModel, threadSizeKey } from '../../../modules/bom-items/costing/machining/feature-holes';
 import { nominalThreadDiameterMm, unifiedThreadSize } from '../../../modules/bom-items/costing/machining/thread-size';
 
-/** The holes of a drawing measurement (drawing-measure.ts), as the part's analysis keeps them. */
 const measured = [
   { diameterMm: 6.35, count: 13, depthMm: 12.7, through: false, thread: '1/4-20 insert' },
-  // No depth on the drawing: the measurement takes the hole through the part and gives it the part's thickness.
   { diameterMm: 4.826, count: 38, depthMm: 416.56, through: true, thread: '10-32 insert' },
   { diameterMm: 14.29, count: 2, depthMm: 32.2, through: false, thread: '9/16-18 UNF-2B' },
   { diameterMm: 7.87, count: 4, depthMm: 2.2, through: false, thread: null },

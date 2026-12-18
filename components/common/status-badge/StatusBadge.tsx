@@ -2,7 +2,6 @@ import { cn } from '@/lib/utils';
 
 import type { ReactNode } from 'react';
 
-/** Semantic tones for any status chip, built only from the theme tokens. */
 export type StatusTone = 'success' | 'warning' | 'destructive' | 'info' | 'neutral';
 
 export const statusToneClasses: Record<StatusTone, string> = {
@@ -14,13 +13,9 @@ export const statusToneClasses: Record<StatusTone, string> = {
 };
 
 interface StatusBadgeProps {
-  /** Project workflow status key. Optional when `tone` and `children` are given. */
   status?: string;
-  /** Use a semantic tone instead of the project-status lookup. */
   tone?: StatusTone;
-  /** Label override; defaults to the project-status label or the raw status. */
   children?: ReactNode;
-  /** Show a leading dot in the badge's colour. */
   dot?: boolean;
   className?: string;
 }

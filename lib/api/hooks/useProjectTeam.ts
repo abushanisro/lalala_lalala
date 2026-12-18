@@ -1,7 +1,3 @@
-/**
- * React Query hooks for Project Team Members API
- */
-
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { projectTeamApi } from '../project-team';
 import type { AddTeamMemberData, UpdateTeamMemberData } from '../project-team';
@@ -17,7 +13,7 @@ export function useProjectTeam(projectId: string, options?: { enabled?: boolean 
     queryKey: projectTeamKeys.all(projectId),
     queryFn: () => projectTeamApi.getAll(projectId),
     enabled: options?.enabled !== false && !!projectId,
-    staleTime: 1000 * 60 * 5, // 5 minutes
+    staleTime: 1000 * 60 * 5,
   });
 }
 

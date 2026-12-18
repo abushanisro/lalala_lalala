@@ -1,6 +1,5 @@
 import type { BomItemCostAnalysis } from '@/lib/api/hooks/useCostAnalysis';
 
-// jsPDF built-in Helvetica does not render $ — use Rs. which is universally safe in PDFs
 const rs = (v: number) =>
   `Rs.${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -14,7 +13,6 @@ export interface PartInfo {
   thumbnailUrl: string | undefined;
 }
 
-// ── Palette ───────────────────────────────────────────────────────────────────
 const C = {
   dark:  [26,  26,  26]  as [number, number, number],
   gray:  [245, 245, 245] as [number, number, number],
@@ -26,10 +24,9 @@ const C = {
   muted: [110, 110, 110] as [number, number, number],
 };
 
-// ── Shared autoTable defaults ─────────────────────────────────────────────────
 const TABLE_DEFAULTS = {
   showHead: 'everyPage' as const,
-  showFoot: 'lastPage'  as const,   // total row only on final page of each table
+  showFoot: 'lastPage'  as const,
   styles:        { font: 'helvetica', textColor: C.text },
   headStyles:    { fillColor: C.dark, textColor: C.white, fontStyle: 'bold' as const },
   footStyles:    { fillColor: C.gray, textColor: C.dark,  fontStyle: 'bold' as const },
@@ -46,13 +43,12 @@ export async function generateEMithranPdf(
 
   const doc    = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageW  = 210;
-  const M      = 14;          // margin
+  const M      = 14;
   const cW     = pageW - M * 2;
   let   y      = M;
 
   const lastY  = () => ((doc as any).lastAutoTable?.finalY ?? y) as number;
 
-  // ── Brand header ─────────────────────────────────────────────────────────────
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
   doc.setTextColor(...C.dark);
@@ -73,7 +69,6 @@ export async function generateEMithranPdf(
   doc.line(M, y, pageW - M, y);
   y += 7;
 
-  // ── Part thumbnail + info ────────────────────────────────────────────────────
   let infoX = M;
   const thumbW = 28;
 
@@ -97,7 +92,6 @@ export async function generateEMithranPdf(
   if (part.partNumber) { doc.text(`PN: ${part.partNumber}`, infoX, infoY); infoY += 5; }
   if (part.material)   { doc.text(`Material: ${part.material}`, infoX, infoY); }
 
-  // Metric pills
   const pillY = y + (part.thumbnailUrl ? thumbW - 4 : 18);
   doc.setFontSize(7);
   doc.setFont('helvetica', 'normal');
@@ -117,7 +111,6 @@ export async function generateEMithranPdf(
   doc.line(M, y, pageW - M, y);
   y += 6;
 
-  // ── Section heading helper ────────────────────────────────────────────────────
   const heading = (title: string) => {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
@@ -126,7 +119,6 @@ export async function generateEMithranPdf(
     y += 3;
   };
 
-  // ── 1. Cost Summary ───────────────────────────────────────────────────────────
   const mfg = analysis.manufacturingCost;
   heading('COST SUMMARY');
   autoTable(doc, {
@@ -159,7 +151,6 @@ export async function generateEMithranPdf(
   });
   y = lastY() + 7;
 
-  // ── 2. Top Cost Drivers ───────────────────────────────────────────────────────
   if (analysis.costDrivers.length > 0) {
     heading('TOP COST DRIVERS');
     autoTable(doc, {
@@ -188,7 +179,6 @@ export async function generateEMithranPdf(
     y = lastY() + 7;
   }
 
-  // ── 3. Process Cost Breakdown ─────────────────────────────────────────────────
   if (analysis.processLines.length > 0) {
     heading('PROCESS COST BREAKDOWN');
     autoTable(doc, {
@@ -229,7 +219,6 @@ export async function generateEMithranPdf(
     y = lastY() + 7;
   }
 
-  // ── 4. Raw Material Breakdown ─────────────────────────────────────────────────
   if (analysis.materialLines.length > 0) {
     heading('RAW MATERIAL BREAKDOWN');
     autoTable(doc, {
@@ -263,20 +252,16 @@ export async function generateEMithranPdf(
     });
   }
 
-  // ── Remove trailing blank page (jspdf-autotable sometimes adds one) ───────────
   const totalPages = doc.getNumberOfPages();
   if (totalPages > 1) {
     const finalTableY = (doc as any).lastAutoTable?.finalY ?? 0;
-    // If the last page's content ends near the top margin, it's a blank overflow page
     doc.setPage(totalPages);
     const cursorY = finalTableY;
-    // Heuristic: if final content Y on last page is within top 30 mm, page is effectively blank
     if (cursorY < M + 30) {
       doc.deletePage(totalPages);
     }
   }
 
-  // ── Page footers ──────────────────────────────────────────────────────────────
   const count = doc.getNumberOfPages();
   for (let p = 1; p <= count; p++) {
     doc.setPage(p);

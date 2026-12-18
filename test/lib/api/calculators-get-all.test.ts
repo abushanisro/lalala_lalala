@@ -5,7 +5,6 @@ vi.mock('@/lib/api/client', () => ({ apiClient: { get: (url: string) => get(url)
 
 import { calculatorsApi } from '@/lib/api/calculators';
 
-/** GET /calculators?page=N serves pages of these sizes, as the backend does (at most 100 a page, retired rows left out). */
 function serve(pageSizes: number[]) {
   get.mockImplementation((url: string) => {
     const page = Number(new URL(url, 'http://x').searchParams.get('page') ?? 1);

@@ -1,7 +1,3 @@
-// The Sheet Metal - Hydroforming routes of a part (memory/Sheetmetal Hydroforming): its blank cut by the Offline Blank press (blanking and
-// piercing in one stroke), then formed by Hydroform Deep Draw or Hydroform Fluid Cell. Every time comes from a calculator (hydroforming-
-// calculators.json) seeded from the reference data, the part's measurements (hydroforming-part.ts) and the machine; every machine from HR Rates
-// (migrations 828, 1109). Pure: the caller loads the data, nests the blank and converts the currency.
 import { hydroformFeatures, hydroformingCatalogOperations, type HydroformGraphFeature } from './hydroforming-features';
 import { cappingTools, hydroformTooling, isHighStrength, stepRow, type HydroformingTool, type HydroformToolShop } from './hydroforming-tooling';
 import { machineValue, type SandMachine } from '../casting/sand/sand-machines';
@@ -31,9 +27,7 @@ export const HYDROFORMING_ROUTES = [
   { key: 'fluid-cell', label: 'Hydroform Fluid Cell', formingType: 'fluid cell', formingOp: 'Fluid Cell Forming' },
 ] as const;
 export type HydroformingRouteKey = (typeof HYDROFORMING_ROUTES)[number]['key'];
-/** The label of a route, as the quote and the route comparison name it. */
 export const HYDROFORMING_ROUTE_LABEL = Object.fromEntries(HYDROFORMING_ROUTES.map((r) => [r.key, r.label])) as Readonly<Record<HydroformingRouteKey, string>>;
-/** The Cost Guide keys of a hydroformed part (scenario_overrides). */
 export const HYDROFORMING_KEYS = { route: 'hydroformRoute', partsPerTray: 'hydroformPartsPerTray', intensifier: 'hydroformIntensifier' } as const;
 export const HYDRO_CALC = {
   press: 'Hydroforming - Hydroform', blank: 'Hydroforming - Offline blank', clean: 'Hydroforming - Clean tooling', throwPad: 'Hydroforming - Throw pad',
@@ -46,13 +40,11 @@ export interface HydroformingMaterial {
   name: string;
   materialType: string | null;
   densityKgM3: number | null;
-  /** USD per kg. */
   costPerKgUsd: number | null;
   utsMpa: number | null;
   shearStrengthMpa: number | null;
 }
 
-/** The blank nested on its sheet (true-shape, defaultUtilizationMethod TRUE_PART), by the caller. */
 export interface HydroformingNest {
   grossKgPerPart: number;
   partsPerSheet: number;
@@ -60,10 +52,7 @@ export interface HydroformingNest {
   sheetLengthMm: number;
   sheetWidthMm: number;
   method: 'true_shape' | 'rectangle';
-  /** Why the true-shape nest was not used, when it was not. */
   note: string | null;
-  /** The nest's setup, for the Nest view to start from: the gap between blanks and the edge margin (mm), where the sheet comes from, and
-   * the stock sheets it can rank. */
   kerfMm?: number;
   kerfSource?: string;
   edgeMarginMm?: number;
@@ -74,10 +63,8 @@ export interface HydroformingNest {
 export interface HydroformingScenario {
   batchSize: number;
   route: HydroformingRouteKey | null;
-  /** The Cost Guide's parts per Fluid Cell tray; null: defaultNumPartPerFluidCellTray. */
   partsPerTray: number | null;
   intensifier: boolean;
-  /** Parts the tooling is spread over (annual volume x production life); null when the scenario gives none. */
   amortizationParts: number | null;
 }
 
@@ -93,17 +80,10 @@ export interface HydroformingRouteInput {
   costContext: CostContext;
   nest: HydroformingNest | null;
   toolShop: HydroformToolShop | null;
-  /** Memory's catalog of this process (process_taxonomy_operations raw strings): each step's operation on each feature, for the tree. */
   catalog?: readonly string[];
-  /** The part's feature graph features (feature_graph_v2.features): the Blank, bends and drawn form the catalog rows name. */
   graphFeatures?: readonly HydroformGraphFeature[];
 }
 
-/**
- * How much of the part is the sheet it is hydroformed from: its volume over the sheet the cad-engine measured (developed area x thickness),
- * by the shared rule (shared/physics/sheet-share.ts): above NOT_A_SHEET_RATIO the part is not hydroformed from one sheet, above
- * SHEET_WARN_RATIO it is quoted with a warning.
- */
 export { NOT_A_SHEET_RATIO, SHEET_WARN_RATIO };
 
 export function sheetMeasure(part: HydroformPart, thicknessMm: number, partVolumeMm3: number | null | undefined): { ratio: number; refuse: string | null; warn: string | null } | null {
@@ -115,14 +95,12 @@ export function sheetMeasure(part: HydroformPart, thicknessMm: number, partVolum
   return { ratio, refuse: null, warn: null };
 }
 
-/** Which route memory's rule gives the part: depth over width at or above fluidCellFormingRatioThreshold is Deep Draw, below it Fluid Cell. */
 export interface HydroformingRule {
   route: HydroformingRouteKey;
   ratio: number;
   depthMm: number;
   widthMm: number;
   threshold: number;
-  /** What the ratio reads: the drawn form (when the part is mainly that form) or the whole part. */
   basis: 'drawn form' | 'part';
 }
 
@@ -134,7 +112,6 @@ export interface HydroformingRoute {
     costUsd: number; grossKg: number; blankKg: number; partKg: number; blankAreaMm2: number; addendumMm: number;
     run: ReferenceCalcRun | null; blankRun: ReferenceCalcRun | null;
   };
-  /** The force the offline press blanks and pierces with (the blank's outline and every hole); null when not known (no shear strength or outline). */
   blankingForceKn: number | null;
   draws: number;
   drawRatiosPct: number[];
@@ -153,10 +130,6 @@ export interface HydroformingRoute {
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const isGap = (l: ProcessLineCost) => l.physicsGap != null;
 
-/**
- * The rule of the part (see HydroformingRule): the drawn form's depth over its opening when the part is mainly that form
- * (partSurfaceAreaMultiplier of its surface, partProjectedAreaMultiplier of its plan), else the part's depth over its narrowest plan width.
- */
 export function hydroformingRule(ref: SandReference, part: HydroformPart): HydroformingRule {
   const threshold = ref.number('fluidCellFormingRatioThreshold') ?? 0.65;
   const surfaceShare = ref.number('partSurfaceAreaMultiplier') ?? 0.75;
@@ -168,10 +141,6 @@ export function hydroformingRule(ref: SandReference, part: HydroformPart): Hydro
   return { route: ratio >= threshold ? 'deep-draw' : 'fluid-cell', ratio, depthMm, widthMm, threshold, basis: drawnForm ? 'drawn form' : 'part' };
 }
 
-/**
- * The addendum around the blank: a drawn part is drawn from an oversize blank and trimmed (blankAddendumWidth at its drawn depth); a part
- * whose flanges are formed from a blank cut to its net shape has none.
- */
 export function blankAddendum(ref: SandReference, part: HydroformPart): { mm: number; row: Readonly<Record<string, unknown>> | null; source: string } {
   if (!part.drawn) return { mm: 0, row: null, source: 'no drawn form: the blank is cut to its net shape' };
   const row = stepRow(ref.table('blankAddendumWidth'), 'Total Form Depth (mm)', part.drawn.depthMm);
@@ -181,11 +150,6 @@ export function blankAddendum(ref: SandReference, part: HydroformPart): { mm: nu
     : { mm: 0, row: null, source: 'blankAddendumWidth has no row for the drawn depth' };
 }
 
-/**
- * Fewest draws from the blank's equal-area diameter down to the opening (drawReductionPercentage by thickness, each ratio the punch over the
- * blank or the previous draw, in %; derated for a high-strength material by highStrengthMatlDeratePercent); null when the table has no row
- * for the thickness or 20 draws do not reach it.
- */
 export function drawCount(ref: SandReference, blankDiaMm: number, openingMm: number, thicknessMm: number, highStrength: boolean): { draws: number; ratiosPct: number[] } | null {
   const row = stepRow(ref.table('drawReductionPercentage'), 'Material Thickness (mm)', thicknessMm);
   if (!row) return null;
@@ -196,16 +160,11 @@ export function drawCount(ref: SandReference, blankDiaMm: number, openingMm: num
   let dia = blankDiaMm;
   for (let n = 1; n <= 20; n++) {
     dia *= ratios[Math.min(n - 1, ratios.length - 1)] / 100;
-    // The ratio of each draw made (the table's last one repeats past its columns), not every column of the row.
     if (dia <= openingMm) return { draws: n, ratiosPct: Array.from({ length: n }, (_, i) => r2(ratios[Math.min(i, ratios.length - 1)] ?? 0)) };
   }
   return null;
 }
 
-/**
- * The manual-form length of a part: its curved flanges turned beyond bendAngleFormingThreshold, or curved beyond excessiveCurvedFormThreshold
- * (height over edge radius), which a fluid cell press cannot form; straight flanges, and anything under flangeAngleThreshold, are not hand work.
- */
 export function manualFormLength(ref: SandReference, part: HydroformPart): number {
   const beyond = ref.number('bendAngleFormingThreshold') ?? Infinity;
   const curvature = ref.number('excessiveCurvedFormThreshold') ?? Infinity;
@@ -216,10 +175,8 @@ export function manualFormLength(ref: SandReference, part: HydroformPart): numbe
     .reduce((s, f) => s + f.lengthMm, 0);
 }
 
-/** One press's Hydroform timing for a route: the outcome, its operations per part, and the parts it forms a cycle. */
 interface PressTiming { outcome: StepOutcome; ops: FeatureOp[]; parts: number; partsThatFit: number | null }
 
-/** Every route of the part (each complete or with its gaps), and what keeps any route from being built. */
 export function buildHydroformingRoutes(input: HydroformingRouteInput): { routes: HydroformingRoute[]; missing: string[] } {
   const { ref, part, material, scenario } = input;
   const none = (...missing: string[]) => ({ routes: [] as HydroformingRoute[], missing });
@@ -231,18 +188,11 @@ export function buildHydroformingRoutes(input: HydroformingRouteInput): { routes
 
   const seed = (value: number, source: string): CalcSeed => ({ value, source });
   const handLength = manualFormLength(ref, part);
-  // Memory's Offline Blank pierces every hole (Piercing//SimpleHole, //ComplexHole, as pierced on a curved wall too): a hole through a formed
-  // wall is pierced in the flat blank with the others, so its cut joins theirs.
   const wallHoles = part.holes.filter((h) => !h.inFlat);
-  // The part's features as memory's catalog names them, for each step's rows (display only).
   const features = hydroformFeatures(input.graphFeatures ?? [], part);
   const everyFeature = [...features.forms, ...features.bends, ...features.graphHoles];
   const wallHolePerimeterMm = wallHoles.reduce((sum, h) => sum + h.perimeterMm, 0);
   const addendum = blankAddendum(ref, part);
-  // The blank grows by its outline x the addendum. An outline the cad-engine declined (an unfolded blank) adds nothing when there is no
-  // addendum to grow it by; with an addendum it is missing, and the Blank calculator says so.
-  // Where each CAD value was measured: the blank's feature (the faces it lights) or the holes' faces when the graph names them; else the
-  // cad-engine's hydroform measurement it was read from (feature_graph.summary.hydroformGeometry), as the calculation that states it.
   const measured = (label: string, unit: string, value: number, where: string): SourceRef => calculationRef(`${label}: measured on the CAD`, [
     inputStep(label, unit, value, `CAD: ${where} (the cad-engine's hydroform measurement, feature_graph.summary.hydroformGeometry)`),
     resultStep(label, unit, value, `{${label}}`),
@@ -293,7 +243,6 @@ export function buildHydroformingRoutes(input: HydroformingRouteInput): { routes
     processClass: { Hydroform: HYDROFORMING_CLASS.press, 'Offline Blank': HYDROFORMING_CLASS.blank }, partName: 'part', cad, material: materialProvider,
   });
 
-  // ── The blank and its material ─────────────────────────────────────────────────────────────────────────────────────────────────────
   const blankRun = kit.run(HYDRO_CALC.blankSize, null, {
     addendum_mm: addendum.row ? kit.lookupSeed('blankAddendumWidth', addendum.row, 'Addendum Width (mm)', ['Total Form Depth (mm)']) : {
       value: 0, source: addendum.source,
@@ -311,7 +260,6 @@ export function buildHydroformingRoutes(input: HydroformingRouteInput): { routes
   const materialRun = kit.run(HYDRO_CALC.material, null, {
     gross_kg: {
       ...seed(nest.grossKgPerPart, `${nest.method === 'true_shape' ? 'true-shape' : 'rectangular'} nest on ${nest.sheetLengthMm} x ${nest.sheetWidthMm} mm: ${nest.partsPerSheet} blanks a sheet, ${r2(nest.utilizationPct)} % used`),
-      // The sheet each blank takes: the nest of the blank on the stock sheet, its share of the sheet's mass.
       ref: calculationRef('Gross mass per part: the blank nested on the sheet', [
         inputStep('Sheet', 'mm', `${nest.sheetLengthMm} x ${nest.sheetWidthMm}`, 'The stock sheet the blanks are nested on'),
         inputStep('Blanks a sheet', null, nest.partsPerSheet, `${nest.method === 'true_shape' ? 'True-shape' : 'Rectangular'} nest of the blank`),
@@ -332,7 +280,6 @@ export function buildHydroformingRoutes(input: HydroformingRouteInput): { routes
       + 'one whose position tolerance is under toleranceLooseThresholdHole would be trimmed after forming, which is not modelled.');
   }
 
-  // ── Offline Blank: one stroke blanks and pierces, on a press with the force and the room for the strip ──────────────────────────────
   const shear = material.shearStrengthMpa;
   const force = shear != null && shear > 0 && part.blank.perimeterMm != null ? kit.run(HYDRO_CALC.force, null, {}) : null;
   const forceKn = force && 'run' in force ? force.sec : null;
@@ -355,7 +302,6 @@ export function buildHydroformingRoutes(input: HydroformingRouteInput): { routes
     });
   }, ['Its press force takes the blanking and piercing', 'The strip fits the press (pitch and width)']);
 
-  // ── Hydroform, by route ────────────────────────────────────────────────────────────────────────────────────────────────────────────
   const handling = (kg: number) => stepRow(ref.table('tblMaterialHandling'), 'Weight (kg)', kg);
   const loadRow = handling(blankKg);
   const unloadRow = handling(partKg);
@@ -374,8 +320,6 @@ export function buildHydroformingRoutes(input: HydroformingRouteInput): { routes
     const opening = part.drawn?.openingWidthMm ?? part.minWidthMm;
     const blankDia = Math.sqrt((4 * blankAreaMm2) / Math.PI);
     const draws = deep ? drawCount(ref, blankDia, opening, input.thicknessMm, high) : { draws: 1, ratiosPct: [] };
-    // The draws: on a deep draw press, the fewest the drawReductionPercentage row of the thickness takes the blank down to the opening in;
-    // a fluid cell press forms in one cycle.
     const drawRow = stepRow(ref.table('drawReductionPercentage'), 'Material Thickness (mm)', input.thicknessMm);
     const derate = ref.number('highStrengthMatlDeratePercent');
     const drawsRef: SourceRef = deep && draws ? calculationRef('Draws: the fewest that reach the opening', [
@@ -463,12 +407,10 @@ export function buildHydroformingRoutes(input: HydroformingRouteInput): { routes
           : withSeedRef(seed(handSec, `${HYDRO_CALC.hand}: ${r2(hand.sec)} s`), runRef(HYDRO_CALC.hand, hand.run)),
       });
       if (!outcome.ok) return none(outcome);
-      // Each operation of memory's route, per part (the calculator's own terms), for the line's breakdown.
       const perCycle = draws.draws / parts;
       const load = Number(loadRow?.['Load Time (s)'] ?? 0);
       const unload = Number(unloadRow?.['Load Time (s)'] ?? 0);
       const fct = machineValue(m, 'machine_forming_cycle_time_s') ?? 0;
-      // Each row names the features it acts on (the Cost tab highlights them): forming makes the form and the bends; the rest handle the part.
       const op = (name: string, sec: number, featureType: string, featureIds: string[] = everyFeature): FeatureOp =>
         ({ name, timeSec: r2(sec * factor), featureType, count: 1, ...(featureIds.length ? { featureIds } : {}) });
       const ops = [
@@ -489,14 +431,12 @@ export function buildHydroformingRoutes(input: HydroformingRouteInput): { routes
       : ['At least one part in its holder fits its forming area', 'The part is within its draw depth'];
     const step = kit.step('Hydroform', (m) => timing(m).outcome, criteria, { machines: presses, processRoute: def.label });
     const chosen = step.machine ? timing(step.machine) : null;
-    // Memory's catalog rows of each step, naming the part's features (the process tree lists and highlights them).
     const catalogOps = hydroformingCatalogOperations(input.catalog ?? [], def.label, def.formingOp, features, !deep && handLength > 0);
     const pressLine: ProcessLineCost = chosen && !isGap(step.line)
       ? { ...step.line, featureBreakdown: chosen.ops, ...(catalogOps.press.length ? { catalogOperations: catalogOps.press } : {}) }
       : step.line;
     const blankLine: ProcessLineCost = isGap(blankStep.line) ? blankStep.line : {
       ...blankStep.line,
-      // One stroke blanks the outline and pierces every hole.
       featureBreakdown: [
         { name: 'Blanking // Blank', timeSec: r2(blankStep.line.cycleTimeMin * 60), featureType: 'Blank', count: 1, ...(features.blank.length ? { featureIds: features.blank } : {}) },
         ...(part.holes.length ? [{
@@ -529,10 +469,6 @@ export function buildHydroformingRoutes(input: HydroformingRouteInput): { routes
   return { routes, missing: [] };
 }
 
-/**
- * The route to quote: the one the Cost Guide sets; else the route memory's rule gives the part (when it is complete); else the other route
- * when it is complete; else the one with the fewest gaps. The note names the rule and the other route.
- */
 export function chooseHydroformingRoute(routes: readonly HydroformingRoute[], rule: HydroformingRule, chosen: HydroformingRouteKey | null): { route: HydroformingRoute | null; note: string | null } {
   if (routes.length === 0) return { route: null, note: null };
   const money = (n: number) => `${n.toFixed(2)} USD`;

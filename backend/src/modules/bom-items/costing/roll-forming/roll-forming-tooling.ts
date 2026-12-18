@@ -1,13 +1,3 @@
-// The tooling of a roll forming line (memory/Sheet metal roll forming), each costed by its calculator and spread over the job; kept out of the
-// piece cost and written on Apply (route-tooling.ts). The data has no formula for either; the models are the engine's own, agreed with the user
-// 2026-11-22 and disclosed on the quote:
-//   - the mill's rolls: toolingMultiplier_Standard (toolingMultiplier_Panel for a panel profile; the Cost Guide's multiplier when set) x the strip
-//     width x the roll stations, with profit and SG&A; one set lasts toolLifeByMaterial's parts for the material's type;
-//   - the punch press's progressive die and the cut-off press's die (a compact die model): design and assembly hours at the tool shop's rates,
-//     die shoes from dieShoeSizes (tool steel and their machining at cncMillingRates), the standard components of each punched feature
-//     (componentStandardCosts), the cut-off blade or scissor inserts (toolingComponentAttributes), tuning on the cut-off die, heat treatment
-//     when its variable says so, with profit and SG&A; a die lasts numPartsPerTool parts (its re-sharpening is a line stoppage).
-// Pure: the tool shop's rates and tool steel come in from the caller.
 import { stepRow, type DieStation } from './roll-forming-features';
 
 import type { RollFormPart } from './roll-forming-part';
@@ -18,22 +8,15 @@ import type { KitRow, RouteKit } from '../shared/calculators/route-kit';
 
 export const RF_TOOL_CALC = { rolls: 'Roll Forming - Roll Tooling', die: 'Roll Forming - Press Die' } as const;
 
-/** A tool the line needs: an investment kept out of the piece cost, spread over the job (null when not costed, with why in `detail`). */
 export interface RollFormingTool {
   key: 'roll-tooling' | 'punch-die' | 'cut-off-die';
   description: string;
   detail: string;
-  /** One tool, USD; null when not costed. */
   costUsd: number | null;
-  /** The tools the job wears out (one tool x copies), USD; null when not costed or the job has no volume. */
   investmentUsd: number | null;
-  /** The investment over the job's parts, USD per part; null when not costed or the job has no volume. */
   perPartUsd: number | null;
-  /** Parts the investment is spread over (annual volume x production life); null when not costed or the job has no volume. */
   amortizationParts: number | null;
-  /** Tools the job wears out; null when not costed or the job has no volume. */
   copies: number | null;
-  /** Parts one tool makes; null when not known. */
   toolLife: number | null;
   run: ReferenceCalcRun | null;
 }
@@ -41,7 +24,6 @@ export interface RollFormingTool {
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const text = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().toLowerCase() : '');
 
-/** Spread over the job: copies = ceil(parts / life); the investment and its share of each part. */
 function amortise(costUsd: number, toolLife: number | null, parts: number | null): Pick<RollFormingTool, 'investmentUsd' | 'perPartUsd' | 'amortizationParts' | 'copies'> {
   if (!(parts != null && parts > 0) || !(toolLife != null && toolLife > 0)) return { investmentUsd: null, perPartUsd: null, amortizationParts: null, copies: null };
   const copies = Math.max(1, Math.ceil(parts / toolLife - 1e-9));
@@ -49,10 +31,6 @@ function amortise(costUsd: number, toolLife: number | null, parts: number | null
   return { investmentUsd: r2(investment), perPartUsd: Math.round((investment / parts) * 10000) / 10000, amortizationParts: parts, copies };
 }
 
-/**
- * toolLifeByMaterial's row of a material type: the type itself, else its family as the table files it (brass, bronze and the other copper
- * alloys wear the rolls as copper does; "Galv. Steel" is Galvanized Steel). Null only when nothing matches.
- */
 export function toolLifeRow(ref: SandReference, materialType: string | null): { row: KitRow; mappedFrom: string | null } | null {
   const type = text(materialType);
   if (!type) return null;
@@ -71,7 +49,6 @@ export function toolLifeRow(ref: SandReference, materialType: string | null): { 
   return mapped ? { row: mapped, mappedFrom: materialType } : null;
 }
 
-/** The mill's rolls: one set for the profile's stations, its life by the material's type. */
 export function rollTooling(inp: {
   kit: RouteKit; ref: SandReference; stripWidthMm: number; stations: number; panel: boolean; multiplierOverride: number | null; materialType: string | null;
   amortizationParts: number | null;
@@ -108,7 +85,6 @@ export function rollTooling(inp: {
   };
 }
 
-/** A die's plan (mm, the larger side first) and the steel of its inserts (mm³), with how each is found. */
 export interface DiePlan {
   lengthMm: number;
   widthMm: number;
@@ -116,10 +92,6 @@ export interface DiePlan {
   basis: string;
 }
 
-/**
- * The progressive die: along the strip punchDieBlockLengthAllowance plus each station's largest feature (its pitch), across the strip
- * punchDieBlockWidthAllowance more than the strip. No inserts beyond its standard components.
- */
 export function punchDiePlan(ref: SandReference, stripWidthMm: number, stations: readonly DieStation[]): DiePlan | null {
   const attrs = componentAttributes(ref);
   const along = attrs('punchDieBlockLengthAllowance');
@@ -133,12 +105,6 @@ export function punchDiePlan(ref: SandReference, stripWidthMm: number, stations:
   };
 }
 
-/**
- * The cut-off die: cutOffDieBlockLengthAllowance plus its inserts along the strip, the section's width plus cutOffDieBlockWidthAllowance
- * across. Its inserts (toolingComponentAttributes) are blocks as wide as the section plus their width adder: a blade cut-off's blade
- * (bladeThickness, as tall as the section plus bladeAllowanceGap), blade holder and static die insert; a scissor cut-off's static and crop die
- * inserts. The data gives no insert height: the blade holder's (bladeHolderHeight) is used for every block but the blade.
- */
 export function cutOffDiePlan(ref: SandReference, section: RollFormPart['section'], cutOff: 'scissor' | 'blade'): DiePlan | null {
   const a = componentAttributes(ref);
   const along = a('cutOffDieBlockLengthAllowance');
@@ -177,7 +143,6 @@ export function cutOffDiePlan(ref: SandReference, section: RollFormPart['section
   };
 }
 
-/** A toolingComponentAttributes value by name, or null. */
 function componentAttributes(ref: SandReference): (name: string) => number | null {
   const rows = ref.table('toolingComponentAttributes');
   return (name) => {
@@ -186,7 +151,6 @@ function componentAttributes(ref: SandReference): (name: string) => number | nul
   };
 }
 
-/** A press die (the progressive die or the cut-off die) by the compact die model, spread over the job at numPartsPerTool parts a die. */
 export function pressDie(inp: {
   kit: RouteKit; ref: SandReference; kind: 'punch' | 'cut-off'; cutOff: 'scissor' | 'blade'; plan: DiePlan | null; punchedFeatures: number;
   toolShop: ToolShop | null; amortizationParts: number | null;

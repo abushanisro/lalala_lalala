@@ -3,7 +3,6 @@ import { loadAdditiveCalculatorSpec } from './additive-calculator-spec';
 
 export const ADDITIVE_CALCULATORS_MIGRATION = 1073;
 
-/** The SQL of migrations/1073_additive_calculators.sql, built from the spec. */
 export function buildAdditiveCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadAdditiveCalculatorSpec(), {
     number: ADDITIVE_CALCULATORS_MIGRATION,

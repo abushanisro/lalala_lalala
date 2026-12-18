@@ -19,11 +19,9 @@ export default function QuoteComparisonPage() {
   const params = useParams();
   const projectId = params.id as string;
   
-  // Fetch real data
   const { data: trackingRecords, isLoading: trackingLoading } = useRfqTrackingRecords(projectId);
   const { isLoading: vendorsLoading } = useVendors();
 
-  // Process quotes data
   const quotesData = trackingRecords?.flatMap(record => 
     record.vendors?.filter(vendor => vendor.responded && vendor.quoteAmount).map(vendor => ({
       rfqId: record.id,
@@ -39,7 +37,6 @@ export default function QuoteComparisonPage() {
     })) || []
   ) || [];
 
-  // Group quotes by RFQ
   const quotesByRfq = quotesData.reduce((acc, quote) => {
     if (!acc[quote.rfqId]) {
       acc[quote.rfqId] = {
@@ -54,7 +51,6 @@ export default function QuoteComparisonPage() {
     return acc;
   }, {} as Record<string, any>);
 
-  // Calculate statistics
   const totalQuotes = quotesData.length;
   const averageQuote = quotesData.length > 0 
     ? quotesData.reduce((sum, q) => sum + q.quoteAmount, 0) / quotesData.length 
@@ -99,7 +95,6 @@ export default function QuoteComparisonPage() {
   return (
     <div className="animate-fade-in">
       <div className="space-y-6">
-        {/* Header */}
         <div className="flex items-start gap-3">
           <Button variant="outline" size="icon" className="mt-0.5 h-8 w-8 shrink-0" aria-label="Back to RFQ management" asChild>
             <Link href={`/projects/${projectId}/rfq`}>
@@ -114,10 +109,8 @@ export default function QuoteComparisonPage() {
           </div>
         </div>
 
-        {/* Project sections: shared tab bar, RFQ is the active tab */}
         <ProjectNav projectId={projectId} />
 
-        {/* Overview statistics */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {stats.map(({ label, icon: Icon, value, tone }) => (
             <Card key={label}>
@@ -134,7 +127,6 @@ export default function QuoteComparisonPage() {
           ))}
         </div>
 
-        {/* QUOTES BY RFQ */}
         <div className="space-y-6">
           {Object.entries(quotesByRfq).map(([rfqId, rfqData]: [string, any]) => {
             const bestQuoteIndex = getBestQuoteIndex(rfqData.quotes);
@@ -161,7 +153,6 @@ export default function QuoteComparisonPage() {
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-4 p-0">
-                  {/* Quote comparison table */}
                   <Table>
                     <TableHeader className="bg-muted/40">
                       <TableRow className="hover:bg-transparent">
@@ -220,7 +211,6 @@ export default function QuoteComparisonPage() {
                     </TableBody>
                   </Table>
 
-                  {/* Price analysis */}
                   <div className="border-t bg-muted/30 p-6">
                     <h5 className="mb-3 text-sm font-semibold">Price Analysis</h5>
                     <dl className="grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
@@ -256,7 +246,6 @@ export default function QuoteComparisonPage() {
           })}
         </div>
 
-        {/* Empty state */}
         {quotesData.length === 0 && (
           <Card>
             <CardContent>

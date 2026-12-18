@@ -1,6 +1,5 @@
 import { designationUnits, matchStatedMaterial, similarMaterials, type StatedCandidate } from './stated-material';
 
-/** A material as the database lists it: its name twice (grade and name), its group and type, and the properties it has on file. */
 type Row = Omit<StatedCandidate, 'id' | 'material'> & { id: string; material: string };
 const row = (material: string, over: Partial<Omit<StatedCandidate, 'id' | 'material'>> = {}): Row => ({
   id: material, material, materialGrade: material, materialGroup: 'Ferrous & Non-Ferrous', materialType: null, densityKgM3: null, ...over,
@@ -8,7 +7,6 @@ const row = (material: string, over: Partial<Omit<StatedCandidate, 'id' | 'mater
 const aluminium = (name: string, densityKgM3: number, over: Partial<Omit<StatedCandidate, 'id' | 'material'>> = {}) => row(name, { materialType: 'Aluminum', densityKgM3, ...over });
 const steel = (name: string, over: Partial<Omit<StatedCandidate, 'id' | 'material'>> = {}) => row(name, { materialType: 'Steel', densityKgM3: 7870, ...over });
 
-// A process's materials, shaped like the database's own: generic names with a designation, some with a cross-standard.
 const MACHINING = [
   aluminium('Generic Aluminum, ANSI 6061', 2700),
   aluminium('Generic Aluminum, ANSI 6061 (LD30)', 2770),
@@ -36,7 +34,6 @@ describe('the designations a stated material carries', () => {
     expect(designationUnits('Ti-6Al-4V')).toEqual(['Ti-6Al-4V']);
     expect(designationUnits('X5CrNi18-10 (1.4301)')).toEqual(['X5CrNi18-10', '1.4301']);
     expect(designationUnits('5052-H32, sheet')).toEqual(['5052']);
-    // As a CAD system writes a material with its condition: the lone digit names nothing.
     expect(designationUnits('Aluminum 6061 T6 0 Cold Formed')).toEqual(['6061']);
   });
 
@@ -71,14 +68,11 @@ describe('a stated material among the materials of its process', () => {
   });
 
   it('is never a material that only shares a number or a word with it', () => {
-    // "C45" is the C 45 steel, not the grey iron of grade 45; "AL ..." is not a titanium alloy with Al in its name.
     expect(taken('C45')).toBe('Generic Steel, Hot Worked (C 45 / EN 1.0503)');
     expect(taken('C 45')).toBe('Generic Steel, Hot Worked (C 45 / EN 1.0503)');
     expect(taken('AL 2011-T3')).toBe('nowhere: nothing');
-    // A suffix the drawing states is part of the grade: 316L is not 316.
     expect(taken('SS316L')).toBe('Generic Stainless Steel, AISI 316L');
     expect(taken('SS316L', MACHINING.filter((m) => m.material !== 'Generic Stainless Steel, AISI 316L'))).toBe('nowhere: nothing');
-    // A number inside a longer number is another number.
     expect(taken('6061', [aluminium('Generic Alloy 16061', 2700)])).toBe('nowhere: nothing');
   });
 
@@ -88,7 +82,6 @@ describe('a stated material among the materials of its process', () => {
     expect(two.options.map((o) => o.material.material)).toEqual(['Generic Aluminum, ANSI 6061', 'Generic Aluminum, ANSI 6082']);
     expect(two.options[0]!.why).toMatch(/density 2700 kg\/m³\.$/);
     expect(two.reason).toMatch(/more than one material/);
-    // Two rows of one designation that differ in density: neither is picked.
     const twins = [aluminium('Alloy 5083 (A)', 2660), aluminium('Alloy 5083 (B)', 2900)];
     expect(matchStatedMaterial('AL 5083', twins, [])).toMatchObject({ found: 'in_process', material: null });
   });

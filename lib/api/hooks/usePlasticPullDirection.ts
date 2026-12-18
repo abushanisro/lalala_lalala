@@ -18,11 +18,6 @@ export function usePlasticPullDirection(bomItemId: string | undefined) {
   });
 }
 
-/**
- * The change analyses the part again, so what is read from the analysis is read again. The mutation settles when what the panel itself shows is
- * current (the direction and the item with its new features); the cost summary and the route comparison are computed from the analysis too, take
- * tens of seconds, and refetch on their own without holding the button on "Analysing…" for all of it.
- */
 export function refreshAfterPullDirectionChange(queryClient: Pick<QueryClient, "invalidateQueries">, bomItemId: string | undefined): Promise<unknown> {
   for (const queryKey of [
     ["bom-items", bomItemId, "cost-summary"],

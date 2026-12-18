@@ -1,17 +1,5 @@
 import { apiConfig } from '@/lib/api/config';
 
-/**
- * Downloads the server-generated Part Cost Report workbook (.xlsx) for a BOM
- * item — a formula-driven cost model (editable material/process inputs
- * recalculate live in Excel) plus a live CAD-calculation-trace verification
- * sheet, built server-side with exceljs (see backend ExcelReportService) so
- * the numbers come straight from the authoritative cost-aggregation source,
- * not a client-side re-derivation.
- *
- * batchSize/location are optional — pass the page's current scenario values
- * so the live-verification sheet matches what's on screen; omit and the
- * backend falls back to whatever's saved on the costed route.
- */
 export async function downloadBomItemExcel(
   bomItemId: string,
   fallbackFilename: string,

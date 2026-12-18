@@ -7,7 +7,6 @@ import type { CostSummaryDto } from '@/lib/api/hooks/useBOMItems';
 
 type Summary = Pick<CostSummaryDto, 'powderMetal' | 'processLines'>;
 const WHY = 'Powder metal cannot be costed: HR Rates has no powder metal machines for India';
-// The one uncosted line a powder metal part gets when its route cannot be built (backend powder-metal-cost-summary.ts).
 const UNCOSTED = {
   processLines: [{
     process: 'Powder Metal', processGroup: 'Powder Metal', totalCost: 0,

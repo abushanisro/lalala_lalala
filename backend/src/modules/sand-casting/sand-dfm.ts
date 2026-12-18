@@ -1,8 +1,3 @@
-// Design-for-casting checks of a sand casting analysis (design step S8): the worker's measurements against the published rule data
-// (lookupTables_Component_manufacturabilitySeverity: a threshold per severity, per material; adviceRules: which rules are on).
-// Pure. A rule the analysis cannot measure is listed as not evaluated with the reason, never reported as passed; every number in a finding is
-// either a measurement of the part or a threshold of the rule data, and its explanation is the rule data's own note.
-
 type Row = Readonly<Record<string, unknown>>;
 
 export type DfmSeverity = 'Critical' | 'Major' | 'Minor';
@@ -12,14 +7,11 @@ export interface DfmFinding {
   rule: string;
   title: string;
   severity: DfmSeverity;
-  /** What was measured, and the limit it crossed. */
   measured: number;
   threshold: number;
   comparison: '<' | '>';
   unit: string | null;
-  /** The rule data's own note: why the rule exists. */
   note: string | null;
-  /** The worker's features the finding is about, and their faces for the viewer. Empty when it concerns the whole part. */
   featureIds: string[];
   faces: number[];
 }
@@ -28,15 +20,12 @@ export interface DfmResult {
   rulesetVersion: string;
   materialType: string | null;
   findings: DfmFinding[];
-  /** Rules the data enables that were measured and not violated. */
   passed: string[];
-  /** Rules that could not be judged, with why: a missing measurement or a missing rule row. */
   notEvaluated: Array<{ rule: string; reason: string }>;
 }
 
 interface Limits {
   comparison: '<' | '>';
-  /** The limit per severity that has one. */
   limits: Partial<Record<DfmSeverity, number>>;
   unit: string | null;
   title: string;
@@ -56,7 +45,6 @@ interface WorkerFeature {
   parameters: Record<string, number>;
 }
 
-/** Rules whose measurement the casting analysis does not hold, and why (named, so a gap is visible and not a silent pass). */
 const NOT_MEASURED: Readonly<Record<string, string>> = {
   ClosedVoid: 'the analysis does not report whether a void is open to the outside',
   InaccessibleFeature: 'the analysis does not report features the pattern cannot be drawn from',
@@ -74,7 +62,6 @@ const num = (v: unknown): number | null => {
 };
 const text = (v: unknown): string => (v == null ? '' : String(v).replace(/^﻿/, '').trim());
 
-/** The rule's limits for the part's material from its rows: the rows with no material apply to every material; otherwise the material's row. */
 function limitsFor(rows: readonly Row[], materialType: string | null): Limits | { missing: string } | null {
   const mine = rows.filter((r) => {
     const m = text(r['Material Type']);
@@ -89,7 +76,6 @@ function limitsFor(rows: readonly Row[], materialType: string | null): Limits | 
     const v = num(r[s]);
     if (v != null) limits[s] = v;
   }
-  // A yes/no rule (Boolean) has no number to compare: it is not one this evaluator can grade.
   if (type !== '<' && type !== '>') return { missing: `the rule is a ${type || 'yes/no'} rule, which has no measured value to compare` };
   return {
     comparison: type,
@@ -100,7 +86,6 @@ function limitsFor(rows: readonly Row[], materialType: string | null): Limits | 
   };
 }
 
-/** The most severe level whose limit the value crosses, or null when it crosses none. */
 function severityOf(value: number, l: Limits): { severity: DfmSeverity; threshold: number } | null {
   for (const s of SEVERITIES) {
     const limit = l.limits[s];
@@ -110,15 +95,12 @@ function severityOf(value: number, l: Limits): { severity: DfmSeverity; threshol
   return null;
 }
 
-/** What each measurable rule reads from the analysed part: one entry per feature (or one for the whole part). */
 type Measure = (part: AnalysedPart) => Measured[] | { reason: string };
 
 export interface AnalysedPart {
   wall: { min: number; nominal: number; max: number } | null;
   features: WorkerFeature[];
-  /** The draft of each face along the draw axis (worker 0.14.0, casting.draft): its smallest angle in degrees. Null when the analysis has none. */
   draft: Array<{ face: number; minDeg: number }> | null;
-  /** The thinnest wall measured from each face (worker 0.15.0, casting.wall_mm.faces), in mm. Empty when the analysis has none. */
   wallFaces: Array<{ face: number; minMm: number }>;
 }
 
@@ -130,8 +112,6 @@ const perFeature = (features: WorkerFeature[], value: (f: WorkerFeature) => numb
   });
 
 const MEASURES: Readonly<Record<string, Measure>> = {
-  // Where the worker measured the wall from each face, a thin wall is found where it is: one finding per face thinner than the rule's limit, carrying the face.
-  // Without that (an older analysis) the part's wall measurement (the 5th percentile of all its rays) judges the part as a whole.
   ThinSection: (p) =>
     p.wallFaces.length > 0
       ? p.wallFaces.map((w) => ({ value: w.minMm, featureIds: [], faces: [w.face] }))
@@ -144,17 +124,14 @@ const MEASURES: Readonly<Record<string, Measure>> = {
     perFeature(byType(p, 'SimpleHole').filter((f) => f.parameters['through'] === 1), (f) => f.parameters['l_over_d'] ?? null),
   HighBlindHoleLengthToDiameterRatio: (p) =>
     perFeature(byType(p, 'SimpleHole').filter((f) => f.parameters['through'] === 0), (f) => f.parameters['l_over_d'] ?? null),
-  // The smallest draft over each face (0 = parallel to the draw axis, negative = undercut): a rule per face, the face itself highlighted.
   InsufficientDraftAngle: (p) =>
     p.draft
       ? p.draft.map((d) => ({ value: d.minDeg, featureIds: [], faces: [d.face] }))
       : { reason: 'the analysis has no draft angles (the part has no parting line, or the worker is older than 0.14.0)' },
-  // A sharp edge is an edge of the solid where two faces meet with no radius: its radius is 0.
   InsufficientExternalRadius: (p) => perFeature(byType(p, 'SharpEdge').filter((f) => f.parameters['convex'] === 1), () => 0),
   InsufficientInternalRadius: (p) => perFeature(byType(p, 'SharpEdge').filter((f) => f.parameters['convex'] === 0), () => 0),
 };
 
-/** The worker's part: its wall measurement and features, as the result holds them. */
 export function analysedPartOf(result: unknown): AnalysedPart | { reason: string } {
   const parts = (result as { parts?: unknown[] } | null)?.parts;
   if (!Array.isArray(parts) || parts.length !== 1) return { reason: parts?.length ? `the analysis has ${parts.length} distinct parts: the checks are for one part` : 'the analysis has no part' };
@@ -184,11 +161,8 @@ export function analysedPartOf(result: unknown): AnalysedPart | { reason: string
 }
 
 export interface DfmReference {
-  /** lookupTables_Component_manufacturabilitySeverity rows. */
   severity: readonly Row[];
-  /** lookupTables_Component_adviceRules rows (Advice Rule Name, Enabled). */
   adviceRules: readonly Row[];
-  /** The source version of the rule data (SAND_CASTING_SOURCE_VERSION), stored with each result. */
   version: string;
 }
 

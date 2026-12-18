@@ -44,7 +44,6 @@ export function BOMItemDetailPanel({ item, onClose, onUpdate, preferredView = '3
   const file2dInputRef = useRef<HTMLInputElement>(null);
   const file3dInputRef = useRef<HTMLInputElement>(null);
 
-// Manufacturing Feature Interface
 interface ManufacturingFeature {
   id: string;
   type: 'hole' | 'pocket' | 'slot' | 'boss' | 'rib' | 'thin_wall' | 'overhang' | 'undercut';
@@ -67,7 +66,6 @@ interface ManufacturingFeature {
     }
     setFile2dUrl(prev => { if (prev?.startsWith('blob:')) URL.revokeObjectURL(prev); return null; });
 
-    // Set default active tab
     if (preferredView === '2d' && item.file2dPath) {
       setActiveTab('2d');
     } else if (item.file3dPath) {
@@ -85,7 +83,6 @@ interface ManufacturingFeature {
           const lp = item.file2dPath.toLowerCase();
           const isDxf = lp.endsWith('.dxf') || lp.endsWith('.dwg') || lp.endsWith('.dxf.gz') || lp.endsWith('.dwg.gz');
           if (isDxf) {
-            // Fetch decompressed DXF from backend (handles .gz transparently)
             const r = await fetch(`${apiConfig.endpoints.api.v1}/bom-items/${item.id}/dxf-content-legacy`);
             if (r.ok) setFile2dUrl(URL.createObjectURL(await r.blob()));
           } else {
@@ -172,7 +169,6 @@ interface ManufacturingFeature {
 
   return (
     <div className="fixed right-0 top-0 h-screen w-full md:w-[90vw] lg:w-[80vw] xl:w-[75vw] bg-background border-l shadow-2xl z-50 flex flex-col overflow-hidden">
-      {/* Header */}
       <div className="shrink-0 border-b bg-background px-6 py-4">
         <div className="flex items-start justify-between">
           <div className="flex-1">
@@ -199,7 +195,6 @@ interface ManufacturingFeature {
           </Button>
         </div>
 
-        {/* Tab Navigation */}
         <div className="flex gap-2 mt-3 border-b -mb-px">
           {item.file3dPath && (
             <button
@@ -230,10 +225,8 @@ interface ManufacturingFeature {
         </div>
       </div>
 
-      {/* Tab content — flex-1 so it fills all remaining height */}
       <div className="flex-1 overflow-hidden">
 
-            {/* 3D Model Tab Content */}
             {activeTab === '3d' && (
               <div className="h-full flex flex-col">
                 {loading && (
@@ -264,7 +257,6 @@ interface ManufacturingFeature {
               </div>
             )}
 
-            {/* 2D / DXF Drawing Tab Content */}
             {activeTab === '2d' && (
               <div className={`h-full ${isDxfFile ? 'overflow-hidden' : 'overflow-y-auto p-6 space-y-4'}`}>
                 {loading && (

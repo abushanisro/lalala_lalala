@@ -2,7 +2,6 @@ import { MaterialResolutionService } from '../../../modules/bom-items/services/m
 
 const token = (sub: string) => `h.${Buffer.from(JSON.stringify({ sub })).toString('base64url')}.s`;
 
-/** A material_stock_prices client that answers with `name` and counts its reads. */
 const clientOf = (name: string, reads: { n: number }, error: object | null = null) => ({
   from: () => {
     const chain: any = {

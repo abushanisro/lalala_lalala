@@ -4,12 +4,7 @@ import { isWorkbookField } from '../../../../../../modules/bom-items/costing/mac
 import { realKeywayBroachReference, realPartoffTable } from '../real-reference-tables';
 import { workbookFixture } from '../workbook-fixture';
 
-// The lookup inputs of a machining calculator come from ONE resolver, shared
-// by the cost engine and the Edit Process Cost dialog endpoint. These run it
-// against the real reference tables (parsed from memory/machining CSVs).
-
 const spec = loadMachiningCalculatorSpec();
-/** The lookups an operation's own resolver fills: every lookup but the machining workbook's (specLookupSeeds reads those). */
 const lookupFieldsOf = (operation: string): Set<string> => {
   const calc = spec.calculators.find((c) => c.operation === operation)!;
   return new Set(calc.fields.filter((f) => f.source === 'lookup' && !isWorkbookField(f)).map((f) => f.name));
@@ -33,7 +28,6 @@ describe('machiningLookupSeeds', () => {
   });
 
   it('reports the table, not a value, when its data is not available', () => {
-    // (The turning and hole-making calculators read only the workbook's tables: specLookupSeeds names their gaps, spec-lookup-seeds.spec.ts.)
     for (const op of ['Keyway Broaching', 'Wire EDM', 'Deburring', 'Secondary Setup (Rechuck)']) {
       const r = machiningLookupSeeds(op, { matClass: 'aluminum' }, { 'Hole Diameter': 6 })!;
       expect(r.missing.length).toBeGreaterThan(0);

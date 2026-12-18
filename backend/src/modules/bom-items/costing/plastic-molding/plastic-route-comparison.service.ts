@@ -31,13 +31,8 @@ type ResolvedRates = Awaited<ReturnType<RateResolutionService['resolveMHRRates']
 
 const r2 = (n: number): number => Math.round(n * 100) / 100;
 
-/**
- * What the plastic route comparison reads, stated once. Everything here is already resolved by the caller (the part, its material, the rates, the
- * scenario); the comparison itself reads the press pool and the plastic reference data, prices each route, and returns the routes.
- */
 export interface PlasticComparisonInput {
   item: BOMItemResponseDto;
-  /** The feature graph's summary: wall thickness, ribs, undercuts, the plastic feature graph. */
   summary: MoldingSummary;
   grade: string | null;
   material: ResolvedMaterial;
@@ -49,7 +44,6 @@ export interface PlasticComparisonInput {
   annualVolume: number | null;
   productionLifeYears: number;
   accessToken: string;
-  /** Warnings gathered so far; the result carries them on, with this comparison's added. */
   comparisonWarnings: readonly string[];
 }
 
@@ -57,19 +51,10 @@ export interface PlasticComparison {
   routes: RouteResultDto[];
   comparisonWarnings: string[];
   materialNote: ReturnType<typeof injectionMoldabilityGap>;
-  /** The standard press's material cost (the comparison's material cost), the gross weight and the material rate. */
   materialCost: number;
   grossWeightKg: number;
 }
 
-/**
- * The Lowest cost and Fastest badges of the molding routes, over the routes that are physically capable and not confirmed incompatible (a route whose process
- * cannot make a feature of the part is never presented as the best). Idempotent: it clears both badges first, so it can run again once compatibility is known
- * (bom-items.service attaches it after the catalog operations), and a badge can never name a route the recommendation excludes.
- * Lowest cost is weighed as the recommendation is (engine-kernel rankedWithTooling): on the cost with tooling when every priced route states one, so a route with a
- * cheap piece and a dear mold is not called the cheapest of a small quantity; on the piece cost otherwise.
- * No bestQuality badge for molding routes: the reference data gives no quality measure between presses (the former clamp-utilization sweet spot and score were invented).
- */
 export function assignMoldingRouteBadges(routes: RouteResultDto[]): void {
   for (const r of routes) { r.badges.lowestCost = false; r.badges.fastest = false; }
   const capableRoutes = routes.filter((r) => r.capability.overallCapable && r.compatibility?.status !== 'incompatible');
@@ -101,11 +86,8 @@ export class PlasticRouteComparisonService {
       stockForm: rcStockForm, matlState: rcMatlState, clampProperties: rcClampProperties, densityOfMeltKgM3: rcDensityOfMeltKgM3,
     } = input.material;
     const family = 'plastic_molded';
-    // The stored cycle-time calculators (migration 975): every molding route's cycle time is computed by its own process's calculator.
     const calculators = await this.calculatorCatalog.loadPlasticMoldingCalculators(accessToken);
-    // The part's own calculator field values, laid over the calculators by each engine (migration 1011).
     const calculatorOverrides = overridesByCalculator(await CalculatorFieldOverridesService.rows(this.database.getClient(accessToken), item.id));
-    // The real per-grade thermal inputs, from the same resolved material row as the cost per kg and density.
     const rcRealResinInputs = {
       meltingTempC: input.material.meltingTempC, moldTempC: input.material.moldTempC, ejectionTempC: input.material.ejectionTempC,
       specificHeatMeltJgC: input.material.specificHeatMeltJgC, thermalConductivityMeltWMK: input.material.thermalConductivityMeltWMK,
@@ -116,16 +98,10 @@ export class PlasticRouteComparisonService {
 
     const plasticRefSet = await this.plasticReference.getReference();
     const plasticRef = plasticRefSet.reference;
-    // Fetch machine pool and run tier-based 4-constraint selection.
-    // Each tier (Small ≤120T / Standard 121–350T / Large 351T+) picks the best
-    // real HR Rates press in range. A tier with no real press — or whose press
-    // has no real clamp/shot capacity on file — is NOT offered: there is no
-    // synthetic press, rate multiplier or stand-in clamp/shot spec.
     const pool = await fetchMachinePool(client, location);
     if (!plasticRef) {
       comparisonWarnings.push(`Injection presses not evaluated: Plastic reference data missing (${plasticRefSet.missing.join('; ')}).`);
     }
-    // Presses are pre-selected on a single-cavity basis; each tier's engine run then sizes cavities against its real presses.
     const tiers = plasticRef
       ? selectIMmachinesByTier(pool, injectionPressRequirements({ item, grade, material: input.material, reference: plasticRef }))
       : [];
@@ -152,7 +128,6 @@ export class PlasticRouteComparisonService {
       deburrRate: mhrRates.deburring, inspectionRate: mhrRates.inspection,
       cavityCountOverride: resolveScenarioCavityCount(item.scenarioOverrides),
     });
-    // What is wrong with the material itself is said once, on the comparison (materialNote), not again on every press tier.
     const materialNote = injectionMoldabilityGap({
       grade, stockForm: rcStockForm, matlState: rcMatlState,
       injectionPressureMaxMpa: rcClampProperties?.injectionPressureMaxMpa ?? null,
@@ -163,12 +138,6 @@ export class PlasticRouteComparisonService {
       cureTimeMin: null,
       materialType: rcMaterialType ?? null,
     });
-    // Each tier offers its capable real presses to the engine, which prices
-    // every cavity layout each press holds and keeps the lowest cost per part
-    // (with no user count and a priced mold, the mold's cost per part counts
-    // too: costMoldOnPresses). No utilization sweet spot or score weights. A
-    // tier with no capable press shows its largest press as not feasible, with
-    // the reasons.
     const realTiers = tiers.flatMap((tier) => {
       const real = tier.candidates.filter((e) => e.candidate.machineId && e.candidate.capability.maxTonnage != null && e.candidate.capability.shotCapacityGrams != null);
       if (real.length === 0) {
@@ -181,8 +150,6 @@ export class PlasticRouteComparisonService {
       return [{ tier, ev: offered[Math.max(press, 0)]!, cost }];
     });
 
-    // A route on the injection engine with its mold spread over the parts the mold is made for (the yearly quantity x the years made): the
-    // engine prices the mold in USD and only with a yearly quantity, so a part with none states no cost with tooling (null).
     const withMold = (cost: { totalCost: number; tooling?: { moldCostPerPartUsd: number } }): number | null =>
       (cost.tooling ? cost.totalCost + cost.tooling.moldCostPerPartUsd * rcUsdToLocal : null);
 
@@ -195,7 +162,6 @@ export class PlasticRouteComparisonService {
     const imRoutes: RouteResultDto[] = realTiers.map(({ tier, ev, cost }) => {
       const cand = ev.candidate;
       cost.warnings.push(...comparisonWarnings);
-      // With a material gap, the press-level "not derivable" reasons are that same gap repeated: the note carries it.
       const repeatsMaterialGap = (r: string) => materialNote != null && /^(Clamp force|Shot size) not derivable/.test(r);
       const tierReasons = ev.blockReasons.filter((r) => !repeatsMaterialGap(r));
       if (!ev.capable) cost.warnings.push(...tierReasons);
@@ -208,7 +174,7 @@ export class PlasticRouteComparisonService {
         routeLabel,
         processFamily: 'cutting',
         toolingVolumeNote: null,
-        autoRoutable: true, // cutting-family route: always eligible, as before
+        autoRoutable: true,
         processLines: cost.processLines, materialCost: cost.materialCost, abrasiveCost: 0,
         totalProcessCost: cost.totalProcessCost,
         isFeasible: capable,
@@ -236,12 +202,7 @@ export class PlasticRouteComparisonService {
           wasteCostInr: cost.sustainability.wasteCostInr,
           sustainabilityScore: cost.sustainability.sustainabilityScore,
         } : undefined,
-        // Real per-part clamp/shot sizing behind this tier — the same
-        // evaluateIMCandidate() numbers that decided capability/scoring
-        // above, now exposed so the frontend can show the actual tonnage
-        // math instead of just the pass/fail badge.
         injectionMolding: {
-          // At the cavities costed (the engine's sizing), else the press check of one cavity.
           clampRequiredT: cost.injectionMolding?.clampRequiredT ?? ev.clampRequiredT ?? null,
           clampMachineT: ev.clampMachineT,
           clampUtilPct: cost.injectionMolding?.clampUtilPct ?? (ev.clampUtil != null ? Math.round(ev.clampUtil * 1000) / 10 : null),
@@ -255,31 +216,17 @@ export class PlasticRouteComparisonService {
       } satisfies RouteResultDto;
     });
 
-    // Real, distinct manufacturing PROCESSES (not IMM size tiers) — added
-    // as additional candidate routes so a real user can see and compare
-    // them, closing the process-duplicate-audit finding (2026-09-02) that
-    // these two previously had no route through which a real quote could
-    // ever reflect their own real machine class. Deliberately NOT folded
-    // into the tier-comparison scoring above (bestQuality's clamp-
-    // utilization sweet-spot logic is injection-molding-specific and
-    // meaningless for a compression press) — only pushed into the flat
-    // route list so lowestCost/fastest badges (computed generically below
-    // over the whole array) correctly consider them too.
     const netWeightKgRC = (Math.max(partVolumeMm3, 0) / 1e9) * materialDensityKgM3;
     const compressionMaterialCost = r2(netWeightKgRC * materialCostPerKg);
     const compressionResult = computeCompressionMoldingCost({
       batchSize,
       partWeightKg: netWeightKgRC > 0 ? netWeightKgRC : undefined,
       rate: mhrRates.compressionMolding,
-      // Real per-grade cure_time_min — same resolved material row as
-      // materialCostPerKg above (rcCureTimeMinFromMaterial, Phase 1).
       cureTimeMinFromMaterial: rcCureTimeMinFromMaterial,
-      // The press's HR Rates record, for its open/close time's source (the rate itself comes from the same record through the rate resolver).
       machineRecord: compressionCandidate?.machineId ? pressRecordsRC.get(compressionCandidate.machineId)?.record ?? null : null,
       materialRecord: input.material.materialRecord,
       calculators, calculatorOverrides,
     });
-    // A route is a real alternative only on a material the dataset flags for that process, and only where a real machine rate resolved.
     const processCompat = await this.plasticReference.getProcessCompatibility(client, grade);
     const compatGap = (process: MoldingProcess) => processCompatibilityGap(processCompat, process, grade);
     const compressionGap = compatGap('compression');
@@ -291,7 +238,7 @@ export class PlasticRouteComparisonService {
         : 'Compression Molding',
       processFamily: 'cutting',
       toolingVolumeNote: null,
-      autoRoutable: true, // cutting-family route: always eligible, as before
+      autoRoutable: true,
       processLines: compressionResult.processLines, materialCost: compressionMaterialCost, abrasiveCost: 0,
       totalProcessCost: r2(compressionResult.processLines.reduce((s, l) => s + l.totalCost, 0)),
       isFeasible: compressionCapable,
@@ -317,10 +264,7 @@ export class PlasticRouteComparisonService {
       batchSize,
       partWeightKg: netWeightKgRC > 0 ? netWeightKgRC : undefined,
       rate: mhrRates.reactionInjectionMolding,
-      // Real per-grade cure/reaction time — same resolved material row as
-      // materialCostPerKg above (rcCureTimeMinFromMaterial, Phase 1).
       cureTimeMinFromMaterial: rcCureTimeMinFromMaterial,
-      // The fill time is the CAD part volume (mm3) over the selected machine's staged injection rate (mm3/s): formula registry F-19.
       partVolumeMm3: partVolumeMm3 > 0 ? partVolumeMm3 : null,
       injectionRateMm3PerS: rimCandidate?.machineId ? pressRecordsRC.get(rimCandidate.machineId)?.injectionRateMm3PerS ?? null : null,
       machineRecord: rimCandidate?.machineId ? pressRecordsRC.get(rimCandidate.machineId)?.record ?? null : null,
@@ -336,7 +280,7 @@ export class PlasticRouteComparisonService {
         : 'Reaction Injection Molding',
       processFamily: 'cutting',
       toolingVolumeNote: null,
-      autoRoutable: true, // cutting-family route: always eligible, as before
+      autoRoutable: true,
       processLines: rimResult.processLines, materialCost: compressionMaterialCost, abrasiveCost: 0,
       totalProcessCost: r2(rimResult.processLines.reduce((s, l) => s + l.totalCost, 0)),
       isFeasible: rimCapable,
@@ -351,16 +295,8 @@ export class PlasticRouteComparisonService {
       capability: {
         cuttingCapable: rimCapable, pressBrakeCapable: rimCapable, overallCapable: rimCapable,
         confidence: rimCapable ? 'medium' : 'low',
-        // Real per-machine clamp tonnage now that RIM's identical-schema
-        // machines are gated by the same injectionMoldingRequirement()
-        // physics as Injection Molding (buildPartRequirements) — see that
-        // function's comment on why RIM reuses the IM clamp formula as-is.
         estimatedTonnage: mhrRates.reactionInjectionMolding.selection?.balanced?.candidate?.capability?.maxTonnage ?? null,
         reasonCodes: rimCapable ? [] : [rimGap ? 'MATERIAL_NOT_COMPATIBLE' as any : 'NO_REAL_MACHINE_RATE' as any],
-        // Real reason from selectMachine() — distinguishes "no machine of
-        // this class exists" from "real machines exist but none fit this
-        // part's clamp/footprint requirement", now that RIM is capability-
-        // gated instead of always-generic.
         warnings: rimCapable ? [] : [
           rimGap ?? mhrRates.reactionInjectionMolding.selection?.balanced?.reasons?.[0]
             ?? 'No real reaction_injection_molding machine rate resolved for this location',
@@ -388,7 +324,7 @@ export class PlasticRouteComparisonService {
         : 'Structural Foam Molding',
       processFamily: 'cutting',
       toolingVolumeNote: null,
-      autoRoutable: true, // cutting-family route: always eligible, as before
+      autoRoutable: true,
       processLines: structuralFoamCost.processLines, materialCost: structuralFoamCost.materialCost, abrasiveCost: 0,
       totalProcessCost: structuralFoamCost.totalProcessCost,
       isFeasible: structuralFoamCapable,
@@ -405,10 +341,6 @@ export class PlasticRouteComparisonService {
       capability: {
         cuttingCapable: structuralFoamCapable, pressBrakeCapable: structuralFoamCapable, overallCapable: structuralFoamCapable,
         confidence: structuralFoamCapable ? 'medium' : 'low',
-        // Real per-machine clamp tonnage now that Structural Foam Molding's
-        // identical-schema machines are gated by the same
-        // injectionMoldingRequirement() physics as Injection Molding
-        // (buildPartRequirements) — see that function's comment.
         estimatedTonnage: mhrRates.structuralFoamMolding.selection?.balanced?.candidate?.capability?.maxTonnage ?? null,
         reasonCodes: structuralFoamCapable ? [] : [foamGap ? 'MATERIAL_NOT_COMPATIBLE' as any : 'NO_REAL_MACHINE_RATE' as any],
         warnings: structuralFoamCapable ? [] : [
@@ -426,8 +358,6 @@ export class PlasticRouteComparisonService {
       } : undefined,
     } satisfies RouteResultDto);
 
-    // Vacuum casting: polyurethane cast in a silicone mould, the way a few tens of plastic parts are made without a steel mold. Priced by its own
-    // engine (vacuum-casting/), in the casting resin that stands in for the part's plastic; its master patterns and moulds are tooling.
     imRoutes.push(await this.vacuumCasting.route({
       client, accessToken, location, item, summary, grade, materialType: rcMaterialType ?? null, stockForm: rcStockForm ?? null,
       batchSize, annualVolume, productionLifeYears, usdToLocal: rcUsdToLocal, rates, comparisonWarnings,

@@ -5,11 +5,6 @@ export function fmt(n: number | undefined | null, d = 1): string {
   return n.toLocaleString('en-IN', { maximumFractionDigits: d, minimumFractionDigits: d });
 }
 
-// A bare grade/temper fragment ("T6 - Round Bar", "HAZ Weldable Sheet") means
-// nothing on its own — "T6" applies to many unrelated aluminum alloys. Prefix
-// the material name so the saved/displayed value is unambiguous, unless the
-// grade string already names the material (e.g. "AA6061-T6" already says
-// aluminum) — avoids "Aluminum AA6061-T6 Aluminum".
 export function materialLabel(material: string, materialGrade?: string | null): string {
   if (!materialGrade) return material;
   const g = materialGrade.toLowerCase();
@@ -18,22 +13,6 @@ export function materialLabel(material: string, materialGrade?: string | null): 
   return `${material} ${materialGrade}`;
 }
 
-// Display-only Material/Grade split for the Material Database table.
-// Root-caused live (2026-09-17): the "Generic ..." Digital Factory material
-// family (memory/database/Raw_Material_Database_june.json, 509 real rows)
-// was seeded with material_grade = NULL for every row — the full real name
-// (e.g. "Generic Aluminum - Honeycomb (Expanded 1)") lives in the `material`
-// column alone. This never touches m.material/m.materialGrade themselves
-// (search, alias matching, and apply-to-BOM below all keep using the real,
-// unmodified pair) — it only decides how these two columns present an
-// already-real name when materialGrade is genuinely absent.
-// Verified directly against all 509 real rows: 220 use ", " as a real
-// Material/Grade separator, 23 use " - ". The remaining ~266 (including
-// "Generic Aluminum Bronze" — a real, distinct alloy family, not "Aluminum"
-// with grade "Bronze" — and single-product names like "Generic Accura 60")
-// have no real separator; inventing one for those would fabricate a grade
-// that doesn't exist in the source data, so they correctly keep showing
-// the full name in Material with Grade as "—", same as before this split.
 export function splitMaterialDisplay(
   material: string,
   materialGrade?: string | null,
@@ -45,8 +24,6 @@ export function splitMaterialDisplay(
   }
   const dashMatch = /^(.+?)\s+-\s+(.+)$/.exec(material);
   if (dashMatch) {
-    // Both groups are mandatory (non-optional) in the regex above, so they
-    // are always present whenever dashMatch itself is truthy.
     return { material: dashMatch[1]!.trim(), grade: dashMatch[2]!.trim() || null };
   }
   return { material, grade: null };
@@ -57,36 +34,21 @@ export function fmtInt(n: number | undefined | null): string {
   return n.toLocaleString('en-IN');
 }
 
-// A real ~5s operation (e.g. a short cut path + a handful of pierces) rounds
-// to "0.0 min" at 1-decimal-place minutes, indistinguishable from unset/zero.
-// Show sub-minute durations in seconds instead.
-// A lookup-table cell for display: numbers/strings as-is, objects as JSON, empty as a dash.
 export function formatCell(v: unknown): string {
   if (v === null || v === undefined || v === '') return '—';
   if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return String(v);
   return JSON.stringify(v);
 }
 
-// Never substitute the process route/group for a missing machine name — that
-// silently displays the process as if it were the machine (e.g. "Laser Cutting"
-// shown where a real machine like "Trumpf 3030" belongs). Say what's actually true.
-/** What a route could not cost, saved at $0 with its reason (backend engine-kernel NO_COST_FEATURE): the operation's process route. */
 export const NO_COST_FEATURE = 'No Cost Feature';
 
 export function machineDisplayLabel(proc: { machineName?: string | null; mhrId?: string | null; processRoute?: string | null }): string {
-  // A No Cost Feature runs on no machine: it is what the route did not cost, not a manually rated operation.
   if (proc.processRoute === NO_COST_FEATURE) return 'Not costed — No Cost Feature';
   if (proc.machineName) return proc.machineName;
   if (proc.mhrId) return 'Machine name unavailable';
   return 'Manual rate — not linked to a machine';
 }
 
-// SPECIFIC-process label (the CAD family's own detected process, one level
-// finer than resolveProcessGroupLabel's category above — 'Injection Moulded'
-// here is deliberately narrower than the 'Plastic Molding' process group;
-// the CAD classifier itself has no sub-classification
-// among Injection/Compression/RIM/Structural Foam Molding yet, so this
-// always reads 'Injection Moulded' for the plastic_molded family today).
 export function familyLabel(f: string): string {
   const m: Record<string, string> = {
     sheet_metal: 'Sheet Metal', milled: 'Milled', turned: 'Turned',
@@ -98,10 +60,6 @@ export function familyLabel(f: string): string {
   return m[f] ?? f.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-/**
- * The header badge of a part: the process it is costed as when one is chosen (Process Group), else the CAD classifier's family with its
- * confidence. The classifier only reads geometry: an insert-molded part looks injection molded, so its guess must not stand for the chosen process.
- */
 export function partProcessBadge(
   cls: { family: string; confidence?: number | null } | null | undefined, processGroup: string | null | undefined,
 ): { label: string; confidence: number | null; title: string } | null {

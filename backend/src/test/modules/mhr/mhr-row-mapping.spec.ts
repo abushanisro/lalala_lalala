@@ -52,7 +52,6 @@ describe('mapMhrRowToDto', () => {
       shifts_per_day: undefined,
       interest_rate_percentage: '',
     });
-    // One default per field, from one place: utilisation is the constants' 85, not a second, different 95.
     expect(dto.capacityUtilizationRate).toBe(DEFAULTS.CAPACITY_UTILIZATION_RATE);
     expect(dto.shiftsPerDay).toBe(DEFAULTS.SHIFTS_PER_DAY);
     expect(dto.interestRatePercentage).toBe(DEFAULTS.INTEREST_RATE);

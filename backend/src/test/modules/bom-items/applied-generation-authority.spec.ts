@@ -7,14 +7,6 @@ import {
 import type { CostSummaryDto } from '../../../modules/bom-items/dto/cost-breakdown.dto';
 import { getProcessLabelForClass } from '../../../modules/bom-items/costing/shared/core/manufacturing-process-registry';
 
-// An applied route is a COMPLETE costing snapshot: every persisted operation is
-// authoritative, including the secondary ones the old overlay recomputed live.
-//
-// The fixtures below are the real generation measured on item 83e8d472
-// (sm-standard-press, USA, batch 250), including the CMM row whose persisted
-// machine_rate was 0 while the engine later resolved a $40/hr inspection bench.
-// That single operation was the entire 0.18 gap between the persisted
-// generation (1.033693) and what the Cost Guide reported (1.213693).
 const TAG = 'auto_fill_from_route:sm-standard-press';
 
 const row = (over: Partial<AppliedProcessCostRecord>): AppliedProcessCostRecord => ({
@@ -58,15 +50,10 @@ const GENERATION: AppliedProcessCostRecord[] = [
   }),
 ];
 
-const PERSISTED_TOTAL = 0.283693 + 0.3 + 0.24 + 0.21; // 1.033693
+const PERSISTED_TOTAL = 0.283693 + 0.3 + 0.24 + 0.21;
 
 const CTX = { summaryCurrency: 'USD', resolvedBatchSize: 250, resolvedLocation: 'USA' };
 
-/**
- * A live summary whose secondary operations cost DIFFERENT amounts from the
- * persisted ones — the CMM line at 0.39, exactly the divergence measured in
- * production. If any of these leaks into the result, the hybrid model is back.
- */
 const liveSummary = (): CostSummaryDto => ({
   processLines: [
     { process: 'Standard Press', machineClass: 'standard_press', machineName: 'live', cycleTimeMin: 0.03, setupCost: 0.1782, runCost: 0.049525, totalCost: 0.283693, hourlyRate: 99.47 },
@@ -89,14 +76,11 @@ describe('applied generation is authoritative in full', () => {
     const out = overlay(GENERATION);
     const cmm = out.processLines.find((l) => l.machineClass === 'cmm')!;
     expect(cmm.totalCost).toBeCloseTo(0.21, 8);
-    // 0.39 is what the live engine charges now that a $40/hr bench resolves.
     expect(cmm.totalCost).not.toBeCloseTo(0.39, 3);
     expect(out.totalProcessCost).toBeCloseTo(PERSISTED_TOTAL, 8);
   });
 
   it('2. a changed CMM machine rate does not move an applied quote', () => {
-    // Same generation, two different "current" worlds: one where inspection
-    // resolves no machine, one where it resolves a $40/hr bench at 0.39.
     const cheapWorld = liveSummary();
     const dearWorld = liveSummary();
     (dearWorld.processLines.find((l: { machineClass: string }) => l.machineClass === 'cmm') as { totalCost: number }).totalCost = 9.99;
@@ -115,7 +99,6 @@ describe('applied generation is authoritative in full', () => {
     expect(deb.machineName).toBe('Default Deslag');
     expect(pem.totalCost).toBeCloseTo(0.24, 8);
     expect(pem.setupCost).toBeCloseTo(0.02, 8);
-    // Read straight from the columns -- not rate x time, not re-amortised.
     expect(pem.setupTimeMin).toBe(5);
     expect(pem.cycleTimeMin).toBeCloseTo(7.98 / 60, 8);
   });
@@ -128,16 +111,11 @@ describe('applied generation is authoritative in full', () => {
   });
 
   it('5. no core-class allowlist decides what is authoritative', () => {
-    // cmm, deburring and pem_press are NOT route-core classes. Under the old
-    // overlay they were never even fetched. A generation made only of
-    // secondary operations must still be honoured in full.
     const secondaryOnly = GENERATION.filter((r) => r.machine_class !== 'standard_press');
     const out = overlay(secondaryOnly);
     expect(out.processLines).toHaveLength(3);
     expect(out.processLines.map((l) => l.machineClass)).toEqual(['deburring', 'pem_press', 'cmm']);
     expect(out.totalProcessCost).toBeCloseTo(0.3 + 0.24 + 0.21, 8);
-    // Crucially the live standard_press line is gone: the generation, not the
-    // classification, defines the quote.
     expect(out.processLines.find((l) => l.machineClass === 'standard_press')).toBeUndefined();
   });
 
@@ -186,9 +164,6 @@ describe('selectAppliedGeneration fails closed (6)', () => {
     if (!v.usable) expect(v.reason).toMatch(/span 2 generations/);
   });
 
-  // Cost per part is a function of batch size, so a snapshot taken at another
-  // batch answers a different question -- showing it would be as wrong as
-  // recomputing it.
   it('rejects a snapshot costed at a different batch size', () => {
     const v = selectAppliedGeneration(GENERATION, { ...CTX, resolvedBatchSize: 1000 });
     expect(v.usable).toBe(false);
@@ -213,7 +188,6 @@ describe('selectAppliedGeneration fails closed (6)', () => {
   });
 });
 
-// 8. The currency contract from 707/708 and P1b-iv-a must not regress.
 describe('currency and provenance are preserved (8)', () => {
   it('rejects a generation denominated in another currency', () => {
     const inr = GENERATION.map((r) => ({ ...r, currency: 'INR', cost_currency_local: 'INR' }));
@@ -243,18 +217,6 @@ describe('currency and provenance are preserved (8)', () => {
   });
 });
 
-// The root issue behind the 0.21 vs 0.39 CMM divergence: a snapshot records its
-// inputs but nothing about the engine/rate state it was resolved under, so a
-// stale generation is indistinguishable from a current one.
-//
-// Verified behaviourally on a scratch clone: today's writer persists the
-// inspection benchmark link and its $40/hr rate correctly (benchmark_mhr_id
-// bm-mhr-251, machine_rate 40, total 0.39). The production row holding 0.21 with
-// machine_rate 0 and no machine link is therefore simply OLD -- written before
-// that resolution worked.
-//
-// Freezing it silently is as wrong as recomputing it silently, so drift is
-// detected and disclosed while the snapshot stays authoritative.
 describe('stale snapshots are detected, not hidden', () => {
   const liveLines = liveSummary().processLines;
 
@@ -267,8 +229,6 @@ describe('stale snapshots are detected, not hidden', () => {
   });
 
   it('reports nothing when the snapshot still matches the engine', () => {
-    // The other three operations agree exactly -- which is precisely why the
-    // old hybrid model looked correct.
     const inAgreement = GENERATION.filter((r) => r.machine_class !== 'cmm');
     expect(detectAppliedGenerationDrift(inAgreement, liveLines, getProcessLabelForClass())).toEqual([]);
   });
@@ -280,15 +240,12 @@ describe('stale snapshots are detected, not hidden', () => {
   });
 
   it('ignores an operation the engine no longer composes at all', () => {
-    // Absence is not drift -- there is no current number to compare against,
-    // and the persisted operation remains authoritative regardless.
     const extra = [...GENERATION, row({ op_nbr: 50, machine_class: 'tapping', total_cost_per_part: 0.5 })];
     const drift = detectAppliedGenerationDrift(extra, liveLines, getProcessLabelForClass());
     expect(drift.map((d) => d.machineClass)).toEqual(['cmm']);
   });
 
   it('detecting drift does not change the authoritative cost', () => {
-    // The whole point: disclosure without mutation.
     const out = overlay(GENERATION);
     const drift = detectAppliedGenerationDrift(GENERATION, liveLines, getProcessLabelForClass());
     expect(drift).toHaveLength(1);
@@ -297,7 +254,6 @@ describe('stale snapshots are detected, not hidden', () => {
   });
 });
 
-// 7. Re-apply is the explicit refresh: a new snapshot legitimately changes cost.
 describe('re-apply produces a new snapshot (7)', () => {
   it('the same operation at a newly resolved rate yields a different quote', () => {
     const before = overlay(GENERATION);
@@ -308,13 +264,10 @@ describe('re-apply produces a new snapshot (7)', () => {
     const after = overlay(reapplied);
     expect(before.totalProcessCost).toBeCloseTo(1.033693, 8);
     expect(after.totalProcessCost).toBeCloseTo(1.213693, 8);
-    // Which is exactly the 0.18 that used to appear without anyone re-applying.
     expect(after.totalProcessCost - before.totalProcessCost).toBeCloseTo(0.18, 8);
   });
 });
 
-// A per-part charge (a waterjet's garnet and nozzle wear, a turret's material handling) has no machine time and shares its machine class
-// with the operation it belongs to. The rows below are the generation Apply wrote for a Waterjet + Press Brake route in India (INR).
 describe('a per-part charge is read back as itself', () => {
   const WJ_TAG = 'auto_fill_from_route:sm-waterjet';
   const wj = (over: Partial<AppliedProcessCostRecord>): AppliedProcessCostRecord => row({
@@ -337,13 +290,11 @@ describe('a per-part charge is read back as itself', () => {
   it('names each charge by its operation, not by its machine class, and keeps it a charge with no machine', () => {
     const out = applyPersistedRouteToSummary(liveSummary(), WATERJET_GENERATION, getProcessLabelForClass());
     expect(out.processLines.map((l) => l.process)).toEqual([cuttingLabel, 'Nozzle Wear', 'Waterjet Abrasive']);
-    // 'no_db_rate' on these two was reported as "No suitable machine in HR Rates for: waterjet"
     expect(out.processLines.map((l) => l.rateSource)).toEqual(['mhr_database', 'consumable_allowance', 'consumable_allowance']);
     expect(out.totalProcessCost).toBeCloseTo(39.911785 + 2.13 + 17.69, 8);
   });
 
   it('compares each charge with its own live line: an unchanged route shows no drift', () => {
-    // each charge was compared with the class\'s first line, the cutting line, and so always "out of date"
     expect(detectAppliedGenerationDrift(WATERJET_GENERATION, live(), getProcessLabelForClass())).toEqual([]);
   });
 

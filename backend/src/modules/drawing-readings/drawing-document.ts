@@ -1,15 +1,3 @@
-/**
- * A PDF drawing as one document: every page classed by the cad-engine (POST /drawing/document, drawing3d/document.py, `doc_v1`), with
- * the counts each class was decided from.
- *
- *   vector     drawn lines and text: the sheet reader can read it      mixed      drawn lines and pictures that cover part of the page
- *   bitmap     no drawn lines: the drawing is a picture                outlined   drawn lines but no text (text turned into outlines)
- *   text_only  text only: a page of notes                              blank      nothing
- *
- * Pure: no engine call, no database. The engine's answer is checked here before it is kept; an answer that is not in this form is no
- * record at all.
- */
-
 export const DRAWING_DOCUMENT_VERSION = 'doc_v1';
 
 export const DRAWING_PAGE_CLASSES = ['vector', 'mixed', 'bitmap', 'outlined', 'text_only', 'blank'] as const;
@@ -17,35 +5,27 @@ export type DrawingPageClass = (typeof DRAWING_PAGE_CLASSES)[number];
 
 export interface DrawingPagePicture {
   box: [number, number, number, number];
-  /** The share of the page it covers. */
   share: number;
   widthPx: number;
   heightPx: number;
-  /** Its pixels along one millimetre of paper. */
   pxPerMm: number | null;
 }
 
 export interface DrawingDocumentPage {
-  /** 1 for the first page. */
   page: number;
   class: DrawingPageClass;
-  /** The sheet reader can be given this page. */
   readable: boolean;
   widthMm: number;
   heightMm: number;
-  /** "SHEET n OF N" as the page prints it. */
   sheet: { n: number; of: number } | null;
-  /** The counts the class was decided from; pxPerMm is the coarsest picture that counts. */
   why: { strokes: number; chords: number; textLines: number; pictures: number; pictureShare: number; pxPerMm: number | null };
   pictures: DrawingPagePicture[];
 }
 
 export interface DrawingDocument {
   version: string;
-  /** SHA-256 of the file's bytes: the document's key. */
   sha256: string;
   pageCount: number;
-  /** Pages classed (a file longer than any drawing set is classed up to a limit). */
   classed: number;
   pages: DrawingDocumentPage[];
 }
@@ -78,7 +58,6 @@ function pageOf(raw: unknown): DrawingDocumentPage | null {
   };
 }
 
-/** The engine's answer as a document record, or null when it is not one: a page missing, out of order or of no known class. */
 export function documentOf(raw: unknown): DrawingDocument | null {
   const d = raw as Partial<DrawingDocument> | null;
   if (!d || typeof d.version !== 'string' || typeof d.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(d.sha256)) return null;

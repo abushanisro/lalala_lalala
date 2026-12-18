@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { dropIntent, type DropItem } from '@/lib/bom/drop-intent';
 
-// The liner BOM: an assembly, two sub-assemblies, their child parts.
 const i = (id: string, itemType: string, parentItemId: string | null, bomLevel: string): DropItem => ({ id, name: id, itemType, parentItemId, bomLevel });
 const liner = i('liner', 'assembly', null, 'L0');
 const cannula = i('cannula', 'sub_assembly', 'liner', 'L1');

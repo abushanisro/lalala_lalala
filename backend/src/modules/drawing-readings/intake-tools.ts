@@ -17,17 +17,6 @@ import type { RawMaterialsService } from '../raw-materials/raw-materials.service
 import type { VendorsService } from '../vendors/vendors.service';
 import type Anthropic from '@anthropic-ai/sdk';
 
-/**
- * The tools "Ask" on the intake page answers with: read-only lookups in the organization's Master Data (Raw Materials, HR Rates,
- * Vendors, Process, Calculators). Each one calls the service the Master Data pages call, as the person who asked, so the model
- * sees exactly what that person may see and nothing else. A tool gives a few fields of a few records: enough to answer from,
- * never a whole table. Nothing here writes.
- *
- * Figures (a material's stored price, a machine's hour rate) are given as stored, with their unit and currency, for the model to
- * quote with the record's name. No tool computes a part's cost: that stays with the cost engines.
- */
-
-/** How many records one lookup gives at most: the model is told to narrow the search when there are more. */
 export const MAX_ROWS = 12;
 const MAX_SEARCH_CHARS = 80;
 
@@ -35,7 +24,6 @@ const search = { type: 'string' as const, description: 'Words to search for. Lea
 const limit = { type: 'integer' as const, description: `How many records to return, 1 to ${MAX_ROWS}. Default 8.` };
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object' as const, properties, required, additionalProperties: false as const });
 
-// Order and text are part of the request's cached prefix: change deliberately.
 export const INTAKE_TOOLS: Anthropic.Tool[] = [
   {
     name: 'search_raw_materials',
@@ -77,31 +65,21 @@ export const INTAKE_TOOLS: Anthropic.Tool[] = [
 
 export interface IntakeToolServices {
   materials: RawMaterialsService; rates: MHRService; vendors: VendorsService; processes: ProcessesService; calculators: CalculatorsServiceV2;
-  /** The organization's own BOMs and parts, read as the person (read_your_work). */
   work?: { boms: BOMsService; items: BOMItemsService };
 }
-/** `picked`: the ids of the BOMs and parts the person picked to compare with ("bom:<id>", "part:<id>"); only these can be read. */
 export interface IntakeToolCaller { userId: string; accessToken: string; picked?: readonly string[] }
-/** What a lookup gave the model, and one line saying what was looked up, for the person to see. */
-/**
- * What a lookup gives: `content` for the model, `looked` for the page (what was looked up and how much was found), and `found`,
- * what was found in a line (the records' names, or what the lookup said instead): what a planner keeps of it for its later steps.
- */
 export interface IntakeToolOutcome { content: string; isError?: boolean; looked: string; found?: string }
 
 type Row = Record<string, unknown>;
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim().slice(0, MAX_SEARCH_CHARS) : '');
 const rowsOf = (value: unknown): number => { const n = Number(value); return Number.isInteger(n) && n >= 1 ? Math.min(n, MAX_ROWS) : 8; };
-/** The named fields of a record that hold something: empty ones are left out, so the model is not shown a column of nulls. */
 function fields(record: unknown, names: readonly string[]): Row {
   const row = (record ?? {}) as Row;
   return Object.fromEntries(names.flatMap(name => { const value = row[name]; return value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0) ? [] : [[name, value]]; }));
 }
-/** A list's query as the service takes it: its own query class, holding only what was asked for. */
 const query = <T extends object>(Query: new () => T, asked: Partial<T>): T => Object.assign(new Query(), asked);
 const said = (words: string, where: string): string => `${words ? `"${words}"` : 'all'}${where ? ` in ${where}` : ''}`;
 const found = (shown: number, total: number): string => (total > shown ? `${shown} of ${total} records` : `${shown} ${shown === 1 ? 'record' : 'records'}`);
-/** The first few records by name, and how many more there are: "Aluminum, ANSI 6061; Aluminum, ANSI 7075 and 3 more". */
 function named(records: readonly unknown[], name: (record: Row) => string, most = 6): string {
   const names = records.map(record => name((record ?? {}) as Row)).filter(Boolean);
   return names.length > most ? `${names.slice(0, most).join('; ')} and ${names.length - most} more` : names.join('; ');
@@ -112,7 +90,6 @@ const MACHINE = ['id', 'machineName', 'machineDescription', 'location', 'process
 const VENDOR = ['id', 'name', 'supplier_code', 'city', 'state', 'country', 'vendor_type', 'status', 'process', 'industries', 'certifications'];
 const CALCULATOR = ['id', 'name', 'description', 'calc_category', 'calculator_type', 'process_groups'];
 
-/** Runs one tool call as the person who asked. A lookup that fails is told to the model as an error, so it can say so and go on. */
 export class IntakeToolRunner {
   constructor(private readonly services: IntakeToolServices, private readonly caller: IntakeToolCaller) {}
 
@@ -132,8 +109,6 @@ export class IntakeToolRunner {
     if (name === 'search_raw_materials') {
       const processGroup = text(input.processGroup);
       const list = await this.services.materials.findAll(query(QueryRawMaterialsDto, { limit: take, ...(words ? { search: words } : {}), ...(processGroup ? { processGroup } : {}) }), userId, accessToken);
-      // A process group no material group is linked to filters nothing, so the search would answer with every material on record and
-      // the model would take them for that group's. It is told the group is not one, and which are.
       if (processGroup && list.processMaterialGroups?.length === 0) {
         const linked = [...new Set((await this.services.materials.processMaterialGroups(accessToken)).map(link => link.processGroup))].sort((a, b) => a.localeCompare(b));
         return {
@@ -164,7 +139,6 @@ export class IntakeToolRunner {
       return { content: fitToBudget({ total: list.total, vendors: vendors.map(v => fields(v, VENDOR)) }), looked: `Vendors: ${said(words, country)}, ${found(vendors.length, list.total)}`, found: named(vendors, v => text(v.name)) };
     }
     if (name === 'list_processes') {
-      // The catalogue the Process page shows, not the old per-person `processes` list: process-catalogue-search.ts says why.
       const processGroup = text(input.processGroup);
       const list = searchCatalogue(catalogueEntries(await this.services.processes.catalogue(accessToken)), words, { limit: take, ...(processGroup ? { processGroup } : {}) });
       const costed = new Set(costedProcessGroups());
@@ -175,7 +149,6 @@ export class IntakeToolRunner {
           processes: list.processes.map(process => ({ ...process, groupHasCostEngine: costed.has(process.processGroup) })),
         }),
         looked: `Process: ${said(words, processGroup)}, ${found(list.processes.length, list.total)}${list.note ? `, none named ${words ? `"${words}"` : 'so'}` : ''}`,
-        // What a search did not match is the finding: it is kept as it was said.
         found: list.note ?? named(list.processes, process => `${text(process.processGroup)} / ${text(process.process)}`),
       };
     }
@@ -200,7 +173,6 @@ export class IntakeToolRunner {
     return { content: JSON.stringify({ error: `There is no tool called ${name}.` }), isError: true, looked: `${name}: no such lookup` };
   }
 
-  /** A BOM or a part the person picked, as its own records hold it: never one they did not pick, and only what they can see. */
   private async readWork(id: string): Promise<IntakeToolOutcome> {
     const { userId, accessToken, picked = [] } = this.caller;
     const work = this.services.work;
@@ -217,7 +189,6 @@ export class IntakeToolRunner {
     }
     const bom = await work.boms.findOne(uuid, userId, accessToken) as unknown as Row;
     const listed = await work.items.findAll(uuid, undefined, undefined, 1, MAX_WORK_PARTS, userId, accessToken);
-    // An assembly's cost is its parts': the parts are what is compared.
     const parts = (listed.items as unknown as Row[]).filter(row => row.itemType !== 'assembly').map(partOf);
     return {
       content: fitToBudget({ unit: SIZES_AND_COSTS, bom: fields(bom, ['name', 'totalCost', 'currency', 'status']), parts }),
@@ -226,13 +197,10 @@ export class IntakeToolRunner {
   }
 }
 
-/** An id the card lists: a BOM or a part, by its own id. */
 const PICKED_ID = /^(bom|part):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
-/** The parts of one BOM read at once: enough to compare with, and within what one lookup may hand the model. */
 const MAX_WORK_PARTS = 80;
 const SIZES_AND_COSTS = 'sizeMm is the part\'s overall size, largest first; unitCost is what its cost engines stored for one part, in `currency`; a part with no unitCost was not costed';
 
-/** A part as the comparison needs it: what it is, how it is made, its true size, and its stored cost. Nothing is worked out here. */
 function partOf(row: Row): Row {
   const sides = [row.maxLength ?? row.length, row.maxWidth ?? row.width, row.maxHeight ?? row.height].map(Number).filter(side => Number.isFinite(side) && side > 0).sort((a, b) => b - a);
   const overrides = (row.scenarioOverrides ?? {}) as Row;
@@ -245,12 +213,9 @@ function partOf(row: Row): Row {
   }, ['name', 'partNumber', 'itemType', 'quantity', 'annualVolume', 'processGroup', 'materialGrade', 'sizeMm', 'unitCost', 'currency', 'hasDrawing', 'hasModel']);
 }
 
-/** A BOM or a part the person picked to compare with: its id as the card lists it, and its name. */
 export interface PickedWork { id: string; name: string }
-/** The most picks one message carries. */
 export const MAX_PICKED = 5;
 
-/** The picks a request sent (a list, or the same as JSON in a form field), checked: known ids only, named, at most MAX_PICKED. */
 export function pickedFrom(raw: unknown): PickedWork[] {
   let given: unknown = raw;
   if (typeof raw === 'string') { try { given = JSON.parse(raw); } catch { return []; } }
@@ -265,7 +230,6 @@ export function pickedFrom(raw: unknown): PickedWork[] {
   }).slice(0, MAX_PICKED);
 }
 
-/** What the model is told of the picks: which they are, and what to do with them. Empty when nothing was picked. */
 export function pickedCard(picked: readonly PickedWork[]): string[] {
   if (picked.length === 0) return [];
   return [

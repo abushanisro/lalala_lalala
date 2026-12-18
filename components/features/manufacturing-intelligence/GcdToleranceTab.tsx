@@ -1,23 +1,5 @@
 'use client';
 
-// GD&T tab: required tolerances per geometric cost driver (feature instance).
-//
-//   Select a Geometric Cost Driver   every detected feature instance, grouped
-//                                    by type, with its status: held by the
-//                                    primary process, needs machining, or
-//                                    undecided (GET /bom-items/:id/machining-need)
-//   Edit Tolerances...               Auto / Manual per category for the
-//                                    selected feature (feature_tolerances)
-//   Tolerance Policy...              what Auto means for every feature
-//                                    (scenario_overrides.tolerancePolicy)
-//   toleranced features              every feature with a requirement, each
-//                                    value with where it came from
-//   drawing callouts                 the drawing's feature control frames, for
-//                                    reference: a drawing callout names no
-//                                    face, so it is entered on its feature here
-//
-// Everything shown is the backend's resolution; nothing is decided here.
-
 import { useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -53,9 +35,7 @@ const SOURCE_LABEL: Record<ResolvedRequirement['source'], string> = {
   cad_model_replaced: 'CAD model (replaced)',
   auto_detected: 'Detected',
 };
-/** Where a requirement comes from, in a word: one the drawing states is named as the drawing's. */
 const sourceLabel = (r: ResolvedRequirement): string => (r.origin?.basis === 'drawing_note' || r.origin?.basis === 'drawing_reading' ? 'Drawing' : SOURCE_LABEL[r.source]);
-/** A detection on more features than a line holds is said by their number. */
 const MAX_LABELS_SHOWN = 6;
 
 const POLICY_LABEL: Record<TolerancePolicy['mode'], string> = {
@@ -75,7 +55,6 @@ export function GcdToleranceTab({ itemId, fg, onSelectHighlight }: {
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<FeatureInstance | null>(null);
   const [policyOpen, setPolicyOpen] = useState(false);
-  // Groups start collapsed (a part can carry hundreds of edges and walls).
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   const needByLabel = useMemo(
@@ -119,7 +98,6 @@ export function GcdToleranceTab({ itemId, fg, onSelectHighlight }: {
         </p>
       )}
 
-      {/* ── Feature tree ── */}
       <div className="border border-border rounded max-h-64 overflow-y-auto">
         <div className="grid grid-cols-[2.5rem_1fr] px-2 py-1 bg-muted/50 text-[10px] font-semibold text-muted-foreground sticky top-0">
           <span>Status</span><span>Name</span>
@@ -173,7 +151,6 @@ export function GcdToleranceTab({ itemId, fg, onSelectHighlight }: {
 
       {selectedEntry && <SelectedStatus need={needByLabel.get(selectedEntry.instance.label)} instance={selectedEntry.instance} />}
 
-      {/* ── Toleranced features ── */}
       {toleranced.length > 0 && (
         <div className="border-t border-border/50 pt-1.5 space-y-1.5">
           {toleranced.map(({ instance, requirements }) => (
@@ -238,14 +215,8 @@ export function GcdToleranceTab({ itemId, fg, onSelectHighlight }: {
   );
 }
 
-/**
- * What the part's files state about tolerances (model PMI, drawing callouts, the general-tolerance note) and how each reads: a requirement on a feature, or left
- * for review with the reason. Shown under every policy; only the Detect policy applies the requirements. Below it, the toleranced features the part's process
- * leaves for review (no cost is added for them).
- */
 function DetectedTolerances({ view, need, itemId, selected, onShow }: {
   view: FeatureTolerancesView; need: MachiningNeedView | undefined; itemId: string;
-  /** The feature selected in the list: what a callout of the drawing is confirmed on. */
   selected: FeatureInstance | null;
   onShow: (label: string) => void;
 }) {
@@ -286,7 +257,6 @@ function DetectedTolerances({ view, need, itemId, selected, onShow }: {
           {review.map((d) => (
             <div key={d.recordId} className="pl-2 text-[11px]">
               <span>{d.stated}</span> <span className="text-muted-foreground">({d.origin === 'drawing' ? 'drawing' : d.annotationRef}) — {d.reason}</span>
-              {/* A callout of the drawing's reading is confirmed here, once: on the feature selected in the list, at the value read or corrected. */}
               {d.recordId.startsWith('reading:') && <ConfirmCallout itemId={itemId} callout={d} feature={selected} />}
             </div>
           ))}
@@ -308,7 +278,6 @@ function DetectedTolerances({ view, need, itemId, selected, onShow }: {
   );
 }
 
-/** Everything an Apply changes, read again after one: the part with its tolerances and what they need, and its cost lines. */
 const AFTER_A_COST_CHANGE = (itemId: string) => [['bom-items', 'detail', itemId], ['bom-items', itemId], ['process-costs'], ['raw-material-costs'], ['tooling-costs'], ['bom-item-cost']];
 
 function StatusIcon({ need }: { need: FeatureMachiningNeed | undefined }) {
@@ -336,11 +305,6 @@ function SelectedStatus({ need, instance }: { need: FeatureMachiningNeed | undef
   );
 }
 
-/**
- * Confirms one flagged callout of the drawing on the feature selected in the list: the value as read, or corrected, in the unit of
- * what it is a requirement of. Saved with the part for this drawing and this model, it is applied from then on and not asked again;
- * the part's cost is worked out again with it at once.
- */
 export function ConfirmCallout({ itemId, callout, feature }: { itemId: string; callout: DetectedTolerance; feature: FeatureInstance | null }) {
   const confirm = useConfirmReading(itemId);
   const queryClient = useQueryClient();
@@ -354,7 +318,6 @@ export function ConfirmCallout({ itemId, callout, feature }: { itemId: string; c
   const submit = async () => {
     if (!featureKey || !category || !(number > 0)) return;
     await confirm.mutateAsync({ stated: callout.stated, category, value: number, featureKeys: [featureKey] });
-    // The requirement is the part's now: its cost is applied again with it. A part with no cost applied yet has none to apply.
     setCosting(true);
     try {
       await costStudioApi.change({ bomItemId: itemId, reason: `Confirmed ${callout.stated} on ${feature?.label ?? 'a feature'}`, recalculate: true });
@@ -389,8 +352,6 @@ export function ConfirmCallout({ itemId, callout, feature }: { itemId: string; c
   );
 }
 
-// ── Edit Tolerances ───────────────────────────────────────────────────────────
-
 type Draft = Record<GtolCategory, { mode: 'auto' | 'manual'; value: string }>;
 
 function EditTolerancesDialog({ itemId, instance, current, policy, assumed, costing, onClose }: {
@@ -398,9 +359,7 @@ function EditTolerancesDialog({ itemId, instance, current, policy, assumed, cost
   instance: FeatureInstance;
   current: ResolvedRequirement[];
   policy: TolerancePolicy;
-  /** What a category left on Auto amounts to: the process that makes the feature and what it holds (machining-need). Null when not assessed. */
   assumed: FeatureMachiningNeed['assumed'] | null;
-  /** How the part's process treats a finer tolerance: an operation that is priced, or nothing yet. */
   costing: MachiningNeedView['profile']['cost'];
   onClose: () => void;
 }) {
@@ -413,7 +372,6 @@ function EditTolerancesDialog({ itemId, instance, current, policy, assumed, cost
   const [draft, setDraft] = useState<Draft>(initial);
   const [error, setError] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
-  /** What the last Apply did to the part's cost. */
   const [change, setChange] = useState<ToleranceCostChange | null>(null);
   const queryClient = useQueryClient();
 
@@ -423,7 +381,6 @@ function EditTolerancesDialog({ itemId, instance, current, policy, assumed, cost
     const a = auto.get(c.key);
     if (a) return `${c.plusMinus ? '±' : ''}${a.value} ${c.unit} (${sourceLabel(a)})`;
     if (policy.mode === 'uniform' && policy.values[c.key] != null) return `${c.plusMinus ? '±' : ''}${policy.values[c.key]} ${c.unit} (Policy)`;
-    // Nothing is required of it: the feature comes out as the process that makes it holds.
     const held = heldOf(c);
     return held && assumed?.process ? heldText(c, held, assumed.process) : '<unspecified>';
   };
@@ -444,8 +401,6 @@ function EditTolerancesDialog({ itemId, instance, current, policy, assumed, cost
     const featureKey = instance.key;
     const entries = Object.entries(values) as [GtolCategory, number | null][];
     if (entries.length === 0 || !featureKey) { if (close) onClose(); return; }
-    // The tolerances are entered and the part's cost is applied with them in one change (the one the chat beside the part makes):
-    // the operation a finer tolerance selects and what it costs are then the stored cost's, shown here. It can be undone.
     setApplying(true);
     setChange(null);
     try {
@@ -456,13 +411,11 @@ function EditTolerancesDialog({ itemId, instance, current, policy, assumed, cost
       setChange(toleranceCostChange(result));
       for (const queryKey of AFTER_A_COST_CHANGE(itemId)) void queryClient.invalidateQueries({ queryKey });
     } catch (failure) {
-      // A part with no cost applied yet, or one whose route was built by hand, has no cost to apply here: the tolerances are still kept.
       await save.mutateAsync({ featureKey, values });
       setError(`Saved. The cost was not applied: ${failure instanceof Error ? failure.message : 'the change could not be made'}`);
     } finally {
       setApplying(false);
     }
-    // The dialog stays open on what the change did to the cost; Close leaves it.
   };
 
   return (
@@ -491,7 +444,6 @@ function EditTolerancesDialog({ itemId, instance, current, policy, assumed, cost
                     Auto <span className="text-muted-foreground">[{autoText(c)}]</span>
                   </label>
                   <label className="flex items-center gap-2 text-xs">
-                    {/* Manual starts from what Auto assumes, so the value is edited rather than typed from nothing. */}
                     <input type="radio" checked={d.mode === 'manual'} onChange={() => { setDraft({ ...draft, [c.key]: { mode: 'manual', value: d.value !== '' || !held ? d.value : heldStart(held) } }); }} className="accent-brand-600" />
                     Manual
                     <input
@@ -561,8 +513,6 @@ function ToleranceLegend() {
     </div>
   );
 }
-
-// ── Tolerance Policy ──────────────────────────────────────────────────────────
 
 function TolerancePolicyDialog({ itemId, policy, onClose }: { itemId: string; policy: TolerancePolicy; onClose: () => void }) {
   const save = useSetTolerancePolicy(itemId);
@@ -680,8 +630,6 @@ function TolerancePolicyDialog({ itemId, policy, onClose }: { itemId: string; po
     </Dialog>
   );
 }
-
-// ── Drawing callouts (reference) ──────────────────────────────────────────────
 
 function DrawingCallouts({ itemId }: { itemId: string }) {
   const { data: gdt } = useGdtAnalysis(itemId);

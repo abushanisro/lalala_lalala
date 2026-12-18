@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import InspectionReportTable from '@/components/features/project-reports/InspectionReportTable';
 import type { InspectionReport } from '@/lib/api/project-reports';
 
-// A report as the API now sends it for a project with no completed inspection: nothing recorded is filled in.
 const emptyReport = {
   company_name: '',
   part_name: 'Pump housing',

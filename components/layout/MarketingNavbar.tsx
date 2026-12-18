@@ -5,19 +5,12 @@ import { useEffect, useState } from 'react'
 import { Menu, X } from '@/components/ui/icons'
 import { marketingUrl, REQUEST_DEMO_URL } from '@/lib/marketing-site'
 
-/**
- * The marketing site's navbar (ubaabu: src/components/layout/Navbar.tsx), cut down for the sign-in page: About and FAQ jump to
- * the page's own sections; Contact Us and Request Demo go to the marketing site.
- */
-
-// About and FAQ are sections of the sign-in page itself.
 const items = [
   { label: 'About', href: '#about' },
   { label: 'FAQ', href: '#faqs' },
 ]
 
 const CONTACT_URL = marketingUrl('/contact?source=app&cta=contact-us')
-// The brand's teal button on its darker steps (#0d9488 → #0f766e), so the white label stays readable.
 const CTA_GRADIENT = 'linear-gradient(135deg, #0d9488, #0f766e)'
 
 export function MarketingNavbar() {

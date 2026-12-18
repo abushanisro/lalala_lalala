@@ -13,7 +13,7 @@ import { DatabaseModule } from '../../common/database/database.module';
     DatabaseModule,
     MulterModule.register({
       limits: {
-        fileSize: 50 * 1024 * 1024, // 50MB for large CSV files
+        fileSize: 50 * 1024 * 1024,
         files: 1,
       },
     }),

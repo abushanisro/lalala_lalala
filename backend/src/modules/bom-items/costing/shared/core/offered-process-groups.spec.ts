@@ -23,7 +23,6 @@ describe('the process groups a deployment costs (PROCESS_GROUPS)', () => {
 
   it('offers a Process when every family it is costed as is offered: Stock and Multi-Spindle Machining come with Machining', () => {
     expect(offeredCostedProcessGroups(machiningAndForging)).toEqual(['Forging', 'Machining', 'Multi-Spindle Machining', 'Stock Machining']);
-    // a cast blank needs casting, the generic Casting needs every casting process, and a group with no cost model is never offered
     for (const group of ['2-Model Machining', 'Casting', 'Sheet Metal', 'Sheet Metal - Hydroforming', 'Assembly', 'Plastic Molding', 'Sheet Plastic', 'Not a process']) {
       expect(isProcessGroupOffered(group, machiningAndForging)).toBe(false);
     }

@@ -1,5 +1,3 @@
-// The calculation behind a line's cycle as process_cost_records keeps it (migration 1097, costing/shared/calculator-run.ts): what Apply writes
-// from an engine line, what a saved row gives back to its line, and what is kept of a run the calculator dialog sends.
 import {
   calculationOfRow, calculatorColumnsFromClient, calculatorRunColumns, NO_CALCULATION,
 } from '../../../../../modules/bom-items/costing/shared/calculator-run';
@@ -8,7 +6,6 @@ import type { CalculationTraceStep } from '../../../../../modules/bom-items/dto/
 
 const CYCLE_CALCULATOR = '3f1c2b9a-7d4e-4c1a-9b2f-0a1b2c3d4e5f';
 
-// The multi-spindle cycle of the motor side gear shaft on a Tsugami M08SY: its slowest station plus the machine's index.
 const input = (fieldName: string, value: number, unit: string, source: string): CalculationTraceStep => ({ fieldName, displayLabel: fieldName, kind: 'input', value, unit, source });
 const SHAFT_CYCLE: CalculationTraceStep[] = [
   input('Slowest Station', 5.0825, 's', 'Station 1: Rough Turning, the slowest of 2'),

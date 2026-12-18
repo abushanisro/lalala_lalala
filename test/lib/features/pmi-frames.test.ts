@@ -4,7 +4,6 @@ import { buildDimensionAnnotations } from '@/lib/features/dimension-annotations'
 import { gdtSymbol, layoutPmi, type PmiItem } from '@/lib/features/pmi-frames';
 import part from '../../fixtures/dimension-annotations/bspline-pmi.json';
 
-// RMP-00015: a B-spline STEP with AP242 PMI. Real machining features and the PMI the engine read.
 const annotations = buildDimensionAnnotations(part as any);
 const items = (part.pmi as any).items as PmiItem[];
 const layout = layoutPmi(items, annotations);
@@ -97,7 +96,6 @@ describe('PMI view mode', () => {
     expect(shown.length).toBeGreaterThan(0);
     expect(shown.length).toBeLessThan(annotations.length);
     for (const a of shown) expect(a.tolerance !== null || a.pmiNote !== null || onModel.has(a.id)).toBe(true);
-    // the many R1.5 blends have no PMI and are not part of the PMI view
     expect(shown.some((a) => /R1\.5$/.test(a.label))).toBe(false);
     expect(shown.map((a) => a.label)).toContain('R45.75 ±0.15');
   });
@@ -114,7 +112,6 @@ describe('the centre slot', () => {
   });
 
   it('states what the PMI says about it: the decoded Width record, 15 ±0.25, flagged for review', () => {
-    // the engine's typed record: decoded from the drawn glyphs, with its limits, never presented as authoritative
     expect(slot.pmiNote).toMatch(/Width 15 ±0\.25 \(14\.75–15\.25 mm\)/);
     expect(slot.pmiNote).toMatch(/decoded from drawing/);
     expect(slot.pmiNote).toMatch(/review/);
@@ -133,7 +130,7 @@ describe('the centre slot', () => {
     expect(visibleAnnotations(annotations, 'radius')).not.toContain(slot);
     const pmiView = visibleAnnotations(annotations, 'pmi', new Set());
     expect(pmiView).toContain(slot);
-    expect(pmiView.filter((a) => a.kind === 'slot')).toEqual([slot]); // only the slot the PMI speaks about
+    expect(pmiView.filter((a) => a.kind === 'slot')).toEqual([slot]);
   });
 
   it('its end arcs are no longer separate R7.5 callouts', () => {

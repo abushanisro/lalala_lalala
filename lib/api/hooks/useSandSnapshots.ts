@@ -1,12 +1,9 @@
-/** React Query hooks for a part's frozen cost results. */
-
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { sandSnapshotsApi } from "../sand-snapshots";
 
 const key = (bomItemId: string) => ["sand-snapshots", bomItemId] as const;
 
-/** A query or mutation only runs when its id is present; this keeps the type honest without an assertion. */
 function required(id: string | undefined): string {
   if (!id) throw new Error("This needs a BOM item id");
   return id;

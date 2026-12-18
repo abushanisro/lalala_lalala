@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Entry } from "@/lib/intake/conversation";
 import type { ChatSummary, DraftStorage, SavedDraft } from "@/lib/intake/draft";
 
-/** A fresh copy of the draft module over a stand-in for the tab's session storage. */
 async function freshDraft(stored: Record<string, string> = {}) {
   const store = new Map(Object.entries(stored));
   vi.stubGlobal("sessionStorage", {
@@ -92,10 +91,6 @@ describe("the draft across a reload", () => {
   const build = { plan: { projectName: "Brackets", bomName: "Parts", location: "India", annualVolume: null, batchSize: null, parts: [], cadFiles: [] }, files: [file("a.png")], reads: {}, closed: [] };
   const sent: Entry = { kind: "user", id: 1, text: "brackets for the pump frame", files: [file("a.png")] };
   const saved = (over: Partial<SavedDraft>): SavedDraft => ({ title: "", note: "", files: [], thread: [], build: null, working: false, savedAt: 0, ...over });
-  /**
-   * A stand-in for the browser's storage: the chats it holds by id (the tab has "c1" open), and everything it was asked to keep.
-   * Like the real one it keeps a chat under the one that is open when it is saved, and lists only chats in which something was sent.
-   */
   const storage = (held: SavedDraft | null, others: Record<string, SavedDraft> = {}) => {
     const kept: Omit<SavedDraft, "savedAt">[] = [];
     const records = new Map<string, SavedDraft>(Object.entries(others));
@@ -129,7 +124,7 @@ describe("the draft across a reload", () => {
     const back = settled(saved({ thread: [sent, question(null)], build }));
     expect(back.build).toBe(build);
     expect(back.thread).toHaveLength(2);
-    expect(settled(saved({ thread: [sent, question({ action: "skip" })], build })).build).toBeNull();   // nothing is open: there is no build to go on with
+    expect(settled(saved({ thread: [sent, question({ action: "skip" })], build })).build).toBeNull();
   });
 
   it("keeps a review of processes that waits for its OK with its build, and lets the build go once it is approved", async () => {
@@ -138,7 +133,6 @@ describe("the draft across a reload", () => {
     const waiting: Entry = { kind: "processes", id: 9, review, from: "build" };
     expect(settled(saved({ thread: [sent, waiting], build })).build).toBe(build);
     expect(settled(saved({ thread: [sent, { ...waiting, approved: ["Machining"] }], build })).build).toBeNull();
-    // A review beside an answer has no build: its OK starts one.
     expect(settled(saved({ thread: [sent, { ...waiting, from: "ask" }], build })).build).toBeNull();
   });
 
@@ -151,7 +145,6 @@ describe("the draft across a reload", () => {
 
   describe("a chat kept from before 3D models stopped being made from pictures and drawings", () => {
     const part = { file: "a.png", name: "Cover", partNumber: "Cover", quantity: 1, materialRead: null, grade: null, processGroup: "Plastic Molding", processReason: null, shape: null, holes: [], unsure: [] };
-    /** A question of the earlier version: the size, or the wall, of the model that would have been built. */
     const asked = (kind: string): Entry => ({ kind: "question", id: 5, answer: null,
       question: { need: { kind, part: "a.png" }, text: "What is the overall size of Cover?", hint: "", options: [], pick: null, choices: [], skip: "Skip." } } as unknown as Entry);
     const model: Entry = { kind: "model", id: 3, itemId: "I1", projectId: "P1", bomId: "B1", file: "a.png", name: "Cover", state: "ready" };
@@ -173,9 +166,8 @@ describe("the draft across a reload", () => {
       const { workspaceParts } = await import("@/lib/workspace/workspace");
       const early = { ...build, plan: { ...build.plan, parts: [part] }, made: { projectId: "P1", bomId: "B1", items: { "a.png": "I1" }, approved: [] } };
       const back = settled(saved({ thread: [sent, model, question(null)], build: early }));
-      expect(back.build).toBeNull();                                  // carried on, it would create the part a second time
+      expect(back.build).toBeNull();
       expect(back.thread.at(-1)).toMatchObject({ kind: "say", text: NO_MODEL_FROM_PICTURE });
-      // The part that was made stays beside the chat, from the entry the earlier version left; nothing writes such an entry now.
       expect(workspaceParts(back.thread)).toEqual([{ itemId: "I1", projectId: "P1", bomId: "B1", file: "a.png", costed: false, detail: "" }]);
     });
 
@@ -194,7 +186,7 @@ describe("the draft across a reload", () => {
       const imported = { ...build, planner: { searchesUsed: 0, sources: [] }, cad: { uploadId: "U1", context: { file: "liner.zip", parts: [], partsTotal: 0 } }, made: { projectId: "P1", bomId: "B1", cad: { file: "liner.zip", uploadId: "U1" } } };
       expect(settled(saved({ thread: [sent, question(null)], build: imported })).build).toBe(imported);
       const drawn = { ...build, plan: { ...build.plan, parts: [part] }, review: "ready" as const };
-      expect(settled(saved({ thread: [sent], build: drawn })).build).toBe(drawn);         // created with its drawing, and no cost
+      expect(settled(saved({ thread: [sent], build: drawn })).build).toBe(drawn);
     });
   });
 
@@ -209,8 +201,7 @@ describe("the draft across a reload", () => {
       asked, { ...step, state: "failed", detail: "Interrupted: the page was reloaded" }, { kind: "agent", id: 5, text: "Setting the quan", streaming: false },
       { kind: "say", id: expect.any(Number) as number, text: "The page was reloaded while this was being answered, so it stopped. If a change was being made, it may have been applied: the preview shows the part as it is now." },
     ]);
-    expect(back).toMatchObject({ note: "", files: [], working: false, build: null });     // the message is not put back: sending it again could change the part twice
-    // A turn that had finished comes back as it was, with nothing added.
+    expect(back).toMatchObject({ note: "", files: [], working: false, build: null });
     const done = settled(saved({ thread: [sent, result, asked, { kind: "agent", id: 5, text: "Done." }] }));
     expect(done.thread).toHaveLength(4);
   });
@@ -232,7 +223,7 @@ describe("the draft across a reload", () => {
 
   it("leaves the box as the person has it when they typed something else meanwhile, and says so without the promise", async () => {
     const { settled } = await import("@/lib/intake/draft");
-    const back = settled(saved({ note: "another job", thread: [sent, question({ action: "accept", value: "ABS" })], build, working: true }));   // the next step was being worked out
+    const back = settled(saved({ note: "another job", thread: [sent, question({ action: "accept", value: "ABS" })], build, working: true }));
     expect(back).toMatchObject({ note: "another job", files: [], build: null });
     expect(back.thread.at(-1)).toMatchObject({ text: expect.stringMatching(/Nothing was created\. What you sent is back in the box below/) as string });
   });
@@ -260,12 +251,11 @@ describe("the draft across a reload", () => {
     const { intakeDraft } = await freshDraft();
     const { intakeChats } = await import("@/lib/intake/draft");
     const { aiSubject, aiSubjectHeaders } = await import("@/lib/ai/subject");
-    expect(aiSubject()).toEqual({ chatId: null, bomId: null });                    // before the browser's storage is in use: no chat to name
+    expect(aiSubject()).toEqual({ chatId: null, bomId: null });
     await intakeDraft.keepIn(storage(null));
     expect(aiSubjectHeaders()).toEqual({ "x-ai-chat-id": "c1" });
     intakeDraft.setBuild({ ...build, made: { projectId: "P1", bomId: "B1" } });
     expect(aiSubjectHeaders()).toEqual({ "x-ai-chat-id": "c1", "x-ai-bom-id": "B1" });
-    // The build is over and a new chat is begun: neither the old chat nor its BOM is named any more.
     intakeDraft.setBuild(null);
     intakeChats.startNew();
     expect(aiSubjectHeaders()).toEqual({ "x-ai-chat-id": "c2" });
@@ -281,7 +271,7 @@ describe("the draft across a reload", () => {
     expect(told).toBe(1);
     intakeDraft.setNote("from before, and more");
     expect(kept.kept.at(-1)).toMatchObject({ note: "from before, and more", thread: [sent], working: false });
-    await intakeDraft.keepIn(storage(saved({ note: "another tab's" })));            // asked again: nothing is taken a second time
+    await intakeDraft.keepIn(storage(saved({ note: "another tab's" })));
     expect(intakeDraft.get().note).toBe("from before, and more");
   });
 
@@ -308,7 +298,7 @@ describe("the draft across a reload", () => {
   it("calls a chat by the first line of what was first sent, else by its first file", async () => {
     const { chatTitle } = await import("@/lib/intake/draft");
     expect(chatTitle([sent])).toBe("brackets for the pump frame");
-    expect(chatTitle([{ kind: "user", id: 1, text: "  \nsecond line", files: [file("mirror.png")] }])).toBe("second line");   // the first line with anything on it
+    expect(chatTitle([{ kind: "user", id: 1, text: "  \nsecond line", files: [file("mirror.png")] }])).toBe("second line");
     expect(chatTitle([{ kind: "user", id: 1, text: "", files: [file("mirror.png")] }])).toBe("mirror.png");
     expect(chatTitle([{ kind: "user", id: 1, text: "long ".repeat(30), files: [] }])).toHaveLength(80);
     expect(chatTitle([])).toBe("New chat");
@@ -319,7 +309,7 @@ describe("the draft across a reload", () => {
     const { intakeChats } = await import("@/lib/intake/draft");
     const kept = storage(null, { old: saved({ title: "flanges", thread: [sent], savedAt: -2 }), older: saved({ title: "covers", thread: [sent], savedAt: -5 }), unsent: saved({ note: "typed only", savedAt: -1 }) });
     await intakeDraft.keepIn(kept);
-    expect(intakeChats.get().map(c => c.title)).toEqual(["flanges", "covers"]);         // a chat with nothing sent is not listed
+    expect(intakeChats.get().map(c => c.title)).toEqual(["flanges", "covers"]);
     expect(intakeChats.openId()).toBe("c1");
     intakeDraft.setNote("typing");
     expect(intakeChats.get()).toHaveLength(2);
@@ -337,10 +327,10 @@ describe("the draft across a reload", () => {
     expect(intakeChats.startNew()).toBe(true);
     expect(intakeDraft.get()).toMatchObject({ note: "", files: [], thread: [], build: null });
     expect(intakeChats.openId()).toBe("c2");
-    expect(intakeChats.get().map(c => c.id)).toEqual(["c1"]);                           // the new chat is not listed until something is sent
+    expect(intakeChats.get().map(c => c.id)).toEqual(["c1"]);
 
     expect(await intakeChats.open("c1")).toBe(true);
-    expect(intakeDraft.get()).toMatchObject({ thread: [sent, { kind: "question", answer: null }], build });   // its open question can still be answered
+    expect(intakeDraft.get()).toMatchObject({ thread: [sent, { kind: "question", answer: null }], build });
     expect(intakeChats.openId()).toBe("c1");
   });
 
@@ -379,13 +369,13 @@ describe("the draft across a reload", () => {
     intakeDraft.setThread([sent]);
     await intakeChats.rename("c1", "  Pump Bracket ");
     expect(intakeChats.get()[0]).toMatchObject({ id: "c1", title: "Pump Bracket", named: true });
-    intakeDraft.setThread([sent, { kind: "say", id: 2, text: "This is a bracket." }]);            // the chat goes on: its given title stays
+    intakeDraft.setThread([sent, { kind: "say", id: 2, text: "This is a bracket." }]);
     expect(intakeChats.get()[0]).toMatchObject({ title: "Pump Bracket", named: true });
     expect(kept.kept.at(-1)).toMatchObject({ title: "Pump Bracket", named: true });
-    await intakeChats.rename("old", "Cooling Flanges");                                         // a chat that is not open is renamed where it is kept
+    await intakeChats.rename("old", "Cooling Flanges");
     expect(kept.records.get("old")).toMatchObject({ title: "Cooling Flanges", named: true });
     await intakeChats.rename("old", "   ");
-    expect(intakeChats.get().find(c => c.id === "old")?.title).toBe("Cooling Flanges");          // an empty title is not taken
+    expect(intakeChats.get().find(c => c.id === "old")?.title).toBe("Cooling Flanges");
   });
 
   it("keeps a chat in the list, under its title and its pin, when it is cut back to its first message to send that again", async () => {
@@ -399,25 +389,21 @@ describe("the draft across a reload", () => {
     await intakeChats.rename("c1", "Pump Bracket");
     await intakeChats.pin("c1", true);
 
-    // Taken back and cancelled: the conversation was never cut.
     const first = takeBack(prompt, "build");
     expect(first && putBack(first)).toBe(true);
     expect(intakeDraft.get().thread).toHaveLength(2);
 
-    // Taken back and sent: the conversation is empty for a moment, with the message in the box, and the chat is still the chat it was.
     const taken = takeBack(prompt, "build");
     if (!taken) throw new Error("the message was not taken back");
     expect(cutBack(taken)).toBe(true);
     expect(intakeDraft.get()).toMatchObject({ thread: [], note: "brackets for the pump frame" });
     expect(intakeChats.get().find(c => c.id === "c1")).toMatchObject({ title: "Pump Bracket", named: true, pinned: true });
     expect(kept.kept.at(-1)).toMatchObject({ title: "Pump Bracket", named: true, pinned: true, thread: [], note: "brackets for the pump frame" });
-    expect(kept.kept.every(draft => draft.thread.length > 0 || draft.note !== "" || draft.files.length > 0)).toBe(true);    // never kept as an empty chat
-    // The box sends it, as a build does: the message first, then the box is emptied.
+    expect(kept.kept.every(draft => draft.thread.length > 0 || draft.note !== "" || draft.files.length > 0)).toBe(true);
     intakeDraft.setThread(thread => [...thread, { ...prompt, id: 9, text: "brackets for the pump frame, 5,000 a year" }]);
     intakeDraft.clearInputs();
     expect(intakeChats.get().find(c => c.id === "c1")).toMatchObject({ title: "Pump Bracket", named: true, pinned: true });
 
-    // A chat that was never given a title keeps the line it is listed under while it is cut back.
     intakeChats.startNew();
     const other: Extract<Entry, { kind: "user" }> = { ...prompt, id: 20, text: "housing for the gearbox" };
     intakeDraft.setThread([other]);
@@ -426,7 +412,6 @@ describe("the draft across a reload", () => {
     const again = takeBack(other, "build");
     expect(again && cutBack(again)).toBe(true);
     expect(intakeChats.get().find(c => c.id === open)).toMatchObject({ title: "housing for the gearbox" });
-    // With the box emptied by hand nothing is left of it, and it leaves the list as an empty chat does.
     intakeDraft.clearInputs();
     expect(intakeChats.get().some(c => c.id === open)).toBe(false);
   });
@@ -445,7 +430,7 @@ describe("the draft across a reload", () => {
 
     intakeDraft.setThread([sent, { kind: "result", id: 9, result: { projectId: "P", bomId: "B", parts: [{ file: "a.png", itemId: "I1", costed: true, detail: "" }], cadImported: 0 } }]);
     expect(intakeChats.get().find(c => c.id === "c1")).toMatchObject({ made: "/projects/P/bom/B/items/I1/manufacturing-intelligence" });
-    expect(intakeChats.get().map(c => c.id)).toEqual(["a", "c1", "c", "b"]);                     // the open chat is the newest of those not pinned
+    expect(intakeChats.get().map(c => c.id)).toEqual(["a", "c1", "c", "b"]);
   });
 
   it("forgets every chat of the person on sign-out", async () => {

@@ -1,17 +1,10 @@
-/**
- * The plastic-molding cycle-time calculators, written out for reading: per molding process, the feature lookup table of the reference catalog, the calculation
- * (every input with where it comes from, every formula) and what is not modelled. Built from the calculator spec, the reference catalog rows and the formula
- * registry, so it cannot disagree with any of them; docs/plastic-modeling/cycle-time-calculators.md is its output and a test fails when that file is stale.
- */
 import { PLASTIC_FORMULAS, formulaById } from '../formula-registry';
 import type { DomainCalculatorSpec, DomainFieldSource, DomainSpecCalculator } from '../../shared/calculators/domain-calculator-spec';
 import { REGISTRY_FORMULA_OF_FIELD } from './plastic-calculator-formulas';
 
 export interface ReportInput {
   spec: DomainCalculatorSpec;
-  /** digital_factory_operations.csv by process: the compound strings, e.g. "Injection Molding:HoleSideCore//SimpleHole". */
   catalog: Record<string, string[]>;
-  /** injectionTimeAdjustmentFactors rows: attribute, number, adjustment factor. */
   fillFactorRows: Array<{ attribute: string; number: number; factor: number }>;
 }
 
@@ -26,7 +19,6 @@ const sourceText = (s: DomainFieldSource): string => {
   return `${label[kind] ?? kind}: ${value}`;
 };
 
-/** A value in a markdown table cell: the backslash is escaped first, then the pipe, so a backslash before a pipe cannot cancel the escape (CodeQL js/incomplete-sanitization). */
 const cell = (v: string) => v.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 
 function featureTable(process: string, rows: readonly string[]): string[] {

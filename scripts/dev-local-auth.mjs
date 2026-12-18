@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-// Turns the local development sign-in bypass on or off in your own .env, so the app runs without Auth0 on this machine.
-//   node scripts/dev-local-auth.mjs on <email-of-an-existing-account>   (the API then acts as that account)
-//   node scripts/dev-local-auth.mjs off
-//   node scripts/dev-local-auth.mjs status
-// It touches only these three keys and prints nothing else from the file. Restart the backend and the frontend afterwards.
-// Same on Windows and macOS (Node only). Refuses when the file says NODE_ENV=production: the bypass is never for a deployed environment.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'

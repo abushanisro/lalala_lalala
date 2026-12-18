@@ -2,9 +2,6 @@ import { describe, it, expect } from 'vitest';
 
 import { fitCameraToBox, DEFAULT_FIT_DIRECTION, type FitCameraResult } from '@/lib/geometry/camera-fit';
 
-/** Asserts `fit` resolved (every test box here is non-empty) and narrows the
- *  type via plain control flow, so the tests below never need a type
- *  assertion (`!` or `as`) to read its fields. */
 function expectFit(fit: FitCameraResult | null): FitCameraResult {
   if (fit === null) throw new Error('expected fitCameraToBox to resolve to a fit, got null');
   return fit;
@@ -20,13 +17,6 @@ describe('fitCameraToBox', () => {
     expect(fit.center).toEqual([5, 10, 15]);
   });
 
-  // ROOT CAUSE regression: the old CameraFitter skipped any box with bounding
-  // radius < 5 units, guessing it must be a helper/gizmo rather than the real
-  // model — which just as easily stalled on a genuinely small-but-valid part
-  // forever (see edrawings-viewer.tsx's CameraFitter doc comment). This
-  // function must fit a tiny box exactly like a large one; "is this object
-  // worth fitting to" is an identity question for the caller (userData tag),
-  // never a size threshold in the math itself.
   it('fits a box far smaller than the old 5-unit skip threshold', () => {
     const fit = expectFit(fitCameraToBox({ min: [-0.05, -0.05, -0.05], max: [0.05, 0.05, 0.05] }, 50));
     expect(fit.radius).toBeGreaterThan(0);

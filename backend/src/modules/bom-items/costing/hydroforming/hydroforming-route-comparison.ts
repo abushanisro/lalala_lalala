@@ -1,6 +1,3 @@
-// A hydroformed part's entries in the route comparison: Hydroform Deep Draw and Hydroform Fluid Cell, each its cost summary priced on that
-// route (the same lines, the same totals, the same code path as the quote, so the comparison cannot disagree with it). Apply saves a route's
-// lines as the item's process records. Pure.
 import { HYDROFORMING_NOT_COSTED } from './hydroforming-cost-summary';
 import { HYDROFORMING_ROUTE_LABEL, HYDROFORMING_ROUTES, type HydroformingRouteKey } from './hydroforming-route';
 import { findRouteDataGaps, unpricedReason } from '../shared/core/engine-kernel';
@@ -9,16 +6,13 @@ import type { CostSummaryResponseDto } from '../../dto/cost-breakdown.dto';
 import type { RouteResultDto } from '../../dto/route-comparison.dto';
 
 
-/** The route id of a hydroforming route ("hydroform-deep-draw", "hydroform-fluid-cell"). */
 export const hydroformingRouteId = (key: string) => `hydroform-${key}`;
 export const HYDROFORMING_ROUTE_IDS: readonly string[] = HYDROFORMING_ROUTES.map((r) => hydroformingRouteId(r.key));
 
-/** The route of `key` from the summary priced on it; a summary whose route could not be built says why. */
 export function hydroformingRouteFor(key: HydroformingRouteKey, summary: CostSummaryResponseDto): RouteResultDto {
   const hf = summary.hydroforming;
   const label = HYDROFORMING_ROUTE_LABEL[key];
   const isThis = hf?.route === key;
-  // Priced on a summary that priced nothing (no material grade): not feasible, and the missing input is the reason.
   const unpriced = unpricedReason(summary);
   const feasible = !unpriced && isThis && hf.complete;
   const gaps = isThis ? findRouteDataGaps(summary.processLines) : [];

@@ -11,11 +11,8 @@ import {
 
 interface Props {
   partAssembly: PartAssemblySummary | null | undefined;
-  /** The weldment's scenario overrides (unset keys: the engine decides). */
   overrides: Record<string, unknown> | null | undefined;
-  /** Writes scenario keys; null clears one. */
   onChange: (patch: Record<string, unknown>) => void;
-  /** The page of a component (a BOM child), to open it. */
   hrefOf?: (componentId: string) => string;
 }
 
@@ -23,16 +20,10 @@ const headClass = 'text-[11px] font-medium uppercase tracking-wide text-muted-fo
 const linkButton = 'text-xs text-primary hover:underline disabled:opacity-50';
 const seconds = (s: number) => (s >= 60 ? `${Math.round((s / 60) * 10) / 10} min` : `${Math.round(s * 10) / 10} s`);
 
-/** A weld as its table row: the stored row of its id (every weld is one the engineer entered). */
 function rowOf(table: readonly WeldRow[], w: WeldView): WeldRow {
   return table.find((r) => r.id === w.id) ?? { id: w.id, process: w.process, operation: w.operation, ...(w.count != null ? { count: w.count } : {}) };
 }
 
-/**
- * The Cost Guide's weldment inputs (memory/Part Assembly): the components welded (BOM children, or the part itself when it has none), the
- * plate and material the welds are made in, and the weld table. Each weld is costed on the route's welder; the route is chosen where every
- * process's is, in Process Routing (Workflow Builder), and this panel says which one is quoted.
- */
 export function PartAssemblySection({ partAssembly: pa, overrides, onChange, hrefOf }: Props) {
   const table = tableOf<WeldField>(PART_ASSEMBLY_SCENARIO_KEYS.welds, overrides);
   const [editing, setEditing] = useState<{ row: WeldRow; isNew: boolean } | null>(null);

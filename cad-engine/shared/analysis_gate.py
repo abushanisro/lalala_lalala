@@ -1,14 +1,3 @@
-"""
-Admission and watchdog for heavy OpenCascade requests.
-
-The heavy handlers are plain `def`, so they run in the threadpool and never block the event loop. This gate bounds how
-many run at once; a request that cannot get a slot in time gets a retryable 429 (backpressure, not an outage, so a
-caller's circuit breaker stays closed).
-
-A thread stuck inside OpenCascade cannot be cancelled, and would hold its slot until the process dies. The watchdog
-turns that into a restart: when any request has run longer than the hard limit it ends the process, and the
-container's restart policy brings it back. Callers see a connection error and retry, which is what they already do.
-"""
 from __future__ import annotations
 
 import itertools
@@ -43,7 +32,6 @@ class AnalysisGate:
         self.max_concurrent = max_concurrent
 
     def slot(self) -> Iterator[None]:
-        """FastAPI dependency: holds a slot for the whole request."""
         if not self._slots.acquire(timeout=self._wait):
             raise HTTPException(status_code=429, detail="CAD engine busy, retry shortly", headers={"Retry-After": "15"})
         key = next(self._ids)
@@ -65,7 +53,6 @@ class AnalysisGate:
             return max((self._clock() - t for t in self._started.values()), default=0.0)
 
     def check(self) -> bool:
-        """True (and the overdue action taken) when a request has run past the hard limit. A limit of 0 disables it."""
         if self._limit > 0 and self.oldest_seconds() > self._limit:
             logger.critical(f"[watchdog] an analysis has run for over {self._limit:.0f}s; ending the process so it restarts")
             self._on_overdue()

@@ -1,6 +1,3 @@
-// Staged load against signed-in endpoints, measuring what a user feels: latency percentiles, requests/second and failures at each concurrency step.
-//   node scripts/loadtest/http-load.mjs --cookie-file <file> --base https://app.emithran.com --steps 10,25,50,100 --seconds 20 --paths /api/v1/projects,...
-// Read-only GETs only. It stops climbing when a step fails more than --max-fail (default 5 %), so a weak server is found, not flattened.
 import autocannon from 'autocannon';
 import { readFileSync, writeFileSync } from 'node:fs';
 
@@ -27,6 +24,6 @@ for (const connections of steps) {
   results.push(row);
   console.log(`${label} @${String(connections).padStart(3)} conn: ${String(row.rps).padStart(4)} req/s  p50 ${String(row.p50).padStart(5)} ms  p99 ${String(row.p99).padStart(5)} ms  fail ${(row.failRate * 100).toFixed(1)}%  (non-2xx ${row.non2xx}, errors ${row.errors}, timeouts ${row.timeouts})`);
   if (row.failRate > maxFail) { console.log(`stopping: more than ${maxFail * 100}% failed at ${connections} connections`); break; }
-  await new Promise((res) => setTimeout(res, 8000)); // let the servers drain between steps
+  await new Promise((res) => setTimeout(res, 8000));
 }
 if (arg('out')) writeFileSync(arg('out'), JSON.stringify(results, null, 2));

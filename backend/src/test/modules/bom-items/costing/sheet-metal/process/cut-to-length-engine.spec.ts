@@ -3,16 +3,12 @@ import type { MHRRateInput } from '../../../../../../modules/bom-items/costing/s
 
 function baseInput(overrides: Partial<CutToLengthInput> = {}): CutToLengthInput {
   return {
-    batchSize: 10, yieldPct: 0.98, // a stated yield: an omitted one is disclosed as a warning
+    batchSize: 10, yieldPct: 0.98,
     netWeightKg: 5,
     ...overrides,
   };
 }
 
-// Real, uniform per-category formula constants (all 8 real CTL machines,
-// memory/sheetmetal/machine/machine_library.json): const_coeff_cycle_time
-// -3.69, mass_coeff_cycle_time 0.98, cut_speed_s 25, const_coeff_handling_time
-// -4.9, mass_coeff_handling_time_s_kg 0.98, setup_time_hr 0.14 (8.4min).
 const ctlRate: MHRRateInput = {
   rate: 45,
   source: 'mhr_database',
@@ -37,9 +33,6 @@ describe('computeCutToLengthCost — real per-machine linear formula', () => {
     const expectedMin = (ownCycleSec + handlingSec) / 60;
 
     expect(result.cuttingMin).toBeCloseTo(expectedMin, 6);
-    // The process line's cycleTimeMin is rounded for display (same convention
-    // every other cutting engine's process line uses) — compare at lower
-    // precision than the raw computed value above.
     expect(result.processLines[0]!.cycleTimeMin).toBeCloseTo(expectedMin, 2);
     expect(result.warnings).toHaveLength(0);
   });
@@ -51,9 +44,6 @@ describe('computeCutToLengthCost — real per-machine linear formula', () => {
   });
 
   it('floors cycle time at 0 rather than charge negative machine time for a very light part', () => {
-    // const_coeff_cycle_time (-3.69) + const_coeff_handling_time (-4.9) can
-    // dominate cut_speed_s (25) at a small enough mass — verify the floor,
-    // not that this specific weight triggers it (real formula, not tuned to it).
     const result = computeCutToLengthCost(baseInput({ ctlRate, netWeightKg: 0.001 }));
     expect(result.cuttingMin).toBeGreaterThanOrEqual(0);
   });

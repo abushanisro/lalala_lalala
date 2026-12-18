@@ -47,7 +47,6 @@ describe('sandCores', () => {
   });
 });
 
-/** The real sand reference with one variable removed, to see a step name what is missing. */
 const realSandReferenceWithout = (name: string) => resolveSandReference({ variables: stagedVariables.filter((s) => s.key !== name), lookups: stagedLookups });
 
 describe('makeCoreStep', () => {
@@ -56,15 +55,11 @@ describe('makeCoreStep', () => {
 
   it('a shell machine makes a core in its base cycle time', () => {
     const m = shell.find((x) => spec$(x, 'base_cycle_time_s') > 0 && spec$(x, 'max_corebox_length_mm') >= 300)!;
-    // the shell weight limit is 5 kg: the small core must be under it for this machine
     const out = makeCoreStep(ctx, m, core);
     expect(core.kg).toBeLessThan(v('maxWeightShellCore'));
     expect(out.ok && out.sec).toBeCloseTo(spec$(m, 'base_cycle_time_s'), 9);
   });
 
-  // The 200 x 100 x 60 mm core is 2.112 kg of sand ((1.2e6 + 2 x 1.2e6 / 200 x 10) mm3 x 1600 kg/m3): blown in 2.112 / 300 x 60 = 0.4224 s, stripped in the
-  // handling table's 10 s band (up to 5 kg). Its smallest side is 60 mm, so with a strip criterion of 3 mm (half the side is 30) 3 mm is cured: with the box at
-  // 245 C, the binder curing at 150 C and the sand at 20 C that is 52.28 s (the hand-worked table in docs/design/sand-casting-hotbox-gating.md).
   it('hot box is timed by physics: the blow from the sand, the cure by conduction into the sand, the strip from the handling table', () => {
     const m = byClass.sand_casting_hot_box.find((x) => spec$(x, 'max_corebox_length_mm') >= 300)!;
     const out = makeCoreStep(ctx, m, core);
@@ -83,11 +78,9 @@ describe('makeCoreStep', () => {
     expect(cure({ coreboxTempC: 260 })).toBeLessThan(base);
     expect(cure({ cureTempC: 120 })).toBeLessThan(base);
     expect(cure({ curedDepthMm: 2 })).toBeCloseTo(23.2, 1);
-    // depth is quadratic: doubling it quadruples the time
     expect(cure({ curedDepthMm: 6 }) / cure({ curedDepthMm: 3 })).toBeCloseTo(4, 9);
   });
 
-  // 2.112 kg of sand x 1170 J/(kg K) x (150 - 20) K = 321 235.2 J = 0.08923 kWh; at 0.10 USD/kWh: 0.008923 USD a core.
   it('the heating energy is priced with the energy price, and not charged (and said so) while it is not set', () => {
     const m = byClass.sand_casting_hot_box.find((x) => spec$(x, 'max_corebox_length_mm') >= 300)!;
     const priced = makeCoreStep({ ...ctx, energyPricePerKwh: 0.1 }, m, core);
@@ -103,7 +96,7 @@ describe('makeCoreStep', () => {
     const line = (energyPricePerKwh: number | null) =>
       coreLine({ ctx: { ...ctx, energyPricePerKwh }, core, machinesByClass: byClass, batchSize: 250, costContext }).step.line;
     const diff = line(0.1).totalCost - line(null).totalCost;
-    expect(diff).toBeCloseTo(0.0089232, 2); // the line rounds to cents: the difference is the energy to that precision
+    expect(diff).toBeCloseTo(0.0089232, 2);
     expect(line(0.1).totalCost).toBeGreaterThanOrEqual(line(null).totalCost);
   });
 
@@ -117,13 +110,9 @@ describe('makeCoreStep', () => {
   it('the strip time is the handling table\'s band for the core: a 25 kg core (beyond hands) takes the table\'s forklift band', () => {
     const m = byClass.sand_casting_hot_box.find((x) => spec$(x, 'max_corebox_length_mm') >= 300)!;
     const out = makeCoreStep(ctx, m, { ...core, kg: 25 });
-    // cycle = blow (25 / 300 x 60 s) + cure + strip, so the strip is what is left
     expect(out.ok && out.sec - (25 / v('coreBoxSandBlowingRate')) * 60 - out.run.outputs['Cure Time']!).toBeCloseTo(540, 6);
   });
 
-  // US 5,365,995 (Ford, "Method of curing hot box sand cores"): "the 120° F. critical cure temperature", "normal pattern operating temperatures (450 to
-  // 550° F.)", massive cores cured "to a shallower skin depth, 1/4 to 1/2 inch". Unset in the Cost Guide, the hot box uses these: the box at the range's
-  // lower bound (232 °C) and the skin at its upper bound (12.7 mm), both the slower cure.
   it('without the Cost Guide settings the hot box uses the published values, named in the trace; a value set in the Cost Guide wins', () => {
     const m = byClass.sand_casting_hot_box.find((x) => spec$(x, 'max_corebox_length_mm') >= 300)!;
     const out = makeCoreStep({ ...ctx, hotBox: { coreboxTempC: null, cureTempC: null, curedDepthMm: null } }, m, core);
@@ -189,7 +178,7 @@ describe('coreLine (which process makes the core)', () => {
     const heavy = { ...core, kg: v('maxWeightHotBoxCore') + 1 };
     const r = coreLine({ ...base, core: heavy });
     expect(r.process).not.toBe('Hot Box');
-    expect(r.step.machine).not.toBeNull(); // CO2 cured takes up to 115 kg, and the core's box fits
+    expect(r.step.machine).not.toBeNull();
     const others = ['CO2 Cured', 'No Bake', 'Oil Core', 'Shell'].map((p) => coreLine({ ...base, core: heavy, chosenProcess: p })).filter((x) => x.step.machine);
     expect(others.length).toBeGreaterThan(0);
     expect(r.step.line.totalCost).toBe(Math.min(...others.map((x) => x.step.line.totalCost)));

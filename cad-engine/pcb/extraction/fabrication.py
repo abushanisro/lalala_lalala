@@ -1,4 +1,3 @@
-"""Bare-board fabrication facts that a Gerber set can state: narrowest drawn conductor and smallest drilled hole."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -15,15 +14,10 @@ STROKE_DECIMALS = 3
 class TraceWidth:
     min_width_mm: float | None
     strokes: int
-    skipped: int  # strokes drawn with a non-circular aperture, which are not measured
+    skipped: int
 
 
 def measure_trace_width(file: GerberFile) -> TraceWidth:
-    """Narrowest drawn stroke (Line or Arc, dark polarity) with a circular aperture.
-
-    Flashes are pads and regions are pours, so neither is a trace. A stroke with a non-circular aperture has no single
-    width, so it is counted as skipped instead of being measured by guess.
-    """
     narrowest: float | None = None
     strokes = skipped = 0
     for obj in file.objects:

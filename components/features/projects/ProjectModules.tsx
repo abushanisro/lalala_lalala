@@ -68,7 +68,7 @@ function ModuleCard({
           className="h-8 w-fit text-xs"
           disabled={isDisabled}
           onClick={(e) => {
-            e.stopPropagation(); // Prevent card click when button is clicked
+            e.stopPropagation();
             if (!isDisabled && onClick) {
               onClick();
             }
@@ -98,7 +98,6 @@ export function ProjectModules({ projectId, bomCount, firstBomId: _firstBomId }:
       status: bomCount > 0 ? ('active' as const) : ('available' as const),
       itemCount: bomCount,
       onClick: () => {
-        // Navigate to global BOM management page with project context
         router.push(`/bom?projectId=${projectId}`);
       },
     },

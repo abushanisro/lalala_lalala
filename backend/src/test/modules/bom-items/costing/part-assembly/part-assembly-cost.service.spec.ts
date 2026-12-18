@@ -1,13 +1,9 @@
-// The Part Assembly service on the real memory/Part Assembly data, with the database stood in for by what it would return: a weldment's
-// components (its BOM children, or the part itself), its weld table from the Cost Guide, its plate and material, the route quoted, and the
-// location's currency.
 import { allPartAssemblyMachines, must, realPartAssemblyReference } from './part-assembly-test-data';
 import { partAssemblyCalculatorsByName } from '../../../../../modules/bom-items/costing/part-assembly/calculators/part-assembly-calculator-spec';
 import { PartAssemblyCostService, type PartAssemblyCostRequest } from '../../../../../modules/bom-items/costing/part-assembly/part-assembly-cost.service';
 
 import type { BOMItemResponseDto } from '../../../../../modules/bom-items/dto/bom-item-response.dto';
 
-/** A raw_materials read that finds `cutCode` for any material (none when null). */
 const rawMaterials = (cutCode: number | null) => ({
   from: () => {
     const q = { select: () => q, or: () => q, not: () => q, order: () => q, limit: () => Promise.resolve({ data: cutCode == null ? [] : [{ cut_code: cutCode }], error: null }) };
@@ -46,7 +42,6 @@ describe('a weldment of two steel brackets', () => {
     const r = await service().price(request());
     expect(r.components.map((c) => [c.name, c.massKg])).toEqual([['Bracket a', 1.5], ['Bracket b', 1.5]]);
     expect(r.weldment.massKg).toBe(3);
-    // Its material is its brackets', each in the BOM roll-up.
     expect(r.materialOfParts).toBe(true);
     expect(r.thickness).toEqual({ mm: 3, source: 'the components\' sheet thickness, 3 mm' });
     expect(r.material).toEqual({ name: STEEL, cutCodeFamily: '1' });
@@ -68,7 +63,6 @@ describe('a weldment of two steel brackets', () => {
     expect(inr.totalUsd).toBeCloseTo(must(usd.totalUsd, 'the USD total') * 88, 0);
     expect(inr.wireUsd).toBeCloseTo(usd.wireUsd * 88, 6);
     expect(inr.lines.map((l) => l.cycleTimeMin)).toEqual(usd.lines.map((l) => l.cycleTimeMin));
-    // The MIG wire, the line's other charge, in rupees beside its USD figure: what the applied record stores in the row's currency.
     const mig = must(inr.lines.find((l) => l.process === 'Manual MIG Welding'), 'the MIG line');
     expect(mig.otherCostPerPart).toBeCloseTo(must(mig.otherCostPerPartUsd, 'its wire') * 88, 4);
   });
@@ -84,7 +78,6 @@ describe('a part set to Part Assembly with no parts under it in the BOM', () => 
   it('is the one component, loaded and welded at its own gauge; its material is not priced here', async () => {
     const r = await service().price(request({ item: bracket('self', { name: 'Tab' }), children: [] }));
     expect(r.components.map((c) => [c.name, c.quantity, c.massKg])).toEqual([['Tab', 1, 1.5]]);
-    // Its own one component: its material record is its own.
     expect(r.materialOfParts).toBe(false);
     expect(r.thickness.mm).toBe(3);
     expect(r.warnings[0]).toContain('Tab has no parts under it in the BOM');

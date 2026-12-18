@@ -14,30 +14,23 @@ const ARROW_COLOUR = "#0f172a";
 const GATE_COLOUR = "#d946ef";
 const AIR_TRAP_COLOUR = "#dc2626";
 const END_OF_FILL_COLOUR = "#0f172a";
-/** A click, not the end of an orbit drag (pixels the pointer may move between press and release). */
 const CLICK_MAX_DRAG_PX = 4;
 
 export interface FlowSimulationCanvasProps {
   mesh: FillMesh;
-  /** Node values of the result on show, and its colour scale. */
   values: readonly (number | null)[];
   scale: Scale | null;
-  /** The run on show, or null while only the mesh exists. */
   run: FillRun | null;
-  /** Animation time (s): the melt is drawn where it has arrived by then. */
   time: number;
   arrows: ArrowPlan | null;
   showArrows: boolean;
   showWeldLines: boolean;
   showEndOfFill: boolean;
   gate: Vec3 | null;
-  /** A click on the part, in the mesh's own part-centred millimetres. */
   onPick: (point: Vec3) => void;
-  /** Bump to frame the whole part again. */
   fitNonce: number;
 }
 
-/** The fill mesh with the chosen result painted on it, the melt front at `time`, direction arrows, weld lines, end-of-fill points and the gate. */
 export function FlowSimulationCanvas(props: FlowSimulationCanvasProps) {
   const { mesh, run, time } = props;
   const bounds = useMemo(() => boundsOf(mesh.nodesMm), [mesh]);
@@ -71,7 +64,6 @@ function boundsOf(nodes: readonly Vec3[]): Box3Like {
   return { min, max };
 }
 
-/** The legend is drawn in sRGB; three.js reads vertex colours as linear light, so each channel is converted or the mid-tones would come out pale. */
 function toLinear(c: number): number {
   return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 }
@@ -94,7 +86,6 @@ function Surface({ mesh, values, scale, fillTime, time, onPick }: {
   useEffect(() => () => {
     geometry.dispose();
   }, [geometry]);
-  // Unlit, so a colour on the part is exactly the legend's colour; the crease lines (Edges) carry the shape instead of shading.
   useLayoutEffect(() => {
     const colour = geometry.getAttribute("color") as THREE.BufferAttribute;
     const rgb = nodeColours(values, scale, fillTime, time, colour.array as Float32Array);
@@ -116,7 +107,6 @@ function Surface({ mesh, values, scale, fillTime, time, onPick }: {
   );
 }
 
-/** One cone per arrow, pointing the way the melt moved. They are sorted by arrival, so the ones to show at `time` are simply the first few. */
 function Arrows({ plan, time }: { plan: ArrowPlan; time: number }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const times = useMemo(() => plan.arrows.map((a) => a.time), [plan]);
@@ -147,7 +137,6 @@ function Arrows({ plan, time }: { plan: ArrowPlan; time: number }) {
   );
 }
 
-/** Weld lines formed by `time`: white on a dark underlay, drawn over the part so one on a far wall is not hidden. */
 function WeldLines({ run, time }: { run: FillRun; time: number }) {
   const formed = useMemo(() => run.weldLines.map((w) => w.timeS), [run]);
   const count = countUpTo(formed, time);

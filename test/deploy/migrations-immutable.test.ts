@@ -5,9 +5,6 @@ import path from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-// backend/scripts/check-migrations-immutable.sh, run the way CI runs it: in a shallow checkout of GitHub's merge commit for a pull
-// request. The base can move on between the moment that merge is made and the moment the job runs; migrations that arrived on the base
-// meanwhile must not read as deleted by the pull request (it failed two pull requests that way).
 const SCRIPT = path.resolve(process.cwd(), 'backend/scripts/check-migrations-immutable.sh');
 const ENV = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
 
@@ -20,7 +17,6 @@ const write = (cwd: string, file: string, text: string) => {
   fs.writeFileSync(path.join(cwd, file), text);
 };
 
-/** A pull request branch made from the base's tip, and GitHub's merge of it into that tip (refs/pull/<n>/merge). */
 function pullRequest(n: number, change: (cwd: string) => void): void {
   git(author, 'checkout', '-q', '-B', `pr-${n}`, 'origin/develop');
   change(author);
@@ -30,7 +26,6 @@ function pullRequest(n: number, change: (cwd: string) => void): void {
   git(author, 'merge', '-q', '--no-ff', '-m', `merge pr ${n}`, `pr-${n}`);
   git(author, 'push', '-q', 'origin', `HEAD:refs/pull/${n}/merge`);
 }
-/** Another pull request lands on the base afterwards. */
 function baseMovesOn(file: string): void {
   git(author, 'checkout', '-q', '-B', 'develop', 'origin/develop');
   write(author, file, 'select 2;\n');
@@ -39,7 +34,6 @@ function baseMovesOn(file: string): void {
   git(author, 'push', '-q', 'origin', 'develop');
   git(author, 'fetch', '-q', 'origin');
 }
-/** What the CI job does: a shallow checkout of the merge commit, then the script with the base branch's name. */
 function check(n: number): { status: number | null; out: string } {
   const job = fs.mkdtempSync(path.join(tmp, `job-${n}-`));
   git(job, 'init', '-q');
@@ -55,7 +49,6 @@ beforeAll(() => {
   origin = path.join(tmp, 'origin.git');
   author = path.join(tmp, 'author');
   execFileSync('git', ['init', '-q', '--bare', origin], { env: ENV });
-  // as GitHub does: a commit that is reachable can be fetched by its id
   git(origin, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
   fs.mkdirSync(author);
   git(author, 'init', '-q', '-b', 'develop');
@@ -99,7 +92,6 @@ describe('check-migrations-immutable.sh', () => {
     expect(added.out).not.toContain('1003_theirs.sql');
     expect(added.out).toContain('nothing on develop was changed (1 new)');
     expect(added.status).toBe(0);
-    // and the base moving on excuses nothing: an edit is still an edit
     const edited = check(5);
     expect(edited.status).toBe(1);
     expect(edited.out).toMatch(/M\tbackend\/migrations\/1000_first\.sql/);

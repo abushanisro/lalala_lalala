@@ -34,7 +34,7 @@ type InlineReferenceTableEditorProps = {
   tables: ReferenceTable[];
   onTablesChange: (tables: ReferenceTable[]) => void;
   onSave: (tables: ReferenceTable[]) => Promise<void>;
-  onViewTables?: () => void; // Optional callback to switch back to view mode
+  onViewTables?: () => void;
 };
 
 export function InlineReferenceTableEditor({
@@ -199,7 +199,6 @@ export function InlineReferenceTableEditor({
       ...newTable,
       id: `temp-${Date.now()}`,
       rows: [
-        // Add one sample row
         newTable.column_definitions.reduce((acc, col) => {
           acc[col.name] = col.type === 'number' ? 0 : '';
           return acc;
@@ -229,7 +228,7 @@ export function InlineReferenceTableEditor({
   };
 
   const handleRemoveColumn = (index: number) => {
-    if (newTable.column_definitions.length <= 1) return; // Prevent removing last column
+    if (newTable.column_definitions.length <= 1) return;
     const updatedColumns = newTable.column_definitions.filter((_, i) => i !== index);
     setNewTable({
       ...newTable,
@@ -275,7 +274,6 @@ export function InlineReferenceTableEditor({
 
   return (
     <div className="space-y-4 p-3 rounded-lg border border-border bg-background">
-      {/* Ultra Compact Header */}
       <div className="flex items-center justify-between pb-2 border-b border-border">
         <div>
           <h3 className="text-xs font-semibold text-foreground">{processName} - Reference Tables</h3>
@@ -311,7 +309,6 @@ export function InlineReferenceTableEditor({
         </div>
       </div>
 
-      {/* Create New Table */}
       {isCreating && (
         <Card className="border-primary/20 bg-card">
           <CardHeader className="py-3 px-4">
@@ -386,7 +383,6 @@ export function InlineReferenceTableEditor({
         </Card>
       )}
 
-      {/* Compact Empty State with Predefined Tables */}
       {tables.length === 0 && !isCreating ? (
         <Card className="border-dashed border-border bg-card">
           <CardContent className="py-4">
@@ -399,7 +395,6 @@ export function InlineReferenceTableEditor({
               </p>
             </div>
 
-            {/* Quick Start — Injection Molding only */}
             {processName?.toLowerCase().includes('injection molding') && (
               <div className="mb-3">
                 <h5 className="text-xs font-medium mb-1.5 text-left text-muted-foreground">Quick Start - Injection Molding:</h5>
@@ -422,7 +417,6 @@ export function InlineReferenceTableEditor({
               </div>
             )}
 
-            {/* Compact Custom Option */}
             <div className="border-t border-border pt-2.5">
               <Button onClick={handleCreateTable} className="w-full h-7" variant="default">
                 <Plus className="h-3 w-3 mr-1.5" />
@@ -435,7 +429,6 @@ export function InlineReferenceTableEditor({
         <div className="grid grid-cols-2 gap-2">
           {tables.map((table, tableIndex) => (
             <div key={table.id || tableIndex} className="border border-border rounded-lg bg-card shadow-xs">
-              {/* Ultra Compact Header */}
               <div className="flex items-center justify-between px-2.5 py-1.5 bg-secondary/40 border-b border-border rounded-t-lg">
                 <div className="flex-1 min-w-0">
                   <h3 className="text-xs font-semibold text-foreground truncate">{table.table_name}</h3>
@@ -457,7 +450,6 @@ export function InlineReferenceTableEditor({
                 </div>
               </div>
 
-              {/* Table Content */}
               <div className="p-1">
                 {table.rows && table.rows.length > 0 ? (
                   <div className="overflow-x-auto border rounded border-border">

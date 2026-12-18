@@ -9,8 +9,6 @@ const run = (values: Record<string, number>): CalculatorRun => ({
   trace: Object.entries(values).map(([k, v]) => step(k, v)), lookupMatches: {}, missing: [],
 });
 
-// Worked by hand: net 8 kg, poured 11 kg (gates and risers 3 kg), furnace factor 0.95 -> melt loss 11 / 0.95 - 11 = 0.5789..., 50 % of the
-// gates and risers remelted: returned 1.5, bought = 8 + 0.5789 + 1.5 = 10.0789.
 const melt = 11 / 0.95 - 11;
 const values = { 'Net Weight': 8, 'Poured Weight': 11, 'Melt Loss': melt, 'Remelt Allowance': 0.5, 'Bought Weight': 8 + melt + 1.5 };
 

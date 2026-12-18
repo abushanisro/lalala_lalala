@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { engineLineForEdit } from '@/lib/calculators/engine-line-for-edit';
 
-// FusionComponent's live lines in the Inspection category, in the order the engine builds them.
 const INSPECTION = { machineClass: 'machining_inspection', process: 'Inspection', machine: 'Default' };
 const XRF = { machineClass: 'xrf_analyzer', process: 'RM Composition Analysis', machine: 'Handheld XRF Alloy Analyzer' };
 const lines = [INSPECTION, XRF];

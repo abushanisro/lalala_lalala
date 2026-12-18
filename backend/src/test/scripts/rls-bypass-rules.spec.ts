@@ -26,7 +26,6 @@ describe('RLS boundary CI rules', () => {
     ['second-db-path', "import { TypeOrmModule } from '@nestjs/typeorm';"],
     ['own-database-client', "const c = createClient(url, key);"],
     ['service-key-outside-boundary', "const k = process.env.SUPABASE_SERVICE_KEY;"],
-    // Assembled at runtime so no JWT literal exists in source, even a synthetic one.
     ['hardcoded-jwt', `const k = '${['eyJhbGciOiJIUzI1NiJ9', 'eyJyb2xlIjoieCIsInJlZiI6InRlc3QifQ', 'abcdefghij1234'].join('.')}';`],
     ['privileged-reason', 'const c = this.database.getPrivilegedClient(reason);'],
     ['privileged-reason', 'const c = this.database.getPrivilegedClient(`x ${y}`);'],
@@ -92,7 +91,6 @@ describe('RLS boundary CI rules', () => {
   });
 
   describe('repo-wide JWT literal scan', () => {
-    // Built at runtime: no JWT literal exists in this file.
     const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
     const jwt = (role: string) => `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ role, ref: 'test-ref' })}.signature1234567`;
 

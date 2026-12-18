@@ -3,7 +3,6 @@ import { buildDomainCalculatorsMigrationSql } from '../../shared/calculators/dom
 
 export const ROLL_FORMING_CALCULATORS_MIGRATION = 1113;
 
-/** The SQL of migrations/1113_roll_forming_calculators.sql, built from the spec. */
 export function buildRollFormingCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadRollFormingCalculatorSpec(), {
     number: ROLL_FORMING_CALCULATORS_MIGRATION,

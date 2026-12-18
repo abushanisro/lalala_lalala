@@ -2,10 +2,6 @@ import { describe, it, expect } from 'vitest';
 
 import { groupMachineLibraryDetail } from '@/lib/utils/machineLibraryDetail';
 
-// Real payload, captured verbatim from this deployment via
-// GET /api/v1/machine-rates/:id/reference-detail for the press brake that appears on the
-// reported quote. Nothing here is invented — it is the machine library record
-// the cost engine actually costs "Bend Brake" against.
 const PRESS_BRAKE_RAW = {
   annualMaintenanceFactorPct: 5,
   avgUtilization: 1,
@@ -57,8 +53,6 @@ describe('groupMachineLibraryDetail — cost surface (includeCoreFields)', () =>
   const groups = groupMachineLibraryDetail(PRESS_BRAKE_RAW, undefined, { includeCoreFields: true });
 
   it('surfaces the rate and labour factors a quote is actually built from', () => {
-    // The MHR admin form suppresses these because it renders them as editable
-    // inputs; on the cost page nothing else shows them at all.
     for (const key of ['laborRateUsdHr', 'directOverheadRateUsdHr', 'indirectOverheadRateUsdHr',
       'numberOfOperators', 'laborTimeStandard', 'workCenterLaborRateFactor', 'setupTimeHr']) {
       expect(findEntry(groups, key), `expected ${key} to be shown`).not.toBeNull();
@@ -96,13 +90,11 @@ describe('groupMachineLibraryDetail — cost surface (includeCoreFields)', () =>
     const deduped = groupMachineLibraryDetail(PRESS_BRAKE_RAW, { setupTimeHr: 45, numberOfOperators: 1 }, { includeCoreFields: true });
     expect(findEntry(deduped, 'setupTimeHr')).toBeNull();
     expect(findEntry(deduped, 'numberOfOperators')).toBeNull();
-    // ...without collateral damage to the rest of the group.
     expect(findEntry(deduped, 'laborRateUsdHr')).not.toBeNull();
   });
 
   it('accounts for every real field, so nothing is silently dropped', () => {
     const shown = new Set(groups.flatMap((g) => g.entries.map((e) => e.key)));
-    // Only the machine's own name is suppressed; every other real field appears.
     const expected = Object.keys(PRESS_BRAKE_RAW).filter((k) => k !== 'name');
     for (const k of expected) expect(shown.has(k), `${k} missing from panel`).toBe(true);
     expect(shown.size).toBe(expected.length);
@@ -139,7 +131,6 @@ describe('groupMachineLibraryDetail — edge cases', () => {
   });
 
   it('keeps a real zero, which is a measured value, not a missing one', () => {
-    // suppliesCostUsdYr: 0 and salvageValueFactorPct: 0 are real recorded values.
     const zeroes = groupMachineLibraryDetail(PRESS_BRAKE_RAW, undefined, { includeCoreFields: true });
     expect(findEntry(zeroes, 'suppliesCostUsdYr')!.value).toBe('0');
     expect(findEntry(zeroes, 'salvageValueFactorPct')!.value).toBe('0');
@@ -147,7 +138,6 @@ describe('groupMachineLibraryDetail — edge cases', () => {
 });
 
 describe('specsReferenceDetail (Die Casting and other memory/-seeded machines)', () => {
-  // Real specs of "Frech DAW 20 S DCRC" (migration 845), as the API returns them.
   const DIE_CASTING_SPECS = {
     source: 'memory/Die Casting/Machine/high_pressure_die_casting_machines.csv',
     sector: 'World Average',

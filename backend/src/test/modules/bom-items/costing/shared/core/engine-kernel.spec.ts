@@ -18,17 +18,6 @@ import {
 } from '../../../../../../modules/bom-items/costing/shared/core/engine-kernel';
 import type { MHRRateInput } from '../../../../../../modules/bom-items/costing/shared/core/cost-engine';
 
-// Root-caused 2026-09-04: getRouteComparison() used to append a separate
-// real Press Brake process line to EVERY route with real bends, including
-// the 6 forming-family routes (Standard Press/Tandem Press/Progressive Die
-// Press/Roll Bending 2/3/4) whose own real registered catalog taxonomy
-// (process_calculator_mappings — verified directly against
-// memory/sheetmetal/process/process_operations.json: "Std Press:Std
-// Press//StraightBend", "Tandem Press:Bending//StraightBend", "Progressive
-// Die:Die Station:Bending//StraightBend", "2/3/4 Roll Bending:...//
-// StraightBend") confirms they perform bending as part of their own
-// process — double-charging the same bend once via the press/roll's own
-// real process line, again via a separate Press Brake operation.
 describe('shouldAddSeparatePressBrakeLine', () => {
   it('adds a separate Press Brake line for cutting routes — none of those machines can bend', () => {
     expect(shouldAddSeparatePressBrakeLine('cutting')).toBe(true);
@@ -39,10 +28,6 @@ describe('shouldAddSeparatePressBrakeLine', () => {
   });
 });
 
-// ── resolveSetupMinutes ───────────────────────────────────────────────────────
-// Locks the real-data specificity ordering. Before this existed, the sheet-metal
-// engines only ever read tiers 2 and 3, so two machines of the same class with
-// genuinely different real setup times produced byte-identical setup cost.
 describe('resolveSetupMinutes', () => {
   it('a recorded reference setup of 0 is a real zero (memory Manual Bench Cell time.setupTimeHr 0)', () => {
     const r = resolveSetupMinutes({ process: 'Identing', referenceSetupTimeHr: 0, machineSetupTimeHr: 0, machineName: 'Manual Bench Cell - 2m x 2m Footprint' });
@@ -52,12 +37,10 @@ describe('resolveSetupMinutes', () => {
     expect(resolveSetupMinutes({ process: 'Identing', machineSetupTimeHr: 0 }).source).toBe('none');
   });
   it('prefers a real calculator result over the machine, because only it knows the part', () => {
-    // The Sheet Metal Bending calculator computes tool loading time from THIS
-    // part's bends; the machine figure is generic to the machine.
     const r = resolveSetupMinutes({
       process: 'Press Brake',
       calculatorSetupMin: 22,
-      machineSetupTimeHr: 0.75,   // 45 min — real, but not part-specific
+      machineSetupTimeHr: 0.75,
       operationSetupMin: 20,
     });
     expect(r.setupMin).toBe(22);
@@ -79,7 +62,7 @@ describe('resolveSetupMinutes', () => {
   it('prefers the selected machine own setup_time_hr over every less specific source', () => {
     const r = resolveSetupMinutes({
       process: 'Laser Cutting',
-      machineSetupTimeHr: 0.08,   // the real value staged for a fiber laser
+      machineSetupTimeHr: 0.08,
       operationSetupMin: 12,
       machineName: 'NTC TLM-404 3300',
     });
@@ -97,8 +80,6 @@ describe('resolveSetupMinutes', () => {
   });
 
   it('falls to the real per-operation lookup when the machine has none, and does not warn', () => {
-    // A per-operation row is real sourced data, not a gap — warning here would
-    // fire on nearly every line and drown the genuine no-setup gaps.
     const r = resolveSetupMinutes({
       process: 'Router Cutting', machineSetupTimeHr: null, operationSetupMin: 45,
     });
@@ -119,8 +100,6 @@ describe('resolveSetupMinutes', () => {
   });
 
   it('treats a zero or negative machine setup time as "never populated", not "instant"', () => {
-    // Every staged machine has a positive setup time, so 0 means the column was
-    // never filled — accepting it would silently zero out real setup cost.
     for (const v of [0, -1]) {
       const r = resolveSetupMinutes({
         process: 'Turret Punching', machineSetupTimeHr: v, operationSetupMin: 20,
@@ -139,18 +118,9 @@ describe('resolveSetupMinutes', () => {
   });
 });
 
-// ── findRouteDataGaps ─────────────────────────────────────────────────────────
-// A route can be physically capable and still uncostable, because the reference
-// data one of its operations needs is not on file. The engines correctly refuse
-// to invent a number and emit a $0 line plus a warning — but a $0 operation made
-// those routes the CHEAPEST in the comparison, so absent data read as an
-// economic advantage (confirmed live: Tandem Press $0.68 and 2-Axis Router $0.80
-// both ranked ahead of every fully-costed route).
 describe('findRouteDataGaps', () => {
   const line = (over: Partial<RouteDataGapLine> = {}): RouteDataGapLine => ({
     process: 'Laser Cutting', machineClass: 'fiber_laser', cycleTimeMin: 0.02,
-    // A real resolved setup, so these cases stay about CYCLE time. The absent
-    // case is covered on its own below.
     setupTimeMin: 30, ...over,
   });
 
@@ -164,8 +134,6 @@ describe('findRouteDataGaps', () => {
   });
 
   it('accepts a per-part charge with no machine time, and flags one with no charge', () => {
-    // Die-casting Melting: melted kg x the melter conversion cost per kg; no
-    // melt rate in memory/Die Casting, so no cycle or setup time exists.
     const melting = line({
       process: 'Melting', machineClass: 'casting_pm_melting', cycleTimeMin: 0, setupTimeMin: undefined,
       rateSource: 'consumable_allowance', totalCost: 0.19,
@@ -184,29 +152,15 @@ describe('findRouteDataGaps', () => {
     expect(gaps).toHaveLength(1);
     expect(gaps[0]!.process).toBe('Tandem Press');
     expect(gaps[0]!.machineClass).toBe('tandem_press');
-    // Says what is actually wrong. A cycle of 0 means nothing resolved a cycle
-    // time -- not that the operation is too fast to store.
     expect(gaps[0]!.reason).toContain('no cycle time was resolved');
   });
 
   it('treats only an unresolved cycle time as a gap, not a genuinely fast one', () => {
-    // This used to assert a one-second floor, on the stated grounds that
-    // process_cost_records.cycle_time enforced one. It does not: migration 034
-    // declared that CHECK but it never applied, and the live column holds a real
-    // 0.6 s row today (verified directly against the live table, 507 non-null
-    // rows). The false floor was a real costing bug, not just a test artifact --
-    // it marked Progressive Die (0.36 s/part) and 3 Roll Bending (0.6 s/part)
-    // dataComplete=false, excluding both from selectRecommendedRoute and pinning
-    // the recommendation to Standard Press no matter what the scenario said.
-    //
-    // The real floor is the column scale (NUMERIC(12,4) seconds, migration 1006): a cycle that still rounds to 0.0000 s is one that
-    // nothing resolved. A casting's share of a large furnace's melt is a real few milliseconds.
     expect(findRouteDataGaps([line({ cycleTimeMin: 1 / 60 })])).toEqual([]);
     expect(findRouteDataGaps([line({ cycleTimeMin: 0.6 / 60 })])).toEqual([]);
     expect(findRouteDataGaps([line({ cycleTimeMin: 0.36 / 60 })])).toEqual([]);
     expect(findRouteDataGaps([line({ cycleTimeMin: 0.01 / 60 })])).toEqual([]);
     expect(findRouteDataGaps([line({ cycleTimeMin: 0.004 / 60 })])).toEqual([]);
-    // Rounds to 0.0000 s at the column scale -> nothing was resolved.
     expect(findRouteDataGaps([line({ cycleTimeMin: 0.00004 / 60 })])).toHaveLength(1);
     expect(findRouteDataGaps([line({ cycleTimeMin: 0 })])).toHaveLength(1);
     expect(persistableCycleSec(0.004 / 60)).toBe(0.004);
@@ -231,7 +185,6 @@ describe('findRouteDataGaps', () => {
   });
 
   it('treats an explicit null gap as no gap', () => {
-    // Producers differ: some omit physicsGap, some set it to null.
     expect(findRouteDataGaps([line({ physicsGap: null })])).toEqual([]);
   });
 
@@ -245,10 +198,6 @@ describe('findRouteDataGaps', () => {
   });
 });
 
-// ── selectRecommendedRoute ────────────────────────────────────────────────────
-// Catalog taxonomy read from the live database (process_taxonomy_operations via
-// process_calculator_mappings), 2026-10-13. A shear and a cut-to-length line are
-// catalogued for Blank only.
 const LIVE_COVERAGE = new Map<string, ReadonlySet<string>>([
   ['shear', new Set(['Blank'])],
   ['cut_to_length', new Set(['Blank'])],
@@ -273,9 +222,6 @@ describe('requiredCutFeatures', () => {
 });
 
 describe('cuttingFeatureCoverage', () => {
-  // Reported live on Rtp2 Mag2 Backframe (124 holes + 3 slots): the shear and
-  // cut-to-length routes were ranked second and fourth cheapest, for pricing only
-  // the straight cut they can make.
   it.each(['shear', 'cut_to_length'])('bars %s from a part with holes, naming what it cannot cut', (cls) => {
     const r = cuttingFeatureCoverage(cls, ['SimpleHole', 'ComplexHole'], LIVE_COVERAGE);
     expect(r.capable).toBe(false);
@@ -305,10 +251,6 @@ describe('cuttingFeatureCoverage', () => {
   });
 });
 
-// The route set the live comparison returned for Rtp2 Mag2 Backframe (USA, batch 250,
-// Aluminum 6061, 1.6 mm): real totals and flags, 2026-10-13. Before the three fixes the
-// turret route (6.61, "complete" with $0 punching) won; the shear (6.74), router (6.74,
-// 0.01 min of cutting) and cut-to-length (7.13) routes outranked the laser (8.36).
 describe('selectRecommendedRoute — Rtp2 Mag2 Backframe route set', () => {
   const r = (routeId: string, totalCost: number, over: Partial<RankableRoute> = {}): RankableRoute => ({
     routeId, totalCost, cycleTimes: { totalMin: 2 }, capability: { overallCapable: true },
@@ -354,8 +296,6 @@ describe('selectRecommendedRoute', () => {
   });
 
   it('will not recommend a route whose price is an artefact of missing data', () => {
-    // The reported case: Tandem Press was $0.68 only because its own operation
-    // had no cycle-time data on file and therefore cost nothing.
     expect(selectRecommendedRoute([
       route('sm-tandem-press', 0.68, { dataComplete: false }),
       route('sm-standard-press', 0.73),
@@ -388,7 +328,6 @@ describe('selectRecommendedRoute', () => {
 
     const byId = selectRecommendedRoute([route('sm-z', 0.80), route('sm-a', 0.80)]);
     expect(byId?.routeId).toBe('sm-a');
-    // Same inputs in the other order must give the same answer.
     expect(selectRecommendedRoute([route('sm-a', 0.80), route('sm-z', 0.80)])?.routeId).toBe('sm-a');
   });
 
@@ -400,11 +339,6 @@ describe('selectRecommendedRoute', () => {
     }
   });
 
-  // THE REPORTED REGRESSION (830-001720-00, SECC 1.5mm, four discrete R0.8
-  // bends). rollBendingGeometryCapability already marked the roll route
-  // isFeasible:false — but this filter only ever read capability.overallCapable,
-  // which that gate deliberately does not touch, so '3 Roll Bending' was still
-  // returned as recommendedRouteId and the process tree was built from it.
   it('will not recommend a route the route-level feasibility check rejected', () => {
     expect(selectRecommendedRoute([
       route('sm-roll-bending-3', 0.31, { isFeasible: false }),
@@ -412,10 +346,6 @@ describe('selectRecommendedRoute', () => {
     ])?.routeId).toBe('sm-laser');
   });
 
-  // A forming route omits blanking entirely, so it competes in the same
-  // minimum at a structurally smaller scope of work and wins on price for a
-  // reason that is not economic. Only a route that actually produces the blank
-  // can be recommended as the whole route for the part.
   it('will not recommend a route that never produces the blank', () => {
     expect(selectRecommendedRoute([
       route('sm-roll-bending-3', 0.31, { producesBlank: false }),
@@ -424,17 +354,10 @@ describe('selectRecommendedRoute', () => {
   });
 
   it('treats an unset producesBlank as no evidence against the route', () => {
-    // CNC and injection-molding routes share this ranking and have no
-    // sheet-metal blanking concept at all.
     expect(selectRecommendedRoute([route('3_axis_mill', 4.20)])?.routeId).toBe('3_axis_mill');
   });
 });
 
-// A roll bender had NO capability check at all: its engine takes
-// flatPatternLengthMm as the roll feed length, and every sheet part has one, so
-// it always produced a plausible cycle time and always ranked as a candidate.
-// That is how "3 Roll Bending" became the applied route for a bracket whose
-// formed geometry is four discrete R0.8 creases.
 describe('ranking routes on their cost with tooling', () => {
   const route = (routeId: string, totalCost: number | null, costPerPartWithTooling?: number | null, over: Partial<RankableRoute> = {}): RankableRoute => ({
     routeId, totalCost, cycleTimes: { totalMin: 10 }, capability: { overallCapable: true }, dataComplete: true, isFeasible: true,
@@ -442,11 +365,9 @@ describe('ranking routes on their cost with tooling', () => {
   });
 
   it('weighs the cost with tooling when every route states one: the cheap piece with the dear mold loses at a small quantity', () => {
-    // 50 pieces: an injection tier at 2.10 a piece with a 30,000 mold (602.10 a part) against a vacuum casting at 19.33 a piece (37.47 with its moulds).
     const routes = [route('im-standard-200t', 2.10, 602.10), route('im-vacuum-casting', 19.33, 37.47)];
     expect(rankedWithTooling(routes)).toBe(true);
     expect(selectRecommendedRoute(routes)?.routeId).toBe('im-vacuum-casting');
-    // 25,000 pieces: the mold is 1.20 a part, and thousands of silicone moulds make the casting 17 a part.
     expect(selectRecommendedRoute([route('im-standard-200t', 2.10, 3.30), route('im-vacuum-casting', 12.07, 17.17)])?.routeId).toBe('im-standard-200t');
   });
 
@@ -467,7 +388,6 @@ describe('ranking routes on their cost with tooling', () => {
     expect(rankedWithTooling([route('sm-laser', 0.8), route('sm-turret', 0.9)])).toBe(false);
     expect(rankedWithTooling([])).toBe(false);
     expect(selectRecommendedRoute([route('sm-z', 0.8), route('sm-a', 0.8)])?.routeId).toBe('sm-a');
-    // With tooling, a tie on it breaks on the cycle time, then the id, as a tie on the piece cost does.
     expect(selectRecommendedRoute([route('z', 1, 5, { cycleTimes: { totalMin: 3 } }), route('a', 2, 5)])?.routeId).toBe('z');
     expect(selectRecommendedRoute([route('z', 1, 5), route('a', 2, 5)])?.routeId).toBe('a');
   });
@@ -500,9 +420,6 @@ describe('rollBendingGeometryCapability', () => {
     if (!r.capable) expect(r.reason).toContain('1 discrete bend ');
   });
 
-  // Deliberately silent, not positive: no curvature signal reaches the backend,
-  // so a part with no discrete bends is left genuinely selectable rather than
-  // being guessed either way.
   it('stays capable when the part has no discrete bends', () => {
     expect(rollBendingGeometryCapability('roll_bending_3', 0).capable).toBe(true);
   });
@@ -514,16 +431,6 @@ describe('rollBendingGeometryCapability', () => {
   });
 });
 
-// ── routeProducesBlank ────────────────────────────────────────────────────────
-// Sourced from the real catalog taxonomy, not a hand-kept list: every process
-// that can generate the blank has a `//Blank` operation on file
-// (process_taxonomy_operations.feature_type, migration 609, seeded from
-// memory/sheetmetal/process/process_operations.json — "Fiber Laser
-// Cut:...//Blank", "Std Press:Std Press//Blank", "Tandem Press:Blanking//Blank",
-// "Progressive Die:Die Station:Blanking//Blank", "Shear:...//Blank", ...).
-// 2/3/4 Roll Bending have NO such row — their only operations are
-// StraightBend / Form / As Formed//CurvedSurface / As Formed//CurvedWall /
-// Coil Uncoil. A roll bender consumes a blank someone else produced.
 describe('routeProducesBlank', () => {
   const blankCapable = new Set([
     'fiber_laser', 'co2_laser', 'laser_punch', 'turret_punch', 'waterjet',
@@ -549,35 +456,18 @@ describe('routeProducesBlank', () => {
     }
   });
 
-  // Fail-open, disclosed by the caller: when the taxonomy could not be read
-  // there is no evidence a process cannot blank, and treating every route as
-  // blank-less would leave the comparison with no recommendation at all.
   it('assumes nothing when the taxonomy is unavailable', () => {
     expect(routeProducesBlank('roll_bending_3', null)).toBe(true);
     expect(routeProducesBlank('fiber_laser', null)).toBe(true);
   });
 });
 
-// ── Positive rolled-geometry evidence (CAD Phase 2, 2026-09-09) ──────────────
-//
-// Until rolled_form_count existed, this gate could only ever say "these are
-// discrete bends, so not rollable". It could not say "this IS rolled", because
-// no curvature signal reached the backend at all — a genuinely rolled part
-// reported bend_count 0 and looked exactly like a flat blank.
-//
-// cad-engine/sheet_metal/features/rolled_form.py now supplies confident
-// detections only: a single cylindrical face sweeping past the 180 degrees a
-// press brake can form in one hit. Ambiguous candidates are excluded upstream
-// and never reach this count.
 describe('rollBendingGeometryCapability — with real rolled-form evidence', () => {
   it('keeps a roll bender capable for a rolled part that also has a discrete bend', () => {
-    // A rolled shell with a flanged edge is an ordinary combination; the bend
-    // alone must no longer disqualify the roll bender.
     expect(rollBendingGeometryCapability('roll_bending_3', 2, 1).capable).toBe(true);
   });
 
   it('still rejects a roll bender when the part has bends and no rolled form', () => {
-    // The reported regression part: four discrete R0.8 creases, no curvature.
     const r = rollBendingGeometryCapability('roll_bending_3', 4, 0);
     expect(r.capable).toBe(false);
     if (!r.capable) expect(r.reason).toContain('no rolled form was detected');
@@ -606,8 +496,6 @@ describe('rolledFormNeedsRollBender — the mirror of that gate', () => {
     }
   });
 
-  // A press route already bends in-process and gets no separate Press Brake
-  // line, so the warning would be describing an operation the route never had.
   it('says nothing on a forming route', () => {
     expect(rolledFormNeedsRollBender('forming', 'standard_press', 2)).toBeNull();
   });
@@ -617,12 +505,6 @@ describe('rolledFormNeedsRollBender — the mirror of that gate', () => {
   });
 });
 
-// Root-caused live (2026-09-18): CNC parts' Deburring line always resolved
-// through the generic 'deburring' machine class, whose only real mhr_records
-// data is a Sheet-Metal-sourced bench (migration 361) — Machining's own real
-// "Manual Deburr" machine (migration 737/738/753) sat unused. This closes
-// that gap the same way resolveSetupMinutes already prefers a real
-// per-machine value over a class default: most-specific real source first.
 describe('preferRealRate', () => {
   function rate(overrides: Partial<MHRRateInput> = {}): MHRRateInput {
     return { rate: 100, source: 'mhr_database', machineClass: 'x', machineName: null, commodityCode: null, ...overrides };
@@ -642,9 +524,6 @@ describe('preferRealRate', () => {
 
 });
 
-// ── Hard-tooling volume gate (Phase 6) ──────────────────────────────────────
-// Limits = memory/Sheetmetal/sheet_metal_variables.csv:
-// progDieAnnualVolumeLimit 15000, stageToolingAnnualVolumeLimit 10000.
 import { hardToolingVolumeCapability } from '../../../../../../modules/bom-items/costing/shared/core/engine-kernel';
 
 describe('hardToolingVolumeCapability', () => {
@@ -731,10 +610,6 @@ describe('isAutoRoutable', () => {
   });
 });
 
-/**
- * Apply never fails (the user's decision 2026-11-20, memory failNotSupportedGcds false). With no route both feasible and fully costed, Apply writes the
- * best route there is, and each of its operations that cannot be costed as a $0 No Cost Feature.
- */
 describe('selectAppliableRoute: the route Apply writes when none is recommended', () => {
   const route = (routeId: string, totalCost: number | null, over: Partial<RankableRoute> & { dataGaps?: unknown[] } = {}) => ({
     routeId, totalCost, cycleTimes: { totalMin: 10 }, capability: { overallCapable: true }, dataComplete: false, isFeasible: true, dataGaps: [{}], ...over,
@@ -757,22 +632,17 @@ describe('selectAppliableRoute: the route Apply writes when none is recommended'
     const real = route('partassembly-manual', 12, { isFeasible: false, dataGaps: [{}], processLines: [{}] } as never);
     expect(selectAppliableRoute([missing, real])?.routeId).toBe('partassembly-manual');
     expect(selectAppliableRoute([real, missing])?.routeId).toBe('partassembly-manual');
-    // A caller that does not list a route's lines is ranked as before.
     expect(selectAppliableRoute([route('two-gaps', 1, { dataGaps: [{}, {}] }), route('one-gap', 9)])?.routeId).toBe('one-gap');
   });
 
   it('a route whose cutting the part\'s CAM programs time comes before a cheaper one they do not time', () => {
-    // The lathe route is cheaper because none of its cutting is costed: its lines carry no CAM time, the mill route's do.
     const lathe = route('2_axis_lathe', 10, { dataGaps: [{}, {}], processLines: [{ process: 'Part Setup' }, { process: '3 Axis Mill' }] } as never);
     const mill = route('3_axis_mill', 90, { dataGaps: [{}, {}], processLines: [{ process: '3 Axis Mill', camTime: { totalMin: 17 } }] } as never);
     expect(selectAppliableRoute([lathe, mill])?.routeId).toBe('3_axis_mill');
     expect(selectAppliableRoute([mill, lathe])?.routeId).toBe('3_axis_mill');
-    // Even with more operations left uncosted: one thread not tapped is less than all of the cutting.
     const millThreeGaps = { ...mill, dataGaps: [{}, {}, {}] };
     expect(selectAppliableRoute([lathe, millThreeGaps])?.routeId).toBe('3_axis_mill');
-    // A route that cannot make the part is still last, timed or not.
     expect(selectAppliableRoute([lathe, { ...mill, isFeasible: false }])?.routeId).toBe('2_axis_lathe');
-    // No route timed by CAM (a part with no programs, a family CAM does not time): ranked as before, by gaps and price.
     const untimedMill = { ...mill, processLines: [{ process: '3 Axis Mill' }] };
     expect(selectAppliableRoute([lathe, untimedMill])?.routeId).toBe('2_axis_lathe');
   });

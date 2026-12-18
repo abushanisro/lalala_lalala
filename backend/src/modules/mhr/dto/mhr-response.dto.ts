@@ -2,7 +2,6 @@ import { ApiProperty } from '@nestjs/swagger';
 import { resolveMachineEconomics } from '../../bom-items/costing/shared/capability/machine-selection/economics-resolver';
 
 export class MHRCalculationResult {
-  // Working Hours Calculations
   @ApiProperty()
   workingHoursPerYear: number;
 
@@ -12,7 +11,6 @@ export class MHRCalculationResult {
   @ApiProperty()
   effectiveHoursPerYear: number;
 
-  // Cost Components - Per Hour
   @ApiProperty()
   depreciationPerHour: number;
 
@@ -31,7 +29,6 @@ export class MHRCalculationResult {
   @ApiProperty()
   electricityPerHour: number;
 
-  // Totals - Per Hour
   @ApiProperty()
   costOfOwnershipPerHour: number;
 
@@ -53,7 +50,6 @@ export class MHRCalculationResult {
   @ApiProperty()
   totalMachineHourRate: number;
 
-  // Annual Costs
   @ApiProperty()
   depreciationPerAnnum: number;
 
@@ -81,7 +77,6 @@ export class MHRCalculationResult {
   @ApiProperty()
   totalAnnualCost: number;
 
-  // Capital Investment Breakdown
   @ApiProperty()
   accessoriesCost: number;
 
@@ -91,9 +86,6 @@ export class MHRCalculationResult {
   @ApiProperty()
   totalCapitalInvestment: number;
 
-  // Disclosure: each input the stored record lacked and that was filled with a
-  // default (MHR_CALCULATION_CONSTANTS.DEFAULTS), e.g. "capacityUtilizationRate=85 (default)".
-  // Absent when every input was stored, so a rate built on defaults never looks measured.
   @ApiProperty({ required: false, type: [String] })
   assumedDefaults?: string[];
 }
@@ -126,7 +118,6 @@ export class MHRResponseDto {
   @ApiProperty({ nullable: true })
   specification?: string;
 
-  // Machine Operating Hours
   @ApiProperty()
   shiftsPerDay: number;
 
@@ -142,7 +133,6 @@ export class MHRResponseDto {
   @ApiProperty()
   capacityUtilizationRate: number;
 
-  // Costs
   @ApiProperty()
   landedMachineCost: number;
 
@@ -182,14 +172,12 @@ export class MHRResponseDto {
   @ApiProperty()
   profitMarginPercentage: number;
 
-  // Manual Entry Fields
   @ApiProperty()
   isManualEntry: boolean;
 
   @ApiProperty({ nullable: true })
   manualMHRValue?: number;
 
-  // India 2026 extended fields
   @ApiProperty({ nullable: true }) processGroup?: string;
   @ApiProperty({ nullable: true }) processRoute?: string;
   @ApiProperty({ nullable: true }) operation?: string;
@@ -206,7 +194,6 @@ export class MHRResponseDto {
   @ApiProperty({ nullable: true }) usdLhrBase?: number;
   @ApiProperty({ nullable: true }) usdLhrBurden?: number;
   @ApiProperty({ nullable: true }) usdLhrTotal?: number;
-  // Multi-currency fields
   @ApiProperty({ nullable: true }) currency?: string;
   @ApiProperty({ nullable: true }) currencySymbol?: string;
   @ApiProperty({ nullable: true }) mhrUsdPerHour?: number;
@@ -216,66 +203,19 @@ export class MHRResponseDto {
   @ApiProperty({ nullable: true }) specs?: Record<string, any>;
   @ApiProperty({ nullable: true }) directOverheadRate?: number;
   @ApiProperty({ nullable: true }) indirectOverheadRate?: number;
-  // Migration 580 (Machine Economics, bottom-up MHR) — a genuine machine-hour
-  // rate computed from real capex/lifecycle fields (price, life, salvage,
-  // maintenance, installation, supplies, uptime, utilization), independent of
-  // Direct/Indirect OH and LHR. null when the machine lacks the inputs to
-  // compute it (never a fabricated 0).
   @ApiProperty({ nullable: true }) calculatedMhrUsdHr?: number;
-  // Snapshot of manual_mhr_value as it stood before migration 580, for the
-  // 281 rows where that value was actually direct+indirect overhead (migration
-  // 564's import stopgap) — preserved for audit even though it was never a
-  // real machine-hour rate.
   @ApiProperty({ nullable: true }) legacyImportedMhrUsdHr?: number;
-  // Provenance of this row's authoritative MHR figure: 'calculated'
-  // (calculatedMhrUsdHr), 'manual' (a human deliberately entered/approved
-  // manualMHRValue), or 'legacy_import' (an old import artifact — not an
-  // approved value). Real quote costing still reads totalMachineHourRate/
-  // manualMHRValue regardless of this tag — migration 580 deliberately left
-  // that untouched; this is display/reference metadata only.
   @ApiProperty({ nullable: true }) mhrSource?: string;
-  // Economics provenance (Phase 1, "Machine Economics" initiative) — mirrors
-  // capabilitySource below, one tier per rate field: 'shop_override'
-  // (human-entered) | 'imported' (Excel bulk import) | 'benchmark'
-  // (machine_library.json reference data) | 'no_rate' (no real value or
-  // benchmark on file — resolves to a null value, never a fabricated number)
-  // | 'generic_fallback' (legacy tag on rows saved before 2026-08-30, when
-  // this resolved to a fabricated $0 — no longer produced, but old rows can
-  // still carry it). Lets the UI show a provenance badge instead of
-  // presenting a reference-benchmark number as if it were this shop's real rate.
   @ApiProperty({ nullable: true }) directOverheadSource?: string;
   @ApiProperty({ nullable: true }) indirectOverheadSource?: string;
   @ApiProperty({ nullable: true }) laborRateSource?: string;
   @ApiProperty({ nullable: true }) economicsVersion?: number;
-  // Industry-benchmark lane — always present when a machine_library.json
-  // match exists, even once a real shop/imported value has superseded it in
-  // the fields above, so the UI can show "your rate vs. the benchmark".
   @ApiProperty({ nullable: true }) benchmarkDirectOverheadRateUsdHr?: number;
   @ApiProperty({ nullable: true }) benchmarkIndirectOverheadRateUsdHr?: number;
   @ApiProperty({ nullable: true }) benchmarkLaborRateUsdHr?: number;
-  // sm_reference_data.key ("<category>:<machine name>") this row was matched
-  // to (migration 537 / mhr.service.ts's lookupMachineLibraryBenchmark). The
-  // part before ':' is the machine's real machine_library category (e.g.
-  // "Fiber Laser Cutting Machine") — used by the UI as a real fallback for
-  // rows with no machine_class, instead of showing a blank/slug category.
   @ApiProperty({ nullable: true }) benchmarkSourceKey?: string;
-  // Press-brake/machine capacity — already used server-side for machine
-  // selection/capability checks (machine-selection/selector.ts's maxTonnage);
-  // exposed here so the interactive calculator can auto-fill "Selected
-  // Tonnage" from the SAME rated capacity, instead of leaving it manual.
   @ApiProperty({ nullable: true }) maxTonnage?: number;
-  // Real laser/spindle power (kW) — mhr_records.power_kw, migration 324,
-  // backfilled with verified OEM data for the real laser fleet (migration
-  // 450). Same reasoning as maxTonnage above: exposed here so the
-  // interactive calculator's "Laser Machine Power" field can auto-fill from
-  // this REAL capability instead of ever parsing it out of the machine's
-  // name string. Undefined/null means no verified capability is on file —
-  // callers must treat that as a real gap, never a reason to guess.
   @ApiProperty({ nullable: true }) powerKw?: number;
-  // Remaining capability columns (migration 324/339) — same real data
-  // machine-selection/selector.ts's fetchMachinePool() reads for ranking;
-  // previously exposed nowhere in this DTO at all (only maxTonnage/powerKw
-  // were), so the dialog had no way to show or edit them even read-only.
   @ApiProperty({ nullable: true }) maxXMm?: number;
   @ApiProperty({ nullable: true }) maxYMm?: number;
   @ApiProperty({ nullable: true }) maxZMm?: number;
@@ -288,7 +228,6 @@ export class MHRResponseDto {
   @ApiProperty({ nullable: true }) maxThicknessAlMm?: number;
   @ApiProperty({ nullable: true }) maxThicknessCuMm?: number;
   @ApiProperty({ nullable: true, type: [String] }) cuttableMaterials?: string[];
-  // Molding press capability and timing (migration 633; press data in specs, 832).
   @ApiProperty({ nullable: true }) tieBarXMm?: number;
   @ApiProperty({ nullable: true }) tieBarYMm?: number;
   @ApiProperty({ nullable: true }) shotCapacityGrams?: number;
@@ -296,19 +235,8 @@ export class MHRResponseDto {
   @ApiProperty({ nullable: true }) maxMoldHeightMm?: number;
   @ApiProperty({ nullable: true }) pressCycleTimeS?: number;
   @ApiProperty({ nullable: true }) capabilityVersion?: number;
-  // mhr_records.capability_source — 'imported' (verified nameplate/OEM
-  // data), 'seed' (real, sourced, but not THIS unit's own verified record —
-  // e.g. a documented typical model config used as a disclosed estimate,
-  // migration 459), or unset. Lets the UI show "Estimated" rather than
-  // "Verified" for powerKw/maxTonnage when it isn't the real thing —
-  // machine-selection/selector.ts already renders this same distinction
-  // server-side ("Capability from model seed data — verify against machine
-  // plate"); this just exposes it to callers outside that pipeline (this
-  // dialog's own direct MHR fetch) too.
   @ApiProperty({ nullable: true }) capabilitySource?: string;
 
-  // Tier 1 universal machine_library.json economics/lifecycle fields
-  // (migration 573) — real, present across all 15 Sheet Metal categories.
   @ApiProperty({ nullable: true }) laborTimeStandard?: number;
   @ApiProperty({ nullable: true }) avgUtilization?: number;
   @ApiProperty({ nullable: true }) goodPartYield?: number;
@@ -321,7 +249,6 @@ export class MHRResponseDto {
   @ApiProperty({ nullable: true }) footprintAllowanceFactor?: number;
   @ApiProperty({ nullable: true }) installationFactorPct?: number;
 
-  // Calculated Results
   @ApiProperty()
   calculations: MHRCalculationResult;
 
@@ -332,15 +259,6 @@ export class MHRResponseDto {
   updatedAt: string;
 
   static fromDatabase(row: any): MHRResponseDto {
-    // Read-time resolution (Phase 1, "Machine Economics" initiative) — covers
-    // rows created/updated BEFORE this initiative shipped, whose
-    // direct_overhead_rate/indirect_overhead_rate/usd_lhr_total may be real
-    // (just missing a source tag — resolveMachineEconomics defensively
-    // defaults that to 'imported', same as capabilitySource's own convention)
-    // or genuinely blank (resolved live from benchmark_*/generic fallback
-    // instead of staying "-" until someone happens to re-save the record).
-    // A row saved via mhr.service.ts going forward already has these
-    // persisted with a real source tag, so this is idempotent for those.
     const resolved = resolveMachineEconomics(row);
     return {
       id: row.id,
@@ -387,11 +305,6 @@ export class MHRResponseDto {
       usdLaborRatePerHr: row.usd_labor_rate_per_hr != null ? parseFloat(row.usd_labor_rate_per_hr) : undefined,
       usdLhrBase: row.usd_lhr_base != null ? parseFloat(row.usd_lhr_base) : undefined,
       usdLhrBurden: row.usd_lhr_burden != null ? parseFloat(row.usd_lhr_burden) : undefined,
-      // The resolver returns value: null (not a fabricated number) for
-      // 'no_rate'/legacy 'generic_fallback' — collapses to undefined here,
-      // rendering as "-" rather than a misleading "$0.00". 'benchmark' DOES
-      // show its real (non-zero) number, with laborRateSource below telling
-      // the UI to caveat it.
       usdLhrTotal: resolved.laborRateUsdHr.value ?? undefined,
       currency: row.currency ?? undefined,
       currencySymbol: row.currency_symbol ?? undefined,
@@ -453,11 +366,6 @@ export class MHRResponseDto {
   }
 }
 
-// Read-only lookup joining an mhr_records row to its sm_reference_data source
-// row (by benchmark_source_key, falling back to a machine-name match). Full
-// machine_library.json detail for a row stays visible (press force, roll
-// diameter, RPM, tool costs, etc.) without duplicating that data onto
-// mhr_records itself or letting a user hand-type it as free JSON.
 export class MHRReferenceDetailDto {
   @ApiProperty()
   found: boolean;
@@ -483,11 +391,6 @@ export class MHRListResponseDto {
   limit: number;
 }
 
-/**
- * One machine as the process dialog's pickers need it: enough to build the
- * Process -> Category -> Machine lists and show each machine's rate. The full
- * row (economics, specs, capability) is fetched only for the machine chosen.
- */
 export class MHRPickerRowDto {
   @ApiProperty() id: string;
   @ApiProperty() machineName: string;
@@ -496,10 +399,8 @@ export class MHRPickerRowDto {
   @ApiProperty({ nullable: true }) benchmarkSourceKey?: string;
   @ApiProperty({ nullable: true }) processGroup?: string;
   @ApiProperty({ nullable: true }) commodityCode: string | null;
-  /** The same rate the full record gives (frontend resolveMhrUsdRate). */
   @ApiProperty() mhrUsdPerHour: number;
 
-  /** engineRateUsdPerHour: the engine's rate, for a row that stores none. */
   static fromDatabase(row: MHRPickerDbRow, engineRateUsdPerHour?: number): MHRPickerRowDto {
     return {
       id: row.id,
@@ -514,7 +415,6 @@ export class MHRPickerRowDto {
   }
 }
 
-/** The mhr_records columns the picker reads. */
 export const MHR_PICKER_COLUMNS =
   'id,machine_name,location,machine_class,benchmark_source_key,process_group,commodity_code,' +
   'mhr_usd_per_hour,total_machine_hour_rate,manual_mhr_value,is_manual_entry';
@@ -533,12 +433,6 @@ export interface MHRPickerDbRow {
   is_manual_entry: boolean | null;
 }
 
-/**
- * The rate findAll() reports for a row without running the full engine:
- * the stored USD rate, else the manual entry, else the stored total — the
- * same order as findAll()'s calculations plus the frontend's resolveMhrUsdRate.
- * A row with none of them (null) is priced by the engine (findPickerRows).
- */
 export function pickerRateUsdPerHour(row: Pick<MHRPickerDbRow,
   'mhr_usd_per_hour' | 'total_machine_hour_rate' | 'manual_mhr_value' | 'is_manual_entry'>): number | null {
   if (row.mhr_usd_per_hour != null) return Number(row.mhr_usd_per_hour);

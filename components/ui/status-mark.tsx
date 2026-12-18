@@ -12,15 +12,10 @@ const KINDS: Record<MarkKind, { Icon: typeof CheckCircle2; tone: string }> = {
 
 interface MarkProps {
   kind: MarkKind;
-  /** Keep the surrounding text colour instead of the status colour. */
   inherit?: boolean;
   className?: string;
 }
 
-/**
- * Inline status icon that replaces the ✓ ⚠ ✗ ★ text glyphs. It is sized in em,
- * so it scales with whatever text it sits in. Presentation only.
- */
 export function Mark({ kind, inherit = false, className }: MarkProps) {
   const { Icon, tone } = KINDS[kind];
   return (

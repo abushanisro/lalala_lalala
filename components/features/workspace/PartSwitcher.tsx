@@ -5,7 +5,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenu
 import { ChevronDown } from '@/components/ui/icons';
 import type { WorkspacePart } from '@/lib/workspace/workspace';
 
-/** The choice between the parts a chat made, when it made several: each by the file it came from, with whether it was costed. */
 export function PartSwitcher({ parts, shown, onChoose }: { parts: readonly WorkspacePart[]; shown: string; onChoose: (itemId: string) => void }) {
   const at = parts.findIndex(p => p.itemId === shown);
   return (

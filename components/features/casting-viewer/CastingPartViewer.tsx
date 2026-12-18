@@ -26,50 +26,32 @@ const GATING_COLOR = "#8b5cf6";
 const RISER_COLOR = "#ec4899";
 const COPE_COLOR = "#d6b98c";
 const DRAG_COLOR = "#b99868";
-/** A part's GLB is a few hundred KB; a file far beyond that is not one the worker made. */
 const MAX_GLB_BYTES = 40 * 1024 * 1024;
 
 export interface CastingViewerFeature {
   id: string;
-  /** Face indices of the worker's own numbering (the result's `glb_faces`). */
   faces: number[];
-  /** Edge polylines in the part's Z-up millimetres. */
   edges: Xyz[][];
 }
 
 interface CastingPartViewerProps {
-  /** Signed URL of the part's GLB (the analysis's `parts[].glb`). */
   partUrl: string;
-  /** Signed URL of the cores' GLB, when the part has cores. */
   coresUrl?: string | null;
-  /** The result's `glb_faces` of this part. */
   glbFaces: number[];
-  /** The feature to highlight, if one is selected. */
   feature?: CastingViewerFeature | null;
-  /** The parting line's closed loop (the result's `casting.parting.points`), if found. */
   partingPoints?: Xyz[] | null;
   showCores?: boolean;
   showParting?: boolean;
-  /** The designed gating system and risers, already in the GLB frame (toGlbShape): a schematic placement, not part of the part. */
   gating?: readonly GlbShape[];
   showGating?: boolean;
-  /** The mould (cope, drag, parting plane) in the GLB frame: the sand the casting is made in, translucent, around the part. */
   mould?: readonly GlbShape[];
   showMould?: boolean;
-  /** Cut the mould in half across its length so the part inside shows. */
   section?: boolean;
-  /** The axis of the GLB frame the section cuts across (0 x, 1 y, 2 z): never the draw axis, or the cut would lie in the parting plane. */
   sectionAxis?: 0 | 1 | 2;
-  /** Face number (the result's numbering) to colour: the draft overlay. Applied only when the loaded model matches `glbFaces`. */
   faceColors?: ReadonlyMap<number, string> | null;
-  /** The wall thickness over the surface (worker 0.17.0 rays): each vertex coloured from the nearest rays of its face. Wins over `faceColors`. */
   thicknessField?: ThicknessField | null;
 }
 
-/**
- * The worker's own mesh of a sand casting part, with a feature's faces and edges, the cores and the parting line. It shows the worker's
- * mesh, never the CAD engine's, because the features are numbered against the worker's faces.
- */
 export function CastingPartViewer({
   partUrl,
   coresUrl = null,
@@ -110,8 +92,6 @@ export function CastingPartViewer({
     [part.scene],
   );
 
-  // The camera fits the part, and the mould too once it is shown (the flask is much larger than a small part, and would fill the view with the part lost
-  // in it). It refits when the mould is shown or hidden, not as the slider moves it.
   const mouldRef = useRef(mould);
   mouldRef.current = mould;
   const fitBounds = useMemo(
@@ -190,7 +170,6 @@ function Status({
   );
 }
 
-/** The GLB at `url`, parsed once per storage path (a refreshed signed URL for the same file does not reload it). */
 function useGlb(url: string | null | undefined): {
   scene: THREE.Group | null;
   loading: boolean;
@@ -260,7 +239,6 @@ function disposeObject(root: THREE.Object3D) {
   });
 }
 
-/** The corners that hold every box of the mould (centre and size, in the GLB frame); null without one. */
 function mouldBoundsOf(shapes: readonly GlbShape[]): Box3Like | null {
   const boxes = shapes.filter((s) => s.kind === "box");
   if (boxes.length === 0) return null;
@@ -293,8 +271,6 @@ function boundsOfObject(root: THREE.Object3D): Box3Like | null {
   };
 }
 
-/** The part's meshes in the body color, and the selected ones drawn again on top in the feature color. */
-/** The colour of each mesh by the face it shows (null: the body colour). Index i is primitive i of the part GLB. */
 function meshColors(
   glbFaces: readonly number[],
   faceColors: ReadonlyMap<number, string>,
@@ -313,9 +289,7 @@ function Body({
   scene: THREE.Group;
   meshes: THREE.Mesh[];
   selected: number[];
-  /** A colour per mesh (the overlay), or null for the plain body. */
   colors: (string | null)[] | null;
-  /** The thickness over the surface, drawn as vertex colours on the meshes whose face has rays. */
   field: ThicknessField | null;
   glbFaces: readonly number[];
 }) {
@@ -345,7 +319,6 @@ function Body({
   );
   useEffect(() => {
     const original = meshes.map((m) => m.material);
-    // One material per colour of the overlay; a mesh with none keeps the body's.
     const byColor = new Map<string, THREE.MeshStandardMaterial>();
     const materialFor = (color: string | null | undefined) => {
       if (!color) return body;
@@ -368,7 +341,6 @@ function Body({
       byColor.forEach((m) => m.dispose());
     };
   }, [meshes, body, colors]);
-  // The thickness over the surface: vertex colours from the nearest rays of each mesh's own face; a face with no ray keeps what the effect above gave it.
   useEffect(() => {
     if (!field) return undefined;
     scene.updateMatrixWorld(true);
@@ -435,19 +407,16 @@ function Body({
   );
 }
 
-/** The parting plate a little smaller across than the sand it lies in, so its edges do not share a plane with the sand's sides (they would flicker where the two overlap). */
 function insetPlate(size: Xyz): [number, number, number] {
   const thin = Math.min(...size);
   return [size[0], size[1], size[2]].map((v) => (v === thin ? v : v * 0.98)) as [number, number, number];
 }
 
-/** The mould: cope and drag as translucent sand boxes, the parting plane as a thin plate; cut in half across `axis` when `section` is on. */
 function SandMould({ shapes, section, axis }: { shapes: readonly GlbShape[]; section: boolean; axis: 0 | 1 | 2 }) {
   const boxes = useMemo(() => shapes.filter((s) => s.kind === "box"), [shapes]);
   const plane = useMemo(() => {
     if (boxes.length === 0) return null;
     const middle = boxes.reduce((sum, b) => sum + b.center[axis], 0) / boxes.length;
-    // Keeps the points at or below the middle of the mould along the cut axis.
     const normal = new THREE.Vector3(0, 0, 0).setComponent(axis, -1);
     return new THREE.Plane(normal, middle);
   }, [boxes, axis]);
@@ -473,7 +442,6 @@ function SandMould({ shapes, section, axis }: { shapes: readonly GlbShape[]; sec
   );
 }
 
-/** The designed gating system and risers as translucent solids (box or cylinder per shape); risers in their own colour. */
 function GatingSolids({ shapes }: { shapes: readonly GlbShape[] }) {
   return (
     <>
@@ -487,7 +455,6 @@ function GatingSolids({ shapes }: { shapes: readonly GlbShape[] }) {
             </mesh>
           );
         }
-        // A cylinder is built along +Y; turn +Y onto the shape's direction.
         const quaternion = new THREE.Quaternion().setFromUnitVectors(
           new THREE.Vector3(0, 1, 0),
           new THREE.Vector3(...shape.direction),
@@ -556,7 +523,6 @@ function Lines({ positions, color }: { positions: Float32Array; color: string })
   );
 }
 
-/** Frames the part whenever it loads or Home is pressed. */
 function CameraRig({ bounds, nonce }: { bounds: Box3Like | null; nonce: number }) {
   const camera = useThree((s) => s.camera);
   const controls = useThree((s) => s.controls) as {

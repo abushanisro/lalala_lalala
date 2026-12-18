@@ -3,21 +3,6 @@ import { DatabaseService } from '../../../common/database/database.service';
 import type { InspectionRuleRow } from '../../bom-items/costing/shared/physics/gdt-severity';
 import type { InspectionStagePolicy } from '../../bom-items/costing/shared/core/default-rates.constants';
 
-/**
- * Inspection knowledge — DB-backed rules and quality plans (Layer-1 data layer).
- *
- *   inspection_rules  — GD&T symbol + tolerance band → method/severity/time
- *                       (migration 334; code matrix in gdt-severity.ts is the fallback)
- *   quality_plans     — named sampling policies: FAI / in-process / final stages
- *                       (migration 335; INSPECTION_SAMPLING_DEFAULT is the fallback)
- *
- * Reads are cached in-process for 5 minutes. Only is_system rows are cached
- * globally — if per-org rules are added later, the cache key must include the
- * caller's org, not just the table name.
- *
- * Failure policy: every read degrades to [] / null and lets the caller fall
- * back to the code defaults. A KB outage must never fail a costing request.
- */
 @Injectable()
 export class InspectionKnowledgeService {
   private readonly logger = new Logger(InspectionKnowledgeService.name);
@@ -52,7 +37,6 @@ export class InspectionKnowledgeService {
         this.logger.warn(`inspection_rules read failed — using code fallback: ${error.message}`);
         return [];
       }
-      // The PostgREST client can't infer the row shape from a joined select string
       const rows = (data ?? []) as unknown as InspectionRuleRow[];
       this.store('inspection_rules', rows);
       return rows;

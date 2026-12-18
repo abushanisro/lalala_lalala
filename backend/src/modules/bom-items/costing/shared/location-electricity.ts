@@ -1,4 +1,3 @@
-// The location's sourced electricity price (location_electricity_prices, migration 1004), read once for every process that charges energy.
 import type { DbClient } from '../../../../common/db/postgrest-client';
 import { currentCostRegion } from './region/cost-region';
 import type { SourceRef } from '../../dto/cost-breakdown.dto';
@@ -6,14 +5,10 @@ import { electricityRef } from './served-reference-tables';
 
 export interface LocationElectricity {
   pricePerKwh: number; currency: string; basis: string;
-  /** The row's location (location_electricity_prices.location): the row the price's eye outlines. Absent on a price not read from the table. */
   location?: string;
 }
 
-/** The location's electricity price; null when it has none or it cannot be read. */
 export async function loadLocationElectricity(client: DbClient, location: string): Promise<LocationElectricity | null> {
-  // A part costed in a region other than the default (cost-region.ts): that region's tariff, from the inputs its machine rates are worked out
-  // from. The location's own row is the default region's.
   const region = currentCostRegion(location);
   if (region) {
     const own = await client.from('region_cost_inputs').select('electricity_per_kwh, currency, electricity_source')
@@ -31,10 +26,6 @@ export async function loadLocationElectricity(client: DbClient, location: string
 
 const p4 = (n: number) => String(Math.round(n * 10000) / 10000);
 
-/**
- * The price in USD per kWh with where it came from, or null when the location has none or its currency has no rate to USD. Its ref is the
- * location's row of location_electricity_prices; a price in another currency is that row converted to USD, shown as the conversion.
- */
 export function electricityUsd(
   row: LocationElectricity | null | undefined, location: string | undefined, toUsd: (value: number, currency: string) => number | null,
 ): { usdPerKwh: number; source: string; ref?: SourceRef } | null {

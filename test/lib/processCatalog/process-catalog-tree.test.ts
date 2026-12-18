@@ -40,7 +40,7 @@ describe('adaptMappingsToProcessCatalogTree', () => {
       mapping({ id: 'm2', operation: 'Deburr', machineClass: 'deburring', processRoute: 'Finishing' }),
       mapping({ id: 'm3', operation: 'Laser Cut', machineClass: 'fiber_laser', processRoute: 'Laser Cutting' }),
     ]);
-    expect(tree).toHaveLength(1); // still one group: Sheet Metal
+    expect(tree).toHaveLength(1);
     const routeLabels = tree[0]!.children.map((r) => r.label).sort();
     expect(routeLabels).toEqual(['Bending/Floating /Forming', 'Finishing', 'Laser Cutting'].sort());
   });
@@ -72,10 +72,6 @@ describe('adaptMappingsToProcessCatalogTree', () => {
     expect(tree[0]!.children[0]!.children[0]!.mappingId).toBe('first');
   });
 
-  // The exact defect the retired GET /processes/calculator-mappings/hierarchy
-  // endpoint had: it returned every group, every route and every operation as
-  // three separate flat lists with no relationship between them, so a route
-  // belonging to one group was offered under a completely unrelated one.
   it("never offers another group's route, or another route's operation, under this one", () => {
     const tree = adaptMappingsToProcessCatalogTree([
       mapping({ id: 'm1', processGroup: 'Sheet Metal', processRoute: 'Laser Cutting', operation: 'Laser Cut' }),
@@ -89,19 +85,13 @@ describe('adaptMappingsToProcessCatalogTree', () => {
     expect(sheetMetal.children.map((r) => r.label).sort()).toEqual(['Finishing', 'Laser Cutting']);
     expect(machining.children.map((r) => r.label)).toEqual(['Drilling']);
 
-    // 'Tapping' is a real operation in the catalog, but only under
-    // Machining -> Drilling — it must not appear under any Sheet Metal route.
     for (const route of sheetMetal.children) {
       expect(route.children.map((o) => o.label)).not.toContain('Tapping');
     }
-    // ...and Sheet Metal's own operations stay in their own route.
     expect(sheetMetal.children.find((r) => r.label === 'Laser Cutting')!.children.map((o) => o.label)).toEqual(['Laser Cut']);
     expect(sheetMetal.children.find((r) => r.label === 'Finishing')!.children.map((o) => o.label)).toEqual(['Deslag']);
   });
 
-  // The authoring surface (Process page's Add/Edit Calculator Mapping dialog)
-  // must still see a real-but-inactive row: e.g. every Machining row, which
-  // has no calculator wired yet but is a real row an admin edits here.
   describe('includeInactive (authoring surfaces)', () => {
     it('keeps inactive operations, and the groups/routes that only have inactive ones', () => {
       const tree = adaptMappingsToProcessCatalogTree(

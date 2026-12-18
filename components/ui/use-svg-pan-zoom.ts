@@ -4,12 +4,6 @@ import { useState, useRef, useCallback, useMemo } from 'react';
 
 export interface ViewBox { x: number; y: number; w: number; h: number }
 
-// Raw SVG viewBox pan/zoom -- no charting/canvas dependency exists in this
-// repo for 2D drawing (dxf-viewer-component.tsx's zoom is internal to the
-// `dxf-viewer` npm package's own camera, not reusable for plain SVG), so
-// this mirrors that same "zoom in place, drag to pan" behavior directly via
-// viewBox math. Shared by nest-view.tsx and flat-pattern-view.tsx -- both
-// render a single plain-SVG 2D drawing sized in real mm.
 export function useSvgPanZoom(contentWidthMm: number | undefined, contentLengthMm: number | undefined) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [viewBox, setViewBox] = useState<ViewBox | null>(null);

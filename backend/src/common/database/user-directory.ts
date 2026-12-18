@@ -8,10 +8,6 @@ export interface DirectoryUser {
   fullName: string | null;
 }
 
-/**
- * Who is this person (email, display name)? The one place that knows how to ask: the service-only `directory_*` functions
- * (migration 932). Only the ids asked for are ever returned, never the whole directory.
- */
 @Injectable()
 export class UserDirectory {
   constructor(private readonly db: DatabaseService) {}

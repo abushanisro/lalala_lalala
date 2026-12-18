@@ -54,8 +54,6 @@ import {
   PRODUCTION_PLANNING_QUERY_KEYS,
 } from '@/lib/api/hooks/useProductionPlanning';
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-
 interface BOMPartRequirement {
   id: string;
   partId: string;
@@ -77,8 +75,8 @@ interface SubTask {
 }
 
 interface ProcessStep {
-  id: string;           // DB UUID when available, 'section-N' fallback
-  dbId: string | null;  // always the DB UUID (null if not yet in DB)
+  id: string;
+  dbId: string | null;
   name: string;
   description: string;
   sequence: number;
@@ -90,16 +88,12 @@ interface ProcessPlanningProps {
   lotId: string;
 }
 
-// ─── Static section definitions (always rendered) ────────────────────────────
-
 const SECTIONS = [
   { seq: 1, name: 'Raw Material',  description: 'Raw material sourcing, preparation and initial inspection' },
   { seq: 2, name: 'Process',       description: 'Manufacturing and assembly operations' },
   { seq: 3, name: 'Inspection',    description: 'Quality control, testing and verification' },
   { seq: 4, name: 'Packing',       description: 'Final packaging and dispatch preparation' },
 ] as const;
-
-// ─── Mappers ──────────────────────────────────────────────────────────────────
 
 function mapProcessStatus(s: string): ProcessStep['status'] {
   if (s === 'in_progress') return 'IN_PROGRESS';
@@ -115,12 +109,9 @@ function mapSubtaskStatus(s: string): SubTask['status'] {
   return 'PENDING';
 }
 
-// ─── Component ────────────────────────────────────────────────────────────────
-
 export const ProcessPlanning = ({ lotId }: ProcessPlanningProps) => {
   const queryClient = useQueryClient();
 
-  // ── Server data ──────────────────────────────────────────────────────────────
   const { data: apiProcesses, isLoading: processesLoading } = useProductionProcesses(lotId);
   const createSubtaskMutation = useCreateProcessSubtask();
   const updateSubtaskMutation = useUpdateProcessSubtask();
@@ -136,11 +127,10 @@ export const ProcessPlanning = ({ lotId }: ProcessPlanningProps) => {
     enabled: !!lotId,
   });
 
-  // ── Local UI state ────────────────────────────────────────────────────────────
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
-  const [showNewSubTask, setShowNewSubTask] = useState<string | null>(null); // process id
+  const [showNewSubTask, setShowNewSubTask] = useState<string | null>(null);
   const [editingSubTask, setEditingSubTask] = useState<SubTask | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [newSubTaskForm, setNewSubTaskForm] = useState({
@@ -160,10 +150,8 @@ export const ProcessPlanning = ({ lotId }: ProcessPlanningProps) => {
     status: 'PENDING' as SubTask['status'],
   });
 
-  // ── Merge static sections with DB data ────────────────────────────────────────
   const processes = useMemo<ProcessStep[]>(() => {
     return SECTIONS.map(section => {
-      // Match by sequence number (most reliable)
       const dbProc = (apiProcesses as any[] | undefined)?.find(
         (p: any) => p.process_sequence === section.seq,
       );
@@ -197,8 +185,6 @@ export const ProcessPlanning = ({ lotId }: ProcessPlanningProps) => {
       };
     });
   }, [apiProcesses]);
-
-  // ── Helpers ───────────────────────────────────────────────────────────────────
 
   const getStatusColor = (status: string) => ({
     PLANNED: 'bg-primary/10 text-primary',
@@ -290,7 +276,6 @@ export const ProcessPlanning = ({ lotId }: ProcessPlanningProps) => {
     let section = processes.find(p => p.id === showNewSubTask);
     if (!section) return;
 
-    // Auto-initialize the process record in DB if it doesn't exist yet
     let dbId = section.dbId;
     if (!dbId) {
       try {
@@ -309,7 +294,6 @@ export const ProcessPlanning = ({ lotId }: ProcessPlanningProps) => {
           toast.error('Failed to initialize process record — please try again.');
           return;
         }
-        // Refresh so the section picks up its new dbId
         await queryClient.invalidateQueries({
           queryKey: PRODUCTION_PLANNING_QUERY_KEYS.lotProcesses(lotId),
           exact: false,
@@ -356,8 +340,6 @@ export const ProcessPlanning = ({ lotId }: ProcessPlanningProps) => {
     }
   };
 
-  // ── Filtered view ─────────────────────────────────────────────────────────────
-
   const filtered = processes.filter(p => {
     const matchSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
                         p.description.toLowerCase().includes(searchTerm.toLowerCase());
@@ -370,12 +352,9 @@ export const ProcessPlanning = ({ lotId }: ProcessPlanningProps) => {
   const completedCount = processes.filter(p => p.status === 'COMPLETED').length;
   const inProgressCount = processes.filter(p => p.status === 'IN_PROGRESS').length;
 
-  // ── Render ────────────────────────────────────────────────────────────────────
-
   return (
     <div className="space-y-6">
 
-      {/* Summary cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           { label: 'Total Tasks',       value: totalTasks,      sub: 'Across all sections',  icon: <Settings className="h-4 w-4 text-muted-foreground" /> },
@@ -396,7 +375,6 @@ export const ProcessPlanning = ({ lotId }: ProcessPlanningProps) => {
         ))}
       </div>
 
-      {/* Process plan */}
       <Card>
         <CardHeader>
           <CardTitle>Manufacturing Process Plan</CardTitle>
@@ -404,7 +382,6 @@ export const ProcessPlanning = ({ lotId }: ProcessPlanningProps) => {
         </CardHeader>
         <CardContent>
 
-          {/* Filters */}
           <div className="flex flex-col sm:flex-row gap-4 mb-6">
             <div className="flex-1">
               <Label htmlFor="search">Search Processes</Label>
@@ -434,7 +411,6 @@ export const ProcessPlanning = ({ lotId }: ProcessPlanningProps) => {
             </div>
           </div>
 
-          {/* Section cards */}
           <div className="space-y-4">
             {filtered.map(section => {
               const isExpanded = !collapsedIds.has(section.id);
@@ -577,7 +553,6 @@ export const ProcessPlanning = ({ lotId }: ProcessPlanningProps) => {
         </CardContent>
       </Card>
 
-      {/* ── Add Sub-Task Dialog ─────────────────────────────────────────────── */}
       <Dialog open={!!showNewSubTask} onOpenChange={open => !open && setShowNewSubTask(null)}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
@@ -591,7 +566,6 @@ export const ProcessPlanning = ({ lotId }: ProcessPlanningProps) => {
           </DialogHeader>
 
           <div className="space-y-5 py-2">
-            {/* Task details */}
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
@@ -641,7 +615,6 @@ export const ProcessPlanning = ({ lotId }: ProcessPlanningProps) => {
               </div>
             </div>
 
-            {/* BOM part selection */}
             <div className="space-y-2 border-t pt-4">
               <div className="flex items-center gap-2 mb-3">
                 <Package className="h-4 w-4 text-muted-foreground" />
@@ -720,7 +693,6 @@ export const ProcessPlanning = ({ lotId }: ProcessPlanningProps) => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {/* ── Delete Confirmation Dialog ──────────────────────────────────────── */}
       <Dialog open={!!confirmDeleteId} onOpenChange={open => !open && setConfirmDeleteId(null)}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
@@ -740,7 +712,6 @@ export const ProcessPlanning = ({ lotId }: ProcessPlanningProps) => {
         </DialogContent>
       </Dialog>
 
-      {/* ── Edit Sub-Task Dialog ────────────────────────────────────────────── */}
       <Dialog open={!!editingSubTask} onOpenChange={open => !open && setEditingSubTask(null)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>

@@ -1,9 +1,3 @@
-"""
-Face typing (PlanarFace, CurvedWall, CurvedSurface), the plastic feature graph and its vocabulary gate, and the extractor carrying them next to the
-unchanged legacy fields.
-
-Run: docker compose -f docker-compose.dev.yml --profile test run --rm tests pytest test/test_plastic_feature_graph.py
-"""
 import math
 
 import pytest
@@ -55,7 +49,7 @@ class TestFaceTypes:
     def test_a_dome_facing_the_pull_is_a_curved_surface_not_a_wall(self):
         sphere = BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, 0), 20.0).Shape()
         lower_half = box(60, 60, 30, at=(-30, -30, -30))
-        dome = BRepAlgoAPI_Cut(sphere, lower_half).Shape()  # the upper cap plus its flat cut face
+        dome = BRepAlgoAPI_Cut(sphere, lower_half).Shape()
         out = classify_faces(tessellate_faces(dome, 0.05), Z)
         assert out["CurvedSurface"]["faces"] == 1
         assert out["CurvedWall"]["faces"] == 0
@@ -84,7 +78,6 @@ class TestFeatureGraph:
 
     def test_every_type_not_yet_recognized_is_listed_so_none_found_is_never_assumed(self):
         g = self.graph(box(100, 60, 20))
-        # a plain box has walls along the pull, so its parting line is not shown by the geometry; its sharp edges are measured (12 outside corners)
         assert g["not_yet_recognized"] == ["PartingLine"]
         assert set(g["not_assessed_reasons"]) == {"PartingLine"}
         assert set(g["not_yet_recognized"]) | RECOGNIZED | {"SharpEdge"} == set(feature_types("plastic_molding"))

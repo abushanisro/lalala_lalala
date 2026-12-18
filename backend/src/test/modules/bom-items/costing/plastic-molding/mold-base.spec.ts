@@ -1,8 +1,6 @@
 import { selectMoldBase } from '../../../../../modules/bom-items/costing/plastic-molding/process/mold-base';
 import { realPlasticReference } from './real-plastic-reference';
 
-// The mold base a part needs, from memory/Plastic Modeling: the cavity layout (layoutNumCav), the steel between and beside the cavities
-// (betweenPartsMoldBorder, tblEdgeMoldBorderX/Y by the press force), and the smallest standard base that holds it (tblStandardMoldBaseSizes, metric).
 const MB = realPlasticReference().moldBase;
 
 describe('the mold base reference', () => {
@@ -19,13 +17,11 @@ describe('selectMoldBase', () => {
   it('one cavity: the part plus the edge borders, in the smallest standard base that holds it', () => {
     const r = selectMoldBase({ partLengthMm: 170.5, partWidthMm: 93.6, cavities: 1, clampKn: 350, ref: MB });
     if ('missing' in r) throw new Error(r.missing.join());
-    // 350 kN: edge X 140 mm (rows up to 1,494.6 kN), edge Y 152 mm (90 mm is only up to 298.92 kN)
     expect(r.requiredWidthMm).toBeCloseTo(170.5 + 2 * 140, 6);
     expect(r.requiredLengthMm).toBeCloseTo(93.6 + 2 * 152, 6);
     const fits = (b: { widthMm: number; lengthMm: number }) =>
       (b.widthMm >= r.requiredWidthMm && b.lengthMm >= r.requiredLengthMm) || (b.lengthMm >= r.requiredWidthMm && b.widthMm >= r.requiredLengthMm);
     expect(fits(r.base)).toBe(true);
-    // no smaller base fits
     for (const b of MB.bases.filter((x) => x.widthMm * x.lengthMm < r.base.widthMm * r.base.lengthMm)) expect(fits(b)).toBe(false);
     expect(r.cavityDepthBorderMm).toBeCloseTo(3 * 25.4, 6);
   });

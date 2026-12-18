@@ -1,7 +1,6 @@
 import { buildOperationSequence } from '../../../../../../modules/bom-items/costing/machining/operation/operation-sequencer';
 import { holeAxes, sitsOnHole } from '../../../../../../modules/bom-items/costing/machining/operation/countersunk-holes';
 
-// R_M-0230-033 CARRIAGE MOUNT (local DB, feature_graph_v2): four Ø2.2 M2.5 holes, each with a Ø4.0 x 0.9 countersink at its mouth.
 const m25 = (x: number, y: number) => ({ centroid: [x, y, 9.35], tool_axis: [0, 0, -1], depth_mm: 2.116, spec: 'M2.5×0.45', tapped: true });
 const cs = (x: number, y: number) => ({ centroid: [x, y, 10.55], depth_mm: 0.9, extents_mm: [4, 3.971, 0.9] });
 const XY: Array<[number, number]> = [[7.95, -2.75], [-7.95, -2.75], [7.95, 2.75], [-7.95, 2.75]];
@@ -13,7 +12,6 @@ describe('a countersink on a recognised hole is that hole\'s mouth', () => {
     const axes = holeAxes([holes, countersinks]);
     expect(axes).toHaveLength(4);
     for (const o of countersinks.occurrences) expect(sitsOnHole(o, axes)).toBe(true);
-    // 0.2 mm off the axis: another hole's.
     expect(sitsOnHole(cs(8.15, -2.75), axes)).toBe(false);
   });
 
@@ -29,7 +27,6 @@ describe('a countersink on a recognised hole is that hole\'s mouth', () => {
     expect(of('Drilling')).toEqual([]);
     expect(of('Center Drilling')).toEqual([]);
     expect(of('Countersinking').map((o) => o.count)).toEqual([4]);
-    // The holes themselves: drilled (tap drill) and tapped once each.
     expect(ops.filter((o) => o.name === 'Drilling' && o.cadFeatureType === 'SimpleHole').map((o) => o.count)).toEqual([4]);
 
     const lone = buildOperationSequence([countersinks], { matClass: 'aluminum' });

@@ -7,18 +7,6 @@ import { Plus } from '@/components/ui/icons';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 
-// Replaces the Workflow Builder's three chained native <select>s (Group →
-// Route → Operation) plus a separate "+ Add" button — four interactions and
-// three disabled states to add one operation, with no way to search and no
-// way to see what a group contains before committing to it.
-//
-// Same real source (process_calculator_mappings, already filtered to active
-// operations by the caller) and the same Group › Route hierarchy — but
-// flattened into one searchable list with the hierarchy kept as visible
-// section headings, so the structure still reads while typing an operation
-// name jumps straight to it. Picking an item IS the add, so the trailing
-// button disappears too.
-
 export interface AddOperationOption {
   operation: string;
   processGroup: string;
@@ -30,15 +18,12 @@ export interface AddOperationPickerProps {
   options: AddOperationOption[];
   onAdd: (option: AddOperationOption) => void;
   disabled?: boolean;
-  /** Shown in place of the list when the catalog is real but fully consumed. */
   emptyLabel?: string;
 }
 
 export function AddOperationPicker({ options, onAdd, disabled, emptyLabel }: AddOperationPickerProps) {
   const [open, setOpen] = useState(false);
 
-  // Group › Route sections, alphabetised at both levels so the list is stable
-  // between renders regardless of catalog fetch order.
   const sections = useMemo(() => {
     const byHeading = new Map<string, AddOperationOption[]>();
     for (const option of options) {

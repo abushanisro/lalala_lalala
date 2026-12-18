@@ -1,4 +1,3 @@
-"""A workbook is measured from its zip central directory before openpyxl inflates anything (parsers/tabular.py)."""
 from __future__ import annotations
 
 import io
@@ -30,7 +29,6 @@ def _zip(entries: dict[str, bytes]) -> bytes:
 
 
 def _share_first_entry(data: bytes) -> bytes:
-    """Point the second central record at the first entry's local header, copying its method and sizes (a crafted bomb)."""
     buf = bytearray(data)
     eocd = len(buf) - 22
     directory = struct.unpack_from("<I", buf, eocd + 16)[0]

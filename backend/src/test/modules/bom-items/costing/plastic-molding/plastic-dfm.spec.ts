@@ -1,8 +1,6 @@
 import { evaluatePlasticDfm, holesOfPlasticGraph, type PlasticDfmPart } from '../../../../../modules/bom-items/costing/plastic-molding/dfm/plastic-dfm';
 import { realDfmReference } from './real-plastic-reference';
 
-// The DFM engine against the real staged rule data (memory/Plastic Modeling): the thresholds are the data's, never the code's.
-
 const REF = realDfmReference();
 const part = (over: Partial<PlasticDfmPart> = {}): PlasticDfmPart => ({ draftFaces: [], holes: [], wallFaces: [], ...over });
 const draft = (face: number, deg: number, cls = 'drafted') => ({ face, deg, basis: 'least', cls });
@@ -13,7 +11,6 @@ describe('evaluatePlasticDfm: draft angle, graded by the data', () => {
     const r = evaluatePlasticDfm(part({ draftFaces: [draft(1, 0.2), draft(2, 0.7), draft(3, 1.2), draft(4, 0.4)] }), 'Injection Molding', 'ABS', REF);
     const f = find(r, 'InsufficientDraftAngle');
     expect(f.map((x) => [x.severity, x.count, x.threshold]).sort()).toEqual([['Major', 2, 0.5], ['Minor', 1, 1]]);
-    // the faces of the finding are the faces the viewer highlights
     expect(f.find((x) => x.severity === 'Major')!.faces.sort()).toEqual([1, 4]);
     expect(f.find((x) => x.severity === 'Major')!.measured).toBe(0.2);
   });
@@ -43,10 +40,10 @@ describe('evaluatePlasticDfm: draft angle, graded by the data', () => {
 
 describe('evaluatePlasticDfm: hole length to diameter', () => {
   const holes = [
-    { id: 'small-blind', through: false, diameterMm: 3, depthMm: 7.5, faces: [10, 11] },      // small (<= 4.7625 mm), L/D 2.5: over blind-small 2 (minor), under 3 (major)
-    { id: 'large-blind', through: false, diameterMm: 8, depthMm: 40, faces: [20] },          // large, L/D 5: over blind-large 4 (major)
-    { id: 'small-through', through: true, diameterMm: 4, depthMm: 20, faces: [30] },          // small, L/D 5: over through-small 4 (minor), under 6
-    { id: 'ok', through: true, diameterMm: 10, depthMm: 20, faces: [40] },                   // large through, L/D 2
+    { id: 'small-blind', through: false, diameterMm: 3, depthMm: 7.5, faces: [10, 11] },
+    { id: 'large-blind', through: false, diameterMm: 8, depthMm: 40, faces: [20] },
+    { id: 'small-through', through: true, diameterMm: 4, depthMm: 20, faces: [30] },
+    { id: 'ok', through: true, diameterMm: 10, depthMm: 20, faces: [40] },
   ];
   const r = evaluatePlasticDfm(part({ holes }), 'Injection Molding', 'ABS', REF);
 
@@ -122,7 +119,6 @@ describe('evaluatePlasticDfm: what is not measured is said, never passed', () =>
 });
 
 describe('evaluatePlasticDfm: thin and thick section, located by face and graded by the material', () => {
-  // staged: nylon minimum 0.762 and maximum 2.921 mm; ABS 1.143 and 3.556 (Protolabs' published wall ranges)
   const wallFaces = [{ face: 1, mm: 0.5 }, { face: 2, mm: 1.5 }, { face: 3, mm: 3.2 }, { face: 4, mm: 6 }];
 
   it('judges each face against the minimum and the maximum of the material, and carries the faces', () => {

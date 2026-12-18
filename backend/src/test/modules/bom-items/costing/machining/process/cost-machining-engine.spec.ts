@@ -21,8 +21,6 @@ const REMOVAL_RATE: Record<string, number> = {
   aluminum: 60000, mild_steel: 12000, stainless: 5000, titanium: 3000, copper_alloy: 40000, tool_steel: 3000, plastic: 150000,
 };
 
-// A line whose real inputs are missing stays visible with a gap — never
-// omitted, never estimated.
 function expectGapLine(result: { processLines: any[]; warnings: string[] }, process: string) {
   const line = result.processLines.find((l) => l.process === process);
   expect(line).toBeDefined();
@@ -36,13 +34,8 @@ import { TEST_INR_PER_USD, workbookFixture } from '../workbook-fixture';
 import { timeOperations } from '../../../../../../modules/bom-items/costing/machining/operation/time-operations';
 
 const TAPPING = workbookFixture();
-// Finishing-process rules from the real staged files (capability-rules.ts).
 const RULES = realCapabilityRules();
 
-// Machine classes are now DB-discovered (MachineClassId), not a fixed
-// TypeScript union — this test file still uses the historical literal
-// class names as fixture values, cast through this helper the same way
-// production code casts a discovery-query result (assertKnownMachineClass).
 const mc = (value: string): MachineClassId => value as MachineClassId;
 import { EMPTY_CAPABILITY } from '../../../../../../modules/bom-items/costing/shared/capability/machine-selection/seed-registry';
 import type { MachineCapability } from '../../../../../../modules/bom-items/costing/shared/capability/machine-selection/seed-registry';
@@ -56,8 +49,6 @@ import {
 import { DEBURR } from '../deburr-fixture';
 import { realWorkholdingItemPrices, realWorkholdingReference } from '../workholding/workholding-reference';
 
-// The stock a fixture part is cut from, unless the test states one: a billet of the part's own box. The engine sizes no stock itself (the
-// stock model chooses it, costing/stock), so every test that prices a part gives it one.
 const boxBillet = (l: number, w: number, h: number) => ({ form: 'billet', sizeLabel: `${l}×${w}×${h} billet`, billetVolMm3: l * w * h, utilizationPct: null });
 
 function rate(value: number, overrides: Partial<MHRRateInput> = {}): MHRRateInput {
@@ -67,7 +58,6 @@ function rate(value: number, overrides: Partial<MHRRateInput> = {}): MHRRateInpu
     machineClass: '3_axis_mill',
     machineName: 'Test VMC',
     commodityCode: 'CNC-VMC-3AX',
-    // The test machine's own spindle limit and rapid traverse rate (mhr_records.specs, migrations 1136 and 1141).
     maxSpindleRpm: 8000,
     rapidTraverseMmPerMin: 30000,
     ...overrides,
@@ -80,7 +70,6 @@ const FINISHING_CUTTER: Record<string, ReturnType<typeof finishingCutter>> = {
   stainless: finishingCutter(4, 61, 0.004), titanium: finishingCutter(4, 46, 0.004), tool_steel: finishingCutter(4, 46, 0.004),
 };
 
-// RMP-00028-A boom clamp analog: 83×62×32 mm aluminium, 107 holes, M4 taps
 function milledInput(overrides: Partial<MachiningCostInput> = {}): MachiningCostInput {
   const input: MachiningCostInput = {
     deburr: DEBURR,
@@ -115,17 +104,12 @@ function milledInput(overrides: Partial<MachiningCostInput> = {}): MachiningCost
     ...overrides,
   };
   if (!('blankResult' in overrides)) input.blankResult = boxBillet(input.maxLength, input.maxWidth, input.maxHeight);
-  // The removal rate of the part's material class, as tblMillingRemovalRate stages it (migration 1036), unless the test sets one.
   if (!('millingRemovalRateMm3PerMin' in overrides)) input.millingRemovalRateMm3PerMin = REMOVAL_RATE[detectMaterialClass(input.materialGrade)];
-  // The finishing end mill of the part's material class, as tblMillingFinishing stages it, unless the test sets one.
   if (!('millingFinishing' in overrides)) input.millingFinishing = FINISHING_CUTTER[detectMaterialClass(input.materialGrade)] ?? null;
-  // The machining variables' rapidTransferDistanceFactor (migration 639), unless the test sets one.
   if (!('rapidTransferDistanceFactor' in overrides)) input.rapidTransferDistanceFactor = 0.5;
   return input;
 }
 
-// The mill line's moves between its operations (migration 1142): a 4.2 s tool change for each cutter (Haas VF-2 tool-to-tool, migration
-// 1158), and a rapid move to each feature of 0.5 x the part's 83 mm box length at the test mill's 30 000 mm/min (0.083 s each).
 const moves = (tools: number, visits: number, boxMm = 83) => tools * 4.2 + visits * ((0.5 * boxMm) / 30000) * 60;
 
 describe('computeMillingCostSummary — billet and chip loss', () => {
@@ -135,7 +119,6 @@ describe('computeMillingCostSummary — billet and chip loss', () => {
   });
 
   it('clamps utilization at 100% and warns when CAD volume exceeds the billet', () => {
-    // Impossible data: part heavier than any billet the bbox can supply
     const result = computeMillingCostSummary(
       milledInput({ finishedWeightKg: 5.0 }),
       mc('3_axis_mill'),
@@ -164,16 +147,10 @@ describe('computeMillingCostSummary — billet and chip loss', () => {
   it('folds fixture cost into CNC Milling setupCost (no separate Setup or Fixture process line)', () => {
     const india = computeMillingCostSummary(milledInput({ location: 'India' }), mc('3_axis_mill'));
     const usa = computeMillingCostSummary(milledInput({ location: 'USA' }), mc('3_axis_mill'));
-    // Fixture is no longer a standalone process line
     expect(india.processLines.find((l) => l.process === 'Fixture')).toBeUndefined();
     expect(usa.processLines.find((l) => l.process === 'Fixture')).toBeUndefined();
-    // "Setup" is no longer a standalone process line either (2026-09-18) —
-    // it's folded into the first real line (CNC Milling) instead.
     expect(india.processLines.find((l) => l.process === 'Setup')).toBeUndefined();
     expect(usa.processLines.find((l) => l.process === 'Setup')).toBeUndefined();
-    // Setup/fixture cost lives on the CNC Milling line itself. This fixture
-    // supplies no fixtureUnitCostLocal and its rate carries no real
-    // setup_time_hr, so that folded setupCost is genuinely 0 (setup not costed).
     const indiaMilling = india.processLines.find((l) => l.machineClass === '3_axis_mill')!;
     const usaMilling = usa.processLines.find((l) => l.machineClass === '3_axis_mill')!;
     expect(indiaMilling.setupCost).toBe(0);
@@ -192,9 +169,6 @@ describe('computeMillingCostSummary — billet and chip loss', () => {
     expect(tapping.machineName).toBe('Makino V56i');
   });
 
-  // Reported: a machined part's Tapping, run on the lathe that turned it, was
-  // labelled "Sheet Metal / Drilling / Tapping" — tapping's own catalog row —
-  // instead of the lathe's Machining category.
   it('takes the host machine\'s Process/Category for tapping inherited onto it, with Tapping as the operation', () => {
     const identities = {
       tapping: { processGroup: 'Sheet Metal', processRoute: 'Drilling', operation: 'Tapping' },
@@ -229,13 +203,11 @@ describe('computeMillingCostSummary — billet and chip loss', () => {
 });
 
 describe('a milled part with no feature data: faced, bulk milled, drilled and bored, each by its calculator, its steps on the line', () => {
-  // The fixture's 83 x 62 x 32 part (100 000 mm^3) from a 90 x 70 x 40 billet (252 000 mm^3), 4 mm faced off its top and bottom.
   const facing = { faces: 2, lengthMm: 90, widthMm: 70, depthMm: 4, volumeMm3: 90 * 70 * 8, basis: 'the test billet\'s top and bottom' };
   const blank = { ...boxBillet(90, 70, 40), facing };
   const linesOf = (over: Partial<MachiningCostInput>) => computeMillingCostSummary(milledInput({ workbook: workbookFixture(), blankResult: blank, ...over }), mc('3_axis_mill'))
     .processLines;
   const millOf = (over: Partial<MachiningCostInput>) => linesOf(over).find((l) => l.process === '3 Axis Mill')!;
-  // The holes are drilled on the mill's Drilling line, a line of its own (as with feature data).
   const drillOf = (over: Partial<MachiningCostInput>) => linesOf(over).find((l) => l.process === 'Drilling')!;
   const step = (line: ReturnType<typeof millOf>, name: string) => line.calculationTrace!.find((st) => st.fieldName === name);
 
@@ -245,11 +217,9 @@ describe('a milled part with no feature data: faced, bulk milled, drilled and bo
     expect(step(line, 'Facing · Stock Depth')!.source).toBe("Stock: the test billet's top and bottom");
     expect(step(line, 'Bulk Milling · Removed Volume')!.value).toBe(101600);
     expect(step(line, 'Drilling · Hole Diameter')).toBeUndefined();
-    // The line's time is the sum of its operations' (no flat allowance).
     const total = step(line, '3 Axis Mill cycle time')!.value as number;
     expect(line.cycleTimeMin * 60).toBeCloseTo(total, 1);
     expect(line.physicsGap).toBeUndefined();
-    // The drilling: its own line on the mill, timed by the Drilling calculator, its time out of the milling line.
     const drilling = drillOf({});
     expect(step(drilling, 'Drilling · Hole Diameter')).toBeDefined();
     expect(drilling.cycleTimeMin * 60).toBeCloseTo(step(drilling, 'Drilling cycle time')!.value as number, 1);
@@ -269,10 +239,8 @@ describe('a milled part with no feature data: faced, bulk milled, drilled and bo
     const partArea = milledInput({}).surfaceArea;
     expect(area.value).toBe(partArea);
     expect(step(plain, 'Fine Finish Milling · Cycle Time')!.value).toBeGreaterThan(0);
-    // pi x 10 x 20 x 4 of hole wall is drilled, not finished
     const holed = millOf({ holeCount: 4, holeGroups: [{ diameter_mm: 10, count: 4, depth_mm: 20 }] });
     expect(step(holed, 'Fine Finish Milling · Floor Area')!.value).toBeCloseTo(partArea - Math.PI * 10 * 20 * 4, 1);
-    // The line's time is the four operations together.
     const sec = (line: typeof plain, name: string) => Number(step(line, `${name} · Cycle Time`)?.value ?? 0);
     expect(plain.cycleTimeMin * 60).toBeCloseTo(sec(plain, 'Facing') + sec(plain, 'Bulk Milling') + sec(plain, 'Fine Finish Milling'), 0);
   });
@@ -292,7 +260,6 @@ describe('a milled part with no feature data: faced, bulk milled, drilled and bo
     expect(step(line, 'Boring · Initial Diameter')!.value).toBe(largest);
     expect(step(line, 'Boring · Final Diameter')!.value).toBe(largest + 20);
     expect(step(drilling, 'Drilling · Hole Diameter')!.value).toBe(largest);
-    // A machining line is its machine and crew time: no tool wear, no worn-tool change (owner decision 2026-12-17).
     for (const made of [line, drilling]) {
       expect(made.otherCostPerPart).toBeUndefined();
       expect(made.otherCostPerPartUsd).toBeUndefined();
@@ -302,8 +269,6 @@ describe('a milled part with no feature data: faced, bulk milled, drilled and bo
   });
 });
 
-// The owner's word of 2026-12-16: a machined route holds the operations of the reference's operation lists only. A raw material lot's
-// composition check (the workbook's RM Composition Analysis sheet, on an XRF analyzer) is none of them, and is not a line.
 describe('a machined route has no RM Composition Analysis line', () => {
   it('holds no such line', () => {
     const r = computeMillingCostSummary(milledInput(), mc('3_axis_mill'));
@@ -312,12 +277,11 @@ describe('a machined route has no RM Composition Analysis line', () => {
   });
 });
 
-// The part is loaded and clamped before anything is cut on it: Part Setup is the first line of the machine it is set up on.
 describe('Part Setup is the first line of the machine', () => {
   it('comes before the milling, drilling and tapping lines of the same machine', () => {
     const names = computeMillingCostSummary(milledInput(), mc('3_axis_mill')).processLines.map((l) => l.process);
     const setup = names.indexOf('Part Setup');
-    if (setup < 0) return; // a route whose calculators give no part setup has no such line: nothing to order
+    if (setup < 0) return;
     const cut = names.findIndex((n) => /Mill|Drilling|Tapping/.test(n));
     expect(cut).toBeGreaterThanOrEqual(0);
     expect(setup).toBeLessThan(cut);
@@ -328,7 +292,6 @@ describe('inspection line — by what there is to measure; the workbook\'s Inspe
   const inspOf = (r: ReturnType<typeof computeMillingCostSummary>) => r.processLines.find((l) => l.process === 'Inspection')!;
   const step = (r: ReturnType<typeof computeMillingCostSummary>, field: string) => inspOf(r).calculationTrace!.find((s) => s.fieldName === field)!;
   const atBatch = (batchSize: number) => computeMillingCostSummary(milledInput({ batchSize, workbook: workbookFixture() }), mc('3_axis_mill'));
-  // The calculator's own cycle (the line keeps its minutes to 4 decimals).
   const secPerPart = (batchSize: number) => Number(step(atBatch(batchSize), 'Cycle Time').value);
 
   it('reproduces the sheet: a 50-part batch samples 5 parts at 12 s each, 60 s shared over 50 parts = 1.2 s a part; the gauge is not costed', () => {
@@ -336,7 +299,6 @@ describe('inspection line — by what there is to measure; the workbook\'s Inspe
     expect(step(r, 'Sampled Parts').value).toBe(5);
     expect(step(r, 'Time per Sampled Part').value).toBe(12);
     expect(secPerPart(50)).toBeCloseTo(1.2, 6);
-    // The line is the inspector's time at the station's rate: the sheet's gauge price is not charged (owner decision 2026-12-17).
     const insp = inspOf(r);
     expect(insp.otherCostPerPart).toBeUndefined();
     expect(insp.runCost).toBeCloseTo((1.2 / 3600) * 450, 6);
@@ -355,7 +317,6 @@ describe('inspection line — by what there is to measure; the workbook\'s Inspe
   });
 
   it('a batch above the sample: 5 of every 50 started, the time shared over the batch', () => {
-    // 60 parts start two lots of 50: 10 sampled x 12 s / 60 = 2 s; 120 parts: 15 x 12 / 120 = 1.5 s; 1,000 parts: 100 x 12 / 1,000 = 1.2 s.
     expect(step(atBatch(60), 'Sampled Parts').value).toBe(10);
     expect(secPerPart(60)).toBeCloseTo(2, 6);
     expect(secPerPart(120)).toBeCloseTo(1.5, 6);
@@ -368,7 +329,6 @@ describe('inspection line — by what there is to measure; the workbook\'s Inspe
     expect(step(r, 'Sample Quantity')).toMatchObject({ value: 5 });
     expect(step(r, 'Sample Lot Size')).toMatchObject({ value: 50 });
     expect(String(step(r, 'Batch Size').source)).toMatch(/^BOM: the batch size/);
-    // The memory/Machining reference model is gone from the line.
     for (const field of ['Time Per Analysis', 'Inspection Sample Ratio', 'Final Inspection Time']) expect(step(r, field)).toBeUndefined();
   });
 
@@ -391,7 +351,6 @@ describe('inspection line — by what there is to measure; the workbook\'s Inspe
     })]);
   });
 
-  // What there is to measure (inspection-time.ts): a drawing of 30 dimensions, 6 of them toleranced, with the staged check times.
   const CHECK_TIMES = [
     { instrument: 'Digital caliper', seconds: 5.76, status: 'published' as const, basis: 'BasicMOST measure M16', source: null },
     { instrument: 'Coordinate measuring machine', seconds: 15, status: 'estimate' as const, basis: 'an engineering estimate', source: null },
@@ -409,13 +368,12 @@ describe('inspection line — by what there is to measure; the workbook\'s Inspe
 
   it('is timed by what there is to measure: every dimension on the first part of a batch, the toleranced ones on each sampled part', () => {
     const insp = inspOf(computeMillingCostSummary(milledInput({ batchSize: 50, workbook: workbookFixture(), inspection: WORK }), mc('3_axis_mill')));
-    const toleranced = 4 * 5.76 + 2 * 15;                       // 53.04 s: the six toleranced checks of one part
-    const firstArticle = 24 * 5.76 + toleranced;                // the other 24 dimensions with the caliper
+    const toleranced = 4 * 5.76 + 2 * 15;
+    const firstArticle = 24 * 5.76 + toleranced;
     expect(stepOf(insp, 'Dimensions on the Drawing').value).toBe(30);
     expect(stepOf(insp, 'Toleranced Characteristics').value).toBe(6);
     expect(stepOf(insp, 'Toleranced Check Time').value).toBeCloseTo(toleranced, 3);
     expect(stepOf(insp, 'First Article Time').value).toBeCloseTo(firstArticle, 2);
-    // 5 parts of the batch of 50 are sampled, the first article one of them.
     expect(Number(stepOf(insp, 'Cycle Time').value)).toBeCloseTo((firstArticle + 4 * toleranced) / 50, 3);
   });
 
@@ -462,13 +420,11 @@ describe('inspection line — by what there is to measure; the workbook\'s Inspe
     expect(result.processLines.some((l) => l.process === 'Inspection')).toBe(true);
   });
 
-  // Root-caused live (2026-09-18): a CMM class constant was used unconditionally,
-  // ignoring a real per-CMM mhr_records.setup_time_hr even when present.
   it('uses a real per-CMM setup_time_hr when one is on file', () => {
     const result = computeMillingCostSummary(
       milledInput({
         batchSize: 48,
-        inspectionRate: rate(450, { machineClass: 'cmm', setupTimeHr: 0.4, machineName: 'Real CMM' }), // 24 min
+        inspectionRate: rate(450, { machineClass: 'cmm', setupTimeHr: 0.4, machineName: 'Real CMM' }),
       }),
       mc('3_axis_mill'),
     );
@@ -488,7 +444,6 @@ describe('inspection line — by what there is to measure; the workbook\'s Inspe
   });
 
   it('a station whose reference record states a zero setup is priced at zero, from the machine, with no warning', () => {
-    // memory/Machining inspection_usa.csv: Default, time.setup_time_hr 0.0. A recorded zero is not a missing setup.
     const result = computeMillingCostSummary(
       milledInput({ batchSize: 48, inspectionRate: rate(14.2, { machineClass: 'machining_inspection', machineName: 'Default', referenceSetupTimeHr: 0 }) }),
       mc('3_axis_mill'),
@@ -570,22 +525,14 @@ describe('Setup — folded into the first real line (CNC Milling / OD Turning), 
     const result = computeMillingCostSummary(
       milledInput({
         batchSize: 10,
-        mhrRate: rate(900, { setupTimeHr: 0.75 }), // 45 min
+        mhrRate: rate(900, { setupTimeHr: 0.75 }),
       }),
       mc('3_axis_mill'),
     );
-    // "Setup" is no longer its own process line (2026-09-18) — a machine's
-    // one-time workholding/fixturing overhead is folded into the first real
-    // operation line it produces instead of appearing as a peer operation.
     expect(result.processLines.find((l) => l.process === 'Setup')).toBeUndefined();
     const milling = result.processLines.find((l) => l.machineClass === '3_axis_mill')!;
     expect(milling.setupTimeMin).toBe(45);
     expect(milling.setupTimeSource).toBe('machine');
-    // "3 Axis Mill: ..." is resolveSetupMinutes' own process-labeled warning
-    // (named after the real, class-specific process — realProcessName) for
-    // THIS line specifically -- the Inspection line's separate "setup not
-    // costed" warning is expected to still fire in this fixture (its own
-    // inspectionRate carries no setupTimeHr) and must not be confused for it.
     expect(result.warnings.some((w) => w.startsWith('3 Axis Mill:'))).toBe(false);
   });
 
@@ -600,7 +547,7 @@ describe('Setup — folded into the first real line (CNC Milling / OD Turning), 
 
   it('applies the same real-data preference on turned parts', () => {
     const result = computeTurningCostSummary(
-      milledInput({ family: 'turned', batchSize: 10, mhrRate: rate(900, { machineClass: '2_axis_lathe', setupTimeHr: 0.1 }) }), // 6 min
+      milledInput({ family: 'turned', batchSize: 10, mhrRate: rate(900, { machineClass: '2_axis_lathe', setupTimeHr: 0.1 }) }),
       mc('2_axis_lathe'),
     );
     expect(result.processLines.find((l) => l.process === 'Setup')).toBeUndefined();
@@ -672,9 +619,6 @@ describe('surface treatment line — reference process from the drawing callout'
 });
 
 describe('a turned part\'s Drilling line lists the holes it drills', () => {
-  // FusionComponent's holes as the costing service gives them (holeGroupsOfFeatures): its M2 bolt circle Ø1.6 x 2 and its Ø6 bore, each group
-  // with the feature_graph_v2 occurrences it is. The line's rows name each hole size and light exactly those holes (the process tree had
-  // "No feature data" under Drilling, and a hole's card listed no drilling).
   it('one row per hole size, naming the holes, with the occurrences it drills', () => {
     const result = computeTurningCostSummary(turnedInput({
       workbook: workbookFixture(), holeCount: 3,
@@ -689,15 +633,11 @@ describe('a turned part\'s Drilling line lists the holes it drills', () => {
       featureType: 'drill', count: 2,
       featureIds: ['SimpleHole-pcd_pattern_d1.6_c1'], occurrenceRefs: [{ featureId: 'SimpleHole-pcd_pattern_d1.6_c1', occurrenceIndex: 0 }],
     });
-    // The rows' time is the line's.
     expect(drilling.featureBreakdown!.reduce((t, b) => t + b.timeSec, 0)).toBeCloseTo(drilling.cycleTimeMin * 60, 0);
   });
 });
 
 describe('a turned groove is plunged on the lathe (Plunging, tblGrooving)', () => {
-  // A Ø30 R2 half-round groove (geo_v89: depth 2, chord width 4) in mild steel: tblGrooving code 1.0 (125 HB), 250.4 m/min, a 4 mm insert
-  // fed at 0.06 + (4 - 1.75) / (8 - 1.75) x (0.27 - 0.06) = 0.1356 mm/rev; n = 250 400 / (pi x 30) = 2656.8 rpm (under the lathe's 4000);
-  // (2 + 10) / (0.1356 x 2656.8) = 0.033309 min = 1.9985 s -> 2 s a groove.
   const groove = (over: Partial<TurnedGroove> = {}): TurnedGroove => ({
     diameterMm: 30, depthMm: 2, widthMm: 4, grooves: 2, faceIds: [11, 12], featureIds: ['Ring-groove_d30.0_c2'], lacks: [], ...over,
   });
@@ -721,7 +661,6 @@ describe('a turned groove is plunged on the lathe (Plunging, tblGrooving)', () =
     expect(line.featureBreakdown).toEqual([expect.objectContaining({
       name: 'Plunging // Ø30 groove 4 x 2 mm', timeSec: 4, featureType: 'Ring', count: 2, featureIds: ['Ring-groove_d30.0_c2'], faceIds: [11, 12],
     })]);
-    // no cutting tool is costed on a machining line (owner decision 2026-12-17)
     expect(line.otherCostPerPart).toBeUndefined();
     if (names.includes('Finish Turning')) expect(names.indexOf('Plunging')).toBeGreaterThan(names.indexOf('Finish Turning'));
     expect(result.warnings.some((w) => w.includes('Plunging not priced'))).toBe(false);
@@ -751,13 +690,6 @@ describe('computeTurningCostSummary — data sanity', () => {
   });
 });
 
-// Turning, as the Machining calculator workbook's Turning sheet times a cut (calculators of migration 1138): the speed and feed of
-// the workbook's Turning cutting conditions for the material on carbide, at the Range Position 0.3 of each range (AL6061-T6: rough,
-// 2 mm deep, 90-450 m/min and 0.2-0.3 mm/rev -> 198 and 0.23; finish, 0.5 mm deep, 150-600 m/min and 0.05-0.2 mm/rev -> 285 and 0.095);
-// whole passes; the spindle capped at the machine's limit; whole seconds per cut. Ø20 from a Ø30 bar, 100 mm long:
-//   rough  finish start 20 + 2 x 0.5 = 21; ceil((30 - 21) / 4) = 3 passes from the bar at 198 * 1000 / (pi * 30) = 2100.85 rpm;
-//          (100 + 10) / (0.23 x 2100.85) x 3 = 0.6830 min = 40.98 s -> 41 s
-//   finish min(4000, 285 * 1000 / (pi * 21)) = 4000 rpm; (100 + 10) / (0.095 x 4000) = 17.37 s -> 18 s
 const ROUGH_SEC = 41;
 const FINISH_SEC = 18;
 describe('OD Turning — the workbook\'s Turning sheet, whole passes and seconds', () => {
@@ -767,7 +699,7 @@ describe('OD Turning — the workbook\'s Turning sheet, whole passes and seconds
         maxLength: 100, maxWidth: 20, maxHeight: 20,
         blankResult: {
           form: 'round_bar', sizeLabel: 'Ø30 round bar', barDiameterMm: 30,
-          billetVolMm3: Math.PI * 15 ** 2 * 100, // real equivalent 30mm-diameter round bar, 100mm long
+          billetVolMm3: Math.PI * 15 ** 2 * 100,
           utilizationPct: 50, endAllowanceMm: 0.5,
         },
         workbook: workbookFixture(),
@@ -779,8 +711,6 @@ describe('OD Turning — the workbook\'s Turning sheet, whole passes and seconds
     const finishLine = result.processLines.find((l) => l.process === 'Finish Turning')!;
     expect(roughLine.cycleTimeMin * 60).toBeCloseTo(ROUGH_SEC, 1);
     expect(finishLine.cycleTimeMin * 60).toBeCloseTo(FINISH_SEC, 1);
-    // The lathe's setup goes with its first cut, the facing. This fixture's rate has no setup_time_hr, so it is disclosed as not
-    // costed ('none'); the turning lines state a zero setup of their own, not an unresolved one.
     for (const l of [roughLine, finishLine]) expect(l).toMatchObject({ setupTimeMin: 0, setupTimeSource: 'none' });
   });
 
@@ -794,7 +724,6 @@ describe('OD Turning — the workbook\'s Turning sheet, whole passes and seconds
       mc('2_axis_lathe'),
     );
     const line = result.processLines.find((l) => l.process === 'Rough Turning')!;
-    // No estimated time: the line stays visible, unpriced, with the missing input named.
     expect(line.cycleTimeMin).toBe(0);
     expect(line.physicsGap?.gapType).toBe('unsupported_operation');
     expect(line.confidence).toBe('unsupported');
@@ -807,7 +736,7 @@ describe('OD Turning — the workbook\'s Turning sheet, whole passes and seconds
         maxLength: 100, maxWidth: 20, maxHeight: 20, volume: 5000,
         blankResult: {
           form: 'round_bar', sizeLabel: 'Ø20 round bar', barDiameterMm: 20,
-          billetVolMm3: Math.PI * 10 ** 2 * 100, // same diameter as the part -- no stock to remove
+          billetVolMm3: Math.PI * 10 ** 2 * 100,
           utilizationPct: 100,
         },
         workbook: workbookFixture({ tables: {} }),
@@ -819,20 +748,7 @@ describe('OD Turning — the workbook\'s Turning sheet, whole passes and seconds
   });
 });
 
-// Simultaneous Turning (multi-spindle automatic lathe) — real machine pool
-// (simultaneous_turning_usa.csv, 15 real machines, real 2/6/8-spindle
-// configs), real per-machine index-cycle overhead (migration 788), and the
-// real Rough-Turning op-splitting physics (migration 785,
-// tblMultiSpindleOpSplitting/Thresholds) confirmed the ONLY genuinely
-// multi-spindle-specific data found anywhere in either reference corpus
-// (the separate "Multi-Spindle Maching" folder turned out to have no real
-// machine/rate/operation data at all beyond system-marker scaffolding —
-// see migrations 784-787's own disclosed findings).
 describe('Simultaneous Turning — real multi-station op-splitting + index-cycle overhead', () => {
-  // Same 100mm/20x20mm/Ø30-round-bar fixture as the OD Turning suite above,
-  // but with an explicit `volume` so materialRemovalMm3/barVolMm3 (the
-  // disclosed real-removal-ratio proxy) is controllable and non-zero.
-  // barVolMm3 = π×15²×100 ≈ 70685.83.
   const barVolMm3 = Math.PI * 15 ** 2 * 100;
   function simultaneousInput(volume: number, overrides: Partial<MachiningCostInput> = {}) {
     return turnedInput({
@@ -842,16 +758,14 @@ describe('Simultaneous Turning — real multi-station op-splitting + index-cycle
       mhrRate: rate(1000, {
         machineClass: 'simultaneous_turning', machineName: 'Index MS32-6',
         numberSpindles: 6, drumIndexTimeS: 0.7, transferTimeS: 1.0, stockFeedTimeS: 2.5, speedSynchronizationTimeS: 1.5,
-        maxSpindleRpm: 8000, // the Index MS32-6's own spindle (migration 1093)
+        maxSpindleRpm: 8000,
       }),
       ...overrides,
     } as any);
   }
-  // The OD Turning suite's rough cut: 3 passes from the Ø30 bar at 2864.79 rpm (under the 8000 rpm spindle), 28 s.
   const baselineRoughSec = ROUGH_SEC;
 
   it('splits Rough Turning across the real number of stations when the real removal ratio crosses the real threshold', () => {
-    // volume=20000 -> materialRemovalMm3 = 70685.83-20000 = 50685.83 -> ratio ≈ 0.717, well over the real 0.22 threshold.
     const result = computeTurningCostSummary(
       simultaneousInput(20000, { roughTurningOpSplit: { shouldSplit: true, numberOfOperations: 2, thresholdRatio: 0.22, dataFound: true } }),
       mc('simultaneous_turning'),
@@ -862,7 +776,6 @@ describe('Simultaneous Turning — real multi-station op-splitting + index-cycle
   });
 
   it('does NOT split when the real removal ratio is below the real threshold', () => {
-    // volume=65000 -> materialRemovalMm3 = 5685.83 -> ratio ≈ 0.080, below the real 0.22 threshold.
     const result = computeTurningCostSummary(
       simultaneousInput(65000, { roughTurningOpSplit: { shouldSplit: true, numberOfOperations: 2, thresholdRatio: 0.22, dataFound: true } }),
       mc('simultaneous_turning'),
@@ -886,7 +799,6 @@ describe('Simultaneous Turning — real multi-station op-splitting + index-cycle
     const result = computeTurningCostSummary(simultaneousInput(20000), mc('simultaneous_turning'));
     const line = result.processLines.find((l) => l.process === 'Index Transfer');
     expect(line).toBeDefined();
-    // 0.7 + 1.0 + 2.5 + 1.5 = 5.7s = 0.095min (kept to 4 decimals, not rounded to 0.10)
     expect(line!.cycleTimeMin).toBeCloseTo(0.095, 4);
   });
 
@@ -908,19 +820,6 @@ describe('Simultaneous Turning — real multi-station op-splitting + index-cycle
   });
 });
 
-// Root-caused live 2026-09-18: every per-line operation NAME (Rough
-// Turning, Finish Turning, Drilling, Parting, Tapping) was a string
-// literal written directly in this file — even though each one was
-// independently verified against the real operations_full.json catalog,
-// the user's own explicit requirement is that these must be resolved
-// against the LIVE process_taxonomy_operations catalog at runtime, not
-// merely happen to match it. resolveOperationName() (internal, tested
-// through the exported cost summary functions, matching this file's own
-// established convention for every other internal helper) does exactly
-// that: returns the live catalog's own string when a real
-// (machineClass, operation_category) row exists, discloses a warning and
-// keeps this engine's own verified name when it doesn't, and never
-// invents a different name.
 describe('resolveOperationName — every operation name confirmed against the live process_taxonomy_operations catalog', () => {
   it('uses the live catalog value (not silently trusting the hardcoded literal) when a real row exists for this machine class', () => {
     const result = computeTurningCostSummary(
@@ -932,11 +831,6 @@ describe('resolveOperationName — every operation name confirmed against the li
           utilizationPct: 50,
         },
         workbook: workbookFixture(),
-        // Includes every real operation this default fixture's holes/
-        // threads also trigger (Drilling, Tapping) so the "no warning"
-        // assertion below is genuinely testing a full real match, not
-        // accidentally passing because an unrelated line's name was never
-        // checked against an incomplete list.
         realOperationCategories: { cnc_lathe: ['Rough Turning', 'Finish Turning', 'Parting', 'Drilling'], tapping: ['Tapping'] },
       } as any),
       mc('2_axis_lathe'),
@@ -957,15 +851,12 @@ describe('resolveOperationName — every operation name confirmed against the li
           utilizationPct: 50,
         },
         workbook: workbookFixture(),
-        // Real data exists for this class, but "Rough Turning" isn't in it
-        // -- e.g. migration 754 partially applied, or a genuinely
-        // uncatalogued operation for this specific class.
         realOperationCategories: { '2_axis_lathe': ['Some Other Real Operation'] },
       } as any),
       mc('2_axis_lathe'),
     );
     const roughLine = result.processLines.find((l) => l.process === 'Rough Turning');
-    expect(roughLine).toBeDefined(); // never dropped/blocked
+    expect(roughLine).toBeDefined();
     expect(result.warnings.some((w) =>
       w.includes('"Rough Turning"') && w.includes('no matching real operation_category') && w.includes('2_axis_lathe'),
     )).toBe(true);
@@ -1003,17 +894,6 @@ describe('resolveOperationName — every operation name confirmed against the li
   });
 });
 
-// Root-caused 2026-09-18: "MillTurn" is a real, staged Machining Process-page
-// category (migrations 737/738/753, 7 real 5-axis mill-turn centers, e.g.
-// GILDEMEISTER GMX 400 LINEAR) whose real machine_class ('machining_millturn')
-// was deliberately kept separate from the pre-existing 'cnc_mill_turn' bucket
-// (a different real machine population — see migration 738's own comment),
-// but had no cost engine of its own. Its real ops (Back Finish Turning,
-// Dovetail Milled, Polygon Turned, Rotary Broached, ...) are the same real
-// turning taxonomy computeTurningCostSummary already prices — this is a
-// pure machine-class wiring fix (MACHINE_ENVELOPE/MACHINE_REGISTRY/
-// SETUP_COUNT entries + a 4th route candidate), zero new
-// physics.
 describe('machining_millturn — real, distinct MillTurn machine class', () => {
   it('prices a turned part via computeTurningCostSummary using the machining_millturn machine class', () => {
     const result = computeTurningCostSummary(
@@ -1029,7 +909,6 @@ describe('machining_millturn — real, distinct MillTurn machine class', () => {
       turnedInput({ mhrRate: rate(1200, { machineClass: 'machining_millturn' }) } as any),
       mc('machining_millturn'),
     );
-    // "Setup" is no longer its own process line -- folded into Rough Turning.
     const roughTurning = result.processLines.find((l) => l.process === 'Rough Turning');
     expect(roughTurning).toBeDefined();
     expect(roughTurning!.setupTimeMin).toBe(0);
@@ -1046,7 +925,6 @@ describe('meetsRequiredMilledClass', () => {
   it('gates lower classes and passes higher ones', () => {
     expect(meetsRequiredMilledClass(mc('3_axis_mill'), mc('4_axis_mill'))).toBe(false);
     expect(meetsRequiredMilledClass(mc('5_axis_mill'), mc('4_axis_mill'))).toBe(true);
-    // Lathe classes are not gated by the milled hierarchy
     expect(meetsRequiredMilledClass(mc('2_axis_lathe'), mc('5_axis_mill'))).toBe(true);
   });
 });
@@ -1075,11 +953,8 @@ describe('material shape ranking (costing lookup)', () => {
   });
 });
 
-// ── Sprint 1 regression tests ─────────────────────────────────────────────────
-
 describe('Fix 1 — holeCount: feature-ops path uses correct count, not raw cylinder count', () => {
   it('a bare hole count with no per-diameter CAD data is never priced with a placeholder hole', () => {
-    // Previously 19 raw cylinder faces were drilled as 19 invented 8 mm holes.
     const phantom = computeMillingCostSummary(
       milledInput({ holeCount: 19, holeGroups: [], featureOps: undefined }),
       mc('3_axis_mill'),
@@ -1097,8 +972,7 @@ describe('Fix 1 — holeCount: feature-ops path uses correct count, not raw cyli
 
 describe('the stock the mill starts from is the stock chosen for the part (blankResult)', () => {
   it('prices the material and the chip loss on its volume', () => {
-    // The round bar (Ø30) gives a tighter blank than the full bbox billet
-    const roundBarVol = Math.PI * 15 ** 2 * (83 + 5); // Ø30 × (L+5mm facing)
+    const roundBarVol = Math.PI * 15 ** 2 * (83 + 5);
     const result = computeMillingCostSummary(
       milledInput({
         blankResult: {
@@ -1110,7 +984,6 @@ describe('the stock the mill starts from is the stock chosen for the part (blank
       }),
       mc('3_axis_mill'),
     );
-    // Billet weight from round bar volume
     const expectedBilletKg = (roundBarVol / 1e9) * 2700;
     expect(result.materialRemoval!.billetWeightKg).toBeCloseTo(expectedBilletKg, 3);
   });
@@ -1121,9 +994,7 @@ describe('the stock the mill starts from is the stock chosen for the part (blank
     expect(result.grossWeightKg).toBe(0);
     expect(result.materialRemoval!.billetWeightKg).toBe(0);
     expect(result.warnings).toContain(NO_STOCK_WARNING);
-    // A part with no feature graph is roughed as one Bulk Milling of the stock less the part: with no stock that is not priced, and named.
     expect(result.warnings).toContain('Bulk Milling not priced — missing real input: the stock the part is cut from.');
-    // A part with its features recognised is still timed from them: the quote is short of its stock only.
     const featured = computeMillingCostSummary(milledInput({ blankResult: undefined, featureOps: [{ name: 'Rough Mill', timeSec: 600, source: 'fixed' }] }), mc('3_axis_mill'));
     expect(featured.materialCost).toBe(0);
     expect(featured.processLines.find((l) => l.machineClass === '3_axis_mill')!.cycleTimeMin).toBeGreaterThan(0);
@@ -1140,8 +1011,6 @@ describe('the stock the mill starts from is the stock chosen for the part (blank
 
 describe('Fix 4 — machinabilityRating: scales MRR in both engines', () => {
   it('Al 6061 (machinability 150) gives lower roughing cycle time than mild steel (75)', () => {
-    // No holes/holeGroups and no finishing cutter so milling time = pure roughing from MRR, uncontaminated by
-    // fixed-time drilling ops or the finishing pass. That isolates the machinabilityRating scaling.
     const alPart = computeMillingCostSummary(
       milledInput({ materialGrade: 'AL6061-T6', machinabilityRating: 150, holeCount: 0, holeGroups: [], millingFinishing: null }),
       mc('3_axis_mill'),
@@ -1152,14 +1021,11 @@ describe('Fix 4 — machinabilityRating: scales MRR in both engines', () => {
     );
     const alMilling = alPart.processLines.find((l) => l.machineClass === '3_axis_mill')!.cycleTimeMin;
     const steelMilling = steelPart.processLines.find((l) => l.machineClass === '3_axis_mill')!.cycleTimeMin;
-    // Al MRR = 60000 × 2 = 120000; mild_steel MRR = 12000 × 1 = 12000 → 10× faster
     expect(alMilling).toBeLessThan(steelMilling);
     expect(steelMilling / alMilling).toBeCloseTo(10, 0);
   });
 
   it('featureOps path: a pocket roughs faster in aluminium than in mild steel, by the workbook\'s milling conditions for each', () => {
-    // A 50 x 25 x 12 pocket roughed with the material's 10 mm end mill on a 10 000 rpm mill, at the Range Position 0.3: aluminium
-    // 390 m/min (held to 10 000 rpm), 0.13 mm/tooth, 3 teeth; mild steel 78 m/min (2482.82 rpm), 0.101 mm/tooth, 4 teeth.
     const fgv2 = [
       { feature_type: 'PocketV2', variant: 'default', diameter_mm: 0,
         occurrences: [{ depth_mm: 12, extents_mm: [50, 25, 0], material_removed_mm3: 15_000 }] },
@@ -1183,16 +1049,10 @@ describe('Fix 3 — featureOps path: total time drives CNC Milling line', () => 
       { name: 'Drilling', timeSec: 40, source: 'feature' as const },
       { name: 'Deburr', timeSec: 90, source: 'fixed' as const },
     ];
-    // Total = 385s (Face Mill + Pocket Rough + Drill) -- Deburr is excluded:
-    // it has its own real, dedicated "Deburring" line elsewhere in this
-    // function (tblDeburring-based) and must not also be folded in here.
-    // With the moves of its 3 cutters and 3 features -> (385 + 15.249) / 60 ≈ 6.671 min.
     const result = computeMillingCostSummary(
       milledInput({ featureOps: knownOps }),
       mc('3_axis_mill'),
     );
-    // The drilling is a line of its own on the mill (MILLING_DRILLING_OPERATIONS): Facing + Rough Milling on the milling line with the moves of
-    // their 2 cutters and 2 features, Drilling on the Drilling line with its 1; together the one line they were, (385 + moves(3, 3)) / 60.
     const millingMin = result.processLines.find((l) => l.machineClass === '3_axis_mill' && !l.hostMachineClass)!.cycleTimeMin;
     const drillingMin = result.processLines.find((l) => l.process === 'Drilling')!.cycleTimeMin;
     expect(millingMin).toBeCloseTo((345 + moves(2, 2)) / 60, 4);
@@ -1200,13 +1060,6 @@ describe('Fix 3 — featureOps path: total time drives CNC Milling line', () => 
     expect(millingMin + drillingMin).toBeCloseTo((385 + moves(3, 3)) / 60, 4);
   });
 
-  // Root-caused live (2026-09-18): "CNC Milling" summed the sequencer's
-  // FULL output with no exclusion, so a part's real Tapping time
-  // (computeTapCycleSec, via the sequencer's own "Rigid Tap" entry) and the
-  // sequencer's flat 90s "Deburr" placeholder were BOTH folded into "CNC
-  // Milling" AND billed again as the separate, real "Tapping"/"Deburring"
-  // lines below -- double-billing every part with tapped holes or feature
-  // data. Fixed by excluding both names from the CNC Milling sum.
   it('excludes Rigid Tap and Deburr from the CNC Milling sum -- both are billed via their own dedicated line, not twice', () => {
     const knownOps = [
       { name: 'Facing', timeSec: 45, source: 'fixed' as const },
@@ -1220,12 +1073,8 @@ describe('Fix 3 — featureOps path: total time drives CNC Milling line', () => 
     );
     const millingMin = result.processLines.find((l) => l.machineClass === '3_axis_mill' && !l.hostMachineClass)!.cycleTimeMin;
     const drillingMin = result.processLines.find((l) => l.process === 'Drilling')!.cycleTimeMin;
-    // Only Face Mill (45s) + Drill (40s), each on its line with the moves of its cutter and feature: Facing on the milling line, Drilling on
-    // the mill's Drilling line.
     expect(millingMin).toBeCloseTo((45 + moves(1, 1)) / 60, 4);
     expect(drillingMin).toBeCloseTo((40 + moves(1, 1)) / 60, 4);
-    // The real, separately-billed Tapping/Deburring lines still exist and
-    // are unaffected -- this fix removes a DUPLICATE, not the real charge.
     expect(result.processLines.some((l) => l.process === 'Tapping')).toBe(true);
     expect(result.processLines.some((l) => l.process === 'Deburring')).toBe(true);
   });
@@ -1233,19 +1082,10 @@ describe('Fix 3 — featureOps path: total time drives CNC Milling line', () => 
   it('falls back to billet-subtraction when featureOps is absent', () => {
     const without = computeMillingCostSummary(milledInput({ featureOps: undefined }), mc('3_axis_mill'));
     const milling = without.processLines.find((l) => l.machineClass === '3_axis_mill')!;
-    // bbox path: roughingMin = (billetVol - partVol) / MRR * 1.3 + drill
     expect(milling.cycleTimeMin).toBeGreaterThan(0);
   });
 });
 
-// Root-cause fix: cost-machining-engine.ts's drilling/tapping cycle times used to
-// come from flat, material-blind tables (DRILL_CYCLE_SEC diameter buckets,
-// TAP_CYCLE_SEC per thread size) — a stainless part and an aluminum part
-// with identical geometry priced identically. Both now call the same real,
-// sourced, material-family-aware physics (resolveDrillingSpeedFeed /
-// computeTapCycleSec) every other secondary-hole-operation path in this
-// codebase already uses. These tests prove the material sensitivity that
-// did not exist before, not just that the functions still run.
 describe('Fix — drilling/tapping now use real material-aware physics (no more flat tables)', () => {
   it('drilling a stainless part takes longer than the identical aluminum part (bbox-subtraction path)', () => {
     const alu = computeMillingCostSummary(
@@ -1258,8 +1098,6 @@ describe('Fix — drilling/tapping now use real material-aware physics (no more 
     );
     const aluMilling = alu.processLines.find((l) => l.machineClass === '3_axis_mill')!.cycleTimeMin;
     const ssMilling = stainless.processLines.find((l) => l.machineClass === '3_axis_mill')!.cycleTimeMin;
-    // Real HSS surface speed: aluminum 80 m/min vs stainless 15 m/min
-    // (DRILL_SURFACE_SPEED_M_MIN_BY_MATERIAL) — stainless must take longer.
     expect(ssMilling).toBeGreaterThan(aluMilling);
   });
 
@@ -1269,8 +1107,6 @@ describe('Fix — drilling/tapping now use real material-aware physics (no more 
       mc('3_axis_mill'),
     );
     const tap = r.processLines.find((l) => l.process === 'Tapping')!;
-    // "Mild steels" HSS tapping 11-12 m/min -> 11.5; n = 11 500 / (pi x 8) = 457.57 rpm; one pitch (1.25) a turn, in and back out over
-    // the depth + 4 mm: 2 x 14 / (1.25 x 457.57) = 0.04896 min = 2.94 s -> 3 s a thread; 3 threads = 9 s.
     expect(tap.cycleTimeMin * 60).toBeCloseTo(9, 1);
     const speed = tap.calculationTrace!.find((st) => st.fieldName === 'Speed Min')!;
     expect(speed.source).toContain('tblHssHoleSpeeds: Mild steels');
@@ -1314,7 +1150,6 @@ describe('Fix — drilling/tapping now use real material-aware physics (no more 
       .toBeGreaterThan(tapMin(5).processLines.find((l) => l.process === 'Tapping')!.cycleTimeMin);
     const noDepth = tapMin(undefined);
     const tap = noDepth.processLines.find((l) => l.process === 'Tapping')!;
-    // An M6 in steel: 1 x 6 mm, the same time as a 6 mm deep thread on file.
     expect(tap.cycleTimeMin).toBe(tapMin(6).processLines.find((l) => l.process === 'Tapping')!.cycleTimeMin);
     expect(tap.physicsGap).toBeUndefined();
     const depth = tap.calculationTrace!.find((s) => s.fieldName === 'Thread Depth')!;
@@ -1354,7 +1189,6 @@ describe('Fix — operation-sequencer.ts shares one MRR/drill/tap source of trut
       diameter_mm: dia,
       occurrences: [{ depth_mm: 10 }],
     }];
-    // Planned before the machine is chosen, timed on one (an 8000 rpm spindle), as a route times them.
     const onMill = (ops: OperationLine[]) => timeOperations(ops, CALCS, { 'Max Spindle Speed': { value: 8000, source: 'test' } });
     const aluOps = onMill(buildOperationSequence(throughHole(6), { matClass: 'aluminum', machinabilityFactor: 1.0, materialGrade: 'AL6061-T6', workbook: workbookFixture(), calculators: CALCS }));
     const ssOps = onMill(buildOperationSequence(throughHole(6), { matClass: 'stainless', machinabilityFactor: 1.0, materialGrade: 'SS304', workbook: workbookFixture(), calculators: CALCS }));
@@ -1377,23 +1211,12 @@ describe('Fix — operation-sequencer.ts shares one MRR/drill/tap source of trut
 
 });
 
-// Root-caused 2026-09-16: checkMachiningCapability used to be untested and used a
-// single hardcoded per-CLASS envelope for every machine in that class,
-// regardless of which real machine was actually selected. Now delegates to
-// checkMachineCapability (the same real per-machine system every other
-// domain uses) when the caller has a resolved candidate, and only falls
-// back to the class-level default when it genuinely doesn't (pre-selection
-// feasibility gate, or physics selection disabled) — these tests prove
-// both paths, and that they produce DIFFERENT verdicts for the same
-// bounding box depending on which real machine was actually selected.
 describe('checkMachiningCapability — real per-machine envelope (migration 755) vs class-default fallback', () => {
   function cap(overrides: Partial<MachineCapability>): MachineCapability {
     return { ...EMPTY_CAPABILITY, ...overrides };
   }
 
   it('a real small-chuck lathe rejects a part the class-default envelope alone would have allowed', () => {
-    // 2_axis_lathe's MACHINE_ENVELOPE class default is generous (l:600,w:300,h:300);
-    // a real, specific small lathe (maxDiameterMm=100) must be stricter.
     const withoutReal = checkMachiningCapability(mc('2_axis_lathe'), 500, 150, 150, 5);
     expect(withoutReal.overallCapable).toBe(true);
 
@@ -1406,8 +1229,6 @@ describe('checkMachiningCapability — real per-machine envelope (migration 755)
   });
 
   it('a real large mill accepts a part the class-default envelope alone would have rejected', () => {
-    // 3_axis_mill's MACHINE_ENVELOPE class default is l:600,w:400,h:400;
-    // a real, specific large VMC has real travel well beyond that.
     const withoutReal = checkMachiningCapability(mc('3_axis_mill'), 900, 700, 500, 50);
     expect(withoutReal.overallCapable).toBe(false);
 
@@ -1429,7 +1250,7 @@ describe('checkMachiningCapability — real per-machine envelope (migration 755)
 
   it('weight stays on the class-default ceiling even with real capability data (no real per-machine weight source exists)', () => {
     const result = checkMachiningCapability(
-      mc('2_axis_lathe'), 100, 50, 50, 100_000, // absurd weight, real dims fine
+      mc('2_axis_lathe'), 100, 50, 50, 100_000,
       cap({ maxDiameterMm: 700, maxLengthMm: 3000 }), 'imported',
     );
     expect(result.overallCapable).toBe(false);
@@ -1442,13 +1263,6 @@ describe('checkMachiningCapability — real per-machine envelope (migration 755)
     expect(result.machineCapabilityWarnings.some((w) => w.includes('class default'))).toBe(true);
   });
 });
-
-// Reaming is timed by the workbook's Reaming sheet (migration 1139): speed and feed from tblDrillReamData.
-// Every fixture below uses 0.04mm, not the tighter values a real Reaming
-// scenario might use in the field — 0.04 sits strictly between the real
-// RULES.jigBorePositionToleranceMm (variables jigBoreMaxPosTol 0.0254)
-// and TIGHT_TOLERANCE_REAM_THRESHOLD_MM (0.05), so these tests exercise
-// Reaming specifically without also entering Jig Boring's tier.
 
 describe('Reaming — tolerance-triggered, the workbook\'s Reaming sheet', () => {
   it('adds no Reaming line when tolerance is not tight, even with the workbook\'s reaming data', () => {
@@ -1490,7 +1304,6 @@ describe('Reaming — tolerance-triggered, the workbook\'s Reaming sheet', () =>
       } as any),
       mc('3_axis_mill'),
     );
-    // The 3 mm group and the 20 mm group both have a workbook reaming band; the line is the smallest group's.
     const reamLine = withSmall.processLines.find((l) => l.process === 'Reaming');
     expect(reamLine).toBeDefined();
   });
@@ -1549,7 +1362,6 @@ describe('Deburring — real hardness-matched tblDeburring speed, fixed a pre-ex
       .toMatchObject({ reason: expect.stringContaining('CAD sharp-edge length') });
   });
 
-  // The Deburring line of a milled part with these inputs, and one of its steps: each must be there.
   type Line = ReturnType<typeof computeMillingCostSummary>['processLines'][number];
   const deburringOf = (over: Partial<MachiningCostInput>): Line => {
     const line = computeMillingCostSummary(milledInput({ deburrLinearSpeedMmPerSec: 18.8, sharpEdgeLengthMm: 600, ...over }), mc('3_axis_mill'))
@@ -1565,7 +1377,6 @@ describe('Deburring — real hardness-matched tblDeburring speed, fixed a pre-ex
 
   it('prices deburring as the burr edges travelled at the real tblDeburring edge speed, and the part handled once, with its trace', () => {
     const line = deburringOf({});
-    // 600 mm once at 18.8 mm/s, and the part picked up and put down once by hand (10 s for a part under 5 kg).
     expect(line.cycleTimeMin).toBeCloseTo((600 / 18.8 + 10) / 60, 4);
     const steps = (line.calculationTrace ?? []).slice(0, 6);
     expect(steps.map((s) => s.fieldName)).toEqual(['Burr Edge Length', 'Edge Speed', 'Passes', 'Handling Time', 'Deburr Setups', 'Cycle Time']);
@@ -1582,7 +1393,6 @@ describe('Deburring — real hardness-matched tblDeburring speed, fixed a pre-ex
   it('travels only the edges that carry a burr: outside edges up to the reference\'s angle, not inside corners or blunt edges', () => {
     const burrEdges = { outsideByAngleMm: { 30: 0, 60: 0, 90: 400, 120: 40, 150: 10, 180: 50, unknown: 5 }, insideCornerMm: 150 };
     const line = deburringOf({ sharpEdgeLengthMm: 655, burrEdges });
-    // 400 + 40 + 10 + 5 mm: the 50 mm blunter than 150 degrees and the 150 mm of inside corners are not travelled.
     expect(line.cycleTimeMin).toBeCloseTo((455 / 18.8 + 10) / 60, 4);
     const length = stepNamed(line, 'Burr Edge Length');
     expect(length.value).toBeCloseTo(455, 6);
@@ -1654,29 +1464,17 @@ describe('Deburring — real hardness-matched tblDeburring speed, fixed a pre-ex
   });
 });
 
-// Real tblGunDrilling.json rows (column names transcribed verbatim from the
-// source spreadsheet) and a real deep_bore_drill_lookup.json materials-array
-// slice — both already staged in machining_reference_data (migration 739/740).
 const GUN_DRILL_TABLE = [
   { 'Tool Type': 'Gun Drill', 'Material Cut Code Name': '1.0', Hardness: 125, 'Diameter (mm)': 3, 'Cutting Speed (m / min)': 135, 'Feed (mm / rev)': 0.005 },
   { 'Tool Type': 'Gun Drill', 'Material Cut Code Name': '15.0', Hardness: 275, 'Diameter (mm)': 3, 'Cutting Speed (m / min)': 60, 'Feed (mm / rev)': 0.003 },
-  // Real row copied verbatim from memory/Machining/lookup (tblGunDrilling.csv): the aluminum-range
-  // entry, so an aluminum part is inside the table's own hardness range.
   { 'Tool Type': 'Gun Drill', 'Material Cut Code Name': '30.11', Hardness: 60, 'Diameter (mm)': 3, 'Cutting Speed (m / min)': 175, 'Feed (mm / rev)': 0.01 },
 ];
 const DEEP_BORE_MATERIALS = [
   { material_cut_code: '1.0', hardness: 125, cutting_speed_m_min: 502.8, feed_mm_rev_by_diameter: { '68.0': 0.12, '75.0': 0.133 } },
   { material_cut_code: '15.0', hardness: 275, cutting_speed_m_min: 90.0, feed_mm_rev_by_diameter: { '68.0': 0.10, '75.0': 0.11 } },
-  // Real row copied verbatim from memory/Machining/lookup (tblDeepBoreDrilling__materials.csv): the aluminum-range
-  // entry, so an aluminum part is inside the table's own hardness range.
   { material_cut_code: '30.11', hardness: 60, cutting_speed_m_min: 606.7, feed_mm_rev_by_diameter: { '68.0': 0.12, '75.0': 0.133 } },
 ];
 
-// Root-caused live (2026-09-18): "Gun Drill" and "Deep Bore Machine" are
-// real, staged machine categories (migrations 737/738/752/753 already
-// activate their process_calculator_mappings rows) with real cutting-
-// physics tables, but had ZERO cost engine before this — every hole was
-// priced as a regular CNC "Drill" op regardless of depth.
 describe('Gun Drilling / Deep Bore Machine — new operations, real L/D-triggered routing (deep-hole-routing.ts)', () => {
   it('adds no Gun Drilling/Deep Bore line when there are no deep-hole candidates', () => {
     const result = computeMillingCostSummary(milledInput(), mc('3_axis_mill'));
@@ -1744,7 +1542,7 @@ describe('Gun Drilling / Deep Bore Machine — new operations, real L/D-triggere
       milledInput({
         gunDrillCandidates: [{ diameterMm: 3, depthMm: 60, count: 4 }],
         gunDrillTable: GUN_DRILL_TABLE,
-        gunDrillRate: rate(1500, { machineClass: 'gun_drill', setupTimeHr: 0.5 }), // real 30min, per every real gun_drill machine on file
+        gunDrillRate: rate(1500, { machineClass: 'gun_drill', setupTimeHr: 0.5 }),
       } as any),
       mc('3_axis_mill'),
     );
@@ -1770,10 +1568,6 @@ describe('Gun Drilling / Deep Bore Machine — new operations, real L/D-triggere
   });
 
   it('never double-counts a deep hole against the regular CNC Milling "Drill" op', () => {
-    // The caller (bom-items.service.ts) is responsible for removing deep-hole
-    // occurrences from featureOps before this function ever sees them —
-    // simulate that contract directly: featureOps has no "Drill" entry for
-    // the deep hole, only the candidate passed alongside it.
     const result = computeMillingCostSummary(
       milledInput({
         featureOps: [{ name: 'Facing', timeSec: 45, source: 'fixed' as const }],
@@ -1784,33 +1578,22 @@ describe('Gun Drilling / Deep Bore Machine — new operations, real L/D-triggere
       mc('3_axis_mill'),
     );
     const millingLine = result.processLines.find((l) => l.machineClass === '3_axis_mill')!;
-    // Only Face Mill (45s) drives CNC Milling -- the gun-drilled holes are
-    // billed exclusively on the separate "Gun Drilling" line.
     expect(millingLine.cycleTimeMin).toBeCloseTo((45 + moves(1, 1)) / 60, 4);
     expect(result.processLines.some((l) => l.process === 'Gun Drilling')).toBe(true);
   });
 });
 
-// Real tblCylindricalGrinding / tblInternalGrinding rows for material cut
-// code "1.0", read from the memory/ files migrations 744 / 809 staged.
 const CYLINDRICAL_GRINDING_PARAMS = realGrindingParams('tblCylindricalGrinding', '1.0');
 const INTERNAL_GRINDING_PARAMS = realGrindingParams('tblInternalGrinding', '1.0');
 
 function turnedInput(overrides: Partial<MachiningCostInput> = {}): MachiningCostInput {
   return milledInput({
     family: 'turned',
-    // A 2 axis lathe's spindle limit (mhr_records.specs spindle_speed_rpm, migration 1136).
     mhrRate: rate(900, { machineClass: '2_axis_lathe', maxSpindleRpm: 4000 }),
     ...overrides,
   });
 }
 
-// Root-caused live (2026-09-18): "Cylindrical Grinder" is a real, staged
-// machine category (migrations 737/738/753) with a real machine fleet and
-// real wheel-speed/infeed physics, but had ZERO cost engine — a tight-Ra
-// turned part just got its Turning finish pass billed as if it could
-// achieve any finish, when tblGtolProcessCapabilities.json's own real data
-// says Turning/Milling Fine both bottom out at Ra 0.4µm.
 describe('Cylindrical Grinding — new operation, real Ra<0.4µm-triggered, turned parts only', () => {
   it('adds no Cylindrical Grinding line when Ra is not tighter than the real turning/milling ceiling', () => {
     const result = computeTurningCostSummary(
@@ -1855,7 +1638,6 @@ describe('Cylindrical Grinding — new operation, real Ra<0.4µm-triggered, turn
   });
 
   it('matches the real traverse-grinding physics by hand (RPM from real work speed, real rough+finish pass count from the real finish-grinding allowance)', () => {
-    // maxWidth=62, maxHeight=32 -> diameter = max = 62mm; maxLength=83mm (milledInput defaults)
     const result = computeTurningCostSummary(
       turnedInput({ tightestRaMicron: 0.2, cylindricalGrindingParams: CYLINDRICAL_GRINDING_PARAMS,
         cylindricalGrindingRate: rate(1800, { machineClass: 'cylindrical_grinder' }) }),
@@ -1865,8 +1647,6 @@ describe('Cylindrical Grinding — new operation, real Ra<0.4µm-triggered, turn
     const rpm = (25.5 * 1000) / (Math.PI * 62);
     const roughPassSec = (83 / (rpm * 0.5)) * 60;
     const finishPassSec = (83 / (rpm * 0.167)) * 60;
-    // finishGrindingDepth 0.1mm total; finish pass takes 0.01mm -> rough
-    // portion 0.09mm / roughInfeed 0.05mm -> round(1.8) = 2 rough passes.
     const expectedSec = 2 * roughPassSec + finishPassSec;
     expect(line.cycleTimeMin).toBeCloseTo(expectedSec / 60, 2);
   });
@@ -1900,7 +1680,7 @@ describe('Cylindrical Grinding — new operation, real Ra<0.4µm-triggered, turn
   it("uses the real machine's own setup_time_hr", () => {
     const result = computeTurningCostSummary(
       turnedInput({ tightestRaMicron: 0.2, cylindricalGrindingParams: CYLINDRICAL_GRINDING_PARAMS,
-        cylindricalGrindingRate: rate(1800, { machineClass: 'cylindrical_grinder', setupTimeHr: 0.5 }) }), // real 30min, per every real machine on file
+        cylindricalGrindingRate: rate(1800, { machineClass: 'cylindrical_grinder', setupTimeHr: 0.5 }) }),
       mc('2_axis_lathe'),
     );
     const line = result.processLines.find((l) => l.process === 'Cylindrical Grinding')!;
@@ -1922,21 +1702,12 @@ describe('Cylindrical Grinding — new operation, real Ra<0.4µm-triggered, turn
   });
 });
 
-// Real tblBoringV2 "Finish Boring" rows (real hardness column, unlike
-// Cylindrical Grinding's table — no 2-hop bridge needed here).
 const FINISH_BORING_TABLE = [
   { tool_type: 'Finish Bore', cut_type: 'Finish Boring', material_cut_code_name: '1.0', hardness: 125, diameter_mm: 3, cutting_speed_m_min: 30, feed_mm_rev: 0.05 },
   { tool_type: 'Finish Bore', cut_type: 'Finish Boring', material_cut_code_name: '5.0', hardness: 275, diameter_mm: 3, cutting_speed_m_min: 15, feed_mm_rev: 0.03 },
-  // Real row copied verbatim from memory/Machining/lookup (tblBoringV2__rows.csv): the aluminum-range
-  // entry, so an aluminum part is inside the table's own hardness range.
   { tool_type: 'Finish Bore', cut_type: 'Finish Boring', material_cut_code_name: '30.11', hardness: 60, diameter_mm: 1, cutting_speed_m_min: 317.6, feed_mm_rev: 0.13 },
 ];
 
-// Root-caused live (2026-09-18): a real, tighter tier existed above
-// Reaming (memory/machining/lookup/tblGtolProcessCapabilities.json's own
-// real Jig Boring positionTolerance data, literal mm, no IT-grade
-// conversion needed) but had no cost engine — every part, no matter how
-// tight its real required tolerance, was priced at Reaming's rate at best.
 describe('Jig Boring — new operation, a real tier tighter than Reaming', () => {
   it('adds no Jig Boring line when tolerance is looser than the real threshold', () => {
     const result = computeMillingCostSummary(
@@ -1988,11 +1759,8 @@ describe('Jig Boring — new operation, a real tier tighter than Reaming', () =>
       mc('3_axis_mill'),
     );
     const line = result.processLines.find((l) => l.process === 'Jig Boring')!;
-    // Single-pass finish-boring time at material_cut_code_name '1.0' (hardness
-    // 125, nearest to mild_steel's real 125 bridge): depth = 3 * DRILL_DEPTH_TO_DIAMETER_RATIO (2.5) = 7.5mm.
     const rpm = (30 * 1000) / (Math.PI * 3);
     const feedMmPerMin = rpm * 0.05;
-    // Pure cutting time: the calculator adds no borrowed tapping overhead per pass.
     const singlePassSec = (7.5 / feedMmPerMin) * 60;
     expect(line.cycleTimeMin).toBeCloseTo((singlePassSec * RULES.jigBoringRepetitions) / 60, 2);
   });
@@ -2024,7 +1792,7 @@ describe('Jig Boring — new operation, a real tier tighter than Reaming', () =>
       milledInput({
         tightestToleranceMm: 0.02, holeGroups: [{ diameter_mm: 3, count: 1, depth_mm: 7.5 }],
         jigBoreTable: FINISH_BORING_TABLE,
-        jigBoreRate: rate(2000, { machineClass: 'jig_bore', setupTimeHr: 1.0 }), // real 60min, per every real Jig Bore machine on file
+        jigBoreRate: rate(2000, { machineClass: 'jig_bore', setupTimeHr: 1.0 }),
       } as any),
       mc('3_axis_mill'),
     );
@@ -2061,14 +1829,6 @@ describe('Jig Boring — new operation, a real tier tighter than Reaming', () =>
   });
 });
 
-// Root-caused 2026-09-17: "Jig Grind" is a real, DISTINCT process in
-// tblGtolProcessCapabilities.json (not a duplicate of Jig Boring) — same
-// real 0.026mm position-tolerance ceiling, but its own real Num Repetitions
-// (4, vs Jig Boring's 3) and its own real roughness range achievable on a
-// HARDENED bore. Standard machining practice: a hardened bore this tight
-// must be finish-ground, not bored. Routed by a real, disclosed heat-treat-
-// callout classifier (bom_items.heat_treatment) rather than a fabricated
-// threshold — mutually exclusive with Jig Boring at the same tolerance tier.
 describe('Jig Grind — new operation, real tier ABOVE Jig Boring for hardened bores', () => {
   it('routes to Jig Boring, not Jig Grind, when tolerance is tight but there is no real heat-treat callout', () => {
     const result = computeMillingCostSummary(
@@ -2147,8 +1907,6 @@ describe('Jig Grind — new operation, real tier ABOVE Jig Boring for hardened b
       mc('3_axis_mill'),
     );
     const line = result.processLines.find((l) => l.process === 'Jig Grind')!;
-    // One traverse bore-grinding pass set at Ø10 x 25 mm from the real
-    // tblInternalGrinding code-1.0 row, then x4 (tblGtol Jig Grind repetitions).
     const p = INTERNAL_GRINDING_PARAMS;
     const rpm = (p.workSpeedMMin * 1000) / (Math.PI * 10);
     const finishStockMm = Math.min(p.finishInfeedMm, RULES.finishGrindingDepthMm);
@@ -2194,7 +1952,7 @@ describe('Jig Grind — new operation, real tier ABOVE Jig Boring for hardened b
         tightestToleranceMm: 0.02, holeGroups: [{ diameter_mm: 10, count: 1, depth_mm: 25 }],
         heatTreatment: 'Harden to Rc60',
         internalGrindingParams: INTERNAL_GRINDING_PARAMS,
-        jigGrindRate: rate(1800, { machineClass: 'jig_grind', setupTimeHr: 1.0 }), // real 60min, every real Jig Grind machine on file
+        jigGrindRate: rate(1800, { machineClass: 'jig_grind', setupTimeHr: 1.0 }),
       } as any),
       mc('3_axis_mill'),
     );
@@ -2217,10 +1975,6 @@ describe('Jig Grind — new operation, real tier ABOVE Jig Boring for hardened b
   });
 });
 
-// Root-caused live (2026-09-18): "Internal Grinder" is a real, staged
-// machine category (migrations 737/738/753, 10 machines) with ZERO cost
-// engine. It grinds the smallest real hole with tblInternalGrinding's own
-// values (staged by migration 809; earlier it borrowed the OD table).
 describe('Internal Grinding — its own tblInternalGrinding physics for bores', () => {
   it('adds no line when Ra is not tighter than the real turning/milling ceiling', () => {
     const result = computeMillingCostSummary(
@@ -2256,8 +2010,6 @@ describe('Internal Grinding — its own tblInternalGrinding physics for bores', 
         tightestRaMicron: 0.2, holeGroups: [{ diameter_mm: 10, count: 1, depth_mm: 25 }],
         internalGrindingParams: INTERNAL_GRINDING_PARAMS,
         internalGrindingRate: rate(1900, { machineClass: 'internal_grinder' }),
-        // No OD grinding rate/params on this fixture -- proves Internal
-        // Grinding fires independently of Cylindrical Grinding.
       }),
       mc('2_axis_lathe'),
     );
@@ -2293,7 +2045,7 @@ describe('Internal Grinding — its own tblInternalGrinding physics for bores', 
       milledInput({
         tightestRaMicron: 0.2, holeGroups: [{ diameter_mm: 10, count: 1, depth_mm: 25 }],
         internalGrindingParams: INTERNAL_GRINDING_PARAMS,
-        internalGrindingRate: rate(1900, { machineClass: 'internal_grinder', setupTimeHr: 0.5 }), // real 30min, every real machine on file
+        internalGrindingRate: rate(1900, { machineClass: 'internal_grinder', setupTimeHr: 0.5 }),
       } as any),
       mc('3_axis_mill'),
     );
@@ -2308,7 +2060,6 @@ describe('Internal Grinding — its own tblInternalGrinding physics for bores', 
       .processLines.find((l) => l.process === 'Internal Grinding')!;
     const odData = computeMillingCostSummary(milledInput({ ...bore, internalGrindingParams: CYLINDRICAL_GRINDING_PARAMS } as any), mc('3_axis_mill'))
       .processLines.find((l) => l.process === 'Internal Grinding')!;
-    // Internal rough infeed 0.013 mm vs OD 0.05 mm: more passes, longer cycle.
     expect(INTERNAL_GRINDING_PARAMS.roughInfeedMm).toBeLessThan(CYLINDRICAL_GRINDING_PARAMS.roughInfeedMm);
     expect(internal.cycleTimeMin).toBeGreaterThan(odData.cycleTimeMin);
     const rough = internal.calculationTrace!.find((s) => s.fieldName === 'Rough Infeed')!;
@@ -2317,11 +2068,7 @@ describe('Internal Grinding — its own tblInternalGrinding physics for bores', 
   });
 });
 
-// The real keyway broach reference (pull type / shim type tables + the two
-// positioning-time variables), read from memory/ like every table here.
 const KEYWAY_BROACH = realKeywayBroachReference();
-// A stroke is the broach (teeth x pitch) plus the keyway, at the broach's own
-// cutting speed (m/min -> mm/s).
 const strokeSec = (teeth: number, pitchMm: number, keywayMm: number, speedMMin: number) =>
   (teeth * pitchMm + keywayMm) / (speedMMin * 1000 / 60);
 
@@ -2408,7 +2155,7 @@ describe('Keyway Broaching — the reference keyway broach for each keyway', () 
         materialGrade: 'AISI 1018',
         keywayCandidates: [{ lengthMm: 40, widthMm: 6, depthMm: 4, count: 1 }],
         keywayBroach: KEYWAY_BROACH,
-        broachRate: rate(1500, { machineClass: 'broach', setupTimeHr: 0.01 }), // real 0.6min, every real Broach machine on file
+        broachRate: rate(1500, { machineClass: 'broach', setupTimeHr: 0.01 }),
       } as any),
       mc('3_axis_mill'),
     );
@@ -2448,19 +2195,6 @@ describe('Keyway Broaching — the reference keyway broach for each keyway', () 
   });
 });
 
-// Real tblWireEDMing.json row shape (material_cut_code_name '1.0', real
-// Roughing/Finishing FeedRateMmPerMin). Root-caused 2026-09-18: "Wire EDM"
-// is a real, staged machine category (migrations 737/738/753, 6 real
-// machines) with real material cutting physics but had ZERO cost engine.
-// Real, disclosed trigger: same heat-treat-callout signal Jig Grind
-// already uses, applied to a real "slot" feature instead of a round bore
-// (a hardened slot cannot be conventionally milled any more than a
-// hardened bore can be conventionally bored). wireEdmCandidates are
-// pre-filtered out of fgv2Features by splitWireEdmOccurrences
-// (wire-edm-routing.ts) — these tests exercise
-// computeMillingCostSummary/computeTurningCostSummary directly with
-// pre-resolved candidates, the same convention every other new-engine
-// describe block above uses.
 const WIRE_EDM_PARAMS = { roughFeedRateMmPerMin: 5.8, finishFeedRateMmPerMin: 4.8, dataFound: true };
 
 describe('Wire EDM — new operation, real hardened-slot trigger', () => {
@@ -2501,9 +2235,6 @@ describe('Wire EDM — new operation, real hardened-slot trigger', () => {
       mc('3_axis_mill'),
     );
     const line = result.processLines.find((l) => l.process === 'Wire EDM')!;
-    // roughTimeSec = (100mm / 5.8 mm/min) * 60 = 1034.48s
-    // finishTimeSec = (100mm / 4.8 mm/min) * 60 = 1250.0s
-    // per-occurrence = 2284.48s; x3 occurrences = 6853.45s total
     const roughSec = (100 / 5.8) * 60;
     const finishSec = (100 / 4.8) * 60;
     const expectedRunMin = ((roughSec + finishSec) * 3) / 60;
@@ -2524,14 +2255,12 @@ describe('Wire EDM — new operation, real hardened-slot trigger', () => {
       mc('3_axis_mill'),
     );
     const line = result.processLines.find((l) => l.process === 'Wire EDM')!;
-    // No finish asked: rough + one skim. 100 mm slit through 50 mm: feed 130 / 50 = 2.6 mm/min.
     const each = (100 / 2.6) * 60 + (100 / 1.3) * 60;
     expect(line.cycleTimeMin).toBeCloseTo((3 * each + 12) / 60, 4);
     expect(line.camTime?.calculatorMin).toBeCloseTo(((100 / 5.8) * 60 + (100 / 4.8) * 60) * 3 / 60, 1);
     expect(line.calculationTrace?.some((s) => s.fieldName === 'Wire EDM cycle time')).toBe(true);
   });
 
-  // A recorded wire program (costing/cam/wire-program.ts): two closed slots 20 x 6 through 6 mm, each one occurrence on the model.
   const WIRE_TECH = {
     source: 'published typical', material: 'hardened tool steel', wire: '0.25 mm brass',
     areaRate: [[6, 24]] as [number, number][], skimFeedRatio: [0.5], threadingS: 12,
@@ -2549,7 +2278,6 @@ describe('Wire EDM — new operation, real hardened-slot trigger', () => {
     if (!line) throw new Error('no Wire EDM line');
     return { line, warnings: result.warnings };
   };
-  // The table's time for one slot: outline 2 x (20 - 6) + pi x 6 = 46.85 mm at 24 / 6 = 4 mm/min, a skim at 2 mm/min, and its threading.
   const outline = 2 * 14 + Math.PI * 6;
   const tableEach = (outline / 4) * 60 + (outline / 2) * 60 + 12;
   const slotRecorded = (place: number, over: Record<string, unknown> = {}) => ({
@@ -2568,7 +2296,6 @@ describe('Wire EDM — new operation, real hardened-slot trigger', () => {
         passes: [{ name: 'rough', feedMmMin: 4 }, { name: 'skim 1', feedMmMin: 2 }],
       })),
     });
-    // With no program recorded the line is the table's time, as before, and names no program to play.
     expect(line.cycleTimeMin).toBeCloseTo((2 * tableEach) / 60, 3);
     expect(line.camTime?.programs).toEqual([]);
     expect(line.camTime?.operations.every((o) => o.place === undefined)).toBe(true);
@@ -2650,7 +2377,7 @@ describe('Wire EDM — new operation, real hardened-slot trigger', () => {
       milledInput({
         wireEdmCandidates: [{ lengthMm: 100, count: 1 }],
         wireEdmParams: WIRE_EDM_PARAMS,
-        wireEdmRate: rate(1400, { machineClass: 'wire_edm', setupTimeHr: 0.5 }), // real 30min, every real Wire EDM machine on file
+        wireEdmRate: rate(1400, { machineClass: 'wire_edm', setupTimeHr: 0.5 }),
       } as any),
       mc('3_axis_mill'),
     );
@@ -2741,7 +2468,6 @@ describe('Grinding CAM time: the grinder\'s passes, strokes, overtravel and spar
     const strokes = Math.ceil((40 + 60) / crossfeed - 1e-9);
     const strokeS = (100 + 2 * 10) / (SURFACE.tableSpeedMPerMin * 1000 / 60);
     expect(line.cycleTimeMin).toBeCloseTo((levels * strokes * strokeS * 2) / 60, 2);
-    // The calculator ran on the same stock: its time is beside the CAM time.
     const calcRough = Math.round((0.2 - finishStock) / SURFACE.roughDownfeedMm);
     const calcS = (calcRough + 1) * Math.ceil(40 / crossfeed) * (100 / (SURFACE.tableSpeedMPerMin * 1000 / 60)) * 2;
     expect(line.camTime?.calculatorMin).toBeCloseTo(calcS / 60, 2);
@@ -2799,9 +2525,6 @@ describe('Internal Grinding covers every bore (a title-block Ra applies to every
   });
 });
 
-// The part that showed "Tapping — unresolved" and "Keyway Broaching — unresolved" and so could not be
-// applied: its CAD threads (M2x0.4 and M3x0.5, blind), its holes, and its 0.804 mm groove (milled: no
-// keyway candidate reaches the broach), against the reference tables.
 describe('Cannula Holder bottom (aluminum 6061, milled): every operation is priced', () => {
   const result = computeMillingCostSummary(
     milledInput({
@@ -2810,7 +2533,6 @@ describe('Cannula Holder bottom (aluminum 6061, milled): every operation is pric
       holeCount: 5, holeGroups: [{ diameter_mm: 4, count: 4, depth_mm: 5.208 }, { diameter_mm: 18.4, count: 1, depth_mm: 21.73 }],
       threads: [{ size: 'M2', count: 4, pitchMm: 0.4, depthMm: 5.1 }, { size: 'M3', count: 4, pitchMm: 0.5, depthMm: 5.04 }],
       workbook: workbookFixture(), keywayBroach: realKeywayBroachReference(), keywayCandidates: [],
-      // CAD sharp-edge length; tblDeburring Wire Wheel Brush (the reference default edge tool) speed for cut code 30.11.
       sharpEdgeLengthMm: 1442.715, deburrLinearSpeedMmPerSec: 27.4, deburrMaterialCutCode: '30.11',
     } as any),
     mc('3_axis_mill'),
@@ -2843,7 +2565,6 @@ describe('the mill line is the Machining - Milling calculator over the part\'s s
   ];
   const lines = computeMillingCostSummary(milledInput({ featureOps }), mc('3_axis_mill')).processLines;
   const line = lines.find((l) => l.process === '3 Axis Mill')!;
-  // The drilling (Center Drilling, Drilling) is timed on the mill's Drilling line by the same calculator, out of the milling line.
   const drillLine = lines.find((l) => l.process === 'Drilling')!;
   const step = (name: string) => line.calculationTrace!.find((st) => st.fieldName === name)!.value;
   const drillStep = (name: string) => drillLine.calculationTrace!.find((st) => st.fieldName === name)!.value;
@@ -2865,16 +2586,12 @@ describe('the mill line is the Machining - Milling calculator over the part\'s s
     expect(l.calculationTrace!.find((st) => st.fieldName === 'Rough Milling Time')!.ref).toEqual({
       kind: 'features', label: 'Rough Milling Time', features: [{ featureId: 'PocketV2-default_c16' }, { featureId: 'Keyway-default_c1' }],
     });
-    // Facing is not tied to a feature: it opens the operation sequence its time is summed from, not an empty set of features.
     expect(l.calculationTrace!.find((st) => st.fieldName === 'Facing Time')!.ref).toMatchObject({
       kind: 'calculation', name: 'Facing Time: the operation sequence', steps: expect.arrayContaining([expect.objectContaining({ fieldName: 'Facing Time', kind: 'calculated', value: 45 })]),
     });
   });
 
   it('adds a tool change for each cutter and a rapid move to each feature at the mill\'s rapid traverse rate, not a flat 15 %', () => {
-    // 6 cutting operations (Tapping and Deburr are their own lines), one cutter and one feature each: the milling line's 4 (Facing, Rough
-    // and Fine Finish Milling, Filleting) are 4 x 4.2 s + 4 x 0.083 s; the Drilling line's 2 (Center Drilling, Drilling) 2 x 4.2 s + 2 x
-    // 0.083 s. Together the one line's 6 x 4.2 s + 6 x 0.083 s = 25.698 s, on the same 535 s.
     expect([step('Tools'), step('Feature Visits'), step('Tool Change Time'), step('Part Box Length'), step('Rapid Transfer Distance Factor')]).toEqual([4, 4, 4.2, 83, 0.5]);
     expect([drillStep('Tools'), drillStep('Feature Visits')]).toEqual([2, 2]);
     expect(step('Rapid Traverse Rate')).toBe(30000);
@@ -2883,7 +2600,6 @@ describe('the mill line is the Machining - Milling calculator over the part\'s s
     expect(step('Rapid Time')).toBeCloseTo(0.332, 3);
     expect(line.cycleTimeMin).toBeCloseTo((505 + moves(4, 4)) / 60, 4);
     expect(drillLine.cycleTimeMin).toBeCloseTo((30 + moves(2, 2)) / 60, 4);
-    // Each line keeps its cycle to four decimals of a minute, so their sum is the one line's to three.
     expect(line.cycleTimeMin + drillLine.cycleTimeMin).toBeCloseTo((535 + moves(6, 6)) / 60, 3);
   });
 
@@ -2891,7 +2607,6 @@ describe('the mill line is the Machining - Milling calculator over the part\'s s
     const names = lines.map((l) => l.process);
     expect(names.indexOf('Drilling')).toBe(names.indexOf('3 Axis Mill') + 1);
     expect(drillLine).toMatchObject({ machineClass: '3_axis_mill', hostMachineClass: '3_axis_mill', hourlyRate: line.hourlyRate, setupCost: 0 });
-    // It shares the machine's setup, which its first line with a cycle time (the milling line) carries: none of its own, said so.
     expect(drillLine).toMatchObject({ setupTimeMin: 0, setupTimeSource: 'none' });
   });
 
@@ -2901,7 +2616,6 @@ describe('the mill line is the Machining - Milling calculator over the part\'s s
       { name: 'Drilling', timeSec: 30, source: 'feature', count: 2, diameterMm: 8 },
       { name: 'Drilling', timeSec: 10, source: 'feature', count: 1, diameterMm: 6 },
     ];
-    // Only drilling: the mill's Drilling line, and no milling line (nothing to mill).
     const r2 = computeMillingCostSummary(milledInput({ featureOps: drills }), mc('3_axis_mill'));
     const l = r2.processLines.find((x) => x.process === 'Drilling')!;
     const s2 = (name: string) => l.calculationTrace!.find((st) => st.fieldName === name)!.value;
@@ -2913,7 +2627,6 @@ describe('the mill line is the Machining - Milling calculator over the part\'s s
     const ops = buildOperationSequence(holes, { matClass: 'aluminum', materialGrade: 'AL6061-T6', calculators: CALCS, workbook: workbookFixture() });
     const l = computeMillingCostSummary(milledInput({ featureOps: ops, workbook: workbookFixture() }), mc('3_axis_mill')).processLines.find((x) => x.process === 'Drilling')!;
     const s2 = (name: string) => l.calculationTrace!.find((st) => st.fieldName === name)!.value;
-    // On the Drilling line: centre drilling (one spot drill) + a Ø6 and a Ø8 drill; a rapid move to each of the 4 holes for each of the 2 operations.
     expect([s2('Tools'), s2('Feature Visits')]).toEqual([3, 8]);
   });
 
@@ -2935,13 +2648,11 @@ describe('the mill line is the Machining - Milling calculator over the part\'s s
   });
 });
 
-// componentLoadTime, the rows for a part handled by hand (memory/Machining/lookup): weight kg, longest side mm, seconds.
 const LOAD_TABLE = [
   { equipment: 'None', weight_kg: 5, part_max_dimension_mm: 915, load_time_s: 10, unload_time_s: 10, reorientation_time_s: 10 },
   { equipment: 'None', weight_kg: 20, part_max_dimension_mm: 915, load_time_s: 15, unload_time_s: 15, reorientation_time_s: 15 },
   { equipment: 'Lifting Aid 1', weight_kg: 25, part_max_dimension_mm: 915, load_time_s: 20, unload_time_s: 20, reorientation_time_s: 20 },
 ];
-// The machining centre's own times for each setup (memory/Machining/variables.csv: clampingTime 2 s, unclampingTime 2 s, workHolderBlowDownTime 10 s).
 const CLAMPING = { clampingSec: 2, unclampingSec: 2, blowDownSec: 10 };
 const partSetup = (setups: number | null, loadTable: any[] | null = LOAD_TABLE) => ({ loadTable, setups, ...CLAMPING });
 
@@ -2964,9 +2675,7 @@ describe('Part Setup: the setups the machine needs times the average time of one
     expect(l.cycleTimeMin).toBeCloseTo(24 / 60, 4);
     expect(l.setupCost).toBe(0);
     expect(l.runCost).toBeCloseTo((24 / 3600) * 900, 2);
-    // The line is stated as setups x the average of one: it opens no calculator of its own.
     expect(l.calculatorId).toBeUndefined();
-    // The part is loaded and clamped whole: the step is of no one feature, and its row in the process tree lights the whole part.
     expect(l.actsOnWholePart).toBe(true);
   });
 
@@ -2982,9 +2691,7 @@ describe('Part Setup: the setups the machine needs times the average time of one
     ]);
     expect(steps.map((st) => Number(st.value))).toEqual([3, 24, 72]);
     expect(steps[2]).toMatchObject({ formula: '{Setups} * {Average Time per Setup}' });
-    // The average says what it is of: how a piece of this weight and size is handled.
     expect(steps[1].source).toContain('handled by hand (componentLoadTime: up to');
-    // Behind it, the four times it is the sum of: read there, not set there.
     const behind = (steps[1].ref as { kind: string; steps: { fieldName: string; value: unknown; formula?: string; settable?: unknown }[] });
     expect(behind.kind).toBe('calculation');
     expect(behind.steps.map((st) => [st.fieldName, Number(st.value)])).toEqual([
@@ -3031,7 +2738,6 @@ describe('Part Setup: the setups the machine needs times the average time of one
   });
 
   it('a heavier stock takes the row that holds it, lifting aid included', () => {
-    // 300 x 300 x 100 mm of aluminium = 24.3 kg: the first row that holds it is the lifting aid's.
     const l = priced({ maxLength: 300, maxWidth: 300, maxHeight: 100, volume: 5_000_000, finishedWeightKg: 13.5, partSetup: partSetup(null) });
     expect(l.cycleTimeMin).toBeCloseTo(34 / 60, 4);
     expect(JSON.stringify(l.calculationTrace)).toContain('Lifting Aid 1');
@@ -3089,10 +2795,7 @@ describe('operator labour on machining lines', () => {
   });
 });
 
-// A part cut from a whole bar or plate (costing/stock): the machine starts from the piece, the material is the piece's share of the stock
-// bought, and a band saw, not the lathe, may have cut the piece off.
 describe('a blank cut from stock: the piece is machined, the stock bought is the material', () => {
-  // A Ø30 x 100 mm piece of a bar that makes 50 pieces of its 6096 mm: 6096 / 50 = 121.92 mm of bar bought a part.
   const pieceVol = Math.PI * 15 ** 2 * 100;
   const boughtVol = Math.PI * 15 ** 2 * 121.92;
   const bar = { form: 'round_bar', sizeLabel: 'Ø30 round bar', barDiameterMm: 30, billetVolMm3: pieceVol, utilizationPct: 50 };
@@ -3104,12 +2807,10 @@ describe('a blank cut from stock: the piece is machined, the stock bought is the
   it('prices the material on the stock bought per part when the blank states it; with none the piece is what is bought', () => {
     const piece = turned();
     const bought = turned({ blankResult: { ...bar, purchasedVolMm3: boughtVol } });
-    // 70,686 mm³ x 2700 kg/m³ = 0.191 kg; 86,180 mm³ = 0.233 kg; at 350 a kg (not rounded to cents: closeTo for the float product).
     expect(piece.grossWeightKg).toBe(0.191);
     expect(piece.materialCost).toBeCloseTo(66.85, 10);
     expect(bought.grossWeightKg).toBe(0.233);
     expect(bought.materialCost).toBeCloseTo(81.55, 10);
-    // What is machined away, and every operation's time, are the piece's either way.
     expect(bought.materialRemoval).toEqual(piece.materialRemoval);
     expect(bought.processLines.map((l) => [l.process, l.cycleTimeMin])).toEqual(piece.processLines.map((l) => [l.process, l.cycleTimeMin]));
     expect(bought.totalCost).toBeCloseTo(piece.totalCost + (81.55 - 66.85), 2);
@@ -3119,7 +2820,6 @@ describe('a blank cut from stock: the piece is machined, the stock bought is the
     const blank = { form: 'plate', sizeLabel: '1-1/4" plate', billetVolMm3: 200_000, utilizationPct: 40 };
     const piece = computeMillingCostSummary(milledInput({ blankResult: blank }), mc('3_axis_mill'));
     const bought = computeMillingCostSummary(milledInput({ blankResult: { ...blank, purchasedVolMm3: 250_000 } }), mc('3_axis_mill'));
-    // 200,000 mm³ = 0.54 kg; 250,000 mm³ = 0.675 kg; at 350 a kg (not rounded to cents: closeTo for the float product).
     expect([piece.grossWeightKg, piece.materialCost]).toEqual([0.54, expect.closeTo(189, 10)]);
     expect([bought.grossWeightKg, bought.materialCost]).toEqual([0.675, expect.closeTo(236.25, 10)]);
     expect(bought.materialRemoval!.billetWeightKg).toBe(0.54);
@@ -3142,9 +2842,7 @@ describe('a blank cut from stock: the piece is machined, the stock bought is the
     const named = turned({ blankResult: { ...bar, sizeSource: 'Stock Machining stock (tblPreferredSizes)' } });
     const sources = (r: typeof named) => JSON.stringify(r.processLines.find((l) => l.process === 'Rough Turning')!.calculationTrace);
     expect(sources(named)).toContain('Stock Machining stock (tblPreferredSizes): Ø30 round bar');
-    // A stock that does not say what chose it (a multi-spindle's own bar) is still named as the stock chosen for the part.
     expect(sources(turned())).toContain('The stock chosen for the part: Ø30 round bar');
-    // A stock a lathe cannot turn from (a plate) is named with why.
     const plate = turned({ blankResult: { form: 'plate', sizeLabel: '1" plate', billetVolMm3: pieceVol, utilizationPct: 50, sizeSource: 'Stock Machining stock (tblPreferredSizes)' } });
     expect(plate.warnings.join(' ')).toContain('the stock chosen is 1" plate, which a lathe does not turn from');
   });
@@ -3161,7 +2859,6 @@ describe('the workholder of each setup is on the summary (machiningWorkholding),
     expect(held.machiningWorkholding?.setups.map((s) => [s.setup, s.rule, s.workholder, s.installMin, s.chargedItems])).toEqual([
       [1, 'M1', 'Plain Milling Vise', 18, []], [2, 'M1', 'Plain Milling Vise', 18, []], [3, 'M1', 'Plain Milling Vise', 18, []],
     ]);
-    // naming the holder moves no figure: a vise belongs to the machine
     expect(held.totalProcessCost).toBe(bare.totalProcessCost);
     expect(held.processLines.map((l) => l.totalCost)).toEqual(bare.processLines.map((l) => l.totalCost));
   });
@@ -3179,7 +2876,6 @@ describe('the workholder of each setup is on the summary (machiningWorkholding),
       [1, 'T2', '3 Jaw Chuck', 15, []], [2, 'T4', '3 Jaw Chuck with Soft Jaw', 25, ['soft_jaws']],
     ]);
     expect(held.totalProcessCost).toBe(bare.totalProcessCost);
-    // a block cut from plate has no round to grip: the 4-jaw chuck
     const block = computeTurningCostSummary(turnedInput({ materialGrade: 'MS', workbook: workbookFixture(), blankResult: { ...bar, form: 'billet' }, workholding }), mc('2_axis_lathe'));
     expect(block.machiningWorkholding?.setups[0]).toMatchObject({ rule: 'T3', workholder: '4 Jaw Chuck', installMin: 20 });
   });
@@ -3191,24 +2887,18 @@ describe('the workholder of each setup is on the summary (machiningWorkholding),
     };
     const named = computeTurningCostSummary(turnedInput({ materialGrade: 'MS', workbook: workbookFixture(), blankResult: bar, workholding }), mc('2_axis_lathe'));
     const costed = computeTurningCostSummary(turnedInput({ materialGrade: 'MS', workbook: workbookFixture(), blankResult: bar, workholding: { ...workholding, tooling } }), mc('2_axis_lathe'));
-    // named only: the summary says which setup takes soft jaws, and costs none
     expect(named.machiningTooling).toBeUndefined();
     expect(costed.machiningTooling?.map((t) => [t.key, t.description, t.costUsd, t.amortizationParts, t.priceBasis])).toEqual([
       ['soft-jaws-setup-2', 'Lathe soft jaws (setup 2)', 68, 20000, 'regional'],
     ]);
     expect(costed.machiningTooling?.at(0)?.perPartUsd).toBeCloseTo(0.0034, 10);
-    // the piece cost is the same: the jaws are tooling, written as a tooling record on Apply
     expect(costed.totalProcessCost).toBe(named.totalProcessCost);
     expect(costed.processLines.map((l) => l.totalCost)).toEqual(named.processLines.map((l) => l.totalCost));
-    // a part held once in the machine's own chuck has nothing made for it
     const once = computeMillingCostSummary(milledInput({ workbook: workbookFixture(), workholding: { ...workholding, tooling } }), mc('3_axis_mill'));
     expect(once.machiningTooling).toBeUndefined();
   });
 });
 
-// The times that follow from the workholder (the project owner's plan of 2026-12-02): a second chucking is timed with the holder chosen
-// for it, and a batch's setup is the larger of the machine's own setup and the first holder's install. On the reference export's own
-// install table (tblInstallingTurningWorkholders).
 describe('install times follow the chosen workholder', () => {
   const workholding = { reference: realWorkholdingReference(), thinWall: false, cutCodeFamily: 30 };
   const workholderTable = Object.entries(realWorkholdingReference().installs).flatMap(([table, rows]) => (table === 'tblInstallingTurningWorkholders' ? [...rows] : []));
@@ -3222,10 +2912,8 @@ describe('install times follow the chosen workholder', () => {
   it('the second chucking is timed with the holder chosen for it: soft jaws take 25 min to fit, where a plain chuck was assumed at 15', () => {
     const assumed = rechuck(turned({}));
     const chosen = rechuck(turned({ workholding }));
-    // the install-and-remove time, spread over the batch of 50
     expect(assumed?.cycleTimeMin).toBeCloseTo(15 / 50, 6);
     expect(chosen?.cycleTimeMin).toBeCloseTo(25 / 50, 6);
-    // The part is held again whole: the step is of no one feature, and its row in the process tree lights the whole part.
     expect(chosen?.actsOnWholePart).toBe(true);
     expect(JSON.stringify(assumed?.calculationTrace)).toContain('Assumption: part re-held in a standard 3-jaw chuck');
     expect(JSON.stringify(chosen?.calculationTrace)).toContain('The workholder chosen for the second chucking (rule T4): tblInstallingTurningWorkholders \\"3 Jaw Chuck with Soft Jaw\\" row');
@@ -3242,7 +2930,6 @@ describe('install times follow the chosen workholder', () => {
     const held = setupOf(turned({ mhrRate: lathe(0.25), blankResult: block, workholding }));
     expect(without).toMatchObject({ setupTimeMin: 15, setupTimeSource: 'machine' });
     expect(held).toMatchObject({ setupTimeMin: 20, setupTimeSource: 'workholder' });
-    // 5 more minutes over the batch of 50, at the lathe's rate
     expect((held?.setupCost ?? 0) - (without?.setupCost ?? 0)).toBeCloseTo((5 / 50 / 60) * 900, 6);
     expect(JSON.stringify(held?.calculationTrace)).toContain('Workholder: 4 Jaw Chuck install-and-remove time (tblInstallingTurningWorkholders), longer than the 15 min setup of');
   });

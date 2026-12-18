@@ -59,10 +59,6 @@ export class ReviewSandSnapshotDto {
   note!: string;
 }
 
-/**
- * Frozen cost results of a sand-cast part. A member freezes the cost the server computes now (never one the browser supplies); a different member
- * approves or rejects it, once, with a note. Both are audited.
- */
 @ApiTags('Sand casting')
 @UseGuards(OrganizationContextGuard)
 @ApiBearerAuth()
@@ -111,7 +107,6 @@ export class SandSnapshotsController {
 
 }
 
-/** The review of a frozen cost: its own resource, so it needs no BOM item in the path (the snapshot knows its item). */
 @ApiTags('Sand casting')
 @UseGuards(OrganizationContextGuard)
 @ApiBearerAuth()

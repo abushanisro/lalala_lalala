@@ -80,8 +80,6 @@ describe('TtlMemo', () => {
   });
 });
 
-// The decorator's key is the method name plus EVERY argument, so two requests that differ in
-// any parameter that affects the result (grade, thickness, machine) can never share an entry.
 describe('ReferenceMemo key separation', () => {
   class Lookup {
     loads: string[] = [];

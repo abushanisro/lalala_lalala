@@ -1,6 +1,4 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-// Telemetry OFF (no OTEL_EXPORTER_OTLP_ENDPOINT): proves the SDK is neither loaded nor initialised, the
-// @Traced wrapper is a pass-through, and log entries carry no trace fields.
 process.env.NODE_ENV = 'production';
 delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
 

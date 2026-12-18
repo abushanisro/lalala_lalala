@@ -1,6 +1,3 @@
-// Every calculator input on a Roto & Blow Molding line says where its value came from (SourceRef), so the eye beside it opens that source:
-// this guard runs both routes on the bottle and the tank of the route tests (plain, and colored with labels and inserts set in the Cost
-// Guide) and lists any input with no ref, or a ref that opens nothing (source-ref-guard.ts).
 import { loadRotoBlowCalculatorSpec, rotoBlowCalculatorsByName } from '../../../../../modules/bom-items/costing/roto-blow/calculators/roto-blow-calculator-spec';
 import { buildRotoBlowRoutes, type RotoBlowPart, type RotoBlowRouteInput } from '../../../../../modules/bom-items/costing/roto-blow/roto-blow-route';
 import { runsAsLines, sourceGaps } from '../source-ref-guard';

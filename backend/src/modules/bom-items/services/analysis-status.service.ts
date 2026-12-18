@@ -20,7 +20,6 @@ import {
   type StoredProgramRef,
 } from '../analysis-status';
 
-/** Reads what deriveAnalysisStatus needs beyond the item itself (the casting-analysis rows, the NC programs, the applied route) and answers for one item. */
 @Injectable()
 export class AnalysisStatusService {
   constructor(
@@ -29,7 +28,6 @@ export class AnalysisStatusService {
     private readonly database: DatabaseService,
   ) {}
 
-  /** The part's NC programs, generated or uploaded: which they are, and what each generated one was planned from (camFingerprint). */
   async programs(itemId: string, token: string): Promise<StoredProgramRef[]> {
     const { data, error } = await this.database.getUserClient(token).from('bom_item_nc_programs')
       .select('id, file_name, fingerprint:result->generated->>fingerprint').eq('bom_item_id', itemId);
@@ -38,7 +36,6 @@ export class AnalysisStatusService {
       .map((row) => ({ id: row.id, generated: isGeneratedProgram(row.file_name), fingerprint: row.fingerprint ?? null }));
   }
 
-  /** What the part's saved cost would be worked out from now (costedFromFingerprint): Apply records it on the applied scenario. */
   async costedFrom(item: BOMItemResponseDto, token: string): Promise<string> {
     return costedFromFingerprint(item, (await this.programs(item.id, token)).map((p) => p.id), costingBuildId());
   }
@@ -50,8 +47,6 @@ export class AnalysisStatusService {
     const chosenFamilyHint = this.autoFill.familyHintForProcessGroup(typeof group === 'string' ? group : undefined) ?? null;
     const programs = await this.programs(item.id, token);
     let cost = appliedCostStatusOf(item.scenarioOverrides, costedFromFingerprint(item, programs.map((p) => p.id), costingBuildId()));
-    // A route a person built in the Workflow Builder is theirs: applying the saved scenario again would put the engine's own route in its
-    // place, so its cost is not brought up to date by itself (read only when it is out of date: most reads never need it).
     if (cost === 'stale' && await this.hasHandBuiltRoute(item.id, token)) cost = 'not_required';
     return deriveAnalysisStatus(
       { ...item, chosenFamilyHint, chosenProcessGroup: typeof group === 'string' ? group : null },
@@ -60,7 +55,6 @@ export class AnalysisStatusService {
     );
   }
 
-  /** Whether the part's active operations are a route built in the Workflow Builder (ScenarioApplicationService.appliedRoute). */
   private async hasHandBuiltRoute(itemId: string, token: string): Promise<boolean> {
     const { data, error } = await this.database.getUserClient(token).from('process_cost_records').select('id')
       .eq('bom_item_id', itemId).eq('is_active', true).like('notes', `${CUSTOM_ROUTE_NOTE}%`).limit(1);

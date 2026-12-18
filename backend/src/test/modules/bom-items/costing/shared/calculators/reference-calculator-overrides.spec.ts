@@ -1,8 +1,5 @@
 import { forPart, runReferenceCalculator, withFieldOverrides, type ReferenceCalculators } from '../../../../../../modules/bom-items/costing/shared/calculators/reference-calculator';
 
-// A part's own value for one field of a stored calculator (migration 1011): an engineer who knows better sets it, with the reason. An input's value replaces
-// the seeded one; a calculated field's value replaces the formula's result, and every later formula uses it. The trace keeps what the calculator would
-// have used and why it was changed. The stored calculator is never edited.
 const CALC: ReferenceCalculators = {
   Cycle: {
     calculatorId: 'c1', name: 'Injection Molding - Cycle Time', version: 3,
@@ -51,9 +48,6 @@ describe('a part\'s own value for a calculator field', () => {
   });
 });
 
-// Where the costing lays a part's values over the calculators (forPart), every run says which of its steps the part can set: a parameter (the
-// calculator's own value, a reference-table row, a variable, a machine or material record), never a measurement of the part or a result worked
-// out from other values. The Cost panel offers the pencil on exactly those steps.
 const MILL: ReferenceCalculators = {
   'Rough Milling': {
     calculatorId: 'm1', name: 'Machining - Rough Milling', version: 2,
@@ -100,7 +94,6 @@ describe('the steps a part can set, where the costing lays its values over the c
 
   it('the part\'s own value is used, and the step it replaced can be set back', () => {
     const own = runReferenceCalculator(forPart(MILL, { 'Machining - Rough Milling': { 'Depth of Cut': { value: 4, reason: 'rigid setup' } } }), 'Rough Milling', millSeeds);
-    // 19 mm in 4 mm passes: 5 passes (10 at the calculator's 2 mm).
     expect(step(own, 'Depth Passes').value).toBe(5);
     expect(step(r, 'Depth Passes').value).toBe(10);
     expect(step(own, 'Depth of Cut')).toMatchObject({ value: 4, override: { original: 2, reason: 'rigid setup' }, settable: { ...SET, field: 'Depth of Cut' } });

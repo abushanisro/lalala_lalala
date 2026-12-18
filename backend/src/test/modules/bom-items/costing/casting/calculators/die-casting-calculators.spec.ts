@@ -8,9 +8,6 @@ import {
 } from '../../../../../../modules/bom-items/costing/casting/calculators/die-casting-calculator-spec';
 import { buildDieCastingCalculatorsMigrationSql } from '../../../../../../modules/bom-items/costing/casting/calculators/die-casting-calculators-migration';
 
-// Contract between the die-casting calculator spec, its migration, the staged
-// memory/Die Casting reference data and the engine: one definition of every
-// die-casting formula, stored in the database, evaluated by the engine.
 const spec = loadDieCastingCalculatorSpec();
 const calcs = dieCastingSpecAsCalculators(spec);
 const ROOT = join(__dirname, '../../../../../../..');
@@ -33,7 +30,6 @@ describe('die-casting calculator spec ↔ migration ↔ reference data', () => {
 
   it.each(spec.calculators.map((c) => [c.name, c] as const))('%s: evaluates to a finite output from its inputs', (_name, c) => {
     const seeds: Record<string, CalcSeed> = Object.fromEntries(
-      // 2 everywhere, except flags (1) and a mold below the liquidus (a 0 divisor otherwise).
       c.fields.filter((f) => !f.formula).map((f) => [f.name, { value: ({ 'Gates Ground': 1, 'Pressure Die': 1, 'Mold Temp': 1 } as Record<string, number>)[f.name] ?? 2, source: 'test' }]),
     );
     const run = runReferenceCalculator(calcs, c.key, seeds, c.output);

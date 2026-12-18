@@ -22,57 +22,36 @@ import { planItems, withPackRoot, type PlannedItem } from './plan-items';
 import { DEFAULT_CAD_ENGINE_URL } from '../../common/engine-urls';
 import { observeQueueDepth, recordCadUploadDuration, type CadUploadOutcome } from '../../telemetry/metrics';
 
-// The runner starts the moment an upload is queued (wake()); this slow poll only recovers from a restart or another replica's
-// rows, so an idle runner costs a few requests an hour, not one every two seconds.
 const POLL_MS = 30_000;
-// A failed upload keeps its original this long (a re-upload retries without sending the bytes again), then it is removed.
 const FAILED_SOURCE_DAYS = 7;
-/** How long a held upload waits for its approval before it is swept (the person left the chat without creating the project). */
 const HELD_HOURS = 24;
 const MAINTENANCE_EVERY_MS = 60 * 60 * 1000;
 const MAX_ATTEMPTS = 3;
-// Longer than the slowest legitimate run (engine call up to 10 min, plus item creation), so a live job is never re-claimed.
 const STALE_SECONDS = 1800;
 const MATERIALIZE_STALE_SECONDS = 900;
 const ENGINE_TIMEOUT_MS = 600_000;
-// A zip is unpacked in a heavy-work worker; what it may expand to is the one archive budget (ARCHIVE_MAX_EXPANDED_MB).
 const CAD_ARCHIVE_LIMITS: ArchiveLimits = { maxEntries: 10_000, maxEntryBytes: MAX_CAD_FILE_BYTES, maxTotalBytes: RESOURCE_LIMITS.archiveMaxExpandedBytes };
-/**
- * An uploaded pack is read for its STEP and Parasolid files only. Nothing else in it is unpacked, so a drawing of any size beside
- * the parts (a 70 MB DXF) costs nothing and is listed as left out; and a file of a kind that is read but expands past what one file
- * may be is left out by name, with the rest of the pack read. Before, either refused the whole pack.
- */
 const CAD_PACK_LIMITS: ArchiveLimits = { ...CAD_ARCHIVE_LIMITS, readSuffixes: ['.step', '.stp', '.x_t', '.x_b', '.stl'], oversized: 'leave' };
 const tooLargeToRead = `expands to more than ${Math.round(MAX_CAD_FILE_BYTES / 1024 / 1024)} MB, the most one file of a pack may be: not read`;
 
-/** The entry name the engine gives a part in /assembly/parts (cad-engine shared/assembly_report.py part_file_name). */
-/** One created BOM item and the part it is (`definition`, the report's part id; null for an assembly): how a plan's choice per part finds its item. */
 interface PlacedItem { id: string; definition: string | null }
 
-/** How many parts one export call to the engine writes: a large assembly is exported in batches, each expanded under its own limits. */
 const EXPORT_BATCH = 8;
-// A file that was not STEP and was converted to it by the engine (a Parasolid file, an STL mesh): common/cad-conversion/convert-to-step.ts.
 export type { ConvertedFile } from '../../common/cad-conversion/convert-to-step';
 
-/** What a file of each convertible format is called in a sentence. */
 const A_FILE: Record<ConvertibleFormat, string> = { parasolid: 'a Parasolid file', stl: 'an STL mesh' };
-/** A file's name without its folders and its extension, lower-case: how an STL mesh is known to be of a part whose STEP file is also in the pack. */
 const stemOf = (path: string): string => (path.split('/').pop() ?? path).replace(/\.[^.]+$/, '').toLowerCase();
 
-/** The name a converted file goes on under: its own with .step, or, where a STEP file of that name is already in the pack, its whole name with .step added. */
 function stepNameFor(path: string, taken: ReadonlySet<string>): string {
   const renamed = path.replace(/\.[^./]+$/, '.step');
   return taken.has(renamed.toLowerCase()) ? `${path}.step` : renamed;
 }
 
-/** A part whose own STEP file could not be kept: it is created without a 3D model, and the result names it and why. */
 export interface PartWithoutModel { definition: string; name: string; reason: string }
-/** The export answered a file too large to keep (the archive's per-file or whole limit): a verdict on that part, not a failure of the engine. */
 class ExportTooLarge extends Error {}
 
 const partFileName = (definition: string) => `${definition.replace(/:/g, '_')}.step`;
 
-/** The engine's `detail` from an error body, whether it arrived as JSON or as raw bytes (binary responses). */
 function engineDetail(data: unknown): string | undefined {
   try {
     const body = Buffer.isBuffer(data) || data instanceof ArrayBuffer ? JSON.parse(Buffer.from(data as ArrayBuffer).toString('utf8')) : data;
@@ -82,10 +61,6 @@ function engineDetail(data: unknown): string | undefined {
   }
 }
 
-/**
- * The engine's multipart layer drops folders from file names, so two files called plate.step in different folders would
- * collide. Every file goes out under a unique name (its position, then its base name) and comes back mapped to its path.
- */
 const wireName = (index: number, path: string): string => `${String(index).padStart(4, '0')}_${path.split('/').pop() ?? path}`;
 
 function restoreFileNames(report: AssemblyReport, files: StepFile[]): AssemblyReport {
@@ -100,34 +75,25 @@ function restoreFileNames(report: AssemblyReport, files: StepFile[]): AssemblyRe
   };
 }
 
-/** The engine's answers that say the uploaded files are unusable (bad request, too large, wrong type, unprocessable). */
 const FILE_PROBLEM_STATUSES = new Set([400, 413, 415, 422]);
 
-/** A short, printable piece of an error body, so a refusal without a `detail` is still diagnosable. */
 function bodyExcerpt(data: unknown): string {
   const text = Buffer.isBuffer(data) || data instanceof ArrayBuffer ? Buffer.from(data as ArrayBuffer).toString('utf8') : typeof data === 'string' ? data : JSON.stringify(data ?? '');
   return text ? `: ${text.replace(/\s+/g, ' ').slice(0, 200)}` : '';
 }
 
-/** The upload itself is at fault (or the engine says so): retrying cannot help. */
 class PermanentFailure extends Error {
   constructor(readonly code: string, message: string) {
     super(message);
   }
 }
 
-/**
- * A pack with no model in it. What it holds instead is kept with the refusal: such a pack may be the drawings of parts its BOM
- * already has, and is then no failure (`attachToBom`). `others` are its files that are neither a model nor an archive, `nested`
- * the archives inside it, `skipped` everything it holds with why each was left out.
- */
 class NoModelFiles extends PermanentFailure {
   constructor(readonly skipped: { path: string; reason: string }[], readonly others: string[], readonly nested: string[]) {
     super('no_step_files', noStepFilesMessage(others, nested));
   }
 }
 
-/** The report of a pack in which no model was read: whoever reads a finished upload finds a report, here one of no part. */
 const NO_MODELS: AssemblyReport = { schema_version: 1, units: 'mm', status: 'complete', inputs: [], assembly: [], parts: [], problems: [] };
 
 interface StepFile {
@@ -135,8 +101,6 @@ interface StepFile {
   bytes: Buffer;
 }
 
-// The background half of ZIP / STEP assembly upload. Rows are claimed with claim_next_cad_upload (migration 917);
-// one runner handles one upload at a time, and more API replicas simply claim more rows.
 @Injectable()
 export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(CadUploadRunner.name);
@@ -157,7 +121,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    // Reported by every replica that serves the API, runner or not, so the backlog is visible even if no runner is up.
     observeQueueDepth(['cad_upload'], () => this.waitingCount());
     if (process.env.CAD_UPLOAD_RUNNER === 'off') return;
     this.timer = setInterval(() => void this.tick(), POLL_MS);
@@ -167,14 +130,12 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.timer);
   }
 
-  /** Start now instead of waiting for the next poll: called when an upload has just been queued. */
   wake(): void {
     if (process.env.CAD_UPLOAD_RUNNER === 'off') return;
     this.wakeRequested = true;
     void this.tick();
   }
 
-  /** Runs queued uploads until none is left. Single-flight: a tick that finds one running does nothing, but remembers it was asked. */
   async tick(): Promise<void> {
     if (this.busy) return;
     this.busy = true;
@@ -184,7 +145,7 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
         while (await this.runNext()) {
           /* keep going while there is work */
         }
-      } while (this.wakeRequested); // an upload queued while the last claim came back empty
+      } while (this.wakeRequested);
       await this.maintain();
     } catch (error) {
       this.logger.error(`CAD upload runner: ${error instanceof Error ? error.message : String(error)}`);
@@ -193,7 +154,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Once an hour: remove the originals of uploads that failed and were never retried. Best effort, never throws. */
   private async maintain(): Promise<void> {
     if (Date.now() - this.lastMaintenance < MAINTENANCE_EVERY_MS) return;
     this.lastMaintenance = Date.now();
@@ -213,7 +173,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     await this.sweepHeld();
   }
 
-  /** Removes the stored original (the parts are stored on their own) and records that it is gone. A failure is logged, not fatal. */
   private async dropSource(row: Pick<CadUploadRow, 'id' | 'storage_path'>): Promise<void> {
     try {
       await this.removeOriginal(row);
@@ -224,10 +183,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /**
-   * Originals are stored under a name made from the organization and the file's hash, so rows with the same bytes share one object. A row's
-   * cleanup removes it only when no other row still holds it; if that cannot be read, it is kept.
-   */
   private async removeOriginal(row: Pick<CadUploadRow, 'id' | 'storage_path'>): Promise<void> {
     const { data, error } = await this.admin.from('cad_uploads').select('id').eq('storage_path', row.storage_path).neq('id', row.id).is('source_deleted_at', null).limit(1);
     if (error) throw new Error(`could not tell whether another upload shares the original: ${error.message}`);
@@ -235,13 +190,11 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     await this.objects.remove(CAD_BUCKET, [row.storage_path]);
   }
 
-  /** Uploads waiting for a runner (queued, or analysed and waiting to be materialized); null when it cannot be read. */
   private async waitingCount(): Promise<number | null> {
     const { count, error } = await this.admin.from('cad_uploads').select('id', { count: 'exact', head: true }).in('status', ['queued', 'analysed']);
     return error ? null : (count ?? 0);
   }
 
-  /** Times one processing attempt and records how it ended; a metric failure never changes the attempt's result. */
   private async measured(row: CadUploadRow, attempt: () => Promise<void>, materializing = false): Promise<void> {
     const started = process.hrtime.bigint();
     const record = (outcome: CadUploadOutcome) => {
@@ -263,13 +216,11 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     return this.database.getPrivilegedClient('cad-upload runner: claim and update queued CAD uploads');
   }
 
-  /** CAD_CORE=rust: the Rust `cad-runner` analyses (queued -> analysed) and this runner only creates the BOM items (analysed -> done). */
   private get rustCore(): boolean {
     return rustCoreAnalyses();
   }
 
   private async runNext(): Promise<boolean> {
-    // The materializer also runs here without the Rust core: a held upload waits at `analysed` for its approval (migration 1170).
     return this.rustCore ? this.materializeNext() : (await this.analyseNext()) || (await this.materializeNext());
   }
 
@@ -282,7 +233,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     return true;
   }
 
-  /** The second half of an upload analysed by the Rust core: the report and one STEP file per distinct part are already stored. */
   private async materialize(row: CadUploadRow): Promise<void> {
     const startedAt = Date.now();
     if (row.created_item_ids.length > 0) {
@@ -303,7 +253,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     const items = planItems(report, row.id.slice(0, 6));
     const partsPrefix = `cad-uploads/${row.organization_id}/${row.id}/parts`;
     const exported = new Map<string, Buffer>();
-    // A part held without a model of its own (too large to keep) is created without one, as the direct import does.
     const kept = new Set((stored?.withoutModel ?? []).map((part) => part.definition));
     for (const definition of new Set(items.flatMap((i) => (i.definition && !kept.has(i.definition) ? [i.definition] : [])))) {
       const stored = await this.objects.get(CAD_BUCKET, `${partsPrefix}/${partFileName(definition)}`);
@@ -312,12 +261,10 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     }
     const drawings = await this.drawingsToAttach(row, items, exported);
     const placed = await this.createItems(row, items, [], exported, drawings);
-    // The rows name the parts before the upload reads as done, so whoever sees it done sees its drawings too.
     await this.drawings.settle(row, drawings);
     const left = stored?.skipped ? { skipped: this.drawings.withoutDrawings(stored.skipped, drawings) } : {};
     const { error } = await this.admin.from('cad_uploads').update({ status: 'done', result: { ...stored, ...left, report, items: placed }, finished_at: new Date().toISOString() }).eq('id', row.id);
     if (error) throw new Error(`could not save the result: ${error.message}`);
-    // The parts now live on their BOM items; the work copies and the original are no longer needed.
     await this.objects.remove(CAD_BUCKET, [...exported.keys()].map((d) => `${partsPrefix}/${partFileName(d)}`))
       .catch((error: unknown) => this.logger.warn(`could not remove the work files of upload ${row.id}: ${error instanceof Error ? error.message : String(error)}`));
     await this.dropSource(row);
@@ -332,11 +279,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     this.logger.log(`CAD upload ${row.id} materialized in ${Date.now() - startedAt} ms: ${items.length} items, ${report.parts.length} distinct parts (attempt ${row.materialize_attempts})`);
   }
 
-  /**
-   * The drawings for the parts of an upload whose reading is already stored. A held upload read here kept them at its reading
-   * (PackDrawingsService.keep). One read by the Rust core, or before drawings were looked for, has none on record: they are read
-   * from the pack itself, which is still stored until its parts exist.
-   */
   private async drawingsToAttach(row: CadUploadRow, items: PlannedItem[], exported: ReadonlyMap<string, Buffer>): Promise<PackDrawing[]> {
     if (!isZipName(row.file_name)) return [];
     const kept = await this.drawings.kept(row);
@@ -360,7 +302,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
 
   private async process(row: CadUploadRow): Promise<void> {
     const startedAt = Date.now();
-    // A retry starts clean: whatever an earlier attempt created is removed first.
     if (row.created_item_ids.length > 0) {
       await this.removeItems(row.created_item_ids);
       await this.saveCreated(row.id, []);
@@ -368,12 +309,11 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
 
     const original = await this.originalOf(row);
     const isPack = isZipName(row.file_name);
-    if (isPack) await this.drawings.clear(row); // a pack read again is paired again: what an earlier reading recorded is gone
+    if (isPack) await this.drawings.clear(row);
     let read: Awaited<ReturnType<CadUploadRunner['stepFiles']>>;
     try {
       read = await this.stepFiles(row, original);
     } catch (error) {
-      // No model in the pack: it may be the drawings of the parts its BOM already has, and is then done here.
       if (error instanceof NoModelFiles && (await this.attachToBom(row, original, error, startedAt))) return;
       throw error;
     }
@@ -387,7 +327,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     const needsFile = items.filter((i) => i.definition && !i.ownFile).map((i) => i.definition as string);
     const names = new Map(items.flatMap((i) => (i.definition ? [[i.definition, i.name] as const] : [])));
     const { exported, withoutModel } = await this.exportParts(files, [...new Set(needsFile)], names);
-    // The drawings that lie beside the models: each goes with its part, and is no longer listed as a file that was not read.
     const drawings = isPack ? await this.drawings.read(row, original, items, files.reduce((sum, file) => sum + file.bytes.length, 0)) : [];
     const skipped = this.drawings.withoutDrawings(notRead, drawings);
     if (row.held) {
@@ -414,7 +353,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     this.logger.log(`CAD upload ${row.id} done in ${Date.now() - startedAt} ms: ${row.file_name}, ${files.length} STEP file(s), ${report.parts.length} distinct parts (attempt ${row.attempts})`);
   }
 
-  /** The stored bytes of an upload. Removed to save space, they are gone for good; not found is the attempt's failure. */
   private async originalOf(row: CadUploadRow): Promise<Buffer> {
     if (row.source_deleted_at) throw new PermanentFailure('source_expired', 'The original upload was removed to save space. Upload the file again.');
     const original = await this.objects.get(CAD_BUCKET, row.storage_path);
@@ -422,25 +360,12 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     return original;
   }
 
-  /**
-   * A pack that holds drawings and no model, sent to a BOM that has parts: an assembly's models were sent in one zip and its
-   * drawings in another. Before, the second zip was refused for holding no STEP file, and the parts stayed without the documents
-   * that state their material, finish and tolerances.
-   *
-   * Each drawing is paired with a part the BOM already holds by the rules a pack's own drawings are paired by, attached and
-   * recorded as those are (PackDrawingsService.attachToParts), and the upload ends done: it created no item, and its result
-   * lists each drawing that is with a part and each that is with none, with why. A part that already has a drawing keeps it.
-   *
-   * False when this is not such a pack (it holds no drawing either, or it is held and has no BOM yet): the caller refuses it as
-   * before. A BOM with no part has nothing the drawings can go to: that is refused too, and says to import the models first.
-   */
   private async attachToBom(row: CadUploadRow, original: Buffer, pack: NoModelFiles, startedAt: number): Promise<boolean> {
     if (row.held || !row.bom_id || !pack.others.some(isDrawingName)) return false;
     const parts = await this.drawings.partsOf(row.bom_id);
     if (parts.length === 0) throw new PermanentFailure('no_step_files', drawingsBeforePartsMessage(pack.others, pack.nested));
     const kept = await this.drawings.attachToParts(row, original, parts);
     await this.addPartsForLooseDrawings(row, kept, parts);
-    // The pack names drawings and none came back: they could not be unpacked just now (the worker's own limits), which another attempt may.
     if (kept.drawings.length === 0) throw new Error('the drawings of the pack could not be read');
     await this.drawings.save(row, kept.drawings);
     const result = {
@@ -462,17 +387,10 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     return true;
   }
 
-  /**
-   * A drawing that no part of the BOM answers to (its name matches none) is a part of its own: a 2D-only child part named after the
-   * file, with the drawing kept as its 2D file, so it can be read, sized from the drawing and costed. A drawing that fits several
-   * parts equally, or whose copy could not be read, stays loose as before. A part is made again for nothing already there: a file
-   * sent a second time is paired by name with the part it made, and keeps it.
-   */
   private async addPartsForLooseDrawings(row: CadUploadRow, kept: DrawingsToParts, parts: readonly BomPartWithDrawing[]): Promise<void> {
     if (!row.bom_id) return;
     const loose = kept.drawings.filter((d) => !d.pairing.paired && d.bytes !== null && d.pairing.reason === IN_BOM.none);
     if (loose.length === 0) return;
-    // Under the BOM's one assembly when it has exactly one; else at the top, as the other drawing-only parts are.
     const roots = parts.filter((p) => p.parentId === null);
     const parentItemId = roots.length === 1 && parts.some((p) => p.parentId === roots[0]?.id) ? roots[0]?.id : undefined;
     const created: string[] = [];
@@ -500,11 +418,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /**
-   * A pack of drawings alone that was never queued for the analyser (CadUploadsService `startOf`: the Rust core reads every queued
-   * upload and refuses a pack with no STEP file): its drawings are kept with the parts of its BOM here. It is checked as any pack
-   * is, and should it hold a model after all, it goes to the queue the analyser reads.
-   */
   private async attachUnread(row: CadUploadRow, startedAt: number): Promise<void> {
     const original = await this.originalOf(row);
     await this.drawings.clear(row);
@@ -518,11 +431,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     if (error) throw new Error(`could not queue the upload: ${error.message}`);
   }
 
-  /**
-   * A held upload, read and waiting for its approval (migration 1170): one STEP file per distinct part is stored where the Rust core
-   * stores them, and the report is kept as the engine gave it, so the materializer creates the items from these once the upload is
-   * approved, with no second analysis. Until then the chat reads the report (GET /cad-uploads/:id) to reason over its parts.
-   */
   private async hold(row: CadUploadRow, report: AssemblyReport, skipped: { path: string; reason: string }[], items: PlannedItem[], files: StepFile[],
     exported: Map<string, Buffer>, withoutModel: PartWithoutModel[] = [], converted: ConvertedFile[] = []): Promise<void> {
     const kept = new Set(withoutModel.map((part) => part.definition));
@@ -541,7 +449,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     this.logger.log(`CAD upload ${row.id} read and held for its approval: ${row.file_name}, ${report.parts.length} distinct parts`);
   }
 
-  /** Held uploads nobody approved within HELD_HOURS: their stored parts and original are removed, and the row with them. Never throws. */
   private async sweepHeld(): Promise<void> {
     const cutoff = new Date(Date.now() - HELD_HOURS * 3_600_000).toISOString();
     const { data, error } = await this.admin
@@ -572,10 +479,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /**
-   * Unpacks a zip in a heavy-work worker. The runner handles one upload at a time, so it takes no request slot; a zip too large or
-   * slow to unpack within the worker's limits is the upload's fault, and final.
-   */
   private async expand(fileName: string, bytes: Buffer): Promise<ExpandedArchive> {
     try {
       return await expandArchiveInWorker(fileName, bytes, CAD_PACK_LIMITS);
@@ -585,7 +488,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** A Parasolid or STL file as STEP, by the engine: common/cad-conversion/convert-to-step.ts. */
   private toStep(fileName: string, bytes: Buffer, format: ConvertibleFormat): Promise<FromConversion> {
     return convertToStep(this.engineUrl, this.engineKey, fileName, bytes, format);
   }
@@ -607,13 +509,10 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     const skipped = [...archive.skipped];
     const files: StepFile[] = [];
     const converted: ConvertedFile[] = [];
-    const notStep: string[] = []; // what the zip holds instead, for the error when it holds no STEP file
-    const refused: { path: string; reason: string; format: ConvertibleFormat }[] = []; // files the engine did not convert
+    const notStep: string[] = [];
+    const refused: { path: string; reason: string; format: ConvertibleFormat }[] = [];
     const innerOf = (path: string): string => path.slice(archive.root.length + 1);
-    // The names the STEP files of the pack go under: a converted file beside a STEP file of the same name keeps its own.
     const taken = new Set(archive.entries.filter((entry) => isStepName(entry.name)).map((entry) => innerOf(entry.path).toLowerCase()));
-    // A pack often holds a part twice: its STEP (or Parasolid) file, and the STL mesh exported from the same model for viewing
-    // or printing. The mesh is then the same part again, less exactly: it is left out, by name.
     const exact = new Map(archive.entries.filter((entry) => isStepName(entry.name) || convertibleFormatOf(entry.name) === 'parasolid').map((entry) => [stemOf(entry.name), innerOf(entry.path)]));
     for (const entry of archive.entries) {
       const inner = innerOf(entry.path);
@@ -633,7 +532,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
           skipped.push({ path: inner, reason: `${A_FILE[format]} that could not be converted: ${made.reason}` });
           refused.push({ path: inner, reason: made.reason, format });
         } else {
-          // an engine with no reader: the file is what it was before there was one
           skipped.push({ path: inner, reason: format === 'stl'
             ? 'an STL mesh, which this installation does not read yet: export the part as STEP (AP242) and upload that'
             : `a native CAD file (.${entry.name.split('.').pop()?.toLowerCase()}), not read: export it as STEP (AP242) and upload that` });
@@ -644,7 +542,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
         notStep.push(inner);
       }
     }
-    // What was never unpacked: files of another kind (a drawing, a native CAD file), and files larger than one file may be.
     const tooLarge: string[] = [];
     for (const left of archive.unread) {
       const inner = innerOf(left.path);
@@ -663,7 +560,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     if (files.length === 0 && refused.length > 0) {
       const first = refused[0]!;
       const rest = refused.length - 1;
-      // "Parasolid file", "STL mesh", or plainly "file" where the rest are of both kinds
       const what = refused.every((file) => file.format === first.format) ? A_FILE[first.format].replace(/^an? /, '') : 'file';
       const more = rest > 0 ? ` (${rest} more ${what}${rest === 1 ? ' was' : `${what.endsWith('h') ? 'es' : 's'} were`} not converted either.)` : '';
       throw new PermanentFailure(`${first.format}_not_converted`, `${first.path} could not be converted from ${FORMAT_NAMES[first.format]}: ${first.reason}${more}`);
@@ -675,7 +571,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     return { files, skipped, converted };
   }
 
-  /** One call to the engine with the same files, in the same order every time (part ids start with the file's position). */
   private async callEngine(path: string, files: StepFile[], fields: Record<string, string> = {}, binary = false): Promise<unknown> {
     const form = new FormData();
     files.forEach((f, i) => form.append('files', f.bytes, { filename: wireName(i, f.name), contentType: 'application/step' }));
@@ -691,8 +586,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
       return response.data;
     } catch (error: any) {
       const status: number | undefined = error?.response?.status;
-      // Only a verdict on the files themselves is final. Anything else (busy, down, timeout, and 401/403/404, which mean
-      // this runner is misconfigured rather than the upload bad) may pass, so another attempt or runner can succeed.
       if (status && FILE_PROBLEM_STATUSES.has(status)) {
         throw new PermanentFailure('engine_rejected', engineDetail(error.response.data) ?? `cad-engine answered ${status}${bodyExcerpt(error.response.data)}`);
       }
@@ -709,13 +602,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /**
-   * A STEP file of its own for every part that exists only inside an assembly file: definition id -> bytes. The parts are exported in
-   * batches (EXPORT_BATCH), so one large assembly is not one all-or-nothing archive. A batch the archive limits refuse is exported again
-   * a part at a time, and a part whose own file is still too large to keep is left without a model (`withoutModel`, named by the part,
-   * not by the engine's file name): it is created all the same, with its sizes, and the rest of the import goes on. Any other failure
-   * of the engine is the attempt's, and fails it as before.
-   */
   private async exportParts(files: StepFile[], definitions: string[], names: ReadonlyMap<string, string> = new Map()): Promise<{ exported: Map<string, Buffer>; withoutModel: PartWithoutModel[] }> {
     const exported = new Map<string, Buffer>();
     const withoutModel: PartWithoutModel[] = [];
@@ -738,7 +624,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     return { exported, withoutModel };
   }
 
-  /** One export call for some parts: definition id -> bytes. ExportTooLarge when the answer holds a file over the limits. */
   private async exportBatch(files: StepFile[], definitions: string[]): Promise<Map<string, Buffer>> {
     const out = new Map<string, Buffer>();
     const zipBytes = Buffer.from((await this.callEngine('/assembly/parts', files, { parts: JSON.stringify(definitions) }, true)) as ArrayBuffer);
@@ -762,19 +647,14 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     return out;
   }
 
-  /**
-   * All or nothing: every item is recorded as it is created, and a failure removes all of them again. `drawings` are the pack's
-   * own, each attached to the part it is paired with as that part's 2D file; a drawing that cannot be attached never fails an item.
-   */
   private async createItems(row: CadUploadRow, items: PlannedItem[], files: StepFile[], exported: Map<string, Buffer>, drawings: PackDrawing[] = []): Promise<PlacedItem[]> {
     const bytesOf = new Map(files.map((f) => [f.name, f.bytes]));
     const drawingOf = this.drawings.byLine(drawings, items);
-    // The drawings' parses run a few at once before the parts are made, so making each part does not wait on its drawing's parse.
     const firstLine = new Map<PackDrawing, string>();
     for (const item of items) { const d = drawingOf.get(item.key); if (d && !firstLine.has(d)) firstLine.set(d, item.partNumber); }
     await this.drawings.parseAll(row, [...firstLine].map(([drawing, partNumber]) => ({ drawing, partNumber })));
     const idByKey = new Map<string, string>();
-    const storedPaths = new Map<string, string>(); // one stored object per distinct part: every node of it points at the same file
+    const storedPaths = new Map<string, string>();
     const created: string[] = [];
     const placed: PlacedItem[] = [];
     try {
@@ -796,7 +676,7 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
         idByKey.set(item.key, made.id);
         created.push(made.id);
         placed.push({ id: made.id, definition: item.definition });
-        await this.saveCreated(row.id, created); // survives a crash: the retry removes exactly these
+        await this.saveCreated(row.id, created);
 
         const own = item.ownFile ? bytesOf.get(item.ownFile) : undefined;
         const bytes = own ?? (item.definition ? exported.get(item.definition) : undefined);
@@ -829,7 +709,6 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     return placed;
   }
 
-  /** Removes items, then their stored files (model, drawing) nothing references any more; a file that will not delete is logged, never allowed to block the cleanup. */
   private async removeItems(ids: string[]): Promise<void> {
     const paths = await this.bomItems.deleteItemsForUpload(ids);
     await this.files.removeUnreferencedFiles(paths).catch((error: unknown) => {

@@ -3,7 +3,6 @@ import path from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-// What ships: the app and the API. Tests, scripts and build output are not scanned (a script prints to the terminal on purpose).
 const ROOTS = ['app', 'components', 'lib', 'proxy.ts', 'backend/src']
 const SKIPPED_FOLDERS = new Set(['node_modules', 'test', '__tests__', '__snapshots__', '.next', 'dist'])
 const isShippedSource = (file: string): boolean => /\.tsx?$/.test(file) && !/\.(spec|test)\.tsx?$/.test(file) && !file.endsWith('.d.ts')
@@ -22,7 +21,6 @@ const files = ROOTS.flatMap((root) => shippedSource(path.resolve(process.cwd(), 
   lines: fs.readFileSync(file, 'utf8').split('\n'),
 }))
 
-/** Every line of shipped source that matches, as `file:line`. */
 function linesMatching(pattern: RegExp): string[] {
   return files.flatMap(({ name, lines }) => lines.flatMap((line, index) => (pattern.test(line) ? [`${name}:${index + 1}`] : [])))
 }
@@ -43,12 +41,8 @@ describe('shipped source carries no debugging leftovers', () => {
   })
 })
 
-// A setting that skips a check is a second way in. The only one is the local development sign-in bypass, and both of its halves refuse
-// a production build (backend/src/config/env.validation.ts, lib/auth/dev-bypass.ts). Anything new with such a name fails here, so it
-// is decided in review, not found in production.
 describe('no environment setting skips a check', () => {
   const REVIEWED = new Set(['ALLOW_DEV_AUTH_BYPASS', 'NEXT_PUBLIC_DEV_AUTH_BYPASS'])
-  // The ways the code reads a setting: process.env.NAME, process.env['NAME'], env.NAME, and config.get('NAME') / getOrThrow('NAME').
   const SETTING_READ = /\benv(?:\.|\[['"])([A-Z][A-Z0-9_]*)|\.get(?:OrThrow)?(?:<[^>]*>)?\(\s*['"]([A-Z][A-Z0-9_]*)['"]/g
   const SKIPS_A_CHECK = /BYPASS|DISABLE_AUTH|SKIP_|INSECURE|UNSAFE|NO_AUTH/
 

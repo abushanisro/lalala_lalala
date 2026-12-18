@@ -34,7 +34,6 @@ describe('OrganizationContextGuard', () => {
     ).rejects.toThrow(ForbiddenException);
     expect(recordDenied).toHaveBeenCalledWith('not_a_member', 'u1', expect.objectContaining({ organizationId: '0b8e1f6e-5d3a-4c1b-9a77-2f6f5b1c9d10' }));
 
-    // a header that is not a uuid cannot name an organization: recorded without one, never with the raw text
     await expect(
       foreign.canActivate(makeContext({ user: { id: 'u1' }, headers: { 'x-organization-id': 'x' } })),
     ).rejects.toThrow(ForbiddenException);

@@ -1,6 +1,5 @@
 import { castingWorkerAvailable } from "./casting-config";
 
-// One rule for "a casting worker will run the analyses": the runner and the analysis status both use it.
 describe("castingWorkerAvailable", () => {
   it("needs the worker's socket", () => {
     expect(castingWorkerAvailable({ CASTING_WORKER_SOCKET: "/run/casting-worker/worker.sock" })).toBe(true);

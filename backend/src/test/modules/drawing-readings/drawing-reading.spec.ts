@@ -11,14 +11,12 @@ import { cadEngineHttp } from '../../../common/resilience/engine-http';
 
 import type { AiBudgetService } from '../../../common/ai/ai-budget.service';
 
-// The engine says nothing of these files' pages: each is read as a whole (drawing-sheet-reading.spec.ts covers the sheet-by-sheet reading).
 beforeEach(() => { jest.spyOn(cadEngineHttp, 'post').mockRejectedValue(new Error('no engine in this test')); });
 afterEach(() => { jest.restoreAllMocks(); });
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const PDF = Buffer.from('%PDF-1.7 ...');
 
-/** A bracket as the model would report it. */
 const bracket = (over: Record<string, unknown> = {}) => ({
   isDrawing: true, partName: ' Mounting bracket ', partNumber: 'TEST-100', revision: 'B', material: 'AL 6061-T6', units: 'mm', quantity: 2,
   process: { family: 'machining', reason: 'The title block says MACHINED FROM BILLET.' },
@@ -44,7 +42,7 @@ describe('the schema the model answers in', () => {
       Object.values(schema).forEach(walk);
     };
     walk(DRAWING_READING_SCHEMA);
-    expect(objects).toBe(8);          // the reading, the process, three shapes, a turned segment, a hole, a tolerance
+    expect(objects).toBe(8);
   });
 
   it('keeps to the number of fields that may be absent an answer form takes (16): more is refused by the model\'s API', () => {
@@ -57,7 +55,7 @@ describe('the schema the model answers in', () => {
       Object.values(schema).forEach(walk);
     };
     walk(DRAWING_READING_SCHEMA);
-    expect(unions).toBe(15);          // 13, and the weight and the finish the drawing states. A tolerance adds none: its "not stated" is 0, "" or "none".
+    expect(unions).toBe(15);
     expect(unions).toBeLessThanOrEqual(16);
   });
 
@@ -76,7 +74,7 @@ describe('drawingFileKind', () => {
     expect(drawingFileKind(Buffer.from('RIFF\0\0\0\0WEBPVP8 '))).toBe('webp');
     expect(drawingFileKind(Buffer.from('GIF89a'))).toBe('gif');
     expect(drawingFileKind(PDF)).toBe('pdf');
-    expect(drawingFileKind(Buffer.from('ISO-10303-21;'))).toBeNull();           // a STEP file goes to the CAD import, not here
+    expect(drawingFileKind(Buffer.from('ISO-10303-21;'))).toBeNull();
     expect(drawingFileKind(Buffer.from(''))).toBeNull();
   });
 });
@@ -163,7 +161,6 @@ describe("the weight and the finish a drawing states (reader version 2)", () => 
 });
 
 describe('the tolerances a drawing states (reader version 3)', () => {
-  /** A tolerance as the model answers it: no field absent, "not stated" written 0, "" or "none". */
   const said = (over: Record<string, unknown> = {}) => ({ kind: 'size', stated: 'Ø4.46 ±0.01', characteristic: 'none', nominalMm: 4.46, diameter: true, bandMm: 0.02, fit: '', count: 2, unsure: false, ...over });
 
   it('are kept as read: a size with its band or its fit class, a geometric tolerance with what it controls and its zone', () => {
@@ -199,16 +196,16 @@ describe('the tolerances a drawing states (reader version 3)', () => {
 
   it('leaves out a callout that cannot be a tolerance, and counts it, so no number nobody read reaches the part', () => {
     const unusable = [
-      said({ kind: 'other' }),                                   // neither a size nor a geometric tolerance
-      said({ stated: '   ' }),                                   // nothing written
-      said({ nominalMm: 0 }),                                    // a size on no dimension
-      said({ bandMm: 0 }),                                       // a size with neither a band nor a fit class
-      said({ bandMm: 0, fit: 'tight' }),                         // not a fit class
-      said({ bandMm: 5, nominalMm: 4.46 }),                      // a band as wide as its dimension: a dimension misread as a tolerance
-      said({ bandMm: 25, nominalMm: 400 }),                      // wider than any tolerance
-      said({ count: 0 }), said({ count: 2.5 }),                  // not a number of features
-      said({ kind: 'geometric', characteristic: 'none', bandMm: 0.05 }),      // a control frame that controls nothing
-      said({ kind: 'geometric', characteristic: 'flatness', bandMm: 0 }),     // a control frame with no zone
+      said({ kind: 'other' }),
+      said({ stated: '   ' }),
+      said({ nominalMm: 0 }),
+      said({ bandMm: 0 }),
+      said({ bandMm: 0, fit: 'tight' }),
+      said({ bandMm: 5, nominalMm: 4.46 }),
+      said({ bandMm: 25, nominalMm: 400 }),
+      said({ count: 0 }), said({ count: 2.5 }),
+      said({ kind: 'geometric', characteristic: 'none', bandMm: 0.05 }),
+      said({ kind: 'geometric', characteristic: 'flatness', bandMm: 0 }),
       'Ø4.46 ±0.01', null,
     ];
     expect(tolerancesFrom(unusable)).toEqual({ tolerances: [], dropped: unusable.length });
@@ -224,7 +221,6 @@ describe('the tolerances a drawing states (reader version 3)', () => {
 });
 
 describe('the machined features, hole faces and open questions a drawing gives (reader version 4)', () => {
-  /** A feature as the model answers it: no field absent, "not stated" written 0, "unknown" or "". */
   const feature = (over: Record<string, unknown> = {}) => ({
     kind: 'pocket', face: 'top', lengthMm: 40, widthMm: 30, depthMm: 8, through: false, cornerRadiusMm: 5, count: 2, stated: ' 40 x 30 x 8 DP ', unsure: false, ...over,
   });
@@ -307,7 +303,6 @@ describe('what a kept reading states of its part', () => {
     expect(drawingStates(bracket({ isDrawing: false }))).toBeNull();
     expect(drawingStates(bracket({ material: null, weightG: null, finish: null, process: null, notes: [] }))).toBeNull();
     for (const kept of [null, undefined, 'a reading', [], { material: 'PC' }]) expect(drawingStates(kept)).toBeNull();
-    // A reading kept by an earlier reader, with no weight or finish, still says what it has.
     const { weightG: _weight, finish: _finish, ...older } = bracket();
     expect(drawingStates(older)).toMatchObject({ material: 'AL 6061-T6', weightG: null, finish: null });
   });
@@ -323,7 +318,6 @@ describe('the overall size a drawing states', () => {
 
 describe('DrawingReadingsService', () => {
   const caller = { userId: 'u', organizationId: 'o', accessToken: 't' };
-  /** What the service sent the model for the reading: the arguments of its one call. */
   interface Sent { model: string; system: string; thinking: unknown; output_config: unknown; messages: { content: [unknown, { text: string }] }[] }
   type StreamCall = [Sent, (delta: string) => void, unknown, ((delta: string) => void) | undefined];
   const sent = (create: jest.Mock): [Sent, unknown] => {
@@ -332,14 +326,12 @@ describe('DrawingReadingsService', () => {
     return [found[0], found[2]];
   };
   function service(answer: { stop_reason?: string; text?: string }) {
-    // The session's stream: what the model thought is handed on as it is written, then the whole answer.
     const create = jest.fn((_params: Sent, _onText: (delta: string) => void, _options: unknown, onThinking?: (delta: string) => void) => {
       onThinking?.('The title block names the part. ');
       onThinking?.('Two holes are dimensioned.');
       return Promise.resolve({ stop_reason: answer.stop_reason ?? 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: answer.text ?? JSON.stringify(bracket()) }] });
     });
     const close = jest.fn();
-    // The reading is streamed and the machined features are one plain call: the session answers both the same way.
     const open = jest.fn().mockResolvedValue({ stream: create, create, close });
     return { readings: new DrawingReadingsService({ open, filesMaySend: () => true } as unknown as AiBudgetService), open, create, close };
   }
@@ -406,7 +398,6 @@ describe('DrawingReadingsService', () => {
     const count = create.mock.calls[1]?.[0] as { system: string; output_config: { effort: string; format: { schema: unknown } }; messages: { content: unknown[] }[] };
     expect(count.system).toBe(DRAWING_DIMENSIONS_SYSTEM);
     expect(count.output_config).toEqual({ effort: 'medium', format: { type: 'json_schema', schema: DRAWING_DIMENSIONS_SCHEMA } });
-    // The same file is counted, and an answer that is no count leaves the drawing "not counted": the reading stands either way.
     expect(count.messages[0]?.content[0]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG.toString('base64') } });
     expect(result.reading.dimensionCount).toBeNull();
     expect(result.reading).not.toHaveProperty('sketch');

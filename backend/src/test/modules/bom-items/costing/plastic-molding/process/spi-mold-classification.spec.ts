@@ -1,11 +1,3 @@
-// Regression test for the SPI_MOLD_CLASSES lifeShotRating fix (migration
-// 682, tblSpiType.json) — Class101 and Class105 were wrong before this fix:
-//   Class101: was capped at 1,000,000 shots, real rating is ~unlimited (9,999,999,999)
-//   Class105: was 500 shots, real rating is 5,000 (10x)
-// Class102-104 already matched the real table and are unchanged.
-//
-// Run: npm run test -- spi-mold-classification
-
 import { recommendMoldClass } from '../../../../../../modules/bom-items/costing/plastic-molding/process/cost-injection-molding-engine';
 import { realPlasticReference } from '../real-plastic-reference';
 
@@ -13,9 +5,6 @@ const REF = realPlasticReference();
 
 describe('recommendMoldClass — real SPI lifeShotRating values (migration 682)', () => {
   it('a >1,000,000-shot lifetime now correctly lands on Class101 (previously would have needed a class that does not exist, or over-bumped)', () => {
-    // Before the fix, Class101's cap was 1,000,000 — a lifetime of e.g.
-    // 5,000,000 shots had no real class whose rating covered it. Now
-    // Class101's real ~unlimited rating correctly covers it.
     const cls = recommendMoldClass(5_000_000, REF.spiClasses, null, null).moldClass;
     expect(cls).toBe('Class101');
   });

@@ -1,12 +1,3 @@
-// A board's layer build-up, from the reference's stack-up tables (memory/PCBA/Lookup). Pure.
-//
-//   tblLayerMaterialType   the material of each copper layer at a layer count and board preference: 1P (a single-clad core), 2PT / 2PB (the top
-//                          and bottom copper of a double-clad core), CU (a copper foil laminated over prepreg)
-//   tblDielectricThickness at a layer count and finished thickness: the cores, the prepreg spaces between them and each core's dielectric,
-//                          by copper weight
-//   tblPrepregThickness    the glass styles and their pressed thickness
-// What the stack-up decides: how many cores are imaged as inner layers, how many foils, how many prepreg spaces and how thick each is, so the
-// materials can be priced and the inner-layer and lamination steps run.
 import type { SandReference } from '../casting/sand/sand-reference';
 
 export type LayerMaterial = '1P' | '2PT' | '2PB' | 'CU';
@@ -14,38 +5,26 @@ export type LayerMaterial = '1P' | '2PT' | '2PB' | 'CU';
 export interface PcbStackup {
   layers: number;
   preference: number;
-  /** The material of each copper layer, top to bottom. */
   sequence: LayerMaterial[];
-  /** Double-clad cores (2PT + 2PB) and single-clad cores (1P). */
   doubleCores: number;
   singleCores: number;
-  /** Copper foils laminated over prepreg. */
   foils: number;
-  /** Cores whose copper is an inner layer: imaged and etched before lamination. */
   innerCores: number;
-  /** Prepreg spaces: between every two neighbouring cores or foils. 0 for a board of one core. */
   prepregSpaces: number;
-  /** Each core's dielectric (mm) at the outer copper weight, per tblDielectricThickness; null when the table has no row. */
   coreDielectricMm: number | null;
-  /** The prepreg each space takes (mm): what the finished thickness leaves after the cores and the copper, shared among the spaces. */
   prepregPerSpaceMm: number;
-  /** The tblDielectricThickness row it was read from. */
   dielectricRow: { layers: number; thicknessMm: number } | null;
-  /** Pressed: a board of more than one core or any foil goes through lay-up and lamination. */
   laminated: boolean;
 }
 
-/** The tblDielectricThickness column of each outer copper weight (oz/ft²). */
 export const DIELECTRIC_COLUMN: Readonly<Record<number, string>> = {
   0.5: 'Dielectric Thickness For Copper Weight0_5oz (mm)', 1: 'Dielectric Thickness For Copper Weight1_0oz (mm)',
   1.5: 'Dielectric Thickness For Copper Weight1_5oz (mm)', 2: 'Dielectric Thickness For Copper Weight2_0oz (mm)',
 };
-/** Copper thickness of one ounce per square foot (mm): 1.37 mil (IPC-6012), the thickness raw_materials gives 1ozCu (0.035 mm). */
 export const COPPER_MM_PER_OZ = 0.035;
 
 const n = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
-/** The stack-up of a board, or why the reference cannot build one. */
 export function pcbStackup(ref: SandReference, layers: number, thicknessMm: number, outerOz: number, innerOz: number | null, preference: number): { stackup: PcbStackup | null; missing: string[] } {
   const types = ref.table('tblLayerMaterialType');
   if (types.length === 0) return { stackup: null, missing: ['PCB lookup tblLayerMaterialType (not staged)'] };
@@ -62,13 +41,10 @@ export function pcbStackup(ref: SandReference, layers: number, thicknessMm: numb
   const doubleCores = sequence.filter((m) => m === '2PT').length;
   const singleCores = sequence.filter((m) => m === '1P').length;
   const foils = sequence.filter((m) => m === 'CU').length;
-  // A core's copper is an inner layer unless it is the board's top or bottom layer (a 1- or 2-layer board is one core, imaged as its outer layers).
   const innerCores = layers <= 2 ? 0 : doubleCores - (sequence[0] === '2PT' ? 1 : 0);
-  // Prepreg goes between every two neighbouring laminates: cores and foils are the laminates, a core counted once.
   const laminates = doubleCores + singleCores + foils;
   const prepregSpaces = Math.max(0, laminates - 1);
 
-  // The dielectric table: the row at the layer count and the nearest finished thickness at or above the board's, with this many cores.
   const dielectric = ref.table('tblDielectricThickness')
     .filter((r) => n(r['Number Layers']) === layers && n(r['Num Cores']) === doubleCores + singleCores)
     .map((r) => ({ r, t: n(r['Total Board Thickness (mm)'])! }))
@@ -90,7 +66,6 @@ export function pcbStackup(ref: SandReference, layers: number, thicknessMm: numb
   };
 }
 
-/** The prepreg plies a space takes: the fewest plies of one glass style whose pressed thickness is closest to the space (tblPrepregThickness). */
 export function prepregPlies(ref: SandReference, spaceMm: number): { style: string; plies: number; nominalMm: number } | null {
   if (!(spaceMm > 0)) return null;
   const styles = ref.table('tblPrepregThickness')

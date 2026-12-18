@@ -1,27 +1,16 @@
 import type { SourceRef } from './input-source';
-// Per calculator, the inputs the cost engine gave it on this part: values,
-// their sources and the lookup rows used — read from process lines'
-// calculation traces. The first line WITH a trace wins for each calculator;
-// a line with only a calculator id (an applied route's line) is skipped, so
-// it can never hide the cost summary's traced line for the same calculator.
+
 export interface EngineCalculatorSeed {
   calculatorId: string;
   inputs: Record<string, number | string>;
   provenance: Record<string, string>;
-  /** Inputs measured on CAD faces -> which measurement (see backend cad-evidence.ts). */
   evidence: Record<string, string>;
   lookupMatches: Record<string, { table: string; row: Record<string, string | number> }>;
-  /** Where each input was read (SourceRef), for the eye beside it. */
   refs: Record<string, SourceRef>;
 }
 
 type TraceStep = { kind: string; fieldName: string; value: unknown; source?: string | null; evidence?: string | null; ref?: SourceRef | null; group?: string | null; groupField?: string | null };
 
-/**
- * The input steps a calculator is filled from, under the calculator's own field names. A line that ran the calculator once per group (a thread
- * size, a hole diameter: "M2 · Thread Diameter", "M3 · Thread Diameter") fills it from its first group, and every source says which group of
- * how many; the other groups stay in the line's trace.
- */
 export function calculatorInputSteps(trace: readonly TraceStep[]): TraceStep[] {
   const inputs = trace.filter((st) => st.kind === 'input' && st.value !== null && st.value !== undefined);
   const groups = [...new Set(inputs.map((st) => st.group).filter((g): g is string => !!g))];

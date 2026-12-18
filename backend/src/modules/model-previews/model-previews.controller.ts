@@ -30,11 +30,6 @@ export class ModelPreviewDto {
   message?: string;
 }
 
-/**
- * A part's 3D model, prepared for viewing. Nothing here converts anything: every stored model is prepared in the background by
- * itself (the mesh a browser draws, a poster, the list thumbnail). These routes tell a viewer where that stands and hand out the
- * links, and asking moves the part a person is looking at to the front of the queue.
- */
 @ApiTags('Model previews')
 @ApiBearerAuth()
 @Controller({ path: 'bom-items/:id/model-preview', version: '1' })
@@ -43,7 +38,6 @@ export class ModelPreviewsController {
 
   @Get()
   @OrgRole('viewer')
-  // A viewer asks again every few seconds while its model is being prepared, and several can be open at once: a small read each.
   @Throttle({ default: { limit: 300, ttl: 60_000 } })
   @ApiOperation({ summary: "Where the part's 3D model stands for viewing, with the mesh and poster links once it is ready." })
   @ApiResponse({ status: 200, type: ModelPreviewDto })
@@ -52,9 +46,9 @@ export class ModelPreviewsController {
   }
 
   @Post('retries')
-  @HttpCode(200) // the preview as it stands now, answered in full: waiting again, or as it was when there was nothing to retry
+  @HttpCode(200)
   @OrgRole('member')
-  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // each one is a conversion by the CAD engine
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @ApiOperation({ summary: 'Try again to prepare a model that could not be prepared. A model that is ready or being prepared is left as it is.' })
   @ApiResponse({ status: 200, type: ModelPreviewDto })
   retry(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: { id: string }, @AccessToken() token: string): Promise<ModelPreviewDto> {
@@ -81,10 +75,8 @@ export class ModelViewsDto {
   items!: ModelViewDto[];
 }
 
-/** The most parts one call may ask about: a screenful of a list, with room to spare. */
 export const MAX_MODEL_VIEW_IDS = 100;
 
-/** The ids of a comma-separated list, each a UUID, no more than the limit. */
 export function parseItemIds(raw: string | undefined): string[] {
   const ids = [...new Set((raw ?? '').split(',').map((id) => id.trim()).filter(Boolean))];
   if (ids.length === 0) throw new BadRequestException('itemIds is required: the ids of the parts, separated by commas');
@@ -93,11 +85,6 @@ export function parseItemIds(raw: string | undefined): string[] {
   return ids;
 }
 
-/**
- * What a list shows of the 3D models of a few parts, as they stand now. A list whose rows were stored a moment ago asks this for
- * those rows every few seconds: each row takes its mesh and its picture as they become ready, and the list itself (every row,
- * every picture) is not read again.
- */
 @ApiTags('Model previews')
 @ApiBearerAuth()
 @Controller({ path: 'model-views', version: '1' })

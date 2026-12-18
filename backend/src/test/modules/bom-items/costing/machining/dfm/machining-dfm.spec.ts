@@ -1,7 +1,6 @@
 import { evaluateMachiningDfm, type MachiningDfmPart, type MachiningDfmReference } from '../../../../../../modules/bom-items/costing/machining/dfm/machining-dfm';
 import { unmeasuredReasonOf } from '../../../../../../modules/bom-items/costing/machining/dfm/machining-dfm.service';
 
-// The limits as the machining reference stages them (tblOperationSizeRanges, variables.csv, tblDrillSizeChart).
 const REF: MachiningDfmReference = {
   sizeRanges: [
     { OperationName: 'Standard Drilling', Comment: 'Ratio of L/D', LowerBound: -1, UpperBound: 3 },
@@ -59,7 +58,6 @@ describe('evaluateMachiningDfm', () => {
     const r = run([step]);
     expect(r.findings.filter((f) => f.rule === 'ToolReach' || f.rule === 'NarrowMilledFeature')).toEqual([]);
     expect(checkOf(r, 'NarrowMilledFeature').detail).toContain('walled on both sides');
-    // The same floor between two walls is judged, on its measured depth.
     const channel = { ...step, occurrences: [{ ...step.occurrences[0], width_confined: true }] };
     expect(run([channel]).findings.find((f) => f.rule === 'ToolReach')).toMatchObject({ severity: 'critical' });
   });
@@ -87,7 +85,6 @@ describe('evaluateMachiningDfm', () => {
   it('a limit that is not staged, or a measurement that is absent, is not evaluated: never passed', () => {
     const r = run([hole('h', 4, [8])], { dimensionsMm: [60, 50, null], weightKg: null, accessMeasured: true }, { sizeRanges: null, variables: {}, drillSizesMm: null, setupRule: null, minWall: null });
     expect(r.findings).toEqual([]);
-    // The sharp-corner check has no staged limit (a cutter cannot make a sharp inside corner): it alone is still judged.
     expect(r.checks.filter((c) => c.rule !== 'SharpInternalCorner').every((c) => c.status === 'not_evaluated')).toBe(true);
     expect(checkOf(r, 'HoleDepthToDiameter').detail).toContain('not staged');
     const measured = run([hole('h', 4, [8])], { dimensionsMm: [60, 50, null], weightKg: null, accessMeasured: true });
@@ -95,14 +92,12 @@ describe('evaluateMachiningDfm', () => {
     expect(checkOf(measured, 'ToolReach').detail).toContain('no pocket or slot');
   });
 
-  // ── Corners, walls and tool access: read from what the CAD analysis measured per occurrence ──
   const cornered = (radius: number | undefined, depth: number, extra: object = {}) =>
     ({ id: 'c', feature_type: 'PocketV2', variant: 'default', occurrences: [{ extents_mm: [40, 20, 0], material_removed_mm3: 40 * 20 * depth, face_ids: [300], ...(radius === undefined ? {} : { corner_radius_mm: radius }), ...extra }] });
 
   it('a sharp inside corner is critical; a rounded one is graded by the pocket depth over the corner cutter', () => {
     const sharp = run([cornered(0, 10)]);
     expect(sharp.findings.find((f) => f.rule === 'SharpInternalCorner')).toMatchObject({ severity: 'critical', faces: [300] });
-    // R1 corner in a 16 deep pocket: the Ø2 cutter reaches 8 diameters.
     const tight = run([cornered(1, 16)]);
     expect(tight.findings.find((f) => f.rule === 'CornerCutterReach')).toMatchObject({ severity: 'major', label: '1 of 1 pockets have corners too tight for their depth: highest 8 : 1' });
     expect(checkOf(tight, 'SharpInternalCorner').status).toBe('passed');
@@ -122,7 +117,6 @@ describe('evaluateMachiningDfm', () => {
     const r = run([walls(2, 0.7, 0.4)]);
     expect(r.findings.filter((f) => f.rule === 'ThinWall').map((f) => [f.severity, f.faces])).toEqual([['critical', [402]], ['major', [401]]]);
     expect(checkOf(run([walls(0.8, 3)]), 'ThinWall').status).toBe('passed');
-    // No limit staged for the material: not evaluated.
     expect(checkOf(run([walls(0.4)], PART, { ...REF, minWall: null }), 'ThinWall').status).toBe('not_evaluated');
   });
 
@@ -136,8 +130,6 @@ describe('evaluateMachiningDfm', () => {
   });
 });
 
-// Parts analysed for forging or powder metal showed "This analysis is from before the measurement" on the
-// corner, wall and tool-access checks; analysing again ran the same analysis and the message came back. Those analyses never measure them.
 describe('why tool access, corners and walls are not measured', () => {
   it("another process's analysis never measures them: it says so, not that the analysis is old", () => {
     expect(unmeasuredReasonOf('forged')).toMatch(/^Not measured: the forging analysis does not measure tool access/);

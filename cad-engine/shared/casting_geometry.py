@@ -1,31 +1,3 @@
-"""
-Casting geometry measurements — shared by every casting process (high
-pressure / gravity die casting, sand, investment), measured from the solid
-itself, never estimated from the bounding box.
-
-projected_area_mm2
-    Area of the part's silhouette on the parting plane (the plane normal to
-    the pull axis). Drives clamp force (projected area x cavity pressure) and
-    therefore machine selection. Computed as the exact polygon union of every
-    tessellated triangle projected onto that plane, so it is correct for
-    holes, pockets and overhangs; accuracy is the tessellation's chord
-    deflection, not a heuristic.
-
-wall_thickness_profile
-    Local wall thickness by the inward ray method: from area-weighted points
-    on every face, cast a ray along the inward surface normal and take the
-    first exit from the solid. Reports the area-weighted nominal (median),
-    min and max. Max governs solidification time; nominal governs flow.
-    The ray alone overstates thickness wherever it runs the long way through
-    metal (the end face of a rib, boss or solid section: its ray crosses the
-    whole length). The nominal (median) and minimum are ray-based; the
-    MAXIMUM is the sphere method: the diameter of the largest ball inside
-    the metal that touches the surface at the sample (shrinking-ball
-    iteration against the exact B-Rep boundary). A ball tangent at a point
-    is never longer than that point's ray, so balls are only computed at
-    samples whose ray exceeds the largest ball found so far -- exact for the
-    maximum without one per sample.
-"""
 from __future__ import annotations
 
 import logging
@@ -36,11 +8,7 @@ from shared import analysis_progress
 
 logger = logging.getLogger(__name__)
 
-# Triangles per face sampled for wall thickness (largest first). Bounds the
-# ray-cast count on dense parts; the area weights keep the statistic
-# representative of the face, not of how finely it happens to be meshed.
 _MAX_SAMPLES_PER_FACE = 12
-# Offset (mm) a ray starts inside the surface so it does not re-hit its own face.
 _RAY_START_OFFSET_MM = 1e-3
 
 
@@ -51,8 +19,6 @@ def _ensure_mesh(shape: Any, linear_deflection: float) -> None:
 
 
 def _face_triangles(face: Any) -> List[Tuple[Tuple[float, float, float], ...]]:
-    """World-space triangles of one face, winding flipped for REVERSED faces
-    so the triangle normal is the face's outward normal."""
     from OCC.Core.BRep import BRep_Tool  # type: ignore
     from OCC.Core.TopLoc import TopLoc_Location  # type: ignore
     from OCC.Core.TopAbs import TopAbs_REVERSED  # type: ignore
@@ -118,7 +84,6 @@ def _plane_basis(axis: Sequence[float]) -> Tuple[Tuple[float, float, float], Tup
 
 
 def _tri_normal(t: Sequence[Sequence[float]]) -> Tuple[float, float, float]:
-    """The normal of a mesh triangle by its winding (out of the material, as the face's triangles are oriented)."""
     a, b, c = t[0], t[1], t[2]
     e1 = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
     e2 = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
@@ -127,15 +92,6 @@ def _tri_normal(t: Sequence[Sequence[float]]) -> Tuple[float, float, float]:
 
 @analysis_progress.named("Projecting the outline")
 def parting_plane_silhouette(shape: Any, pull_axis: Sequence[float], linear_deflection: float = 0.1, with_faces: bool = False) -> Dict[str, Any]:
-    """The part's silhouette on the plane normal to pull_axis: its exact area
-    (mm^2), the extents of that silhouette along the plane's two in-plane
-    axes (mm) -- the footprint a die has to straddle between the tie bars --
-    and the part's extent along the pull axis itself (mm), the depth the die
-    halves have to enclose. parting_perimeter_mm is the length of the
-    silhouette's outer boundary: the parting line, where flash forms between
-    the die halves (inner boundaries -- through-openings -- are not counted).
-    with_faces adds the faces behind those numbers, for the 3D highlight of a calculator input: silhouette_face_ids, the faces seen along
-    +pull_axis whose projection makes up the silhouette, and parting_face_ids, the faces that reach its outer boundary."""
     from shapely.geometry import Polygon  # type: ignore
     from shapely.ops import unary_union  # type: ignore
 
@@ -156,7 +112,6 @@ def parting_plane_silhouette(shape: Any, pull_axis: Sequence[float], linear_defl
                 depth_lo, depth_hi = min(depth_lo, d), max(depth_hi, d)
             pts2 = [(_dot(p, u), _dot(p, v)) for p in t]
             poly = Polygon(pts2)
-            # Triangles edge-on to the projection plane have no area to add.
             if poly.area > 1e-9:
                 polys.append(poly)
                 if with_faces and _dot(_tri_normal(t), n) > 0:
@@ -186,8 +141,6 @@ def parting_plane_silhouette(shape: Any, pull_axis: Sequence[float], linear_defl
 
 
 def _planar_face_outline(face: Any, u: Sequence[float], v: Sequence[float], linear_deflection: float):
-    """A planar face projected on the (u, v) plane from its own boundary (exact up to the edge sampling): its outer wire
-    and every opening, as a shapely polygon, with the sampled 3D boundary points. None when a wire does not close."""
     from OCC.Core.BRepAdaptor import BRepAdaptor_Curve  # type: ignore
     from OCC.Core.BRepTools import BRepTools_WireExplorer, breptools  # type: ignore
     from OCC.Core.GCPnts import GCPnts_QuasiUniformDeflection  # type: ignore
@@ -239,17 +192,6 @@ def _planar_face_outline(face: Any, u: Sequence[float], v: Sequence[float], line
 def projected_outline(shape: Any, pull_axis: Sequence[float], linear_deflection: float = 0.1,
                       face_ids: Optional[Iterable[int]] = None, front_only: bool = False,
                       edge_deflection: Optional[float] = None) -> Dict[str, Any]:
-    """The silhouette itself, for callers that measure its shape rather than only its area: the part (or the faces
-    face_ids, TopExp_Explorer order: one region of it) projected on the plane normal to pull_axis, as a shapely geometry
-    in that plane's (u, v) frame, with the frame and the span of the faces along the axis. Openings through the
-    silhouette stay open.
-
-    A planar face is projected from its own boundary (its outline and openings, sampled at edge_deflection, by default
-    linear_deflection), a curved face from its mesh triangles (the mesh parting_plane_silhouette uses; a face without one is meshed). A cylinder
-    whose axis is the pull axis (a bore) is edge-on and adds no area. front_only: a closed solid's silhouette is the
-    projection of the faces that face +pull_axis alone (every line along the axis that meets the solid leaves it
-    through one), so only those are projected -- the same silhouette for about half the work. Only for the whole of a
-    closed solid: a region of faces is projected from both sides."""
     import numpy as np  # type: ignore
     import shapely  # type: ignore
     from OCC.Core.BRep import BRep_Tool  # type: ignore
@@ -264,7 +206,7 @@ def projected_outline(shape: Any, pull_axis: Sequence[float], linear_deflection:
     n = (n[0] / n_len, n[1] / n_len, n[2] / n_len)
     wanted = None if face_ids is None else set(face_ids)
     pieces: List[Any] = []
-    meshed: List[Any] = []  # faces projected from their triangles
+    meshed: List[Any] = []
     lo, hi = math.inf, -math.inf
     for index, face in enumerate(_faces(shape)):
         if wanted is not None and index not in wanted:
@@ -279,7 +221,6 @@ def projected_outline(shape: Any, pull_axis: Sequence[float], linear_deflection:
                 poly, pts = outline
                 along = [_dot(p, n) for p in pts]
                 lo, hi = min(lo, min(along)), max(hi, max(along))
-                # A face edge-on to the projection plane has no area to add.
                 if abs(facing) > 1e-9 and not (front_only and facing < 0) and not poly.is_empty:
                     pieces.append(poly)
                 continue
@@ -287,7 +228,6 @@ def projected_outline(shape: Any, pull_axis: Sequence[float], linear_deflection:
             axis = adaptor.Cylinder().Axis()
             d = axis.Direction()
             if abs(abs(_dot((d.X(), d.Y(), d.Z()), n)) - 1.0) <= 1e-9:
-                # Edge-on: only its span along the axis counts, at the ends of its axial (V) range.
                 loc = axis.Location()
                 base = _dot((loc.X(), loc.Y(), loc.Z()), n)
                 step = _dot((d.X(), d.Y(), d.Z()), n)
@@ -309,23 +249,20 @@ def projected_outline(shape: Any, pull_axis: Sequence[float], linear_deflection:
     if lo > hi:
         return {"geometry": None, "u": u, "v": v, "pull_lo": 0.0, "pull_hi": 0.0}
     if tris:
-        pts = np.asarray(tris, dtype=float)  # (triangles, 3 vertices, xyz)
+        pts = np.asarray(tris, dtype=float)
         coords = np.stack([pts @ np.asarray(u), pts @ np.asarray(v)], axis=-1)
         polys = shapely.polygons(np.concatenate([coords, coords[:, :1, :]], axis=1))
-        # Triangles edge-on to the projection plane have no area to add.
         pieces.extend(polys[shapely.area(polys) > 1e-9])
     geometry = shapely.union_all(np.asarray(pieces, dtype=object)) if pieces else None
     return {"geometry": geometry, "u": u, "v": v, "pull_lo": float(lo), "pull_hi": float(hi)}
 
 
 def projected_area_mm2(shape: Any, pull_axis: Sequence[float], linear_deflection: float = 0.1) -> float:
-    """Exact silhouette area on the plane normal to pull_axis (mm^2)."""
     return parting_plane_silhouette(shape, pull_axis, linear_deflection)["area_mm2"]
 
 
 @analysis_progress.named("Measuring the casting walls")
 def wall_thickness_profile(shape: Any, linear_deflection: float = 0.1) -> Dict[str, Any]:
-    """Area-weighted local wall thickness from inward ray casts (mm)."""
     from OCC.Core.IntCurvesFace import IntCurvesFace_ShapeIntersector  # type: ignore
     from OCC.Core.gp import gp_Pnt, gp_Dir, gp_Lin  # type: ignore
 
@@ -333,8 +270,8 @@ def wall_thickness_profile(shape: Any, linear_deflection: float = 0.1) -> Dict[s
     intersector = IntCurvesFace_ShapeIntersector()
     intersector.Load(shape, 1e-6)
 
-    samples: List[Tuple[float, float]] = []  # (thickness_mm, weight_mm2)
-    rays: List[Tuple[float, Tuple[float, float, float], Tuple[float, float, float]]] = []  # (ray mm, point, inward)
+    samples: List[Tuple[float, float]] = []
+    rays: List[Tuple[float, Tuple[float, float, float], Tuple[float, float, float]]] = []
     for face in _faces(shape):
         tris = []
         for t in _face_triangles(face):
@@ -351,9 +288,6 @@ def wall_thickness_profile(shape: Any, linear_deflection: float = 0.1) -> Dict[s
             if not intersector.IsDone() or intersector.NbPnt() == 0:
                 continue
             hits = sorted(range(1, intersector.NbPnt() + 1), key=intersector.WParameter)
-            # A flat triangle of a concave face (the wall of a bore) lies just outside the metal, by up to the mesh deflection. A ray
-            # cast inward from it first crosses its own face: that crossing is the surface, where the wall starts, not a wall a few
-            # microns thick. The wall is measured from there to the next surface.
             entry = intersector.WParameter(hits[0])
             if entry <= 2.0 * linear_deflection and intersector.Face(hits[0]).IsSame(face):
                 hits = hits[1:]
@@ -393,7 +327,6 @@ def wall_thickness_profile(shape: Any, linear_deflection: float = 0.1) -> Dict[s
 
 
 def _thickest_wall_by_sphere(shape: Any, rays) -> Tuple[float, str]:
-    """Largest inscribed-ball diameter over the ray samples (see wall_thickness_profile)."""
     from OCC.Core.BRep import BRep_Builder  # type: ignore
     from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeVertex  # type: ignore
     from OCC.Core.BRepExtrema import BRepExtrema_DistShapeShape  # type: ignore
@@ -406,8 +339,6 @@ def _thickest_wall_by_sphere(shape: Any, rays) -> Tuple[float, str]:
     for f in _faces(shape):
         builder.Add(boundary, f)
 
-    # One distance tool for every point: the boundary is loaded (taken apart, its bounding boxes computed) once, and only the point changes.
-    # A new tool per point did that work on every face again each time, which was most of the time this measurement took.
     d = BRepExtrema_DistShapeShape()
     d.LoadS2(boundary)
 
@@ -431,12 +362,11 @@ def _thickest_wall_by_sphere(shape: Any, rays) -> Tuple[float, str]:
                 break
             s, q = hit
             if s >= r - max(1e-4, 1e-4 * r):
-                break  # the ball fits
+                break
             pq = _sub(q, p)
             denom = 2.0 * _dot(n, pq)
             if denom <= 1e-12:
                 break
-            # The ball tangent at p through q; strictly shrinks.
             r = min(_dot(pq, pq) / denom, r * (1 - 1e-6))
         best = max(best, 2.0 * r)
     return best, "inscribed_sphere"

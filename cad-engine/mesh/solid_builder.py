@@ -1,16 +1,3 @@
-"""
-The faces found in a mesh (mesh/regions.py) as a solid of the kernel: each face on its own exact surface, bounded by the edges it
-shares with its neighbours.
-
-Where two faces meet, the mesh has a chain of triangle edges. Its corners lie on both faces' surfaces, so the edge between the two
-faces is the curve through them that lies on both: a line, a circle, or (two holes crossing, a slanted cut through a cylinder) a
-curve with no simple name. More points of that curve are found between the chain's corners, on both surfaces, and the curve is
-laid through all of them. A chain ends where a third face begins; one that ends nowhere is a closed edge (the rim of a hole).
-
-The solid is assembled the way the Parasolid reader assembles its own (parasolid/solid_builder.py): one kernel vertex per corner,
-one kernel edge per chain, shared by its two faces, each face from its surface and its loops of edges, then the kernel's own
-healing for the curves in each face's parameter space and the seams of closed surfaces.
-"""
 from __future__ import annotations
 
 import logging
@@ -42,21 +29,15 @@ from mesh.surfaces import Surface, perpendicular, unit
 
 logger = logging.getLogger(__name__)
 
-#: Points added between two corners of a chain, on both faces' surfaces, before a curve is laid through them.
 BETWEEN = 3
-#: Two faces cross along an edge when their surfaces' normals are at least this far apart there; nearer than that they run on
-#: from one another, and the curve "both surfaces share" is no longer where their triangles meet.
 CROSSING = math.radians(15.0)
-#: A built face may differ in area from its triangles by this share of them (a coarse round face is some hundredths larger than
-#: its strips), or, when it is a sliver, by this share of the whole part's area; beyond both it is a wrong face.
 AREA_SHARE = 0.06
 AREA_OF_ALL = 2.0e-5
-#: The widest tolerance (mm, for a part of ordinary size) the healing may give an edge or a vertex.
 MAX_HEALING_SHARE = 2.0e-4
 
 
 class Unbuildable(Exception):
-    """The faces do not make a solid. The message is this builder's own sentence."""
+    pass
 
 
 def pnt(p) -> gp_Pnt:
@@ -69,14 +50,13 @@ def direction(v) -> gp_Dir:
 
 @dataclass
 class Chain:
-    """The mesh edges between two faces, from one corner to the next (or once round, for a closed edge)."""
-    corners: list[int]                 # mesh points in order; first == last when closed
-    left: int                          # the face whose own way round runs along the chain as written
-    right: int                         # the face on the other side
+    corners: list[int]
+    left: int
+    right: int
     closed: bool = False
-    edges: list | None = None          # the kernel edges, in order, each running as the chain is written
-    kind: str = ""                     # line | circle | curve | chord
-    found: bool = False                # a circle or curve laid through points found between the corners, not through the corners alone
+    edges: list | None = None
+    kind: str = ""
+    found: bool = False
 
 
 @dataclass
@@ -86,21 +66,18 @@ class Built:
     bodies: int = 1
     cavities: int = 0
     edges: dict[str, int] = field(default_factory=dict)
-    worst_edge_mm: float = 0.0         # how far a curved edge's own points are from the two surfaces it bounds
-    worst_chord_mm: float = 0.0        # how far under a round face the deepest straight edge left along it lies
-    wrong_faces: list[int] = field(default_factory=list)   # faces the kernel does not accept, or that do not cover what their facets cover
+    worst_edge_mm: float = 0.0
+    worst_chord_mm: float = 0.0
+    wrong_faces: list[int] = field(default_factory=list)
 
 
 class SolidBuilder:
     def __init__(self, regions: Regions, faces: list[Region], straight: set[tuple[int, int]] | None = None) -> None:
-        """`straight`: chains (named by their first two corners, either way round) to be built from their own straight pieces
-        whatever curve could be found for them: see mesh/convert.py, which names the ones a first build got wrong."""
         self.straight = straight or set()
         self.regions = regions
         self.mesh = regions.mesh
         self.faces = faces
         self.tol = regions.tolerance
-        #: The tolerance the kernel's vertices, edges and faces are made with: the file's own rounding, not the bound surfaces were grown with.
         self.fine = max(self.mesh.precision, 1.0e-7)
         self.builder = BRep_Builder()
         self.face_of = np.full(len(self.mesh.triangles), -1, dtype=np.int64)
@@ -109,31 +86,24 @@ class SolidBuilder:
                 self.face_of[regions.triangles_of[f]] = index
         self._vertex: dict[int, object] = {}
         self.chains: list[Chain] = []
-        self.starts: dict[tuple[int, int], tuple[int, bool]] = {}   # first mesh edge of a chain, each way -> (chain, as written)
+        self.starts: dict[tuple[int, int], tuple[int, bool]] = {}
         self.edge_counts: dict[str, int] = {}
-        self.worst_chord = 0.0             # how far under a round face the deepest straight edge left along it lies
-
-    # --- the chains of mesh edges between faces -------------------------------------------------------------------------------------
+        self.worst_chord = 0.0
 
     def find_chains(self) -> None:
         mesh, face_of = self.mesh, self.face_of
         triangles, across = mesh.triangles, mesh.across
         t, k = np.nonzero(face_of[across] != face_of[:, None])
         tails, heads = triangles[t, k], triangles[t, (k + 1) % 3]
-        # Each boundary mesh edge is seen from both sides; it is kept as its own face runs along it (tail to head).
         self.half: dict[tuple[int, int], int] = {(int(a), int(b)): int(tri) for a, b, tri in zip(tails, heads, t)}
         around: dict[int, list[int]] = {}
         for a, b in self.half:
             around.setdefault(a, []).append(b)
 
         def between(a: int, b: int) -> tuple[int, int]:
-            """The two faces a boundary mesh edge lies between."""
             first, second = int(face_of[self.half[(a, b)]]), int(face_of[self.half[(b, a)]])
             return (first, second) if first < second else (second, first)
 
-        # A corner of the part: where the boundary does anything but pass straight through. Three faces meet there, or two
-        # edges touch (the rim of a countersink that just reaches the edge of its plate: four mesh edges meet). A CAD system
-        # gives both edges a vertex at such a place, the same one, and so is it done here.
         self.corner = {v for v, others in around.items() if len(others) != 2}
         used: set[tuple[int, int]] = set()
 
@@ -154,7 +124,6 @@ class SolidBuilder:
             for w in around[v]:
                 if (min(v, w), max(v, w)) not in used:
                     self._add_chain(walk(v, w))
-        # What is left are edges that close on themselves. One is begun where nothing else touches it, if it has such a place.
         for (a, b) in sorted(self.half):
             if (min(a, b), max(a, b)) not in used:
                 self._add_chain(walk(a, b))
@@ -171,8 +140,6 @@ class SolidBuilder:
         self.starts[(path[0], path[1])] = (index, True)
         self.starts[(path[-1], path[-2])] = (index, False)
 
-    # --- kernel geometry ---------------------------------------------------------------------------------------------------------
-
     def vertex(self, point: int):
         made = self._vertex.get(point)
         if made is None:
@@ -182,8 +149,6 @@ class SolidBuilder:
         return made
 
     def _between(self, a: np.ndarray, b: np.ndarray, first: Surface, second: Surface) -> list[np.ndarray]:
-        """Points of the curve the two surfaces share, between two of its points: each starts on the straight line from one to the
-        other and is dropped onto the two surfaces in turn until it lies on both."""
         found = []
         for step in range(1, BETWEEN + 1):
             p = a + (b - a) * (step / (BETWEEN + 1.0))
@@ -205,25 +170,12 @@ class SolidBuilder:
         return np.array(dense)
 
     def edges(self, index: int) -> list:
-        """
-        The kernel edges of a chain, in order, each running as the chain is written. One edge wherever the chain is a curve both
-        faces' surfaces share: a line, a circle through the chain's corners themselves (they are exact; where two faces only
-        touch, as a fillet and the wall it runs into, points found between them are not), or, where the two faces cross, a
-        circle or a free curve through the corners and the points found between them on both surfaces.
-
-        Otherwise the chain's own straight pieces, one edge each. That is what there is where a flat facet left as it was
-        written runs smoothly on from a round face: the two meet along the triangles' edge and along nothing else (the plane
-        of the facet and the round surface touch far from it, if at all). Such an edge does not lie on the round surface but
-        under it, by the height of the chord, and carries that as its tolerance: the kernel's way of saying how exactly two
-        faces are known to meet.
-        """
         chain = self.chains[index]
         if chain.edges is not None:
             return chain.edges
         points = self.mesh.points[chain.corners]
         start, end = self.vertex(chain.corners[0]), self.vertex(chain.corners[-1])
         made = None
-        # Beside a free-form face nothing is known between the corners but the triangles' own edges.
         beside_free = "free" in (self.faces[chain.left].surface.kind, self.faces[chain.right].surface.kind)
         if not chain.closed and not beside_free:
             along = points[-1] - points[0]
@@ -256,8 +208,6 @@ class SolidBuilder:
         return chain.edges
 
     def _crossing(self, chain: Chain, points: np.ndarray) -> bool:
-        """Whether the two faces cross all along the chain (their surfaces' normals at least CROSSING apart at every corner): the
-        curve they share is then well defined, and the points found between the corners lie on it."""
         first = self.faces[chain.left].surface.normal(points)
         second = self.faces[chain.right].surface.normal(points)
         return float(np.abs(np.einsum("ij,ij->i", first, second)).max()) <= math.cos(CROSSING)
@@ -266,8 +216,6 @@ class SolidBuilder:
         return all(self.faces[side].surface.off(points) <= self.tol for side in (chain.left, chain.right))
 
     def _circle_edge(self, chain: Chain, through: np.ndarray, start, end):
-        """The edge as an arc of the circle through the given points of the chain, when they lie on one and the arcs between
-        them lie on both faces' surfaces."""
         if len(through) < (4 if chain.closed else 3):
             return None
         centre = through.mean(axis=0)
@@ -286,17 +234,16 @@ class SolidBuilder:
         middle = centre + solution[0] * u + solution[1] * v
         if float(np.abs(np.linalg.norm(through - middle, axis=1) - radius).max()) > self.tol or radius > 1.0e4 * self.mesh.size:
             return None
-        # The circle runs the way the chain does: counter-clockwise about its normal from the first point through the second.
         first = through[0] - middle
         if float(np.cross(first, through[1] - middle) @ normal) < 0.0:
             normal = -normal
         side = np.cross(normal, first)
         angles = np.arctan2((through - middle) @ side, (through - middle) @ first) % (2.0 * math.pi)
-        angles[0] = 0.0   # the first point is where the angle is counted from (rounding can make it just under a full turn)
+        angles[0] = 0.0
         if chain.closed:
             angles[-1] = 2.0 * math.pi
         if (np.diff(angles) <= 0.0).any():
-            return None   # the points do not follow one another round the circle
+            return None
         halfway = (angles[:-1] + angles[1:]) / 2.0
         if not self._on_both(chain, middle + np.outer(np.cos(halfway), first) + np.outer(np.sin(halfway), side)):
             return None
@@ -308,8 +255,6 @@ class SolidBuilder:
         return made.Edge()
 
     def _curve_edge(self, chain: Chain, dense: np.ndarray, start, end):
-        """The edge as a smooth curve through the chain's points and the points found between them. None where the kernel lays
-        no curve through them (points that fall together): the chain is then built from its straight pieces."""
         points = dense[:-1] if chain.closed else dense
         array = TColgp_HArray1OfPnt(1, len(points))
         for i, p in enumerate(points, 1):
@@ -323,22 +268,19 @@ class SolidBuilder:
             made = BRepBuilderAPI_MakeEdge(curve, start, end, curve.FirstParameter(), curve.LastParameter())
             if not made.IsDone():
                 return None
-        except RuntimeError:   # the kernel's own refusal (a construction error): logged, and the plain edge stands in
+        except RuntimeError:
             logger.info("no curve through a chain of %s points", len(points), exc_info=True)
             return None
         chain.kind = "curve"
         return made.Edge()
 
     def surface(self, face: Region):
-        """The kernel surface of a face, and whether its own normal points into the part (the face is then built reversed). A
-        closed surface is turned so that it closes on itself where the face is not, when the face leaves such a place."""
         s = face.surface
         if s.kind == "free":
             made = face.fitted
         elif s.kind == "plane":
             made = Geom_Plane(pnt(s.origin), direction(s.axis))
         elif s.kind == "sphere":
-            # The poles and the seam between them are put on the far side from the face's own middle.
             towards = unit(self.regions.points(face.facets).mean(axis=0) - s.origin)
             if float(np.linalg.norm(towards)) < 0.5:
                 towards = np.array([0.0, 0.0, 1.0])
@@ -363,8 +305,6 @@ class SolidBuilder:
         return made, not outward
 
     def _seam_side(self, face: Region) -> np.ndarray:
-        """The direction, across the axis, in which a round surface closes on itself: the middle of the widest stretch of angle
-        the face leaves free (any direction for a face that goes all the way round)."""
         s = face.surface
         u, v = perpendicular(s.axis)
         local = self.regions.points(face.facets) - s.origin
@@ -374,10 +314,7 @@ class SolidBuilder:
         middle = angles[widest] + gaps[widest] / 2.0
         return math.cos(middle) * u + math.sin(middle) * v
 
-    # --- faces -------------------------------------------------------------------------------------------------------------------
-
     def loops(self, index: int) -> list[list[tuple[int, bool]]]:
-        """The face's boundary as loops of (chain, as written), each running with the face on its left seen from outside."""
         mine = [(i, True) for i, chain in enumerate(self.chains) if chain.left == index]
         mine += [(i, False) for i, chain in enumerate(self.chains) if chain.right == index]
         waiting = set(mine)
@@ -398,11 +335,6 @@ class SolidBuilder:
         return loops
 
     def _unpinched(self, loop: list[tuple[int, bool]]) -> list[list[tuple[int, bool]]]:
-        """
-        A boundary that passes through one corner twice (the rim of a countersink that just reaches the edge of its plate) as
-        the closed loops it is made of, each cut off where the boundary comes back to a corner it has already left. Each keeps
-        its own way round, and the loops share that corner: the form a CAD system writes such a face in.
-        """
         loops, open_steps, left_at = [], [], {}
         for step in loop:
             chain = self.chains[step[0]]
@@ -420,14 +352,13 @@ class SolidBuilder:
         return loops
 
     def _following(self, index: int, step: tuple[int, bool]) -> tuple[int, bool] | None:
-        """The chain that leaves the corner this one arrives at, turning round that corner inside the face."""
         chain = self.chains[step[0]]
         corners = chain.corners if step[1] else chain.corners[::-1]
         before, corner = corners[-2], corners[-1]
         mesh = self.mesh
         triangle = self.half[(before, corner)]
         for _ in range(100000):
-            k = int(np.flatnonzero(mesh.triangles[triangle] == corner)[0])   # the edge that leaves the corner in this triangle
+            k = int(np.flatnonzero(mesh.triangles[triangle] == corner)[0])
             leaving = (corner, int(mesh.triangles[triangle, (k + 1) % 3]))
             if leaving in self.half and self.half[leaving] == triangle:
                 return self.starts.get(leaving)
@@ -441,7 +372,6 @@ class SolidBuilder:
         surface, reverse = self.surface(region)
         loops = self.loops(index)
         if not loops:
-            # A face with no edge: a whole sphere or torus.
             made = BRepBuilderAPI_MakeFace(surface, self.fine).Face()
             return topods.Face(made.Reversed()) if reverse else made
         face = TopoDS_Face()
@@ -457,18 +387,12 @@ class SolidBuilder:
         return topods.Face(face.Reversed()) if reverse else face
 
     def _inside(self, built, region: Region) -> gp_Pnt2d:
-        """
-        A place on the face's surface that the face must cover: the middle, in the surface's own two coordinates, of the three
-        corners of its largest triangle. (The triangle's middle in space, dropped onto the surface, will not do: on a narrow
-        ring cut into wide pieces it lands beside the ring, by the height of the chord.)
-        """
         surface = BRep_Tool.Surface(built)
         analysis = ShapeAnalysis_Surface(surface)
         facet = max(region.facets, key=lambda f: self.regions.area[f])
         corners = self.mesh.points[self.mesh.triangles[self.regions.probe_triangle[facet]]]
         places = [analysis.ValueOfUV(pnt(corner), self.tol) for corner in corners]
         u, v = [place.X() for place in places], [place.Y() for place in places]
-        # Round a closed surface the three corners are taken on the same turn as the first.
         if surface.IsUPeriodic():
             u = [u[0]] + [value - surface.UPeriod() * round((value - u[0]) / surface.UPeriod()) for value in u[1:]]
         if surface.IsVPeriodic():
@@ -476,9 +400,6 @@ class SolidBuilder:
         return gp_Pnt2d(sum(u) / 3.0, sum(v) / 3.0)
 
     def round_chains(self, index: int, found_only: bool) -> list[tuple[int, int]]:
-        """The chains round a face that were built as a circle or a curve, each named by its first two corners both ways round:
-        the ones to build straight if the face came out wrong. `found_only`: only those whose curve was found between their
-        corners, not fixed by the corners alone (the first to doubt)."""
         names = []
         for chain in self.chains:
             if chain.kind in ("circle", "curve") and (chain.found or not found_only) and index in (chain.left, chain.right):
@@ -486,8 +407,6 @@ class SolidBuilder:
         return names
 
     def edge_error(self) -> float:
-        """How far the built curved edges' own points are from the surfaces of the two faces they bound, at worst. (A chord's
-        distance is known when it is made, and is its tolerance.)"""
         worst = 0.0
         for chain in self.chains:
             if chain.kind not in ("circle", "curve") or not chain.edges:
@@ -500,10 +419,6 @@ class SolidBuilder:
         return worst
 
     def build(self) -> Built:
-        """
-        The solid. A mesh can hold several closed skins: each one facing outwards is a body, each one facing inwards is a cavity
-        of the body around it. One body gives a solid; several, a compound of solids.
-        """
         self.find_chains()
         mesh = self.mesh
         skin_of = np.zeros(len(mesh.triangles), dtype=np.int64)
@@ -526,10 +441,6 @@ class SolidBuilder:
             fix = ShapeFix_Shape(shell)
             fix.SetPrecision(self.tol)
             fix.SetMaxTolerance(limit)
-            # The healing is wanted for what a face still lacks: its edges' curves in the surface's own coordinates, the seam of
-            # a closed surface. Which way each loop runs and each face looks is known from the mesh itself, and is not the
-            # kernel's to change. Left to its own rules it cuts up a boundary that passes through one corner twice (a countersink
-            # whose rim just reaches the edge of the plate) and then turns the pieces, and the face's holes with them.
             fix.FixFaceTool().SetFixOrientationMode(0)
             fix.FixFaceTool().SetFixLoopWiresMode(0)
             fix.FixShellTool().SetFixOrientationMode(0)
@@ -537,23 +448,17 @@ class SolidBuilder:
             healed.append(fix.Shape())
             context = fix.Context()
             for index, face in its_faces:
-                # Each face must still be one face the kernel accepts, and must cover what its facets cover. A face laid on the
-                # wrong side of its edges (the rest of a cylinder instead of the strip between two lines) is the one mistake a
-                # closed, valid solid can still hide: so a place among the face's own triangles must lie inside the built face,
-                # and the face's area must be about its facets'.
                 applied = context.Apply(face)
                 if applied.ShapeType() != TopAbs_FACE:
                     wrong.append(index)
                     continue
                 built = topods.Face(applied)
                 region = self.faces[index]
-                state = BRepTopAdaptor_FClass2d(built, 1.0e-9).Perform(self._inside(built, region), True)   # True: a closed surface's seam is allowed for
+                state = BRepTopAdaptor_FClass2d(built, 1.0e-9).Perform(self._inside(built, region), True)
                 properties = GProp_GProps()
                 brepgprop.SurfaceProperties(built, properties)
                 meshed = float(self.regions.area[region.facets].sum())
                 differs = abs(properties.Mass() - meshed)
-                # A face on a round surface is larger than its flat triangles, a little; a face that is larger or smaller by more
-                # than a few hundredths, and by more than a sliver's worth, has lost a hole or gained what is not its own.
                 if (state not in (TopAbs_IN, TopAbs_ON) or (meshed > 0.0 and not 0.5 <= properties.Mass() / meshed <= 2.0)
                         or (differs > AREA_SHARE * meshed and differs > AREA_OF_ALL * whole) or not BRepCheck_Analyzer(built).IsValid()):
                     wrong.append(index)

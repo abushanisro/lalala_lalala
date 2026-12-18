@@ -11,15 +11,10 @@ const SEVERITY_CLASS = {
   Minor: { card: 'border-amber-500/30 bg-amber-500/10', badge: 'text-amber-400 bg-amber-500/20', color: '#eab308' },
 } as const;
 
-/** The faces of a finding as the node the viewer highlights (the same shape every highlight in the cost guide uses). */
 export function findingHighlight(f: PlasticDfmFinding): FeatureNodeV2 {
   return { id: `dfm_${f.rule}_${f.severity}`, feature_type: 'Blank', occurrences: [{ centroid: [0, 0, 0], face_ids: f.faces }] };
 }
 
-/**
- * The design-for-molding findings of a plastic part, graded by the staged rule data for the part's material. Each finding can be clicked to highlight what is wrong
- * on the model; the rules the analysis cannot judge yet are listed with the reason, never shown as passed.
- */
 export function PlasticDfmFindings({ itemId, onSelectHighlight }: { itemId: string; onSelectHighlight: (node: FeatureNodeV2 | null) => void }) {
   const { data, isLoading, error } = usePlasticDfm(itemId, true);
   const [selected, setSelected] = useState<string | null>(null);

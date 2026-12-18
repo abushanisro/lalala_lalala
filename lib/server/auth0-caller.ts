@@ -5,10 +5,6 @@ export type CallerCheck =
   | { status: 'ok'; userId: string }
   | { status: 'idle' | 'invalid' | 'forbidden' | 'unavailable' };
 
-/**
- * Who is behind this Auth0 access token? One call to the backend, which already verifies the token, checks the person is invited and
- * enforces the inactivity deadline, so a Next.js route never repeats any of that.
- */
 export async function resolveAuth0Caller(accessToken: string, fetcher: typeof fetch = fetch): Promise<CallerCheck> {
   try {
     const res = await fetcher(`${apiConfig.endpoints.api.v1}/auth/me`, {

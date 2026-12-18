@@ -9,10 +9,6 @@ import { moldingSignals } from '../../../../../modules/bom-items/costing/plastic
 import { computeInjectionMoldedCostSummary, type InjectionMoldingCostInput } from '../../../../../modules/bom-items/costing/plastic-molding/process/cost-injection-molding-engine';
 import { realMaterialClamp, realPlasticReference, realPress, realResinInputs } from './real-plastic-reference';
 
-// Deflashing: the flash left on the parting line is trimmed by hand. Its time is the parting line length (measured on the CAD model) over the reference's
-// manual flash trimming rate, cmManualFlashTrimmingRate, by a stored calculator. The rate is staged for compression molding and borrowed for injection
-// molding (no injection rate is staged), and its unit is taken as mm/s (the reference types it only "Length/Time"; see the calculator description).
-
 const CALCULATORS = plasticMoldingCalculatorsByName();
 const REF = realPlasticReference();
 const PRESS = realPress('Arburg Allrounder 420 C 1300 - 350');
@@ -68,9 +64,7 @@ describe('the injection molding route', () => {
     const line = r.processLines.find((l) => l.process === 'Deflashing')!;
     expect(line).toBeDefined();
     expect(line.cycleTimeMin).toBeCloseTo(10.46 / 60, 6);
-    // its own class and catalog row (migration 1088), at the bench rate
     expect(line.machineClass).toBe('deflashing');
-    // 10.46 s at (12 + 34.48 x 1) USD/h
     expect(line.totalCost).toBeCloseTo((10.46 / 3600) * (12 + 34.48), 6);
     expect(line.calculationTrace?.map((t) => t.fieldName)).toEqual(['Parting Line Length', 'Manual Flash Trimming Rate', 'Cycle Time']);
     expect(r.warnings.join(' ')).not.toMatch(/Deflashing required .* not costed/);

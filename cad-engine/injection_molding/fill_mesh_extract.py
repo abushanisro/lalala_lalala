@@ -1,21 +1,3 @@
-"""STEP shape -> FillMesh: one skin of the part, welded, moved to the wall's mid-surface, each triangle carrying its local wall thickness.
-
-Reused as is: `tessellate_faces` (oriented triangles and the viewer's face numbering), `measure_wall_thickness` (shrinking ball; each triangle is handed to it as its own
-face, so every triangle gets its own reading) and `measure_solid` (the CAD volume). New here: choosing the skin, the mid-surface, and the report.
-
-How the skin is chosen
-  1. The whole surface is welded and refined first, so thickness is measured on small triangles, not on the few huge ones a CAD tessellator leaves on a flat face.
-     Every triangle is measured on a part of ordinary size; on a detailed one, the largest triangle of every face and then the largest of the rest
-     (`_rays_for`): the work is bounded by the rays cast, never by refusing a part for its triangle count.
-  2. A triangle faces a far wall if a surface facing back lies at p - n t (t its ball thickness). Rims, rib sides and hole walls do not.
-  3. The decision is taken per CAD face, by area: a face mostly facing a far wall is a wall skin, and is kept whole. The strip of a floor that lies under a wall has no
-     far wall of its own, yet it belongs to the floor: deciding triangle by triangle would cut the floor loose from the wall there.
-  4. Of two faces facing each other the outer one is kept (larger outward offset from the part centre).
-  5. Only the largest piece is kept, a piece being triangles joined edge to edge (melt cannot pass through a single shared node). A rib's side face is a wall
-     skin too, but it stands on the inner surface, which was dropped: ribs and bosses are not flow channels here, they show as a slightly thicker wall where
-     they sit, and the report says what share of the volume that leaves out.
-  6. The mid-surface mesh is cleaned (edges far shorter than the target merged away) and refined to the target, twice, and cleaned once more.
-"""
 from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
@@ -27,31 +9,27 @@ from shared.solid_measures import measure_solid
 
 from .fill_mesh import FillMesh, check, check_time, components
 
-# Thickness costs rays x surface triangles, so it is the rays that are limited, not the part. A real part's triangle count has a floor set by its
-# number of faces (a back cover: 10 121 however coarsely it is tessellated), and a limit on triangles simply refused such parts.
-MEASURE_ALL = 8000           # up to this many surface triangles, every one gets its own thickness ray
-RAY_WORK = MEASURE_ALL ** 2  # rays x triangles spent on thickness beyond that (measured: about 8 s)
-RAY_WORK_MAX = 6 * RAY_WORK  # every CAD face needs one ray at least to be decided; a part needing more work than this is refused, in words
-SURFACE_LIMIT = 40000        # a tessellation above this is retried more coarsely, then refused
-REFINE_EXTRA = 6000          # triangles the refinement before measuring may add to a detailed part: its few huge flat triangles still get cut
-MAX_FILL_TRIANGLES = 6000    # what the solver is given: about 10 s of fill on one core
-MEASURE_PER_DIAGONAL = 20    # the surface is refined to edges of diagonal / this before thickness is measured
-EDGE_PER_WALL = 2.0          # target element edge of the fill mesh, in wall thicknesses
-MIN_EDGE_SHARE = 1 / 3       # edges under this share of the target are merged away first: the mesh then runs from a third of the target to the target
-WALL_FACE_SHARE = 0.5        # a CAD face is a wall skin when at least this share of its area faces a far wall
-THIN_WALL_SHARE = 0.5        # a mesh holding less than this share of the CAD volume is not a model of the part: no simulation
-COVERED_SHARE = 0.9          # below this share (or as far above 1) the difference is reported with the mesh
-_PARTNER_TOL = 0.1           # the far wall is found within this share of the thickness (plus the mesh deflection)
-MIN_WALL_SHARE = 0.1         # a gap under this share of the part's usual wall is a knife edge or a fold, not a wall to flow through
-PULL_WORK = 1_500_000        # the mold opening direction is chosen automatically while that takes at most this many depth-buffer points
-                             # (a third of a microsecond each, for up to 9 directions: 5 s; a 14 500-triangle cover is 220 000 points, 0.4 s)
-UNDRAFTED_DEG = 0.3          # the plastic domain's own threshold (InjectionMoldedFeatureExtractor.UNDRAFTED_DEG), for the opening direction
-_SMOOTH = 0.98               # mean length of the unit normals around a node: below this the node is on a crease (about 11 degrees either way)
-_SLIDE_PASSES = 30           # how far the sideways move of a crease spreads, in elements (about its square root)
+MEASURE_ALL = 8000
+RAY_WORK = MEASURE_ALL ** 2
+RAY_WORK_MAX = 6 * RAY_WORK
+SURFACE_LIMIT = 40000
+REFINE_EXTRA = 6000
+MAX_FILL_TRIANGLES = 6000
+MEASURE_PER_DIAGONAL = 20
+EDGE_PER_WALL = 2.0
+MIN_EDGE_SHARE = 1 / 3
+WALL_FACE_SHARE = 0.5
+THIN_WALL_SHARE = 0.5
+COVERED_SHARE = 0.9
+_PARTNER_TOL = 0.1
+MIN_WALL_SHARE = 0.1
+PULL_WORK = 1_500_000
+UNDRAFTED_DEG = 0.3
+_SMOOTH = 0.98
+_SLIDE_PASSES = 30
 
 
 def _welded(corners: np.ndarray, face_of: np.ndarray, grid: float, centre: np.ndarray) -> FillMesh:
-    """Triangles given by their corner coordinates as a mesh with shared nodes; a triangle that collapses onto an edge is dropped."""
     _, first, ids = np.unique(np.round(corners.reshape(-1, 3) / grid).astype(np.int64), axis=0, return_index=True, return_inverse=True)
     tri = ids.reshape(-1, 3)
     real = (tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 2] != tri[:, 0])
@@ -59,8 +37,6 @@ def _welded(corners: np.ndarray, face_of: np.ndarray, grid: float, centre: np.nd
 
 
 def _rays_for(face: np.ndarray, area: np.ndarray) -> np.ndarray:
-    """Which triangles get a thickness ray. All of them on a part of ordinary size. On a detailed one: the largest triangle of every CAD face (so
-    every face can be decided), then the largest of the rest while the work allows; the small ones left take their thickness from their neighbours."""
     n = len(area)
     faces = int(len(np.unique(face)))
     rays = max(faces, min(n, RAY_WORK // max(n, 1)))
@@ -77,9 +53,6 @@ def _rays_for(face: np.ndarray, area: np.ndarray) -> np.ndarray:
 
 
 def _triangle_thickness(corners: np.ndarray, normal: np.ndarray, area: np.ndarray, deflection: float, chosen: np.ndarray) -> np.ndarray:
-    """Shrinking-ball thickness of the chosen triangles (NaN for the others, and where no ray left the material), through the existing
-    wall-thickness code: each chosen triangle is handed to it as a face of its own, so each gets its own reading; the rest go in as one more
-    face, there for the rays to hit."""
     as_tuple = lambda p: (float(p[0]), float(p[1]), float(p[2]))
     triangle = lambda k: Triangle(as_tuple(corners[k].mean(axis=0)), as_tuple(normal[k]), float(area[k]), tuple(as_tuple(p) for p in corners[k]))
     own = np.flatnonzero(chosen)
@@ -95,9 +68,6 @@ def _triangle_thickness(corners: np.ndarray, normal: np.ndarray, area: np.ndarra
 
 
 def _partners(v: np.ndarray, n: np.ndarray, t: np.ndarray, tol: np.ndarray, deadline: Optional[float] = None) -> Tuple[np.ndarray, np.ndarray]:
-    """For each triangle, the triangle facing it on the far side of the wall (or -1): the one containing the point p - n t, with its normal opposed;
-    and the gap to it, which is the wall thickness there. The ball thickness t only says where to look: within half a wall of a free edge the ball
-    is cut short by the rim (a 2.5 mm wall read 2.19 mm), the gap is not."""
     centroid = v.mean(axis=1)
     lo, hi = v.min(axis=1), v.max(axis=1)
     e1, e2 = v[:, 1] - v[:, 0], v[:, 2] - v[:, 0]
@@ -124,25 +94,22 @@ def _partners(v: np.ndarray, n: np.ndarray, t: np.ndarray, tol: np.ndarray, dead
 
 
 def _wall_faces(face: np.ndarray, area: np.ndarray, outward: np.ndarray, partner: np.ndarray, measured: np.ndarray) -> np.ndarray:
-    """Which triangles to keep: every triangle of the CAD faces that are the outer skin of a wall (steps 3 and 4 of the module note). A face is
-    judged on its measured triangles: the share of their area that faces a far wall."""
     n_faces = int(face.max()) + 1
     paired = partner >= 0
     total = np.bincount(face[measured], area[measured], n_faces)
     facing = np.bincount(face[paired], area[paired], n_faces)
     offset = np.bincount(face[paired], (area * outward)[paired], n_faces) / np.maximum(facing, 1e-300)
-    across = np.zeros((n_faces, n_faces))                                   # area of face f whose far wall is face g
+    across = np.zeros((n_faces, n_faces))
     np.add.at(across, (face[paired], face[partner[paired]]), area[paired])
     opposite = across.argmax(axis=1)
     wall = facing >= WALL_FACE_SHARE * np.maximum(total, 1e-300)
     ids = np.arange(n_faces)
     outer = (offset > offset[opposite]) | ((offset == offset[opposite]) & (ids < opposite))
-    keep_face = wall & (opposite != ids) & (outer | ~wall[opposite])       # a face facing itself is a solid bar, not a wall
+    keep_face = wall & (opposite != ids) & (outer | ~wall[opposite])
     return keep_face[face]
 
 
 def _spread_thickness(tri: np.ndarray, thickness: np.ndarray, known: np.ndarray) -> np.ndarray:
-    """Thickness for the kept triangles that face no far wall (the strip of a floor under a wall): the mean of their neighbours that have one, spreading outward."""
     thickness = np.where(known, thickness, np.nan)
     pair = np.sort(np.stack([tri, tri[:, [1, 2, 0]]], axis=2), axis=2).reshape(-1, 2)
     order = np.lexsort((pair[:, 1], pair[:, 0]))
@@ -161,13 +128,6 @@ def _spread_thickness(tri: np.ndarray, thickness: np.ndarray, known: np.ndarray)
 
 
 def _to_mid_surface(nodes: np.ndarray, tri: np.ndarray, n: np.ndarray, t: np.ndarray) -> np.ndarray:
-    """Move the kept skin half a wall inward.
-
-    A node on a crease goes to where the half-wall offset planes of its triangles meet (least squares), so the corner of a box lands on the corner of
-    the wall's mid-surface: without that a skin over-counts the volume by the wall's share of every bend (9.4 % on a tray). That moves a crease node
-    sideways by half a wall; the nodes next to it would be overtaken and their triangles folded, so the sideways part of the move is spread over the
-    nodes around (they slide within their own surface) and the strip beside a corner is squeezed evenly instead.
-    """
     k = len(nodes)
     count = np.maximum(np.bincount(tri.ravel(), minlength=k), 1)
     outer = np.einsum("mi,mj->mij", n, n).reshape(-1, 9)
@@ -176,10 +136,10 @@ def _to_mid_surface(nodes: np.ndarray, tri: np.ndarray, n: np.ndarray, t: np.nda
     half = np.bincount(tri.ravel(), np.repeat(t, 3), k) / count / 2
     mitre = np.einsum("kij,kj->ki", np.linalg.pinv(a, rcond=1e-2, hermitian=True), b)
     length = np.linalg.norm(mitre, axis=1)
-    mitre *= np.minimum(1.0, 2 * half / np.maximum(length, 1e-12))[:, None]     # never further than one wall
+    mitre *= np.minimum(1.0, 2 * half / np.maximum(length, 1e-12))[:, None]
 
     mean_normal = np.stack([np.bincount(tri.ravel(), np.repeat(n[:, c], 3), k) for c in range(3)], axis=1) / count[:, None]
-    crease = np.linalg.norm(mean_normal, axis=1) < _SMOOTH                       # the triangles around the node do not share a normal
+    crease = np.linalg.norm(mean_normal, axis=1) < _SMOOTH
     unit = mean_normal / np.maximum(np.linalg.norm(mean_normal, axis=1, keepdims=True), 1e-12)
     straight = -half[:, None] * unit
     pair = np.unique(np.sort(np.stack([tri, tri[:, [1, 2, 0]]], axis=2), axis=2).reshape(-1, 2), axis=0)
@@ -194,21 +154,17 @@ def _to_mid_surface(nodes: np.ndarray, tri: np.ndarray, n: np.ndarray, t: np.nda
 
 
 def _opening_direction(corners: np.ndarray, faces: Any) -> Optional[list]:
-    """The direction the mold opens, chosen as the part analysis chooses it (for the clamp force); None when choosing would take too long.
-    The chooser spaces its depth-buffer points one cell apart along each triangle's longest edge, so what it costs is the long triangles,
-    not how many triangles there are."""
     if not len(corners):
         return None
     longest = np.linalg.norm(corners - np.roll(corners, 1, axis=1), axis=2).max(axis=1)
     size = np.sort(np.ptp(corners.reshape(-1, 3), axis=0))
-    steps = np.ceil(longest * PULL_GRID / max(float(size[1]), 1e-9))        # the buffer spans at least the part's middle dimension
+    steps = np.ceil(longest * PULL_GRID / max(float(size[1]), 1e-9))
     if ((steps + 1) * (steps + 2) / 2).sum() > PULL_WORK:
         return None
     return [round(float(c), 5) for c in choose_pull_direction(faces, UNDRAFTED_DEG).vector]
 
 
 def _surface(shape: Any, deflection: float):
-    """The tessellated surface as corner coordinates and face ids; a part too detailed for the triangle limit is tessellated more coarsely, up to twice."""
     from OCC.Core.BRepTools import breptools  # type: ignore
 
     for _ in range(3):
@@ -217,15 +173,13 @@ def _surface(shape: Any, deflection: float):
         if count <= SURFACE_LIMIT:
             corners = np.array([t.vertices for f in faces for t in f.triangles], float).reshape(-1, 3, 3)
             return corners, np.array([f.index for f in faces for _ in f.triangles], int), deflection, faces
-        breptools.Clean(shape)                                              # the mesher keeps a finer mesh it already has
+        breptools.Clean(shape)
         deflection *= 3
     raise ValueError(f"This part is too detailed to mesh for a fill simulation yet: {count} surface triangles even at a deflection of {deflection / 3:g} mm.")
 
 
 def extract_fill_mesh(shape: Any, deflection_mm: Optional[float] = None, target_edge_mm: Optional[float] = None,
                       deadline: Optional[float] = None) -> Tuple[FillMesh, Dict[str, Any]]:
-    """The FillMesh of `shape` and a report: counts, the CAD volume against the mesh volume, what was left out, and the mesh's quality issues.
-    Past `deadline` (a time.monotonic() value) it stops with TookTooLong."""
     solid = measure_solid(shape)
     diagonal = solid["bounding_box"]["diagonal"]
     corners, face_of, deflection, faces = _surface(shape, deflection_mm or max(0.1, diagonal * 0.001))
@@ -252,10 +206,10 @@ def extract_fill_mesh(shape: Any, deflection_mm: Optional[float] = None, target_
     thickness = _triangle_thickness(v, normal, area, deflection, measured)
     partner, gap = _partners(v, normal, thickness, _PARTNER_TOL * np.nan_to_num(thickness) + deflection, deadline)
     paired = partner >= 0
-    if paired.any():   # a near-zero gap is where two faces meet at a knife edge: it reads as a wall 0.01 mm thick, which nothing flows through
+    if paired.any():
         order = np.argsort(gap[paired])
         share = np.cumsum(area[paired][order])
-        usual = float(gap[paired][order][np.searchsorted(share, share[-1] / 2)])        # the part's usual wall: the area-weighted median gap
+        usual = float(gap[paired][order][np.searchsorted(share, share[-1] / 2)])
         partner = np.where(paired & (gap < max(2 * deflection, MIN_WALL_SHARE * usual)), -1, partner)
     keep = _wall_faces(surface.face_id, area, ((v.mean(axis=1) - centre) * normal).sum(axis=1), partner, measured & np.isfinite(thickness))
     report.update(triangles_surface=len(v), triangles_measured=int(measured.sum()), triangles_unmeasured=int((measured & np.isnan(thickness)).sum()))
@@ -272,12 +226,9 @@ def extract_fill_mesh(shape: Any, deflection_mm: Optional[float] = None, target_
     nodes = _to_mid_surface(surface.nodes_mm[used], tri, normal[keep][body], np.nan_to_num(wall[body]))
     mesh = FillMesh(nodes, tri, wall[body], surface.face_id[keep][body], centre)
     target = target_edge_mm or EDGE_PER_WALL * float(np.nanmedian(mesh.thickness_mm))
-    # Merge away the edges far shorter than the target, cut the ones longer than it, and merge again: bisecting a nearly flat triangle
-    # leaves a new edge as short as its height. Twice round settles it; the last word is a clean-up, so no needle is left for the solver.
     for _ in range(2):
         mesh = mesh.cleaned(MIN_EDGE_SHARE * target).refined(target, MAX_FILL_TRIANGLES)
     mesh = mesh.cleaned(MIN_EDGE_SHARE * target)
-    # Merging nodes can pinch a neck down to a point. What then hangs by a point is left out like the other detached pieces.
     piece = components(mesh.triangles)
     piece_volume = np.bincount(piece, mesh.areas_mm2() * mesh.thickness_mm, len(piece))
     pinched = int((piece_volume > 0).sum()) - 1

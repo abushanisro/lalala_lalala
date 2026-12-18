@@ -4,7 +4,6 @@ import { BomItemStarsService } from '../../../../modules/bom-items/services/bom-
 
 type Result = { data?: unknown; error: { code?: string; message: string } | null };
 
-/** A PostgREST stand-in: records each call on a table and answers with the result queued for that table. */
 function fakeDatabase(results: Record<string, Result[]>) {
   const calls: Array<{ token: string | undefined; table: string; steps: Array<[string, unknown[]]> }> = [];
   const database = {

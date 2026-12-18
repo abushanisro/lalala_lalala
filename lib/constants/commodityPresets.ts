@@ -1,8 +1,3 @@
-/**
- * Commodity-specific presets for MHR calculations
- * These values are industry-standard defaults that auto-populate based on commodity selection
- */
-
 import type { CreateMHRData } from '@/lib/api/mhr';
 
 export type CommodityPreset = Omit<CreateMHRData, 'machineName' | 'location' | 'commodityCode' | 'machineDescription' | 'manufacturer' | 'model' | 'specification' | 'landedMachineCost' | 'machineFootprintSqm' | 'rentPerSqmPerMonth' | 'powerKwhPerHour' | 'electricityCostPerKwh'>;
@@ -15,7 +10,6 @@ export interface CommodityOption {
 }
 
 export const COMMODITY_PRESETS: CommodityOption[] = [
-  // Process Group: Plastic & Rubber
   {
     value: 'plastic-rubber',
     label: 'Plastic & Rubber',
@@ -339,9 +333,6 @@ export const COMMODITY_PRESETS: CommodityOption[] = [
 ];
 
 
-/**
- * Get commodity label from value
- */
 export function getCommodityLabel(commodityValue: string): string {
   const commodity = COMMODITY_PRESETS.find(c => c.value === commodityValue);
   return commodity?.label || commodityValue;

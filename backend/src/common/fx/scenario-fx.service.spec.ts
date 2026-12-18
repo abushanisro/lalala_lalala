@@ -6,7 +6,6 @@ import type { FxRateType } from './fx.service';
 
 const caller = { accessToken: 'token', organizationId: 'org-1' };
 
-/** The exchange rates as FxService gives them: a live reference rate and an organization's budget rate per pair, either of which may be missing. */
 function make(rates: Partial<Record<FxRateType, number | Error>> = { reference: 89.92, budget: 83.5 }) {
   const fx = {
     resolveFactoryCurrency: (location: string) => ({ code: location === 'India' ? 'INR' : location === 'Germany' ? 'EUR' : 'USD', symbol: '' }),
@@ -29,7 +28,7 @@ describe('ScenarioFxService', () => {
     expect(await service.known('usd', 'token')).toBe('USD');
     expect(await service.known('XXX', 'token')).toBeNull();
     for (const word of ['rupees', '₹', '', 'IN', 'INRS']) expect(await service.known(word, 'token')).toBeNull();
-    expect(fx.listCurrencies).toHaveBeenCalledTimes(2);            // a word that is no code, and the dollar, ask nothing
+    expect(fx.listCurrencies).toHaveBeenCalledTimes(2);
   });
 
   it("takes the live reference rate from the factory's own currency, and keeps what it was and when", async () => {

@@ -12,7 +12,6 @@ const BADGE: Record<SandSnapshot['status'], string> = {
   rejected: 'bg-red-500/15 text-red-700 dark:text-red-400',
 };
 
-/** Approve or reject a submitted snapshot, with a note. The server refuses the one who froze it. */
 function ReviewForm({ bomItemId, snapshot }: { bomItemId: string; snapshot: SandSnapshot }) {
   const [note, setNote] = useState('');
   const review = useReviewSandSnapshot(bomItemId);
@@ -30,7 +29,6 @@ function ReviewForm({ bomItemId, snapshot }: { bomItemId: string; snapshot: Sand
   );
 }
 
-/** Frozen cost results of the part: freeze the cost as the server computes it now, and have a different member approve or reject it. */
 export function SandSnapshotsPanel({ bomItemId, location, batchSize, productionLifeYears }: {
   bomItemId: string;
   location: string;

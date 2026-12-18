@@ -21,45 +21,35 @@ import { withRolledUpMass, type RollupItem } from './assembly-rollup';
 
 const SOURCE_VERSION = '2026-Assembly';
 
-/** The Cost Guide key of the assembly route. */
 export const ASSEMBLY_ROUTE_KEY = 'assemblyRoute';
 
 export interface AssemblyCostRequest {
   client: DbClient;
   accessToken: string;
   location: string;
-  /** The assembly's BOM row: its own size, when the BOM gives one, is what the finished assembly is unloaded by. */
   item: Pick<BOMItemResponseDto, 'id' | 'name' | 'maxLength' | 'maxWidth' | 'maxHeight' | 'weight' | 'volume' | 'materialGrade' | 'featureGraph'>;
-  /** Its direct children in the BOM. */
   children: readonly BOMItemResponseDto[];
-  /** A material's density (kg/m³), or null: a component with no weight is weighed by its volume at it. */
   densityOf?: (grade: string) => Promise<number | null>;
-  /** A route to price instead of the chosen one (the route comparison prices each). */
   forceRoute?: string;
   overrides: Record<string, unknown> | null | undefined;
   batchSize: number;
-  /** USD -> the location's currency. */
   usdToLocal: number;
   costContext: CostContext;
 }
 
 export interface AssemblyCostResult {
-  /** Its components are its BOM children, so its material is theirs (each in the BOM roll-up); false when it is its own one component. */
   materialOfParts: boolean;
-  /** The quoted route in the location's currency; null when none can be built (see `missing`). */
   route: AssemblyRoute | null;
   routes: AssemblyRoute[];
   gaps: AssemblyRouteGap[];
   components: AssemblyComponent[];
   joints: AssemblyJoint[];
-  /** Each Mechanical Assembly operation and the time the fastening time table gives it; absent when the reference data was not read. */
   operationTimes?: { operation: string; timeS: number | null }[];
   note: string | null;
   missing: string[];
   warnings: string[];
 }
 
-/** One route in the location's currency (it is built in USD, the units of HR Rates and the reference data). */
 function routeToLocal(route: AssemblyRoute, usdToLocal: number): AssemblyRoute {
   if (usdToLocal === 1) return route;
   return {
@@ -71,10 +61,6 @@ function routeToLocal(route: AssemblyRoute, usdToLocal: number): AssemblyRoute {
   };
 }
 
-/**
- * BOM items as components: each one's quantity, size, threaded holes and mass (its weight, else its volume at its material's density, each
- * material's density read once). Shared with insert molding, whose inserts are the molded part's children.
- */
 export async function componentsOf(
   parts: ReadonlyArray<Parameters<typeof componentOf>[0]>, densityOf?: (grade: string) => Promise<number | null>,
 ): Promise<AssemblyComponent[]> {
@@ -85,12 +71,10 @@ export async function componentsOf(
   return parts.map((p) => componentOf(p, p.materialGrade ? density.get(p.materialGrade) ?? null : null));
 }
 
-/** The finished assembly's mass (its components') and size (its own, from the BOM, else its largest component's), with where they came from. */
 export function finishedAssembly(item: AssemblyCostRequest['item'], components: readonly AssemblyComponent[]): {
   massKg: number | null; massRangeKg: [number, number] | null; maxDimensionMm: number | null; sizeSource: string;
 } {
   const massKg = components.every((c) => c.massKg != null) ? components.reduce((s, c) => s + c.massKg! * c.quantity, 0) : null;
-  // With some components' mass known only as "at most" (no material set): the least it can weigh (those at nothing) and the most.
   const massRangeKg: [number, number] | null = massKg == null && components.every((c) => c.massKg != null || c.massAtMostKg != null)
     ? [components.reduce((s, c) => s + (c.massKg ?? 0) * c.quantity, 0), components.reduce((s, c) => s + (c.massKg ?? c.massAtMostKg!) * c.quantity, 0)]
     : null;
@@ -100,10 +84,6 @@ export function finishedAssembly(item: AssemblyCostRequest['item'], components: 
   return { massKg, massRangeKg, maxDimensionMm: largest > 0 ? largest : null, sizeSource: `no size of its own in the BOM: its largest component's, ${largest} mm` };
 }
 
-/**
- * Prices an assembly's own work: loads the assembly reference data, the calculators (from the database) and the machines of the location,
- * reads its components and joints (assembly-joints.ts), builds every route (assembly-route.ts) and returns them in the location's currency.
- */
 @Injectable()
 export class AssemblyCostService {
   constructor(
@@ -114,7 +94,6 @@ export class AssemblyCostService {
 
   private cached: SandReference | null = null;
 
-  /** The staged memory/Assembly variables and lookup tables (read once; a read error is reported and not cached). */
   async reference(): Promise<{ reference: SandReference | null; missing: string[] }> {
     if (this.cached) return { reference: this.cached, missing: [] };
     const read = await readStagedReference(this.database, SOURCE_VERSION, 'Assembly', 823);
@@ -122,7 +101,6 @@ export class AssemblyCostService {
     return read;
   }
 
-  /** What the roll-up needs of the items directly below `parentId`. */
   private async itemsBelow(client: DbClient, parentId: string): Promise<RollupItem[]> {
     const { data, error } = await client.from('bom_items')
       .select('id, item_type, quantity, weight, max_length, max_width, max_height').eq('parent_item_id', parentId);
@@ -136,9 +114,7 @@ export class AssemblyCostService {
 
   async price(req: AssemblyCostRequest): Promise<AssemblyCostResult> {
     const o = req.overrides ?? {};
-    // A part set to Assembly with no parts under it in the BOM is the one component: it is loaded, and its own threaded holes are screwed.
     const self = req.children.length === 0;
-    // A sub-assembly is loaded by its parts' weight and size when the BOM holds none of its own.
     const parts = self ? [{ ...req.item, quantity: 1 }] : await withRolledUpMass(req.children, (id) => this.itemsBelow(req.client, id));
     const components = await componentsOf(parts, req.densityOf);
     const { joints, ignored } = mergeJoints(deriveJoints(components), o[ASSEMBLY_JOINTS_KEY]);

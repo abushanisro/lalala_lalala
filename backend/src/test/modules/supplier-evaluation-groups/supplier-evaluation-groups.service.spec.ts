@@ -1,6 +1,3 @@
-// Org-scoped tenancy Phase 6 (the internal plan):
-// proves create() writes organization_id on all 3 inserted rows (the group
-// itself, plus its bom_items and processes rows).
 import { SupplierEvaluationGroupsService } from '../../../modules/supplier-evaluation-groups/supplier-evaluation-groups.service';
 import { type DatabaseService } from '../../../common/database/database.service';
 import { type Logger } from '../../../common/logger/logger.service';
@@ -66,8 +63,6 @@ describe('SupplierEvaluationGroupsService.create', () => {
 });
 
 describe('SupplierEvaluationGroupsService.findAll', () => {
-  // BUG-01 (QA 2026-12-03): findAll embedded projects!inner(name), but supplier_evaluation_groups.project_id has no foreign key to
-  // projects, so PostgREST failed every call and the portfolio page showed no programmes.
   function setup(groups: any[], projects: any[]) {
     const groupsSelect = jest.fn();
     const groupsChain: any = {

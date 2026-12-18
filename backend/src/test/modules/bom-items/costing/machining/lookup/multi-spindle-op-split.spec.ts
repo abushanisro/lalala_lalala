@@ -3,13 +3,9 @@ import { join } from 'path';
 import { MachiningLookupService } from '../../../../../../modules/bom-items/costing/machining/lookup/machining-lookup.service';
 import { type DatabaseService } from '../../../../../../common/database/database.service';
 
-// The op-splitting tables as the database holds them: the rows migration 748 staged, under the reference export's own column names. The
-// reader once looked for snake_case names no staged row has, so no split was ever found and a multi-spindle never shared an operation
-// over its stations.
 const SQL = readFileSync(join(__dirname, '../../../../../../../migrations/748_stage_machining_lookup_tables_part10of13.sql'), 'utf8');
 const JSON_MARK = ['$', 'jsonb', '$'].join('');
 
-/** The rows migration 748 stages for a lookup table. */
 function staged(key: string): unknown[] {
   const at = SQL.indexOf(['$str$', key, '$str$'].join(''));
   if (at < 0) throw new Error(`migration 748 does not stage ${key}`);
@@ -17,7 +13,6 @@ function staged(key: string): unknown[] {
   return JSON.parse(SQL.slice(from, SQL.indexOf(JSON_MARK, from))) as unknown[];
 }
 
-/** A lookup service whose table reads return the staged rows of the table asked for. */
 function lookup(tables: Record<string, unknown[]>) {
   const client = () => {
     let table = '';

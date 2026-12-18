@@ -6,16 +6,11 @@ import type { FeatureNodeV2 } from "@/lib/types/manufacturing";
 const READING_NOTE =
   "A reading of the staged variable notes, not a vendor rule: the engine's own definition is written in its source and carried with the feature.";
 
-/** The viewer highlight for a group: every occurrence that has a place in the part. Null when none has (a legacy rib count). */
 function highlightOf(group: FeatureGroup): FeatureNodeV2 | null {
   const occurrences = group.items.flatMap((i) => i.occurrences.flatMap((o) => (o.centroid && o.face_ids.length > 0 ? [{ centroid: o.centroid, face_ids: o.face_ids }] : [])));
   return occurrences.length > 0 ? ({ id: `hl-plastic-${group.type}`, feature_type: group.type, occurrences } as unknown as FeatureNodeV2) : null;
 }
 
-/**
- * What the CAD engine recognised on the part, by catalog feature type: how many, which are readings of the staged notes, and a click that highlights them
- * in the 3D view. Types the engine did not assess are named with the reason, so their absence is never read as "none found".
- */
 export function PlasticRecognisedFeatures({ graph, onSelectHighlight }: { graph: PlasticFeatureGraph; onSelectHighlight?: ((node: FeatureNodeV2 | null) => void) | undefined }) {
   const groups = groupFeatures(graph.items);
   const missing = notAssessed(graph);

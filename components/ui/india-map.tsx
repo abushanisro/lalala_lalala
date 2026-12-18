@@ -14,7 +14,6 @@ interface IndiaMapProps {
   showLegend?: boolean;
 }
 
-// City coordinates for Indian cities
 const CITY_COORDINATES: { [key: string]: { lat: number; lng: number } } = {
   'Bengaluru': { lat: 12.9716, lng: 77.5946 },
   'Bangalore': { lat: 12.9716, lng: 77.5946 },
@@ -59,7 +58,6 @@ const CITY_COORDINATES: { [key: string]: { lat: number; lng: number } } = {
   'Vadodara': { lat: 22.3072, lng: 73.1812 },
 };
 
-// Dynamically import MapContainer and related components (client-side only)
 const MapContainer = dynamic(
   () => import('react-leaflet').then((mod) => mod.MapContainer),
   { ssr: false }
@@ -102,11 +100,11 @@ export function IndiaMap({ stateData, className = '', showLegend = true }: India
 
   const getMarkerColor = (count: number) => {
     const intensity = count / maxCount;
-    if (intensity > 0.7) return '#1e40af'; // blue-800
-    if (intensity > 0.5) return '#2563eb'; // blue-600
-    if (intensity > 0.3) return '#3b82f6'; // blue-500
-    if (intensity > 0.1) return '#60a5fa'; // blue-400
-    return '#93c5fd'; // blue-300
+    if (intensity > 0.7) return '#1e40af';
+    if (intensity > 0.5) return '#2563eb';
+    if (intensity > 0.3) return '#3b82f6';
+    if (intensity > 0.1) return '#60a5fa';
+    return '#93c5fd';
   };
 
   const getMarkerRadius = (count: number) => {
@@ -116,7 +114,6 @@ export function IndiaMap({ stateData, className = '', showLegend = true }: India
     return minRadius + intensity * (maxRadius - minRadius);
   };
 
-  // Center of India
   const centerIndia: [number, number] = [20.5937, 78.9629];
 
   return (
@@ -133,7 +130,6 @@ export function IndiaMap({ stateData, className = '', showLegend = true }: India
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
 
-        {/* City markers */}
         {Object.entries(stateData).map(([city, count]) => {
           const coords = CITY_COORDINATES[city];
           if (!coords || count === 0) return null;
@@ -165,7 +161,6 @@ export function IndiaMap({ stateData, className = '', showLegend = true }: India
         })}
       </MapContainer>
 
-      {/* Legend */}
       {showLegend && (
         <div className="absolute bottom-4 right-4 bg-white/95 backdrop-blur-xs rounded-lg shadow-lg p-3 text-xs z-10 border">
           <div className="font-medium mb-2 text-gray-700">Supplier Density</div>

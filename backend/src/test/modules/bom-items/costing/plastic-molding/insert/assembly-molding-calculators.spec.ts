@@ -20,7 +20,6 @@ const variables: Record<string, number> = Object.fromEntries(
   readCsv(join(DIR, 'variables_extract.csv')).rows.map((r) => [clean(r['Variable Name'] ?? r['\uFEFFVariable Name'] ?? ''), Number(r['String Value'])]),
 );
 
-/** Runs a calculator on `values` (by field name); every variable input is seeded from memory/Assembly molding/variables_extract.csv. */
 function run(name: string, values: Record<string, number>) {
   const spec = all.find((c) => c.name === name);
   if (!spec) throw new Error(`no calculator ${name}`);
@@ -57,7 +56,6 @@ describe('assembly molding calculator spec', () => {
 
 describe('assembly molding calculators, worked by hand', () => {
   it('a manual load is slowed by handlingMultiplier 1.15 and insertionMultiplier 1.2; a robot is not', () => {
-    // Two 0.1 kg inserts: componentLoadTime Manual 8 s each (the 0.2 kg row), Robotic 6 s each (the 0.5 kg row).
     expect(run('Assembly Molding - Insert loading', { 'Load Time': 16, 'Manual Load': 1 }).sec).toBeCloseTo(16 * 1.15 * 1.2, 9);
     expect(run('Assembly Molding - Insert loading', { 'Load Time': 12, 'Manual Load': 0 }).sec).toBeCloseTo(12, 9);
   });

@@ -71,7 +71,6 @@ describe("what a part costed from its drawing leaves out for want of a depth", (
   it('counts several and names the largest', () => {
     expect(unmeasuredFeaturesGap({ unmeasured: [{ feature: '2 steps (corner recess)', upToMm3: 5_000 }, bore, { feature: 'A other (lay pattern)', upToMm3: null }] }))
       .toBe("Not in the cost: 3 features the drawing's reading does not fully size; the largest of the 2 that can be bounded is the bore (Main bore Ø500) (up to 78,540 cm³).");
-    // Every one bounded: the count is still of them all.
     expect(unmeasuredFeaturesGap({ unmeasured: [{ feature: '2 steps (corner recess)', upToMm3: 5_000 }, bore] }))
       .toBe("Not in the cost: 2 features the drawing's reading gives no depth for; the largest is the bore (Main bore Ø500) (up to 78,540 cm³).");
   });

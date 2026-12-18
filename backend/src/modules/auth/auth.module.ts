@@ -7,7 +7,6 @@ import { Auth0TokenVerifier } from './auth0-token-verifier';
 import { AuthController } from './auth.controller';
 import { IdentityService } from './identity.service';
 
-/** Global so the app-wide guard can use IdentityService: Auth0 is the only sign-in. */
 @Global()
 @Module({
   imports: [DatabaseModule],

@@ -23,7 +23,7 @@ describe('DFMScoringService — material+thickness-aware bend radius', () => {
 
   it('flags a 0.9t radius on stainless steel as a crack risk (real minimum is 2.0t at <=6mm), even though it would pass the old flat 0.8t check', () => {
     const t = 4;
-    const radius = 0.9 * t; // fails stainless (2.0t) but would have passed the old flat 0.8t threshold
+    const radius = 0.9 * t;
     const result = service.score([bendFeature(radius)], t, 'Stainless Steel 304');
     const occ = result[0]!.occurrences[0]!;
     expect(occ.riskFactors.some((f) => f.code === 'CRACK_RISK')).toBe(true);
@@ -39,7 +39,7 @@ describe('DFMScoringService — material+thickness-aware bend radius', () => {
 
   it('flags galvanized steel (SECC) far more conservatively than plain steel of the same grade family', () => {
     const t = 4;
-    const radius = 1.5 * t; // passes plain steel (0.8-1.2t range) but fails galvanized's real 3.5t minimum
+    const radius = 1.5 * t;
     const plainSteel = service.score([bendFeature(radius)], t, 'CRCA');
     const galvanized = service.score([bendFeature(radius)], t, 'SECC');
 
@@ -48,8 +48,8 @@ describe('DFMScoringService — material+thickness-aware bend radius', () => {
   });
 
   it('escalates the required steel radius factor as thickness increases (0.8t/1.2t/1.5t brackets)', () => {
-    const thin = service.score([bendFeature(0.9 * 5)], 5, 'MS');   // 0.9t at t=5 (<=6mm bracket, min 0.8t) -> passes
-    const thick = service.score([bendFeature(0.9 * 20)], 20, 'MS'); // 0.9t at t=20 (<=25mm bracket, min 1.5t) -> fails
+    const thin = service.score([bendFeature(0.9 * 5)], 5, 'MS');
+    const thick = service.score([bendFeature(0.9 * 20)], 20, 'MS');
 
     expect(thin[0]!.occurrences[0]!.riskFactors.some((f) => f.code === 'CRACK_RISK')).toBe(false);
     expect(thick[0]!.occurrences[0]!.riskFactors.some((f) => f.code === 'CRACK_RISK')).toBe(true);

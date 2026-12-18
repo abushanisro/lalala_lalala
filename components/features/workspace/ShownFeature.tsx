@@ -5,10 +5,6 @@ import { ChevronRight, X } from '@/components/ui/icons';
 import type { ShownFeatures } from '@/lib/api/cost-studio-turns';
 import { occurrenceOf, stepped } from '@/lib/workspace/features';
 
-/**
- * What the 3D model above lights up now, from the chat or from a click on one of its faces: its name, a step through its occurrences
- * one at a time (the model zooms in on each), and the way to clear it. Nothing is drawn while nothing is lit.
- */
 export function ShownFeature({ shown, onShown }: { shown: ShownFeatures | null; onShown: (shown: ShownFeatures | null) => void }) {
   const count = shown?.faces.length ?? 0;
   if (!shown || count === 0) return null;

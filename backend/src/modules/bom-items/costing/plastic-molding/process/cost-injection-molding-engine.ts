@@ -1,24 +1,4 @@
-// Formula registry (plastic-molding/formula-registry.ts): F-10, F-12, F-13, F-14, F-15, F-17, F-18. Change a formula or its constants -> bump its version there.
-// Injection-molded plastic parts — cost engine.
-//
-// Consumes the routed process tree from routing-engine.ts and prices exactly
-// the operations the route selected — the tree decides WHAT happens, this file
-// decides what each step COSTS. Same layering as sheet metal and CNC: route
-// first, cost the route. Mirrors cost-machining-engine.ts's conventions (makeLine
-// process lines, r2/r3 rounding, CostSummaryDto output) so this family costs
-// like every other one from the API consumer's point of view.
-//
-// Real inputs only (see cycle-time.ts, clamp-force.ts, shot-size.ts):
-//   Cycle    → material reference thermal data + the press's injection rate and
-//              dry cycle + staged reference factors
-//   Press    → reference clamp force and GPPS-equivalent shot, checked against
-//              the selected press for the reference defaultNumCavities
-//   Gate     → the part's gate signal, else the reference default runner system
-// Anything missing marks the molding line incomplete (physicsGap) with the reason.
-//
-// The gate feeds the gate_trimming routing rule: hot_tip and sub gates
-// self-de-gate, so gate_trimming is not routed for those gate types.
-
+// formula-registry: F-39
 import { buildCalculationSnapshot } from '../calculation-snapshot';
 import { PLASTIC_ENGINE_BUILD } from '../engine-build.generated';
 import { buildQuoteValidation } from '../quote-validation';
@@ -37,7 +17,6 @@ import type {
 } from '../../../dto/cost-breakdown.dto';
 import { cavitiesRef, insertsRef, shotRefs, testedPartRef, type InsertBasis } from '../calculators/plastic-derived-refs';
 
-/** Where the shot hook's two inputs from the engine came from: the injection cycle's calculation and the cavity count's. */
 export interface ShotCycleRefs { molding: SourceRef; cavities: SourceRef }
 import type { IMProcessTree, MoldingSubtype } from './process-tree';
 import { isSiliconeGrade } from './process-tree';
@@ -65,43 +44,13 @@ import {
 
 function r2(n: number): number { return Math.round(n * 100) / 100; }
 function r4(n: number): number { return Math.round(n * 1e4) / 1e4; }
-/**
- * Six decimals: weights to the milligram (a 1 g part must not round to the nearest gram), and per-part money and the line's cycle, as the database keeps them
- * (process_cost_records.total_cost_per_part is numeric(12,6)). Rounding money to a cent threw away up to half a cent on every line (17 % of a 0.03 labor line), and cut the
- * line's cycle to 0.6 s steps (a 6.22 s cycle was saved as 6.0 s). Display rounds, not the model.
- */
 function r6(n: number): number { return Math.round(n * 1e6) / 1e6; }
 
-// ── Constants not replaced by Phase 4 cycle-time engine ───────────────────────
-
-// Runner allowance and shot rule: shot-size.ts (shared with press selection).
 import { injectionMoldabilityGap, type MoldabilityGap } from '../../../../raw-materials/material-moldability';
 export { IM_RUNNER_SCRAP_PCT } from '../shot-size';
 
-/** USD per kg above which a molding resin's price is flagged for verification. */
 const MOLDING_RESIN_PRICE_ALERT_USD_PER_KG = 50;
 
-// ── Removed, uncited constants (2026-09-11) ───────────────────────────────────
-// This block used to hold 16 named-literal time constants (mold setup 60min,
-// material drying 15min, gate trim 5s/10cm², deflash 20s, side-action
-// 2.5s/undercut, insert install/load/inspect, ultrasonic weld 12s/joint, core
-// unscrewing 4s, LSR dosing/secondary-cure-oven, visual/dimensional/weight-
-// check inspection) with zero source anywhere in the reference data — checked
-// against every file under memory/plastic modeling/ (variables, lookup,
-// process): no drying/setup/inspection/handling time exists for this domain
-// there (toolDryingTime is TOOL cleaning, an unrelated real variable; the
-// cm* setup-time variables are Compression Molding heater-line machining
-// only). Root-caused and removed per explicit user direction (2026-09-11):
-// a real, sourced $0 (operation genuinely not costed, disclosed below) is
-// correct; a plausible-looking $0.24 built on an invented 60-minute mold-
-// setup guess is not — it looked "database driven" (real rate × time) while
-// the time itself was never measured. The operations below are still
-// ROUTED (routing-engine.ts's real geometry rules — hygroscopic resin needs
-// drying, N undercuts need side action, etc. — are real signals, unchanged)
-// but no longer COSTED: each routed-but-uncosted operation below emits a
-// disclosure warning instead of a process line, so a real, still-needed
-// operation is flagged as a genuine gap rather than silently priced from a
-// guess or silently dropped with no trace at all.
 const UNCOSTED_OPERATION_LABELS: Record<string, string> = {
   mold_setup: 'Mold Setup (mounting + trial shots)',
   material_drying: 'Material Drying',
@@ -120,13 +69,7 @@ const UNCOSTED_OPERATION_LABELS: Record<string, string> = {
   weight_check: 'Weight Check',
 };
 
-/**
- * What memory/Plastic Modeling holds for an operation that the cost model does not read yet (staged, so a model that read it could cost the
- * operation). An operation absent here has nothing in the reference: its warning says "no sourced data". Keep this in step with the model: when
- * an operation starts being costed it leaves UNCOSTED_OPERATION_LABELS; when the model reads one of these, it leaves this list.
- */
 const UNREAD_REFERENCE_DATA: Partial<Record<keyof typeof UNCOSTED_OPERATION_LABELS, string>> = {
-  // The slide and lifter blocks are in the tooling (F-28); what stays unread is their movement in the cycle.
   side_action: 'the slide speed (slideCycleRate), which the cost model reads once the CAD side-action bundles are recognised',
   core_unscrewing: 'the unscrewing mechanism cost (costPerUnscrewingMechanism)',
   insert_loading: 'the in-mold insert loading time and insert cost (cmInsertManualLoadingTime, defaultInsertCost)',
@@ -134,7 +77,6 @@ const UNREAD_REFERENCE_DATA: Partial<Record<keyof typeof UNCOSTED_OPERATION_LABE
 };
 const UNREAD_BY_LABEL = new Map(Object.entries(UNREAD_REFERENCE_DATA).map(([key, data]) => [UNCOSTED_OPERATION_LABELS[key], data]));
 
-/** Why a routed operation is not costed: what the reference holds for it that the model does not read yet, or that it holds nothing. */
 function uncostedWhy(label: string): string {
   const unread = UNREAD_BY_LABEL.get(label);
   return unread ? `the reference has ${unread}, not yet read by the model` : 'no sourced time/rate data exists';
@@ -144,22 +86,7 @@ function uncostedOpWarning(label: string, detail?: string): string {
   return `${label} required${detail ? ` (${detail})` : ''}: not costed, ${uncostedWhy(label)}.`;
 }
 
-// Hot-tip and sub gates self-de-gate; no vestige trimming needed.
 const SELF_DEGATE_TYPES: ReadonlySet<GateType> = new Set(['hot_tip', 'sub']);
-
-// ── SPI mold classification ────────────────────────────────────────────────────
-// Source: SPI (Society of the Plastics Industry) mold classification standard.
-// Class 101 = highest precision/life, Class 105 = prototype only.
-//
-// Class cycle ratings come from the staged tblSpiType table
-// (PlasticReference.spiClasses, plastic-reference.ts), never from a copy
-// here. The column is labelled "Num Annual Mold Cycles", but its values are
-// LIFETIME cycles and are compared against lifetime shots: classes 101-104
-// equal the SPI AR-106 lifetime bounds exactly (>1M, 1M, 500k, 100k), and
-// every other mold-life figure in the same dataset is shots per tool
-// (tblToolLife, variables defaultToolLife).
-// Mold cost is computed from the itemized mold-tooling BOM
-// (mold-tooling-engine.ts); mold class drives only the life-rating check.
 
 export type { MoldClass } from '../plastic-reference';
 
@@ -169,29 +96,12 @@ export function recommendMoldClass(
   partingComplexity: number | null,
   undercutCount: number | null,
 ): PlasticReference['spiClasses'][number] {
-  // spiClasses is ordered cheapest (lowest rating) first; the last is the most durable.
   const needsBump = (partingComplexity ?? 0) > 0.6 || (undercutCount ?? 0) > 2;
   let idx = spiClasses.findIndex((c) => c.cycleRating >= lifetimeShots);
   if (idx < 0) idx = spiClasses.length - 1;
-  // Bump one tier toward more durable (complex tooling wears faster).
   if (needsBump) idx = Math.min(spiClasses.length - 1, idx + 1);
   return spiClasses[idx]!;
 }
-
-// ── Cavity count ──────────────────────────────────────────────────────────────
-// Cavities per mold: the user's count (Cost Guide, scenario override
-// cavityCount) when it is a reference mold layout (layoutNumCav). Otherwise,
-// when the mold can be priced (annual volume and production life known),
-// costMoldOnPresses() prices every reference layout on every press that holds
-// it and keeps the lowest cost per part: the piece cost plus the mold spread
-// over annual volume x production life (user decision 2026-11-25). Without
-// them it is the reference defaultNumCavities. A count with no reference
-// layout is reported, never replaced. The press must hold the cavities closed
-// (reference clamp force), fill them (GPPS-equivalent shot) and take the mold
-// base between its tie bars; if it cannot, the molding line is marked
-// incomplete with the reason.
-
-// ── Cost confidence ────────────────────────────────────────────────────────────
 
 function computeCostConfidence(
   signals: Partial<InjectionMoldingSignals>,
@@ -209,111 +119,51 @@ function computeCostConfidence(
 }
 
 export interface InjectionMoldingCostInput {
-  volume: number;               // mm³ — net part volume from CAD (shot basis)
-  surfaceArea: number;          // mm² — for trim time
-  wallThicknessNominalMm: number; // from InjectionMoldedFeatureExtractor, drives cooling time
+  volume: number;
+  surfaceArea: number;
+  wallThicknessNominalMm: number;
   materialGrade: string | null;
   materialCostPerKg: number;
   materialDensityKgM3: number;
   materialSource: 'db' | 'default';
   batchSize: number;
   family: string;
-  mhrRate: MHRRateInput;        // selected injection molding machine rate
-  deburrRate: MHRRateInput;     // bench/secondary ops reuse the finishing rate
-  /** The location's electricity price in USD (location_electricity_prices); null when it has none: the drying energy is then a named gap. */
+  mhrRate: MHRRateInput;
+  deburrRate: MHRRateInput;
   electricity?: { usdPerKwh: number; source: string; ref?: SourceRef } | null;
   inspectionRate: MHRRateInput;
-  // Routing signals beyond what the fields above cover. Optional so callers
-  // without Phase-2 extraction keep working; when absent the router applies
-  // conservative defaults and records routingWarnings instead of guessing
-  // silently.
   signals?: Partial<InjectionMoldingSignals>;
-  // Bounding-box dimensions: the projected-area footprint when CAD has no
-  // projected area (press sizing and tooling).
   bboxMaxMm?: number;
   bboxMidMm?: number;
-  // The smallest side: the part's height along the pull direction (the mold's plate stack).
   bboxMinMm?: number;
-  // The CAD face count (face_graph.face_attributes): decides the mold complexity of the cavity machining.
   cadFaceCount?: number | null;
-  // Cavities per mold set by the user (Cost Guide); null = reference default.
   cavityCountOverride?: number | null;
-  /** The secondary checks the part is quoted with (Cost Guide): absent, neither. */
   secondaryChecks?: MoldingSecondaryChecks | null;
-  // The selected press's own process data from its HR Rates row
-  // (PlasticReferenceService.getPressRecords): injection rate and dry cycle
-  // (absent = cycle time not derivable) and its good-part yield (cost per good
-  // part = cost / yield; absent = the line is incomplete).
   pressTiming?: PressTiming | null;
-  /**
-   * The stored cycle-time calculators by name (calculators/plastic-molding-calculators.json, migration 975), loaded from the database: the cycle time is computed by the
-   * calculator, as for heat treatment and machining. Absent = no calculator, so the cycle is a named gap, never a number. Not part of a saved calculation's inputs.
-   */
   calculators?: ReferenceCalculators | null;
-  /**
-   * Insert molding (insert/insert-molding.ts shotCycle): the shot's time from the injection cycle and the cavities, when the press also loads
-   * inserts every shot (overlapped on a rotary or shuttle table). Absent: the shot is the injection cycle.
-   */
-  /**
-   * A multi-shot mold (plastic-molding/multi-shot): one mold that holds every shot's stage, so its cavities are machined and polished over every
-   * shot's surface, its design takes designHoursFactor x the mold base design hours (tblMultiShotMoldBaseDesignHrs is that multiple of the plain
-   * table, memory/Assembly plastic molding), and it is tried out `tryouts` times (defaultNumMultiShotTryOuts). Absent: an ordinary mold.
-   */
   multiShotMold?: { surfaceAreaMm2: number; designHoursFactor: number; tryouts: number } | null;
   shotCycle?: ((moldingCycleSec: number, cavities: number, refs?: ShotCycleRefs) => { sec: number; trace: CalculationTraceStep[] } | null) | null;
-  /**
-   * The inserts the part's insert operations count (the BOM children, the Cost Guide's, or the CAD's insert candidates), each with where it is
-   * defined: the eye of the inserts per part. Absent: the CAD insert candidates (signals.insertCount).
-   */
   inserts?: readonly InsertBasis[] | null;
-  /** The part's own values for calculator fields (calculator_field_overrides, migration 1011), laid over the calculators for this calculation. */
   calculatorOverrides?: CalculatorFieldOverrides | null;
   goodPartYield?: number | null;
-  // The selected press's real clamp tonnage (t) and shot capacity (g), from its
-  // machine record. Absent = no press: cavities are not sized and the molding
-  // line is marked incomplete (never a default press).
   machineClampTonnes?: number | null;
   machineShotCapacityG?: number | null;
-  // The material's reference clamp properties (raw_materials, migration 831).
   materialClamp?: MaterialClampProperties;
-  // Tooling amortization inputs — required for ToolingCostDto.
-  // When not provided, tooling cost is omitted from the response (no proxy guesses).
   annualVolume?: number;
   productionLifeYears?: number;
-  // Molding subtype — auto-derived from material grade + signals when not supplied.
   moldingSubtype?: MoldingSubtype;
-  // Local currency symbol (₹, $, €, …) for warning messages; defaults to '$'.
   currencySymbol?: string;
-  // Local currency units per USD (1 when the quote is in USD). Material and
-  // machine prices are local; the mold tooling tables and the USD benchmarks
-  // below are USD, so every comparison between them goes through this.
   usdToLocal?: number;
-  // The material's reference thermal properties (resolveMaterialForFamily, the
-  // same raw_materials row as cost and density; melt density via migration
-  // 831). Every field is required for the cooling model; any missing leaves
-  // the cycle not derivable (cycle-time.ts), never a resin-family default.
   realResinInputs?: RealResinInputs | null;
-  /** The raw_materials record the resin's values above were read from (resolveMaterialForFamily): a calculator input read from it opens it. */
   materialRecord?: MaterialRecord | null;
-  // Staged Plastic reference data (plastic-reference.ts): SPI classes and the
-  // mold-tooling tables. Null = not staged: no tooling result is produced and
-  // plasticReferenceMissing names what is absent.
   plasticReference?: PlasticReference | null;
   plasticReferenceMissing?: string[];
-  // Quote location: toolroom rates exist in memory/ for USA only.
   location?: string;
-  // raw_materials.material_type of the resolved grade (tblToolLife key).
   materialType?: string | null;
-  // What the resolved grade is supplied as (raw_materials.stock_form / matl_state). A 3D-printing resin or powder, or a stock shape, is not
-  // injection-molding feedstock: the cost then says so once instead of failing step by step (material-moldability.ts). Absent = not judged by form.
   materialStockForm?: string | null;
   materialMatlState?: string | null;
 }
 
-/**
- * Why the resolved material cannot be injection molded at all (a metal, a printing feedstock, a stock shape, or a grade with no injection pressure
- * or flow length on file), or null. Silicone (LSR) is costed by its cure model.
- */
 function materialNotMoldable(input: InjectionMoldingCostInput): MoldabilityGap | null {
   if (resolveSubtype(input) === 'lsr') return null;
   const gap = injectionMoldabilityGap({
@@ -329,14 +179,10 @@ function materialNotMoldable(input: InjectionMoldingCostInput): MoldabilityGap |
     materialType: input.materialType ?? null,
   });
   if (!gap) return null;
-  // A grade missing the injection pressure or flow length cannot be sized at all (no clamp force): that is the material's fault, said once
-  // in the material's words. One missing only thermal data keeps the specific warnings below, which name exactly what is missing.
   const unsizable = gap.missing.includes('injection pressure') || gap.missing.includes('flow length ratio');
   return gap.kind !== 'no_injection_data' || unsizable ? gap : null;
 }
 
-// Auto-derive molding subtype from material grade + signals.
-// Caller can override by setting moldingSubtype explicitly on the input.
 function resolveSubtype(input: InjectionMoldingCostInput): MoldingSubtype {
   if (isSiliconeGrade(input.materialGrade)) return 'lsr';
   if (input.moldingSubtype) return input.moldingSubtype;
@@ -345,20 +191,6 @@ function resolveSubtype(input: InjectionMoldingCostInput): MoldingSubtype {
   return 'standard';
 }
 
-/**
- * One molding line, charged for the press and for the people who run it. A cycle minute costs the machine rate plus the labour rate times the
- * operators the press is manned with (mhr_records.operators; one when the record names none); the setup minutes of the batch cost the same,
- * spread over the batch. The cycle's two parts are kept apart on the line (machineCostPerPart / laborCostPerPart); with the setup share (setupCost,
- * machine and labour together) they add up to the line's cost.
- */
-/**
- * A step with no setup of its own: a per-part bench step (deflashing, visual inspection) has no changeover, and the slide movement runs on the
- * press, whose setup the injection line already charges. Recorded as 0 with source 'none', not left unresolved, so the route is complete.
- */
-/**
- * A step's calculation shown inside another line's (drying and slide movement on the molding line): each step names its step ("Material
- * Drying · Cycle Time"), so it never reads as the molding calculator's own field of the same name.
- */
 function grouped(step: string, trace: readonly CalculationTraceStep[]): CalculationTraceStep[] {
   return trace.map((t) => ({ ...t, fieldName: `${step} · ${t.fieldName}`, displayLabel: `${step} · ${t.displayLabel}`, group: step, groupField: t.fieldName }));
 }
@@ -402,22 +234,15 @@ function makeLine(
 type EngineResult = CostSummaryDto & { processTree: IMProcessTree };
 type CavitySizing = {
   count: number; constrainedBy: InjectionMoldingBreakdown['cavityConstrainedBy']; unverifiedReason: string | null;
-  /** Set when the material is not injection-molding feedstock: the result carries this one finding instead of the steps it makes impossible. */
   materialGap?: MoldabilityGap;
 };
 
-/** The press-sizing facts shared by every cavity candidate. */
 function pressSizingBasis(input: InjectionMoldingCostInput) {
   const plasticRef = input.plasticReference ?? null;
   const isLsr = resolveSubtype(input) === 'lsr';
-  // One projected-area rule for clamp, cavities and tooling: the CAD projected
-  // area, else the bounding-box footprint when both real dimensions exist.
   const projectedAreaMm2 = (input.signals?.projectedAreaMm2 ?? 0) > 0
     ? input.signals!.projectedAreaMm2 as number
     : (input.bboxMaxMm ?? 0) > 0 && (input.bboxMidMm ?? 0) > 0 ? input.bboxMaxMm! * input.bboxMidMm! : null;
-  // Gate / runner: the part's own gate signal, else the reference default
-  // runner system (defaultRunnerSystem; cold runner = edge gate, the reference
-  // defaultGatingType). LSR molds use a self-degating cold deck.
   const callerGate = (input.signals?.gateType ?? null) as GateType | null;
   const gate: GateType | null = isLsr ? 'sub' : callerGate
     ?? (plasticRef ? (plasticRef.cycleModel.defaultRunner === 'hot' ? 'hot_tip' : 'edge') : null);
@@ -432,7 +257,6 @@ function pressSizingBasis(input: InjectionMoldingCostInput) {
         cavityCount: 1,
         runner,
       });
-  // Shot per part and its GPPS-equivalent grams (shot-size.ts).
   const netWeightKg = (Math.max(input.volume, 0) / 1e9) * input.materialDensityKgM3;
   const shotWeightKg = shotWeightKgPerPart(netWeightKg, runner);
   const meltDensity = input.realResinInputs?.densityOfMeltKgM3 ?? null;
@@ -471,24 +295,15 @@ export function computeInjectionMoldedCostSummary(input: InjectionMoldingCostInp
   return computeAtCavities(input, { count: n, constrainedBy: requested != null ? 'user' : 'default', unverifiedReason: null });
 }
 
-/** A press a mold may run on: what the engine reads of it, and its tie-bar spacing for the mold base. */
 export type MoldingPress = Pick<InjectionMoldingCostInput, 'mhrRate' | 'machineClampTonnes' | 'machineShotCapacityG' | 'pressTiming' | 'goodPartYield'> & {
   tieBarXMm?: number | null;
   tieBarYMm?: number | null;
 };
 
-/** The press and cavity count the costed result runs on: `press` indexes the presses given. */
 export interface MoldOnPress { result: EngineResult; press: number }
 
 type CavityBasis = InjectionMoldingBreakdown['cavityConstrainedBy'];
 
-/**
- * The cavities and the press a part is molded with, priced by the engine itself: every count the basis allows on every press that holds it
- * (clamp, shot, the mold base between the tie bars), the cheapest kept. With no user count and a priced mold, the counts are every reference
- * layout and "cheapest" is the piece cost plus the mold's cost per part (annual volume x production life); a count with no priced mold or an
- * incomplete line is not a candidate. Otherwise the count is the user's (or the reference default) and the cheapest press that holds it is
- * kept. When no press holds any candidate, the part is costed on the first press at the user's or default count, which states why.
- */
 export function costMoldOnPresses(part: Omit<InjectionMoldingCostInput, keyof MoldingPress>, presses: readonly MoldingPress[]): MoldOnPress {
   if (presses.length === 0) throw new Error('costMoldOnPresses: no press to mold on');
   const onPress = (p: MoldingPress) => moldingInputOn(part, p);
@@ -508,7 +323,6 @@ export function costMoldOnPresses(part: Omit<InjectionMoldingCostInput, keyof Mo
     ? [{ counts: [requested], basis: 'user' }]
     : [...(moldPriced ? [{ counts: [...ref.cavityLayouts].sort((x, y) => x - y), basis: 'lowest_cost' as const }] : []), { counts: [ref.defaultNumCavities], basis: 'default' }];
 
-  // Why the layouts were not priced against each other, when they were not: said on the Cavities panel next to the default count.
   let notOptimised: string | null = requested != null ? null : moldPriced ? null
     : 'Not optimised: the mold is priced only with an annual volume and a production life, so the reference default is used.';
   for (const plan of plans) {
@@ -519,7 +333,6 @@ export function costMoldOnPresses(part: Omit<InjectionMoldingCostInput, keyof Mo
       const shotG = p.machineShotCapacityG ?? null;
       if (clampT == null || shotG == null) return;
       for (const n of plan.counts) {
-        // The counts rise, and so does what they need of the press: the first one it cannot hold ends this press.
         if (n * clampPerCavityT > clampT || n * shotPerCavityG > shotG) break;
         if (!moldBaseFitsTieBars(input, ref, n, clampT, p)) break;
         const result = computeAtCavities(onPress(p), { count: n, constrainedBy: plan.basis, unverifiedReason: null });
@@ -545,7 +358,6 @@ export function costMoldOnPresses(part: Omit<InjectionMoldingCostInput, keyof Mo
     if (candidates.length === 0) continue;
     const best = candidates.reduce((a, c) => ((a.complete !== c.complete ? c.complete : c.key < a.key) ? c : a));
     if (plan.basis === 'lowest_cost' && best.result.injectionMolding) {
-      // Each count once, at its cheapest press, cheapest first: what the choice was made from.
       const byCount = new Map<number, CavityOption>();
       for (const c of candidates) {
         const was = byCount.get(c.option.cavityCount);
@@ -559,7 +371,6 @@ export function costMoldOnPresses(part: Omit<InjectionMoldingCostInput, keyof Mo
   return first();
 }
 
-/** The part on a press: the engine's input with the press's rate, clamp, shot and process data, and `cavities` fixed when given. */
 export function moldingInputOn(part: Omit<InjectionMoldingCostInput, keyof MoldingPress>, p: MoldingPress, cavities?: number): InjectionMoldingCostInput {
   return {
     ...part, mhrRate: p.mhrRate, machineClampTonnes: p.machineClampTonnes ?? null, machineShotCapacityG: p.machineShotCapacityG ?? null,
@@ -568,11 +379,6 @@ export function moldingInputOn(part: Omit<InjectionMoldingCostInput, keyof Moldi
   };
 }
 
-/**
- * Whether the mold base for `cavities` (tblStandardMoldBaseSizes, mold-base.ts) can be hung in the press: a mold is lowered in from above, so
- * its narrower side must pass between the horizontal tie bars (tieBarXMm). A press with no tie-bar spacing on file, or a base the reference
- * cannot size (the tooling says why), is not refused here.
- */
 function moldBaseFitsTieBars(input: InjectionMoldingCostInput, ref: PlasticReference, cavities: number, clampT: number, press: MoldingPress): boolean {
   const horizontal = press.tieBarXMm ?? null;
   if (horizontal == null || horizontal <= 0) return true;
@@ -590,7 +396,6 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
   const { plasticRef, isLsr, projectedAreaMm2, callerGate, gate, clampPerCavity, netWeightKg, shotWeightKg, shotGppsGPerCavity } = b;
   const cavityCount = sizing.count;
   const cavityConstrainedBy = sizing.constrainedBy;
-  // Where the cavity count and the shot came from (the eyes of the inputs that take them): the calculations they are.
   const cavityRef = cavitiesRef({
     count: cavityCount, basis: cavityConstrainedBy, override: input.cavityCountOverride ?? null, defaultCount: plasticRef?.defaultNumCavities ?? null,
     layouts: plasticRef?.cavityLayouts ?? [], annualVolume: input.annualVolume ?? null, productionLifeYears: input.productionLifeYears ?? null,
@@ -601,11 +406,8 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
   });
 
   const warnings: string[] = [];
-  // The routed operations this quote leaves out of the cost, by name: what a view says failed to cost (never found by reading the warnings' text).
   const uncosted: string[] = [];
-  // Each with its reason, so the quote's gap line says why (cost-gaps.ts), not only that it is not costed.
   const uncostedReasons: Record<string, string> = {};
-  // `why` is the reason as a clause ("missing the dryer hourly cost"); the warning is that sentence unless the site has a fuller one.
   const notCosted = (operation: string, why: string, warning = `${operation} not costed: ${why}.`) => {
     if (!uncosted.includes(operation)) uncosted.push(operation);
     uncostedReasons[operation] = why;
@@ -619,8 +421,6 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
   if (isLsr) {
     warnings.push('LSR (thermoset) — Arrhenius cure model used; Menges cooling does NOT apply. Mold temperature 180°C (heated).');
   }
-  // A molding resin above this USD price per kg is usually a mis-resolved grade (a metal or composite grade picked up for a plastic's name), so it is
-  // surfaced where it cannot be missed. Specialty resins (PEEK, PEI) can be genuinely dearer, so the message asks to verify and does not block.
   const usdToLocal = input.usdToLocal ?? 1;
   const materialUsdPerKg = materialCostPerKg / usdToLocal;
   if (materialUsdPerKg > MOLDING_RESIN_PRICE_ALERT_USD_PER_KG) {
@@ -636,7 +436,6 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
     warnings.push(`Gate: ${gate} (reference defaultRunnerSystem ${plasticRef!.cycleModel.defaultRunner} runner; no gate signal on the part)`);
   }
 
-  // ── Cycle time: material, press and reference only (cycle-time.ts) ──────────
   const cycle: CycleTimeResult = plasticRef
     ? runInjectionCycleTime({
         wallMm: wallThicknessNominalMm > 0 ? wallThicknessNominalMm : null,
@@ -647,7 +446,6 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
         shotMeltVolumeMm3: b.meltDensity && b.meltDensity > 0 ? (shotWeightKg * cavityCount / b.meltDensity) * 1e9 : null,
         shotMeltVolumeRef: shotSource?.shotMeltVolume ?? null,
         cavityCount,
-        // No per-part gate-count signal: the reference defaultNumberOfGatesPerCavity.
         gatesPerCavity: plasticRef.defaultGatesPerCavity,
         material: input.materialRecord ?? null,
       }, withFieldOverrides(input.calculators, input.calculatorOverrides) ?? null, mhrRate.machineClass === 'structural_foam_molding' ? 'structural_foam' : 'injection')
@@ -655,7 +453,6 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
   const cycleGapReason = cycle.derivable ? null : cycle.calculatorProblem ? `Cycle time not derivable: ${cycle.calculatorProblem}.` : `Cycle time not derivable: missing ${cycle.missing.join('; ')}.`;
   if (cycleGapReason) warnings.push(cycleGapReason);
 
-  // ── Route the part ─────────────────────────────────────────────────────────
   const signals: InjectionMoldingSignals = {
     materialGrade,
     projectedAreaMm2: input.signals?.projectedAreaMm2 ?? null,
@@ -667,7 +464,6 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
     ribCount: input.signals?.ribCount ?? null,
     bossCount: input.signals?.bossCount ?? null,
     undercutCount: input.signals?.undercutCount ?? null,
-    // The recognised side-action bundles (molding-input.ts): the slide hardware and the slide and lifter blocks are priced from them.
     slideBundleCount: input.signals?.slideBundleCount ?? null,
     slideOrLifterBundleCount: input.signals?.slideOrLifterBundleCount ?? null,
     sideActionBlocks: input.signals?.sideActionBlocks ?? null,
@@ -688,7 +484,6 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
   warnings.push(...processTree.routingWarnings);
   const routed = new Set<string>(processTree.operations.map((o) => o.id));
 
-  // ── Good-part yield of the press: every good part carries the scrapped shots ──
   const yieldFrac = input.goodPartYield != null && input.goodPartYield > 0 && input.goodPartYield <= 1 ? input.goodPartYield : null;
   const yieldGapReason = input.machineClampTonnes != null && yieldFrac == null
     ? 'The selected press has no good-part yield on its HR Rates record (good_part_yield): cost per good part is not derivable.'
@@ -696,28 +491,21 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
   if (yieldGapReason) warnings.push(yieldGapReason);
   const perGood = yieldFrac ?? 1;
 
-  // ── Material: shot weight = part + runner/sprue allowance, per good part ────
   const materialCost = r6((shotWeightKg * materialCostPerKg) / perGood);
 
-  // ── Cost every routed operation, in route order ─────────────────────────────
-  let setupMin = 0;      // batch-amortized station time (drying + mold setup)
-  let moldingMin = 0;    // in-cycle machine time per part
-  const secondaryMin = 0;  // bench ops per part
+  let setupMin = 0;
+  let moldingMin = 0;
+  const secondaryMin = 0;
   const inspectionMin = 0;
 
   if (routed.has('lsr_compound_dosing')) {
     notCosted(UNCOSTED_OPERATION_LABELS.lsr_compound_dosing, uncostedWhy(UNCOSTED_OPERATION_LABELS.lsr_compound_dosing), uncostedOpWarning(UNCOSTED_OPERATION_LABELS.lsr_compound_dosing, 'LSR two-component A+B metering'));
   }
-  // The press's own setup time (mhr_records.setup_time_hr, from the machine data) is the sourced setup of this route; with none on file, setup stays
-  // uncosted and the route says so rather than carrying an invented time.
   const pressSetupMin = mhrRate.setupTimeHr != null && mhrRate.setupTimeHr >= 0 ? mhrRate.setupTimeHr * 60 : null;
   if (routed.has('mold_setup') && pressSetupMin === null) {
     notCosted(UNCOSTED_OPERATION_LABELS.mold_setup, uncostedWhy(UNCOSTED_OPERATION_LABELS.mold_setup), uncostedOpWarning(UNCOSTED_OPERATION_LABELS.mold_setup));
   }
 
-  // Slide movement (F-32) is part of the shot: the hydraulic slides move in every cycle, so their time is the molding line's, at the press rate
-  // (user decision 2026-11-25: not a process of its own). Lifters ride on the ejector stroke and add none. With the bundles not recognised,
-  // which it is cannot be told: the operation stays uncosted, as before.
   let slideMove: { perPartSec: number; trace: CalculationTraceStep[] } | null = null;
   if (routed.has('side_action')) {
     if ((signals.slideBundleCount ?? 0) > 0) {
@@ -740,9 +528,6 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
     }
   }
 
-  // One molding process line (the catalog's own process, not one row per
-  // internal phase — see stored-process-lines.ts's machine_class match). Its
-  // time is the whole cycle over the cavities; a gap names what is missing.
   const MOLDING_PROCESS_LABEL: Record<string, string> = {
     injection_molding: 'Injection Molding',
     structural_foam_molding: 'Structural Foam Molding',
@@ -750,17 +535,14 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
     assembly_plastic_molding_multi_shot_molding: 'Multi-Shot Molding',
   };
   const processLabel = MOLDING_PROCESS_LABEL[mhrRate.machineClass] ?? 'Injection Molding';
-  // An insert press's shot also loads the inserts (overlapped on a table press): its time is the shot's, its trace follows the cycle's.
   const shot = cycle.derivable && input.shotCycle
     ? input.shotCycle(cycle.totalCycleSec, cavityCount, { molding: { kind: 'calculation', name: cycle.calculator.name, evidence: null, steps: cycle.trace }, cavities: cavityRef })
     : null;
   const shotSec = shot?.sec ?? (cycle.derivable ? cycle.totalCycleSec : 0);
-  // The press time per part: the shot over the cavities and the good-part yield, and the slides' movement in it.
   const inCycleMin = cycle.derivable ? (shotSec / cavityCount / perGood) / 60 + (slideMove?.perPartSec ?? 0) / 60 : 0;
   moldingMin += inCycleMin;
   const line = makeLine(processLabel, pressSetupMin, batchSize, inCycleMin, mhrRate);
   if (pressSetupMin !== null) { line.setupTimeMin = pressSetupMin; line.setupTimeSource = 'machine'; }
-  // The people who run the press are part of the price: no labour rate on file for it leaves the line a gap, not a free operator.
   const labourGapReason = mhrRate.labourRate == null ? `No labour rate on file for ${mhrRate.machineName ?? 'this press'}: the operator cost cannot be charged.` : null;
   if (labourGapReason) warnings.push(labourGapReason);
   const gapReason = sizing.unverifiedReason ?? cycleGapReason ?? yieldGapReason ?? labourGapReason;
@@ -769,21 +551,18 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
       gapType: 'unsupported_operation', process: processLabel, machineClass: mhrRate.machineClass,
       reason: gapReason,
       requiredCapability: sizing.materialGap ? 'An injection-molding material' : sizing.unverifiedReason ? 'Press sizing (reference clamp force + a real press)' : cycleGapReason ? 'Cycle time (material thermal data + press timing)' : yieldGapReason ? 'Press good-part yield' : 'Labour rate (HR Rates)',
-      // A stored calculator that is absent or too old is fixed by applying the migrations, not by engineering work or a data row.
       ...(!sizing.materialGap && !sizing.unverifiedReason && !cycle.derivable && cycle.calculatorProblem ? { requiredAction: `Apply migrations 975 and 976 to this database (npm run db:migrate): ${cycle.calculatorProblem}.` } : {}),
     };
   }
   if (cycle.derivable) {
     line.calculationTrace = [...cycle.trace, ...(shot?.trace ?? []), ...(slideMove?.trace ?? [])];
     if (Object.keys(cycle.lookups).length > 0) line.lookupMatches = cycle.lookups;
-    // The stored calculator behind this line: the cost dialog opens it, filled with the inputs above, and runs the same formulas.
     if (cycle.calculator.id) line.calculatorId = cycle.calculator.id;
     line.calculatorName = cycle.calculator.name;
     if (cycle.calculator.version != null) line.calculatorVersion = cycle.calculator.version;
   }
   processLines.push(line);
 
-  // Gate trimming: the operator cuts each gate at the manual trim rate; the gate width from the edge-gate rule (F-38). Charged at the bench rate.
   if (routed.has('gate_trimming')) {
     const trim = runGateTrimmingTime({
       surfaceAreaMm2: input.surfaceArea > 0 ? input.surfaceArea : null,
@@ -792,7 +571,6 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
       rateMmPerS: plasticRef?.featureRules.manualTrimRateMmPerS ?? null,
     }, withFieldOverrides(input.calculators, input.calculatorOverrides) ?? null);
     if (trim.derivable) {
-      // At the bench operator's rate, under its own class (its Plastic Molding catalog row, migration 1088), not the deburring bench's.
       const trimmer: MHRRateInput = { ...input.deburrRate, machineClass: 'gate_trimming', machineName: 'Gate trimming (operator)' };
       const trimLine = noOwnSetup(makeLine(UNCOSTED_OPERATION_LABELS.gate_trimming, null, batchSize, trim.cycleSec / 60, trimmer));
       trimLine.calculationTrace = trim.trace;
@@ -804,16 +582,11 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
       notCosted(UNCOSTED_OPERATION_LABELS.gate_trimming, `missing ${trim.missing.join('; ')}`);
     }
   }
-  // Material drying (F-36): a machine-mounted desiccant dryer runs with the press, so its hour (ownership + rated energy) is charged with the press
-  // time per part, on the molding line itself (user decision 2026-11-25: not a process of its own). No operator: the hopper is fed with the
-  // press's material handling (no handling time is on file for a machine-mounted dryer). The dryer's rate is USD; the line is in the factory's
-  // currency.
   let dryingCosted = false;
   if (routed.has('material_drying')) {
     const dry = runMaterialDrying({
       grade: materialGrade, condition: dryingConditionFor(materialGrade), resinPerPartKg: shotWeightKg > 0 ? shotWeightKg : null,
       pressTimePerPartSec: inCycleMin > 0 ? inCycleMin * 60 : null,
-      // The press time per part is the molding cycle over the cavities and the good-part yield: its eye opens that cycle calculation, step by step.
       pressTimeRef: cycle.derivable ? { kind: 'calculation', name: cycle.calculator.name, evidence: null, steps: cycle.trace } : null,
       resinPerPartRef: shotSource?.resinPerPart ?? null,
       dryers: dryerModels(), electricity: input.electricity ?? null, economics: equipmentEconomics(),
@@ -832,7 +605,6 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
       notCosted(UNCOSTED_OPERATION_LABELS.material_drying, `missing ${dry.derivable ? 'the dryer hourly cost' : dry.missing.join('; ')}`);
     }
   }
-  // Deflashing: the parting line trimmed by hand, timed by its stored calculator (length / cmManualFlashTrimmingRate) and charged at the bench rate.
   if (routed.has('deflashing')) {
     const trim = runDeflashingTime({
       partingLineLengthMm: signals.partingLineLengthMm ?? null,
@@ -857,13 +629,10 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
       `${(signals as any).unscrewingCoreCount ?? '?'} unscrewing core(s) — hydraulic/servo rotation required`,
     ));
   }
-  // On an insert press the loading is its own costed line (Insert Pick and Place), so these are not "not costed" operations there.
   const insertPress = mhrRate.machineClass === 'assembly_molding_insert_injection_molding';
   if (routed.has('insert_loading') && !insertPress) {
     notCosted(UNCOSTED_OPERATION_LABELS.insert_loading, uncostedWhy(UNCOSTED_OPERATION_LABELS.insert_loading), uncostedOpWarning(UNCOSTED_OPERATION_LABELS.insert_loading, `${signals.insertCount ?? '?'} insert(s)`));
   }
-  // Insert pull test (F-40): a destructive sample of each batch, each insert pulled to failure on a pull-test station by the press operator; the
-  // sampled parts are scrapped, charged as the line's other cost at what they had cost by then (material and the lines so far, USD).
   if (routed.has('insert_inspection')) {
     const testedPartUsd = r6((materialCost + processLines.reduce((s, l) => s + l.totalCost, 0)) / usdToLocal);
     const pull = runInsertPullTest({
@@ -903,7 +672,6 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
   if (routed.has('ultrasonic_welding')) {
     notCosted(UNCOSTED_OPERATION_LABELS.ultrasonic_welding, uncostedWhy(UNCOSTED_OPERATION_LABELS.ultrasonic_welding), uncostedOpWarning(UNCOSTED_OPERATION_LABELS.ultrasonic_welding, `${signals.assemblyFeatureCount ?? '?'} assembly/weld feature(s)`));
   }
-  // Visual inspection: the part surface at the secondary-process inspection rate (F-34), the operator's time at the press labour rate (no machine).
   if (routed.has('visual_inspection')) {
     const look = runVisualInspectionTime({
       surfaceAreaMm2: input.surfaceArea > 0 ? input.surfaceArea : null,
@@ -925,9 +693,6 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
       notCosted(UNCOSTED_OPERATION_LABELS.visual_inspection, `missing ${look.derivable ? `the operator labour rate of ${mhrRate.machineName ?? 'the press'}` : look.missing.join('; ')}`);
     }
   }
-  // Dimensional inspection is the first article inspection (formula registry F-39): a one-off on the CMM, priced with the part number's NRE
-  // (summary.firstArticleInspection, costing/secondary/first-article.ts), so it is neither a piece-cost line nor reported as not costed.
-  // Weight check: the press operator weighs one part every sampling interval on a bench scale (F-35), at the operator rate plus the scale's rate.
   if (routed.has('weight_check')) {
     const weigh = runWeightCheck(weightCheckReference(), withFieldOverrides(input.calculators, input.calculatorOverrides) ?? null);
     if (weigh.derivable && weigh.scaleRateUsdPerHr != null && mhrRate.labourRate != null) {
@@ -947,7 +712,6 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
     }
   }
 
-  // ── Totals ──────────────────────────────────────────────────────────────────
   const totalProcessCost = r6(processLines.reduce((s, l) => s + l.totalCost, 0));
   const totalCost        = r6(materialCost + totalProcessCost);
   const totalMin         = r6(processLines.reduce((s, l) => s + l.cycleTimeMin, 0));
@@ -956,11 +720,9 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
     materialGrade, materialCostPerKg, netWeightKg, shotWeightKg, batchSize, processLines,
   );
 
-  // ── Runner ─────────────────────────────────────────────────────────────────
   const runnerScrapKg = r6(Math.max(0, shotWeightKg - netWeightKg) * cavityCount);
   const runnerSystemType: 'hot' | 'cold' = b.runner;
 
-  // ── Cost confidence ───────────────────────────────────────────────────────
   const hasSelectedMachine = mhrRate.source === 'mhr_database';
   const confidence = computeCostConfidence(
     { ...signals, wallThicknessNominalMm: wallThicknessNominalMm > 0 ? wallThicknessNominalMm : 0 },
@@ -999,7 +761,6 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
     shotUtilPct: pct(shotRequiredG, machineShotG),
   };
 
-  // ── Tooling cost (separate from piece cost, omitted when inputs absent) ────
   let toolingResult: ToolingCostDto | undefined;
   let toolingGaps: string[] = [];
   const annualVol = input.annualVolume;
@@ -1010,7 +771,6 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
   if (annualVol != null && prodLife != null && annualVol > 0 && prodLife > 0 && plasticRef) {
     const annualShotsPerCavity = annualVol / cavityCount;
     const lifetimeShots = annualShotsPerCavity * prodLife;
-    // Unscrewing cores add mold complexity beyond parting line — treat as additional undercut bump.
     const effectiveUndercutCount = (signals.undercutCount ?? 0) + ((signals as any).unscrewingCoreCount ?? 0);
     const mold = recommendMoldClass(lifetimeShots, plasticRef.spiClasses, signals.partingComplexity ?? null, effectiveUndercutCount);
     const treatment = steelTreatment(plasticRef.moldBase.steel.name);
@@ -1022,7 +782,6 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
     };
     toolingGaps = toolingGapIds(toolingScope);
 
-    // Required mold-window area: the press-sizing projected area x cavities.
     const moldBaseAreaMm2 = Math.max(0, projectedAreaMm2 ?? 0) * cavityCount;
     const moldTooling = computeMoldToolingCost({
       moldBaseAreaMm2,
@@ -1033,17 +792,13 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
       tables: plasticRef.tooling,
       scope: toolingScope,
     });
-    // Molds the job wears out: tblToolLife shots per tool for the material type,
-    // the reference default (its median) for a type with no row.
     const lifeRow = plasticRef.toolLifeShotsByType.find((t) => t.materialType === input.materialType);
     const toolLifeShots = lifeRow?.shots ?? plasticRef.defaultToolLifeShots;
     if (!lifeRow) {
       warnings.push(`No tblToolLife row for material type ${input.materialType ?? '(unknown)'}: mold life uses the reference default ${plasticRef.defaultToolLifeShots.toLocaleString()} shots.`);
     }
-    // A multi-shot mold holds every shot's stage: their surface, its design multiple and its try-outs (multiShotMold).
     const msMold = input.multiShotMold ?? null;
     const moldSurfaceMm2 = msMold ? msMold.surfaceAreaMm2 : input.surfaceArea > 0 ? input.surfaceArea : null;
-    // Every price, hour and amortization step is the tooling calculator's (migration 1012), shown on the line and changeable for the part.
     const tooling = runMoldTooling({
       components: moldTooling.items, componentsSubtotalUsd: moldTooling.bomSubtotalUsd, moldBaseAreaMm2,
       designHours: moldTooling.estimatedDesignHrs * (msMold?.designHoursFactor ?? 1), designHoursRowAreaMm2: moldTooling.designHoursRowAreaMm2, assemblyHours: moldTooling.estimatedAssemblyHrs, tables: plasticRef.tooling,
@@ -1066,7 +821,6 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
       steelTreatment: treatment,
       runner: runnerSystemType,
       gatesPerCavity: plasticRef.defaultGatesPerCavity,
-      // Where the engine's own facts came from, for the inputs' eyes.
       runnerBasis: isLsr ? 'lsr' : callerGate != null ? 'gate' : 'reference',
       cavitiesRef: cavityRef,
       bboxMm: (input.bboxMaxMm ?? 0) > 0 && (input.bboxMidMm ?? 0) > 0 && (input.bboxMinMm ?? 0) > 0 ? [input.bboxMaxMm!, input.bboxMidMm!, input.bboxMinMm!] : null,
@@ -1119,8 +873,6 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
     }
   }
 
-  // How far the quote can be trusted, and the snapshot that lets it be reproduced: a material that cannot be molded is the one finding above, there
-  // is no quote to qualify.
   const validation = sizing.materialGap ? undefined : buildQuoteValidation(
     usedFormulas({ isLsr, clampDerivable: clampPerCavity.derivable, pressSelected: machineClampTonnes != null, cycleDerivable: cycle.derivable, yieldKnown: yieldFrac != null, tooling: toolingResult != null, routedVisualInspection: processLines.some((l) => l.process === UNCOSTED_OPERATION_LABELS.visual_inspection), routedWeightCheck: processLines.some((l) => l.process === UNCOSTED_OPERATION_LABELS.weight_check), routedDrying: dryingCosted }),
     unsupportedFormulas({ toolingGaps: toolingResult != null ? toolingGaps : [], routed, dryingCosted }),
@@ -1138,15 +890,14 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
     totalProcessCost,
     totalCost,
     cycleTimes: {
-      laserMin:      r6(moldingMin),                   // in-cycle molding time
-      pressBrakeMin: r6(setupMin),                     // batch-amortized setup time
-      tappingMin:    0,                                // unused for this family
-      deburrMin:     r2(secondaryMin + inspectionMin), // secondary + inspection
+      laserMin:      r6(moldingMin),
+      pressBrakeMin: r6(setupMin),
+      tappingMin:    0,
+      deburrMin:     r2(secondaryMin + inspectionMin),
       totalMin,
     },
     batchSize,
     family,
-    // A material that cannot be molded makes every step below it fail in turn; the one finding is the answer, the rest is noise until it is fixed.
     warnings: sizing.materialGap ? [sizing.materialGap.reason] : warnings,
     ratesSource: RATES_SOURCE_LABEL,
     sustainability,
@@ -1157,7 +908,6 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
   };
 }
 
-/** The registered formulas this quote computed (formula-registry.ts). F-03 and F-12 and F-14 are always part of the quote: a runner allowance, a press line, material. */
 function usedFormulas(q: { isLsr: boolean; clampDerivable: boolean; pressSelected: boolean; cycleDerivable: boolean; yieldKnown: boolean; tooling: boolean; routedVisualInspection: boolean; routedWeightCheck: boolean; routedDrying: boolean }): string[] {
   return [
     'F-02', 'F-03', 'F-10', 'F-12', 'F-14',
@@ -1172,13 +922,7 @@ function usedFormulas(q: { isLsr: boolean; clampDerivable: boolean; pressSelecte
   ];
 }
 
-/**
- * What a real quote needs and this model cannot compute: the mold's steel, blocks, side actions, EDM, texture, cooling and extras whenever a mold is
- * priced (it is priced from components and hours only), the cycle's handling and plasticizing and the period costs always, and the operations the
- * route needs that have no data at all.
- */
 function unsupportedFormulas(q: { toolingGaps: readonly string[]; routed: ReadonlySet<string>; dryingCosted: boolean }): string[] {
-  // Material drying is costed from the reference package (F-36); routed but not costed (an input missing), it stays a gap.
   const noData = ['ultrasonic_welding', 'secondary_cure_oven', 'lsr_compound_dosing'].some((op) => q.routed.has(op))
     || (q.routed.has('material_drying') && !q.dryingCosted);
   return [

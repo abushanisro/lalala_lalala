@@ -1,24 +1,15 @@
-// A forged part's entries in the route comparison: one per forging route, each its cost summary priced on that route (the same lines, the same
-// totals, the same code path as the quote, so the comparison cannot disagree with it). Apply saves a route's lines as the item's process
-// records. Pure.
 import type { CostSummaryResponseDto } from '../../dto/cost-breakdown.dto';
 import type { RouteResultDto } from '../../dto/route-comparison.dto';
 import { findRouteDataGaps, unpricedReason } from '../shared/core/engine-kernel';
 import { FORGING_ROUTES, type ForgingRouteKey } from './forging-route';
 
-/** The route id of a forging route ("forging-closed_die_hammer"). */
 export const forgingRouteId = (key: string) => `forging-${key}`;
 export const FORGING_ROUTE_IDS: readonly string[] = FORGING_ROUTES.map((r) => forgingRouteId(r.key));
 
-/**
- * The route of `key` from the summary priced on it. A summary that quotes another route (this one is not a route for the part) is not feasible,
- * and says why from the summary's own list of routes.
- */
 export function forgingRouteFor(key: ForgingRouteKey, summary: CostSummaryResponseDto): RouteResultDto {
   const forging = summary.forging;
   const label = FORGING_ROUTES.find((r) => r.key === key)!.label;
   const isThis = forging?.route === key;
-  // Priced on a summary that priced nothing (no material grade): not feasible, and the missing input is the reason.
   const unpriced = unpricedReason(summary);
   const feasible = !unpriced && isThis && forging!.complete && summary.totalCost != null;
   const gaps = isThis ? findRouteDataGaps(summary.processLines) : [];

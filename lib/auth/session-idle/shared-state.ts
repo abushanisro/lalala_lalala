@@ -1,12 +1,3 @@
-/**
- * Idle-timeout state shared by every tab of this browser.
- *
- * One localStorage key per field, so two tabs writing different fields at the
- * same moment never overwrite each other. Times only move forward (setMax),
- * except the heartbeat claim fields, which a failed heartbeat rolls back.
- * When storage is unavailable (private mode, blocked site data) it falls back
- * to memory: that tab then times out on its own, and the server still enforces.
- */
 export type SharedField =
   | 'sessionId'
   | 'lastActivityAt'
@@ -20,7 +11,6 @@ export interface IdleStorage {
   get(field: SharedField): string | null;
   set(field: SharedField, value: string): void;
   remove(field: SharedField): void;
-  /** Calls back when ANOTHER tab changes a field. */
   subscribe(listener: (field: SharedField, value: string | null) => void): () => void;
 }
 

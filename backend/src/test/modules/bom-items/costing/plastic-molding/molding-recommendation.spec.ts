@@ -5,7 +5,7 @@ const route = (routeId: string, totalCost: number | null, costPerPartWithTooling
   routeId, routeLabel: routeId.replace(/^im-/, ''), totalCost, cycleTimes: { totalMin: 1 }, capability: { overallCapable: true, warnings: [] }, dataComplete: true, isFeasible: true,
   ...(costPerPartWithTooling !== undefined ? { costPerPartWithTooling } : {}), ...over,
 });
-const TIER_50 = route('im-standard-200t', 2.10, 602.10);       // a 30,000 mold over 50 parts
+const TIER_50 = route('im-standard-200t', 2.10, 602.10);
 const CASTING_50 = route('im-vacuum-casting', 19.33, 37.47);
 const TIER_25000 = route('im-standard-200t', 2.10, 3.30);
 const CASTING_25000 = route('im-vacuum-casting', 12.07, 17.17);
@@ -22,7 +22,6 @@ describe('the route a molded part is recommended', () => {
     expect(out.routeId).toBe('im-standard-200t');
     expect(out.basis).toBe('piece_cost');
     expect(out.note).toBe('The routes are compared on material and process cost a part, without tooling: standard-200t states no tooling cost a part (an injection mold is priced only with a yearly quantity). Give the yearly quantity to compare the routes with their tooling.');
-    // No route states one (a comparison of injection tiers with no yearly quantity): nothing to say.
     expect(moldingRecommendation([route('im-small-50t', 2.3), noYearlyQuantity], null)).toEqual({ routeId: 'im-standard-200t', basis: 'piece_cost', note: null });
   });
 

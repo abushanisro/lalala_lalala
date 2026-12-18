@@ -33,8 +33,8 @@ describe("the numbers of the person's files that never go into a search", () => 
     expect(searchRefusal('cover 805-01-00303 material', secret)).toBe('Not searched: "00303" is from the name of the person\'s file or part, and those never go into a search. Search with general words about the kind of part.');
     expect(searchRefusal('DOC 000007914', secret)).toContain('"doc000007914"');
     expect(searchRefusal('polycarbonate speaker cover UL94 V0 vacuum casting', secret)).toBeNull();
-    expect(searchRefusal('M2 threaded insert brass 2020', secret)).toBeNull();          // short numbers name a great many things
-    expect(searchRefusal('flange boss', secret)).toBeNull();                           // words are not numbers
+    expect(searchRefusal('M2 threaded insert brass 2020', secret)).toBeNull();
+    expect(searchRefusal('flange boss', secret)).toBeNull();
     expect(searchRefusal('anything at all', [])).toBeNull();
   });
 });
@@ -61,7 +61,6 @@ describe('what a search call answered', () => {
     expect(failed('unavailable')).toEqual({ ok: false, why: 'the search service did not answer' });
     expect(failed('query_too_long')).toEqual({ ok: false, why: 'the words are too many for one search: use fewer' });
     expect(failed('something_new')).toEqual({ ok: false, why: 'the search did not work' });
-    // The model answered from what it knows, without searching: that is not a search.
     expect(searchResultFrom(blocks([{ type: 'text', text: 'Flanges are usually aluminium.' }]))).toEqual({ ok: false, why: 'no search was made' });
     expect(searchResultFrom([])).toEqual({ ok: false, why: 'no search was made' });
   });
@@ -106,7 +105,7 @@ describe("a plan's searches", () => {
 
   it('count a plan as having made at least the searches whose words it kept, whatever count the page sent', () => {
     expect(new PlanSearches([earlier, { ...earlier, query: 'another search' }], 0, 5, []).used).toBe(2);
-    expect(new PlanSearches([earlier, { ...earlier, query: 'SIZES flange shaft support' }], 0, 5, []).kept).toEqual([earlier]);     // the same words twice are one search
+    expect(new PlanSearches([earlier, { ...earlier, query: 'SIZES flange shaft support' }], 0, 5, []).kept).toEqual([earlier]);
   });
 
   it('refuse a search with no words, or with a number from the person\'s files, before anything else', () => {

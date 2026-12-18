@@ -10,7 +10,6 @@ import { bomItemsApi } from '@/lib/api/bom-items';
 import { apiClient } from '@/lib/api/client';
 import type { BOMItem } from '@/lib/api/hooks/useBOMItems';
 
-/** A specification's document: attach its PDF (the line's 2D file) or open it. Shared by its page and its assembly's list. */
 export function useSpecificationDocument(itemId: string) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState<'upload' | 'open' | null>(null);
@@ -20,7 +19,6 @@ export function useSpecificationDocument(itemId: string) {
       const form = new FormData();
       form.append('file2d', file);
       await apiClient.uploadFiles(`/bom-items/${itemId}/files`, form);
-      // The item and every list showing it (useBOMItems' keys all start with 'bom-items').
       await queryClient.invalidateQueries({ queryKey: ['bom-items'] });
       toast.success('Document attached to the specification');
     } catch (error) {
@@ -43,15 +41,9 @@ export function useSpecificationDocument(itemId: string) {
   return { busy, attach, open };
 }
 
-/** The document's file name as stored (its upload time prefix taken off), or null when none is attached. */
 export const documentNameOf = (file2dPath: string | null | undefined): string | null =>
   file2dPath ? (file2dPath.split('/').pop() ?? '').replace(/^\d+_/, '') : null;
 
-/**
- * The page of a specification line: a document a CAD assembly lists by name with no 3D body (an anodizing spec, a coating or cleaning
- * requirement, as NX writes them). It is not a part, so it has no model, no analysis and no cost: the page says what it is, where it is
- * listed, and keeps its document (the spec's PDF) with it.
- */
 export function SpecificationView({ item, onBack, onOpenAssembly }: {
   item: Pick<BOMItem, 'id' | 'name' | 'partNumber' | 'quantity' | 'unit' | 'description' | 'file2dPath' | 'parentItemId'>;
   onBack: () => void;

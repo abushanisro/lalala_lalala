@@ -12,10 +12,6 @@ import {
 import { applyDecorators } from '@nestjs/common';
 import { Transform } from 'class-transformer';
 
-/**
- * Enhanced validation decorators with user-friendly error messages
- */
-
 export function IsOptionalString(message?: string, options?: ValidationOptions) {
   return applyDecorators(
     IsOptional(),
@@ -37,14 +33,9 @@ export function IsOptionalEnum(
   );
 }
 
-// Boolean validations
 export function IsOptionalBoolean(message?: string, options?: ValidationOptions) {
   return applyDecorators(
     IsOptional(),
-    // HTTP query parameters always arrive as strings ("true"/"false"), never real
-    // booleans — @IsBoolean() alone rejects them with a 400, and @Type(() =>
-    // Boolean) coerces via JS's Boolean(), which incorrectly turns the string
-    // "false" into `true`. Coerce explicitly before validating.
     Transform(({ value }) => {
       if (typeof value !== 'string') return value;
       if (value.toLowerCase() === 'true') return true;
@@ -55,11 +46,8 @@ export function IsOptionalBoolean(message?: string, options?: ValidationOptions)
   );
 }
 
-// Custom business validation
 export function IsProjectName(message?: string, options?: ValidationOptions) {
   return applyDecorators(
-    // Trimmed before the rules run and stored trimmed: a name of only spaces ("   ") used to pass MinLength(2) and was saved,
-    // showing a blank title (QA BUG-03).
     Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value)),
     IsString({ message: 'Project name must be text' }),
     MinLength(2, { message: 'Project name must be at least 2 characters long' }),

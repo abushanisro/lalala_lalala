@@ -1,6 +1,5 @@
 import { resolveGdtCallouts } from '../../../../../../modules/bom-items/costing/shared/physics/gdt-callouts';
 
-// Shapes exactly as cad-engine shared/step_pmi.py and the drawing contract emit them.
 const pmiRead = {
   pmi: {
     status: 'read',

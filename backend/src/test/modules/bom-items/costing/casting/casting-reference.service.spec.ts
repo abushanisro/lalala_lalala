@@ -6,7 +6,6 @@ import {
   CASTING_LOOKUP_KEYS,
 } from '../../../../../modules/bom-items/costing/casting/casting-reference';
 
-/** A fake PostgREST client that records every filter and answers from `tables[table]`. */
 function fakeClient(answer: (table: string, filters: Record<string, unknown>) => { data: unknown; error: null | { message: string } }) {
   const calls: Array<{ table: string; filters: Record<string, unknown> }> = [];
   const client = {
@@ -41,7 +40,7 @@ describe('CastingReferenceService castability by process', () => {
     const first = await service.getCastabilityReference('sand_casting');
     await service.getCastabilityReference('sand_casting');
     expect(first.reference?.minHoleDiameter).toEqual([{ materialType: 'Aluminum', process: 'Sand Casting', diameterMm: 4.8 }]);
-    expect(calls).toHaveLength(1); // cached after the first successful read
+    expect(calls).toHaveLength(1);
     expect(calls[0]!.filters['source_version']).toBe(SAND_CASTING_REFERENCE_SOURCE_VERSION);
     expect(SAND_CASTING_REFERENCE_SOURCE_VERSION).not.toBe(CASTING_REFERENCE_SOURCE_VERSION);
   });
@@ -103,6 +102,6 @@ describe('CastingReferenceService die-casting reference caching', () => {
     const service = new CastingReferenceService({ getPrivilegedClient: () => client } as never);
     await service.getReference();
     await service.getReference();
-    expect(calls).toHaveLength(2); // variables + lookups, once
+    expect(calls).toHaveLength(2);
   });
 });

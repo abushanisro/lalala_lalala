@@ -5,22 +5,12 @@ import { PriceIndexReader, type PriceSource } from './price-index-reader';
 import { whyNotStorable } from './price-sources';
 import { recordJobDuration } from '../../telemetry/metrics';
 
-// The sources publish once a month, and the database says when a refresh is due (a day after a good one, three hours after one
-// in which a source failed): this only asks it, so an instance that is not due makes one small request an hour.
 const CHECK_MS = 60 * 60 * 1000;
-/** The first look after start-up, once the API is serving. */
 const FIRST_CHECK_MS = 60_000;
 const QUEUE = 'material_price';
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/**
- * Keeps the catalog's material prices current, in the background: reads the public price indices (World Bank, BLS), stores every
- * value read, and has the database price each material from its researched base price and the index moves since (migration 1223).
- * Costing never reads a source: it reads the price on the material, so a source that is down changes nothing until its last value
- * is older than the source normally lets it get, and then the material says since when it is stale. One instance refreshes at a
- * time (the turn is claimed in the database); MATERIAL_PRICE_RUNNER=off keeps an instance out of it.
- */
 @Injectable()
 export class MaterialPriceRunner implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MaterialPriceRunner.name);
@@ -50,7 +40,6 @@ export class MaterialPriceRunner implements OnModuleInit, OnModuleDestroy {
     clearTimeout(this.firstCheck);
   }
 
-  /** Refreshes when one is due and no other instance has the turn. Never throws: the next check tries again. */
   async tick(): Promise<void> {
     if (this.busy) return;
     this.busy = true;
@@ -63,11 +52,6 @@ export class MaterialPriceRunner implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /**
-   * One refresh: every index is read from its source, checked and stored; then the catalog is priced. A source that fails takes
-   * only its own indices with it. The catalog is priced even when every source failed, because that is also what marks a material
-   * stale once its index is too old.
-   */
   async refresh(): Promise<{ read: number; failed: string[]; changed: number }> {
     const started = process.hrtime.bigint();
     const failed: string[] = [];

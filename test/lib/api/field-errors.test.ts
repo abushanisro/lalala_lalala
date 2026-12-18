@@ -4,11 +4,9 @@ import { ApiError } from '@/lib/api/client';
 import { serverFieldError } from '@/lib/api/field-errors';
 import { fromProblemDetails } from '@/lib/api/problem-details';
 
-// BUG-07 (QA 2026-12-03): the project form showed a generic toast for an invalid name; the server's rule for the field is shown.
 const RULE = 'Project name can only contain letters, numbers, spaces, hyphens, dashes, underscores, periods, and common punctuation';
 
 function refusalFromServer(): ApiError {
-  // As the client builds it from the API's problem details.
   const { error } = fromProblemDetails({ status: 400, detail: RULE, code: 'BAD_REQUEST', errors: { name: [RULE] } });
   return new ApiError(error.message, 400, error.code, error.details);
 }

@@ -1,14 +1,9 @@
-// QA-003 / migration 1244: a view in public runs as its owner unless it is created WITH (security_invoker = true), and then the base
-// tables' row-level security does not apply through it: signed-in users read every organization's rows. CREATE OR REPLACE VIEW
-// without the option also drops it from a view that had it. So every view a migration from 1244 on creates or replaces must say so.
-// (1244 itself refuses to finish while any public view signed-in users can read runs as its owner; this catches it before a deploy.)
 import * as fs from 'fs';
 import * as path from 'path';
 
 const MIGRATIONS = path.resolve(__dirname, '../../../migrations');
 const FIRST_CHECKED = 1244;
 
-/** Views a SQL text creates or replaces in public (or unqualified) without security_invoker in their WITH options. */
 export function viewsRunningAsOwner(sql: string): string[] {
   const code = sql.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
   const statement = /\bcreate\s+(?:or\s+replace\s+)?(?:temp(?:orary)?\s+)?(?:recursive\s+)?view\s+((?:"?[\w]+"?\.)?"?[\w]+"?)\s*(?:\([^)]*\)\s*)?(?:with\s*\(([^)]*)\)\s*)?as\b/gi;

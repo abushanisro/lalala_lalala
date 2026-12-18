@@ -4,12 +4,10 @@ import { drawMesh, VIEW } from './draw-mesh';
 import { drawModelPicture, POSTER_SIZE, THUMBNAIL_SIZE } from './model-picture';
 import { MeshError, readMesh } from './read-mesh';
 
-// The worker thread loads the TypeScript sources through ts-node, which takes a few seconds on a cold start.
 jest.setTimeout(60_000);
 
 type Triangle = [number[], number[], number[]];
 
-/** A box from the origin to (x, y, z): twelve triangles. */
 function box(x: number, y: number, z: number): Triangle[] {
   const p = (i: number, j: number, k: number) => [i * x, j * y, k * z];
   const quad = (a: number[], b: number[], c: number[], d: number[]): Triangle[] => [[a, b, c], [a, c, d]];
@@ -33,7 +31,6 @@ const asciiStl = (triangles: Triangle[]): Buffer => Buffer.from([
   'endsolid part',
 ].join('\n'));
 
-/** The same box as an OBJ: eight points, six four-cornered faces (one written with texture and normal numbers, one counting back). */
 const OBJ_BOX = Buffer.from([
   '# a box', 'v 0 0 0', 'v 10 0 0', 'v 10 20 0', 'v 0 20 0', 'v 0 0 30', 'v 10 0 30', 'v 10 20 30', 'v 0 20 30',
   'f 1 2 3 4', 'f 5/1/1 6/2/1 7/3/1 8/4/1', 'f 1 2 6 5', 'f 4 3 7 8', 'f 1 4 8 5', 'f -7 -6 -2 -3', 'f 1 2 99',
@@ -48,7 +45,6 @@ describe('readMesh', () => {
     const binary = readMesh('part.stl', binaryStl(triangles));
     expect(binary).toHaveLength(12 * 9);
     expect(Array.from(readMesh('part.stl', asciiStl(triangles)))).toEqual(Array.from(binary));
-    // the OBJ's faces are fanned into triangles; its one face naming a point that does not exist is left out
     expect(readMesh('PART.OBJ', OBJ_BOX)).toHaveLength(12 * 9);
   });
 
@@ -62,7 +58,7 @@ describe('readMesh', () => {
     expect(() => readMesh('part.stl', Buffer.from('not a model'))).toThrow(MeshError);
     expect(() => readMesh('part.obj', Buffer.from('v 0 0 0\n'))).toThrow('holds no triangles');
     const lying = binaryStl(triangles);
-    lying.writeUInt32LE(4_000_000_000, 80); // the header claims far more than the file holds
+    lying.writeUInt32LE(4_000_000_000, 80);
     expect(() => readMesh('part.stl', lying)).toThrow(MeshError);
   });
 
@@ -91,10 +87,8 @@ describe('drawMesh', () => {
     const picture = drawMesh(corners, 200, 150);
     const shades = new Set<number>();
     for (let i = 0; i < picture.rgba.length; i += 4) if (picture.rgba[i + 3] === 255) shades.add(picture.rgba[i]);
-    expect(shades.size).toBeGreaterThanOrEqual(3); // three faces seen, plus their outlines
+    expect(shades.size).toBeGreaterThanOrEqual(3);
 
-    // A small square close to the camera, in the middle of a large one behind it: whichever is drawn first, the small one stays
-    // on top. Both are laid out in the picture's own frame, so they face the camera and overlap for certain.
     const { sideways, upward, towardCamera } = VIEW;
     const square = (size: number, depth: number): number[] =>
       [[-size, -size], [size, -size], [size, size], [-size, -size], [size, size], [-size, size]]
@@ -102,19 +96,16 @@ describe('drawMesh', () => {
     const near = square(2, 50), far = square(10, 0);
     const nearFirst = drawMesh(Float32Array.from([...near, ...far]), 100, 100), farFirst = drawMesh(Float32Array.from([...far, ...near]), 100, 100);
     expect(Buffer.from(nearFirst.rgba).equals(Buffer.from(farFirst.rgba))).toBe(true);
-    // the small square's outline is there: the middle of the picture is drawn darker around it than a lone large square is
     const alone = drawMesh(Float32Array.from(far), 100, 100);
     expect(Buffer.from(nearFirst.rgba).equals(Buffer.from(alone.rgba))).toBe(false);
   });
 
   it('refuses a mesh with no size', () => {
     expect(() => drawMesh(new Float32Array(18).fill(3), 100, 100)).toThrow('no size');
-    // one triangle with a corner that is not a number, one squeezed to a line: neither has a surface
     expect(() => drawMesh(Float32Array.from([0, 0, 0, NaN, 1, 1, 2, 2, 2, 0, 0, 0, 1, 1, 1, 2, 2, 2]), 100, 100)).toThrow('no surface');
   });
 
   it('leaves no holes in a mesh finer than the picture', () => {
-    // a flat plate of 200 x 200 squares drawn 60 pixels wide: every triangle is smaller than a pixel
     const fine: number[] = [];
     for (let i = 0; i < 200; i++) for (let j = 0; j < 200; j++) fine.push(i, j, 0, i + 1, j, 0, i + 1, j + 1, 0, i, j, 0, i + 1, j + 1, 0, i, j + 1, 0);
     const picture = drawMesh(Float32Array.from(fine), 60, 60);
@@ -133,7 +124,7 @@ describe('drawModelPicture', () => {
     expect(picture.thumbnail.startsWith('data:image/png;base64,')).toBe(true);
     const thumbnail = await sharp(Buffer.from(picture.thumbnail.split(',')[1], 'base64')).metadata();
     expect([thumbnail.format, thumbnail.width, thumbnail.height, thumbnail.hasAlpha]).toEqual(['png', THUMBNAIL_SIZE.width, THUMBNAIL_SIZE.height, true]);
-    expect(picture.thumbnail.length).toBeLessThan(40_000); // it is kept on the part's row and sent with every list
+    expect(picture.thumbnail.length).toBeLessThan(40_000);
   });
 
   it('says why a file cannot be drawn', async () => {

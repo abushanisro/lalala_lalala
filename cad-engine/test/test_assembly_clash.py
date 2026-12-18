@@ -1,4 +1,3 @@
-"""/assembly/interference: placed part instances that overlap in volume, touch, or stand clear, on real STEP assemblies."""
 import json
 import math
 from pathlib import Path
@@ -19,7 +18,7 @@ from conftest import _write
 from shared.assembly import read_assembly
 from shared.assembly_clash import check_interference, interference_report
 
-BOX = (10, 20, 30)  # x, y, z in mm
+BOX = (10, 20, 30)
 
 
 def _loc(x: float = 0, y: float = 0, z: float = 0, turn_z_deg: float = 0) -> TopLoc_Location:
@@ -28,11 +27,10 @@ def _loc(x: float = 0, y: float = 0, z: float = 0, turn_z_deg: float = 0) -> Top
         t.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), math.radians(turn_z_deg))
     move = gp_Trsf()
     move.SetTranslation(gp_Vec(x, y, z))
-    return TopLoc_Location(move.Multiplied(t))  # turn first, then move
+    return TopLoc_Location(move.Multiplied(t))
 
 
 def _assembly(tmp_path, placements, name="top.step", extra=None) -> str:
-    """One top assembly of boxes, one instance per placement (each a TopLoc_Location)."""
     doc = TDocStd_Document("clash")
     tool = XCAFDoc_DocumentTool.ShapeTool(doc.Main())
     box = tool.AddShape(BRepPrimAPI_MakeBox(*BOX).Shape(), False)
@@ -79,14 +77,12 @@ def test_parts_apart_are_ruled_out_by_their_boxes(tmp_path):
 
 
 def test_a_turned_placement_is_applied_before_its_move(tmp_path):
-    """Turned 90 degrees about z the box spans x -20..0 and y 0..10; moved 5 along x it shares x 0..5, y 0..10, z 0..30 with the first."""
     r = _report(_assembly(tmp_path, [_loc(0), _loc(5, turn_z_deg=90)]))
     (hit,) = r["interferences"]
     assert hit["volume_mm3"] == pytest.approx(5 * 10 * 30, rel=1e-6)
 
 
 def test_placements_compose_down_the_tree(tmp_path):
-    """Top places Sub twice (at 0 and at 5 along x); Sub places one Box at y 100. The two boxes overlap 5 mm, far from the origin."""
     doc = TDocStd_Document("nested")
     tool = XCAFDoc_DocumentTool.ShapeTool(doc.Main())
     box = tool.AddShape(BRepPrimAPI_MakeBox(*BOX).Shape(), False)
@@ -116,7 +112,6 @@ def test_a_part_with_no_solid_is_listed_not_checked(tmp_path):
 
 
 def test_parts_sent_as_separate_files_are_not_compared(tmp_path):
-    """Each file has its own origin: two single parts in two files are not in one frame, so they never clash."""
     a = _assembly(tmp_path, [_loc(0)], name="a.step")
     b = _assembly(tmp_path, [_loc(0)], name="b.step")
     r = interference_report([("a.step", a), ("b.step", b)])
@@ -162,8 +157,6 @@ def test_a_pair_the_kernel_cannot_compare_is_reported_by_an_id_and_the_rest_stil
     assert failed["detail"].startswith("Comparing two parts for interference failed (error ") and "secret" not in failed["detail"]
     assert r["status"] == "partial" and r["pairs"]["failed"] == 1
 
-
-# ── An assembly described as a tree of part files (a BOM whose assembly file is not kept) ─────────────────────────────────────────
 
 def _part_file(tmp_path, name="box.step", size=BOX) -> str:
     from OCC.Core.IFSelect import IFSelect_RetDone

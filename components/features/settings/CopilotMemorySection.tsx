@@ -4,10 +4,6 @@ import { Button } from '@/components/ui/button';
 import { Loader2, Trash2 } from '@/components/ui/icons';
 import { useClearCopilotMemory, useCopilotMemory, useRemoveCopilotPreference } from '@/lib/api/copilot-memory';
 
-/**
- * Everything the manufacturing copilot remembers about how this user likes answers, with a delete for each entry and for all.
- * The copilot only proposes entries; one is saved when the user presses Save in the copilot panel.
- */
 export function CopilotMemorySection() {
   const { data, isLoading, error } = useCopilotMemory();
   const remove = useRemoveCopilotPreference();

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { featuresOfHighlight, treePathForFeature } from '@/lib/features/tree-feature-path';
 
-// Manufacturing Process tree of a milled part: the mill groups its features by type, each type holding its entries.
 const tree = {
   id: 'root',
   children: [{

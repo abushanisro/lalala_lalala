@@ -10,7 +10,6 @@ interface Props<F extends string> {
   vocabulary: RowVocabulary<F>;
   initial: TableRow<F>;
   isNew: boolean;
-  /** What a row is ("joint", "weld"), the kind select's name ("Joint type", "Weld"), and what the dialog says it is costed by. */
   noun: string;
   kindLabel: string;
   description: string;
@@ -21,10 +20,6 @@ interface Props<F extends string> {
 
 const controlClass = 'w-full min-w-0 text-sm border border-border rounded-md px-2 py-1.5 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40';
 
-/**
- * A row of a Cost Guide table (a joint, a weld): its kind, then exactly the measures that kind needs (required, marked *) or takes (optional,
- * empty: the engine's default). Saved, the row keeps only the measures its kind takes.
- */
 export function TableRowDialog<F extends string>({ vocabulary: v, initial, isNew, noun, kindLabel, description, namePlaceholder, onSave, onClose }: Props<F>) {
   const [row, setRow] = useState<TableRow<F>>(initial);
   const required = v.required(row);

@@ -1,13 +1,7 @@
-/**
- * The blanks a sheet-metal part is cut from: one per solid body of its CAD file (cad-engine `flat_pattern_blanks`).
- * An ordinary part is one blank, equal to featureGraph.summary's single flat-pattern fields; a weldment or multi-body
- * file (a channel plus a separate end plate) has several, each unfolded in its own 2D frame and nested on its own.
- */
 export interface FlatPatternBlank {
   areaMm2: number;
   boundingLengthMm: number | null;
   boundingWidthMm: number | null;
-  /** The unfolded outline, null when it could not be built for this blank (outlineSource 'unavailable'). */
   outlinePointsMm: number[][] | null;
   holesMm: Array<{ cx_mm: number; cy_mm: number; diameter_mm: number }>;
   outlineSource: 'wire_walk' | 'unavailable';
@@ -15,7 +9,6 @@ export interface FlatPatternBlank {
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-/** The engine's `flat_pattern_blanks`, checked; undefined when absent or not a list (an older engine). */
 export function parseFlatPatternBlanks(raw: unknown): FlatPatternBlank[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   return raw.map((b: any): FlatPatternBlank => {

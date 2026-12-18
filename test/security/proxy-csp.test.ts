@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { proxy } from '@/proxy';
 
-// Auth0's handler lets ordinary requests through and may roll the session cookie.
 let authResponse: () => NextResponse = () => NextResponse.next();
 vi.mock('@/lib/auth0', () => ({ getAuth0: () => ({ middleware: () => Promise.resolve(authResponse()) }) }));
 
@@ -29,17 +28,14 @@ describe('production CSP', () => {
     const script = scriptSrc(csp);
     const nonce = /'nonce-([A-Za-z0-9+/=]+)'/.exec(script)?.[1];
     expect(nonce).toBeDefined();
-    expect(nonce?.length ?? 0).toBeGreaterThanOrEqual(22); // 128 bits, base64
+    expect(nonce?.length ?? 0).toBeGreaterThanOrEqual(22);
     expect(script).toContain("'strict-dynamic'");
     expect(script).not.toContain("'unsafe-inline'");
     expect(script).not.toContain("'unsafe-eval'");
 
-    // The renderer gets the same policy and nonce as request headers, so Next.js and the root layout can stamp scripts with it.
     expect(res.headers.get('x-middleware-request-content-security-policy')).toBe(csp);
     expect(res.headers.get('x-middleware-request-x-nonce')).toBe(nonce);
-    // The nonce itself is not echoed back as a separate response header.
     expect(res.headers.get('x-nonce')).toBeNull();
-    // What Auth0 set (the rolled session cookie) is kept.
     expect(res.headers.getSetCookie().join(';')).toContain('appSession=rolled');
   });
 
@@ -63,7 +59,6 @@ describe('production CSP', () => {
     const csp = await cspOf();
     expect(outsideHosts(csp)).toEqual(['https://files.example.com']);
     expect(directive(csp, 'connect-src')).toBe("connect-src 'self' https://files.example.com");
-    // images and media may still come from any https address (a person's Auth0 picture, map tiles)
     expect(directive(csp, 'img-src')).toBe("img-src 'self' data: blob: https:");
   });
 

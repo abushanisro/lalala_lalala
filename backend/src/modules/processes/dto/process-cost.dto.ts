@@ -1,12 +1,3 @@
-/**
- * Process Cost DTOs
- *
- * Data Transfer Objects for Process Cost calculation API
- *
- * @author Manufacturing Cost Engineering Team
- * @version 1.0.0
- */
-
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsNumber,
@@ -30,14 +21,12 @@ import { IsOptionalBoolean } from '../../../common/decorators/validation.decorat
 @ValidatorConstraint({ name: 'IsUUIDOrArrayOfUUIDs', async: false })
 class IsUUIDOrArrayOfUUIDs implements ValidatorConstraintInterface {
   validate(value: any, args: ValidationArguments) {
-    if (!value) return true; // Optional field
+    if (!value) return true;
 
-    // Check if it's a single UUID string
     if (typeof value === 'string') {
       return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
     }
 
-    // Check if it's an array of UUID strings
     if (Array.isArray(value)) {
       return value.every(item =>
         typeof item === 'string' &&
@@ -53,9 +42,6 @@ class IsUUIDOrArrayOfUUIDs implements ValidatorConstraintInterface {
   }
 }
 
-/**
- * DTO for creating a new process cost record
- */
 export class CreateProcessCostDto {
   @ApiPropertyOptional({ description: 'Operation number', example: 10 })
   @IsOptional()
@@ -63,7 +49,6 @@ export class CreateProcessCostDto {
   @Min(0)
   opNbr?: number;
 
-  // Process Information (denormalized for display)
   @ApiPropertyOptional({ description: 'Process group name', example: 'Assembly' })
   @IsOptional()
   @IsString()
@@ -89,7 +74,6 @@ export class CreateProcessCostDto {
   @IsString()
   location?: string;
 
-  // Resource References
   @ApiPropertyOptional({ description: 'Machine Hour Record ID', example: 'uuid' })
   @IsOptional()
   @ValidateIf(o => o.mhrId != null && o.mhrId !== '')
@@ -116,7 +100,6 @@ export class CreateProcessCostDto {
   @IsOptional()
   benchmarkLhrId?: string | number;
 
-  // Facility Information
   @ApiPropertyOptional({ description: 'Facility category ID', example: '844' })
   @IsOptional()
   @IsString()
@@ -147,7 +130,6 @@ export class CreateProcessCostDto {
   @IsString()
   facilityRateId?: string;
 
-  // Facility Rates
   @ApiProperty({ description: 'Direct labor rate (currency/hour)', example: 102 })
   @IsNumber()
   @Min(0)
@@ -194,7 +176,6 @@ export class CreateProcessCostDto {
   @IsString()
   currency?: string;
 
-  // Shift Pattern
   @ApiPropertyOptional({ description: 'Shift pattern ID', example: '710' })
   @IsOptional()
   @IsString()
@@ -207,7 +188,6 @@ export class CreateProcessCostDto {
   @Max(24)
   shiftPatternHoursPerDay?: number;
 
-  // Setup Parameters
   @ApiProperty({ description: 'Number of workers during setup', example: 1 })
   @IsNumber()
   @Min(0)
@@ -220,7 +200,6 @@ export class CreateProcessCostDto {
   @Max(100000)
   setupTime: number;
 
-  // Production Parameters
   @ApiProperty({ description: 'Batch size (number of parts)', example: 12500 })
   @IsNumber()
   @Min(1)
@@ -245,14 +224,12 @@ export class CreateProcessCostDto {
   @Max(100000)
   partsPerCycle: number;
 
-  // Quality Parameters
   @ApiProperty({ description: 'Scrap percentage (0-100)', example: 2 })
   @IsNumber()
   @Min(0)
   @Max(99.99)
   scrap: number;
 
-  // Metadata
   @ApiPropertyOptional({ description: 'Is the record active', example: true, default: true })
   @IsOptional()
   @IsBoolean()
@@ -263,9 +240,6 @@ export class CreateProcessCostDto {
   @IsString()
   notes?: string;
 
-  // The calculation behind cycleTime (process_cost_records.calculator_id / calculator_version / calculator_run, migrations 428 and 1097):
-  // the calculator the dialog computed the cycle with and its run, so the line reopens that calculator with those inputs. All three null
-  // (or absent) when the cycle was typed in.
   @ApiPropertyOptional({ description: 'The stored calculator that computed cycleTime. Null when the cycle was typed in.', nullable: true, format: 'uuid' })
   @IsOptional()
   @IsUUID()
@@ -282,7 +256,6 @@ export class CreateProcessCostDto {
   @IsObject()
   calculatorRun?: { trace: unknown[]; lookupMatches?: Record<string, unknown> } | null;
 
-  // Optional linking
   @ApiPropertyOptional({ description: 'Process ID to link this cost to', example: 'uuid' })
   @IsOptional()
   @IsUUID()
@@ -299,9 +272,6 @@ export class CreateProcessCostDto {
   bomItemId?: string;
 }
 
-/**
- * DTO for updating an existing process cost record
- */
 export class UpdateProcessCostDto {
   @ApiPropertyOptional({ description: 'Operation number', example: 10 })
   @IsOptional()
@@ -309,7 +279,6 @@ export class UpdateProcessCostDto {
   @Min(0)
   opNbr?: number;
 
-  // Process Information (denormalized for display)
   @ApiPropertyOptional({ description: 'Process group name', example: 'Assembly' })
   @IsOptional()
   @IsString()
@@ -335,7 +304,6 @@ export class UpdateProcessCostDto {
   @IsString()
   location?: string;
 
-  // Resource References
   @ApiPropertyOptional({ description: 'Machine Hour Record ID', example: 'uuid' })
   @IsOptional()
   @ValidateIf(o => o.mhrId != null && o.mhrId !== '')
@@ -362,7 +330,6 @@ export class UpdateProcessCostDto {
   @IsOptional()
   benchmarkLhrId?: string | number;
 
-  // Facility Information
   @ApiPropertyOptional({ description: 'Facility category ID' })
   @IsOptional()
   @IsString()
@@ -393,7 +360,6 @@ export class UpdateProcessCostDto {
   @IsString()
   facilityRateId?: string;
 
-  // Facility Rates
   @ApiPropertyOptional({ description: 'Direct labor rate (currency/hour)', example: 102 })
   @IsOptional()
   @IsNumber()
@@ -441,7 +407,6 @@ export class UpdateProcessCostDto {
   @IsString()
   currency?: string;
 
-  // Shift Pattern
   @ApiPropertyOptional({ description: 'Shift pattern ID' })
   @IsOptional()
   @IsString()
@@ -454,7 +419,6 @@ export class UpdateProcessCostDto {
   @Max(24)
   shiftPatternHoursPerDay?: number;
 
-  // Setup Parameters
   @ApiPropertyOptional({ description: 'Number of workers during setup', example: 1 })
   @IsOptional()
   @IsNumber()
@@ -469,7 +433,6 @@ export class UpdateProcessCostDto {
   @Max(100000)
   setupTime?: number;
 
-  // Production Parameters
   @ApiPropertyOptional({ description: 'Batch size (number of parts)', example: 12500 })
   @IsOptional()
   @IsNumber()
@@ -498,7 +461,6 @@ export class UpdateProcessCostDto {
   @Max(100000)
   partsPerCycle?: number;
 
-  // Quality Parameters
   @ApiPropertyOptional({ description: 'Scrap percentage (0-100)', example: 2 })
   @IsOptional()
   @IsNumber()
@@ -506,7 +468,6 @@ export class UpdateProcessCostDto {
   @Max(99.99)
   scrap?: number;
 
-  // Metadata
   @ApiPropertyOptional({ description: 'Is the record active', example: true })
   @IsOptional()
   @IsBoolean()
@@ -517,10 +478,6 @@ export class UpdateProcessCostDto {
   @IsString()
   notes?: string;
 
-  // Optional linking
-  // The calculation behind cycleTime (process_cost_records.calculator_id / calculator_version / calculator_run, migrations 428 and 1097):
-  // the calculator the dialog computed the cycle with and its run, so the line reopens that calculator with those inputs. All three null
-  // (or absent) when the cycle was typed in.
   @ApiPropertyOptional({ description: 'The stored calculator that computed cycleTime. Null when the cycle was typed in.', nullable: true, format: 'uuid' })
   @IsOptional()
   @IsUUID()
@@ -553,9 +510,6 @@ export class UpdateProcessCostDto {
   bomItemId?: string;
 }
 
-/**
- * DTO for querying process cost records
- */
 export class QueryProcessCostsDto {
   @ApiPropertyOptional({ description: 'Page number', example: 1, default: 1 })
   @IsOptional()
@@ -615,10 +569,6 @@ export class QueryProcessCostsDto {
   bomItemIds?: string[];
 }
 
-/**
- * DTO for process cost calculation response
- */
-/** One phase of an operation's cycle (process_cost_records.cycle_phases). */
 export class CyclePhaseDto {
   @ApiProperty({ example: 'Cooling Time' })
   name: string;
@@ -627,14 +577,12 @@ export class CyclePhaseDto {
   seconds: number;
 }
 
-/** The calculation columns of a process_cost_records row (migrations 428, 1097). */
 interface CalculationColumns {
   calculator_id?: string | null;
   calculator_version?: number | null;
   calculator_run?: ProcessCostResponseDto['calculatorRun'];
 }
 
-/** A row's calculation as the API returns it: the calculator, its version and its run; null for each it does not have. */
 function calculationOfRow(row: CalculationColumns): Pick<ProcessCostResponseDto, 'calculatorId' | 'calculatorVersion' | 'calculatorRun'> {
   return { calculatorId: row.calculator_id ?? null, calculatorVersion: row.calculator_version ?? null, calculatorRun: row.calculator_run ?? null };
 }
@@ -646,7 +594,6 @@ export class ProcessCostResponseDto {
   @ApiProperty({ description: 'Operation number', example: 10 })
   opNbr: number;
 
-  // Process Information
   @ApiPropertyOptional({ description: 'Process group name', example: 'Assembly' })
   processGroup?: string;
 
@@ -659,7 +606,6 @@ export class ProcessCostResponseDto {
   @ApiPropertyOptional({ description: 'Real HR Rates machine category this line is costed against (migration 719). NULL on engine-generated lines, which identify themselves through operation instead.', example: '3 Roll Bender' })
   category?: string | null;
 
-  // Resource References
   @ApiPropertyOptional({ description: 'Machine Hour Record ID' })
   mhrId?: string;
 
@@ -675,7 +621,6 @@ export class ProcessCostResponseDto {
   @ApiProperty({ description: 'Currency code', example: 'INR' })
   currency: string;
 
-  // Input Parameters
   @ApiProperty({ description: 'Direct labor rate', example: 102 })
   directRate: number;
 
@@ -733,7 +678,6 @@ export class ProcessCostResponseDto {
   @ApiProperty({ description: 'Scrap percentage', example: 2 })
   scrap: number;
 
-  // Calculated Results
   @ApiProperty({ description: 'Total cost per part (final result)', example: 4.154452 })
   totalCostPerPart: number;
 
@@ -752,11 +696,9 @@ export class ProcessCostResponseDto {
   @ApiProperty({ description: 'Total batch cost', example: 51931.65 })
   totalBatchCost: number;
 
-  // Full calculation breakdown (optional - can be expanded)
   @ApiPropertyOptional({ description: 'Complete calculation breakdown' })
   calculationBreakdown?: any;
 
-  // Links to other entities
   @ApiPropertyOptional({ description: 'BOM item ID' })
   bomItemId?: string;
 
@@ -766,7 +708,6 @@ export class ProcessCostResponseDto {
   @ApiPropertyOptional({ description: 'Process route ID' })
   processRouteId?: string;
 
-  // Feature highlight (from AI-generated process plan)
   @ApiPropertyOptional({ description: 'Manufacturing feature ID linked to this operation', example: 'F4' })
   featureId?: string | null;
 
@@ -776,7 +717,6 @@ export class ProcessCostResponseDto {
   @ApiPropertyOptional({ description: 'Stable feature group for 3D highlight routing', example: 'HOLE' })
   featureGroup?: string | null;
 
-  // Auto Plan + Manual Override fields (migration 343)
   @ApiPropertyOptional({ description: 'Factory location when this route was applied (India, USA, China, ...)' })
   location?: string | null;
 
@@ -786,7 +726,6 @@ export class ProcessCostResponseDto {
   @ApiPropertyOptional({ description: 'Provenance of the cycle time', example: 'feature_geometry' })
   timingSource?: string | null;
 
-  // Machine and labour display names (already stored, exposed here for Auto display)
   @ApiPropertyOptional({ description: 'Machine name (from MHR record)', example: 'Fiber Laser 2kW' })
   machineName?: string | null;
 
@@ -796,7 +735,6 @@ export class ProcessCostResponseDto {
   @ApiPropertyOptional({ description: 'Labour type (from LHR record)', example: 'Sheet Metal Operator' })
   laborType?: string | null;
 
-  // Metadata
   @ApiProperty({ description: 'Is active' })
   isActive: boolean;
 
@@ -812,9 +750,6 @@ export class ProcessCostResponseDto {
   @ApiProperty({ description: 'Updated at' })
   updatedAt: Date;
 
-  /**
-   * Transform database row to DTO
-   */
   static fromDatabase(row: any): ProcessCostResponseDto {
     return {
       id: row.id,
@@ -873,9 +808,6 @@ export class ProcessCostResponseDto {
   }
 }
 
-/**
- * DTO for process cost list response
- */
 export class ProcessCostListResponseDto {
   @ApiProperty({ description: 'List of process cost records', type: [ProcessCostResponseDto] })
   records: ProcessCostResponseDto[];

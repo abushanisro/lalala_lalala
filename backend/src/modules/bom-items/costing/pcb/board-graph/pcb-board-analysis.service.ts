@@ -7,20 +7,14 @@ import { BoardExtractionClient, ExtractionRejected, ExtractionUnavailable } from
 
 export { PCB_GEOMETRY_VERSION, type PcbGeometrySummary } from './pcb-geometry';
 
-/** The name the set was uploaded with: the stored name carries an upload timestamp in front of it. */
 const uploadedName = (path: string): string => (path.split('/').pop() ?? path).replace(/^(\d{10,}_)+/, '');
 
-/** Measures a part's stored board set (bom_items.file_board_path) with the CAD engine's board routes. */
 @Injectable()
 export class PcbBoardAnalysisService {
   private readonly logger = new Logger(PcbBoardAnalysisService.name);
 
   constructor(private readonly engine: BoardExtractionClient) {}
 
-  /**
-   * The board set's measurement. A set the engine refuses (no outline layer, an unreadable layer) is the user's to fix and says why;
-   * an engine that cannot be reached is reported as unavailable. Nothing is estimated.
-   */
   async measure(storagePath: string, zipBytes: Buffer): Promise<PcbGeometrySummary> {
     const sourceName = uploadedName(storagePath);
     const archive = await withHeavyWorkSlot(() => expandArchiveInWorker(sourceName, zipBytes, BOARD_ARCHIVE_LIMITS));

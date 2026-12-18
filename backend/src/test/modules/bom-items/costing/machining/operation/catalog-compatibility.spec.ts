@@ -2,10 +2,8 @@ import { catalogGapSummary, machiningCatalogCompatibility, workTheMachineCanMake
 import { resolveCanonicalOperation } from '../../../../../../modules/bom-items/costing/machining/process/canonical-operation';
 import { readMachiningMemoryCsv } from '../real-reference-tables';
 
-// The reference operation catalog itself (memory/Machining/operations_full__operations.csv, 1174 rows).
 const CATALOG = readMachiningMemoryCsv('operations_full__operations.csv').map((r) => r['processName']!);
 
-// Cannula Holder bottom: the operation the CAD engine states for each of its feature groups.
 const feature = (feature_type: string, operation: string, n: number) =>
   ({ id: `${feature_type}-${n}`, feature_type, variant: 'default', canonical_operation: `${operation} // ${feature_type}`, occurrences: Array(n).fill({}) });
 const PART = [
@@ -45,7 +43,6 @@ describe('machiningCatalogCompatibility: what a machine can make, read from the 
     expect(sentence).toContain('Rough Milling (16 × PocketV2)');
     expect(sentence).toContain('Obround Slot Milling (1 × Keyway)');
     expect(sentence).toContain('Rounding (32 × Edge)');
-    // The machine is named once, not once per feature group.
     expect(sentence.match(/2 Axis Lathe/g)).toHaveLength(1);
   });
 
@@ -78,8 +75,6 @@ describe('machiningCatalogCompatibility: what a machine can make, read from the 
   });
 
   describe('a flat, labelled as the analysis labels it (canonical-operation.ts)', () => {
-    // Two wrench flats on a turned diameter. The catalog gives "Rough Milling//Flat" as a step of the machine's setup:
-    // "3 Axis Lathe:Setup:Rough Milling//Flat".
     const flats = (family: 'milling' | 'turning') =>
       [{ id: 'Flat-default_c2', feature_type: 'Flat', variant: 'default', canonical_operation: resolveCanonicalOperation('Flat', 'default', family)!, occurrences: [{}, {}] }];
 
@@ -112,7 +107,6 @@ describe('machiningCatalogCompatibility: what a machine can make, read from the 
   });
 });
 
-// Manual routing may choose a machine the catalog rules out: its route is priced on what it can make.
 describe('workTheMachineCanMake: the part\'s work without what a machine has no operation for', () => {
   const verdict = (process: string) => {
     const v = machiningCatalogCompatibility(PART, CATALOG, process);
@@ -141,7 +135,6 @@ describe('workTheMachineCanMake: the part\'s work without what a machine has no 
     const made = workTheMachineCanMake(lathe, CATALOG, '2 Axis Lathe', OPERATIONS, THREADS);
     expect(made.operations?.map((o) => o.name)).toEqual(['Center Drilling', 'Drilling', 'Tapping']);
     expect(made.threads).toEqual(THREADS);
-    // The pockets and edges are named by the verdict; these are the operations left out beyond it.
     expect(made.leftOut).toEqual(['Facing', 'Bulk Milling', 'Chamfering (SimpleHole) x 5']);
   });
 
@@ -168,7 +161,7 @@ describe('workTheMachineCanMake: the part\'s work without what a machine has no 
     const threads = [
       { size: 'M6', count: 3, occurrences: [{ featureId: 'hole-a' }, { featureId: 'hole-b' }, { featureId: 'hole-b' }] },
       { size: 'M8', count: 1, occurrences: [{ featureId: 'hole-a' }] },
-      { size: 'M10', count: 2 }, // stated by the drawing alone: no feature to be ruled out by
+      { size: 'M10', count: 2 },
     ];
     expect(workTheMachineCanMake(ruledOut, CATALOG, '2 Axis Lathe', undefined, threads)).toEqual({
       operations: undefined, leftOut: [],

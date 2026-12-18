@@ -1,7 +1,3 @@
-// A part's route choice, as the scenario stores it. A family that quotes the cheapest of several complete routes keeps the one the engineer
-// picked in the Workflow Builder under its own scenario key ("partAssemblyRoute": "robotic"); Manual routing commits it, Auto clears it so the
-// cheapest is quoted again. One reading of a route's pick for every place that needs it: setting a route in the Workflow Builder, restoring
-// the Manual route after a reload, and building the Apply request. Pure.
 import type { BOMItem } from '@/lib/api/hooks/useBOMItems';
 import { isAssemblyItem } from '@/lib/costing/assembly-view';
 import { isHydroformingItem } from '@/lib/costing/hydroforming-view';
@@ -26,15 +22,12 @@ import { pcbRouteKeyOf } from '@/lib/routing/pcb-route-id';
 import { isPcbItem } from '@/lib/costing/pcb-view';
 
 
-/** The scenario keys a route choice is stored under (each backend engine reads its own). */
 export type RoutePickKey =
   | 'dieCastingProcess' | 'forgingRoute' | 'compositesRoute' | 'additiveRoute' | 'barTubeRoute' | 'rotoBlowRoute' | 'assemblyRoute'
   | 'insertMoldingRoute' | 'multiShotRoute' | 'multiSpindleRoute' | 'partAssemblyRoute' | 'hydroformRoute' | 'rollFormCutOff' | 'pcbRoute';
 
-/** A route's choice under its family's key (one key for any route). */
 export type RoutePicks = Partial<Record<RoutePickKey, string>>;
 
-/** The families whose route ids carry their choice: the key it is stored under, read from the id ("partassembly-robotic" -> "robotic"). */
 const BY_ROUTE_ID: readonly (readonly [RoutePickKey, (routeId: string) => string | undefined])[] = [
   ['forgingRoute', forgingRouteKeyOf],
   ['compositesRoute', compositesRouteKeyOf],
@@ -51,10 +44,6 @@ const BY_ROUTE_ID: readonly (readonly [RoutePickKey, (routeId: string) => string
   ['pcbRoute', pcbRouteKeyOf],
 ];
 
-/**
- * The choice a complete route carries: its family's key with the route's key, read from the route id (each family's ids have their own
- * prefix, so a route matches one family at most); a die casting route, its process (the route's label).
- */
 export function routePicksOf(route: { routeId: string; routeLabel: string }, family: string | null | undefined): RoutePicks {
   const picks: RoutePicks = {};
   if (family === 'die_cast') picks.dieCastingProcess = route.routeLabel;
@@ -65,7 +54,6 @@ export function routePicksOf(route: { routeId: string; routeLabel: string }, fam
   return picks;
 }
 
-/** The families (as the part was analysed) whose engine reads its own route key. */
 const KEY_OF_FAMILY: Readonly<Record<string, RoutePickKey>> = {
   die_cast: 'dieCastingProcess',
   forged: 'forgingRoute',
@@ -75,11 +63,6 @@ const KEY_OF_FAMILY: Readonly<Record<string, RoutePickKey>> = {
   roto_blow: 'rotoBlowRoute',
 };
 
-/**
- * The key a part's route choice is stored under: its Process's when its engine reads its own (a weldment, a multi-spindle part, an insert or
- * multi-shot molding, a hydroformed or roll formed part, an assembly, which an assembly or sub-assembly with no Process of its own is costed as), else its
- * family's; null when its routes carry none.
- */
 export function routePickKeyOf(item: Pick<BOMItem, 'itemType' | 'scenarioOverrides'> | null | undefined, family: string | null | undefined): RoutePickKey | null {
   if (!item) return null;
   if (isPartAssemblyItem(item)) return 'partAssemblyRoute';

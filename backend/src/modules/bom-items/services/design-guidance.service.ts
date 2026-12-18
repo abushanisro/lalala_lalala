@@ -29,7 +29,6 @@ import { MaterialResolutionService } from './material-resolution.service';
 type Summary = Record<string, unknown>;
 type MaterialRow = { name: string; material_type: string | null; density_kg_m3: number | string | null; density: number | string | null } & Record<string, unknown>;
 
-/** Finishing processes that are not a cutting tool on a machining centre: a tolerance only these hold needs a specialised operation. */
 const SPECIALISED_FINISHING = /grind|hon(e|ing)|lap|superfinish|polish|burnish/i;
 
 const num = (v: unknown): number | null => {
@@ -41,7 +40,6 @@ const severityOf = (s: string): GuidanceSeverity => (s.toLowerCase() as Guidance
 const CATEGORY_NAME: Partial<Record<Achieved['category'], string>> = { diamTolerance: 'diameter', tolerance: 'size', positionTolerance: 'position', flatness: 'flatness', roughness: 'Ra' };
 const trim = (n: number) => String(Number(n.toFixed(n < 0.1 ? 4 : 3)));
 
-/** "diameter ±0.0375 to ±0.24 mm (IT11 to IT15)": the finest and the coarsest the process holds in one category. */
 function achievedText(a: Achieved): string {
   const sign = a.category === 'diamTolerance' || a.category === 'tolerance' ? '±' : '';
   const range = a.best === a.worst ? `${sign}${trim(a.best)}` : `${sign}${trim(a.best)} to ${sign}${trim(a.worst)}`;
@@ -49,14 +47,8 @@ function achievedText(a: Achieved): string {
   return `${CATEGORY_NAME[a.category] ?? a.category} ${range} ${unit}${a.grade ? ` (IT${a.grade.best} to IT${a.grade.worst})` : ''}`;
 }
 
-/** The library keeps density in kg/m3 (density_kg_m3) or, on older rows, g/cm3 (density). */
 const densityOf = (r: { density_kg_m3?: unknown; density?: unknown }): number | null => num(r.density_kg_m3) ?? (num(r.density) != null ? num(r.density)! * 1000 : null);
 
-/**
- * The Design Guidance of an item (costing/shared/design-guidance.ts). It gathers what the engines and the reference data already hold for the part's process
- * (its DFM findings, the walls and their limits, the mold tooling, the tolerances, the applied routing) and the material library rows the process draws from.
- * It prices nothing and decides no limit.
- */
 @Injectable()
 export class DesignGuidanceService {
   constructor(
@@ -69,7 +61,6 @@ export class DesignGuidanceService {
     private readonly sandCost: SandCostService,
     private readonly castingReference: CastingReferenceService,
     private readonly tolerances: FeatureToleranceService,
-    /** The investment casting design limits; optional so a hand-built service (tests) need not pass it. */
     @Optional() private readonly investmentReference?: InvestmentReferenceService,
   ) {}
 
@@ -80,10 +71,8 @@ export class DesignGuidanceService {
     const chosenGroup = typeof item.scenarioOverrides?.processGroup === 'string' ? item.scenarioOverrides.processGroup : null;
     const table = await this.costTables.forItem(item.id, token);
     const resolved = this.materials.resolveEffectiveFamily({ item, fg, grade, sheetThicknessMm: Number(item.sheetThicknessMm) || 0 }).family;
-    // A Casting part is analysed as a die casting and quoted on the cheapest casting process: its guidance is that of the process it was applied as.
     const family = (chosenGroup === CASTING_PROCESS_GROUP && !item.manufacturingFamilyOverride?.trim()
       ? appliedCastingFamily(table.rows.filter((r) => r.kind === 'group').map((r) => r.name)) : null) ?? resolved;
-    // The process the guidance is for: the chosen one, and for a Casting part the casting process it was applied as.
     const processGroup = (family !== resolved ? CAD_FAMILY_TO_PROCESS_GROUP[family] : null) || chosenGroup || CAD_FAMILY_TO_PROCESS_GROUP[family] || null;
     const machined = isMachiningFamily(family);
     const casting = castingProcessOfFamily(family);
@@ -114,7 +103,6 @@ export class DesignGuidanceService {
       findings: dfm.findings, findingsReason: dfm.reason,
       material: {
         name: library.row?.name ?? grade,
-        // The location's prices compared as the library holds them: USD per kg in every location's column.
         currency: RAW_MATERIAL_PRICE_CURRENCY,
         row: library.row ? { pricePerKg: num(library.row[info.materialCol]), densityKgM3: densityOf(library.row) } : null,
         volumeMm3: num(item.volume),
@@ -134,13 +122,11 @@ export class DesignGuidanceService {
     return buildDesignGuidance(input);
   }
 
-  /** The applied operations that are machining: every operation of a machined part, the operations of a machining group otherwise. */
   private machiningRouting(table: CostTable, machined: boolean): string[] {
     const groups = new Set(table.rows.filter((r) => r.kind === 'group' && /machin/i.test(r.name)).map((r) => r.id));
     return table.rows.filter((r) => r.kind === 'process' && (machined || (r.parentId != null && groups.has(r.parentId)))).map((r) => r.name);
   }
 
-  /** The part's material row, and the rows of the material groups its process draws from (process_material_groups), priced in the location's column. */
   private async library(client: ReturnType<DatabaseService['getUserClient']>, processGroup: string | null, priceColumn: string, grade: string | null): Promise<{ row: MaterialRow | null; comparables: MaterialRow[]; groups: string[] }> {
     const columns = `name, material_type, density_kg_m3, density, ${priceColumn}`;
     let row: MaterialRow | null = null;
@@ -155,7 +141,6 @@ export class DesignGuidanceService {
     const { data: links } = await client.from('process_material_groups').select('material_group').eq('process_group', processGroup);
     const groups = [...new Set(((links ?? []) as Array<{ material_group: string }>).map((l) => l.material_group))].sort();
     if (groups.length === 0) return { row, comparables: [], groups };
-    // The API returns a page at a time: read every page, so the range is of the whole library and not of its first rows.
     const comparables: MaterialRow[] = [];
     const PAGE = 1000;
     for (let from = 0; ; from += PAGE) {
@@ -164,12 +149,10 @@ export class DesignGuidanceService {
       comparables.push(...(data as unknown as MaterialRow[]));
       if (data.length < PAGE) break;
     }
-    // A material is listed once in each group that uses it, at that group's price: the part's row is the one of its own process.
     const own = grade ? comparables.filter((r) => r.name === grade) : [];
     return { row: own[0] ?? row, comparables, groups };
   }
 
-  /** The findings of the DFM engine of the part's process. A process with no DFM engine has none, and says so. */
   private async findings(req: { item: BOMItemResponseDto; fg: unknown; grade: string | null; token: string; machined: boolean; molded: boolean; sand: boolean }): Promise<{
     findings: ReviewItem[] | null; reason: string | null; nonStandardHoles: DesignGuidanceInput['nonStandardHoles']; plasticLimits: { minMm: number | null; maxMm: number | null } | null;
   }> {
@@ -197,7 +180,6 @@ export class DesignGuidanceService {
         reason: null, ...none,
       };
     }
-    // The machining checks run on any part that carries machined features: a machined part, and the machined features of a cast one.
     const view = await this.machiningDfm.evaluate({ featureGraph: req.fg, grade: req.grade, part: { dimensionsMm: [item.maxLength, item.maxWidth, item.maxHeight], weightKg: item.weight } });
     if (!view.result) {
       return { findings: null, reason: req.machined ? view.reasons.join(' ') : 'The design checks of this process are not modelled yet: only machining, plastic molding and sand casting have them.', ...none };
@@ -211,7 +193,6 @@ export class DesignGuidanceService {
     };
   }
 
-  /** The features carrying a tolerance requirement (a drawing or model callout, a manual value, or the item's uniform policy). */
   private async toleranced(id: string, token: string): Promise<{ items: ReviewItem[]; review: ReviewItem[] } | null> {
     try {
       const view = await this.tolerances.get(id, token);
@@ -222,7 +203,6 @@ export class DesignGuidanceService {
         occurrences: instance.featureId ? [{ featureId: instance.featureId, occurrenceIndex: instance.occurrenceIndex }] : [],
         faces: instance.faceIds,
       }));
-      // What the part's files state that could not be read as a requirement on a feature (auto-detect.ts): each with its reason, none applied.
       const review = view.detection.detected.filter((d) => d.status === 'review').map((d): ReviewItem => ({
         label: `${d.stated} (${d.origin === 'drawing' ? 'drawing' : d.annotationRef})`, detail: d.reason, severity: null, occurrences: [], faces: [],
       }));
@@ -232,11 +212,9 @@ export class DesignGuidanceService {
     }
   }
 
-  /** On a part whose primary process is not machining: the features that process leaves short of their tolerances (or cannot form). */
   private async secondaryMachining(id: string, token: string, familyOverride?: string): Promise<{ value: DesignGuidanceInput['secondaryMachining']; reason: string | null; review: ReviewItem[] }> {
     try {
       const need = await this.tolerances.getMachiningNeed(id, token, undefined, familyOverride);
-      // The toleranced features the part's process leaves undecided (process-profile.ts): listed, never costed.
       const review = need.decisions.filter((d) => d.decision === 'needs_review' && d.requirements.length > 0).map((d): ReviewItem => ({
         label: d.label, detail: d.reason, severity: null,
         occurrences: d.featureId ? [{ featureId: d.featureId, occurrenceIndex: d.occurrenceIndex }] : [], faces: d.faceIds,
@@ -247,9 +225,7 @@ export class DesignGuidanceService {
         label: f.label, detail: f.reasons.join(' ') || null, severity: null,
         occurrences: f.featureId ? [{ featureId: f.featureId, occurrenceIndex: f.occurrenceIndex }] : [], faces: f.faceIds,
       });
-      // Specialised finishing: every operation able to hold the feature's tolerances is an abrasive one.
       const finishing = needing.filter((f) => f.candidates.length > 0 && f.candidates.every((c) => SPECIALISED_FINISHING.test(c.capabilityProcess) || SPECIALISED_FINISHING.test(c.operation)));
-      // What each feature's process holds on it, as the capability table states it: the tolerances the part gets with no further operation.
       const held = need.result.features.filter((f) => f.achieved.length > 0).map((f): ReviewItem => ({
         label: `${f.label} · ${f.primaryProcess}`,
         detail: f.achieved.map(achievedText).join(' · '),
@@ -262,7 +238,6 @@ export class DesignGuidanceService {
     }
   }
 
-  /** The slides, lifters and cores the analysis found. Null on a process with no mold or die. */
   private moldTooling(summary: Summary, molded: boolean, casting: ReturnType<typeof castingProcessOfFamily>): DesignGuidanceInput['moldTooling'] {
     if (molded) {
       const signals = sideActionSignals(summary.plasticFeatureGraph as Parameters<typeof sideActionSignals>[0]);
@@ -304,7 +279,6 @@ export class DesignGuidanceService {
     return null;
   }
 
-  /** The part's thinnest and thickest wall, and the wall the process and material are advised to stay within, each from the process's own table. */
   private async thickness(req: {
     summary: Summary; features: readonly GuidanceFeature[]; grade: string | null; machined: boolean; molded: boolean; casting: ReturnType<typeof castingProcessOfFamily>;
     family: string; sheetThicknessMm: number | null; materialType: string | null; plasticLimits: { minMm: number | null; maxMm: number | null } | null; appliedProcesses: string[];
@@ -321,7 +295,6 @@ export class DesignGuidanceService {
     if (req.casting) {
       const measured = { partMinMm: num(summary.castingWallMinMm), partMaxMm: num(summary.castingWallMaxMm) };
       if (req.casting === 'investment_casting') {
-        // The investment casting design limits: one row per material type (memory/Casting Investment, tblDTCMinWallThickness).
         const limits = (await this.investmentReference?.get())?.reference?.table('tblDTCMinWallThickness') ?? [];
         const row = limits.find((r) => String(r['Material Type']) === req.materialType);
         const why = limits.length === 0 ? 'The investment casting wall table (tblDTCMinWallThickness) is not staged.'
@@ -345,7 +318,6 @@ export class DesignGuidanceService {
       const why = 'A sheet metal part has one gauge: the limits on it are the machines\' (the route comparison), not a recommended wall.';
       return { ...base, partMinMm: req.sheetThicknessMm, partMaxMm: req.sheetThicknessMm, reasons: { min: why, max: why, measured: 'The sheet thickness is not on file.' } };
     }
-    // Machined: the wall beside each feature. The thickest section of a machined part is its stock, which has no recommended maximum.
     const walls = measuredWalls(req.features);
     const minWall = req.features.length > 0 ? await this.machiningLookup.getMachiningMinWall(detectMaterialClass(req.grade)) : null;
     const thin = minWall ? walls.filter((w) => w.value < minWall.recommendedMm) : [];

@@ -1,14 +1,5 @@
 import { connect } from "node:net";
 
-// The client half of core/crates/runner/src/wire.rs: one connection carries one job. The geometry worker lives in its own
-// sandboxed container (no network, no credentials) behind `cad-worker-host`; the only channel is a Unix socket on a shared volume.
-//
-//   client -> host   header { deadline_ms, inputs: [{ name, len }] }, then each input's bytes in that order
-//   host -> client   header { outcome, outputs: [{ name, len }] }, then each output's bytes
-//
-// A header is a 4-byte big-endian length followed by that much JSON. Names are plain file names; outputs are `result.json` or
-// `parts/<name>`. Nothing here builds a path from a name the host chose.
-
 const MAX_HEADER_BYTES = 1 << 20;
 const MAX_NAME_BYTES = 255;
 
@@ -23,7 +14,6 @@ export interface HostOutput {
   parts: Map<string, Buffer>;
 }
 
-/** Why a run failed, for the job: `permanent` means the file is at fault and a retry cannot help. */
 export class WorkerRunError extends Error {
   constructor(
     readonly code: string,
@@ -36,7 +26,6 @@ export class WorkerRunError extends Error {
 
 export interface HostLimits {
   deadlineMs: number;
-  /** Past the deadline, how long to wait for the answer before giving up on this attempt. */
   answerMarginMs: number;
   maxOutputs: number;
   maxOutputBytes: number;
@@ -53,7 +42,6 @@ export const isOutputName = (name: string): boolean =>
   name === "result.json" ||
   (name.startsWith("parts/") && isPlainName(name.slice("parts/".length)));
 
-/** The worker's exit codes (casting-worker/src/main.cpp): 2 unreadable STEP and 3 no solids are the file's fault; the rest may pass on a retry. */
 export function classifyOutcome(outcome: WorkerOutcome): void {
   const tail = outcome.tail.replace(/\s+/g, " ").trim().slice(0, 400);
   const detail = (what: string) => (tail ? `${what}: ${tail}` : what);
@@ -102,7 +90,6 @@ export function classifyOutcome(outcome: WorkerOutcome): void {
   }
 }
 
-/** Collects what arrives on a socket so a header and bodies of exact lengths can be read in turn. */
 class Reader {
   private chunks: Buffer[] = [];
   private length = 0;
@@ -152,7 +139,6 @@ export class WorkerHostClient {
     private readonly limits: HostLimits,
   ) {}
 
-  /** Runs the worker on `inputs` and returns what it wrote. Throws WorkerRunError for what the ending means for the job. */
   async run(inputs: { name: string; bytes: Buffer }[]): Promise<HostOutput> {
     const budget = this.limits.deadlineMs + this.limits.answerMarginMs;
     let timer: NodeJS.Timeout | undefined;

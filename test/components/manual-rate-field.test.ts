@@ -8,8 +8,6 @@ const field = (ownRateUsd: number | null) => renderToStaticMarkup(createElement(
   name: 'machine rate', hrRateUsd: 0.0925, ownRateUsd, onChange: () => undefined, currencySymbol: '₹', conversionRate: 92,
 }));
 
-// The owner's ask of 2026-12-16: a pencil beside the machine rate and the labour rate of a cost line, and the line costed with what
-// the person writes.
 describe('an hourly rate of a cost line, with a pencil', () => {
   it('shows the rate HR Rates gives in the line\'s currency, with a pencil that names what it edits', () => {
     const markup = field(null);

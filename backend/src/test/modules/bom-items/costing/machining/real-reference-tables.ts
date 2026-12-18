@@ -2,10 +2,6 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { resolveMachiningCapabilityRules, type MachiningCapabilityRules } from '../../../../../modules/bom-items/costing/machining/capability-rules';
 
-// The real machining reference tables, read from the same source files
-// migrations 739-751 staged into machining_reference_data
-// (memory/machining/lookup/*.csv) — so the engine tests run on the real data,
-// not values typed into the test.
 const LOOKUP_DIR = join(__dirname, '../../../../../../../memory/machining/lookup');
 
 function parseCsv(text: string): Array<Record<string, string>> {
@@ -36,7 +32,6 @@ function parseCsv(text: string): Array<Record<string, string>> {
 const read = (file: string) => parseCsv(readFileSync(join(LOOKUP_DIR, file), 'utf-8'));
 const num = (v: string | undefined) => (v === undefined || v === '' ? undefined : Number(v));
 
-/** tblGrooving rows (tblGrooving.csv, staged by migration 746 with its own column names and numbers). */
 export function realGroovingTable(): any[] {
   return read('tblGrooving.csv').map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => {
     const n = num(v);
@@ -44,7 +39,6 @@ export function realGroovingTable(): any[] {
   })));
 }
 
-/** tblVirtualPartoffInsertCutData rows (tblParting.csv — the part-off insert cut data). */
 export function realPartoffTable(): any[] {
   return read('tblParting.csv').map((r) => ({
     ToolType: r['ToolType'],
@@ -57,8 +51,6 @@ export function realPartoffTable(): any[] {
   }));
 }
 
-/** The finishing-process capability rules, resolved by the production resolver
- *  from the same files migrations 639 (variables) and 747 (tblGtol) staged. */
 export function realCapabilityRules(): MachiningCapabilityRules {
   const variables = parseCsv(readFileSync(join(LOOKUP_DIR, '..', 'variables.csv'), 'utf-8'))
     .map((r) => ({ key: r['variableName']!, value: r['stringValue'] ?? null }));
@@ -70,9 +62,6 @@ export function realCapabilityRules(): MachiningCapabilityRules {
   return rules;
 }
 
-/** One material code's grinding values from tblCylindricalGrinding (migration
- *  744, snake_case columns) or tblInternalGrinding (migration 809, source
- *  headers), shaped like MachiningLookupService's grinding params. */
 export function realGrindingParams(table: 'tblCylindricalGrinding' | 'tblInternalGrinding', materialCutCode: string) {
   const internal = table === 'tblInternalGrinding';
   const rows = read(internal ? 'tblInternalGrinding.csv' : 'tblCylindricalGrinding__rows.csv');
@@ -92,9 +81,6 @@ export function realGrindingParams(table: 'tblCylindricalGrinding' | 'tblInterna
   };
 }
 
-/** The keyway broach reference (tblPullTypeKeywayBroach / tblShimTypeKeywayBroach,
- *  migration 811, plus the two positioning-time variables, migration 639),
- *  typed as staged: numeric cells are numbers, "-" stays text. */
 export function realKeywayBroachReference() {
   const typed = (rows: Array<Record<string, string>>) => rows.map((r) => Object.fromEntries(
     Object.entries(r).map(([k, v]) => [k, v !== '' && Number.isFinite(Number(v)) ? Number(v) : v]),
@@ -109,9 +95,6 @@ export function realKeywayBroachReference() {
   };
 }
 
-/** One material code's tblReciprocatingSurfaceGrinding row (migration 749) plus
- *  its wheel's width from tblGrinding (migration 809), shaped like
- *  MachiningLookupService.getSurfaceGrindingParams. */
 export function realSurfaceGrindingParams(materialCutCode: string) {
   const r = read('tblReciprocatingSurfaceGrinding.csv').find((x) => Number(x['MaterialCutCodeName']) === Number(materialCutCode));
   if (!r) throw new Error(`tblReciprocatingSurfaceGrinding: no row for ${materialCutCode}`);
@@ -128,13 +111,10 @@ export function realSurfaceGrindingParams(materialCutCode: string) {
   };
 }
 
-/** Rows of any memory/Machining CSV (path relative to memory/Machining), as text. */
 export function readMachiningMemoryCsv(relativePath: string): Array<Record<string, string>> {
   return parseCsv(readFileSync(join(LOOKUP_DIR, '..', relativePath), 'utf-8'));
 }
 
-/** The hobbing reference (tblHobbing 809, tblAnsiHobbing 740, variables defaultNumStarts 639),
- *  typed as staged. */
 export function realHobbingReference() {
   const numOrText = (v: string) => (v !== '' && Number.isFinite(Number(v)) ? Number(v) : v);
   const typed = (rows: Array<Record<string, string>>): Array<Record<string, any>> => rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, numOrText(v)])));
@@ -146,8 +126,6 @@ export function realHobbingReference() {
   };
 }
 
-/** Gear routing and shaving reference: tblGearQuality (739), tblShaving (810),
- *  variables gearQualityDefaultAgmaNewStd / maxShavingWorkpieceSpeed (639), typed as staged. */
 export function realGearReference() {
   const numOrText = (v: string) => (v !== '' && Number.isFinite(Number(v)) ? Number(v) : v);
   const variables = parseCsv(readFileSync(join(LOOKUP_DIR, '..', 'variables.csv'), 'utf-8'));
@@ -165,7 +143,6 @@ export function realGearReference() {
   };
 }
 
-/** The rotary-broach reference: tblRotaryBroaching (750, raw row array) and variables (639). */
 export function realRotaryBroachReference() {
   const variables = parseCsv(readFileSync(join(LOOKUP_DIR, '..', 'variables.csv'), 'utf-8'));
   const v = (k: string) => Number(variables.find((x) => x['variableName'] === k)!['stringValue']);

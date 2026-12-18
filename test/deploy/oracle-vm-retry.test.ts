@@ -5,9 +5,6 @@ import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
-// vm-retry.sh is the unattended job that tries to get the free Oracle VM. It must never die silently (the previous long-running loop did, when
-// its login expired and the CLI's "re-authenticate? [Y/n]" prompt was read as "not a capacity problem"). Each outcome is run against a fake vm.sh
-// with fake osascript/launchctl, and what the job leaves behind is checked.
 const ROOT = process.cwd();
 let dir: string;
 let state: string;
@@ -57,7 +54,6 @@ describe('infra/oracle/vm-retry.sh', () => {
     expect(readFileSync(join(state, 'RESULT'), 'utf8')).toContain('ip=203.0.113.7');
     expect(calls('osascript')[0]).toContain('203.0.113.7');
     expect(calls('launchctl')[0]).toContain('bootout');
-    // and once there is a result, later runs do nothing at all
     const again = run('no capacity after 1 tries', 1);
     expect(again.code).toBe(0);
     expect(calls('osascript')).toHaveLength(1);
@@ -113,7 +109,7 @@ describe('infra/oracle/launcher-setup.sh INSTALL_ONLY', () => {
     for (const f of ['vm.sh', 'vm-retry.sh']) expect(existsSync(join(home, '.emithran/oracle', f))).toBe(true);
     const plist = readFileSync(join(home, 'Library/LaunchAgents/com.emithran.oracle-retry.plist'), 'utf8');
     expect(plist).toContain(join(home, '.emithran/oracle/vm-retry.sh'));
-    expect(plist).not.toContain(ROOT); // never the repository folder
+    expect(plist).not.toContain(ROOT);
     expect(plist).toContain('<integer>600</integer>');
     expect(readFileSync(calls, 'utf8')).toContain('bootstrap');
   });
@@ -132,7 +128,7 @@ describe('infra/oracle/micro-release.sh', () => {
     expect(text).toContain('scripts/migrate.ts --env prd --confirm');
     expect(text.indexOf('== 3/6 migrations')).toBeGreaterThan(0);
     expect(text.indexOf('== 3/6 migrations')).toBeLessThan(text.indexOf('== 4/6 ship what changed'));
-    expect(text).toContain('{{json .RootFS.Layers}}'); // not {{.Id}}: an id changes on every rebuild
+    expect(text).toContain('{{json .RootFS.Layers}}');
   });
 
   it('tells PostgREST to reload its schema after the migrations and before the new code runs (a new function is unknown to it until then)', () => {

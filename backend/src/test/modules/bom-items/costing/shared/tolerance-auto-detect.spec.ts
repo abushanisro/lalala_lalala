@@ -1,10 +1,3 @@
-/**
- * The auto_detect tolerance policy end to end, on real reference data (memory/ capability, ISO 286, operation links, machining calculators): what the part's
- * files state -> which of it reads as a requirement on a feature (auto-detect.ts) -> what the part's own process makes of it (process-profile.ts,
- * machining-need.ts) -> the cost lines (secondary-machining-cost.ts).
- *
- * Two halves on purpose: the cases that must add a machining cost, and the cases that must not. A tolerance alone never creates an operation.
- */
 import { join } from 'path';
 import * as rmp15 from '../../../../fixtures/rmp15-pmi-records.json';
 import { specAsCalculators } from '../../../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
@@ -31,7 +24,6 @@ const links = resolveOperationLinks(csv('machining/lookup/operation_capability_p
 const capabilityOf = new Map(links.map((l) => [l.operation, l.capabilityProcess]));
 
 const FILE = 'f'.repeat(64);
-// A part with a toleranced hole, a second hole, a flat face and a slot.
 const featureGraph = (records: any[], extra: Record<string, unknown> = {}) => ({
   pmi: { status: 'read', source: { file_sha256: FILE }, gdt_callouts: [], records, ...extra },
   feature_graph_v2: { features: [
@@ -71,7 +63,6 @@ function run(input: { records: any[]; family: string; primaryProcess?: string; p
   });
   const resolved = resolveFeatureRequirements({ instances, manual: [], policy: input.policy ?? AUTO, callouts, detection });
   const profile = toleranceProfileOf(input.family);
-  // The process's own assessment, as FeatureToleranceService builds it: a casting by its capability row, a machined part by each feature's operation.
   const need = profile.capability === 'primary_process'
     ? evaluateMachiningNeed({ primaryProcess: input.primaryProcess!, features: resolved.instances, capability, iso, links })
     : profile.capability === 'feature_operation'
@@ -86,11 +77,9 @@ function run(input: { records: any[]; family: string; primaryProcess?: string; p
 const decision = (r: ReturnType<typeof run>, label: string) => r.decisions.find((d) => d.label === label)!;
 const detected = (r: ReturnType<typeof run>, ref: string) => r.detection.detected.find((d) => d.annotationRef === ref)!;
 
-// Pricing as the casting cost summary does it (the machine rates are inputs; HR Rates rows are not available offline).
 const machine = (machineClass: string, machineName: string, rate: number): MHRRateInput => ({
   rate, source: 'mhr_database', machineClass, machineName, commodityCode: null, labourRate: 30, operators: 1, setupTimeHr: 1,
 });
-// The mill's own spindle limit (mhr_records.specs spindle_speed_rpm, migration 1136): its drilling and reaming are capped at it.
 const mill = { ...machine('3_axis_mill', 'Mill A', 60), maxSpindleRpm: 8000 };
 const grinder = machine('reciprocating_surface_grinder', 'Grinder B', 45);
 function price(r: ReturnType<typeof run>) {
@@ -121,7 +110,6 @@ describe('auto_detect: cases that add a machining cost', () => {
     expect(entry.basis!.requirement).toContain('Diameter1@Hole1');
     expect(entry.basis!.source).toBe('model PMI (detected), native');
     expect(entry.basis!.reason).toMatch(/Sand Casting best is IT/);
-    // The untoleranced second hole is not machined.
     expect(decision(r, 'SimpleHole:2').decision).toBe('no_requirement');
     expect(lines.flatMap((l) => l.featureBreakdown ?? []).some((b) => b.name === 'SimpleHole:2')).toBe(false);
   });
@@ -294,7 +282,6 @@ describe('the same feature and tolerance, process by process', () => {
     expect(decision(hpdc, 'SimpleHole:1').judgedAs).toBe('High Pressure Die Casting');
     expect(decision(forged, 'SimpleHole:1').judgedAs).toBe('Forging');
 
-    // 16. A machined part: the hole is judged by the drilling that makes it, and the finer operation that holds it is selected and priced.
     expect(decision(milled, 'SimpleHole:1')).toMatchObject({ decision: 'add_operation', judgedAs: 'Drilling' });
     expect(decision(milled, 'SimpleHole:1').operations).toContain('Reaming');
     expect(milled.profile).toMatchObject({ process: 'Machining', operation: 'finer_operation', cost: 'priced' });
@@ -342,13 +329,11 @@ describe('a real STEP file with PMI (RMP-00015)', () => {
 
 describe("the drawing's surface finish note", () => {
   it('is never a requirement when it is not a roughness: a number read from beside the note is listed to be checked', () => {
-    // Found 2026-12-16: "ISO 2768-mH" beside the finish note, read as Ra 2768 µm and required of 800 features.
     const instances = featureInstances(featureGraph([]).feature_graph_v2);
     const detection = detectTolerances({ instances, records: [], callouts: [], drawingCallouts: [], drawingSurfaceFinish: { raUm: 2768, machinedPart: true } });
     expect(detection.detected).toHaveLength(1);
     expect(detection.detected[0]).toMatchObject({ recordId: 'drawing:finish', status: 'review', reviewCode: 'uncertain_reading', featureKeys: [] });
     expect(detection.detected[0]?.reason).toBe('Ra 2768 µm is not a surface roughness (the coarsest a drawing states is Ra 50 µm): the finish note was misread. Check it on the drawing and enter the roughness on the features it applies to.');
-    // The coarsest grade itself is a roughness.
     const coarse = detectTolerances({ instances, records: [], callouts: [], drawingCallouts: [], drawingSurfaceFinish: { raUm: COARSEST_STATED_RA_UM, machinedPart: true } });
     expect(coarse.detected[0]).toMatchObject({ status: 'interpretable', value: 50 });
   });
@@ -364,7 +349,6 @@ describe("the drawing's surface finish note", () => {
     for (const { requirements } of r.resolved.instances) {
       expect(requirements).toEqual([{ category: 'roughness', value: 1.6, source: 'auto_detected', origin: { recordId: 'drawing:finish', annotationRef: 'surface finish note', basis: 'drawing_note', stated: 'Ra 1.6 µm' } }]);
     }
-    // Each feature is then judged by the operation that makes it: nothing is decided here.
     expect(r.decisions).toHaveLength(4);
     expect(r.decisions.every((d) => d.requirements.length === 1)).toBe(true);
   });
@@ -411,7 +395,6 @@ describe("the drawing's surface finish note", () => {
 });
 
 describe("the tolerances the drawing's reading states, on the model's features", () => {
-  /** A tolerance as the reader gives it: the model's fixture has two through holes of 8 mm, a flat face and a slot. */
   const read = (over: Partial<ReadTolerance> = {}): ReadTolerance => ({ kind: 'size', stated: '2X Ø8 ±0.01', characteristic: null, nominalMm: 8, diameter: true, bandMm: 0.02, fit: null, count: 2, unsure: false, ...over });
   const milled = (reading: ReadTolerance[], over: Partial<Parameters<typeof run>[0]> = {}) => run({ records: [], family: 'milled', reading, ...over });
   const stated = (r: ReturnType<typeof run>, text: string) => r.detection.detected.find((d) => d.stated === text)!;
@@ -422,7 +405,6 @@ describe("the tolerances the drawing's reading states, on the model's features",
       origin: 'drawing', status: 'interpretable', basis: 'drawing_reading', category: 'diamTolerance', value: 0.01, labels: ['SimpleHole:1', 'SimpleHole:2'], reviewCode: null,
       reason: "2X Ø8 ±0.01 on SimpleHole:1, SimpleHole:2: the model's 2 holes of Ø8 mm.",
     });
-    // It is a requirement of both holes, said to be the drawing's, and the drilling that makes them does not hold it: a finer operation is selected.
     for (const label of ['SimpleHole:1', 'SimpleHole:2']) {
       const hole = r.resolved.instances.find((i) => i.instance.label === label)!;
       expect(hole.requirements).toEqual([expect.objectContaining({ category: 'diamTolerance', value: 0.01, source: 'auto_detected', origin: expect.objectContaining({ basis: 'drawing_reading', stated: '2X Ø8 ±0.01' }) })]);
@@ -435,7 +417,6 @@ describe("the tolerances the drawing's reading states, on the model's features",
   it('a fit class is the band of its ISO grade at the diameter: H7 on 8 mm is 15 um, +/-0.0075 mm', () => {
     const r = milled([read({ stated: '2X Ø8 H7', bandMm: null, fit: 'H7' })]);
     expect(stated(r, '2X Ø8 H7')).toMatchObject({ status: 'interpretable', category: 'diamTolerance', value: 0.0075 });
-    // With no table to read the grade from, it is not guessed.
     const tableless = detectTolerances({ instances: r.instances, records: [], callouts: [], drawingCallouts: [], drawingReading: { tolerances: [read({ stated: '2X Ø8 H7', bandMm: null, fit: 'H7' })] } });
     expect(tableless.detected[0]).toMatchObject({ status: 'review', reviewCode: 'unresolved', basis: null, featureKeys: [] });
   });
@@ -456,7 +437,6 @@ describe("the tolerances the drawing's reading states, on the model's features",
   });
 
   it('a hole is that diameter within the tolerance\'s own band, not beyond it', () => {
-    // The model's holes are 8 mm: a drawing nominal of 8.01 with a band of 0.02 is those holes; one of 8.05 is not.
     expect(stated(milled([read({ stated: '2X Ø8.01 ±0.01', nominalMm: 8.01 })]), '2X Ø8.01 ±0.01').status).toBe('interpretable');
     expect(stated(milled([read({ stated: '2X Ø8.05 ±0.01', nominalMm: 8.05 })]), '2X Ø8.05 ±0.01').reviewCode).toBe('not_associated');
   });
@@ -501,8 +481,6 @@ describe("the tolerances the drawing's reading states, on the model's features",
   });
 });
 
-// The owner's rule of 2026-12-16: an uncertain callout stays flagged until a person confirms it or enters the right value; it is then
-// saved, applied to the feature and to every later analysis, and not asked again unless the drawing or the geometry changes.
 describe('a callout of the drawing\'s reading that a person confirmed', () => {
   const instances = featureInstances(featureGraph([]).feature_graph_v2);
   const face = instances.find((i) => i.label === 'PlanarFace:1')!;

@@ -18,7 +18,6 @@ import {
   type VaveIdeaDraft,
 } from './vave-ai.results';
 
-/** The model the VAVE analyses use. */
 export const VAVE_AI_MODEL = 'claude-sonnet-5-5';
 
 export interface ParetoItem {
@@ -37,11 +36,6 @@ export interface CostAnalysisResult {
   qfdMatrix?: QFDMatrix;
 }
 
-/**
- * The VAVE AI analyses. They used to run in Next.js route handlers on their own API key with a per-instance request cap; they now
- * run here, so every call goes through AiBudgetService (one budget, one key) and every prompt is built on the server: from the
- * project's own rows for project analyses, from validated structured metrics for the benchmark analysis.
- */
 @Injectable()
 export class VaveAiService {
   constructor(
@@ -54,7 +48,6 @@ export class VaveAiService {
     const answer = await this.ask(caller, 'vave_cost_analysis', costAnalysisPrompt(items), 'medium');
     const ai = this.parse(() => costAnalysisFromAi(answer(), new Map(items.map((i) => [i.partNumber, i.annualSpend]))));
 
-    // Pareto with cumulative percentage, computed here: no AI needed.
     const sorted = [...items].sort((a, b) => b.annualSpend - a.annualSpend);
     const totalSpend = sorted.reduce((s, i) => s + i.annualSpend, 0);
     let cumulative = 0;
@@ -98,7 +91,6 @@ export class VaveAiService {
     return items;
   }
 
-  /** One model call through the budget; returns a parser of its JSON answer. Refusals and empty answers are 502. */
   private async ask(caller: AiCaller, useCase: AiUseCase, prompt: string, effort: 'low' | 'medium'): Promise<() => unknown> {
     const session = await this.ai.open(caller, useCase);
     try {
@@ -108,7 +100,6 @@ export class VaveAiService {
         messages: [{ role: 'user', content: prompt }],
       });
       if (message.stop_reason === 'refusal') throw new BadGatewayException('The AI service declined the request.');
-      // With thinking on, the first content block is not necessarily the text.
       const text = message.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
       if (!text.trim()) throw new BadGatewayException('The AI service returned no text.');
       return () => parseAiJson(text);

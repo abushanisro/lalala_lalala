@@ -1,9 +1,3 @@
-/**
- * Writes migrations 1053, 1054 and 1057 (the forging calculators) from the forging calculator spec
- * (src/modules/bom-items/costing/forging/calculators/forging-calculators.json). Re-run after editing the spec, until the
- * migration is applied anywhere; after that a changed calculator ships in a new migration:
- *   npx ts-node --transpile-only scripts/generate-forging-calculators-migration.ts
- */
 import { writeFileSync } from 'fs';
 import { join } from 'path';
 import {

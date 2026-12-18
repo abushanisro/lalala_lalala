@@ -1,6 +1,3 @@
-// Every calculator input on a Multi-Spindle Machining line says where its value came from (SourceRef), so the eye beside it opens that
-// source: this guard runs the 6-spindle, 8-spindle and twin-spindle routes on the Ø14 x 32 part of the route tests (its turning split along
-// the stations, a deep hole split) and lists any input with no ref, or a ref that opens nothing (source-ref-guard.ts).
 import { multiSpindleMachinesFromMemory, splitRulesFromMemory, stockReferenceFromMemory } from './multi-spindle-fixtures';
 import { loadMultiSpindleCalculatorSpec, multiSpindleCalculatorsByName } from '../../../../../modules/bom-items/costing/multi-spindle/calculators/multi-spindle-calculator-spec';
 import { barStock } from '../../../../../modules/bom-items/costing/multi-spindle/multi-spindle-quote';

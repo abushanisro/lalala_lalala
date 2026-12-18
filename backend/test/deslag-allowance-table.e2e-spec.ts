@@ -1,5 +1,3 @@
-// The Deburring calculator's lookup panel: every Deslag machine's perimeter
-// allowance from the real machine library (sm_reference_data), no mocks.
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
 import * as path from 'path';
@@ -22,7 +20,6 @@ describe('[e2e] Deslag allowance table', () => {
     expect(table.columnDefinitions.map((c: { name: string }) => c.name)).toEqual(['machine_name', 'perimeter_allowance_s_per_mm']);
     expect(table.rows.length).toBeGreaterThan(0);
     for (const row of table.rows) expect(row.perimeter_allowance_s_per_mm).toBeGreaterThan(0);
-    // memory/Sheetmetal/process/machine_data: "Default Deslag" perimeter_allowance_s_per_mm = 0.01
     expect(table.rows.find((r: { machine_name: string }) => r.machine_name === 'Default Deslag')?.perimeter_allowance_s_per_mm).toBe(0.01);
   });
 });

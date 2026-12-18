@@ -54,10 +54,6 @@ import type { ProcessesService } from '../processes/processes.service';
 import type { RawMaterialsService } from '../raw-materials/raw-materials.service';
 import type Anthropic from '@anthropic-ai/sdk';
 
-/**
- * One cycle of an operation's machine, in seconds, where it is not the operation's time per part: the cycle makes several parts (a mold of
- * several cavities), so the stored time per part is the cycle over them. Read from the stored run, never worked out. Null when they are one.
- */
 function machineCycle(row: CostRow): number | null {
   const cell = row.edits?.laborTimeSec;
   if (row.kind !== 'process' || cell?.kind !== 'calculator' || typeof cell.fieldSeconds !== 'number') return null;
@@ -65,37 +61,15 @@ function machineCycle(row: CostRow): number | null {
   return Number.isFinite(perPart) && Math.abs(cell.fieldSeconds - perPart) > 1e-6 * Math.max(1, perPart) ? cell.fieldSeconds : null;
 }
 
-/**
- * The tools of the chat beside a part. Reads call the services the pages call, as the person who is chatting. The one tool that
- * changes the cost, change_cost_inputs, holds inputs only (no cost, price or rate) and goes through CostChangeService: a checkpoint,
- * the owning services, one Apply. set_display_currency changes how the cost is shown, never the cost. ask_person ends the turn with
- * a question for the person. show_view composes a view (studio-view.ts), a card in the conversation or what the panel beside the chat
- * shows: it changes nothing, every figure in it is the engines' or one a tool returned in the turn, and each entry of a list in it is
- * given the faces of exactly what it is about, so the person lights up one entry at a time. get_dfm_findings reads the part's
- * design-for-manufacturing findings from the engine of its process (part-dfm.service.ts), get_tolerances what is required of
- * its features and what its process makes of that (part-tolerances.ts), and get_drawing_check whether the part's drawing and its 3D
- * model state the same part (part-drawing-check.ts). get_blank_comparison, get_measured_times and get_inspection_plan read the part
- * machined from its near-net blank against stock, its measured cycle times against their estimates, and the instrument that checks each of
- * its tolerances, each from the service the part's own page asks (copilot/part-reads.ts words them).
- *
- * Money is written in the currency the part's scenario shows its cost in (the stored cost table's `display`), the way the panel beside
- * the chat writes it: the model quotes what the person sees and converts nothing.
- */
-
-/** The Master Data lookups of the intake's "Ask": the chat beside a part reads the same records. */
 const LOOKUPS = ['search_raw_materials', 'search_machine_rates', 'search_vendors', 'search_calculators', 'list_processes'];
-/** How many variables and rows of the reference data one call gives: a call is narrowed with `search`, never paged. */
 const MAX_REFERENCE_VARIABLES = 40, MAX_REFERENCE_TABLES = 80, MAX_REFERENCE_ROWS = 40;
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object' as const, properties, required, additionalProperties: false as const });
 
 export const LIST_PARTS = 'list_parts';
-/** The tools that are about no one part (the Master Data, the reference data, the company's quote rates, a question, the list of parts). */
 const OF_NO_PART = new Set([...LOOKUPS, 'get_quote_rates', 'search_reference_data', 'read_reference_table', 'ask_person', LIST_PARTS]);
-/** Whether a tool is about one part: it then takes `part`, and can be called on any part of the BOM (studio-bom-tools.ts). */
 export const ofOnePart = (name: string): boolean => !OF_NO_PART.has(name);
 const PART = { type: 'string', description: "The part this call is about, by the id list_parts gives (p1, p2, ...). Leave it out for the part the person is looking at." };
 
-// Order and text are part of the request's cached prefix: change deliberately.
 const TOOLS: Anthropic.Tool[] = [
   {
     name: LIST_PARTS,
@@ -277,56 +251,35 @@ export interface StudioToolServices {
   bomItems: BOMItemsService; costTables: CostTableService; changes: CostChangeService; database: DatabaseService; materials: RawMaterialsService; lookups: IntakeToolRunner;
   costing: BomItemCostingService; routes: { appliedRoute(id: string, token: string): Promise<{ routeId: string | null; custom: boolean }> };
   quoteRates: QuoteRatesService;
-  /** The regions of a country with their power price and rent, and machines' rates in every region. */
   regions: Pick<MhrRegionRatesService, 'regions' | 'ratesOfMachines'>;
-  /** HR Rates, to find the machines whose rates by region are asked for. */
   machines: Pick<MHRService, 'findAll'>;
-  /** The staged reference data of every process family, as the Process page reads it. */
   processes: Pick<ProcessesService, 'getDomainVariables' | 'getReferenceLookup'>;
-  /** The part's design-for-manufacturing findings, from the engine of its process. */
   dfm: Pick<DfmService, 'partReport'>;
-  /** What is required of the part's features, and what its process makes of it. */
   tolerances: Pick<FeatureToleranceService, 'getMachiningNeed' | 'get' | 'drawingReadingView'>;
-  /** The part's near-net blank as it is kept: its file, and the comparison with the part face by face. */
   blankModels: Pick<BlankModelService, 'get'>;
-  /** The part's measured cycle times against their estimates, and the study over the organization's measured parts. */
   timeActuals: Pick<TimeActualsService, 'forItem' | 'study' | 'camPrograms'>;
-  /** The measuring instrument for every tolerance of the part. */
   inspection: Pick<InspectionPlanService, 'plan'>;
-  /** The density of the part's material, matched as the costing matches it: the part's mass is its volume times it. */
   densities: Pick<MaterialResolutionService, 'resolveDensityKgM3'>;
 }
 export interface StudioToolCaller { userId: string; organizationId: string; accessToken: string }
 
-/** What a tool gave the model, and what the page is told of it: a line of progress, and a change or a question when there is one. */
 export interface StudioToolOutcome {
   content: string;
   isError?: boolean;
-  /** One line for the page, said while the tool runs. */
   title: string;
-  /** What it found or did, said when it is done. */
   detail?: string;
   change?: CostChangeResult & { summary: string };
   question?: { text: string; options: string[] };
-  /** What the 3D model beside the chat is to light up. */
   show?: ShownFeatures;
-  /** The part's cost is shown in another currency now: what shows the part reads it again. */
   display?: { bomItemId: string; currency: string; symbol: string };
-  /** What the panel beside the chat is to show. */
   view?: StudioView & { bomItemId: string };
 }
 
 type Row = Record<string, unknown>;
 
-/**
- * Money in dollars as the preview beside the chat writes it: two decimals from a dollar up, three below it. Tool results carry money
- * as text written this way in the currency the part is shown in (moneyIn of the cost table's display), so the model quotes what the
- * person sees and never rounds or converts a figure itself. Null for no figure.
- */
 export const usd = moneyIn(USD_DISPLAY);
 type Money = (value: unknown) => string | null;
 const moneyOf = <T extends object>(totals: T, money: Money): Record<keyof T, string | null> => Object.fromEntries(Object.entries(totals).map(([key, value]) => [key, money(value)])) as Record<keyof T, string | null>;
-/** The currency a tool result's money is in, with the rate behind it when that is not the dollar (the cost itself is kept in USD). */
 const currencyOf = (display: CostDisplay): { currency: string; exchangeRate?: string } => ({ currency: display.currency, ...(display.note ? { exchangeRate: `${display.note}. The cost is kept in USD and shown in ${display.currency}.` } : {}) });
 export const words = (value: unknown, max = 300): string => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 export const refusal = (title: string, why: string): StudioToolOutcome => ({ content: JSON.stringify({ applied: false, error: why }), isError: true, title, detail: why });
@@ -341,65 +294,43 @@ export const TOOL_TITLES: Record<string, string> = {
   [GET_BLANK_COMPARISON]: 'Comparing the blank with stock', [GET_MEASURED_TIMES]: 'Reading the measured times', [GET_INSPECTION_PLAN]: 'Reading the inspection plan',
 };
 
-/** A finding's severity as a card's entry shows it. */
 const SEVERITY_TONE: Record<DfmIssue['severity'], { tone: EntryTone; tag: string }> = {
   critical: { tone: 'critical', tag: 'Critical' }, major: { tone: 'warning', tag: 'Major' }, minor: { tone: 'info', tag: 'Minor' },
 };
-/** What a tolerance group comes to, as a card's entry shows it. */
 const VERDICT_TONE: Record<ToleranceVerdict, { tone: EntryTone; tag: string }> = {
   held: { tone: 'success', tag: 'Held' }, operation: { tone: 'warning', tag: 'Adds an operation' }, review: { tone: 'warning', tag: 'Review' },
 };
-/** How the drawing and the model stand on one thing, as a card's entry shows it. */
 const OUTCOME_TONE: Record<DrawingCheckOutcome, { tone: EntryTone; tag: string }> = {
   mismatch: { tone: 'critical', tag: 'Mismatch' }, to_place: { tone: 'warning', tag: 'To place' }, only_drawing: { tone: 'warning', tag: 'Only on the drawing' },
   only_model: { tone: 'info', tag: 'Only in the model' }, placed: { tone: 'success', tag: 'Placed' }, match: { tone: 'success', tag: 'Match' },
 };
-/** What the blank leaves on a kind of the part's faces, as a card's entry shows it. */
 const BLANK_TONE: Record<BlankFaceGroup['state'], { tone: EntryTone; tag: string }> = {
   as_supplied: { tone: 'success', tag: 'Not machined' }, allowance: { tone: 'info', tag: 'Stock to machine' }, cut_from_solid: { tone: 'warning', tag: 'Cut from solid' },
   not_read: { tone: 'warning', tag: 'Not read' },
 };
-/** What the inspection plan makes of a group of checks, as a card's entry shows it. */
 const GAUGE_TONE: Record<GaugeVerdict, { tone: EntryTone; tag: string }> = {
   recommended: { tone: 'success', tag: 'Recommended' }, review: { tone: 'warning', tag: 'Gauge study' }, none: { tone: 'critical', tag: 'No instrument' },
   not_covered: { tone: 'info', tag: 'Not covered' },
 };
-/**
- * An id of something the engines found of the part, which an entry may be linked to: a finding (d1), a tolerance group (t1), an item of
- * the drawing check (c1), a kind of face of the near-net blank (b1) or a group of the inspection plan (i1).
- */
 const LINKED_ID = /^[bcdit]\d{1,3}$/;
-/** What an entry is linked to: its places in the 3D model, and the tone and badge the engines give it. */
 interface Linked { places: number[][]; badge: { tone: EntryTone; tag: string } }
 
-/** What the tools of one turn share, whichever part of the BOM each is called on. */
 export interface TurnLedger {
-  /** The numbers the person wrote in their message and the records read in this turn state: what a change's numbers must come from. */
   given: number[];
-  /** The figures of this turn's changes (the cost before and after): a view may show them; a later change may not take them as inputs. */
   changed: number[];
-  /** The changes made in the turn, over every part. */
   changes: number;
 }
 export const turnLedger = (personSaid: string): TurnLedger => ({ given: numbersIn(personSaid, { seconds: true }), changed: [], changes: 0 });
 
-/** Runs the tool calls of one turn for one part, as the person who is chatting. */
 export class StudioToolRunner {
   private readonly given: number[];
   private readonly changed: number[];
-  /** The changes this turn made of this part. */
   private changes = 0;
-  /** The part's design-for-manufacturing findings, read once in the turn: a card's entries name them by the ids this reading gave. */
   private dfmRead: Promise<{ report: DfmReport; model: PartDfm }> | null = null;
-  /** The comparison of the part's drawing with its 3D model, read once in the turn, for the same reason. */
   private drawingCheckRead: Promise<PartDrawingCheck & { hasDrawing: boolean; drawingOnly: boolean }> | null = null;
-  /** The part's tolerances, read once in the turn, for the same reason. */
   private tolerancesRead: Promise<PartTolerances> | null = null;
-  /** What the tolerance engine decided of every feature, which the tolerances are made from. Both are read again after a change, which may move any of them. */
   private needRead: Promise<{ need: MachiningNeedView; featureGraph: unknown }> | null = null;
-  /** The part's faces by what its near-net blank leaves there, read once in the turn: a card's entries name them by these ids. */
   private blankFacesRead: Promise<{ attached: Awaited<ReturnType<BlankModelService['get']>>; groups: BlankFaceGroup[] }> | null = null;
-  /** The part's inspection plan in groups, read once in the turn for the same reason, and again after a change (a tolerance moves it). */
   private inspectionRead: Promise<{ plan: Awaited<ReturnType<InspectionPlanService['plan']>>; groups: InspectionGroup[] }> | null = null;
 
   constructor(private readonly bomItemId: string, private readonly services: StudioToolServices, private readonly caller: StudioToolCaller, private readonly turn: TurnLedger) {
@@ -421,10 +352,6 @@ export class StudioToolRunner {
     }
   }
 
-  /**
-   * What the part is measured as: its volume, surface area and size, from its own CAD file or, with none, worked out from the sizes its
-   * drawing states (with the working); its material's density, and its mass, the volume times that density. Null where it is not known.
-   */
   private async measurement(item: Row): Promise<Row> {
     const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
     const summary = ((item['featureGraph'] as Row | null)?.['summary'] ?? null) as Row | null;
@@ -451,7 +378,6 @@ export class StudioToolRunner {
       const item = await this.services.bomItems.findOne(this.bomItemId, userId, accessToken) as unknown as Row & { scenarioOverrides?: Row | null };
       const set = item.scenarioOverrides ?? {};
       const own = await CalculatorFieldOverridesService.rows(this.services.database.getUserClient(accessToken), this.bomItemId);
-      // The region of the country whose rates the cost uses: the one the part names, else the country's default. None for a country costed with one set of rates.
       const madeIn = words(set['location']);
       const regions = madeIn ? await this.services.regions.regions(madeIn, accessToken).catch((): RegionChoice[] => []) : [];
       const region = regionOfPart(regions, namedCostRegion(set));
@@ -482,11 +408,9 @@ export class StudioToolRunner {
         ...(r.edits?.laborTimeSec?.kind === 'calculator' ? { canSetTime: true } : {}),
         ...(r.status === 'attention' && r.statusNote ? { note: r.statusNote } : {}),
       }));
-      // The price the part is quoted at: read from the table, which works it out from the stored cost and the factory's rates.
       const exWorks = table.quote
         ? quoteForModel(table.quote, money)
         : { unavailable: 'The part has no ex-works quote: no cost is applied, or the factory it is made in has no quote rates on file.' };
-      // What a person removed from this part's cost: left out of every costing until it is put back (bom-items/excluded-operations.ts).
       const removed = excludedOperationsOf((await this.services.bomItems.findOne(this.bomItemId, userId, accessToken)).scenarioOverrides);
       return {
         title, detail: `${rows.filter(r => r.kind === 'process').length} operations`,
@@ -543,7 +467,6 @@ export class StudioToolRunner {
     return refusal(title, `There is no tool called ${name}.`);
   }
 
-  /** The country the part is made in, its regions, and the one the part is costed in (null for a country with no regions). */
   private async partRegions(): Promise<{ location: string; regions: RegionChoice[]; own: RegionChoice | null }> {
     const { userId, accessToken } = this.caller;
     const item = await this.services.bomItems.findOne(this.bomItemId, userId, accessToken) as unknown as { scenarioOverrides?: Row | null };
@@ -552,12 +475,6 @@ export class StudioToolRunner {
     return { location, regions, own: regionOfPart(regions, namedCostRegion(item.scenarioOverrides)) };
   }
 
-  /**
-   * The part's cost in every region of its country: the route it is costed on is priced now by the cost engines at each region's rates,
-   * and the part's applied cost is carried to each region by the difference in that process cost (its material and tooling are the
-   * same in every region). Nothing is written: each costing asks for its region (runAskingCostRegion) and reads through a cache of its
-   * own, so one region's rates are never another's.
-   */
   private async costByRegion(title: string): Promise<StudioToolOutcome> {
     const { userId, accessToken } = this.caller;
     const { location, regions, own } = await this.partRegions();
@@ -582,7 +499,6 @@ export class StudioToolRunner {
         costs.push({ region, process: null, failed: error instanceof HttpException ? messageOf(error) : 'The cost engines did not price it.' });
       }
     }
-    // The comparison writes money in the currency the part is shown in, as the stored table is shown; were they ever two, no total is carried over.
     const display = table.display;
     const sameCurrency = currency === null || currency === display.currency;
     const shown = (usd: number | null): number | null => (usd == null ? null : usd * display.fromUsd);
@@ -608,7 +524,6 @@ export class StudioToolRunner {
     };
   }
 
-  /** A few machines' hour rate and operator rate in every region of the country the part is made in, the cheapest region first. */
   private async ratesByRegion(input: Row, title: string): Promise<StudioToolOutcome> {
     const { userId, accessToken } = this.caller;
     const search = words(input['search'], 120), processGroup = words(input['processGroup'], 80);
@@ -641,10 +556,6 @@ export class StudioToolRunner {
     };
   }
 
-  /**
-   * The routes the part's process offers, priced by the cost engines as the part stands now, with the one that is applied and the one
-   * the engine recommends. Money is written in the comparison's own currency; a route's cost is without its tooling.
-   */
   private async routes(title: string): Promise<StudioToolOutcome> {
     const { userId, accessToken } = this.caller;
     const item = await this.services.bomItems.findOne(this.bomItemId, userId, accessToken) as unknown as { scenarioOverrides?: Row | null };
@@ -671,7 +582,6 @@ export class StudioToolRunner {
     };
   }
 
-  /** The part's routes in full, as the engines price them now, or why they are not priced. */
   private async priced(): Promise<{ priced: PricedRoutes } | { error: string }> {
     const { userId, accessToken } = this.caller;
     const item = await this.services.bomItems.findOne(this.bomItemId, userId, accessToken) as unknown as { scenarioOverrides?: Row | null };
@@ -684,7 +594,6 @@ export class StudioToolRunner {
     return { priced: pricedRoutes(comparison, applied.routeId) };
   }
 
-  /** One route as a tool result states it: every figure written as the panel writes money, in the comparison's currency. */
   private static routeForModel(route: RouteCost, money: Money): Row {
     return {
       id: route.id, name: route.name, ...(route.applied ? { applied: true } : {}), ...(route.recommended ? { recommended: true } : {}),
@@ -701,7 +610,6 @@ export class StudioToolRunner {
     };
   }
 
-  /** One route of the part in full, read from the engines' comparison. Nothing is applied. */
   private async routeCost(input: Row, title: string): Promise<StudioToolOutcome> {
     const all = await this.priced();
     if ('error' in all) return refusal(title, all.error);
@@ -717,7 +625,6 @@ export class StudioToolRunner {
     };
   }
 
-  /** The reference data the engines read: the domains, or one domain's variables and the names of its lookup tables. */
   private async referenceData(input: Row, title: string): Promise<StudioToolOutcome> {
     const domain = words(input['domain'], 80), search = words(input['search'], 120);
     if (domain === '') {
@@ -741,7 +648,6 @@ export class StudioToolRunner {
     };
   }
 
-  /** One lookup table of the reference data: its columns, and its rows (those that hold the words searched for). */
   private async referenceTable(input: Row, title: string): Promise<StudioToolOutcome> {
     const domain = words(input['domain'], 80), table = words(input['table'], 200), search = words(input['search'], 120).toLowerCase();
     if (!isReferenceDomain(domain)) return refusal(title, `"${domain}" is not a reference data domain. search_reference_data lists them.`);
@@ -754,10 +660,6 @@ export class StudioToolRunner {
     };
   }
 
-  /**
-   * Puts a view in the panel beside the chat. What the chat wrote is checked first: a number in it that no tool returned in this turn
-   * refuses the whole view. The blocks it only named are then filled from the engines' route comparison, as it prices the part now.
-   */
   private async showView(input: Row, title: string): Promise<StudioToolOutcome> {
     const asked = viewFrom(input);
     if ('error' in asked) return refusal(title, asked.error);
@@ -782,7 +684,6 @@ export class StudioToolRunner {
         if (!all) continue;
         const { currency, symbol, routes } = all.priced, money = moneyIn({ currency, symbol, fromUsd: 1, note: null });
         if (block.kind === 'routes') {
-          // Side by side the routes are drawn without their operations: those are a route's own block.
           blocks.push({ kind: 'routes', currency, symbol, routes: routes.map(r => ({ ...r, operations: [] })) });
           filled.push({ kind: 'routes', currency, routes: routes.map(r => ({ name: r.name, canMakeThePart: r.canMake, costPerPartWithoutTooling: money(r.costPerPart), ...(r.applied ? { applied: true } : {}), ...(r.recommended ? { recommended: true } : {}) })) });
           continue;
@@ -813,15 +714,10 @@ export class StudioToolRunner {
     };
   }
 
-  /** The part's design-for-manufacturing findings, read once in the turn. */
   private async dfm(): Promise<PartDfm> {
     return (await this.dfmReport()).model;
   }
 
-  /**
-   * The part's unified DFM report (dfm/dfm.service.ts), read once in the turn: the 3D engine's result (`model`, whose ids d1.. light up
-   * places) and the drawing's findings and open points. A part with no 3D model has a model result that is not judged.
-   */
   private dfmReport(): Promise<{ report: DfmReport; model: PartDfm }> {
     this.dfmRead ??= this.services.dfm.partReport(this.bomItemId, { userId: this.caller.userId, token: this.caller.accessToken }).then(({ report, model }) => ({
       report,
@@ -830,10 +726,8 @@ export class StudioToolRunner {
     return this.dfmRead;
   }
 
-  /** The findings as the model reads them: each with its id, in the engine's own words, and how many places it has in the 3D model. */
   private async dfmFindings(title: string): Promise<StudioToolOutcome> {
     const { model: dfm, report } = await this.dfmReport();
-    // What the drawing says, worked by code from the reading and the memory/ capability tables: no place in the 3D model, so no id to light up.
     const drawing = report.findings.filter(f => f.path === '2d').slice(0, MAX_DFM_ISSUES).map(f => ({
       severity: f.severity, rule: f.check, issue: f.title, ...(f.limit ? { limit: f.limit } : {}), advice: f.recommendation, confidence: f.confidence,
       evidence: f.evidence.map(e => e.says).slice(0, 3),
@@ -866,12 +760,6 @@ export class StudioToolRunner {
     };
   }
 
-  /**
-   * The entries of a list as the page draws them: each with the faces of exactly what it names, so pressing it lights up that alone.
-   * A feature id gives all its occurrences (or the one asked for); a finding's or a tolerance group's id gives its own places. Every id
-   * must be one the part has: nothing is shown on a guess. An entry that names nothing, or whose finding has no place in the 3D model,
-   * is drawn but cannot be pressed.
-   */
   private async entries(asked: readonly AskedEntry[]): Promise<{ entries: ListEntry[] } | { error: string }> {
     const named = asked.flatMap(entry => entry.features);
     const features = named.length > 0 ? await this.features() : [];
@@ -891,9 +779,7 @@ export class StudioToolRunner {
       }
       const single = one && entry.occurrence !== null ? one.occurrences[entry.occurrence - 1] : undefined;
       const faces = single ? [single] : [...parts.flatMap(feature => feature.occurrences), ...known.flatMap(link => link.places)];
-      // What the person's next message is about: the features named, and those a link's places are of.
       const ids = [...new Set([...parts.map(feature => feature.id), ...(known.length > 0 ? entriesHolding(features, known.flatMap(link => link.places).flat()) : [])])].slice(0, MAX_SELECTED);
-      // An entry that is one finding or one tolerance group is what the engine made of it, whatever the chat wrote: its tone and badge are the engine's.
       const badge = known.length === 1 && parts.length === 0 ? known[0]?.badge ?? null : null;
       entries.push({
         title: entry.title, text: entry.text, value: entry.value, tone: badge?.tone ?? entry.tone ?? 'info', tag: badge?.tag ?? entry.tag,
@@ -903,7 +789,6 @@ export class StudioToolRunner {
     return { entries };
   }
 
-  /** What the ids of findings and tolerance groups among these are linked to. Each engine is read once in the turn, and only when one of its ids is named. */
   private async linked(ids: readonly string[]): Promise<Map<string, Linked>> {
     const found = new Map<string, Linked>();
     if (ids.some(id => id.startsWith('d') && LINKED_ID.test(id))) for (const issue of (await this.dfm()).issues) found.set(issue.id, { places: issue.places, badge: SEVERITY_TONE[issue.severity] });
@@ -914,11 +799,6 @@ export class StudioToolRunner {
     return found;
   }
 
-  /**
-   * The part's drawing against its 3D model, read once in the turn: the facts both carry are the cost summary's own comparison, and the
-   * drawing's tolerances are the tolerance engine's reading of the part. A cost summary that cannot be made (no place, no material yet)
-   * leaves the facts out, and the tolerances are still read.
-   */
   private drawingCheck(): Promise<PartDrawingCheck & { hasDrawing: boolean; drawingOnly: boolean }> {
     this.drawingCheckRead ??= (async () => {
       const { userId, accessToken } = this.caller;
@@ -933,24 +813,20 @@ export class StudioToolRunner {
       const model = item as { file3dPath?: unknown; fileStepPath?: unknown };
       return {
         ...check, hasDrawing: fromDrawing || facts.length > 0 || item.drawingIntelligence != null || words(item.file2dPath) !== '',
-        // A part with a drawing file and no model file: the state the part's page calls "Drawing only" (geometry-state.ts).
         drawingOnly: words(item.file2dPath) !== '' && words(model.file3dPath) === '' && words(model.fileStepPath) === '',
       };
     })();
     return this.drawingCheckRead;
   }
 
-  /** The comparison as the model reads it: each item with its id, what each file states, how they stand, and the engine's reason. */
   private async drawingCheckOfPart(title: string): Promise<StudioToolOutcome> {
     const read = await this.drawingCheck();
     if (!read.hasDrawing) {
       return { title, detail: 'No drawing', content: fitToBudget({ checked: false, why: 'The part has no drawing: there is nothing to compare its 3D model with.', note: 'Say so. Do not compare the model with anything else.' }) };
     }
-    // A part with only its drawing has no model to compare it with: "the model has no threads" would then read as a finding.
     if (read.drawingOnly) {
       return { title, detail: 'No 3D model', content: fitToBudget({ checked: false, why: 'The part has no 3D model: its drawing has nothing to be compared with.', note: 'Say so. What the drawing itself states (its holes and threads, its material, its notes) is in get_drawing_reading: call it for any question about the drawing.' }) };
     }
-    // What only the model carries is something the drawing does not state: listed, not something that disagrees.
     const open = read.items.filter(item => item.outcome === 'mismatch' || item.outcome === 'to_place' || item.outcome === 'only_drawing').length;
     return {
       title, detail: read.items.length === 0 ? 'Nothing to compare' : open === 0 ? `${read.items.length} read, none to look at` : `${open} of ${read.items.length} to look at`,
@@ -965,7 +841,6 @@ export class StudioToolRunner {
     };
   }
 
-  /** What the part's drawing states, as it was read and kept with the part. */
   private async drawingReadingOfPart(title: string): Promise<StudioToolOutcome> {
     const view = await this.services.tolerances.drawingReadingView(this.bomItemId, this.caller.accessToken);
     if (!view) {
@@ -981,16 +856,11 @@ export class StudioToolRunner {
     };
   }
 
-  /** The part's near-net blank as it is kept, with the part's faces by what the blank leaves there: read once in the turn. */
   private blankFaces(): Promise<{ attached: Awaited<ReturnType<BlankModelService['get']>>; groups: BlankFaceGroup[] }> {
     this.blankFacesRead ??= this.services.blankModels.get(this.bomItemId, this.caller.userId, this.caller.accessToken).then(attached => ({ attached, groups: blankFaceGroups(attached) }));
     return this.blankFacesRead;
   }
 
-  /**
-   * The part machined from its near-net blank against the same part from stock, both priced by the cost engines as the part stands now.
-   * Money is written in the comparison's own currency, as a route's is. A part with no usable blank gives its cost from stock and why.
-   */
   private async blankComparison(title: string): Promise<StudioToolOutcome> {
     const { userId, accessToken } = this.caller;
     const item = await this.services.bomItems.findOne(this.bomItemId, userId, accessToken) as unknown as { scenarioOverrides?: { location?: unknown } | null };
@@ -1012,11 +882,8 @@ export class StudioToolRunner {
     };
   }
 
-  /** The part's measured cycle times against their estimates, with the accuracy over every measured part of the organization. */
   private async measuredTimes(title: string): Promise<StudioToolOutcome> {
     const { accessToken } = this.caller;
-    // The study is of every measured part: when it cannot be read, the part's own times are still told.
-    // So are its CAM programs' times: when those cannot be read, it is told as a part with none.
     const [part, study, cam] = await Promise.all([
       this.services.timeActuals.forItem(this.bomItemId, accessToken), this.services.timeActuals.study(accessToken).catch(() => null),
       this.services.timeActuals.camPrograms(this.bomItemId, accessToken).catch(() => []),
@@ -1028,13 +895,11 @@ export class StudioToolRunner {
     };
   }
 
-  /** The part's inspection plan in groups, read once in the turn. */
   private inspection(): Promise<{ plan: Awaited<ReturnType<InspectionPlanService['plan']>>; groups: InspectionGroup[] }> {
     this.inspectionRead ??= this.services.inspection.plan(this.bomItemId, this.caller.accessToken).then(plan => ({ plan, groups: inspectionGroups(plan) }));
     return this.inspectionRead;
   }
 
-  /** The inspection plan as the model reads it: each group with its id, what is required, the instrument and the plan's verdict. */
   private async inspectionPlanOfPart(title: string): Promise<StudioToolOutcome> {
     const { plan, groups } = await this.inspection();
     const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
@@ -1048,13 +913,11 @@ export class StudioToolRunner {
     };
   }
 
-  /** The part's tolerances, read once in the turn. */
   private tolerances(): Promise<PartTolerances> {
     this.tolerancesRead ??= this.need().then(({ need, featureGraph }) => partTolerances(need.profile, need.decisions, featureGraph));
     return this.tolerancesRead;
   }
 
-  /** The tolerances as the model reads them: each group with its id, what is required and where it was read, and what the process makes of it. */
   private async tolerancesOfPart(title: string): Promise<StudioToolOutcome> {
     const read = await this.tolerances();
     const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
@@ -1074,7 +937,6 @@ export class StudioToolRunner {
     };
   }
 
-  /** What the tolerance engine decided of every feature of the part, with the part's analysis: read once in the turn. */
   private need(): Promise<{ need: MachiningNeedView; featureGraph: unknown }> {
     this.needRead ??= (async () => {
       const [need, item] = await Promise.all([
@@ -1086,12 +948,6 @@ export class StudioToolRunner {
     return this.needRead;
   }
 
-  /**
-   * The tolerances a change enters, each on the features it names, by their keys in the part's tolerances. A feature is one of the
-   * part's list (f3; `occurrence` picks one of them) or the features of a tolerance group (t1): found by which feature of the part's
-   * analysis it is, never by a face it shares with another. A value is the number the person wrote in the unit they wrote it in, put
-   * in the category's own unit here, never by the model.
-   */
   private async toleranceInputs(raw: unknown): Promise<{ entries: NonNullable<CostChange['tolerances']>; unkeyed: number } | { error: string }> {
     if (raw === undefined || raw === null) return { entries: [], unkeyed: 0 };
     if (!Array.isArray(raw) || raw.length > 20) return { error: 'tolerances is a list of at most 20 entries, each with features, a category and a value.' };
@@ -1110,11 +966,10 @@ export class StudioToolRunner {
       if (stated !== null && !this.given.some(g => Math.abs(g - stated) <= 1e-9 * Math.max(1, stated))) {
         return { error: `${stated} for ${category}: not a number the person wrote or a record states. Ask the person for it with ask_person.` };
       }
-      // The category's own unit: microns for a roughness, degrees for a bend angle, millimetres for the rest.
       const own = category === 'roughness' || category === 'roughnessRz' ? 'um' : category === 'bendAngleTolerance' ? null : 'mm';
       const unit = asked?.['unit'] === 'um' || asked?.['unit'] === 'mm' ? asked['unit'] : own;
       const value = stated === null || own === null || unit === own ? stated : Number((unit === 'um' ? stated / 1000 : stated * 1000).toPrecision(12));
-      if (value !== null) this.given.push(value);              // the same value in the category's own unit: given, as the number written was
+      if (value !== null) this.given.push(value);
 
       const keys: (string | null)[] = [];
       for (const id of ids) {
@@ -1141,18 +996,15 @@ export class StudioToolRunner {
     return { entries: [...entries.values()], unkeyed };
   }
 
-  /** The tolerance groups that hold any of these features, as the engine judges them now: what a change of tolerances came to. */
   private async groupsOf(featureKeys: ReadonlySet<string>): Promise<PartTolerances['groups']> {
     return featureKeys.size === 0 ? [] : (await this.tolerances()).groups.filter(group => group.featureKeys.some(key => featureKeys.has(key)));
   }
 
-  /** What of the part its 3D model can show, read from the part's stored analysis. */
   private async features(): Promise<PartFeature[]> {
     const item = await this.services.bomItems.findOne(this.bomItemId, this.caller.userId, this.caller.accessToken) as unknown as { featureGraph?: unknown };
     return partFeatures(item.featureGraph);
   }
 
-  /** Lights up features of the part in the 3D model beside the chat. Every id must be one the part has: nothing is shown on a guess. */
   private async show(input: Row, title: string): Promise<StudioToolOutcome> {
     const refused = (why: string): StudioToolOutcome => ({ content: JSON.stringify({ shown: false, error: why }), isError: true, title, detail: why });
     const ids = Array.isArray(input['ids']) ? [...new Set(input['ids'].map(id => words(id, 40)).filter(id => id !== ''))] : null;
@@ -1176,15 +1028,10 @@ export class StudioToolRunner {
     };
   }
 
-  /**
-   * Shows the part's cost in another currency. The rate is taken by the application (CostChangeService.showIn); the result says it and
-   * gives the cost per part and the quote in that currency, written as the panel writes them, so the answer needs no arithmetic.
-   */
   private async showIn(input: Row, title: string): Promise<StudioToolOutcome> {
     const asked = words(input['currency'], 20);
     if (asked === '') return refusal(title, 'Give the currency as its three-letter code: INR for rupees, EUR for euros, USD for dollars.');
     const shown = await this.services.changes.showIn(this.bomItemId, asked, { userId: this.caller.userId, organizationId: this.caller.organizationId, token: this.caller.accessToken });
-    // The currency is on file, but the organization's rates cannot say what a dollar is in it for this factory: the cost stays in dollars.
     if (shown.display.currency !== shown.asked) {
       return refusal(title, `The cost could not be shown in ${shown.asked}: the organization's exchange rates have no rate from the dollar to the currency of the factory the part is made in. It is shown in ${shown.display.currency}.`);
     }
@@ -1202,11 +1049,9 @@ export class StudioToolRunner {
   private async change(input: Row, title: string): Promise<StudioToolOutcome> {
     if (this.changes >= MAX_CHANGES_PER_TURN) return refusal(title, `At most ${MAX_CHANGES_PER_TURN} changes of one part are made in one turn. Tell the person what was done and ask before going on.`);
     if (this.turn.changes >= MAX_CHANGES_IN_TURN) return refusal(title, `At most ${MAX_CHANGES_IN_TURN} changes are made in one turn, over all the parts. Tell the person which parts were changed and which are left, and go on when they say so.`);
-    // A cycle or phase time is one field of the calculator that computed the operation: found in the stored cost table, never guessed.
     const { times, tolerances, ...rest } = input;
     const timed = await this.timeInputs(times);
     if ('error' in timed) return refusal(title, timed.error);
-    // A feature's key is of the part's analysis: a new process analyses the part again, so the two are separate changes.
     if (Array.isArray(tolerances) && tolerances.length > 0 && rest['processGroup'] !== undefined) return refusal(title, 'A tolerance and the process are changed in separate calls: change the process first, then read the features again.');
     const toleranced = await this.toleranceInputs(tolerances);
     if ('error' in toleranced) return refusal(title, toleranced.error);
@@ -1215,7 +1060,6 @@ export class StudioToolRunner {
       ...(timed.inputs.length > 0 ? { calculatorInputs: [...(Array.isArray(rest['calculatorInputs']) ? rest['calculatorInputs'] as unknown[] : []), ...timed.inputs] } : {}),
       ...(toleranced.entries.length > 0 ? { tolerances: toleranced.entries } : {}),
     };
-    // The same checks as the route: only the fields a change has, each a value of its kind. A cost field does not exist.
     const change = plainToInstance(CostChangeBodyDto, merged);
     const problems = await validate(change, { whitelist: true, forbidNonWhitelisted: true });
     if (problems.length > 0) return refusal(title, `The change is not one that can be made: ${reasonsOf(problems).slice(0, 4).join('; ')}.`);
@@ -1223,7 +1067,6 @@ export class StudioToolRunner {
     if (invented.length > 0) {
       return refusal(title, `${invented.map(i => `${i.value} for ${i.what}`).join(', ')}: not a number the person wrote or a record states. Ask the person for it with ask_person.`);
     }
-    // A region is one of the country the part is (or is being) made in, written as its key; the default region is kept as none named.
     const askedRegion = change.scenario?.region;
     if (typeof askedRegion === 'string') {
       const country = change.scenario?.location ?? (await this.partRegions()).location;
@@ -1244,9 +1087,7 @@ export class StudioToolRunner {
     this.changes++;
     this.turn.changes++;
     const result = await this.services.changes.change(this.bomItemId, change as CostChange, { userId: this.caller.userId, organizationId: this.caller.organizationId, token: this.caller.accessToken });
-    // Each side as it was shown: the rate is taken again when the change moved the part to a factory of another currency.
     const before = moneyIn(result.display.before), after = moneyIn(result.display.after);
-    // A change may move what the tolerance engine decides of any feature: it is read again, and its groups are numbered anew.
     this.needRead = null;
     this.tolerancesRead = null;
     this.inspectionRead = null;
@@ -1259,7 +1100,6 @@ export class StudioToolRunner {
         changedRows: result.rows.map(r => ({ kind: r.kind, name: r.name, before: before(r.before), after: after(r.after) })), warnings,
         ...(toleranced.entries.length > 0 ? {
           tolerancesEntered: toleranced.entries.length,
-          // What the engine makes of the features now, in its own words. The ids are of this reading: one read before the change no longer holds.
           tolerancesNow: judged.map(group => ({
             id: group.id, features: group.what, count: group.count, required: group.required, ...(group.madeBy ? { judgedAgainst: group.madeBy } : {}),
             verdict: group.verdict, ...(group.operations.length > 0 ? { operations: group.operations } : {}), why: group.why,
@@ -1271,11 +1111,6 @@ export class StudioToolRunner {
     };
   }
 
-  /**
-   * The calculator fields behind the times a change sets, each with its value in the field's own unit (a field kept in minutes takes
-   * seconds / 60: worked out here, never by the model). A time is set only where the stored cost table says its cell can be, which
-   * is where the operation's engine reads a part's own calculator values. The seconds must be a number someone gave.
-   */
   private async timeInputs(raw: unknown): Promise<{ inputs: { calculator: string; field: string; value: number | null }[] } | { error: string }> {
     if (raw === undefined || raw === null) return { inputs: [] };
     if (!Array.isArray(raw) || raw.length > 20) return { error: 'times is a list of at most 20 entries, each an operation, a phase or null, and seconds.' };
@@ -1303,13 +1138,12 @@ export class StudioToolRunner {
       if (cell?.kind !== 'calculator') return { error: `The time of "${row.name}" cannot be set by hand: it is not a field of a calculator that takes a part's own value. Offer what drives it instead (the machine, the quantity, the part's features).` };
       if (seconds !== null && !this.given.some(g => Math.abs(g - seconds) <= 1e-9 * Math.max(1, seconds))) return { error: `${seconds} seconds for "${row.name}": not a number the person wrote or a record states. Ask the person for it with ask_person.` };
       const value = seconds === null ? null : Math.round((seconds / cell.secondsPerUnit) * 1e6) / 1e6;
-      if (value !== null) this.given.push(value);          // the same time in the field's own unit: given, as its seconds were
+      if (value !== null) this.given.push(value);
       inputs.push({ calculator: cell.calculator, field: cell.field, value });
     }
     return { inputs };
   }
 
-  /** Every operation's cycle and its phases as the cost engines stored them, in seconds: what a time change is answered with. */
   private async cycles(): Promise<{ operation: string; cycleSeconds: unknown; machineCycleSeconds?: number; phases: { phase: string; seconds: unknown }[] }[]> {
     const table = await this.services.costTables.forItem(this.bomItemId, this.caller.accessToken);
     return table.rows.filter(r => r.kind === 'process').map(line => ({ line, machine: machineCycle(line) })).map(({ line, machine }) => ({
@@ -1319,7 +1153,6 @@ export class StudioToolRunner {
     }));
   }
 
-  /** The grade in Raw Materials' own spelling, or what to tell the model when there is none of that name. */
   private async gradeAsWritten(grade: string): Promise<{ grade: string } | { error: string }> {
     const list = await this.services.materials.findAll(Object.assign(new QueryRawMaterialsDto(), { search: grade, limit: 12 }), this.caller.userId, this.caller.accessToken);
     const names = [...new Set(list.items.map(m => words((m as unknown as Row)['material'])))].filter(Boolean);
@@ -1329,7 +1162,6 @@ export class StudioToolRunner {
   }
 }
 
-/** Why a change is not valid, each reason with the field it is about ("scenario.toolingCost: property toolingCost should not exist"). */
 function reasonsOf(problems: readonly ValidationError[], path = ''): string[] {
   return problems.flatMap(problem => {
     const at = path ? `${path}.${problem.property}` : problem.property;
@@ -1337,10 +1169,8 @@ function reasonsOf(problems: readonly ValidationError[], path = ''): string[] {
   });
 }
 
-/** The message of a refused request, in the service's own words. */
 export function messageOf(error: HttpException): string {
   const response = error.getResponse();
-  // A server-side failure carries internal text (database or library errors): only one with an explicit code is meant for the reader.
   const coded = typeof response === 'object' && response !== null && typeof (response as { code?: unknown }).code === 'string';
   if (error.getStatus() >= 500 && !coded) {
     new Logger('StudioTools').warn(`A tool call failed with ${error.getStatus()}: ${error.message}`);

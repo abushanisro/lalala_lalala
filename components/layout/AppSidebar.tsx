@@ -56,13 +56,11 @@ import { intakeChats } from '@/lib/intake/draft';
 import { useAuth } from '@/lib/providers/auth';
 
 
-// ─── nav config ──────────────────────────────────────────────
 type NavItem = {
   title: string;
   url: string;
   icon: React.ComponentType<{ className?: string }>;
   exact?: boolean;
-  /** The optional module this page belongs to: the entry is left out when a deployment switches it off. */
   module?: OptionalModule;
 };
 
@@ -98,7 +96,6 @@ export const navGroups = allNavGroups
   .map((group) => ({ ...group, items: group.items.filter((item) => !item.module || isModuleEnabled(item.module)) }))
   .filter((group) => group.items.length > 0);
 
-// ─────────────────────────────────────────────────────────────
 export function AppSidebar() {
   const { state } = useSidebar();
   const collapsed = state === 'collapsed';
@@ -142,7 +139,6 @@ export function AppSidebar() {
           tooltip={item.title}
           className="data-[active=true]:[&>svg]:text-primary"
         >
-          {/* New is a new chat each time: the chat that was open stays in the list under it (not while it is busy: then New leads to it). */}
           <NavLink to={item.url} end={!!item.exact} {...(item.url === '/new' ? { onClick: () => { intakeChats.startNew(); } } : {})}>
             <item.icon />
             <span>{item.title}</span>
@@ -185,13 +181,11 @@ export function AppSidebar() {
                 <SidebarMenu>{group.items.map(navItem)}</SidebarMenu>
               </SidebarGroupContent>
             </SidebarGroup>
-            {/* The person's chats, under Work where New is. */}
             {index === 0 && <ChatList />}
           </Fragment>
         ))}
       </SidebarContent>
 
-      {/* ── Profile footer with account dropdown ── */}
       <SidebarFooter>
         <SidebarMenu>
         <SidebarMenuItem>
@@ -224,7 +218,6 @@ export function AppSidebar() {
             sideOffset={8}
             className="w-64 rounded-xl border border-border bg-popover shadow-xl shadow-black/15 p-1"
           >
-            {/* User email header */}
             <DropdownMenuLabel className="px-3 py-2 font-normal">
               <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
             </DropdownMenuLabel>

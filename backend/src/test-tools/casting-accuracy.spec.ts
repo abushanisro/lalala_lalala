@@ -7,7 +7,6 @@ import {
   validateManifest,
 } from "./casting-accuracy";
 
-// A worker result reduced to what the gate reads. The hollow box of casting-worker/tests is 100 x 60 x 40 mm with one closed 60 x 20 x 20 mm cavity.
 const result = (
   over: {
     volume?: number | null;
@@ -37,7 +36,6 @@ const part = (over: Partial<ManifestPart> = {}): ManifestPart => ({
   id: "hollow",
   file: "hollow.step",
   densityKgM3: 7100,
-  // 216 000 mm3 = 0.000216 m3; x 7100 kg/m3 = 1.5336 kg
   labels: { weightKg: 1.5336, coreCount: 1, minWallMm: 10, drawAxis: "x" },
   ...over,
 });
@@ -144,12 +142,12 @@ describe("gate", () => {
     );
 
   it("passes a real corpus whose parts are within tolerance at the required rate and size", () => {
-    const g = gate(manifest(), reports(10, 1)); // coreCount 9 of 10 = 90 %
+    const g = gate(manifest(), reports(10, 1));
     expect(g).toMatchObject({ measurementsOk: true, s3Passed: true, failures: [] });
   });
 
   it("fails a metric below the required rate, saying which and by how much", () => {
-    const g = gate(manifest(), reports(10, 2)); // 80 % < 90 %
+    const g = gate(manifest(), reports(10, 2));
     expect(g.measurementsOk).toBe(false);
     expect(g.s3Passed).toBe(false);
     expect(g.failures).toEqual([

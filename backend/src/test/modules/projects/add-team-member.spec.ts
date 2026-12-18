@@ -15,7 +15,6 @@ const NOT_A_MEMBER = 'No member of this organization with that email or user id.
 interface Fixture {
   existing?: { data: unknown; error: unknown };
   insert?: { data: unknown; error: unknown };
-  /** Active members of ORG visible to the caller. */
   orgMembers?: string[];
   orgError?: unknown;
   team?: Array<{ id: string; user_id: string; role: string; created_at: string; email?: string | null }>;

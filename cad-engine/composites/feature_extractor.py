@@ -1,26 +1,3 @@
-"""
-What a laid-up composite part's cost rests on, measured from the solid.
-
-A composite part (prepreg plies laid on a one-sided tool, bagged and cured in an autoclave) is a shell: two skins, the tool side (the face
-laid on the tool) and the bag side, a few millimetres apart, joined by narrow edge strips (the trimmed edge, the walls of cutouts and holes).
-A STEP solid carries no ply book, so what the plies are is read from the shape of the laminate:
-
-  layup_direction     the direction the part is laid up along (the tool faces it): the one that leaves the least surface covered from it,
-                      and of equal ones the one with the larger outline (the molding analysis's pull direction).
-  surfaces            each face is a skin face or an edge strip: an edge strip is as narrow as the laminate behind it is thick. The skins are
-                      split into the tool side (the largest connected skin, smoothest of equal ones) and the bag side (every other skin face).
-  thickness_levels    the laminate thickness behind each bag-side face (largest ball, shared wall-thickness measure), grouped into levels.
-                      Level j is the region at least that thick, with its area and boundary length: a ply that needs the laminate that
-                      thick covers that region (ply drop-offs), and a level far thicker than the skins is a sandwich core. Which plies
-                      and which core are decided in the backend from the material's ply thickness; nothing here knows a ply thickness.
-  outline             the tool side seen along the layup direction: the outer area, the trim length (outer boundary), the footprint and
-                      height (tool and autoclave fit), and the openings in it (cutouts), whose share of the outline is the cutout rating.
-  curvature           per tool-side face, its largest principal curvature (1/m); the area-weighted average and the maximum: the ply
-                      deformation rating of the layup processes.
-  holes               holes through the laminate with their diameter (core potting, the holes a ply does not cut).
-
-These are measurements only. Ply count, core, cycle times and cost are decided in the backend from the staged composites reference data.
-"""
 from __future__ import annotations
 
 import logging
@@ -40,19 +17,14 @@ logger = logging.getLogger(__name__)
 
 VERSION = "composites-1"
 
-# Geometric, not a design rule: a surface within this of parallel to the layup direction is a side wall (the molding analysis's number).
 SIDE_WALL_DEG = 0.3
-# An edge strip is no wider than this many times the laminate thickness behind it (a strip's width is twice its area over its perimeter).
 EDGE_STRIP_WIDTH_FACTOR = 1.5
-# Two bag-side thicknesses within this are one level: the larger of 0.05 mm and 2 % (the ball measurement's own scatter on one face).
 LEVEL_TOLERANCE_MM = 0.05
 LEVEL_TOLERANCE_FRACTION = 0.02
-# Principal curvature sampled on this grid of each face's parameter range.
 CURVATURE_GRID = 5
 
 
 def _edge_topology(shape: Any) -> Tuple[Dict[int, float], Dict[int, List[int]], Dict[int, float]]:
-    """Each face's boundary length (mm); for each edge (by ordinal) the faces it bounds (by face ordinal, TopExp_Explorer order); each edge's length."""
     from OCC.Core.BRepGProp import brepgprop  # type: ignore
     from OCC.Core.GProp import GProp_GProps  # type: ignore
     from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_FACE  # type: ignore
@@ -68,7 +40,7 @@ def _edge_topology(shape: Any) -> Tuple[Dict[int, float], Dict[int, List[int]], 
         for g, i in index_of.get(hash(f), []):
             if g.IsSame(f):
                 return i
-        for i, g in enumerate(faces):  # a hash that differs for the same face (orientation): the slow way
+        for i, g in enumerate(faces):
             if g.IsSame(f):
                 return i
         return None
@@ -106,7 +78,6 @@ def _edge_topology(shape: Any) -> Tuple[Dict[int, float], Dict[int, List[int]], 
 
 
 def classify_faces(meshes: Sequence[FaceMesh], thickness: Dict[int, float], perimeter: Dict[int, float]) -> Dict[int, str]:
-    """'edge' for a face no wider than the laminate behind it (EDGE_STRIP_WIDTH_FACTOR), 'skin' otherwise. A face with no thickness is a skin."""
     out: Dict[int, str] = {}
     for f in meshes:
         t = thickness.get(f.index)
@@ -117,7 +88,6 @@ def classify_faces(meshes: Sequence[FaceMesh], thickness: Dict[int, float], peri
 
 
 def _components(nodes: Set[int], edge_faces: Dict[int, List[int]]) -> List[Set[int]]:
-    """The connected groups of `nodes`, two faces being connected when an edge bounds both."""
     adj: Dict[int, Set[int]] = {n: set() for n in nodes}
     for ids in edge_faces.values():
         inside = [i for i in ids if i in nodes]
@@ -141,11 +111,6 @@ def _components(nodes: Set[int], edge_faces: Dict[int, List[int]]) -> List[Set[i
 
 
 def split_skins(meshes: Sequence[FaceMesh], kinds: Dict[int, str], edge_faces: Dict[int, List[int]], direction: Vec) -> Tuple[Set[int], Set[int]]:
-    """
-    (tool side, bag side). The tool side is the largest connected skin: the surface the tool defines is one smooth piece, while the bag side
-    is broken by ply drop-offs and cores. Of two equal ones (a flat plate), the one with fewer faces, then the one facing against the layup
-    direction (the part lies on the tool, laid up from above).
-    """
     area = {f.index: f.area for f in meshes}
     normal: Dict[int, float] = {}
     for f in meshes:
@@ -164,10 +129,6 @@ def split_skins(meshes: Sequence[FaceMesh], kinds: Dict[int, str], edge_faces: D
 
 
 def step_faces(edges: Set[int], tool: Set[int], bag: Set[int], edge_faces: Dict[int, List[int]]) -> Dict[int, Set[int]]:
-    """
-    The edge strips inside the laminate (the wall of a ply drop-off or of a core): those that touch no tool-side face, each with the bag faces
-    it joins. The trimmed edge and a cutout's wall run through the whole laminate and touch the tool side.
-    """
     touches: Dict[int, Set[int]] = {i: set() for i in edges}
     for ids in edge_faces.values():
         for i in ids:
@@ -178,12 +139,6 @@ def step_faces(edges: Set[int], tool: Set[int], bag: Set[int], edge_faces: Dict[
 
 def thickness_levels(bag: Set[int], area: Dict[int, float], thickness: Dict[int, float], edge_faces: Dict[int, List[int]],
                      edge_length: Dict[int, float], hole_faces: Set[int], steps: Optional[Dict[int, Set[int]]] = None) -> List[Dict[str, Any]]:
-    """
-    The bag side's thickness levels, thinnest first. Each level's faces are those whose thickness falls in it; its region is every bag face at
-    least that thick, with the region's area and the length of its boundary (an edge of a region face not shared with another region face),
-    the walls of holes excepted: a ply is cut to the region's outline, and holes are drilled after cure. A step wall inside the laminate
-    (`steps`) whose bag faces are all in the region is inside it, not on its boundary: the plies under a drop-off run on past it.
-    """
     steps = steps or {}
     faces = sorted((i for i in bag if i in thickness), key=lambda i: thickness[i])
     bands: List[List[int]] = []
@@ -218,7 +173,6 @@ def thickness_levels(bag: Set[int], area: Dict[int, float], thickness: Dict[int,
 
 
 def outline(meshes: Sequence[FaceMesh], faces: Set[int], direction: Vec) -> Dict[str, Any]:
-    """The faces seen along `direction`: outer area, outer boundary length, openings (count, area), footprint and the extent along it."""
     from shapely.geometry import Polygon  # type: ignore
     from shapely.ops import unary_union  # type: ignore
 
@@ -245,7 +199,6 @@ def outline(meshes: Sequence[FaceMesh], faces: Set[int], direction: Vec) -> Dict
     outer = sum(Polygon(p.exterior).area for p in parts)
     openings = [{"area_mm2": round(Polygon(r).area, 2), "perimeter_mm": round(r.length, 2)} for p in parts for r in p.interiors if Polygon(r).area > 1.0]
     minx, miny, maxx, maxy = union.bounds
-    # The footprint long side first, with the in-plane direction each is measured along (for the faces at its two ends).
     sides = sorted([(maxx - minx, u), (maxy - miny, v)], key=lambda x: -x[0])
     return {
         "outer_area_mm2": round(outer, 2), "net_area_mm2": round(union.area, 2),
@@ -258,7 +211,6 @@ def outline(meshes: Sequence[FaceMesh], faces: Set[int], direction: Vec) -> Dict
 
 
 def face_curvature(shape: Any, ids: Set[int]) -> Dict[int, float]:
-    """Each face's largest principal curvature (1/m) over a CURVATURE_GRID x CURVATURE_GRID grid of its parameter range; a plane is 0."""
     from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
     from OCC.Core.BRepLProp import BRepLProp_SLProps  # type: ignore
     from OCC.Core.GeomAbs import GeomAbs_Plane  # type: ignore
@@ -281,14 +233,13 @@ def face_curvature(shape: Any, ids: Set[int]) -> Dict[int, float]:
                     props = BRepLProp_SLProps(s, uu, vv, 2, 1e-6)
                     if props.IsCurvatureDefined():
                         best = max(best, abs(props.MaxCurvature()), abs(props.MinCurvature()))
-                except Exception:  # a singular point (a cone's apex) has no curvature to read
+                except Exception:
                     continue
-        out[i] = round(best * 1000.0, 4)  # 1/mm -> 1/m
+        out[i] = round(best * 1000.0, 4)
     return out
 
 
 def curvature_summary(curv: Dict[int, float], area: Dict[int, float]) -> Dict[str, Any]:
-    """Area-weighted average and maximum curvature (1/m) of the faces, and the share of their area within 10 % of the maximum."""
     total = sum(area.get(i, 0.0) for i in curv)
     if total <= 0:
         return {"average_per_m": None, "max_per_m": None, "near_max_area_fraction": None, "faces": []}
@@ -304,11 +255,6 @@ def curvature_summary(curv: Dict[int, float], area: Dict[int, float]) -> Dict[st
 
 def laminate_measurements(meshes: Sequence[FaceMesh], tool: Set[int], bag: Set[int], trim_faces: Set[int], area: Dict[int, float],
                           shape_outline: Dict[str, Any], direction: Vec, tol: float) -> Dict[str, Any]:
-    """
-    The faces behind each number the composites cost reads, as feature_graph_v2 measurements (the calculator dialog's eye highlights them):
-    the tool side's area, the trimmed edge (the edge strips that run through the laminate), both skins, the height along the layup direction
-    and the footprint's length and width (the faces at the two ends of each).
-    """
     out: Dict[str, Any] = {
         "tool_area": {"value": round(sum(area[i] for i in tool), 3), "unit": "mm2", "method": "the tool side's faces",
                       "occurrences": [{"face_ids": sorted(tool)}], "reconciles": True},
@@ -328,7 +274,6 @@ def laminate_measurements(meshes: Sequence[FaceMesh], tool: Set[int], bag: Set[i
 
 
 def skin_features(tool: Set[int], levels: Sequence[Dict[str, Any]], edges: Set[int], stable: Dict[int, str]) -> List[Dict[str, Any]]:
-    """The tool surface, each thickness level and the edge strips as feature_graph_v2 features, for the process tree and the 3D highlight."""
     def occ(ids: Sequence[int], **extra: Any) -> Dict[str, Any]:
         o: Dict[str, Any] = {"face_ids": sorted(ids), **extra}
         s = [stable.get(i) for i in o["face_ids"]]
@@ -367,7 +312,7 @@ class CompositeFeatureExtractor:
         holes = recognize_holes(meshes, direction)
         hole_faces = {i for h in holes["holes"] for i in h["face_ids"]}
         for i in hole_faces:
-            kinds[i] = "edge"  # a hole's wall is an edge of the laminate whatever its width
+            kinds[i] = "edge"
         tool, bag = split_skins(meshes, kinds, edge_faces, direction)
         area = {f.index: f.area for f in meshes}
         edges = {i for i, k in kinds.items() if k == "edge"} - hole_faces
@@ -378,7 +323,7 @@ class CompositeFeatureExtractor:
         stable: Dict[int, str] = {}
         try:
             stable = build_stable_face_id_map(shape)
-        except Exception as e:  # the ids only serve highlighting; a part that cannot be hashed is still measured
+        except Exception as e:
             logger.warning(f"[Composites] stable_face_id build failed: {e}")
         features = hole_features(holes["holes"], stable) + skin_features(tool, levels, edges, stable)
         skin_t = levels[0]["thickness_mm"] if levels else None

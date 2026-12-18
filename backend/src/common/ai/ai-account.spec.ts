@@ -63,12 +63,10 @@ describe('the figures from the reports', () => {
 
 describe('AiAccountService', () => {
   const config = (values: Record<string, string>) => ({ get: (name: string) => values[name] }) as unknown as ConfigService;
-  /** A page of the reports: awaited it is the first page, iterated it is every row. */
   const page = <T>(rows: T[], refreshed: string | null = '2026-11-28T08:00:00Z') => Object.assign(Promise.resolve({ data: rows, data_refreshed_at: refreshed }), {
     async *[Symbol.asyncIterator]() { yield* await Promise.resolve(rows); },
   });
   interface Calls { cost: jest.Mock; usage: jest.Mock; limits: jest.Mock }
-  /** The service with Anthropic's client replaced by one that answers from these rows. */
   function service(values: Record<string, string>, calls: Calls): AiAccountService {
     const account = new AiAccountService(config(values));
     if (values.ANTHROPIC_ADMIN_API_KEY) {
@@ -126,7 +124,7 @@ describe('AiAccountService', () => {
     const calls = answering();
     const read = await service({ ANTHROPIC_ADMIN_API_KEY: 'admin-key' }, calls).read(new Date('2026-12-01T00:20:00Z'));
     expect(read).toMatchObject({ configured: true, asOf: null, month: { spendUsd: 0, startsAt: '2026-12-01T00:00:00.000Z' } });
-    expect(calls.cost).toHaveBeenCalledTimes(1);      // the week by model only
+    expect(calls.cost).toHaveBeenCalledTimes(1);
   });
 
   it('says the reports could not be read, without the key, when Anthropic refuses', async () => {
@@ -136,7 +134,7 @@ describe('AiAccountService', () => {
     expect(refused).toBeInstanceOf(BadGatewayException);
     expect(JSON.stringify((refused as BadGatewayException).getResponse())).not.toContain('admin-key');
     expect(JSON.stringify((refused as BadGatewayException).getResponse())).toMatch(/Check the Admin API key/);
-    await expect(account.read(NOW)).rejects.toBeInstanceOf(BadGatewayException);   // a failure is not kept: it is asked again
+    await expect(account.read(NOW)).rejects.toBeInstanceOf(BadGatewayException);
     expect(calls.usage).toHaveBeenCalledTimes(2);
   });
 
@@ -146,13 +144,13 @@ describe('AiAccountService', () => {
     it('gives the last reading at once, and asks for a new one behind it when that is older than five minutes', async () => {
       const calls = answering();
       const account = service({ ANTHROPIC_ADMIN_API_KEY: 'admin-key' }, calls);
-      expect(account.latest(NOW)).toBeNull();                       // nothing read yet: asked for, not waited for
+      expect(account.latest(NOW)).toBeNull();
       await settled();
       expect(account.latest(NOW)).toMatchObject({ asOf: '2026-11-28T08:00:00Z', month: { spendUsd: 3.51, budgetUsd: 18 } });
       expect(calls.usage).toHaveBeenCalledTimes(1);
 
       const later = new Date(NOW.getTime() + 6 * 60_000);
-      expect(account.latest(later)).toMatchObject({ month: { spendUsd: 3.51 } });   // the old reading, while the new one is on its way
+      expect(account.latest(later)).toMatchObject({ month: { spendUsd: 3.51 } });
       await settled();
       expect(calls.usage).toHaveBeenCalledTimes(2);
     });
@@ -175,7 +173,6 @@ describe('AiAccountService', () => {
       expect(service({}, answering()).monthBudgetUsd()).toBeNull();
       expect(service({ ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: '20' }, answering()).monthBudgetUsd()).toBe(18);
       expect(service({ ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: '20', AI_MONTHLY_BUDGET_USD: '12.5' }, answering()).monthBudgetUsd()).toBe(12.5);
-      // an empty setting reads as 0: it is "not set", never "no budget"
       expect(service({ ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: '20', AI_MONTHLY_BUDGET_USD: '' }, answering()).monthBudgetUsd()).toBe(18);
       expect(service({ ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: '20', AI_MONTHLY_BUDGET_USD: '0' }, answering()).monthBudgetUsd()).toBe(18);
     });

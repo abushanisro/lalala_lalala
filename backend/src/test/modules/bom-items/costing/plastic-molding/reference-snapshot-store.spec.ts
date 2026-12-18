@@ -20,7 +20,7 @@ function build(result: { error?: { message: string } | null; data?: unknown } = 
   const reasons: string[] = [];
   const database = { getPrivilegedClient: (reason: string) => { reasons.push(reason); return client; } };
   const svc = new PlasticReferenceService(database as never);
-  (svc as unknown as { rowsByFingerprint: Map<string, CanonicalReferenceRows> }).rowsByFingerprint.set(fingerprint, rows); // what getReference records when it resolves
+  (svc as unknown as { rowsByFingerprint: Map<string, CanonicalReferenceRows> }).rowsByFingerprint.set(fingerprint, rows);
   return { svc, calls, reasons, client };
 }
 
@@ -45,7 +45,7 @@ describe('reference snapshot store', () => {
   it('reads the stored rows back by fingerprint as the caller, or null when none are stored', async () => {
     const a = build({ data: { rows } });
     expect(await a.svc.loadSnapshot((a.client as never), fingerprint)).toEqual(rows);
-    expect(a.reasons).toEqual([]); // no privileged client: the caller reads under their own access
+    expect(a.reasons).toEqual([]);
     const b = build({ data: null });
     expect(await b.svc.loadSnapshot(b.client as never, fingerprint)).toBeNull();
   });

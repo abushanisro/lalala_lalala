@@ -4,7 +4,6 @@ const part = (id: string, name: string, volume_mm3: number | null, quantity_tota
 
 describe('the part a model file is of, when the file is an assembly', () => {
   it('is the part that is nearly all of the file, with the items fitted to it', () => {
-    // Found 2026-12-16: a housing of 49,240 cm3 with its dowel pins and thread inserts, 52 cm3 in all.
     const main = mainPartOf({ parts: [part('0:13', 'HOUSING', 49_240_626), part('0:6', 'PIN DOWEL', 4022, 3), part('0:14', 'INSERT 1/2-13', 1127, 8), part('0:2', 'INSERT 8-32', 141, 38)] });
     expect(main).toEqual({ id: '0:13', name: 'HOUSING', fitted: [{ name: 'PIN DOWEL', quantity: 3 }, { name: 'INSERT 1/2-13', quantity: 8 }, { name: 'INSERT 8-32', quantity: 38 }] });
   });

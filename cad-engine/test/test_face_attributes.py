@@ -1,12 +1,3 @@
-"""
-shared/face_attributes.py on real B-Rep: per-face attributes and edge convexity.
-
-  - box: 6 planes, 12 edges, every one convex at 90 degrees
-  - box with a rectangular pocket: its 8 inside edges (4 wall-to-floor, 4
-    corner) are concave, the 12 box edges + 4 rim edges are convex
-  - box with one filleted edge: the two fillet-to-face edges are smooth
-  - cylinder: the seam is omitted; both rim circles are convex
-"""
 import pytest
 
 pytest.importorskip("OCC")
@@ -43,9 +34,8 @@ def test_pocket_walls_meet_floor_concave():
     shape = BRepAlgoAPI_Cut(box, pocket).Shape()
     _, edges = build_face_attributes(shape)
     counts = _counts(edges)
-    # 4 wall <-> floor edges + 4 wall <-> wall corners inside the pocket
     assert counts["concave"] == 8, counts
-    assert counts["convex"] == 12 + 4, counts  # outer box + pocket rim
+    assert counts["convex"] == 12 + 4, counts
 
 
 def test_fillet_edges_are_smooth():

@@ -3,7 +3,6 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 
-/** Wide enough for the chat and the preview side by side (Tailwind's `lg`). */
 const SIDE_BY_SIDE = '(min-width: 1024px)';
 const wideNow = (): boolean => window.matchMedia(SIDE_BY_SIDE).matches;
 const onWidth = (notify: () => void): (() => void) => {
@@ -12,13 +11,6 @@ const onWidth = (notify: () => void): (() => void) => {
   return () => { query.removeEventListener('change', notify); };
 };
 
-/**
- * A chat with what it made beside it, as in an app builder (Lovable, Bolt): the conversation on the left and the preview on the
- * right, split by a bar that is dragged to give either side more room (or moved with the arrow keys once focused). The split is
- * remembered in the browser for next time. On a screen too narrow for both, one is shown at a time and a switch at the top chooses
- * which. The page owns the two; this only lays them out (what is typed is kept by the page, so crossing the width only lays them out
- * again). `previewAt` rises when the chat showed something in the preview: a screen showing one at a time then turns to the preview.
- */
 export function CostWorkspace({ chat, preview, previewAt = 0 }: { chat: ReactNode; preview: ReactNode; previewAt?: number }) {
   const wide = useSyncExternalStore(onWidth, wideNow, () => false);
   const [shown, setShown] = useState<'chat' | 'preview'>('chat');

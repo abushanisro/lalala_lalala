@@ -8,8 +8,6 @@ import type { CostSummaryDto, VacuumCastingBreakdown } from '../../../../../modu
 import type { RouteResultDto } from '../../../../../modules/bom-items/dto/route-comparison.dto';
 import { appliedOtherMoldingRouteId, isOtherMoldingRouteId, projectMoldingRoute } from '../../../../../modules/bom-items/costing/plastic-molding/molding-route-projection';
 
-// A molding route applied for a part becomes its cost summary: the Cost tab, the saved rows and the route comparison state one price.
-
 const line = (process: string, total: number) => ({ process, setupCost: 0, runCost: total, totalCost: total, cycleTimeMin: 0.2 }) as unknown as CostSummaryDto['processLines'][number];
 const injectionSummary = () => ({
   processLines: [line('Injection Molding', 0.37)], materialCost: 0.33, totalProcessCost: 0.37, totalCost: 0.7,
@@ -31,7 +29,7 @@ describe('which molding route a part was applied from', () => {
     expect(appliedOtherMoldingRouteId([null, 'auto_fill_from_route:im-compression-molding'])).toBe('im-compression-molding');
     expect(appliedOtherMoldingRouteId(['auto_fill_from_route:im-reaction-injection-molding'])).toBe('im-reaction-injection-molding');
     expect(appliedOtherMoldingRouteId(['auto_fill_from_route:im-vacuum-casting'])).toBe('im-vacuum-casting');
-    expect(appliedOtherMoldingRouteId(['auto_fill_from_route:im-small-50t'])).toBeNull();      // an injection tier: the summary prices it itself
+    expect(appliedOtherMoldingRouteId(['auto_fill_from_route:im-small-50t'])).toBeNull();
     expect(appliedOtherMoldingRouteId(['auto_fill_from_custom_route:im-compression-molding'])).toBeNull();
     expect(appliedOtherMoldingRouteId([null, undefined, 'a note typed by hand'])).toBeNull();
     expect(appliedOtherMoldingRouteId([])).toBeNull();
@@ -46,7 +44,7 @@ describe('projectMoldingRoute: the summary of an applied route', () => {
     projectMoldingRoute(s, route({ tooling: tooling as never }), 'im-structural-foam-molding');
     expect(s.processLines.map((l) => l.process)).toEqual(['Structural Foam Molding']);
     expect([s.materialCost, s.totalProcessCost, s.totalCost]).toEqual([1.46, 0.9, 2.36]);
-    expect(s.cycleTimes).toEqual({ laserMin: 0.2, pressBrakeMin: 0.01, tappingMin: 0, deburrMin: 0, totalMin: 0.21 });   // the route's cuttingMin is the summary's laserMin
+    expect(s.cycleTimes).toEqual({ laserMin: 0.2, pressBrakeMin: 0.01, tappingMin: 0, deburrMin: 0, totalMin: 0.21 });
     expect(s.tooling).toBe(tooling);
     expect(s.warnings).toContain('Priced as Structural Foam Molding — Milacron LP2500MHMWP-2x646, the applied route.');
   });
@@ -97,7 +95,7 @@ describe('projectMoldingRoute: a part applied as a vacuum casting', () => {
     expect([s.materialCost, s.totalCost]).toEqual([4.39, 14.92]);
     expect(s.vacuumCasting).toBe(vacuumCasting);
     expect(s.vacuumCastingTooling).toBe(vacuumCasting.tooling);
-    expect(s.tooling).toBeUndefined();          // the steel mold belongs to the injection price
+    expect(s.tooling).toBeUndefined();
     expect(s.injectionMolding).toBeUndefined();
     expect(s.warnings.join(' ')).not.toMatch(/has no staged mold-cost model/);
   });
@@ -105,7 +103,6 @@ describe('projectMoldingRoute: a part applied as a vacuum casting', () => {
   it('writes the master patterns and the moulds as the part\'s tooling, each spread over the whole quantity', () => {
     const s = injectionSummary();
     projectMoldingRoute(s, cast(), 'im-vacuum-casting');
-    // Vacuum casting has no tooling catalog, so its tools name no process and no catalog row.
     expect(routeToolingItems(s)).toEqual([
       { key: 'vacuum-casting-master-pattern', toolingType: 'pattern', description: 'Master patterns (3)', specifications: '3 x 168.82 USD', investmentUsd: 506.47, amortizationParts: 50, manufacturingProcess: null, catalogSource: null },
       { key: 'vacuum-casting-silicone-moulds', toolingType: 'mold', description: 'Silicone mould (1, 3 cavities each)', specifications: '1 x 251.69 USD', investmentUsd: 251.69, amortizationParts: 50, manufacturingProcess: null, catalogSource: null },

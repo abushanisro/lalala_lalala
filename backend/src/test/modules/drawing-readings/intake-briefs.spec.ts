@@ -19,7 +19,6 @@ describe('a brief', () => {
   });
 
   it('keeps only values the cost engines take, the place in its own spelling, and never a size or a wall', () => {
-    // A size or a wall the words state is not kept: a part's size is its CAD file's, and no solid is built from a stated one.
     expect(briefFrom({ annualVolume: 10000.4, productionLifeYears: 5, location: ' india ', wallMm: 2.5, sizeMm: [90, 250, 120] }, request))
       .toEqual({ annualVolume: 10000, productionLifeYears: 5, location: 'India', process: null });
     for (const gone of ['wallMm', 'sizeMm']) {
@@ -27,7 +26,6 @@ describe('a brief', () => {
       expect(INTAKE_BRIEF_SCHEMA.required).not.toContain(gone);
       expect(INTAKE_BRIEF_SYSTEM).not.toContain(gone);
     }
-    // How the person says the part is made is kept when it is one of the ways the platform knows, and nothing else is.
     expect(briefFrom({ process: 'machining' }, request)).toEqual({ ...NO_BRIEF, process: 'machining' });
     for (const process of ['Machining', 'other', 'welding', 7, null]) expect(briefFrom({ process }, request).process).toBeNull();
     expect(briefFrom({ annualVolume: 0, productionLifeYears: 400, location: 'Mars' }, request)).toEqual(NO_BRIEF);

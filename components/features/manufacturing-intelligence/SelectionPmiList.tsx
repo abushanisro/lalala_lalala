@@ -2,11 +2,6 @@
 
 import { noPmiReason, type SelectionPmi } from '@/lib/features/selection-pmi';
 
-/**
- * The PMI stated on the faces of what is selected (dimensions with their limits, geometric tolerances, datums), in the Geometric Cost
- * Drivers panel's Selected tab, under the measurements. Read-only: approving a decoded value stays in the viewer's PMI review. When no
- * record names the faces it says so, and whether the part has any PMI at all, rather than showing nothing.
- */
 export function SelectionPmiList({ pmi }: { pmi: SelectionPmi }) {
   return (
     <div data-testid="selection-pmi" className="px-3 py-3">

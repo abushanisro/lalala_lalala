@@ -10,11 +10,8 @@ import { moldCavityLookup } from '../../../../../modules/bom-items/costing/plast
 import { realPlasticReference } from './real-plastic-reference';
 import { steelTreatment } from '../../../../../modules/bom-items/costing/plastic-molding/reference/im-reference';
 
-// The mold tooling cost by its stored calculator (migration 1012): the staged lookups in, every price, hour and amortization step a formula.
 const REF = realPlasticReference();
 const CALCS = plasticMoldingCalculatorsByName();
-// The worked ABS mold (plastic-molding-accuracy.spec): BOM 2,140; design 3.24 h; assembly 23.18 h; window 10,000 mm2; one cavity; ABS 144,000 shots;
-// a 100 x 100 x 30 mm part on a 1,000 kN press.
 const BASE = selectMoldBase({ partLengthMm: 100, partWidthMm: 100, cavities: 1, clampKn: 1000, ref: REF.moldBase });
 const facts = (over: Partial<MoldToolingFacts> = {}): MoldToolingFacts => ({
   components: [{ componentName: 'Guide Pin', qty: 4, unitCostUsd: 100 }], componentsSubtotalUsd: 2140, moldBaseAreaMm2: 10_000,
@@ -26,9 +23,7 @@ const facts = (over: Partial<MoldToolingFacts> = {}): MoldToolingFacts => ({
   steelTreatment: steelTreatment(REF.moldBase.steel.name), runner: 'cold', gatesPerCavity: 1, ...over,
 });
 const NONE = { small: 0, medium: 0, large: 0 };
-/** The mold assembly extras of the worked mold (F-27): 2 ejector pins (10,000 / 7,903.21 mm2), the sprue and ring, 3 try-outs of 12 h on a 102 t press. */
 const EXTRAS_USD = 2 * (5 + 0.25 * 76.81) + (70 + 85) + 12 * 1 * 3 * 76.81;
-/** The plate steel by the formula, from the chosen base and the reference: what the calculator must give. */
 function expectedSteelUsd(): number {
   if ('missing' in BASE) throw new Error(BASE.missing.join());
   const mb = REF.moldBase;
@@ -62,7 +57,6 @@ describe('the mold tooling calculator', () => {
     expect(r.outputs['Mold Base Steel Cost']).toBeCloseTo(expectedSteelUsd(), 6);
     expect(r.outputs['Mold Base Steel Cost']).toBeGreaterThan(0);
     expect(r.outputs['Molds Required']).toBe(1);
-    // cavity: 40,000 mm2 = 62.0 in2 x 0.18 h/in2 (average, 900 faces) = 11.16 h x 100.55; polish: 0.04 m2 x 600 h/m2 = 24 h x 76.81
     expect(r.outputs['Cavity Machining Cost']).toBeCloseTo((40_000 / 645.16) * 0.18 * 100.55, 6);
     expect(r.outputs['Polish Cost']).toBeCloseTo(0.04 * 600 * 76.81, 6);
     expect(r.outputs['Ejector Pins']).toBe(2);
@@ -72,10 +66,8 @@ describe('the mold tooling calculator', () => {
     expect(r.outputs['Tryout Cost']).toBeCloseTo(36 * 76.81, 6);
     expect(r.outputs['Tooling Investment']).toBe(Math.floor((2140 + r.outputs['Toolroom Labour Cost']! + expectedSteelUsd() + r.outputs['Cavity Machining Cost']! + r.outputs['Polish Cost']! + EXTRAS_USD
       + r.outputs['Heat Treatment Cost']! + r.outputs['Cooling Cost']! + r.outputs['Hot Drop Cost']! + r.outputs['Baffle Cost']!) * 100 + 0.5) / 100);
-    // water baffles (F-37): the 446 mm base holds 2 x floor(446 / 76.2) = 10, at 8 USD + 0.15 h assembly each, tapped 0.75 h each + 4 h setup
     expect(r.outputs['Water Baffles']).toBe(10);
     expect(r.outputs['Baffle Cost']).toBeCloseTo(10 * (8 + 0.15 * 76.81) + (10 * 0.75 + 4) * 100.55, 6);
-    // the default tool steel AISI P20 is supplied pre-hardened (reference/mold-steel-treatment-reference.csv): no treatment is charged
     expect(r.outputs['Heat Treatment Cost']).toBe(0);
     expect(r.trace.find((t) => t.fieldName === 'Hardening Applies')?.source).toMatch(/AISI P20 \(pre-hardened \(quenched and tempered\)\) heat_treatment_required -> not charged/);
     expect(r.trace.find((t) => t.fieldName === 'Ejector Pin Cost')?.source).toMatch(/cmStandardToolingComponents: Ejector Pin/);
@@ -89,7 +81,6 @@ describe('the mold tooling calculator', () => {
   });
 
   it('prices the slide and lifter blocks the CAD engine sized: steel by volume, a cube of each machined at the cavity rate, CMM inspection', () => {
-    // 2 small lifters (75 in3 each) + 1 medium slide (1,100 in3); the cavity rate is 0.18 h/in2 (average, 900 faces)
     const r = runMoldTooling(facts({ sideActionBlocks: { slide: { ...NONE, medium: 1 }, lifter: { ...NONE, small: 2 }, unsized: 0 } }), CALCS);
     if (!r.derivable) throw new Error(r.missing.join());
     const steel = REF.moldBase.steel;
@@ -102,7 +93,6 @@ describe('the mold tooling calculator', () => {
     expect(r.outputs['Side Action Cost']).toBeCloseTo(r.outputs['Side Action Steel Cost']! + surface * 0.18 * 100.55 + (1.52 * 3 + 5) * 100.55, 6);
     expect(r.trace.find((t) => t.fieldName === 'Lifter Block Volume')?.source).toMatch(/2 small x 75 in³ \(smallLifterVolume\)/);
     expect(r.trace.find((t) => t.fieldName === 'Slide Block Volume')?.source).toMatch(/1 medium x 1100 in³ \(mediumSlideVolume\)/);
-    // Without the bundles' ids (an older signal) the volumes light no features: they open their calculation, each class's count x its volume variable.
     expect(r.trace.find((t) => t.fieldName === 'Slide Block Volume')?.ref).toMatchObject({ kind: 'calculation', name: 'Slide Block Volume: the slide bundles by size class' });
     const named = runMoldTooling(facts({
       sideActionBlocks: { slide: { ...NONE, medium: 1 }, lifter: { ...NONE, small: 2 }, unsized: 0 },
@@ -111,10 +101,8 @@ describe('the mold tooling calculator', () => {
     if (!named.derivable) throw new Error(named.missing.join());
     expect(named.trace.find((t) => t.fieldName === 'Slide Block Volume')?.ref).toEqual({ kind: 'features', label: 'slide bundles', features: [{ featureId: 'bundle-1' }] });
     expect(named.trace.find((t) => t.fieldName === 'Lifter Block Volume')?.ref).toEqual({ kind: 'features', label: 'lifter bundles', features: [{ featureId: 'bundle-2' }, { featureId: 'bundle-3' }] });
-    // and it is in the mold cost
     const without = runMoldTooling(facts(), CALCS);
     if (!without.derivable) throw new Error(without.missing.join());
-    // (P20 is not heat treated, F-29 version 2, so the blocks add only their own cost)
     expect(r.outputs['Mold Cost']! - without.outputs['Mold Cost']!).toBeCloseTo(r.outputs['Side Action Cost']!, 6);
   });
 
@@ -151,7 +139,6 @@ describe('the mold tooling calculator', () => {
   it('makes a rib taller than 20 mm an insert of its footprint class: steel, pocket, graphite electrodes, EDM burn and labour', () => {
     if ('missing' in BASE) throw new Error(BASE.missing.join());
     const mb = REF.moldBase;
-    // a 25 mm tall rib 300 x 2 mm (0.93 in2: small), a 40 mm rib 500 x 2 mm (1.55 in2: medium), a 15 mm rib (machined, no insert)
     const ribs = { measured: [{ heightMm: 25, lengthMm: 300, thicknessMm: 2 }, { heightMm: 40, lengthMm: 500, thicknessMm: 2 }, { heightMm: 15, lengthMm: 80, thicknessMm: 1 }], unmeasured: 0 };
     const r = runMoldTooling(facts({ ribs }), CALCS);
     if (!r.derivable) throw new Error(r.missing.join());
@@ -168,7 +155,6 @@ describe('the mold tooling calculator', () => {
     expect(r.outputs['Rib Insert Labour Cost']).toBeCloseTo((3 + 5) * 64.73 + (2 * 5 + pocketH) * 100.55 + 2 * (1 + 0.25) * 76.81, 6);
     expect(r.trace.find((t) => t.fieldName === 'Rib Inserts')?.source).toMatch(/1 small \+ 1 medium/);
     expect(r.trace.find((t) => t.fieldName === 'Electrode Material Cost')?.source).toMatch(/graphite/);
-    // no tall ribs: no insert cost, and no pocket setup charged
     const none = runMoldTooling(facts({ ribs: { measured: [{ heightMm: 15, lengthMm: 80, thicknessMm: 1 }], unmeasured: 0 } }), CALCS);
     if (!none.derivable) throw new Error(none.missing.join());
     expect(none.outputs['Rib Insert Cost']).toBe(0);

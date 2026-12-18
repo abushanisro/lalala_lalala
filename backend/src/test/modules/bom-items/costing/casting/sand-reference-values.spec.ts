@@ -1,5 +1,3 @@
-// How the staged reference data is read: a switch as true/false (usePreferredMachines is "true" in every memory domain, and read as a number
-// it was never on), and a lookup cell written with thousands separators as the number it is (the open-ended last row of a table).
 import { plainCell, resolveSandReference } from '../../../../../modules/bom-items/costing/casting/sand/sand-reference';
 
 const reference = (variables: Record<string, string | null>, lookups: { key: string; rows: Record<string, unknown>[] }[] = []) =>

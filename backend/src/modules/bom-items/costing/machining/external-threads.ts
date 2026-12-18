@@ -1,71 +1,36 @@
-// The external threads and the knurls a lathe cuts on a turned part, from its drawing's callouts and its turned diameters (Rings). Pure.
-//
-// A drawing's thread callout is a tapped hole or a thread turned on a diameter. Until the analyser read a callout's tolerance class, every
-// callout was tapped: an M12 x 1.75-6g on a Ø12 journal became a Tapping line at the tapping calculator's thread-engagement depth. Here:
-//
-//   the callout states its kind (its class: 6g / 2A external, 6H / 2B internal; or its words: EXTERNAL, TAPPED): that kind;
-//   it states none (every callout analysed before the class was read): external only when ALL hold
-//     - the CAD found no tapped hole of that size (a tapped hole is the CAD's word that the size is internal),
-//     - the drawing calls no internal thread of that size,
-//     - a turned diameter (Ring) of the part is at the thread's major diameter: nominal - max(0.15, 0.3 x pitch) <= D <= nominal + 0.05
-//       (an external thread's major diameter is turned to its nominal or a little under it, never over);
-//     otherwise it stays a tapped thread, as before.
-//
-// An external thread is turned on its Ring: the nearest diameter among those that match; when the callout counts fewer threads than there
-// are such Rings, the longest of them. Its length is the callout's stated length, else its Ring's length; an external thread by its class
-// with no Ring and no stated length is threaded for 1.5 x its nominal diameter (the project owner's decision of 2026-11-25), stated as an
-// assumption. Its pitch is the callout's written pitch, else the ISO 261 coarse pitch of its size (a UN thread's is 25.4 / its threads per
-// inch). A value none of these gives is the line's named gap.
-//
-// A knurl callout knurls the Ring at the diameter it names (within 0.2 mm), else the part's one Ring, else, with several, the largest (the
-// project owner's decision of 2026-11-25), stated as an assumption. Its length is the callout's, else its Ring's. No Ring and no named
-// diameter: the line's named gap. Its threads per inch (the feed of the Knurling calculator is the knurl's pitch, 25.4 / TPI, as the
-// workbook's Knurling sheet has it: user decision 2026-11-25) are the callout's TPI, else 25.4 / the callout's pitch in mm; a callout that
-// states neither leaves the calculator's own TPI (the sheet's example).
 import { isoCoarsePitchMm } from '../shared/core/default-rates.constants';
 import { normalizeThreadSpecs, type DrawnThread, type ThreadInput } from './feature-holes';
 import { ringLabel, type TurnedRing } from './process/turned-diameters';
 import { nominalThreadDiameterMm, unifiedThreadSize } from './thread-size';
 
-/** One external thread turned on the part (a Thread Turning calculator run): each value with where it came from. */
 export interface ExternalThread {
-  /** The callout's size ("M12", "1/4-20"). */
   size: string;
-  /** Names the run on its line: "M12 // Ring Ø12 x 18.33 mm", or the size alone when no Ring is threaded. */
   label: string;
   diameterMm: number;
   diameterSource: string;
-  /** Null: no length is stated or measured (the line's gap). */
   lengthMm: number | null;
   lengthSource: string;
-  /** Null: no pitch is written and the size is off the coarse series (the line's gap). */
   pitchMm: number | null;
   pitchSource: string;
   threads: number;
   threadsSource: string;
-  /** The Ring the thread is turned on (its faces lit); null when the CAD has no turned diameter at the thread's size. */
   ring: TurnedRing | null;
-  /** What the calculator lacks, named; empty when every input is known. */
   missing: string[];
 }
 
-/** One knurl rolled on the part (a Knurling calculator run). */
 export interface KnurlOp {
   label: string;
   diameterMm: number | null;
   diameterSource: string;
   lengthMm: number | null;
   lengthSource: string;
-  /** The knurl's threads per inch from its callout (a pitch in mm as 25.4 / pitch); null: the callout states none. */
   tpi: number | null;
   tpiSource: string;
-  /** The pitch in mm the callout states, when the TPI is worked out from it. */
   pitchMm: number | null;
   ring: TurnedRing | null;
   missing: string[];
 }
 
-/** A knurl callout as drawing_intelligence.knurls stores it (cad-engine drawing_analyzer._extract_knurls). */
 export interface KnurlCallout {
   pattern?: string | null;
   grade?: string | null;
@@ -76,22 +41,17 @@ export interface KnurlCallout {
   text?: string | null;
 }
 
-/** The user decision for a knurl note that names no diameter on a part with several turned diameters (2026-11-25). */
 export const KNURL_LARGEST_RING_ASSUMPTION = 'Assumption: the largest turned diameter; the knurl note names none';
-/** An external thread with no Ring and no stated length is threaded for this many nominal diameters (user decision 2026-11-25). */
 export const UNMEASURED_THREAD_LENGTH_D = 1.5;
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const INCH_MM = 25.4;
 
-/** The size a thread callout is grouped by ("M12x1.75" -> "M12"), as tapping groups it (normalizeThreadSpecs). */
 const sizeKey = (size: string) => normalizeThreadSpecs([{ size, count: 1 }])[0]?.size ?? size.trim().toUpperCase();
 
-// A thread size's nominal diameter and a unified inch size's own pitch: thread-size.ts, shared with tapping.
 export { nominalThreadDiameterMm, unifiedThreadSize };
 
-/** A callout's pitch and where it came from: written on the drawing, else a UN size's threads per inch, else the ISO 261 coarse pitch. */
 function pitchOf(d: DrawnThread, nominalMm: number | null): { pitchMm: number | null; source: string } {
   if (d.pitchMm != null && d.pitchMm > 0 && d.pitchStated !== false) {
     return { pitchMm: d.pitchMm, source: `Drawing: pitch of the ${d.size} x ${d.pitchMm} callout` };
@@ -106,15 +66,10 @@ function pitchOf(d: DrawnThread, nominalMm: number | null): { pitchMm: number | 
     : { pitchMm: null, source: '' };
 }
 
-/** The window a turned diameter must fall in to be a thread's major diameter: nominal - max(0.15, 0.3 x pitch) to nominal + 0.05. */
 function majorDiameterWindow(nominalMm: number, pitchMm: number | null): { lo: number; hi: number } {
   return { lo: r3(nominalMm - Math.max(0.15, 0.3 * (pitchMm ?? 0))), hi: r3(nominalMm + 0.05) };
 }
 
-/**
- * The Rings a thread is turned on: those in its major-diameter window, nearest diameter first; within one diameter, the longest. `count`
- * of them, or all when it counts more.
- */
 function ringsFor(rings: readonly TurnedRing[], nominalMm: number, window: { lo: number; hi: number }, count: number): TurnedRing[] {
   return rings
     .filter((r) => r.diameterMm >= window.lo && r.diameterMm <= window.hi)
@@ -124,10 +79,6 @@ function ringsFor(rings: readonly TurnedRing[], nominalMm: number, window: { lo:
 
 const classWords = (d: DrawnThread) => (d.toleranceClass ? ` tolerance class ${d.toleranceClass}` : '');
 
-/**
- * The drawing's thread callouts split into the external threads a lathe turns on the part's Rings and the internal ones it taps (left as
- * they are, for resolveThreads to merge with the CAD's tapped holes). `cadTapped` is the CAD's tapped holes (tappedHolesOfFeatures).
- */
 export function splitExternalThreads(
   drawn: readonly DrawnThread[], rings: readonly TurnedRing[], cadTapped: readonly ThreadInput[],
 ): { external: ExternalThread[]; internal: DrawnThread[] } {
@@ -197,7 +148,6 @@ export function splitExternalThreads(
   return { external, internal };
 }
 
-/** The knurl callouts on the part's Rings: one Knurling run each. */
 export function knurlsOnRings(knurls: readonly KnurlCallout[], rings: readonly TurnedRing[]): KnurlOp[] {
   return knurls.map((k, i) => {
     const text = (k.text ?? '').trim() || 'KNURL';

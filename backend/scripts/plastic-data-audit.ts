@@ -1,9 +1,3 @@
-// Audit of the plastics data staged in memory/ (injection molding): consistency between the two material files, injection data per material, press
-// sanity, which staged variables and lookup tables the backend reads, and housekeeping. Read-only; the rules are in src/test-tools/plastic-data-audit.ts.
-//
-//   ts-node scripts/plastic-data-audit.ts [--memory <dir>] [--detail <file.json>]
-//
-// Prints a Markdown report: counts and names only, safe to commit. memory/ is licensed data, so values go only to --detail, a file you keep local.
 import * as fs from 'fs';
 import * as path from 'path';
 

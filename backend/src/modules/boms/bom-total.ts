@@ -1,12 +1,3 @@
-/**
- * Shared BOM/project total from the authoritative bom_item_costs snapshots.
- * `amount` is own_cost: all five cost categories, excluding children. Quantities
- * are applied through the tree exactly once. No partial source sums or entered
- * unit_cost fallback can replace a complete, current snapshot.
- * Freshness and completeness are required even for zero amounts. One FX snapshot
- * is supplied by the caller. Invalid graphs or missing/untrusted costs fail closed.
- */
-
 export interface BomTotalItem {
   id: string;
   parent_item_id: string | null;
@@ -15,18 +6,14 @@ export interface BomTotalItem {
 
 export interface BomCostRow {
   itemId: string;
-  /** Persisted own_cost, including material, process, tooling, packaging and procured parts. */
   amount: unknown;
   currency: string | null;
-  /** Whether the authoritative producer established this amount's denomination. */
   trusted: boolean;
   isStale: boolean | null;
 }
 
 export interface BomTotalResult {
-  /** null when any contributing amount could not be converted. */
   total: number | null;
-  /** Items whose cost could not be established, for explanation. */
   unresolvedItems: string[];
 }
 
@@ -83,7 +70,6 @@ export function computeBomTotal(input: {
   }
   if (unresolved.size) return { total: null, unresolvedItems: [...unresolved] };
 
-  // Bottom-up traversal avoids recursive stack limits on deep, imported BOMs.
   const ready = items.filter(item => childCounts.get(item.id) === 0).map(item => item.id);
   let total = 0;
   for (let index = 0; index < ready.length; index++) {

@@ -1,28 +1,12 @@
-// What each manufacturing process does with a feature's required tolerances. The requirements themselves are process-independent (feature-tolerances.ts,
-// auto-detect.ts); everything a process knows is reached through its profile here, so no process's capability, threshold or operation choice applies to another.
-//
-// A profile states, for the part families one process covers:
-//   capability   where "what the process holds" comes from: its own row of tblGtolProcessCapabilities (a casting), the operation that makes each feature (machining),
-//                or nothing validated yet;
-//   operation    what is selected when a requirement is finer than that: machining after the primary process, a finer operation on a machined part, or nothing;
-//   cost         whether the selected operation is priced (secondary-machining-cost.ts), or none is selected at all.
-// A process with no validated capability or no validated operation selection never produces a cost: its toleranced features come back needs_review, with what is
-// missing. The same feature with the same tolerance therefore reads differently on a sand casting, a machined part and a moulded part, by design.
-//
-// Not built yet (each its own change): tolerance-dependent cycle time on machined parts, and validated rules for sheet metal, plastic moulding and the other
-// processes.
-
 import { isMachiningFamily } from '../../../../../domain/part-family';
 import type { InstanceRequirements, ResolvedRequirement } from './feature-tolerances';
 import type { MachiningNeedResult } from './machining-need';
 
 export interface ToleranceProcessProfile {
-  /** The process as the part page names it. */
   process: string;
   capability: 'primary_process' | 'feature_operation' | 'not_validated';
   operation: 'machining_after_primary' | 'finer_operation' | 'none';
   cost: 'priced' | 'none';
-  /** One sentence for the engineer: what is assessed and what is not. */
   note: string;
 }
 
@@ -58,7 +42,6 @@ const MACHINING: ToleranceProcessProfile = {
   note: 'Each feature is judged by the operation that makes it. A tolerance finer than that selects the cheapest finer operation that holds it (reaming, grinding), and its cost is added to the part.',
 };
 
-/** The profile of the process a part family is costed as. Any family with none gets a profile that assesses nothing and says so. */
 export function toleranceProfileOf(family: string): ToleranceProcessProfile {
   if (isMachiningFamily(family)) return MACHINING;
   return PROFILES[family] ?? {
@@ -77,23 +60,16 @@ export interface ToleranceDecision {
   occurrenceIndex: number;
   faceIds: number[];
   decision: ToleranceDecisionKind;
-  /** The process the feature was judged against; null when none was. */
   judgedAs: string | null;
-  /** The operations that hold the requirements (add_operation), in order: the cheapest that can be priced is the one costed. */
   operations: string[];
   requirements: ResolvedRequirement[];
   reason: string;
 }
 
-/**
- * One decision per feature, from the process's own assessment (`need`, machining-need.ts) when its profile has one. Without an assessment every toleranced
- * feature is needs_review. An operation is selected only when the profile prices it; anything undecided is needs_review, never a cost.
- */
 export function evaluateToleranceDecisions(input: {
   profile: ToleranceProcessProfile;
   features: readonly InstanceRequirements[];
   need: MachiningNeedResult | null;
-  /** Why there is no assessment (reference data not staged ...), when the profile would have one. */
   notAssessedReason?: string | null;
 }): ToleranceDecision[] {
   const { profile, need } = input;

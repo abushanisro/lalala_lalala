@@ -6,7 +6,6 @@ import {
   withSuggestions,
 } from '@/lib/flow-simulation/display';
 
-/** A 40 x 20 mm strip of 8 x 4 squares, filled left to right in one second. */
 function strip(): { mesh: FillMesh; run: FillRun } {
   const nodesMm: FillMesh['nodesMm'] = [];
   const triangles: FillMesh['triangles'] = [];
@@ -43,7 +42,7 @@ describe('the contour colour scale', () => {
     expect(scaleOf(values, false)).toEqual({ min: 1, max: 5000, top: 5000 });
     expect(scaleOf(values, true)).toEqual({ min: 1, max: 5000, top: 99 });
     expect(scaleOf([null, null], false)).toBeNull();
-    expect(position(7, { min: 7, max: 7, top: 7 })).toBe(0.5); // a flat field is one colour, not a division by zero
+    expect(position(7, { min: 7, max: 7, top: 7 })).toBe(0.5);
   });
 
   it('labels the legend from the top colour down in even steps', () => {
@@ -58,11 +57,11 @@ describe('the animation', () => {
     const scale = scaleOf(values, false);
     const half = nodeColours(values, scale, run.fillTimeS, 0.5, new Float32Array(3 * values.length));
     const colourOf = (node: number) => Array.from(half.slice(3 * node, 3 * node + 3));
-    expect(colourOf(0)).toEqual([1, 0, 0]); // the gate edge: highest pressure, red
-    expect(colourOf(4 * 5)).toEqual([0, 1, 0]); // x = 20 mm: reached exactly at 0.5 s, mid pressure
-    expect(colourOf(8 * 5).map((c) => Number(c.toFixed(2)))).toEqual(UNFILLED); // x = 40 mm: not yet
+    expect(colourOf(0)).toEqual([1, 0, 0]);
+    expect(colourOf(4 * 5)).toEqual([0, 1, 0]);
+    expect(colourOf(8 * 5).map((c) => Number(c.toFixed(2)))).toEqual(UNFILLED);
     const before = nodeColours(mesh.thicknessMm, scaleOf(mesh.thicknessMm, false), null, 0, new Float32Array(3 * values.length));
-    expect(Array.from(before.slice(0, 3))).toEqual([0, 1, 0]); // a uniform wall: the middle colour everywhere
+    expect(Array.from(before.slice(0, 3))).toEqual([0, 1, 0]);
   });
 
   it('counts what has happened by a time with a binary search', () => {
@@ -76,10 +75,10 @@ describe('direction arrows', () => {
     const { mesh, run } = strip();
     const plan = planArrows(mesh, run, 8);
     expect(plan.arrows.length).toBeGreaterThanOrEqual(6);
-    expect(plan.arrows.length).toBeLessThanOrEqual(16); // 64 triangles thinned to about 8
+    expect(plan.arrows.length).toBeLessThanOrEqual(16);
     expect(plan.arrows.every((a) => a.direction[0] === 1 && a.direction[1] === 0 && a.speed === 40)).toBe(true);
     expect(plan.arrows.map((a) => a.time)).toEqual([...plan.arrows.map((a) => a.time)].sort((a, b) => a - b));
-    expect(plan.length).toBeLessThan(10); // shorter than the spacing: neighbours do not overlap
+    expect(plan.length).toBeLessThan(10);
   });
 
   it('puts no arrow on a triangle the melt never closed', () => {
@@ -124,8 +123,8 @@ describe('results and setup', () => {
     expect(requestOf(EMPTY_SETUP).missing).toEqual(['a gate (click the model)', 'fill time (0 to 600 s)', "the grade's flow length ratio", 'the injection pressure available (MPa)']);
     const filled = { ...EMPTY_SETUP, gate: [1, 2, 3] as [number, number, number], fillTimeS: '1.2', flowLengthRatio: '175', maxInjectionPressureMpa: '127.5' };
     expect(requestOf(filled)).toEqual({ request: { gateMm: [1, 2, 3], fillTimeS: 1.2, flowLengthRatio: 175, maxInjectionPressureMpa: 127.5 }, missing: [] });
-    expect(requestOf({ ...filled, meltTempC: '240' }).request).toMatchObject({ meltTempC: 240 }); // recorded with the run when given
-    expect(requestOf({ ...filled, n: '0.3' }).request).not.toHaveProperty('rheology'); // constants typed in the other mode are not sent
+    expect(requestOf({ ...filled, meltTempC: '240' }).request).toMatchObject({ meltTempC: 240 });
+    expect(requestOf({ ...filled, n: '0.3' }).request).not.toHaveProperty('rheology');
   });
 });
 
@@ -149,7 +148,7 @@ describe('automatic setup', () => {
       maxInjectionPressureMpa: { value: '105', source: "the ABS record, less the hot runner's loss" },
       flowLengthRatio: { value: '175', source: 'the ABS record' },
     });
-    expect(suggestionsOf(ABS, { fillTimeS: null, runner: null }).maxInjectionPressureMpa?.value).toBe('127.5'); // runner not known: the cold runner's
+    expect(suggestionsOf(ABS, { fillTimeS: null, runner: null }).maxInjectionPressureMpa?.value).toBe('127.5');
   });
 
   it('suggests nothing the data does not hold', () => {
@@ -164,7 +163,7 @@ describe('automatic setup', () => {
     const suggestions = suggestionsOf(ABS, { fillTimeS: 1.2, runner: 'cold' });
     const fresh = withSuggestions(EMPTY_SETUP, suggestions);
     expect(fresh).toMatchObject({ fillTimeS: '1.2', meltTempC: '240', maxInjectionPressureMpa: '127.5', flowLengthRatio: '175', viscosity: 'estimate' });
-    expect(requestOf({ ...fresh, gate: [0, 0, 0] }).missing).toEqual([]); // one click on the part and it can run
+    expect(requestOf({ ...fresh, gate: [0, 0, 0] }).missing).toEqual([]);
     const own = withSuggestions({ ...EMPTY_SETUP, fillTimeS: '0.8', meltTempC: '225' }, suggestions);
     expect(own).toMatchObject({ fillTimeS: '0.8', meltTempC: '225', flowLengthRatio: '175' });
   });

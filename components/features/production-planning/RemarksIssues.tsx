@@ -97,7 +97,6 @@ interface RemarksIssuesProps {
   lotId: string;
 }
 
-// Helper function to safely format dates
 const formatDate = (dateString: string | null | undefined, options: { time?: boolean } = {}) => {
   if (!dateString) return 'Unknown date';
   
@@ -113,7 +112,6 @@ const formatDate = (dateString: string | null | undefined, options: { time?: boo
   }
 };
 
-// Helper function to show relative time (e.g., "2 hours ago", "3 days ago")
 const getTimeAgo = (dateString: string | null | undefined): string => {
   if (!dateString) {
     return 'Unknown time';
@@ -187,12 +185,10 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
   const [selectedProcess, setSelectedProcess] = useState<ProcessOption | null>(null);
   const [selectedSubtask, setSelectedSubtask] = useState<SubtaskOption | null>(null);
   
-  // State to trigger re-render for relative time updates
   const [, setTimeUpdateTrigger] = useState(0);
 
-  // Load comment count for a single remark
   const loadCommentCount = async (remarkId: string) => {
-    if (commentCounts[remarkId] !== undefined) return; // Already loaded
+    if (commentCounts[remarkId] !== undefined) return;
 
     try {
       const commentsData = await CommentsApi.getCommentsByRemark(remarkId);
@@ -225,26 +221,22 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
     fetchRemarksData();
   }, [lotId]);
 
-  // Update relative time display every minute
   useEffect(() => {
     const interval = setInterval(() => {
       setTimeUpdateTrigger(prev => prev + 1);
-    }, 60000); // Update every minute
+    }, 60000);
 
     return () => clearInterval(interval);
   }, []);
 
-  // Fetch processes when form is opened and 'Specific Process' might be selected
   const fetchProcesses = async () => {
-    if (processes.length > 0) return; // Already loaded
+    if (processes.length > 0) return;
 
     try {
       setLoadingProcesses(true);
 
-      // Get processes with subtasks and their BOM requirements
       const response = await productionPlanningApi.getProcessesByLot(lotId, false);
       
-      // Also get selected BOM items from the lot
       let selectedBomItems = [];
       try {
         const lotResponse = await productionPlanningApi.getProductionLotById(lotId);
@@ -261,18 +253,15 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
       }
 
       const mappedProcesses: ProcessOption[] = await Promise.all(processData.map(async (process: any) => {
-        // Handle different possible subtask field names
         const rawSubtasks = process.subtasks || process.sub_tasks || process.subTasks || [];
 
         const mappedSubtasks = await Promise.all(rawSubtasks.map(async (subtask: any) => {
-          // Get all BOM requirements for this subtask
           const allBomRequirements = subtask.bom_requirements || subtask.bomRequirements || [];
           
           
           let bomRequirements = [];
           
           if (selectedBomItems.length > 0) {
-            // If we have selected BOM items, filter to only show those
             bomRequirements = allBomRequirements
               .filter((req: any) => {
                 const bomItemId = req.bom_item_id || req.bomItemId;
@@ -280,7 +269,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
                 return hasMatch;
               })
               .map((req: any) => {
-                // Find the selected BOM item data
                 const selectedBomItem = selectedBomItems.find((item: any) => item.id === (req.bom_item_id || req.bomItemId));
                 
                 return {
@@ -298,19 +286,15 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
                 };
               });
           } else {
-            // Fallback: Show all BOM requirements if no selected items
             bomRequirements = await Promise.all(allBomRequirements.map(async (req: any) => {
               let bomItem = req.bom_item || req.bomItem || req.bom_items || {};
               
-              // If no BOM item data but we have an ID, try to fetch it
               if ((!bomItem || Object.keys(bomItem).length === 0) && (req.bom_item_id || req.bomItemId)) {
                 try {
                   const bomItemId = req.bom_item_id || req.bomItemId;
                   
-                  // Try multiple API endpoints to find BOM item data
                   let fetchedBomItem = null;
                   
-                  // Try 1: /api/bom-items/{id}
                   try {
                     const response1 = await fetch(`/api/bom-items/${bomItemId}`);
                     if (response1.ok) {
@@ -318,7 +302,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
                     }
                   } catch (e) { /* API call failed */ }
                   
-                  // Try 2: /api/boms/items/{id} 
                   if (!fetchedBomItem) {
                     try {
                       const response2 = await fetch(`/api/boms/items/${bomItemId}`);
@@ -328,7 +311,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
                     } catch (e) { /* API call failed */ }
                   }
                   
-                  // Try 3: Use apiClient (from the lib)
                   if (!fetchedBomItem) {
                     try {
                       const { apiClient } = await import('@/lib/api/client');
@@ -375,7 +357,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
           };
         }));
 
-        // Create unique process name if original name is generic
         const rawName = process.processName || process.name || process.process_name || process.sectionName;
         const isGenericName = rawName === 'Process' || rawName === 'Inspection' || rawName === 'Raw Material' || rawName === 'Packing';
         const uniqueName = isGenericName
@@ -401,36 +382,32 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
     }
   };
 
-  // Handle applies to change
   const handleAppliesToChange = (value: string) => {
     setFormData(prev => ({
       ...prev,
       appliesTo: value,
-      processId: '', // Reset process selection
-      subtaskId: '', // Reset subtask selection
-      bomPartId: ''  // Reset BOM part selection
+      processId: '',
+      subtaskId: '',
+      bomPartId: ''
     }));
     setSelectedProcess(null);
     setSelectedSubtask(null);
 
-    // Fetch processes if process-related scope is selected
     if (value === 'PROCESS' || value === 'SUBTASK' || value === 'BOM_PART') {
       fetchProcesses();
     }
   };
 
-  // Handle process selection
   const handleProcessChange = (processId: string) => {
     const process = processes.find(p => p.id === processId);
     setSelectedProcess(process || null);
     setFormData(prev => ({
       ...prev,
       processId,
-      subtaskId: '' // Reset subtask when process changes
+      subtaskId: ''
     }));
   };
 
-  // Handle subtask selection
   const handleSubtaskChange = (subtaskId: string) => {
     const actualSubtaskId = subtaskId === 'none' ? '' : subtaskId;
     const subtask = selectedProcess?.subtasks?.find(s => s.id === actualSubtaskId);
@@ -439,13 +416,11 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
     setFormData(prev => ({
       ...prev,
       subtaskId: actualSubtaskId,
-      bomPartId: '' // Reset BOM part when subtask changes
+      bomPartId: ''
     }));
   };
 
-  // Handle BOM part selection
   const handleBomPartChange = (bomPartId: string) => {
-    // Don't allow selection of the disabled placeholder option
     if (bomPartId === 'none') {
       return;
     }
@@ -473,7 +448,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
       return;
     }
 
-    // Additional validation for process/subtask scopes
     if (formData.appliesTo === 'PROCESS' && !formData.processId) {
       return;
     }
@@ -509,7 +483,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
         appliesTo: formData.appliesTo as RemarkScope,
       };
 
-      // Add process/subtask IDs based on scope
       if (formData.appliesTo === 'PROCESS' && formData.processId) {
         remarkData.processId = formData.processId;
       }
@@ -535,7 +508,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
         }
       }
 
-      // Only add optional fields if they have values
       if (formData.description && formData.description.trim()) {
         remarkData.description = formData.description.trim();
       }
@@ -544,7 +516,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
         remarkData.assignedTo = formData.assignedTo.trim();
       }
 
-      // Set context reference based on selected process/subtask
       if (formData.appliesTo === 'PROCESS' && selectedProcess) {
         remarkData.contextReference = selectedProcess.name;
       } else if (formData.appliesTo === 'SUBTASK') {
@@ -554,7 +525,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
             remarkData.contextReference = `${selectedProcess.name} > ${selectedSubtask.name}`;
           }
         } else if (selectedProcess) {
-          // If only process is selected for subtask scope
           remarkData.contextReference = `${selectedProcess.name} (Process level)`;
         }
       } else if (formData.appliesTo === 'BOM_PART') {
@@ -567,7 +537,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
       }
 
       await RemarksApi.createRemark(remarkData);
-      // Refresh the remarks list after creation
       const updatedRemarks = await RemarksApi.getRemarksByLot(lotId);
       setRemarks(Array.isArray(updatedRemarks) ? updatedRemarks : []);
       setShowNewRemark(false);
@@ -597,7 +566,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
 
     try {
       await RemarksApi.deleteRemark(remarkId);
-      // Remove from state immediately for better UX
       setRemarks(prev => prev.filter(r => r.id !== remarkId));
     } catch (error) {
       // Error deleting remark
@@ -630,13 +598,11 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
   };
 
 
-  // Comment handling functions
   const loadComments = async (remarkId: string) => {
     try {
       setLoadingComments(true);
       const commentsData = await CommentsApi.getCommentsByRemark(remarkId);
       setComments(commentsData || []);
-      // Update comment count for this remark
       setCommentCounts(prev => ({
         ...prev,
         [remarkId]: commentsData?.length || 0
@@ -663,7 +629,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
       });
 
       setNewComment('');
-      // Reload comments
       await loadComments(selectedRemark.id);
     } catch (error) {
       // Error posting comment
@@ -677,7 +642,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
 
     try {
       await CommentsApi.deleteComment(commentId);
-      // Reload comments
       if (selectedRemark) {
         await loadComments(selectedRemark.id);
       }
@@ -686,7 +650,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
     }
   };
 
-  // Load comments when a remark is selected
   useEffect(() => {
     if (selectedRemark) {
       loadComments(selectedRemark.id);
@@ -698,12 +661,11 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
     const matchesSearch = (remark.title || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
       (remark.description || '').toLowerCase().includes(searchTerm.toLowerCase());
     const matchesType = filterType === 'all' || remark.remarkType === filterType;
-    const matchesLevel = filterLevel === 'all' || filterLevel === 'all'; // Simplify for now since appliesTo doesn't exist
+    const matchesLevel = filterLevel === 'all' || filterLevel === 'all';
     const matchesStatus = filterStatus === 'all' || remark.status === filterStatus;
     return matchesSearch && matchesType && matchesLevel && matchesStatus;
   });
 
-  // Calculate statistics
   const totalRemarks = (remarks || []).length;
   const openRemarks = (remarks || []).filter(r => r && r.status === 'OPEN').length;
   const criticalRemarks = (remarks || []).filter(r => r && r.priority === 'CRITICAL').length;
@@ -717,7 +679,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
 
   return (
     <div className="space-y-6">
-      {/* Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -772,7 +733,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
         </Card>
       </div>
 
-      {/* Remarks and Issues */}
       <Card>
         <CardHeader>
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -856,7 +816,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
                     </div>
                   </div>
 
-                  {/* Process Selection - Show when 'PROCESS', 'SUBTASK' or 'BOM_PART' is selected */}
                   {(formData.appliesTo === 'PROCESS' || formData.appliesTo === 'SUBTASK' || formData.appliesTo === 'BOM_PART') && (
                     <div className="grid grid-cols-1 gap-4">
                       <div>
@@ -900,7 +859,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
                         )}
                       </div>
 
-                      {/* Subtask Selection - Show when process is selected and has subtasks */}
                       {selectedProcess && selectedProcess.subtasks && selectedProcess.subtasks.length > 0 && (
                         <div>
                           <Label htmlFor="subtask">
@@ -942,7 +900,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
                             </SelectContent>
                           </Select>
 
-                          {/* Note about subtask selection */}
                           <p className="text-xs text-muted-foreground mt-1">
                             {(formData.appliesTo === 'SUBTASK' || formData.appliesTo === 'BOM_PART')
                               ? 'Select a specific subtask for granular remark targeting.'
@@ -952,7 +909,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
                         </div>
                       )}
 
-                      {/* Show message if no subtasks available but subtask/bompart scope is selected */}
                       {(formData.appliesTo === 'SUBTASK' || formData.appliesTo === 'BOM_PART') && selectedProcess &&
                         (!selectedProcess.subtasks || selectedProcess.subtasks.length === 0) && (
                           <div className="p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
@@ -963,7 +919,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
                           </div>
                         )}
 
-                      {/* BOM Part Selection - Show when 'BOM_PART' is selected and subtask has BOM parts */}
                       {formData.appliesTo === 'BOM_PART' && selectedSubtask &&
                         selectedSubtask.bomRequirements && selectedSubtask.bomRequirements.length > 0 && (
                           <div className="space-y-2">
@@ -981,7 +936,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
                                 <SelectValue placeholder="Select a BOM part" />
                               </SelectTrigger>
                               <SelectContent>
-                                {/* Empty option to ensure manual selection is required */}
                                 <SelectItem value="none" disabled>
                                   <span className="text-muted-foreground">Select a BOM part below...</span>
                                 </SelectItem>
@@ -1035,7 +989,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
                           </div>
                         )}
 
-                      {/* Show message if no BOM parts available but BOM_PART scope is selected */}
                       {formData.appliesTo === 'BOM_PART' && selectedSubtask &&
                         (!selectedSubtask.bomRequirements || selectedSubtask.bomRequirements.length === 0) && (
                           <div className="p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
@@ -1084,7 +1037,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
           </div>
         </CardHeader>
         <CardContent>
-          {/* Filters */}
           <div className="flex flex-col lg:flex-row gap-4 mb-6">
             <div className="flex-1">
               <Label htmlFor="search">Search</Label>
@@ -1148,7 +1100,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
             </div>
           </div>
 
-          {/* Remarks List */}
           <div className="space-y-4">
             {filteredRemarks.map((remark) => (
               <Card key={remark.id} className="border-l-4 border-l-orange-500">
@@ -1251,7 +1202,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
         </CardContent>
       </Card>
 
-      {/* Remark Details Modal */}
       {selectedRemark && (
         <Dialog open={!!selectedRemark} onOpenChange={() => setSelectedRemark(null)}>
           <DialogContent className="max-w-3xl max-h-[80vh] overflow-y-auto">
@@ -1306,8 +1256,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
                 )}
               </div>
 
-              {/* Comments count not available in Remark interface, will show comment count from loaded comments */}
-
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <Label htmlFor="status">Status</Label>
@@ -1339,14 +1287,12 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
                 </div>
               </div>
 
-              {/* GitHub-style Comments Section */}
               <div className="border-t pt-4">
                 <h4 className="font-medium mb-4 flex items-center gap-2">
                   <span>Comments</span>
                   <Badge variant="secondary">{comments.length}</Badge>
                 </h4>
 
-                {/* Comments List */}
                 {loadingComments ? (
                   <ListSkeleton rows={2} label="Loading comments…" />
                 ) : comments.length > 0 ? (
@@ -1384,7 +1330,6 @@ export const RemarksIssues = ({ lotId }: RemarksIssuesProps) => {
                   <p className="text-sm text-muted-foreground mb-4">No comments yet.</p>
                 )}
 
-                {/* Add New Comment */}
                 <div>
                   <Textarea
                     placeholder="Add a comment or update..."

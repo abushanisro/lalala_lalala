@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const upstream = vi.fn<typeof fetch>();
 
-// The route remembers the last answer, so each test loads a fresh copy of it.
 const load = async () => {
   vi.resetModules();
   return import('@/app/api/health/route');

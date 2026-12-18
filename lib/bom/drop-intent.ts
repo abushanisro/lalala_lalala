@@ -1,7 +1,3 @@
-// What dropping one BOM item on another does, decided once: the row under the cursor shows it while dragging, and the drop carries it out.
-// Pure. The rules are the BOM table's: siblings of one type reorder, root assemblies swap, a child part goes into a sub-assembly or an
-// assembly, a sub-assembly into an assembly; nothing goes into its own sub-components.
-
 export interface DropItem {
   id: string;
   name: string;
@@ -11,15 +7,10 @@ export interface DropItem {
 }
 
 export type DropIntent =
-  /** Dropped on itself, or where it already is: nothing to do. */
   | { kind: 'none'; label: string }
-  /** Not a move the BOM allows; the label says why. */
   | { kind: 'invalid'; label: string }
-  /** A sibling of the same type: it takes the target's place, the target and those after it move down one. */
   | { kind: 'reorder'; label: string }
-  /** Two root assemblies trade places. */
   | { kind: 'swap'; label: string }
-  /** It moves under the target, at the target's child level. */
   | { kind: 'into'; label: string; parentId: string; bomLevel: string };
 
 const TYPE_NAME: Readonly<Record<string, string>> = { assembly: 'an assembly', sub_assembly: 'a sub-assembly', child_part: 'a child part', specification: 'a specification' };
@@ -27,7 +18,6 @@ const typeName = (t: string) => TYPE_NAME[t] ?? t.replace(/_/g, ' ');
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const isRoot = (i: DropItem) => !i.parentItemId?.trim();
 
-/** Whether `ancestorId` sits above `id` in the tree (moving it under `id` would close a loop). */
 function isUnder(items: readonly DropItem[], id: string, ancestorId: string): boolean {
   const byId = new Map(items.map((i) => [i.id, i]));
   const seen = new Set<string>();
@@ -48,7 +38,6 @@ export function dropIntent(dragged: DropItem, target: DropItem, items: readonly 
     return { kind: 'swap', label: `Swap with “${target.name}”` };
   }
   const intoAllowed =
-    // A specification (a document listed in an assembly) moves between assemblies as a part does.
     ((dragged.itemType === 'child_part' || dragged.itemType === 'specification') && (target.itemType === 'sub_assembly' || target.itemType === 'assembly'))
     || (dragged.itemType === 'sub_assembly' && target.itemType === 'assembly');
   if (!intoAllowed) return { kind: 'invalid', label: `${cap(typeName(dragged.itemType))} can't go into ${typeName(target.itemType)}` };

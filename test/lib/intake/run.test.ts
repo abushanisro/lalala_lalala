@@ -3,18 +3,15 @@ import { describe, expect, it } from "vitest";
 import { NO_CAD_FILE, type IntakePlan, type PlanPart } from "@/lib/intake/plan";
 import { beginIntake, bomPath, partPath, runIntake, type IntakeApi, type IntakeEvent, type IntakeResult, type PartOutcome } from "@/lib/intake/run";
 
-/** A part with its drawing and no CAD file: it has no 3D model, so no cost. */
 const drawn = (file: string, over: Partial<PlanPart> = {}): PlanPart => ({
   file, name: file.replace(".png", ""), partNumber: `PN-${file}`, quantity: 2, materialRead: "AL 6061-T6", grade: "Aluminum, ANSI 6061", processGroup: "Machining",
   processReason: null, shape: { kind: "block", lengthMm: 120, widthMm: 60, heightMm: 12 }, holes: [], unsure: [], ...over,
 });
-/** The same part with its own STEP file beside the drawing ("a.png" with "a.step"): it is costed from that file. */
 const part = (file: string, over: Partial<PlanPart> = {}): PlanPart => drawn(file, { model: file.replace(/\.[^.]+$/, ".step"), ...over });
 const plan = (over: Partial<IntakePlan> = {}): IntakePlan =>
   ({ projectName: " Bracket job ", bomName: "From drawings", location: "India", annualVolume: 5000, batchSize: null, parts: [part("a.png")], cadFiles: [], ...over });
 const file = (name: string) => new File(["x"], name);
 
-/** A server that records what it was asked, in order. `fail` names a call to refuse. */
 function server(fail?: (call: string) => string | null, analysis: boolean[] = [true], missing: string[] = ["cad_features"]) {
   const calls: string[] = [];
   const say = <T>(call: string, answer: T): Promise<T> => {
@@ -64,7 +61,6 @@ describe("runIntake", () => {
     const s = server();
     await run(stated, s);
     expect(s.calls.slice(2, 5)).toEqual(["item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061", "reading I1 2X Ø8 ±0.01 general ISO 2768-mK form block", "upload I1 a.png + a.step"]);
-    // The first test's part states none: nothing was sent for it.
     const silent = server();
     await run(plan(), silent);
     expect(silent.calls.some(call => call.startsWith("reading"))).toBe(false);
@@ -83,12 +79,10 @@ describe("runIntake", () => {
   it("creates a part that has only a drawing or a picture that does not dimension its form with that file kept, and no cost", async () => {
     const s = server();
     const { result, events } = await run(plan({ parts: [drawn("a.png", { shape: null }), drawn("sheet.pdf", { shape: null })] }), s, ["a.png", "sheet.pdf"]);
-    // The two parts are made side by side: each in its own order.
     expect(s.calls.slice(0, 2)).toEqual(["project Bracket job", "bom P From drawings"]);
     expect(s.calls.filter(c => /PN-a\.png|I1/.test(c))).toEqual(["item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061", "upload I1 a.png", "group I1 Machining"]);
     expect(s.calls.filter(c => /PN-sheet\.pdf|I2/.test(c))).toEqual(["item PN-sheet.pdf qty 2 vol 5000 grade Aluminum, ANSI 6061", "upload I2 sheet.pdf", "group I2 Machining"]);
     expect(s.calls).toHaveLength(8);
-    // nothing is measured, analysed or costed: there is no size to do it from. Each keeps its process, so costing it again does not ask it.
     expect(s.calls.some(call => /^(analyse|apply|import)/.test(call))).toBe(false);
     expect(result.parts).toEqual([
       { file: "a.png", itemId: "I1", costed: false, detail: NO_CAD_FILE },
@@ -104,7 +98,6 @@ describe("runIntake", () => {
     expect(s.calls).toEqual([
       "project Bracket job", "bom P From drawings",
       "item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061",
-      // The form and holes the analysis measures the part from go with the part.
       "reading I1  holes 1 form block",
       "upload I1 a.png",
       "group I1 Machining", "analyse I1", "apply I1 India auto Aluminum, ANSI 6061 vol 5000 batch -",
@@ -177,7 +170,6 @@ describe("runIntake", () => {
     const { events } = await run(plan({ location: "India", region: "Hosur", regionName: "Hosur (Tamil Nadu)" }), s);
     expect(applied).toEqual([{ costRegion: "Hosur" }]);
     expect(events.map(event => event.detail)).toContain("Costing in India, Hosur (Tamil Nadu)");
-    // With a route of its own: both are sent.
     applied.length = 0;
     await run(plan({ location: "India", region: "Hosur", parts: [part("a.png", { processGroup: "Plastic Molding", process: "Vacuum Casting" })] }), s);
     expect(applied).toEqual([{ moldingRoute: "im-vacuum-casting", costRegion: "Hosur" }]);
@@ -192,9 +184,7 @@ describe("runIntake", () => {
       await run(plan({ parts: [part("a.png", over)] }), s);
       return applied;
     };
-    // "As vacuum castings": the part is a vacuum casting whatever costs least.
     expect(await patches({ processGroup: "Plastic Molding", process: "Vacuum Casting" })).toEqual([{ moldingRoute: "im-vacuum-casting" }]);
-    // Injection Molding names no route (the cost engine chooses its press), and a process of another group is not a molding route.
     expect(await patches({ processGroup: "Plastic Molding", process: "Injection Molding" })).toEqual([{}]);
     expect(await patches({ processGroup: "Plastic Molding" })).toEqual([{}]);
     expect(await patches({ processGroup: "Machining", process: "Turning" })).toEqual([{}]);
@@ -251,7 +241,7 @@ describe("runIntake", () => {
     const real = { ...s.api };
     s.api.uploadFiles = (id, files) => (busy-- > 0 ? Promise.reject(Object.assign(new Error("Too many requests"), { status: 429 })) : real.uploadFiles(id, files));
     expect((await run(plan(), s)).result.parts[0]?.costed).toBe(true);
-    expect(busy).toBe(-1);                                       // refused twice, taken the third time
+    expect(busy).toBe(-1);
 
     const refused = server();
     refused.api.uploadFiles = () => Promise.reject(Object.assign(new Error("File type not allowed"), { status: 400 }));
@@ -306,7 +296,6 @@ describe("a stop while it runs", () => {
   it("ends each part in hand after its step, begins no other part or file, and says it was stopped", async () => {
     const s = server();
     const events: IntakeEvent[] = [];
-    // Two parts are made side by side: both were begun when the stop came, and each ends after the step it was in.
     const result = await runIntake(plan({ parts: [part("a.png"), part("b.png"), part("c.png")], cadFiles: ["asm.zip"] }), new Map(all.map(n => [n, file(n)])), s.api,
       e => events.push(e), () => Promise.resolve(), stoppingAt(s, /^upload I1/));
     expect(s.calls).toEqual(["project Bracket job", "bom P From drawings", "item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061",
@@ -422,7 +411,6 @@ describe("a conversation that makes the project first, for a CAD file", () => {
 });
 
 describe("a CAD file's parts", () => {
-  /** The server above, with an import that answers its id and then the states `states` in turn (the last one repeats). */
   function importing(states: { status: string; createdItemIds?: string[]; errorDetail?: string | null }[], analysis: boolean[] = [true]) {
     const s = server(undefined, analysis);
     let asked = 0;
@@ -441,7 +429,6 @@ describe("a CAD file's parts", () => {
     const s = importing([{ status: "queued" }, { status: "running" }, { status: "done", createdItemIds: ["C1"] }]);
     const { result, events } = await run(plan({ parts: [], cadFiles: ["Back cover.STEP"] }), s, ["Back cover.STEP"]);
     expect(s.calls).toEqual(["project Bracket job", "bom P From drawings", "import B Back cover.STEP", "upload state U1 queued", "upload state U1 running", "upload state U1 done", "analyse C1"]);
-    // The part opens beside the chat (its id is in the result), with no cost made on a material nobody named.
     expect(result.parts).toHaveLength(1);
     expect(result.parts[0]).toMatchObject({ file: "Back cover.STEP", itemId: "C1", costed: false });
     expect(result.parts[0]?.detail).toMatch(/^Analysed from its own 3D model\. Name its material in the chat/);
@@ -475,7 +462,7 @@ describe("a CAD file's parts", () => {
     const late = await run(plan({ parts: [], cadFiles: ["asm.zip"] }), never, ["asm.zip"]);
     expect(late.result.parts).toEqual([]);
     expect(lastOf(late.events, "cad:asm.zip")).toMatchObject({ state: "done", detail: "Import started: its parts appear in the BOM as it finishes." });
-    expect(never.calls.filter(call => call.startsWith("upload state")).length).toBeGreaterThan(50);   // asked through the whole wait, then let go
+    expect(never.calls.filter(call => call.startsWith("upload state")).length).toBeGreaterThan(50);
   });
 
   it("stops asking after the import, and analyses nothing more, once the person stops", async () => {
@@ -495,7 +482,6 @@ describe("a zip of drawings alone, beside the zip of the models", () => {
   const noModel: State = { status: "failed", createdItemIds: [], errorDetail: refused, errorCode: "no_step_files" };
   const attached = (paths: string[], left: { path: string; reason: string }[] = []): State =>
     ({ status: "done", createdItemIds: [], errorDetail: null, result: { drawingsOnly: true, attachedDrawings: paths.map(path => ({ path, part: path })), unattachedDrawings: left } });
-  /** The server above with several files: an import answers its file's name as its id, and each asking takes that file's next state (the last one repeats). */
   function sending(states: Record<string, State[]>) {
     const s = server();
     s.api.importCad = (bomId, f) => { s.calls.push(`import ${bomId} ${f.name}`); return Promise.resolve({ id: f.name }); };
@@ -522,7 +508,6 @@ describe("a zip of drawings alone, beside the zip of the models", () => {
       key: "cad:drawings.zip", title: "drawings.zip", state: "done",
       detail: "Attached 2 drawings to their parts. 2 were not attached: bearing cap.pdf (no part of the BOM shares its name); gear.pdf (Gear already has a drawing: a part keeps one drawing).",
     });
-    // The parts are the models' own: the drawings added none, and none of them is analysed a second time.
     expect(result.parts.map(p => p.itemId)).toEqual(["C1", "C2"]);
     expect(s.calls.filter(call => call.startsWith("analyse"))).toEqual(["analyse C1", "analyse C2"]);
     expect(s.calls.filter(call => call.startsWith("import"))).toEqual(["import B models.zip", "import B drawings.zip"]);
@@ -553,7 +538,6 @@ describe("a zip of drawings alone, beside the zip of the models", () => {
       "import B models.zip", "upload state models.zip running", "upload state models.zip done", "analyse C1",
       "import B drawings.zip", "upload state drawings.zip done",
     ]);
-    // Its line never said it failed: it waited, was sent again, and ends with what was attached.
     expect(events.filter(e => e.key === "cad:drawings.zip").map(e => e.state)).not.toContain("failed");
     expect(events.filter(e => e.key === "cad:drawings.zip").map(e => e.detail)).toContain("It holds no 3D model. It is sent again after the other files, in case it holds the drawings of their parts");
     expect(lastOf(events, "cad:drawings.zip")).toMatchObject({ state: "done", detail: "Attached 3 drawings to their parts." });
@@ -562,19 +546,16 @@ describe("a zip of drawings alone, beside the zip of the models", () => {
   });
 
   it("lets the refusal stand when no other file brought a part, when the zip is alone, and when the person stopped", async () => {
-    // The models' import failed: the BOM is still empty, so the drawings are not sent a second time.
     const empty = sending({ "drawings.zip": [noModel], "models.zip": [{ status: "failed", createdItemIds: [], errorDetail: "the STEP file has no solid in it" }] });
     const unlucky = await run(both(["drawings.zip", "models.zip"]), empty, ["drawings.zip", "models.zip"]);
     expect(lastOf(unlucky.events, "cad:drawings.zip")).toMatchObject({ state: "failed", detail: `The import failed: ${refused}` });
     expect(empty.calls.filter(call => call === "import B drawings.zip")).toHaveLength(1);
 
-    // Nothing follows it: it is said at once, as any failed import is.
     const alone = sending({ "drawings.zip": [noModel] });
     const single = await run(both(["drawings.zip"]), alone, ["drawings.zip"]);
     expect(single.events.filter(e => e.key === "cad:drawings.zip").map(e => e.state)).toEqual(["running", "running", "failed"]);
     expect(lastOf(single.events, "cad:drawings.zip")?.detail).toBe(`The import failed: ${refused}`);
 
-    // Stopped while the models were imported: nothing more is sent, and the line does not stay running.
     let stop = false;
     const halted = sending({ "drawings.zip": [noModel], "models.zip": [{ status: "done", createdItemIds: ["C1"], errorDetail: null }] });
     const analyse = halted.api.analyse.bind(halted.api);
@@ -586,7 +567,6 @@ describe("a zip of drawings alone, beside the zip of the models", () => {
   });
 
   it("does not wait with a zip refused while the BOM already has parts, nor with a failure of another kind", async () => {
-    // Parts made from drawings are in the BOM before any CAD file: a zip refused there holds no drawing either.
     const s = sending({ "junk.zip": [{ status: "failed", createdItemIds: [], errorDetail: "The archive holds no STEP files. It holds 2 .txt.", errorCode: "no_step_files" }], "models.zip": [{ status: "done", createdItemIds: ["C1"], errorDetail: null }] });
     const { events } = await run(plan({ cadFiles: ["junk.zip", "models.zip"] }), s, ["a.png", "a.step", "junk.zip", "models.zip"]);
     expect(lastOf(events, "cad:junk.zip")).toMatchObject({ state: "failed", detail: "The import failed: The archive holds no STEP files. It holds 2 .txt." });
@@ -606,7 +586,6 @@ describe("a zip planned before anything was created, on Create", () => {
     understood: "", decisions: [], costing: "", open: [], sources: [],
   };
   const planned = () => plan({ parts: [], cadFiles: ["liner.zip"], location: "India", annualVolume: 5000, productionLifeYears: 5, assembly: { file: "liner.zip", uploadId: "U1", plan: assemblyPlan } });
-  /** The server above, where the held upload is put in the BOM and is done after one more asking, its items told with their parts. */
   function approving(failOn?: string) {
     const s = server(failOn ? call => (call === failOn ? "the analysis failed" : null) : undefined);
     let asked = 0;
@@ -619,7 +598,6 @@ describe("a zip planned before anything was created, on Create", () => {
     return s;
   }
 
-  /** A server that keeps a part's scenario when asked (PUT /bom-items/:id/scenario), told as one more call. */
   const keeping = (s: ReturnType<typeof server>, refuse = false) => {
     s.api.keepScenario = (id, scenario) => {
       s.calls.push(`keep ${id} ${scenario.location} ${scenario.materialGrade} vol ${scenario.annualVolume ?? "-"} life ${scenario.productionLifeYears ?? "-"}${"route" in scenario ? " WITH A ROUTE" : ""}`);
@@ -633,7 +611,6 @@ describe("a zip planned before anything was created, on Create", () => {
     const { result } = await run(planned(), s, ["liner.zip"]);
     expect(s.calls.slice(5)).toEqual([
       "group S1 Die Casting", "keep S1 India Generic Aluminum, AA 380 vol 5000 life 5", "analyse S1", "apply S1 India auto Generic Aluminum, AA 380 vol 5000 batch - life 5",
-      // Its analysis fails: the part is not costed, and it already holds what was decided for it.
       "group F1 Machining", "keep F1 India Aluminum, ANSI 6061 vol 5000 life 5", "analyse F1",
     ]);
     expect(result.parts.map(p => p.costed)).toEqual([true, false]);
@@ -711,7 +688,6 @@ describe("a zip planned before anything was created, on Create", () => {
     expect(events.filter(e => e.key === "cad:liner.zip").at(-1)).toMatchObject({ state: "failed", detail: "3 items in the BOM; 1 of 2 parts costed." });
   });
 
-  /** What a build made before it asked anything: the project, its BOM, and the file imported into it. */
   const importedFirst = { projectId: "P9", bomId: "B9", cad: { file: "liner.zip", uploadId: "U1" } };
   const carryOn = (p: IntakePlan, s: ReturnType<typeof server>) => {
     const events: IntakeEvent[] = [];
@@ -736,7 +712,6 @@ describe("a zip planned before anything was created, on Create", () => {
     const s = approving();
     s.api.recalculateBom = bomId => { s.calls.push(`recalculate ${bomId}`); return Promise.resolve(null); };
     await carryOn(planned(), s);
-    // once, after the last part: a file of two parts is too small for a look in between
     expect(s.calls.filter(call => call.startsWith("recalculate"))).toEqual(["recalculate B9"]);
     expect(s.calls.at(-1)).toBe("recalculate B9");
 
@@ -763,14 +738,13 @@ describe("a zip planned before anything was created, on Create", () => {
   it("writes the yearly quantity to the project as well, made just now or before the questions, and goes on when that fails", async () => {
     const s = approving();
     s.api.setProjectVolume = (projectId, annualVolume) => { s.calls.push(`project volume ${projectId} ${annualVolume}`); return Promise.reject(new Error("refused")); };
-    const first = await carryOn(planned(), s);                      // the project was made before the questions
+    const first = await carryOn(planned(), s);
     expect(s.calls).toContain("project volume P9 5000");
     expect(first.result.parts.filter(p => p.costed)).toHaveLength(2);
     const fresh = approving();
     fresh.api.setProjectVolume = (projectId, annualVolume) => { fresh.calls.push(`project volume ${projectId} ${annualVolume}`); return Promise.resolve(null); };
-    await run(planned(), fresh, ["liner.zip"]);                     // the project is made now
+    await run(planned(), fresh, ["liner.zip"]);
     expect(fresh.calls.filter(call => call.startsWith("project volume"))).toEqual(["project volume P 5000"]);
-    // no yearly quantity stated: nothing is written
     const none = approving();
     none.api.setProjectVolume = () => { none.calls.push("project volume"); return Promise.resolve(null); };
     await run(plan({ parts: [], cadFiles: ["liner.zip"], annualVolume: null }), none, ["liner.zip"]);

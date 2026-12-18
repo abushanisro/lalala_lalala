@@ -46,10 +46,6 @@ export class SetDrawDirectionDto {
   reason!: string;
 }
 
-/**
- * The engineer's draw direction of a sand-cast part. Without one the casting worker chooses the axis itself. Setting or removing it asks for
- * the analysis along the new choice (the other analyses of the part are kept) and is recorded in the audit trail with the reason.
- */
 @ApiTags("Casting analyses")
 @UseGuards(OrganizationContextGuard)
 @ApiBearerAuth()

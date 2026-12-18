@@ -33,7 +33,6 @@ export interface FieldOverrideRequest {
 
 const COLUMNS = 'calculator_name, field_name, value, reason, set_by, set_at';
 
-/** The rows as the costing lays them over the calculators: per calculator name, per field. */
 export function overridesByCalculator(rows: readonly CalculatorFieldOverrideRow[]): CalculatorFieldOverrides {
   const out: Record<string, Record<string, { value: number; reason: string }>> = {};
   for (const r of rows) {
@@ -44,10 +43,6 @@ export function overridesByCalculator(rows: readonly CalculatorFieldOverrideRow[
   return out;
 }
 
-/**
- * A part's own values for fields of stored calculators (migration 1011). The stored calculators are never edited: the costing lays these rows over
- * them for this one BOM item (withFieldOverrides). Writing is audited and needs a reason; the calculator and the field must exist.
- */
 @Injectable()
 export class CalculatorFieldOverridesService {
   constructor(
@@ -55,7 +50,6 @@ export class CalculatorFieldOverridesService {
     private readonly audit: AuditService,
   ) {}
 
-  /** The rows of one BOM item, read with the caller's client (row-level security limits them to their organization). */
   static async rows(client: DbClient, bomItemId: string): Promise<CalculatorFieldOverrideRow[]> {
     const { data, error } = await client.from('calculator_field_overrides').select(COLUMNS).eq('bom_item_id', bomItemId);
     if (error && isMissingTable(error)) return [];
@@ -69,7 +63,6 @@ export class CalculatorFieldOverridesService {
     return rows.map((r) => ({ calculator: r.calculator_name, field: r.field_name, value: Number(r.value), reason: r.reason, setBy: r.set_by, setAt: r.set_at }));
   }
 
-  /** Sets one field of one calculator for the part (with the reason). Audited. */
   async set(input: FieldOverrideRequest, calculator: string, field: string, value: number, reason: string): Promise<CalculatorFieldOverrideView[]> {
     await this.readItem(input.bomItemId, input.token);
     if (!Number.isFinite(value) || value <= 0) throw new UnprocessableEntityException({ code: 'invalid_override', message: 'The value must be a positive number.' });
@@ -93,7 +86,6 @@ export class CalculatorFieldOverridesService {
     return this.list(input.bomItemId, input.token);
   }
 
-  /** Returns one field to the calculator for the part. Audited. */
   async clear(input: FieldOverrideRequest, calculator: string, field: string): Promise<CalculatorFieldOverrideView[]> {
     await this.readItem(input.bomItemId, input.token);
     const previous = (await CalculatorFieldOverridesService.rows(this.database.getUserClient(input.token), input.bomItemId))
@@ -110,7 +102,6 @@ export class CalculatorFieldOverridesService {
     return this.list(input.bomItemId, input.token);
   }
 
-  /** The field must belong to a current global stored calculator of that name. */
   private async assertField(token: string, calculator: string, field: string): Promise<void> {
     const client = this.database.getUserClient(token);
     const { data: calc, error } = await client.from('calculators').select('id').eq('name', calculator).is('user_id', null).is('retired_at', null).maybeSingle();
@@ -121,7 +112,6 @@ export class CalculatorFieldOverridesService {
     if (!f) throw new UnprocessableEntityException({ code: 'unknown_field', message: `"${calculator}" has no field "${field}".` });
   }
 
-  /** The service-role client, only used after the BOM item was read as the user (row-level security decides whether it is theirs). */
   private admin() {
     return this.database.getPrivilegedClient('calculator field overrides: store a part\'s own calculator field value after an RLS check of the BOM item');
   }

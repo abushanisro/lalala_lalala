@@ -1,5 +1,3 @@
-// The real memory/Forging data as the staged rows and HR Rates machines the engine reads, for the forging tests. Never a copy of reference
-// values in a test: everything is read from the folder, and the baseline variables from the migration that stages them.
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { resolveSandReference } from '../../../../../modules/bom-items/costing/casting/sand/sand-reference';
@@ -8,19 +6,15 @@ import type { SandMaterial } from '../../../../../modules/bom-items/costing/cast
 import { FORGING_CLASS } from '../../../../../modules/bom-items/costing/forging/forging-route';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-// The seed's own key rule (Load+Unload Time (s) -> load_plus_unload_time_s), the one migrations 824 and 1049 stored the machines with.
 const { readCsv, specKey } = require('../../../../../../migrations/scripts/lib/memory-machine-seed.js');
 const DIR = join(__dirname, '../../../../../../../memory/Forging');
 const rows = (rel: string): Array<Record<string, any>> => readCsv(join(DIR, rel)).rows;
 
-/** The variables migration 1052 stages (strain rate, pressure-multiplying factors), read from the migration itself. */
 const MIGRATIONS = join(__dirname, '../../../../../../migrations');
 const stagedBy = (file: string) => [...readFileSync(join(MIGRATIONS, file), 'utf8').matchAll(/\('variable', 'USA', '2026-Forging', '(\w+)', '([\d.]+)'/g)]
   .map((m) => ({ key: m[1]!, value: m[2]!, unit_type: null }));
-/** The variables migrations 1052 and 1055 stage (strain rates, pressure-multiplying factors), read from the migrations themselves. */
 export const forgingBaselineVariables = [...stagedBy('1052_forging_press_force_variables.sql'), ...stagedBy('1055_forging_hammer_and_open_die_data.sql')];
 
-/** The open die presses' rated force migrations 1055 and 1056 set, by machine name. */
 const openDieForce = new Map(['1055_forging_hammer_and_open_die_data.sql', '1056_forging_open_die_press_ratings.sql']
   .flatMap((f) => [...readFileSync(join(MIGRATIONS, f), 'utf8').matchAll(/\(\$str\$(.+?)\$str\$, ([\d.]+)\)/g)].map((m) => [m[1]!, Number(m[2])] as const)));
 
@@ -28,7 +22,6 @@ const stagedVariables = [
   ...rows('forging_variables.csv').map((r) => ({ key: String(r['Variable Name']), value: r['String Value'] == null ? null : String(r['String Value']), unit_type: r['Unit Type Name'] || null })),
   ...forgingBaselineVariables,
 ];
-// Staged under their file names (forging_bandSawCutting, ...), as migration 823 keys them.
 const stagedLookups = readdirSync(join(DIR, 'Lookup')).filter((f) => f.endsWith('.csv') && !f.includes('(')).map((f) => ({ key: f.replace(/\.csv$/, ''), raw: { rows: rows(`Lookup/${f}`) } }));
 export const realForgingReference = () => resolveSandReference({ variables: stagedVariables, lookups: stagedLookups });
 
@@ -57,7 +50,6 @@ export const allForgingMachines = (): Record<string, SandMachine[]> => ({
   [FORGING_CLASS.ringRolling]: machines('forging_machines_ringRolling.csv', FORGING_CLASS.ringRolling),
 });
 
-/** A forging material of forging_materials.csv with the columns and properties the calculators read. */
 export function forgingMaterial(name: string): SandMaterial {
   const r = rows('forging_materials.csv').find((m) => m['Name'] === name)!;
   const n = (h: string) => (r[h] == null || r[h] === '' ? null : Number(r[h]));

@@ -2,10 +2,6 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-/**
- * The sign-in page keeps its design (logo, welcome text, "Sign In", "Sign in with SSO", "Request a demo") but has no credential
- * fields: credentials are typed on Auth0's own page. Rendered to static HTML so no browser or DOM library is needed.
- */
 async function render(options: { accessDenied?: boolean; sso?: string } = {}): Promise<string> {
   vi.resetModules();
   vi.stubEnv('NEXT_PUBLIC_AUTH0_SSO_CONNECTION', options.sso ?? 'emithran-auth');
@@ -41,7 +37,6 @@ describe('sign-in page', () => {
     expect(html).toContain('>Sign In<');
   });
 
-  // Each button is its own link to Auth0 (works without JavaScript) with its own spinner, so one never shows the other loading.
   it('Sign In and Sign in with SSO are separate links, neither one loading or disabled', async () => {
     const html = await render();
     expect(html).toMatch(/<a [^>]*href="\/auth\/login\?prompt=login&amp;connection=Username-Password-Authentication"[^>]*>Sign In<\/a>/);

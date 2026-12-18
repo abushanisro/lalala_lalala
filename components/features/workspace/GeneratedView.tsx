@@ -13,7 +13,6 @@ const TONES: Record<Tone, { box: string; icon: typeof Info; tint: string }> = {
   success: { box: 'border-success/40 bg-success/10', icon: CheckCircle2, tint: 'text-success' },
 };
 
-/** How an entry of a list shows how grave it is: its badge, the stripe at its side, its share of the list's bar. */
 const ENTRY_TONES: Record<EntryTone, { badge: string; tint: string; stripe: string; icon: typeof Info }> = {
   critical: { badge: 'bg-destructive/10 text-destructive', tint: 'text-destructive', stripe: 'bg-destructive', icon: CircleAlert },
   warning: { badge: 'bg-warning/10 text-warning', tint: 'text-warning', stripe: 'bg-warning', icon: AlertTriangle },
@@ -21,10 +20,8 @@ const ENTRY_TONES: Record<EntryTone, { badge: string; tint: string; stripe: stri
   success: { badge: 'bg-success/10 text-success', tint: 'text-success', stripe: 'bg-success', icon: CheckCircle2 },
 };
 
-/** What pressing an entry of a list does: `shown` is what the 3D model lights up now, `onShow` lights up an entry's own faces (null clears it). */
 interface Pressing { shown: ShownFeatures | null; onShow: (shown: ShownFeatures | null) => void }
 
-/** Money of a block the application filled: already in the block's own currency, written as the panel writes money. */
 const shower = (symbol: string) => (value: number | null): string => money(value, { ...USD_DISPLAY, symbol });
 
 function Verdict({ route }: { route: RouteCost }) {
@@ -42,7 +39,6 @@ function Marks({ route }: { route: RouteCost }) {
   );
 }
 
-/** One route in full, as the cost engines price it: the verdict, what they say against it, its cost, cycle, operations and tooling. */
 function Route({ route, symbol }: { route: RouteCost; symbol: string }) {
   const show = shower(symbol);
   const figures: [string, string, string][] = [
@@ -104,7 +100,6 @@ function Route({ route, symbol }: { route: RouteCost; symbol: string }) {
   );
 }
 
-/** All the part's routes side by side: which can make it, what each costs without tooling, and its cycle. The bar is its cost's share of the dearest. */
 function Routes({ routes, symbol }: { routes: RouteCost[]; symbol: string }) {
   const show = shower(symbol);
   const dearest = Math.max(0, ...routes.map(route => route.costPerPart ?? 0));
@@ -134,17 +129,12 @@ function Routes({ routes, symbol }: { routes: RouteCost[]; symbol: string }) {
   );
 }
 
-/** How many places of the part an entry lights up, in words. One place of several faces is said by its faces. */
 function placesOf(shown: ShownFeatures): string {
   const places = shown.faces.length, faces = shown.faces[0]?.length ?? 0;
   if (places > 1) return `${places} places`;
   return faces > 1 ? `${faces} faces` : '1 place';
 }
 
-/**
- * One point of a list. With something of the part to show it is a button: pressed, the 3D model lights up this entry's own faces
- * and nothing else; pressed again, the highlight is cleared. An entry about the part as a whole is drawn the same and cannot be pressed.
- */
 function Entry({ entry, pressing }: { entry: ListEntry; pressing: Pressing | undefined }) {
   const tone = ENTRY_TONES[entry.tone], Icon = tone.icon;
   const target = pressing ? entry.shown : null;
@@ -154,7 +144,6 @@ function Entry({ entry, pressing }: { entry: ListEntry; pressing: Pressing | und
       <span aria-hidden className={`absolute inset-y-0 left-0 w-1 ${tone.stripe}`} />
       <span className="flex items-start justify-between gap-3">
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          {/* With a word for it the tone is a badge; without one, its sign alone. */}
           {entry.tag
             ? <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${tone.badge}`}><Icon className="h-3.5 w-3.5" />{entry.tag}</span>
             : <Icon aria-hidden className={`h-4 w-4 shrink-0 ${tone.tint}`} />}
@@ -181,7 +170,6 @@ function Entry({ entry, pressing }: { entry: ListEntry; pressing: Pressing | und
   );
 }
 
-/** Points about the part, pressed one at a time: over them, how many there are of each tone, as one bar. */
 function List({ block, pressing }: { block: Extract<ViewBlock, { kind: 'list' }>; pressing: Pressing | undefined }) {
   const counts = toneCounts(block.entries);
   return (
@@ -189,7 +177,6 @@ function List({ block, pressing }: { block: Extract<ViewBlock, { kind: 'list' }>
       {block.title && <h4 className={HEAD}>{block.title}</h4>}
       {counts.length > 0 && (
         <div className={block.title ? 'mt-2' : ''}>
-          {/* The bar compares tones: with one tone there is nothing to compare, and its count alone is said. */}
           {counts.length > 1 && (
             <div className="mb-1.5 flex h-1.5 gap-0.5 overflow-hidden rounded-full" role="img" aria-label={counts.map(c => `${c.count} ${c.label}`).join(', ')}>
               {counts.map(c => <span key={c.tone} className={`h-full rounded-full ${ENTRY_TONES[c.tone].stripe}`} style={{ flexGrow: c.count, flexBasis: 0 }} />)}
@@ -278,11 +265,6 @@ function Block({ block, pressing }: { block: ViewBlock; pressing?: Pressing | un
   return <Routes routes={block.routes} symbol={block.symbol} />;
 }
 
-/**
- * A view the chat composed for the panel: its blocks, top to bottom, drawn as data. `stale`: the part's cost was applied again since
- * the view was made, so its figures are of before, and it says so. `shown` and `onShow` make the entries of a list in it pressable:
- * each lights up its own faces in the 3D model above.
- */
 export function GeneratedView({ view, stale, shown, onShow }: { view: StudioView; stale: boolean; shown?: ShownFeatures | null; onShow?: (shown: ShownFeatures | null) => void }) {
   const pressing = onShow ? { shown: shown ?? null, onShow } : undefined;
   return (
@@ -300,11 +282,6 @@ export function GeneratedView({ view, stale, shown, onShow }: { view: StudioView
   );
 }
 
-/**
- * A view the chat composed as a card in the conversation, where its answer is: the title, what it holds, and its blocks drawn as
- * data. The entries of a list in it are pressed one at a time: each lights up its own faces in the 3D model beside the chat
- * (`shown` is what the model lights up now; `onShow` with null clears it).
- */
 export function ChatView({ entry, shown, onShow }: { entry: ViewEntry; shown: ShownFeatures | null; onShow: (shown: ShownFeatures | null) => void }) {
   const pressable = entry.blocks.some(block => block.kind === 'list' && block.entries.some(point => point.shown !== null));
   return (
@@ -320,7 +297,6 @@ export function ChatView({ entry, shown, onShow }: { entry: ViewEntry; shown: Sh
   );
 }
 
-/** A view in the chat, where it was made: a card that opens it in the panel beside the chat again. */
 export function ViewCard({ entry, open, onOpen }: { entry: ViewEntry; open: boolean; onOpen: () => void }) {
   return (
     <button type="button" onClick={onOpen} aria-pressed={open} title="Show it in the panel beside the chat"

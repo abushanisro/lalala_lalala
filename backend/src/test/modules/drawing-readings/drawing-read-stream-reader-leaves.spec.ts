@@ -3,8 +3,6 @@ import { EventEmitter } from 'node:events';
 import { DrawingReadingsController } from '../../../modules/drawing-readings/drawing-readings.controller';
 import { ReaderLeftError } from '../../../modules/drawing-readings/drawing-readings.service';
 
-// A streamed reading takes minutes. When the browser goes (the page closed, the chat started over), the reading is told, so it stops
-// at its next sheet and no longer spends the caller's allowance on an answer nobody will read.
 describe('POST /drawing-readings/streams when the reader leaves', () => {
   const response = () => Object.assign(new EventEmitter(), {
     writableEnded: false, destroyed: false, write: jest.fn(),

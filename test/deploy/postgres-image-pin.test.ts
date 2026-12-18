@@ -3,14 +3,9 @@ import path from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-// One Postgres image for everything that talks to a database: the data tier (docker-compose.data.yml) and every script that dumps,
-// loads or tests with a Postgres of its own. They once differed (the compose file was bumped to 17.12, the scripts stayed on 17.11),
-// and the difference was not harmless: a 17.11 pg_dump copies the internal column options of a 17.12 server into its dump, and no
-// 17.11 server loads that dump. A backup taken that way only failed when someone tried to restore it.
 const read = (file: string) => fs.readFileSync(path.resolve(process.cwd(), file), 'utf8')
 const PIN = /postgres:[0-9][0-9a-z.-]*@sha256:[0-9a-f]{64}/g
 
-/** Every .sh and .yml of the folders that hold scripts, workflows and compose files. */
 function scripts(entry: string): string[] {
   const full = path.resolve(process.cwd(), entry)
   if (!fs.existsSync(full)) return []
@@ -39,7 +34,6 @@ describe('the Postgres image', () => {
     expect(sameMajor.filter(({ image }) => image !== dataTier)).toEqual([])
   })
 
-  // The one other Postgres is the next major, for the upgrade rehearsal (backend/test/pg-major-upgrade, infra/oracle/pg-major-upgrade.sh).
   it('any other pinned Postgres is the upgrade target: a newer major, the same image in every place', () => {
     const others = pinned.filter(({ image }) => tag(image) !== tag(dataTier ?? ''))
     const major = (image: string) => Number(/^postgres:(\d+)/.exec(image)?.[1])

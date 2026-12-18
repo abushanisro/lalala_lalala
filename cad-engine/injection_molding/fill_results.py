@@ -1,7 +1,3 @@
-"""What an engineer reads off a fill: melt-front velocity, weld lines, end-of-fill points, clamp force, and the list of issues.
-
-Everything here is geometry on the solver's fill-time and pressure fields; no physics is added. numpy only.
-"""
 from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
@@ -9,8 +5,8 @@ import numpy as np
 from .fill_mesh import FillMesh, joined_at_nodes
 from .fill_solver import FillResult
 
-WELD_MEETING_ANGLE_DEG = 135.0   # fronts meeting at less than this form a weld line; at more, a meld line (the usual convention)
-_INTO_EDGE = 0.05                # both flows must run into the shared edge by at least this (cosine) to count as meeting
+WELD_MEETING_ANGLE_DEG = 135.0
+_INTO_EDGE = 0.05
 _TONNE_FORCE_N = 9806.65
 
 
@@ -20,7 +16,6 @@ def _unit(v: np.ndarray) -> np.ndarray:
 
 
 def _edges(triangles: np.ndarray):
-    """Every triangle edge as sorted node pairs, with the triangle that owns it, ordered so that the two owners of a shared edge are adjacent."""
     pairs = np.sort(np.stack([triangles[:, [0, 1]], triangles[:, [1, 2]], triangles[:, [2, 0]]], axis=1).reshape(-1, 2), axis=1)
     owner = np.repeat(np.arange(len(triangles)), 3)
     order = np.lexsort((pairs[:, 1], pairs[:, 0]))
@@ -28,7 +23,6 @@ def _edges(triangles: np.ndarray):
 
 
 def _open_edge_nodes(mesh: FillMesh) -> np.ndarray:
-    """Nodes on an edge that belongs to one triangle only: the free edge of the skin (a rim, a hole, the end of a wall)."""
     pairs, _ = _edges(mesh.triangles)
     same = (pairs[1:] == pairs[:-1]).all(axis=1)
     once = np.ones(len(pairs), bool)
@@ -40,16 +34,6 @@ def _open_edge_nodes(mesh: FillMesh) -> np.ndarray:
 
 
 def weld_lines(mesh: FillMesh, fill_time_s: np.ndarray, velocity: np.ndarray) -> List[Dict[str, Any]]:
-    """Mesh edges where two flows run into each other at a meeting angle under 135 degrees, earliest first. `velocity` is the solver's
-    melt velocity as the front closed each triangle (from the pressure field, which is smooth; differentiating arrival times is not).
-
-    Compared across an edge are the flows one element away on either side: the average direction around the vertex opposite the edge in each
-    triangle. A front that has just turned a corner is wavy at the scale of one element, and neighbouring triangles then point at each other
-    without two fronts meeting; a patch average cancels that and keeps a real meeting, whose two sides differ everywhere.
-    The two triangles may lie in different planes (a wall meeting a floor), so each flow is split into its part along the edge and its part
-    into the edge within its own triangle: that unfolds the pair flat about the edge before the angle is taken. A front that simply arrives at
-    a free edge of the part is the end of fill (reported separately), so a triangle closed at a free-edge node does not count.
-    """
     tri = mesh.triangles
     c = mesh.corners()
     normal = _unit(np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]))
@@ -67,25 +51,25 @@ def weld_lines(mesh: FillMesh, fill_time_s: np.ndarray, velocity: np.ndarray) ->
     middle = (p0 + p1) / 2
     centroid = mesh.triangle_centroids_mm()
 
-    def into(t):   # unit vector in triangle t's plane, across the edge, pointing at it
+    def into(t):
         d = middle - centroid[t]
         return _unit(d - (d * along).sum(axis=1, keepdims=True) * along)
 
-    def flow(t, vertex):   # the patch-averaged direction at `vertex`, laid into triangle t's plane
+    def flow(t, vertex):
         v = around[vertex]
         return _unit(v - (v * normal[t]).sum(axis=1, keepdims=True) * normal[t])
 
     va, vb = flow(a, opposite_a), flow(b, opposite_b)
     into_a, into_b = (va * into(a)).sum(axis=1), (vb * into(b)).sum(axis=1)
     cos_between = (va * along).sum(axis=1) * (vb * along).sum(axis=1) - into_a * into_b
-    meeting = 180.0 - np.degrees(np.arccos(np.clip(cos_between, -1.0, 1.0)))   # 0 = head on, 180 = side by side
+    meeting = 180.0 - np.degrees(np.arccos(np.clip(cos_between, -1.0, 1.0)))
     times = np.where(np.isnan(fill_time_s), -np.inf, fill_time_s)[tri]
-    closed_at = tri[np.arange(len(tri)), times.argmax(axis=1)]                  # the node whose filling closed each triangle
+    closed_at = tri[np.arange(len(tri)), times.argmax(axis=1)]
     inside = ~_open_edge_nodes(mesh)[closed_at]
     weld = (into_a > _INTO_EDGE) & (into_b > _INTO_EDGE) & (meeting < WELD_MEETING_ANGLE_DEG) & inside[a] & inside[b]
     formed = np.nanmax(fill_time_s[pair[order[twin]]], axis=1)
     found = np.flatnonzero(weld & np.isfinite(formed))
-    if len(found):                                                              # a weld line is at least two edges end to end: a lone edge is noise
+    if len(found):
         ends = pair[order[twin[found]]]
         line = joined_at_nodes(np.column_stack([ends, ends[:, 1]]))
         found = found[np.bincount(line, minlength=len(found))[line] > 1]
@@ -94,9 +78,6 @@ def weld_lines(mesh: FillMesh, fill_time_s: np.ndarray, velocity: np.ndarray) ->
 
 
 def end_of_fill(mesh: FillMesh, fill_time_s: np.ndarray, prominence: float = 0.02) -> List[Dict[str, Any]]:
-    """Where the air is pushed to: nodes that fill after everything around them. On an open edge of the mesh the air can be vented; inside the
-    part it is an air trap. A point counts only if every way from it to a later-filling point first drops by `prominence` of the fill time,
-    so an edge the front reaches all at once is one point, not one per node."""
     pairs, _ = _edges(mesh.triangles)
     on_edge = _open_edge_nodes(mesh)
 
@@ -108,14 +89,14 @@ def end_of_fill(mesh: FillMesh, fill_time_s: np.ndarray, prominence: float = 0.0
     start = np.searchsorted(both[:, 0], np.arange(len(time) + 1))
     neighbours = lambda i: both[start[i]:start[i + 1], 1]
     rank = np.empty(len(time), int)
-    rank[np.lexsort((np.arange(len(time)), time))] = np.arange(len(time))        # ties broken by node id
+    rank[np.lexsort((np.arange(len(time)), time))] = np.arange(len(time))
     latest = np.full(len(time), -1)
     np.maximum.at(latest, both[:, 0], rank[both[:, 1]])
     drop = prominence * float(time[np.isfinite(time)].max())
     found = []
     for i in np.flatnonzero(np.isfinite(time) & (rank > latest) & (latest >= 0)):
         seen, queue, beaten = {int(i)}, [int(i)], False
-        while queue and not beaten:                                              # flood the nodes within `drop` of this one
+        while queue and not beaten:
             for j in neighbours(queue.pop()):
                 j = int(j)
                 if j in seen or time[j] < time[i] - drop:
@@ -132,7 +113,6 @@ def end_of_fill(mesh: FillMesh, fill_time_s: np.ndarray, prominence: float = 0.0
 
 
 def clamp_force_tonnes(mesh: FillMesh, pressure_mpa: np.ndarray, pull: Sequence[float]) -> float:
-    """Force that opens the mold along `pull`: pressure x area projected on the parting plane. One cavity, filling only (packing is usually higher)."""
     c = mesh.corners()
     area_vector = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]) / 2
     direction = np.asarray(pull, float) / np.linalg.norm(pull)
@@ -151,8 +131,6 @@ def _percentile_by_area(values: np.ndarray, area: np.ndarray, share: float) -> f
 
 def summarise(mesh: FillMesh, result: FillResult, welds: list, ends: list, flow_mm3_s: float, switchover: float,
               pull: Optional[Sequence[float]], max_injection_pressure_mpa: Optional[float], report: Dict[str, Any]) -> Dict[str, Any]:
-    """Headline numbers and the issues an engineer must act on. Peak shear values are the 99th percentile by area: the single largest element sits
-    on a gate node, which is a point source."""
     area = mesh.areas_mm2()
     node_volume = np.bincount(mesh.triangles.ravel(), np.repeat(area * mesh.thickness_mm / 3, 3), len(mesh.nodes_mm))
     unfilled_pct = 100.0 * float(node_volume[np.isnan(result.fill_time_s)].sum() / node_volume.sum())

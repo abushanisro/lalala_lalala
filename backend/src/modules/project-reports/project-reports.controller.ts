@@ -47,10 +47,6 @@ export class ProjectReportsController {
     return user.id;
   }
 
-  // ============================================================================
-  // BALLOON DIAGRAM ENDPOINTS
-  // ============================================================================
-
   @Post('balloon-diagrams')
   @ApiOperation({ summary: 'Create balloon diagram' })
   @ApiResponse({ status: 201, description: 'Balloon diagram created successfully' })
@@ -91,10 +87,6 @@ export class ProjectReportsController {
       throw error;
     }
   }
-
-  // ============================================================================
-  // DIAGRAM ANNOTATIONS ENDPOINTS
-  // ============================================================================
 
   @Post('balloon-diagrams/:id/annotations')
   @ApiOperation({ summary: 'Add annotation to balloon diagram' })
@@ -146,10 +138,6 @@ export class ProjectReportsController {
     );
     return createResponse(undefined);
   }
-
-  // ============================================================================
-  // INSPECTION REPORT ENDPOINTS
-  // ============================================================================
 
   @OrgRole('viewer')
   @Get('project-reports/projects/:projectId/inspection-report')

@@ -1,12 +1,3 @@
-"""
-The glyph templates the PMI text decoder (shared/pmi_glyphs.py) matches against.
-
-Templates are built ONLY from callouts whose text a person verified (scripts/pmi_glyph_manifest.json:
-callout name -> text and the upright reading frame), never from decoded output. Each template is the
-descriptor of one drawn character: its coverage bitmap, aspect, and size/baseline relative to its
-callout. A character the library has never seen cannot be decoded: the glyph stays '?' and the callout
-unresolved.
-"""
 from __future__ import annotations
 
 import json
@@ -18,8 +9,8 @@ from shared.pmi_glyphs import (
 )
 
 TEMPLATES_PATH = os.path.join(os.path.dirname(__file__), "pmi_glyph_templates.json")
-SAME_VARIANT_IOU = 0.97  # a second drawing of a character this close to a stored one adds nothing
-CENTRE_FREE_SPREAD = 0.25  # relative-height spread of one character across callouts above which its position is not baseline-tied
+SAME_VARIANT_IOU = 0.97
+CENTRE_FREE_SPREAD = 0.25
 
 Templates = Dict[str, List[Dict[str, Any]]]
 
@@ -34,7 +25,7 @@ def _frame_and_order(graphic: Dict[str, Any], turn: int, order: str):
     reference = max(hi - lo for lo, hi in extents)
     baseline = min(lo for lo, _ in extents)
     described = [describe(g, frame, reference, baseline) for g in glyphs]
-    if order == "vertical":  # stacked glyphs (a datum symbol): top first
+    if order == "vertical":
         ranked = sorted(range(len(glyphs)), key=lambda i: -(extents[i][0] + extents[i][1]))
     else:
         ranked = sorted(range(len(glyphs)), key=lambda i: described[i]["x"])
@@ -44,7 +35,6 @@ def _frame_and_order(graphic: Dict[str, Any], turn: int, order: str):
 def build_templates(
     graphics: Sequence[Dict[str, Any]], manifest: Dict[str, Any], exclude: Iterable[str] = (),
 ) -> Templates:
-    """Templates from the manifest's verified callouts (minus `exclude`), one list of variants per character."""
     by_name = {g["callout"]: g for g in graphics}
     skip = set(exclude)
     templates: Templates = {}
@@ -67,8 +57,6 @@ def build_templates(
             variants = templates.setdefault(ch, [])
             if not any(_iou(template["bitmap"], v["bitmap"]) >= SAME_VARIANT_IOU for v in variants):
                 variants.append(template)
-    # A character drawn at clearly different heights above the baseline across callouts is not
-    # positioned by the baseline: match it on shape and size only.
     for ch, centres in seen_centres.items():
         if max(centres) - min(centres) > CENTRE_FREE_SPREAD:
             for v in templates[ch]:
@@ -99,7 +87,6 @@ _cached: Optional[Templates] = None
 
 
 def default_templates() -> Templates:
-    """The committed library; empty (every glyph unresolved) if the file is absent."""
     global _cached
     if _cached is None:
         try:

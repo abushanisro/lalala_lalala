@@ -1,21 +1,3 @@
-// Cleaning (shot blast / tumble), Finishing (parting-line and gate grinding),
-// Trim, Visual Inspection and Melting of a cast part, from memory/Die Casting
-// only (user decisions 2026-10-04). Pure.
-//
-// Every number is computed by a die-casting calculator (calculators/die-
-// casting-calculators.json, migration 893): Cleaning, Visual Inspection, Trim,
-// Trim Force, Finishing and Melting. This file supplies their inputs (CAD,
-// alloy, machine spec, variables and lookup rows, each with its source),
-// checks which machines can do the work and keeps the cheapest.
-//
-// Cleaning, machine load model: a machine fits when the part's two largest
-// dimensions fit its max width and height (either orientation) and at least one
-// part fits a load (the calculator's Parts per Load).
-//
-// Visual Inspection: the tblVisualInspection row is the first whose Max Weight
-// is at or above the part weight. Internal surfaces are not measured
-// separately, so the internal rate is not used.
-
 import type { CalculationTraceStep, CalculatorRunDto, ProcessLineCost, SourceRef } from '../../dto/cost-breakdown.dto';
 import { calculationRef, inputStep, partLengthSeed, resultStep, wallSeed } from './casting-source-refs';
 import { eMithranTerms, resolveSetupMinutes, type EMithranTermsArgs } from '../shared/core/engine-kernel';
@@ -39,24 +21,14 @@ export type CostContext = Omit<EMithranTermsArgs, 'mhrPerHr' | 'dlrPerHr' | 'set
 
 const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const r2 = (n: number) => Math.round(n * 100) / 100;
-/** A cycle time in minutes: to 0.001 min from there up, its significant figures below (a casting's share of a furnace's melt can be milliseconds). */
 const roundCycleMin = (m: number) => (Math.abs(m) >= 0.001 ? r3(m) : m === 0 ? 0 : Number(m.toPrecision(3)));
-/** Seconds: two decimals from 0.01 s up, three significant figures below (a few milliseconds of a furnace's melt is not 0 s). */
 export const roundSec = (s: number) => (Math.abs(s) >= 0.01 ? r2(s) : s === 0 ? 0 : Number(s.toPrecision(3)));
-/**
- * A line's cost, in USD: to 0.0001 from a cent up, its significant figures below (a fraction of a cent, such as one casting's share of a
- * furnace, is not 0): the precision of its machine and labour parts (roundPerPart). Not to the cent: a line is converted to its factory's
- * currency after this, and a cent is nearly a rupee, so a line rounded here read up to half a rupee off its own setup, machine and labour
- * (a band saw line's setup and total, saved in rupees, no longer matched its time x rates). Money is rounded where it is shown.
- */
 export const roundLineCost = roundPerPart;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
-/** A costed casting line on one real machine (shared by the casting route engines). */
 export function line(args: {
   process: string; processGroup: string; processRoute: string; machineClass: string;
   machine: FinishingMachine; sec: number; batchSize: number; costContext: CostContext; breakdown: string; warnings: string[];
-  /** The calculator run that computed `sec` (its trace and lookup rows go on the line). */
   run?: CalcRun;
 }): ProcessLineCost {
   const m = args.machine;
@@ -75,7 +47,6 @@ export function line(args: {
   return {
     process: args.process, processGroup: args.processGroup, processRoute: args.processRoute, operation: args.process,
     setupCost: roundLineCost(terms.setupCost), runCost: roundLineCost(terms.total - terms.setupCost), totalCost: roundLineCost(terms.total),
-    // The cycle's two parts, kept apart so the saved record and the Part Summary can say what is machine (overhead) and what is labour.
     machineCostPerPart: roundPerPart(terms.machineCost), laborCostPerPart: roundPerPart(terms.laborCost),
     cycleTimeMin: roundCycleMin(args.sec / 60), setupTimeMin: r3(setup.setupMin), setupTimeSource: setup.source, operators: ops,
     hourlyRate: m.machineRatePerHr!, rateSource: 'mhr_database', machineClass: args.machineClass, machineName: m.name,
@@ -87,15 +58,8 @@ export function line(args: {
 
 const crewed = (m: FinishingMachine) => m.machineRatePerHr! + (m.operators != null ? (m.labourRatePerHr ?? 0) * m.operators : 0);
 const NOT_PREFERRED = 'capable, not a preferred machine (usePreferredMachines)';
-/** The machine file's Is Preferred (specs is_preferred). */
 const isPreferred = (m: FinishingMachine) => String(m.specs['is_preferred'] ?? '').trim().toLowerCase() === 'true';
 
-/**
- * Technical first, then the reference data's order, then cost: of the capable machines (cheapest first), the ones the cheapest is taken
- * from. Where the folder uses preferred machines (usePreferredMachines: "the model will first try to select a preferred machine") and one of
- * them is capable, those; all the capable ones otherwise. `rule` says which, and `outside` marks a capable machine left outside the
- * preferred ones (it stays counted as capable, listed after them).
- */
 function chooseFrom<E extends { m: FinishingMachine; cost: number }>(capable: readonly E[], usePreferredMachines: boolean | undefined) {
   const preferred = usePreferredMachines ? capable.filter((e) => isPreferred(e.m)) : [];
   const narrowed = preferred.length > 0 && preferred.length < capable.length;
@@ -103,12 +67,10 @@ function chooseFrom<E extends { m: FinishingMachine; cost: number }>(capable: re
   return {
     pool,
     rule: `Technical first, then cost: only the machines that meet every criterion below${narrowed ? ", of them the plant's preferred machines (usePreferredMachines)," : ','} then the cheapest run cost per part (machine + crew rate x time per part)`,
-    /** The note and rank of a capable machine: outside the preferred ones it is said so and listed after them. */
     outside: (e: E): Pick<ChoiceEval, 'note' | 'rank'> => (narrowed && !pool.includes(e) ? { note: NOT_PREFERRED, rank: 1e12 + e.cost } : {}),
   };
 }
 
-/** A named, uncosted casting line. */
 export const gap = (process: string, processGroup: string, machineClass: string, reason: string): ProcessLineCost => ({
   process, processGroup, processRoute: process, operation: process,
   setupCost: 0, runCost: 0, totalCost: 0, cycleTimeMin: 0, hourlyRate: 0, rateSource: 'no_db_rate',
@@ -116,22 +78,18 @@ export const gap = (process: string, processGroup: string, machineClass: string,
   physicsGap: { gapType: 'unsupported_operation', process, machineClass, reason },
 });
 
-/** The first weight-band row at or above the part weight (rows ascending by Max Weight). */
 const weightBand = <T extends { maxWeightKg: number }>(rows: readonly T[], kg: number): T | undefined =>
   [...rows].sort((x, y) => x.maxWeightKg - y.maxWeightKg).find((r) => r.maxWeightKg >= kg);
 
 export function cleaningLine(input: {
   machines: readonly FinishingMachine[];
   calculators: ReferenceCalculators | null;
-  /** The part weight, from the Net Material Usage calculator; null when not derivable. */
   partWeight: CalcSeed | null;
-  /** Part bounding dimensions (mm), any order. */
   partDimsMm: readonly number[];
   batchSize: number;
   processGroup: string;
   machineClass: string;
   costContext: CostContext;
-  /** The folder's usePreferredMachines: of the capable machines the preferred ones are chosen from first. Absent or false: all of them. */
   usePreferredMachines?: boolean;
 }): { line: ProcessLineCost; warnings: string[] } {
   const warnings: string[] = [];
@@ -200,7 +158,6 @@ export function visualInspectionLine(input: {
   processGroup: string;
   machineClass: string;
   costContext: CostContext;
-  /** The folder's usePreferredMachines: of the capable machines the preferred ones are chosen from first. Absent or false: all of them. */
   usePreferredMachines?: boolean;
 }): { line: ProcessLineCost; warnings: string[] } {
   const warnings: string[] = [];
@@ -243,34 +200,23 @@ export function visualInspectionLine(input: {
   };
 }
 
-/**
- * Trim (removing gates, runners and overflows): each real trim press (HR
- * Rates class die_casting_trim) strokes once per Cycle Time, trimming
- * defaultNumberOfTrimmedParts parts per stroke (calculator Trim). The press
- * must give the force that shears the parting-line flash (calculator Trim
- * Force); the cheapest per part among the presses strong enough is chosen.
- */
 export function trimLine(input: {
   machines: readonly FinishingMachine[];
   calculators: ReferenceCalculators | null;
   partsPerStroke: number | null;
-  /** Parting-line perimeter at the pull plane (cad-engine casting_geometry); null when not measured. */
   partingPerimeterMm: number | null;
   partMassKg: number | null;
   dimensions: ReadonlyArray<{ maxWeightKg: number; partingLineThicknessMm: number }>;
-  /** The alloy's raw_materials record, and its Shear Strength (MPa); null when not on file. */
   alloy: AlloyRecord | null;
   shearStrengthMpa: number | null;
   batchSize: number;
   processGroup: string;
   machineClass: string;
   costContext: CostContext;
-  /** The folder's usePreferredMachines: of the capable machines the preferred ones are chosen from first. Absent or false: all of them. */
   usePreferredMachines?: boolean;
 }): { line: ProcessLineCost; warnings: string[]; forceRun: CalculatorRunDto | null } {
   const warnings: string[] = [];
   const P = 'Trim';
-  // Force to shear the flash off along the parting line (calculator Trim Force).
   const flash = input.partMassKg != null ? weightBand(input.dimensions, input.partMassKg) ?? null : null;
   const forceSeeds = new SeedSet()
     .put('Parting Line Perimeter', input.partingPerimeterMm, (x) => castingSeed.cad(x, 'parting-line perimeter (mm)', 'parting_perimeter'), 'parting-line perimeter not measured (re-run analysis)')
@@ -329,28 +275,15 @@ export function trimLine(input: {
   };
 }
 
-/**
- * Finishing (calculator Finishing): grind the parting-line flash (CAD perimeter
- * x tblGrindingDimensions thickness x height for the part weight) and, on a
- * pressure die, the ingate stubs (runner area from the thickest wall, ingate
- * area x Ingate Height, one ingate per ingateGap of part length), each at the
- * machine grinding speed x the alloy Cut Code factor
- * (tblGrindingSpeedMaterialFactor), on each real finishing machine (HR Rates
- * class die_casting_finishing) whose Max Weight carries the part; the cheapest
- * per part is chosen. A gravity die grinds no gate stubs here (gatesGround
- * false, with the reason on the line).
- */
 export function partingLineGrindingLine(input: {
   machines: readonly FinishingMachine[];
   calculators: ReferenceCalculators | null;
   partMassKg: number | null;
   partingPerimeterMm: number | null;
   dimensions: ReadonlyArray<{ maxWeightKg: number; partingLineThicknessMm: number; partingLineHeightMm: number; ingateHeightMm: number }>;
-  /** tblGrindingSpeedMaterialFactor for the alloy and its Cut Code; null when the alloy has no Cut Code or no row. */
   speedFactor: number | null;
   cutCode: number | null;
   speedFactorNote: string;
-  /** Pressure die: its ingate stubs are ground; otherwise why they are not. */
   gates: { ground: true } | { ground: false; reason: string };
   wallMaxMm: number | null;
   partLengthMm: number | null;
@@ -359,7 +292,6 @@ export function partingLineGrindingLine(input: {
   processGroup: string;
   machineClass: string;
   costContext: CostContext;
-  /** The folder's usePreferredMachines: of the capable machines the preferred ones are chosen from first. Absent or false: all of them. */
   usePreferredMachines?: boolean;
 }): { line: ProcessLineCost; warnings: string[] } {
   const warnings: string[] = input.gates.ground ? [] : [`Finishing: gate stubs are not ground on this line (${input.gates.reason}).`];
@@ -440,25 +372,15 @@ export function partingLineGrindingLine(input: {
   };
 }
 
-/**
- * Melting (calculator Melting): the melted metal per part (the shot shared
- * across cavities) at the ductile-iron melter Conversion Cost x
- * regionConvFactor. The furnace is the smallest one hot enough for the alloy
- * that holds the batch melt (Required Furnace Capacity), else the largest hot
- * enough one in several heats; melting is costed per kg, the same on every furnace.
- */
 export function meltingLine(input: {
   furnaces: readonly FinishingMachine[];
   calculators: ReferenceCalculators | null;
-  /** The ductile-iron melter (its HR Rates record) whose Conversion Cost prices the melt, in the line currency per kg; null when not on file. */
   ductileIron: (MachineRecord & { costPerKg: number }) | null;
   regionConvFactor: number;
   furnaceCapacitySafetyFactor: number;
   shotVolumeMm3: number | null;
-  /** The calculator run that computed the shot volume (HpdcResult.shotVolumeRun); null when not known. */
   shotVolumeRun?: { name: string; trace: CalculationTraceStep[] } | null;
   cavities: number | null;
-  /** How the cavity count was decided (HpdcCavities.ref); absent when the casting line did not decide it. */
   cavitiesRef?: SourceRef | null;
   alloy: AlloyRecord | null;
   densityKgM3: number | null;
@@ -513,7 +435,6 @@ export function meltingLine(input: {
   return {
     line: {
       process: P, processGroup: input.processGroup, processRoute: P, operation: P,
-      // Per-part money is never rounded here: a small part's melt is a fraction of a cent, and rounded to 0.00 it read as no charge at all.
       setupCost: 0, runCost: run.value, totalCost: run.value, cycleTimeMin: 0,
       hourlyRate: 0, rateSource: 'consumable_allowance', machineClass: input.machineClass, machineName: chosen.f.name,
       commodityCode: null, labourRate: null, mhrId: chosen.f.id,

@@ -1,11 +1,3 @@
-// An assembly's routes, priced on the staged memory/Assembly data and the assembly calculators (migration 1078). Pure.
-//
-// What is costed is the assembly's own work: each component loaded (Pick and Place, by its weight and size), every joint made (assembly-joints.ts)
-// and the finished assembly unloaded. The components themselves are not: the BOM roll-up adds each child's own cost once.
-//
-// Two routes: Manual (every weld by hand) and Robotic (the MIG, TIG and spot welds on a robot). Fastening, sealing, bonding and the beam
-// processes are the same on both. Each line runs on the cheapest capable machine of the location; a machine's setup is charged once per batch,
-// on its first line.
 import { DENSEST_METAL_KG_M3, MECHANICAL_OPERATIONS, USER_DEFINED_OPERATION } from './assembly-joints';
 import { gap, type CostContext } from '../casting/casting-finishing';
 import { machineText, machineValue, type SandMachine } from '../casting/sand/sand-machines';
@@ -22,7 +14,6 @@ import type { DomainCalculatorSpec } from '../shared/calculators/domain-calculat
 export const ASSEMBLY_DOMAIN = 'assembly';
 export const ASSEMBLY_PROCESS_GROUP = 'Assembly';
 
-/** The HR Rates machine class of each Assembly process (migrations 794, 1075, 1076). */
 export const ASSEMBLY_PROCESS_CLASS: Readonly<Record<string, string>> = {
   'Pick and Place': 'pick_and_place', 'Mechanical Assembly': 'mechanical_assembly', 'Threaded Insert': 'threaded_insert', 'Lock Bolt': 'lock_bolt', Rivet: 'rivet',
   'Manual MIG Welding': 'manual_mig_welding', 'Robotic MIG Welding': 'robotic_mig_welding', 'Manual TIG Welding': 'manual_tig_welding', 'Robotic TIG Welding': 'robotic_tig_welding',
@@ -38,18 +29,15 @@ export const ASSEMBLY_ROUTES = [
 ] as const;
 export type AssemblyRouteKey = (typeof ASSEMBLY_ROUTES)[number]['key'];
 
-/** The welds a robot can make, and the process of each on either route. */
 const ARC_WELDS: Readonly<Partial<Record<string, { manual: string; robotic: string; kind: 'MIG' | 'TIG' | 'Spot' }>>> = {
   'MIG Welding': { manual: 'Manual MIG Welding', robotic: 'Robotic MIG Welding', kind: 'MIG' },
   'TIG Welding': { manual: 'Manual TIG Welding', robotic: 'Robotic TIG Welding', kind: 'TIG' },
   'Spot Welding': { manual: 'Manual Spot Welding', robotic: 'Robotic Spot Welding', kind: 'Spot' },
 };
-/** Welds that have a length (prep and clean-up run along it). */
 const SEAM_WELDS = new Set(['MIG Welding', 'TIG Welding', 'Electron Beam Welding', 'Laser Welding']);
 
 export const CONSUMABLES_CALC = 'Assembly - Weld consumables';
 export const BOND_MATERIAL_CALC = 'Assembly - Sealant and adhesive material';
-/** The DFA row a lock bolt is handled like (it is placed as a screw is). */
 const LOCK_BOLT_HANDLING_ROW = 'Screw Tighten - Manual';
 const DFA_TABLE = 'assembly_tblDfaOperationTimes';
 const TRAVEL_TABLE = 'tblWeldTravelSpeed_part1';
@@ -66,19 +54,13 @@ export interface AssemblyRouteInput {
   calculators: Readonly<Record<string, ReferenceCalculatorDef>>;
   components: readonly AssemblyComponent[];
   joints: readonly AssemblyJoint[];
-  /** The finished assembly, unloaded once: its mass (kg) and largest dimension (mm), each with where it came from; null when unknown. */
   assembly: { massKg: number | null; massRangeKg?: [number, number] | null; maxDimensionMm: number | null; sizeSource: string };
   machinesByClass: Readonly<Record<string, readonly SandMachine[]>>;
   batchSize: number;
   costContext: CostContext;
-  /**
-   * The component whose model the page shows (a part set to Assembly with no parts under it is its own one component): its features and
-   * faces can be highlighted, so its load, unload and joints point at them. Null when the components are other parts.
-   */
   selfId?: string | null;
 }
 
-/** What one joint came to on a route: its line's process and cost, or why it could not be made. */
 export interface AssemblyJointResult {
   jointId: string;
   process: string;
@@ -92,9 +74,7 @@ export interface AssemblyRoute {
   label: string;
   lines: ProcessLineCost[];
   joints: AssemblyJointResult[];
-  /** The adhesive the bonded joints take (kg): reported, not priced (memory/Assembly gives no price for it). */
   adhesiveKg: number;
-  /** The weld consumables (wire, gas, tips, nozzles, spray) on the weld lines, USD per assembly. */
   consumablesUsd: number;
   runs: Record<string, ReferenceCalcRun>;
   totalUsd: number | null;
@@ -104,16 +84,6 @@ export interface AssemblyRoute {
 
 export interface AssemblyRouteGap { key: AssemblyRouteKey; label: string; reason: string }
 
-/**
- * The componentLoadTimes row for a component: of the rows whose weight and largest dimension both take it, the quickest to load (no lifting
- * equipment before a lifting aid). Null when no row takes it.
- */
-/**
- * The load row of a mass known only as a range (a component with no material: nothing up to its volume at the densest metal's density):
- * the row the whole range falls in, else null. The row of the lightest mass and of the heaviest are the same only when every mass between
- * them has it too (a heavier mass fits fewer rows), so the load time is then known whatever the material.
- */
-/** A component's mass in words, for the trace: its BOM weight, its volume at its material's density, or at most its volume at tungsten's. */
 function massWords(c: AssemblyComponent): string {
   if (c.massKg != null) return `${c.massKg} kg${c.massSource === 'volume' ? `, its volume at the density of ${c.material ?? 'its material'}` : ', its BOM weight'}`;
   return `at most ${c.massAtMostKg} kg: its material is not set, and its ${Math.round(c.volumeMm3 ?? 0).toLocaleString('en-US')} mm³ at the density of tungsten (${DENSEST_METAL_KG_M3.toLocaleString('en-US')} kg/m³, the densest metal) weigh no more`;
@@ -129,16 +99,11 @@ export function loadRow(ref: SandReference, massKg: number, maxDimensionMm: numb
   return [...fits].sort((a, b) => n(a, 'Load Time (s)')! - n(b, 'Load Time (s)')! || n(a, 'Weight (kg)')! - n(b, 'Weight (kg)')! || n(a, 'Part Max Dimension (mm)')! - n(b, 'Part Max Dimension (mm)')!)[0] ?? null;
 }
 
-/**
- * The passes a weld's throat takes (tblNumWeldPasses): each row is the throat a pass count starts above, so the passes are those of the
- * largest threshold below the throat (one pass up to 5.66 mm, an 8 mm leg).
- */
 export function passesRow(ref: SandReference, kind: 'MIG' | 'TIG', throatMm: number): Row | null {
   const rows = ref.table('tblNumWeldPasses').filter((r) => r['Weld Process Type'] === kind).sort((a, b) => n(a, 'Max Design Throat (mm)')! - n(b, 'Max Design Throat (mm)')!);
   return [...rows].reverse().find((r) => n(r, 'Max Design Throat (mm)')! < throatMm) ?? rows[0] ?? null;
 }
 
-/** The MIG travel-speed row for a pass: the material and gas, the smallest tabled throat that takes the pass, the joint's wire else the largest. */
 export function migRow(ref: SandReference, material: string, gas: string, passThroatMm: number, wireMm: number | null): Row | null {
   const rows = ref.table(TRAVEL_TABLE).filter((r) => r['Material Type'] === material && r['Gas Type'] === gas);
   const throat = Math.min(...rows.map((r) => n(r, 'Throat Thickness (mm)')!).filter((t) => t >= passThroatMm - 1e-9));
@@ -146,22 +111,16 @@ export function migRow(ref: SandReference, material: string, gas: string, passTh
   return (wireMm != null ? at.find((r) => n(r, 'Wire Diameter (mm)') === wireMm) : [...at].sort((a, b) => n(b, 'Wire Diameter (mm)')! - n(a, 'Wire Diameter (mm)')!)[0]) ?? null;
 }
 
-/** The TIG row for a pass (tblTigWeldingV2): the material, the smallest tabled throat that takes the pass. */
 export function tigRow(ref: SandReference, material: string, passThroatMm: number): Row | null {
   const rows = ref.table('tblTigWeldingV2').filter((r) => r.Material === material && (n(r, 'Max Throat Thickness (mm)') ?? -1) >= passThroatMm - 1e-9);
   return [...rows].sort((a, b) => n(a, 'Max Throat Thickness (mm)')! - n(b, 'Max Throat Thickness (mm)')!)[0] ?? null;
 }
 
-/**
- * The time the fastening time table gives each Mechanical Assembly operation (s per joint); null where it has none (memory/Assembly names the
- * operations and times none, and the staged DFA baseline holds only the verified ones): such a joint is costed by the time set on it.
- */
 export function mechanicalOperationTimes(ref: SandReference | null): { operation: string; timeS: number | null }[] {
   const rows = ref?.table(DFA_TABLE) ?? [];
   return MECHANICAL_OPERATIONS.map((operation) => ({ operation, timeS: n(rows.find((r) => r.Operation === operation), 'Total Time (s)') ?? null }));
 }
 
-/** Every route of the assembly (each complete or with its gaps), the routes it cannot take and why, and what keeps any route from being built. */
 export function buildAssemblyRoutes(input: AssemblyRouteInput): { routes: AssemblyRoute[]; gaps: AssemblyRouteGap[]; missing: string[] } {
   const { ref, components, batchSize } = input;
   const joints = input.joints.filter((j) => j.enabled);
@@ -186,14 +145,11 @@ export function buildAssemblyRoutes(input: AssemblyRouteInput): { routes: Assemb
       warnings.push(...s.warnings);
       lines.push({
         ...s.line, featureBreakdown: ops.map((o) => ({ ...o, timeSec: o.timeSec || r2((s.line.cycleTimeMin ?? 0) * 60) })),
-        // The part on the page is the one handled: the tree shows it whole and highlights it.
         ...(wholePart ? { actsOnWholePart: true } : {}),
       });
     };
     const isSelf = (componentId: string | null) => componentId != null && componentId === inp.selfId;
-    // Where a count came from on the part on the page: exactly those features, so the calculator's eye highlights them.
     const featureRef = (label: string, featureIds: readonly string[]) => ({ kind: 'features' as const, label, features: featureIds.map((featureId) => ({ featureId })) });
-    // A value read from a joint: the joint's row (its process, where it came from, and the values the input is made of), step by step.
     const nameOf = (id: string | null) => components.find((c) => c.id === id)?.name ?? 'its part';
     const jointSeed = (j: AssemblyJoint, value: number, source: string, field: string, unit: string | null, parts: Array<[string, string | null, number]>, formula: string): CalcSeed =>
       derivedSeed(value, source, `${j.label}: ${field.toLowerCase()}`, [
@@ -202,11 +158,9 @@ export function buildAssemblyRoutes(input: AssemblyRouteInput): { routes: Assemb
         ...parts.map(([label, u, v]) => inputStep(label, u, v, j.source === 'derived' ? `${nameOf(j.componentId)}: its threaded holes` : `${j.label}: set in the joint table`)),
         resultStep(field, unit, value, formula),
       ]);
-    // A value that is a fact of the route or the step, not read from a table: what it is and why, step by step.
     const factSeed = (value: number, source: string, field: string, fact: string, why: string): CalcSeed =>
       derivedSeed(value, source, field, [inputStep(fact, null, why, source), resultStep(field, null, value, why)]);
 
-    // ── Pick and Place: each component loaded, by the componentLoadTimes row its weight and size fall in ─────────────────────────────────
     const bands = new Map<Row, AssemblyComponent[]>();
     const unloadable: AssemblyComponent[] = [];
     for (const c of components) {
@@ -216,14 +170,12 @@ export function buildAssemblyRoutes(input: AssemblyRouteInput): { routes: Assemb
       if (!row) unloadable.push(c);
       else bands.set(row, [...(bands.get(row) ?? []), c]);
     }
-    // Feature names stay short (the tree lists features); the mass and where it came from are on the panel and in the trace.
     const componentOp = (c: AssemblyComponent, sec = 0): FeatureOp => ({ name: `${c.name} ×${c.quantity}`, featureType: 'AssemblyComponent', timeSec: sec, count: c.quantity, featureIds: [c.id], componentIds: [c.id] });
     for (const [row, group] of bands) {
       const quantity = group.reduce((s, c) => s + c.quantity, 0);
       const loadSeed = lookupSeed('componentLoadTimes', row, 'Load Time (s)', ['Equipment', 'Weight (kg)', 'Part Max Dimension (mm)']);
       const quantitySource = `${quantity} component instance(s) up to ${String(row['Weight (kg)'])} kg and ${String(row['Part Max Dimension (mm)'])} mm (${group.map((c) => `${c.name}: ${massWords(c)}`).join('; ')})`;
       const s = step('Pick and Place', (m) => timed('Pick and Place', m, {
-        // The part on the page, loaded: its whole solid is what is handled. Children: their BOM quantities in this weight and size band.
         quantity: group.length === 1 && isSelf(group[0]!.id)
           ? { value: quantity, source: quantitySource, ref: { kind: 'cad' as const, evidence: 'part_volume' as const } }
           : derivedSeed(quantity, quantitySource, `Components up to ${String(row['Weight (kg)'])} kg and ${String(row['Part Max Dimension (mm)'])} mm`, [
@@ -242,7 +194,6 @@ export function buildAssemblyRoutes(input: AssemblyRouteInput): { routes: Assemb
       const why = unloadable.map((c) => `${c.name}: ${c.massKg == null ? noMass(c) : c.maxDimensionMm == null ? 'its size (its bounding box)' : `${c.massKg} kg and ${c.maxDimensionMm} mm are beyond componentLoadTimes`}`);
       lines.push({ ...gap('Pick and Place', ASSEMBLY_PROCESS_GROUP, ASSEMBLY_PROCESS_CLASS['Pick and Place'], `the load time of ${why.join('; ')}`), featureBreakdown: unloadable.map((c) => componentOp(c)) });
     }
-    // The finished assembly, unloaded once.
     if (components.length) {
       const a = inp.assembly;
       const row = a.maxDimensionMm == null ? null
@@ -264,7 +215,6 @@ export function buildAssemblyRoutes(input: AssemblyRouteInput): { routes: Assemb
       }
     }
 
-    // ── Joints ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
     const dfa = (op: string) => ref.table(DFA_TABLE).find((r) => r.Operation === op);
     const defaultText = (name: string, fallback: string) => ref.text(name) ?? fallback;
     let adhesiveKg = 0;
@@ -381,7 +331,6 @@ export function buildAssemblyRoutes(input: AssemblyRouteInput): { routes: Assemb
         if (need('weld length', j.lengthMm) && need('penetration (weld depth)', j.depthMm)) {
           if (maxDepth != null && j.depthMm! > maxDepth) problems.push(`${j.label}: a ${j.depthMm} mm penetration is deeper than ${ebw ? 'EBWMaximumWeldDepth' : 'LWMaximumWeldDepth'} (${maxDepth} mm)`);
           else {
-            // An electron beam weld is made inside the machine's vacuum chamber: the assembly must fit its working space and its table load.
             const { maxDimensionMm: size, massKg: mass } = inp.assembly;
             evaluate = (m) => {
               if (ebw) {
@@ -410,7 +359,6 @@ export function buildAssemblyRoutes(input: AssemblyRouteInput): { routes: Assemb
         if (j.lengthMm != null && maxLength != null && j.lengthMm > maxLength) problems.push(`${j.label}: a ${j.lengthMm} mm joint is longer than maxUltrasonicAllowableLength (${maxLength} mm)`);
         else if (!time) problems.push(`${j.label}: Assembly variable ${variableName}`);
         else {
-          // The assembly sits on the welder's table: a rotary table by its diameter, a bench table by its longer side.
           const size = inp.assembly.maxDimensionMm;
           evaluate = (m) => {
             const rotary = machineText(m, 'table_configuration') === 'rotary';
@@ -454,7 +402,6 @@ export function buildAssemblyRoutes(input: AssemblyRouteInput): { routes: Assemb
       consumablesUsd += consumables;
       jointResults.push({ jointId: j.id, process, cycleSec: s.outcome ? r2(s.outcome.sec) : null, consumablesUsd: r3(consumables), reason: gapReason(s.line) });
 
-      // A seam weld's edges prepared before and ground clean after, along its length.
       if (SEAM_WELDS.has(j.process) && j.lengthMm != null) {
         const length = perJoint('Weld Length', 'mm', j.lengthMm, `${j.count} x ${j.lengthMm} mm of weld`, 'Length per weld');
         if (j.prep) add(step('Weld Prep', (m) => timed('Weld Prep', m, { weld_length_mm: length }), ['Grinding and wire brushing speeds']), [{ ...jointOp, name: `${j.label}: edges prepared` }]);
@@ -463,7 +410,6 @@ export function buildAssemblyRoutes(input: AssemblyRouteInput): { routes: Assemb
     }
     if (adhesiveKg > 0) warnings.push(`The bonded joints take ${r3(adhesiveKg)} kg of adhesive: memory/Assembly gives no adhesive price, so it is not charged.`);
 
-    // One setup per machine per batch: a later line on a machine already set up charges none.
     const setUp = new Set<string>();
     const shared = lines.map((l) => {
       const id = l.mhrId ?? null;
@@ -480,7 +426,6 @@ export function buildAssemblyRoutes(input: AssemblyRouteInput): { routes: Assemb
   }
 }
 
-/** The route to quote: the one set in the Cost Guide when it is a route for the assembly, else the cheapest complete one; and a note saying which and why. */
 export function chooseAssemblyRoute(routes: readonly AssemblyRoute[], gaps: readonly AssemblyRouteGap[], chosen: AssemblyRouteKey | null): { route: AssemblyRoute | null; note: string | null } {
   if (routes.length === 0) return { route: null, note: null };
   const money = (v: number) => `${v.toFixed(2)} USD`;

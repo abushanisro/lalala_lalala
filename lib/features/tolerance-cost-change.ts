@@ -1,14 +1,8 @@
 import type { CostChangeResult } from '@/lib/api/cost-studio';
 
-/**
- * What entering tolerances did to the part's cost, as the Tolerance Editor says it: the cost per part before and after in the
- * currency the part is shown in, and each operation that was added, removed or changed with its own cost. The figures are the
- * stored cost's (POST /cost-studio-changes): nothing is worked out here.
- */
 export interface ToleranceCostChange {
   before: string;
   after: string;
-  /** False when the cost per part is the same to the cent it is shown at. */
   moved: boolean;
   rows: { name: string; text: string }[];
   warnings: string[];

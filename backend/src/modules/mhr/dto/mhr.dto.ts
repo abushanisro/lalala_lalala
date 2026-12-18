@@ -38,7 +38,6 @@ export class CreateMHRDto {
   @IsOptional()
   specification?: string;
 
-  // Machine Operating Hours
   @ApiProperty({ description: 'Number of shifts per day', default: 3.00 })
   @IsNumber()
   @Min(0)
@@ -65,7 +64,6 @@ export class CreateMHRDto {
   @Max(100)
   capacityUtilizationRate: number;
 
-  // Depreciation Cost
   @ApiProperty({ description: 'Landed machine cost (INR)' })
   @IsNumber()
   @Min(0)
@@ -86,19 +84,16 @@ export class CreateMHRDto {
   @Min(0)
   paybackPeriodYears: number;
 
-  // Interest on Investment
   @ApiProperty({ description: 'Interest rate percentage', default: 8.00 })
   @IsNumber()
   @Min(0)
   interestRatePercentage: number;
 
-  // Insurance
   @ApiProperty({ description: 'Insurance rate percentage', default: 1.00 })
   @IsNumber()
   @Min(0)
   insuranceRatePercentage: number;
 
-  // Rent
   @ApiProperty({ description: 'Machine footprint (m²)', default: 0.00 })
   @IsNumber()
   @Min(0)
@@ -109,13 +104,11 @@ export class CreateMHRDto {
   @Min(0)
   rentPerSqmPerMonth: number;
 
-  // Repairs & Maintenance
   @ApiProperty({ description: 'Maintenance cost percentage', default: 6.00 })
   @IsNumber()
   @Min(0)
   maintenanceCostPercentage: number;
 
-  // Electricity
   @ApiProperty({ description: 'Power consumption (KWH per hour)', default: 0.00 })
   @IsNumber()
   @Min(0)
@@ -126,7 +119,6 @@ export class CreateMHRDto {
   @Min(0)
   electricityCostPerKwh: number;
 
-  // Admin and Profit
   @ApiProperty({ description: 'Admin overhead percentage', default: 0.00 })
   @IsNumber()
   @Min(0)
@@ -137,7 +129,6 @@ export class CreateMHRDto {
   @Min(0)
   profitMarginPercentage: number;
 
-  // Manual Entry Fields
   @ApiPropertyOptional({ description: 'Flag indicating if this is a manual entry (skips calculation)' })
   @IsOptional()
   isManualEntry?: boolean;
@@ -148,15 +139,7 @@ export class CreateMHRDto {
   @IsOptional()
   manualMHRValue?: number;
 
-  // India 2026 extended fields
   @ApiPropertyOptional() @IsString() @IsOptional() processGroup?: string;
-  // processRoute/operation: the full process-hierarchy identity (mirrors
-  // process_calculator_mappings' own group/route/operation triple) — without
-  // these, the edit dialog can only re-match a saved record's route/operation
-  // by re-searching mappings for one whose `operation` name equals this
-  // record's free-text `specification` field, which is usually unset/
-  // unrelated. Persisting the real selection directly is what lets Edit
-  // actually hydrate instead of reopening with every dropdown unselected.
   @ApiPropertyOptional() @IsString() @IsOptional() processRoute?: string;
   @ApiPropertyOptional() @IsString() @IsOptional() operation?: string;
   @ApiPropertyOptional() @IsString() @IsOptional() processCategory?: string;
@@ -176,11 +159,6 @@ export class CreateMHRDto {
   @ApiPropertyOptional() @IsNumber() @Min(0) @IsOptional() directOverheadRate?: number;
   @ApiPropertyOptional() @IsNumber() @Min(0) @IsOptional() indirectOverheadRate?: number;
 
-  // Machine capability (physics-based selection, migration 324) — previously
-  // settable only via the Excel bulk-import path or a raw SQL migration; this
-  // lets a shop directly confirm a specific machine's real limits through the
-  // dialog. Same columns machine-selection/selector.ts's fetchMachinePool()
-  // reads for real capability-tiered ranking (see CAPABILITY_COLUMNS there).
   @ApiPropertyOptional() @IsNumber() @Min(0) @IsOptional() maxXMm?: number;
   @ApiPropertyOptional() @IsNumber() @Min(0) @IsOptional() maxYMm?: number;
   @ApiPropertyOptional() @IsNumber() @Min(0) @IsOptional() maxZMm?: number;
@@ -342,7 +320,6 @@ export class UpdateMHRDto {
   @IsOptional()
   profitMarginPercentage?: number;
 
-  // Manual Entry Fields
   @ApiPropertyOptional({ description: 'Flag indicating if this is a manual entry (skips calculation)' })
   @IsOptional()
   isManualEntry?: boolean;
@@ -353,7 +330,6 @@ export class UpdateMHRDto {
   @IsOptional()
   manualMHRValue?: number;
 
-  // India 2026 extended fields
   @ApiPropertyOptional() @IsString() @IsOptional() processGroup?: string;
   @ApiPropertyOptional() @IsString() @IsOptional() processRoute?: string;
   @ApiPropertyOptional() @IsString() @IsOptional() operation?: string;
@@ -373,14 +349,8 @@ export class UpdateMHRDto {
   @ApiPropertyOptional() @IsNumber() @Min(0) @IsOptional() directOverheadRate?: number;
   @ApiPropertyOptional() @IsNumber() @Min(0) @IsOptional() indirectOverheadRate?: number;
 
-  // specs (jsonb) was previously CREATE-only — an edited/existing record could
-  // never have this touched via the interactive API at all, only the one-way
-  // Excel-import path. Category-specific machine_library.json fields (press
-  // force, roll diameter, router RPM, etc. — no dedicated column exists or is
-  // warranted for these, see docs/ENGINEERING.md's Machine Economics entry) live here.
   @ApiPropertyOptional() @IsOptional() specs?: Record<string, any>;
 
-  // Machine capability — see the identical block on CreateMHRDto for context.
   @ApiPropertyOptional() @IsNumber() @Min(0) @IsOptional() maxXMm?: number;
   @ApiPropertyOptional() @IsNumber() @Min(0) @IsOptional() maxYMm?: number;
   @ApiPropertyOptional() @IsNumber() @Min(0) @IsOptional() maxZMm?: number;

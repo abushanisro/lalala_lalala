@@ -1,8 +1,3 @@
-/**
- * The minimum milling class comes from the features' tool axes and the
- * reference setup rule, never from a feature-count threshold. The rule rows
- * are the real ones from memory/Machining/variables.csv (migration 639).
- */
 import {
   clampingsOnMill,
   planSetups,
@@ -79,7 +74,6 @@ describe('requiredMilledClassFromToolAxes', () => {
   });
 
   it('a part modelled tilted in its CAD file needs no oblique setup: setups are perpendicular to each other, not to the model axes', () => {
-    // Every feature along one tilted line (both ways) and one line square to it.
     const along: [number, number, number] = [0, 0.6428, 0.766];
     const square: [number, number, number] = [0, 0.766, -0.6428];
     const r = requiredMilledClassFromToolAxes([blind(along, along, [0, -0.6428, -0.766], square)], rule);
@@ -95,7 +89,6 @@ describe('requiredMilledClassFromToolAxes', () => {
 
 describe('the setups a mill cannot take, and the features reached in them', () => {
   const Z = [0, 0, 1], X = [1, 0, 0], Y = [0, 1, 0], TILTED = [0.6, 0, 0.8];
-  // A block: pockets from the top (3), a hole from each side face (2), and one pocket set at an angle.
   const part = [
     { id: 'pockets', occurrences: [{ tool_axis: Z }, { tool_axis: Z }, { tool_axis: TILTED }, { tool_axis: Z }] },
     { id: 'holes', occurrences: [{ tool_axis: X }, { tool_axis: Y }] },
@@ -114,7 +107,6 @@ describe('the setups a mill cannot take, and the features reached in them', () =
   });
 
   it('are, on a 3 axis mill, the perpendicular setups beyond the count it takes: the ones with the least work', () => {
-    // Six perpendicular setups, where a 3 axis mill takes four: the two with one feature each leave it, the 4 axis mill takes them all.
     const six = partSetups([
       { id: 'a', occurrences: [{ tool_axis: Z }, { tool_axis: Z }, { tool_axis: [0, 0, -1] }, { tool_axis: [0, 0, -1] }, { tool_axis: X }, { tool_axis: X }, { tool_axis: Y }, { tool_axis: Y }] },
       { id: 'b', occurrences: [{ tool_axis: [-1, 0, 0] }, { tool_axis: [0, -1, 0] }] },
@@ -127,11 +119,9 @@ describe('the setups a mill cannot take, and the features reached in them', () =
   it('split a feature by its occurrences: only those reached in the setups, or every other one', () => {
     const beyond = setupsBeyondClass(setups, '3_axis_mill', rule!);
     expect(featuresBySetups(part, beyond, 'only')).toEqual([{ id: 'pockets', occurrences: [{ tool_axis: TILTED }] }]);
-    // A feature reached in no setup (edges), and one that lists no occurrences, stay with the rest.
     expect(featuresBySetups(part, beyond, 'rest')).toEqual([
       { id: 'pockets', occurrences: [{ tool_axis: Z }, { tool_axis: Z }, { tool_axis: Z }] }, part[1], part[2], part[3],
     ]);
-    // Nothing beyond: the rest is the part, and nothing is split off.
     expect(featuresBySetups(part, [], 'rest')).toEqual(part);
     expect(featuresBySetups(part, [], 'only')).toEqual([]);
   });
@@ -146,7 +136,6 @@ describe('the faces a setup reaches, by direction', () => {
     expect(setupReachesFace(Z, plane([0, 0, 1]), rule!)).toBe(true);
     expect(setupReachesFace(Z, plane([1, 0, 0]), rule!)).toBe(true);
     expect(setupReachesFace(Z, plane([0, -1, 0]), rule!)).toBe(true);
-    // A face that looks away from the spindle, and one set at an angle, are not reached from here.
     expect(setupReachesFace(Z, plane([0, 0, -1]), rule!)).toBe(false);
     expect(setupReachesFace(Z, plane(TILTED), rule!)).toBe(false);
     expect(setupReachesFace(TILTED, plane(TILTED), rule!)).toBe(true);
@@ -166,11 +155,10 @@ describe('the faces a setup reaches, by direction', () => {
   });
 
   it('allows for the rounding of a face\'s direction as the engine writes it, and no more', () => {
-    expect(setupReachesFace(Z, plane([0.001, 0, 1]), rule!)).toBe(true);     // rounded to three places
-    expect(setupReachesFace(Z, plane([0.02, 0, 1]), rule!)).toBe(false);     // over a degree off
+    expect(setupReachesFace(Z, plane([0.001, 0, 1]), rule!)).toBe(true);
+    expect(setupReachesFace(Z, plane([0.02, 0, 1]), rule!)).toBe(false);
   });
 
-  // A block: pockets from the top and one set at an angle; the faces 0 to 4 are its top, a side, the tilted land, a bore wall, an edge blend.
   const FACES = [plane([0, 0, 1]), plane([1, 0, 0]), plane(TILTED), cylinder([0, 0, 1]), cylinder([0, 1, 0]), { surface_type: 'bspline' }];
   type Feature = { id: string; feature_type: string; occurrences: Array<{ tool_axis?: number[]; face_ids: number[] }> };
   const part: Feature[] = [
@@ -187,18 +175,14 @@ describe('the faces a setup reaches, by direction', () => {
     expect(top.members).toEqual([
       { featureId: 'pockets', occurrenceIndex: 0 }, { featureId: 'flats', occurrenceIndex: 0 }, { featureId: 'flats', occurrenceIndex: 1 }, { featureId: 'walls', occurrenceIndex: 0 },
     ]);
-    // The tilted land is reached only in the tilted setup: it goes where that setup goes.
     expect(tilted.members).toEqual([{ featureId: 'pockets', occurrenceIndex: 1 }, { featureId: 'flats', occurrenceIndex: 2 }]);
-    // A wall of a kind with no direction is reached by no setup, and is said.
     expect(placed.unreached).toEqual([{ featureId: 'walls', occurrenceIndex: 1 }]);
-    // The setups given are not changed.
     expect(setups.map((s) => s.members.length)).toEqual([1, 1]);
   });
 
   it('prefers the setups it is told to: a face two setups reach goes to the preferred one', () => {
-    // The side face stands along both approaches' plane only for the top setup; a face square to both is reached by either.
     const both: Feature[] = [{ id: 'flats', feature_type: 'PlanarFace', occurrences: [{ face_ids: [0] }] }];
-    const faces = [plane([0, 1, 0])];                                    // stands along the top approach and along the tilted one
+    const faces = [plane([0, 1, 0])];
     const preferTilted = placeFaces(setups, both, faces, rule!, (s) => s.axis[0] === 0.6);
     expect(preferTilted.setups.find((s) => s.axis[0] === 0.6)!.members).toContainEqual({ featureId: 'flats', occurrenceIndex: 0 });
     const preferTop = placeFaces(setups, both, faces, rule!, (s) => s.axis[2] === 1);
@@ -215,7 +199,6 @@ describe('the faces a setup reaches, by direction', () => {
   });
 });
 
-// How many times a part is clamped on a mill, read from the machine's axes (clampingsOnMill) instead of a figure per class.
 describe('the clampings a mill needs for a part\'s sides', () => {
   const side = (x: number, y: number, z: number, principal = true) => ({ axis: [x, y, z] as [number, number, number], principal });
   const TOP = side(0, 0, 1), BOTTOM = side(0, 0, -1), FRONT = side(0, -1, 0), BACK = side(0, 1, 0), LEFT = side(-1, 0, 0), RIGHT = side(1, 0, 0);
@@ -233,14 +216,11 @@ describe('the clampings a mill needs for a part\'s sides', () => {
   });
 
   it('a 4 axis mill clamps again for each side along its rotary axis', () => {
-    // Four sides round one line and the top: the top is square to the rotary axis only if a side is given up; either way two clampings.
     expect(count([FRONT, BACK, LEFT, RIGHT, TOP], '4_axis_mill')).toBe(2);
     expect(count(ALL_SIX, '4_axis_mill')).toBe(3);
   });
 
   it('the rotary axis is laid along the line that leaves the fewest clampings', () => {
-    // Top, bottom and one end: with the rotary axis through the end, top and bottom index and the end is one more clamping.
-    // Laid square to all three (through front and back), the three index together.
     expect(clampingsOnMill([TOP, BOTTOM, RIGHT], '4_axis_mill', 0)).toEqual({
       clampings: 1, basis: '3 sides to cut, all square to the rotary axis of a 4 axis mill: reached in one clamping by indexing',
     });
@@ -248,7 +228,7 @@ describe('the clampings a mill needs for a part\'s sides', () => {
 
   it('a 5 axis mill reaches every side but the one it is held on', () => {
     expect(count([TOP, FRONT, BACK, LEFT, RIGHT], '5_axis_mill')).toBe(1);
-    expect(count([TOP, BOTTOM, LEFT, RIGHT], '5_axis_mill')).toBe(1); // held on the front or the back
+    expect(count([TOP, BOTTOM, LEFT, RIGHT], '5_axis_mill')).toBe(1);
     expect(count([TOP], '5_axis_mill')).toBe(1);
   });
 
@@ -262,7 +242,6 @@ describe('the clampings a mill needs for a part\'s sides', () => {
     const TILTED = side(0.7071, 0, 0.7071, false);
     expect(count([TOP, FRONT, TILTED], '3_axis_mill')).toBe(3);
     expect(count([TOP, FRONT, TILTED], '5_axis_mill')).toBe(1);
-    // Square to the rotary axis through front and back: indexed with the top. The front is then along that axis: a clamping of its own.
     expect(count([TOP, FRONT, TILTED], '4_axis_mill')).toBe(2);
   });
 
@@ -285,11 +264,8 @@ describe('the clampings a mill needs for a part\'s sides', () => {
   });
 });
 
-// A mill's setups read from its own axes (planSetups): which sides each clamping cuts, so their operations are one setup's.
 describe('a mill\'s setups, each with the sides cut in it', () => {
   const side = (x: number, y: number, z: number, principal = false) => ({ axis: [x, y, z] as [number, number, number], principal });
-  // A part as its CAM plans it, 26 directions in program order: top, bottom, four sides, two more turned between the sides, and tilts of
-  // 30, 45 and 60 degrees from the top and of 150 degrees (30 from the bottom).
   const TOP = side(0, 0, 1, true), BOTTOM = side(0, 0, -1, true);
   const PLANNED = [
     TOP, BOTTOM, side(0, 1, 0, true), side(-1, 0, 0, true), side(0, -1, 0, true), side(1, 0, 0, true),
@@ -305,7 +281,6 @@ describe('a mill\'s setups, each with the sides cut in it', () => {
   it('a 5 axis mill that tilts 120 degrees cuts 22 of the 26 in one clamping and the other 4 after turning the part over', () => {
     const plan = planSetups(PLANNED, '5_axis_mill', 0.01, { maxTiltDeg: 120 })!;
     expect(plan.setups.map((s) => s.planes.length)).toEqual([22, 4]);
-    // Turned over: the bottom and the three sides that lean 150 degrees from the top.
     expect(plan.setups[1]!.planes).toEqual([1, 10, 24, 25]);
     expect(plan.setups.map((s) => s.hold)).toEqual([[0, 0, 1], [0, 0, -1]]);
     expect(plan.basis).toBe('26 sides to cut on a 5 axis mill that tilts its tool 120 degrees from the table: 22 are reached in one clamping and 4 after the part is turned over');
@@ -314,13 +289,11 @@ describe('a mill\'s setups, each with the sides cut in it', () => {
 
   it('the setups are counted from the tilt, not from the number of directions', () => {
     expect(sizes('5_axis_mill', 110)).toEqual([22, 4]);
-    // Sides square to the table are within a tilt of 90 degrees and no more: the same two clampings.
     expect(sizes('5_axis_mill', 90)).toEqual([22, 4]);
   });
 
   it('a 5 axis mill that tilts only 40 degrees is clamped on each side it must face, and once more for a side none of them reaches', () => {
     const plan = planSetups(PLANNED, '5_axis_mill', 0.01, { maxTiltDeg: 40 })!;
-    // From the top: itself and the twelve that lean 30 degrees. The sides lean 45 degrees from every side of the part: a clamping each.
     expect(plan.setups.map((s) => s.planes.length)).toEqual([13, 4, 1, 3, 1, 2, 1, 1]);
     expect(plan.setups.filter((s) => s.oblique).map((s) => s.planes)).toEqual([[7], [9]]);
     expect(plan.basis).toBe('26 sides to cut on a 5 axis mill that tilts its tool 40 degrees from the table: 13, 4, 1, 3, 1 and 2 are reached in 6 clampings; 2 more are held square to the spindle, a clamping each');
@@ -344,7 +317,6 @@ describe('a mill\'s setups, each with the sides cut in it', () => {
 
   it('a 3 axis mill takes each side alone, a 4 axis mill the sides square to its rotary axis together', () => {
     expect(sizes('3_axis_mill')).toEqual(PLANNED.map(() => 1));
-    // Laid along the line through two of its sides: top, bottom, the other two sides and the six that tilt about that line index together.
     const four = planSetups(PLANNED, '4_axis_mill', 0.01)!;
     expect(four.setups[0]!.planes).toEqual([0, 1, 2, 4, 8, 9, 10, 23, 25]);
     expect(four.setups.length).toBe(1 + 26 - 9);

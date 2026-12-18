@@ -2,8 +2,6 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
-// The machine-rate detail page crashed ("This page couldn't load": null.toLocaleString) for any record without a landed machine
-// cost, which is how benchmark-derived records come from the API. A missing value is now shown as a dash.
 const record = vi.hoisted(() => ({
   id: 'm1', location: 'India', machineDescription: 'Vacuum casting machine', machineName: 'Vacuum casting machine',
   shiftsPerDay: 3, hoursPerShift: 8, workingDaysPerYear: 260, plannedMaintenanceHoursPerYear: 0, capacityUtilizationRate: 95,
@@ -29,7 +27,6 @@ vi.mock('@/components/features/mhr/MHRFormDialog', () => ({ MHRFormDialog: () =>
 
 const { default: MHRDetailPage } = await import('@/app/(dashboard)/mhr-database/[id]/page');
 const { calculateMHR } = await import('@/lib/utils/mhrCalculations');
-// The API sends the record's calculations with it; the page computes them itself only after mounting.
 Object.assign(record, { calculations: calculateMHR({ ...record, landedMachineCost: 0 }) });
 
 describe('Machine-rate detail page', () => {

@@ -1,9 +1,3 @@
-// Cavities by the lowest cost per part (user decision 2026-11-25). The user's case: a molded part at 2,000,000 a year for 5 years was costed at
-// "1 cavity · reference default". Now, with no user count and a priced mold, every reference layout (layoutNumCav) a press holds is priced on
-// that press, piece cost plus the mold's cost per part, and the cheapest is kept; a user count still wins.
-//
-// Run: npm run test -- cavity-search
-
 import {
   computeInjectionMoldedCostSummary, costMoldOnPresses, type InjectionMoldingCostInput, type MoldingPress,
 } from '../../../../../../modules/bom-items/costing/plastic-molding/process/cost-injection-molding-engine';
@@ -23,7 +17,6 @@ const press = (name: string, tieBars?: { x: number; y: number }): MoldingPress =
 const SMALL = press('Kawaguchi KM50');
 const LARGE = press('Kawaguchi KM280');
 
-// A small ABS part (the material-gate fixture's geometry), no press: each test puts it on its presses.
 const part = (over: Partial<InjectionMoldingCostInput> = {}): Omit<InjectionMoldingCostInput, keyof MoldingPress> => ({
   volume: 18_800, surfaceArea: 25_700, wallThicknessNominalMm: 1.5, batchSize: 500_000, family: 'plastic_molded', materialSource: 'db',
   materialGrade: 'Generic ABS', materialCostPerKg: 3.046, materialDensityKgM3: 1040,
@@ -110,7 +103,6 @@ describe('costMoldOnPresses: cavities by the lowest cost per part, mold included
   it('records the count it costed, so a replay of the saved line runs the same mold', () => {
     const line = high.result.processLines.find((l) => l.calculationSnapshot !== undefined)!;
     expect((line.calculationSnapshot!.inputs as { cavityCountOverride?: number }).cavityCountOverride).toBe(im.cavityCount);
-    // As calculation-replay.ts recomputes it: the recorded inputs with the build's calculators and the reference.
     const replay = computeInjectionMoldedCostSummary({
       ...(line.calculationSnapshot!.inputs as unknown as InjectionMoldingCostInput), calculators: plasticMoldingCalculatorsByName(), plasticReference: REF, plasticReferenceMissing: [],
     });

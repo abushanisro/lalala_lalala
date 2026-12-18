@@ -7,10 +7,6 @@ import {
   resolveVacuumCastingReference, timeInMouldMin, type ReferenceRow,
 } from '../../../../../modules/bom-items/costing/plastic-molding/vacuum-casting/vacuum-casting-reference';
 
-/**
- * The rows migration 1179 stages, read from the migration itself: its three lists (the figures, the lookup tables, the resins) are
- * JSON between $json$ marks. The tests below resolve exactly what a database holds after it, so data and code cannot drift apart.
- */
 const SQL = fs.readFileSync(path.join(__dirname, '../../../../../../migrations/1179_vacuum_casting_reference_data.sql'), 'utf8');
 interface StagedFigure { region: string; key: string; value: string; unit: string; notes: string; source: string; url: string }
 interface StagedTable { key: string; notes: string; rows: Record<string, string | number>[] }
@@ -20,7 +16,6 @@ interface StagedResin {
 }
 const lists = [...SQL.matchAll(/\$json\$(\[[\s\S]*?\])\$json\$/g)].map(match => JSON.parse(match[1]) as unknown[]);
 const FIGURES = (lists[0] ?? []) as StagedFigure[], TABLES = (lists[1] ?? []) as StagedTable[], RESINS = (lists[2] ?? []) as StagedResin[];
-/** A resin of the migration by its product name. */
 const resin = (product: string): StagedResin => {
   const found = RESINS.find(staged => staged.product === product);
   if (!found) throw new Error(`${product} is not staged`);
@@ -32,7 +27,6 @@ const variables: ReferenceRow[] = FIGURES.map(item => ({
   raw: { variableName: item.key, stringValue: item.value, unitTypeName: item.unit, notes: item.notes, source: item.source, sourceUrl: item.url, basis: 'published' },
 }));
 const lookups = TABLES.map(item => ({ key: item.key, raw: { rows: item.rows } }));
-/** A resin's properties as the migration writes them: a figure its sheet does not give has no row. */
 const propertiesOf = (staged: StagedResin) => [
   { property_key: 'process_compatibility_can_vc', value_num: null, value_text: 'True' },
   { property_key: 'process_compatibility_can_im_sfm', value_num: null, value_text: 'False' },
@@ -86,7 +80,6 @@ describe('the vacuum casting reference data migration 1179 stages', () => {
     expect(reference.figures.siliconeDensityKgM3.value).toBe(1120);
     expect(reference.figures.siliconeCureHr.value).toBe(6);
     expect([reference.figures.maxMouldLengthMm.value, reference.figures.maxCastingKg.value, reference.figures.minWallMm.value, reference.figures.toleranceMm.value]).toEqual([500, 1.5, 1, 0.15]);
-    // One price of mould silicone a region, each in the currency its source states.
     expect(reference.siliconePricePerKg.USA).toMatchObject({ value: 28.89, currency: 'USD', sourceUrl: expect.stringContaining('smooth-on.com') as string });
     expect(reference.siliconePricePerKg.India).toMatchObject({ value: 1300, currency: 'INR', sourceUrl: expect.stringContaining('indiamart.com') as string });
     expect(MOULD_COMPLEXITIES.map(complexity => reference.mouldLife[complexity].castings)).toEqual([30, 25, 18]);
@@ -132,10 +125,8 @@ describe('the casting resin that imitates a part\'s plastic', () => {
   });
 
   it('is the flame retardant resin for a part that must be UL 94 V-0, whatever its plastic: the two covers of the pack', () => {
-    // "POLY CARBONET(UL94 V0 CERTIFIED)" is polycarbonate, rated V-0: the resin must meet the rating.
     expect(resinFor(reference, 'Polycarbonate', 'UL94 V0 CERTIFIED')).toMatchObject({ resin: 'Vacuum Casting PU, Flame Retardant V-0 (SikaBiresin PX331)', flameRating: 'UL94 V-0' });
     expect(resinFor(reference, null, 'V-0 at 3 mm')?.resin).toBe('Vacuum Casting PU, Flame Retardant V-0 (SikaBiresin PX331)');
-    // A lesser rating does not ask for it.
     expect(resinFor(reference, 'Polycarbonate', 'UL94 HB')?.resin).toBe('Vacuum Casting PU, PC-like (PX 520)');
     expect([asksForV0('UL94 V0'), asksForV0('UL 94 V-0'), asksForV0('v 0'), asksForV0('V-1'), asksForV0('V-2'), asksForV0('HB'), asksForV0('5VA'), asksForV0(null)]).toEqual([true, true, true, false, false, false, false, false]);
   });
@@ -150,17 +141,16 @@ describe('how long a casting stays in the mould, and how many moulds a quantity 
   const px520 = parseCastingResin(propertiesOf(resin('PX 520')));
 
   it('is the resin\'s longer time for a wall under 3 mm when its sheet gives one, else its time', () => {
-    // The Front Cover of the pack: wall 2.3 mm, flame retardant resin: 75 minutes, not 45.
     expect(timeInMouldMin(px331, 2.3, 3)).toBe(75);
     expect(timeInMouldMin(px331, 3, 3)).toBe(45);
     expect(timeInMouldMin(px331, 4.5, 3)).toBe(45);
-    expect(timeInMouldMin(px331, null, 3)).toBe(45);              // wall not known
-    expect(timeInMouldMin(px520, 2.3, 3)).toBe(70);              // its sheet gives one time
+    expect(timeInMouldMin(px331, null, 3)).toBe(45);
+    expect(timeInMouldMin(px520, 2.3, 3)).toBe(70);
     expect(timeInMouldMin({ demouldMin: null, demouldThinWallMin: null }, 2, 3)).toBeNull();
   });
 
   it('counts the moulds from the whole quantity: quantity over castings a mould times cavities, rounded up', () => {
-    expect(mouldsFor(50, 18, 1)).toBe(3);                        // 50 covers, 18 a mould
+    expect(mouldsFor(50, 18, 1)).toBe(3);
     expect(mouldsFor(50, 18, 2)).toBe(2);
     expect(mouldsFor(18, 18, 1)).toBe(1);
     expect(mouldsFor(19, 18, 1)).toBe(2);

@@ -3,11 +3,6 @@ import { toast } from 'sonner';
 import { apiClient } from '../client';
 import { useAuthEnabledWith } from './useAuthEnabled';
 
-// Engineer review of PMI values the CAD engine could only decode from drawn glyphs
-// (GET /bom-items/:id/pmi-records, POST /bom-items/:id/pmi-records/review, GET .../history).
-// Shapes mirror backend costing/shared/tolerance/pmi-records.ts. The backend decides who may review and
-// whether a record is still current; nothing here is trusted for that.
-
 export type PmiReviewState = 'verified' | 'awaiting_review' | 'approved' | 'rejected' | 'stale' | 'conflict' | 'unresolved';
 export type PmiReviewScope = 'record' | 'datum_refs';
 export type PmiReviewBasis = 'engineering_drawing' | 'cad_model_pmi' | 'customer_specification' | 'other';
@@ -105,7 +100,6 @@ export function useReviewPmiRecord(itemId: string | undefined) {
       queryClient.invalidateQueries({ queryKey: [...key(itemId ?? ''), 'history'] });
       toast.success(request.decision === 'approved' ? 'Approved: recorded with your name and the source you checked' : 'Rejected: recorded');
     },
-    // A stale record (409) or a permission error is the backend's decision; show its words and reload the current state.
     onError: (error: unknown) => {
       toast.error(error instanceof Error ? error.message : 'The review was not saved');
       queryClient.invalidateQueries({ queryKey: key(itemId ?? '') });

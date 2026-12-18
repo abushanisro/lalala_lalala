@@ -1,5 +1,3 @@
-// A weldment's cost summary: the quoted route's lines (its welding, bevel cutting and finishing), the breakdown the Cost Guide shows
-// (components, welds, routes) and the totals. What is costed is the welding only: each component's own cost is the BOM roll-up's. Pure.
 import { PART_ASSEMBLY_PROCESS_GROUP } from './part-assembly-route';
 import { computeSustainability } from '../shared/core/cost-engine';
 
@@ -60,7 +58,6 @@ export function buildPartAssemblyCostSummary(input: {
   return {
     materialCost: 0,
     materialGrade: pa.material.name ?? 'Part Assembly',
-    // A weldment of BOM children has no material of its own: each part's is in the roll-up.
     ...(pa.materialOfParts ? { materialOfParts: true } : {}),
     grossWeightKg: 0,
     materialCostPerKg: 0,

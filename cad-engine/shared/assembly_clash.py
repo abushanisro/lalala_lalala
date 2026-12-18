@@ -1,22 +1,3 @@
-"""
-Geometric interference between the parts of an assembly: which placed part instances overlap in volume, and which only touch.
-
-Every part instance is put where the assembly places it (its placements composed down the tree, shared/assembly.py), then:
-  1. broad phase: the instances' bounding boxes, enlarged by CONTACT_TOL_MM; pairs whose boxes do not meet cannot touch;
-  2. narrow phase, per remaining pair: the volume the two solids share (BRepAlgoAPI_Common). A shared volume above
-     MIN_INTERFERENCE_MM3 is an interference, reported with its volume, centre and extent; otherwise the pair shares no volume, and
-     only when contacts are asked for does the distance between them (BRepExtrema_DistShapeShape) say whether they touch (contact,
-     within CONTACT_TOL_MM) or are clear: on a part held by a hundred fasteners that is as much work again as the interference.
-
-What is measured is the model as placed, at nominal size. A fastener modelled at its thread's major diameter in a hole
-modelled at the tap drill shares volume with it: that is an interference of the model, reported as one, never hidden;
-the caller can tell the person what it is.
-
-Only instances of one product tree are compared: separate files each have their own origin, and parts of two files are
-not in one frame unless an assembly places them. A part with no solid (surfaces only) has no volume to share and is
-listed as not checked. The work is bounded (MAX_INSTANCES, MAX_PAIRS, TIME_BUDGET_S): past a bound the result is
-`partial` and says how many pairs were not checked, never `complete`.
-"""
 from __future__ import annotations
 
 import logging
@@ -49,17 +30,12 @@ logger = logging.getLogger(__name__)
 
 CLASH_VERSION = "clash_2"
 
-# Two solids within this distance touch (a mating face, a seated part); farther apart they are clear.
 CONTACT_TOL_MM = 0.01
-# A shared volume above this is an interference; at or below it, two faces that lie on each other (numerical noise of the Boolean).
 MIN_INTERFERENCE_MM3 = 1e-3
-# Bounds of the work, so an assembly of thousands of fasteners does not hold the engine (production runs on a 1 GB server).
 MAX_INSTANCES = 600
 MAX_PAIRS = 4000
 TIME_BUDGET_S = 90.0
-# The kernel's own threads inside one Boolean (the engine serves one analysis per slot, so its cores are free for it).
 PARALLEL = True
-# The contacts listed one by one; past this only their count is given.
 MAX_CONTACTS_LISTED = 200
 
 
@@ -67,19 +43,13 @@ MAX_CONTACTS_LISTED = 200
 class Instance:
     definition: str
     name: str
-    path: str  # the instance's place in the tree, by names and instance numbers: "Top > Sub #2 > Box #1"
-    root: int  # which product tree it belongs to
+    path: str
+    root: int
     shape: TopoDS_Shape
     box: Bnd_Box
 
 
 def _trsf(numbers: List[float]) -> gp_Trsf:
-    """
-    The 12 numbers of Node.placements (rotation row by row, then translation) as a rigid transformation. The numbers are stored rounded
-    (9 decimals), so a rotation is a hair off orthonormal and the kernel would read it as a scaling, which a shape cannot be moved by: the
-    rotation is rebuilt as the nearest proper rotation (a normalised quaternion). A mirrored placement (determinant below zero) keeps its
-    mirror: it is rebuilt as the rotation of the mirrored matrix followed by a mirror through the origin, still a rigid move of size 1.
-    """
     r = numbers
     det = (r[0] * (r[4] * r[8] - r[5] * r[7]) - r[1] * (r[3] * r[8] - r[5] * r[6]) + r[2] * (r[3] * r[7] - r[4] * r[6]))
     sign = -1.0 if det < 0 else 1.0
@@ -107,14 +77,12 @@ def _volume(shape: TopoDS_Shape) -> float:
 
 
 def placed_instances(assembly: Assembly) -> Tuple[List[Instance], List[Dict[str, Any]]]:
-    """Every part instance placed in its root's frame, and the parts that cannot be checked (no solid), once per definition."""
     instances: List[Instance] = []
     skipped: Dict[str, Dict[str, Any]] = {}
 
     def walk(node: Node, world: gp_Trsf, path: str, root: int) -> None:
         placements = node.placements or [None]
         for i, numbers in enumerate(placements):
-            # world * local: the local placement first, then its parent's. Multiplied returns a new transformation; `world` is not changed.
             here = world.Multiplied(_trsf(numbers)) if numbers is not None else world
             label = f"{node.name} #{i + 1}" if len(placements) > 1 else node.name
             where = f"{path} > {label}" if path else label
@@ -126,7 +94,6 @@ def placed_instances(assembly: Assembly) -> Tuple[List[Instance], List[Dict[str,
                 if shape is None or not _has_solid(shape):
                     skipped.setdefault(node.definition, {"definition": node.definition, "name": node.name, "reason": "no_solid"})
                     continue
-                # A mirrored instance cannot be a shape's location (the kernel refuses a negative scale there): it is a transformed copy.
                 placed = shape.Moved(TopLoc_Location(here)) if here.ScaleFactor() > 0 else BRepBuilderAPI_Transform(shape, here, True).Shape()
                 box = Bnd_Box()
                 brepbndlib.Add(placed, box, True)
@@ -139,7 +106,6 @@ def placed_instances(assembly: Assembly) -> Tuple[List[Instance], List[Dict[str,
 
 
 def _common(a: TopoDS_Shape, b: TopoDS_Shape) -> BRepAlgoAPI_Common:
-    """The Boolean common of two solids, with the kernel's oriented boxes (a small part beside a large one is ruled out face by face sooner)."""
     args, tools = TopTools_ListOfShape(), TopTools_ListOfShape()
     args.Append(a)
     tools.Append(b)
@@ -153,7 +119,6 @@ def _common(a: TopoDS_Shape, b: TopoDS_Shape) -> BRepAlgoAPI_Common:
 
 
 def _distance(a: TopoDS_Shape, b: TopoDS_Shape) -> BRepExtrema_DistShapeShape:
-    """The least distance between two solids (only the minimum is sought), on the kernel's threads."""
     dist = BRepExtrema_DistShapeShape()
     dist.SetFlag(Extrema_ExtFlag_MIN)
     dist.SetMultiThread(PARALLEL)
@@ -174,11 +139,6 @@ def _who(i: Instance) -> Dict[str, str]:
 
 
 def check_interference(assembly: Assembly, deadline: Optional[float] = None, contacts_wanted: bool = False) -> Dict[str, Any]:
-    """
-    The interference report of one read assembly (see the module's docstring). `contacts_wanted`: also tell, for each pair that shares no
-    volume, whether it touches or stands clear (an exact distance per pair: on a part held by many fasteners it is as much work again as the
-    interference itself). Without it such a pair is counted as sharing no volume, and `contact` and `clear` are null: not measured.
-    """
     started = time.monotonic()
     deadline = deadline if deadline is not None else started + TIME_BUDGET_S
     instances, skipped = placed_instances(assembly)
@@ -236,7 +196,7 @@ def check_interference(assembly: Assembly, deadline: Optional[float] = None, con
                     contacts.append({"a": _who(a), "b": _who(b)})
             else:
                 clear += 1
-        except Exception:  # one pair the kernel cannot compare does not lose the others; its traceback goes to the log, an id to the caller
+        except Exception:
             failed.append({"a": _who(a), "b": _who(b), "detail": report_failure("Comparing two parts for interference", logger)})
 
     interferences.sort(key=lambda x: -x["volume_mm3"])
@@ -260,10 +220,6 @@ def check_interference(assembly: Assembly, deadline: Optional[float] = None, con
 
 
 def interference_report(files: List[Tuple[str, str]], contacts_wanted: bool = False) -> Dict[str, Any]:
-    """
-    The interference report of one product sent as one or more STEP files ((display name, path) each, as /analyze/assembly takes them).
-    A file that cannot be read makes the result partial; a file whose root sits inside another file's assembly is that assembly's component.
-    """
     assemblies: Dict[str, Assembly] = {}
     unreadable: List[str] = []
     for i, (name, path) in enumerate(files):
@@ -280,12 +236,11 @@ def interference_report(files: List[Tuple[str, str]], contacts_wanted: bool = Fa
     return report
 
 
-# The most nodes a tree sent by a caller may hold: a BOM of a few thousand lines, and a bound on the work of reading it.
 MAX_TREE_NODES = 5000
 
 
 class TreeError(ValueError):
-    """A tree sent to /assembly/interference/tree that cannot be read: the caller's mistake, said back to it."""
+    pass
 
 
 def _placements_of(raw: Any, where: str) -> List[List[float]]:
@@ -297,12 +252,6 @@ def _placements_of(raw: Any, where: str) -> List[List[float]]:
 
 
 def tree_assembly(tree: Any, files: Dict[str, str]) -> Tuple[Assembly, List[Dict[str, Any]]]:
-    """
-    An assembly a caller describes, for a product whose assembly file is not kept (a BOM made from an import keeps each part's own STEP file
-    and where its instances sit): `tree` is a node {name, kind 'assembly' | 'part', placements (12 numbers per instance, in the parent's
-    frame; none: one instance where its parent is), children (an assembly's), file (a part's: the name of one of `files`)}. `files` maps a
-    file name to its path. A part whose file was not sent, or cannot be read, is listed as not checked; nothing is placed in its stead.
-    """
     from shared.services import StepReader
 
     shapes: Dict[str, TopoDS_Shape] = {}
@@ -346,11 +295,9 @@ def tree_assembly(tree: Any, files: Dict[str, str]) -> Tuple[Assembly, List[Dict
 
 
 def tree_interference_report(tree: Any, files: Dict[str, str], contacts_wanted: bool = False) -> Dict[str, Any]:
-    """The interference report of an assembly described as a tree of part files (tree_assembly)."""
     assembly, not_read = tree_assembly(tree, files)
     report = check_interference(assembly, contacts_wanted=contacts_wanted)
     if not_read:
-        # A part not read has no shape: listed once, with why it was not read, not again as a part with no solid.
         unread = {m["definition"] for m in not_read}
         report["skipped_parts"] = [p for p in report["skipped_parts"] if p["definition"] not in unread] + not_read
         report["status"] = "partial"

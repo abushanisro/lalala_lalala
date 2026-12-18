@@ -10,7 +10,6 @@ const state = vi.hoisted((): { reading: unknown } => ({ reading: null }));
 vi.mock('@/lib/api/hooks/useDrawingReading', () => ({ useDrawingReading: () => ({ data: state.reading }) }));
 vi.mock('@/lib/api/hooks/useBOMItems', () => ({ usePatchScenarioOverrides: () => ({ isPending: false, mutate: vi.fn() }) }));
 
-// A made-up block with two holes and a pocket; one pocket has no depth on the drawing.
 const MEASURE: DrawingMeasure = {
   extractionVersion: 'dm_v6', shape: { kind: 'block' }, volumeMm3: 968_000, surfaceAreaMm2: 72_400, sharpEdgeLengthMm: 1640,
   box: { lengthMm: 200, widthMm: 100, heightMm: 50 }, holes: [],
@@ -38,7 +37,6 @@ const html = (over: Partial<Parameters<typeof DrawingPartPanel>[0]> = {}, readin
   state.reading = reading;
   return renderToStaticMarkup(createElement(DrawingPartPanel, { itemId: 'item', measure: MEASURE, lines: LINES, densityKgM3: 2700, materialName: 'AL 6061', enteredWeightKg: null, ...over }));
 };
-/** The text of one block of the panel, tags dropped. */
 const block = (markup: string, testId: string) => {
   const from = markup.indexOf(`data-testid="${testId}"`);
   const end = markup.indexOf('</section>', from);

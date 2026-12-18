@@ -4,8 +4,6 @@ import type { Entry } from "@/lib/intake/conversation";
 import { partsCardBom, partsCardStep } from "@/lib/intake/parts-card";
 import type { IntakeResult } from "@/lib/intake/run";
 
-// The chat's parts card (a box per part with its cost, then every part) stands under a build's parts: a CAD file's import, and now
-// also the parts costed from their 2D drawings (user ask 2026-12-08: "i want for 2d also").
 const result = (over: Partial<IntakeResult>, id = 9): Entry => ({ kind: "result", id, result: { projectId: "p", bomId: "b", parts: [], cadImported: 0, ...over } });
 const step = (id: number, key: string): Entry => ({ kind: "step", id, key, title: key, state: "done", detail: "" });
 

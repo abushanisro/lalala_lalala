@@ -4,9 +4,6 @@ import type { BOMItem, CostSummaryDto } from '@/lib/api/hooks/useBOMItems';
 import { buildProcessTree, findNode, type ProcessTreeNode } from '@/lib/features/process-tree';
 import type { FeatureGraph, FeatureGraphSummary } from '@/lib/types/manufacturing';
 
-// A milled part whose drawing calls out three threads. The model has the holes of two of them, read as tapped; the quote drills and taps
-// them. The callouts are rows of the Tapping step, each lighting the model's own holes of its thread; the step is found by its process,
-// not by its label, which counts the instances it taps ("Tapping [2]").
 const item = {
   id: 'i1', name: 'Bracket', partNumber: 'P-1', material: 'Aluminium', materialGrade: '6061', quantity: 1,
   drawingIntelligence: { threads: [{ size: 'M2.5', pitch: 0.45, count: 1 }, { size: 'M10', pitch: 1.5, count: 1 }, { size: 'M6', pitch: 1, count: 1 }] },
@@ -65,7 +62,6 @@ describe('buildProcessTree: the threads called out on the drawing', () => {
     const m10 = node(tree, 'thread_di_1');
     expect(m10.v2Occurrences).toEqual([{ featureId: LARGE, occurrenceIndex: 0 }]);
     expect(m10.attrs).toContainEqual({ name: 'In the 3D model', value: '1 tapped hole' });
-    // The group's own row lights all of them.
     expect(node(tree, 'thread_features').v2Occurrences).toHaveLength(3);
   });
 
@@ -94,13 +90,11 @@ describe('buildProcessTree: the threads called out on the drawing', () => {
     const [bulk, chamfer] = operations(tree).at(0)?.children ?? [];
     expect(bulk).toMatchObject({ label: 'Bulk Milling', wholePart: true });
     expect(bulk?.attrs).toContainEqual({ name: 'Acts on', value: 'The whole part: this operation is tied to no single feature' });
-    // A row that names its features lights those, not the whole part.
     expect(chamfer).toMatchObject({ v2FeatureIds: [SMALL] });
     expect(chamfer?.wholePart).toBeUndefined();
   });
 
   it('a row beside rows that name their instances still lights its own features', () => {
-    // The step's rows are mixed: one names instances, one only its feature, one nothing.
     const mixed = line({
       process: 'Tapping', machineClass: 'tapping',
       featureBreakdown: [

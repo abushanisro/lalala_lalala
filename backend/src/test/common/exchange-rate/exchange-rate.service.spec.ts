@@ -3,8 +3,6 @@ import { ConfigService } from '@nestjs/config';
 import { AuditService } from '../../../common/audit/audit.service';
 import { ExchangeRateService, FX_RATE_CHANGE_NEEDS_CONFIRMATION } from '../../../common/exchange-rate/exchange-rate.service';
 
-// Budget rates are per organization (migration 940): an organization's own rate overrides the global default for that
-// organization only; the global table is never written by the service.
 const ORG_A = 'aaaaaaaa-0000-4000-8000-000000000001';
 const ORG_B = 'bbbbbbbb-0000-4000-8000-000000000002';
 
@@ -13,7 +11,6 @@ const GLOBAL = [
   { to_currency: 'INR', rate: 80, currency_name: 'Indian Rupee', effective_date: '2017-12-11', source_active: false, source_modified_by: 'ref', source_modified_at: null, updated_at: 't0' },
 ];
 
-/** org id → that organization's own active rates; a token not in `members` is refused like the 940 function refuses non-members. */
 function makeService(own: Record<string, Array<{ currency: string; rate: number }>>, members: Record<string, string[]>) {
   const calls = { rpc: [] as Array<{ fn: string; args: any; token: string }>, privileged: 0 };
   const client = (token: string) => {
@@ -49,7 +46,6 @@ function makeService(own: Record<string, Array<{ currency: string; rate: number 
     },
   } as any;
   const directory = { findByIds: async (ids: string[]) => new Map(ids.map((id) => [id, { email: `${id}@example.com` }])) } as any;
-  // The audit trail is the real AuditService; its database is the record_audit_event() function, captured here.
   const audited: any[] = [];
   const auditDatabase = {
     getPrivilegedClient: () => ({ rpc: async (_fn: string, row: unknown) => { audited.push(row); return { error: null }; } }),
@@ -65,7 +61,7 @@ describe('ExchangeRateService — budget rates per organization', () => {
     const b = await service.getSnapshot('tokenB', ORG_B);
     expect(a.convertStrict('USD', 'EUR')).toBeCloseTo(1000, 9);
     expect(b.convertStrict('USD', 'EUR')).toBeCloseTo(0.8, 9);
-    expect(a.convertStrict('USD', 'INR')).toBeCloseTo(80, 9); // no own INR rate: the default
+    expect(a.convertStrict('USD', 'INR')).toBeCloseTo(80, 9);
     expect(a.organizationId).toBe(ORG_A);
   });
 
@@ -79,7 +75,7 @@ describe('ExchangeRateService — budget rates per organization', () => {
 
   it("refuses a caller who is not a member, even when that organization's rates are cached", async () => {
     const { service } = makeService({ [ORG_A]: [{ currency: 'EUR', rate: 1000 }] }, { tokenA: [ORG_A], tokenB: [ORG_B] });
-    await service.getSnapshot('tokenA', ORG_A); // cached for A's member
+    await service.getSnapshot('tokenA', ORG_A);
     await expect(service.getSnapshot('tokenB', ORG_A)).rejects.toThrow(ForbiddenException);
   });
 
@@ -109,7 +105,6 @@ describe('ExchangeRateService — budget rates per organization', () => {
   it('refuses a change beyond FX_RATE_MAX_CHANGE_PERCENT of the current rate unless confirmed, and writes nothing', async () => {
     const own: Record<string, Array<{ currency: string; rate: number }>> = {};
     const { service, calls, audited } = makeService(own, { tokenA: [ORG_A] });
-    // the global default is 1 USD = 80 INR; 8 is a misplaced decimal point (-90%)
     const refusal = service.setRate('tokenA', ORG_A, 'INR', 8, 'typo');
     await expect(refusal).rejects.toThrow(UnprocessableEntityException);
     await expect(refusal).rejects.toMatchObject({
@@ -118,7 +113,6 @@ describe('ExchangeRateService — budget rates per organization', () => {
     expect(calls.rpc.some((c) => c.fn === 'set_organization_exchange_rate')).toBe(false);
     expect(audited).toEqual([]);
 
-    // within the limit it applies; beyond it with the explicit confirmation it applies too
     await service.setRate('tokenA', ORG_A, 'INR', 84, 'small revision');
     await service.setRate('tokenA', ORG_A, 'INR', 120, 'devaluation', true);
     expect(own[ORG_A]).toEqual([{ currency: 'INR', rate: 120 }]);

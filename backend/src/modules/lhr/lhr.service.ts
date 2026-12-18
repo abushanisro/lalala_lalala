@@ -18,13 +18,6 @@ export class LHRService {
     private readonly exchangeRateService: ExchangeRateService,
   ) { }
 
-  /**
-   * Derives currency from location and computes lhr_usd_effective.
-   * Works for all countries: lhr is always in local currency, converted via
-   * the caller's RateSnapshot (one FX read per request — see
-   * ExchangeRateService.getSnapshot) — never a hardcoded FX constant, and
-   * never a silent no-op when the rate is missing (throws instead).
-   */
   private computeLhrCurrencyFields(lhr: number, location: string | undefined | null, rates: RateSnapshot): {
     currency: string;
     currencySymbol: string;
@@ -41,7 +34,6 @@ export class LHRService {
   async create(CreateLHRDto: CreateLHRDto, userId: string, accessToken: string) {
     this.logger.log(`Creating LHR record for user: ${userId}`, 'LHRService');
 
-    // Check if labour code already exists
     const { data: existing } = await this.databaseService
       .getClient(accessToken)
       .from('lhr_records')
@@ -53,7 +45,6 @@ export class LHRService {
       throw new ConflictException(`Labour code ${CreateLHRDto.labourCode} already exists`);
     }
 
-    // lhr_records carry no organization, so the global default rates apply.
     const rates = await this.exchangeRateService.getSnapshot(accessToken, null);
     const lhrCurrency = this.computeLhrCurrencyFields(CreateLHRDto.lhr, CreateLHRDto.location, rates);
 
@@ -87,7 +78,6 @@ export class LHRService {
         usd_lhr_base: CreateLHRDto.usdLhrBase || null,
         usd_lhr_burden: CreateLHRDto.usdLhrBurden || null,
         usd_lhr_total: CreateLHRDto.usdLhrTotal || null,
-        // Derived from location — always recomputed, never trusted from client
         currency:          lhrCurrency.currency,
         currency_symbol:   lhrCurrency.currencySymbol,
         lhr_usd_effective: lhrCurrency.lhrUsdEffective,
@@ -103,16 +93,6 @@ export class LHRService {
     return this.mapDatabaseToResponse(data);
   }
 
-  /**
-   * The real, cost-engine-aligned labor rate for a (location, process_group) —
-   * same precedence bom-items.service.ts's resolveLHRRates() and
-   * bom-items.controller.ts's pickLHR() already use (shop average, then the
-   * industry benchmark), so a caller previewing a rate sees the same number
-   * quote costing will actually apply in the common case. Deliberately skips
-   * resolveLHRRates()'s cross-location fallback and plausibility-guard passes
-   * — those are bom-item-specific concerns, not needed for a preview. Never
-   * defaults to 0: a preview with nothing on file must say so, not lie.
-   */
   async getEffectiveRate(
     location: string,
     processGroup: string,
@@ -170,18 +150,7 @@ export class LHRService {
     }
 
     return (data ?? []).map(row => ({
-      // 'bm-lhr-<id>' — same reversible prefix scheme as mhr.service.ts's
-      // getBenchmarkRates() ('bm-mhr-<id>'). The previous id here was a
-      // descriptive string built from location+process_group with no real row
-      // id embedded in it at all, so a selected benchmark labour rate could
-      // never be looked back up by id — the save path had nothing valid to
-      // resolve labor_type from, for any benchmark selection, ever.
       id: `bm-lhr-${row.id}`,
-      // labour_code/labour_type are real, seeded columns (migration 361) — use
-      // them directly instead of re-deriving a coarser substitute from
-      // location+process_group (that discarded the actual skill-level
-      // information, e.g. "CNC Machinist", collapsing it down to just the
-      // process group name, e.g. "CNC Machining").
       labourCode: row.labour_code,
       labourType: row.labour_type,
       description: row.description ?? `Benchmark LHR for ${row.location} — ${row.process_group}`,
@@ -192,7 +161,6 @@ export class LHRService {
       currencySymbol: '$',
       lhrUsdEffective: parseFloat(row.lhr_usd_effective) || 0,
       isBenchmark: true,
-      // Zero-fill required LHREntry fields that don't apply to benchmark rows
       minimumWagePerDay: 0,
       minimumWagePerMonth: 0,
       dearnessAllowance: 0,
@@ -205,7 +173,6 @@ export class LHRService {
   async findAll(search: string | undefined, userId?: string, accessToken?: string) {
     this.logger.log('Fetching all LHR records', 'LHRService');
 
-    // Every row, in pages: .limit() cannot lift the server's 1000-row cap.
     const { data, error, count } = await readAllRows((from, to) => {
       let q = this.databaseService
         .getUserClient(accessToken)
@@ -229,7 +196,6 @@ export class LHRService {
     return { records, total: count ?? records.length };
   }
 
-  /** How many LHR records the caller can see. Head-only: no rows are transferred. */
   async count(accessToken?: string): Promise<{ total: number }> {
     const { count, error } = await this.databaseService
       .getUserClient(accessToken)
@@ -271,10 +237,8 @@ export class LHRService {
       throw new BadRequestException('Invalid LHR record ID format');
     }
 
-    // Verify record exists and capture current values for derivation
     const existingRecord = await this.findOne(id, userId, accessToken);
 
-    // Check for duplicate labour code if updating
     if (UpdateLHRDto.labourCode) {
       const { data: existing } = await this.databaseService
         .getClient(accessToken)
@@ -316,10 +280,8 @@ export class LHRService {
     if (UpdateLHRDto.usdLhrBurden !== undefined) updateData.usd_lhr_burden = UpdateLHRDto.usdLhrBurden;
     if (UpdateLHRDto.usdLhrTotal !== undefined) updateData.usd_lhr_total = UpdateLHRDto.usdLhrTotal;
 
-    // Always recompute currency and lhr_usd_effective from the effective lhr + location
     const effectiveLhr      = UpdateLHRDto.lhr      ?? existingRecord.lhr;
     const effectiveLocation = UpdateLHRDto.location  ?? existingRecord.location;
-    // The record's organization's budget rates; lhr_records carry none today, so the global default rates apply.
     const rates = await this.exchangeRateService.getSnapshot(accessToken, organizationIdOf(existingRecord));
     const lhrCurrency = this.computeLhrCurrencyFields(effectiveLhr, effectiveLocation, rates);
     updateData.currency          = lhrCurrency.currency;
@@ -349,7 +311,6 @@ export class LHRService {
       throw new BadRequestException('Invalid LHR record ID format');
     }
 
-    // Verify record exists
     await this.findOne(id, userId, accessToken);
 
     const { error } = await this.databaseService
@@ -369,9 +330,6 @@ export class LHRService {
   async removeAll(userId: string, accessToken: string): Promise<{ deleted: number }> {
     this.logger.log(`Deleting all LHR records for user ${userId}`, 'LHRService');
 
-    // Use the service-role admin client to bypass RLS — the endpoint is already protected
-    // by RequestAuthGuard, so only authenticated users can reach this method. Scoped to
-    // userId so this can't delete other users' records (was previously unscoped — bug fix).
     const { data, error } = await this.databaseService
       .getPrivilegedClient('lhr bulk delete scoped by user_id: OPEN lhr_records has no RLS policies in repo migrations, verify then move to getUserClient')
       .from('lhr_records')
@@ -390,7 +348,6 @@ export class LHRService {
   async bulkCreate(data: CreateLHRDto[], userId: string, accessToken: string) {
     this.logger.log(`Bulk creating ${data.length} LHR records`, 'LHRService');
 
-    // lhr_records carry no organization, so the global default rates apply.
     const rates = await this.exchangeRateService.getSnapshot(accessToken, null);
     const records = data.map(dto => {
       const lhrCurrency = this.computeLhrCurrencyFields(dto.lhr, dto.location, rates);
@@ -447,7 +404,7 @@ export class LHRService {
     accessToken: string,
   ): Promise<{ imported: number; skipped: number; errors: string[] }> {
     this.logger.log(`Importing LHR records from Excel for user ${userId}`, 'LHRService');
-    const workbook = await readWorkbook(fileBuffer); // gated and parsed in a heavy-work worker
+    const workbook = await readWorkbook(fileBuffer);
 
     const toNum = (v: ExcelJS.CellValue, fallback: number): number => {
       if (v == null) return fallback;
@@ -457,10 +414,6 @@ export class LHRService {
     const toStr = (v: ExcelJS.CellValue, fallback = ''): string =>
       v != null ? String(v).trim() : fallback;
 
-    // Indian standard wages — real, admin-editable table (lhr_wage_benchmarks,
-    // migration 417). Was previously a hardcoded GRADE_DEFAULTS constant with
-    // zero DB backing; kept as a disclosed fallback (same values) only for
-    // the case the table is ever emptied — see the errors.push below.
     const WORKING_HOURS_PER_YEAR = 2248;
     const calcLHR = (monthWage: number, da: number, perks: number) =>
       parseFloat(((monthWage + da) * (1 + perks / 100) * 12 / WORKING_HOURS_PER_YEAR).toFixed(2));
@@ -477,9 +430,6 @@ export class LHRService {
     };
 
     const importErrors: string[] = [];
-    // Disclosed, not silent: a missing/unparseable "perks" cell silently
-    // defaulted to 30% with no warning, feeding straight into calcLHR() —
-    // set for any row that hit that default (see the perksParsed check below).
     let hadMissingPerks = false;
     const { data: wageBenchmarkRows } = await this.databaseService
       .getClient(accessToken)
@@ -501,7 +451,6 @@ export class LHRService {
       importErrors.push('Labour wage benchmarks from fallback — seed lhr_wage_benchmarks for admin-editable wage data.');
     }
 
-    // Sheet candidates: named LHR sheets first, then REF_SKILL_LEVELS
     const namedSheet = workbook.worksheets.find(ws =>
       ['lhr', 'labour hour rate', 'labour hour rates', 'lhr', 'labor hour rate'].includes(ws.name.toLowerCase().trim())
     );
@@ -515,18 +464,16 @@ export class LHRService {
 
     const rows: any[] = [];
 
-    // ── REF_SKILL_LEVELS path: auto-generate from grade data + Indian wage defaults ──
     if (!namedSheet && sheet.name.trim() === 'REF_SKILL_LEVELS') {
       this.logger.log('Using REF_SKILL_LEVELS sheet with auto-calculated Indian wage defaults', 'LHRService');
 
       let skipFirstRow = true;
       sheet.eachRow(row => {
-        if (skipFirstRow) { skipFirstRow = false; return; } // skip column-header row
+        if (skipFirstRow) { skipFirstRow = false; return; }
 
         const gradeVal = toStr(row.getCell(1).value);
         const rolesVal = toStr(row.getCell(2).value);
 
-        // Skip sub-header row ("Grade", "Typical_Roles") and empty rows
         if (!gradeVal || gradeVal.toLowerCase() === 'grade') return;
 
         const gradeNum = gradeVal.replace(/[^0-9]/g, '');
@@ -550,7 +497,6 @@ export class LHRService {
         });
       });
     } else {
-      // ── Standard tabular LHR sheet path ──
       const colMap: Record<string, number> = {};
       sheet.getRow(1).eachCell((cell, colNum) => {
         const h = toStr(cell.value).toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -580,7 +526,6 @@ export class LHRService {
       const lhrCol              = getCol('lhr local hour', 'lhr local hr', 'lhr hour', 'lhr', 'lhr_inr_per_hour', 'lhr inr hr');
       const locationCol         = getCol('location');
       const referenceCol        = getCol('reference');
-      // India 2026 extended columns
       const processGroupCol     = getCol('process group', 'process_group');
       const machineNameCol2     = getCol('machine name', 'machine_name');
       const machineDescCol2     = getCol('machine description', 'machine_description');
@@ -596,7 +541,6 @@ export class LHRService {
       const usdBaseCol          = getCol('lhr base usd hr', 'usd lhr base', 'lhr_base_usd_per_hr');
       const usdBurdenCol        = getCol('lhr burden 38 usd hr', 'usd lhr burden', 'lhr_burden_38pct_usd_per_hr');
       const usdTotalCol         = getCol('lhr total usd hr', 'usd lhr total', 'lhr_total_usd_per_hr');
-      // Multi-currency fields (new combined format)
       const currencyCol2            = getCol('currency');
       const currencySymbolCol2      = getCol('currency symbol');
       const lhrUsdEffectiveCol2     = getCol('lhr usd hour', 'lhr usd hr');
@@ -608,7 +552,6 @@ export class LHRService {
       sheet.eachRow(row => {
         if (isHeaderRow) { isHeaderRow = false; return; }
 
-        // Determine whether this is a machine-based LHR sheet (no labour code, no wage columns)
         const isMachineLhr = !labourCodeCol && !wageDayCol && !wageMonthCol && machineNameCol2 !== null;
 
         const locationVal = locationCol ? toStr(row.getCell(locationCol).value, currentLocation) || currentLocation : currentLocation;
@@ -622,7 +565,6 @@ export class LHRService {
           if (col1Val && !labourCodeVal) { currentLocation = col1Val; return; }
           if (!labourCodeVal) return;
         } else if (isMachineLhr && slNoCol) {
-          // Machine-based LHR: generate code from location prefix + serial number
           const slRaw = toStr(row.getCell(slNoCol).value);
           const slNum = parseInt(slRaw, 10);
           if (!slRaw || isNaN(slNum)) return;
@@ -644,15 +586,12 @@ export class LHRService {
         const perksParsed = perksRaw != null
           ? parseFloat(String(perksRaw).replace(/[^0-9.-]/g, ''))
           : NaN;
-        // `|| 30` previously also overrode a genuine 0% perks value (0 is
-        // falsy) — isFinite check treats 0 as real, only NaN as missing.
         const perks = isFinite(perksParsed) ? perksParsed : 30;
         if (!isFinite(perksParsed)) hadMissingPerks = true;
         const lhrStored = lhrCol ? toNum(row.getCell(lhrCol).value, 0) : 0;
         const lhr = lhrStored > 0 ? lhrStored : calcLHR(monthWage, da, perks);
         const wageGradeVal = wageGradeCol2 ? toStr(row.getCell(wageGradeCol2).value) : '';
 
-        // Reconcile USD LHR: prefer computed base+burden sum over raw column
         const rawLhrUsdBase   = usdBaseCol   ? toNum(row.getCell(usdBaseCol).value,   0) || null : null;
         const rawLhrUsdBurden = usdBurdenCol ? toNum(row.getCell(usdBurdenCol).value, 0) || null : null;
         const rawLhrUsdTotal  = usdTotalCol  ? toNum(row.getCell(usdTotalCol).value,  0) || null : null;
@@ -692,7 +631,6 @@ export class LHRService {
           lhr,
           location:               locationVal,
           reference:              referenceCol ? toStr(row.getCell(referenceCol).value) || null : null,
-          // India 2026 extended fields
           process_group:          processGroupVal,
           machine_name:           machineNameVal,
           machine_description:    machineDescCol2 ? toStr(row.getCell(machineDescCol2).value) || null : null,
@@ -708,7 +646,6 @@ export class LHRService {
           usd_lhr_base:           rawLhrUsdBase,
           usd_lhr_burden:         rawLhrUsdBurden,
           usd_lhr_total:          reconciledLhrTotal,
-          // Multi-currency fields
           currency:                    currencyLhrVal,
           currency_symbol:             currencySymbolCol2 ? toStr(row.getCell(currencySymbolCol2).value) || null : null,
           lhr_usd_effective:           finalLhrUsdEffective,
@@ -724,7 +661,6 @@ export class LHRService {
 
     const client = this.databaseService.getClient(accessToken);
 
-    // Pre-dedup: fetch existing labour codes for this user and filter them out
     const { data: existing } = await readAllRows((from, to) => client
       .from('lhr_records')
       .select('labour_code')
@@ -747,7 +683,6 @@ export class LHRService {
       chunks.push(newRows.slice(offset, offset + CHUNK_SIZE));
     }
 
-    // Parallel insert — all chunks fire simultaneously to stay within HTTP timeout
     const results = await Promise.all(
       chunks.map(chunk => client.from('lhr_records').insert(chunk).select('id'))
     );
@@ -796,7 +731,6 @@ export class LHRService {
       lhr: parseFloat(row.lhr),
       reference: row.reference,
       location: row.location,
-      // India 2026 extended fields
       processGroup: row.process_group ?? undefined,
       machineName: row.machine_name ?? undefined,
       machineDescription: row.machine_description ?? undefined,

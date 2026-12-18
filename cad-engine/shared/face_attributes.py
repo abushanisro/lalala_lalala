@@ -1,27 +1,3 @@
-"""
-One pass over a B-Rep that yields the facts every domain recognizer and the 3D
-viewer need about faces and the edges between them, so they stop being
-recomputed (and thrown away) separately per detector:
-
-  face_attributes[i]  surface type, area, centroid, outward normal (planes) or
-                      axis (cylinders/cones), radius, orientation
-  edge_graph          one entry per edge shared by two distinct faces, with its
-                      convexity (convex / concave / smooth) and dihedral angle
-
-This is the attributed adjacency graph the feature-recognition literature
-builds on: faces are nodes, shared edges are arcs carrying convexity.
-
-Face index i is the TopExp_Explorer ordinal, the same face_id used by face_map
-and feature_graph_v2 (a runtime ordinal, see stable_face_id.py for identity
-across regenerations).
-
-Convexity test. For an edge traversed as it appears in face A's wire, the
-material of A lies to the left of the traversal when seen against A's outward
-normal nA, so the direction from the edge into A is  dA = nA x t.  The other
-face B's outward normal nB points away from material: if nB . dA < 0 the two
-faces fold away from each other (convex edge, like a box corner); if > 0, B
-rises out of A's interior (concave edge, like a pocket wall meeting its floor).
-"""
 from __future__ import annotations
 
 import math
@@ -46,8 +22,6 @@ from OCC.Core.TopTools import (  # type: ignore
     TopTools_ListIteratorOfListOfShape,
 )
 
-# Dihedral angles below this are tangent-continuous (a fillet blending into its
-# neighbour), not a crease.
 SMOOTH_DIHEDRAL_DEG = 2.0
 
 _SURFACE_NAMES = {
@@ -114,11 +88,9 @@ def _face_attributes(face: Any) -> Dict[str, Any]:
 
 
 def _outward_normal_at(edge: Any, face: Any, param: float) -> Optional[Tuple[float, float, float]]:
-    """Outward unit normal of `face` at the point of `edge` at curve parameter `param`."""
     curve2d, first, last = BRep_Tool.CurveOnSurface(edge, face)
     if curve2d is None:
         return None
-    # `param` is expressed on the edge's 3D curve range; map to the pcurve range.
     uv = curve2d.Value(param)
     sl = BRepLProp_SLProps(BRepAdaptor_Surface(face), uv.X(), uv.Y(), 1, 1e-6)
     if not sl.IsNormalDefined():
@@ -137,7 +109,6 @@ def _classify_edge(edge_in_a: Any, face_a: Any, face_b: Any) -> Optional[Dict[st
     t = _unit(_xyz(tan))
     if t is None:
         return None
-    # Traversal direction as the edge appears in face A's wire.
     if edge_in_a.Orientation() == TopAbs_REVERSED:
         t = (-t[0], -t[1], -t[2])
     na = _outward_normal_at(edge_in_a, face_a, mid)
@@ -148,14 +119,12 @@ def _classify_edge(edge_in_a: Any, face_a: Any, face_b: Any) -> Optional[Dict[st
     if dihedral < SMOOTH_DIHEDRAL_DEG:
         kind = "smooth"
     else:
-        d_a = _cross(na, t)  # direction from the edge into face A
+        d_a = _cross(na, t)
         kind = "convex" if _dot(nb, d_a) < 0 else "concave"
     return {"convexity": kind, "dihedral_deg": round(dihedral, 2)}
 
 
 def face_neighbours(shape: Any) -> Dict[int, set]:
-    """Which faces each face shares an edge with (face ids are TopExp_Explorer ordinals, as everywhere): the topology build_face_attributes
-    walks, without measuring anything, for a caller that only needs to know what touches what (a hole wall and the countersink at its mouth)."""
     faces: List[Any] = []
     face_index = TopTools_IndexedMapOfShape()
     exp = TopExp_Explorer(shape, TopAbs_FACE)
@@ -181,13 +150,6 @@ def face_neighbours(shape: Any) -> Dict[int, set]:
 
 
 def build_face_attributes(shape: Any) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """Returns (face_attributes, edge_graph) for the shape, one pass each.
-
-    face_attributes[i] describes the i-th face in TopExp_Explorer order.
-    edge_graph entries are {"a", "b", "convexity", "dihedral_deg"} with a < b;
-    seam edges (a face meeting itself) and edges whose normals are undefined
-    are omitted rather than guessed.
-    """
     faces: List[Any] = []
     face_index = TopTools_IndexedMapOfShape()
     exp = TopExp_Explorer(shape, TopAbs_FACE)
@@ -202,7 +164,6 @@ def build_face_attributes(shape: Any) -> Tuple[List[Dict[str, Any]], List[Dict[s
     edge_faces = TopTools_IndexedDataMapOfShapeListOfShape()
     topexp.MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, edge_faces)
 
-    # Each shared edge once, classified from the first face's point of view.
     seen: set = set()
     edges: List[Dict[str, Any]] = []
     for ai, face_a in enumerate(faces):
@@ -221,7 +182,7 @@ def build_face_attributes(shape: Any) -> Tuple[List[Dict[str, Any]], List[Dict[s
                 if bi >= 0 and bi != ai:
                     others.append(bi)
             if len(others) != 1:
-                continue  # seam, open edge or non-manifold: no two-face dihedral
+                continue
             bi = others[0]
             key = (edge_faces.FindIndex(edge), min(ai, bi))
             if key in seen:

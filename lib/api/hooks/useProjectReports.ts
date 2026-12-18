@@ -17,7 +17,7 @@ export function useBalloonDiagrams(projectId: string) {
   return useQuery({
     queryKey: QUERY_KEYS.balloonDiagrams(projectId),
     queryFn: () => projectReportsApi.getBalloonDiagrams(projectId),
-    staleTime: 1000 * 60 * 5, // 5 minutes
+    staleTime: 1000 * 60 * 5,
   });
 }
 
@@ -112,7 +112,7 @@ export function useInspectionReport(
     queryKey: QUERY_KEYS.inspectionReport(projectId, options),
     queryFn: () => projectReportsApi.generateInspectionReport(projectId, options),
     enabled: !!projectId,
-    staleTime: 1000 * 60 * 2, // 2 minutes
+    staleTime: 1000 * 60 * 2,
   });
 }
 
@@ -121,6 +121,6 @@ export function useCompleteReport(projectId: string) {
     queryKey: QUERY_KEYS.completeReport(projectId),
     queryFn: () => projectReportsApi.generateCompleteReport(projectId),
     enabled: !!projectId,
-    staleTime: 1000 * 60 * 2, // 2 minutes
+    staleTime: 1000 * 60 * 2,
   });
 }

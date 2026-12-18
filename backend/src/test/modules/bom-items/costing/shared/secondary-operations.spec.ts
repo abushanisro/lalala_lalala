@@ -49,8 +49,6 @@ describe('secondary operation as a quote line', () => {
   });
 });
 
-// Reported on Rtp2 Mag2 Backframe: a route with Bead Blast selected could not be applied ("cycle time is
-// unavailable"). Bead blast is a priced service (USD per m2, no machine time), costed at 0.2767 per part.
 describe('a priced service (no machine time) is a per-part charge a route can be applied with', () => {
   const beadBlast: SecondaryResultLike = {
     process: 'Bead Blast', machineClass: 'surface_bead_blast', status: 'costed',
@@ -78,27 +76,22 @@ describe('a priced service (no machine time) is a per-part charge a route can be
   });
 });
 
-// A saved line is read back from its minutes, its seconds and its rates: the Cost Guide works the cost out from them and spreads the
-// setup over the batch being viewed. A line that charges more than its time (materials, a service price, a minimum batch cost) and
-// did not say so was shown there without that charge, while every total taken from the stored cost had it. Made-up figures: an anodizing
-// line at 14 USD an hour with one operator at 2, a 30 minute setup, 1.5 s a part, a batch of 25, 90 of the factory's currency a dollar.
 describe("a secondary line states its setup, its cycle and what it charges beyond its time", () => {
-  const HOURLY = 14 + 2;                                    // machine + one operator
-  const SETUP = (30 / 60) * HOURLY / 25;                    // 0.32 a part
-  const TIME = (1.5 / 3600) * HOURLY;                       // 0.0066667 a part
+  const HOURLY = 14 + 2;
+  const SETUP = (30 / 60) * HOURLY / 25;
+  const TIME = (1.5 / 3600) * HOURLY;
   const line = (costPerPartUsd: number, over: Partial<SecondaryResultLike> = {}): SecondaryResultLike => ({
     process: 'Anodize', machineClass: 'surface_anodize', status: 'costed', reason: 'costed',
     machine: { id: 'm3', name: 'Type III Line', operators: 1, mhrUsd: 14, lhrUsd: 2 }, cycleTimeSec: 1.5, setupMin: 30,
     costPerPartUsd, materialUsdPerPart: 0, local: { machineRate: 14 * 90, laborRate: 2 * 90, costPerPart: costPerPartUsd * 90 }, ...over,
   });
-  /** The cost a reader works out from the line as it is saved: setup minutes and cycle seconds at the line's rates, plus what it says it charges beyond them. */
   const readBack = (l: ReturnType<typeof secondaryProcessLine>, batch: number, crew = 1): number => {
     const hourly = l.hourlyRate + (l.labourRate ?? 0) * crew;
     return ((l.setupTimeMin ?? 0) / 60) * hourly / batch + (l.cycleTimeMin / 60) * hourly + (l.otherCostPerPart ?? 0);
   };
 
   it('a line charged for its time alone: setup and cycle, nothing beyond', () => {
-    const own = Number((SETUP + TIME).toFixed(4));           // as the engines round a charge
+    const own = Number((SETUP + TIME).toFixed(4));
     expect(secondaryChargeSplit(line(own), 25)).toEqual({ setupUsd: SETUP, timeUsd: own - SETUP, otherUsd: 0 });
     const l = secondaryProcessLine(line(own), 'surface', 1, 25);
     expect(l.setupCost).toBeCloseTo(SETUP * 90, 6);
@@ -108,7 +101,6 @@ describe("a secondary line states its setup, its cycle and what it charges beyon
   });
 
   it('a line charged at its minimum batch cost: what is above its own time is said, in USD and in the line\'s currency', () => {
-    // 75 USD a batch over 25 parts: 3.00 a part, of which 0.3267 is the line's own setup and cycle.
     const l = secondaryProcessLine(line(3, { chargedAtLeast: 'the minimum batch cost of Type III Line, 75 USD a batch, over a batch of 25' }), 'surface', 1, 25);
     expect(l.totalCost).toBeCloseTo(270, 9);
     expect(l.setupCost).toBeCloseTo(SETUP * 90, 6);
@@ -116,10 +108,8 @@ describe("a secondary line states its setup, its cycle and what it charges beyon
     expect(l.otherCostPerPartUsd).toBeCloseTo(3 - SETUP - TIME, 9);
     expect(l.otherCostPerPart).toBeCloseTo((3 - SETUP - TIME) * 90, 6);
     expect(l.otherCostDetail).toBe("charged at the minimum batch cost of Type III Line, 75 USD a batch, over a batch of 25: 2.6733 USD per part above the line's own time");
-    // Read back from the saved figures, the line costs what the engine charged: not its time alone (29.40 here).
     expect(readBack(l, 25)).toBeCloseTo(270, 6);
     expect(readBack({ ...l, otherCostPerPart: 0 }, 25)).toBeCloseTo((SETUP + TIME) * 90, 6);
-    // The time and the rates the row is saved with are unchanged.
     expect([l.setupTimeMin, l.cycleTimeMin, l.hourlyRate, l.labourRate, l.rateSource]).toEqual([30, 0.025, 1260, 180, 'mhr_database']);
   });
 
@@ -138,14 +128,11 @@ describe("a secondary line states its setup, its cycle and what it charges beyon
   });
 
   it('does not split what has no time or no USD figure, and never states a charge below zero', () => {
-    // A priced service has no machine time: its whole charge is per part, as before.
     const service = secondaryProcessLine(line(0.2767, { cycleTimeSec: null, setupMin: null }), 'surface', 1, 25);
     expect([service.setupCost, service.otherCostPerPartUsd, service.rateSource]).toEqual([0, undefined, 'consumable_allowance']);
     expect(service.runCost).toBeCloseTo(0.2767 * 90, 6);
-    // A result that states no USD figures (an older caller) is one amount, as before.
     const bare = secondaryProcessLine({ ...line(3), costPerPartUsd: undefined, machine: { id: 'm3', name: 'Type III Line', operators: 1 } }, 'surface', 1, 25);
     expect([bare.setupCost, bare.runCost, bare.otherCostPerPartUsd]).toEqual([0, 270, undefined]);
-    // A charge under the line's own time (nothing in the reference gives one) is the cycle's, never a negative amount beyond time.
     expect(secondaryChargeSplit(line(0.1), 25)).toEqual({ setupUsd: 0, timeUsd: 0.1, otherUsd: 0 });
   });
 

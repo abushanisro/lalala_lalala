@@ -91,7 +91,6 @@ export function ParentEstimatesSection() {
                 <Card key={estimate.id} className="border-border hover:border-primary/30 transition-colors">
                   <CardContent className="p-4">
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                      {/* Image Column */}
                       <div className="lg:col-span-3">
                         <div className="space-y-2">
                           <label className="text-xs font-medium text-muted-foreground flex items-center gap-1">
@@ -113,10 +112,8 @@ export function ParentEstimatesSection() {
                         </div>
                       </div>
 
-                      {/* Details Grid */}
                       <div className="lg:col-span-9">
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                          {/* Name */}
                           <div className="space-y-2">
                             <label className="text-xs font-medium text-muted-foreground">Estimate Name</label>
                             <Input
@@ -132,7 +129,6 @@ export function ParentEstimatesSection() {
                             />
                           </div>
 
-                          {/* Description */}
                           <div className="space-y-2">
                             <label className="text-xs font-medium text-muted-foreground">Description</label>
                             <Input
@@ -148,7 +144,6 @@ export function ParentEstimatesSection() {
                             />
                           </div>
 
-                          {/* Location */}
                           <div className="space-y-2">
                             <label className="text-xs font-medium text-muted-foreground flex items-center gap-1">
                               <MapPin className="h-3 w-3" />
@@ -167,7 +162,6 @@ export function ParentEstimatesSection() {
                             />
                           </div>
 
-                          {/* Currency */}
                           <div className="space-y-2">
                             <label className="text-xs font-medium text-muted-foreground flex items-center gap-1">
                               <DollarSign className="h-3 w-3" />
@@ -186,7 +180,6 @@ export function ParentEstimatesSection() {
                             />
                           </div>
 
-                          {/* SGA % */}
                           <div className="space-y-2">
                             <label className="text-xs font-medium text-muted-foreground flex items-center gap-1">
                               <Percent className="h-3 w-3" />
@@ -209,7 +202,6 @@ export function ParentEstimatesSection() {
                             />
                           </div>
 
-                          {/* Profit % */}
                           <div className="space-y-2">
                             <label className="text-xs font-medium text-muted-foreground flex items-center gap-1">
                               <Percent className="h-3 w-3" />
@@ -233,7 +225,6 @@ export function ParentEstimatesSection() {
                           </div>
                         </div>
 
-                        {/* Total and Actions Row */}
                         <div className="flex items-center justify-between mt-4 pt-4 border-t border-border">
                           <div className="flex items-center gap-4">
                             <div>

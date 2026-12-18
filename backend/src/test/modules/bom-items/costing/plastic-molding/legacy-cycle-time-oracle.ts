@@ -1,42 +1,7 @@
-/**
- * THE ORACLE. The molding cycle-time math exactly as it was written in TypeScript (process/cycle-time.ts) before the cycle time was computed by the stored calculators
- * (migration 975), frozen here, unchanged, so the calculators can be held to the numbers it gave. Test code only: nothing in the engine calls it. A calculator formula
- * that drifts from these numbers fails the parity tests (plastic-cycle-time-calculators.spec.ts). If the model is ever changed on purpose, change the calculators and
- * this file together, with approval.
- */
-// Formula registry (plastic-molding/formula-registry.ts): F-04, F-05, F-06, F-07, F-08, F-09. Change a formula or its constants -> bump its version there.
-// Injection molding cycle time, from real inputs only: the material's
-// reference thermal properties, the selected press's own timing, and the
-// staged Plastic reference (plastic-reference.ts CycleModel).
-//
-//   Cooling       Menges: t = (s² / π²α) × ln((4/π)(Tm − Tw)/(Te − Tw))
-//                 α = k / (ρ_melt × cp); Tm, Tw (+ defaultMoldTemperatureIncrease),
-//                 Te, k, cp, ρ_melt are the material's reference values
-//                 (raw_materials; melt density via migration 831)
-//   Fill          shot melt volume / the press's injectionRateMm3PerS, times the
-//                 injectionTimeAdjustmentFactors for cavities per mold and gates
-//                 per cavity
-//   Mold motion   the press's Euromap 6 dry cycle (time.dryCycleTimeS: mold open
-//                 and close)
-//   Pack / hold   0.20 × cooling, floor max(2 × fill, 1 s) (changed on purpose, with approval, 2026-11-25, migration 1161: it was
-//                 0.35 × cooling with a 2 s floor, "the Menges gate-freeze rule", which no published source gives). The floor is
-//                 Moldflow's default hold (US 7,037,452 B1); the ratio the closest published figure (Priamus US 7,931,837 B2).
-//                 The reference data holds no hold-time value.
-//   Total         (fill + pack + cool + mold motion) × cycleTimeAdjustmentFactor
-//
-// Ejector-plate travel is not modelled: its reference variables need the
-// press's maximum ejector velocity, which no press record carries. Any input
-// missing makes the cycle not derivable, with each missing input named;
-// nothing is filled from a resin-family table or a default wall.
-//
-// LSR (thermoset) cures instead of cooling: Arrhenius cure time, literature
-// constants (Ossipov et al., Polymer Engineering 2002), no pack phase.
-
 import { formulaById } from '../../../../../modules/bom-items/costing/plastic-molding/formula-registry';
 import type { CycleModel } from '../../../../../modules/bom-items/costing/plastic-molding/plastic-reference';
 import type { CalculationTraceStep } from '../../../../../modules/bom-items/dto/cost-breakdown.dto';
 
-/** A calculated trace step, tied to the registered formula that produced it: its id, version and validation state travel with the number. */
 const step = (formulaId: string, fieldName: string, value: number, source: string): CalculationTraceStep => {
   const f = formulaById(formulaId);
   if (!f) throw new Error(`Formula ${formulaId} is not in the plastic formula registry`);
@@ -45,7 +10,6 @@ const step = (formulaId: string, fieldName: string, value: number, source: strin
 
 export type GateType = 'edge' | 'fan' | 'sub' | 'hot_tip';
 
-/** The material's reference thermal properties (resolveMaterialForFamily). */
 export interface RealResinInputs {
   meltingTempC: number | null;
   moldTempC: number | null;
@@ -56,13 +20,12 @@ export interface RealResinInputs {
 }
 
 export interface ResinThermalProps {
-  alpha: number; // thermal diffusivity, mm²/s
-  Tm: number;    // melt temperature, C
-  Tw: number;    // mold wall temperature, C
-  Te: number;    // ejection temperature, C
+  alpha: number;
+  Tm: number;
+  Tw: number;
+  Te: number;
 }
 
-/** The press's own reference timing (PlasticReferenceService.getPressSpecs). */
 export interface PressTiming {
   injectionRateMm3PerS: number | null;
   dryCycleTimeS: number | null;
@@ -79,19 +42,16 @@ export function resinThermalProps(real: RealResinInputs | null | undefined, mold
   const missing = need.filter(([k]) => !(real?.[k] != null && Number(real[k]) > 0)).map(([, label]) => label);
   if (missing.length > 0) return { missing };
   const r = real!;
-  // α = k / (ρ·cp): k W/(m·K), ρ kg/m³, cp J/(g·K) -> J/(kg·K); m²/s -> mm²/s.
   const alpha = (r.thermalConductivityMeltWMK! / (r.densityOfMeltKgM3! * r.specificHeatMeltJgC! * 1000)) * 1e6;
   return { props: { alpha, Tm: r.meltingTempC!, Tw: r.moldTempC! + moldTemperatureIncreaseC, Te: r.ejectionTempC! } };
 }
 
-/** True when the Menges equation has a solution for this wall and these temperatures (the eject temperature lies between the mold wall and the melt). */
 export function hasMengesSolution(wallMm: number, props: ResinThermalProps): boolean {
   const { alpha, Tm, Tw, Te } = props;
   if (!(wallMm > 0) || !(alpha > 0) || Te - Tw <= 0) return false;
   return (4 / Math.PI) * (Tm - Tw) / (Te - Tw) > 1;
 }
 
-/** Menges cooling time (s), or null when the temperatures admit no solution (Te <= Tw or Te >= Tm). */
 export function computeCoolingTimeSec(wallMm: number, props: ResinThermalProps): number | null {
   const { alpha, Tm, Tw, Te } = props;
   if (!hasMengesSolution(wallMm, props)) return null;
@@ -100,12 +60,10 @@ export function computeCoolingTimeSec(wallMm: number, props: ResinThermalProps):
   return Math.round(tCool * 10) / 10;
 }
 
-/** The factor of the first bracket whose upper bound covers the value (the last covers the rest). */
 export function bracketFactor(rows: ReadonlyArray<{ upTo: number; factor: number }>, value: number): number {
   return (rows.find((r) => value <= r.upTo) ?? rows[rows.length - 1]!).factor;
 }
 
-/** Fill time (s): shot melt volume at the press injection rate, reference-adjusted. */
 export function computeFillTimeSec(input: {
   shotMeltVolumeMm3: number;
   injectionRateMm3PerS: number;
@@ -120,7 +78,6 @@ export function computeFillTimeSec(input: {
   return Math.round(t * 100) / 100;
 }
 
-// Pack / hold (see header): 0.20 of cooling, at least the larger of 2 x fill and 1 s (migration 1161; it was 0.35 with a 2 s floor).
 const PACK_TO_COOL_RATIO = 0.2;
 const PACK_MIN_SEC = 1.0;
 const PACK_FILL_MULTIPLE = 2;
@@ -129,7 +86,6 @@ function computePackTimeSec(coolingTimeSec: number, fillSec: number): number {
   return Math.max(Math.max(PACK_FILL_MULTIPLE * fillSec, PACK_MIN_SEC), Math.round(coolingTimeSec * PACK_TO_COOL_RATIO * 10) / 10);
 }
 
-// LSR cure (Arrhenius): A fitted to Dow's standard 3-5 s/mm, 5 s/mm at 180 C (migration 1161; it was 0.008, 18.1 s/mm, cited to a paper not found).
 const LSR_DEFAULT_MOLD_TEMP_C = 180;
 const LSR_A_FACTOR = 0.0022;
 const LSR_EA_OVER_R = 3500;
@@ -153,13 +109,11 @@ export type CycleTimeResult =
   | { derivable: false; missing: string[] };
 
 export interface CycleTimeInput {
-  /** CAD nominal wall thickness; null/0 = not measured. */
   wallMm: number | null;
   isLsr: boolean;
   real: RealResinInputs | null | undefined;
   model: CycleModel;
   press: PressTiming | null;
-  /** Melt volume of one full shot (all cavities + runner), mm³. */
   shotMeltVolumeMm3: number | null;
   cavityCount: number;
   gatesPerCavity: number;

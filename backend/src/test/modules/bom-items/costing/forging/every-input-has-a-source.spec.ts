@@ -1,17 +1,9 @@
-// Every input of every forging line says where its value came from (SourceRef), so the calculator dialog's eye beside it opens that source:
-// the forging variable or lookup row, the machine or material record, the CAD measurement, the calculation that derived it (the bar stock,
-// the blows the plant strikes), the part's costing inputs or the Cost Guide setting. This guard runs every forging route on the real
-// memory/Forging data and lists any input with no ref, or a ref that opens nothing.
 import { buildForgingRoutes, type ForgingPart, type ForgingRouteInput } from '../../../../../modules/bom-items/costing/forging/forging-route';
 import { forgingCalculatorsByName, loadForgingCalculatorSpec } from '../../../../../modules/bom-items/costing/forging/calculators/forging-calculator-spec';
 import { allForgingMachines, forgingMaterial, realForgingReference } from './forging-test-data';
 import { sourceGaps } from '../source-ref-guard';
 import type { CalculationTraceStep } from '../../../../../modules/bom-items/dto/cost-breakdown.dto';
 
-/**
- * Every calculator run a route holds besides its lines' (what the cost summary shows as calculatorRuns, with the eye beside each input), as a
- * line named by where it sits, so its inputs are checked the same way.
- */
 function runsOf(route: object): Array<{ process: string; calculationTrace: CalculationTraceStep[] }> {
   const out: Array<{ process: string; calculationTrace: CalculationTraceStep[] }> = [];
   const seen = new Set<object>();

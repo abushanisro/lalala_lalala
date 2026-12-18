@@ -1,5 +1,3 @@
-// The real memory/Casting Investment data as the staged rows and HR Rates machines the engine reads, for the investment casting tests. Never a
-// copy of reference values in a test: everything is read from the folder, and the two baseline variables from the migration that stages them.
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { resolveSandReference } from '../../../../../modules/bom-items/costing/casting/sand/sand-reference';
@@ -13,21 +11,19 @@ const { readCsv } = require('../../../../../../migrations/scripts/lib/memory-mac
 const DIR = join(__dirname, '../../../../../../../memory/Casting Investment');
 const rows = (rel: string): Array<Record<string, any>> => readCsv(join(DIR, rel)).rows;
 
-/** The variables migration 1045 stages (the wax conductivity and die temperature), read from the migration itself. */
 const BASELINE = [...readFileSync(join(__dirname, '../../../../../../migrations/1045_investment_wax_pattern_cooling_variables.sql'), 'utf8')
   .matchAll(/\('variable', 'USA', '2026-CastInvest', '(\w+)', '([\d.]+)', '([^']+)'/g)].map((m) => ({ key: m[1]!, value: m[2]!, unit_type: m[3]! }));
 
 const stagedVariables = [
   ...rows('investment_casting_variables.csv').map((r) => ({
     key: String(r['Variable Name']),
-    value: r['String Value'] == null ? null : String(r['String Value']), // staged as text
+    value: r['String Value'] == null ? null : String(r['String Value']),
     unit_type: r['Unit Type Name'] || null,
   })),
   ...BASELINE,
 ];
 const stagedLookups = [
   ...readdirSync(join(DIR, 'Lookup')).filter((f) => f.endsWith('.csv')).map((f) => ({ key: f.replace(/\.csv$/, ''), raw: { rows: rows(`Lookup/${f}`) } })),
-  // The India price list of the alloys, staged with the lookup tables (migration 874).
   { key: 'raw_material_cost_master', raw: { rows: rows('Indian data/raw_material_cost_master.csv') } },
 ];
 
@@ -36,7 +32,6 @@ export const investmentBaselineVariables = BASELINE;
 
 const TOP_LEVEL = new Set(['name', 'labor_rate_usd_per_hr', 'direct_overhead_rate_usd_per_hr', 'indirect_overhead_rate_usd_per_hr', 'number_of_operators', 'setup_time_hr', 'machine_power_kw']);
 
-/** The machines of one Machine/ CSV: a table of machines, or one machine written as Field / Value pairs. */
 function machines(file: string, machineClass: string): SandMachine[] {
   const read = readCsv(join(DIR, 'Machine', file)) as { columns: string[]; rows: Array<Record<string, any>> };
   const records = read.columns.join() === 'Field,Value' ? [Object.fromEntries(read.rows.map((r) => [r['Field'], r['Value']]))] : read.rows;
@@ -63,11 +58,9 @@ const FILES: Record<string, string> = {
   [INVESTMENT_CLASS.knockout]: 'knockout_machine.csv', [INVESTMENT_CLASS.bandSaw]: 'band_saw_machine.csv', [INVESTMENT_CLASS.beltSand]: 'belt_sand_machine.csv',
 };
 
-/** Every machine class of the route with its machines from the real Machine/ CSVs. */
 export const allInvestmentMachines = (): Record<string, SandMachine[]> =>
   Object.fromEntries(Object.entries(FILES).map(([machineClass, file]) => [machineClass, machines(file, machineClass)]));
 
-/** An alloy of Raw Material/raw_materials.csv with the columns the calculators read (raw_materials columns and raw_material_properties keys). */
 export function investmentMaterial(name: string): SandMaterial {
   const r = rows('Raw Material/raw_materials.csv').find((m) => m['Name'] === name)!;
   const n = (h: string) => (r[h] == null || r[h] === '' ? null : Number(r[h]));

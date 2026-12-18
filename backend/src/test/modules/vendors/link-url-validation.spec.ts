@@ -1,5 +1,3 @@
-// Regression (security audit, output hardening): vendor document links and the profile avatar URL accepted any string, so a
-// javascript: or data: value reached an <a href> or <img src>. They now accept only http(s) (avatar: https) URLs, or empty to clear.
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 

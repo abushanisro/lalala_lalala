@@ -1,4 +1,3 @@
-// Enums and types for remarks system
 export enum RemarkType {
   DELAY = 'DELAY',
   QUALITY = 'QUALITY',
@@ -30,7 +29,6 @@ export enum RemarkScope {
   BOM_PART = 'BOM_PART',
 }
 
-// UI display helpers
 export const REMARK_TYPE_LABELS: Record<RemarkType, string> = {
   [RemarkType.DELAY]: 'Delay',
   [RemarkType.QUALITY]: 'Quality',
@@ -55,7 +53,6 @@ export const REMARK_SCOPE_LABELS: Record<RemarkScope, string> = {
   [RemarkScope.BOM_PART]: 'Specific BOM Part',
 };
 
-// Color schemes for UI
 export const REMARK_TYPE_COLORS: Record<RemarkType, string> = {
   [RemarkType.DELAY]: 'bg-yellow-100 text-yellow-800 border-yellow-200',
   [RemarkType.QUALITY]: 'bg-blue-100 text-blue-800 border-blue-200',
@@ -80,7 +77,6 @@ export const REMARK_STATUS_COLORS: Record<RemarkStatus, string> = {
   [RemarkStatus.CLOSED]: 'bg-gray-100 text-gray-800 border-gray-200',
 };
 
-// Form validation helpers
 export const REMARK_TYPE_OPTIONS = Object.values(RemarkType).map(type => ({
   value: type,
   label: REMARK_TYPE_LABELS[type],
@@ -96,7 +92,6 @@ export const REMARK_SCOPE_OPTIONS = Object.values(RemarkScope).map(scope => ({
   label: REMARK_SCOPE_LABELS[scope],
 }));
 
-// Utility functions
 export function getRemarkTypeColor(type: RemarkType): string {
   return REMARK_TYPE_COLORS[type] || REMARK_TYPE_COLORS[RemarkType.OTHER];
 }

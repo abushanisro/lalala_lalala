@@ -1,15 +1,3 @@
-// Hand-calculated checks of the injection molding model against memory/Plastic
-// Modeling (materials_final.csv, machine/injection_molding_machines.csv,
-// variables, lookup, settings_usa). Every expected number below is worked out
-// in the comment above it from those files, not read back from the code.
-//
-// Worked part (used throughout): ABS, 50,000 mm3, 2 mm nominal wall, 10,000 mm2
-// projected, one cavity, cold runner (reference default), on the Arburg
-// Allrounder 420 C 1300 - 350 (1300 kN = 132.56 t, 117 g GPPS, 130,000 mm3/s,
-// dry cycle 2.0 s, 14.17 + 15.01 = 29.18 USD/h, yield 1.0).
-//   ABS: 150 MPa, flow ratio 175 (Medium: >=100, <200), melt 240 C, mold 70 C,
-//        eject 85 C, k 0.127, cp 1.8, melt density 885, density 1040, 3.046 USD/kg.
-
 import { requiredClampForce } from '../../../../../modules/bom-items/costing/plastic-molding/clamp-force';
 import { shotGppsGramsPerCavity, shotWeightKgPerPart } from '../../../../../modules/bom-items/costing/plastic-molding/shot-size';
 import { resinThermalProps } from '../../../../../modules/bom-items/costing/plastic-molding/process/cycle-time';
@@ -43,9 +31,7 @@ function absPart(overrides: Partial<InjectionMoldingCostInput> = {}): InjectionM
     machineClampTonnes: MID.maxTonnage, machineShotCapacityG: MID.shotCapacityGrams, pressTiming: MID.timing, goodPartYield: MID.goodPartYield,
     calculators: plasticMoldingCalculatorsByName(),
     materialClamp: ABS_CLAMP, realResinInputs: ABS_RESIN, materialType: 'ABS', plasticReference: REF, location: 'USA',
-    // The part's box: 100 x 100 mm on the parting plane (the 10,000 mm2 projected area), 30 mm along the pull.
     bboxMaxMm: 100, bboxMidMm: 100, bboxMinMm: 30,
-    // 900 CAD faces: an average mold (cmMoldSurfaceCountThreshold 500 / 2,500).
     cadFaceCount: 900,
     signals: { projectedAreaMm2: 10_000, undercutCount: 0 },
     ...overrides,
@@ -121,7 +107,6 @@ describe('cooling and cycle time', () => {
   });
 
   it('cooling grows with wall squared: 4 mm is 4x the 2 mm time (54.3 s)', () => {
-    // the molding mold-temperature increase is part of the reference: the 54.3 s is at the reference increase of 0 C
     const model = { ...REF.cycleModel, moldTemperatureIncreaseC: 0 };
     const c = runInjectionCycleTime({ wallMm: 4, isLsr: false, real: ABS_RESIN, model, press: MID.timing, shotMeltVolumeMm3: 60_000, cavityCount: 1, gatesPerCavity: 1 }, plasticMoldingCalculatorsByName(), 'injection');
     if (!c.derivable) throw new Error(c.missing.join());
@@ -129,8 +114,6 @@ describe('cooling and cycle time', () => {
   });
 
   it('cycle = fill 0.29 + pack 2.7 + cool 13.6 + dry 2.0 = 18.59 s', () => {
-    // fill: 56.16 g / 885 kg/m3 = 63,457.6 mm3 / 130,000 = 0.4881 s x 1.0 (1 cavity) x 0.6 (1 gate) = 0.2929 -> 0.29
-    // pack (F-06 v2, migration 1161): max(max(2 x 0.29, 1 s) = 1, 0.20 x 13.6 = 2.72 -> 2.7). It was max(2, 0.35 x 13.6 -> 4.8): 20.69 s.
     const c = runInjectionCycleTime({
       wallMm: 2, isLsr: false, real: ABS_RESIN, model: REF.cycleModel, press: MID.timing,
       shotMeltVolumeMm3: (0.05616 / 885) * 1e9, cavityCount: 1, gatesPerCavity: 1,
@@ -151,7 +134,7 @@ describe('press setup', () => {
     const line = withSetup.processLines.find((l) => l.process === 'Injection Molding')!;
     expect(line.setupTimeMin).toBe(120);
     expect(line.setupTimeSource).toBe('machine');
-    expect(line.setupCost).toBeCloseTo((2 * (base.mhrRate.rate + 30)) / 250, 2); // the press and its one operator
+    expect(line.setupCost).toBeCloseTo((2 * (base.mhrRate.rate + 30)) / 250, 2);
     expect(findRouteDataGaps(withSetup.processLines)).toEqual([]);
 
     const without = computeInjectionMoldedCostSummary({ ...base, batchSize: 250, mhrRate: { ...base.mhrRate, setupTimeHr: null } });
@@ -182,13 +165,10 @@ describe('cost summary: worked ABS part', () => {
     const run = (18.59 * (29.18 + 30)) / 3600;
     expect(r.materialCost).toBeCloseTo(material, 6);
     expect(r.processLines[0]!.runCost).toBeCloseTo(run, 6);
-    // the bench rate (deburring, operator 30 USD/h): 40,000 mm2 = 0.04 m2 x 5 min/m2 (memory/Secondary process visualInspectTimeStandard) x 100 % = 12 s
     const inspect = (12 * 30) / 3600;
     expect(r.processLines.find((l) => l.process === 'Visual Inspection')?.totalCost).toBeCloseTo(inspect, 6);
-    // gate trimming (F-38): ABS takes n 0.7 (assumed), w = 0.7 x sqrt(40,000) / 30 = 4.667 mm, cut at 12.7 mm/s = 0.37 s x 30 USD/h
     const trim = (0.37 * 30) / 3600;
     expect(r.processLines.find((l) => l.process === 'Gate Trimming')?.totalCost).toBeCloseTo(trim, 6);
-    // The weight check is a secondary check the Cost Guide switches on (user decision 2026-11-25): not in the default quote.
     expect(r.processLines.find((l) => l.process === 'Weight Check')).toBeUndefined();
     expect(r.totalProcessCost).toBeCloseTo(run + inspect + trim, 6);
     expect(r.totalCost).toBeCloseTo(material + run + inspect + trim, 5);
@@ -196,31 +176,13 @@ describe('cost summary: worked ABS part', () => {
 
   it('with the weight check switched on: 10 s every 1,000 parts x (30 + scale 0.0377) USD/h, total 0.579828', () => {
     const checked = computeInjectionMoldedCostSummary(absPart({ secondaryChecks: { insertPullTest: false, weightCheck: true } }));
-    // weight check (F-35): 10 s every 1,000 parts by the operator (30 USD/h) on the OHAUS scale, its rate by the migration 580 pattern
     const scale = (1051.99 / 10 + 1051.99 * 0.05 + 1051.99 * 0.2 / 10) / (6240 * 0.8 * 0.95);
     const weigh = (10 / 1000) * (30 + scale) / 3600;
     expect(checked.processLines.find((l) => l.process === 'Weight Check')?.totalCost).toBeCloseTo(weigh, 6);
-    // 0.614350 at the 20.69 s cycle; the 18.59 s cycle (migration 1161's pack) takes 2.1 s x 59.18 USD/h = 0.034522 off the press and operator.
     expect(checked.totalCost).toBe(0.579828);
   });
 
   it('tooling, USA, 10,000/yr x 3 yr: BOM 1,930 + labour 2,859.53 + base steel 871.56 + cavity machining 1,122.14 + polish 1,843.44 + ejector pins 48.41 + sprue and ring 155 + try-out 2,765.16 + heat treatment 0 (P20, pre-hardened) + cooling 715.29 + water baffles 1,351.54 = 13,662.06, one mold, 0.4554 per part', () => {
-    // BOM (no undercut: no Hydraulic Cylinder; Ejector Pin has no quantity; Electrical has no cost). The injection mold's own components
-    // (memory/Assembly plastic molding), the compression table for the rest:
-    //   Leader pins and bushings 45x6 + Return pins and bushings 35x6 + Ejector guide pins and bushings 30x6 + Side locks 160x2 + Air Poppet 25x30 + Limit Switch 50x4 = 1,930
-    // design 3.24 h (area <= 59,253 mm2) x 64.73 = 209.73
-    // machining 0.01 m2 / 0.32 x 2 + 4 setup h = 4.0625 h x 100.55 = 408.46
-    // assembly leader 1x6 + return 1x6 + ejector guide 2x6 + side locks 0.5x2 + air poppet 0.006x30 + limit switch 1x4 = 29.18 h x 76.81 = 2,241.32
-    // base steel: 100 x 100 mm part, 1,300 kN press: edge borders 140 / 152 mm -> 380 x 404 mm -> standard base 396 x 446 mm;
-    //   depth borders 4 in = 101.6 mm: A = B = max(85.725, 0.5 x 30 + 101.6) = 116.6 mm; stack 28.575 + 116.6 + 116.6 + 47.625 + 28.575 = 337.975 mm;
-    //   396 x 446 x 337.975 mm = 59.69 dm3 x 7,850 kg/m3 = 468.58 kg x 1.86 USD/kg x 1.0 = 871.56
-    // cavity: 40,000 mm2 = 62.0 in2, average (900 faces): tblHrsPerSqInchAverage row up to 100 in2 = 0.18 h/in2 -> 11.16 h x 100.55 = 1,122.14
-    // polish: 0.04 m2 x SPI B3 600 h/m2 = 24 h x 76.81 (assembly rate) = 1,843.44
-    // ejector pins: ceil(10,000 / 7,903.21 mm2) = 2 x (5 + 0.25 h x 76.81) = 48.405; sprue bushing 70 + locating ring 85;
-    // try-out: 12 h x 1 (press under 500 t) x 3 try-outs x 76.81 = 2,765.16
-    // heat treatment: the tool steel is AISI P20, supplied pre-hardened (reference/mold-steel-treatment-reference.csv): none is charged
-    // water baffles (F-37): 2 x floor(446 / 76.2) = 10 x (8 + 0.15 h x 76.81) + (10 x 0.75 h + 4 h setup) x 100.55 = 195.22 + 1,156.33 = 1,351.54
-    // cooling: floor(446 / (3 x 8 mm)) = 18 lines x 396 mm / 25.4 mm/min / 60 = 4.677 h x 100.55 = 470.29 + 18 x 2 x (1.25 + 2.50) + 2 x 55 = 715.29
     const t = computeInjectionMoldedCostSummary(absPart({ annualVolume: 10_000, productionLifeYears: 3 })).tooling!;
     expect(t.moldBomSubtotalUsd).toBe(1930);
     expect(t.moldEstimatedDesignHrs).toBe(3.24);
@@ -268,18 +230,15 @@ describe('regressions', () => {
     expect(alert(computeInjectionMoldedCostSummary(absPart({ materialCostPerKg: 5000, usdToLocal: 85, currencySymbol: '₹' }))))
       .toBe('MATERIAL COST ALERT: ABS resolved to $58.82/kg (₹5000.00/kg in the quote currency), above the $50/kg this check expects of a molding resin (most are under $40/kg). Verify the material grade; the cost breakdown below is unreliable until it is confirmed.');
     expect(alert(computeInjectionMoldedCostSummary(absPart({ materialCostPerKg: 90 })))).toContain('resolved to $90.00/kg, above the $50/kg');
-    expect(alert(computeInjectionMoldedCostSummary(absPart({ materialCostPerKg: 50 })))).toBeUndefined(); // the threshold itself does not fire
+    expect(alert(computeInjectionMoldedCostSummary(absPart({ materialCostPerKg: 50 })))).toBeUndefined();
   });
 
   it('the tooling-dominated check compares USD tooling with the material price in USD, not in local currency', () => {
-    // 0.3781 USD/part tooling vs material 0.052 kg: at 3.046 USD/kg = 0.158 USD x 2 = 0.316 -> warns in USD;
-    // the same part priced in INR (x85) must not change that verdict (comparing with the INR material price would not warn).
     const toolingWarn = (usdToLocal: number) => computeInjectionMoldedCostSummary(absPart({
       materialCostPerKg: 3.046 * usdToLocal, usdToLocal, annualVolume: 10_000, productionLifeYears: 3,
     })).warnings.some((w) => w.startsWith('Tooling-dominated'));
     expect(toolingWarn(1)).toBe(true);
     expect(toolingWarn(85)).toBe(true);
-    // Light part: 5 cm3 = 5.2 g x 3.046 = 0.0158 USD x 2 < its tooling per part -> warns, in either currency.
     const light = (usdToLocal: number) => computeInjectionMoldedCostSummary(absPart({
       volume: 5000, materialCostPerKg: 3.046 * usdToLocal, usdToLocal, annualVolume: 10_000, productionLifeYears: 3,
       signals: { projectedAreaMm2: 1000, undercutCount: 0 },
@@ -324,7 +283,6 @@ describe('press labour', () => {
     const hours = cycleHours + 2 / 250;
     expect(line.operators).toBe(2);
     expect(line.labourRate).toBe(34.48);
-    // The split is the cycle's; the setup is stated once, for the machine and the crew together.
     expect(line.machineCostPerPart).toBeCloseTo(cycleHours * machinePerHr, 2);
     expect(line.laborCostPerPart).toBeCloseTo(cycleHours * labourPerHr, 2);
     expect(line.setupCost).toBeCloseTo((2 / 250) * (machinePerHr + labourPerHr), 2);
@@ -338,12 +296,11 @@ describe('press labour', () => {
     const half = run(0.5).processLines.find((l) => l.process === 'Injection Molding')!;
     const one = run(1).processLines.find((l) => l.process === 'Injection Molding')!;
     expect(half.operators).toBe(0.5);
-    // Hand-worked on the Kawaguchi KM80 figures (machine 22.69, labour 34.48/h, setup 2 h, batch 250): the crew's hourly cost is 34.48 x 0.5 = 17.24.
     const cycleHours = run(0.5).injectionMolding!.cycleTimeSec / 3600;
     expect(half.laborCostPerPart).toBeCloseTo(cycleHours * 17.24, 2);
     expect(half.setupCost).toBeCloseTo((2 / 250) * (base.mhrRate.rate + 17.24), 2);
     expect(half.laborCostPerPart).toBeCloseTo(one.laborCostPerPart! / 2, 2);
-    expect(half.machineCostPerPart).toBeCloseTo(one.machineCostPerPart!, 2); // the machine is charged the same
+    expect(half.machineCostPerPart).toBeCloseTo(one.machineCostPerPart!, 2);
   });
 
   it('a press with no labour rate on file leaves the line a gap instead of a free operator', () => {
@@ -353,8 +310,6 @@ describe('press labour', () => {
   });
 });
 
-// CHARACTERIZATION, not endorsement: these pin what the model does today so that a change to it is deliberate (docs/plastic-modeling/investigations.md,
-// I-1 and I-2). A reviewer who changes a number here is changing the cost model and needs the formula's approval (formula register F-15..F-17).
 describe('characterization: what the mold cost depends on today', () => {
   const mold = (over: Partial<InjectionMoldingCostInput>, signals: object = {}) => {
     const r = computeInjectionMoldedCostSummary(absPart({ annualVolume: 100_000, productionLifeYears: 3, ...over, signals: { projectedAreaMm2: 10_000, undercutCount: 0, ...signals } }));
@@ -366,17 +321,15 @@ describe('characterization: what the mold cost depends on today', () => {
     expect(one.molds).toBe(3);
     for (const cavities of [2, 4]) {
       const m = mold({ cavityCountOverride: cavities });
-      expect(m.bom).toBe(one.bom); // the same purchased components for any number of cavities
-      expect(m.perMold).toBeGreaterThanOrEqual(one.perMold); // a larger layout never needs a smaller base
+      expect(m.bom).toBe(one.bom);
+      expect(m.perMold).toBeGreaterThanOrEqual(one.perMold);
     }
-    // 8 cavities of a 100 x 100 mm part fit a standard base laid out 2 x 4; 64 need a base no standard size holds, whatever the layout, so the
-    // tooling is a named gap, not a guess.
     expect(computeInjectionMoldedCostSummary(absPart({ annualVolume: 100_000, productionLifeYears: 3, cavityCountOverride: 8 })).tooling).toBeDefined();
     const many = computeInjectionMoldedCostSummary(absPart({ annualVolume: 100_000, productionLifeYears: 3, cavityCountOverride: 64 }));
     expect(many.tooling).toBeUndefined();
     expect(many.warnings.join(' ')).toMatch(/Tooling not costed: .*no standard mold base.*custom base is not modelled/);
     expect(mold({ cavityCountOverride: 4 }).molds).toBe(1);
-    expect(mold({ cavityCountOverride: 4 }).total).toBeLessThan(one.total); // a 4-cavity tool is priced below a 1-cavity one only because fewer molds wear out
+    expect(mold({ cavityCountOverride: 4 }).total).toBeLessThan(one.total);
   });
 
   it('I-2: the SPI class changes with volume, complexity and undercuts, but not the cost of a mold (Class 105, 103 and 101 molds cost the same each)', () => {
@@ -391,13 +344,13 @@ describe('characterization: what the mold cost depends on today', () => {
   it('I-2: how many molds are bought comes from tblToolLife (shots per tool by resin), not from the class rating: a Class 101 mold rated for 9,999,999,999 cycles is bought 70 times for 10 million ABS shots', () => {
     const c101 = mold({ annualVolume: 2_000_000, productionLifeYears: 5 });
     expect(c101.cls).toBe('Class101');
-    expect(c101.molds).toBe(Math.ceil(10_000_000 / 144_000)); // tblToolLife ABS
+    expect(c101.molds).toBe(Math.ceil(10_000_000 / 144_000));
   });
 
   it('I-2: undercuts add the staged slide hardware (hydraulic cylinder, side lock) and raise the class; nothing else about the class is priced', () => {
     const plain = mold({}, { partingComplexity: 0.1 });
     const slides = mold({}, { partingComplexity: 0.9, undercutCount: 6, slideBundleCount: 2 });
-    expect(slides.bom! - plain.bom!).toBe(1400); // 4 hydraulic cylinders x 350; side locks are on every injection mold
+    expect(slides.bom! - plain.bom!).toBe(1400);
     expect(slides.cls).toBe('Class102');
   });
 });
@@ -439,10 +392,8 @@ describe('the slide movement in each shot (F-32)', () => {
   it('adds the slides moving out and back to the molding line, at the press rate: 2 x the longest stroke / slideCycleRate (100 mm/s), per part', () => {
     const r = run({ slideBundleCount: 2, slideOrLifterBundleCount: 0, maxSlideStrokeMm: 30, sideActionBlocks: { slide: { ...NONE, small: 2 }, lifter: NONE, unsized: 0 } });
     const without = computeInjectionMoldedCostSummary(absPart());
-    // Part of the shot (user decision 2026-11-25): no process line of its own.
     expect(r.processLines.some((l) => l.calculatorName === 'Injection Molding - Slide Movement' || l.process === 'Side Action (Slide/Lifter)')).toBe(false);
     const molding = r.processLines[0]!;
-    // 2 x 30 mm / 100 mm/s = 0.6 s per shot, one cavity
     expect(molding.cycleTimeMin).toBeCloseTo(without.processLines[0]!.cycleTimeMin + 0.6 / 60, 6);
     expect(molding.runCost).toBeCloseTo(without.processLines[0]!.runCost + (0.6 * (29.18 + 30)) / 3600, 6);
     const rate = molding.calculationTrace?.find((t) => t.fieldName === 'Slide Movement · Slide Cycle Rate');
@@ -474,15 +425,13 @@ describe('material drying (F-36)', () => {
   it('charges the dryer hour with the press time per part on the molding line: ABS 10.88 kg/h -> Bry-Air DRY-30 (12 kg/h, 2.43 kW), the used dX50 price, USA electricity', () => {
     const r = computeInjectionMoldedCostSummary(absPart({ electricity: USA }));
     const without = computeInjectionMoldedCostSummary(absPart());
-    // The dryer runs with the press (user decision 2026-11-25): no process line of its own, its cost is the molding line's other cost.
     expect(r.processLines.some((l) => l.process === 'Material Drying')).toBe(false);
     const line = r.processLines[0]!;
     const step = (f: string) => line.calculationTrace?.find((t) => t.fieldName === `Material Drying · ${f}`);
-    // demand 0.05616 kg x 3600 / 18.59 s = 10.88 kg/h; ownership (11,900 / 10 + 11,900 x 5 % + 11,900 x 20 % / 10) / (6,240 x 0.8 x 0.95)
     const ownership = (11900 / 10 + 11900 * 0.05 + 11900 * 0.2 / 10) / (6240 * 0.8 * 0.95);
     const hourly = ownership + 2.43 * 0.0851;
     expect(step('Dryer Throughput')?.value).toBe(12);
-    expect(step('Dryer Hourly Cost')?.value).toBeCloseTo(hourly, 4); // the trace shows 4 decimals
+    expect(step('Dryer Hourly Cost')?.value).toBeCloseTo(hourly, 4);
     expect(line.otherCostPerPartUsd).toBeCloseTo((hourly * 18.59) / 3600, 6);
     expect(line.totalCost).toBeCloseTo(without.processLines[0]!.totalCost + (hourly * 18.59) / 3600, 6);
     expect(line.laborCostPerPart).toBe(without.processLines[0]!.laborCostPerPart);
@@ -511,7 +460,6 @@ describe('operations the model does not cost', () => {
   it('names the reference data a required operation has that the model does not read yet, instead of saying none exists', () => {
     const w = warn({ undercutCount: 6 });
     expect(w).toContain('Side Action (Slide/Lifter) required');
-    // the blocks are in the tooling (F-28); what stays unread is the slide movement in the cycle
     expect(w).toContain('slideCycleRate');
     expect(w).not.toMatch(/Side Action[^\n]*no sourced time\/rate data/);
   });
@@ -529,7 +477,6 @@ describe('operations the model does not cost', () => {
     expect(summary.uncostedOperations).toContain('Insert Loading (In-Mold)');
     expect(Object.keys(summary.uncostedReasons ?? {}).sort()).toEqual([...(summary.uncostedOperations ?? [])].sort());
     expect(summary.uncostedReasons!['Insert Loading (In-Mold)']).toBe('the reference has the in-mold insert loading time and insert cost (cmInsertManualLoadingTime, defaultInsertCost), not yet read by the model');
-    // The warning is unchanged by this: the sentence a person already reads.
     expect(summary.warnings.join('\n')).toContain('Insert Loading (In-Mold) required (10 insert(s)): not costed, the reference has the in-mold insert loading time');
   });
 
@@ -537,7 +484,6 @@ describe('operations the model does not cost', () => {
     const w = warn({ insertCount: 2 }, 'Generic ABS');
     expect(w).not.toMatch(/Dimensional Inspection/);
     expect(w).not.toMatch(/Insert Pull Test/);
-    // material drying is costed (F-36): without an electricity price it names that, and is never also called "no sourced data"
     expect(warn({}, 'Generic ABS')).not.toMatch(/Material Drying required/);
   });
 });
@@ -550,15 +496,13 @@ describe('quote validation: how far the quote can be trusted', () => {
     expect(v.formulas.map((f) => f.id)).toEqual(expect.arrayContaining(['F-01', 'F-02', 'F-03', 'F-04', 'F-05', 'F-06', 'F-07', 'F-08', 'F-10', 'F-11', 'F-12', 'F-13', 'F-14', 'F-15', 'F-16', 'F-17', 'F-18']));
     expect(v.formulas.find((f) => f.id === 'F-04')).toMatchObject({ version: 1, state: 'ASSUMED' });
     expect(v.state).toBe('ASSUMED');
-    expect(v.assumptions.some((a) => a.startsWith('F-03: '))).toBe(true); // the runner allowance
-    expect(v.assumptions.some((a) => a.startsWith('F-16: '))).toBe(true); // the mold tooling scope
+    expect(v.assumptions.some((a) => a.startsWith('F-03: '))).toBe(true);
+    expect(v.assumptions.some((a) => a.startsWith('F-16: '))).toBe(true);
   });
 
   it('says what a real mold quote needs that the model cannot compute: a quote with a mold is not complete', () => {
     const v = part().validation!;
     expect(v.complete).toBe(false);
-    // G-11: ABS is hygroscopic, so material drying is routed, and no data exists for it. The mold is a cold runner (no hot drops, G-08), an SPI class
-    // tblSpiType builds without inserts (G-07) and the default texture None (G-05): only the gaps that apply are listed.
     expect(v.unsupported.map((u) => u.id)).toEqual(['G-03', 'G-04', 'G-09', 'G-10', 'G-11']);
   });
 
@@ -598,8 +542,8 @@ describe('calculation snapshot on the saved line', () => {
     expect(s.formulas.map((f) => f.id)).toEqual(expect.arrayContaining(['F-04', 'F-12', 'F-16']));
     expect(s.state).toBe('ASSUMED');
     expect(s.unsupported).toContain('G-03');
-    expect(s.unsupported).not.toContain('G-01'); // the mold base steel is costed (F-25)
-    expect(s.unsupported).not.toContain('G-02'); // the cavity and core machining and polish are costed (F-26)
+    expect(s.unsupported).not.toContain('G-01');
+    expect(s.unsupported).not.toContain('G-02');
   });
 
   it('the fingerprint is that of the reference rows (the real staged data resolves to one stable value)', () => {

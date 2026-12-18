@@ -1,6 +1,5 @@
 import { driversOf, PART_ROWS_MAX, reportingCurrencyOf, summariseCosts, type AnalyticsAmount, type AnalyticsItem } from '../../../modules/projects/cost-analytics';
 
-// 1 USD = 80 INR; nothing on file for XXX.
 const PER_USD = new Map([['USD', 1], ['INR', 80]]);
 const rate = (from: string, to: string): number | null => {
   const f = PER_USD.get(from), t = PER_USD.get(to);
@@ -33,9 +32,7 @@ describe('reportingCurrencyOf', () => {
 });
 
 describe('cost drivers', () => {
-  // A real machining record: 30 s of set-up over the batch, 4 998 s of cycle at 23.84 (machine) + 47.36 (labour) an hour.
   const milling = record('a', 'process', 98.871, 'USD', { setupCost: 0.014, cycleCost: 98.857, machineRate: 23.84, labourRate: 47.36 });
-  // A real bar-stock record: 35.839 kg bought at 7.438 a kg, 10.283 kg left in the part, 5 % overhead.
   const stock = record('a', 'raw_material', 279.9, 'USD', { unitPrice: 7.438, grossUsage: 35.839, netUsage: 10.283, grossCost: 266.57, overheadCost: 13.33 });
 
   it('splits a process record into set-up and cycle cost, and the cycle cost into machine and labour by their rates', () => {
@@ -48,8 +45,8 @@ describe('cost drivers', () => {
 
   it('splits a material record into the metal left in the part, the stock removed, and the overhead', () => {
     const d = driversOf(stock);
-    expect(d.materialInPart).toBeCloseTo(10.283 * 7.438, 6);                    // 76.49
-    expect(d.materialRemoved).toBeCloseTo(266.57 - 10.283 * 7.438, 6);          // 190.08: 71 % of the bar is machined away
+    expect(d.materialInPart).toBeCloseTo(10.283 * 7.438, 6);
+    expect(d.materialRemoved).toBeCloseTo(266.57 - 10.283 * 7.438, 6);
     expect(d.materialOverhead).toBe(13.33);
     expect(Object.values(d).reduce((sum, v) => sum + v, 0)).toBeCloseTo(279.9, 6);
   });
@@ -62,7 +59,7 @@ describe('cost drivers', () => {
   it('does not split a record whose parts do not add up to its amount, or that states none', () => {
     expect(driversOf(record('a', 'process', 100, 'USD', { setupCost: 1, cycleCost: 50 }))).toEqual({ processOther: 100 });
     expect(driversOf(record('a', 'process', 100))).toEqual({ processOther: 100 });
-    expect(driversOf(record('a', 'process', 100, 'USD', { setupCost: 1, cycleCost: 99 }))).toEqual({ setup: 1, processScrap: 0, processOther: 99 });   // no rates
+    expect(driversOf(record('a', 'process', 100, 'USD', { setupCost: 1, cycleCost: 99 }))).toEqual({ setup: 1, processScrap: 0, processOther: 99 });
     expect(driversOf(record('a', 'raw_material', 100, 'USD', { unitPrice: 10, grossUsage: 5, netUsage: 4, grossCost: 80 }))).toEqual({ materialOther: 100 });
     expect(driversOf(record('a', 'tooling', 7))).toEqual({ tooling: 7 });
   });
@@ -75,7 +72,7 @@ describe('cost drivers', () => {
     expect(out.drivers.map(d => d.key)).toEqual(['materialRemoved', 'materialInPart', 'materialOverhead', 'labourTime', 'processOther', 'machineTime', 'tooling', 'setup']);
     expect(out.drivers.reduce((sum, d) => sum + d.unitCost, 0)).toBeCloseTo(out.totals.unitCost, 6);
     expect(out.drivers.reduce((sum, d) => sum + d.annualSpend, 0)).toBeCloseTo(out.totals.annualSpend, 3);
-    expect(out.drivers[0].unitCost).toBeCloseTo((266.57 - 10.283 * 7.438) * 80, 6);          // converted at the record's own rate
+    expect(out.drivers[0].unitCost).toBeCloseTo((266.57 - 10.283 * 7.438) * 80, 6);
   });
 });
 
@@ -100,8 +97,8 @@ describe('summariseCosts', () => {
     expect(summariseCosts({ items: [item('block')], boms, amounts, rate }).fxRates).toEqual({});
     const out = summariseCosts({ items: [item('block')], boms, amounts, rate, targetCurrencies: ['INR', ' inr ', 'USD', 'XXX', null, ''] });
     expect(out.currency).toBe('USD');
-    expect(out.fxRates).toEqual({ INR: 1 / 80 });          // USD is the reporting currency; nothing is on file for XXX
-    expect(out.totals.unitCost).toBe(100);                 // the figures themselves do not change
+    expect(out.fxRates).toEqual({ INR: 1 / 80 });
+    expect(out.totals.unitCost).toBe(100);
   });
 
   it('leaves a part out of every sum when its money cannot be trusted, and says how many', () => {
@@ -124,15 +121,14 @@ describe('summariseCosts', () => {
 
   it('measures each ask price against the should-cost, and does not let a part priced below it hide the opportunity', () => {
     const out = run([
-      item('high', { scenarioOverrides: asked(150) }),                       // asked 150, should cost 100
-      item('low', { scenarioOverrides: asked(1, 'USD'), annualVolume: 500 }), // asked 80, should cost 100
+      item('high', { scenarioOverrides: asked(150) }),
+      item('low', { scenarioOverrides: asked(1, 'USD'), annualVolume: 500 }),
       item('unpriced'),
       item('odd', { scenarioOverrides: asked(5, 'XXX') }),
     ], ['high', 'low', 'unpriced', 'odd'].map(id => record(id, 'process', 100)));
     expect(out.parts.find(p => p.id === 'high')).toMatchObject({ askPrice: 150, gap: 50, annualGap: 50_000 });
     expect(out.parts.find(p => p.id === 'low')).toMatchObject({ askPrice: 80, gap: -20, annualGap: -10_000 });
     expect(out.parts.find(p => p.id === 'unpriced')).toMatchObject({ askPrice: null, gap: null, annualGap: null });
-    // What the entry list shows: the number as entered, in the currency this part's prices are entered in.
     expect(out.parts.find(p => p.id === 'low')).toMatchObject({ askEntered: 1, askCurrency: 'USD' });
     expect(out.parts.find(p => p.id === 'unpriced')).toMatchObject({ askEntered: null, askCurrency: 'USD' });
     expect(out.savings).toEqual({ parts: 2, askAnnual: 190_000, shouldCostAnnual: 150_000, opportunityAnnual: 50_000, partsAboveShouldCost: 1,
@@ -165,7 +161,7 @@ describe('summariseCosts', () => {
     const out = run([item('a'), item('b')], [
       record('a', 'raw_material', 2, 'USD', { material: 'Aluminum 6061', grossKg: 10, netKg: 4 }),
       record('b', 'raw_material', 1, 'USD', { material: 'Aluminum 6061', grossKg: 5, netKg: 2 }),
-      record('b', 'raw_material', 3, 'USD', { material: 'Steel 416' }),                          // no weights on the record
+      record('b', 'raw_material', 3, 'USD', { material: 'Steel 416' }),
     ]);
     expect(out.currency).toBe('USD');
     expect(out.materials).toEqual([
@@ -199,7 +195,7 @@ describe('summariseCosts', () => {
     expect(out.parts).toHaveLength(PART_ROWS_MAX);
     expect(out.partsOmitted).toBe(3);
     expect(out.parts[0]).toMatchObject({ id: `p${PART_ROWS_MAX + 2}`, costedAt: '2026-11-18T09:00:00Z' });
-    expect(out.coverage.costed).toBe(PART_ROWS_MAX + 3);                       // the totals cover the rows left out
+    expect(out.coverage.costed).toBe(PART_ROWS_MAX + 3);
     expect(out.totals.unitCost).toBe(((PART_ROWS_MAX + 3) * (PART_ROWS_MAX + 4)) / 2);
   });
 });

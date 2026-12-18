@@ -8,7 +8,6 @@ import type {
 
 type FakeClient = Record<string, unknown>;
 
-// A chainable stand-in for the PostgREST query builder: every builder call returns itself, and awaiting it gives an empty result.
 function fakeClient(): FakeClient {
   const result = { data: null, error: null };
   const builder: FakeClient = new Proxy(
@@ -29,8 +28,6 @@ const createDto = { project_id: ID, name: 'd' } as unknown as CreateBalloonDiagr
 const annotation = {} as unknown as DiagramAnnotationDto;
 
 describe('ProjectReportsService database client', () => {
-  // BUG-02 (QA 2026-12-03): every method passed the user's UUID to getClient(), so PostgREST got a UUID as its bearer token and
-  // answered 400 ("Expected 3 parts in JWT; got 1"). The service must use the request's own token.
   const calls: [string, (s: ProjectReportsService) => Promise<unknown>][] = [
     ['createBalloonDiagram', (s) => s.createBalloonDiagram(createDto, USER_ID)],
     ['getBalloonDiagrams', (s) => s.getBalloonDiagrams(ID, USER_ID)],
@@ -48,7 +45,6 @@ describe('ProjectReportsService database client', () => {
     };
     const service = new ProjectReportsService(db as unknown as DatabaseService);
 
-    // The empty fake result may make a method throw (e.g. "not found"); only which client it asked for matters here.
     await call(service).catch(() => undefined);
 
     expect(db.getUserClient).toHaveBeenCalled();
@@ -57,7 +53,6 @@ describe('ProjectReportsService database client', () => {
 });
 
 describe('ProjectReportsService.generateInspectionReport', () => {
-  // A builder whose awaited result depends on the table it was opened on.
   function clientWith(results: Record<string, { data: unknown; error: null }>): FakeClient {
     return {
       from: (table: string): FakeClient => {
@@ -132,7 +127,6 @@ describe('ProjectReportsService.generateInspectionReport', () => {
 });
 
 describe('ProjectReportsService project scoping', () => {
-  // The user client sees no project and no diagram: a caller outside the owner's scope. Writes are recorded.
   function foreignCaller() {
     const writes: string[] = [];
     const from = (table: string): FakeClient => {

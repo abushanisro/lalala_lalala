@@ -5,9 +5,6 @@ import { useState, type ReactNode } from 'react';
 import { useSourceRefEye } from '@/components/costing/SourceRefEye';
 import type { ConfidenceLevel, PhysicsGap, LookupTableRow, CalculationTraceStep } from '@/lib/api/hooks/useBOMItems';
 
-// Narrower than ProcessLineCost -- lets non-process callers (e.g. a material
-// usage trace with no machine/labour rate) feed the same trace renderer
-// without fabricating unrelated process fields just to satisfy the type.
 export type CalculationTraceLine = {
   calculationTrace?: CalculationTraceStep[];
   calculatorId?: string;
@@ -16,11 +13,6 @@ export type CalculationTraceLine = {
   confidence?: ConfidenceLevel;
 };
 
-// Distinct from the numeric 0-1 `ConfidenceBadge` already used elsewhere on
-// this page for DFM risk scoring — this one maps the Manufacturing Physics
-// Calculator's own 3-state ConfidenceLevel (verified/derived/unsupported),
-// a different concept with a different value shape. Same visual convention
-// as RiskBadge/ComplexityBadge (bg-x-500/15 text-x-700 span), just a new enum.
 function CalculatorConfidenceBadge({ level }: { level: ConfidenceLevel }) {
   const cls =
     level === 'verified' ? 'bg-success/15 text-success' :
@@ -53,12 +45,6 @@ function LookupTableRowChip({ row }: { row: LookupTableRow }) {
   );
 }
 
-// Renders the resolver's structured LookupResolution/inputValidation/
-// requiredAction fields directly — no string parsing. Per the architecture:
-// Input Validation, Lookup Resolution, and Required Action are three
-// distinct sections because they answer three distinct questions (were the
-// OTHER inputs fine? what exactly did the lookup query and find? what's the
-// one actionable next step?), not one blob of text.
 function PhysicsGapPanel({ gap }: { gap: PhysicsGap }) {
   return (
     <div className="rounded border border-destructive/30 bg-destructive/5 p-2.5 space-y-2">
@@ -120,8 +106,6 @@ function PhysicsGapPanel({ gap }: { gap: PhysicsGap }) {
       ) : (
         <>
           <div className="text-[11px] text-muted-foreground">Reason: {gap.reason}</div>
-          {/* Engineering work is named only by a gap that names the capability it lacks: a gap with a reason alone (a machine that
-              does not fit, a material its table does not list) is not called an engineering task it may not be. */}
           {(gap.requiredAction ?? gap.requiredCapability) && (
             <div className="text-[11px] text-muted-foreground border-t border-destructive/20 pt-1.5">
               <span className="font-semibold text-foreground/80">Required Action: </span>
@@ -134,7 +118,6 @@ function PhysicsGapPanel({ gap }: { gap: PhysicsGap }) {
   );
 }
 
-/** One input of the trace: its value, where it came from, and the eye that opens that source (its SourceRef). */
 function TraceInput({ step, renderInput }: { step: CalculationTraceStep; renderInput: ((step: CalculationTraceStep) => ReactNode) | undefined }) {
   const eye = useSourceRefEye(step);
   return (
@@ -166,16 +149,8 @@ function TraceInput({ step, renderInput }: { step: CalculationTraceStep; renderI
   );
 }
 
-/**
- * On-screen calculation trace — the real audit trail (inputs with
- * provenance, formulas with their real DB formula string, calculator
- * identity/version, confidence, and structured gaps). Renders nothing when the line was never
- * migrated onto the Manufacturing Physics Calculator pipeline (no trace, no
- * gap, no confidence at all) — never a fabricated placeholder.
- */
 export function CalculationTracePanel({ line, renderInput }: {
   line: CalculationTraceLine;
-  /** Extra controls under an input (for example, to set the part's own value); nothing when it returns null. */
   renderInput?: (step: CalculationTraceStep) => ReactNode;
 }) {
   const [showSteps, setShowSteps] = useState(false);

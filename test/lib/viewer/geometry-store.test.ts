@@ -7,7 +7,7 @@ const tri = (n: number) => new Float32Array(n * 9).fill(1);
 
 function makeStore(maxBytes: number) {
   const fetchBuffer = vi.fn(async () => new ArrayBuffer(8));
-  const parse = vi.fn(async () => tri(10)); // 360 bytes
+  const parse = vi.fn(async () => tri(10));
   return { store: new GeometryStore({ maxBytes, fetchBuffer, parse }), fetchBuffer, parse };
 }
 
@@ -36,14 +36,14 @@ describe('GeometryStore', () => {
   });
 
   it('evicts the least-recently-used unreferenced mesh when over budget, never a held one', async () => {
-    const { store } = makeStore(400); // room for one 360-byte mesh
+    const { store } = makeStore(400);
     const a = await store.acquire('/p/a.stl');
-    const b = await store.acquire('/p/b.stl'); // over budget, but a is still held
+    const b = await store.acquire('/p/b.stl');
     expect(store.stats().entries).toBe(2);
     a.release();
-    expect(store.stats().entries).toBe(1); // a evicted, b (held) kept
+    expect(store.stats().entries).toBe(1);
     b.release();
-    expect(store.stats().entries).toBe(1); // within budget: stays cached
+    expect(store.stats().entries).toBe(1);
   });
 
   it('release is idempotent', async () => {

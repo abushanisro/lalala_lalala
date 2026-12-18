@@ -1,8 +1,3 @@
-/**
- * Polygon sockets / bosses: CAD polygon candidates kept by a drawing polygon
- * callout, rotary broached from the real tblRotaryBroaching + variables, with
- * the pilot hole through the real Drilling calculator (tblDrilling).
- */
 import { polygonCallout, resolvePolygons, splitPolygonPockets } from '../../../../../../modules/bom-items/costing/machining/operation/polygon-routing';
 import { computeMillingCostSummary, computeDrillCycle } from '../../../../../../modules/bom-items/costing/machining/process/cost-machining-engine';
 import { specAsCalculators } from '../../../../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
@@ -14,7 +9,6 @@ const ROTARY = realRotaryBroachReference();
 const DRILLING = workbookFixture();
 const rate = (r: number, extra: Record<string, unknown> = {}) => ({ rate: r, source: 'mhr_database' as const, machineName: null, commodityCode: null, ...extra }) as any;
 
-// The cad-engine hex-socket fixture (test_polygon_rings.py): radius-8 hexagon, 10 mm deep.
 const HEX_SOCKET = { kind: 'socket', side_count: 6, across_flats_mm: 13.856, depth_mm: 10, face_indices: [6, 7, 8, 9, 10, 11] };
 
 function milled(polygons: ReturnType<typeof resolvePolygons>) {
@@ -60,9 +54,8 @@ describe('Rotary Broaching end to end (real tables)', () => {
   it('prices a 13.86 mm A/F hex socket, 10 deep, in mild steel: pilot hole + broach', () => {
     const line = milled(resolvePolygons([HEX_SOCKET], 'HEX SOCKET')).processLines.find((l) => l.process === 'Rotary Broaching')!;
     expect(line).toBeDefined();
-    // The pilot is drilled on the part's mill, at its 8000 rpm spindle limit.
     const pilot = computeDrillCycle(13.856 * ROTARY.pilotDiameterRatio[6]!, 'AISI 1018', 10 * ROTARY.pilotLengthRatio, DRILLING, CALCS, 1, undefined, { 'Max Spindle Speed': { value: 8000, source: 'test' } });
-    const row = ROTARY.rows.find((r: any) => r.MaterialCutCodeName === '1.0')!; // 125 HB, nearest to mild steel
+    const row = ROTARY.rows.find((r: any) => r.MaterialCutCodeName === '1.0')!;
     const broachSec = (10 / (row.RPM * row.FeedMmPerRev * ROTARY.feedAdjustment)) * 60;
     expect(pilot.sec).not.toBeNull();
     expect(line.cycleTimeMin).toBeCloseTo((pilot.sec! + broachSec) / 60, 2);

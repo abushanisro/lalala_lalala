@@ -80,7 +80,7 @@ describe('degateStep', () => {
   });
 
   it('refuses machines that only break gates off, that cannot cut a gate this wide, or cannot take the part', () => {
-    const hammer = cutters.find((m) => !(spec$(m, 'feed_rate_mm2_per_s') > 0))!; // the data has 19 of them (PowerHammer ...)
+    const hammer = cutters.find((m) => !(spec$(m, 'feed_rate_mm2_per_s') > 0))!;
     expect(degateStep(ctx, hammer)).toEqual({ ok: false, reasons: [expect.stringContaining('no feed rate')] });
     const wide = { ...ctx, gates: { ...ctx.gates, riserDiameterMm: 5000 } };
     expect(degateStep(wide, cutter)).toEqual({ ok: false, reasons: [expect.stringContaining('wide')] });
@@ -91,7 +91,7 @@ describe('degateStep', () => {
 describe('cleanStep', () => {
   const cleaners = sandMachines('machines_cleaning.csv', 'sand_casting_cleaning');
   const byLoads = cleaners.find((m) => spec$(m, 'time_per_load_min') > 0 && spec$(m, 'weight_capacity_kg') >= 100)!;
-  const room = cleaners.find((m) => !(spec$(m, 'time_per_load_min') > 0) && spec$(m, 'external_surface_blast_rate_m2_per_min') > 0)!; // Room Blast
+  const room = cleaners.find((m) => !(spec$(m, 'time_per_load_min') > 0) && spec$(m, 'external_surface_blast_rate_m2_per_min') > 0)!;
 
   it('by loads: time per load over the parts a load holds (weight capacity / part weight, at most the batch size)', () => {
     const perLoad = Math.min(Math.max(1, Math.floor(spec$(byLoads, 'weight_capacity_kg') / 8)), spec$(byLoads, 'max_batch_size') > 0 ? spec$(byLoads, 'max_batch_size') : Infinity);

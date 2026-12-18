@@ -22,7 +22,6 @@ import { AXIS_TICK, TOOLTIP_STYLE } from './charts';
 
 import type { ReactNode } from 'react';
 
-// The workspace's chart colours, in the order that keeps neighbours apart for colour-blind readers; every mark also carries its value in text.
 export const ELEMENT_COLOUR: Record<CostElement, string> = {
   rawMaterial: 'hsl(var(--chart-4))',
   process: 'hsl(var(--chart-1))',
@@ -35,17 +34,15 @@ const ASKED = 'hsl(var(--chart-4))';
 const SAVING = 'hsl(var(--success))';
 const INCREASE = 'hsl(var(--destructive))';
 const LABEL = { fill: 'hsl(var(--foreground))', fontSize: 12 };
-const ENTRY_ROWS = 8;                                                 // parts in the ask-price list before "Show all"
+const ENTRY_ROWS = 8;
 
 interface Props {
   data: CostAnalytics | undefined;
   isLoading: boolean;
   isError: boolean;
-  /** Injected so the weekly chart is testable; the page passes nothing. */
   now?: Date;
 }
 
-/** The workspace's should-cost: headline figures and the charts a buyer or a cost consultant reads them from. */
 export function CostAnalyticsSection({ data, isLoading, isError, now }: Props) {
   const [entering, setEntering] = useState(false);
   if (isLoading) {
@@ -169,10 +166,6 @@ export function CostAnalyticsSection({ data, isLoading, isError, now }: Props) {
             title: `${p.name}: ${exact(p.value)}, ${percent(p.share, 1)} of the should-cost (${percent(p.cumulativeShare, 1)} with the parts above it)` }))} />
         </ChartCard>
 
-        {/*
-          One card in both states, so the entry list keeps its place (and what is being typed) when the first price turns the card from an
-          entry form across the row into a chart with the bridge beside it.
-        */}
         <ChartCard className={gaps.length === 0 ? 'xl:col-span-2' : ''} title="Ask price against should-cost"
           question={gaps.length === 0
             ? 'Enter the price asked for each part. Its gap to the should-cost, and the savings a year, then show here and in the figures above.'
@@ -282,7 +275,6 @@ export function Tile({ icon: Icon, label, value, note, tone }: { icon: typeof Co
 
 export const Swatch = ({ colour }: { colour: string }) => <span className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: colour }} aria-hidden="true" />;
 
-/** A chart with its title and the question it answers. With `missing`, it says what data is not there, and where to enter it. */
 function ChartCard({ title, question, missing, legend, className, children }: {
   title: string; question: string; missing?: string | undefined; legend?: { label: string; colour: string }[]; className?: string; children: ReactNode;
 }) {
@@ -310,7 +302,6 @@ function ChartCard({ title, question, missing, legend, className, children }: {
 
 export interface BarRow { key: string; name: string; note?: string; value: number; label: string; detail?: string; title: string; colour?: string }
 
-/** One bar a row, under its whole name: a name is never cut short, it wraps. The value and one detail stand at the right. */
 export function BarList({ rows, max }: { rows: BarRow[]; max?: number }) {
   const scale = max ?? Math.max(...rows.map(row => row.value), 0);
   return (
@@ -337,12 +328,11 @@ const Fill = ({ share, colour, from = 0 }: { share: number; colour: string; from
   <div className="absolute top-0 h-2 rounded" style={{ left: `${from * 100}%`, width: `${Math.max(0, Math.min(1, share)) * 100}%`, minWidth: share > 0 ? 2 : 0, backgroundColor: colour }} />
 );
 
-/** Each BOM's should-cost as one bar of its cost elements, to the scale of the largest BOM. */
 function BomBars({ a, basis, money: m, exact }: { a: CostAnalytics; basis: Basis; money: (v: number) => string; exact: (v: number) => string }) {
   const keys = elementRows(a, basis).map(e => e.key);
   const rows = a.boms.filter(b => b.costed > 0).slice(0, 8).map(b => {
     const total = basis === 'annual' ? b.annualSpend : b.unitCost;
-    return { ...b, total, shares: keys.map(k => ({ key: k, share: b.unitCost > 0 ? b.elements[k] / b.unitCost : 0 })) };   // the elements in the BOM's own proportions
+    return { ...b, total, shares: keys.map(k => ({ key: k, share: b.unitCost > 0 ? b.elements[k] / b.unitCost : 0 })) };
   });
   const scale = Math.max(...rows.map(b => b.total), 0);
   return (
@@ -364,10 +354,6 @@ function BomBars({ a, basis, money: m, exact }: { a: CostAnalytics; basis: Basis
   );
 }
 
-/**
- * The costed parts, the costliest first, each with a box for the price asked for it. A price is saved on the part's scenario, where its
- * Scenario panel shows it too, in that part's scenario currency; an emptied box clears it. Saving reloads the figures and charts.
- */
 function AskPriceEntry({ parts, currency, exact, onSaved }: { parts: PartCostRow[]; currency: string; exact: (v: number) => string; onSaved: () => void }) {
   const queryClient = useQueryClient();
   const save = usePatchScenarioOverrides();
@@ -381,13 +367,13 @@ function AskPriceEntry({ parts, currency, exact, onSaved }: { parts: PartCostRow
     const text = drafts[part.id];
     if (text === undefined) return;
     const amount = parseAskPrice(text);
-    if (amount === 'invalid') return;                                // stays in the box, marked, until it is a price
+    if (amount === 'invalid') return;
     if (amount === part.askEntered) { drop(part.id); return; }
     setSavingId(part.id);
     save.mutate({ id: part.id, patch: { askPrice: amount == null ? null : { amount, currency: part.askCurrency } } }, {
       onSuccess: () => {
         onSaved();
-        void queryClient.invalidateQueries({ queryKey: ['cost-analytics'] }).then(() => { drop(part.id); });   // the box keeps what was typed until the figures are back
+        void queryClient.invalidateQueries({ queryKey: ['cost-analytics'] }).then(() => { drop(part.id); });
       },
       onSettled: () => { setSavingId(null); },
     });
@@ -435,7 +421,6 @@ function AskPriceEntry({ parts, currency, exact, onSaved }: { parts: PartCostRow
   );
 }
 
-/** Each priced part: what is asked and what it should cost, on one scale, and the gap between them in words. */
 function GapBars({ rows, exact }: { rows: ReturnType<typeof gapRows>; exact: (v: number) => string }) {
   const scale = Math.max(...rows.flatMap(g => [g.askPrice, g.unitCost]), 0);
   return (
@@ -460,7 +445,6 @@ function GapBars({ rows, exact }: { rows: ReturnType<typeof gapRows>; exact: (v:
   );
 }
 
-/** A waterfall on its side: the ask price, each BOM's step down (or up) from the level before it, and the should-cost. */
 function Bridge({ steps, money: m, exact }: { steps: ReturnType<typeof savingsBridge>; money: (v: number) => string; exact: (v: number) => string }) {
   const scale = Math.max(...steps.flatMap(s => [s.from, s.to]), 0);
   return (
@@ -482,5 +466,4 @@ function Bridge({ steps, money: m, exact }: { steps: ReturnType<typeof savingsBr
   );
 }
 
-/** The first and last tick: the domain of a log axis (which cannot start at zero). */
 const span = (ticks: number[]): [number, number] => [ticks[0] ?? 1, ticks[ticks.length - 1] ?? 10];

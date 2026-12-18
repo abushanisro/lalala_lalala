@@ -1,20 +1,7 @@
-/**
- * React hooks for Packaging & Logistics Cost API
- *
- * Production-grade React Query hooks following 2026 best practices
- * - Type-safe API operations
- * - Automatic cache invalidation
- * - Error handling with toast notifications
- */
-
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../client';
 import { toast } from 'sonner';
 
-
-// ============================================================================
-// TYPES
-// ============================================================================
 
 export enum LogisticsType {
   PACKAGING = 'packaging',
@@ -89,19 +76,6 @@ export interface PackagingLogisticsCostListResponse {
   limit: number;
 }
 
-// ============================================================================
-// QUERY HOOKS
-// ============================================================================
-
-/**
- * Hook to get all packaging/logistics costs with pagination and filtering
- *
- * Best practices (2026):
- * - Graceful error handling with fallback data
- * - Type-safe response validation
- * - Automatic retry with exponential backoff
- * - Prevents "undefined" query data errors
- */
 export function usePackagingLogisticsCosts(params?: {
   bomItemId?: string;
   logisticsType?: LogisticsType;
@@ -113,13 +87,11 @@ export function usePackagingLogisticsCosts(params?: {
   return useQuery<PackagingLogisticsCostListResponse>({
     queryKey: ['packaging-logistics-costs', params],
     queryFn: async () => {
-      // Use silent mode to prevent console errors for expected failures
       const response = await apiClient.get<PackagingLogisticsCostListResponse>(
         '/packaging-logistics-costs',
         { ...(params !== undefined ? { params } : {}), silent: true }
       );
 
-      // If response is null (error occurred), return empty data
       if (!response) {
         return {
           items: [],
@@ -129,13 +101,12 @@ export function usePackagingLogisticsCosts(params?: {
         };
       }
 
-      // Return response directly assuming correct API shape
       return response;
     },
     enabled: !!params?.bomItemId,
-    staleTime: 30000, // Consider data fresh for 30 seconds
-    retry: 1, // Retry once on failure
-    refetchOnWindowFocus: false, // Prevent excessive refetching
+    staleTime: 30000,
+    retry: 1,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -144,12 +115,6 @@ export interface FreightRateBenchmark {
   rateUsdPerKg: number;
 }
 
-/**
- * Hook to get real region-pair freight reference rates (USD/kg) — used as a
- * click-to-fill suggestion source in the "Add Logistics Item" dialog, never
- * auto-applied to a cost record (see migration 389 for why: a previous
- * fabricated flat freight default was removed as an anti-pattern).
- */
 export function useFreightRateBenchmarks() {
   return useQuery<FreightRateBenchmark[]>({
     queryKey: ['freight-rate-benchmarks'],
@@ -166,19 +131,11 @@ export function useFreightRateBenchmarks() {
   });
 }
 
-// ============================================================================
-// MUTATION HOOKS
-// ============================================================================
-
-/**
- * Hook to create a new packaging/logistics cost
- */
 export function useCreatePackagingLogisticsCost() {
   const queryClient = useQueryClient();
 
   return useMutation<PackagingLogisticsCostRecord, Error, CreatePackagingLogisticsCostDto>({
     mutationFn: async (data: CreatePackagingLogisticsCostDto) => {
-      // Mutations should NOT use silent mode - they need to throw errors
       const response = await apiClient.post<PackagingLogisticsCostRecord>('/packaging-logistics-costs', data);
 
       if (!response) {
@@ -198,15 +155,11 @@ export function useCreatePackagingLogisticsCost() {
   });
 }
 
-/**
- * Hook to update an existing packaging/logistics cost
- */
 export function useUpdatePackagingLogisticsCost() {
   const queryClient = useQueryClient();
 
   return useMutation<PackagingLogisticsCostRecord, Error, { id: string; data: UpdatePackagingLogisticsCostDto }>({
     mutationFn: async ({ id, data }) => {
-      // Mutations should NOT use silent mode - they need to throw errors
       const response = await apiClient.put<PackagingLogisticsCostRecord>(`/packaging-logistics-costs/${id}`, data);
 
       if (!response) {
@@ -226,15 +179,11 @@ export function useUpdatePackagingLogisticsCost() {
   });
 }
 
-/**
- * Hook to delete a packaging/logistics cost
- */
 export function useDeletePackagingLogisticsCost() {
   const queryClient = useQueryClient();
 
   return useMutation<{ message: string }, Error, string>({
     mutationFn: async (id: string) => {
-      // Mutations should NOT use silent mode - they need to throw errors
       const response = await apiClient.delete<{ message: string }>(`/packaging-logistics-costs/${id}`);
 
       if (!response) {

@@ -8,11 +8,6 @@ import {
 } from '../../../modules/raw-materials/material-search-ranking';
 import { escapeLikePattern } from '../../../common/db/postgrest-filter';
 
-// Pure functions over real raw_materials rows -- no database, no mocks.
-//
-// The two 6061 rows below are the REAL rows confirmed live on 2026-09-19
-// (material / grade / group / density), which is exactly the pair that made a
-// loose "6061" grade resolve nondeterministically before this ranker existed.
 const AL_6061: RankableMaterial = {
   id: 'r-6061', material: 'Generic Aluminum, ANSI 6061', materialGrade: 'Aluminum, ANSI 6061',
   materialGroup: 'Ferrous & Non-Ferrous', densityKgM3: 2700, hasCost: true,
@@ -59,7 +54,6 @@ describe('rankMaterialMatches — the reported loose-grade bug', () => {
     const pick = pickUnambiguousBest(ranked);
     expect(pick.best?.row.id).toBe('r-6061');
     expect(pick.best?.row.densityKgM3).toBe(2700);
-    // 2770 vs 2700 differ >1% -> must be surfaced, never silently dropped.
     expect(ids(pick.divergentAlternatives)).toEqual(['r-6061-ld30']);
   });
 
@@ -83,7 +77,7 @@ describe('rankMaterialMatches — the reported loose-grade bug', () => {
     const copperA = { id: 'c1', material: 'Generic Copper, UNS C11000', densityKgM3: 8930, hasCost: true };
     const copperB = { id: 'c2', material: 'Generic Copper, UNS C27200', densityKgM3: 8930, hasCost: true };
     const pick = pickUnambiguousBest(rankMaterialMatches('copper', [copperB, copperA]));
-    expect(pick.best?.row.id).toBe('c1'); // stable name order, same physics either way
+    expect(pick.best?.row.id).toBe('c1');
   });
 });
 
@@ -105,11 +99,9 @@ describe('rankMaterialMatches — tiers and specificity', () => {
   });
 
   it('spells aluminium/aluminum interchangeably', () => {
-    // Identical to the real grade once spelling/punctuation are normalised.
     const exact = rankMaterialMatches('aluminium ansi 6061', CORPUS);
     expect(exact[0].row.id).toBe('r-6061');
     expect(exact[0].tier).toBe('exact');
-    // A partial name in the British spelling is still a designation match.
     const partial = rankMaterialMatches('aluminium 6061', CORPUS);
     expect(partial[0].row.id).toBe('r-6061');
     expect(partial[0].tier).toBe('designation');
@@ -165,7 +157,6 @@ describe('rankMaterialMatches — tie-breaks', () => {
   });
 });
 
-// Rows of the local reference data that name plastics in words; drawings name them by their ISO 1043-1 symbol.
 describe('rankMaterialMatches — a plastic named by its ISO 1043-1 symbol', () => {
   const nylon66: RankableMaterial = { id: 'pa66', material: 'Generic Nylon, Type 66', materialGrade: 'Generic Nylon, Type 66', densityKgM3: 1346, hasCost: true };
   const nylon66Glass: RankableMaterial = { id: 'pa66-gf', material: 'Generic Nylon, Type 66 30% Glass', densityKgM3: 1400, hasCost: true };
@@ -204,7 +195,6 @@ describe('orderByRelevance — reorders, never drops', () => {
       AL_7003,
       AL_6061,
     ];
-    // "ium" is a raw substring of "Aluminum"/"Titanium" but no whole-word designation.
     const ordered = orderByRelevance('ium', rows, (r) => r);
     expect(ordered).toHaveLength(rows.length);
     expect(new Set(ordered.map((o) => o.item.id))).toEqual(new Set(rows.map((r) => r.id)));

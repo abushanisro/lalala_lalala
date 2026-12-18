@@ -9,25 +9,6 @@ import { MACHINING_REFERENCE_SOURCE_VERSION } from '../costing/machining/lookup/
 import { resolveCostingInputs } from '../costing/shared/physics/costing-inputs';
 import { cachedRead } from '../costing/shared/core/request-cache';
 
-// One-time (non-recurring) investment for a part, from reference data only.
-//
-// Replaces the Investment tab's frontend tables: fixture prices per machine
-// class, programming bands keyed on an invented "difficulty", drill/endmill/
-// tap/boring-bar prices, CMM/gauge/profilometer prices and an FAI rate, all
-// typed into page.tsx as INR "industry benchmarks". None came from a source.
-//
-// What the reference data does define, and is computed here:
-//   NC programming  time = max(baseProgrammingTime, programmingFactor x the
-//                   part's machining cycle time) (memory/Machining variables);
-//                   cost at the selected machine's own programming rate, when
-//                   its reference record carries one.
-//   Fixture build   fixture build time x rate from the selected machine's own
-//                   reference record, when it carries them.
-//   CMM programming probe touches (the secondary-process CMM line) x
-//                   CMMProgrammingTimePerTouch, at the CMM's machine + crew rate.
-// Anything else (cutting-tool purchase, gauges) has no reference source and is
-// listed as such, never priced.
-
 type NreStatus = 'costed' | 'gap';
 
 interface NreItem {
@@ -41,7 +22,6 @@ interface NreItem {
 export interface NreResponse {
   items: NreItem[];
   totalUsd: number;
-  /** Items that could not be priced (their usd is null). */
   gaps: number;
   amortization: {
     enabled: boolean;
@@ -67,8 +47,6 @@ export class NreService {
     private readonly secondary: SecondaryProcessService,
   ) {}
 
-  // Global reference variables, memoised across requests (an empty result,
-  // e.g. after a failed read, is never kept).
   @ReferenceMemo()
   private async machiningVariables(keys: string[]): Promise<Map<string, string>> {
     const { data } = await this.database.getPrivilegedClient('reference-data: machining_reference_data, public-read')
@@ -80,7 +58,6 @@ export class NreService {
     return new Map((data ?? []).map((r: any) => [r.key, r.value]));
   }
 
-  /** A selected machine's reference record (accounting block), by its mhr row. */
   private async machineAccounting(mhrId: string, accessToken: string): Promise<{ key: string; accounting: Record<string, unknown> } | null> {
     const db = this.database.getClient(accessToken);
     const { data: m } = await cachedRead(`mhr:benchmark-key:${mhrId}`, async () =>
@@ -112,7 +89,6 @@ export class NreService {
     });
     const items: NreItem[] = [];
 
-    // ── NC programming + fixture (primary machining lines) ─────────────────
     const primary = new Set([
       ...(await this.discovery.getEligibleClasses('primary_milling', location, accessToken)),
       ...(await this.discovery.getEligibleClasses('primary_turning', location, accessToken)),
@@ -150,7 +126,6 @@ export class NreService {
         : { item: 'Fixture build', status: 'gap', usd: null, detail: `${main.machineName ?? main.machineClass} has no fixture build time/rate in its reference record.`, source: acct?.key ?? 'mhr_records.benchmark_source_key' });
     }
 
-    // ── CMM programming (from the secondary-process CMM line) ──────────────
     const sec = await this.secondary.compute({ item, location, batchSize: inputs.batchSize, accessToken, organizationId: await this.bomItems.organizationOfItem(itemId, accessToken) });
     const cmm = sec.lines.find((l) => l.process === 'CMM Inspection');
     const progStep = cmm?.trace.find((t) => t.label.startsWith('Programming'));
@@ -165,7 +140,6 @@ export class NreService {
       items.push({ item: 'CMM programming', status: 'gap', usd: null, detail: cmm?.reason ?? 'No CMM result for this part.', source: 'memory/Secondary process' });
     }
 
-    // ── Injection mold (the engine's tooling result, memory/Plastic Modeling) ─
     const t = cost.tooling;
     if (t) {
       const labour = t.moldLabourCostUsd == null ? 'toolroom labour not priced (no rate for this location)' : `labour ${t.moldLabourCostUsd.toFixed(2)} USD`;
@@ -185,7 +159,6 @@ export class NreService {
       });
     }
 
-    // ── Die casting die and coreboxes (the route's tooling, memory/Die Casting) ─
     const die = cost.dieTooling;
     if (die) {
       const usd = die.totalToolingUsd ?? die.dieCostUsd;
@@ -221,7 +194,6 @@ export class NreService {
       source: 'memory/Machining/lookup/tblToolCost.csv',
     });
 
-    // ── Amortization ───────────────────────────────────────────────────────
     const disable = (await this.machiningVariables(['disableInvestmentAmortization'])).get('disableInvestmentAmortization');
     const totalUsd = items.reduce((s, i) => s + (i.usd ?? 0), 0);
     const lifetimeVolume = inputs.annualVolume != null ? inputs.annualVolume * inputs.productionLifeYears : null;

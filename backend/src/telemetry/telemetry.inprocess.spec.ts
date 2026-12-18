@@ -17,8 +17,6 @@ import { METRIC_LABEL_KEYS, observeQueueDepth, privilegedSite, recordCadUploadDu
 import { setTelemetryActive } from './telemetry-state';
 import { Traced } from './traced';
 
-// In-process OpenTelemetry (a real tracer and meter provider, in-memory exporters). The real http/undici
-// instrumentation cannot be exercised under Jest; telemetry.integration.spec.ts runs it in a child process.
 const spanExporter = new InMemorySpanExporter();
 const metricExporter = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE);
 const metricReader = new PeriodicExportingMetricReader({ exporter: metricExporter, exportIntervalMillis: 3_600_000 });
@@ -90,7 +88,7 @@ describe('log correlation: Nest ConsoleLogger path', () => {
 describe('log correlation: winston Logger path (common/logger)', () => {
   const winstonEntries = (log: (logger: WinstonLogger) => void): Record<string, unknown>[] => {
     const previous = process.env.NODE_ENV;
-    process.env.NODE_ENV = 'production'; // console transport only: no log files from a test
+    process.env.NODE_ENV = 'production';
     try {
       const lines: string[] = [];
       const logger = new WinstonLogger();
@@ -239,7 +237,7 @@ describe('httpMetricsMiddleware', () => {
     const response = Object.assign(new EventEmitter(), { statusCode, writableFinished });
     const next = jest.fn();
     httpMetricsMiddleware({ method: 'POST', route: { path: route } } as never, response as never, next);
-    expect(next).toHaveBeenCalledTimes(1); // never holds the request
+    expect(next).toHaveBeenCalledTimes(1);
     response.emit('close');
   };
 

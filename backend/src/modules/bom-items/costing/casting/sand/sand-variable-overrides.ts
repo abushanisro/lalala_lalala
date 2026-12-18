@@ -1,6 +1,3 @@
-// A part's own value for a sand-casting plant variable (migration 961). Pure: what a value may be, and the rows as a map for
-// SandReference.withOverrides. Reading and writing the rows is SandVariableOverridesService.
-
 import type { SandReference } from './sand-reference';
 
 export interface SandVariableOverrideRow {
@@ -11,7 +8,6 @@ export interface SandVariableOverrideRow {
   set_at: string;
 }
 
-/** What a user sees of one override: the plant value next to their own, with why, who and when. */
 export interface SandVariableOverrideView {
   variable: string;
   value: string;
@@ -22,10 +18,6 @@ export interface SandVariableOverrideView {
   setAt: string;
 }
 
-/**
- * Checks a new value against the plant variable it replaces. A variable that is a number stays a number (finite); one that is text
- * (an enum such as autoCoreboxCalcMode) takes any non-empty text. A name that is not a plant variable is refused: nothing would read it.
- */
 export function checkOverride(ref: SandReference, variable: string, raw: string): { value: string } | { error: string } {
   const plant = ref.plantOrSharedValue(variable);
   if (plant === undefined) return { error: `${variable} is not a sand casting variable` };
@@ -36,12 +28,10 @@ export function checkOverride(ref: SandReference, variable: string, raw: string)
   return { value };
 }
 
-/** The rows as the map SandReference.withOverrides takes. */
 export function overridesMap(rows: readonly Pick<SandVariableOverrideRow, 'variable' | 'value'>[]): Map<string, string> {
   return new Map(rows.map((r) => [r.variable, r.value]));
 }
 
-/** The rows for the user: each with the plant value (from the shared reference) beside the part's own. */
 export function overrideViews(ref: SandReference, rows: readonly SandVariableOverrideRow[]): SandVariableOverrideView[] {
   return rows.map((r) => ({
     variable: r.variable,

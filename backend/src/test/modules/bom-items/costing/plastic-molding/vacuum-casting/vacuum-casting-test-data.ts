@@ -1,7 +1,3 @@
-// Vacuum casting's data as a database holds it after migrations 1179 and 1181, for the route tests: the staged rows are read from the two
-// migrations themselves (their lists are JSON between $json$ marks), so data and code cannot drift apart. The machines are built with the
-// figures the migration's header states, at the exchange rate the stand-in databases hold. The Rapid Prototyping and Assembly Molding data a
-// master pattern and an insert are timed by are the real memory/ folders, as their own tests read them.
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -26,7 +22,6 @@ import type { MoldInsert } from '../../../../../../modules/bom-items/costing/pla
 const MIGRATIONS = join(__dirname, '../../../../../../../migrations');
 export const REFERENCE_SQL = readFileSync(join(MIGRATIONS, '1179_vacuum_casting_reference_data.sql'), 'utf8');
 export const MACHINES_SQL = readFileSync(join(MIGRATIONS, '1181_vacuum_casting_machines_and_standards.sql'), 'utf8');
-/** The USD -> INR rate the stand-in databases hold (exchange_rates, 2026-11-16): what the migrations convert a rupee price at. */
 export const INR_PER_USD = 93.93;
 
 const listsOf = (sql: string) => [...sql.matchAll(/\$json\$(\[[\s\S]*?\])\$json\$/g)].map((match) => JSON.parse(match[1]!) as unknown[]);
@@ -46,12 +41,10 @@ const VARIABLES: ReferenceRow[] = [
 ];
 const LOOKUPS = tables.map((t) => ({ key: t.key, source_region: 'USA', raw: { rows: t.rows } }));
 
-/** The staged rows as the service reads them from machining_reference_data: every region's, each with its category. */
 export const referenceRows = () => [
   ...VARIABLES.map((r) => ({ ...r, category: 'variable' })),
   ...LOOKUPS.map((r) => ({ ...r, value: null, unit_type: null, category: 'lookup_table' })),
 ];
-/** The six casting resins as raw_materials holds them (prices in USD per kg), and one's properties as raw_material_properties does. */
 export const resinRows = () => resins.map((r) => ({
   id: `raw-materials:${r.name}`, name: r.name, grade: r.name, density_kg_m3: r.density * 1000, cost_usa: 68.5, cost_india: Math.round(3000 / INR_PER_USD * 10000) / 10000,
   stock_form: 'Liquid, two-component (vacuum casting)',
@@ -72,17 +65,14 @@ export function resinPropertyRows(id: string) {
   ];
 }
 
-/** The reference as the engine reads its sourced figures. */
 export function vacuumCastingReference(): VacuumCastingReference {
   const { reference, missing } = resolveVacuumCastingReference(VARIABLES, LOOKUPS);
   if (!reference) throw new Error(`vacuum casting reference incomplete: ${missing.join(', ')}`);
   return reference;
 }
-/** The staged variables and lookup tables as a location reads them. */
 export const stagedReference = (region: VacuumCastingRegion): SandReference =>
   resolveSandReference({ variables: rowsForRegion(VARIABLES, region), lookups: rowsForRegion(LOOKUPS, region) as StagedLookup[] });
 
-/** The region's list price of mould silicone, in USD, as the service converts it. */
 export function siliconePrice(region: VacuumCastingRegion): SiliconePrice {
   const listed = vacuumCastingReference().siliconePricePerKg[region];
   return listed.currency === 'USD'
@@ -90,12 +80,10 @@ export function siliconePrice(region: VacuumCastingRegion): SiliconePrice {
     : { usdPerKg: listed.value / INR_PER_USD, listPrice: listed.value, currency: listed.currency, perUsd: INR_PER_USD, source: listed.source };
 }
 
-/** A casting resin of migration 1179 by its product name, as the service reads it at a location (USD per kg). */
 export function castingResin(product: string, region: VacuumCastingRegion = 'USA'): VacuumCastingResin {
   const staged = resins.find((r) => r.product === product);
   if (!staged) throw new Error(`${product} is not staged`);
   return {
-    // The sheet's density is kg/l; the migration writes it to density_kg_m3 times 1,000.
     id: `raw-materials:${staged.name}`, name: staged.name, densityKgM3: staged.density * 1000, costPerKgUsd: region === 'India' ? 3000 / INR_PER_USD : 68.5,
     priceBasis: region === 'India' ? 'List price: Aad Solutech Private Limited, Noida' : 'Estimate: the middle of the published range of 42 to 95 USD/kg',
     figures: parseCastingResin(resinPropertyRows(`raw-materials:${staged.name}`)),
@@ -103,10 +91,6 @@ export function castingResin(product: string, region: VacuumCastingRegion = 'USA
   };
 }
 
-/**
- * The machines of migration 1181 at a location, with the rates its header states: the reference machine's direct overhead per dollar of
- * price times this machine's price, its indirect overhead and its labour rate.
- */
 export const MACHINE_FIGURES = {
   USA: {
     machine: { price: 450000 / INR_PER_USD, refDirect: 5.29, refPrice: 50000, indirect: 13.91, labour: 34.48 },
@@ -121,7 +105,6 @@ export const MACHINE_FIGURES = {
 } as const;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r4 = (n: number) => Math.round(n * 10000) / 10000;
-/** A machine's hour rate as the migration writes it: the price to the cent, the direct overhead to four decimals. */
 export const builtRate = (f: { price: number; refDirect: number; refPrice: number; indirect: number }) => r4(r2(f.price) * f.refDirect / f.refPrice) + f.indirect;
 
 const row = (id: string, name: string, machineClass: string, location: string, mhr: number, labour: number, operators: number, setupHr: number, specs: Record<string, unknown>) =>
@@ -135,15 +118,12 @@ export function vacuumCastingMachines(region: VacuumCastingRegion = 'USA'): Reco
     [VACUUM_CASTING_CLASS.oven]: [row(`vc-oven-${region}`, region === 'USA' ? 'Curing Oven, Low Temperature, 85 L' : 'Hot Air Oven, 100 L', VACUUM_CASTING_CLASS.oven, region, builtRate(f.oven), f.oven.labour, 0, 0,
       { price_basis: 'listed', chamber_litres: f.oven.chamberLitres, chamber_basis: region === 'USA' ? 'estimate' : 'listed' })],
     [VACUUM_CASTING_CLASS.bench]: [row(`vc-bench-${region}`, 'Vacuum Casting Bench', VACUUM_CASTING_CLASS.bench, region, f.bench.direct + f.bench.indirect, f.bench.labour, 1, 0, { price_basis: 'reference' })],
-    // The reference's stereolithography machines (memory/Rapid prototyping), at the USA rates of their file.
     [VACUUM_CASTING_CLASS.stereolithography]: allRapidPrototypingMachines()[RAPID_PROTOTYPING_CLASS.resinCuring] ?? [],
   };
 }
 
-/** What a master pattern is printed with: the real Rapid Prototyping reference and its calculators. */
 export const stereolithography = (): StereolithographyInputs => ({ ref: realRapidPrototypingReference(), spec: loadRapidPrototypingCalculatorSpec(), calculators: rapidPrototypingCalculatorsByName() });
 
-/** The reference's manual insert load times (memory/Assembly molding), staged as the engine reads them. */
 export function insertReference(): SandReference {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { readCsv } = require('../../../../../../../migrations/scripts/lib/memory-machine-seed.js') as { readCsv: (path: string) => { rows: Record<string, string | undefined>[] } };
@@ -156,12 +136,10 @@ export function insertReference(): SandReference {
   });
 }
 
-/** The RFQ's front cover as the plastic analysis measures a part of its size: 126 x 95 x 31 mm, 2.3 mm wall, 12 threaded inserts. */
 export const FRONT_COVER: VacuumCastingPart = { box: [126, 95, 31], volumeMm3: 32599, surfaceAreaMm2: 51000, wallMm: 2.3, maxWallMm: 2.3, undercuts: 0 };
 export const TWELVE_INSERTS: MoldInsert[] = [{ id: null, name: 'Insert candidate (CAD)', perPart: 12, massKg: null, source: 'cad' }];
 const ZERO = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
 
-/** A route input at a location: the front cover in the flame retardant resin, 50 pieces, unless said otherwise. */
 export function routeInput(over: Partial<VacuumCastingRouteInput> & { region?: VacuumCastingRegion } = {}): VacuumCastingRouteInput {
   const region = over.region ?? 'USA';
   return {

@@ -10,14 +10,6 @@ import { cn } from '@/lib/utils';
 
 const CHIP = 'gap-1.5 rounded px-2 py-0.5 text-[11px] font-normal shrink-0';
 
-/**
- * Where the part's analysis stands (CAD features, the drawing and, for a sand casting, the casting analysis). Nobody starts it: it starts by
- * itself when it is missing or out of date (useAutoAnalysis, mounted here, once per part page). While it runs, the step it is at, a bar with
- * the percent done, the time taken and the time left are shown beside it, outside the announced status so a screen reader hears each step
- * once and not every number. A run that failed because the engine was busy or did not answer is started again by itself: the chip says it
- * waits. Only an analysis that running again would not change offers something to press: Retry, with the reason. A blocked Apply points
- * here (the cue).
- */
 export function AnalysisStatusChip({ itemId }: { itemId: string }) {
   const { phase, status, reason, retry } = useAutoAnalysis(itemId);
   const cued = useAnalysisStatusCue();

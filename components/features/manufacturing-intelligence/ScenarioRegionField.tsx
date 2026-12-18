@@ -5,17 +5,11 @@ import { formatPrice, formatRate, type CostRegion } from '@/lib/mhr/hr-rates-dis
 import { SCENARIO_FIELD_CLASS, SCENARIO_HINT_CLASS, SCENARIO_LABEL_CLASS } from './scenario-field';
 
 interface ScenarioRegionFieldProps {
-  /** The regions of the staged Digital Factory. */
   regions: readonly CostRegion[];
-  /** The region the part is staged to be costed in. */
   shown: CostRegion;
   onPick: (region: string) => void;
 }
 
-/**
- * The region of its Digital Factory a part is costed in (the Scenario tab, under the factory): the part's machine and labour rates are
- * that region's. Under the choice, the region itself: its cluster, power price and factory rent, the inputs its rates are worked out from.
- */
 export function ScenarioRegionField({ regions, shown, onPick }: ScenarioRegionFieldProps) {
   return (
     <div className="mt-3" data-testid="scenario-region">

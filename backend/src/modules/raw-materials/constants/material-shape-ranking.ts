@@ -1,16 +1,3 @@
-// Shared shape/product-form ranking by manufacturing family.
-//
-// Single source of truth used by BOTH the raw-materials list API (partFamily
-// sort) and the BOM costing material lookup. Before this existed the costing
-// lookup took the first ilike match regardless of form — a "6061-T6 Sheet" row
-// could price a machined billet part (wrong ₹/kg AND wrong label on the UI).
-//
-// Rank semantics (lower = better):
-//   0..n  — index in the family's preferred list
-//   50    — shape on file but neither preferred nor discouraged
-//   99    — no shape on file
-//   100   — actively wrong form for the family (a sheet cannot be a billet)
-
 const FAMILY_PREFERRED_SHAPES: Record<string, string[]> = {
   sheet_metal:       ['sheets', 'coils', 'plates'],
   milled:        ['plates', 'blocks', 'bars', 'ingots'],

@@ -5,13 +5,11 @@ import { breakerFor, CAD_ENGINE, CircuitOpenError } from '../../../../../common/
 import { PACKAGE_CLASS_LOOKUP } from './lookups/package-class-lookup.generated';
 import { PLACEMENT_LAYERS } from './lookups/placement-layers.generated';
 
-/** Facts about a board no board file states, each with who stated it (the PCB path sends none: the Cost Guide supplies them). */
 export type SuppliedFacts = Record<string, { value: number; note: string }>;
 
 export interface EngineFile {
   name: string;
   bytes: Buffer;
-  /** Board-file role from the file-role table; tabular files (Pick Place, BOM) carry none. */
   role: string | null;
 }
 
@@ -32,12 +30,10 @@ export interface SceneHole {
   plated: boolean;
 }
 
-// The layers drawn on one frame, plus the parts and holes positioned on that same frame (all measured from the files).
 export interface BoardPreview {
   bounds: { minXMm: number; minYMm: number; widthMm: number; heightMm: number };
   layers: { name: string; role: string; color: string; opacity: number; svg: string }[];
   components: SceneComponent[];
-  /** Why the parts cannot be shown (for example a Pick Place layer name that is not in the lookup); the layers are drawn regardless. */
   componentsError: string | null;
   holes: SceneHole[];
 }
@@ -48,7 +44,6 @@ export interface BoardExtraction {
   filesReport: { name: string; role: string; status: string; note: string }[];
 }
 
-/** The engine understood the request and refused the files (a missing outline, an unreadable layer). Deterministic. */
 export class ExtractionRejected extends Error {
   constructor(
     readonly code: string,
@@ -58,9 +53,7 @@ export class ExtractionRejected extends Error {
   }
 }
 
-/** The engine could not be reached or is not usable (down, misconfigured, wrong key). No result is invented. */
 export class ExtractionUnavailable extends Error {
-  /** False when the engine answered this request with an error of its own (a 4xx, a plain 500): not an outage, so it must not open the shared breaker. */
   constructor(message: string, readonly outage = true) {
     super(message);
   }
@@ -68,9 +61,6 @@ export class ExtractionUnavailable extends Error {
 
 const TIMEOUT_MS = 120_000;
 
-// Reads board sets through the CAD engine's board routes (cad-engine/pcb). The engine holds no lookup data of its own, so
-// every request carries the lookup tables it needs (generated from memory/Electronics) and the facts a person supplied.
-// File contents go to the engine only.
 @Injectable()
 export class BoardExtractionClient {
   private readonly logger = new Logger(BoardExtractionClient.name);
@@ -81,14 +71,10 @@ export class BoardExtractionClient {
     return this.post<BoardExtraction>('/extract/board', files, { supplied, inputTier });
   }
 
-  /** The layers of a board set drawn on one shared frame (SVG, millimetres). */
   async renderBoard(files: EngineFile[]): Promise<BoardPreview> {
     return this.post<BoardPreview>('/render/board', files, {});
   }
 
-  // Behind the process-wide CAD engine breaker: while the engine is down, calls fail at once (the parse job is retried
-  // by the queue) instead of each waiting out the timeout. Only "unavailable" counts as a failure, never a rejection of
-  // the files.
   private async post<T>(path: string, files: EngineFile[], extra: { supplied?: SuppliedFacts; inputTier?: string }): Promise<T> {
     try {
       return await breakerFor(CAD_ENGINE).exec(() => this.send<T>(path, files, extra), (error) => error instanceof ExtractionUnavailable && error.outage);

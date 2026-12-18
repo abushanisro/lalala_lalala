@@ -9,7 +9,6 @@ import { OrganizationContextGuard } from '../../common/guards/organization-conte
 
 import type { DfmReport } from './dfm-report';
 
-/** A BOM item's DFM report, from its drawing's reading and its CAD analysis: worked when asked from the staged reference data, nothing stored, no AI spent. */
 @ApiTags('DFM')
 @ApiBearerAuth()
 @OrgRole('member')

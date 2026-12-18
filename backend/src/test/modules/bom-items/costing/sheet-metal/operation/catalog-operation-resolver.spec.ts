@@ -6,14 +6,9 @@ import {
   type SheetMetalFeature,
 } from '../../../../../../modules/bom-items/costing/sheet-metal/operation/catalog-operation-resolver';
 
-// Real data only: the catalog from memory/, the kinds from migration 842 (what
-// the database holds), the punch factor from memory/ sheet-metal variables and
-// the punch size from the real machine library.
 const REPO = join(__dirname, '../../../../../../../..');
 const CATALOG = readFileSync(join(REPO, 'memory/sheetmetal/process/process_operations.csv'), 'utf-8')
   .replace(/^﻿/, '').split(/\r?\n/).slice(1).filter(Boolean);
-// Plus the station rows migration 725 seeded for processes the CSV has no block
-// for (the Tapping and Burring stations).
 const STATION_ROWS = [...readFileSync(
   join(REPO, 'backend/migrations/725_sync_process_taxonomy_machine_class_and_backfill_undetailed_ops.sql'), 'utf-8',
 ).matchAll(/'((?:Tapping|Hole Extrusion \(Burring\)):[^']+)'/g)].map((m) => m[1]!);
@@ -31,7 +26,6 @@ for (const m of section('sm_feature_variant_kinds').matchAll(/\('([^']+)', '([^'
   variantKinds.set(key, (variantKinds.get(key) ?? new Set()).add(m[3]!));
 }
 
-// Columns: source, variableCount, variableName, stringValue, ...
 const variable = (name: string) => Number(
   readFileSync(join(REPO, 'memory/sheetmetal/sheet_metal_variables.csv'), 'utf-8')
     .split(/\r?\n/).map((l) => l.split(',')).find((c) => c[2] === name)![3],
@@ -49,10 +43,6 @@ const MAX_PUNCH = Number(turretRow[header.indexOf('max_punch_size_mm')]);
 const occ = (n: number, firstFace: number) =>
   Array.from({ length: n }, (_, i) => ({ face_ids: [firstFace + i] }));
 
-// A 2 mm part the way the CAD engine reports it: 14 small through holes, one
-// large round cut-out, a perforation region whose 20 holes are ALSO in the
-// through-hole group, 4 extruded holes, a slot, the blank outline, an emboss,
-// a lance and 6 bends.
 const T = 2;
 const part: SheetMetalFeature[] = [
   { id: 'hole_d4', feature_type: 'SimpleHole', variant: 'through', diameter_mm: 4, occurrences: [...occ(14, 100), ...occ(20, 500)] },
@@ -190,16 +180,11 @@ describe('resolveCatalogOperations — the same part on other processes', () => 
   });
 });
 
-// The Deburring (Deslag) step used to show no catalog operations at all, because
-// Deslag is a finishing operation and finishing is never what MAKES a feature. For a
-// step whose catalog is nothing but that finishing, the operation IS the step: the
-// catalog row "Deslag:Deslag//SimpleHole" says it is performed on every simple hole.
 describe('resolveCatalogOperations — a finishing-only step (Deslag)', () => {
   const r = resolve('Deslag');
 
   it('lists Deslag on each cut feature the part has, with the real counts', () => {
     expect(find(r, 'hole_d4')).toMatchObject({ operations: ['Deslag'], status: 'resolved', featureType: 'SimpleHole', count: 14 });
-    // the 20 perforation holes are their own group, deslagged like any other cut edge
     expect(find(r, 'perforation_0_d4')).toMatchObject({ operations: ['Deslag'], status: 'resolved', count: 20 });
     expect(find(r, 'slot_all')).toMatchObject({ operations: ['Deslag'], status: 'resolved', featureType: 'ComplexHole', count: 2 });
     expect(find(r, 'cut_profile')).toMatchObject({ operations: ['Deslag'], status: 'resolved', featureType: 'Blank', count: 1 });

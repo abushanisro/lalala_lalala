@@ -1,5 +1,3 @@
-"""POST /analyze/near-net: two STEP files in, the surface-by-surface comparison out; a model that is not a STEP, or two models that
-are not in one frame, are answered plainly and nothing is measured."""
 import os
 
 os.environ.setdefault("NODE_ENV", "development")
@@ -36,7 +34,6 @@ def post(client, part: bytes, blank: bytes, **form):
 
 
 def test_two_models_come_back_compared_surface_by_surface(client, tmp_path):
-    # A 100 x 80 x 40 part in a forging with 6 mm on one side and 2 mm on top.
     r = post(client, step_of(tmp_path, "part.step", 100, 80, 40), step_of(tmp_path, "forging.step", 106, 80, 42))
     assert r.status_code == 200, r.text
     body = r.json()

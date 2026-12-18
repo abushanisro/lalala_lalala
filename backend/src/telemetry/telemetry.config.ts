@@ -1,32 +1,19 @@
-// Telemetry configuration, read from the standard OpenTelemetry environment variables.
-// Pure: imports nothing from OpenTelemetry, so reading it never loads the SDK.
-//
-// Telemetry is OFF unless OTEL_EXPORTER_OTLP_ENDPOINT is set. A bad value turns it off with a
-// warning rather than stopping the API: monitoring must never decide whether the product starts.
-
 export interface TelemetryConfig {
-  /** OTLP/HTTP base URL, no signal path (the exporters append /v1/traces, /v1/metrics). */
   endpoint: string;
-  /** Full URL metrics are sent to when it differs from `<endpoint>/v1/metrics` (e.g. Prometheus' OTLP receiver). */
   metricsEndpoint: string;
   serviceName: string;
   environment: string;
-  /** Head-sampling ratio for new root traces, 0..1. A parent's decision always wins. */
   samplerRatio: number;
-  /** Spans buffered in memory when the exporter is slow or down; beyond this, new spans are dropped. */
   maxQueueSize: number;
   maxExportBatchSize: number;
   scheduledDelayMs: number;
-  /** Hard bound on one export attempt, so a hanging collector cannot hold a batch (or shutdown) open. */
   exportTimeoutMs: number;
   metricIntervalMs: number;
-  /** Hard bound on flushing at shutdown. */
   shutdownTimeoutMs: number;
 }
 
 export interface TelemetryConfigResult {
   config: TelemetryConfig | null;
-  /** Set when telemetry was requested but the configuration is unusable. */
   warning?: string;
 }
 

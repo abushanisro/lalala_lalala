@@ -3,8 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { buildPmiGraphicsBuffers, type PmiGraphic } from '@/lib/features/pmi-graphics';
 import fixture from '../../fixtures/dimension-annotations/pmi-graphics-width.json';
 
-// The drawn Width callouts of RMP-00015: 'Width2@Width1(15)' reads 15.00 +/-0.25, 'Width4@Width3(15.04)' reads 15.04 +/-0.1
-// (read off the rendered glyphs); their tolerance exists only as these polylines and glyph triangles.
 const graphics = fixture.graphics as unknown as PmiGraphic[];
 const origin = fixture.graphics_origin as [number, number, number];
 
@@ -29,7 +27,6 @@ describe('PMI graphics buffers', () => {
   });
 
   it('draws the callouts where they were authored: the 15 mm width spans 15 mm on the slot', () => {
-    // the dimension's two arrowheads sit at y = +/-7.5 about the slot centre: the polylines span the width
     const ys: number[] = [];
     for (let i = 1; i < b.lines.length; i += 3) ys.push(b.lines[i]!);
     expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThanOrEqual(15);

@@ -9,7 +9,6 @@ import type { RollupInputKind } from '../bom-items/services/bom-item-rollup';
 
 const ID_BATCH_SIZE = 200;
 
-/** The five tables a part's own cost is saved in, as the BOM rollup reads them, with the columns the groupings use. */
 const SOURCES: readonly { table: string; kind: RollupInputKind; amount: string; extra: string }[] = [
   { table: 'raw_material_cost_records', kind: 'raw_material', amount: 'total_cost',
     extra: ', material_name, gross_usage, net_usage, uom, unit_cost, gross_material_cost, reclaim_value, scrap_adjustment, overhead_cost' },
@@ -26,8 +25,6 @@ const number = (v: unknown): number | null => {
 };
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
 
-// The column lists are built at run time, which the client's column parser cannot type: `as '*'` types the rows as untyped records.
-/** Reads an organization's saved cost records and hands them to summariseCosts. It reads only: nothing is recalculated or written. */
 @Injectable()
 export class CostAnalyticsService {
   constructor(private readonly database: DatabaseService, private readonly exchangeRates: ExchangeRateService) {}

@@ -59,7 +59,6 @@ interface Vendor {
   contact_email?: string;
   contact_phone?: string;
   city?: string;
-  // Added from supplier nominations
   nominationId?: string;
   nominationName?: string;
   overallScore?: number;
@@ -99,7 +98,6 @@ export const VendorAssignment = ({ lotId }: VendorAssignmentProps) => {
   const [vendorAssignments, setVendorAssignments] = useState<VendorAssignment[]>([]);
   const [availableVendors, setAvailableVendors] = useState<Vendor[]>([]);
   const [approvedVendorsByPart, setApprovedVendorsByPart] = useState<Record<string, ApprovedVendor[]>>({});
-  // const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
   const [showNewAssignment, setShowNewAssignment] = useState(false);
@@ -107,10 +105,9 @@ export const VendorAssignment = ({ lotId }: VendorAssignmentProps) => {
   const [selectedVendor, setSelectedVendor] = useState<string>('');
   const [quotedPrice, setQuotedPrice] = useState<string>('');
   const [deliveryDate, setDeliveryDate] = useState<string>('');
-  // const [leadTimeDays, setLeadTimeDays] = useState<string>('');
   const [editingAssignment, setEditingAssignment] = useState<VendorAssignment | null>(null);
 
-  const { } = useAuth(); // User unused
+  const { } = useAuth();
   const isAuthReady = useAuthReady();
   const { data: rawNetworkVendors } = useVendors();
   const networkVendorsList = useMemo(() => extractVendorsList(rawNetworkVendors), [rawNetworkVendors]);
@@ -119,15 +116,12 @@ export const VendorAssignment = ({ lotId }: VendorAssignmentProps) => {
   useEffect(() => {
     const fetchLotData = async () => {
       try {
-        // Fetch production lot details
         const lotResponse: any = await apiClient.get(`/production-lots/${lotId}`);
         const lotData = lotResponse.data;
 
-        // Fetch BOM items for this production lot from the dedicated endpoint
         const bomItemsResponse: any = await apiClient.get(`/production-lots/${lotId}/bom-items`);
         const bomItems = bomItemsResponse.data || [];
 
-        // Transform BOM items for display
         const lotBomItems = bomItems.map((bomItem: any) => ({
           id: bomItem.id,
           bom_item_id: bomItem.id,
@@ -142,14 +136,12 @@ export const VendorAssignment = ({ lotId }: VendorAssignmentProps) => {
 
         setLotBOMItems(lotBomItems);
 
-        // Fetch approved vendors for each BOM part from supplier nominations (in parallel)
         const approvedVendorsPromises = lotBomItems.map((bomItem: any) =>
           getApprovedVendorsByBomPart(bomItem.bom_item_id, lotData.projectId)
             .then(vendors => ({ bomItemId: bomItem.bom_item_id, vendors }))
             .catch(() => ({ bomItemId: bomItem.bom_item_id, vendors: [] }))
         );
 
-        // Fetch only approved vendors (no need for all vendors)
         const approvedVendorsResults = await Promise.all(approvedVendorsPromises);
 
         const approvedVendorsMap: Record<string, ApprovedVendor[]> = {};
@@ -159,7 +151,6 @@ export const VendorAssignment = ({ lotId }: VendorAssignmentProps) => {
 
         setApprovedVendorsByPart(approvedVendorsMap);
 
-        // Fetch all vendors from vendor database directly as fallback/sync
         let dbVendorsList: any[] = [];
         try {
           const vendorsResponse: any = await apiClient.get('/vendors');
@@ -168,10 +159,8 @@ export const VendorAssignment = ({ lotId }: VendorAssignmentProps) => {
           dbVendorsList = [];
         }
 
-        // Combine all approved vendors and general database vendors
         const combinedVendorsMap = new Map<string, Vendor>();
         
-        // Add general database vendors first
         dbVendorsList.forEach((v: any) => {
           if (v && (v.id || v.vendorId)) {
             const vid = v.id || v.vendorId;
@@ -188,7 +177,6 @@ export const VendorAssignment = ({ lotId }: VendorAssignmentProps) => {
           }
         });
 
-        // Upgrade/add approved vendors from supplier nominations
         Object.values(approvedVendorsMap).forEach(vendors => {
           vendors.forEach(vendor => {
             const existing = combinedVendorsMap.get(vendor.vendorId);
@@ -204,10 +192,8 @@ export const VendorAssignment = ({ lotId }: VendorAssignmentProps) => {
           });
         });
 
-        // Set available vendors
         setAvailableVendors(Array.from(combinedVendorsMap.values()));
 
-        // Process vendor assignments - get existing assignments for this lot
         let assignments: VendorAssignment[] = [];
         try {
           const assignmentsResponse: any = await apiClient.get(`/production-lots/${lotId}/vendor-assignments`);
@@ -220,11 +206,9 @@ export const VendorAssignment = ({ lotId }: VendorAssignmentProps) => {
 
 setVendorAssignments(assignments);
 
-        // setLoading(false);
       } catch (error) {
         console.error('Error fetching lot data:', error);
         toast.error('Failed to load production lot data');
-        // setLoading(false);
       }
     };
 
@@ -234,7 +218,6 @@ setVendorAssignments(assignments);
     }
   }, [lotId, isAuthReady]);
 
-  // Keep availableVendors synced whenever networkVendorsList from useVendors updates
   useEffect(() => {
     if (!networkVendorsList || networkVendorsList.length === 0) return;
     setAvailableVendors(prev => {
@@ -263,19 +246,16 @@ setVendorAssignments(assignments);
     });
   }, [networkVendorsList]);
 
-  // Reset vendor selection when BOM item changes
   useEffect(() => {
     setSelectedVendor('');
   }, [selectedBOMItem]);
 
-  // Get all vendors for assignment, prioritizing approved vendors for the selected BOM item
   const getVendorsForSelectedBOMItem = (): Vendor[] => {
     if (!selectedBOMItem) return availableVendors;
 
     const approvedForThisPart = approvedVendorsByPart[selectedBOMItem] || [];
     const approvedVendorIds = approvedForThisPart.map(v => v.vendorId);
 
-    // Return all vendors from network + nominations, sorted with part-approved vendors at the top
     return [...availableVendors].sort((a, b) => {
       const aApproved = approvedVendorIds.includes(a.id);
       const bApproved = approvedVendorIds.includes(b.id);
@@ -287,7 +267,6 @@ setVendorAssignments(assignments);
     });
   };
 
-  // Filter assignments based on search term
   const filteredAssignments = vendorAssignments.filter(assignment => {
     const bomItem = lotBOMItems.find(item => item.bom_item_id === assignment.bom_item_id);
     const matchesSearch = searchTerm === '' ||
@@ -305,7 +284,6 @@ setVendorAssignments(assignments);
     }
 
     try {
-      // Get the selected BOM item to retrieve quantity
       const selectedItem = lotBOMItems.find(item => item.bom_item_id === selectedBOMItem);
 
       if (!selectedItem) {
@@ -313,7 +291,6 @@ setVendorAssignments(assignments);
         return;
       }
 
-      // Validate and convert quantity to number
       const requiredQuantity = Number(selectedItem.quantity);
       if (isNaN(requiredQuantity) || requiredQuantity <= 0) {
         toast.error('Invalid quantity for selected BOM item');
@@ -321,7 +298,6 @@ setVendorAssignments(assignments);
         return;
       }
 
-      // Format the data to match CreateLotVendorAssignmentDto
       const assignmentData = {
         productionLotId: lotId,
         bomItemId: selectedBOMItem,
@@ -337,14 +313,11 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
       toast.success('Vendor assigned successfully');
       setShowNewAssignment(false);
 
-      // Reset form
       setSelectedBOMItem('');
       setSelectedVendor('');
       setQuotedPrice('');
       setDeliveryDate('');
-      // setLeadTimeDays('');
 
-      // Refresh assignments
       const assignmentsResponse: any = await apiClient.get(`/production-lots/${lotId}/vendor-assignments`);
       const assignments = assignmentsResponse.data || [];
 
@@ -364,7 +337,6 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
       await apiClient.delete(`/production-lots/${lotId}/vendor-assignments/${assignmentId}`);
       toast.success('Vendor assignment deleted successfully');
 
-      // Remove from local state
       setVendorAssignments(prev => prev.filter(a => a.id !== assignmentId));
     } catch (error) {
       console.error('Error deleting assignment:', error);
@@ -373,8 +345,6 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
   };
 
   const handleEditAssignment = (assignment: VendorAssignment) => {
-    // const bomItem = lotBOMItems.find(item => item.bom_item_id === assignment.bom_item_id);
-
     setEditingAssignment(assignment);
     setSelectedBOMItem(assignment.bom_item_id);
     setSelectedVendor(assignment.vendor_id);
@@ -417,14 +387,11 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
       setShowNewAssignment(false);
       setEditingAssignment(null);
 
-      // Reset form
       setSelectedBOMItem('');
       setSelectedVendor('');
       setQuotedPrice('');
       setDeliveryDate('');
-      // setLeadTimeDays('');
 
-      // Refresh assignments
       const assignmentsResponse: any = await apiClient.get(`/production-lots/${lotId}/vendor-assignments`);
       const assignments = assignmentsResponse.data || [];
 
@@ -441,7 +408,6 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
 
   return (
     <div className="space-y-6">
-      {/* Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -504,7 +470,6 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
         </Card>
       </div>
 
-      {/* Vendor Assignments */}
       <Card>
         <CardHeader>
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -528,9 +493,7 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
                     {editingAssignment ? 'Update vendor assignment details' : 'Select a vendor and configure assignment details'}
                   </DialogDescription>
                 </DialogHeader>
-                {/* New assignment form would go here */}
                 <div className="grid gap-4 py-4">
-                  {/* Select BOM Part */}
                   <div className="grid grid-cols-4 items-center gap-4">
                     <Label htmlFor="bom-part" className="text-right">BOM Part</Label>
                     <Select value={selectedBOMItem} onValueChange={setSelectedBOMItem}>
@@ -554,7 +517,6 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
                     </Select>
                   </div>
 
-                  {/* Select Vendor */}
                   <div className="grid grid-cols-4 items-center gap-4">
                     <Label htmlFor="vendor" className="text-right">Vendor</Label>
                     <Select value={selectedVendor} onValueChange={setSelectedVendor}>
@@ -603,7 +565,6 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
                     </Select>
                   </div>
 
-                  {/* Quote Details */}
                   <div className="grid grid-cols-4 items-center gap-4">
                     <Label htmlFor="price" className="text-right">Quoted Price</Label>
                     <Input
@@ -686,7 +647,6 @@ await apiClient.post(`/production-lots/${lotId}/vendor-assignments`, assignmentD
             </div>
           </div>
 
-          {/* Vendor Assignment Table */}
           <div className="border rounded-lg">
             <Table>
               <TableHeader>
@@ -717,15 +677,12 @@ return (
                           <div className="flex items-center gap-2">
                             <div className="font-medium">
                               {(() => {
-                                // First try vendor.name from assignment
                                 if (assignment.vendor?.name) return assignment.vendor.name;
 
-                                // Fallback: try to find vendor name from approved vendors
                                 const bomApprovedVendors = approvedVendorsByPart[assignment.bom_item_id] || [];
                                 const approvedVendor = bomApprovedVendors.find(av => av.vendorId === assignment.vendor_id);
                                 if (approvedVendor) return approvedVendor.vendorName;
 
-                                // Last resort: show vendor ID if available
                                 return assignment.vendor_id ? `Vendor ${assignment.vendor_id}` : 'Unknown Vendor';
                               })()}
                             </div>
@@ -829,7 +786,6 @@ return (
             </Table>
           </div>
 
-          {/* Empty State */}
           {vendorAssignments.length === 0 && (
             <div className="text-center py-12">
               <Users className="h-16 w-16 text-muted-foreground mx-auto mb-4" />

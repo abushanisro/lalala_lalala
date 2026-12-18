@@ -1,4 +1,3 @@
-// The Sheet Metal Roll Forming routes on the real memory/Sheet metal roll forming data and the line machines as migration 1112 rates them.
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -31,7 +30,6 @@ const hole = (diameter: number, station: number, face: number) =>
   ({ feature_type: 'SimpleHole', size_mm: diameter, perimeter_mm: Math.PI * diameter, area_mm2: (Math.PI * diameter * diameter) / 4, depth_mm: null, station_mm: station, face_ids: [face] });
 const bend = (angle: number, before: number, level: number | null, faces: number[] = []) =>
   ({ angle_deg: angle, inner_radius_mm: 1.5, flange_before_mm: before, level, face_ids: faces });
-/** A measurement as rollFormGeometry stores it (top level camelCase, the engine's objects snake_case). */
 const measured = (over: Record<string, unknown>) => ({
   extractionVersion: ROLL_FORM_EXTRACTION_VERSION, axis: [1, 0, 0], axisSource: 'bends', constantSection: true, stockFraction: 0.998,
   thicknessMm: 1.5, curve: null, features: [],
@@ -46,7 +44,6 @@ const partOf = (g: Record<string, unknown>): RollFormPart => {
   if (!part) throw new Error(missing.join('; '));
   return part;
 };
-// A C channel 2 m long, 1.5 mm, two 90° bends on its 50 mm web, 120 mm strip (at the neutral fibre), four Ø8 holes along it.
 const CHANNEL_G = measured({
   lengthMm: 2000, section: { height_mm: 36.5, width_mm: 53, area_mm2: 181.2, perimeter_mm: 244, closed: false, stock_form: 'GENERIC_EXTRUSION' },
   stripWidthMm: 120.8, stripWidthNeutralMm: 120, stripWidthCheck: { flats_mm: 113.7, bend_arcs_mm: 7.07, agrees: true },
@@ -54,7 +51,6 @@ const CHANNEL_G = measured({
   features: [hole(8, 200, 11), hole(8, 700, 12), hole(8, 1300, 13), hole(8, 1800, 14)],
 });
 const CHANNEL = partOf(CHANNEL_G);
-// A closed 40 x 40 square tube 1.5 m long, 1.5 mm, welded along its seam: four 90° bends, the two on its web level 1, the two beyond level 2.
 const TUBE = partOf(measured({
   lengthMm: 1500, section: { height_mm: 40, width_mm: 40, area_mm2: 228, perimeter_mm: 302, closed: true, stock_form: 'SQUARE_TUBE' },
   stripWidthMm: 152, stripWidthNeutralMm: 150.7, bends: [bend(90, 37, 1), bend(90, 37, 2), bend(90, 37, 2), bend(90, 37, 1)], lastFlangeMm: 0,
@@ -74,7 +70,6 @@ const routesOf = (inp: RollFormingRouteInput) => {
 };
 const route = (inp: RollFormingRouteInput, key: 'scissor' | 'blade') => routesOf(inp).find((r) => r.key === key)!;
 const lineOf = (r: RollFormingRoute, process: string) => r.lines.find((l) => l.process === process);
-/** The calculated fields of a line's calculator run, by name (its calculation trace). */
 const runOf = (line: ProcessLineCost | undefined): Record<string, number> =>
   Object.fromEntries((line?.calculationTrace ?? []).filter((t) => t.kind === 'calculated' && typeof t.value === 'number').map((t) => [t.fieldName, t.value as number]));
 const v = (name: string) => ref.number(name)!;
@@ -110,7 +105,6 @@ describe('the profile as the cad-engine measures it (rf_v1)', () => {
     expect(CHANNEL.bends.map((b) => [b.angleDeg, b.level, b.faceIds])).toEqual([[90, 1, [1, 2]], [90, 1, [3, 4]]]);
     expect(CHANNEL.features).toHaveLength(4);
     expect(CHANNEL.ends.map((e) => [e.end, e.kind, e.cutPerimeterMm])).toEqual([['start', 'square', 120], ['end', 'square', 120]]);
-    // The strip's order not read (a branched strip): the mid-line width, levels and flats null.
     const branched = partOf(measured({ ...CHANNEL_G, stripWidthNeutralMm: null, bends: [bend(90, 33, 1), { ...bend(90, 0, null), flange_before_mm: null }] }));
     expect(branched).toMatchObject({ stripWidthMm: 120.8, stripWidthSource: 'mid-line' });
     expect(branched.bends[1]).toMatchObject({ level: null, flangeBeforeMm: null });
@@ -125,18 +119,14 @@ describe('the profile as the cad-engine measures it (rf_v1)', () => {
   });
 
   it('a part measured as no profile says why: not a sheet part, a flat part, or bends that do not run one way', () => {
-    // The Lead Screw side shaft, a turned part the sheet-metal measurement read as a 0.8 mm sheet of 36.6 mm² (4 "bends": its diameters).
     expect(rollFormPart(null, 0.8, { partVolumeMm3: 2625.5, flatPatternAreaMm2: 36.6, bendCount: 4 }).missing).toEqual([
       "the part is not a roll formed profile: the cad-engine found 1 % of the part's 2,626 mm³ as a 0.8 mm sheet (37 mm² flat, 89.67x); "
         + 'it is not a sheet part, or its sheet was not all measured (a curved sheet of B-spline faces is not found)']);
-    // R_M-0230-039 STIFFNER 2: a 3 mm plate (its volume is 1.01x the sheet) with no bends.
     expect(rollFormPart(null, 3, { partVolumeMm3: 15208.89, flatPatternAreaMm2: 5015.2, bendCount: 0 }).missing).toEqual([
       'the part is not a roll formed profile: it is flat (no bends), so a roll forming line has nothing to form; a flat part is cut from a blank (Sheet Metal)']);
-    // A sheet with bends that do not all run one way (a bracket folded two ways), or nothing known of the part beyond the measurement.
     const twoWays = 'the part is not a roll formed profile: the cad-engine found no cross-section swept along one axis (its bends do not all run one way)';
     expect(notAProfileReason(1.5, { partVolumeMm3: 30000, flatPatternAreaMm2: 20000, bendCount: 2 })).toBe(twoWays);
     expect(rollFormPart(null).missing).toEqual([twoWays]);
-    // An unknown bend count is not taken for a flat part, and a sheet share it cannot work out is not a refusal.
     expect(notAProfileReason(1.5, { partVolumeMm3: null, flatPatternAreaMm2: 20000, bendCount: null })).toBe(twoWays);
   });
 });
@@ -145,7 +135,6 @@ describe('the roll stations (bend levels, lift angle and flange length on the mi
   it('a C channel: one level of two 90° bends at rollFormingLiftAngle 15° a pass is 6 passes, and the Standard tolerance 1 finishing pass', () => {
     const plan = stationPlan(ref, CHANNEL, null);
     expect(plan).toMatchObject({ liftAngleDeg: 15, panel: false, levelSource: 'cad', flangeSource: 'open strip' });
-    // Each bend carries its 33 mm flange out to the strip's edge.
     expect(plan.levels).toEqual([{ level: 1, bends: 2, maxAngleDeg: 90, flangeCarriedMm: 33 }]);
     expect(plan.toleranceRow?.['Number of Finishing Passes']).toBe(1);
     const r = route(input(CHANNEL), 'scissor');
@@ -154,7 +143,6 @@ describe('the roll stations (bend levels, lift angle and flange length on the mi
   });
 
   it('a long flange takes more passes: no more than 3 t S² / (8 a³) a pass on the mill\'s stand spacing S (Bhattacharyya et al. 1984)', () => {
-    // A 150 mm web with 100 mm flanges, 1.5 mm: on a 381 mm stand spacing a pass bends the 100 mm flange 4.68°, on 508 mm 8.32°.
     const wide = partOf(measured({
       lengthMm: 2000, section: { height_mm: 101.5, width_mm: 153, area_mm2: 531, perimeter_mm: 700, closed: false, stock_form: 'GENERIC_EXTRUSION' },
       stripWidthMm: 354.8, stripWidthNeutralMm: 354, bends: [bend(90, 100, 1), bend(90, 147.7, 1)], lastFlangeMm: 100,
@@ -164,10 +152,8 @@ describe('the roll stations (bend levels, lift angle and flange length on the mi
     const r = route(input(wide), 'scissor');
     const S = r.stations.standSpacingMm!;
     expect(r.stations.levels).toEqual([{ level: 1, bends: 2, maxAngleDeg: 90, flangeCarriedMm: 100, passes: Math.ceil(90 / deg(S) - 1e-6), degreesPerPass: expect.closeTo(deg(S), 6), governedBy: 'flange length' }]);
-    // With its rolls weighed over the job, the line picks the 3.5" 12 stand: its 635 mm spacing takes the flange in 7 passes, 8 stations.
     expect(r.mill).toMatchObject({ name: 'Roll Former 3.5" Shaft Diameter 12 Stand', stands: 12 });
     expect(r.stations).toMatchObject({ forming: 7, total: 8, standSpacingMm: 635 });
-    // On a mill of 381 mm spacing the same flange needs ceil(90 / 4.68) = 20 passes, so a 12 stand 2" mill is not capable.
     const reasons = lineOf(r, 'Roll Forming Mill')?.machineChoice?.candidates;
     expect(reasons?.[0]?.name).toBe('Roll Former 3.5" Shaft Diameter 12 Stand');
     expect(r.warnings.join(' ')).toMatch(/conservative \(later studies find the deformation length shorter\)/);
@@ -176,7 +162,6 @@ describe('the roll stations (bend levels, lift angle and flange length on the mi
   it('each level takes its largest angle; round a closed section a bend carries the strip to the seam, the shorter way', () => {
     const plan = stationPlan(ref, TUBE, null);
     expect(plan.flangeSource).toBe('closed section');
-    // The web-side corners carry a 37 mm side, a corner and half the top; the far corners half the top: 18.5 mm.
     expect(plan.levels.map((l) => [l.level, Math.round(l.flangeCarriedMm! * 10) / 10])).toEqual([[1, 59], [2, 18.5]]);
     expect(route(input(TUBE), 'blade').stations).toMatchObject({ forming: 12, total: 13 });
     const r = route(input({ ...CHANNEL, bends: [{ ...CHANNEL.bends[0], angleDeg: 100 }, { ...CHANNEL.bends[1], angleDeg: 40 }] }), 'scissor');
@@ -189,10 +174,8 @@ describe('the roll stations (bend levels, lift angle and flange length on the mi
   });
 
   it('levels from the flats when the cad-engine gives none: k bends out from the widest flat; measured levels name the web', () => {
-    // A hat: brim 20, wall 30, crown 60, wall 30, brim 20: the crown is the web, the walls' bends level 1, the brims' level 2.
     const hat = { bends: [20, 30, 60, 30].map((before) => ({ angleDeg: 90, innerRadiusMm: 1.5, flangeBeforeMm: before, level: null, sharp: false, direction: null, faceIds: [] })), lastFlangeMm: 20 };
     expect(bendLevels(hat)).toEqual({ levels: [2, 1, 1, 2], source: 'flats' });
-    // A channel deeper than its web: the measured levels (both 1) put the web between the bends, so each carries its 100 mm flange.
     expect(webIndex([bend(90, 100, 1), bend(90, 47.7, 1)].map((b) => ({ angleDeg: 90, innerRadiusMm: 1.5, flangeBeforeMm: b.flange_before_mm, level: 1, sharp: false, direction: null, faceIds: [] })), [100, 47.7, 100])).toBe(1);
   });
 
@@ -200,19 +183,15 @@ describe('the roll stations (bend levels, lift angle and flange length on the mi
     const sharp = partOf({ ...CHANNEL_G, bends: [{ ...bend(90, 33, 1, [1]), inner_radius_mm: 0, sharp: true }, bend(90, 47.7, 1, [2])] });
     expect(sharp.bends[0]).toMatchObject({ sharp: true, innerRadiusMm: 0 });
     const r = route(input(sharp), 'scissor');
-    // AISI 1008, 245 MPa yield: the 345 MPa row's 1 x t.
     expect(r.sharpBends).toMatchObject({ count: 1, pricedRadiusMm: 1.5 });
     expect(r.warnings.join(' ')).toContain("1 bend(s) modelled sharp: priced at the material's minimum bend radius 1 x t = 1.5 mm");
     expect(r.warnings.join(' ')).not.toMatch(/tighter than/);
-    // The drawing's corners stay put: the radius takes (r + t/2) tan(θ/2) off each flat and adds θ(r + K t); the measurement counted the sharp
-    // corner as θ 0.33 t less t tan(θ/2). So the strip changes by θ(r + K t) − θ 0.33 t − 2 r tan(θ/2): here θ r − 2 r = −0.64 mm, narrower.
     const change = (Math.PI / 2) * (1.5 + 0.33 * 1.5) - (Math.PI / 2) * 0.33 * 1.5 - 2 * 1.5 * Math.tan(Math.PI / 4);
     expect(change).toBeCloseTo(-0.6438, 4);
     expect(r.sharpBends!.stripChangeMm).toBeCloseTo(change, 9);
     expect(r.sharpBends!.basis).toContain('mm narrower for it');
     expect(r.material.stripWidthMm).toBeCloseTo(120 + change, 9);
     expect(r.material.stripKg).toBeCloseTo(((120 + change) * 2000 * 1.5 * 7850) / 1e9, 9);
-    // At r = 2t and above the allowance takes K 0.41: a 1000 MPa-yield strip takes the 6 x t row (r = 9 mm).
     expect(route(input(sharp, { material: { ...STEEL, yieldMpa: 1000 } }), 'scissor').sharpBends!.stripChangeMm)
       .toBeCloseTo((Math.PI / 2) * (9 + 0.41 * 1.5) - (Math.PI / 2) * 0.33 * 1.5 - 2 * 9 * Math.tan(Math.PI / 4), 9);
   });
@@ -238,8 +217,6 @@ describe('the roll stations (bend levels, lift angle and flange length on the mi
 });
 
 describe('ribs: bends close together whose turns cancel', () => {
-  // A 600 mm panel, 0.7 mm, with one trapezoid rib in the middle (up 45°, top, down 45°, back 45°: walls 12 mm, top 20 mm) and a 20 mm
-  // flange on each edge; the web is the left panel flat, so the left flange and the rib's first bend are level 1, the far flange level 5.
   const rib = (directions: boolean) => partOf(measured({
     lengthMm: 3000, section: { height_mm: 25, width_mm: 600, area_mm2: 460, perimeter_mm: 1320, closed: false, stock_form: 'GENERIC_EXTRUSION' },
     stripWidthMm: 660, stripWidthNeutralMm: 658, thicknessMm: 0.7, lastFlangeMm: 20,
@@ -252,7 +229,6 @@ describe('ribs: bends close together whose turns cancel', () => {
     const plan = stationPlan(ref, rib(true), null);
     expect(plan.groupGapMm).toBe(31.75);
     expect(plan.groups).toEqual([{ first: 1, last: 4, rib: true, signedTurnDeg: 0, level: 1, spanMm: expect.closeTo(12 + 20 + 12 + 2 * (Math.PI / 4) * (1.5 + 0.35), 6) }]);
-    // The rib's four bends join level 1 and carry its 47 mm span, not the 300 mm of panel and flange beyond it; levels 2 to 4 are empty.
     expect(plan.levels.map((l) => [l.level, l.bends, l.maxAngleDeg, Math.round(l.flangeCarriedMm!)])).toEqual([[1, 5, 90, 47], [5, 1, 90, 20]]);
     const r = route(input(rib(true)), 'scissor');
     expect(r.stations.groups[0]).toMatchObject({ rib: true, level: 1 });
@@ -273,11 +249,9 @@ describe('the mill (preferred first, then the cheapest that has what the profile
       lengthMm: 2000, section: { height_mm: 101.5, width_mm: 153, area_mm2: 531, perimeter_mm: 700, closed: false, stock_form: 'GENERIC_EXTRUSION' },
       stripWidthMm: 354.8, stripWidthNeutralMm: 354, bends: [bend(90, 100, 1), bend(90, 147.7, 1)], lastFlangeMm: 100,
     }));
-    // With no volume the rolls are not weighed: the mill of the cheapest line, the 3" 12 stand (508 mm spacing, 12 stations).
     const unweighed = route(input(wide, {}, { amortizationParts: null }), 'scissor');
     expect(unweighed.mill?.name).toBe('Roll Former 3" Shaft Diameter 12 Stand');
     expect(lineOf(unweighed, 'Roll Forming Mill')!.machineChoice!.rule).toMatch(/The rolls are not weighed: the job has no volume/);
-    // Weighed over 100,000 parts the 3.5" 12 stand wins: its longer spacing needs 8 stations, the rolls a third cheaper than the line costs more.
     const weighed = route(input(wide, {}, { amortizationParts: 100000 }), 'scissor');
     const choice = lineOf(weighed, 'Roll Forming Mill')!.machineChoice!;
     expect(choice.rule).toMatch(/The mill is weighed with its rolls spread over the job's 100,000 parts/);
@@ -310,7 +284,6 @@ describe('the line, chosen whole at one speed: the slowest of its limits, named'
     const r = route(input(CHANNEL), 'scissor');
     expect(r.lineSpeed?.mmPerS).toBeCloseTo(660.4, 6);
     expect(r.lineSpeed?.limiting).toMatch(/^the part-length tolerance/);
-    // Every machine on the line is busy the feed at that speed, plus the line's stoppages.
     const mill = runOf(lineOf(r, 'Roll Forming Mill'));
     expect(mill['Run Time']).toBeCloseTo(2000 / 660.4, 3);
     expect(mill['Cycle Time']).toBeCloseTo(2000 / 660.4 + r.coil!.perPartS + r.dieSharpeningPerPartS, 3);
@@ -355,7 +328,6 @@ describe('the line, chosen whole at one speed: the slowest of its limits, named'
     const r = route(input(big), 'blade');
     expect(r.welding?.machine).toBe('HFI Welder 200kW');
     expect(route(input(TUBE), 'blade').welding?.machine).toBe('HFI Welder 100kW');
-    // The 100 kW is under the tube, the 400 kW would hold the line to 500 mm/s: the 200 kW is the one capable at the line's 660.4 mm/s.
     expect(lineOf(r, 'Integrated HFI Welding')?.machineChoice).toMatchObject({ checkedCount: 3, capableCount: 1 });
   });
 
@@ -377,7 +349,6 @@ describe('the coil: its change shared by the parts a coil makes', () => {
     const parts = Math.floor(coilKg / stripKg);
     const change = v('coilEndWeldTime') + Number(uncoiler.specs.coil_load_time_s);
     expect(r.coil).toMatchObject({ partsPerCoil: parts, changeTimeS: change, setupMethod: 'Let eMithran Decide' });
-    // The default is named the same whatever text a copy of the reference data holds for it (an import rewrites a cell naming the vendor).
     for (const staged of ['reference export baseline', 'Let eMithran Decide', '', 'let emithran decide']) {
       const own = resolveSandReference({ variables: realVariables().map((x) => (x.key === 'coilSetupMethod' ? { ...x, value: staged } : x)), lookups: realLookups() });
       expect(coilSetupMethod(own)).toEqual({ code: 0, name: 'Let eMithran Decide' });
@@ -386,7 +357,6 @@ describe('the coil: its change shared by the parts a coil makes', () => {
     expect(coilSetupMethod(resolveSandReference({ variables: [{ key: 'coilSetupMethod', value: 'welding', unit_type: null }], lookups: [] }))).toEqual({ code: 2, name: 'Welding' });
     expect(r.coil!.perPartS).toBeCloseTo(change / parts, 9);
     expect(r.coil!.method).toMatch(/^end weld/);
-    // A strip at or under coilEndWeldingThicknessThreshold is threaded instead.
     const thin = route(input({ ...CHANNEL, thicknessMm: 1 }), 'scissor');
     const thinUncoiler = rollFormingMachines('USA')[ROLL_FORMING_CLASS.uncoiler].find((m) => m.name === lineOf(thin, 'Uncoiler')!.machineName)!;
     expect(thin.coil!.changeTimeS).toBe(v('coilThreadingTime') + Number(thinUncoiler.specs.coil_load_time_s));
@@ -475,7 +445,6 @@ describe('the punch press: one progressive die before the mill', () => {
   it('holes too small to punch (under minHoleDiameterRatios at the UTS x t) are a No Cost Feature, and nothing is left for the press', () => {
     const small = { ...CHANNEL, features: partOf({ ...CHANNEL_G, features: [hole(2, 300, 21), hole(2, 900, 22)] }).features };
     const plan = punchPlan(ref, small, STEEL.utsMpa);
-    // AISI 1008, 350 MPa UTS: the 655 MPa row's 2 x t (the first row at or above it), over minPunchingThicknessFactor 0.8 x t: 3 mm.
     expect(plan.minHoleMm).toBeCloseTo(3, 9);
     const r = route(input(small), 'scissor');
     const ncf = r.lines.filter((l) => l.process === 'No Cost Feature');
@@ -539,7 +508,6 @@ describe('the tooling: the rolls and the press dies, spread over the job', () =>
     expect(rolls.costUsd).toBeCloseTo(cost, 2);
     expect(rolls).toMatchObject({ toolLife: 3000000, copies: 1, amortizationParts: 100000 });
     expect(rolls.perPartUsd).toBeCloseTo(cost / 100000, 4);
-    // 7 million parts wear out ceil(7e6 / 3e6) = 3 sets; the Cost Guide's multiplier replaces the data's.
     const long = route(input(CHANNEL, {}, { amortizationParts: 7000000, toolingMultiplier: 20 }), 'scissor').tooling[0];
     expect(long).toMatchObject({ copies: 3 });
     expect(long.investmentUsd).toBeCloseTo(20 * 120 * 7 * 1.2 * 3, 2);
@@ -579,14 +547,11 @@ describe('the line in the USA and in India', () => {
     expect(lineOf(india, 'Roll Forming Mill')?.labourRate).toBe(GRADE_LABOUR['4 - Metal'].India);
     expect(lineOf(india, 'Uncoiler')?.labourRate).toBe(GRADE_LABOUR['3 - Metal'].India);
     expect(india.totalUsd!).toBeLessThan(usa.totalUsd!);
-    // The same strip and material either way (priced in USD; the service converts the currency).
     expect(india.material.costUsd).toBeCloseTo(usa.material.costUsd, 9);
-    // Every line is costed by its calculator, the run on the line.
     for (const l of [...usa.lines, ...india.lines]) expect(l.calculatorId).toMatch(/^Roll Forming - /);
   });
 });
 
-/** A PostgREST client over rows in memory: the filters getMaterial uses (eq, neq, ilike, or on name/grade, not null, in, order, limit). */
 function rowsClient(tables: Record<string, Record<string, unknown>[]>): never {
   const unquote = (v: string) => v.replace(/^"|"$/g, '').replace(/\\(.)/g, '$1').toLowerCase();
   return {
@@ -647,7 +612,6 @@ describe('the material: the roll forming group\'s own, priced at the location', 
       { id: 'd', name: 'Aluminum, AA 1100', material_group: 'Ferrous & Non-Ferrous', material_type: 'Aluminum', density_kg_m3: 7850, cost_usa: 1.75, cost_india: 2.87 },
     ];
     const closest = await service.getMaterial(rowsClient({ ...tables, raw_materials: [tables.raw_materials[0], ...others] }), name, 'India');
-    // Same type and density (7850): AISI 1012's 1.8 USA price is nearest 1.751.
     expect(closest?.material).toMatchObject({ costPerKgUsd: 0.9, priceSource: 'India: cost_india of Steel, Cold Worked, AISI 1012 (Ferrous & Non-Ferrous), the closest priced Steel material' });
     expect(closest?.warning).toMatch(/^No group prices Steel, Cold Worked, AISI 1008 in India: priced at cost_india of Steel, Cold Worked, AISI 1012/);
     const unpriced = await service.getMaterial(rowsClient({ ...tables, raw_materials: [tables.raw_materials[0], others[3]] }), name, 'India');
@@ -662,7 +626,6 @@ describe('a part the line cannot make', () => {
     expect(thick).toMatchObject({ feasible: false, complete: false, totalUsd: null });
     expect(thick.lines.map((l) => [l.process, l.operation])).toEqual([['No Cost Feature', 'Not roll formed: the 6 mm sheet is thicker than a coil is roll formed (maxCoilThickness 5.08 mm)']]);
     expect(route(input(CHANNEL, { material: rollFormingMaterial('Inconel 718') }), 'scissor').infeasible[0]).toMatch(/1017 MPa yield is above .* \(maxCoilYieldStrength 965.26 MPa\)/);
-    // The profile wraps the 150 mm top roller: its inner face (the centroid radius less half the 36.5 mm section) may be no tighter than 75 mm.
     expect(route(input({ ...CHANNEL, curve: { radiusMm: 90, angleDeg: 90 } }), 'scissor').infeasible[0])
       .toBe("the profile is curved to a 71.75 mm radius at its inner face (90 mm at its centroid less half its 36.5 mm depth), tighter than it wraps the curving unit's top roller (curveUnitTopRollerDiameter 150 mm: 75 mm radius)");
     expect(route(input({ ...CHANNEL, curve: { radiusMm: 100, angleDeg: 90 } }), 'scissor').feasible).toBe(true);

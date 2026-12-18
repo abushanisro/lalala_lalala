@@ -1,5 +1,3 @@
-// Migration 1096: the Machining machines' fractional crews, from memory/machining/machine (the smallint column of migrations 738 and 829
-// stored 0.25 as 0 and 0.5 as 1; migration 971 widened it without restoring them).
 import { execFileSync } from 'child_process';
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
@@ -13,7 +11,6 @@ const MACHINES = join(BACKEND, '../memory/machining/machine');
 const FILE = join(BACKEND, 'migrations/1096_machining_fractional_crews.sql');
 const sql = () => readFileSync(FILE, 'utf8');
 
-/** Every machine of memory/machining/machine with its crew, whichever spelling its file uses. */
 const crews = readdirSync(MACHINES).filter((f) => f.endsWith('.csv')).flatMap((f) => {
   const { columns, rows } = readCsv(join(MACHINES, f));
   const crew = ['accounting.number_of_operators', 'accounting.numberOfOperators'].find((c) => columns.includes(c));

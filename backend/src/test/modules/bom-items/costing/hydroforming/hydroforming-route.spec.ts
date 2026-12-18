@@ -1,4 +1,3 @@
-// The Sheet Metal - Hydroforming routes on the real memory/Sheetmetal Hydroforming data and the presses as migration 1109 rates them.
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -22,7 +21,6 @@ const ZERO = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMa
 const ref = realHydroformingReference();
 const NEST: HydroformingNest = { grossKgPerPart: 0.2, partsPerSheet: 50, utilizationPct: 70, sheetLengthMm: 2438.4, sheetWidthMm: 1219.2, method: 'true_shape', note: null };
 
-// A cup drawn 60 mm deep with an 80 mm opening, 1 mm sheet: its developed area (bottom + wall) on an equal-area round blank.
 const CUP_AREA = (Math.PI / 4) * 80 ** 2 + Math.PI * 80 * 60;
 const CUP_D0 = Math.sqrt((4 * CUP_AREA) / Math.PI);
 const CUP: HydroformPart = {
@@ -35,8 +33,6 @@ const CUP: HydroformPart = {
   },
   flanges: [], holes: [], unmeasured: [],
 };
-// A 200 x 100 plate, 1.5 mm, with two 90° straight flanges 20 mm high along its long sides, a curved flange turned 90° along 50 mm of a
-// rounded corner, and two holes in the flat: one 10 mm and one 2 mm from the main surface's edge.
 const PLATE: HydroformPart = {
   depthMm: 21.5, planLengthMm: 200, planWidthMm: 100, minWidthMm: 100, projectedAreaMm2: 20000, developedAreaMm2: 28000,
   mainSurface: { areaMm2: 20000, perimeterMm: 600 }, drawn: null,
@@ -65,7 +61,6 @@ const routesOf = (inp: HydroformingRouteInput) => {
   return routes;
 };
 const route = (inp: HydroformingRouteInput, key: 'deep-draw' | 'fluid-cell') => routesOf(inp).find((r) => r.key === key)!;
-/** The calculated fields of a line's calculator run, by name (its calculation trace). */
 const runOf = (line: ProcessLineCost): Record<string, number> =>
   Object.fromEntries((line.calculationTrace ?? []).filter((t) => t.kind === 'calculated' && typeof t.value === 'number').map((t) => [t.fieldName, t.value as number]));
 
@@ -106,9 +101,7 @@ describe('Deep Draw: the cup', () => {
   });
 
   it('lists the ratio of each draw made, not every column of the table row (LEAD NUT HOUSING: 2 draws listed 52 > 70 > 75 > 75)', () => {
-    // A 1 mm row (52, 70, 75, 75): a 100 mm blank to a 40 mm opening is 52 then 36.4 mm, two draws.
     expect(drawCount(ref, 100, 40, 1, false)).toEqual({ draws: 2, ratiosPct: [52, 70] });
-    // Past the row's columns the last ratio repeats: 100 -> 52 -> 36.4 -> 27.3 -> 20.5 -> 15.4 mm is five draws.
     expect(drawCount(ref, 100, 16, 1, false)).toEqual({ draws: 5, ratiosPct: [52, 70, 75, 75, 75] });
   });
 
@@ -145,7 +138,6 @@ describe('Deep Draw: the cup', () => {
     const tool = deep.tooling.find((t) => t.key === 'hydroform-deep-draw')!;
     expect(tool.copies).toBe(deep.draws);
     expect(tool.costUsd).toBeGreaterThan(0);
-    // Steel (tblToolLife, 3,000,000) x Nitrided Steel's tblToolCoating life factor (1.9): 10,000 parts wear out one set.
     expect(tool.toolLife).toBeCloseTo(3_000_000 * 1.9, 6);
     expect(tool.sets).toBe(1);
     expect(tool.investmentUsd).toBeCloseTo(tool.costUsd! * deep.draws, 1);
@@ -173,10 +165,8 @@ describe('Fluid Cell: the flanged plate', () => {
     expect(fluid.partsPerTray).toBe(1);
     expect(fluid.partsThatFit).toBeGreaterThan(1);
     const many = route(input(PLATE, {}, { partsPerTray: 4 }), 'fluid-cell');
-    // Each part in its holder takes 200 + 2 x (20 + 50) by 100 + 2 x (20 + 50) mm: the press chosen holds partsThatFit of them.
     expect(many.partsPerTray).toBe(Math.min(4, many.partsThatFit!));
     expect(many.partsPerTray).toBeGreaterThan(1);
-    // The press cycle, the cleaning and the throw pad are shared by the parts on the tray.
     const clean = Math.max(28000 / Number(stepRow(ref.table('tblCleanRate'), 'Component Area (mm^2)', 28000)!['Manual Clean Rate (mm^2 / s)']), ref.number('minimumToolCleanTime')!);
     const pad = many.throwPadAreaMm2 / ref.number('throwPadApplicationRate')! + many.throwPadAreaMm2 / ref.number('throwPadRemovalRate')!;
     expect(runOf(many.lines[1])['Press Time']).toBeCloseTo((many.press!.formingCycleTimeS + clean + pad) / many.partsPerTray, 3);
@@ -197,7 +187,6 @@ describe('what cannot be made or measured', () => {
     const wall = { ...CUP, holes: [{ featureType: 'SimpleHole', diameterMm: 6, perimeterMm: 18.8, areaMm2: 28.3, inFlat: false, onMainSurface: false, edgeDistanceMm: null, faceIds: [] }] };
     const plain = route(input(CUP), 'deep-draw');
     const deep = route(input(wall, { thicknessMm: 1 }), 'deep-draw');
-    // No $0 line: the Offline Blank's one stroke pierces it, so its cut joins the blanking force (cut x 1 mm x 250 MPa shear).
     expect(deep.lines.map((l) => l.process)).toEqual(['Offline Blank', 'Hydroform']);
     expect(deep.blankingForceKn! - plain.blankingForceKn!).toBeCloseTo((18.8 * 1 * 250) / 1000, 6);
     expect(deep.warnings.some((w) => w.includes('1 hole(s) through a formed wall are pierced in the flat blank') && w.includes('toleranceLooseThresholdHole'))).toBe(true);
@@ -221,7 +210,6 @@ describe('what cannot be made or measured', () => {
   });
 
   it('a part not measured for hydroforming says its analysis measures it; a summary with no route is one named uncosted line', () => {
-    // Absent: an analysis from before the measurement, so the next analysis measures it. null: the current engine found no sheet to measure.
     expect(hydroformPart(undefined).missing[0]).toMatch(/starts by itself/);
     expect(hydroformPart(null).missing).toEqual(['the hydroforming measurements: the cad-engine found no sheet (a thickness and a main face) to measure on this part']);
     expect(hydroformPart({ version: 'hf_v0' }).part).toBeNull();
@@ -253,7 +241,6 @@ describe('the process tree rows of each line (memory\'s catalog, the part\'s fea
 });
 
 describe('a part that is not one sheet (the user\'s limits, 2026-11-21: refused above 2x, warned above 1.25x)', () => {
-  // The real parts' volumes and the sheet the cad-engine measured on them.
   const measured = (developedAreaMm2: number) => ({ ...PLATE, developedAreaMm2 });
 
   it('a sheet part (its volume about its developed area x thickness) passes', () => {
@@ -312,7 +299,6 @@ describe('the part as the cad-engine measures it (hf_v1)', () => {
     const several = hydroformPart({ ...base, blank: null });
     expect(several.part).toBeNull();
     expect(several.missing).toEqual(['the blank (a part of several bodies, or bends the unfold could not lay flat): the cad-engine could not measure it on this part']);
-    // The unfold declined the outline: the part is still costed; only the blanking force goes unchecked, and the holes and flanges not measured are said.
     const declined = hydroformPart({
       ...base, holes: null, flanges: null,
       blank: { method: 'true_unfold', area_mm2: 28000, perimeter_mm: null, length_mm: 200, width_mm: 140, circumscribed_diameter_mm: null, outline_points_mm: null },
@@ -359,7 +345,6 @@ describe('the summary and the route comparison', () => {
 
 describe('the blank nest when the true-shape nest cannot run', () => {
   it('fits rectangles in the better orientation, spacing between them and margin at the edges', () => {
-    // 2438.4 x 1219.2 sheet, 200 x 140 blanks, 20 mm apart, 2.25 mm margin: 11 x 7 along the length, or 15 x 5 turned.
     expect(rectangleNest({ lengthMm: 2438.4, widthMm: 1219.2 }, { lengthMm: 200, widthMm: 140 }, 20, 2.25)).toBe(Math.max(11 * 7, 15 * 5));
   });
 });

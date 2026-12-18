@@ -48,7 +48,6 @@ import { useMaterialFilters } from '@/lib/hooks/useMaterialFilters';
 import { COST_REGION_LABELS, indiaPriceProvenance, shownPrice, stockLocationOf, type CostRegion } from '@/lib/raw-materials/price-display';
 
 export default function RawMaterialsPage() {
-  // Enhanced filter system
   const {
     filters,
     queryFilters,
@@ -88,19 +87,16 @@ export default function RawMaterialsPage() {
     currency: 'USD' as Currency,
     shape: '' as MaterialShape | '',
     
-    // Material properties
     density: '',
     ultimate_tensile_strength: '',
     yield_tensile_strength: '',
     shearing_strength: '',
     
-    // Standards
     astm_standard: '',
     din_standard: '',
     en_standard: '',
     jis_standard: '',
     
-    // Plastic-specific properties
     regrinding: '',
     regrindingPercentage: '',
     clampingPressureMpa: '',
@@ -114,14 +110,10 @@ export default function RawMaterialsPage() {
 
   const CONFIRM_DELETE_TEXT = 'delete';
 
-  // Rupees per dollar at the organization's budget rate: an India price is shown in rupees first (the costs are stored in USD).
   const { data: exchangeRates } = useExchangeRates();
   const inrPerUsd = exchangeRates?.USD ?? null;
-  // Stock-form prices are kept for India and the USA; the other regions have none.
   const stockLocation = stockLocationOf(costRegion);
 
-  // The selected region's cost of a material, in USD per kg as stored. No fallback to the legacy cost columns,
-  // which are a different source and made the column mix values from two sources.
   const regionCostUsd = (material: RawMaterial): number | undefined => {
     const costMap: Record<CostRegion, number | undefined> = {
       india:    material.costIndia,
@@ -136,8 +128,6 @@ export default function RawMaterialsPage() {
     return costMap[costRegion];
   };
 
-  // The Cost cell: the region's currency first, the stored dollars beside it, and under an India price what it says about
-  // itself (its kind and month, the whole source on hover, and since when it is stale).
   const renderCostDisplay = (material: RawMaterial) => {
     const shown = shownPrice(regionCostUsd(material), costRegion, inrPerUsd);
     if (!shown) return '-';
@@ -157,20 +147,14 @@ export default function RawMaterialsPage() {
   };
 
 
-  // One unified query, no group-based restriction — every material comes back
-  // together (this used to force an exact materialGroup match per container,
-  // e.g. 'Plastic & Rubber', which silently returned 0 rows whenever the
-  // real data didn't match that exact string).
   const getEnhancedQuery = () => {
     const enhancedQuery = { ...queryFilters };
 
-    // Remove fields that might not be supported by the backend yet
     const { country, currency, shape, minCost, maxCost, minDensity, maxDensity, minMeltingTemp, maxMeltingTemp, ...supportedQuery } = enhancedQuery;
 
     return supportedQuery;
   };
 
-  // Each row counts the stock forms priced at the region's location (the USA's when the region keeps none).
   const { data: rawMaterialsData, isLoading } = useRawMaterials({ ...getEnhancedQuery(), ...(stockLocation ? { stockLocation } : {}) });
   const { data: filterOptions } = useRawMaterialFilterOptions();
   const { data: stockForms } = useStockForms();
@@ -184,7 +168,6 @@ export default function RawMaterialsPage() {
   const currentPage = filters.page ?? 1;
   const pageSize = filters.limit ?? 100;
 
-  // No group-based filtering — one page, every material shown together.
   const filteredMaterials = rawMaterials;
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -212,10 +195,6 @@ export default function RawMaterialsPage() {
   };
 
   const downloadTemplate = () => {
-    // One combined template covering both material families — plastic-only
-    // and ferrous-only columns are simply blank on the sample row that
-    // doesn't apply, same as how the unified table now shows both sets of
-    // columns for every material.
     const headers = [
       'MaterialGroup',
       'Material',
@@ -295,13 +274,11 @@ export default function RawMaterialsPage() {
       currency: newMaterial.currency || 'USD',
       unitCost: newMaterial.unitCost ? parseFloat(newMaterial.unitCost) : undefined,
 
-      // Material properties
       density: newMaterial.density ? parseFloat(newMaterial.density) : undefined,
       ultimate_tensile_strength: newMaterial.ultimate_tensile_strength ? parseFloat(newMaterial.ultimate_tensile_strength) : undefined,
       yield_tensile_strength: newMaterial.yield_tensile_strength ? parseFloat(newMaterial.yield_tensile_strength) : undefined,
       shearing_strength: newMaterial.shearing_strength ? parseFloat(newMaterial.shearing_strength) : undefined,
       
-      // Standards
       astm_standard: newMaterial.astm_standard || undefined,
       din_standard: newMaterial.din_standard || undefined,
       en_standard: newMaterial.en_standard || undefined,
@@ -330,19 +307,16 @@ export default function RawMaterialsPage() {
       currency: 'USD' as Currency,
       shape: '' as MaterialShape | '',
       
-      // Material properties
       density: '',
       ultimate_tensile_strength: '',
       yield_tensile_strength: '',
       shearing_strength: '',
       
-      // Standards
       astm_standard: '',
       din_standard: '',
       en_standard: '',
       jis_standard: '',
       
-      // Plastic-specific properties
       regrinding: '',
       regrindingPercentage: '',
       clampingPressureMpa: '',
@@ -390,7 +364,6 @@ export default function RawMaterialsPage() {
     });
   };
 
-  // The editor loads the material itself (RawMaterialEditForm, by id).
   const handleEditMaterial = (material: RawMaterial) => {
     setEditingMaterial(material);
     setEditDialogOpen(true);
@@ -411,7 +384,6 @@ export default function RawMaterialsPage() {
   return (
     <div className="flex flex-col gap-4 p-2 sm:p-4 lg:p-6 animate-fade-in min-h-0">
 
-      {/* ── Header ─────────────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold tracking-tight">Raw Materials Database</h1>
@@ -437,7 +409,6 @@ export default function RawMaterialsPage() {
         </div>
       </div>
 
-      {/* ── Stats strip ────────────────────────────────────────── */}
       <div className="flex flex-wrap gap-3">
         <Card className="p-3 flex-1 min-w-[100px]">
           <p className="text-[11px] text-muted-foreground uppercase tracking-wide">Total</p>
@@ -454,7 +425,6 @@ export default function RawMaterialsPage() {
         onClose={() => setPropertiesMaterial(null)}
       />
 
-      {/* Upload Dialog */}
       <Dialog open={uploadDialogOpen} onOpenChange={setUploadDialogOpen}>
         <DialogContent>
           <DialogHeader>
@@ -510,7 +480,6 @@ export default function RawMaterialsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Delete All Dialog */}
       <Dialog open={deleteAllDialogOpen} onOpenChange={(open) => {
         setDeleteAllDialogOpen(open);
         if (!open) setDeleteConfirmText('');
@@ -570,7 +539,6 @@ export default function RawMaterialsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Create Material Dialog */}
       <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
@@ -580,7 +548,6 @@ export default function RawMaterialsPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-6 pt-4">
-            {/* Material Identification Section */}
             <div className="space-y-4 p-4 bg-secondary/30 rounded-lg">
               <h3 className="text-sm font-semibold text-foreground">Material Identification</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -632,7 +599,6 @@ export default function RawMaterialsPage() {
               </div>
             </div>
 
-            {/* Material Properties Section */}
             <div className="space-y-4 p-4 bg-secondary/30 rounded-lg">
               <h3 className="text-sm font-semibold text-foreground">Material Properties</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -683,7 +649,6 @@ export default function RawMaterialsPage() {
               </div>
             </div>
 
-            {/* Plastic Processing Parameters Section */}
             <div className="space-y-4 p-4 bg-primary/30 dark:bg-primary/30 rounded-lg border border-primary/40 dark:border-primary/40">
                 <h3 className="text-sm font-semibold text-primary dark:text-primary">Processing Parameters</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -791,7 +756,6 @@ export default function RawMaterialsPage() {
                 </div>
               </div>
 
-            {/* Mechanical Properties Section */}
             <div className="space-y-4 p-4 bg-primary/30 dark:bg-primary/30 rounded-lg border border-primary/40 dark:border-primary/40">
                 <h3 className="text-sm font-semibold text-primary dark:text-primary">Mechanical Properties</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -842,7 +806,6 @@ export default function RawMaterialsPage() {
                 </div>
               </div>
 
-            {/* Material Standards Section */}
             <div className="space-y-4 p-4 bg-primary/30 dark:bg-primary/30 rounded-lg border border-primary/40 dark:border-primary/40">
                 <h3 className="text-sm font-semibold text-primary dark:text-primary">Material Standards</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -885,7 +848,6 @@ export default function RawMaterialsPage() {
                 </div>
               </div>
 
-            {/* Cost Information Section */}
             <div className="space-y-4 p-4 bg-secondary/30 rounded-lg">
               <h3 className="text-sm font-semibold text-foreground">Cost Information</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -905,7 +867,6 @@ export default function RawMaterialsPage() {
               </div>
             </div>
 
-            {/* Submit Button */}
             <div className="flex gap-2 sticky bottom-0 bg-background pt-4 border-t">
               <Button
                 variant="outline"
@@ -927,9 +888,7 @@ export default function RawMaterialsPage() {
       </Dialog>
 
 
-      {/* ── Toolbar ────────────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row gap-2">
-        {/* Search */}
         <div className="relative flex-1 min-w-0">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
           <Input
@@ -940,10 +899,6 @@ export default function RawMaterialsPage() {
           />
         </div>
 
-        {/* Material group filter — options come from the real distinct
-            material_group values on file (GET /raw-materials/filter-options),
-            never a hardcoded list, so a newly-added group shows up here
-            automatically without a frontend change. */}
         {(filterOptions?.materialGroups?.length ?? 0) > 0 && (
           <Select
             value={filters.materialGroup || 'all'}
@@ -961,8 +916,6 @@ export default function RawMaterialsPage() {
           </Select>
         )}
 
-        {/* Material class — Ferrous / Non-Ferrous / Plastic & Rubber, the real
-            raw_materials.material_class values on file (migration 897). */}
         {(filterOptions?.materialClasses.length ?? 0) > 0 && (
           <Select
             value={filters.materialClass ?? 'all'}
@@ -980,7 +933,6 @@ export default function RawMaterialsPage() {
           </Select>
         )}
 
-        {/* Cost region selector */}
         <div className="flex items-center gap-1.5">
           <span className="text-xs text-muted-foreground whitespace-nowrap">Cost region:</span>
           <Select value={costRegion} onValueChange={(v) => setCostRegion(v as CostRegion)}>
@@ -996,7 +948,6 @@ export default function RawMaterialsPage() {
         </div>
       </div>
 
-      {/* Results count */}
       <div className="flex items-center justify-between text-xs text-muted-foreground px-0.5">
         <span>
           Showing <strong>{displayMaterials.length}</strong> of <strong>{totalCount}</strong> materials
@@ -1009,10 +960,8 @@ export default function RawMaterialsPage() {
         )}
       </div>
 
-      {/* Stock-form prices by location (material_stock_prices) */}
       <StockPricesCard region={costRegion} inrPerUsd={inrPerUsd} />
 
-      {/* ── Data Table ─────────────────────────────────────────── */}
       <Card>
         <Table wrapperClassName="overflow-x-auto overflow-y-auto max-h-[calc(100vh-380px)]" className="min-w-0 w-full">
           <TableHeader className="sticky top-0 z-30">
@@ -1113,7 +1062,6 @@ export default function RawMaterialsPage() {
           </TableBody>
         </Table>
 
-        {/* Pager: every material is reachable, not just the first page. */}
         {totalCount > 0 && (
           <div className="flex items-center justify-between gap-2 px-3 py-2 border-t text-xs text-muted-foreground">
             <span>
@@ -1132,7 +1080,6 @@ export default function RawMaterialsPage() {
         )}
       </Card>
 
-      {/* Edit Material Dialog */}
       <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
         <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
@@ -1142,8 +1089,6 @@ export default function RawMaterialsPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-6 pt-4">
-            {/* One editor for every material (every real source column, cost and
-                stock prices) — the class no longer picks a form. */}
             {editingMaterial && (
               <RawMaterialEditForm materialId={editingMaterial.id} onClose={() => { setEditDialogOpen(false); }} />
             )}

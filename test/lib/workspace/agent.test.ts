@@ -12,7 +12,6 @@ const changed: TurnCostChange = {
   rows: [{ id: "tooling:T1", name: "Injection mold", kind: "tooling", before: 0.4496, after: 0.1778 }],
 };
 
-/** An agent that answers each turn with the next list of events, and records what it was sent. */
 function deps(turns: StudioEvent[][], over: Partial<AgentDeps> = {}) {
   const sent: { bomItemId: string; messages: StudioMessage[] }[] = [];
   const refreshed: string[] = [];
@@ -49,7 +48,6 @@ describe("the chat beside a part", () => {
       { itemId: "I1", shown: { label: "Simple holes Ø6.6 mm", faces: [[2], [3]], occurrence: 1, ids: ["f1"] } },
       { itemId: "I1", shown: { label: "", faces: [], occurrence: null, ids: [] } },
     ]);
-    // Showing is not a change of the part: nothing is read again, and it leaves no card in the conversation.
     expect(refreshed).toEqual([]);
     expect(kinds()).toEqual(["user", "step", "agent"]);
   });
@@ -60,7 +58,6 @@ describe("the chat beside a part", () => {
     await sendToAgent("why is this a problem?", part, all, selected);
     expect(sent[0]).toEqual({ bomItemId: "I1", messages: [{ role: "user", content: "why is this a problem?" }], about: { ids: ["f1"], occurrence: 1, label: "Undrafted Faces" } });
     expect(of("user")[0]).toMatchObject({ text: "why is this a problem?", about: "Undrafted Faces, 2 of 4" });
-    // With nothing selected the message is about the part: no selection is sent, and none is written under it.
     await sendToAgent("what does it cost?", part, all);
     expect(sent[1]).not.toHaveProperty("about");
     expect(of("user")[1]).not.toHaveProperty("about");
@@ -143,7 +140,6 @@ describe("the chat beside a part", () => {
     expect(view).toMatchObject({ itemId: "I1", title: "Route A or route B", blocks, revision: 3 });
     expect(opened).toEqual([{ itemId: "I1", entryId: view?.id }]);
     expect(refreshed).toEqual([]);
-    // The agent is told it showed a view, by its title, without its figures.
     expect(historyOf(thread()).at(-2)).toEqual({ role: "assistant", content: "(A view was put in the panel beside the chat: Route A or route B)" });
   });
 
@@ -164,7 +160,6 @@ describe("the chat beside a part", () => {
     expect(opened).toEqual([]);
     expect(shown).toEqual([]);
     expect(refreshed).toEqual([]);
-    // An entry pressed on the card is what the next message is about: it goes with the entry's name, and the chat has the card's words to match it to.
     await sendToAgent("how do I fix this?", part, all, holes);
     expect(sent.at(-1)).toMatchObject({ about: { ids: ["f1"], occurrence: null, label: "Small holes" } });
     expect(sent.at(-1)?.messages.at(-3)).toEqual({ role: "assistant",
@@ -227,7 +222,7 @@ describe("the chat beside a part", () => {
     expect(of("say").at(-1)?.text).toBe("Stopped. If a change was being made, it may have been applied: the preview shows the part as it is now.");
     expect(refreshed).toEqual(["I1"]);
     expect(intakeDraft.get().working).toBe(false);
-    expect(stopAgent()).toBe(false);                 // nothing is under way: the build's own Stop is the one meant
+    expect(stopAgent()).toBe(false);
   });
 });
 
@@ -272,7 +267,7 @@ describe("Undo on a change", () => {
     expect(of("say").at(-1)?.text).toBe('Undone: "change 1". The cost per part is $1.99 again. Tooling was priced again.');
     expect(refreshed).toEqual(["I1"]);
     expect(intakeDraft.get().working).toBe(false);
-    expect(await undoChange(1, all)).toBeNull();     // already undone: nothing is sent again
+    expect(await undoChange(1, all)).toBeNull();
     expect(restore).toHaveBeenCalledTimes(1);
   });
 
@@ -325,7 +320,6 @@ describe("retrying a turn that ended without an answer", () => {
     expect(toAgent?.role).toBe("user");
     expect(toAgent?.content).toContain("Try again: set the batch to 50");
     expect(toAgent?.content).toContain(RETRY_HINT);
-    // A second failure retries the original words, not "Try again: Try again: ...".
     intakeDraft.setThread((t) => [...t, say(99, "The AI is busy just now.")]);
     expect(retryOf(intakeDraft.get().thread)).toBe("set the batch to 50");
   });

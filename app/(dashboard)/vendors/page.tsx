@@ -69,9 +69,7 @@ export default function VendorsPage() {
   const [processInput, setProcessInput] = useState('');
   const [certificationInput, setCertificationInput] = useState('');
 
-  // Build query from filters
   const query: VendorQuery = useMemo(() => {
-    // Combine process filters from sidebar checkboxes and process block dropdown
     const processFilters = [...selectedServices];
     if (selectedProcess && selectedProcess !== 'all' && !processFilters.includes(selectedProcess)) {
       processFilters.push(selectedProcess);
@@ -94,7 +92,6 @@ export default function VendorsPage() {
   const vendors = vendorsData?.vendors || [];
   const total = vendorsData?.total || 0;
 
-  // Get all vendors (unfiltered) for filter options
   const allVendorsQuery = useMemo(() => ({ limit: 1000 }), []);
   const { data: allVendorsData } = useVendors(allVendorsQuery);
   const allVendors = allVendorsData?.vendors || [];
@@ -103,7 +100,6 @@ export default function VendorsPage() {
   const deleteAllMutation = useDeleteAllVendors();
   const createVendorMutation = useCreateVendor();
 
-  // Animated counter for total suppliers
   const totalAllVendors = allVendorsData?.total || 0;
   const animatedTotal = useCounterAnimation(totalAllVendors, 1500, !isLoading);
   const activeCount = allVendors.filter(v => v.status === 'active').length;
@@ -111,7 +107,6 @@ export default function VendorsPage() {
   const animatedActive = useCounterAnimation(activeCount, 1200, !isLoading);
   const animatedInactive = useCounterAnimation(inactiveCount, 1200, !isLoading);
 
-  // Check if any filters are active
   const hasActiveFilters = useMemo(() => !!(
       searchTerm ||
       selectedServices.length > 0 ||
@@ -123,7 +118,6 @@ export default function VendorsPage() {
       minTonnage
     ), [searchTerm, selectedServices, selectedIndustries, selectedCertifications, selectedCity, selectedProcess, selectedEquipmentType, minTonnage]);
 
-  // Calculate statistics from all vendors
   const stats = useMemo(() => {
     const serviceCount: Record<string, number> = {};
     const locationCount: Record<string, number> = {};
@@ -146,15 +140,11 @@ export default function VendorsPage() {
     };
   }, [allVendors]);
 
-  // Get unique filter options from all vendors
   const filterOptions = useMemo(() => {
     const services = new Set<string>();
     const industries = new Set<string>();
     const certifications = new Set<string>();
     const cities = new Set<string>();
-    // States come from the same place every other option list here already
-    // comes from: the vendor rows themselves. See the create-vendor form below
-    // for why a hardcoded list could not work.
     const states = new Set<string>();
     const citiesByStateFromData = new Map<string, Set<string>>();
 
@@ -244,7 +234,6 @@ export default function VendorsPage() {
         setIndustryInput('');
         setProcessInput('');
         setCertificationInput('');
-        // Navigate to the new vendor's detail page
         router.push(`/vendors/${vendor.id}`);
       },
     });
@@ -312,24 +301,8 @@ export default function VendorsPage() {
     }
   };
 
-  // State/city suggestions come from the vendor records themselves — the same
-  // source every other option list on this page uses (see filterOptions).
-  //
-  // This replaced a hardcoded 36-entry Indian state list and a 20-state,
-  // ~130-city map, which could not represent the data actually in the table:
-  // of 647 live vendors, real `state` values include 'Shandong Sheng' and
-  // 'Baoan Qu' (China), and most of the 48 cities in use were absent from the
-  // map. Sixteen of the 36 states had no cities at all, so choosing one gave an
-  // empty dropdown.
-  //
-  // No geography table is invented here either. There is no master
-  // states/cities reference data in this system, and seeding one would be
-  // fabricating reference data. The vendor row IS the source of truth for where
-  // a vendor is, so the field suggests what exists and accepts anything new.
   const stateSuggestions = filterOptions.states;
   const citySuggestions = useMemo(() => {
-    // Cities seen in the chosen state first; fall back to every known city so a
-    // new state still offers something useful instead of nothing.
     const forState = newVendorData.state
       ? filterOptions.citiesByState.get(newVendorData.state)
       : undefined;
@@ -357,7 +330,6 @@ export default function VendorsPage() {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* Header */}
       <div className="flex items-start gap-3">
         <Button
           variant="outline"
@@ -402,9 +374,7 @@ export default function VendorsPage() {
         </div>
       </div>
 
-      {/* Overview */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        {/* Total Suppliers */}
         <Card
           className="cursor-pointer transition-shadow hover:shadow-md"
           onClick={clearAllFilters}
@@ -477,7 +447,6 @@ export default function VendorsPage() {
           </CardContent>
         </Card>
 
-        {/* Suppliers by Service */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
             <CardTitle className="flex items-center gap-2 text-sm font-medium">
@@ -544,7 +513,6 @@ export default function VendorsPage() {
           </CardContent>
         </Card>
 
-        {/* Suppliers by Location */}
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-sm font-medium">
@@ -564,9 +532,7 @@ export default function VendorsPage() {
         </Card>
       </div>
 
-      {/* Main Content Area */}
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-4">
-        {/* Left Sidebar - Filters */}
         <Card className="lg:col-span-1">
           <CardHeader className="border-b py-4">
             <CardTitle className="flex items-center gap-2 text-base">
@@ -595,7 +561,6 @@ export default function VendorsPage() {
               </div>
             ))}
 
-            {/* City Filter */}
             <div className="space-y-2">
               <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">City</Label>
               <Select value={selectedCity || 'all'} onValueChange={setSelectedCity}>
@@ -611,7 +576,6 @@ export default function VendorsPage() {
               </Select>
             </div>
 
-            {/* Clear Filters */}
             <Button
               variant="outline"
               size="sm"
@@ -628,9 +592,7 @@ export default function VendorsPage() {
           </CardContent>
         </Card>
 
-        {/* Right Content */}
         <div className="space-y-6 lg:col-span-3">
-          {/* Search + equipment filters */}
           <Card>
             <CardContent className="space-y-5 p-5">
               <div className="relative">
@@ -700,7 +662,6 @@ export default function VendorsPage() {
                 </div>
               </div>
 
-              {/* Selection Criteria */}
               <div className="space-y-2">
                 <Label className="text-sm font-semibold">Selection Criteria</Label>
                 <div className="grid grid-cols-2 gap-3 rounded-md border bg-muted/30 p-3 md:grid-cols-4">
@@ -749,7 +710,6 @@ export default function VendorsPage() {
             </CardContent>
           </Card>
 
-          {/* Vendors Table */}
           <Card className="overflow-hidden">
             <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 border-b px-6 py-4">
               <div className="space-y-0.5">
@@ -915,7 +875,6 @@ export default function VendorsPage() {
         </div>
       </div>
 
-      {/* Upload Dialog */}
       <Dialog open={uploadDialogOpen} onOpenChange={setUploadDialogOpen}>
         <DialogContent>
           <DialogHeader>
@@ -958,7 +917,6 @@ export default function VendorsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Create Vendor Dialog */}
       <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
@@ -968,7 +926,6 @@ export default function VendorsPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 pt-4">
-            {/* Basic Information */}
             <div className="space-y-4">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Basic Information</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1032,7 +989,6 @@ export default function VendorsPage() {
 
             <Separator />
 
-            {/* Contact Information */}
             <div className="space-y-4">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Contact Information</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1066,7 +1022,6 @@ export default function VendorsPage() {
 
             <Separator />
 
-            {/* Industries */}
             <div className="space-y-4">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Industries</h3>
               <div className="space-y-2">
@@ -1104,7 +1059,6 @@ export default function VendorsPage() {
 
             <Separator />
 
-            {/* Processes */}
             <div className="space-y-4">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Processes</h3>
               <div className="space-y-2">
@@ -1142,7 +1096,6 @@ export default function VendorsPage() {
 
             <Separator />
 
-            {/* Certifications */}
             <div className="space-y-4">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Certifications</h3>
               <div className="space-y-2">
@@ -1180,7 +1133,6 @@ export default function VendorsPage() {
 
             <Separator />
 
-            {/* Location */}
             <div className="space-y-4">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Location</h3>
               <div className="space-y-2">
@@ -1194,9 +1146,6 @@ export default function VendorsPage() {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="space-y-2">
                   <Label className="text-sm font-medium">State / Province</Label>
-                  {/* Suggestions from the vendor table, free text for anything
-                      new. A fixed list cannot hold the real data — 647 vendors
-                      include Chinese provinces. */}
                   <Input
                     list="vendor-state-suggestions"
                     placeholder={stateSuggestions.length ? 'Select or type a state / province' : 'Enter state / province'}
@@ -1211,12 +1160,6 @@ export default function VendorsPage() {
                 </div>
                 <div className="space-y-2">
                   <Label className="text-sm font-medium">City</Label>
-                  {/* Same contract as State above: suggest what the table
-                      already contains, accept anything. The old version showed
-                      a dropdown only for the 20 hardcoded states and a bare
-                      text box (disabled until a state was picked) for the rest,
-                      which is why a custom-city escape hatch had to exist at
-                      all. It no longer does. */}
                   <Input
                     list="vendor-city-suggestions"
                     placeholder={citySuggestions.length ? 'Select or type a city' : 'Enter city'}
@@ -1252,7 +1195,6 @@ export default function VendorsPage() {
               </div>
             </div>
 
-            {/* Actions */}
             <div className="flex justify-end gap-3 border-t pt-4">
               <Button
                 variant="outline"

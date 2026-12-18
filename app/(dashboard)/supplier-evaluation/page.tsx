@@ -27,16 +27,13 @@ export default function SupplierEvaluationPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'completed' | 'draft'>('all');
 
-  // Fetch all evaluation groups across all projects
   const { data: allEvaluationGroups = [], isLoading: isLoadingGroups } = useAllSupplierEvaluationGroups();
 
-  // Fetch vendors for OEM active vendor network statistics
   const vendorsQuery = useMemo(() => ({ status: 'active' as const, limit: 1000 }), []);
   const { data: vendorsData } = useVendors(vendorsQuery);
 
   const activeVendors = vendorsData?.total || vendorsData?.vendors?.length || 0;
 
-  // Aggregate statistics across all projects
   const totalEvaluations = Array.isArray(allEvaluationGroups) ? allEvaluationGroups.length : 0;
   const totalParts = useMemo(() => {
     if (!Array.isArray(allEvaluationGroups)) return 0;
@@ -53,7 +50,6 @@ export default function SupplierEvaluationPage() {
     return allEvaluationGroups.filter(g => (g.status || 'draft') === 'active').length;
   }, [allEvaluationGroups]);
 
-  // Filter evaluation groups
   const filteredGroups = useMemo(() => {
     if (!Array.isArray(allEvaluationGroups)) return [];
     return allEvaluationGroups.filter(group => {
@@ -107,7 +103,6 @@ export default function SupplierEvaluationPage() {
         </Button>
       </PageHeader>
 
-      {/* KPI strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {kpis.map(({ label, icon: Icon, value, hint }) => (
           <Card key={label}>
@@ -131,7 +126,6 @@ export default function SupplierEvaluationPage() {
         ))}
       </div>
 
-      {/* Toolbar: search and status filter */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative w-full sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -166,7 +160,6 @@ export default function SupplierEvaluationPage() {
         </div>
       </div>
 
-      {/* Program Evaluation Cards Grid */}
       {isLoadingGroups ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3].map((i) => (
@@ -257,7 +250,6 @@ function GlobalOEMEvaluationCard({ group, onSelectGroup, onViewProject }: Global
 
   const currentStatusConfig = statusBadgeConfigs[status];
 
-  // Qualification funnel stage
   const funnelStage = React.useMemo(() => {
     if (status === 'completed') return 4;
     if (processesCount > 0 && partsCount > 0) return 3;
@@ -271,7 +263,6 @@ function GlobalOEMEvaluationCard({ group, onSelectGroup, onViewProject }: Global
       className="group relative flex cursor-pointer flex-col overflow-hidden transition-colors hover:border-primary/50"
     >
       <CardContent className="flex flex-1 flex-col gap-5 p-5">
-        {/* Title, Project & Status */}
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <span
@@ -309,7 +300,6 @@ function GlobalOEMEvaluationCard({ group, onSelectGroup, onViewProject }: Global
           </div>
         </div>
 
-        {/* Metrics */}
         <dl className="grid grid-cols-2 divide-x rounded-md border bg-muted/30">
           <div className="flex items-center gap-3 p-3">
             <Package className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
@@ -327,7 +317,6 @@ function GlobalOEMEvaluationCard({ group, onSelectGroup, onViewProject }: Global
           </div>
         </dl>
 
-        {/* OEM Qualification Funnel Progress */}
         <div className="space-y-2">
           <div className="flex items-center justify-between text-[11px]">
             <span className="font-medium text-muted-foreground">OEM Qualification Stage</span>
@@ -352,7 +341,6 @@ function GlobalOEMEvaluationCard({ group, onSelectGroup, onViewProject }: Global
           </div>
         </div>
 
-        {/* Footer Actions & Metadata */}
         <div className="mt-auto flex items-center justify-between gap-2 border-t pt-3">
           <span className="text-[11px] text-muted-foreground">
             Created {new Date(group.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}

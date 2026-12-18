@@ -2,9 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { findDuplicateOperation } from '@/lib/processCatalog/line-identity';
 import { effectiveOperation, liveOperationOptions, operationChoices, resolveSavedOperation } from '@/lib/processCatalog/live-operation-options';
 
-// Line shapes as the cost engine emits them: the inspection engine names its
-// line "Inspection" and carries a per-feature breakdown; the machining engine
-// emits several distinct lines on one machine class.
 const inspection = {
   process: 'Inspection',
   machineClass: 'cmm',
@@ -60,7 +57,6 @@ describe('liveOperationOptions', () => {
     expect(opts.map((o) => o.value)).toEqual(['As Cast // Void', 'No Coring // SimpleHole']);
     expect(opts.map((o) => o.label)).toEqual(['As Cast // Void [3]', 'No Coring // SimpleHole [17]']);
     expect(opts.every((o) => o.lineProcess === 'High Pressure Die Casting' && o.cycleTimeMin === 0)).toBe(true);
-    // A line saved under its own name keeps it, so the reopened dialog shows it.
     expect(resolveSavedOperation([hpdc], 'High Pressure Die Casting', 'die_casting_high_pressure_die_casting')).toBe('High Pressure Die Casting');
     expect(resolveSavedOperation([hpdc], 'As Cast // Void', 'die_casting_high_pressure_die_casting')).toBe('As Cast // Void');
   });
@@ -80,9 +76,6 @@ describe('resolveSavedOperation', () => {
   });
 });
 
-// The Deburring step of Rtp2 Mag2 Backframe as the backend reports it (live, 2026-10-13):
-// the Deslag catalog operation on each cut feature the part has. Before, the dialog's
-// "3. Operation" offered the route-style line name ("Finishing") instead.
 describe('liveOperationOptions — sheet-metal catalog operations', () => {
   const group = (featureType: string, count: number, status = 'resolved') =>
     ({ operations: ['Deslag'], featureType, count, status });
@@ -126,8 +119,6 @@ describe('liveOperationOptions — sheet-metal catalog operations', () => {
   });
 });
 
-// Reported on the Rtp2 Inspection line (saved operation 'Inspection', machine class cmm, no machine):
-// the reopened dialog showed "Select operation". The operation is now derived, not synchronised.
 describe('effectiveOperation', () => {
   const options = [{ value: 'Inspection' }, { value: 'Deslag // SimpleHole' }];
 
@@ -148,7 +139,7 @@ describe('effectiveOperation', () => {
     const settled = { choice: null, options, savedOperation: 'Inspection', savedApplies: true };
     const loading = { ...settled, options: [] as Array<{ value: string }>, savedApplies: false };
     expect(effectiveOperation(loading)).toBe('');
-    expect(effectiveOperation(settled)).toBe('Inspection'); // no stale state from the loading render
+    expect(effectiveOperation(settled)).toBe('Inspection');
   });
 });
 
@@ -158,8 +149,8 @@ describe('liveOperationOptions with the category catalog', () => {
     { operationCategory: 'As Molded', featureType: 'Rib' },
     { operationCategory: 'HoleSideCore', featureType: 'SimpleHole' },
     { operationCategory: 'Slides', featureType: 'Undercut' },
-    { operationCategory: 'As Molded', featureType: 'Rib' }, // duplicate row
-    { operationCategory: null, featureType: 'Rib' },        // incomplete row
+    { operationCategory: 'As Molded', featureType: 'Rib' },
+    { operationCategory: null, featureType: 'Rib' },
   ];
 
   it('lists the whole catalog of the category after the operations this part needs, each once', () => {

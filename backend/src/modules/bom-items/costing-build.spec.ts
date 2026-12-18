@@ -4,7 +4,6 @@ import * as path from 'path';
 
 import { codeHashOf, costingBuildId } from './costing-build';
 
-// The identifier a saved cost records of the code that worked it out (costing-build.ts).
 describe('codeHashOf: the code under a folder', () => {
   let root: string;
   const write = (name: string, text: string) => {

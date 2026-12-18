@@ -1,8 +1,3 @@
-// Cost Summary of an assembly's own work (assembly-route.ts), in the location's currency. Pure.
-//
-// The components are not in it: each child is costed on its own and the BOM roll-up adds it to the assembly once (bom-item-rollup.ts), so the
-// summary holds only loading, joining and unloading, with the weld consumables on the weld lines. An assembly that could not be costed is
-// one named, uncosted line saying why.
 import { ASSEMBLY_PROCESS_GROUP, BOND_MATERIAL_CALC, CONSUMABLES_CALC } from './assembly-route';
 import { runView } from '../casting/casting-calculator-seeds';
 import { computeSustainability } from '../shared/core/cost-engine';
@@ -63,7 +58,6 @@ export function buildAssemblyCostSummary(input: {
   return {
     materialCost: 0,
     materialGrade: 'Assembly',
-    // An assembly of BOM children has no material of its own: each part's is in the roll-up.
     ...(input.assembly.materialOfParts ? { materialOfParts: true } : {}),
     grossWeightKg: 0,
     materialCostPerKg: 0,

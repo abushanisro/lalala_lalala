@@ -1,8 +1,3 @@
-/**
- * Comprehensive Equipment Types Database
- * Organized by manufacturing process categories
- */
-
 export const EQUIPMENT_CATEGORIES = {
   BENDING: 'Bending',
   CASTING: 'Casting',
@@ -32,7 +27,6 @@ export interface EquipmentType {
 }
 
 export const EQUIPMENT_TYPES: EquipmentType[] = [
-  // Bending
   { id: 'press-brake-bending', name: 'Press Brake', category: EQUIPMENT_CATEGORIES.BENDING },
   { id: 'bending-machine', name: 'Bending Machine', category: EQUIPMENT_CATEGORIES.BENDING },
   { id: 'plate-bending', name: 'Plate Bending Machine', category: EQUIPMENT_CATEGORIES.BENDING },
@@ -40,7 +34,6 @@ export const EQUIPMENT_TYPES: EquipmentType[] = [
   { id: 'tube-bending', name: 'Tube Bending Machine', category: EQUIPMENT_CATEGORIES.BENDING },
   { id: 'pipe-bending', name: 'Pipe Bending Machine', category: EQUIPMENT_CATEGORIES.BENDING },
 
-  // Casting
   { id: 'die-casting-machine', name: 'Die Casting Machine', category: EQUIPMENT_CATEGORIES.CASTING },
   { id: 'investment-casting', name: 'Investment Casting', category: EQUIPMENT_CATEGORIES.CASTING },
   { id: 'sand-casting', name: 'Sand Casting', category: EQUIPMENT_CATEGORIES.CASTING },
@@ -48,7 +41,6 @@ export const EQUIPMENT_TYPES: EquipmentType[] = [
   { id: 'permanent-mold-casting', name: 'Permanent Mold Casting', category: EQUIPMENT_CATEGORIES.CASTING },
   { id: 'shell-molding', name: 'Shell Molding', category: EQUIPMENT_CATEGORIES.CASTING },
 
-  // CNC Machine
   { id: 'broaching-machine', name: 'Broaching Machine', category: EQUIPMENT_CATEGORIES.CNC_MACHINE },
   { id: 'cnc-lathe', name: 'Cnc Lathe', category: EQUIPMENT_CATEGORIES.CNC_MACHINE },
   { id: 'conventional-lathe', name: 'Conventional Lathe', category: EQUIPMENT_CATEGORIES.CNC_MACHINE },
@@ -75,7 +67,6 @@ export const EQUIPMENT_TYPES: EquipmentType[] = [
   { id: 'water-jet-cutting', name: 'Water Jet Cutting', category: EQUIPMENT_CATEGORIES.CNC_MACHINE },
   { id: 'wire-cutting', name: 'Wire Cutting', category: EQUIPMENT_CATEGORIES.CNC_MACHINE },
 
-  // Cutting
   { id: 'band-saw', name: 'Band Saw', category: EQUIPMENT_CATEGORIES.CUTTING },
   { id: 'circular-saw', name: 'Circular Saw', category: EQUIPMENT_CATEGORIES.CUTTING },
   { id: 'power-saw', name: 'Power Saw', category: EQUIPMENT_CATEGORIES.CUTTING },
@@ -84,14 +75,12 @@ export const EQUIPMENT_TYPES: EquipmentType[] = [
   { id: 'oxy-fuel-cutting', name: 'Oxy-Fuel Cutting', category: EQUIPMENT_CATEGORIES.CUTTING },
   { id: 'turret-punch', name: 'Turret Punch Press', category: EQUIPMENT_CATEGORIES.CUTTING },
 
-  // Fabrication
   { id: 'press-brake-fab', name: 'Press Brake', category: EQUIPMENT_CATEGORIES.FABRICATION },
   { id: 'plate-rolling', name: 'Plate Rolling Machine', category: EQUIPMENT_CATEGORIES.FABRICATION },
   { id: 'ironworker', name: 'Ironworker', category: EQUIPMENT_CATEGORIES.FABRICATION },
   { id: 'notching-machine', name: 'Notching Machine', category: EQUIPMENT_CATEGORIES.FABRICATION },
   { id: 'punching-machine', name: 'Punching Machine', category: EQUIPMENT_CATEGORIES.FABRICATION },
 
-  // Finishing Options
   { id: 'acid-tank', name: 'Acid Tank', category: EQUIPMENT_CATEGORIES.FINISHING_OPTIONS },
   { id: 'anoblack-anodizing', name: 'Anoblack Anodizing', category: EQUIPMENT_CATEGORIES.FINISHING_OPTIONS },
   { id: 'belt-sanding', name: 'Belt Sanding', category: EQUIPMENT_CATEGORIES.FINISHING_OPTIONS },
@@ -117,7 +106,6 @@ export const EQUIPMENT_TYPES: EquipmentType[] = [
   { id: 'titanium-anodizing', name: 'Titanium Anodizing', category: EQUIPMENT_CATEGORIES.FINISHING_OPTIONS },
   { id: 'tumbling', name: 'Tumbling', category: EQUIPMENT_CATEGORIES.FINISHING_OPTIONS },
 
-  // Forging
   { id: 'forging-hammer', name: 'Forging Hammer', category: EQUIPMENT_CATEGORIES.FORGING },
   { id: 'forging-press', name: 'Forging Press', category: EQUIPMENT_CATEGORIES.FORGING },
   { id: 'hot-forging-machine', name: 'Hot Forging Machine', category: EQUIPMENT_CATEGORIES.FORGING },
@@ -125,7 +113,6 @@ export const EQUIPMENT_TYPES: EquipmentType[] = [
   { id: 'upsetting-machine', name: 'Upsetting Machine', category: EQUIPMENT_CATEGORIES.FORGING },
   { id: 'drop-forging', name: 'Drop Forging', category: EQUIPMENT_CATEGORIES.FORGING },
 
-  // Forming
   { id: 'hydraulic-press', name: 'Hydraulic Press', category: EQUIPMENT_CATEGORIES.FORMING },
   { id: 'mechanical-press', name: 'Mechanical Press', category: EQUIPMENT_CATEGORIES.FORMING },
   { id: 'power-press', name: 'Power Press', category: EQUIPMENT_CATEGORIES.FORMING },
@@ -134,7 +121,6 @@ export const EQUIPMENT_TYPES: EquipmentType[] = [
   { id: 'rolling-machine', name: 'Rolling Machine', category: EQUIPMENT_CATEGORIES.FORMING },
   { id: 'stretch-forming', name: 'Stretch Forming Machine', category: EQUIPMENT_CATEGORIES.FORMING },
 
-  // Grinding
   { id: 'centerless-grinding', name: 'Centerless Grinding', category: EQUIPMENT_CATEGORIES.GRINDING },
   { id: 'cylindrical-grinding', name: 'Cylindrical Grinding', category: EQUIPMENT_CATEGORIES.GRINDING },
   { id: 'surface-grinding', name: 'Surface Grinding', category: EQUIPMENT_CATEGORIES.GRINDING },
@@ -142,7 +128,6 @@ export const EQUIPMENT_TYPES: EquipmentType[] = [
   { id: 'internal-grinding', name: 'Internal Grinding', category: EQUIPMENT_CATEGORIES.GRINDING },
   { id: 'universal-grinding', name: 'Universal Grinding', category: EQUIPMENT_CATEGORIES.GRINDING },
 
-  // Heat Treatment
   { id: 'annealing-furnace', name: 'Annealing Furnace', category: EQUIPMENT_CATEGORIES.HEAT_TREATMENT },
   { id: 'hardening-furnace', name: 'Hardening Furnace', category: EQUIPMENT_CATEGORIES.HEAT_TREATMENT },
   { id: 'normalizing-furnace', name: 'Normalizing Furnace', category: EQUIPMENT_CATEGORIES.HEAT_TREATMENT },
@@ -151,21 +136,18 @@ export const EQUIPMENT_TYPES: EquipmentType[] = [
   { id: 'nitriding-furnace', name: 'Nitriding Furnace', category: EQUIPMENT_CATEGORIES.HEAT_TREATMENT },
   { id: 'vacuum-heat-treatment', name: 'Vacuum Heat Treatment', category: EQUIPMENT_CATEGORIES.HEAT_TREATMENT },
 
-  // Heating Furnace
   { id: 'electric-heating-furnace', name: 'Electric Heating Furnace', category: EQUIPMENT_CATEGORIES.HEATING_FURNACE },
   { id: 'gas-heating-furnace', name: 'Gas Heating Furnace', category: EQUIPMENT_CATEGORIES.HEATING_FURNACE },
   { id: 'oil-heating-furnace', name: 'Oil Heating Furnace', category: EQUIPMENT_CATEGORIES.HEATING_FURNACE },
   { id: 'chamber-furnace', name: 'Chamber Furnace', category: EQUIPMENT_CATEGORIES.HEATING_FURNACE },
   { id: 'pit-furnace', name: 'Pit Furnace', category: EQUIPMENT_CATEGORIES.HEATING_FURNACE },
 
-  // Injection Molding
   { id: 'injection-molding-machine', name: 'Injection Molding Machine', category: EQUIPMENT_CATEGORIES.INJECTION_MOLDING },
   { id: 'blow-molding-machine', name: 'Blow Molding Machine', category: EQUIPMENT_CATEGORIES.INJECTION_MOLDING },
   { id: 'compression-molding', name: 'Compression Molding Machine', category: EQUIPMENT_CATEGORIES.INJECTION_MOLDING },
   { id: 'transfer-molding', name: 'Transfer Molding Machine', category: EQUIPMENT_CATEGORIES.INJECTION_MOLDING },
   { id: 'rotational-molding', name: 'Rotational Molding Machine', category: EQUIPMENT_CATEGORIES.INJECTION_MOLDING },
 
-  // Material Handling
   { id: 'overhead-crane', name: 'Overhead Crane', category: EQUIPMENT_CATEGORIES.MATERIAL_HANDLING },
   { id: 'forklift', name: 'Forklift', category: EQUIPMENT_CATEGORIES.MATERIAL_HANDLING },
   { id: 'conveyor-system', name: 'Conveyor System', category: EQUIPMENT_CATEGORIES.MATERIAL_HANDLING },
@@ -173,14 +155,12 @@ export const EQUIPMENT_TYPES: EquipmentType[] = [
   { id: 'jib-crane', name: 'Jib Crane', category: EQUIPMENT_CATEGORIES.MATERIAL_HANDLING },
   { id: 'gantry-crane', name: 'Gantry Crane', category: EQUIPMENT_CATEGORIES.MATERIAL_HANDLING },
 
-  // Melting Furnace
   { id: 'induction-melting-furnace', name: 'Induction Melting Furnace', category: EQUIPMENT_CATEGORIES.MELTING_FURNACE },
   { id: 'arc-melting-furnace', name: 'Arc Melting Furnace', category: EQUIPMENT_CATEGORIES.MELTING_FURNACE },
   { id: 'cupola-furnace', name: 'Cupola Furnace', category: EQUIPMENT_CATEGORIES.MELTING_FURNACE },
   { id: 'crucible-furnace', name: 'Crucible Furnace', category: EQUIPMENT_CATEGORIES.MELTING_FURNACE },
   { id: 'reverberatory-furnace', name: 'Reverberatory Furnace', category: EQUIPMENT_CATEGORIES.MELTING_FURNACE },
 
-  // Raw Material
   { id: 'metal-sheets', name: 'Metal Sheets', category: EQUIPMENT_CATEGORIES.RAW_MATERIAL },
   { id: 'metal-bars', name: 'Metal Bars', category: EQUIPMENT_CATEGORIES.RAW_MATERIAL },
   { id: 'metal-plates', name: 'Metal Plates', category: EQUIPMENT_CATEGORIES.RAW_MATERIAL },
@@ -190,14 +170,12 @@ export const EQUIPMENT_TYPES: EquipmentType[] = [
   { id: 'forgings', name: 'Forgings', category: EQUIPMENT_CATEGORIES.RAW_MATERIAL },
   { id: 'plastic-pellets', name: 'Plastic Pellets', category: EQUIPMENT_CATEGORIES.RAW_MATERIAL },
 
-  // Shearing
   { id: 'guillotine-shear', name: 'Guillotine Shear', category: EQUIPMENT_CATEGORIES.SHEARING },
   { id: 'hydraulic-shear', name: 'Hydraulic Shear', category: EQUIPMENT_CATEGORIES.SHEARING },
   { id: 'mechanical-shear', name: 'Mechanical Shear', category: EQUIPMENT_CATEGORIES.SHEARING },
   { id: 'swing-beam-shear', name: 'Swing Beam Shear', category: EQUIPMENT_CATEGORIES.SHEARING },
   { id: 'plate-shear', name: 'Plate Shear', category: EQUIPMENT_CATEGORIES.SHEARING },
 
-  // Welding
   { id: 'arc-welding', name: 'Arc Welding', category: EQUIPMENT_CATEGORIES.WELDING },
   { id: 'mig-welding', name: 'MIG Welding', category: EQUIPMENT_CATEGORIES.WELDING },
   { id: 'tig-welding', name: 'TIG Welding', category: EQUIPMENT_CATEGORIES.WELDING },
@@ -209,26 +187,23 @@ export const EQUIPMENT_TYPES: EquipmentType[] = [
   { id: 'resistance-welding', name: 'Resistance Welding', category: EQUIPMENT_CATEGORIES.WELDING },
 ];
 
-// Helper function to get equipment types by category
 export const getEquipmentTypesByCategory = (category: EquipmentCategory): EquipmentType[] => {
   return EQUIPMENT_TYPES.filter(type => type.category === category);
 };
 
-// Helper function to get all categories
 export const getAllCategories = (): EquipmentCategory[] => {
   return Object.values(EQUIPMENT_CATEGORIES);
 };
 
-// Dynamic field configuration for each category
 export interface FieldConfig {
   name: string;
   label: string;
   type: 'text' | 'number' | 'select';
   placeholder: string;
   required?: boolean;
-  group?: string; // For grouping related fields
-  groupLabel?: string; // Label for the group
-  options?: string[]; // For select fields
+  group?: string;
+  groupLabel?: string;
+  options?: string[];
 }
 
 export const CATEGORY_FIELD_CONFIGS: Record<EquipmentCategory, FieldConfig[]> = {
@@ -385,7 +360,6 @@ export const CATEGORY_FIELD_CONFIGS: Record<EquipmentCategory, FieldConfig[]> = 
   ],
 };
 
-// Helper function to get field config for a category
 export const getFieldsForCategory = (category: EquipmentCategory): FieldConfig[] => {
   return CATEGORY_FIELD_CONFIGS[category] || [];
 };

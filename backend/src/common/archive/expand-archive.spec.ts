@@ -121,7 +121,6 @@ describe('expandArchive for a caller that reads only some kinds of file', () => 
       { name: 'BACK.pdf', path: 'RFQ/Frames/BACK.pdf', why: 'kind' },
       { name: 'huge.step', path: 'RFQ/Frames/huge.step', why: 'size' },
     ]);
-    // an archive inside the archive and the archiving tool's own files keep their own reasons
     expect(result.skipped).toEqual([
       { path: 'RFQ/Frames/old.zip', reason: NESTED_ARCHIVE_REASON },
       { path: 'RFQ/__MACOSX/Frames/._back.stp', reason: 'system metadata written by the archiving tool' },
@@ -145,7 +144,7 @@ describe('expandArchive limits are the caller\'s', () => {
   it('lets a CAD caller allow an entry that a Gerber caller would refuse', () => {
     const bytes = zip([{ name: 'big.step', data: GERBER, statedSize: 60 * 1024 * 1024 }]);
     expect(expandArchive('p.zip', bytes)).toMatchObject({ ok: false, code: 'archive_entry_too_large' });
-    expect(expandArchive('p.zip', bytes, { ...LIMITS, maxEntryBytes: 100 * 1024 * 1024 })).toMatchObject({ ok: false, code: 'archive_unreadable' }); // stated size lies about the real bytes
+    expect(expandArchive('p.zip', bytes, { ...LIMITS, maxEntryBytes: 100 * 1024 * 1024 })).toMatchObject({ ok: false, code: 'archive_unreadable' });
   });
 
   it('refuses more entries than the caller allows', () => {
@@ -179,7 +178,6 @@ describe('pickFromArchive', () => {
   });
 
   it('never unpacks an entry of another kind, whatever it would expand to', () => {
-    // A model declared at 3 GB beside a drawing: the pick reads the drawing and does not hold the model against anything.
     const result = pick(zip([{ name: 'huge.step', data: 'x', statedSize: 3 * 1024 * MB }, { name: 'a.pdf', data: '%PDF a' }]));
     expect(result.picked.map((e) => e.path)).toEqual(['a.pdf']);
   });
@@ -204,7 +202,7 @@ describe('pickFromArchive', () => {
       { name: 'giant.pdf', data: Buffer.alloc(5 * MB, 4) },
     ]);
     const result = pick(bytes);
-    expect(result.picked.map((e) => e.path)).toEqual(['a.pdf', 'b.pdf']);                       // 4 MB of the 6 MB all may be
+    expect(result.picked.map((e) => e.path)).toEqual(['a.pdf', 'b.pdf']);
     expect(Object.fromEntries(result.left.map((l) => [l.path, l.why]))).toEqual({ 'big.pdf': 'total', 'giant.pdf': 'size' });
     expect(pick(bytes, { maxFiles: 1 }).left.map((l) => [l.path, l.why])).toEqual([['b.pdf', 'count'], ['big.pdf', 'count'], ['giant.pdf', 'size']]);
   });
@@ -217,7 +215,6 @@ describe('pickFromArchive', () => {
 
   it('answers an archive whose directory cannot be trusted with why, and picks nothing', () => {
     expect(pickFromArchive(Buffer.from('not a zip at all, just some bytes'), PICK)).toEqual({ ok: false, message: 'Archive has no central directory.' });
-    // Two records pointing at one stream: the sizes they declare cannot both be true.
     const shared = pickFromArchive(zip([{ name: 'a.pdf', data: '%PDF' }, { name: 'b.pdf', sharesWith: 0 }]), PICK);
     expect(shared).toEqual({ ok: false, message: 'Archive entries share or overlap their data.' });
     expect(pickFromArchive(zip([{ name: '../a.pdf', data: '%PDF' }]), PICK).ok).toBe(false);

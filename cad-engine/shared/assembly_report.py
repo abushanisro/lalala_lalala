@@ -1,9 +1,3 @@
-"""
-The JSON a /analyze/assembly call returns (contract: contract/assembly.schema.json, version SCHEMA_VERSION).
-
-Fields may be added within a version; consumers ignore unknown fields. A measurement that cannot be taken is null with a
-code in `problems`, never an invented number.
-"""
 from __future__ import annotations
 
 import os
@@ -21,7 +15,6 @@ SCHEMA_VERSION = 1
 
 
 def build_report(files: List[Tuple[str, str]]) -> Dict[str, Any]:
-    """`files` is (display name, path on disk) per STEP file. All files form one product."""
     assemblies: Dict[str, Assembly] = {}
     inputs: List[Dict[str, Any]] = []
     for i, (name, path) in enumerate(files):
@@ -45,7 +38,7 @@ def build_report(files: List[Tuple[str, str]]) -> Dict[str, Any]:
         part = {"id": definition, "name": names[definition], "file": files_of[definition], "quantity_total": quantity,
                 "volume_mm3": None, "surface_area_mm2": None, "bounding_box": None}
         if not BRepCheck_Analyzer(shapes[definition]).IsValid():
-            problems.append({"part": definition, "code": "invalid_geometry"})  # still measured; the caller decides
+            problems.append({"part": definition, "code": "invalid_geometry"})
         try:
             m = measure_solid(shapes[definition])
             part.update(volume_mm3=round(m["volume"], 4), surface_area_mm2=round(m["surface_area"], 4),
@@ -63,10 +56,6 @@ def build_report(files: List[Tuple[str, str]]) -> Dict[str, Any]:
 
 
 def kept_roots(assemblies: Dict[str, Assembly]) -> Tuple[List[Tuple[str, Node]], Dict[str, str]]:
-    """
-    The product lines of files read together, and the files whose root sits inside another file's assembly (file -> owner). An assembly
-    exported together with its parts lists those parts as separate files too: such a root is that assembly's component, not a second line.
-    """
     kept: List[Tuple[str, Node]] = []
     inside: Dict[str, str] = {}
     for name, assembly in assemblies.items():
@@ -85,7 +74,6 @@ def _node(node: Node, file: str) -> Dict[str, Any]:
 
 
 def _contains(nodes: List[Node], name: str) -> bool:
-    """True when `name` is a component (not a root) somewhere below `nodes`."""
     return any(c.name == name or _contains([c], name) for n in nodes for c in n.children)
 
 
@@ -100,22 +88,16 @@ def _parts(nodes: List[Node]):
 
 
 def part_file_name(part_id: str) -> str:
-    """The entry name of a part in the archive export_parts writes (the id's ':' is not portable in file names)."""
     return part_id.replace(":", "_") + ".step"
 
 
 def export_parts(files: List[Tuple[str, str]], wanted: Iterable[str], zip_path: str, work_dir: str) -> None:
-    """
-    Writes each wanted part (an `id` from build_report) as a STEP file of its own into a zip, so a part that only
-    exists inside an assembly file can be stored and analysed like any other part. The files must be given in the same
-    order as for build_report: the id starts with the file's position.
-    """
     shapes: Dict[str, Any] = {}
     for i, (_, path) in enumerate(files):
         try:
             shapes.update(read_assembly(path, prefix=f"{i}:").shapes)
         except StepReadError:
-            continue  # build_report already reported it as unreadable
+            continue
     ids = list(dict.fromkeys(wanted))
     unknown = [part_id for part_id in ids if part_id not in shapes]
     if unknown:

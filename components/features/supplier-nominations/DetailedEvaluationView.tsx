@@ -72,7 +72,6 @@ export function DetailedEvaluationView({
 }: DetailedEvaluationViewProps) {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'capability' | 'rating' | 'cost'>('dashboard');
 
-  // Capability scores state - populated from API
   const [capabilityScores, setCapabilityScores] = useState<CapabilityTabState>({
     criteria: [],
     suppliers: []
@@ -84,7 +83,6 @@ export function DetailedEvaluationView({
   const [editingCapabilityScores, setEditingCapabilityScores] = useState<Record<string, Record<string, number>>>({});
   const [isSavingCapability, setIsSavingCapability] = useState(false);
 
-  // State for real-time score tracking
   const [ratingEngineScores, setRatingEngineScores] = useState<VendorRatingOverallScores>({
     sectionWiseCapability: 0,
     riskMitigation: 0,
@@ -94,19 +92,14 @@ export function DetailedEvaluationView({
   });
   const [costAnalysisScore, setCostAnalysisScore] = useState(0);
 
-  // Fetch full nomination data to get all vendors
   const { data: fullNomination } = useSupplierNomination(nominationId);
 
-  // Memoized callback for cost data updates
   const handleCostDataUpdate = React.useCallback((data: any) => {
-    // Update cost analysis score when CostCompetencyAnalysis updates
     if (data && Array.isArray(data)) {
-      // Find current vendor index
       const currentVendorIndex = fullNomination?.vendorEvaluations?.findIndex(
         v => v.vendorId === evaluation.vendorId
       ) || 0;
 
-      // Calculate cost competitiveness based on actual cost values vs base/reference
       const netPriceRow = data.find((item: any) => item.costComponent === "Net Price/unit");
       const developmentCostRow = data.find((item: any) => item.costComponent === "Development cost");
       const leadTimeRow = data.find((item: any) => item.costComponent === "Lead Time Days");
@@ -121,20 +114,16 @@ export function DetailedEvaluationView({
         const vendorLeadTime = leadTimeRow.supplierValues?.[currentVendorIndex] || 0;
         const baseLeadTime = leadTimeRow.baseValue || 0;
 
-        // Calculate cost competitiveness for each factor (lower cost = higher score)
         const netPriceScore = baseNetPrice > 0 ? Math.max(0, (baseNetPrice - vendorNetPrice) / baseNetPrice * 100 + 100) : 100;
         const devCostScore = baseDevCost > 0 ? Math.max(0, (baseDevCost - vendorDevCost) / baseDevCost * 100 + 100) : 100;
         const leadTimeScore = baseLeadTime > 0 ? Math.max(0, (baseLeadTime - vendorLeadTime) / baseLeadTime * 100 + 100) : 100;
 
-        // Weight the scores: Cost Factor 33.33%, Development Cost 33.33%, Lead Time 33.34%
         const weightedScore = (netPriceScore * 0.3333) + (devCostScore * 0.3333) + (leadTimeScore * 0.3334);
 
-        // Normalize to 0-100% range
         const finalScore = Math.max(0, Math.min(100, weightedScore));
 
         setCostAnalysisScore(finalScore);
       } else {
-        // Fallback: use ranking-based calculation if cost data not available
         const totalScoreRow = data.find((item: any) => item.costComponent === "Total Score");
         if (totalScoreRow && totalScoreRow.supplierValues) {
           const totalScore = totalScoreRow.supplierValues[currentVendorIndex] || 0;
@@ -147,7 +136,6 @@ export function DetailedEvaluationView({
     }
   }, [fullNomination?.vendorEvaluations, evaluation.vendorId]);
 
-  // Load rating engine scores for real-time display
   useEffect(() => {
     const loadRatingEngineScores = async () => {
       if (!nominationId || !evaluation.vendorId) return;
@@ -163,24 +151,20 @@ export function DetailedEvaluationView({
     loadRatingEngineScores();
   }, [nominationId, evaluation.vendorId]);
 
-  // ENTERPRISE OPTIMIZATION: Load capability scores only once with efficient caching
   useEffect(() => {
     const loadCapabilityScores = async () => {
       if (!fullNomination?.vendorEvaluations || fullNomination.vendorEvaluations.length === 0 || !nominationId) {
         return;
       }
 
-      // Prevent duplicate calls - only load if we don't have data
       if (capabilityData.length > 0) {
         return;
       }
 
       setIsLoadingCapability(true);
       try {
-        // Single optimized call - get existing capability data
         let data = await getCapabilityScores(nominationId);
 
-        // Only initialize if truly no data exists
         if (!data || data.length === 0) {
           await initializeCapabilityScores(nominationId);
           data = await getCapabilityScores(nominationId);
@@ -188,7 +172,6 @@ export function DetailedEvaluationView({
 
         setCapabilityData(data);
 
-        // Transform data for table display efficiently
         const vendors = fullNomination.vendorEvaluations.map((v, index) => ({
           id: v.vendorId,
           name: v.vendorName || `Supplier -${index + 1}`
@@ -206,7 +189,6 @@ export function DetailedEvaluationView({
 
 } catch (error) {
         console.error('Failed to load capability scores:', error);
-        // Fallback to empty state if API fails
         setCapabilityScores({
           suppliers: fullNomination.vendorEvaluations.map((v, index) =>
             v.vendorName || `Supplier -${index + 1}`
@@ -221,7 +203,6 @@ export function DetailedEvaluationView({
     loadCapabilityScores();
   }, [fullNomination, nominationId]);
 
-  // Handle capability score local updates (no API call) - for current vendor only
   const updateCapabilityScoreLocal = (criteriaIndex: number, newScore: number) => {
     if (!fullNomination?.vendorEvaluations || !capabilityData[criteriaIndex]) {
       return;
@@ -237,7 +218,6 @@ export function DetailedEvaluationView({
 
     const validScore = Math.min(Math.max(0, newScore), criteria.maxScore || 100);
 
-    // Update editing state for current vendor
     setEditingCapabilityScores(prev => ({
       ...prev,
       [criteriaId]: {
@@ -247,20 +227,17 @@ export function DetailedEvaluationView({
     }));
   };
 
-  // Get criteria name (read-only)
   const getCriteriaName = (criteriaIndex: number): string => {
     const criteria = capabilityData[criteriaIndex];
     return criteria?.criteriaName || 'Unnamed Criteria';
   };
 
-  // Save all capability score changes in batch - ENTERPRISE BEST PRACTICE
   const saveCapabilityScores = async () => {
     if (!fullNomination?.vendorEvaluations) {
       toast.error('No vendor data available');
       return;
     }
 
-    // Check if there are any changes to save
     if (Object.keys(editingCapabilityScores).length === 0) {
       toast.error('No changes to save');
       return;
@@ -269,10 +246,8 @@ export function DetailedEvaluationView({
     setIsSavingCapability(true);
 
     try {
-      // Save score changes
       const updates: BatchCapabilityUpdate[] = [];
 
-      // Prepare batch updates - only for current vendor if this is single vendor view
       for (const [criteriaId, vendorScores] of Object.entries(editingCapabilityScores)) {
         for (const [vendorId, score] of Object.entries(vendorScores)) {
           updates.push({
@@ -284,15 +259,12 @@ export function DetailedEvaluationView({
       }
 
       if (updates.length > 0) {
-        // Single API call for all score updates (with fallback) - ENTERPRISE BEST PRACTICE
         await batchUpdateCapabilityScores(nominationId, updates);
       }
 
-      // Refresh capability data from server to ensure consistency
       const refreshedData = await getCapabilityScores(nominationId);
       setCapabilityData(refreshedData);
 
-      // Transform refreshed data for table display
       if (fullNomination?.vendorEvaluations) {
         const vendors = fullNomination.vendorEvaluations.map((v, index) => ({
           id: v.vendorId,
@@ -305,7 +277,6 @@ export function DetailedEvaluationView({
         }
       }
 
-      // Clear editing state
       setEditingCapabilityScores({});
       setIsEditingCapability(false);
 
@@ -313,7 +284,6 @@ export function DetailedEvaluationView({
     } catch (error) {
       console.error('Failed to save capability scores:', error);
 
-      // Provide specific error message based on the error type
       const errorMessage = error instanceof Error ? error.message : 'Unknown error';
       if (errorMessage.includes('token') || errorMessage.includes('401')) {
         toast.error('Session expired. Please refresh the page and try again.');
@@ -325,19 +295,16 @@ export function DetailedEvaluationView({
         toast.error(`Failed to save scores: ${errorMessage}`);
       }
 
-      // Keep editing mode active on error so user can retry
     } finally {
       setIsSavingCapability(false);
     }
   };
 
-  // Cancel capability score editing
   const cancelCapabilityEditing = () => {
     setEditingCapabilityScores({});
     setIsEditingCapability(false);
   };
 
-// Get current score (edited or original) for the current vendor
   const getCurrentCapabilityScore = (criteriaIndex: number): number => {
     if (!fullNomination?.vendorEvaluations || !capabilityData[criteriaIndex]) {
       return 0;
@@ -351,17 +318,11 @@ export function DetailedEvaluationView({
       return 0;
     }
 
-    // Return edited score or original score for current vendor
     return editingCapabilityScores[criteriaId]?.[currentVendorId] ??
       criteria.vendorScores?.[currentVendorId] ?? 0;
   };
 
-  // Approval workflow functions removed
-
-// renderApprovalTab function removed
-
   const renderCapabilityTab = () => {
-    // Show loading state
     if (isLoadingCapability) {
       return (
         <div className="flex justify-center items-center h-64">
@@ -370,24 +331,15 @@ export function DetailedEvaluationView({
       );
     }
 
-    // Calculate total for current vendor using current scores (including edited ones)
     const currentVendorTotal = capabilityScores.criteria.reduce((sum, _criteria, criteriaIndex) => {
       const currentScore = getCurrentCapabilityScore(criteriaIndex);
       return sum + currentScore;
     }, 0);
     const maxTotal = capabilityScores.criteria.reduce((sum, _criteria) => sum + (_criteria.maxScore || 0), 0);
 
-    // Calculate ranks (1 = highest score)
-    /* const ranks = totals.map((total, index) => {
-      const higherScores = totals.filter(score => score > total).length;
-      return higherScores + 1;
-    }); */
-
     return (
       <div className="space-y-6">
-        {/* Header with Actions */}
         <div className="flex items-center justify-end gap-4">
-          {/* Action Buttons */}
           <div className="flex items-center gap-2">
             {isEditingCapability ? (
               <>
@@ -440,11 +392,9 @@ export function DetailedEvaluationView({
           </div>
         </div>
 
-        {/* Capability Scoring Table */}
         <Card className="bg-card border-border shadow-lg">
           <CardContent className="p-0">
             <div className="overflow-x-auto min-w-full">
-              {/* Header Row */}
               <div className="grid grid-cols-3 bg-card border-b border-border sticky top-0">
                 <div className="text-foreground font-semibold py-4 px-6 text-left">
                   CRITERIA
@@ -457,7 +407,6 @@ export function DetailedEvaluationView({
                 </div>
               </div>
 
-              {/* Table Body */}
               <div className="bg-card">
                 {capabilityData.length === 0 ? (
                   <div className="grid grid-cols-1 text-center py-8 text-muted-foreground border-b border-border">
@@ -511,7 +460,6 @@ export function DetailedEvaluationView({
                       </div>
                     ))}
 
-                    {/* Total Score Row */}
                     <div className="grid grid-cols-3 border-b-2 border-border bg-card">
                       <div className="text-foreground font-bold py-4 px-6">
                         Total Score
@@ -533,12 +481,9 @@ export function DetailedEvaluationView({
     );
   };
 
-// renderTechnicalTab function removed
-
   return (
     <div className="animate-fade-in">
       <div className="space-y-6">
-        {/* Header */}
         <div className="flex justify-between items-start">
           <div className="flex items-center gap-4">
             <Button
@@ -578,7 +523,6 @@ export function DetailedEvaluationView({
             <div className="text-3xl font-bold text-foreground">
               {(() => {
                 if (activeTab === 'capability' && capabilityScores.criteria.length > 0) {
-                  // Real-time capability score calculation
                   const totalActualScore = capabilityScores.criteria.reduce((sum, _criteria, criteriaIndex) => {
                     const currentScore = getCurrentCapabilityScore(criteriaIndex);
                     return sum + currentScore;
@@ -590,12 +534,10 @@ export function DetailedEvaluationView({
                   const capabilityPercentage = totalMaxScore > 0 ? (totalActualScore / totalMaxScore) * 100 : 0;
                   return capabilityPercentage.toFixed(1);
                 } else if (activeTab === 'dashboard') {
-                  // Real-time overall score calculation from all components
                   const capabilityWeight = 0.4;
                   const ratingWeight = 0.4;
                   const costWeight = 0.2;
 
-                  // Get capability score
                   let capabilityScore = 0;
                   if (capabilityScores.criteria.length > 0) {
                     const totalActual = capabilityScores.criteria.reduce((sum, _criteria, criteriaIndex) => {
@@ -605,10 +547,8 @@ export function DetailedEvaluationView({
                     capabilityScore = totalMax > 0 ? (totalActual / totalMax) * 100 : 0;
                   }
 
-                  // Get rating engine score (weighted average of section capability and risk mitigation)
                   const ratingScore = ratingEngineScores.sectionWiseCapability * 0.6 + ratingEngineScores.riskMitigation * 0.4;
 
-                  // Get cost analysis score
                   const costScore = costAnalysisScore;
 
                   const overallScore = (capabilityScore * capabilityWeight) +
@@ -617,14 +557,11 @@ export function DetailedEvaluationView({
 
                   return overallScore.toFixed(1);
                 } else if (activeTab === 'cost') {
-                  // Real-time cost analysis score
                   return costAnalysisScore.toFixed(1);
                 } else if (activeTab === 'rating') {
-                  // Real-time rating engine score (weighted combination)
                   const ratingScore = ratingEngineScores.sectionWiseCapability * 0.6 + ratingEngineScores.riskMitigation * 0.4;
                   return ratingScore.toFixed(1);
                 } else {
-                  // Default - same as dashboard calculation
                   const capabilityWeight = 0.4;
                   const ratingWeight = 0.4;
                   const costWeight = 0.2;
@@ -658,7 +595,6 @@ export function DetailedEvaluationView({
           </div>
         </div>
 
-        {/* Tabs */}
         <div className="border-b border-border">
           <nav className="flex space-x-8">
             {[
@@ -685,7 +621,6 @@ export function DetailedEvaluationView({
           </nav>
         </div>
 
-        {/* Tab Content */}
         <div className="py-6">
           {activeTab === 'dashboard' && (
             <SupplierEvaluationDashboard
@@ -707,7 +642,6 @@ export function DetailedEvaluationView({
               vendorName={vendor?.name}
               nominationId={nominationId}
               onScoreUpdate={async (_scores) => {
-                // Refresh rating engine scores when VendorRatingEngine updates
                 try {
                   const updatedScores = await getVendorRatingOverallScores(nominationId, evaluation.vendorId);
                   setRatingEngineScores(updatedScores);

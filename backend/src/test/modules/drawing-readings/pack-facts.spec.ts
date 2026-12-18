@@ -107,7 +107,6 @@ describe('PackReader', () => {
     expect(facts.notRead[0]).toContain(`2 drawings past the first ${MAX_DRAWINGS_SHOWN} were not shown`);
   });
 
-  // A server that sends no files to the AI service (AI_SEND_FILES=false): the customer's drawings stay on it.
   it('where files are not sent, the drawings of a pack are named and none is shown; its STEP parts are still measured', async () => {
     const measured: string[][] = [];
     const reader = new PackReader((steps) => { measured.push(steps.map(s => s.path)); return Promise.resolve(report()); });

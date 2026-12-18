@@ -5,7 +5,6 @@ import { cn } from '@/lib/utils';
 const initialsOf = (name: string | undefined): string =>
   (name ?? '').split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((word) => word.charAt(0).toUpperCase()).join('') || '?';
 
-/** A project's picture, filling its container, or a placeholder when none has been drawn yet. */
 export function ProjectPicture({ thumbnailUrl, className, compact }: { thumbnailUrl?: string | undefined; className?: string | undefined; compact?: boolean | undefined }) {
   return thumbnailUrl ? (
     // eslint-disable-next-line @next/next/no-img-element -- a stored data URL, not a file Next can optimise
@@ -15,7 +14,6 @@ export function ProjectPicture({ thumbnailUrl, className, compact }: { thumbnail
   );
 }
 
-/** The owner's photo, else their initials. A photo is signed for its own user only, so only the signed-in user's is ever given. */
 export function OwnerAvatar({ name, photoUrl, className }: { name?: string | undefined; photoUrl?: string | undefined; className?: string | undefined }) {
   return (
     <Avatar className={cn('h-9 w-9', className)} title={name ?? 'Owner'}>

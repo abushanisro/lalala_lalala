@@ -9,22 +9,15 @@ export const MOLDING_PROCESS_NAMES: readonly MoldingProcessName[] = ['Injection 
 export interface PlasticDfmView {
   status: 'ok' | 'no_analysis' | 'unavailable';
   result: PlasticDfmResult | null;
-  /** Why there is no result, or what limits it (for example a material that is not in Raw Materials, whose material-specific rules then use the general rows). */
   reasons: string[];
 }
 
-/** The analysis of a plastic part as the DFM engine reads it (feature_graph.summary). */
 interface PlasticSummary { plasticDraftFaces?: unknown; plasticWallFaces?: unknown; plasticWallResolutionMm?: unknown; plasticFeatureGraph?: Parameters<typeof holesOfPlasticGraph>[0] }
 
-/**
- * The design-for-molding checks of an item's analysis against the staged rule data (manufacturabilitySeverity, adviceRules, smallHoleDiamBorder), for the item's material
- * type. Evaluated when asked and not stored with the analysis: the material can change after the analysis, and the thresholds depend on it.
- */
 @Injectable()
 export class PlasticDfmService {
   private cached: { ref: PlasticDfmReference } | null = null;
 
-  /** The rule data is public-read reference data: read with the caller's own client, so this service has no privileged access. */
   private async reference(db: DbClient): Promise<{ ref: PlasticDfmReference | null; missing: string[] }> {
     if (this.cached) return { ref: this.cached.ref, missing: [] };
     const [tables, vars] = await Promise.all([
@@ -46,7 +39,6 @@ export class PlasticDfmService {
     return { ref, missing: [] };
   }
 
-  /** The item's material type from Raw Materials (the "Material Type" the severity rows are keyed by), or null when the grade is not a staged material. */
   private async materialType(client: DbClient, grade: string | null): Promise<string | null> {
     const g = grade?.trim();
     if (!g) return null;

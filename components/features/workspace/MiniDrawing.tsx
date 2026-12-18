@@ -9,11 +9,6 @@ import { apiClient } from '@/lib/api/client';
 import type { BOMItem } from '@/lib/api/hooks/useBOMItems';
 import { isPicture } from '@/lib/intake/plan';
 
-/**
- * The part's 2D drawing in the preview, as the full page's 2D tab shows it: a picture whole (it can be enlarged and moved), a PDF in
- * the browser's own reader. The file is read through its signed link and held as its bytes (the file store forbids being framed),
- * downloaded only once someone turns to it and kept while the preview is open, so going back and forth never downloads it again.
- */
 export function MiniDrawing({ item }: { item: BOMItem }) {
   const path = item.file2dPath ?? '';
   const name = (path.split('/').pop() ?? '2D drawing').replace(/^\d+_/, '');

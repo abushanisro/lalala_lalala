@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-/**
- * Writes migration 1112 (the Sheet Metal Roll Forming machines: the USA line machines at the user's chosen rates, their India twins, and the
- * process group's material group) from memory/Sheet metal roll forming and memory/Countries data:
- *   node scripts/generate-roll-forming-machines-migration.js
- * Re-run and diff instead of editing the migration.
- */
 const { readdirSync, writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv, sqlStr, sqlNum, twinMachinesSql } = require('../migrations/scripts/lib/memory-machine-seed.js');
@@ -13,10 +7,8 @@ const MEMORY = join(__dirname, '../../memory');
 const DIR = 'Sheet metal roll forming';
 const COUNTRIES = 'Countries data';
 const OUT = join(__dirname, '../migrations/1112_roll_forming_machines.sql');
-// The process group as the database has it (migrations 855, 862, 863); the exports name the same machines under this commodity.
 const GROUP = 'Sheet Metal Roll Forming';
 const COMMODITY = 'Sheet Metal - Roll Forming';
-// Each line process: its World Average machine file (migration 862 seeded the USA rows from it) and the machine class 862 gave it.
 const PROCESSES = {
   'Coil Flattener': 'coil_flattener_machines.csv',
   'Coil Material Stock': 'coil_material_stock_machine.csv',
@@ -30,18 +22,12 @@ const PROCESSES = {
   Uncoiler: 'uncoiler_machines.csv',
 };
 const classOf = (process) => `sheet_roll_forming_${process.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
-// The USA rate (the user's decision, 2026-11-22, as for Hydroforming): no export lists the USA, so the overheads are the Netherlands export's.
 const USA_PROXY = 'Netherlands_XML_Data_.csv';
 const INDIA = 'India_XML_Data_.csv';
-// The labour of each wage grade (USD/hr): the rate most of the grade's HR Rates rows carry (SELECT location, wage_grade, usd_labor_rate_per_hr,
-// count(*) FROM mhr_records ... GROUP BY 1, 2, 3): USA 4 - Metal 43.21 (289 rows), 3 - Metal 36.30 (560); India 4 - Metal 2.30 (238),
-// 3 - Metal 1.73 (294), as migrations 1049, 1063, 1089 and 1109 took them. 0 - Metal is the coil as supplied: no operator.
 const GRADE_RATE = { '4 - Metal': { USA: 43.21, India: 2.30 }, '3 - Metal': { USA: 36.30, India: 1.73 }, '0 - Metal': { USA: 0, India: 0 } };
-// Columns of a machine the exports must agree on (its own timing and size, not a country's rate).
 const MACHINE_COLUMNS = ['setupTime', 'maxLineSpeed', 'strokesPerMinute', 'coilLoadTime', 'numRollStands', 'shaftDiameter', 'maxStockThickness',
   'maxSectionHeight', 'maxCoilCapacity', 'maxStockWidth'];
 
-/** A number as an export writes it: plain, or "$ 56.26" / "$ -" (Canada, China, Mexico, Singapore). */
 const num = (v) => {
   if (v == null) return null;
   const s = String(v).replace(/[$\s,]/g, '');
@@ -53,10 +39,8 @@ const cents = (v, what) => {
   if (n == null || n < 0) throw new Error(`not a rate: ${what} = ${v}`);
   return Math.round(n * 100) / 100;
 };
-// One press is spelt "Mulitpress" in the exports and "Multipress" in the World Average files (and the database).
 const machineName = (s) => String(s).trim().replace(/^Mulitpress\b/, 'Multipress');
 
-// The wage grade of each process, and the World Average machines (the USA rows of migration 862: name and seeded rates).
 const grades = Object.fromEntries(readCsv(join(MEMORY, DIR, 'roll_forming_wage_grades.csv')).rows.map((r) => [r['Process Name'], r['Wage Grade Name']]));
 const seed = {};
 for (const [process, file] of Object.entries(PROCESSES)) {
@@ -70,7 +54,6 @@ for (const [process, file] of Object.entries(PROCESSES)) {
   }));
 }
 
-// Every export's roll forming rows, by process and machine name; columns matched by their trimmed header (Singapore pads them).
 function exportRows(file) {
   const t = readCsv(join(MEMORY, COUNTRIES, file));
   const col = (name) => t.columns.find((c) => c.trim() === name);
@@ -85,7 +68,6 @@ const expected = Object.entries(seed).flatMap(([process, ms]) => ms.map((m) => `
 for (const [file, rows] of Object.entries(exportsByFile)) {
   if (JSON.stringify([...rows.keys()].sort()) !== JSON.stringify(expected)) throw new Error(`${file}: its ${COMMODITY} machines are not the World Average files'`);
 }
-// A machine's own data is the same in every export (checked), and its setup time is the World Average file's (which rounds it to 0.01 h).
 const proxy = exportsByFile[USA_PROXY];
 for (const [file, rows] of Object.entries(exportsByFile)) {
   for (const [key, r] of rows) {
@@ -104,7 +86,6 @@ for (const [process, ms] of Object.entries(seed)) {
 const usaBasis = (process) => `overheads memory/${COUNTRIES}/${USA_PROXY} (no export lists the USA); labour ${grades[process]} USA ${GRADE_RATE[grades[process]].USA.toFixed(2)}`;
 const indiaBasis = (process) => `overheads memory/${COUNTRIES}/${INDIA}; labour ${grades[process]} India ${GRADE_RATE[grades[process]].India.toFixed(2)}`;
 
-// USA: the Netherlands overheads and the USA labour of the grade, replacing the World Average rates migration 862 seeded (and only those).
 const usa = Object.entries(seed).flatMap(([process, ms]) => ms.map((m) => {
   const r = proxy.get(`${process}|${m.name}`);
   return {
@@ -114,7 +95,6 @@ const usa = Object.entries(seed).flatMap(([process, ms]) => ms.map((m) => {
   };
 })).sort((a, b) => (a.cls + a.name).localeCompare(b.cls + b.name));
 
-// India: twins of all of them, the India export's overheads and the India labour of the grade.
 const india = exportsByFile[INDIA];
 const twins = usa.map((u) => {
   const r = india.get(`${u.process}|${u.name}`);

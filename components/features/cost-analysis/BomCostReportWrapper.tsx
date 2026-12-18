@@ -43,7 +43,6 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
   bomId, 
   bomName = "Assembly" 
 }) => {
-  // Use the cost data provider to get aggregated cost data
   const { getCostData, getAggregatedData, getError, calculateBomCosts, isCalculating } = useCostData();
   const [bomItems, setBomItems] = useState<BOMItem[]>([]);
   
@@ -51,7 +50,6 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
   const aggregated = getAggregatedData(bomId);
   const costError = getError(bomId);
 
-  // Fetch BOM items for detailed part information
   useEffect(() => {
     const fetchBomItems = async () => {
       try {
@@ -69,15 +67,12 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
     }
   }, [bomId]);
 
-  // Trigger calculation once when the BOM is first loaded. After a failure the
-  // error is shown with a retry button instead of retrying in a loop.
   useEffect(() => {
     if (bomId && !costData && !costError && !isCalculating) {
       calculateBomCosts(bomId);
     }
   }, [bomId, costData, costError, isCalculating, calculateBomCosts]);
 
-  // Loading state
   if (isCalculating) {
     return (
       <Card>
@@ -108,7 +103,6 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
     );
   }
 
-  // No data state
   if (!aggregated || !costData) {
     return (
       <Card>
@@ -149,7 +143,6 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
 
   return (
     <div className="card border-l-4 border-l-primary shadow-md rounded-lg overflow-hidden">
-      {/* Header */}
       <div className="bg-primary py-3 px-4">
         <div className="flex items-center justify-between">
           <h6 className="m-0 font-semibold text-primary-foreground">
@@ -173,7 +166,6 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
       </div>
 
       <div className="bg-card p-6 space-y-6">
-        {/* Summary Cards */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-7 gap-3">
           <div className="bg-background p-3 rounded border border-border">
             <div className="mb-1">
@@ -239,7 +231,6 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
           </div>
         </div>
 
-        {/* Detailed Part-wise Cost Breakdown Table */}
         <div>
           <h3 className="text-sm font-semibold mb-3">Detailed Part-wise Cost Breakdown</h3>
           <div className="overflow-x-auto">
@@ -259,9 +250,7 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {/* Show all BOM items, even if cost data is missing */}
                 {bomItems.length > 0 ? bomItems.map((bomItem, index) => {
-                  // Find corresponding cost data for this BOM item
                   const costItem = costData.find(ci => ci.itemId === bomItem.id);
                   const breakdown = costItem?.breakdown ?? UNKNOWN_COST_BREAKDOWN;
                   
@@ -339,7 +328,6 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
                     </tr>
                   );
                 }) : 
-                // Fallback: show cost data items if BOM items are not loaded yet
                 costData.map((item, index) => {
                   const breakdown = item.breakdown;
                   
@@ -424,20 +412,15 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
           </div>
         </div>
 
-        {/* Hierarchical Cost Summary by Item Type */}
         <div>
           <h3 className="text-sm font-semibold mb-3">Hierarchical Cost Summary by Item Type</h3>
           <div className="space-y-4">
-            {/* Calculate costs by item type */}
             {(() => {
-              // Group BOM items and their costs by type
               const assemblies = bomItems.filter(item => item.itemType === 'assembly');
               const subAssemblies = bomItems.filter(item => item.itemType === 'sub_assembly');
               const childParts = bomItems.filter(item => item.itemType === 'child_part');
 
-              // Calculate totals for each type
               const calculateTypeTotal = (items: typeof bomItems) => {
-                // null when any item's cost is unknown: a total with a missing term is not a total.
                 let total = 0;
                 for (const item of items) {
                   const cost = costData.find(ci => ci.itemId === item.id)?.breakdown.totalCost ?? null;
@@ -459,7 +442,6 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
 
               return (
                 <div className="space-y-3">
-                  {/* Assemblies */}
                   {assemblies.length > 0 && (
                     <div className="border border-primary/30 rounded-lg p-4 bg-primary/5">
                       <div className="flex items-center justify-between mb-3">
@@ -499,7 +481,6 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
                     </div>
                   )}
 
-                  {/* Sub-Assemblies */}
                   {subAssemblies.length > 0 && (
                     <div className="border border-secondary/30 rounded-lg p-4 bg-secondary/5">
                       <div className="flex items-center justify-between mb-3">
@@ -539,7 +520,6 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
                     </div>
                   )}
 
-                  {/* Child Parts */}
                   {childParts.length > 0 && (
                     <div className="border border-primary/30 rounded-lg p-4 bg-primary/5">
                       <div className="flex items-center justify-between mb-3">
@@ -579,7 +559,6 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
                     </div>
                   )}
 
-                  {/* Total Summary */}
                   <div className="border-2 border-foreground rounded-lg p-4 bg-muted">
                     <div className="flex items-center justify-between">
                       <div className="flex flex-col">
@@ -602,7 +581,6 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
                       </div>
                     </div>
 
-                    {/* Breakdown by type percentages */}
                     <div className="mt-4 grid grid-cols-3 gap-4 text-center">
                       <div className="p-3 bg-primary/15 border border-primary/30 rounded-lg">
                         <div className="text-sm font-medium text-primary">Assembly</div>
@@ -633,7 +611,6 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
           </div>
         </div>
 
-        {/* Margins Section - Real API Data */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 border border-border rounded">
           <div className="text-center">
             <div className="text-xs text-muted-foreground mb-1">Average SGA</div>
@@ -655,7 +632,6 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
           </div>
         </div>
 
-        {/* Top-Level Assemblies - Real API Data */}
         <div>
           <h3 className="text-sm font-semibold mb-3">Top-Level Assemblies</h3>
           <div className="space-y-2">

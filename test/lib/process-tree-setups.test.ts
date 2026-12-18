@@ -4,8 +4,6 @@ import type { BOMItem, CostSummaryDto } from '@/lib/api/hooks/useBOMItems';
 import { buildProcessTree, type ProcessTreeNode } from '@/lib/features/process-tree';
 import type { FeatureGraph, FeatureGraphSummary } from '@/lib/types/manufacturing';
 
-// A turned part on a lathe that chucks it twice. The cost engine states each line's own setups where its features say how they are
-// reached; the tree shows them beside each step, the route's beside the part, and a step with no count of its own within its machine's.
 const item = { id: 'i1', name: 'Hub', partNumber: 'P-1', material: 'Aluminium', materialGrade: '6061', quantity: 1 } as unknown as BOMItem;
 const summary = {} as FeatureGraphSummary;
 const fg = { classification: { family: 'turned' }, feature_graph_v2: { features: [] } } as unknown as FeatureGraph;
@@ -27,7 +25,6 @@ describe('buildProcessTree: how many times the part is held', () => {
   it('the route\'s setups stand beside the part', () => {
     const tree = buildProcessTree(item, fg, summary, 'USA', undefined, cost());
     expect(tree).toMatchObject({ kind: 'part', setups: '2 setups' });
-    // A route made on two machines says which takes how many.
     const pair = buildProcessTree(item, fg, summary, 'USA', undefined, cost({
       setupCount: 4, setupsByMachine: [{ machineClass: '3_axis_lathe', label: '3 Axis Lathe', setups: 3 }, { machineClass: '5_axis_mill', label: '5 Axis Mill', setups: 1 }],
     }));
@@ -56,8 +53,6 @@ describe('buildProcessTree: how many times the part is held', () => {
   });
 });
 
-// A line the part's CAM programs time keeps the CAD features it makes as its rows (backend milledFeatureRows, tapThreadGroups). The line
-// has one time, its programs': a row names its feature and lights it, and states no time of its own.
 describe('buildProcessTree: the features of a CAM-timed step', () => {
   const camTime = { source: 'generated', programs: ['live-tool-1.nc'], machineName: 'Lathe A', operations: [], calculatorMin: null, unreachedPct: 0 };
   const slots = { name: 'Slot Milling // Slot ×2', timeSec: 4, featureType: 'Slot', count: 2, featureIds: ['Slot-radial_c9'], faceIds: [4, 5, 6, 7] };

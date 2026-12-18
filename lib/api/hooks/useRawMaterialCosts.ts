@@ -1,9 +1,3 @@
-/**
- * React hooks for Raw Material Cost API
- *
- * Provides hooks for managing raw material cost records linked to BOM items
- */
-
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../client';
 import { toast } from 'sonner';
@@ -30,9 +24,6 @@ export interface RawMaterialCostInput {
   quarter?: string;
   notes?: string;
   isActive?: boolean;
-  // Explicit, auditable Calculated-vs-Override distinction for Gross Usage
-  // (Net Usage override support can follow the same shape later) -- see
-  // RawMaterialDialog's "Edit — override manually" flow.
   grossUsageIsOverridden?: boolean;
   grossUsageOverrideReason?: string;
 }
@@ -101,9 +92,6 @@ export interface UseRawMaterialCostsOptions {
   enabled?: boolean;
 }
 
-/**
- * Hook to fetch raw material costs
- */
 export function useRawMaterialCosts(options: UseRawMaterialCostsOptions = {}) {
   const { bomItemId, isActive = true, page = 1, limit = 100, enabled = true } = options;
 
@@ -122,24 +110,10 @@ export function useRawMaterialCosts(options: UseRawMaterialCostsOptions = {}) {
       return data;
     },
     enabled: enabled && !!bomItemId,
-    // Same fix as useMHRRecords/useMHRBenchmark/useLHR/useLHRBenchmark for the
-    // exact same bug: the global QueryClient default (refetchOnMount: false,
-    // staleTime: 5min — lib/providers/query-provider.tsx) means once this
-    // exact (bomItemId, isActive, page, limit) key is fetched, it stays
-    // cached for the rest of the browser tab's life regardless of what
-    // changes server-side. Confirmed live: a material's overhead_cost/
-    // total_cost were 0.0000 under the old INR-precision engine bug, got
-    // fixed and recomputed server-side (a fresh unit_cost + overhead save),
-    // but this panel kept showing the old ₹0.00 total because the list
-    // query itself was never re-verified — only the record's own edit
-    // dialog (a different query key) had fresh data.
     refetchOnMount: 'always',
   });
 }
 
-/**
- * Hook to create raw material cost
- */
 export function useCreateRawMaterialCost() {
   const queryClient = useQueryClient();
 
@@ -149,7 +123,6 @@ export function useCreateRawMaterialCost() {
       return result;
     },
     onSuccess: () => {
-      // Invalidate all raw-material-costs queries for this bomItemId
       queryClient.invalidateQueries({
         queryKey: ['raw-material-costs'],
         exact: false,
@@ -175,9 +148,6 @@ export function useCreateRawMaterialCost() {
   });
 }
 
-/**
- * Hook to update raw material cost
- */
 export function useUpdateRawMaterialCost() {
   const queryClient = useQueryClient();
 
@@ -187,7 +157,6 @@ export function useUpdateRawMaterialCost() {
       return result;
     },
     onSuccess: (data) => {
-      // Invalidate all raw-material-costs queries
       queryClient.invalidateQueries({
         queryKey: ['raw-material-costs'],
         exact: false,
@@ -214,9 +183,6 @@ export function useUpdateRawMaterialCost() {
   });
 }
 
-/**
- * Hook to delete raw material cost
- */
 export function useDeleteRawMaterialCost() {
   const queryClient = useQueryClient();
 
@@ -226,10 +192,7 @@ export function useDeleteRawMaterialCost() {
       return { id, bomItemId };
     },
     onSuccess: (_data, { bomItemId }) => {
-      // Invalidate raw material queries
       queryClient.invalidateQueries({ queryKey: ['raw-material-costs'], exact: false });
-      // Cost summary and route comparison depend on material — must re-fetch so the
-      // machine selector and process estimates reflect the removed material.
       queryClient.invalidateQueries({ queryKey: ['bom-items', bomItemId, 'cost-summary'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['bom-items', bomItemId, 'route-comparison'], exact: false });
       toast.success('Raw material cost deleted successfully');

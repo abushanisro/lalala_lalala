@@ -3,7 +3,6 @@ import { loadPowderMetalCalculatorSpec } from './powder-metal-calculator-spec';
 
 export const POWDER_METAL_CALCULATORS_MIGRATION = 1060;
 
-/** The SQL of migrations/1060_powder_metal_calculators.sql, built from the spec. */
 export function buildPowderMetalCalculatorsMigrationSql(): string {
   return buildDomainCalculatorsMigrationSql(loadPowderMetalCalculatorSpec(), {
     number: POWDER_METAL_CALCULATORS_MIGRATION,

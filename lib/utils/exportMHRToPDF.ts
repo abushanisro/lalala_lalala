@@ -1,8 +1,3 @@
-/**
- * MHR PDF Export Utility
- * Generates professional invoice-like PDFs for MHR records
- */
-
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { MHRRecord } from '@/lib/api/mhr';
@@ -24,29 +19,24 @@ export const exportMHRToPDF = ({
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
 
-  // Colors
-  const primaryColor: [number, number, number] = [41, 128, 185]; // Professional blue
-  const secondaryColor: [number, number, number] = [52, 73, 94]; // Dark blue-gray
+  const primaryColor: [number, number, number] = [41, 128, 185];
+  const secondaryColor: [number, number, number] = [52, 73, 94];
   const lightGray: [number, number, number] = [245, 245, 245];
 
   let currentY = 15;
 
-  // Header Section - Invoice Style
   doc.setFillColor(...primaryColor);
   doc.rect(0, 0, pageWidth, 35, 'F');
 
-  // Company Name
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(24);
   doc.setFont('helvetica', 'bold');
   doc.text(companyName, 15, 18);
 
-  // Document Title
   doc.setFontSize(14);
   doc.setFont('helvetica', 'normal');
   doc.text('MACHINE HOUR RATE REPORT', 15, 28);
 
-  // Date and Document Info (Right side)
   doc.setFontSize(10);
   const dateStr = new Date().toLocaleDateString('en-US', {
     year: 'numeric',
@@ -59,13 +49,11 @@ export const exportMHRToPDF = ({
 
   currentY = 45;
 
-  // Company Address
   doc.setTextColor(...secondaryColor);
   doc.setFontSize(9);
   doc.text(companyAddress, 15, currentY);
   currentY += 10;
 
-  // Summary Statistics Section
   const totalAnnualCost = records.reduce((sum, r) => sum + r.calculations.totalAnnualCost, 0);
   const avgMHR = records.reduce((sum, r) => sum + r.calculations.totalMachineHourRate, 0) / records.length;
   const totalLocations = new Set(records.map(r => r.location)).size;
@@ -80,13 +68,11 @@ export const exportMHRToPDF = ({
   const statsY = currentY + 8;
   const statSpacing = (pageWidth - 30) / 4;
 
-  // Stat 1: Total Records
   doc.text('TOTAL RECORDS', 20, statsY);
   doc.setFontSize(16);
   doc.setTextColor(...primaryColor);
   doc.text(records.length.toString(), 20, statsY + 10);
 
-  // Stat 2: Average MHR
   doc.setFontSize(10);
   doc.setTextColor(...secondaryColor);
   doc.text('AVG. MACHINE HOUR RATE', 20 + statSpacing, statsY);
@@ -94,7 +80,6 @@ export const exportMHRToPDF = ({
   doc.setTextColor(...primaryColor);
   doc.text(`$${avgMHR.toFixed(2)}/hr`, 20 + statSpacing, statsY + 10);
 
-  // Stat 3: Total Annual Cost
   doc.setFontSize(10);
   doc.setTextColor(...secondaryColor);
   doc.text('TOTAL ANNUAL COST', 20 + statSpacing * 2, statsY);
@@ -102,7 +87,6 @@ export const exportMHRToPDF = ({
   doc.setTextColor(...primaryColor);
   doc.text(`$${totalAnnualCost.toLocaleString('en-US')}`, 20 + statSpacing * 2, statsY + 10);
 
-  // Stat 4: Locations
   doc.setFontSize(10);
   doc.setTextColor(...secondaryColor);
   doc.text('LOCATIONS', 20 + statSpacing * 3, statsY);
@@ -112,14 +96,12 @@ export const exportMHRToPDF = ({
 
   currentY += 35;
 
-  // MHR Records Table
   doc.setFontSize(12);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...secondaryColor);
   doc.text('Machine Hour Rate Details', 15, currentY);
   currentY += 8;
 
-  // Prepare table data
   const tableData = records.map(record => [
     record.machineName,
     record.location,
@@ -162,30 +144,27 @@ export const exportMHRToPDF = ({
       fillColor: [250, 250, 250],
     },
     columnStyles: {
-      0: { cellWidth: 35 }, // Machine Name
-      1: { cellWidth: 25 }, // Location
-      2: { cellWidth: 25 }, // Commodity
-      3: { cellWidth: 28 }, // Manufacturer
-      4: { cellWidth: 25 }, // Model
-      5: { cellWidth: 25, halign: 'right', fontStyle: 'bold' }, // MHR
-      6: { cellWidth: 25, halign: 'right' }, // Fixed Cost
-      7: { cellWidth: 28, halign: 'right' }, // Variable Cost
-      8: { cellWidth: 30, halign: 'right' }, // Annual Cost
+      0: { cellWidth: 35 },
+      1: { cellWidth: 25 },
+      2: { cellWidth: 25 },
+      3: { cellWidth: 28 },
+      4: { cellWidth: 25 },
+      5: { cellWidth: 25, halign: 'right', fontStyle: 'bold' },
+      6: { cellWidth: 25, halign: 'right' },
+      7: { cellWidth: 28, halign: 'right' },
+      8: { cellWidth: 30, halign: 'right' },
     },
     margin: { left: 15, right: 15 },
   });
 
-  // Footer on each page
   const totalPages = (doc as any).internal.pages.length - 1;
   for (let i = 1; i <= totalPages; i++) {
     doc.setPage(i);
 
-    // Footer line
     doc.setDrawColor(...primaryColor);
     doc.setLineWidth(0.5);
     doc.line(15, pageHeight - 15, pageWidth - 15, pageHeight - 15);
 
-    // Footer text
     doc.setFontSize(8);
     doc.setTextColor(128, 128, 128);
     doc.text(
@@ -207,14 +186,10 @@ export const exportMHRToPDF = ({
     );
   }
 
-  // Save the PDF
   const fileName = `MHR-Report-${new Date().toISOString().split('T')[0]}.pdf`;
   doc.save(fileName);
 };
 
-/**
- * Export single MHR record with detailed breakdown
- */
 export const exportSingleMHRToPDF = (
   record: MHRRecord,
   companyName = 'Your Company Name',
@@ -230,7 +205,6 @@ export const exportSingleMHRToPDF = (
 
   let currentY = 15;
 
-  // Header
   doc.setFillColor(...primaryColor);
   doc.rect(0, 0, pageWidth, 40, 'F');
 
@@ -254,13 +228,11 @@ export const exportSingleMHRToPDF = (
 
   currentY = 50;
 
-  // Company Address
   doc.setTextColor(...secondaryColor);
   doc.setFontSize(9);
   doc.text(companyAddress, 15, currentY);
   currentY += 10;
 
-  // Machine Information Section
   doc.setFillColor(...lightGray);
   doc.rect(15, currentY, pageWidth - 30, 45, 'F');
 
@@ -301,7 +273,6 @@ export const exportSingleMHRToPDF = (
 
   currentY += 15;
 
-  // Key Metrics Section
   doc.setFillColor(...primaryColor);
   doc.rect(15, currentY, pageWidth - 30, 35, 'F');
 
@@ -326,7 +297,6 @@ export const exportSingleMHRToPDF = (
 
   currentY += 45;
 
-  // Cost Breakdown Table
   doc.setTextColor(...secondaryColor);
   doc.setFontSize(12);
   doc.setFont('helvetica', 'bold');
@@ -370,7 +340,6 @@ export const exportSingleMHRToPDF = (
     },
   });
 
-  // Footer
   doc.setDrawColor(...primaryColor);
   doc.setLineWidth(0.5);
   doc.line(15, pageHeight - 15, pageWidth - 15, pageHeight - 15);
@@ -380,7 +349,6 @@ export const exportSingleMHRToPDF = (
   doc.text(`${companyName} - MHR Calculation Report`, 15, pageHeight - 10);
   doc.text(`Generated on ${dateStr}`, pageWidth - 15, pageHeight - 10, { align: 'right' });
 
-  // Save
   const fileName = `MHR-${record.machineName.replace(/[^a-z0-9]/gi, '-')}-${new Date().toISOString().split('T')[0]}.pdf`;
   doc.save(fileName);
 };

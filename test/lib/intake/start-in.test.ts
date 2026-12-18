@@ -12,7 +12,6 @@ describe("where a new job starts", () => {
   it("is India in its default region (Pune, Maharashtra), in rupees, unless a deployment configures another place", () => {
     expect(CONFIGURED_START).toEqual({ location: "India", region: "" });
     expect(startIn(FACTORIES, REGIONS)).toEqual({ location: "India", region: "", regionName: "Pune (Maharashtra)", currency: "INR" });
-    // A deployment that names a region starts there.
     expect(startIn(FACTORIES, REGIONS, { location: "India", region: "Hosur" })).toEqual({ location: "India", region: "Hosur", regionName: "Hosur (Tamil Nadu)", currency: "INR" });
   });
 
@@ -32,7 +31,7 @@ describe("the region a name means", () => {
   it("is the one written as its key or its name, or whose name starts with the word", () => {
     expect(regionMeant(REGIONS, "hosur")).toBe(HOSUR);
     expect(regionMeant(REGIONS, "Chennai (Tamil Nadu)")).toBe(CHENNAI);
-    expect(regionMeant(REGIONS, "Tamil Nadu")).toBe(CHENNAI);              // a key in full
+    expect(regionMeant(REGIONS, "Tamil Nadu")).toBe(CHENNAI);
     expect(regionMeant(REGIONS, "pune")).toBe(PUNE);
   });
 

@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-/**
- * Writes migration 1114 (what Stock Machining's cost engine still lacks of memory/Stock Maching: the rest of its reference tables, its
- * processes and operations, the Material Stock machine, and the machine classes of its two catalog rows):
- *   node scripts/generate-stock-machining-reference-migration.js
- * Re-run and diff instead of editing the migration.
- */
 const { readdirSync, writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv, sqlStr, sqlNum, sqlJsonb } = require('../migrations/scripts/lib/memory-machine-seed.js');
@@ -14,13 +8,11 @@ const DIR = 'Stock Maching';
 const COUNTRIES = 'Countries data';
 const OUT = join(__dirname, '../migrations/1114_stock_machining_reference.sql');
 const GROUP = 'Stock Machining';
-// The source version migration 816 staged the group's variables, wage grades and band saw tables under.
 const VERSION = '2026-Stock-Machining';
-const BAND_SAW_CLASS = 'band_saw'; // migration 815
+const BAND_SAW_CLASS = 'band_saw';
 const STOCK_CLASS = 'stock_machining_material_stock';
 const STOCK_MACHINE = 'Default Material Stock';
 
-/** A number as a file writes it: plain, or "$ 56.26" / "$ -" (the Canada, China, Mexico and Singapore exports). */
 const num = (v, what) => {
   const s = String(v ?? '').replace(/[$\s,]/g, '');
   if (s === '-') return 0;
@@ -29,10 +21,6 @@ const num = (v, what) => {
 };
 const same = (a, b) => Math.abs(a - b) < 5e-4;
 
-// ── Lookup tables ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-// The preferred stock sizes: memory/Stock Maching holds a cut-down export of the table (its file is named _PARTIAL: the sizes between
-// 1041 and 4369 mm are missing), memory/Multi-Spindle Maching the whole of it. Every row of the partial export is in the whole table
-// (checked here), so the whole table is what is staged: a stock size is never chosen from a table with a gap in it.
 const wholeSizes = readCsv(join(MEMORY, 'Multi-Spindle Maching/lookup/tblPreferredSizes.csv')).rows
   .map((r) => ({ sizeMm: num(r.sizeMm, 'sizeMm'), unitSystem: String(r.unitSystem), comment: r.comment == null ? null : String(r.comment) }));
 const partialSizes = readCsv(join(MEMORY, DIR, 'lookup/tblPreferredSizes_PARTIAL.csv')).rows
@@ -43,7 +31,6 @@ const stray = partialSizes.filter((r) => !wholeKeys.has(sizeKey(r)));
 if (stray.length) throw new Error(`tblPreferredSizes_PARTIAL lists sizes the whole table does not: ${stray.slice(0, 5).map(sizeKey).join(', ')}`);
 if (new Set(wholeSizes.map((r) => r.unitSystem)).size !== 3) throw new Error('tblPreferredSizes: expected the unit systems US, metric and both');
 
-// The parting ring widths are the same table in both folders (checked): staged with the keys the Multi-Spindle copy has (migration 787).
 const ringsOf = (rows, d, w) => rows.map((r) => ({ diameterMm: num(r[d], d), ringWidthMm: num(r[w], w) }));
 const rings = ringsOf(readCsv(join(MEMORY, DIR, 'lookup/tblPartingRingWidth.csv')).rows, 'Diameter (mm)', 'Ring Width (mm)');
 const ringsWhole = ringsOf(readCsv(join(MEMORY, 'Multi-Spindle Maching/lookup/tblPartingRingWidth.csv')).rows, 'diameterMm', 'ringWidthMm');
@@ -63,7 +50,6 @@ const lookups = [
     note: `memory/${DIR}/lookup/validationDisplayControls.csv` },
 ];
 
-// ── Processes and operations ────────────────────────────────────────────────────────────────────────────────────────────────────────
 const processes = readCsv(join(MEMORY, DIR, 'processes.csv')).rows;
 const operations = readCsv(join(MEMORY, DIR, 'operations.csv')).rows;
 const grades = Object.fromEntries(readCsv(join(MEMORY, DIR, 'wage_grade_associations (3).csv')).rows.map((r) => [r['Process Name'], r['Wage Grade Name']]));
@@ -82,8 +68,6 @@ const staged = [
 const stagedRow = ([category, key, value, unit, notes, raw]) =>
   `  (${sqlStr(category)}, 'USA', ${sqlStr(VERSION)}, ${sqlStr(key)}, ${sqlStr(value)}, ${sqlStr(unit)}, ${sqlStr(notes)}, ${sqlJsonb(raw)})`;
 
-// ── The Material Stock machine ──────────────────────────────────────────────────────────────────────────────────────────────────────
-// The stock as supplied: no operator, no rate. One machine, in the reference file and in every country's export.
 const stockFile = readCsv(join(MEMORY, DIR, 'Machine/machines_material_stock.csv')).rows;
 if (stockFile.length !== 1 || stockFile[0].Name !== STOCK_MACHINE) throw new Error('machines_material_stock.csv: expected the one Default Material Stock machine');
 const stock = stockFile[0];
@@ -92,7 +76,6 @@ for (const c of ['Labor Rate (USD / hr)', 'Direct Overhead Rate (USD / hr)', 'In
 }
 if (grades['Material Stock'] !== '0 - Metal' || grades['Band Saw'] !== '2 - Metal') throw new Error('unexpected wage grades for Material Stock / Band Saw');
 
-// Every export lists the group's 14 machines (13 band saws and the stock); the saws' own data is the reference file's in each of them.
 const sawFile = readCsv(join(MEMORY, DIR, 'Machine/machines_band_saw.csv')).rows;
 const SAW_COLUMNS = { setupTime: 'Setup Time (hr)', axialFeedRate: 'Axial Feed Rate (mm / s)', loadTime: 'Load+Unload Time (s)', unloadTime: 'Unload Time (s)',
   maxCutAngle: 'Max Cut Angle (deg)', maxStockDiameter: 'Max Stock Diameter (mm)', maxStockHeight: 'Max Stock Height (mm)', maxStockWidth: 'Max Stock Width (mm)' };
@@ -116,9 +99,6 @@ for (const file of exportFiles) {
   }
 }
 
-// The file's Data Source names the baseline the machine came from. A copy of the file that names the reference's vendor there is read as
-// "reference export baseline" (readCsv); another copy already names the product. Both are the one baseline, written under one name, so the
-// migration is the same from either copy.
 const BASELINE = 'eMithran Baseline';
 const dataSource = /baseline$/i.test(String(stock['Data Source'] ?? '')) ? BASELINE : stock['Data Source'];
 const stockSpecs = {

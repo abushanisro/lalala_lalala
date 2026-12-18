@@ -82,7 +82,6 @@ export class BOMsController {
   });
   }
 
-  // Cost-related endpoints
   @Post(':id/cost-recalculations')
   @UseGuards(OrganizationContextGuard)
   @HttpCode(HttpStatus.OK)
@@ -97,12 +96,6 @@ export class BOMsController {
     await this.bomItemCostService.recalculateAllCosts(id, user.id, token, organizationId);
     return { message: 'All costs recalculated successfully' };
   }
-
-
-  // ============================================================================
-  // CAD ANALYSIS ENDPOINTS FOR BOMs
-  // ============================================================================
-
 
 
 }

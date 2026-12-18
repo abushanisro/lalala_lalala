@@ -2,9 +2,6 @@ import { BadRequestException } from '@nestjs/common';
 import { ProcessCostService } from '../../../../modules/processes/services/process-cost.service';
 import { CreateProcessCostDto, UpdateProcessCostDto } from '../../../../modules/processes/dto/process-cost.dto';
 
-// Minimal chainable PostgREST query-builder stub. Only the methods actually
-// exercised by create()/update() (select/eq/maybeSingle for the MHR lookup,
-// insert/update/select/single for the record write) are implemented.
 function makeDatabaseStub(script: {
   mhrLookup?: { data: any; error: any };
   benchmarkLookup?: { data: any; error: any };
@@ -65,9 +62,6 @@ function makeDatabaseStub(script: {
     queriedBenchmarkRecords: () => calls.some((c) => c.table === 'mhr_benchmark_rates'),
     queriedLhrRecords: () => calls.some((c) => c.table === 'lhr_records'),
     queriedBenchmarkLhrRecords: () => calls.some((c) => c.table === 'lhr_benchmark_rates'),
-    // The exact value passed to .eq('id', <this>) for the mhr_benchmark_rates
-    // lookup — lets a test assert the 'bm-mhr-' prefix was actually stripped,
-    // not just that the lookup happened to return the right data.
     benchmarkEqIdArg: () => calls.find((c) => c.table === 'mhr_benchmark_rates' && c.method === 'eq')?.args?.[1],
     benchmarkLhrEqIdArg: () => calls.find((c) => c.table === 'lhr_benchmark_rates' && c.method === 'eq')?.args?.[1],
     usedAdminClientForBenchmarkLookup: () => clientCalls.includes('getPrivilegedClient'),
@@ -76,9 +70,6 @@ function makeDatabaseStub(script: {
 
 const fakeLogger = { log: jest.fn(), error: jest.fn(), warn: jest.fn(), debug: jest.fn() } as any;
 
-// Test DTOs never set `location`, so getCurrencyForLocation('') always resolves
-// to USD — real toUsd() would already be a no-op (convertStrict('USD','USD')=1)
-// for every case these tests exercise; this stub mirrors that identity directly.
 const fakeExchangeRateService = {
   getSnapshot: async () => ({
     toUsd: (amount: number) => amount,
@@ -179,16 +170,6 @@ describe('ProcessCostService — machine_name/machine_class derivation', () => {
       expect(database.queriedBenchmarkRecords()).toBe(true);
     });
 
-    // Regression test for a real bug found in production: mhr.service.ts's
-    // getBenchmarkRates() (which populates the dialog's dropdown) returns every
-    // benchmark row's id prefixed as 'bm-mhr-<id>', never the bare bigint the
-    // mhr_benchmark_rates.id column actually stores. Selecting a ★ machine and
-    // saving therefore always sent e.g. 'bm-mhr-42' as benchmarkMhrId — which
-    // .eq('id', 'bm-mhr-42') against a BIGSERIAL column can never match,
-    // regardless of the actual id — and the save failed with "The specified
-    // benchmark machine rate does not exist or is not accessible." on every
-    // single benchmark-machine save. This must resolve exactly like the bare
-    // numeric id case above.
     it('resolves correctly when benchmarkMhrId has the "bm-mhr-" prefix the dropdown actually sends', async () => {
       const database = makeDatabaseStub({
         benchmarkLookup: { data: { machine_name: 'Fiber Laser 10kW', machine_class: 'fiber_laser' }, error: null },
@@ -200,18 +181,9 @@ describe('ProcessCostService — machine_name/machine_class derivation', () => {
       const payload = database.insertPayload();
       expect(payload.machine_name).toBe('Fiber Laser 10kW');
       expect(payload.machine_class).toBe('fiber_laser');
-      // The critical assertion: the prefix must be stripped before querying —
-      // querying with the raw 'bm-mhr-42' string is exactly the bug.
       expect(database.benchmarkEqIdArg()).toBe('42');
     });
 
-    // Regression test for the second half of the same bug: mhr_benchmark_rates
-    // has no user_id column (migration 345 documents it as global/shared), so a
-    // lookup via the RLS-scoped per-request client can return zero rows even
-    // for a valid id if RLS is enabled with no policy for this table. The
-    // dropdown-listing endpoint already reads it via the admin client for this
-    // exact reason (mhr.service.ts#getBenchmarkRates) — the single-row lookup
-    // must use the same client, not the user-scoped one used for mhr_records.
     it('uses the admin client (not the RLS-scoped per-request client) for the benchmark lookup', async () => {
       const database = makeDatabaseStub({
         benchmarkLookup: { data: { machine_name: 'Fiber Laser 10kW', machine_class: 'fiber_laser' }, error: null },
@@ -305,8 +277,6 @@ describe('ProcessCostService — machine_name/machine_class derivation', () => {
       expect(payload.machine_class).toBe('fiber_laser');
     });
 
-    // A line that charges more than machine and crew time (a melt's electricity, migration 1005) keeps it in its total when the engineer
-    // edits the line: other_cost_per_part is "included in total_cost_per_part", so the recalculated time cost is added to it, not put in its place.
     it('keeps the energy a line charges in its total when the line is edited', async () => {
       const database = makeDatabaseStub({
         existingRecord: { data: existingRow({ other_cost_per_part: '0.0029', scrap: 0, setup_time: 0, batch_size: 2500 }), error: null },
@@ -345,13 +315,6 @@ describe('ProcessCostService — machine_name/machine_class derivation', () => {
   });
 });
 
-// labor_type is the labour-side counterpart of machine_name/machine_class,
-// derived the same way via deriveLaborFields() — same bug class as the
-// benchmark machine one above (mhr.service.ts's getBenchmarkRates() had a
-// 'bm-mhr-' prefix bug; lhr.service.ts's getBenchmarkRates() had the same
-// prefix problem PLUS fabricated labourType from process_group instead of
-// selecting the real labour_type column — see lhr.service.ts for that half of
-// the fix). This suite proves the labor_type derivation half end-to-end.
 describe('ProcessCostService — labor_type derivation', () => {
   describe('create()', () => {
     it('resolves labor_type from lhr_records when lhrId is set', async () => {
@@ -402,10 +365,6 @@ describe('ProcessCostService — labor_type derivation', () => {
       expect(database.queriedBenchmarkLhrRecords()).toBe(true);
     });
 
-    // Regression test for the exact real-world bug: lhr.service.ts's
-    // getBenchmarkRates() prefixes every row's bigint id as 'bm-lhr-<id>'
-    // before it reaches the frontend, so a selected benchmark labour rate's id
-    // is always e.g. 'bm-lhr-17', never the bare '17' the id column stores.
     it('resolves correctly when benchmarkLhrId has the "bm-lhr-" prefix the dropdown actually sends', async () => {
       const database = makeDatabaseStub({
         benchmarkLhrLookup: { data: { labour_type: 'CNC Machinist' }, error: null },
@@ -511,8 +470,6 @@ describe('ProcessCostService — labor_type derivation', () => {
   });
 });
 
-// Migration 1097: a saved line keeps the calculator its cycle was computed with and the run (the inputs, with their sources), so the Edit
-// Process Cost calculator reopens that calculator with those inputs; and the run always describes the saved cycle.
 describe('ProcessCostService — the calculation behind the cycle', () => {
   const CALCULATOR = '3f1c2b9a-7d4e-4c1a-9b2f-0a1b2c3d4e5f';
   const run = {

@@ -80,7 +80,6 @@ describe('calculationPanel', () => {
 describe('smTablePanel', () => {
   const ref = (row: Record<string, string | number> | null, column = 'cutting_speed_m_per_min'): Extract<SourceRef, { kind: 'smTable' }> =>
     ({ kind: 'smTable', table: 'sm_lookup_laser_cut', column, row });
-  // As GET /processes/sm-lookup-tables/by-name/:table serves it: rows wrapped as { rowData }, keys camelCased by the API.
   const byName = {
     tableName: 'sm_lookup_laser_cut',
     columnDefinitions: [
@@ -140,7 +139,6 @@ describe('lookupPanel on camelCased rows', () => {
 });
 
 describe('calculatorFieldPanel', () => {
-  // Machining - Rough Turning's defaults: two with the workbook sheet they come from, one not yet sourced.
   const ref: Extract<SourceRef, { kind: 'calculatorField' }> = {
     kind: 'calculatorField', calculator: 'Machining - Rough Turning', field: 'Approach Length',
     defaults: [

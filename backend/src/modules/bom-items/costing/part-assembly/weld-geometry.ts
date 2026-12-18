@@ -1,22 +1,9 @@
-// The weld metal of a MIG weld (its cross-section and the length it runs, for its deposition time and wire: Part Assembly - MIG welding)
-// and the spots of a spot weld row. Pure. Every default is a published rule, named in the basis of the value it gave; a row's own size,
-// area or count replaces it.
-//
-// Sources:
-//   - AWS D1.1/D1.1M, Structural Welding Code - Steel, the minimum fillet weld size table, by the thicker part joined:
-//     T <= 6 mm -> 3 mm, 6 < T <= 12 -> 5 mm, 12 < T <= 20 -> 6 mm, T > 20 -> 8 mm.
-//   - AWS D1.1/D1.1M, plug welds: the hole at least the thickness of the part containing it plus 8 mm (5/16 in), filled to that thickness.
-//   - ISO 9692-1 joint preparations for gas-shielded metal arc welding of steels: a single-V butt at 40-60 deg and a single bevel at 35-60 deg,
-//     with a root gap up to 4 mm; a square butt with a gap. The defaults here are within those: 60 deg, 45 deg and a 2 mm gap, full penetration.
-//   - Resistance spot welding: a pitch of at least 10 times the sheet thickness (Machine Design, "DFM: welding").
-// J and U grooves, flared grooves and a Groove or Other weld on a Blank have shapes these give no default for: their area is the row's.
 import type { PartAssemblyWeld } from './part-assembly-welds';
 
 export type JointType =
   | 'fillet' | 'square_groove' | 'v_groove' | 'bevel_groove' | 'j_groove' | 'u_groove' | 'flared_bevel_groove' | 'flared_v_groove'
   | 'plug' | 'tack' | 'wrap_tie' | 'groove' | 'other';
 
-/** The joint of each memory/Part Assembly MIG operation (an operation of another process has none). */
 export const JOINT_TYPE: Readonly<Partial<Record<string, JointType>>> = {
   'Fillet Welding': 'fillet', 'Square Groove Welding': 'square_groove', 'V-Groove Welding': 'v_groove', 'Bevel Groove Welding': 'bevel_groove',
   'J-Groove Welding': 'j_groove', 'U-Groove Welding': 'u_groove', 'Flared Bevel Groove Welding': 'flared_bevel_groove',
@@ -24,10 +11,6 @@ export const JOINT_TYPE: Readonly<Partial<Record<string, JointType>>> = {
   'Groove Welding': 'groove', 'Other Welding': 'other',
 };
 
-/**
- * The plate edges a joint's preparation bevels: both plates of a single-V or single-U groove (the V is two 30 deg bevels, the U two J preps),
- * one of a bevel or J groove. A bevel the engineer flags on any other joint is taken as one edge.
- */
 export function bevelledEdges(operation: string): number {
   const type = JOINT_TYPE[operation];
   return type === 'v_groove' || type === 'u_groove' ? 2 : 1;
@@ -39,7 +22,6 @@ export const BEVEL_DEG = 45;
 export const PLUG_HOLE_ALLOWANCE_MM = 8;
 export const SPOT_PITCH_THICKNESSES = 10;
 
-/** The AWS D1.1 minimum fillet weld leg (mm) for the thicker part joined. */
 export function minimumFilletLegMm(thickerMm: number): number {
   return thickerMm <= 6 ? 3 : thickerMm <= 12 ? 5 : thickerMm <= 20 ? 6 : 8;
 }
@@ -47,7 +29,6 @@ export function minimumFilletLegMm(thickerMm: number): number {
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const tan = (deg: number) => Math.tan((deg * Math.PI) / 180);
 
-/** The metal a MIG weld row deposits: its cross-section (mm²) and the length it runs (mm), each with where it came from; or what it lacks. */
 export type WeldMetal =
   | { areaMm2: number; lengthMm: number; welds: number; tacked: boolean; areaBasis: string; lengthBasis: string }
   | { missing: string };
@@ -84,11 +65,6 @@ function crossSection(type: JointType, w: WeldMeasures, t: number | null): { are
   }
 }
 
-/**
- * The metal one MIG weld row deposits. A seam (fillet, groove, wrap tie): its cross-section over its length times its count, tacked first.
- * A plug: the hole's area, filled to the plate thickness, per plug. A tack weld: a fillet over the machine's tack length per tack (so the
- * caller gives the machine's tack length). What is missing is named, never assumed.
- */
 export function weldMetal(w: WeldMeasures, thicknessMm: number | null, tackLengthMm: number | null): WeldMetal {
   const type = JOINT_TYPE[w.operation];
   if (!type) return { missing: `${w.operation} is not a MIG welding operation` };
@@ -107,7 +83,6 @@ export function weldMetal(w: WeldMeasures, thicknessMm: number | null, tackLengt
   return { areaMm2: section.areaMm2, lengthMm: w.lengthMm * count, welds: count, tacked: true, areaBasis: section.basis, lengthBasis: `${count} x ${w.lengthMm} mm of weld` };
 }
 
-/** The spots of a spot weld row: its count, else its length at the minimum pitch (10 x the sheet thickness); or what it lacks. */
 export function spotsOf(w: Pick<PartAssemblyWeld, 'count' | 'lengthMm'>, thicknessMm: number | null): { spots: number; basis: string } | { missing: string } {
   if (w.count != null) return { spots: w.count, basis: `${w.count} spot weld(s)` };
   if (w.lengthMm == null) return { missing: 'its spot count, or the length its spots run along' };

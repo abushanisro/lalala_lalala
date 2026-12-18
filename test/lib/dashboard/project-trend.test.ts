@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { projectTrend } from "@/lib/dashboard/project-trend";
 
-// Local times throughout, as the chart counts by the viewer's own days and months.
 const NOW = new Date(2026, 10, 28, 0, 46);
 const on = (year: number, month: number, day: number, hour = 12) => ({ createdAt: new Date(year, month - 1, day, hour).toISOString() });
 const total = (buckets: { projects: number }[]) => buckets.reduce((sum, b) => sum + b.projects, 0);
@@ -21,7 +20,6 @@ describe("projectTrend", () => {
   });
 
   it("counts by month over the last 12 months when a project is older than 30 days, so none is left off the chart", () => {
-    // The workspace this was found in: five projects from May to August, looked at in late November.
     const projects = [on(2026, 5, 13), on(2026, 6, 15), on(2026, 6, 25), on(2026, 7, 14), on(2026, 8, 30)];
     const trend = projectTrend(projects, NOW);
     expect(trend.period).toBe("Last 12 months");

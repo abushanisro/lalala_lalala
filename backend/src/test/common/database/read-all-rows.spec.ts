@@ -2,8 +2,6 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { readAllRows, readAllRowsConcurrent, POSTGREST_MAX_ROWS, type RowPage } from '../../../common/database/read-all-rows';
 
-// A table read the way PostgREST serves it: `.range(from, to)` honoured, but
-// never more than POSTGREST_MAX_ROWS rows in one response.
 function cappedTable(size: number) {
   const rows = Array.from({ length: size }, (_, i) => ({ id: i }));
   let requests = 0;
@@ -46,7 +44,6 @@ describe('readAllRows', () => {
 });
 
 describe('readAllRowsConcurrent', () => {
-  // Counts how many page requests are in flight at once, with a short delay so overlap is observable.
   function slowTable(size: number, withCount = true) {
     const rows = Array.from({ length: size }, (_, i) => ({ id: i }));
     let inflight = 0;
@@ -70,7 +67,7 @@ describe('readAllRowsConcurrent', () => {
     expect(data.map((r) => r.id)).toEqual(Array.from({ length: 2180 }, (_, i) => i));
     expect(count).toBe(2180);
     expect(table.requests()).toBe(3);
-    expect(table.peak()).toBe(2); // pages 2 and 3 overlap
+    expect(table.peak()).toBe(2);
   });
 
   it('reads no more than `concurrency` pages at once', async () => {
@@ -102,9 +99,6 @@ describe('readAllRowsConcurrent', () => {
   });
 });
 
-// No read may ask the server for more rows than one response can carry: the
-// server silently truncates, so such a read loses data without an error. Read
-// through readAllRows instead.
 describe('no single read above the PostgREST row cap', () => {
   const srcRoot = path.resolve(__dirname, '../../..');
   const files: string[] = [];

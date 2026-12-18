@@ -12,13 +12,8 @@ import { MAX_CAD_FILE_BYTES } from '../../common/upload-limits';
 import type { AssemblyReport } from '../cad-uploads/assembly-report';
 import type Anthropic from '@anthropic-ai/sdk';
 
-/** A file attached to a question. */
 export interface AttachedFile { buffer: Buffer; originalname: string }
 
-/**
- * The files of a request as a list of files, whatever the request sent: a multipart field that is repeated is a list, a single one or
- * a tampered one may not be. Anything that is not a file (a name and its bytes) is left out.
- */
 export function attachedFiles(raw: unknown): AttachedFile[] {
   const list: unknown[] = Array.isArray(raw) ? raw : [];
   return list.flatMap((file): AttachedFile[] => {
@@ -27,15 +22,12 @@ export function attachedFiles(raw: unknown): AttachedFile[] {
   });
 }
 
-/** What a question is given about its attachments: a text card (what is in them) and the drawings themselves for the model to look at. */
 export interface PackFacts {
   card: string;
   drawings: Anthropic.ContentBlockParam[];
-  /** What could not be read or measured, one short line each, for the person to see beside the answer. */
   notRead: string[];
 }
 
-/** How many drawings the model is shown, how many STEP files the engine measures, and how many Parasolid files it converts, for one question. The rest are listed by name. */
 export const MAX_DRAWINGS_SHOWN = 8;
 export const MAX_STEP_MEASURED = 60;
 export const MAX_PARASOLID_CONVERTED = 10;
@@ -47,23 +39,19 @@ const LIMITS: ArchiveLimits = { maxEntries: 10_000, maxEntryBytes: MAX_CAD_FILE_
 
 interface Entry { path: string; bytes: Buffer }
 
-/** Why a drawing or picture was not shown to the model on a server that sends no files to the AI service (AI_SEND_FILES=false). */
 export const NOT_SHOWN = 'not shown: this server does not send drawings or pictures to the AI service';
 
-/** Reads everything attached to a question: unpacks zips, measures the STEP parts with the CAD engine, and picks the drawings out. */
 export class PackReader {
   constructor(
     private readonly measure: (steps: Entry[]) => Promise<AssemblyReport> = measureWithEngine,
     private readonly convert: (file: Entry) => Promise<Converted> = convertWithEngine,
   ) {}
 
-  /** `sendFiles` false: the drawings are found and named, but none is shown to the model (this server does not send files to the AI service). */
   async read(files: readonly AttachedFile[], sendFiles = true): Promise<PackFacts> {
     const lines: string[] = [];
     const notRead: string[] = [];
     const miss = (line: string): void => { notRead.push(line); lines.push(`Not read: ${line}`); };
     const entries: Entry[] = [];
-    // One budget for the whole question: what its archives unpacked to so far is taken off what the next may unpack to.
     let expanded = 0;
     for (const file of files) {
       if (!isZipName(file.originalname)) { entries.push({ path: file.originalname, bytes: file.buffer }); continue; }
@@ -76,7 +64,6 @@ export class PackReader {
       for (const unread of archive.unread) miss(`${unread.path} (${unread.why === 'size' ? 'too large' : 'not a drawing or STEP file'})`);
     }
 
-    // A Parasolid file is converted to STEP by the engine, and then read like any STEP file; one it cannot convert is said, with its reason.
     const parasolids = entries.filter(e => PARASOLID.test(e.path));
     for (const p of parasolids.slice(0, MAX_PARASOLID_CONVERTED)) {
       const made = await this.convert(p);
@@ -118,7 +105,6 @@ export class PackReader {
       return { lines: [`Their names: ${steps.map(s => s.path).join(', ')}.`], failed: `the STEP files could not be measured (${why})` };
     }
     const out = [`Measured parts (mm, mm², mm³; engine status ${report.status}):`];
-    // A STEP file of one part carries the name of its last feature ("Chamfer", "Hole003"): such a part is named by its file, which is what the person called it.
     const inFile = new Map<string, number>();
     for (const p of report.parts) inFile.set(p.file, (inFile.get(p.file) ?? 0) + 1);
     for (const p of report.parts) {
@@ -131,21 +117,14 @@ export class PackReader {
   }
 }
 
-/** A file that holds a pack of files or a 3D model rather than one drawing. */
 const isPack = (name: string): boolean => /\.(zip|step|stp|x_t|x_b)$/i.test(name);
 
-/** What is attached as the model is given it: the drawings to look at, a card of what was found (empty for one drawing alone), and what could not be read. */
 export interface Shown { blocks: Anthropic.ContentBlockParam[]; card: string; notRead: string[] }
 
-/**
- * Everything attached, read before any AI is spent: a lone drawing or picture is shown to the model as it is (and refused here when it
- * is not one it can take); zips and 3D models are unpacked and measured, and their drawings shown, with a card of what was found.
- */
 export async function shownToModel(files: readonly AttachedFile[], reader: Pick<PackReader, 'read'> = new PackReader(), sendFiles = true): Promise<Shown> {
   if (files.length === 0) return { blocks: [], card: '', notRead: [] };
   const lone = files.length === 1 && files[0] && !isPack(files[0].originalname) ? files[0] : null;
   if (lone && !sendFiles) {
-    // The file stays on this server. The model is told one was attached and not shown, so it does not answer as if there were none.
     const missed = `${lone.originalname} (${NOT_SHOWN})`;
     return { blocks: [], card: `Attached: 1 file (a drawing or picture).\nNot read: ${missed}`, notRead: [missed] };
   }
@@ -154,7 +133,6 @@ export async function shownToModel(files: readonly AttachedFile[], reader: Pick<
   return { blocks: pack.drawings, card: pack.card, notRead: pack.notRead };
 }
 
-/** Files go out under a unique name (position, then base name), as the upload runner sends them, and come back mapped to their paths. */
 async function measureWithEngine(steps: Entry[]): Promise<AssemblyReport> {
   const url = process.env.CAD_ENGINE_URL || DEFAULT_CAD_ENGINE_URL;
   const key = process.env.CAD_ENGINE_API_KEY || '';
@@ -171,7 +149,6 @@ async function measureWithEngine(steps: Entry[]): Promise<AssemblyReport> {
 
 type Converted = { ok: true; bytes: Buffer } | { ok: false; why: string };
 
-/** A Parasolid file as STEP, by the CAD engine. A refusal or an engine with no Parasolid reader is an answer ("why"), not a failure of the question. */
 async function convertWithEngine(file: Entry): Promise<Converted> {
   const url = process.env.CAD_ENGINE_URL || DEFAULT_CAD_ENGINE_URL;
   const key = process.env.CAD_ENGINE_API_KEY || '';
@@ -191,12 +168,10 @@ async function convertWithEngine(file: Entry): Promise<Converted> {
   }
 }
 
-/** A file's name without its folders, its extension and the "(as STEP)" of a converted Parasolid file. */
 function stemOf(path: string): string {
   return (path.split('/').pop() ?? path).replace(/ \(as STEP\)$/, '').replace(/\.[^.]+$/, '');
 }
 
-/** Why the engine could not measure, in words a person can act on (never an HTTP status). */
 function engineWhy(error: unknown): string {
   const status = (error as { response?: { status?: number } }).response?.status;
   if (status === 401 || status === 403) return 'the CAD engine refused the request: its access key is not set up';

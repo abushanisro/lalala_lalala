@@ -20,7 +20,6 @@ const body = (mode?: unknown) => ({
   ...(mode === undefined ? {} : { mode }),
 });
 
-/** One chat request in `mode`, against a model that answers at once (or as `turn` says): what the model was sent. */
 async function ask(mode?: CopilotMode, turn: ScriptedTurn = { stop_reason: 'end_turn', content: [{ type: 'text', text: 'answer' }] }) {
   const db = fakeAiDatabase();
   const model = fakeAnthropic([turn]);

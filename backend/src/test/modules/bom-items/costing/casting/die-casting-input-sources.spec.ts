@@ -10,9 +10,6 @@ import { castingSeed } from '../../../../../modules/bom-items/costing/casting/ca
 import { runReferenceCalculator } from '../../../../../modules/bom-items/costing/shared/calculators/reference-calculator';
 import type { CalculationTraceStep, SourceRef } from '../../../../../modules/bom-items/dto/cost-breakdown.dto';
 
-// Every die-casting calculator input says where it was read (its SourceRef), so the calculator dialog's eye opens that record or
-// table with the row marked. A real aluminium part through the HPDC and GDC lines, finishing and die tooling, with the real
-// calculators and memory/Die Casting (no mocks).
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { readCsv } = require('../../../../../../migrations/scripts/lib/memory-machine-seed.js');
 const MEM = join(__dirname, '../../../../../../../memory');
@@ -84,7 +81,6 @@ const geometry = {
 const hpdc = computeHpdc({ reference: ref, referenceMissing: [], calculators, material: alloy, materialGrade: alloy.name, geometry, machines: hpdcMachines, batchSize: 1000, costContext: ctx });
 const gdc = computeGdc({ reference: ref, referenceMissing: [], calculators, material: alloy, materialGrade: alloy.name, geometry, machines: gdcMachines, batchSize: 1000, coreCount: 0, costContext: ctx });
 
-/** The input step of a trace by field name. */
 const input = (trace: readonly CalculationTraceStep[] | undefined, field: string) => {
   const step = (trace ?? []).find((s) => s.kind === 'input' && s.fieldName === field);
   if (!step) throw new Error(`no input ${field} in the trace`);
@@ -124,9 +120,7 @@ describe('die-casting calculator inputs carry where they were read (SourceRef)',
     const vol = input(trace, 'Part Volume');
     expect(vol.ref).toEqual({ kind: 'cad', evidence: 'part_volume' });
     expect(vol.evidence).toBe('part_volume');
-    // The projected area names the faces seen along the pull axis (feature_graph_v2.measurements.projected_area).
     expect(input(trace, 'Projected Area').ref).toEqual({ kind: 'cad', evidence: 'projected_area' });
-    // The thickest wall has no face set of its own: it opens how it was measured, the wall profile cast from every face of the part.
     expect(input(trace, 'Wall Max').ref).toMatchObject({ kind: 'calculation', name: 'Thickest wall', steps: [expect.objectContaining({ ref: { kind: 'cad', evidence: 'part_surface' } })] });
   });
 

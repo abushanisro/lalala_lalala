@@ -11,10 +11,6 @@ export type AuthResult =
 
 const refuse = (error: string, status: number, code?: string): AuthResult => ({ ok: false, response: NextResponse.json({ error, ...(code && { code }) }, { status }) });
 
-/**
- * The signed-in user behind this request. The Auth0 session gives the API token; the backend verifies it and enforces invitation and the
- * inactivity deadline. Routes that spend money (AI) or fetch on the caller's behalf call this first.
- */
 export async function requireUser(): Promise<AuthResult> {
   let accessToken: string;
   try {
@@ -32,10 +28,6 @@ export async function requireUser(): Promise<AuthResult> {
   }
 }
 
-/**
- * The API access token of this request's session, or null when signed out. Nothing is verified here: the API verifies the token and
- * enforces invitation and the idle deadline on every call, so the BFF does not pay for a second check.
- */
 export async function sessionAccessToken(): Promise<string | null> {
   try {
     return (await getAuth0().getAccessToken()).token;
@@ -44,20 +36,14 @@ export async function sessionAccessToken(): Promise<string | null> {
   }
 }
 
-/** A whole number above zero from a setting, else the default: a mistyped value must not switch a limit off. */
 function perMinute(setting: string | undefined, fallback: number): number {
   const value = Number(setting);
   return Number.isInteger(value) && value > 0 ? value : fallback;
 }
 
-// The same figure the backend allows one caller on one route (THROTTLE_LIMIT, backend/src/common/throttling/throttlers.ts).
 const ROUTE_LIMIT_PER_MINUTE = perMinute(process.env.OWN_ROUTE_LIMIT_PER_MINUTE, 100);
 const AI_LIMIT_PER_MINUTE = perMinute(process.env.AI_ROUTE_LIMIT_PER_MINUTE, 20);
 
-/**
- * requireUser plus a per-user, per-instance cap on one of this server's own routes (the ones the backend's limits do not see:
- * file relay, CAD conversion, document reading). Every such route calls this, so none is left without a limit.
- */
 export async function requireUserWithinLimit(route: string, limitPerMinute: number = ROUTE_LIMIT_PER_MINUTE): Promise<AuthResult> {
   const auth = await requireUser();
   if (!auth.ok) return auth;
@@ -74,11 +60,6 @@ export async function requireUserWithinLimit(route: string, limitPerMinute: numb
   return auth;
 }
 
-/**
- * The tighter cap for the one route that spends a paid vision service from this server: the drawing analysis proxy to the CAD
- * engine. Anthropic calls are not capped here: they all run in the backend through AiBudgetService (daily token budgets,
- * concurrency, kill switch), which holds the only Anthropic key.
- */
 export function requireUserForAi(route: string): Promise<AuthResult> {
   return requireUserWithinLimit(route, AI_LIMIT_PER_MINUTE);
 }

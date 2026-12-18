@@ -1,9 +1,3 @@
-/**
- * MHR Input Validation Service
- * Implements manufacturing cost engineering validation rules
- * Following industry best practices and data integrity standards
- */
-
 import { BadRequestException } from '@nestjs/common';
 import { MHR_CALCULATION_CONSTANTS } from '../constants/mhr-calculation.constants';
 import { CreateMHRDto, UpdateMHRDto } from '../dto/mhr.dto';
@@ -18,22 +12,15 @@ export interface ValidationError {
 export class MHRInputValidator {
   private errors: ValidationError[] = [];
 
-  /**
-   * Validate all input parameters according to industry standards
-   */
   validate(dto: CreateMHRDto | UpdateMHRDto): { isValid: boolean; errors: ValidationError[] } {
     this.errors = [];
 
-    // Validate operational parameters
     this.validateOperationalHours(dto);
 
-    // Validate financial parameters
     this.validateFinancialParameters(dto);
 
-    // Validate physical parameters
     this.validatePhysicalParameters(dto);
 
-    // Validate business logic rules
     this.validateBusinessRules(dto);
 
     return {
@@ -42,9 +29,6 @@ export class MHRInputValidator {
     };
   }
 
-  /**
-   * Validate and throw exception if validation fails
-   */
   validateAndThrow(dto: CreateMHRDto | UpdateMHRDto): void {
     const result = this.validate(dto);
     if (!result.isValid) {
@@ -53,13 +37,9 @@ export class MHRInputValidator {
     }
   }
 
-  /**
-   * Validate operational hours parameters
-   */
   private validateOperationalHours(dto: CreateMHRDto | UpdateMHRDto): void {
     const { VALIDATION_RANGES } = MHR_CALCULATION_CONSTANTS;
 
-    // Shifts per day
     if (dto.shiftsPerDay !== undefined) {
       this.validateRange(
         'shiftsPerDay',
@@ -68,7 +48,6 @@ export class MHRInputValidator {
       );
     }
 
-    // Hours per shift
     if (dto.hoursPerShift !== undefined) {
       this.validateRange(
         'hoursPerShift',
@@ -77,7 +56,6 @@ export class MHRInputValidator {
       );
     }
 
-    // Working days per year
     if (dto.workingDaysPerYear !== undefined) {
       this.validateRange(
         'workingDaysPerYear',
@@ -86,7 +64,6 @@ export class MHRInputValidator {
       );
     }
 
-    // Capacity utilization rate
     if (dto.capacityUtilizationRate !== undefined) {
       this.validateRange(
         'capacityUtilizationRate',
@@ -95,7 +72,6 @@ export class MHRInputValidator {
       );
     }
 
-    // Planned maintenance hours
     if (dto.plannedMaintenanceHoursPerYear !== undefined && dto.shiftsPerDay !== undefined && dto.hoursPerShift !== undefined && dto.workingDaysPerYear !== undefined) {
       const maxWorkingHours = (dto.shiftsPerDay || 3) * (dto.hoursPerShift || 8) * (dto.workingDaysPerYear || 260);
       if (dto.plannedMaintenanceHoursPerYear < 0) {
@@ -107,18 +83,13 @@ export class MHRInputValidator {
     }
   }
 
-  /**
-   * Validate financial parameters
-   */
   private validateFinancialParameters(dto: CreateMHRDto | UpdateMHRDto): void {
     const { VALIDATION_RANGES } = MHR_CALCULATION_CONSTANTS;
 
-    // Landed machine cost (must be positive)
     if (dto.landedMachineCost !== undefined && dto.landedMachineCost <= 0) {
       this.addError('landedMachineCost', dto.landedMachineCost, 'Landed machine cost must be greater than zero');
     }
 
-    // Payback period
     if (dto.paybackPeriodYears !== undefined) {
       this.validateRange(
         'paybackPeriodYears',
@@ -127,7 +98,6 @@ export class MHRInputValidator {
       );
     }
 
-    // Interest rate
     if (dto.interestRatePercentage !== undefined) {
       this.validateRange(
         'interestRatePercentage',
@@ -136,7 +106,6 @@ export class MHRInputValidator {
       );
     }
 
-    // Insurance rate
     if (dto.insuranceRatePercentage !== undefined) {
       this.validateRange(
         'insuranceRatePercentage',
@@ -145,7 +114,6 @@ export class MHRInputValidator {
       );
     }
 
-    // Accessories cost percentage
     if (dto.accessoriesCostPercentage !== undefined) {
       this.validateRange(
         'accessoriesCostPercentage',
@@ -154,7 +122,6 @@ export class MHRInputValidator {
       );
     }
 
-    // Installation cost percentage
     if (dto.installationCostPercentage !== undefined) {
       this.validateRange(
         'installationCostPercentage',
@@ -163,7 +130,6 @@ export class MHRInputValidator {
       );
     }
 
-    // Maintenance cost percentage
     if (dto.maintenanceCostPercentage !== undefined) {
       this.validateRange(
         'maintenanceCostPercentage',
@@ -172,7 +138,6 @@ export class MHRInputValidator {
       );
     }
 
-    // Admin overhead percentage
     if (dto.adminOverheadPercentage !== undefined) {
       this.validateRange(
         'adminOverheadPercentage',
@@ -181,7 +146,6 @@ export class MHRInputValidator {
       );
     }
 
-    // Profit margin percentage
     if (dto.profitMarginPercentage !== undefined) {
       this.validateRange(
         'profitMarginPercentage',
@@ -191,36 +155,25 @@ export class MHRInputValidator {
     }
   }
 
-  /**
-   * Validate physical parameters
-   */
   private validatePhysicalParameters(dto: CreateMHRDto | UpdateMHRDto): void {
-    // Machine footprint (must be non-negative)
     if (dto.machineFootprintSqm !== undefined && dto.machineFootprintSqm < 0) {
       this.addError('machineFootprintSqm', dto.machineFootprintSqm, 'Machine footprint cannot be negative');
     }
 
-    // Rent per sqm per month (must be non-negative)
     if (dto.rentPerSqmPerMonth !== undefined && dto.rentPerSqmPerMonth < 0) {
       this.addError('rentPerSqmPerMonth', dto.rentPerSqmPerMonth, 'Rent per sqm cannot be negative');
     }
 
-    // Power consumption (must be non-negative)
     if (dto.powerKwhPerHour !== undefined && dto.powerKwhPerHour < 0) {
       this.addError('powerKwhPerHour', dto.powerKwhPerHour, 'Power consumption cannot be negative');
     }
 
-    // Electricity cost (must be non-negative)
     if (dto.electricityCostPerKwh !== undefined && dto.electricityCostPerKwh < 0) {
       this.addError('electricityCostPerKwh', dto.electricityCostPerKwh, 'Electricity cost cannot be negative');
     }
   }
 
-  /**
-   * Validate complex business rules
-   */
   private validateBusinessRules(dto: CreateMHRDto | UpdateMHRDto): void {
-    // Rule: Total cost percentages should be reasonable
     const totalPercentages =
       (dto.accessoriesCostPercentage || 0) +
       (dto.installationCostPercentage || 0) +
@@ -232,21 +185,16 @@ export class MHRInputValidator {
       this.addError('totalPercentages', totalPercentages, 'Combined cost percentages exceed reasonable limits (>150%)');
     }
 
-    // Rule: If power consumption exists, electricity cost must exist
     if ((dto.powerKwhPerHour || 0) > 0 && (dto.electricityCostPerKwh || 0) === 0) {
       this.addError('electricityCostPerKwh', dto.electricityCostPerKwh, 'Electricity cost per KWH must be specified when power consumption is provided');
     }
 
-    // Rule: If footprint exists, rent should exist (warning level)
     if ((dto.machineFootprintSqm || 0) > 0 && (dto.rentPerSqmPerMonth || 0) === 0) {
       // This is a warning, not an error - could be owned land
       // We don't add to errors, but could be logged
     }
   }
 
-  /**
-   * Validate a value against a defined range
-   */
   private validateRange(
     field: string,
     value: number,
@@ -257,9 +205,6 @@ export class MHRInputValidator {
     }
   }
 
-  /**
-   * Add a validation error
-   */
   private addError(
     field: string,
     value: any,

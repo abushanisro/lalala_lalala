@@ -22,7 +22,7 @@ describe('buildQuoteValidation', () => {
   it('a quote that leaves out what a real quote needs is not complete, and says what and which data is staged', () => {
     const v = buildQuoteValidation(['F-02'], ['G-03']);
     expect(v.complete).toBe(false);
-    expect(v.state).toBe('VALIDATED'); // the formulas used are sound; the quote is partial
+    expect(v.state).toBe('VALIDATED');
     expect(v.unsupported).toEqual([expect.objectContaining({ id: 'G-03', name: expect.stringMatching(/^Slides and lifters of CAD bundles not recognised or not sized/), stagedData: expect.stringContaining('tblSlideSizes') })]);
   });
 

@@ -1,8 +1,3 @@
-// Design-for-forging checks of a part's forging analysis (cad-engine forging/feature_extractor.py) against the forging reference data:
-// every rule of memory/Forging forging_manufacturabilitySeverity that forging_adviceRules enables, its limits read by the part's material
-// type (the material's own rows, else the rows for every material). Each check names its limit and the table row it is from. A check whose
-// limit the data does not give, or whose measurement the analysis does not have, is listed as not evaluated with the reason: never passed.
-// Pure: no database, no engine.
 import type { DfmSeverity, MachiningDfmCheck, MachiningDfmFinding, MachiningDfmResult } from '../../machining/dfm/machining-dfm';
 
 const TABLE = 'forging_manufacturabilitySeverity';
@@ -11,11 +6,8 @@ const SEVERITIES: DfmSeverity[] = ['critical', 'major', 'minor'];
 const COLUMN: Record<DfmSeverity, string> = { critical: 'Critical', major: 'Major', minor: 'Minor' };
 
 export interface ForgingDfmReference {
-  /** forging_manufacturabilitySeverity rows; empty = not staged. */
   severity: ReadonlyArray<Record<string, unknown>>;
-  /** The advice rules forging_adviceRules enables; null = the table is not staged (every rule is then evaluated). */
   enabledRules: ReadonlySet<string> | null;
-  /** Forging variables the checks read (minForgeableHoleDiameter). */
   variables: Readonly<Record<string, number | null | undefined>>;
 }
 
@@ -30,23 +22,16 @@ export interface ForgingDfmHole {
 }
 
 export interface ForgingDfmPart {
-  /** The forging material's type (Steel, Aluminum, ...); null when the grade is not a forging material. */
   materialType: string | null;
   projectedAreaMm2: number | null;
-  /** Per wall face: its draft to the die direction and the share of it covered from its own die half. Null = not measured (an older analysis). */
   draftFaces: ReadonlyArray<{ faceId: number; draftDeg: number | null; undercutFraction: number }> | null;
-  /** Per face: the section behind it (largest ball). Null = not measured. */
   thicknessFaces: ReadonlyArray<{ faceId: number; thicknessMm: number }> | null;
-  /** The rounded edges: a fillet is an inside corner, a corner an outside one. Null = not measured. */
   radii: ReadonlyArray<{ kind: 'fillet' | 'corner'; radiusMm: number; faceIds: number[] }> | null;
-  /** Inside edges with no radius, each by its two faces; outside edges with no radius, counted. Null = not measured. */
   sharpEdges: { internal: ReadonlyArray<{ faceIds: number[]; lengthMm: number }>; externalCount: number } | null;
   undercutAreaMm2: number | null;
   trappedVolumes: number | null;
   holes: readonly ForgingDfmHole[];
-  /** Threads the drawing calls for (count). */
   threads: number;
-  /** Features whose required tolerance forging does not hold (tblGtolProcessCapabilities "Forging"), with the categories it falls short on; null = not assessed. */
   tolerances: { assessed: true; short: ReadonlyArray<{ featureId: string | null; occurrenceIndex: number; label: string; faces: number[]; categories: string[] }> } | { assessed: false; reason: string };
 }
 
@@ -61,14 +46,12 @@ const num = (v: unknown): number | null => {
 const fmt = (v: number, digits = 2) => String(Number(v.toFixed(digits)));
 const rowLabel = (r: Row) => [text(r['Material Type']) || 'every material', text(r['Custom Value']) ? `${text(r['Custom Field'])} ${text(r['Custom Value'])}` : ''].filter(Boolean).join(', ');
 
-/** The rows of a rule for the material: the material's own rows when it has any, else the rows for every material (Material Type empty). */
 function rowsFor(ref: ForgingDfmReference, rule: string, materialType: string | null, where: (r: Row) => boolean = () => true): Row[] {
   const all = ref.severity.filter((r) => text(r['Rule Name']) === rule && where(r));
   const own = materialType ? all.filter((r) => text(r['Material Type']).toLowerCase() === materialType.toLowerCase()) : [];
   return own.length ? own : all.filter((r) => !text(r['Material Type']));
 }
 
-/** The worst severity a value reaches against a row ('<': below the limit is short; '>': above it), with the limit it crossed. */
 function severityOf(row: Row, value: number): { severity: DfmSeverity; limit: number } | null {
   const below = text(row['Rule Type']).startsWith('<');
   for (const s of SEVERITIES) {
@@ -78,7 +61,6 @@ function severityOf(row: Row, value: number): { severity: DfmSeverity; limit: nu
   return null;
 }
 
-/** The limits of a row as the check line shows them ("below 5 (major), below 0.01 (critical) degrees"). */
 function limitsOf(row: Row): string {
   const op = text(row['Rule Type']).startsWith('<') ? 'below' : 'above';
   const parts = SEVERITIES.filter((s) => num(row[COLUMN[s]]) != null).map((s) => `${op} ${num(row[COLUMN[s]])} (${s})`);
@@ -98,7 +80,6 @@ export function evaluateForgingDfm(part: ForgingDfmPart, ref: ForgingDfmReferenc
   const forgedHole = (h: ForgingDfmHole) => along(h) && minForgeable != null && h.diameterMm >= minForgeable;
   const holeFaces = new Set(part.holes.flatMap((h) => h.faces));
 
-  /** One check over measured values: passed, or a finding per severity reached, worst value first. */
   const judge = (rule: string, name: string, limit: string, source: string, hits: Hit[], measured: number, unit: string, worst: 'lowest' | 'highest', label: (n: number, s: DfmSeverity, h: Hit) => string, recommendation: string) => {
     for (const s of SEVERITIES) {
       const of = hits.filter((h) => h.severity === s);
@@ -117,7 +98,6 @@ export function evaluateForgingDfm(part: ForgingDfmPart, ref: ForgingDfmReferenc
     });
   };
 
-  // ── Section thickness: the least section the material forges, by the part's outline on the parting plane ──────────────────────────
   {
     const rule = 'ThinSection'; const name = 'Section thickness';
     if (!enabled(rule)) { /* disabled by forging_adviceRules */ }
@@ -141,7 +121,6 @@ export function evaluateForgingDfm(part: ForgingDfmPart, ref: ForgingDfmReferenc
     }
   }
 
-  // ── Draft: the walls along the die direction, and the walls of the holes the die forms ─────────────────────────────────────────
   const draftCheck = (gcd: 'Surface' | 'Simple Hole', name: string, faceFilter: (faceId: number) => boolean, scope: string) => {
     const rule = 'InsufficientDraftAngle';
     if (!enabled(rule)) return;
@@ -149,7 +128,6 @@ export function evaluateForgingDfm(part: ForgingDfmPart, ref: ForgingDfmReferenc
     if (part.draftFaces == null) return notEvaluated(rule, name, 'The draft of each face is not measured on this analysis.');
     const row = rowsFor(ref, rule, part.materialType, (r) => text(r['Custom Value']) === gcd)[0];
     if (!row) return notEvaluated(rule, name, `${TABLE} has no ${rule} row for ${gcd}.`);
-    // A face covered from its own die half is a die lock (Inaccessible feature), not a draft question.
     const walls = part.draftFaces.filter((f) => f.draftDeg != null && f.undercutFraction < 0.5 && faceFilter(f.faceId));
     if (!walls.length) return checks.push({ rule, name, limit: limitsOf(row), source: SOURCE, status: 'passed', detail: `no ${scope} to judge` });
     const hits = walls.flatMap((f) => {
@@ -164,7 +142,6 @@ export function evaluateForgingDfm(part: ForgingDfmPart, ref: ForgingDfmReferenc
   const forgedHoleFaces = new Set(part.holes.filter(forgedHole).flatMap((h) => h.faces));
   draftCheck('Simple Hole', 'Draft in forged holes', (id) => forgedHoleFaces.has(id), 'forged hole wall');
 
-  // ── Fillet and corner radii ───────────────────────────────────────────────────────────────────────────────────────────────────
   const radiusCheck = (rule: 'InsufficientFilletRadius' | 'InsufficientCornerRadius', kind: 'fillet' | 'corner', name: string) => {
     if (!enabled(rule)) return;
     if (!staged) return notEvaluated(rule, name, `${TABLE} is not staged.`);
@@ -175,7 +152,6 @@ export function evaluateForgingDfm(part: ForgingDfmPart, ref: ForgingDfmReferenc
       const s = severityOf(row, r.radiusMm);
       return s ? [{ ...s, value: r.radiusMm, faces: r.faceIds, occurrences: [] }] : [];
     });
-    // An edge with no radius at all: an inside one is a sharp fillet (its two faces shown), an outside one a sharp corner (counted).
     const sharpInside: Hit[] = kind === 'fillet'
       ? part.sharpEdges.internal.flatMap((e) => { const s = severityOf(row, 0); return s ? [{ ...s, value: 0, faces: e.faceIds, occurrences: [] }] : []; })
       : [];
@@ -204,7 +180,6 @@ export function evaluateForgingDfm(part: ForgingDfmPart, ref: ForgingDfmReferenc
   radiusCheck('InsufficientFilletRadius', 'fillet', 'Fillet radius (inside edges)');
   radiusCheck('InsufficientCornerRadius', 'corner', 'Corner radius (outside edges)');
 
-  // ── Forged blind holes: how deep the die can push a punch ─────────────────────────────────────────────────────────────────────
   {
     const rule = 'HighBlindHoleLengthToDiameterRatio'; const name = 'Forged blind hole depth to diameter';
     const row = rowsFor(ref, rule, part.materialType)[0];
@@ -227,11 +202,9 @@ export function evaluateForgingDfm(part: ForgingDfmPart, ref: ForgingDfmReferenc
     }
   }
 
-  // ── Rules the data names without a limit ──────────────────────────────────────────────────────────────────────────────────────
   if (enabled('ThickSlug')) notEvaluated('ThickSlug', 'Pierced slug thickness', 'The forging data flags a slug above a recommended maximum but does not give the maximum (minSlugThickness is deprecated).');
   if (enabled('ThickWalledHole')) notEvaluated('ThickWalledHole', 'Thick walled hole', 'The forging data flags a hole wall above a recommended maximum but does not give the maximum.');
 
-  // ── Die lock: anything a two-half die cannot release ──────────────────────────────────────────────────────────────────────────
   {
     const rule = 'InaccessibleFeature'; const name = 'Die lock (undercuts and trapped volumes)';
     const row = rowsFor(ref, rule, part.materialType)[0];
@@ -252,7 +225,6 @@ export function evaluateForgingDfm(part: ForgingDfmPart, ref: ForgingDfmReferenc
     }
   }
 
-  // ── Threads ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   if (enabled('Threaded')) {
     const row = rowsFor(ref, 'Threaded', part.materialType)[0];
     const severity = (row && SEVERITIES.find((s) => text(row[COLUMN[s]]).toUpperCase() === 'TRUE')) ?? 'critical';
@@ -262,7 +234,6 @@ export function evaluateForgingDfm(part: ForgingDfmPart, ref: ForgingDfmReferenc
       recommendation: 'Threads are cut or rolled after forging: they are costed with the machining.', featureIds: [], occurrences: [], faces: [] });
   }
 
-  // ── Tolerances tighter than forging holds ────────────────────────────────────────────────────────────────────────────────────
   {
     const name = 'Tolerances forging holds';
     const rules = ref.severity.map((r) => text(r['Rule Name'])).filter((r) => r.startsWith('TightTolerance') && enabled(r));

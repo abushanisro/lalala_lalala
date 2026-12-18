@@ -31,7 +31,6 @@ import { projectCosts } from '@/lib/dashboard/project-costs';
 import { offeredModules, resourceReadiness } from '@/lib/dashboard/resource-readiness';
 import { isModuleEnabled } from '@/lib/features/modules';
 
-// Lazy load heavy chart components
 const CostChart = dynamic(() => import('@/components/features/dashboard/charts').then(mod => ({ default: mod.CostChart })), {
   loading: () => <ChartSkeleton />,
   ssr: false,
@@ -76,7 +75,6 @@ function ChartSkeleton() {
   return <div className="h-72"><Skeleton className="h-full w-full" /></div>;
 }
 
-// Manufacturing modules with real data integration
 const getManufacturingModules = (projects: any[]) => [
   {
     id: 'bom',
@@ -146,7 +144,6 @@ const getManufacturingModules = (projects: any[]) => [
   },
 ];
 
-// Module ids with no top-level page (quality inspections live under a project), so they are listed without a link.
 const MODULES_WITHOUT_PAGE = new Set(['quality-control']);
 
 const STATUS_LABELS: Record<string, string> = {
@@ -160,15 +157,11 @@ const STATUS_LABELS: Record<string, string> = {
 export default function DashboardPage() {
   const router = useRouter();
   const { data: projectsData } = useProjects({ limit: 100 });
-  // No vendor call where the vendors module is switched off: its API answers 404 there.
   const vendorsOffered = isModuleEnabled('vendors');
   const { data: vendorsData } = useVendors(undefined, { enabled: vendorsOffered });
   const { data: rawMaterialsData } = useRawMaterials();
-  // Only whether any machine is on file: one row and the total, not the rows.
   const { data: mhrData } = useMHRRecords({ limit: 1 });
-  // Likewise only whether any labour rate is on file.
   const { data: lhrCount = 0 } = useLHRCount();
-  // The should-cost of the costed parts, totalled from their saved cost records (workspace currency).
   const costAnalytics = useCostAnalytics();
 
   const projects = projectsData?.projects || [];
@@ -178,7 +171,6 @@ export default function DashboardPage() {
 
   const manufacturingModules = offeredModules(getManufacturingModules(projects));
 
-  // Status distribution (non-zero statuses only)
   const statusDistribution = Object.keys(STATUS_LABELS)
     .map(s => ({
       status: s,
@@ -187,24 +179,14 @@ export default function DashboardPage() {
     }))
     .filter(s => s.count > 0);
 
-  // Cost summary — target = targetBomCost (the field actually set on creation)
-  //                should  = actualCost (derived from BOM item costs via enrichment)
   const { target: totalTarget, actual: totalActual, savings, savingsPercent } = summarizeProjectCosts(projects);
   const savingsLabel = savingsPercent == null ? '—' : `${savingsPercent.toFixed(1)}%`;
   const totalBomItems = projects.reduce((sum, p) => sum + (Number(p.bomItemCount) || 0), 0);
-  // Per-project should-cost from the saved cost records (the analytics endpoint), so a project shows its cost even while
-  // one part's cached total is out of date; the cached project totals above are the fallback when analytics cannot load.
   const analytics = costAnalytics.data;
   const projectCost = analytics ? projectCosts(analytics, projects) : null;
   const analyticsMoney = (v: number | null) => money(v, analytics?.currency ?? 'USD', true);
 
-  // System efficiency — reflects how thoroughly the manufacturing data is populated.
-  // Components:
-  //   40% BOM cost coverage  — fraction of BOM items that have at least one cost record
-  //   30% Resource readiness — vendors + raw materials + MHR + LHR data present (max 30)
-  //   30% Project maturity   — draft=0.1, active=0.6, completed=1.0 weighted average
-  const totalBomItemsForEff = totalBomItems; // already computed above
-  // Costed items: from the analytics coverage (parts with saved cost records) when it has loaded.
+  const totalBomItemsForEff = totalBomItems;
   const itemsWithCost = analytics
     ? analytics.coverage.costed
     : projects.reduce((s, p) => s + Math.min(Number(p.bomItemCount) || 0, (Number(p.actualCost) || 0) > 0 ? Number(p.bomItemCount) : 0), 0);
@@ -225,13 +207,11 @@ export default function DashboardPage() {
   let systemEfficiency = 0;
   if (projects.length > 0) {
     systemEfficiency = costCoverage + resourceScore + maturityScore;
-    // Ensure a floor of 10% when there is any data at all
     if (systemEfficiency < 10 && (vendors.length + rawMaterials.length + mhrCount + lhrCount + totalBomItemsForEff) > 0) {
       systemEfficiency = 10;
     }
   }
 
-  // Project trend data (last 30 days, daily buckets for x-axis)
   const projectTrendData = Array.from({ length: 7 }, (_, index) => {
     const baseDate = new Date();
     baseDate.setDate(baseDate.getDate() - (6 - index) * 7);
@@ -242,7 +222,6 @@ export default function DashboardPage() {
     return { value: weekProjects.length, period: index };
   });
 
-  // Enrich projects for chart — map actualCost → shouldCost for chart components
   const projectsForCharts = projects.filter(p => projectSavings(p) != null && projectCostCurrency(p) === 'USD').map(p => ({
     ...p,
     targetPrice: p.targetBomCost!,
@@ -272,7 +251,6 @@ export default function DashboardPage() {
         </PageHeader>
       </div>
 
-      {/* Row 1: KPI cards */}
       <Card className="rounded-xl shadow-sm">
       <div className="grid grid-cols-1 divide-y divide-border xl:grid-cols-4 xl:divide-x xl:divide-y-0">
         <div className="p-6">
@@ -358,7 +336,6 @@ export default function DashboardPage() {
               </div>
           </div>
         ) : (
-          // Where the vendors module is switched off: the master data on file, which is what this deployment costs from.
           <div className="p-6">
             <div className="flex items-center justify-between">
               <p className="text-sm font-medium text-muted-foreground">Machines on file</p>
@@ -422,10 +399,8 @@ export default function DashboardPage() {
       </div>
       </Card>
 
-      {/* Should-cost analytics: headline figures and charts from the saved cost records */}
       <CostAnalyticsSection data={costAnalytics.data} isLoading={costAnalytics.isPending} isError={costAnalytics.isError} />
 
-      {/* Row 2: one performance card, Semrush-style source tabs over the charts */}
       <Card className="rounded-xl shadow-sm">
         <Tabs defaultValue="cost">
           <div className="border-b border-border px-6 py-4">
@@ -539,7 +514,6 @@ export default function DashboardPage() {
         )}
       </Card>
 
-      {/* Row 3: status and modules */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card className="rounded-xl shadow-sm">
           <CardHeader className="border-b border-border p-6 pb-4">
@@ -600,7 +574,6 @@ export default function DashboardPage() {
         </Card>
       </div>
 
-      {/* Row 4: recent projects */}
       <Card className="rounded-xl shadow-sm">
         <CardHeader className="border-b border-border p-6 pb-4">
           <CardTitle className="text-lg font-semibold">Recent Projects</CardTitle>

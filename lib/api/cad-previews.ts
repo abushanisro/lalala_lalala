@@ -1,7 +1,5 @@
-// A STEP file's 3D mesh, to look at before anything is created (backend cad-previews): the CAD engine meshes it and nothing is stored.
 import { BFF_PATH } from "./bff";
 
-/** Why a preview could not be made, in words for the person. */
 export class CadPreviewError extends Error {}
 
 const WHY: Record<number, string> = {
@@ -12,11 +10,9 @@ const WHY: Record<number, string> = {
   503: "The 3D preview could not be made just now. Try again in a moment.",
 };
 
-/** The meshes already made in this tab, by file: opening a preview again shows it at once. */
 const made = new WeakMap<File, Promise<ArrayBuffer>>();
 
 export const cadPreviewsApi = {
-  /** The binary STL of a STEP file. Made once per file in this tab; a failure is not kept, so a later try asks again. */
   meshOf(file: File): Promise<ArrayBuffer> {
     const kept = made.get(file);
     if (kept) return kept;

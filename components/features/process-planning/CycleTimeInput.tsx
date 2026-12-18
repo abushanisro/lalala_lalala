@@ -8,11 +8,6 @@ import { CYCLE_UNIT_SECONDS, cycleUnitFor, secondsIn, storableCycleSec, type Cyc
 
 const UNIT_LABEL: Readonly<Record<CycleUnit, string>> = { s: 'sec', min: 'min', h: 'hr' };
 
-/**
- * A cycle time typed in the unit it reads best in (user rule 2026-12-08): seconds under a minute, minutes under an hour, else hours.
- * The line still holds seconds: `value` comes in and `onChange` goes out in seconds, as before. The unit is picked from the value when it
- * arrives (the line opens, the calculator writes one); the person can switch it, which changes only how the number is shown.
- */
 export function CycleTimeInput({ value, onChange, placeholder, required, className }: {
   value: number | string;
   onChange: (seconds: string) => void;
@@ -23,7 +18,6 @@ export function CycleTimeInput({ value, onChange, placeholder, required, classNa
   const seconds = value === '' ? Number.NaN : Number(value);
   const [unit, setUnit] = useState<CycleUnit>(() => cycleUnitFor(seconds));
   const [text, setText] = useState(() => (Number.isFinite(seconds) ? secondsIn(seconds, cycleUnitFor(seconds)) : ''));
-  // The value this field last showed or sent. A different one came from outside (the calculator, another line): show it afresh.
   const [seen, setSeen] = useState(String(value));
   if (seen !== String(value)) {
     setSeen(String(value));

@@ -1,16 +1,5 @@
 import type { CatalogOperation } from '@/lib/api/hooks/useBOMItems';
 
-/**
- * A molded part's step lists each kind of feature once. The backend resolves its catalog operations per feature group, so one size of hole
- * can arrive as several rows (one per lifter bundle that forms it, one for the holes the mold halves form), and every plane, curved face and
- * edge of the part as rows of their own. Here:
- *
- *   - the faces and edges the mold halves form with the part (PlanarFace, CurvedSurface, CurvedWall, SharpEdge) are one row, "Surfaces and
- *     edges", which still highlights all of them;
- *   - the rows of one feature type and size are one row, its count the sum, its operations and reasons each listed once.
- *
- * Every number comes from the backend's rows; nothing is derived but sums and unions.
- */
 const SURFACE_TYPES: ReadonlySet<string> = new Set(['PlanarFace', 'CurvedSurface', 'CurvedWall', 'SharpEdge']);
 export const SURFACES_ROW = 'Surfaces and edges';
 
@@ -22,7 +11,6 @@ function merge(featureType: string, variant: string, first: CatalogOperation, re
   if (rest.length === 0 && featureType === first.featureType) return first;
   const ops = [first, ...rest];
   const reasons = unique(ops.map((o) => o.reason).filter((r): r is string => !!r));
-  // Face lists are in featureIds order: with them, the ids are kept as they come so each still meets its faces.
   const faces = ops.every((o) => o.featureFaceIds) ? ops.flatMap((o) => o.featureFaceIds ?? []) : undefined;
   const ids = ops.flatMap((o) => o.featureIds);
   return {
@@ -33,7 +21,6 @@ function merge(featureType: string, variant: string, first: CatalogOperation, re
     featureIds: faces ? ids : unique(ids),
     ...(faces ? { featureFaceIds: faces } : {}),
     operations: unique(ops.flatMap((o) => o.operations)),
-    // The row is as settled as its least settled part.
     status: ops.reduce<CatalogOperation['status']>((s, o) => (STATUS_RANK[o.status] > STATUS_RANK[s] ? o.status : s), 'resolved'),
     ...(reasons.length > 0 ? { reason: reasons.join(' · ') } : {}),
     children: ops.flatMap((o) => o.children),

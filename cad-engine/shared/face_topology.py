@@ -1,19 +1,10 @@
-"""
-Face adjacency and flat-wall queries on a B-rep, by the face's explorer ordinal (the same ordinal
-every feature's `face_ids` use, and the one the viewer's face_map is built on).
-
-A "wall" of a cylindrical arc is a flat face that shares an edge with it and whose normal is
-perpendicular to the arc's axis: the straight side of a slot. Flatness is read from the surface
-itself (both principal curvatures ~0), so a plane written as a B-spline counts, and a gently curved
-surface does not.
-"""
 from __future__ import annotations
 
 import math
 from typing import Dict, List, Optional, Set, Tuple
 
-FLAT_CURVATURE = 1e-4          # 1/mm: a face is flat when both principal curvatures are below this
-PERPENDICULAR_DOT = 0.02       # |normal . axis| below this = the normal is perpendicular to the axis
+FLAT_CURVATURE = 1e-4
+PERPENDICULAR_DOT = 0.02
 
 
 class FaceTopology:
@@ -37,7 +28,6 @@ class FaceTopology:
         self._neighbour_cache: Dict[int, Set[int]] = {}
 
     def neighbours(self, ordinal: int) -> Set[int]:
-        """Ordinals of the faces that share an edge with this face."""
         if ordinal in self._neighbour_cache:
             return self._neighbour_cache[ordinal]
         from OCC.Core.TopAbs import TopAbs_EDGE  # type: ignore
@@ -61,7 +51,6 @@ class FaceTopology:
         return out
 
     def flat_normal(self, ordinal: int) -> Optional[Tuple[float, float, float]]:
-        """The unit normal of a flat face, or None when the face is curved (or cannot be read)."""
         if ordinal in self._flat_normal_cache:
             return self._flat_normal_cache[ordinal]
         result = self._read_flat_normal(ordinal)
@@ -97,7 +86,6 @@ class FaceTopology:
         return normal
 
     def walls_of(self, ordinals: List[int], axis: Tuple[float, float, float]) -> Set[int]:
-        """Flat faces next to any of these faces whose normal is perpendicular to `axis`."""
         walls: Set[int] = set()
         for o in ordinals:
             for n in self.neighbours(o):

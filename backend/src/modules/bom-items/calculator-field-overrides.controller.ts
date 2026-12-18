@@ -12,7 +12,6 @@ import { CalculatorFieldOverridesService } from './services/calculator-field-ove
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
-/** Which field of which stored calculator. */
 export class CalculatorFieldRefDto {
   @ApiProperty({ minLength: 1, maxLength: 200, example: 'Injection Molding - Cycle Time' })
   @Transform(trim)
@@ -43,11 +42,6 @@ export class SetCalculatorFieldOverrideDto extends CalculatorFieldRefDto {
   reason!: string;
 }
 
-/**
- * A part's own values for fields of the stored calculators that compute its operations (an injection cycle's cooling time, a press dry cycle). The
- * costing uses them for this part only; the trace shows what the calculator would have used. Removing one returns the part to the calculator.
- * Setting or removing is audited with the reason.
- */
 @ApiTags('Calculators')
 @UseGuards(OrganizationContextGuard)
 @ApiBearerAuth()

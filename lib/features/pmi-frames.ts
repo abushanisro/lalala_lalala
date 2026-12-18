@@ -1,36 +1,19 @@
 import type { AnnotationKind, DimensionAnnotation } from '@/lib/features/dimension-annotations';
 
-/**
- * GD&T frames and datum marks from the STEP's PMI (cad-engine pmi.items[]), tied to the
- * diameter / radius callouts on the model.
- *
- * The file ties a tolerance to a CAD feature by NAME only ("Position1@Hole Pattern2"); its shape
- * aspects carry no faces. The one link the file does write is the same feature name on a
- * dimension ("Diameter4@Hole Pattern2(5.5)"). So a frame is placed by the chain
- *   tolerance -> CAD feature name -> the radius/diameter dimension of that feature -> its nominal
- *   -> the callout of that kind and size
- * and only when that chain ends at exactly one callout. Anything else is returned unanchored, and
- * says why; nothing is placed by guess. A frame never carries datum references: the file stores
- * none, and the way a CAD tool draws "A-B-C" is not data.
- */
-
 export interface PmiItem {
   id: string;
   kind: 'dimension' | 'geometric' | 'datum' | 'label_only';
   source?: string | undefined;
   label?: string | null | undefined;
   cad_feature?: string | null | undefined;
-  // dimension / label_only
   dimension_kind?: string | undefined;
   nominal_mm?: number | undefined;
   lower_mm?: number | null | undefined;
   upper_mm?: number | null | undefined;
   basic?: boolean | undefined;
-  // geometric
   type?: string | undefined;
   zone_mm?: number | undefined;
   datum_refs?: readonly string[] | undefined;
-  // datum
   letter?: string | undefined;
 }
 
@@ -40,11 +23,8 @@ export interface PmiFrame {
   symbol: string;
   zoneMm: number;
   cadFeature: string | null;
-  /** The callout the frame is drawn on, or null. */
   annotationId: string | null;
-  /** How it was placed, or why it could not be. */
   via: string;
-  /** Always empty: the STEP stores no datum reference for a tolerance. */
   datumRefs: readonly string[];
 }
 
@@ -59,7 +39,6 @@ export interface PmiDatumMark {
 export interface PmiLayout {
   frames: PmiFrame[];
   datums: PmiDatumMark[];
-  /** Label-only callouts (a value in the label, no tolerance stored), e.g. "Width2@Width1(15)". */
   labelOnly: PmiItem[];
 }
 
@@ -74,7 +53,6 @@ export function gdtSymbol(type: string): string {
   return SYMBOLS[type] ?? type;
 }
 
-/** The one callout a CAD feature name resolves to, or why not. */
 function resolveFeature(
   cadFeature: string | null | undefined, items: readonly PmiItem[], annotations: readonly DimensionAnnotation[],
 ): { annotationId: string | null; via: string } {

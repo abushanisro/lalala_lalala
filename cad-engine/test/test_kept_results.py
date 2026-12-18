@@ -1,4 +1,3 @@
-"""Kept results: the same key always gives the same result, on disk across a restart, bounded in number and in age."""
 import json
 import os
 import threading
@@ -22,7 +21,7 @@ def test_only_the_newest_files_are_kept(tmp_path):
     store = _store(tmp_path, max_files=3)
     for i in range(5):
         store.put(f"k{i}", i)
-        os.utime(tmp_path / f"k{i}.json", (time.time() - 100 + i,) * 2)      # written a second apart, oldest first
+        os.utime(tmp_path / f"k{i}.json", (time.time() - 100 + i,) * 2)
     store.put("k5", 5)
     assert sorted(p.stem for p in tmp_path.glob("*.json")) == ["k3", "k4", "k5"]
 
@@ -51,8 +50,8 @@ def test_room_in_memory_keeps_the_most_recently_used(tmp_path):
     store.get("a")
     store.put("c", 3)
     assert list(store._memory) == ["a", "c"]
-    assert store.get("b") == 2                       # no longer in memory, still on disk
-    assert _store(tmp_path)._memory == {}            # and a store given no room holds nothing in memory
+    assert store.get("b") == 2
+    assert _store(tmp_path)._memory == {}
 
 
 def test_the_key_names_everything_the_analysis_depends_on():
@@ -135,7 +134,6 @@ def test_a_key_is_worked_by_one_asker_at_a_time_and_the_one_that_waited_reads_wh
     for asker in askers:
         asker.start()
     working.wait(5)
-    # Another model is not held up by the one being worked.
     with store.once("another model") as waited:
         assert waited is False
     time.sleep(0.05)

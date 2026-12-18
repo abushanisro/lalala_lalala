@@ -7,8 +7,8 @@ describe('combineBlankNests', () => {
   it('takes, per part, each blank\'s share of a sheet: 1/10 + 1/40 of a 60 kg sheet', () => {
     const s = combineBlankNests(SHEET, [10, 40], 6)!;
     expect(s.grossWeightPerPartKg).toBeCloseTo(60 * (0.1 + 0.025), 9);
-    expect(s.partsPerSheet).toBe(8); // floor(1 / 0.125)
-    expect(s.utilisationPct).toBeCloseTo(80, 1); // 6 kg net of 7.5 kg gross
+    expect(s.partsPerSheet).toBe(8);
+    expect(s.utilisationPct).toBeCloseTo(80, 1);
   });
 
   it('is the one-blank result when there is one blank', () => {
@@ -17,7 +17,7 @@ describe('combineBlankNests', () => {
 
   it('declines a blank that does not fit, and a set that needs more than one sheet', () => {
     expect(combineBlankNests(SHEET, [10, 0], 1)).toBeNull();
-    expect(combineBlankNests(SHEET, [1, 2], 1)).toBeNull(); // 1 + 1/2 sheets per set
+    expect(combineBlankNests(SHEET, [1, 2], 1)).toBeNull();
     expect(combineBlankNests(SHEET, [], 1)).toBeNull();
   });
 });

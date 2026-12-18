@@ -7,9 +7,6 @@ import {
   routeComparisonUrl,
 } from '@/lib/api/hooks/useBOMItems';
 
-// One cache slot per distinct costing request, and one slot for the same request.
-// The Apply storm doubled every 40-95 s computation because the raw-material section
-// subscribed under (250, 'USA') while the page held the same data under (undefined, 'USA').
 describe('cost-summary and route-comparison cache keys', () => {
   const builders = [
     { name: 'cost-summary', key: costSummaryQueryKey, url: costSummaryUrl },

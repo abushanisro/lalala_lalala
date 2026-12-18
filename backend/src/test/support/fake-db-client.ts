@@ -1,13 +1,8 @@
-/**
- * An in-memory stand-in for the PostgREST client surface the services use (`from(...).select/insert/update/delete/eq/in/...`,
- * `rpc`). Tests answer each request from a handler and assert on the recorded calls; nothing goes over the network.
- */
 export type Op = 'select' | 'insert' | 'update' | 'upsert' | 'delete';
 export interface Call { table: string; op: Op; filters: Array<[string, unknown]>; payload?: unknown }
 export type Result = { data: unknown; error: unknown };
 export type Handler = (call: Call) => Result;
 
-/** Every request is recorded, and `handler` answers it once the query is awaited. */
 export function fakeClient(handler: Handler, rpc: (fn: string, args: unknown) => Result = () => ({ data: null, error: null })) {
   const calls: Call[] = [];
   const rpcCalls: Array<{ fn: string; args: unknown }> = [];

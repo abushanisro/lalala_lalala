@@ -1,18 +1,3 @@
-// The Cost tab quotes a machined part on the route the route comparison recommends: one rule, through shared code.
-//
-// The comparison recommends the cheapest route that is capable, feasible, compatible with the part's features (the operation catalog)
-// and fully costed, ties to the shorter cycle, then the route id (engine-kernel selectRecommendedRoute). The cost summary had a rule of
-// its own, pickRecommendedRoute: the cheapest capable class, ties to fewer setups, with no test that the route was fully costed or that
-// the catalog gave its machine the part's operations. It also priced a list of classes of its own, without the simultaneous turning
-// centre the comparison prices. So the two could name different routes:
-//
-//   - a cheaper route with a data gap was quoted by the Cost tab and passed over by the comparison;
-//   - on a tie the Cost tab took the first class it listed, the comparison the shorter cycle;
-//   - a route the comparison recommended (simultaneous_turning) was one the Cost tab could not quote at all.
-//
-// Now each states every route it priced by the same facts (machiningRouteStanding), on the same machines (the service's
-// primaryMachiningRates and milledRouteMachines), and the Cost tab quotes by selectQuotedRoute: the comparison's recommendation or, when
-// it recommends none, the route Apply then writes (selectAppliableRoute).
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -22,15 +7,11 @@ import { selectAppliableRoute, selectQuotedRoute, selectRecommendedRoute } from 
 import type { MHRRateInput } from '../../../../../../modules/bom-items/costing/shared/core/cost-engine';
 import type { CostSummaryDto, ProcessLineCost } from '../../../../../../modules/bom-items/dto/cost-breakdown.dto';
 
-/** A line with its time and setup resolved: nothing missing. */
 const costed = (process: string): ProcessLineCost => ({ process, cycleTimeMin: 0.1, setupTimeMin: 30, totalCost: 1 } as ProcessLineCost);
-/** A line no calculation could time: a data gap (engine-kernel lineDataGap). */
 const gap = (process: string): ProcessLineCost => ({ process, cycleTimeMin: 0, setupTimeMin: 0, totalCost: 0 } as ProcessLineCost);
 const quote = (totalCost: number, totalMin: number, lines: ProcessLineCost[] = [costed('Rough Turning')]) =>
   ({ totalCost, cycleTimes: { totalMin } as CostSummaryDto['cycleTimes'], processLines: lines });
 
-// The real Lead Screw side shaft as Machining in the USA (local database, develop 7e2f985c): each lathe route's total and cycle. The two
-// lathes with no live tool cannot drill its cross holes or mill its keyway.
 const SHAFT_USA = [
   machiningRouteStanding('2_axis_bar_feed_lathe_with_sub_spindle', quote(7.25, 7.23), false),
   machiningRouteStanding('2_axis_lathe', quote(7.32, 7.36), false),
@@ -71,14 +52,12 @@ describe('the Cost tab quotes the route the comparison recommends', () => {
   });
 
   it('a tie at 7.47 goes to the shorter cycle (7.23 min against 7.36), whatever order the classes are listed in', () => {
-    // The old Cost tab rule broke a tie on setups (one each here) and then took the first class listed.
     const reversed = [...SHAFT_USA].reverse();
     expect(selectQuotedRoute(reversed)?.routeId).toBe('3_axis_bar_feed_lathe_with_sub_spindle');
     expect(selectRecommendedRoute(reversed)?.routeId).toBe('3_axis_bar_feed_lathe_with_sub_spindle');
   });
 
   it('a cheaper route that is not fully costed is passed over for the cheapest one that is', () => {
-    // Simultaneous turning at 6.90 with its parting not timed: the old Cost tab rule quoted it, the comparison recommends 7.47.
     const routes = [...SHAFT_USA.filter((r) => r.routeId !== 'simultaneous_turning'),
       machiningRouteStanding('simultaneous_turning', quote(6.9, 7.3, [costed('Rough Turning'), gap('Parting')]), true)];
     expect(selectQuotedRoute(routes)?.routeId).toBe('3_axis_bar_feed_lathe_with_sub_spindle');
@@ -126,8 +105,6 @@ describe('with no route both capable and fully costed, the Cost tab quotes the r
   });
 });
 
-// The costing service is where the two meet: the Cost tab's candidates, the two comparisons' routes and the recommendation each go
-// through the shared functions, and none keeps a rule or a class list of its own.
 describe('the costing service', () => {
   const source = readFileSync(join(__dirname, '..', '..', '..', '..', '..', '..', 'modules', 'bom-items', 'bom-item-costing.service.ts'), 'utf8');
   const methodOf = (signature: string) => {
@@ -156,7 +133,6 @@ describe('the costing service', () => {
 
   it('one map of machine classes, with the simultaneous turning centre, for the Cost tab and both comparisons', () => {
     expect(methodOf('private primaryMachiningRates(')).toContain("['simultaneous_turning', mhrRates.simultaneousTurning]");
-    // Each machining class is mapped to its rate once: there is no second list to drift from it.
     for (const entry of ["['simultaneous_turning', mhrRates.simultaneousTurning]", "['3_axis_bar_feed_lathe_with_sub_spindle', mhrRates.latheBarFeed3ax]", "['3_axis_mill', mhrRates.mill3ax]"]) {
       expect(source.split(entry)).toHaveLength(2);
     }

@@ -1,8 +1,6 @@
 import { VendorsService } from '../../../modules/vendors/vendors.service';
 import { fakeClient } from '../../support/fake-db-client';
 
-// A row the import could not save is reported to the person in a 200 answer: in plain words, with the database's own words in
-// the log only (they name tables, columns and constraints).
 const DB_WORDS = 'null value in column "supplier_code" of relation "vendors" violates not-null constraint';
 
 function importing(handler: Parameters<typeof fakeClient>[0], csv = 'S.No,Supplier Name\n1,Acme Castings\n') {
@@ -39,7 +37,6 @@ describe('vendor import row errors', () => {
   });
 
   describe('a row with contacts is saved whole or not at all', () => {
-    // Columns 27-30 are the first contact, 31-34 the second.
     const cells = Array.from({ length: 35 }, () => '');
     Object.assign(cells, { 0: '1', 1: 'Acme Castings', 27: 'Asha Rao', 29: 'asha@example.test', 31: 'Ravi Iyer' });
     const CSV = `S.No,Supplier Name\n${cells.join(',')}\n`;

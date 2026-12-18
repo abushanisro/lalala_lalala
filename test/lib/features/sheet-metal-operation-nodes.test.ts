@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { sheetMetalOperationNodes } from '@/lib/features/sheet-metal-operation-nodes';
 import type { CatalogOperation } from '@/lib/api/hooks/useBOMItems';
 
-// Shaped as the backend resolver returns them for a Turret Press step.
 const punched: CatalogOperation = {
   operations: ['Punching'], featureType: 'SimpleHole', variant: 'through', diameterMm: 4, count: 14,
   featureIds: ['hole_d4'], status: 'resolved', children: [{ operation: 'Punching', featureType: 'Edge' }],
@@ -44,7 +43,6 @@ describe('sheetMetalOperationNodes', () => {
     const sand: CatalogOperation = {
       operations: ['Sand Casting'], featureType: 'SimpleHole', variant: '', diameterMm: null, count: 3,
       featureIds: ['SimpleHole:1', 'SimpleHole:2', 'SimpleHole:3'], status: 'resolved',
-      // SimpleHole:3's faces were not found on the model: it is left out, not shown in another's place.
       featureFaceIds: [[4, 5], [9], []],
       children: [{ operation: 'As Cast', featureType: 'Edge', featureFaceIds: [[5], [], []] }],
     };

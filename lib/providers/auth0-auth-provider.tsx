@@ -19,11 +19,6 @@ type Me =
   | { state: 'failed' }
   | { state: 'ok'; id: string; email: string; organizationRole: OrganizationRole | null; platformAdmin: boolean }
 
-/**
- * Asks the backend who this login is, and the role it acts with. 403 means signed in with Auth0 but never invited. A 401 for
- * inactivity means this Auth0 session is past its idle deadline for good (the deadline never moves): it has to be ended at Auth0,
- * or "Sign in" silently resumes the same session and is refused again.
- */
 async function fetchMe(): Promise<Me> {
   try {
     const res = await fetch(`${apiConfig.endpoints.api.v1}/auth/me`, { cache: 'no-store' })
@@ -50,17 +45,12 @@ async function fetchMe(): Promise<Me> {
   }
 }
 
-/**
- * Auth0 sign-in (Universal Login: password, company SSO, MFA and password reset live there). The Auth0 session proves who the person is;
- * the backend decides whether they are invited and tells us their internal id, which is what the rest of the app uses.
- */
 export function Auth0AuthProvider({ children }: { children: React.ReactNode }) {
   const { user: auth0User, isLoading } = useUser()
   const [me, setMe] = useState<Me>({ state: 'loading' })
 
   useEffect(() => {
     if (isLoading) return
-    // Local development bypass: no Auth0 session is needed, the API says who this is (its configured dev account).
     if (!auth0User && !devAuthBypassEnabled()) {
       setMe({ state: 'failed' })
       appReadiness.resetAuth()
@@ -69,7 +59,6 @@ export function Auth0AuthProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false
     void fetchMe().then((result) => {
       if (cancelled) return
-      // The idle timer only runs while a tab is open; after a sleep or a closed browser, this is where the expired session is found.
       if (result.state === 'idle') {
         appReadiness.resetAuth()
         void signOutForInactivity()
@@ -96,7 +85,6 @@ export function Auth0AuthProvider({ children }: { children: React.ReactNode }) {
     [me, auth0User],
   )
 
-  // The person's chats on the New page (text, files, conversations) are theirs: signing out removes them from this browser.
   const signOut = useCallback(async () => { await intakeChats.forget(); await sessionSource.signOutThisDevice() }, [])
 
   const value: AuthContextType = {

@@ -12,10 +12,6 @@ import { SIGN_IN_PATH, ssoSignInPath } from '@/lib/auth/sign-in'
 import { marketingUrl, REQUEST_DEMO_URL } from '@/lib/marketing-site'
 import { useAuth } from '@/lib/providers/auth'
 
-/**
- * A sign-in button is a plain link to Auth0 (it works without JavaScript). Each one shows its own spinner while the browser leaves,
- * and clears it when the browser restores this page from its back/forward cache (the Back button on Auth0's page).
- */
 function SignInLink({ href, variant, className, children }: { href: string; variant?: ButtonProps['variant']; className: string; children: React.ReactNode }) {
   const [leaving, setLeaving] = useState(false)
   useEffect(() => {
@@ -56,7 +52,6 @@ export default function AuthPage() {
     if (consumeInactivitySignOutNotice()) {
       toast.info('You were signed out after 30 minutes of inactivity. Sign in to continue where you left off.', { duration: 8000 })
     }
-    // A failed sign-in comes back here as ?error=<code> (lib/auth0.ts); the reason itself is in the server log.
     const error = new URLSearchParams(window.location.search).get('error')
     if (error) {
       toast.error(
@@ -69,14 +64,11 @@ export default function AuthPage() {
     }
   }, [])
 
-  // Light, like the marketing site's navbar above it: white and soft-grey surfaces, ink text, the same teal for actions.
-  // Fixed colours (not the app theme), so the public page looks the same whatever theme a signed-in user picked.
   return (
     <div className="min-h-screen flex flex-col bg-white text-[#0f1b2d]" style={{ colorScheme: 'light' }}>
       <MarketingNavbar />
 
       <div className="flex relative flex-1">
-        {/* Left side: branding and illustration */}
         <div
           className="hidden lg:flex lg:w-1/2 p-12 flex-col relative overflow-hidden bg-[linear-gradient(160deg,#eef8f6_0%,#f4f6f8_55%,#e9eef3_100%)]"
           style={{ clipPath: 'polygon(0 0, 100% 0, 85% 100%, 0 100%)' }}
@@ -90,7 +82,6 @@ export default function AuthPage() {
           </div>
         </div>
 
-        {/* Right side: sign in */}
         <div className="w-full lg:w-1/2 flex items-center justify-center p-8 lg:p-16 relative">
           <div className="w-full max-w-sm space-y-6">
             <div>
@@ -147,7 +138,6 @@ export default function AuthPage() {
         </div>
       </div>
 
-      {/* About Us & FAQs */}
       <section id="about" className="w-full scroll-mt-20 border-t border-black/[0.08] bg-white">
         <div className="mx-auto max-w-3xl space-y-12 px-6 py-16">
           <div>

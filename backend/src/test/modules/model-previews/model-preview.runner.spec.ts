@@ -6,14 +6,12 @@ import { ModelPreviewRunner, previewLanes } from '../../../modules/model-preview
 
 import type { ModelPreviewRow } from '../../../modules/model-previews/model-preview';
 
-// The picture is drawn in a worker thread, which loads the TypeScript sources through ts-node on a cold start.
 jest.setTimeout(60_000);
 
 const STEP = 'u/p/bom-items/i/3d/1_bracket.step';
 const STL = 'u/p/bom-items/i/3d/1_bracket.stl';
 const POSTER = 'u/p/bom-items/i/3d/1_bracket.poster.webp';
 
-/** One triangle, as a binary STL. */
 function triangleStl(): Buffer {
   const bytes = Buffer.alloc(84 + 50);
   bytes.writeUInt32LE(1, 80);
@@ -51,11 +49,11 @@ describe('ModelPreviewRunner', () => {
     const { runner, store, files, converter, stored } = setup([job()]);
     await runner.tick();
 
-    expect(store.sync).toHaveBeenCalled(); // the work is derived from the parts before anything is claimed
+    expect(store.sync).toHaveBeenCalled();
     expect(converter.convertStepToStl).toHaveBeenCalledWith(Buffer.from('ISO-10303-21;'), 'bracket.step');
     expect(files.putDerived).toHaveBeenCalledWith(STL, triangleStl(), 'model/stl');
     expect(files.putDerived).toHaveBeenCalledWith(POSTER, expect.any(Buffer), 'image/webp');
-    expect(stored[POSTER].subarray(0, 4).toString()).toBe('RIFF'); // a WebP
+    expect(stored[POSTER].subarray(0, 4).toString()).toBe('RIFF');
     expect(store.finish).toHaveBeenCalledWith(STEP, { meshPath: STL, posterPath: POSTER, thumbnail: expect.stringMatching(/^data:image\/png;base64,/), triangles: 1 });
     expect(store.fail).not.toHaveBeenCalled();
   });
@@ -65,7 +63,7 @@ describe('ModelPreviewRunner', () => {
     const { runner, store, files, converter } = setup([job({ source_path: mesh, kind: 'mesh' })], { [mesh]: triangleStl() });
     await runner.tick();
     expect(converter.convertStepToStl).not.toHaveBeenCalled();
-    expect(files.putDerived).toHaveBeenCalledTimes(1); // the poster only: the mesh is the stored file
+    expect(files.putDerived).toHaveBeenCalledTimes(1);
     expect(store.finish).toHaveBeenCalledWith(mesh, expect.objectContaining({ meshPath: mesh, posterPath: 'u/p/bom-items/i/3d/2_cover.poster.webp', triangles: 1 }));
   });
 
@@ -96,7 +94,6 @@ describe('ModelPreviewRunner', () => {
   });
 
   it('never sends a STEP with no shape to the engine: its lines under an assembly become specification lines, and it is closed as no_geometry', async () => {
-    // How NX writes a specification item (an anodizing spec) listed in an assembly: a product whose representation is a placement only.
     const nameOnly = "ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n#1 = PRODUCT('ANODIZE COATING FOR','',' ',(#2));\n#3 = SHAPE_REPRESENTATION('',(#4),#5);\n#4 = AXIS2_PLACEMENT_3D('',#6,#7,#8);\nENDSEC;\nEND-ISO-10303-21;\n";
     const { runner, store, converter } = setup([job()], { [STEP]: Buffer.from(nameOnly) });
     await runner.tick();
@@ -130,14 +127,14 @@ describe('ModelPreviewRunner', () => {
     converter.convertStepToStl.mockReturnValueOnce(new Promise<Buffer>((resolve) => { release = resolve; }));
     const first = runner.tick();
     await new Promise((resolve) => setImmediate(resolve));
-    await runner.tick(); // finds one running: returns at once
+    await runner.tick();
     expect(store.sync).toHaveBeenCalledTimes(1);
     queue.push(job({ source_path: 'u/p/bom-items/k/3d/4_new.step' }));
-    runner.wake(); // remembered
+    runner.wake();
     release(triangleStl());
     await first;
     expect(store.sync).toHaveBeenCalledTimes(2);
-    expect(store.finish).toHaveBeenCalledTimes(1); // the second model's file is not stored in this test: it is closed, not left unclaimed
+    expect(store.finish).toHaveBeenCalledTimes(1);
     expect(store.fail).toHaveBeenCalledWith('u/p/bom-items/k/3d/4_new.step', expect.objectContaining({ code: 'source_missing' }));
   });
 
@@ -150,7 +147,7 @@ describe('ModelPreviewRunner', () => {
     runner.onModuleDestroy();
     modelPreviewsChanged();
     await new Promise((resolve) => setImmediate(resolve));
-    expect(store.sync).toHaveBeenCalledTimes(1); // it stopped listening
+    expect(store.sync).toHaveBeenCalledTimes(1);
 
     process.env.MODEL_PREVIEW_RUNNER = 'off';
     const off = setup([]);

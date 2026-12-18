@@ -2,8 +2,6 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// The Reports page said "Project Not Found" while the project was still loading, and for good for a project past the first page of
-// the project list it looked in. It now loads the one project and shows a skeleton until it is known.
 const project = vi.hoisted(() => ({ state: { data: undefined, isLoading: true } }));
 
 vi.mock('next/navigation', () => ({

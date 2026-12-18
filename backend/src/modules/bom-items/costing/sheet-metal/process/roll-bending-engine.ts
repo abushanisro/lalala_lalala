@@ -6,20 +6,10 @@ import { noRateFallback, eMithranTerms, resolveSetupMinutes } from '../../shared
 import { BaseCuttingEngine, buildCuttingProcessLine } from '../../shared/core/engine-orchestrator';
 
 interface RollBendingInput {
-  // The flat pattern's real feed-length dimension (item.maxLength) — the
-  // dimension fed through the rolls. NOT cut length or bend length; a
-  // genuinely distinct geometry input this engine is the first to use.
   rollFeedLengthMm: number;
   batchSize: number;
   rollBendingRate?: MHRRateInput;
   processIdentity?: { processGroup: string; processRoute: string; operation: string };
-  // Real per-SELECTED-MACHINE rolling speed (mm/s) and pre-bend time (s),
-  // resolved by the caller via SheetMetalLookupService.
-  // getRollBendingMachineParams(). prebendTimeSec is a real per-machine
-  // value for 3/4-Roll machines and genuinely 0 for 2-Roll machines (no
-  // prebend step in the real source data) — never fabricated either way.
-  // Missing real data (no row for this machine) means an honest $0/0-min
-  // cycle time, never a guess.
   rollingSpeedMmPerSec?: number;
   prebendTimeSec?: number;
   setupMin?: number;
@@ -36,9 +26,6 @@ interface RollBendingInput {
 interface RollBendingResult {
   processLines: ProcessLineCost[];
   cuttingMin: number;
-  // Always 0 — roll bending has no abrasive/wear consumable modeled. Kept
-  // only so this result shape satisfies the shared CuttingProcessResult
-  // contract.
   abrasiveCost: number;
   warnings: string[];
 }
@@ -63,9 +50,6 @@ export function computeRollBendingCost(
   }
   const cycleMin = cycleSec / 60;
 
-  // Real setup time, most-specific real source first: this machine's own
-  // mhr_records.setup_time_hr, then the per-operation sm_lookup_op_setup_time
-  // row, then the cited class constant. See resolveSetupMinutes().
   const setup = resolveSetupMinutes({
     process: processLabel,
     machineSetupTimeHr: rate.setupTimeHr,
@@ -109,15 +93,6 @@ export function computeRollBendingCost(
   return { processLines, cuttingMin: cycleMin, abrasiveCost: 0, warnings };
 }
 
-// Thin ManufacturingProcessEngine wrapper — one shared formula, three real
-// registered classes (2 Roll Bender / 3 Roll Bender / 4 Roll Bender,
-// 2026-09-01). Genuinely distinct real machine pools (4/25/19 machines, no
-// name overlap — verified before this split), previously all sharing one
-// undifferentiated 'roll_forming' machine_class with no registered engine
-// behind it at all — an active phantom-calculator route in the live catalog
-// before this fix. processFamily 'sheet_metal_forming' — same family as
-// Standard/Tandem/Progressive-Die Press, no MachineRequirement built for any
-// of them (see bom-items.service.ts's requirements-building block).
 export class RollBendingEngine extends BaseCuttingEngine {
   readonly machineClass: 'roll_bending_2' | 'roll_bending_3' | 'roll_bending_4';
   readonly processFamily = 'sheet_metal_forming';

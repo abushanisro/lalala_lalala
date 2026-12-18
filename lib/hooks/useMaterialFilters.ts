@@ -35,7 +35,6 @@ export const useMaterialFilters = ({
   autoSyncCurrency = true,
   debounceMs = 300
 }: UseMaterialFiltersProps = {}) => {
-  // Default filter state
   const defaultFilters: MaterialFilterState = {
     search: '',
     year: new Date().getFullYear(),
@@ -49,7 +48,6 @@ export const useMaterialFilters = ({
   const [filters, setFilters] = useState<MaterialFilterState>(defaultFilters);
   const [debouncedFilters, setDebouncedFilters] = useState<MaterialFilterState>(filters);
 
-  // Auto-sync currency with country selection
   useEffect(() => {
     if (autoSyncCurrency && filters.country && !filters.currency) {
       const defaultCurrency = COUNTRY_DEFAULT_CURRENCY[filters.country];
@@ -59,7 +57,6 @@ export const useMaterialFilters = ({
     }
   }, [filters.country, autoSyncCurrency]);
 
-  // Debounce filter changes for search and other frequent updates
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedFilters(filters);
@@ -69,7 +66,6 @@ export const useMaterialFilters = ({
     return () => clearTimeout(timer);
   }, [filters, onFiltersChange, debounceMs]);
 
-  // Update individual filter values
   const updateFilter = useCallback(<K extends keyof MaterialFilterState>(
     key: K,
     value: MaterialFilterState[K]
@@ -77,7 +73,6 @@ export const useMaterialFilters = ({
     setFilters(prev => {
       const newFilters = { ...prev, [key]: value };
       
-      // Reset page when filters change (except pagination changes)
       if (key !== 'page' && key !== 'limit') {
         newFilters.page = 1;
       }
@@ -86,16 +81,14 @@ export const useMaterialFilters = ({
     });
   }, []);
 
-  // Batch update multiple filters
   const updateFilters = useCallback((newFilters: Partial<MaterialFilterState>) => {
     setFilters(prev => ({
       ...prev,
       ...newFilters,
-      page: newFilters.page ?? 1 // Reset page unless explicitly set
+      page: newFilters.page ?? 1
     }));
   }, []);
 
-  // Clear all filters
   const clearFilters = useCallback(() => {
     const clearedFilters: MaterialFilterState = {
       ...defaultFilters,
@@ -106,7 +99,6 @@ export const useMaterialFilters = ({
     setFilters(clearedFilters);
   }, [defaultFilters, filters.sortBy, filters.sortOrder]);
 
-  // Clear specific filter
   const clearFilter = useCallback(<K extends keyof MaterialFilterState>(key: K) => {
     setFilters(prev => {
       const newFilters = { ...prev };
@@ -115,7 +107,6 @@ export const useMaterialFilters = ({
     });
   }, []);
 
-  // Search-specific handlers
   const setSearch = useCallback((search: string) => {
     updateFilter('search', search);
   }, [updateFilter]);
@@ -132,7 +123,6 @@ export const useMaterialFilters = ({
     setFilters(prev => {
       const newFilters: MaterialFilterState = { ...prev, ...(country !== undefined ? { country } : {}), page: 1 };
       
-      // Auto-update currency based on country
       if (autoSyncCurrency && country) {
         newFilters.currency = COUNTRY_DEFAULT_CURRENCY[country];
       }
@@ -182,7 +172,6 @@ export const useMaterialFilters = ({
     }));
   }, []);
 
-  // Computed values
   const appliedFiltersCount = useMemo(() => {
     let count = 0;
     if (filters.search) count++;
@@ -199,13 +188,11 @@ export const useMaterialFilters = ({
 
   const hasFilters = useMemo(() => appliedFiltersCount > 0, [appliedFiltersCount]);
 
-  // Generate query object for API calls
   const queryFilters = useMemo(() => {
     const query: Record<string, any> = {};
     
     Object.entries(debouncedFilters).forEach(([key, value]) => {
       if (value !== undefined && value !== null && value !== '') {
-        // Ensure numeric fields are properly typed
         if (key === 'page' || key === 'limit' || key === 'year') {
           const numValue = Math.round(Number(value));
           if (!isNaN(numValue) && numValue > 0) {
@@ -222,14 +209,12 @@ export const useMaterialFilters = ({
       }
     });
     
-    // Ensure we always have valid pagination values
     if (!query.page) query.page = 1;
     if (!query.limit) query.limit = 50;
     
     return query;
   }, [debouncedFilters]);
 
-  // Generate filter summary for UI
   const filterSummary = useMemo(() => {
     const summary: string[] = [];
     
@@ -263,7 +248,6 @@ export const useMaterialFilters = ({
     return summary;
   }, [filters]);
 
-  // Validation
   const isValid = useMemo(() => {
     if (filters.minCost && filters.maxCost && filters.minCost > filters.maxCost) {
       return false;
@@ -283,11 +267,9 @@ export const useMaterialFilters = ({
   }, [filters.minCost, filters.maxCost]);
 
   return {
-    // State
     filters,
     debouncedFilters,
     
-    // Computed values
     appliedFiltersCount,
     hasFilters,
     queryFilters,
@@ -295,13 +277,11 @@ export const useMaterialFilters = ({
     isValid,
     validationErrors,
     
-    // Update methods
     updateFilter,
     updateFilters,
     clearFilters,
     clearFilter,
     
-    // Specific field setters
     setSearch,
     setMaterialGroup,
     setMaterialClass,

@@ -6,15 +6,10 @@ import { verifyZip, type ZipLimits } from '../archive/inspect-zip';
 import { drawMesh, type MeshPicture } from '../model-picture/draw-mesh';
 import { MeshError, readMesh } from '../model-picture/read-mesh';
 
-// The parses that run inside a heavy-work worker (heavy-work.worker.ts), kept apart from the thread plumbing so they can be tested
-// directly. Every input is untrusted upload bytes.
-
 export type HeavyTask =
   | { kind: 'workbook'; bytes: Uint8Array; limits: ZipLimits }
   | { kind: 'archive'; name: string; bytes: Uint8Array; limits: ArchiveLimits }
-  /** Some entries of a .zip picked out by kind, the rest left packed (pickFromArchive). */
   | { kind: 'archive-pick'; bytes: Uint8Array; limits: PickLimits }
-  /** A stored mesh file (STL, OBJ) drawn as a picture of `width` x `height` pixels. */
   | { kind: 'model-picture'; name: string; bytes: Uint8Array; width: number; height: number };
 
 export type HeavyResult =
@@ -27,7 +22,6 @@ export type HeavyResult =
 
 const asBuffer = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
-/** The workbook's values, or why it was refused. ExcelJS only ever sees bytes that passed both layers of the archive gate. */
 async function readWorkbook(bytes: Buffer, limits: ZipLimits): Promise<HeavyResult> {
   const verdict = verifyZip(bytes, limits);
   if (!verdict.ok) {
@@ -36,7 +30,6 @@ async function readWorkbook(bytes: Buffer, limits: ZipLimits): Promise<HeavyResu
   }
   const workbook = new ExcelJS.Workbook();
   try {
-    // ExcelJS types its input as its own ArrayBuffer-like Buffer; JSZip underneath reads a Node Buffer as is, without a copy.
     await workbook.xlsx.load(bytes as unknown as ExcelJS.Buffer);
   } catch {
     return { kind: 'workbook', ok: false, message: 'The file is not a readable .xlsx workbook.' };
@@ -44,7 +37,6 @@ async function readWorkbook(bytes: Buffer, limits: ZipLimits): Promise<HeavyResu
   return { kind: 'workbook', ok: true, sheets: workbookToData(workbook) };
 }
 
-/** The mesh's picture, or why the file could not be drawn. Any other failure (out of memory, a bug) is the worker's to report. */
 function drawModelPicture(name: string, bytes: Uint8Array, width: number, height: number): HeavyResult {
   try {
     const corners = readMesh(name, bytes);
@@ -62,17 +54,12 @@ export async function runHeavyTask(task: HeavyTask): Promise<HeavyResult> {
   return { kind: 'archive', archive: expandArchive(task.name, asBuffer(task.bytes), task.limits) };
 }
 
-/**
- * The buffers a result can hand to the API thread without copying. Each must own its whole ArrayBuffer, so an entry that is a view
- * into a shared one (Node's small-buffer pool, a slice of zlib's output) is first copied into its own.
- */
 export function transferables(result: HeavyResult): ArrayBuffer[] {
   if (result.kind === 'model-picture') return result.ok ? [result.picture.rgba.buffer as ArrayBuffer] : [];
   const entries: { bytes: Buffer }[] = result.kind === 'archive' && result.archive.ok ? result.archive.entries
     : result.kind === 'archive-pick' && result.archive.ok ? result.archive.picked : [];
   return entries.map((entry) => {
     const { bytes } = entry;
-    // new Uint8Array(view) copies into a fresh ArrayBuffer of exactly that length (Buffer.from would take a pooled one).
     if (bytes.byteOffset !== 0 || bytes.byteLength !== bytes.buffer.byteLength) entry.bytes = Buffer.from(new Uint8Array(bytes).buffer);
     return entry.bytes.buffer as ArrayBuffer;
   });

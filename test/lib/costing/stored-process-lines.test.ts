@@ -10,16 +10,8 @@ import {
   type EngineLineLite,
 } from '@/lib/costing/stored-process-lines';
 
-// The Cost Guide used to compute this arithmetic twice — once for the grand
-// total, once per rendered row — kept in step only by a comment. It also
-// amortised setup over the batch size FROZEN INTO THE SAVED ROW, so after a
-// Batch Size change the header read "batch 10,000" while every row below still
-// divided by 100,000, and the stale stored total silently replaced the freshly
-// computed engine result.
-
 const EFFECTIVE = { batchSize: 100_000, location: 'USA' };
 
-/** A saved row matching the reported scenario's Bend Brake line. */
 function row(overrides: Partial<StoredProcessRow> = {}): StoredProcessRow {
   return {
     id: 'r1',
@@ -47,9 +39,7 @@ const ENGINE_LINES: EngineLineLite[] = [
 describe('resolveStoredProcessLines — arithmetic preserved from the Cost Guide', () => {
   it('reproduces the original setup and cycle per-part formulas exactly', () => {
     const [line] = resolveStoredProcessLines([row()], [], EFFECTIVE);
-    // setupPerPart = (setupMin/60 * (machineRate + laborRate*manning)) / batch
     expect(line!.setupPerPart).toBeCloseTo((45 / 60) * (19.83 + 47 * 1) / 100_000, 12);
-    // cyclePerPart = (cycleSec/3600 * (machineRate + laborRate*heads)) / partsPerCycle
     expect(line!.cyclePerPart).toBeCloseTo((10 / 3600) * (19.83 + 47 * 1) / 1, 12);
     expect(line!.totalPerPart).toBeCloseTo(line!.setupPerPart + line!.cyclePerPart, 12);
   });
@@ -107,8 +97,6 @@ describe('resolveStoredProcessLines — arithmetic preserved from the Cost Guide
   });
 });
 
-// What a line charges beyond machine and crew time (a furnace's electricity, a coating) is not machine rate x time: it comes with the line (USD), the
-// live engine line's when one matches, else the saved row's, and is part of the row's cost, so the row equals the engine (migration 1005).
 describe('resolveStoredProcessLines — the line\'s other cost (energy, consumables)', () => {
   const only = (rows: StoredProcessRow[], lines: EngineLineLite[]) => {
     const [line] = resolveStoredProcessLines(rows, lines, EFFECTIVE);
@@ -118,7 +106,7 @@ describe('resolveStoredProcessLines — the line\'s other cost (energy, consumab
 
   it('adds the live engine line\'s other cost to the row, before scrap', () => {
     const line = only([row({ scrap: 10, otherCostPerPart: 0.5 })], [{ machineClass: 'press_brake', cycleTimeMin: 10 / 60, otherCostPerPartUsd: 0.0029 }]);
-    expect(line.otherPerPart).toBe(0.0029); // live wins over the saved figure
+    expect(line.otherPerPart).toBe(0.0029);
     expect(line.totalPerPart).toBeCloseTo((line.setupPerPart + line.cyclePerPart + 0.0029) * 1.1, 12);
   });
 
@@ -137,7 +125,6 @@ describe('resolveStoredProcessLines — the setup denominator follows the effect
   });
 
   it('divides by the CURRENT batch, not the one frozen into the row', () => {
-    // The reported symptom: header said "batch 10,000", rows said "÷ 100,000".
     const [line] = resolveStoredProcessLines(
       [row({ batchSize: 100_000 })], [], { batchSize: 10_000, location: 'USA' },
     );
@@ -151,7 +138,6 @@ describe('resolveStoredProcessLines — the setup denominator follows the effect
     const at1k = resolveStoredProcessLines([row()], [], { batchSize: 1_000, location: 'USA' })[0]!;
     const at10k = resolveStoredProcessLines([row()], [], { batchSize: 10_000, location: 'USA' })[0]!;
     expect(at1k.setupPerPart / at10k.setupPerPart).toBeCloseTo(10, 9);
-    // Cycle cost is per-part and must NOT move with batch size.
     expect(at1k.cyclePerPart).toBeCloseTo(at10k.cyclePerPart, 12);
   });
 });
@@ -184,21 +170,15 @@ describe('selectProcessTotal — the one precedence rule', () => {
   });
 
   it('keeps the saved rows on a batch change — the mismatch is repaired, not fatal', () => {
-    // The rows displayed beneath this total are re-amortised over the SAME
-    // effective batch, so taking the engine total here would make the grand
-    // total contradict the rows whose percentages are computed against it.
     const lines = resolveStoredProcessLines([row({ batchSize: 100_000 })], [], { batchSize: 10_000, location: 'USA' });
     const sel = selectProcessTotal({ hasStoredMaterial: true, storedLines: lines, engineTotalProcess: engineTotal });
     expect(sel.source).toBe('stored');
     expect(sel.total).toBeCloseTo(totalStoredProcessCost(lines), 12);
-    // Reported for disclosure even though it did not block.
     expect(sel.staleInputKeys).toEqual(['batchSize']);
     expect(sel.blockingInputKeys).toEqual([]);
   });
 
   it('lets the FRESH engine result win when a saved row was priced for another location', () => {
-    // Unrepairable: the row persists rates resolved against the old location and
-    // nothing on it allows re-resolving them for the new one.
     const lines = resolveStoredProcessLines([row({ location: 'India' })], [], EFFECTIVE);
     const sel = selectProcessTotal({ hasStoredMaterial: true, storedLines: lines, engineTotalProcess: engineTotal });
     expect(sel.source).toBe('engine');
@@ -207,7 +187,6 @@ describe('selectProcessTotal — the one precedence rule', () => {
   });
 
   it('rejects the whole stored set when only ONE row carries a blocking mismatch', () => {
-    // A mixed set cannot be part-trusted — the total would mix two rate bases.
     const lines = resolveStoredProcessLines(
       [row({ id: 'a' }), row({ id: 'b', location: 'India' })], [], EFFECTIVE,
     );
@@ -216,16 +195,11 @@ describe('selectProcessTotal — the one precedence rule', () => {
   });
 
   it('charges nothing when no route has been applied, even with a material', () => {
-    // The engine can price the part, but nobody applied that route. Falling
-    // through to its estimate put operations the user never applied into the
-    // quote — "not saved" rows, each with a figure, all summed into the total.
     const sel = selectProcessTotal({ hasStoredMaterial: true, storedLines: [], engineTotalProcess: engineTotal });
     expect(sel).toEqual({ total: 0, source: 'none', staleInputKeys: [], blockingInputKeys: [] });
   });
 
   it('keeps the grand total equal to the sum of the rows shown beneath it', () => {
-    // The invariant the extraction exists to guarantee: row percentages must
-    // still sum to 100%, at any batch size.
     const saved = [row({ id: 'a', batchSize: 100_000 }), row({ id: 'b', batchSize: 100_000, setupTime: 12 })];
     for (const batchSize of [100_000, 10_000, 250_000]) {
       const lines = resolveStoredProcessLines(saved, [], { batchSize, location: 'USA' });
@@ -244,7 +218,6 @@ describe('findStaleInputKeys — mirrors the backend rule', () => {
   });
 
   it('treats an unknown persisted value as unknown, never stale', () => {
-    // Legacy rows predating the columns must not all light up as outdated.
     expect(findStaleInputKeys({}, EFFECTIVE)).toEqual([]);
     expect(findStaleInputKeys({ batchSize: null, location: null }, EFFECTIVE)).toEqual([]);
     expect(findStaleInputKeys({ batchSize: 0, location: '  ' }, EFFECTIVE)).toEqual([]);
@@ -269,17 +242,14 @@ describe('sequential input changes leave no stale carry-over', () => {
       };
     });
 
-    // Every result corresponds to the inputs in force at that step.
     expect(seen.map((s) => s.denominator)).toEqual([100_000, 10_000, 250_000, 100_000]);
     expect(seen.map((s) => s.stale)).toEqual([false, true, true, false]);
-    // Returning to the original batch reproduces the original number exactly.
     expect(seen[3]!.setup).toBeCloseTo(seen[0]!.setup, 12);
   });
 });
 
 describe('resolveStoredProcessLines — per-part charge rows', () => {
   it('takes a melting row cost from its saved total, with no time x rate', () => {
-    // Die-casting Melting: 0.44 kg melted x the melter conversion cost per kg.
     const melting = row({
       machineClass: 'casting_pm_melting', machineName: 'Induction Furnace - 0.06m^3 Capacity',
       machineRate: 0, laborRate: 0, setupTime: 0, cycleTime: null,
@@ -300,16 +270,12 @@ describe('resolveStoredProcessLines — rows that share a machine class and oper
   });
 });
 
-// An anodizing line charged at its line's minimum batch cost (75 USD a batch): the row holds a 30 minute setup, 1.5 s a part and the
-// rates, which make 0.3267 a part at a batch of 25, while the engine charged 3.00. The Cost Guide showed the 0.33 and every total
-// taken from the stored cost had the 3.00. The engine line now says what it charges beyond its time, and the Cost Guide adds it.
 describe('resolveStoredProcessLines — a line charged beyond its machine time (a minimum batch cost)', () => {
   const anodize = row({
     id: 'a1', machineClass: 'surface_anodize', machineName: 'Type III Line', machineRate: 14, laborRate: 2, setupTime: 30, setupManning: 1,
     batchSize: 25, cycleTime: 1.5, heads: 1, operation: 'Anodize', totalCostPerPart: 3, otherCostPerPart: null,
   });
   const ownTime = (batch: number) => (30 / 60) * 16 / batch + (1.5 / 3600) * 16;
-  /** The live line as the engine prices it for a batch: 75 USD over the batch, less the line's own setup and cycle. */
   const live = (batch: number): EngineLineLite => ({ machineClass: 'surface_anodize', process: 'Anodize', cycleTimeMin: 1.5 / 60, otherCostPerPartUsd: 75 / batch - ownTime(batch) });
 
   it('shows the cost the engine charged, not the row\'s time alone', () => {
@@ -317,7 +283,6 @@ describe('resolveStoredProcessLines — a line charged beyond its machine time (
     expect(line!.setupPerPart).toBeCloseTo(0.32, 12);
     expect(line!.otherPerPart).toBeCloseTo(3 - ownTime(25), 12);
     expect(line!.totalPerPart).toBeCloseTo(3, 12);
-    // What it showed before the engine line said it: the setup and the cycle, 0.3267.
     const [before] = resolveStoredProcessLines([anodize], [{ machineClass: 'surface_anodize', process: 'Anodize', cycleTimeMin: 1.5 / 60 }], { batchSize: 25, location: 'USA' });
     expect(before!.totalPerPart).toBeCloseTo(ownTime(25), 12);
   });

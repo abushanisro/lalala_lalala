@@ -37,35 +37,28 @@ export function ChildPartDialog({
   onSubmit,
   editData,
 }: ChildPartDialogProps) {
-  // Form fields
   const [estimateName, setEstimateName] = useState<string>('');
   const [partNumber, setPartNumber] = useState<string>('');
   const [supplierLocation, setSupplierLocation] = useState<string>('');
   const [makeBuy, setMakeBuy] = useState<'make' | 'buy'>('buy');
 
-  // Purchased part fields (buy)
   const [unitCost, setUnitCost] = useState<number>(0);
   const [freight, setFreight] = useState<number>(0);
   const [duty, setDuty] = useState<number>(0);
   const [overhead, setOverhead] = useState<number>(0);
 
-  // Manufactured part fields (make)
   const [rawMaterialCost, setRawMaterialCost] = useState<number>(0);
   const [processCost, setProcessCost] = useState<number>(0);
 
-  // Common fields
   const [quantity, setQuantity] = useState<number>(1);
   const [scrap, setScrap] = useState<number>(0);
   const [defectRate, setDefectRate] = useState<number>(0);
   const [moq, setMoq] = useState<number>(1);
 
-  // Calculated cost result
   const [calculatedCost, setCalculatedCost] = useState<any>(null);
 
-  // API hook for cost calculation
   const calculateCostMutation = useCalculateChildPartCost();
 
-  // Load edit data
   useEffect(() => {
     if (editData && open) {
       setEstimateName(editData.estimateName || '');
@@ -84,7 +77,6 @@ export function ChildPartDialog({
       setMoq(editData.moq || 1);
       setCalculatedCost(editData.calculatedCost || null);
     } else if (!editData && open) {
-      // Reset for new entry
       setEstimateName('');
       setPartNumber('');
       setSupplierLocation('');
@@ -103,10 +95,8 @@ export function ChildPartDialog({
     }
   }, [editData, open]);
 
-  // Calculate cost in real-time when inputs change
   useEffect(() => {
     const timer = setTimeout(() => {
-      // Only calculate if we have minimum required data
       if (makeBuy === 'buy' && unitCost > 0) {
         calculateCostMutation.mutate({
           makeBuy: 'buy',
@@ -146,7 +136,7 @@ export function ChildPartDialog({
       } else {
         setCalculatedCost(null);
       }
-    }, 500); // Debounce for 500ms
+    }, 500);
 
     return () => clearTimeout(timer);
   }, [makeBuy, unitCost, freight, duty, overhead, rawMaterialCost, processCost, scrap, defectRate, quantity, moq, partNumber, estimateName]);
@@ -191,7 +181,6 @@ export function ChildPartDialog({
       calculatedCost,
     });
 
-    // Reset form
     setEstimateName('');
     setPartNumber('');
     setSupplierLocation('');
@@ -227,7 +216,6 @@ export function ChildPartDialog({
 
         <form onSubmit={handleSubmit}>
           <div className="space-y-4">
-            {/* Basic Information */}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Part Name / Estimate Name *</Label>
@@ -275,7 +263,6 @@ export function ChildPartDialog({
               </div>
             </div>
 
-            {/* Purchased Part Fields */}
             {makeBuy === 'buy' && (
               <>
                 <div className="border-l-4 border-l-primary pl-4 bg-primary/10 dark:bg-primary/20 py-3 rounded">
@@ -336,7 +323,6 @@ export function ChildPartDialog({
               </>
             )}
 
-            {/* Manufactured Part Fields */}
             {makeBuy === 'make' && (
               <>
                 <div className="border-l-4 border-l-success pl-4 bg-success/10 py-3 rounded">
@@ -370,7 +356,6 @@ export function ChildPartDialog({
               </>
             )}
 
-            {/* Quality and Quantity Parameters */}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Quantity per Assembly *</Label>
@@ -425,7 +410,6 @@ export function ChildPartDialog({
               </div>
             </div>
 
-            {/* Cost Summary */}
             <Card className="bg-primary/10 border border-primary/20">
               <CardContent className="pt-4 pb-4">
                 {calculateCostMutation.isPending ? (
@@ -450,7 +434,6 @@ export function ChildPartDialog({
                       </div>
                     </div>
 
-                    {/* Cost Breakdown */}
                     <div className="border-t pt-3 space-y-1">
                       <div className="flex justify-between text-xs">
                         <span className="text-muted-foreground">Base Cost:</span>

@@ -5,27 +5,19 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Pencil, RotateCcw } from '@/components/ui/icons';
 
-/** A typed hourly rate in the currency shown, as the rate the cost is worked out in (USD an hour); null when it is no rate. */
 export function typedRateUsd(text: string, conversionRate: number): number | null {
   const shown = Number(text.replace(/,/g, '').trim());
   return Number.isFinite(shown) && shown > 0 && conversionRate > 0 ? shown / conversionRate : null;
 }
 
-/** Whether a saved rate is a person's own: it is not the HR rate of the line's machine (to a twentieth of a percent, a rounding). */
 export function isOwnRate(savedUsd: number | null | undefined, hrUsd: number): boolean {
   const saved = Number(savedUsd);
   return saved > 0 && hrUsd > 0 && Math.abs(saved - hrUsd) > hrUsd * 0.0005;
 }
 
-/**
- * An hourly rate of a cost line with a pencil: the rate HR Rates gives, or the person's own for this line. Their own rate is what the
- * line's cost is worked out with; "Use the HR rate" returns to HR Rates'. Rates are held in USD an hour and shown in the line's currency.
- */
 export function ManualRateField({ name, hrRateUsd, ownRateUsd, onChange, currencySymbol, conversionRate }: {
-  /** What the rate is of, for its controls' names: "machine rate", "labour rate". */
   name: string;
   hrRateUsd: number;
-  /** The person's own rate for this line; null when the HR rate applies. */
   ownRateUsd: number | null;
   onChange: (rateUsd: number | null) => void;
   currencySymbol: string;
@@ -41,7 +33,6 @@ export function ManualRateField({ name, hrRateUsd, ownRateUsd, onChange, currenc
         <span className="text-muted-foreground">{currencySymbol}</span>
         <input
           type="number" min={0} step="any" autoFocus value={typing} aria-label={`Your ${name} an hour`}
-          // The rate shown is selected, so what is typed takes its place.
           onFocus={(e) => { e.target.select(); }}
           onChange={(e) => { setTyping(e.target.value); }}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); keep(); } if (e.key === 'Escape') setTyping(null); }}

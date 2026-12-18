@@ -13,16 +13,12 @@ import {
   type RawMaterialEditorSave,
 } from '@/lib/api/hooks/useRawMaterials';
 
-// "specific_heat_rt_j_kg_k" -> "Specific heat rt j kg k". The key is the
-// normalized source header; the unit column carries the real unit.
 function labelOf(key: string): string {
   const words = key.split('_').filter(Boolean);
   return words.map((w, i) => (i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w)).join(' ');
 }
 
-// The stock section prices this material in the cost region the page is set to.
 const STOCK_LOCATION = 'USA';
-// Radix Select cannot hold an empty value, so "no value" is a sentinel in the list only.
 const NONE = '__none__';
 
 type CoreDraft = {
@@ -45,8 +41,6 @@ const coreFrom = (m: RawMaterialEditorData['material']): CoreDraft => ({
 
 const blankToNull = (v: string) => (v.trim() === '' ? null : v.trim());
 
-// One edit form for a non-ferrous material. It loads once, holds every edit in one
-// state object, and saves the whole form with one request (see RawMaterialEditorService).
 export function RawMaterialEditForm({ materialId, onClose }: { materialId: string; onClose: () => void }) {
   const { data, isLoading, error } = useRawMaterialEditor(materialId);
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
@@ -80,7 +74,6 @@ function EditBody({ editor, onClose }: { editor: RawMaterialEditorData; onClose:
   });
   const changeCount = (coreChanged ? 1 : 0) + propChanges.length + stockChanges.length;
 
-  // A dropdown keeps the saved value even when it is not in the database list yet.
   const withCurrent = (list: string[] | undefined, current: string) =>
     Array.from(new Set([...(list ?? []), ...(current ? [current] : [])])).sort();
 

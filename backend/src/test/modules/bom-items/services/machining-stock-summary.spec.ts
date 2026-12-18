@@ -1,10 +1,6 @@
 import { AutoFillService, machiningStock } from '../../../../modules/bom-items/services/auto-fill.service';
 import { MACHINING_STOCK_EXTRACTION_VERSION } from '../../../../modules/bom-items/costing/stock/stock-envelope';
 
-// A machined part's analysis carries what it is measured for its raw stock (cad-engine machining/stock_envelope.py, "stk_v1", the "stock" of
-// machining_features) into feature_graph.summary.machiningStock, which the Stock Machining cost reads: top-level keys camelCase, the objects
-// inside as the engine writes them (snake_case), as rollFormGeometry does.
-
 interface Priv {
   extractGeometryFromCADResult: (cad: unknown) => unknown;
   sanitizeGeometry: (geo: unknown) => unknown;
@@ -12,14 +8,12 @@ interface Priv {
 }
 const svc = new AutoFillService({} as never, {} as never) as unknown as Priv;
 
-// The engine's measurement of a stepped shaft, Ø12 x 30 with a Ø20 x 10 collar and a Ø6 bore (cad-engine/test/test_stock_envelope.py).
 const shaft = {
   version: 'stk_v3', axis: [1, 0, 0], axis_source: 'turned', length_mm: 40,
   round: { od_mm: 20 }, rect: { width_mm: 20, height_mm: 20, angle_deg: 0 }, hex: null, bore: { diameter_mm: 6 },
   end_faces: { min: [3], max: [7] },
   stock_surface: { round: [{ face_id: 5, kind: 'CurvedWall', area_mm2: 628.319 }], rect: [], hex: [] },
 };
-// An 80 x 50 x 30 block with a pocket in its top (the same test file).
 const block = {
   version: 'stk_v3', axis: [1, 0, 0], axis_source: 'box', length_mm: 80,
   round: { od_mm: 58.31 }, rect: { width_mm: 50, height_mm: 30, angle_deg: 0 }, hex: null, bore: null,
@@ -34,7 +28,6 @@ const block = {
   },
 };
 
-// The engine's "plate" block for R_M-0230-039 STIFFNER 2 (159.5 x 42, 8 through its standoffs, seven through holes), as it measures it.
 const stiffenerPlate = {
   version: 'plt_v1', normal: [0, 0, 1], thickness_mm: 8,
   outline: {
@@ -88,8 +81,8 @@ describe('feature_graph.summary.machiningStock', () => {
   });
 
   it('has a null plate when the stock has none (an analysis made before the block, or one the engine could not measure) or it is no block', () => {
-    expect(machiningStock(block)).toMatchObject({ plate: null });                    // measured before the plate block: no key
-    expect(machiningStock({ ...block, plate: null })).toMatchObject({ plate: null }); // the engine could not measure it
+    expect(machiningStock(block)).toMatchObject({ plate: null });
+    expect(machiningStock({ ...block, plate: null })).toMatchObject({ plate: null });
     for (const malformed of ['plt_v1', 8, [stiffenerPlate], { thickness_mm: 8 }, { ...stiffenerPlate, version: 1 }]) {
       expect(machiningStock({ ...block, plate: malformed })).toMatchObject({ plate: null, lengthMm: 80 });
     }
@@ -109,6 +102,6 @@ describe('feature_graph.summary.machiningStock', () => {
   it('reads nothing that is not a measurement', () => {
     expect(machiningStock(undefined)).toBeNull();
     expect(machiningStock('stk_v1')).toBeNull();
-    expect(machiningStock({ length_mm: 40 })).toBeNull(); // no version: not the engine's measurement
+    expect(machiningStock({ length_mm: 40 })).toBeNull();
   });
 });

@@ -45,7 +45,6 @@ type EnhancedError = {
   errorCode?: string;
 };
 
-// Reference table field names that trigger a lookup table display
 const REFERENCE_TABLE_FIELDS = [
   'fromViscosity',
   'fromCavityPressure',
@@ -62,11 +61,9 @@ type ReferenceTableData = {
   rows: Array<Record<string, any>>;
 };
 
-// Function to substitute formula placeholders with actual values (with units for display)
 function substituteFormulaValues(formula: string, values: FieldValues): string {
   if (!formula) return '';
   
-  // Replace placeholders like {Workpiece Initial dia} with actual values
   let substituted = formula.replace(/\{([^}]+)\}/g, (match, fieldName) => {
     const fieldKey = Object.keys(values).find(key => 
       key.toLowerCase().replace(/\s+/g, '') === fieldName.toLowerCase().replace(/\s+/g, '')
@@ -74,7 +71,6 @@ function substituteFormulaValues(formula: string, values: FieldValues): string {
     
     if (fieldKey && values[fieldKey] !== null && values[fieldKey] !== undefined) {
       const value = values[fieldKey];
-      // Add units for common turning parameters
       if (fieldName.toLowerCase().includes('dia') || fieldName.toLowerCase().includes('diameter')) {
         return `${value} mm`;
       }
@@ -96,20 +92,17 @@ function substituteFormulaValues(formula: string, values: FieldValues): string {
       return value?.toString() || match;
     }
     
-    return match; // Keep original if no match found
+    return match;
   });
   
-  // Replace common constants
   substituted = substituted.replace(/\bPI\b/g, 'π (3.14159)');
   
   return substituted;
 }
 
-// Function to substitute formula placeholders with pure numerical values (for calculation)
 function substituteNumericalValues(formula: string, values: FieldValues): string {
   if (!formula) return '';
   
-  // Replace placeholders like {demo} with just the numerical values
   let substituted = formula.replace(/\{([^}]+)\}/g, (match, fieldName) => {
     const fieldKey = Object.keys(values).find(key => 
       key.toLowerCase().replace(/\s+/g, '') === fieldName.toLowerCase().replace(/\s+/g, '')
@@ -120,24 +113,21 @@ function substituteNumericalValues(formula: string, values: FieldValues): string
       return value?.toString() || match;
     }
     
-    return match; // Keep original if no match found
+    return match;
   });
   
-  // Replace common constants with numerical values
   substituted = substituted.replace(/\bPI\b/g, Math.PI.toString());
   substituted = substituted.replace(/\bE\b/g, Math.E.toString());
   
   return substituted;
 }
 
-// Function to create step-by-step calculation breakdown with enhanced demonstration
 function createCalculationSteps(formula: string, values: FieldValues): Array<{step: number, description: string, calculation: string, result?: string, isIntermediate?: boolean}> {
   if (!formula) return [];
   
   const steps: Array<{step: number, description: string, calculation: string, result?: string, isIntermediate?: boolean}> = [];
   let stepCount = 1;
   
-  // Step 1: Show original formula with explanation
   const formulaExplanation = getTurningFormulaExplanation(formula) || "Original formula";
   steps.push({
     step: stepCount++,
@@ -146,7 +136,6 @@ function createCalculationSteps(formula: string, values: FieldValues): Array<{st
     isIntermediate: false
   });
   
-  // Step 2: Show field substitution with live values
   const substituted = substituteFormulaValues(formula, values);
   if (substituted !== formula) {
     steps.push({
@@ -157,7 +146,6 @@ function createCalculationSteps(formula: string, values: FieldValues): Array<{st
     });
   }
   
-  // Step 3: Show function evaluation breakdown using numerical values
   const numericalSubstituted = substituteNumericalValues(formula, values);
   const functionBreakdown = evaluateFunctionSteps(numericalSubstituted);
   functionBreakdown.forEach(funcStep => {
@@ -170,7 +158,6 @@ function createCalculationSteps(formula: string, values: FieldValues): Array<{st
     });
   });
   
-  // Step 4: Show arithmetic operations step by step using numerical values
   const arithmeticSteps = evaluateArithmeticSteps(numericalSubstituted);
   arithmeticSteps.forEach(arithStep => {
     steps.push({
@@ -182,7 +169,6 @@ function createCalculationSteps(formula: string, values: FieldValues): Array<{st
     });
   });
   
-  // Final step: Show final result
   try {
     const finalResult = tryEvaluate(numericalSubstituted);
     if (finalResult && finalResult !== numericalSubstituted && !isNaN(parseFloat(finalResult))) {
@@ -201,11 +187,9 @@ function createCalculationSteps(formula: string, values: FieldValues): Array<{st
   return steps;
 }
 
-// Enhanced function to break down function evaluations
 function evaluateFunctionSteps(expression: string): Array<{description: string, calculation: string, result: string}> {
   const steps: Array<{description: string, calculation: string, result: string}> = [];
   
-  // Look for common functions and evaluate them step by step
   const functionPattern = /(SUM|AVG|MIN|MAX|LN|LOG|SQRT|POW|ABS|ROUND)\s*\([^)]+\)/g;
   const matches = expression.match(functionPattern);
   
@@ -216,7 +200,6 @@ function evaluateFunctionSteps(expression: string): Array<{description: string, 
         const args = match.match(/\(([^)]+)\)/)?.[1];
         
         if (funcName && args) {
-          // Special handling for mathematical functions
           let functionResult: string;
           let description: string;
           let calculationDisplay: string;
@@ -244,7 +227,6 @@ function evaluateFunctionSteps(expression: string): Array<{description: string, 
               calculationDisplay = `${funcName}(${args})`;
             }
           } else {
-            // Handle other functions
             const evaluatedArgs = args.split(',').map(arg => {
               const trimmed = arg.trim();
               const argValue = tryEvaluate(trimmed);
@@ -271,17 +253,15 @@ function evaluateFunctionSteps(expression: string): Array<{description: string, 
   return steps;
 }
 
-// Enhanced function to break down arithmetic operations
 function evaluateArithmeticSteps(expression: string): Array<{description: string, calculation: string, result: string}> {
   const steps: Array<{description: string, calculation: string, result: string}> = [];
   
-  // Handle parentheses first
   const parenthesesPattern = /\([^()]+\)/g;
   const parenthesesMatches = expression.match(parenthesesPattern);
   
   if (parenthesesMatches) {
     parenthesesMatches.forEach(match => {
-      const innerExpression = match.slice(1, -1); // Remove parentheses
+      const innerExpression = match.slice(1, -1);
       const result = tryEvaluate(innerExpression);
       
       if (result !== innerExpression) {
@@ -294,12 +274,11 @@ function evaluateArithmeticSteps(expression: string): Array<{description: string
     });
   }
   
-  // Handle multiplication and division (higher precedence)
   const multiplyDividePattern = /\d+(?:\.\d+)?\s*[*/]\s*\d+(?:\.\d+)?/g;
   const mdMatches = expression.match(multiplyDividePattern);
   
   if (mdMatches) {
-    mdMatches.slice(0, 3).forEach(match => { // Limit to first 3 operations
+    mdMatches.slice(0, 3).forEach(match => {
       const result = tryEvaluate(match);
       if (result !== match) {
         steps.push({
@@ -311,12 +290,11 @@ function evaluateArithmeticSteps(expression: string): Array<{description: string
     });
   }
   
-  // Handle addition and subtraction
   const addSubtractPattern = /\d+(?:\.\d+)?\s*[+-]\s*\d+(?:\.\d+)?/g;
   const asMatches = expression.match(addSubtractPattern);
   
   if (asMatches) {
-    asMatches.slice(0, 3).forEach(match => { // Limit to first 3 operations
+    asMatches.slice(0, 3).forEach(match => {
       const result = tryEvaluate(match);
       if (result !== match) {
         steps.push({
@@ -331,7 +309,6 @@ function evaluateArithmeticSteps(expression: string): Array<{description: string
   return steps;
 }
 
-// Function to explain common turning formulas
 function getTurningFormulaExplanation(formula: string): string | null {
   const lowerFormula = formula.toLowerCase();
   
@@ -354,11 +331,9 @@ function getTurningFormulaExplanation(formula: string): string | null {
   return null;
 }
 
-// Error handling and validation functions
 function validateFieldValue(field: any, value: any): FieldError | null {
   const fieldName = field.displayLabel || field.fieldName;
   
-  // Required field validation
   if (field.isRequired && (value === null || value === undefined || value === '')) {
     return {
       field: field.fieldName,
@@ -368,12 +343,10 @@ function validateFieldValue(field: any, value: any): FieldError | null {
     };
   }
   
-  // Skip validation if field is empty and not required
   if (value === null || value === undefined || value === '') {
     return null;
   }
   
-  // Numeric field validation
   if (field.fieldType === 'number') {
     const numValue = typeof value === 'string' ? parseFloat(value) : value;
     
@@ -386,7 +359,6 @@ function validateFieldValue(field: any, value: any): FieldError | null {
       };
     }
     
-    // Range validation for turning parameters
     if (fieldName.toLowerCase().includes('diameter') || fieldName.toLowerCase().includes('dia')) {
       if (numValue <= 0) {
         return {
@@ -472,7 +444,6 @@ function validateAllFields(calculator: any, fieldValues: FieldValues): FieldErro
   
   if (!calculator?.fields) return errors;
   
-  // Validate individual fields
   calculator.fields
     .filter((field: any) => field.fieldType !== 'calculated')
     .forEach((field: any) => {
@@ -482,7 +453,6 @@ function validateAllFields(calculator: any, fieldValues: FieldValues): FieldErro
       }
     });
   
-  // Cross-field validation for turning operations
   const initialDia = fieldValues['workpieceInitialDia'] || fieldValues['initialDiameter'];
   const finalDia = fieldValues['workpieceFinalDia'] || fieldValues['finalDiameter'];
   
@@ -530,19 +500,10 @@ function getErrorSeverity(type: FieldError['type']): 'error' | 'warning' | 'info
   }
 }
 
-/**
- * Enhanced error categorization following industry UX best practices:
- * - Clear, non-technical language for users
- * - Actionable suggestions with specific steps
- * - Appropriate severity levels
- * - Recovery guidance
- * - Help resources when applicable
- */
 function categorizeError(error: any): EnhancedError {
   const errorMessage = error?.message?.toLowerCase() || '';
   const statusCode = error?.status || error?.code;
   
-  // Network connectivity errors (Critical)
   if (errorMessage.includes('network') || errorMessage.includes('fetch') || errorMessage.includes('connection') || statusCode === 'NETWORK_ERROR') {
     return {
       category: 'network',
@@ -556,7 +517,6 @@ function categorizeError(error: any): EnhancedError {
     };
   }
   
-  // Timeout errors (High)
   if (errorMessage.includes('timeout') || errorMessage.includes('aborted') || statusCode === 408) {
     return {
       category: 'timeout',
@@ -569,7 +529,6 @@ function categorizeError(error: any): EnhancedError {
     };
   }
   
-  // Server errors (High)
   if (statusCode >= 500 || errorMessage.includes('server error') || errorMessage.includes('internal error')) {
     return {
       category: 'server',
@@ -583,7 +542,6 @@ function categorizeError(error: any): EnhancedError {
     };
   }
   
-  // Permission/Authentication errors (Medium)
   if (errorMessage.includes('unauthorized') || errorMessage.includes('forbidden') || statusCode === 401 || statusCode === 403) {
     return {
       category: 'permission',
@@ -597,7 +555,6 @@ function categorizeError(error: any): EnhancedError {
     };
   }
   
-  // Client/Input validation errors (Medium)
   if (errorMessage.includes('validation') || errorMessage.includes('invalid') || errorMessage.includes('required') || statusCode === 400) {
     return {
       category: 'validation',
@@ -611,7 +568,6 @@ function categorizeError(error: any): EnhancedError {
     };
   }
   
-  // Calculation/Formula errors (Medium)
   if (errorMessage.includes('calculation') || errorMessage.includes('formula') || errorMessage.includes('math') || errorMessage.includes('division by zero')) {
     return {
       category: 'calculation',
@@ -625,7 +581,6 @@ function categorizeError(error: any): EnhancedError {
     };
   }
   
-  // Configuration errors (Low)
   if (errorMessage.includes('config') || errorMessage.includes('setup') || errorMessage.includes('missing')) {
     return {
       category: 'configuration',
@@ -639,7 +594,6 @@ function categorizeError(error: any): EnhancedError {
     };
   }
   
-  // Default to data error (Medium)
   return {
     category: 'data',
     severity: 'medium',
@@ -652,13 +606,10 @@ function categorizeError(error: any): EnhancedError {
   };
 }
 
-// Safe evaluation function with mathematical functions
 function tryEvaluate(expr: string): string {
   try {
-    // First, handle mathematical functions like LOG, LN, etc.
     let processedExpr = expr;
     
-    // Handle LOG function (base 10)
     processedExpr = processedExpr.replace(/LOG\s*\(\s*([^)]+)\s*\)/g, (match, arg) => {
       const argValue = parseFloat(arg);
       if (!isNaN(argValue) && argValue > 0) {
@@ -667,7 +618,6 @@ function tryEvaluate(expr: string): string {
       return match;
     });
     
-    // Handle LN function (natural log, base e)
     processedExpr = processedExpr.replace(/LN\s*\(\s*([^)]+)\s*\)/g, (match, arg) => {
       const argValue = parseFloat(arg);
       if (!isNaN(argValue) && argValue > 0) {
@@ -676,7 +626,6 @@ function tryEvaluate(expr: string): string {
       return match;
     });
     
-    // Handle SQRT function
     processedExpr = processedExpr.replace(/SQRT\s*\(\s*([^)]+)\s*\)/g, (match, arg) => {
       const argValue = parseFloat(arg);
       if (!isNaN(argValue) && argValue >= 0) {
@@ -685,7 +634,6 @@ function tryEvaluate(expr: string): string {
       return match;
     });
     
-    // Handle ABS function
     processedExpr = processedExpr.replace(/ABS\s*\(\s*([^)]+)\s*\)/g, (match, arg) => {
       const argValue = parseFloat(arg);
       if (!isNaN(argValue)) {
@@ -694,7 +642,6 @@ function tryEvaluate(expr: string): string {
       return match;
     });
     
-    // Handle POW function (power)
     processedExpr = processedExpr.replace(/POW\s*\(\s*([^,]+)\s*,\s*([^)]+)\s*\)/g, (match, base, exp) => {
       const baseValue = parseFloat(base);
       const expValue = parseFloat(exp);
@@ -704,7 +651,6 @@ function tryEvaluate(expr: string): string {
       return match;
     });
     
-    // Handle ROUND function
     processedExpr = processedExpr.replace(/ROUND\s*\(\s*([^,)]+)(?:\s*,\s*([^)]+))?\s*\)/g, (match, value, decimals) => {
       const val = parseFloat(value);
       const dec = decimals ? parseInt(decimals) : 0;
@@ -714,11 +660,9 @@ function tryEvaluate(expr: string): string {
       return match;
     });
     
-    // Replace mathematical constants
     processedExpr = processedExpr.replace(/\bPI\b/g, Math.PI.toString());
     processedExpr = processedExpr.replace(/\bE\b/g, Math.E.toString());
     
-    // Now evaluate the processed expression for basic arithmetic
     const numericExpr = processedExpr.replace(/[^0-9+\-*/.()e]/g, '');
     if (numericExpr && numericExpr.length > 0) {
       const result = Function(`"use strict"; return (${numericExpr})`)();
@@ -747,43 +691,37 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
   const [retryCount, setRetryCount] = useState(0);
   const [resolvedTableLookups, setResolvedTableLookups] = useState<Record<string, any>>({});
 
-  // Initialize field values when calculator loads
   useEffect(() => {
     if (calculator?.fields) {
       const initialValues: FieldValues = {};
       calculator.fields.forEach((field) => {
-        // Only set default values for non-calculated fields
         if (field.fieldType !== 'calculated') {
           initialValues[field.fieldName] = field.defaultValue ?? null;
         }
       });
       setFieldValues(initialValues);
       
-      // Fetch lookup tables immediately for display
       fetchLookupTables();
     }
   }, [calculator]);
 
-  // Silent background validation with longer debounce to reduce unnecessary calls
   useEffect(() => {
     if (calculator && Object.keys(fieldValues).length > 0) {
       const timer = setTimeout(() => {
         const errors = validateAllFields(calculator, fieldValues);
         setFieldErrors(errors);
-      }, 500); // Increased debounce time for better UX
+      }, 500);
 
       return () => clearTimeout(timer);
     }
     return undefined;
   }, [calculator, fieldValues]);
 
-  // Fetch reference tables for database_lookup fields after process
   const fetchLookupTables = async () => {
     if (!calculator?.fields) {
       return;
     }
     
-    // If no associatedProcessId, try to fetch tables directly by field IDs
     if (!calculator.associatedProcessId) {
       const directTables: ReferenceTableData[] = [];
       
@@ -798,11 +736,9 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
             const table = await processesApi.getReferenceTable(tableId);
             if (table) {
               const processedRows = table.rows?.map((row) => {
-                // Handle different data structures
                 if (row.rowData) {
                   return row.rowData;
                 }
-                // If no rowData property, the row might be the data itself
                 return row;
               }) || [];
               
@@ -844,7 +780,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
     try {
       const { apiClient } = await import('@/lib/api/client');
 
-      // Step 1: Resolve associatedProcessId (string slug) to UUID
       const processesResponse = await apiClient.get('/processes');
       const processes = (processesResponse as any).processes || [];
 
@@ -854,11 +789,9 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
 
       if (!matchingProcess) return;
 
-      // Step 2: Fetch reference tables for this process
       const response: any = await apiClient.get(`/processes/${matchingProcess.id}/reference-tables`);
       const allTables: any[] = response.tables || [];
 
-      // Step 3: Match each refTable field to its reference table by name or ID
       const tableFieldNameMap: Record<string, string> = {
         fromViscosity: 'material viscosity',
         fromCavityPressure: 'cavity pressure',
@@ -873,12 +806,10 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
         
         let matchedTable;
         
-        // Handle dynamic from_ fields by extracting table ID
         if (field.sourceField.startsWith('from_')) {
           const tableId = field.sourceField.replace('from_', '');
           matchedTable = allTables.find((t: any) => t.id === tableId);
         } else {
-          // Handle legacy hardcoded field names
           const keyword = tableFieldNameMap[field.sourceField] || '';
           matchedTable = allTables.find((t: any) =>
             t.table_name?.toLowerCase().includes(keyword.toLowerCase())
@@ -903,7 +834,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
     }
   };
 
-  // Resolve all table_lookup fields and return their values
   const resolveTableLookupFields = async (currentFieldValues: FieldValues): Promise<Record<string, number | null>> => {
     if (!calculator?.fields) return {};
 
@@ -918,11 +848,9 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
           const cfg = field.inputConfig as any;
           if (!cfg?.table_name) return;
 
-          // Build params by reading values from other fields
           const params: Record<string, any> = {};
           if (cfg.param_fields) {
             for (const [paramKey, sourceFieldName] of Object.entries(cfg.param_fields as Record<string, string>)) {
-              // Allow literal values via _literal suffix convention
               if (paramKey.endsWith('_literal')) {
                 params[paramKey.replace('_literal', '')] = sourceFieldName;
               } else {
@@ -949,7 +877,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
   const handleExecute = async () => {
     if (!calculator) return;
 
-    // Pre-execution validation
     const validationErrors = validateAllFields(calculator, fieldValues);
     if (validationErrors.length > 0) {
       setFieldErrors(validationErrors);
@@ -964,11 +891,9 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
       }
     }
 
-    // Clear previous errors
     setExecutionError(null);
     setRetryCount(0);
 
-    // Resolve table_lookup fields first, merge into inputValues
     const tableLookupValues = await resolveTableLookupFields(fieldValues);
     const mergedInputValues = { ...fieldValues, ...tableLookupValues };
 
@@ -982,10 +907,8 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
       if (result.success) {
         setResults(result.results);
 
-        // Fetch lookup tables to display below results
         await fetchLookupTables();
 
-        // Check if any calculations failed
         const hasErrors = Object.values(result.results).some(
           (val: any) => val && typeof val === 'object' && val.error
         );
@@ -998,13 +921,12 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
           toast.warning(`Calculation completed with ${errorResults.length} error${errorResults.length > 1 ? 's' : ''}. Check results below.`);
         } else {
           toast.success(`Calculation completed successfully in ${result.durationMs}ms`);
-          setRetryCount(0); // Reset retry count on success
+          setRetryCount(0);
         }
       } else {
         const { category, userMessage, suggestion } = categorizeError({ message: result.error });
         setExecutionError(result.error || 'Failed to execute calculator');
         
-        // Show categorized error message
         switch (category) {
           case 'network':
             toast.error(userMessage, { description: suggestion });
@@ -1027,7 +949,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
       setExecutionError(err?.message || 'Failed to execute calculator');
       setRetryCount(prev => prev + 1);
       
-      // Enhanced error reporting based on retry count
       if (retryCount < 2) {
         toast.error(`${userMessage} (Attempt ${retryCount + 1}/3)`, { 
           description: suggestion,
@@ -1059,7 +980,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
     handleExecute();
   };
 
-  // Enhanced loading state
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -1084,7 +1004,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
     );
   }
 
-  // Enhanced error state with recovery options
   if (error || !calculator) {
     const { userMessage, suggestion } = categorizeError(error);
     
@@ -1128,7 +1047,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
             </Button>
           </div>
 
-          {/* Technical details for debugging (only in development) */}
           {process.env.NODE_ENV === 'development' && error && (
             <details className="text-left bg-muted p-4 rounded text-xs">
               <summary className="cursor-pointer font-medium">Technical Details</summary>
@@ -1144,7 +1062,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-4">
           <Button
@@ -1193,7 +1110,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
         </Button>
       </div>
 
-      {/* Execution Error Alert with Enhanced Messaging */}
       {executionError && (
         <Alert variant="destructive" className="border-l-4 border-l-destructive">
           <div className="flex items-start gap-3">
@@ -1224,7 +1140,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
         </Alert>
       )}
 
-      {/* Validation Errors Summary */}
       {fieldErrors.length > 0 && (
         <Alert variant={fieldErrors.some(e => getErrorSeverity(e.type) === 'error') ? 'destructive' : 'default'} className="border-l-4">
           <div className="flex items-start gap-3">
@@ -1249,12 +1164,10 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
         </Alert>
       )}
 
-      {/* Input Fields - Only show non-calculated fields */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center justify-between">
             <span>Input Values</span>
-            {/* Only show status when there are errors or all is valid after user interaction */}
             {fieldErrors.length > 0 && (
               <div className="flex items-center gap-2 text-sm">
                 {fieldErrors.some(e => getErrorSeverity(e.type) === 'error') ? (
@@ -1305,7 +1218,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
                       } ${fieldError ? 'pr-10' : ''}`}
                     />
                     
-                    {/* Error/Warning Icon */}
                     {fieldError && ErrorIcon && (
                       <div className={`absolute right-2 top-1/2 -translate-y-1/2 ${
                         field.fieldType === 'database_lookup' && field.dataSource === 'processes' && field.sourceField?.startsWith('from_') 
@@ -1319,7 +1231,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
                       </div>
                     )}
                     
-                    {/* Show eye button for database lookup fields */}
                     {field.fieldType === 'database_lookup' && 
                      field.dataSource === 'processes' && 
                      field.sourceField?.startsWith('from_') && (
@@ -1337,7 +1248,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
                     )}
                   </div>
                   
-                  {/* Field-specific error message */}
                   {fieldError && (
                     <div className={`flex items-start gap-2 text-xs p-2 rounded ${
                       errorSeverity === 'error' ? 'bg-destructive/10 text-destructive' :
@@ -1354,12 +1264,10 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
                     </div>
                   )}
                   
-                  {/* Unit information */}
                   {field.unit && !fieldError && (
                     <p className="text-xs text-muted-foreground">Unit: {field.unit}</p>
                   )}
                   
-                  {/* Help text for turning parameters */}
                   {!fieldError && field.fieldType === 'number' && (
                     <div className="text-xs text-muted-foreground">
                       {field.fieldName.toLowerCase().includes('diameter') && 'Typical range: 1-500 mm'}
@@ -1374,7 +1282,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
         </CardContent>
       </Card>
 
-      {/* Table Lookup Auto-Resolved Fields */}
       {calculator.fields?.some((f: any) => f.fieldType === 'table_lookup') && (
         <Card>
           <CardHeader>
@@ -1406,7 +1313,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
         </Card>
       )}
 
-      {/* Reference Table Viewer */}
       {viewingTableFor && (
         <Card>
           <CardHeader>
@@ -1462,18 +1368,13 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
                           onClick={() => {
                             const field = calculator.fields?.find(f => f.fieldName === viewingTableFor);
                             if (field?.sourceField?.startsWith('from_')) {
-                              // Extract table ID from sourceField (e.g., "from_viscosity" -> "viscosity")
                               const tableId = field.sourceField.replace('from_', '');
                               
-                              // Find the appropriate column value to use
-                              // For viscosity table, use the viscosity value
-                              // For other tables, try to find a relevant numeric column
                               let valueToSet = null;
                               
                               if (tableId === 'viscosity' && row.viscosity !== undefined) {
                                 valueToSet = row.viscosity;
                               } else {
-                                // Find first numeric column that isn't 'id'
                                 const numericCol = table.column_definitions.find(
                                   col => col.type === 'number' && col.name !== 'id'
                                 );
@@ -1487,7 +1388,7 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
                                   ...prev,
                                   [viewingTableFor]: field.fieldType === 'number' ? Number(valueToSet) : valueToSet
                                 }));
-                                setViewingTableFor(null); // Close the table
+                                setViewingTableFor(null);
                                 toast.success(`Selected value: ${valueToSet}`);
                               }
                             }
@@ -1510,7 +1411,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
         </Card>
       )}
 
-      {/* Live Calculation Preview */}
       {calculator.fields?.some(field => field.fieldType === 'calculated') && Object.keys(fieldValues).length > 0 && (
         <Card className="bg-linear-to-r from-brand-50 to-brand-50 dark:from-brand-950/20 dark:to-brand-950/20">
           <CardHeader>
@@ -1545,7 +1445,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
                           Formula is valid - Preview updates as you change inputs
                         </div>
                         
-                        {/* Live calculation breakdown */}
                         {calculationSteps.length > 0 && (
                           <div className="bg-muted p-4 rounded-lg border">
                             <h5 className="text-xs font-semibold mb-3 text-foreground ">
@@ -1568,7 +1467,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
                                 </div>
                               ))}
                               
-                              {/* Show final result if available */}
                               {calculationSteps.length > 0 && (
                                 <div className="flex gap-2 items-center pt-2 border-t">
                                   <div className="w-5 h-5 bg-green-500 text-white rounded-full flex items-center justify-center text-xs font-bold">
@@ -1595,7 +1493,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
         </Card>
       )}
 
-      {/* Results - Show both calculated fields and formulas */}
       {results && (
         <Card>
           <CardHeader>
@@ -1603,17 +1500,14 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
           </CardHeader>
           <CardContent>
             <div className="space-y-3">
-              {/* Show calculated fields with formula breakdown */}
               {calculator.fields
                 ?.filter((field) => field.fieldType === 'calculated')
                 .map((field) => {
-                  // Try multiple lookup strategies for field values
                   const value = results[field.id] ?? 
                                results[field.fieldName] ??
                                results[`calculate${field.fieldName}`] ??
                                results[`calculate${field.fieldName.charAt(0).toUpperCase() + field.fieldName.slice(1)}`];
 
-                  // Handle error case
                   if (value && typeof value === 'object' && value.error) {
                     return (
                       <div key={field.id} className="py-3 px-4 bg-destructive/10 border border-destructive/20 rounded-lg">
@@ -1637,7 +1531,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
                     );
                   }
 
-                  // Don't skip if value is 0 or false, only skip if undefined
                   if (value === undefined || value === null) {
                     return (
                       <div key={field.id} className="py-3 px-4 bg-muted/50 border border-border rounded-lg">
@@ -1754,7 +1647,6 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
                   );
                 })}
 
-              {/* Show regular formulas with expandable details */}
               {calculator.formulas && calculator.formulas.length > 0 && calculator.formulas
                 .filter((formula) => formula.displayInResults !== false)
                 .map((formula) => {

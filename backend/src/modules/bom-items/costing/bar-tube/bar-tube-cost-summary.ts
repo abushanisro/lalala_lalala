@@ -1,5 +1,3 @@
-// Cost Summary of a bar, tube or profile part, from its route (bar-tube-route.ts) in the location's currency. Pure. A part that could not be
-// priced is one named, uncosted line saying why; never priced as another process.
 import type { CostSummaryDto, ProcessLineCost } from '../../dto/cost-breakdown.dto';
 import { runView } from '../casting/casting-calculator-seeds';
 import { computeSustainability } from '../shared/core/cost-engine';
@@ -18,7 +16,6 @@ function uncosted(reason: string): ProcessLineCost {
 }
 
 export function buildBarTubeCostSummary(input: {
-  /** The quoted route and every route, in the location's currency. */
   barTube: { route: BarTubeRoute | null; routes: BarTubeRoute[]; gaps: BarTubeRouteGap[]; part: BarTubePart | null; note: string | null; missing: string[]; warnings: string[] };
   materialGrade: string | null;
   materialCostPerKg: number;
@@ -62,9 +59,7 @@ export function buildBarTubeCostSummary(input: {
     warnings: warnings.filter(Boolean),
     ratesSource: input.ratesSource,
     ...(Object.keys(calculatorRuns).length ? { calculatorRuns } : {}),
-    // The material Apply records: the part's mass and what is bought for it (its share of a stock length).
     ...(route ? { castingMetal: { partKg: route.material.partKg, chargedKg: Math.max(route.material.massKg, route.material.partKg) } } : {}),
-    // The route's tools (USD, the HR Rates and research currency): listed in the Cost Guide's tooling and written on Apply, not in the piece cost.
     ...(route && route.tooling.length ? { barTubeTooling: route.tooling } : {}),
     ...(route && part ? {
       barTube: {

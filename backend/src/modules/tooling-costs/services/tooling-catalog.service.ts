@@ -16,17 +16,10 @@ export interface ToolingCatalog {
   domain: string;
   label: string;
   items: ToolingCatalogItem[];
-  /** Rows of a catalog table with no name or price: shown so a gap is visible, never costed at zero. */
   unpriced: Array<{ table: string; name: string }>;
-  /** Catalog tables not found in the staged data. */
   missingTables: string[];
 }
 
-/**
- * The priced tooling items of a domain, read from its staged reference tables (both are public-read, so the caller's own client is used).
- * A table priced in the seller's own currency (the workholding items) is brought to US dollars with the organization's budget
- * exchange rates, the default rates when no organization is given: the rates the cost engines convert with.
- */
 @Injectable()
 export class ToolingCatalogService {
   constructor(private readonly databaseService: DatabaseService, private readonly exchangeRates: ExchangeRateService) {}
@@ -43,7 +36,6 @@ export class ToolingCatalogService {
     }
     const db = this.databaseService.getClient(accessToken);
     const result: ToolingCatalog = { domain, label: known.find((d) => d.key === domain)!.label, items: [], unpriced: [], missingTables: [] };
-    // Read only for a domain that has a table in another currency: the others need no exchange rate.
     const rates = defs.some((d) => d.currencyColumn) ? await this.exchangeRates.getSnapshot(accessToken, organizationId) : null;
     const toUsd = (amount: number, currency: string): number | null => {
       const rate = rates?.convertOptional(currency, 'USD') ?? null;

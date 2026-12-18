@@ -9,10 +9,6 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
 interface User { id: string }
 
-/**
- * Measured cycle times of a part's operations beside their estimates. Anyone who can see the part reads them; a member records one
- * against an applied cost line of the part and removes one. The estimate a measurement is compared with is the server's own.
- */
 @ApiTags('BOM Items')
 @ApiBearerAuth()
 @OrgRole('member')
@@ -41,7 +37,6 @@ export class TimeActualsController {
   }
 }
 
-/** How close estimated cycle times are to measured ones, over every measurement the caller's organizations hold. */
 @ApiTags('BOM Items')
 @ApiBearerAuth()
 @OrgRole('viewer')

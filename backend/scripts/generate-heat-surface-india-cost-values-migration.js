@@ -1,11 +1,3 @@
-/**
- * Writes migration 1193 (the India heat treatment and surface treatment machines carry India's own cost values) from
- * memory/Countries data/India_XML_Data_.csv:
- *   node scripts/generate-heat-surface-india-cost-values-migration.js
- * Migration 1191 cloned each USA machine at India hour and labour rates and left every other value the USA row's. The export also
- * gives India its own money values of a machine (a minimum batch cost, a service price per kg or per m2, a paint price per litre): the
- * secondary engines read them from `specs`, so an India part was priced at the USA values. Each is set here from the export.
- */
 const { writeFileSync } = require('fs');
 const { join } = require('path');
 const { readCsv } = require('../migrations/scripts/lib/memory-machine-seed.js');
@@ -14,10 +6,9 @@ const { HEAT_CLASS, SURFACE_CLASS, HEAT_PRICED_THROUGH_ANOTHER, USA_NAME } = req
 const MEMORY = join(__dirname, '../../memory');
 const OUT = join(__dirname, '../migrations/1193_heat_and_surface_treatment_india_cost_values.sql');
 
-// The export's column of each money value kept in `specs` (the key migrations 820 and 826 gave the same column of the USA machine files).
 const SPEC_OF = {
   minBatchCost: 'min_batch_cost_usd',
-  minBatchWeight: 'min_batch_weight_kg', // the weight the minimum batch cost stands for: part of the same price
+  minBatchWeight: 'min_batch_weight_kg',
   unitWeightCost: 'unit_weight_cost_usd_per_kg',
   applicationCostPerArea: 'application_cost_per_area_usd_per_m2',
   extraThicknessCostPerArea: 'extra_thickness_cost_per_area_usd_per_m2',
@@ -29,7 +20,6 @@ const SPEC_OF = {
   certificationCost: 'certification_cost_usd',
   argonGasCost: 'argon_gas_cost_usd_per_m3',
 };
-// These two processes keep their overhead rate in `specs` as well (the USA files give it there): India's is the export's own total.
 const TOTAL_OVERHEAD_IN_SPECS = ['Manual Paint', 'Mask-Spray'];
 
 const num = (v) => { const n = Number(v); return v !== '' && v != null && Number.isFinite(n) ? Math.round(n * 10000) / 10000 : null; };

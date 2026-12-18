@@ -1,9 +1,3 @@
-/**
- * Writes migrations/804_machining_calculators.sql from the machining
- * calculator spec (src/modules/bom-items/costing/machining/calculators/
- * machining-calculators.json). Re-run after editing the spec:
- *   npx ts-node --transpile-only scripts/generate-machining-calculators-migration.ts
- */
 import { writeFileSync } from 'fs';
 import { join } from 'path';
 import { buildMachiningCalculatorMigrationSql, buildMachiningCalculatorsMigrationSql } from '../src/modules/bom-items/costing/machining/calculators/machining-calculators-migration';
@@ -12,7 +6,6 @@ const OUT = join(__dirname, '../migrations/804_machining_calculators.sql');
 writeFileSync(OUT, buildMachiningCalculatorsMigrationSql());
 console.log(`wrote ${OUT}`);
 
-// Calculators added after 804, each in the migration the spec names.
 const LATER: Record<number, string> = {
   1027: '1027_machining_milling_calculator.sql',
   1028: '1028_machining_calculators_missing_after_804.sql',

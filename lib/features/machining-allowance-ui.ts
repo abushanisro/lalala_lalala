@@ -1,10 +1,5 @@
 import type { AllowanceBasis, AllowanceDecisionRequest, AllowanceStatus, FeatureAllowance } from '@/lib/api/hooks/useMachiningAllowance';
 
-/**
- * What the machining allowance panel says and offers, from the cost summary's allowance (backend machining-allowance.ts). The backend and
- * the database check every write again; this only decides labels and when the form may be sent.
- */
-
 export const STATUS_LABEL: Record<AllowanceStatus, string> = {
   specified: 'Specified (drawing / PMI / customer)',
   standard_derived: 'Licensed standard',
@@ -32,10 +27,8 @@ export const BASIS_LABEL: Record<AllowanceBasis, string> = {
   engineering_estimate: 'Engineer estimate',
 };
 
-/** ISO 8062-3 machining-allowance grades; the part's grade is the engineer's choice, never inferred. */
 export const RMAG_GRADES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J', 'K'] as const;
 
-/** One line on where the value comes from. */
 export function sourceLine(f: FeatureAllowance): string {
   const s = f.source;
   if (s.kind === 'none') return 'No source: enter the value from the drawing, or an estimate with its reason.';
@@ -48,7 +41,6 @@ export function sourceLine(f: FeatureAllowance): string {
   return s.ref ?? (s.kind === 'dataset' ? 'licensed dataset' : 'approved profile');
 }
 
-/** The value as shown: "1.5 mm × 2 sides", or a dash when there is none. */
 export function valueLine(f: FeatureAllowance): string {
   if (f.allowanceMm == null) return '—';
   return `${f.allowanceMm} mm${f.sides === 2 ? ' × 2 sides' : ''}`;
@@ -62,7 +54,6 @@ export interface DecisionForm {
   reason: string;
 }
 
-/** The request the form makes, or why it cannot be sent yet. */
 export function decisionRequest(featureKey: string, form: DecisionForm): { request: AllowanceDecisionRequest } | { error: string } {
   const reason = form.reason.trim();
   if (reason.length < 3) return { error: 'Say where the value comes from (at least 3 characters).' };
@@ -74,7 +65,6 @@ export function decisionRequest(featureKey: string, form: DecisionForm): { reque
   return { request: { featureKey, machined: true, allowanceMm: mm, sides: form.sides === '2' ? 2 : 1, basis: form.basis, reason } };
 }
 
-/** The form's starting values: the feature's current value, sides by its kind (a hole carries it on both sides of its diameter). */
 export function initialForm(f: FeatureAllowance): DecisionForm {
   const internal = f.asCast?.rule === 'internal' || /Hole|Void/.test(f.featureType);
   return {

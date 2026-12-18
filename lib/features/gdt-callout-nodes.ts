@@ -1,23 +1,5 @@
 import type { GdtCallout } from '@/lib/api/hooks/useBOMItems';
 
-/**
- * Manufacturing Process tree rows for the part's real GD&T callouts
- * (backend costing/shared/physics/gdt-callouts.ts), under the Inspection step:
- *
- *   Flatness ±0.05mm                    (step_pmi, real face — clickable, highlights it)
- *   Position ±0.1016mm (datum A)        (step_pmi, no face link on this part — shown, not clickable)
- *   Perpendicularity ±0.02mm (datum A)  (drawing — 2D source, never has a 3D link)
- *
- * The symbol names match cad-engine shared/step_pmi.py's own `_SYMBOLS` table
- * verbatim (the shared vocabulary those two files must agree on) with a
- * plain snake_case -> Title Case fallback for a drawing-sourced type outside
- * that closed set (the drawing parser is not constrained to it).
- *
- * v2FeatureIds is left OMITTED, not [], when faceIds is empty — the same
- * convention every other tree node in this file follows, so a callout with
- * no 3D link renders like every other node (no highlight on click), never a
- * separate "disabled" visual state to build and maintain.
- */
 export interface GdtTreeNode {
   id: string;
   kind: 'feature';

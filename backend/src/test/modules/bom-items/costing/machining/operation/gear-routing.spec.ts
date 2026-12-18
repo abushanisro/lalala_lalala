@@ -1,7 +1,3 @@
-/**
- * Gear routing (tblGearQuality) and gear shaving (tblShaving) on the real
- * memory/Machining reference, end to end through computeTurningCostSummary.
- */
 import { resolveGearRoute } from '../../../../../../modules/bom-items/costing/machining/operation/gear-routing';
 import { computeTurningCostSummary } from '../../../../../../modules/bom-items/costing/machining/process/cost-machining-engine';
 import { specAsCalculators } from '../../../../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
@@ -14,7 +10,6 @@ const CALCS = specAsCalculators();
 const rate = (r: number, extra: Record<string, unknown> = {}) => ({ rate: r, source: 'mhr_database' as const, machineName: null, commodityCode: null, ...extra }) as any;
 const mc = (machineClass: string) => ({ machineClass }) as any;
 
-// 30 teeth, tip Ø64 -> module 2; root Ø55 -> tooth depth 4.5; face width 20; mild steel.
 const TEETH = [{ tooth_count: 30, tip_diameter_mm: 64, root_diameter_mm: 55, face_width_mm: 20 }];
 function turned(drawingIntelligence: Record<string, unknown>) {
   return computeTurningCostSummary({
@@ -64,7 +59,7 @@ describe('gear lines end to end (turned part, real tables)', () => {
   it('A6: Hobbing, then Shaving priced from tblShaving with the workpiece speed capped at maxShavingWorkpieceSpeed', () => {
     const r = turned({ gear_quality: 'A6' });
     const shave = r.processLines.find((l) => l.machineClass === 'shaver')!;
-    const row = GEAR.shaving.rows.find((x: any) => x['Material Cut Code Name'] === 1)!; // 125 HB, nearest to mild steel
+    const row = GEAR.shaving.rows.find((x: any) => x['Material Cut Code Name'] === 1)!;
     const rpm = Math.min((row['Cutting Speed (m / min)'] * 1000) / (Math.PI * 2 * 30), GEAR.shaving.maxWorkpieceRpm);
     const sec = row['Strokes'] * (20 / (row['Feed Per Rev (mm / rev)'] * rpm)) * 60;
     expect(shave.cycleTimeMin).toBeCloseTo(sec / 60, 2);

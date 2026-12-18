@@ -13,7 +13,6 @@ import { runWithRequestCache } from '../../../../../modules/bom-items/costing/sh
 
 import { workbookFixture } from './workbook-fixture';
 
-// The table as migration 1200 stages it.
 const migration = readFileSync(join(__dirname, '../../../../../../migrations/1200_material_machining_class.sql'), 'utf8');
 const staged = JSON.parse(migration.slice(migration.indexOf('{"table_name"'), migration.indexOf("}'::jsonb") + 1).replace(/''/g, "'")) as { rows: Array<Record<string, unknown>> };
 const rules = resolveMaterialClassRules(staged.rows);
@@ -24,7 +23,6 @@ describe('the machining class of a database material (material_machining_class, 
   it('every row of the migration is a rule, and names a class the cutting data is keyed by, or none yet', () => {
     expect(rules).toHaveLength(staged.rows.length);
     for (const rule of rules) expect(rule.machiningClass === null || MACHINING_CLASSES.includes(rule.machiningClass)).toBe(true);
-    // A row that names no material, a class the engines do not know, or a family that is no whole number, is not a rule.
     expect(resolveMaterialClassRules([
       { 'Machining Class': 'aluminum' }, { 'Material Type': 'Steel', 'Machining Class': 'unobtainium' }, { 'Material Type': 'Steel', 'Cut Code Family': 1.5, 'Machining Class': 'mild_steel' },
     ])).toEqual([]);
@@ -38,7 +36,6 @@ describe('the machining class of a database material (material_machining_class, 
     expect(classOf('Stainless Steel', 5.21)).toBe('stainless');
     expect(classOf('Titanium', null)).toBe('titanium');
     expect(classOf('Carbon Steel', 1.1)).toBe('mild_steel');
-    // The type is read as the database writes it, whatever its case.
     expect(classOf('stainless steel', 5.1)).toBe('stainless');
   });
 
@@ -48,7 +45,6 @@ describe('the machining class of a database material (material_machining_class, 
     expect(classOf('Steel', null)).toBe('mild_steel');
     expect(classOf('Steel', 15.12)).toBe('tool_steel');
     expect(classOf('Steel', 3.2)).toBe('tool_steel');
-    // A stainless of family 15 (precipitation hardened, martensitic) is a stainless still.
     expect(classOf('Stainless Steel', 15.22)).toBe('stainless');
   });
 
@@ -76,13 +72,12 @@ describe('the machining class of a database material (material_machining_class, 
 });
 
 describe('the class a costing resolved is the class every reader of it gets', () => {
-  // A copper named by its number. The name list reads the "1100" inside it as the aluminium of that number.
   const GRADE = 'C11000 ETP';
 
   it('outside a costing, and for a grade a costing did not resolve, the name is read as before', () => {
     expect(materialClassFromName(GRADE)).toBe('aluminum');
     expect(detectMaterialClass(GRADE)).toBe('aluminum');
-    rememberMaterialClass(GRADE, 'copper_alloy');                        // no costing in scope: nothing is kept
+    rememberMaterialClass(GRADE, 'copper_alloy');
     expect(rememberedMaterialClass(GRADE)).toBeNull();
     expect(detectMaterialClass(GRADE)).toBe('aluminum');
     runWithRequestCache(() => {
@@ -96,9 +91,8 @@ describe('the class a costing resolved is the class every reader of it gets', ()
       rememberMaterialClass(GRADE, 'copper_alloy');
       expect(detectMaterialClass(GRADE)).toBe('copper_alloy');
       await Promise.resolve();
-      // It holds across the costing's own awaits.
       expect(detectMaterialClass(`  ${GRADE.toLowerCase()} `)).toBe('copper_alloy');
-      expect(detectMaterialClass('C26000')).toBe('copper_alloy');          // by name ("C26"), as before
+      expect(detectMaterialClass('C26000')).toBe('copper_alloy');
       expect(detectMaterialClass('AISI 1018')).toBe('mild_steel');
     });
   });
@@ -119,16 +113,13 @@ describe('the class a costing resolved is the class every reader of it gets', ()
 
 describe('the cast irons and magnesium have classes of their own (migration 1201)', () => {
   const sql = readFileSync(join(__dirname, '../../../../../../migrations/1201_cast_iron_and_magnesium_machining_classes.sql'), 'utf8');
-  /** The n-th JSON array literal of the migration ('[ ... ]'::jsonb), as it stages it. */
   const literal = (n: number): Array<Record<string, unknown>> => {
     const parts = sql.split("'[").slice(1);
     return JSON.parse(`[${parts[n]!.slice(0, parts[n]!.indexOf("]'::jsonb"))}]`.replace(/''/g, "'")) as Array<Record<string, unknown>>;
   };
-  // The fourth literal is the empty array the kept rows default to.
   const [groups, removal, finishing, typed] = [literal(0), literal(1), literal(2), literal(4)];
   const NEW = ['gray_iron_ferritic', 'gray_iron_pearlitic', 'ductile_iron_ferritic', 'ductile_iron_martensitic', 'malleable_iron_ferritic', 'malleable_iron_martensitic', 'magnesium'] as const;
   const TYPES = ['Gray Iron', 'Ductile Iron', 'Malleable Cast Iron', 'Magnesium'];
-  // The table after the migration: the four types' rows replaced by the rows it writes.
   const after = resolveMaterialClassRules([...staged.rows.filter((row) => !TYPES.includes(String(row['Material Type']))), ...typed]);
   const classAfter = (materialType: string, cutCode: number | null) => machiningClassOfRecord(after, { materialType, cutCode, materialClass: 'Ferrous' })?.matClass;
 
@@ -136,7 +127,7 @@ describe('the cast irons and magnesium have classes of their own (migration 1201
     expect(Object.keys(MACHINING_MATERIAL).sort()).toEqual([...MACHINING_CLASSES].sort());
     expect(Object.keys(THREAD_ENGAGEMENT).sort()).toEqual([...MACHINING_CLASSES].sort());
     for (const rows of [groups, removal, finishing]) expect(rows.map((row) => row['MaterialClass'])).toEqual([...NEW]);
-    for (const cls of NEW) expect(sql).toContain(`'${cls}'`);          // the minimum wall rows are built from the same list
+    for (const cls of NEW) expect(sql).toContain(`'${cls}'`);
     expect(NEW.every((cls) => MACHINING_CLASSES.includes(cls))).toBe(true);
   });
 
@@ -149,7 +140,6 @@ describe('the cast irons and magnesium have classes of their own (migration 1201
     expect(classAfter('Malleable Cast Iron', 7.2)).toBe('malleable_iron_ferritic');
     expect(classAfter('Malleable Cast Iron', 7.3)).toBe('malleable_iron_martensitic');
     expect(classAfter('Magnesium', 30.21)).toBe('magnesium');
-    // With another cut code, or none: the kind most of the type's materials are.
     expect([classAfter('Gray Iron', null), classAfter('Ductile Iron', 9.9), classAfter('Malleable Cast Iron', null)]).toEqual(['gray_iron_pearlitic', 'ductile_iron_ferritic', 'malleable_iron_ferritic']);
   });
 
@@ -162,7 +152,6 @@ describe('the cast irons and magnesium have classes of their own (migration 1201
   });
 
   describe('each new class reaches cutting data of its own in the workbook', () => {
-    // The workbook as memory/ holds it, with the rows the migration adds to its class map.
     const workbook = workbookFixture();
     workbook.tables['tblCuttingMaterialGroup'] = [...(workbook.tables['tblCuttingMaterialGroup'] as unknown[]).filter((row) => !NEW.includes((row as { MaterialClass: never }).MaterialClass)), ...groups];
     const calculators = specAsCalculators();
@@ -205,7 +194,6 @@ describe('the cast irons and magnesium have classes of their own (migration 1201
         expect(rate(slower)).toBeLessThan(rate(faster));
         expect(speed(slower)).toBeLessThan(speed(faster));
       }
-      // The rule the migration states, on the workbook's own milling rows: the nearest class's rate x (mean speed x mean feed) of the two rows.
       const milling = (material: unknown) => {
         const row = (workbook.tables['tblMillingConditions'] as Array<Record<string, unknown>>).find((r) => r['WorkMaterial'] === material)!;
         return { speed: (Number(row['SpeedMinMPerMin']) + Number(row['SpeedMaxMPerMin'])) / 2, feed: (Number(row['FeedPerToothMinMm']) + Number(row['FeedPerToothMaxMm'])) / 2 };

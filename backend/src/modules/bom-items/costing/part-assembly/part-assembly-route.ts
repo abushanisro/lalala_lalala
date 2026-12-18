@@ -1,13 +1,3 @@
-// A weldment's routes, priced on the staged memory/Part Assembly data and the Part Assembly calculators (migration 1100). Pure.
-//
-// What is costed is the welding: each weld process of the weld table (part-assembly-welds.ts) is one line, its welds' calculator runs summed,
-// on the cheapest capable machine of the location. The first welding step loads the components (componentLoadTime_<process>, by each one's
-// weight), a later one loads the weldment as one piece, and each unloads the weldment (unloadWeldmentAllowance_<process>, by its weight); the
-// laser loads, unloads and indexes by its machine's own times. Bevel cutting before, grinding, finish grinding and wire brushing after run
-// along the welds flagged for them. The components themselves are not costed here: the BOM roll-up adds each child's own cost once.
-//
-// Two routes: Manual (MIG and spot welds by hand) and Robotic (on a robot). Laser seams are on the laser seam welder on both. A machine's
-// setup is charged once per batch, on its first line. A weld the data cannot time is its own named line at no cost (Apply never fails).
 import { WELD_PROCESSES, type PartAssemblyWeld, type WeldProcess } from './part-assembly-welds';
 import { bevelledEdges, spotsOf, weldMetal } from './weld-geometry';
 import { gap, type CostContext } from '../casting/casting-finishing';
@@ -27,7 +17,6 @@ import type { CalcSeed, ReferenceCalcRun, ReferenceCalculatorDef } from '../shar
 export const PART_ASSEMBLY_DOMAIN = 'part_assembly';
 export const PART_ASSEMBLY_PROCESS_GROUP = 'Part Assembly';
 
-/** The HR Rates machine class of each Part Assembly process (migrations 795, 827, 1099). */
 export const PART_ASSEMBLY_PROCESS_CLASS: Readonly<Record<string, string>> = {
   'Manual MIG Welding': 'part_assembly_manual_mig_welding', 'Robotic MIG Welding': 'part_assembly_robotic_mig_welding',
   'Manual Spot Welding': 'part_assembly_manual_spot_welding', 'Robotic Spot Welding': 'part_assembly_robotic_spot_welding',
@@ -42,17 +31,11 @@ export const PART_ASSEMBLY_ROUTES = [
 ] as const;
 export type PartAssemblyRouteKey = (typeof PART_ASSEMBLY_ROUTES)[number]['key'];
 
-/** The process each kind of weld is made by on either route. */
 const WELDER: Readonly<Record<WeldProcess, Readonly<Record<PartAssemblyRouteKey, string>>>> = {
   'MIG Welding': { manual: 'Manual MIG Welding', robotic: 'Robotic MIG Welding' },
   'Spot Welding': { manual: 'Manual Spot Welding', robotic: 'Robotic Spot Welding' },
   'Laser Seam Welding': { manual: 'Laser Seam Welding', robotic: 'Laser Seam Welding' },
 };
-/**
- * The load and unload tables of each arc and spot welding process (the laser seam welder loads and unloads by its machine's own times).
- * memory/Part Assembly gives manual spot welding no table of its own: its load table is the one left unlabelled, and its unload the manual
- * MIG one (the three unload tables memory has are identical).
- */
 const HANDLING_TABLES: Readonly<Partial<Record<string, { load: string; unload: string }>>> = {
   'Manual MIG Welding': { load: 'componentLoadTime_manual_mig_welding', unload: 'unloadWeldmentAllowance_manual_mig_welding' },
   'Robotic MIG Welding': { load: 'componentLoadTime_robotic_mig_welding', unload: 'unloadWeldmentAllowance_robotic_mig_welding' },
@@ -61,18 +44,12 @@ const HANDLING_TABLES: Readonly<Partial<Record<string, { load: string; unload: s
 };
 const LASER_TABLE = 'laserSeamWeldTravelSpeed';
 const BEVEL_TABLE = 'bevelCutSpeed';
-/** The cut code families bevelCutSpeed's oxy-fuel speeds are for: carbon steels (memory: family 1 Steel). */
 const BEVEL_FAMILIES: ReadonlySet<string> = new Set(['1', '2']);
-/** The finishing run along the flagged welds after welding: the calculator field each one's length goes in, and what it does to them. */
 const FINISHING = [
   { process: 'Grinding', flag: (w: PartAssemblyWeld) => w.grind, field: 'ground_length_mm', what: 'ground', criteria: 'A grinding speed' },
   { process: 'Finish Grinding', flag: (w: PartAssemblyWeld) => w.finishGrind, field: 'ground_length_mm', what: 'finish ground', criteria: 'A grinding speed' },
   { process: 'Wire Brushing', flag: (w: PartAssemblyWeld) => w.wireBrush, field: 'brushed_length_mm', what: 'brushed', criteria: 'A wire brushing speed' },
 ] as const;
-/**
- * The tack length a MIG row is measured at before a welder is chosen: whether a row can be measured does not depend on it (only a tack
- * weld's length does, and that is measured again on each welder, at its own tack length).
- */
 const ANY_TACK_LENGTH_MM = 1;
 
 export interface PartAssemblyRouteInput {
@@ -81,18 +58,14 @@ export interface PartAssemblyRouteInput {
   calculators: Readonly<Record<string, ReferenceCalculatorDef>>;
   components: readonly AssemblyComponent[];
   welds: readonly PartAssemblyWeld[];
-  /** The finished weldment's mass (kg; null when a component has none). */
   weldment: { massKg: number | null };
-  /** The plate thickness of a weld that gives none (mm), with where it came from; null when there is none to take. */
   thickness: { mm: number | null; source: string };
-  /** The weldment's material and its cut code family (the laser seam and bevel tables); null when not known. */
   material: { name: string | null; cutCodeFamily: string | null };
   machinesByClass: Readonly<Record<string, readonly SandMachine[]>>;
   batchSize: number;
   costContext: CostContext;
 }
 
-/** What one weld came to on a route: its line's process and its share of the cycle, or why it could not be made. */
 export interface PartAssemblyWeldResult {
   weldId: string;
   process: string;
@@ -106,7 +79,6 @@ export interface PartAssemblyRoute {
   label: string;
   lines: ProcessLineCost[];
   welds: PartAssemblyWeldResult[];
-  /** The MIG wire on the weld lines (USD per weldment). */
   wireUsd: number;
   totalUsd: number | null;
   complete: boolean;
@@ -115,13 +87,11 @@ export interface PartAssemblyRoute {
 
 export interface PartAssemblyRouteGap { key: PartAssemblyRouteKey; label: string; reason: string }
 
-/** A weld its step can time, with the measures its calculator is given (a MIG weld's metal is measured on each welder). */
 type Timeable =
   | { kind: 'MIG Welding'; w: PartAssemblyWeld; thicknessMm: number | null }
   | { kind: 'Spot Welding'; w: PartAssemblyWeld; spots: number; basis: string }
   | { kind: 'Laser Seam Welding'; w: PartAssemblyWeld; seamMm: number; depthMm: number; family: string; basis: string };
 
-/** A part a welding step loads: a component (on the route's first welding step) or the weldment (on a later one). */
 interface Loaded { name: string; massKg: number | null; quantity: number }
 
 type CalcInputs = { engine: Record<string, CalcSeed | undefined>; lookups: Record<string, CalcSeed | undefined> } | { reasons: string[] };
@@ -131,35 +101,26 @@ const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const isGap = (l: ProcessLineCost) => l.physicsGap != null;
 const gapReason = (l: ProcessLineCost): string | null => (l.physicsGap && 'reason' in l.physicsGap ? l.physicsGap.reason : l.physicsGap ? 'not costed' : null);
 
-/** The row of a by-weight table (componentLoadTime_*, unloadWeldmentAllowance_*) that takes `massKg`: the lightest band not below it. */
 export function weightRow(ref: SandReference, table: string, massKg: number): KitRow | null {
   return [...ref.table(table)].sort((a, b) => (cell(a, 'Weight (kg)') ?? 0) - (cell(b, 'Weight (kg)') ?? 0))
     .find((r) => (cell(r, 'Weight (kg)') ?? -1) >= massKg) ?? null;
 }
 
-/** The laserSeamWeldTravelSpeed row for a family, a laser power and a depth: the shallowest depth band not below it. */
 export function laserRow(ref: SandReference, family: string, powerW: number, depthMm: number): KitRow | null {
   return ref.table(LASER_TABLE)
     .filter((r) => String(r['Material Cut Code Family']) === family && cell(r, 'Power') === powerW && (cell(r, 'Weld Depth') ?? -1) >= depthMm)
     .sort((a, b) => (cell(a, 'Weld Depth') ?? 0) - (cell(b, 'Weld Depth') ?? 0))[0] ?? null;
 }
 
-/**
- * A cut code's family in laserSeamWeldTravelSpeed (whose steel families 1 and 2 are bevelCutSpeed's too): its whole number, as memory numbers
- * the families (1, 2 steels; 5 stainless; 51, 52 plastics): stainless 5.21 is family 5, a thermoplastic 51.21 family 51. Null when the table
- * has no rows for it.
- */
 export function laserFamilyOf(ref: SandReference, cutCode: number | null): string | null {
   return cutCodeFamilyOf(new Set(ref.table(LASER_TABLE).map((r) => String(r['Material Cut Code Family']))), cutCode);
 }
 
-/** The bevelCutSpeed row for a depth of cut: the shallowest depth not below it. */
 export function bevelRow(ref: SandReference, depthMm: number): KitRow | null {
   return ref.table(BEVEL_TABLE).filter((r) => (cell(r, 'Depth of Cut (mm)') ?? -1) >= depthMm)
     .sort((a, b) => (cell(a, 'Depth of Cut (mm)') ?? 0) - (cell(b, 'Depth of Cut (mm)') ?? 0))[0] ?? null;
 }
 
-/** What a weld row gives its process's calculator, read once and checked here; or what it lacks, named. */
 function timeableOf(kind: WeldProcess, w: PartAssemblyWeld, thicknessMm: number | null, material: PartAssemblyRouteInput['material']): Timeable | { missing: string } {
   switch (kind) {
     case 'MIG Welding': {
@@ -184,7 +145,6 @@ function timeableOf(kind: WeldProcess, w: PartAssemblyWeld, thicknessMm: number 
   }
 }
 
-/** The load time of `parts` from a by-weight table (each part's band times its quantity), with its basis; or what it lacks. */
 function loadTimeOf(ref: SandReference, table: string, parts: readonly Loaded[]): { sec: number; basis: string; seed: CalcSeed } | { missing: string } {
   const unweighed: string[] = [];
   const unbanded: string[] = [];
@@ -198,7 +158,6 @@ function loadTimeOf(ref: SandReference, table: string, parts: readonly Loaded[])
     if (each == null) { unbanded.push(`${p.name} (${p.massKg} kg)`); continue; }
     sec += each * p.quantity;
     banded.push(`${p.name} ${p.massKg} kg, ${each} s${p.quantity > 1 ? ` x ${p.quantity}` : ''}`);
-    // Each part's band of the table (the row its weight falls in), and how many of it are loaded.
     steps.push(inputStep(`${p.name}: load time`, 's', each, `${table}: the band of ${p.massKg} kg`,
       { kind: 'lookup', domain: PART_ASSEMBLY_DOMAIN, table, column: 'Load Time (s)', row: { 'Weight (kg)': row!['Weight (kg)'] as string | number } }));
     if (p.quantity > 1) steps.push(inputStep(`${p.name}: quantity`, null, p.quantity, 'BOM: its quantity under the weldment'));
@@ -238,7 +197,6 @@ function buildRoute(inp: PartAssemblyRouteInput, route: (typeof PART_ASSEMBLY_RO
     warnings.push(...s.warnings);
     lines.push({ ...s.line, featureBreakdown: ops });
   };
-  // A value read from a weld of the weld table: the weld's row (its operation and measures, and the plate it joins), step by step.
   const weldSeed = (w: PartAssemblyWeld, value: number, source: string, field: string, unit: string | null): CalcSeed => {
     const t = thicknessOf(w);
     const measures: Array<[string, string | null, number | null]> = [
@@ -251,7 +209,6 @@ function buildRoute(inp: PartAssemblyRouteInput, route: (typeof PART_ASSEMBLY_RO
       resultStep(field, unit, value, source),
     ]);
   };
-  // A value that is a fact of the step, not read from a table: what it is and why.
   const factSeed = (value: number, source: string, field: string, fact: string): CalcSeed =>
     derivedSeed(value, source, field, [inputStep(fact, null, source, source), resultStep(field, null, value, source)]);
   const machineSeed = (m: SandMachine, column: string, label: string): CalcSeed | undefined => {
@@ -262,13 +219,11 @@ function buildRoute(inp: PartAssemblyRouteInput, route: (typeof PART_ASSEMBLY_RO
     };
   };
 
-  // ── Welding: one line per weld process, the components loaded by the first ─────────────────────────────────────────────────────────
   let loadedBefore = false;
   for (const kind of WELD_PROCESSES) {
     const rows = welds.filter((w) => w.process === kind);
     if (rows.length === 0) continue;
     const process = WELDER[kind][route.key];
-    // A weld whose measures are missing is its own named line; the rest are this step's.
     const timeable: Timeable[] = [];
     for (const w of rows) {
       const t = timeableOf(kind, w, thicknessOf(w), inp.material);
@@ -279,7 +234,6 @@ function buildRoute(inp: PartAssemblyRouteInput, route: (typeof PART_ASSEMBLY_RO
     }
     if (timeable.length === 0) continue;
 
-    // An arc or spot welding step's load and unload, by weight, given to its first weld's run; a weight or band that is missing is a gap line.
     const tables = HANDLING_TABLES[process];
     let load: CalcSeed = factSeed(0, 'nothing loaded by this step', 'Load Time', 'Loaded');
     let unload: { field: string; seed: CalcSeed } | null = null;
@@ -301,7 +255,6 @@ function buildRoute(inp: PartAssemblyRouteInput, route: (typeof PART_ASSEMBLY_RO
       loadedBefore = true;
     }
 
-    /** A weld's calculator inputs on machine `m`: its measures, and the step's load and unload when it is the step's first weld. */
     const inputsOf = (t: Timeable, m: SandMachine, first: boolean): CalcInputs => {
       const loadOnce = first ? load : factSeed(0, 'loaded with the first weld of this step', 'Load Time', 'Loaded');
       const unloadOnce = unload ? { [unload.field]: first ? unload.seed : factSeed(0, 'unloaded after the last weld of this step', 'Unload Time', 'Unloaded') } : {};
@@ -335,7 +288,6 @@ function buildRoute(inp: PartAssemblyRouteInput, route: (typeof PART_ASSEMBLY_RO
       }
     };
 
-    // Per machine: every weld of the step run by its calculator, summed into the step's run; the MIG wire is the line's material cost.
     const perMachine = new Map<string, { sec: number; wireKg: number }[]>();
     const evaluate = (m: SandMachine): StepOutcome => {
       const runs: { label: string; run: ReferenceCalcRun }[] = [];
@@ -371,8 +323,6 @@ function buildRoute(inp: PartAssemblyRouteInput, route: (typeof PART_ASSEMBLY_RO
     });
   }
 
-  // ── Prep and finishing along the flagged welds ────────────────────────────────────────────────────────────────────────────────────
-  /** The welds a flag marks, each with the seam it runs along; a spot weld, or a row with no length, has no seam to work along. */
   const seamsOf = (flag: (w: PartAssemblyWeld) => boolean) => welds.flatMap((w) =>
     (flag(w) && w.process !== 'Spot Welding' && w.lengthMm != null ? [{ w, lengthMm: w.lengthMm, count: w.count ?? 1 }] : []));
   const bevelled = seamsOf((w) => w.bevel);
@@ -380,7 +330,6 @@ function buildRoute(inp: PartAssemblyRouteInput, route: (typeof PART_ASSEMBLY_RO
     const family = inp.material.cutCodeFamily;
     const why = family == null ? `the weldment's material cut code family (${inp.material.name ?? 'no material set'})`
       : !BEVEL_FAMILIES.has(family) ? `${BEVEL_TABLE} is oxy-fuel cutting data for carbon steel; ${inp.material.name ?? 'the material'} (cut code family ${family}) has none` : null;
-    // The bevel's depth is the plate's.
     const deep = bevelled.flatMap((b) => { const depthMm = thicknessOf(b.w); return depthMm == null ? [] : [{ ...b, depthMm }]; });
     const noDepth = bevelled.filter((b) => thicknessOf(b.w) == null);
     if (why) gapLine('Bevel Cutting', why, bevelled.map((b) => weldOp(b.w)));
@@ -393,7 +342,6 @@ function buildRoute(inp: PartAssemblyRouteInput, route: (typeof PART_ASSEMBLY_RO
         for (const b of cut) {
           const row = bevelRow(ref, b.depthMm);
           if (!row) return fail(`${b.w.label}: ${BEVEL_TABLE} has no row for a ${b.depthMm} mm cut`);
-          // A V or U groove bevels both plates: twice the seam's length, and a pierce for each edge.
           const edges = bevelledEdges(b.w.operation);
           const cuts = b.count * edges;
           const r = run(calcOf('Bevel Cutting'), m, {
@@ -425,7 +373,6 @@ function buildRoute(inp: PartAssemblyRouteInput, route: (typeof PART_ASSEMBLY_RO
     add(s, flagged.map((x) => ({ ...weldOp(x.w), name: `${x.w.label}: ${f.what}` })));
   }
 
-  // A machine used for several lines is set up once per batch: its setup is on its first line only.
   const setUp = new Set<string>();
   const shared = lines.map((l) => {
     const id = l.mhrId ?? null;
@@ -441,7 +388,6 @@ function buildRoute(inp: PartAssemblyRouteInput, route: (typeof PART_ASSEMBLY_RO
   };
 }
 
-/** The route to quote: the one set in the Cost Guide when it is a route for the weldment, else the cheapest complete one; and a note saying which and why. */
 export function choosePartAssemblyRoute(routes: readonly PartAssemblyRoute[], gaps: readonly PartAssemblyRouteGap[], chosen: PartAssemblyRouteKey | null): { route: PartAssemblyRoute | null; note: string | null } {
   if (routes.length === 0) return { route: null, note: null };
   const money = (v: number) => `${v.toFixed(2)} USD`;
@@ -458,7 +404,6 @@ export function choosePartAssemblyRoute(routes: readonly PartAssemblyRoute[], ga
   return { route: best, note: `Cheapest route: ${best.label}${perWeldment(best)}${others.length ? `; ${others.join(', ')}` : ''}.` };
 }
 
-/** The cheapest complete route; the first one when none is complete (its gap lines say why). */
 function cheapest(routes: readonly PartAssemblyRoute[]): PartAssemblyRoute {
   const priced = routes.flatMap((r) => (r.complete && r.totalUsd != null ? [{ r, usd: r.totalUsd }] : [])).sort((a, b) => a.usd - b.usd);
   return priced.at(0)?.r ?? routes[0];

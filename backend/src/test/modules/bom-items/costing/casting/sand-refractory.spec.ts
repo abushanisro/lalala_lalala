@@ -8,7 +8,6 @@ const ref = realSandReference();
 const iron = sandMaterial('ASTM Grade 20 Gray Iron');
 const costContext = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
 
-/** Illustrative settings for tests only: no dataset holds a drying time or a coating price, and the application assumes none (they are set in the Cost Guide). */
 const OVEN: RefractorySettings = { coat: 'mould', dryMethod: 'oven', dryMinutes: 20, pricePerKg: null };
 
 const core = (areaMm2: number | null) => ({ volumeMm3: 4e5, areaMm2, sizeMm: [120, 80, 50] as const });
@@ -24,9 +23,6 @@ const inputWith = (refractory: RefractorySettings | undefined, cores: SandRouteI
 const names = (r: NonNullable<ReturnType<typeof buildSandRoute>['route']>) => r.lines.map((l) => l.process);
 const line = (r: NonNullable<ReturnType<typeof buildSandRoute>['route']>, process: string) => r.lines.find((l) => l.process === process);
 
-// The coating follows the plant's data (memory/Sand casting variables) unless the Cost Guide says otherwise: the cores are coated
-// (defaultCoreRefractoryCoatingInclusion), the mould is not (no inclusion default), the drying is the cheaper of the oven (defaultOvenDryAndCoolTime 19 min)
-// and air (defaultAirDryAndCoolTime 60 min). "Not coated" chosen in the Cost Guide coats nothing.
 describe('the coating follows the plant data unless chosen', () => {
   const coatLines = (r: NonNullable<ReturnType<typeof buildSandRoute>['route']>) => names(r).filter((n) => /Refractory/.test(n));
 
@@ -84,13 +80,11 @@ describe('the mould coated and dried', () => {
 
   it('times the coat by hand: 0.25 m2 over the spraying rate of 5.13 m2/min, one coat, plus the 0.25 h slurry preparation shared by a batch of 250', () => {
     const l = line(coated, 'Mold Refractory Coat')!;
-    // 0.25 * 1 / 5.13 * 60 = 2.9240 s, preparation 0.25 * 3600 / 250 = 3.6 s
     const trace = l.calculationTrace!;
     expect(trace.find((t) => t.fieldName === 'Coat Time')!.value as number).toBeCloseTo(2.924, 3);
     expect(trace.find((t) => t.fieldName === 'Cycle Time')!.value as number).toBeCloseTo(2.924 + 3.6, 3);
     expect(trace.find((t) => t.fieldName === 'Application Rate')).toMatchObject({ value: 5.13, source: expect.stringContaining('tblRefractoryCoating: Spraying') });
     expect(trace.find((t) => t.fieldName === 'Coating Density')).toMatchObject({ value: 3250, source: expect.stringContaining('Water-Based Refractory Coating') });
-    // 0.25 m2 * 1 coat * (6 / 5.13 L/m2) = 0.2924 L; * 3250 kg/m3 / 1000 = 0.9503 kg
     expect(trace.find((t) => t.fieldName === 'Coating Mass')!.value as number).toBeCloseTo(0.9503, 3);
   });
 
@@ -146,7 +140,6 @@ describe('the cores coated, dried and glued', () => {
     expect(l.calculationTrace!.find((t) => t.fieldName === 'Coated Area')!.value).toBe(50000);
     expect(names(r)).toContain('Refractory Coat Oven Dry (cores)');
     expect(names(r)).not.toContain('Mold Refractory Coat');
-    // the cores' side comes before the mould is made
     expect(names(r).indexOf('Refractory Coat Oven Dry (cores)')).toBeLessThan(names(r).indexOf(r.mouldingProcess));
   });
 

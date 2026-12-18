@@ -1,9 +1,3 @@
-/**
- * Writes migrations 1132 (the PCB fabrication calculators) and 1134 (the PCB assembly calculators) from the calculator spec
- * (src/modules/bom-items/costing/pcb/calculators/pcb-calculators.json). A calculator in use is changed by a new migration, marked on its
- * spec entry; an applied migration regenerates byte-identical:
- *   npx ts-node --transpile-only scripts/generate-pcb-calculators-migration.ts
- */
 import { writeFileSync } from 'fs';
 import { join } from 'path';
 import {

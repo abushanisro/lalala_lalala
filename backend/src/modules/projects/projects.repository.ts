@@ -29,9 +29,6 @@ export class ProjectsRepository extends BaseRepository<ProjectEntity> {
     super('projects', logger);
   }
 
-  /**
-   * Find projects by search term
-   */
   async findBySearch(
     client: DbClient,
     searchTerm: string,
@@ -74,9 +71,6 @@ export class ProjectsRepository extends BaseRepository<ProjectEntity> {
     }
   }
 
-  /**
-   * Find projects by status
-   */
   async findByStatus(
     client: DbClient,
     status: string,
@@ -119,9 +113,6 @@ export class ProjectsRepository extends BaseRepository<ProjectEntity> {
     }
   }
 
-  /**
-   * Check if project name exists (excluding current project)
-   */
   async isNameExists(
     client: DbClient,
     name: string,

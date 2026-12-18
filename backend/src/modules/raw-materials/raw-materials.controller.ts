@@ -96,7 +96,6 @@ export class RawMaterialsController {
     return this.rawMaterialsService.getFilterOptions(user.id, token);
   }
 
-  // Before @Get(':id'). The database material a material is stated to be (a drawing's "AL 6061-T6"), among a process's materials.
   @OrgRole('viewer')
   @Get('stated-match')
   @ApiOperation({ summary: 'The database material a stated material is, among the materials of a process' })
@@ -107,8 +106,6 @@ export class RawMaterialsController {
     return this.rawMaterialsService.matchStated(stated, processGroup.trim(), user.id, token);
   }
 
-  // Before @Get(':id'). Which processes each material group belongs to (migration
-  // 879): the Create BOM Item dialog derives the process from the chosen material.
   @OrgRole('viewer')
   @Get('process-material-groups')
   @ApiOperation({ summary: 'Process group <-> material group links' })
@@ -116,7 +113,6 @@ export class RawMaterialsController {
     return this.rawMaterialsService.processMaterialGroups(token);
   }
 
-  // Must be declared before @Get(':id') so 'aliases' isn't swallowed as an :id param.
   @OrgRole('viewer')
   @Get('aliases')
   @ApiOperation({ summary: 'Get all material aliases (alias_normalized -> raw_material_id), for client-side alias-aware search' })
@@ -124,7 +120,6 @@ export class RawMaterialsController {
     return this.rawMaterialsService.getAliases(token);
   }
 
-  // Before @Get(':id'). Stock-form prices by location (material_stock_prices, migration 833).
   @OrgRole('viewer')
   @Get('stock-prices')
   @ApiOperation({ summary: 'Material price by stock form and location (reference data, migration 833)' })
@@ -141,7 +136,6 @@ export class RawMaterialsController {
     return this.rawMaterialsService.materialClassesFor(names, token);
   }
 
-  // Stock form list (the same set the price table allows), before ':id' routes.
   @OrgRole('viewer')
   @Get('stock-forms')
   @ApiOperation({ summary: 'Stock forms a material can be priced by' })
@@ -157,7 +151,6 @@ export class RawMaterialsController {
   }
 
 
-  // Every property of one material (raw_material_properties, migration 855).
   @OrgRole('viewer')
   @Get(':id/properties')
   @ApiOperation({ summary: 'Get every property of a raw material, with its unit and source' })
@@ -165,7 +158,6 @@ export class RawMaterialsController {
     return this.rawMaterialsService.getProperties(id, token);
   }
 
-  // The edit form: one load, one save. See RawMaterialEditorService.
   @OrgRole('viewer')
   @Get(':id/editor')
   @ApiOperation({ summary: 'Everything the edit form shows for one material, in one response' })
@@ -232,7 +224,7 @@ export class RawMaterialsController {
     });
   }
 
-  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // heavy: parses or analyses a file
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @OrgRole('admin')
   @Post('imports')
   @UseGuards(OrganizationContextGuard)
@@ -253,11 +245,10 @@ export class RawMaterialsController {
       throw new BadRequestException('No file provided');
     }
 
-    // Validate file type
     const allowedTypes = [
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', // .xlsx
-      'application/vnd.ms-excel', // .xls
-      'text/csv', // .csv
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'application/vnd.ms-excel',
+      'text/csv',
     ];
 
     if (!allowedTypes.includes(file.mimetype)) {
@@ -265,13 +256,12 @@ export class RawMaterialsController {
     }
 
     try {
-      const workbook = await readWorkbook(file.buffer); // gated and parsed in a heavy-work worker
+      const workbook = await readWorkbook(file.buffer);
 
       if (!workbook.worksheets.length) {
         throw new BadRequestException('Excel file has no worksheets');
       }
 
-      // Helper: find the header row within a worksheet
       const findHeaderRow = (ws: ExcelJS.Worksheet): number => {
         for (let rowIndex = 1; rowIndex <= Math.min(5, ws.rowCount); rowIndex++) {
           const values = ws.getRow(rowIndex).values as any[];
@@ -290,7 +280,6 @@ export class RawMaterialsController {
         return 1;
       };
 
-      // Helper: extract JSON rows from a single worksheet
       const extractRows = (ws: ExcelJS.Worksheet): any[] => {
         const headerRowIndex = findHeaderRow(ws);
         const headers = ws.getRow(headerRowIndex).values as any[];
@@ -307,7 +296,6 @@ export class RawMaterialsController {
         return rows;
       };
 
-      // Collect rows from ALL sheets — supports workbooks with separate plastics/ferrous sheets
       const jsonData: any[] = [];
       for (const ws of workbook.worksheets) {
         if (ws.rowCount > 1) jsonData.push(...extractRows(ws));
@@ -317,7 +305,6 @@ export class RawMaterialsController {
         throw new BadRequestException('Excel file is empty or has no data rows after headers');
       }
 
-      // Validate that we have proper headers
       const finalRowKeys = Object.keys(jsonData[0]);
       if (finalRowKeys.length === 0) {
         throw new BadRequestException(
@@ -326,13 +313,11 @@ export class RawMaterialsController {
         );
       }
 
-      // Log first row for debugging column names
       if (jsonData.length > 0) {
         this.logger.debug('Excel columns found:', Object.keys(jsonData[0]));
         this.logger.debug('First row sample data:', JSON.stringify(jsonData[0], null, 2));
       }
 
-      // Helper function to safely get column value with multiple possible names
       const getColumnValue = (row: any, ...columnNames: string[]): any => {
         for (const name of columnNames) {
           if (row[name] !== undefined && row[name] !== null && row[name] !== '') {
@@ -342,7 +327,6 @@ export class RawMaterialsController {
         return undefined;
       };
 
-      // Helper function to parse numeric value
       const parseNumeric = (value: any): number | undefined => {
         if (value === undefined || value === null || value === '') return undefined;
         const str = String(value).replace(/[%,]/g, '').trim();
@@ -350,12 +334,10 @@ export class RawMaterialsController {
         return isNaN(num) ? undefined : num;
       };
 
-      // Helper function to map shape values from Excel to MaterialShape enum
       const mapShapeValue = (value: any): MaterialShape | undefined => {
         if (!value) return undefined;
         const shapeStr = String(value).toLowerCase().trim();
         
-        // Map common Excel shape values to our enum values
         const shapeMapping: Record<string, MaterialShape> = {
           'granules': MaterialShape.GRANULES,
           'pellets': MaterialShape.PELLETS, 
@@ -377,33 +359,24 @@ export class RawMaterialsController {
         return shapeMapping[shapeStr] || undefined;
       };
 
-      // Collect valid materials for batch insert
       const validMaterials: CreateRawMaterialDto[] = [];
       const errors: any[] = [];
 
-      // Process each row
       for (const [index, row] of jsonData.entries()) {
         try {
           const rowData: any = row;
 
-          // Detect file type: ferrous file has 'GROUP\n(Ferrous/\nNon-Ferrous)' column
           const ferrousGroupRaw = getColumnValue(rowData, 'GROUP\n(Ferrous/\nNon-Ferrous)');
           let materialGroup: string;
           let materialTypeFromExcel: string | undefined;
 
           if (ferrousGroupRaw !== undefined) {
-            // ── Ferrous / Non-Ferrous file ──
             materialGroup = 'Ferrous & Non-Ferrous';
             materialTypeFromExcel = getColumnValue(rowData, 'MATERIAL\nTYPE', 'MATERIAL TYPE', 'MaterialType');
           } else {
-            // ── Plastics / Rubber file ──
             materialTypeFromExcel = getColumnValue(rowData,
               'GROUP', 'Group', 'MaterialGroup', 'Material Group', 'material_group', 'MATERIALGROUP',
               'Material Type', 'MATERIAL TYPE', 'MaterialType', 'material_type');
-            // The group is the catalog the row came from: this template's own
-            // Category column, else the template itself. Never guessed from the
-            // name or the moulding parameters: the material class comes from
-            // material_type (raw_materials.material_class, migration 897 trigger).
             const rawCategory = getColumnValue(rowData,
               'CATEGORY', 'Category', 'MaterialCategory', 'Material Category');
             materialGroup = typeof rawCategory === 'string' && rawCategory.trim() ? rawCategory.trim() : 'Plastic & Rubber';
@@ -411,9 +384,9 @@ export class RawMaterialsController {
 
           const material = getColumnValue(
             rowData,
-            'DESCRIPTION\n(Material Name)',   // ferrous file
+            'DESCRIPTION\n(Material Name)',
             'DESCRIPTION (Material Name)',
-            'MATERIAL NAME',                  // plastics file
+            'MATERIAL NAME',
             'Material Name',
             'Material',
             'MaterialDescription',
@@ -423,7 +396,6 @@ export class RawMaterialsController {
             'MATERIAL',
           );
 
-          // Validate required fields first
           if (!materialGroup || !material) {
             const availableColumns = Object.keys(rowData).join(', ');
             const foundMaterialGroup = !!materialGroup;
@@ -437,13 +409,12 @@ export class RawMaterialsController {
             );
           }
 
-          // Extract specific heat and thermal conductivity
           const specificHeatRaw = getColumnValue(
             rowData,
-            'SPECIFIC HEAT\n(J/g·°C)',        // actual Excel header (with newline)
-            'SPECIFIC HEAT (J/g·°C)',          // actual Excel header (flat)
+            'SPECIFIC HEAT\n(J/g·°C)',
+            'SPECIFIC HEAT (J/g·°C)',
             'Specific Heat (J/g·°C)',
-            'Specific Heat (J/g°C)',           // new format (no middle dot)
+            'Specific Heat (J/g°C)',
             'Specific Heat of Melt',
             'Specific Heat of Melt (J / g * °C)',
             'Specific Heat of Melt (J / g * Â°C)',
@@ -454,10 +425,10 @@ export class RawMaterialsController {
           );
           const thermalCondRaw = getColumnValue(
             rowData,
-            'THERMAL COND.\n(W/m·°C)',         // actual Excel header (with newline)
-            'THERMAL COND. (W/m·°C)',           // actual Excel header (flat)
+            'THERMAL COND.\n(W/m·°C)',
+            'THERMAL COND. (W/m·°C)',
             'Thermal Cond. (W/m·°C)',
-            'Thermal Cond (W/m°C)',            // new format (no middle dot, no period)
+            'Thermal Cond (W/m°C)',
             'Thermal Cond (W/m·°C)',
             'Thermal Conductivity of Melt',
             'Thermal Conductivity of Melt (Watts / m * °C)',
@@ -469,7 +440,6 @@ export class RawMaterialsController {
             'Thermal Cond'
           );
 
-          // Log for first row to debug
           if (index === 0) {
             this.logger.debug('Row 1 extracted values:');
             this.logger.debug(`  Specific Heat raw: ${specificHeatRaw}`);
@@ -483,13 +453,13 @@ export class RawMaterialsController {
             material,
             materialType: materialTypeFromExcel,
             materialGrade: getColumnValue(rowData,
-              'GRADE /\nCONDITION', 'GRADE / CONDITION',          // ferrous file
+              'GRADE /\nCONDITION', 'GRADE / CONDITION',
               'Grade', 'MaterialGrade', 'Material Grade', 'material_grade'),
             matlState: getColumnValue(rowData,
-              'TYPE\n(State)', 'TYPE (State)',                     // ferrous file
+              'TYPE\n(State)', 'TYPE (State)',
               'Material State', 'matlState', 'State'),
             stockForm: getColumnValue(rowData,
-              'SHAPE /\nSTOCK FORM', 'SHAPE / STOCK FORM',        // ferrous / plastics
+              'SHAPE /\nSTOCK FORM', 'SHAPE / STOCK FORM',
               'Shape / Stock Form', 'Stock Form', 'StockForm', 'stock_form'),
             regrinding: this.convertBooleanToYesNo(getColumnValue(rowData, 'REGRINDING', 'Regrinding', 'regrinding')),
             regrindingPercentage: parseNumeric(getColumnValue(rowData, 'REGRIND %', 'Regrind %', 'Regrinding %', 'Regrinding%', 'Regrinding Percentage', 'regrinding_percentage', 'RegrindingPercentage')),
@@ -502,7 +472,6 @@ export class RawMaterialsController {
             specificHeatMelt: parseNumeric(specificHeatRaw),
             thermalConductivityMelt: parseNumeric(thermalCondRaw),
             currency: 'USD' as any,
-            // Regional costs — plastics format: 'COST\nFrance\n(USD/kg)'; ferrous format: 'FRANCE'; new format: 'France Cost (USD)'
             costFrance:  parseNumeric(getColumnValue(rowData, 'FRANCE', 'COST\nFrance\n(USD/kg)', 'COST France (USD/kg)', 'Cost France (USD/kg)', 'France Cost (USD)', 'France Cost (USD/kg)')),
             costGermany: parseNumeric(getColumnValue(rowData, 'GERMANY', 'COST\nGermany\n(USD/kg)', 'COST Germany (USD/kg)', 'Cost Germany (USD/kg)', 'Germany Cost (USD)', 'Germany Cost (USD/kg)')),
             costWEurope: parseNumeric(getColumnValue(rowData, 'W. EUROPE', 'COST\nW. Europe\n(USD/kg)', 'COST W. Europe (USD/kg)', 'Cost W. Europe (USD/kg)', 'W. Europe Cost (USD)', 'W. Europe Cost (USD/kg)')),
@@ -512,18 +481,17 @@ export class RawMaterialsController {
             costChina:   parseNumeric(getColumnValue(rowData, 'CHINA', 'COST\nChina\n(USD/kg)', 'COST China (USD/kg)', 'Cost China (USD/kg)', 'China Cost (USD)', 'China Cost (USD/kg)')),
             costMexico:  parseNumeric(getColumnValue(rowData, 'MEXICO', 'COST\nMexico\n(USD/kg)', 'COST Mexico (USD/kg)', 'Cost Mexico (USD/kg)', 'Mexico Cost (USD)', 'Mexico Cost (USD/kg)')),
             cost: parseNumeric(getColumnValue(rowData, 'INDIA', 'COST\nIndia\n(USD/kg)', 'COST India (USD/kg)', 'India Cost (USD)', 'Unit Cost ($)', 'Unit Cost', 'Cost', 'cost', 'COST')),
-            // Material properties — ferrous uses 'DENSITY\n(g/cm³)', 'UTS\n(MPa)', etc.
             density: parseNumeric(getColumnValue(rowData,
-              'DENSITY\n(g/cm³)', 'DENSITY (g/cm³)',               // ferrous file
+              'DENSITY\n(g/cm³)', 'DENSITY (g/cm³)',
               'Density (g/cm³)', 'Density', 'density', 'DENSITY')),
             ultimate_tensile_strength: parseNumeric(getColumnValue(rowData,
-              'UTS\n(MPa)', 'UTS (MPa)',                           // ferrous file
+              'UTS\n(MPa)', 'UTS (MPa)',
               'UltimateTensileStrength', 'Ultimate Tensile Strength', 'UTS (MPa)', 'UTS', 'ultimate_tensile_strength')),
             yield_tensile_strength: parseNumeric(getColumnValue(rowData,
-              'YTS\n(MPa)', 'YTS (MPa)',                           // ferrous file
+              'YTS\n(MPa)', 'YTS (MPa)',
               'Yield Strength (MPa)', 'YeildTensileStrength', 'Yield Tensile Strength', 'Yield Strength', 'YTS', 'yield_tensile_strength')),
             shearing_strength: parseNumeric(getColumnValue(rowData,
-              'SHEAR\n(MPa)', 'SHEAR (MPa)',                       // ferrous file
+              'SHEAR\n(MPa)', 'SHEAR (MPa)',
               'Shear Strength (MPa)', 'ShearingStrength', 'Shearing Strength', 'Shear Strength', 'Shear', 'shearing_strength')),
             astm_standard: getColumnValue(rowData, 'ASTM', 'ASTM Standard', 'ASTM_Standard', 'astm_standard'),
             din_standard:  getColumnValue(rowData, 'DIN',  'DIN Standard',  'DIN_Standard',  'din_standard'),
@@ -536,20 +504,17 @@ export class RawMaterialsController {
               'SHAPE /\nSTOCK FORM', 'SHAPE / STOCK FORM', 'Shape / Stock Form', 'Shape', 'shape', 'SHAPE')),
           };
 
-          // Add to valid materials array for batch insert
           validMaterials.push(createDto);
 
-          // Log progress every 50 rows
           if ((index + 1) % 50 === 0) {
             this.logger.debug(`Processed ${index + 1} rows...`);
           }
         } catch (error) {
-          // Properly serialize error with all details
           const errorDetail = {
-            row: index + 2, // +2 because Excel is 1-indexed and has header row
+            row: index + 2,
             message: error?.message || String(error),
             type: error?.name || 'Error',
-            stack: error?.stack?.split('\n').slice(0, 3).join('\n'), // First 3 lines of stack
+            stack: error?.stack?.split('\n').slice(0, 3).join('\n'),
             columns: Object.keys(row),
             sampleData: {
               MaterialGroup: getColumnValue(row, 'MaterialGroup', 'Material Group'),
@@ -560,7 +525,6 @@ export class RawMaterialsController {
 
           errors.push(errorDetail);
 
-          // Log first 5 errors with details
           if (errors.length <= 5) {
             // Error details tracked for row processing
           }
@@ -569,9 +533,6 @@ export class RawMaterialsController {
 
       this.logger.log(`Validation complete: ${validMaterials.length} valid, ${errors.length} failed`);
 
-      // Identify rows with incomplete physical properties — these import successfully
-      // but will render as '-' in the UI. Surface them as data quality warnings so
-      // the user knows to fix the Excel source rather than assuming a code bug.
       const dataWarnings: string[] = [];
       validMaterials.forEach((dto, i) => {
         const missing: string[] = [];
@@ -582,7 +543,6 @@ export class RawMaterialsController {
         }
       });
 
-      // Batch insert all valid materials
       let created = 0;
       if (validMaterials.length > 0) {
         this.logger.log(`Starting batch insert of ${validMaterials.length} materials...`);
@@ -614,15 +574,11 @@ export class RawMaterialsController {
         dataWarnings: dataWarnings.length > 0 ? dataWarnings : undefined,
       };
     } catch (error) {
-      // A deliberate answer (a refused file, a busy server asking to retry) keeps its status; anything else is the file's fault.
       if (error instanceof HttpException) throw error;
       throw new BadRequestException(`Failed to process Excel file: ${error.message}`);
     }
   }
 
-  /**
-   * Converts boolean values from Excel to Yes/No strings for database constraints
-   */
   private convertBooleanToYesNo(value: any): string | undefined {
     if (value === undefined || value === null || value === '') {
       return undefined;
@@ -630,7 +586,6 @@ export class RawMaterialsController {
     
     const str = String(value).toLowerCase().trim();
     
-    // Handle boolean true/false values
     if (value === true || str === 'true' || str === '1' || str === 'yes') {
       return 'Yes';
     }
@@ -639,12 +594,10 @@ export class RawMaterialsController {
       return 'No';
     }
     
-    // Return original string if it's already in correct format
     if (str === 'yes' || str === 'no') {
       return str.charAt(0).toUpperCase() + str.slice(1);
     }
     
-    // Default to undefined for invalid values
     return undefined;
   }
 

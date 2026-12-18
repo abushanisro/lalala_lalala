@@ -8,30 +8,19 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useMaterialStockPrices } from '@/lib/api/hooks/useRawMaterials';
 import { shownPrice, stockLocationOf, type CostRegion } from '@/lib/raw-materials/price-display';
 
-// Material price by stock form and location, as material_stock_prices holds it
-// (migration 833, from memory/). Machining quotes price a milled billet on
-// plate and a turned part on round bar from this table at the quote location
-// (backend costing/machining/stock-price.ts). Read-only; one row per material,
-// one column per stock form present in the data.
-
 const labelOf = (form: string) => form.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
 export function StockPricesCard({ region = 'usa', inrPerUsd = null }: {
-  /** The cost region the page is set to: its stock prices are shown first, where it has any. */
   region?: CostRegion;
-  /** Rupees per dollar at the organization's budget rate; null when none is on file. */
   inrPerUsd?: number | null;
 }) {
   const { data, isLoading, error } = useMaterialStockPrices();
   const [open, setOpen] = useState(false);
   const locations = useMemo(() => [...new Set((data ?? []).map((r) => r.location))].sort(), [data]);
-  // A location picked here holds only while the page stays on the region it was picked in.
   const [picked, setPicked] = useState<{ region: CostRegion; location: string } | null>(null);
   const regionLocation = stockLocationOf(region);
-  // The page's region first; a region with no stock prices of its own shows the USA's (the reference the others are copies of).
   const loc = (picked?.region === region ? picked.location : null)
     ?? (regionLocation && locations.includes(regionLocation) ? regionLocation : locations.includes('USA') ? 'USA' : locations[0]) ?? null;
-  // Rupees first where the rows shown are India's.
   const shownAs: CostRegion = loc === 'India' ? 'india' : 'usa';
 
   const { forms, byMaterial, unmatched } = useMemo(() => {

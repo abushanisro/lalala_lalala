@@ -9,21 +9,16 @@ import { routeTemplate } from './http-metrics.middleware';
 import { RemoteParentRatioSampler } from './remote-parent-ratio-sampler';
 
 export interface TelemetryHandle {
-  /** Exports what is buffered now, bounded by the export timeout. Never rejects. */
   flush(): Promise<void>;
-  /** Flushes and stops, bounded by the configured shutdown timeout. Never rejects. */
   shutdown(): Promise<void>;
 }
 
 export interface StartOptions {
   env?: NodeJS.ProcessEnv;
-  /** Test seams: replace the OTLP exporters (the production path never passes these). */
   traceExporter?: SpanExporter;
   metricReader?: IMetricReader;
 }
 
-// The diagnostic channel sometimes hands over a serialised Error (stack included). One short line is
-// enough to act on; the stack of an exporter timeout says nothing more.
 export function summarizeDiagMessage(raw: string): string {
   let text = String(raw);
   try {
@@ -35,9 +30,6 @@ export function summarizeDiagMessage(raw: string): string {
   return text.split('\n')[0].slice(0, 200);
 }
 
-// Exporter problems (collector down, timeout, 4xx) arrive through OpenTelemetry's diagnostic channel.
-// They are surfaced, but at most one line per minute with a count, so an outage of the telemetry
-// backend can neither flood the application log nor go unnoticed.
 class RateLimitedDiagLogger implements DiagLogger {
   private suppressed = 0;
   private lastPrintedAt = 0;
@@ -66,14 +58,6 @@ class RateLimitedDiagLogger implements DiagLogger {
 
 export { RateLimitedDiagLogger };
 
-/**
- * Starts OpenTelemetry when OTEL_EXPORTER_OTLP_ENDPOINT is set; otherwise returns null having
- * loaded nothing from the SDK (the SDK packages are required below, after the check). Must run
- * before the application imports http/express so the instrumentations can patch them: main.ts
- * calls it straight after loading .env.
- *
- * Never throws: a failure to start is reported and the API runs without telemetry.
- */
 export function startTelemetry(options: StartOptions = {}): TelemetryHandle | null {
   const { config, warning } = readTelemetryConfig(options.env ?? process.env);
   if (warning) console.warn(`[telemetry] ${warning}`);
@@ -116,7 +100,6 @@ function startSdk(config: TelemetryConfig, options: StartOptions): TelemetryHand
       exportTimeoutMillis: config.exportTimeoutMs,
     });
 
-  // Health probes and the root route would dominate the traces and say nothing.
   const isProbe = (url: string | undefined): boolean => /^\/(ping|api\/health)(\/|\?|$)/.test(url ?? '') || url === '/';
 
   const batchProcessor = new BatchSpanProcessor({
@@ -128,39 +111,26 @@ function startSdk(config: TelemetryConfig, options: StartOptions): TelemetryHand
   });
 
   const sdk = new NodeSDK({
-    // Explicit resource and only the env detector: the default process/host detectors record the
-    // command line and host name, which can carry secrets passed as arguments.
     resource: resourceFromAttributes({
       'service.name': config.serviceName,
       'deployment.environment.name': config.environment,
     }),
     resourceDetectors: [envDetector],
-    // The keep-or-drop decision is always made HERE; for a remote parent it is drawn at random, not from the caller's trace id. An incoming traceparent still lends its trace id (so a browser
-    // request and its backend trace correlate) but never its sampling flag: the web client marks every request
-    // "sampled", and anyone on the internet can send that flag, so honouring it would defeat the ratio and let a
-    // caller force-fill the span queue. A trace id chosen by the caller would also let it choose the outcome of a
-    // ratio decided on the id, so a remote parent's id is not used for the decision. What this service then sends downstream carries THIS decision, which the engines honour.
     sampler: (() => {
       const local = new TraceIdRatioBasedSampler(config.samplerRatio);
       return new RemoteParentRatioSampler(config.samplerRatio, new ParentBasedSampler({ root: local }));
     })(),
-    // Bounded queue, bounded export time: with a dead or hanging collector spans are dropped, never accumulated.
     spanProcessors: [new AllowListSpanProcessor(batchProcessor)],
     metricReaders: [metricReader],
     views: [
-      // Our own server-duration histogram carries the route pattern; the instrumentation's would duplicate it.
       { instrumentName: 'http.server.request.duration', aggregation: { type: AggregationType.DROP } },
       { instrumentName: 'http.client.request.duration', attributesProcessors: [createAllowListAttributesProcessor([...METRIC_LABEL_KEYS])] },
     ],
-    // W3C trace context only: no baggage, so nothing a caller attaches is forwarded to downstream services.
     textMapPropagator: new W3CTraceContextPropagator(),
     instrumentations: [
-      // No orphan client spans (background refreshes etc.): an outbound call is traced only inside a trace.
       new HttpInstrumentation({
         requireParentforOutgoingSpans: true,
         ignoreIncomingRequestHook: (request) => isProbe(request.url),
-        // Name the server span by route pattern and tag http.route when the response ends (express has set
-        // req.route by then). A client request has no .route, so this leaves outbound spans alone.
         applyCustomAttributesOnSpan: (span, request) => {
           const route = routeTemplate(request as { route?: { path?: unknown } });
           if (route === 'unmatched') return;
@@ -198,11 +168,6 @@ function startSdk(config: TelemetryConfig, options: StartOptions): TelemetryHand
   };
 }
 
-/**
- * Flush on SIGTERM/SIGINT, then re-raise the signal. The listener is registered with `once`, so by the
- * time the signal is re-raised no handler of ours remains and the process ends exactly as it would have
- * without telemetry. Bounded by the shutdown timeout.
- */
 export function flushOnTermination(handle: TelemetryHandle): void {
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     process.once(signal, () => {

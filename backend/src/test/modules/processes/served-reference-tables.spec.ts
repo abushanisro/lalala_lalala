@@ -1,6 +1,3 @@
-// The tables a calculator input's eye opens that are not a staged reference domain (served-reference-tables.ts) are served by the same
-// GET /processes/reference-lookup as a staged table: each file of the plastic-molding reference package by name (never a path), and the
-// costing tables of the database through the caller's own client.
 import { NotFoundException } from '@nestjs/common';
 import { ProcessesService } from '../../../modules/processes/processes.service';
 import {

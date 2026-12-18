@@ -48,7 +48,6 @@ describe('OrganizationsService', () => {
 
     expect(await service.create(USER, { name: 'Acme', country: 'IN' }, TOKEN)).toMatchObject({ id: ORG });
     expect(calls('POST', '/organizations')[0]?.body).toMatchObject({ name: 'Acme', country: 'IN', owner_id: USER });
-    // the owner membership goes through the checked function (migration 942), never a direct table write
     expect(calls('POST', '/rpc/add_organization_owner_membership')[0]?.body).toEqual({ p_organization_id: ORG });
     expect(calls('POST', '/organization_members')).toHaveLength(0);
     expect(calls('POST', '/workspaces')[0]?.body).toMatchObject({ organization_id: ORG, name: 'Default', is_default: true, created_by: USER });

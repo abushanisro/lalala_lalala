@@ -1,12 +1,3 @@
-// A blow molded or rotomolded part's routes, priced on the staged memory/Roto & blow molding data and the Roto & Blow Molding calculators
-// (migration 1108). Pure.
-//
-// The part is measured by cad-engine roto_blow/feature_extractor.py: a hollow shell's wall, the air it closes in, its spout, parting line and
-// envelope, holes and voids. Its features take their operations by the reference's thresholds (roto-blow-features.ts). The routes:
-//   Extrusion blow molding   Extrusion Blow Mold (cavities on the mold, dry cycle + inflate + cooling), Router (pinch-off, openings), Saw (moil)
-//   Rotational molding       Grind (pellets to powder), Rotational Mold (carousel: oven, cooling, load station; molds per arm)
-// A material is blow molded or rotomolded as memory/Roto & blow molding/Raw materials says; a route the material cannot take, or the part does
-// not fit, is not a route for it. Each step on the cheapest capable machine of the location. The molds are tooling, kept out of the piece cost.
 import type { ProcessLineCost } from '../../dto/cost-breakdown.dto';
 import type { CadEvidenceKey } from '../shared/cad-evidence';
 import { batchSizeSeed, calculationRef, derivedSeed, inputStep, resultStep, runRef, seedStep, withSeedRef } from '../shared/calculators/seed-refs';
@@ -24,7 +15,6 @@ export type { RotoBlowRouteKey } from './roto-blow-features';
 export const ROTO_BLOW_DOMAIN = 'roto_blow';
 export const ROTO_BLOW_PROCESS_GROUP = 'Roto & Blow Molding';
 
-/** The HR Rates machine classes of the process group (migration 862, its India twins migration 1106). */
 export const ROTO_BLOW_CLASS = {
   blow: 'roto_blow_molding_extrusion_blow_mold', roto: 'roto_blow_molding_rotational_mold', router: 'roto_blow_molding_router',
   saw: 'roto_blow_molding_saw', grind: 'roto_blow_molding_grind',
@@ -50,7 +40,6 @@ const fail = (...reasons: string[]): StepOutcome => ({ ok: false, reasons });
 const isGap = (l: ProcessLineCost) => l.physicsGap != null;
 type Row = Readonly<Record<string, unknown>>;
 
-/** The shell as the routes take it (cad-engine roto_blow/feature_extractor.py, via auto-fill's rotoBlowGeometry). */
 export interface RotoBlowPart {
   envelope: { lengthMm: number; widthMm: number; depthMm: number };
   partVolumeMm3: number;
@@ -65,7 +54,6 @@ export interface RotoBlowPart {
   voids: RotoBlowVoid[];
 }
 
-/** A Roto & Blow Molding material: whether it is blow molded or rotomolded, its density, price and melt properties. */
 export interface RotoBlowMaterial {
   id: string;
   name: string;
@@ -83,9 +71,7 @@ export interface RotoBlowScenario {
   colored: boolean;
   labels: number | null;
   inserts: number;
-  /** The Cost Guide's oven time (s); null: the cooling time. */
   ovenTimeS: number | null;
-  /** Parts the molds are spread over (annual volume x production life); null when the scenario gives none. */
   amortizationParts: number | null;
 }
 
@@ -100,7 +86,6 @@ export interface RotoBlowRouteInput {
   costContext: CostContext;
 }
 
-/** A mold or trim tool the route needs: an investment kept out of the piece cost, spread over the job. */
 export interface RotoBlowTool { key: string; description: string; detail: string; costUsd: number | null; perPartUsd: number | null }
 
 export interface RotoBlowRoute {
@@ -109,7 +94,6 @@ export interface RotoBlowRoute {
   lines: ProcessLineCost[];
   features: FeatureOp[];
   material: { costUsd: number; massKg: number; partKg: number; run: ReferenceCalcRun | null };
-  /** Parts per shot (blow: cavities x stations) or per arm (roto: molds per arm); null when no machine takes the part. */
   partsPerCycle: number | null;
   coolingTimeS: number | null;
   tooling: RotoBlowTool[];
@@ -120,7 +104,6 @@ export interface RotoBlowRoute {
 
 export interface RotoBlowRouteGap { key: RotoBlowRouteKey; label: string; reason: string }
 
-/** Every route of the part (each complete or with its gaps), the routes it cannot take and why, and what keeps any route from being built. */
 export function buildRotoBlowRoutes(input: RotoBlowRouteInput): { routes: RotoBlowRoute[]; gaps: RotoBlowRouteGap[]; missing: string[] } {
   const { ref, part, scenario, material } = input;
   const none = (...missing: string[]) => ({ routes: [], gaps: [], missing });
@@ -130,13 +113,11 @@ export function buildRotoBlowRoutes(input: RotoBlowRouteInput): { routes: RotoBl
   if (!part.hollow || !(part.insideVolumeMm3 > 0)) return none('a hollow part: the analysis finds no air the shell closes in, so it is not blow or roto molded (choose Plastic Molding for a solid part)');
   if (!(part.wallMm > 0)) return none('the wall thickness: the shell is measured by its analysis, which starts by itself');
 
-  // ── Seeding: every input from its declared source; the key before a " (" note is the value's name ──────────────────────────────────
   const named = (values: Readonly<Record<string, CalcSeed | undefined>>): SeedProvider => (key) => values[key.split(' (')[0]!.trim()] ?? values[key] ?? null;
   const variableSeed = (name: string): CalcSeed | null => {
     const value = num(name);
     return value == null ? null : { value, source: `Roto & Blow variable ${name}${ref.unit(name) ? ` (${ref.unit(name)})` : ''}`, ref: { kind: 'variable', domain: ROTO_BLOW_DOMAIN, name } };
   };
-  // A shell measurement with no face evidence kept (the inside volume, the parting line, the wall): the value with what it measures.
   const shellSeed = (value: number, source: string, label: string, unit: string): CalcSeed => derivedSeed(value, source, label, [
     inputStep(label, unit, value, `CAD: ${source} (cad-engine roto and blow shell measurements)`), resultStep(label, unit, value, 'as measured'),
   ]);
@@ -181,10 +162,8 @@ export function buildRotoBlowRoutes(input: RotoBlowRouteInput): { routes: RotoBl
     return result.value == null ? { reasons: result.missing } : { run: result };
   };
   const seed = (value: number, source: string): CalcSeed => ({ value, source });
-  // A value that is a setting or a fact of the route, not read from a table: what it is and why.
   const factSeed = (value: number, source: string, field: string, fact: string, why: string): CalcSeed =>
     derivedSeed(value, source, field, [inputStep(fact, null, why, source), resultStep(field, null, value, why)]);
-  // The features an operation works on (featureOperations), each with what it measures.
   const featureSteps = (ops: readonly FeatureOp[], measure: (f: FeatureOp) => number, unit: string) =>
     ops.map((f) => inputStep(`${f.featureType} ${f.id}`, unit, r2(measure(f)), `CAD: ${f.reason} (${f.operation})`));
   const step = (process: string, machineClass: string, evaluate: (m: SandMachine) => StepOutcome, criteria: string[]): CostedStep =>
@@ -197,7 +176,6 @@ export function buildRotoBlowRoutes(input: RotoBlowRouteInput): { routes: RotoBl
     return 'run' in r ? { ok: true, sec: r.run.value!, run: r.run, energyCostUsd: 0, notes: [], ...extra } as StepOutcome : fail(...r.reasons);
   };
 
-  // ── The part, the material and the reference ──────────────────────────────────────────────────────────────────────────────────────
   const [lengthMm, widthMm] = [Math.max(part.envelope.lengthMm, part.envelope.widthMm), Math.min(part.envelope.lengthMm, part.envelope.widthMm)];
   const dims = {
     part_length_mm: seed(lengthMm, 'the envelope across the parting plane, long side (mm)'),
@@ -245,7 +223,6 @@ export function buildRotoBlowRoutes(input: RotoBlowRouteInput): { routes: RotoBl
   const handling = { 'materialHandling.Handling Time (s)': lookupSeed('materialHandling', handlingRow, 'Handling Time (s)', ['Weight']) };
   const sawRate = { 'circularSawCutting.Cutting Rate (mm^2 / min)': lookupSeed('circularSawCutting', ref.table('circularSawCutting')[0], 'Cutting Rate (mm^2 / min)', ['Material Type']) };
   const parts = scenario.amortizationParts;
-  /** A tool's cost spread over the job: the molds the job wears out (its parts over the tool life's shots), each priced by the calculator. */
   const tool = (key: string, description: string, calculator: string, size: number, largest: number, sizeLabel: string, shotsPerTool: number | null, copies: number): RotoBlowTool => {
     const r = run(calculator, null, { size: seed(size, sizeLabel), largest: seed(largest, 'the same measure of the largest machine') });
     if ('reasons' in r) return { key, description, detail: r.reasons.join('; '), costUsd: null, perPartUsd: null };
@@ -255,8 +232,6 @@ export function buildRotoBlowRoutes(input: RotoBlowRouteInput): { routes: RotoBl
     return { key, description, detail, costUsd: cost, perPartUsd: parts ? Math.round((cost / parts) * 10000) / 10000 : null };
   };
 
-  // A rotational mold: the part grown by its shrinkage, with the flange and framework each side; its outer surface sizes its cost, against
-  // the largest mold the largest carousel swings (a cube within its cylinder and mounting margin).
   const shrink = 1 + (num('rotoMoldingShrinkageAllowance') ?? 0) / 100;
   const structure = num('rotoMoldStructureMargin') ?? 0;
   const moldSides = [lengthMm * shrink + 2 * structure, widthMm * shrink + 2 * structure, part.envelope.depthMm * shrink + 2 * structure] as const;
@@ -356,7 +331,6 @@ export function buildRotoBlowRoutes(input: RotoBlowRouteInput): { routes: RotoBl
           seedStep('Part volume', 'mm³', cad.part_volume!), inputStep('Density', 'kg/m³', material.densityKgM3, `${material.name}: density (kg/m³)`, materialProvider('density_kg_m3')?.ref),
           resultStep('Charge Mass', 'kg', r3(chargeKg), '{Part volume} * {Density} / 1e9 (the material calculator did not run)'),
         ]));
-      // grindProcessEnable: the pellets are ground to powder in the shop (memory: true); 'false' buys powder and skips the step.
       if ((ref.text('grindProcessEnable') ?? 'true').trim().toLowerCase() !== 'false') {
         steps.push(step('Grind', ROTO_BLOW_CLASS.grind, (m) => timed(ROTO_BLOW_CALC.grind, m, { charge_kg: chargeSeed }), ['Any grinder']));
       }
@@ -376,8 +350,6 @@ export function buildRotoBlowRoutes(input: RotoBlowRouteInput): { routes: RotoBl
           cores: seed(cores, `${cores} cored feature(s)`), inserts: insertsSeed, labels: labelsSeed,
           trim_length_mm: seed(r2(trimLength), trimmed.length ? `${trimmed.length} cut-out edge(s) (mm)` : 'no cut-outs'), molds: seed(molds, `${molds} mold(s) on the arm`),
         });
-        // The molds the arm runs: as many as cost least per part. Each more mold shares the index among more parts, and is one more mold to buy
-        // (each wears out over the tool life). With no job volume to spread the molds over, the arm is filled.
         const ratePerS = ((m.machineRatePerHr ?? 0) + (m.labourRatePerHr ?? 0) * (m.operators ?? 0)) / 3600;
         const perPart = (molds: number): number | null => {
           const l = loadOf(molds);
@@ -423,7 +395,6 @@ export function buildRotoBlowRoutes(input: RotoBlowRouteInput): { routes: RotoBl
       chosen = molding.machine;
     }
 
-    // ── Tooling: the molds (and a blow mold's trim tooling), kept out of the piece cost ─────────────────────────────────────────────────
     const tooling: RotoBlowTool[] = [];
     if (r.key === 'blow') {
       const margin = chosen ? machineValue(chosen, 'cavity_envelope_margin_mm') ?? 0 : 0;
@@ -439,7 +410,6 @@ export function buildRotoBlowRoutes(input: RotoBlowRouteInput): { routes: RotoBl
         tooling.push(tool('trim-tooling', 'Trim-transfer tooling', ROTO_BLOW_CALC.trimTooling, r2(routedLength), Math.max(1, ...perimeters), 'the routed length (mm)', shots, 1));
       }
     } else {
-      // Each mold on the arm wears out over the tool life on its share of the job.
       const moldShots = toolLife.shots > 0 ? toolLife.shots * Math.max(1, partsPerCycle ?? 1) : null;
       tooling.push(tool('roto-mold', `Rotational mold${partsPerCycle && partsPerCycle > 1 ? ` (${partsPerCycle} on the arm)` : ''}`, ROTO_BLOW_CALC.rotoMold, r2(moldArea), rotoLargest, 'the mold\'s outer surface (mm²)', moldShots, Math.max(1, partsPerCycle ?? 1)));
     }
@@ -460,16 +430,11 @@ export function buildRotoBlowRoutes(input: RotoBlowRouteInput): { routes: RotoBl
   return { routes, gaps, missing: [] };
 }
 
-/**
- * What a part costs on a route with its molds (and a blow mold's trim tooling) spread over the parts they are made for: the piece cost plus
- * each tool's share. Null when a tool has no price or the scenario gives no parts to spread it over: the molds cannot be compared then.
- */
 export function rotoBlowRouteCostWithTooling(route: RotoBlowRoute): number | null {
   if (route.totalUsd == null || route.tooling.some((t) => t.perPartUsd == null)) return null;
   return route.totalUsd + route.tooling.reduce((s, t) => s + t.perPartUsd!, 0);
 }
 
-/** The route to quote: the one set in the Cost Guide when it is a route for the part, else the cheapest complete one; and a note saying which and why. */
 export function chooseRotoBlowRoute(routes: readonly RotoBlowRoute[], gaps: readonly RotoBlowRouteGap[], chosen: RotoBlowRouteKey | null): { route: RotoBlowRoute | null; note: string | null } {
   if (routes.length === 0) return { route: null, note: null };
   const money = (n: number) => `${n.toFixed(2)} USD`;
@@ -481,8 +446,6 @@ export function chooseRotoBlowRoute(routes: readonly RotoBlowRoute[], gaps: read
   const others = (pick: RotoBlowRoute) => [...routes.filter((r) => r !== pick).map(said), ...gaps.map((g) => `${g.label} not a route for this part (${g.reason})`)].join('; ');
   const user = chosen ? routes.find((r) => r.key === chosen) : undefined;
   if (user) return { route: user, note: `Roto & Blow Molding: ${user.label} is set in the Cost Guide. ${others(user)}.` };
-  // A blow mold and a rotational mold cost very differently, so the routes are compared with their molds spread over the parts, whenever
-  // every complete route's molds can be spread. The quoted figure stays the piece cost, the molds shown apart.
   const finished = routes.filter((r) => r.complete);
   const spread = finished.length > 0 && finished.every((r) => rotoBlowRouteCostWithTooling(r) != null);
   const compared = (r: RotoBlowRoute) => (spread ? rotoBlowRouteCostWithTooling(r)! : r.totalUsd!);

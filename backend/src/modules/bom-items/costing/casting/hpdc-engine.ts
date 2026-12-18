@@ -1,47 +1,3 @@
-// High Pressure Die Casting: cycle time, machine choice and the casting line.
-// Pure. Inputs are the part's measured casting geometry (cad-engine
-// shared/casting_geometry.py), the alloy (raw_materials + properties, migration
-// 855), memory/Die Casting variables and lookups (casting-reference.ts) and the
-// HPDC machines in HR Rates (migration 845).
-//
-// One shot fills n cavities (resolveHpdcCavities):
-//   n            the Cost Guide cavity count when it is a layoutNumCav die
-//                layout, else variables defaultNumCavities; one cavity when
-//                the part is heavier than largePartThreshold (kg)
-//   clamp        n x projected area x clamping pressure x safety factor
-//   tie bars     the layout (L x W parts on the parting plane) must fit
-//   dry          the machine's Dry Cycle Time (s)
-//   ladle        ladleFillTime (fixed; ladleRate is not added -- it would
-//                count the same pour twice)
-//   lube         lubeTimeConstant + lubeTimeCoefficient x lube area,
-//                lube area = 2 x n x projected area (both die halves, mm2)
-//   eject        lube x ejectTimeHPDC (the variable's own note: eject time
-//                from its correlation with lube time)
-//   fill         k x (Ti - Tf + S x Z) / (Tf - Td) x T   (die-casting fill-time
-//                model) with k = solidificationConstantHPDC (s/mm),
-//                Ti injection, Tf liquidus, Td mold temperature (C),
-//                S percent solids (tblPercentSolids at the surface quality),
-//                Z latent heat constant (tblLatentHeatConstant, by material type),
-//                T nominal wall (mm)
-//   solidify     alloy Cooling Factor (s/mm) x thickest wall (mm)
-//   cycle (s)    (sum) x cycleTimeAdjustmentFactor
-//   per part     shot / n (fill and solidification run in every cavity at once)
-//
-// The formulas are the die-casting calculators (calculators/die-casting-
-// calculators.json, migration 893): Clamp Force, High Pressure Die Casting and
-// Shot Volume. This file supplies their inputs, each from its real source, and
-// chooses the machine.
-//
-// Every capable machine (clamp + tie-bar fit, hpdc-machine.ts) is priced with
-// its own dry cycle and rates; the cheapest per part is chosen. Any input the
-// model needs that is not on file stops the line from being costed and is
-// named -- no value is substituted.
-//
-// Not modelled, and said so on the line: sizing cavities to annual volume
-// (ejectTimeHPDC's note names it, but memory holds no available production
-// hours). Metal per shot (part + overflow) is reported here and priced in
-// casting-cost-summary.ts; the die is costed by die-tooling.ts.
-
 import type { CalculationTraceStep, CalculatorRunDto, FeatureOp, MachineChoiceDto, ProcessLineCost, SourceRef } from '../../dto/cost-breakdown.dto';
 import { calculationRef, inputStep, partLengthSeed, resultStep, wallSeed } from './casting-source-refs';
 import { eMithranTerms, type EMithranTermsArgs } from '../shared/core/engine-kernel';
@@ -56,45 +12,34 @@ export const HPDC_MACHINE_CLASS_ID = 'die_casting_high_pressure_die_casting';
 
 export interface CastingGeometry {
   projectedAreaMm2: number | null;
-  /** Silhouette extents on the parting plane (mm). */
   footprintMm: [number, number] | null;
   wallNominalMm: number | null;
   wallMaxMm: number | null;
   partVolumeMm3: number | null;
-  /** Longest part dimension (mm): the ingate count along the part (hpdcRunner). */
   partLengthMm?: number | null;
 }
 
 export interface TraceStep { label: string; value: string }
 
-/** Cavities per die and how the count was decided. */
 export interface HpdcCavities {
   count: number;
   lengthWise: number;
   widthWise: number;
-  /** 'user' Cost Guide choice, 'default' defaultNumCavities, 'large_part' forced
-   *  to one by largePartThreshold, 'unverified' the requested count could not be used. */
   constrainedBy: 'user' | 'default' | 'large_part' | 'unverified';
-  /** Every layoutNumCav cavity count. */
   layouts: number[];
   defaultCount: number;
-  /** How the count was decided (resolveHpdcCavities), for the eye of every later Cavities input (melting); absent when it was not. */
   ref?: SourceRef;
 }
 
 type CavityResult =
-  /** `ref`: how the count was decided, step by step (the Cost Guide entry or the default variable, the layoutNumCav row, the large-part check). */
   | { ok: true; cavities: HpdcCavities; trace: string; note: string | null; ref: SourceRef }
   | { ok: false; cavities: HpdcCavities; reason: string };
 
-/** Cavities per die from the Cost Guide choice, memory's default and the large-part limit. */
 export function resolveHpdcCavities(input: {
   reference: CastingReference;
   requested: number | null;
   partMassKg: number | null;
-  /** The process default cavity count; variables defaultNumCavities when omitted (HPDC). */
   defaultCount?: number;
-  /** Name of that default, for the trace. */
   defaultName?: string;
 }): CavityResult {
   const ref = input.reference;
@@ -111,8 +56,6 @@ export function resolveHpdcCavities(input: {
   const layoutOf = (n: number) => ref.cavityLayouts.find((l) => l.count === n);
   const layout = layoutOf(want);
   if (!layout) return fail(`${want} cavities has no die layout in layoutNumCav (${layouts.join(', ')}).`);
-  // How the count was decided, for the eye on every Cavities input: the count asked (the Cost Guide's, else the default variable), its die
-  // layout (the layoutNumCav row) and, for more than one, the large-part check.
   const asked = input.requested != null
     ? inputStep('Cavities set in the Cost Guide', null, want, "The part's Cost Guide (cavityCount)")
     : inputStep(defaultName, null, defaultCount, `Die casting variable ${defaultName}`, { kind: 'variable', domain: DIE_CASTING_DOMAIN, name: defaultName });
@@ -154,7 +97,6 @@ export function resolveHpdcCavities(input: {
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
-/** Calculator keys (calculators/die-casting-calculators.json). */
 export const HPDC_CALCULATOR = 'High Pressure Die Casting';
 const CLAMP_CALCULATOR = 'Clamp Force';
 const SHOT_CALCULATOR = 'Shot Volume';
@@ -163,19 +105,12 @@ type CycleSeedResult =
   | { ok: true; seeds: SeedSet; surfaceQualityIndex: number }
   | { ok: false; missing: string[] };
 
-/**
- * The machine-independent inputs of the High Pressure Die Casting calculator
- * (everything but the machine Dry Cycle Time), each from its real source, or
- * the inputs that are not on file.
- */
 export function hpdcCycleSeeds(input: {
   reference: CastingReference;
   material: CastingMaterial;
   geometry: CastingGeometry;
   surfaceQualityIndex?: number;
-  /** Cavities filled per shot (default 1). */
   cavities?: number;
-  /** How the cavity count was decided (resolveHpdcCavities ref); absent: one cavity, the seeding's own default. */
   cavitiesRef?: SourceRef;
 }): CycleSeedResult {
   const { reference: ref, material: m, geometry: g } = input;
@@ -212,12 +147,6 @@ export function hpdcCycleSeeds(input: {
   return { ok: true, seeds: s, surfaceQualityIndex: solids!.index };
 }
 
-/**
- * The tblOverflowDim row at or below the nominal wall (the table's
- * thinnest-to-thickest breakpoints; at and above its last row the ratio is that
- * row's) and its column: High for surface quality 1-2, Low otherwise. null
- * below the first breakpoint.
- */
 export function overflowRow(ref: CastingReference, wallMm: number, surfaceQualityIndex: number):
   { wallMm: number; column: string; ratio: number } | null {
   const row = [...ref.overflow].reverse().find((r) => r.wallMm <= wallMm);
@@ -227,22 +156,15 @@ export function overflowRow(ref: CastingReference, wallMm: number, surfaceQualit
 }
 
 export interface HpdcResult {
-  /** The die-casting process this line prices: HPDC_PROCESS or GDC_PROCESS (gdc-engine.ts). */
   processName: string;
   processLines: ProcessLineCost[];
   requiredClampKn: number | null;
   machineChecks: MachineCheck[];
-  /** Metal per shot, every cavity (mm3); null when not derivable. */
   shotVolumeMm3: number | null;
-  /** The calculator run that computed shotVolumeMm3 (its name and steps); null when not derived. */
   shotVolumeRun: { name: string; trace: CalculationTraceStep[] } | null;
-  /** Cavities per die; null before the alloy and reference are resolved. */
   cavities: HpdcCavities | null;
-  /** The alloy materials_master Yield Loss Factor; null when not on file or no alloy. */
   yieldLossFactor: number | null;
-  /** The machine the line is priced on; null when no machine was chosen. */
   machine: HpdcMachine | null;
-  /** Calculators behind values that are not the line (clamp force, shot volume). */
   calculatorRuns: Record<string, CalculatorRunDto>;
   trace: TraceStep[];
   warnings: string[];
@@ -251,7 +173,6 @@ export interface HpdcResult {
 export function computeHpdc(input: {
   reference: CastingReference | null;
   referenceMissing: string[];
-  /** The die-casting calculators (database), keyed by calculator key. */
   calculators: ReferenceCalculators | null;
   material: CastingMaterial | null;
   materialGrade: string | null;
@@ -259,7 +180,6 @@ export function computeHpdc(input: {
   machines: readonly HpdcMachine[];
   batchSize: number;
   surfaceQualityIndex?: number;
-  /** Cost Guide cavity count (scenario override); null for memory's default. */
   cavityCountOverride?: number | null;
   costContext: Omit<EMithranTermsArgs, 'mhrPerHr' | 'dlrPerHr' | 'setupNDL' | 'cycleNDL' | 'cycleTimeMin' | 'setupTimeMin'>;
 }): HpdcResult {
@@ -305,7 +225,6 @@ export function computeHpdc(input: {
   const n = cav.cavities.count;
   trace.push({ label: 'Cavities', value: cav.trace });
 
-  // Clamp force (calculator Clamp Force).
   const area = input.geometry.projectedAreaMm2;
   const clampSeeds = new SeedSet()
     .put('Cavities', n, (x) => castingSeed.engine(x, cav.trace, cav.ref), 'cavities')
@@ -341,7 +260,6 @@ export function computeHpdc(input: {
   const cyc = hpdcCycleSeeds({ reference: ref, material: mat, geometry: input.geometry, surfaceQualityIndex: input.surfaceQualityIndex, cavities: n, cavitiesRef: cav.ref });
   if (!cyc.ok) return gapLine(`HPDC cycle time not derivable: missing ${cyc.missing.join('; ')}.`, selection.capable[0]);
 
-  // Price every capable machine with its own dry cycle, the calculator per machine; keep the cheapest per part.
   const runs = selection.capable
     .filter((m) => m.dryCycleTimeS != null)
     .map((m) => ({ m, run: runReferenceCalculator(calcs, HPDC_CALCULATOR, cyc.seeds.with({ 'Dry Cycle Time': castingSeed.machine(m, 'dry_cycle_time_s', 'Dry Cycle Time (s)', m.dryCycleTimeS!) })) }));
@@ -367,7 +285,6 @@ export function computeHpdc(input: {
     })
     .sort((a, b) => a.terms.total - b.terms.total);
   if (priced.length === 0) return gapLine('No capable HPDC machine has a Dry Cycle Time on file.', selection.capable[0]);
-  // Technical first (the capable machines), then the reference data's order (its preferred machines first), then the cheapest per part.
   const { pool, narrowed } = preferredFirst(priced, input.reference.usePreferredMachines);
   const best = pool[0]!;
   choice = castingChoice({ criteria, checks: selection.checks, priced, chosen: best.m.name, chosenFrom: narrowed ? pool.map((p) => p.m) : null });
@@ -378,7 +295,6 @@ export function computeHpdc(input: {
   });
   trace.push({ label: 'Shot', value: `${r2(best.shotS)} s; per part ${r2(best.run.value!)} s (High Pressure Die Casting calculator)` });
 
-  // Shot components per part: each shot second is shared by the n parts it casts.
   const o = best.run.outputs;
   const suffix = n === 1 ? '' : ` (shot ÷ ${n} cavities)`;
   const per = (sec: number) => sec / n;
@@ -391,7 +307,6 @@ export function computeHpdc(input: {
     { name: `Eject${suffix}`, featureType: 'Component', timeSec: r2(per(o['Eject Time']!)), count: 1 },
   ];
 
-  // Metal per shot (calculator Shot Volume): parts + overflow + runner.
   let shotVolumeMm3: number | null = null;
   let shotVolumeRun: HpdcResult['shotVolumeRun'] = null;
   const g = input.geometry;
@@ -426,7 +341,6 @@ export function computeHpdc(input: {
       runCost: r2(best.terms.total - best.terms.setupCost),
       totalCost: r2(best.terms.total),
       cycleTimeMin: r3(best.run.value! / 60),
-      // A machine with no setup time on file leaves it unset, so the route is a data gap; 0 minutes would read as a real, free setup.
       ...(best.m.setupTimeHr != null ? { setupTimeMin: r3(best.m.setupTimeHr * 60) } : {}),
       setupTimeSource: best.m.setupTimeHr != null ? 'machine' : 'none',
       operators: best.m.operators,
@@ -445,13 +359,11 @@ export function computeHpdc(input: {
   };
 }
 
-/** The casting-line machine choice: every checked machine, with its per-part cost when priced. */
 function castingChoice(input: {
   criteria: string[];
   checks: readonly MachineCheck[];
   priced: ReadonlyArray<{ m: HpdcMachine; shotS: number; terms: { total: number } }> | null;
   chosen: string | null;
-  /** The preferred machines the cheapest was taken from, when the folder's usePreferredMachines narrowed the capable ones; null otherwise. */
   chosenFrom?: readonly HpdcMachine[] | null;
 }): MachineChoiceDto {
   const outside = (m: HpdcMachine) => input.chosenFrom != null && !input.chosenFrom.includes(m);
@@ -463,7 +375,6 @@ function castingChoice(input: {
       if (!input.priced) return { name: c.machine.name, reasons: [], cost: null };
       const p = input.priced.find((x) => x.m === c.machine);
       if (!p) return { name: c.machine.name, reasons: ['no Dry Cycle Time on file'] };
-      // A capable machine outside the preferred ones stays counted as capable, listed after them and said to be outside.
       return outside(c.machine)
         ? { name: c.machine.name, reasons: [], cost: p.terms.total, note: 'capable, not a preferred machine (usePreferredMachines)', rank: 1e12 + p.terms.total }
         : { name: c.machine.name, reasons: [], cost: p.terms.total, note: `dry cycle ${c.machine.dryCycleTimeS} s, shot ${Math.round(p.shotS * 100) / 100} s` };

@@ -11,7 +11,6 @@ import { allBarTubeMachines, barTubeMaterial, realBarTubeReference } from './bar
 
 const ZERO = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
 const A36 = 'Steel, Hot Worked, ASTM A36';
-// A 1 m length of 25 x 1.5 mm round tube, square at both ends: metal area π/4 (25² − 22²) = 110.74 mm².
 const AREA = (Math.PI / 4) * (25 ** 2 - 22 ** 2);
 const TUBE: BarTubePart = {
   stockForm: 'ROUND_TUBE',
@@ -40,9 +39,6 @@ describe('saw and punch, a 25 x 1.5 A36 round tube 1 m long', () => {
     expect(saw.complete).toBe(true);
   });
 
-  // The batch of 100 needs ceil(100 / 6) = 17 lengths, so 17 are cut at once (the saw holds 20 x 16 of them, maxPartsPerBundleBandSaw is 18).
-  // They lie 17 x 25 = 425 mm wide in the cut, so the blade cuts at the 500 mm row's rate. Every tube's own section is cut; the bundle shares
-  // one index of 1 m and one load and unload.
   it('cycle: each tube\'s section at the band saw rate for the bundle\'s width, plus its share of the bundle\'s index, load and unload', () => {
     const line = saw.lines[0]!;
     const m = allBarTubeMachines()['bar_tube_fab_band_saw']!.find((x) => x.name === line.machineName)!;
@@ -69,7 +65,6 @@ describe('saw and punch, a 25 x 1.5 A36 round tube 1 m long', () => {
     const cycle = (batchSize: number) => buildBarTubeRoutes(input(TUBE, { scenario: { batchSize, route: null } })).routes.find((r) => r.key === 'saw')!.lines[0]!.cycleTimeMin * 60;
     const ref = realBarTubeReference();
     const slowest = Math.min(...ref.table('saw_cut_rate').filter((r) => r['Process Name'] === 'Band Saw' && String(r['Material Cut Code Family']) === '1').map((r) => Number(r['Cutting Rate (mm^2 / min)'])));
-    // 18 to a bundle (the reference's limit) at a batch of 1,000: more than the cut alone, far less than a tube cut on its own.
     expect(cycle(1000)).toBeGreaterThan(AREA / 6451.6 * 60);
     expect(cycle(1000)).toBeLessThan(cycle(6) / 10);
     expect(cycle(1000)).toBeLessThanOrEqual(AREA / slowest * 60 + (1000 / 75 + 60) / 18 + 0.05);
@@ -225,8 +220,6 @@ describe('bending: each bend on the cheapest method that can make it', () => {
     const saw = routeOf('saw', { ...TUBE, bends: [{ clrMm: 50, angleDeg: 90 }, { clrMm: 50, angleDeg: 45, clockAngleDeg: 90 }] });
     expect(saw.complete).toBe(true);
     expect(saw.bendPlan.map((b) => [b.method, b.toolKey, b.mandrel])).toEqual([['Rotary Draw Bending', 'B1', true], ['Rotary Draw Bending', 'B1', true]]);
-    // usePreferredMachines is true: memory marks the three Rotary Draw Benders preferred and the Pines models not, so the cheapest preferred
-    // bender that takes the tube is used, not Pines Model 1 (which costs no more).
     expect(saw.lines.find((l) => l.process === 'Rotary Draw Bending')?.machineName).toBe('Rotary Draw Bender - 75mm Max Tube Diameter');
   });
 
@@ -236,7 +229,6 @@ describe('bending: each bend on the cheapest method that can make it', () => {
       ?.lines.find((l) => l.process === 'Rotary Draw Bending');
     const preferred = bend(realBarTubeReference());
     const cheapest = bend(realBarTubeReference().withOverrides(new Map([['usePreferredMachines', 'false']])));
-    // Pines Model 1 0.7170 a part, the preferred bender 0.7197, Silfax 0.7233: a line's cost is kept to 0.0001, so they no longer tie at 0.72.
     expect([preferred?.machineName, cheapest?.machineName]).toEqual(['Rotary Draw Bender - 75mm Max Tube Diameter', 'Pines Model 1']);
     expect(cheapest?.totalCost).toBeLessThanOrEqual(preferred?.totalCost ?? 0);
   });
@@ -277,7 +269,6 @@ describe('a part cut from plate', () => {
     const { routes, gaps } = buildBarTubeRoutes(input(PLATE));
     expect(routes.map((r) => [r.key, r.complete])).toEqual([['plate_laser', true], ['plate_plasma', true], ['plate_oxyfuel', true]]);
     expect(gaps.map((g) => g.key)).toEqual(['saw', 'laser', 'extrusion']);
-    // Sheet 2438.4 x 1219.2: floor(2438.4 / 206) x floor(1219.2 / 106) = 11 x 11 = 121 blanks of 200 x 100 with the 6 mm thickness between.
     expect(routes[0]!.material.partsPerStock).toBe(121);
     const { route } = chooseBarTubeRoute(routes, gaps, null);
     expect(route!.totalUsd).toBe(Math.min(...routes.map((r) => r.totalUsd!)));
@@ -331,10 +322,6 @@ describe('the tooling a route needs, kept out of the piece cost', () => {
   });
 });
 
-/**
- * Apply never fails (the user's decision 2026-11-20): a measured part that is not a length of stock (the Carriage Mount, a 33 x 24 x 22 mm PETG
- * bracket) is priced as the bar that encloses it, sawn to length, and the shape it has within the bar is a No Cost Feature, never a refusal.
- */
 describe('a part that is not a length of stock: priced as the bar that encloses it', () => {
   const NOT_STOCK = 'not one cross-section along a straight or bent line, and not a flat plate';
   const carriageMount = { sidesMm: [33, 24, 22], volumeMm3: 5178.74 };

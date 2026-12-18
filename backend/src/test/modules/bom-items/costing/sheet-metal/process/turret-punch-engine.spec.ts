@@ -1,9 +1,6 @@
 import { computeTurretPunchCost, distinctHoleDiameterCount, turretMissingInputs, type TurretPunchInput } from '../../../../../../modules/bom-items/costing/sheet-metal/process/turret-punch-engine';
 import { findRouteDataGaps } from '../../../../../../modules/bom-items/costing/shared/core/engine-kernel';
 
-// Cycle time is the TPP calculator result (migration 904; the formula is checked in
-// test/migrations/904-tpp-calculator.spec.ts). The engine prices that time, or reports
-// why there is none.
 const TURRET = { rate: 40, source: 'mhr_database', machineClass: 'turret_punch', machineName: 'Amada EM-3510 ZRB', commodityCode: null } as const;
 
 function baseInput(overrides: Partial<TurretPunchInput> = {}): TurretPunchInput {
@@ -41,10 +38,6 @@ describe('computeTurretPunchCost — prices the calculator cycle time', () => {
   });
 });
 
-// Reported live on Rtp2 Mag2 Backframe (124 holes, 5018 mm of cut, no turret machine
-// data): the route priced punching and nibbling at $0, looked like the cheapest route
-// and Auto applied it. Work with no calculator time is a data gap, so the route is
-// incomplete.
 describe('computeTurretPunchCost — no calculator time is a data gap, not a $0 operation', () => {
   const reasonOf = (line: { physicsGap?: unknown }) => (line.physicsGap as { reason?: string } | undefined)?.reason ?? '';
 
@@ -132,7 +125,6 @@ describe('computeTurretPunchCost — material handling allowance (closeout Plan 
     const line = (usdToLocal?: number) => computeTurretPunchCost(baseInput({
       partWeightKg: 15, handlingAllowance: { allowanceUsd: 9, dataFound: true, ...(usdToLocal === undefined ? {} : { usdToLocal }) },
     })).processLines.find((l) => l.process === 'Material Handling')!;
-    // A part made in India was charged 9 as rupees.
     expect(line(93.93).totalCost).toBe(845.37);
     expect(line(93.93).runCost).toBe(845.37);
     expect(line(1).totalCost).toBe(9);
@@ -153,8 +145,6 @@ describe('computeTurretPunchCost — material handling allowance (closeout Plan 
   });
 });
 
-// Rtp2 Mag2 Backframe, real feature graph: 124 plain holes of 13 distinct diameters. The tool
-// changes are the 13 diameters, not the 124 holes.
 describe('distinctHoleDiameterCount', () => {
   const rtp2 = [[2.5, 60], [3, 6], [3.5, 7], [4, 11], [4.8, 11], [5, 6], [6, 1], [7, 2], [8, 3], [9, 5], [10, 3], [12, 8], [20, 1]]
     .flatMap(([d, n]) => Array.from({ length: n! }, () => d!));

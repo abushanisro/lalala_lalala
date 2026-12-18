@@ -1,4 +1,3 @@
-// The insert pull test (formula registry F-40): a destructive AQL sample of each batch, each insert pulled to failure, each sample scrapped.
 import { runInsertPullTest } from '../../../../../modules/bom-items/costing/plastic-molding/calculators/plastic-cycle-time';
 import { plasticMoldingCalculatorsByName } from '../../../../../modules/bom-items/costing/plastic-molding/calculators/plastic-molding-calculator-spec';
 import { insertPullTestReference } from '../../../../../modules/bom-items/costing/plastic-molding/reference/im-reference';
@@ -20,9 +19,9 @@ describe('the insert pull test', () => {
     const r = run();
     if (!r.derivable) throw new Error(r.missing.join('; '));
     const field = (n: string) => r.trace.find((t) => t.fieldName === n)?.value;
-    expect(field('Pull Time per Insert')).toBeCloseTo(25 + (2 / 5) * 60 + 15 + 20, 9); // 84 s
-    expect(field('Sample Time')).toBeCloseTo(40 + 3 * 84, 9); // 292 s
-    expect(r.cycleSec).toBeCloseTo((32 * 292) / 2500, 6); // 3.7376 s per part
+    expect(field('Pull Time per Insert')).toBeCloseTo(25 + (2 / 5) * 60 + 15 + 20, 9);
+    expect(field('Sample Time')).toBeCloseTo(40 + 3 * 84, 9);
+    expect(r.cycleSec).toBeCloseTo((32 * 292) / 2500, 6);
   });
 
   it('rates the Mark-10 station (7,040 USD) by the machine-hour pattern, and scraps every sample at its cost', () => {

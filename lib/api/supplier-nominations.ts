@@ -1,11 +1,5 @@
-/**
- * Supplier Nominations API Client
- * Production-grade supplier evaluation and nomination system
- */
-
 import { apiClient } from './client';
 
-// Types
 export enum NominationType {
   OEM = 'oem',
   MANUFACTURER = 'manufacturer',
@@ -101,7 +95,6 @@ export interface EvaluationScore {
   assessedAt: Date;
 }
 
-// Evaluation Data Types
 export interface VendorEvaluation {
   id: string;
   vendorId: string;
@@ -156,17 +149,10 @@ export interface SupplierNominationSummary {
   status: NominationStatus;
   vendorCount: number;
   completionPercentage: number;
-  bomPartsCount?: number; // Number of BOM parts if this is a BOM-based nomination
+  bomPartsCount?: number;
   createdAt: Date;
 }
 
-// ============================================================================
-// API FUNCTIONS
-// ============================================================================
-
-/**
- * Create a new supplier nomination
- */
 export async function createSupplierNomination(
   data: CreateSupplierNominationData
 ): Promise<SupplierNomination> {
@@ -174,9 +160,6 @@ export async function createSupplierNomination(
   return response;
 }
 
-/**
- * Get all nominations for a project
- */
 export async function getSupplierNominationsByProject(
   projectId: string
 ): Promise<SupplierNominationSummary[]> {
@@ -184,9 +167,6 @@ export async function getSupplierNominationsByProject(
   return Array.isArray(response) ? response : [];
 }
 
-/**
- * Get supplier nomination by ID
- */
 export async function getSupplierNomination(
   nominationId: string
 ): Promise<SupplierNomination> {
@@ -197,9 +177,6 @@ export async function getSupplierNomination(
   return response;
 }
 
-/**
- * Update vendor evaluation
- */
 export async function updateVendorEvaluation(
   evaluationId: string,
   data: UpdateVendorEvaluationData
@@ -208,9 +185,6 @@ export async function updateVendorEvaluation(
   return response;
 }
 
-/**
- * Update evaluation scores for a vendor
- */
 export async function updateEvaluationScores(
   evaluationId: string,
   scores: CreateEvaluationScoreData[]
@@ -219,9 +193,6 @@ export async function updateEvaluationScores(
   return response || [];
 }
 
-/**
- * Add vendors to nomination
- */
 export async function addVendorsToNomination(
   nominationId: string,
   vendorIds: string[]
@@ -230,9 +201,6 @@ export async function addVendorsToNomination(
   return response || [];
 }
 
-/**
- * Complete nomination process
- */
 export async function completeSupplierNomination(
   nominationId: string
 ): Promise<SupplierNomination> {
@@ -243,18 +211,12 @@ export async function completeSupplierNomination(
   return response;
 }
 
-/**
- * Delete a supplier nomination
- */
 export async function deleteSupplierNomination(
   nominationId: string
 ): Promise<void> {
   await apiClient.delete(`/supplier-nominations/${nominationId}`);
 }
 
-/**
- * Update supplier nomination basic details
- */
 export async function updateSupplierNomination(
   nominationId: string,
   data: Partial<Pick<CreateSupplierNominationData, 'nominationName' | 'description' | 'nominationType'>>
@@ -262,10 +224,6 @@ export async function updateSupplierNomination(
   const response = await apiClient.put(`/supplier-nominations/${nominationId}`, data);
   return response;
 }
-
-// ============================================================================
-// UTILITY FUNCTIONS
-// ============================================================================
 
 export function getStatusColor(status: NominationStatus): string {
   switch (status) {
@@ -331,37 +289,23 @@ export function getRecommendationColor(recommendation: Recommendation): string {
   }
 }
 
-// ============================================================================
-// DEBUG UTILITIES
-// ============================================================================
-
-/**
- * Reset API circuit breaker (for debugging)
- * Call this from browser console: resetApiCircuitBreaker()
- */
 function resetApiCircuitBreaker(): void {
   try {
     apiClient.resetCircuitBreaker();
-    // Circuit breaker reset successfully
   } catch (error) {
     // Failed to reset circuit breaker
   }
 }
 
-/**
- * Get circuit breaker status
- */
 function getApiCircuitBreakerStatus() {
   try {
     const metrics = apiClient.getCircuitBreakerMetrics();
     return metrics;
   } catch (error) {
-    // Failed to get circuit breaker status
     return undefined;
   }
 }
 
-// Expose functions globally for debugging
 if (typeof window !== 'undefined') {
   (window as any).resetApiCircuitBreaker = resetApiCircuitBreaker;
   (window as any).getApiCircuitBreakerStatus = getApiCircuitBreakerStatus;
@@ -380,19 +324,12 @@ export function getNominationTypeLabel(type: NominationType): string {
   }
 }
 
-// ============================================================================
-// RANKING FACTOR WEIGHTS API
-// ============================================================================
-
 export interface FactorWeights {
   costFactor: number;
   developmentCostFactor: number;
   leadTimeFactor: number;
 }
 
-/**
- * Get ranking factor weights for a nomination
- */
 export async function getFactorWeights(nominationId: string): Promise<FactorWeights> {
   try {
     const response = await apiClient.get(`/supplier-nominations/${nominationId}/factor-weights`);
@@ -401,10 +338,6 @@ export async function getFactorWeights(nominationId: string): Promise<FactorWeig
     throw error;
   }
 }
-
-// ============================================================================
-// SUPPLIER RANKING API
-// ============================================================================
 
 export interface SupplierRanking {
   vendorId: string;
@@ -417,15 +350,6 @@ export interface SupplierRanking {
 }
 
 
-// ============================================================================
-// EVALUATION SCORES API
-// ============================================================================
-
-
-// ============================================================================
-// APPROVED VENDORS API
-// ============================================================================
-
 export interface ApprovedVendor {
   vendorId: string;
   vendorName: string;
@@ -436,10 +360,6 @@ export interface ApprovedVendor {
   recommendation: string;
   approvalDate?: string;
 }
-
-// ============================================================================
-// PART-WISE COST ANALYSIS API
-// ============================================================================
 
 export interface PartWiseCostAnalysis {
   id: string;
@@ -526,9 +446,6 @@ export interface BulkUpdatePartWiseCostAnalysisData {
 }
 
 
-/**
- * Get approved vendors for a specific BOM part from supplier nominations
- */
 export async function getApprovedVendorsByBomPart(
   bomPartId: string,
   projectId?: string
@@ -543,9 +460,6 @@ export async function getApprovedVendorsByBomPart(
   }
 }
 
-/**
- * Get part-wise cost analysis for a specific BOM part within nomination
- */
 export async function getPartWiseCostAnalysis(
   nominationId: string,
   bomItemId: string
@@ -561,9 +475,6 @@ export async function getPartWiseCostAnalysis(
   }
 }
 
-/**
- * Initialize part-wise cost analysis for a BOM part
- */
 export async function initializePartWiseCostAnalysis(
   nominationId: string,
   bomItemId: string
@@ -575,9 +486,6 @@ export async function initializePartWiseCostAnalysis(
   }
 }
 
-/**
- * Bulk update part-wise cost analysis data
- */
 export async function bulkUpdatePartWiseCostAnalysis(
   nominationId: string,
   bomItemId: string,

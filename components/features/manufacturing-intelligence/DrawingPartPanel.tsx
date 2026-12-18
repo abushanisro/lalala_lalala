@@ -7,7 +7,6 @@ import { useDrawingReading } from '@/lib/api/hooks/useDrawingReading';
 import { formatCycleMin } from '@/lib/costing/format-cycle';
 import type { DrawingMeasure } from '@/lib/types/manufacturing';
 
-/** A costed line of the part's route, as the cost summary gives it. */
 export interface DrawingTimedLine { process: string; operation?: string; machineName: string | null; cycleTimeMin: number }
 
 const grouped = (v: number): string => v.toLocaleString('en-IN', { maximumFractionDigits: 0 });
@@ -24,7 +23,6 @@ function Block({ title, aside, testId, children }: { title: string; aside?: stri
   );
 }
 
-/** Column names a screen reader reads with each cell; the block's heading already says them to the eye. */
 function Columns({ caption, names }: { caption: string; names: readonly string[] }) {
   return (
     <>
@@ -34,7 +32,6 @@ function Columns({ caption, names }: { caption: string; names: readonly string[]
   );
 }
 
-/** The cuts the measurement took out of the form, and the features it could not size. */
 function Features({ measure }: { measure: DrawingMeasure }) {
   const cuts = measure.working.filter((w) => w.unit === 'mm³' && w.value < 0);
   const unmeasured = measure.unmeasured ?? [];
@@ -59,13 +56,8 @@ function Features({ measure }: { measure: DrawingMeasure }) {
   );
 }
 
-/**
- * The CAM tab's place for a part that has only a drawing: it has no programs to show, so the tab shows what the drawing gives. The cycle
- * time of each costed operation, the geometry worked out from the drawing, its features, and its tolerances and holes as read.
- */
 export function DrawingPartPanel({ itemId, measure, lines, timing = false, densityKgM3, materialName, enteredWeightKg }: {
   itemId: string; measure: DrawingMeasure | undefined; lines: readonly DrawingTimedLine[];
-  /** The cost is still being worked out: the cycle times are not known yet, which is not the same as there being none. */
   timing?: boolean;
   densityKgM3: number | null; materialName: string | null; enteredWeightKg: number | null;
 }) {

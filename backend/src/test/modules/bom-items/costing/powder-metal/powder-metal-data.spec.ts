@@ -1,5 +1,3 @@
-// The Powder Metal data: its machines' crews and India twins (migration 1101) and its powders' density and material group (migration 1102),
-// from memory/Powder metal and memory/Countries data.
 import { execFileSync } from 'child_process';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -16,7 +14,6 @@ const machinesSql = () => readFileSync(join(MIGRATIONS, '1101_powder_metal_machi
 const materialsSql = () => readFileSync(join(MIGRATIONS, '1102_powder_metal_materials.sql'), 'utf8');
 const MACHINE_FILES = { powder_metal_compaction_pressing: 'machines_compaction_pressing.csv', powder_metal_furnace_sintering: 'machines_furnace_sintering.csv' };
 
-/** Runs a generator and returns whether it wrote the committed migration back byte for byte. */
 function regenerates(script: string, read: () => string): boolean {
   const committed = read();
   execFileSync('node', [join(BACKEND, 'scripts', script)], { stdio: 'ignore' });
@@ -47,7 +44,6 @@ describe('the Powder Metal machines (migration 1101)', () => {
     const twins = machinesSql().split('\n').filter((l) => l.startsWith('    ($str$India$str$'));
     expect(twins).toHaveLength(16);
     for (const l of twins) expect(l).toMatch(/\$str\$, 2\.3, [0-9.]+, [0-9.]+, \$str\$/);
-    // memory/Countries data/India_XML_Data_.csv: direct 12.92564 and indirect 1.0386 USD/hr; 17.39332 and 3.00255.
     expect(twins.join('\n')).toContain('$str$powder_metal_compaction_pressing$str$, $str$Gasbarre DSP - 100 ton$str$, 2.3, 12.93, 1.04,');
     expect(twins.join('\n')).toContain('$str$powder_metal_furnace_sintering$str$, $str$Abbott - 12" Belt$str$, 2.3, 17.39, 3,');
     const grades = new Map(readCsv(join(DIR, 'wage_grade_associations.csv')).rows.map((r) => [String(r['Process Name']), r['Wage Grade Name']]));
