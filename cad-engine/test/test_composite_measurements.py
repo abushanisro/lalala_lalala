@@ -90,6 +90,41 @@ def test_a_curved_shell_reports_its_curvature():
     assert level["thickness_mm"] == pytest.approx(3.0, abs=0.1)
 
 
+def test_a_laminate_is_a_shell_with_no_stack():
+    r = measure(box(300, 200, 3), [300, 200, 3])
+    assert r["form"] == "shell"
+    assert r["stack"] is None
+
+
+def test_a_thick_ring_is_a_flat_stack_along_its_thin_axis_with_the_machined_volume():
+    ax = gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 1, 0))
+    ring = BRepAlgoAPI_Cut(BRepPrimAPI_MakeCylinder(ax, 15.8, 12.8).Shape(), BRepPrimAPI_MakeCylinder(ax, 5.0, 12.8).Shape()).Shape()
+    r = measure(ring, [31.6, 12.8, 31.6])
+    assert r["form"] == "flat_stack"
+    assert r["layup_direction"]["axis"] == "y"
+    assert r["layup_direction"]["source"] == "thin_axis"
+    [level] = r["thickness"]["levels"]
+    assert level["thickness_mm"] == pytest.approx(12.8, abs=0.01)
+    disc = math.pi * 15.8 ** 2
+    assert r["surfaces"]["tool_area_mm2"] == pytest.approx(disc, rel=0.01)
+    assert level["region_area_mm2"] == pytest.approx(disc, rel=0.01)
+    assert r["outline"]["footprint_mm"] == pytest.approx([31.6, 31.6], rel=0.01)
+    stack = r["stack"]
+    assert stack["height_mm"] == pytest.approx(12.8, abs=0.01)
+    assert stack["stock_volume_mm3"] == pytest.approx(disc * 12.8, rel=0.01)
+    assert stack["part_volume_mm3"] == pytest.approx(math.pi * (15.8 ** 2 - 5.0 ** 2) * 12.8, rel=1e-3)
+    assert stack["removed_volume_mm3"] == pytest.approx(math.pi * 25.0 * 12.8, rel=0.05)
+    assert r["feature_graph_v2"]["measurements"]["tool_area"]["value"] == pytest.approx(disc, rel=0.01)
+
+
+def test_a_thick_block_is_a_flat_stack_with_nothing_to_machine():
+    r = measure(box(40, 30, 20), [40, 30, 20])
+    assert r["form"] == "flat_stack"
+    assert r["layup_direction"]["axis"] == "z"
+    assert r["thickness"]["levels"][0]["thickness_mm"] == pytest.approx(20.0, abs=0.01)
+    assert r["stack"]["removed_volume_mm3"] == pytest.approx(0.0, abs=1.0)
+
+
 def test_family_hint_composite_runs_the_laminate_measurements():
     from shared.memory_optimizer import AdvancedCADMemoryOptimizer
     from shared.part_family import COMPOSITE
@@ -97,6 +132,6 @@ def test_family_hint_composite_runs_the_laminate_measurements():
     result = AdvancedCADMemoryOptimizer().analyze_and_optimize(box(300, 200, 3), family_hint="composite")
     mi = result.geometry_features.manufacturing_features["manufacturing_intelligence"]
     assert mi["detected_family"] == COMPOSITE
-    assert mi["features"]["extraction_version"] == "composites-1"
+    assert mi["features"]["extraction_version"] == "composites-2"
     assert mi["features"]["thickness"]["skin_mm"] == pytest.approx(3.0, abs=0.05)
     assert mi["features"]["outline"]["trim_length_mm"] == pytest.approx(1000, rel=1e-3)

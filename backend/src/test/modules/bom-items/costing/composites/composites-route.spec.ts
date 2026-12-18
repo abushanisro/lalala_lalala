@@ -1,11 +1,16 @@
+import { predatesProcessMeasurement } from '../../../../../modules/bom-items/analysis-status';
 import {
   compositesCalculatorsByName,
   loadCompositesCalculatorSpec,
 } from '../../../../../modules/bom-items/costing/composites/calculators/composites-calculator-spec';
-import { compositePart } from '../../../../../modules/bom-items/costing/composites/composites-cost.service';
+import {
+  compositeLaminateOf,
+  compositePart,
+} from '../../../../../modules/bom-items/costing/composites/composites-cost.service';
 import { buildCompositesCostSummary } from '../../../../../modules/bom-items/costing/composites/composites-cost-summary';
 import { compositesRouteFor } from '../../../../../modules/bom-items/costing/composites/composites-route-comparison';
 import {
+  COMPOSITES_EXTRACTION_VERSION,
   MAX_PLIES,
   buildCompositesRoutes,
   chooseCompositesRoute,
@@ -291,6 +296,129 @@ describe('the laminate as auto-fill promotes it', () => {
       levels: [{ thicknessMm: 3, regionAreaMm2: 60000, regionPerimeterMm: 1000 }],
     });
     expect(part!.footprintMm).toEqual([300, 200]);
+  });
+});
+
+describe('a thick part laid up as a flat stack and machined', () => {
+  const measured = compositePart({
+    form: 'flat_stack',
+    stack: { heightMm: 12.8, stockVolumeMm3: 10031.1, removedVolumeMm3: 4278.6 },
+    toolAreaMm2: 783.68,
+    bagAreaMm2: 783.68,
+    trimLengthMm: 99.26,
+    outerAreaMm2: 783.68,
+    openingsAreaMm2: 72.58,
+    footprintMm: [31.6, 31.58],
+    heightMm: 12.8,
+    levels: [{ thicknessMm: 12.8, regionAreaMm2: 783.68, regionPerimeterMm: 99.26 }],
+  }).part;
+  if (!measured) throw new Error('the flat stack was not read');
+  const ring: CompositePart = measured;
+
+  it('lays whole-outline plies through the stack: the hole is machined, not cut out of the plies', () => {
+    expect(ring.openingsAreaMm2).toBe(0);
+    expect(ring.machining).toEqual({
+      heightMm: 12.8,
+      stockVolumeMm3: 10031.1,
+      removedVolumeMm3: 4278.6,
+    });
+    const stack = plyStack(ring, 0.25, 12.7);
+    if ('missing' in stack) throw new Error(stack.missing);
+    expect(stack.plies).toHaveLength(51);
+    expect(stack.core).toBeNull();
+  });
+
+  it('ends every route with the machining as a named No Cost Feature line, the route still complete', () => {
+    const r = routeOf('hand_layup', { part: ring });
+    const last = r.lines.at(-1);
+    expect(last?.process).toBe('No Cost Feature');
+    expect(last?.totalCost).toBe(0);
+    expect(last?.operation).toBe(
+      'Composite machining: 4.28 cm³ removed from the 12.8 mm flat stack (no composite cutting data in memory/Machining)',
+    );
+    expect(r.complete).toBe(true);
+  });
+
+  it("reads the engine's flat stack as auto-fill stores it", () => {
+    const stored = compositeLaminateOf({
+      extraction_version: 'composites-2',
+      form: 'flat_stack',
+      stack: {
+        height_mm: 12.8,
+        stock_volume_mm3: 10031.1,
+        part_volume_mm3: 5752.5,
+        removed_volume_mm3: 4278.6,
+      },
+      layup_direction: { vector: [0, 1, 0] },
+      surfaces: { tool_area_mm2: 783.68, bag_area_mm2: 783.68 },
+      outline: {
+        outer_area_mm2: 783.68,
+        trim_length_mm: 99.26,
+        openings: [{ area_mm2: 72.58 }],
+        footprint_mm: [31.6, 31.579],
+        height_mm: 12.8,
+      },
+      curvature: { average_per_m: 0 },
+      holes: [],
+      thickness: {
+        levels: [
+          {
+            thickness_mm: 12.8,
+            region_area_mm2: 783.68,
+            region_perimeter_mm: 99.26,
+            face_ids: [3],
+          },
+        ],
+      },
+    });
+    expect(stored).toMatchObject({
+      extractionVersion: 'composites-2',
+      form: 'flat_stack',
+      openingsAreaMm2: 72.58,
+    });
+    const { part } = compositePart(stored);
+    expect(part?.machining?.removedVolumeMm3).toBe(4278.6);
+    expect(part?.openingsAreaMm2).toBe(0);
+    expect(compositeLaminateOf({ form: 'flat_stack' })).toBeNull();
+  });
+
+  it('a laminate shell has no machining line', () => {
+    const r = routeOf('hand_layup');
+    expect(r.lines.some((l) => l.process === 'No Cost Feature')).toBe(false);
+  });
+
+  it('a laminate summary with no thickness says the analysis found none, not that it will start', () => {
+    const { missing } = compositePart({
+      toolAreaMm2: 900,
+      trimLengthMm: 85,
+      outerAreaMm2: 159,
+      footprintMm: [31, 9],
+      levels: [],
+    });
+    expect(missing[0]).toBe(
+      'the laminate measurements: the analysis of this model found no laminate outline or thickness',
+    );
+  });
+});
+
+describe('which composites analyses are measured again', () => {
+  it('a laminate measured before the flat stack (composites-1) or not at all is measured again; the current one is not', () => {
+    const stale = (summary: Record<string, unknown>) =>
+      predatesProcessMeasurement(summary, 'Composites', 'composite');
+    expect(stale({ compositeLaminate: { extractionVersion: 'composites-1' } })).toBe(
+      true,
+    );
+    expect(stale({})).toBe(true);
+    expect(
+      stale({ compositeLaminate: { extractionVersion: COMPOSITES_EXTRACTION_VERSION } }),
+    ).toBe(false);
+    expect(
+      predatesProcessMeasurement(
+        { compositeLaminate: { extractionVersion: 'composites-1' } },
+        'Composites',
+        'milled',
+      ),
+    ).toBe(false);
   });
 });
 

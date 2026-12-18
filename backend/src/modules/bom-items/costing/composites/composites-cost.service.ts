@@ -70,15 +70,74 @@ export interface CompositeLaminateSummary {
     regionPerimeterMm: number;
     faceIds?: number[];
   }> | null;
+  form?: string | null;
+  stack?: {
+    heightMm?: number | null;
+    stockVolumeMm3?: number | null;
+    removedVolumeMm3?: number | null;
+  } | null;
+}
+
+type Raw = Record<string, unknown>;
+const rec = (v: unknown): Raw | null =>
+  v != null && typeof v === 'object' && !Array.isArray(v) ? (v as Raw) : null;
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? (v as unknown[]) : []);
+
+export function compositeLaminateOf(features: unknown): Raw | null {
+  const f = rec(features);
+  if (!f?.extraction_version) return null;
+  const surfaces = rec(f.surfaces);
+  const outline = rec(f.outline);
+  const stack = rec(f.stack);
+  return {
+    extractionVersion: f.extraction_version,
+    form: f.form ?? null,
+    stack: stack
+      ? {
+          heightMm: stack.height_mm ?? null,
+          stockVolumeMm3: stack.stock_volume_mm3 ?? null,
+          partVolumeMm3: stack.part_volume_mm3 ?? null,
+          removedVolumeMm3: stack.removed_volume_mm3 ?? null,
+        }
+      : null,
+    layupDirection: rec(f.layup_direction)?.vector ?? null,
+    toolAreaMm2: surfaces?.tool_area_mm2 ?? null,
+    bagAreaMm2: surfaces?.bag_area_mm2 ?? null,
+    outerAreaMm2: outline?.outer_area_mm2 ?? null,
+    trimLengthMm: outline?.trim_length_mm ?? null,
+    openingsAreaMm2: list(outline?.openings).reduce<number>(
+      (sum, o) => sum + Number(rec(o)?.area_mm2 ?? 0),
+      0,
+    ),
+    footprintMm: outline?.footprint_mm ?? null,
+    heightMm: outline?.height_mm ?? null,
+    curvaturePerM: rec(f.curvature)?.average_per_m ?? null,
+    holeCount: list(f.holes).length,
+    levels: list(rec(f.thickness)?.levels).map((raw) => {
+      const l = rec(raw) ?? {};
+      return {
+        thicknessMm: Number(l.thickness_mm),
+        regionAreaMm2: Number(l.region_area_mm2),
+        regionPerimeterMm: Number(l.region_perimeter_mm),
+        faceIds: (l.face_ids ?? []) as number[],
+      };
+    }),
+  };
 }
 
 export function compositePart(m: CompositeLaminateSummary | null | undefined): {
   part: CompositePart | null;
   missing: string[];
 } {
-  const again =
-    'the laminate measurements: the part is measured as a composite laminate by its analysis, which starts by itself';
-  if (!m) return { part: null, missing: [again] };
+  if (!m)
+    return {
+      part: null,
+      missing: [
+        'the laminate measurements: the part is measured as a composite laminate by its analysis, which starts by itself',
+      ],
+    };
+  const unmeasured =
+    'the laminate measurements: the analysis of this model found no laminate outline or thickness';
   const [tool, trim, outer] = [m.toolAreaMm2, m.trimLengthMm, m.outerAreaMm2].map(
     positive,
   );
@@ -97,15 +156,25 @@ export function compositePart(m: CompositeLaminateSummary | null | undefined): {
       faceIds: l.faceIds ?? [],
     }));
   if (tool == null || trim == null || outer == null || fp == null || levels.length === 0)
-    return { part: null, missing: [again] };
+    return { part: null, missing: [unmeasured] };
+  const flatStack = m.form === 'flat_stack';
+  const removed = positive(m.stack?.removedVolumeMm3);
   return {
     part: {
+      machining:
+        flatStack && removed != null
+          ? {
+              heightMm: positive(m.stack?.heightMm) ?? positive(m.heightMm) ?? 0,
+              stockVolumeMm3: positive(m.stack?.stockVolumeMm3) ?? 0,
+              removedVolumeMm3: removed,
+            }
+          : null,
       toolAreaMm2: tool,
       bagAreaMm2: positive(m.bagAreaMm2) ?? tool,
       levels,
       outerAreaMm2: outer,
       trimLengthMm: trim,
-      openingsAreaMm2: num(m.openingsAreaMm2) ?? 0,
+      openingsAreaMm2: flatStack ? 0 : (num(m.openingsAreaMm2) ?? 0),
       footprintMm: [Math.max(fp[0]!, fp[1]!), Math.min(fp[0]!, fp[1]!)],
       heightMm: positive(m.heightMm) ?? 0,
       curvaturePerM: num(m.curvaturePerM) ?? 0,

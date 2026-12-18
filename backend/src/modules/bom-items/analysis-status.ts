@@ -3,6 +3,7 @@ import {
   DRAWING_MEASURE_VERSION,
   knownWeightChanged,
 } from '../drawing-readings/drawing-measure';
+import { COMPOSITES_EXTRACTION_VERSION } from './costing/composites/composites-route';
 import { HYDROFORM_EXTRACTION_VERSION } from './costing/hydroforming/hydroforming-part';
 import { materialClassFromName } from './costing/machining/process/cost-machining-engine';
 import { PCB_GEOMETRY_VERSION } from './costing/pcb/board-graph/pcb-geometry';
@@ -208,6 +209,11 @@ export function castingStatusOf(rowStatuses: readonly string[]): AnalysisKindSta
 const PROCESS_MEASUREMENT: Readonly<
   Record<string, { key: string; version: string; families: readonly string[] }>
 > = {
+  Composites: {
+    key: 'compositeLaminate',
+    version: COMPOSITES_EXTRACTION_VERSION,
+    families: ['composite'],
+  },
   'Sheet Metal - Hydroforming': {
     key: 'hydroformGeometry',
     version: HYDROFORM_EXTRACTION_VERSION,

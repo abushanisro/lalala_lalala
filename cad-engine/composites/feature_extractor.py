@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import logging
 import math
+from dataclasses import replace
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from injection_molding.recognition.holes import recognize_holes
 from injection_molding.recognition.mesh import FaceMesh, tessellate_faces
-from injection_molding.recognition.pull_direction import choose_pull_direction
+from injection_molding.recognition.pull_direction import candidate_directions, choose_pull_direction
 from injection_molding.recognition.vec import Vec, cross, dot, unit
 from injection_molding.recognition.wall_thickness import measure_wall_thickness
 from shared.casting_geometry import _faces
@@ -15,13 +16,14 @@ from forging.feature_extractor import extreme_faces, hole_features
 
 logger = logging.getLogger(__name__)
 
-VERSION = "composites-1"
+VERSION = "composites-2"
 
 SIDE_WALL_DEG = 0.3
 EDGE_STRIP_WIDTH_FACTOR = 1.5
 LEVEL_TOLERANCE_MM = 0.05
 LEVEL_TOLERANCE_FRACTION = 0.02
 CURVATURE_GRID = 5
+SKIN_SHARE_MIN = 0.8
 
 
 def _edge_topology(shape: Any) -> Tuple[Dict[int, float], Dict[int, List[int]], Dict[int, float]]:
@@ -254,9 +256,11 @@ def curvature_summary(curv: Dict[int, float], area: Dict[int, float]) -> Dict[st
 
 
 def laminate_measurements(meshes: Sequence[FaceMesh], tool: Set[int], bag: Set[int], trim_faces: Set[int], area: Dict[int, float],
-                          shape_outline: Dict[str, Any], direction: Vec, tol: float) -> Dict[str, Any]:
+                          shape_outline: Dict[str, Any], direction: Vec, tol: float, stack: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    tool_area = stack["outline_area_mm2"] if stack else round(sum(area[i] for i in tool), 3)
     out: Dict[str, Any] = {
-        "tool_area": {"value": round(sum(area[i] for i in tool), 3), "unit": "mm2", "method": "the tool side's faces",
+        "tool_area": {"value": tool_area, "unit": "mm2",
+                      "method": "the outline the flat stack is laid up to" if stack else "the tool side's faces",
                       "occurrences": [{"face_ids": sorted(tool)}], "reconciles": True},
         "trim_length": {"value": shape_outline["trim_length_mm"], "unit": "mm", "method": "the edge strips the laminate is trimmed along",
                         "occurrences": [{"face_ids": sorted(trim_faces)}], "reconciles": bool(trim_faces)},
@@ -291,6 +295,62 @@ def skin_features(tool: Set[int], levels: Sequence[Dict[str, Any]], edges: Set[i
     return out
 
 
+def thin_axis(meshes: Sequence[FaceMesh]) -> Vec:
+    points = [v for f in meshes for t in f.triangles for v in t.vertices]
+
+    def extent(d: Vec) -> float:
+        spans = [dot(p, d) for p in points]
+        return max(spans) - min(spans)
+
+    return min(candidate_directions(meshes), key=extent)
+
+
+def solid_volume(shape: Any) -> float:
+    from OCC.Core.BRepGProp import brepgprop  # type: ignore
+    from OCC.Core.GProp import GProp_GProps  # type: ignore
+
+    props = GProp_GProps()
+    brepgprop.VolumeProperties(shape, props)
+    return abs(float(props.Mass()))
+
+
+def is_laminate_shell(levels: Sequence[Dict[str, Any]], tool: Set[int], bag: Set[int], area: Dict[int, float]) -> bool:
+    total = sum(area.values())
+    skins = sum(area.get(i, 0.0) for i in tool | bag)
+    return bool(levels) and bool(tool) and bool(bag) and total > 0 and skins >= SKIN_SHARE_MIN * total
+
+
+def side_faces(meshes: Sequence[FaceMesh], direction: Vec, tol: float) -> Tuple[Set[int], Set[int]]:
+    d = unit(direction)
+    ends = set(extreme_faces(meshes, d, tol))
+    lowest = {f.index: min(dot(v, d) for t in f.triangles for v in t.vertices) for f in meshes if f.triangles}
+    floor = min(lowest.values()) if lowest else 0.0
+    bottom = {i for i in ends if lowest.get(i, math.inf) <= floor + tol}
+    return bottom, ends - bottom
+
+
+def flat_stack(shape: Any, meshes: Sequence[FaceMesh], direction: Vec, area: Dict[int, float], tol: float) -> Dict[str, Any]:
+    shape_outline = outline(meshes, set(area), direction)
+    height = shape_outline["height_mm"]
+    outer = shape_outline["outer_area_mm2"]
+    tool, bag = side_faces(meshes, direction, tol)
+    stock = outer * height
+    volume = solid_volume(shape)
+    level = {
+        "thickness_mm": round(height, 3), "band_thickness_mm": [round(height, 3), round(height, 3)],
+        "band_area_mm2": round(outer, 2), "region_area_mm2": round(outer, 2),
+        "region_perimeter_mm": shape_outline["trim_length_mm"], "face_ids": sorted(bag),
+    }
+    return {
+        "outline": shape_outline, "tool": tool, "bag": bag, "levels": [level],
+        "stack": {
+            "footprint_mm": shape_outline["footprint_mm"], "height_mm": round(height, 3),
+            "outline_area_mm2": round(outer, 2), "stock_volume_mm3": round(stock, 1),
+            "part_volume_mm3": round(volume, 1), "removed_volume_mm3": round(max(0.0, stock - volume), 1),
+        },
+    }
+
+
 class CompositeFeatureExtractor:
     def extract(
         self,
@@ -317,8 +377,22 @@ class CompositeFeatureExtractor:
         area = {f.index: f.area for f in meshes}
         edges = {i for i, k in kinds.items() if k == "edge"} - hole_faces
         levels = thickness_levels(bag, area, thickness, edge_faces, edge_length, hole_faces, step_faces(edges, tool, bag, edge_faces))
-        shape_outline = outline(meshes, tool, direction)
-        curv = curvature_summary(face_curvature(shape, tool), area)
+        stack: Optional[Dict[str, Any]] = None
+        if is_laminate_shell(levels, tool, bag, area):
+            form = "shell"
+            shape_outline = outline(meshes, tool, direction)
+            curv = curvature_summary(face_curvature(shape, tool), area)
+        else:
+            form = "flat_stack"
+            if layup_direction_override is None:
+                direction = thin_axis(meshes)
+                layup = replace(choose_pull_direction(meshes, SIDE_WALL_DEG, direction), source="thin_axis")
+                holes = recognize_holes(meshes, direction)
+                hole_faces = {i for h in holes["holes"] for i in h["face_ids"]}
+            made = flat_stack(shape, meshes, direction, area, deflection * 2.0)
+            shape_outline, tool, bag, levels, stack = made["outline"], made["tool"], made["bag"], made["levels"], made["stack"]
+            edges = set(area) - tool - bag - hole_faces
+            curv = curvature_summary({i: 0.0 for i in tool}, area)
 
         stable: Dict[int, str] = {}
         try:
@@ -327,20 +401,24 @@ class CompositeFeatureExtractor:
             logger.warning(f"[Composites] stable_face_id build failed: {e}")
         features = hole_features(holes["holes"], stable) + skin_features(tool, levels, edges, stable)
         skin_t = levels[0]["thickness_mm"] if levels else None
+        tool_area = stack["outline_area_mm2"] if stack else round(sum(area[i] for i in tool), 2)
+        bag_area = stack["outline_area_mm2"] if stack else round(sum(area[i] for i in bag), 2)
 
         logger.info(
-            f"[Composites] layup={[round(c, 3) for c in direction]} ({layup.source}) tool_area={sum(area[i] for i in tool):.0f}mm2 "
+            f"[Composites] form={form} layup={[round(c, 3) for c in direction]} ({layup.source}) tool_area={tool_area:.0f}mm2 "
             f"levels={[l['thickness_mm'] for l in levels]} trim={shape_outline['trim_length_mm']}mm openings={len(shape_outline['openings'])} "
             f"holes={len(holes['holes'])} curvature_max={curv['max_per_m']}/m"
         )
         return {
             "extraction_version": VERSION,
+            "form": form,
+            "stack": stack,
             "layup_direction": {
                 "vector": [round(c, 5) for c in direction], "source": layup.source, "axis": layup.nearest_axis(),
                 "undercut_area_mm2": round(layup.undercut_area_mm2, 2),
             },
             "surfaces": {
-                "tool_area_mm2": round(sum(area[i] for i in tool), 2), "bag_area_mm2": round(sum(area[i] for i in bag), 2),
+                "tool_area_mm2": tool_area, "bag_area_mm2": bag_area,
                 "edge_area_mm2": round(sum(area[i] for i in edges), 2),
                 "tool_face_ids": sorted(tool), "bag_face_ids": sorted(bag), "edge_face_ids": sorted(edges),
             },
@@ -361,6 +439,6 @@ class CompositeFeatureExtractor:
                 "conditions": [],
                 "measurements": laminate_measurements(
                     meshes, tool, bag, {i for i in edges if any(i in ids and any(j in tool for j in ids) for ids in edge_faces.values())},
-                    area, shape_outline, direction, deflection * 2.0),
+                    area, shape_outline, direction, deflection * 2.0, stack),
             },
         }

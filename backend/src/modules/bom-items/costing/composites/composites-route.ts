@@ -30,6 +30,7 @@ import {
   type SandMaterial,
   type StepOutcome,
 } from '../casting/sand/sand-steps';
+import { noCostFeatureLine } from '../shared/core/engine-kernel';
 
 export const COMPOSITES_DOMAIN = 'composites';
 export const COMPOSITES_PROCESS_GROUP = 'Composites';
@@ -97,6 +98,21 @@ const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const r4 = (n: number) => Math.round(n * 10000) / 10000;
 const fail = (...reasons: string[]): StepOutcome => ({ ok: false, reasons });
 const isGap = (l: ProcessLineCost) => l.physicsGap != null;
+
+export function stackMachiningLines(
+  m: StackMachining | null | undefined,
+): ProcessLineCost[] {
+  if (!m || !(m.removedVolumeMm3 > 0)) return [];
+  return [
+    {
+      ...noCostFeatureLine({
+        reason: `Composite machining: ${r2(m.removedVolumeMm3 / 1000)} cm³ removed from the ${r2(m.heightMm)} mm flat stack (no composite cutting data in memory/Machining)`,
+        processGroup: COMPOSITES_PROCESS_GROUP,
+      }),
+      actsOnWholePart: true,
+    },
+  ];
+}
 type Row = Readonly<Record<string, unknown>>;
 
 export interface LaminateLevel {
@@ -106,7 +122,16 @@ export interface LaminateLevel {
   faceIds: readonly number[];
 }
 
+export const COMPOSITES_EXTRACTION_VERSION = 'composites-2';
+
+export interface StackMachining {
+  heightMm: number;
+  stockVolumeMm3: number;
+  removedVolumeMm3: number;
+}
+
 export interface CompositePart {
+  machining?: StackMachining | null;
   toolAreaMm2: number;
   bagAreaMm2: number;
   levels: readonly LaminateLevel[];
@@ -1100,6 +1125,7 @@ export function buildCompositesRoutes(input: CompositesRouteInput): {
       { ...bag.line, actsOnWholePart: true },
       { ...cure.line, actsOnWholePart: true },
       { ...bench.line, actsOnWholePart: true },
+      ...stackMachiningLines(part.machining),
     ];
     const complete = !lines.some(isGap);
     const materialCost = plyCost + coreCost;
