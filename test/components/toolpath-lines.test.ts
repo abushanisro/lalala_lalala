@@ -5,6 +5,7 @@ import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeome
 import { describe, expect, it } from 'vitest';
 
 import { SELECTION_RENDER_ORDER, TOOLPATH_ORDER, toolpathLine } from '@/components/viewer/toolpath-lines';
+import { TO_COME } from '@/lib/cam/path-legibility';
 
 const segment = () => {
   const g = new LineSegmentsGeometry();
@@ -55,7 +56,7 @@ describe('the toolpath over a selection of the model', () => {
     // The band is not one of the operations' own colours, nor the colour of the cuts to come.
     const source = readFileSync(join(process.cwd(), 'components/viewer/toolpath-lines.tsx'), 'utf8');
     const halo = /const ACTIVE_HALO_COLOUR = "(#[0-9a-f]{6})"/.exec(source)?.[1];
-    const toCome = /const TO_COME_COLOUR = "(#[0-9a-f]{6})"/.exec(source)?.[1];
+    const toCome: string = TO_COME.colour;
     const palette = readFileSync(join(process.cwd(), 'lib/cam/nc-programs.ts'), 'utf8');
     expect(halo).toMatch(/^#/);
     expect(toCome).toMatch(/^#/);
@@ -72,6 +73,20 @@ describe('the toolpath over a selection of the model', () => {
     expect(source).toContain('focused.done.geometry.instanceCount = segmentsDone(focused.ends, t)');
     // The operation's colour is the line's own in every state: nothing but the operation chooses it.
     expect(source.match(/operationColour\(/g)?.length).toBe(3);
+  });
+
+  it("marks where a wire EDM threads its wire above the cuts made and below a picked operation, on an edge of its own", () => {
+    expect(TOOLPATH_ORDER.thread).toBeGreaterThan(TOOLPATH_ORDER.cutDone);
+    expect(TOOLPATH_ORDER.thread).toBeLessThan(TOOLPATH_ORDER.focusAllCasing);
+    expect(TOOLPATH_ORDER.threadCasing).toBeGreaterThan(TOOLPATH_ORDER.cutDone);
+    expect(TOOLPATH_ORDER.threadCasing).toBeLessThan(TOOLPATH_ORDER.thread);
+    const source = readFileSync(join(process.cwd(), 'components/viewer/toolpath-lines.tsx'), 'utf8');
+    // A threading is no move: it is neither drawn as a cut nor as a rapid, and the wire is red only while it cuts.
+    expect(source).toContain('if (run.kind === "thread") {');
+    expect(source).toContain('const cutting = toolpath.runs[at.run]?.kind === "cut";');
+    const colour = /const THREAD_COLOUR = "(#[0-9a-f]{6})"/.exec(source)?.[1];
+    expect(colour).toMatch(/^#/);
+    expect(colour).not.toBe('#e5e7eb');   // the rapid's
   });
 
   it('keeps a dashed line dashed', () => {

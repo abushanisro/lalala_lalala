@@ -3678,6 +3678,108 @@
       "setupTimeSource": "machine",
       "calculationTrace": [
         {
+          "fieldName": "Dimensions on the Drawing",
+          "displayLabel": "Dimensions on the Drawing",
+          "kind": "input",
+          "value": 0,
+          "unit": null,
+          "source": "The drawing's dimensions are not counted, and the part states no tolerance: nothing is measured on the first part of a batch",
+          "ref": {
+            "kind": "calculation",
+            "name": "Dimensions measured on the first part of a batch",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Dimensions the drawing shows",
+                "displayLabel": "Dimensions the drawing shows",
+                "kind": "input",
+                "value": "not counted",
+                "unit": null,
+                "source": "No drawing reading with a dimension count"
+              },
+              {
+                "fieldName": "Toleranced characteristics",
+                "displayLabel": "Toleranced characteristics",
+                "kind": "input",
+                "value": 0,
+                "unit": null,
+                "source": "The part states no tolerance"
+              },
+              {
+                "fieldName": "Dimensions measured",
+                "displayLabel": "Dimensions measured",
+                "kind": "calculated",
+                "value": 0,
+                "unit": null,
+                "formula": "the toleranced characteristics",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Toleranced Characteristics",
+          "displayLabel": "Toleranced Characteristics",
+          "kind": "input",
+          "value": 0,
+          "unit": null,
+          "source": "The part states no tolerance",
+          "ref": {
+            "kind": "calculation",
+            "name": "Toleranced characteristics",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Toleranced characteristics",
+                "displayLabel": "Toleranced characteristics",
+                "kind": "input",
+                "value": 0,
+                "unit": null,
+                "source": "The part states no tolerance"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "General Check Time",
+          "displayLabel": "General Check Time (s)",
+          "kind": "input",
+          "value": 0,
+          "unit": "s",
+          "source": "No check time on file for a dimension with no tolerance of its own",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "inspection_check_times",
+            "column": "Seconds Per Check",
+            "row": null
+          }
+        },
+        {
+          "fieldName": "Toleranced Check Time",
+          "displayLabel": "Toleranced Check Time (s)",
+          "kind": "input",
+          "value": 0,
+          "unit": "s",
+          "source": "No toleranced check has a time",
+          "ref": {
+            "kind": "calculation",
+            "name": "The toleranced checks of one part",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Toleranced Check Time",
+                "displayLabel": "Toleranced Check Time (s)",
+                "kind": "calculated",
+                "value": 0,
+                "unit": "s",
+                "formula": "no toleranced check has a time",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
           "fieldName": "Batch Inspection Time",
           "displayLabel": "Batch Inspection Time (s)",
           "kind": "input",
@@ -3839,7 +3941,16 @@
           "kind": "calculated",
           "value": 12,
           "unit": "s",
-          "formula": "{Batch Inspection Time} / {Sample Quantity}",
+          "formula": "IF({Toleranced Check Time} > 0, {Toleranced Check Time}, {Batch Inspection Time} / {Sample Quantity})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "First Article Time",
+          "displayLabel": "First Article Time (s)",
+          "kind": "calculated",
+          "value": 12,
+          "unit": "s",
+          "formula": "max({Dimensions on the Drawing} - {Toleranced Characteristics}, 0) * {General Check Time} + {Time per Sampled Part}",
           "stepType": "physics"
         },
         {
@@ -3857,7 +3968,7 @@
           "kind": "calculated",
           "value": 1.2,
           "unit": "s",
-          "formula": "{Sampled Parts} * {Time per Sampled Part} / {Batch Size}",
+          "formula": "({First Article Time} + max({Sampled Parts} - 1, 0) * {Time per Sampled Part}) / {Batch Size}",
           "stepType": "physics"
         },
         {

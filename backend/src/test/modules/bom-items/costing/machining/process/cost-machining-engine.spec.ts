@@ -324,7 +324,7 @@ describe('Part Setup is the first line of the machine', () => {
   });
 });
 
-describe('inspection line — the machining workbook\'s Inspection sheet (60 s a batch for 5 of every 50 parts)', () => {
+describe('inspection line — by what there is to measure; the workbook\'s Inspection sheet (60 s a batch for 5 of every 50 parts) where nothing is stated', () => {
   const inspOf = (r: ReturnType<typeof computeMillingCostSummary>) => r.processLines.find((l) => l.process === 'Inspection')!;
   const step = (r: ReturnType<typeof computeMillingCostSummary>, field: string) => inspOf(r).calculationTrace!.find((s) => s.fieldName === field)!;
   const atBatch = (batchSize: number) => computeMillingCostSummary(milledInput({ batchSize, workbook: workbookFixture() }), mc('3_axis_mill'));
@@ -389,6 +389,72 @@ describe('inspection line — the machining workbook\'s Inspection sheet (60 s a
     expect(insp.featureBreakdown).toEqual([expect.objectContaining({
       name: 'Feature Inspection ×3', count: 3, featureIds: ['hole_d4', 'step_1'], occurrenceRefs: inspected,
     })]);
+  });
+
+  // What there is to measure (inspection-time.ts): a drawing of 30 dimensions, 6 of them toleranced, with the staged check times.
+  const CHECK_TIMES = [
+    { instrument: 'Digital caliper', seconds: 5.76, status: 'published' as const, basis: 'BasicMOST measure M16', source: null },
+    { instrument: 'Coordinate measuring machine', seconds: 15, status: 'estimate' as const, basis: 'an engineering estimate', source: null },
+  ];
+  const checkOn = (instrument: string | null, n: number) => ({ instrument, label: `SimpleHole:${String(n)}`, featureId: 'hole_d4', occurrenceIndex: n });
+  const WORK = {
+    drawingDimensions: 30, times: CHECK_TIMES, general: 'Digital caliper',
+    checks: [checkOn('Digital caliper', 0), checkOn('Digital caliper', 1), checkOn('Digital caliper', 2), checkOn('Digital caliper', 3), checkOn('Coordinate measuring machine', 4), checkOn('Coordinate measuring machine', 5)],
+  };
+  const stepOf = (line: ReturnType<typeof inspOf>, name: string) => {
+    const found = (line.calculationTrace ?? []).find((st) => st.fieldName === name);
+    if (!found) throw new Error(`no ${name} step`);
+    return found;
+  };
+
+  it('is timed by what there is to measure: every dimension on the first part of a batch, the toleranced ones on each sampled part', () => {
+    const insp = inspOf(computeMillingCostSummary(milledInput({ batchSize: 50, workbook: workbookFixture(), inspection: WORK }), mc('3_axis_mill')));
+    const toleranced = 4 * 5.76 + 2 * 15;                       // 53.04 s: the six toleranced checks of one part
+    const firstArticle = 24 * 5.76 + toleranced;                // the other 24 dimensions with the caliper
+    expect(stepOf(insp, 'Dimensions on the Drawing').value).toBe(30);
+    expect(stepOf(insp, 'Toleranced Characteristics').value).toBe(6);
+    expect(stepOf(insp, 'Toleranced Check Time').value).toBeCloseTo(toleranced, 3);
+    expect(stepOf(insp, 'First Article Time').value).toBeCloseTo(firstArticle, 2);
+    // 5 parts of the batch of 50 are sampled, the first article one of them.
+    expect(Number(stepOf(insp, 'Cycle Time').value)).toBeCloseTo((firstArticle + 4 * toleranced) / 50, 3);
+  });
+
+  it('says its check times are provisional, and opens the row of the table each came from', () => {
+    const insp = inspOf(computeMillingCostSummary(milledInput({ batchSize: 50, workbook: workbookFixture(), inspection: WORK }), mc('3_axis_mill')));
+    const general = stepOf(insp, 'General Check Time');
+    expect(general.source).toMatch(/inspection_check_times: Digital caliper.*provisional, a published work-measurement value/);
+    expect(general.ref).toEqual({ kind: 'lookup', domain: 'machining', table: 'inspection_check_times', column: 'Seconds Per Check', row: { Instrument: 'Digital caliper' } });
+    expect(stepOf(insp, 'Toleranced Check Time').source).toBe('The toleranced checks of one part: 4 × 5.76 s Digital caliper + 2 × 15 s Coordinate measuring machine (inspection_check_times, provisional)');
+  });
+
+  it('lists what is checked by instrument, with the features each instrument checks', () => {
+    const insp = inspOf(computeMillingCostSummary(milledInput({ batchSize: 50, workbook: workbookFixture(), inspection: WORK }), mc('3_axis_mill')));
+    expect(insp.featureBreakdown).toEqual([
+      expect.objectContaining({ name: 'Digital caliper ×4', count: 4, timeSec: 4 * 5.76, featureIds: ['hole_d4'], occurrenceRefs: [0, 1, 2, 3].map((occurrenceIndex) => ({ featureId: 'hole_d4', occurrenceIndex })) }),
+      expect.objectContaining({ name: 'Coordinate measuring machine ×2', count: 2, timeSec: 30 }),
+    ]);
+  });
+
+  it('a check whose instrument has no time on file is named beside the cost, and given no time', () => {
+    const work = { ...WORK, checks: [...WORK.checks, checkOn('Dial bore gauge', 6), checkOn(null, 7)] };
+    const result = computeMillingCostSummary(milledInput({ batchSize: 50, workbook: workbookFixture(), inspection: work }), mc('3_axis_mill'));
+    expect(stepOf(inspOf(result), 'Toleranced Check Time').value).toBeCloseTo(4 * 5.76 + 2 * 15, 3);
+    expect(result.warnings).toContain('Inspection: not timed: 1 check with the Dial bore gauge (no check time on file for it); 1 tolerance no instrument on file is fine enough for.');
+  });
+
+  it('a drawing whose dimensions were not counted: the first part is measured on the toleranced characteristics alone, and the line says so', () => {
+    const insp = inspOf(computeMillingCostSummary(milledInput({ batchSize: 50, workbook: workbookFixture(), inspection: { ...WORK, drawingDimensions: null } }), mc('3_axis_mill')));
+    expect(stepOf(insp, 'Dimensions on the Drawing').value).toBe(6);
+    expect(stepOf(insp, 'Dimensions on the Drawing').source).toBe("The drawing's dimensions are not counted: the first part of a batch is measured on its 6 toleranced characteristics alone");
+    expect(Number(stepOf(insp, 'Cycle Time').value)).toBeCloseTo((5 * (4 * 5.76 + 2 * 15)) / 50, 3);
+  });
+
+  it('a part that states nothing to measure keeps the workbook\'s time: 12 s a sampled part', () => {
+    const stated = inspOf(computeMillingCostSummary(milledInput({ batchSize: 50, workbook: workbookFixture(), inspection: { drawingDimensions: null, checks: [], times: CHECK_TIMES, general: 'Digital caliper' } }), mc('3_axis_mill')));
+    const none = inspOf(atBatch(50));
+    expect(Number(stepOf(stated, 'Cycle Time').value)).toBeCloseTo(1.2, 6);
+    expect(none.cycleTimeMin).toBe(stated.cycleTimeMin);
+    expect(stepOf(stated, 'Time per Sampled Part').value).toBe(12);
   });
 
   it('emits the inspection line on turned parts too', () => {
@@ -2463,6 +2529,81 @@ describe('Wire EDM — new operation, real hardened-slot trigger', () => {
     expect(line.cycleTimeMin).toBeCloseTo((3 * each + 12) / 60, 4);
     expect(line.camTime?.calculatorMin).toBeCloseTo(((100 / 5.8) * 60 + (100 / 4.8) * 60) * 3 / 60, 1);
     expect(line.calculationTrace?.some((s) => s.fieldName === 'Wire EDM cycle time')).toBe(true);
+  });
+
+  // A recorded wire program (costing/cam/wire-program.ts): two closed slots 20 x 6 through 6 mm, each one occurrence on the model.
+  const WIRE_TECH = {
+    source: 'published typical', material: 'hardened tool steel', wire: '0.25 mm brass',
+    areaRate: [[6, 24]] as [number, number][], skimFeedRatio: [0.5], threadingS: 12,
+  };
+  const twoSlots = [{
+    lengthMm: 20, widthMm: 6, thicknessMm: 6, opening: 'closed', count: 2,
+    occurrences: [{ featureId: 'slot-1', occurrenceIndex: 0 }, { featureId: 'slot-1', occurrenceIndex: 1 }],
+  }];
+  const wireLine = (wireRecorded: MachiningCostInput['wireRecorded']) => {
+    const result = computeMillingCostSummary(
+      milledInput({ wireEdmCandidates: twoSlots, wireEdmParams: WIRE_EDM_PARAMS, wireEdmRate: rate(1400, { machineClass: 'wire_edm', wireEdmTech: WIRE_TECH }), wireRecorded }),
+      mc('3_axis_mill'),
+    );
+    const line = result.processLines.find((l) => l.process === 'Wire EDM');
+    if (!line) throw new Error('no Wire EDM line');
+    return { line, warnings: result.warnings };
+  };
+  // The table's time for one slot: outline 2 x (20 - 6) + pi x 6 = 46.85 mm at 24 / 6 = 4 mm/min, a skim at 2 mm/min, and its threading.
+  const outline = 2 * 14 + Math.PI * 6;
+  const tableEach = (outline / 4) * 60 + (outline / 2) * 60 + 12;
+  const slotRecorded = (place: number, over: Record<string, unknown> = {}) => ({
+    program: 'wire-edm-1-wire-1.nc', place, totalS: 2200, cuttingS: 2180, rapidS: 8, threadS: 12, pathMm: 46.85, thicknessMm: 6,
+    passes: [{ name: 'rough', feedMmMin: 4 }, { name: 'skim 1', feedMmMin: 2 }], ...over,
+  });
+  const recordedOf = (slots: [string, ReturnType<typeof slotRecorded>][], notGenerated: [string, string][] = []) =>
+    ({ slots: new Map(slots), notGenerated: new Map(notGenerated), programs: ['wire-edm-1-wire-1.nc'] });
+
+  it('states what its program is written from: each slot the model places, its wall, and its passes at the feeds of its time', () => {
+    const { line } = wireLine(null);
+    expect(line.wirePlan).toEqual({
+      machineName: expect.any(String) as string, wire: '0.25 mm brass', threadingS: 12,
+      slots: [0, 1].map((occurrenceIndex) => ({
+        key: `slot-1#${String(occurrenceIndex)}`, label: '20 mm slot x 6 mm through 6 mm', featureId: 'slot-1', occurrenceIndex, thicknessMm: 6,
+        passes: [{ name: 'rough', feedMmMin: 4 }, { name: 'skim 1', feedMmMin: 2 }],
+      })),
+    });
+    // With no program recorded the line is the table's time, as before, and names no program to play.
+    expect(line.cycleTimeMin).toBeCloseTo((2 * tableEach) / 60, 3);
+    expect(line.camTime?.programs).toEqual([]);
+    expect(line.camTime?.operations.every((o) => o.place === undefined)).toBe(true);
+  });
+
+  it('takes its time from the recorded program once each slot is recorded as it would be written now, the table\'s time beside it', () => {
+    const { line, warnings } = wireLine(recordedOf([['slot-1#0', slotRecorded(0)], ['slot-1#1', slotRecorded(1, { totalS: 2190, rapidS: 0 })]]));
+    expect(line.cycleTimeMin).toBeCloseTo((2200 + 2190) / 60, 3);
+    expect(line.camTime).toMatchObject({
+      source: 'generated', programs: ['wire-edm-1-wire-1.nc'],
+      operations: [
+        { name: '20 mm slot x 6 mm through 6 mm', program: 'wire-edm-1-wire-1.nc', place: 0, timeSec: 2200 },
+        { name: '20 mm slot x 6 mm through 6 mm', program: 'wire-edm-1-wire-1.nc', place: 1, timeSec: 2190 },
+      ],
+    });
+    const step = (name: string) => line.calculationTrace?.find((st) => st.fieldName === name);
+    expect(step('By the technology table, on the lengths the features state')?.value).toBeCloseTo(2 * tableEach, 1);
+    expect(step('Wire EDM cycle time')?.value).toBeCloseTo(4390, 2);
+    expect(step('Wire EDM cycle time')?.formula).toBe("The recorded program's moves: each slot's cutting, wire threading and positioning");
+    expect(warnings.some((w) => /no path is recorded|written for other feeds/.test(w))).toBe(false);
+  });
+
+  it('a slot the program could not be written for keeps the table\'s time, and the line says why it has no recorded path', () => {
+    const { line, warnings } = wireLine(recordedOf([['slot-1#0', slotRecorded(0)]], [['slot-1#1', 'the slot has a floor: a wire cuts through the part, not to a depth']]));
+    expect(line.cycleTimeMin).toBeCloseTo((2200 + tableEach) / 60, 3);
+    expect(line.camTime?.operations.map((o) => o.place)).toEqual([0, undefined]);
+    expect(warnings).toContain('Wire EDM: no path is recorded for 20 mm slot x 6 mm through 6 mm: the slot has a floor: a wire cuts through the part, not to a depth. It is timed on the length its feature states.');
+  });
+
+  it('a program written for other feeds (another machine, another finish) is not used, and the line says it is to be written again', () => {
+    const stale = slotRecorded(0, { passes: [{ name: 'rough', feedMmMin: 5.5 }, { name: 'skim 1', feedMmMin: 2.75 }] });
+    const { line, warnings } = wireLine(recordedOf([['slot-1#0', stale], ['slot-1#1', { ...stale, place: 1 }]]));
+    expect(line.cycleTimeMin).toBeCloseTo((2 * tableEach) / 60, 3);
+    expect(line.camTime?.programs).toEqual([]);
+    expect(warnings).toContain('Wire EDM: the recorded program was written for other feeds or another wall (another machine or finish): its time is not used until the program is written again.');
   });
 
   it('keeps the calculator when a slot does not state the wall it goes through', () => {

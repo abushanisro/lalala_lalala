@@ -16,7 +16,7 @@
  *
  * Pure: no model call, no engine call, no database.
  */
-import { DRAWING_FACES, DrawingReadingError, GEOMETRIC_CHARACTERISTICS, MACHINED_FEATURE_KINDS, featuresFrom, list, object, text, tolerancesFrom, words } from './drawing-reading';
+import { DRAWING_FACES, DrawingReadingError, GEOMETRIC_CHARACTERISTICS, MACHINED_FEATURE_KINDS, countOfDimensions, featuresFrom, list, object, text, tolerancesFrom, words } from './drawing-reading';
 
 import type { DrawingDocument } from './drawing-document';
 import type { DrawingFace, DrawingFeature, DrawingHole, DrawingTolerance } from './drawing-reading';
@@ -73,6 +73,8 @@ export interface SheetReading {
   features: (DrawingFeature & { view: string | null })[];
   tolerances: DrawingTolerance[];
   generalTolerance: string | null;
+  /** The dimensions this sheet shows, each counted for every feature it applies to; references to another view left out. 0: it shows none. null: not counted. */
+  dimensionCount: number | null;
   notes: string[];
   unsure: string[];
 }
@@ -99,6 +101,7 @@ export const DRAWING_SHEET_SCHEMA = object({
     nominalMm: number, diameter: flag, bandMm: number, fit: text, count: number, unsure: flag,
   })),
   generalTolerance: text,
+  dimensionCount: number,
   notes: list(text),
   unsure: list(text),
 });
@@ -127,6 +130,7 @@ Rules:
   - kind is "size" for a dimension with its own tolerance, "geometric" for a feature control frame. stated is the callout as written; for a geometric tolerance its frame, then in brackets what the frame is on in the sheet's own figures ("⌖ 0.05 A B C (36X Ø6.2 - 15 DEEP)", "⏥ 0.1 (top face, 1060 × 910)").
   - nominalMm is the dimension it is on and diameter is true when that is a diameter (a surface with no dimension: 0 and false). bandMm is the width of the tolerance (±0.01 is 0.02), 0 when only a fit class is given; for a geometric tolerance the width or diameter of its zone. fit is the ISO fit class as written, otherwise "". characteristic is what a geometric tolerance controls, "none" for a size. count is how many features carry it. unsure is true when you could not read it clearly or cannot tell what it is on.
 - generalTolerance is the general tolerance note as written when this sheet has one, otherwise "".
+- dimensionCount is how many dimensions this sheet shows: every linear, diameter, radius, angle, depth, chamfer and thread dimension, and every feature control frame, in every view and detail. A dimension that applies to several features counts once for each (4X Ø5 is 4; 1 when it does not say). Leave out a dimension marked REF, in brackets, or only pointing at another view: it is counted where it is given. Do not count the title block, the revision table, the scale, item numbers, zone letters, the general tolerance note or the rows of an item list. Count from the tiles, one view at a time. 0 when this sheet shows no dimension (a sheet of notes, an item list, a picture of the part); -1 when it shows dimensions you could not count.
 - notes are the notes on this sheet that bear on cost or on how a callout is to be read (heat treatment, coating, inspection, what a flagged note number means), each as written.
 - unsure lists, in plain words, what you could not read clearly on this sheet.
 - If the pictures are not a sheet of an engineering drawing, set isDrawing to false and every list to empty.
@@ -216,6 +220,8 @@ export function sheetFromAi(raw: unknown, page: number): SheetReading | null {
     items, holes, features,
     tolerances: tolerancesFrom(raw.tolerances).tolerances,
     generalTolerance: word(raw.generalTolerance, 300),
+    // A sheet may show none (0): only what is no count at all is "not counted".
+    dimensionCount: raw.dimensionCount === 0 ? 0 : countOfDimensions(raw.dimensionCount),
     notes: words(raw.notes),
     unsure,
   };
@@ -277,6 +283,17 @@ Join them into one reading of the part:
 - Give each hole the face it is drilled from on the part as a whole, from the views.${failed}
 
 ${JSON.stringify(sheets.map(compact))}`;
+}
+
+/**
+ * The dimensions of a drawing whose sheets were read apart: the sheets' own counts added up (each was counted from sharp pictures, and
+ * leaves out what only refers to another view). Null when a sheet could not be read apart or was not counted (a sum that leaves a sheet
+ * out is not the drawing's count), or when no sheet shows a dimension: the drawing is then counted in a reading of its own.
+ */
+export function dimensionsOfSheets(sheets: readonly SheetReading[], unread: readonly number[] = []): number | null {
+  if (sheets.length === 0 || unread.length > 0 || sheets.some(sheet => sheet.dimensionCount == null)) return null;
+  const total = sheets.reduce((sum, sheet) => sum + (sheet.dimensionCount ?? 0), 0);
+  return total >= 1 ? total : null;
 }
 
 /**

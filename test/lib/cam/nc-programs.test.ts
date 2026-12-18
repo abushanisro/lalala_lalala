@@ -110,6 +110,10 @@ describe('the tool an operation is drawn with', () => {
     expect(toolShape('ROUGH Z-LEVEL - END MILL D20', false)).toEqual({ cutter: 'end', diameterMm: 20 });
     expect(toolShape('FACE - FACE MILL D50', false)).toEqual({ cutter: 'face', diameterMm: 50 });
     expect(toolShape('SPOT DRILL - SPOT DRILL D10', false)).toEqual({ cutter: 'drill', diameterMm: 10 });
+    // A wire EDM's operation names its wire first: it is drawn as a wire whatever sizes its slot's name holds.
+    expect(toolShape('WIRE D0.25 - 8 MM SLOT X 2 MM THROUGH 6 MM', false)).toEqual({ cutter: 'wire', diameterMm: 0.25 });
+    expect(toolShape('WIRE - 20 MM SLOT X 6 MM THROUGH 6 MM', false)).toEqual({ cutter: 'wire', diameterMm: 0.25 });
+    expect(toolShape('ROUGH - END MILL D10 (WIRE BRUSH AFTER)', false).cutter).toBe('end');
     expect(toolShape('DRILL 6.8 MM', false)).toEqual({ cutter: 'drill', diameterMm: 6.8 });
     expect(toolShape('TAP M8', false)).toEqual({ cutter: 'drill', diameterMm: 8 });
     expect(toolShape('', false)).toEqual({ cutter: 'end', diameterMm: 10 });

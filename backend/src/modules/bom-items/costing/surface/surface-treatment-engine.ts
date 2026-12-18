@@ -291,16 +291,23 @@ function conveyorAbrasiveFinishing(base: Base, part: SecondaryPartFacts, ref: Se
   return costed(base, m, { perPartSec: sec, trace, highlight: 'whole_part' }, ref, part.batchSize);
 }
 
-function handling(base: Base, part: SecondaryPartFacts, ref: SecondaryReference, pool: SecondaryMachine[]): SecondaryProcessResult {
+/** One handling of a part (picked up and put down once): the reference row for its weight, or why there is none. */
+function handlingOf(part: SecondaryPartFacts, ref: SecondaryReference): { eq: string; s: number; kg: number } | { missing: string } {
   const table = ref.lookups.get('tblHandlingTimes');
-  if (!table) return notCosted(base, 'gap', 'tblHandlingTimes is not staged: run migration 819.');
-  if (part.weightKg == null || part.weightKg <= 0) return notCosted(base, 'gap', 'Part weight is needed to pick the handling time (tblHandlingTimes): choose a material first.');
+  if (!table) return { missing: 'tblHandlingTimes is not staged: run migration 819.' };
+  const weightKg = part.weightKg;
+  if (weightKg == null || weightKg <= 0) return { missing: 'Part weight is needed to pick the handling time (tblHandlingTimes): choose a material first.' };
   const row = table
     .map((r) => ({ eq: String(r['Equipment']), s: num(r['Handling Time (s)']), kg: num(r['Max Weight (kg)']) }))
     .filter((r): r is { eq: string; s: number; kg: number } => r.s != null && r.kg != null)
     .sort((a, b) => a.kg - b.kg || a.s - b.s)
-    .find((r) => part.weightKg! <= r.kg);
-  if (!row) return notCosted(base, 'gap', 'No handling-time row covers this part weight.');
+    .find((r) => weightKg <= r.kg);
+  return row ?? { missing: 'No handling-time row covers this part weight.' };
+}
+
+function handling(base: Base, part: SecondaryPartFacts, ref: SecondaryReference, pool: SecondaryMachine[]): SecondaryProcessResult {
+  const row = handlingOf(part, ref);
+  if ('missing' in row) return notCosted(base, 'gap', row.missing);
   const m = pickMachine(base.process, envelopeCapable(pool, part), ref);
   if (!m) return notCosted(base, 'gap', `No ${base.process} area on file for this location.`);
   return costed(base, m, {
@@ -420,6 +427,78 @@ function loadbarFit(part: SecondaryPartFacts, m: SecondaryMachine, areaLimit: bo
 const loadbarFits = (part: SecondaryPartFacts, pool: SecondaryMachine[], areaLimit: boolean) =>
   pool.flatMap((m) => loadbarFit(part, m, areaLimit) ?? []);
 
+/**
+ * A part's time on a loadbar line: its share of the window the line gives up one loadbar in, and the two handlings that hang it on the
+ * loadbar and take it off (the reference's handling time for its weight, tblHandlingTimes, as the conveyor lines' loading and
+ * unloading). With no handling time to be had the line is still timed by its window, and says the racking is not in it.
+ */
+function loadbarTiming(fit: NonNullable<ReturnType<typeof loadbarFit>>, part: SecondaryPartFacts, ref: SecondaryReference) {
+  const shareSec = (fit.windowHr * 3600) / fit.n;
+  const trace: SecondaryTraceStep[] = [
+    { label: 'Load window time', value: fit.windowHr, unit: 'hr', source: `line ${fit.m.name} (one loadbar per window)` },
+    { label: 'Parts per loadbar', value: fit.n, source: `loadbar window, spacing factor ${fit.f}, limited by ${fit.by}` },
+    { label: 'Share of the load window', value: Number(shareSec.toFixed(3)), unit: 's', source: 'load window time / parts per loadbar' },
+  ];
+  const row = handlingOf(part, ref);
+  if ('missing' in row) return { perPartSec: shareSec, trace, warnings: [`Racking and unracking are not timed. ${row.missing}`] };
+  const rackSec = 2 * row.s;
+  trace.push({
+    label: 'Racking and unracking', value: rackSec, unit: 's',
+    source: `${SRC_LOOKUP('tblHandlingTimes')}: ${row.s} s a handling (${row.eq === 'none' ? 'by hand' : row.eq}, ≤ ${row.kg} kg), once onto the loadbar and once off it`,
+  });
+  return { perPartSec: shareSec + rackSec, trace, warnings: [] as string[] };
+}
+
+/** Millimetres in a mil (a thousandth of an inch), the unit the anodizing rule below is stated in. */
+const MM_PER_MIL = 0.0254;
+
+/**
+ * How long a loadbar is in an anodizing line: the line's own stage times and, between them, the anodizing bath. The reference states the
+ * coating thickness of each type and the line's voltage, current and ramp time, and no bath time; for the sulfuric acid types (II and
+ * III) the bath time follows from those by the anodizer's "720 rule": minutes = thickness in mils x 720 / current density in A/ft2. The
+ * line's current is read as that density (12 on the Type II lines, 30 on the Type III lines: the usual densities of the two). For the
+ * chromic acid types the rule does not hold, so their bath is not in the figure, and the step says so. This is how long the work takes;
+ * it is not charged per part, because the line gives up one loadbar every load window whatever a loadbar's own time in it is.
+ */
+function anodizeLineTime(m: SecondaryMachine, type: string, ref: SecondaryReference): SecondaryTraceStep | null {
+  const stages: [string, number | null][] = [
+    ['clean', num(m.specs.clean_time_s)], ['etch', num(m.specs.etch_time_s)], ['deoxidize', num(m.specs.deoxidize_time_s)],
+  ];
+  const after: [string, number | null][] = [
+    ['seal', ((min) => (min == null ? null : min * 60))(num(m.specs.seal_time_min))], ['dry', num(m.specs.dry_time_s)],
+  ];
+  const parts: string[] = [];
+  let sec = 0;
+  const add = (name: string, s: number | null) => {
+    if (s == null || s <= 0) return;
+    sec += s;
+    parts.push(`${name} ${minutes(s)}`);
+  };
+  for (const [name, s] of stages) add(name, s);
+  const thicknessMm = variable(ref, `anodizingCoatingThickness${type.replace(/\s+/g, '')}`);
+  const density = num(m.specs.anodizing_current);
+  const volts = num(m.specs.anodizing_voltage);
+  const sulfuric = type === 'Type II' || type === 'Type III';
+  let bath = 'the anodizing bath is not in it (no bath time on file for this type)';
+  if (sulfuric && thicknessMm != null && thicknessMm > 0 && density != null && density > 0) {
+    const mils = thicknessMm / MM_PER_MIL;
+    const bathSec = ((mils * 720) / density) * 60;
+    const ramp = volts == null ? null : variable(ref, volts > 20 ? 'anodizingRampTimeHighVolt' : 'anodizingRampTimeLowVolt');
+    add('voltage ramp', ramp);
+    add('anodizing bath', bathSec);
+    bath = `bath by the 720 rule, calculated: ${mils.toFixed(2)} mil (${SRC_VAR}) × 720 / ${density} A/ft² (line ${m.name}, its current read as a density)`;
+  }
+  for (const [name, s] of after) add(name, s);
+  if (sec <= 0) return null;
+  return {
+    label: 'Time in the line', value: Number((sec / 60).toFixed(1)), unit: 'min',
+    source: `${parts.join(' + ')}; ${bath}; rinses between stages are not counted (the reference does not say how many). Not charged per part: the line gives up one loadbar every load window.`,
+  };
+}
+
+/** Seconds as whole minutes where they are, for a step's wording. */
+const minutes = (s: number) => (s >= 60 ? `${Number((s / 60).toFixed(1))} min` : `${Number(s.toFixed(0))} s`);
+
 function anodize(base: Base, part: SecondaryPartFacts, ref: SecondaryReference, pool: SecondaryMachine[]): SecondaryProcessResult {
   const stated = anodizeTypeFromCallout(part.surfaceCallout);
   // The reference runs one line per type and defines no default: with no type on the drawing the most common, Type II
@@ -433,15 +512,21 @@ function anodize(base: Base, part: SecondaryPartFacts, ref: SecondaryReference, 
   if (ofType.length === 0) return notCosted(base, 'gap', `No ${type} anodizing line on file for this location.`);
   const fit = pickFit(base.process, loadbarFits(part, ofType, true), ref);
   if (!fit) return notCosted(base, 'gap', `No ${type} anodizing loadbar takes this part.`);
+  const timing = loadbarTiming(fit, part, ref);
+  const inLine = anodizeLineTime(fit.m, type, ref);
   const r = costed(base, fit.m, {
-    perPartSec: (fit.windowHr * 3600) / fit.n,
+    perPartSec: timing.perPartSec,
     trace: [
       { label: 'Anodizing type', value: type, source: stated ? 'drawing surface callout' : 'ASSUMED: the drawing names no type (Type II is the most common)' },
-      { label: 'Load window time', value: fit.windowHr, unit: 'hr', source: `line ${fit.m.name} (one loadbar per window)` },
-      { label: 'Parts per loadbar', value: fit.n, source: `loadbar window, spacing factor ${fit.f}, limited by ${fit.by}` },
+      ...timing.trace,
+      ...(inLine ? [inLine] : []),
     ],
     highlight: 'whole_part',
-    ...(stated ? {} : { provisional: true, warnings: ['Provisional: the drawing names no anodizing type, so Type II is assumed (the reference defines no default). Type I is thinner and cheaper, Type III hard anodize costs more: name the type on the drawing.'] }),
+    warnings: [
+      ...(stated ? [] : ['Provisional: the drawing names no anodizing type, so Type II is assumed (the reference defines no default). Type I is thinner and cheaper, Type III hard anodize costs more: name the type on the drawing.']),
+      ...timing.warnings,
+    ],
+    ...(stated ? {} : { provisional: true }),
   }, ref, batch);
   // The line charge for a batch never falls below the line minimum batch cost.
   const minBatch = num(fit.m.specs.min_batch_cost_usd);
@@ -506,15 +591,15 @@ function wetCoatLine(base: Base, part: SecondaryPartFacts, ref: SecondaryReferen
   if (coverage == null || coverage <= 0 || paintUsdPerL == null) return notCosted(base, 'gap', `Line ${fit.m.name} has no paint coverage or paint cost on file.`);
   const areaM2 = part.surfaceAreaMm2 / 1e6;
   const paintUsd = (areaM2 / coverage) * paintUsdPerL;
+  const timing = loadbarTiming(fit, part, ref);
   return costed(base, fit.m, {
-    perPartSec: (fit.windowHr * 3600) / fit.n,
+    perPartSec: timing.perPartSec,
     materialUsdPerPart: Number(paintUsd.toFixed(4)),
     trace: [
-      { label: 'Load window time', value: fit.windowHr, unit: 'hr', source: `line ${fit.m.name} (one loadbar per window)` },
-      { label: 'Parts per loadbar', value: fit.n, source: `loadbar window, spacing factor ${fit.f}, limited by ${fit.by}` },
+      ...timing.trace,
       { label: 'Paint', value: Number(paintUsd.toFixed(4)), unit: 'USD', source: `CAD area ${areaM2.toFixed(4)} m² / ${coverage} m²/L × ${paintUsdPerL} USD/L (line ${fit.m.name})` },
     ],
-    warnings: ['Primer is not costed: the reference has a primer price but no rule for when primer is applied.'],
+    warnings: ['Primer is not costed: the reference has a primer price but no rule for when primer is applied.', ...timing.warnings],
     highlight: 'whole_part',
   }, ref, part.batchSize);
 }

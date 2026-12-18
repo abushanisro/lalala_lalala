@@ -32,6 +32,8 @@ export interface LineCamView {
 
 const NO_SHIFT: [number, number, number] = [0, 0, 0];
 const COLUMNS = [['Cutting', 'cuttingS'], ['Rapid', 'rapidS'], ['To tool change', 'retractS'], ['Tool change', 'toolChangeS'], ['Table turn', 'turnS']] as const;
+/** A wire EDM changes no tool and turns no table: its time is its cuts, its positioning and its wire threading. */
+const WIRE_COLUMNS = [['Cutting', 'cuttingS'], ['Positioning', 'rapidS'], ['Wire threading', 'threadS']] as const;
 const part = (seconds: number): string => (seconds > 0 ? formatSeconds(seconds) : '—');
 
 /**
@@ -107,6 +109,7 @@ function Rows({ cam, lineMin, located, locating = false, picked = null, onPick }
 }) {
   const splits = cam.operations.map((_, i) => { const at = located?.[i]; return at ? timeSplit(at.timed) : null; });
   const split = splits.some((s) => s !== null);
+  const columns = splits.some((s) => s !== null && s.threadS > 0) ? WIRE_COLUMNS : COLUMNS;
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-xs">
@@ -114,7 +117,7 @@ function Rows({ cam, lineMin, located, locating = false, picked = null, onPick }
         <thead>
           <tr className="border-b border-border/40 text-[10px] text-muted-foreground">
             <th scope="col" className="py-0.5 pr-2 text-left font-normal">Operation</th>
-            {split && COLUMNS.map(([label]) => <th key={label} scope="col" className="px-1 py-0.5 text-right font-normal whitespace-nowrap">{label}</th>)}
+            {split && columns.map(([label]) => <th key={label} scope="col" className="px-1 py-0.5 text-right font-normal whitespace-nowrap">{label}</th>)}
             <th scope="col" className="py-0.5 pl-1 text-right font-normal">Total</th>
           </tr>
         </thead>
@@ -136,7 +139,7 @@ function Rows({ cam, lineMin, located, locating = false, picked = null, onPick }
                   {o.name}
                   {o.holes > 0 && <span className="text-muted-foreground"> · {o.holes} hole{o.holes === 1 ? '' : 's'}</span>}
                 </td>
-                {split && COLUMNS.map(([label, key]) => (
+                {split && columns.map(([label, key]) => (
                   <td key={label} className="px-1 py-0.5 text-right tabular-nums text-muted-foreground whitespace-nowrap">{s ? part(s[key]) : '—'}</td>
                 ))}
                 <td className="py-0.5 pl-1 text-right tabular-nums whitespace-nowrap">{formatSeconds(o.timeSec)}</td>
@@ -147,7 +150,7 @@ function Rows({ cam, lineMin, located, locating = false, picked = null, onPick }
         <tfoot>
           <tr className="font-medium">
             <th scope="row" className="pt-1 pr-2 text-left font-medium">Line time</th>
-            {split && COLUMNS.map(([label, key]) => (
+            {split && columns.map(([label, key]) => (
               <td key={label} className="px-1 pt-1 text-right tabular-nums whitespace-nowrap">{part(splits.reduce((n, s) => n + (s ? s[key] : 0), 0))}</td>
             ))}
             <td className="pt-1 pl-1 text-right tabular-nums whitespace-nowrap">{formatSeconds(lineMin * 60)}</td>

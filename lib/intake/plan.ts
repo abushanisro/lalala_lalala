@@ -111,6 +111,8 @@ export interface PlanPart {
    */
   tolerances?: DrawingTolerance[];
   generalTolerance?: string | null;
+  /** Every dimension the drawing shows, as its reader counted them; kept with the part for its inspection. */
+  dimensionCount?: number | null;
   /**
    * The CAD file (STEP) that is this part's own 3D model, given beside its drawing (pairWithModels) or by itself (modelOnlyParts).
    * The part is analysed and costed from it, and the drawing is kept with it as its reference. Without one the part has no 3D model
@@ -246,6 +248,7 @@ export function planPart(file: string, reading: DrawingReading, groups: readonly
     grade: null,
     ...((reading.tolerances?.length ?? 0) > 0 ? { tolerances: reading.tolerances } : {}),
     ...(reading.generalTolerance ? { generalTolerance: reading.generalTolerance } : {}),
+    ...(reading.dimensionCount ? { dimensionCount: reading.dimensionCount } : {}),
     processGroup: processGroupFor(reading.process?.family, groups),
     processReason: reading.process?.reason ?? null,
     shape: reading.shape,

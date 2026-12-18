@@ -8,13 +8,16 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 
 import { operationColour, sweptRings, toolAt, toolShape, toViewer, type ToolpathOverlay } from "@/lib/cam/nc-programs";
+import { TO_COME } from "@/lib/cam/path-legibility";
 import { activeAt, cutBlocks, segmentsDone, type CutBlock } from "@/lib/cam/playback-state";
 
 /** Line widths on screen (px): WebGL's own lines are one pixel whatever is asked, so the path is drawn as thick lines. */
 const DONE_PX = 3;
-const TO_COME_PX = 1.5;
 const RAPID_PX = 1.5;
 const RING_PX = 2;
+/** Where a wire EDM threads its wire: a cross at the place, in a colour no cut or rapid has. */
+const THREAD_PX = 2.5;
+const THREAD_COLOUR = "#f59e0b";
 const FOCUS_PX = 5;
 /**
  * The operation being cut: its cuts so far, in its own colour, on a white band with a dark edge. Its colour is the one it keeps when
@@ -27,11 +30,10 @@ const ACTIVE_EDGE_PX = 1;
 /** The picked operation's cuts the tool has not made yet: its own colour, plain to find, and plainly not yet cut. */
 const FOCUS_TO_COME_OPACITY = 0.55;
 /**
- * The cuts still to come: one neutral grey, faint. Drawn in their operations' colours they filled a long program's part with colour
- * before the tool had moved, so playing it changed nothing a person could see.
+ * The cuts still to come: one neutral light line, thin, on a thin dark edge (lib/cam/path-legibility.ts, where the style is held to
+ * being seen on any colour). Drawn in their operations' colours they filled a long program's part with colour before the tool had
+ * moved, so playing it changed nothing a person could see; drawn in one faint grey they could not be seen on a selected face at all.
  */
-const TO_COME_COLOUR = "#94a3b8";
-const TO_COME_OPACITY = 0.3;
 /**
  * A dark edge under every bright line of the path, this much wider on each side. A cut is drawn in its operation's colour, and the
  * faces that operation makes are lit up in the same colour when it is picked (the viewer's selection): without an edge of its own the
@@ -39,8 +41,8 @@ const TO_COME_OPACITY = 0.3;
  */
 const CASING_PX = 1.5;
 const CASING_COLOUR = "#0f172a";
-/** The edge under the path still to come: faint, as that path is, so it is found on any colour and still stands back. */
-const TO_COME_CASING_OPACITY = 0.4;
+/** The edge under the picked operation's cuts to come: fainter than under the cuts made, as those cuts are. */
+const FOCUS_TO_COME_CASING_OPACITY = 0.4;
 /**
  * The viewer lights a selection up as a see-through layer with no depth test, at this render order (FaceHighlight). The path is drawn
  * above it: every line of it is above this order, and in the same (see-through) pass, since the renderer draws every solid thing
@@ -50,6 +52,8 @@ export const SELECTION_RENDER_ORDER = 100;
 /** The render order of each layer of the path, lowest first: an edge is just under the line it edges. */
 export const TOOLPATH_ORDER = {
   ringAll: 108, ringDone: 109, cutAllCasing: 110, cutAll: 111, rapidCasing: 112, rapidDone: 113, cutCasing: 114, cutDone: 115,
+  // Where a wire EDM threads its wire: a mark of its own, over the cuts made and under a picked operation.
+  threadCasing: 115.5, thread: 116,
   focusAllCasing: 117, focusAll: 118, focusCasing: 119, focus: 120, activeEdge: 121, activeHalo: 122, active: 123,
 } as const;
 
@@ -70,7 +74,8 @@ export function toolpathLine(
   return line;
 }
 /** The dark edge of a layer: the same segments (so it grows with the layer as the program plays), wider, just under it. */
-const casingOf = (line: LineSegments2, width: number, order: number, opacity = 0.9): LineSegments2 => toolpathLine(line.geometry, width + 2 * CASING_PX, order, { colour: CASING_COLOUR, opacity });
+const casingOf = (line: LineSegments2, width: number, order: number, opacity = 0.9, edgePx = CASING_PX, colour: string = CASING_COLOUR): LineSegments2 =>
+  toolpathLine(line.geometry, width + 2 * edgePx, order, { colour, opacity });
 
 /**
  * An NC program's toolpath drawn over the part (a backplot): cuts coloured by operation, rapids dashed and light, as thick lines with a
@@ -94,9 +99,15 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
   const built = useMemo(() => {
     const cut: number[] = [], cutColour: number[] = [], cutEnd: number[] = [], cutOp: number[] = [];
     const rapid: number[] = [], rapidEnd: number[] = [];
+    const threadAt: [number, number, number][] = [];
     const colour = new THREE.Color();
     for (const run of toolpath.runs) {
       const n = run.points.length / 3;
+      // A wire's threading is no move: it is marked where the wire stands (below), and is neither a cut nor a rapid.
+      if (run.kind === "thread") {
+        threadAt.push(toViewer([run.points[0] ?? 0, run.points[1] ?? 0, run.points[2] ?? 0], modelCentre, shift));
+        continue;
+      }
       colour.set(operationColour(run.op));
       for (let i = 0; i < n - 1; i++) {
         const a = toViewer([run.points[3 * i] ?? 0, run.points[3 * i + 1] ?? 0, run.points[3 * i + 2] ?? 0], modelCentre, shift);
@@ -124,13 +135,31 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
     };
     // The whole path faint, thin and grey (where the tool will go), the path so far bright, thick and coloured by operation: separate
     // geometries, as each has its own number of segments drawn.
-    const cutAll = toolpathLine(segments(cut), TO_COME_PX, TOOLPATH_ORDER.cutAll, { colour: TO_COME_COLOUR, opacity: TO_COME_OPACITY });
-    const cutAllCasing = casingOf(cutAll, TO_COME_PX, TOOLPATH_ORDER.cutAllCasing, TO_COME_CASING_OPACITY);
+    const cutAll = toolpathLine(segments(cut), TO_COME.px, TOOLPATH_ORDER.cutAll, { colour: TO_COME.colour, opacity: TO_COME.opacity });
+    const cutAllCasing = casingOf(cutAll, TO_COME.px, TOOLPATH_ORDER.cutAllCasing, TO_COME.edgeOpacity, TO_COME.edgePx, TO_COME.edgeColour);
     const cutDone = toolpathLine(segments(cut, cutColour), DONE_PX, TOOLPATH_ORDER.cutDone, { vertexColours: true });
     const cutCasing = casingOf(cutDone, DONE_PX, TOOLPATH_ORDER.cutCasing);
     const rapidDone = toolpathLine(segments(rapid), RAPID_PX, TOOLPATH_ORDER.rapidDone,
       { colour: "#e5e7eb", opacity: 0.95, dashed: { dash: Math.max(extent / 150, 0.6), gap: Math.max(extent / 250, 0.4) } });
     const rapidCasing = casingOf(rapidDone, RAPID_PX, TOOLPATH_ORDER.rapidCasing);
+
+    // Each place a wire is threaded: a cross across the wire, so it is found before the wire comes to it and after it has left.
+    const threads: number[] = [];
+    if (threadAt.length > 0) {
+      const wire = new THREE.Vector3(...(toolpath.toolAxis ?? [0, 0, 1])).normalize();
+      const u = new THREE.Vector3(1, 0, 0).cross(wire).lengthSq() > 1e-6 ? new THREE.Vector3(1, 0, 0).cross(wire).normalize() : new THREE.Vector3(0, 1, 0).cross(wire).normalize();
+      const v = wire.clone().cross(u).normalize();
+      const arm = Math.max(extent / 40, 1);
+      for (const p of threadAt) {
+        const at = new THREE.Vector3(...p);
+        for (const [a, b] of [[u, v], [u, v.clone().negate()]] as const) {
+          const d = a.clone().add(b).multiplyScalar(arm / Math.SQRT2);
+          threads.push(...at.clone().sub(d).toArray(), ...at.clone().add(d).toArray());
+        }
+      }
+    }
+    const thread = threads.length > 0 ? toolpathLine(segments(threads), THREAD_PX, TOOLPATH_ORDER.thread, { colour: THREAD_COLOUR }) : null;
+    const threadCasing = thread ? casingOf(thread, THREAD_PX, TOOLPATH_ORDER.threadCasing) : null;
 
     // A lathe program swept round its axis: every surface it turns, faint, and what it has turned so far, amber and thick.
     const swept = sweptRings(toolpath);
@@ -149,7 +178,7 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
     const activeEdge = toolpathLine(none, ACTIVE_PX + 2 * (ACTIVE_HALO_PX + ACTIVE_EDGE_PX), TOOLPATH_ORDER.activeEdge, { colour: CASING_COLOUR, opacity: 0.9 });
     for (const line of [activeEdge, activeHalo, active]) line.visible = false;
 
-    return { lines: [cutAllCasing, cutAll, rapidCasing, rapidDone, cutCasing, cutDone, ringAll, ringDone].filter((l): l is LineSegments2 => l != null),
+    return { lines: [cutAllCasing, cutAll, rapidCasing, rapidDone, cutCasing, cutDone, threadCasing, thread, ringAll, ringDone].filter((l): l is LineSegments2 => l != null),
       activeLines: [activeEdge, activeHalo, active], active,
       cutDone, rapidDone, rapidCasing, ringDone, cut, cutEnd, cutBlocks: cutBlocks(cutOp), rapidEnd, ringEnd: swept.ends, extent };
   }, [toolpath, modelCentre, shift]);
@@ -180,7 +209,7 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
     const colour = operationColour(focus);
     const all = toolpathLine(geometry(), DONE_PX, TOOLPATH_ORDER.focusAll, { colour, opacity: FOCUS_TO_COME_OPACITY });
     const done = toolpathLine(geometry(), FOCUS_PX, TOOLPATH_ORDER.focus, { colour });
-    return { lines: [casingOf(all, DONE_PX, TOOLPATH_ORDER.focusAllCasing, TO_COME_CASING_OPACITY), all, casingOf(done, FOCUS_PX, TOOLPATH_ORDER.focusCasing), done], all, done, ends };
+    return { lines: [casingOf(all, DONE_PX, TOOLPATH_ORDER.focusAllCasing, FOCUS_TO_COME_CASING_OPACITY), all, casingOf(done, FOCUS_PX, TOOLPATH_ORDER.focusCasing), done], all, done, ends };
   }, [focus, toolpath, modelCentre, shift]);
   useEffect(() => () => {
     if (!focused) return;
@@ -273,6 +302,20 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
     const along = new THREE.Quaternion().setFromUnitVectors(up, dir);
     const against = new THREE.Quaternion().setFromUnitVectors(up, dir.clone().negate());
 
+    if (shape.cutter === "wire") {
+      // A wire EDM's wire: a thin line through the part along the wire's direction, standing on the path. Red while it cuts, steel
+      // while it is threaded or moved: what the machine is doing is seen on the wire itself.
+      const cutting = toolpath.runs[at.run]?.kind === "cut";
+      // Drawn thicker than it is (a 0.25 mm wire is a hair on a part): thick enough to be seen at the part's size.
+      const thick = Math.max(shape.diameterMm / 2, built.extent / 200, 0.2);
+      const len = Math.max(built.extent * 1.5, 30);
+      const wire = cutting ? band : body;
+      wire.scale.set(thick, len, thick);
+      wire.quaternion.copy(along);
+      wire.position.copy(tip);
+      wire.visible = true;
+      return;
+    }
     if (shape.cutter === "turn") {
       const len = Math.max(built.extent / 4, 20), w = Math.max(built.extent / 40, 4);
       holder.scale.set(w, len, w);

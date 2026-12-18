@@ -47,6 +47,7 @@ import { PmiPanel } from '@/components/viewer/pmi-panel';
 import type { PmiReviewProps } from '@/components/viewer/pmi-review-list';
 import { ToolpathLines } from '@/components/viewer/toolpath-lines';
 import type { ToolpathOverlay } from '@/lib/cam/nc-programs';
+import { SELECTION_OPACITY_UNDER_PATH } from '@/lib/cam/path-legibility';
 import { buildDimensionAnnotations, visibleAnnotations, type AnnotationMode, type AnnotationSource } from '@/lib/features/dimension-annotations';
 import { highlightLabel, uniqueOccurrenceTriangles, withFaceCentroids } from '@/lib/features/highlight-display';
 import { faceIdForTriangle } from '@/lib/features/machining-feature-tree';
@@ -1044,10 +1045,13 @@ function SelectedFaceHighlight({
   triangleIndices,
   geometry,
   color = '#f97316',
+  fillOpacity = 0.95,
 }: {
   triangleIndices: number[];
   geometry: THREE.BufferGeometry;
   color?: string;
+  /** The fill steps back while a toolpath is drawn on the model (SELECTION_OPACITY_UNDER_PATH): the path on the face is read, the face still found. */
+  fillOpacity?: number;
 }) {
   const fillGeo = useSubsetGeometry(triangleIndices, geometry, 0);
   const glowGeo = useSubsetGeometry(triangleIndices, geometry, 0.3);
@@ -1060,7 +1064,7 @@ function SelectedFaceHighlight({
         </mesh>
       )}
       <mesh geometry={fillGeo} renderOrder={100}>
-        <meshBasicMaterial color={color} transparent opacity={0.95} depthTest={false} side={THREE.DoubleSide} />
+        <meshBasicMaterial color={color} transparent opacity={fillOpacity} depthTest={false} side={THREE.DoubleSide} />
       </mesh>
     </group>
   );
@@ -2848,6 +2852,7 @@ function STLModel({
           triangleIndices={occurrenceFaceIndices}
           geometry={geometry}
           color={selectedOccurrenceColor}
+          {...(toolpathOverlay ? { fillOpacity: SELECTION_OPACITY_UNDER_PATH } : {})}
         />
       )}
 

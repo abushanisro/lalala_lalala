@@ -194,6 +194,72 @@ describe('anodize (one loadbar per Load Window Time)', () => {
   });
 });
 
+// A part's time on a loadbar line is its share of the load window and the two handlings that hang it on the loadbar and take it off.
+describe('loadbar lines: racking, unracking and the time in the line', () => {
+  const adj = Number(reference.variables.get('cycleTimeAdjustmentFactor') ?? 1);
+  const eff = Number(reference.variables.get('defaultMachineEfficiency') ?? 1);
+  const beforeAdjustments = (r: ReturnType<typeof one>) => {
+    if (r.cycleTimeSec == null || !r.machine) throw new Error('the line is timed on a machine');
+    return (r.cycleTimeSec * r.machine.goodPartYield * eff) / adj;
+  };
+  const source = (r: ReturnType<typeof one>, label: string) => r.trace.find((t) => t.label === label)?.source ?? '';
+  const typeII: SecondaryPartFacts = { ...plate, surfaceCallout: 'Anodize Type II', weightKg: 0.108 };
+
+  it('an anodized part is hung on the loadbar and taken off it: two handlings for its weight, added to its share of the window', () => {
+    const r = one(typeII, 'Anodize');
+    // tblHandlingTimes: a part of up to 1 kg is handled by hand in 2 s.
+    expect(step(r, 'Racking and unracking')).toBe(4);
+    expect(source(r, 'Racking and unracking')).toMatch(/2 s a handling \(by hand, ≤ 1 kg\)/);
+    const share = (Number(step(r, 'Load window time')) * 3600) / Number(step(r, 'Parts per loadbar'));
+    expect(step(r, 'Share of the load window')).toBeCloseTo(share, 3);
+    expect(beforeAdjustments(r)).toBeCloseTo(share + 4, 2);
+    expect(r.warnings.join(' ')).not.toMatch(/Racking/);
+  });
+
+  it('a heavier part takes the handling time of its weight', () => {
+    const r = one({ ...typeII, weightKg: 12 }, 'Anodize');
+    expect(step(r, 'Racking and unracking')).toBe(60); // up to 15 kg: 30 s a handling
+  });
+
+  it('a part with no weight is timed by its share of the window alone, and the line says the racking is not in it', () => {
+    const r = one({ ...typeII, weightKg: null }, 'Anodize');
+    expect(r.status).toBe('costed');
+    expect(step(r, 'Racking and unracking')).toBeUndefined();
+    expect(beforeAdjustments(r)).toBeCloseTo(Number(step(r, 'Share of the load window')), 2);
+    expect(r.warnings.join(' ')).toMatch(/Racking and unracking are not timed\. Part weight is needed/);
+  });
+
+  it('the wet coat line racks its parts the same way', () => {
+    const r = one({ ...plate, weightKg: 3 }, 'Wet Coat Line');
+    expect(step(r, 'Racking and unracking')).toBe(20); // up to 5 kg: 10 s a handling
+    expect(beforeAdjustments(r)).toBeCloseTo(Number(step(r, 'Share of the load window')) + 20, 2);
+  });
+
+  it('Type II is 144 min in the line: the stage times on file and a bath of 48 min by the 720 rule', () => {
+    const r = one(typeII, 'Anodize');
+    // clean 10 + etch 1 + deoxidize 5 + ramp to 50 V 10 + bath 0.8 mil x 720 / 12 A/ft2 = 48 + seal 40 + dry 30.
+    expect(step(r, 'Time in the line')).toBe(144);
+    expect(source(r, 'Time in the line')).toMatch(/anodizing bath 48 min/);
+    expect(source(r, 'Time in the line')).toMatch(/0\.80 mil .* × 720 \/ 12 A\/ft²/);
+    expect(source(r, 'Time in the line')).toMatch(/Not charged per part/);
+  });
+
+  it('Type III, twice as thick at 30 A/ft2, is 134.4 min in the line', () => {
+    expect(step(one({ ...typeII, surfaceCallout: 'Hard anodize Type III' }, 'Anodize'), 'Time in the line')).toBe(134.4);
+  });
+
+  it('a chromic acid type has no bath time by that rule: its figure is the stages on file, and says the bath is not in it', () => {
+    const r = one({ ...typeII, surfaceCallout: 'Anodize Type I' }, 'Anodize');
+    expect(step(r, 'Time in the line')).toBe(86); // clean 10 + etch 1 + deoxidize 5 + seal 40 + dry 30
+    expect(source(r, 'Time in the line')).toMatch(/the anodizing bath is not in it/);
+  });
+
+  it('the time in the line is not charged per part: the part\'s time stays its share of the window and its racking', () => {
+    const r = one(typeII, 'Anodize');
+    expect(beforeAdjustments(r)).toBeLessThan(60);
+  });
+});
+
 // Hard anodizing in India: the line's row carries a researched market price per area (migration 1194), and a part is never charged less.
 describe('anodize: a market price per area on the line is a floor', () => {
   const FLOOR = {

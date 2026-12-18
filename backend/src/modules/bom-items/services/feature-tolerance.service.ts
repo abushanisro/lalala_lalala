@@ -18,7 +18,7 @@ import { evaluateMachiningNeed, type MachiningNeedResult } from '../costing/shar
 import { evaluateToleranceDecisions, toleranceProfileOf, type ToleranceDecision, type ToleranceProcessProfile } from '../costing/shared/tolerance/process-profile';
 import { ToleranceReferenceService } from '../costing/shared/tolerance/tolerance-reference.service';
 import { GTOL_CATEGORIES, itBandMm, type GtolCategory } from '../costing/shared/tolerance/process-capability';
-import { DRAWING_MACHINING_VERSION, DRAWING_READER_VERSION, DrawingReadingError, featuresFrom, holesFrom, questionsFrom, readingFromAi, shapeFrom, tolerancesFrom, words, type DrawingFeature, type DrawingHole, type DrawingQuestion, type DrawingShape } from '../../drawing-readings/drawing-reading';
+import { DRAWING_MACHINING_VERSION, DRAWING_READER_VERSION, DrawingReadingError, featuresFrom, holesFrom, questionsFrom, readingFromAi, shapeFrom, tolerancesFrom, words, type DrawingFeature, type DrawingHole, type DrawingQuestion, type DrawingShape, countOfDimensions } from '../../drawing-readings/drawing-reading';
 import {
   featureInstances,
   parseTolerancePolicy,
@@ -63,6 +63,8 @@ interface KeptDrawingReading {
   machining?: string | null;
   /** The part's weight as the drawing states it, in grams (never worked out); absent or null when it states none. */
   weightG?: number | null;
+  /** Every dimension the drawing shows, as its reader counted them; absent or null for a reading made before dimensions were counted. */
+  dimensionCount?: number | null;
   keptAt: string;
 }
 
@@ -92,6 +94,8 @@ export interface DrawingReadingView {
   readAt: string | null;
   /** The part's weight as the drawing states it, in grams; null when it states none, or the reading was kept before weights were. */
   weightG: number | null;
+  /** Every dimension the drawing shows, as its reader counted them; null for a reading made before dimensions were counted. */
+  dimensionCount: number | null;
 }
 
 /**
@@ -238,7 +242,10 @@ export class FeatureToleranceService {
       reader: DRAWING_READER_VERSION, tolerances, generalTolerance: text(given.generalTolerance, 120), holes,
       unsure: [...words(given.unsure), ...(had ? ['The overall size is the one the part already had: this reading of the drawing states none.'] : [])],
       material: text(given.material, 200), shape: stated ?? had, features, questions: questionsFrom(given.questions),
-      weightG: statedWeightG(given.weightG), keptAt: new Date().toISOString(),
+      weightG: statedWeightG(given.weightG),
+      // As the form: a reading kept again without its count (an older page) does not erase the count the part's drawing was given.
+      dimensionCount: countOfDimensions(given.dimensionCount) ?? countOfDimensions((item.drawing_reading as { dimensionCount?: unknown } | null)?.dimensionCount),
+      keptAt: new Date().toISOString(),
     };
     const { error } = await this.database.getUserClient(accessToken).from('bom_items').update({ drawing_reading: kept }).eq('id', id);
     if (error) throw new InternalServerErrorException(`Failed to keep the drawing's reading: ${error.message}`);
@@ -258,6 +265,7 @@ export class FeatureToleranceService {
     const kept: KeptDrawingReading = {
       reader: view.reader ?? DRAWING_READER_VERSION, tolerances: view.tolerances, generalTolerance: view.generalTolerance, holes: view.holes, unsure: view.unsure,
       material: view.material, shape: view.shape, features, questions, machining: DRAWING_MACHINING_VERSION, weightG: view.weightG,
+      dimensionCount: view.dimensionCount,
       keptAt: new Date().toISOString(),
     };
     const { error } = await this.database.getUserClient(accessToken).from('bom_items').update({ drawing_reading: kept }).eq('id', id);
@@ -274,6 +282,15 @@ export class FeatureToleranceService {
   }
 
   /** What the reading of the part's drawing states of its tolerances (drawingReadingView). A reading made before tolerances were read states none. */
+  /**
+   * What the part's drawing states for its inspection: every dimension it shows, as its reading counted them (what a first article is
+   * measured on; null for a reading made before dimensions were counted), and the tolerances it states. Null: the part has no read drawing.
+   */
+  async drawingInspection(id: string, accessToken: string): Promise<{ dimensionCount: number | null; tolerances: ReadTolerance[] } | null> {
+    const view = await this.latestReading(await this.loadItem(id, accessToken), accessToken);
+    return view ? { dimensionCount: view.dimensionCount, tolerances: view.tolerances } : null;
+  }
+
   private async drawingReadingOf(item: { id: string; drawing_reading: unknown }, accessToken: string): Promise<{ tolerances: ReadTolerance[]; generalTolerance: string | null } | null> {
     const reading = await this.latestReading(item, accessToken);
     return reading ? { tolerances: reading.tolerances, generalTolerance: reading.generalTolerance } : null;
@@ -298,6 +315,7 @@ export class FeatureToleranceService {
         finish: null,
         readAt: typeof own.keptAt === 'string' ? own.keptAt : null,
         weightG: statedWeightG(own.weightG),
+        dimensionCount: countOfDimensions(own.dimensionCount),
       };
     }
     const { data, error } = await this.database.getUserClient(accessToken).from('cad_upload_drawings')
@@ -311,6 +329,7 @@ export class FeatureToleranceService {
         source: 'drawing', tolerances: reading.tolerances, generalTolerance: reading.generalTolerance, holes: reading.holes, shape: reading.shape,
         features: reading.features, questions: reading.questions, reader: row.reader?.split(':').pop() ?? null, machining: null, unsure: reading.unsure,
         notes: reading.notes, material: reading.material, finish: reading.finish ?? null, readAt: row.read_at, weightG: statedWeightG(reading.weightG),
+        dimensionCount: countOfDimensions(reading.dimensionCount),
       };
     } catch (failure) {
       if (failure instanceof DrawingReadingError) return null;                    // what was kept is not a reading: it states nothing

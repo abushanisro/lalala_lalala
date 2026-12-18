@@ -74,6 +74,8 @@ export interface DrawingReading {
   /** Every tolerance the drawing states, and its general tolerance note as written. Absent from a reading made before they were read. */
   tolerances?: DrawingTolerance[];
   generalTolerance?: string | null;
+  /** Every dimension the drawing shows, as the reader counted them (reader 8). Absent or null: not counted. */
+  dimensionCount?: number | null;
   surfaceFinishRaUm: number | null;
   /** The weight (grams) and the finish the drawing states, as written. Absent from a server older than they are. */
   weightG?: number | null;

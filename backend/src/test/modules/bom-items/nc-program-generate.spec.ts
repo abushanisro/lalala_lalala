@@ -369,6 +369,88 @@ describe('NC programs generated from a part\'s 3D model', () => {
   });
 });
 
+describe("the wire EDM program of the slots a part's route cuts by wire", () => {
+  const WIRE = { machine_name: 'Test Wire', machine_class: 'wire_edm', location: 'India', specs: { wire_edm_tech: { threading_s: 15 } } };
+  const WORK = {
+    machineId: 'wire-1', wire: '0.25 mm brass', wireMm: 0.25, threadingS: 15,
+    slots: [{ key: 'slot-1#0', label: '20 mm slot x 6 mm through 6 mm', faces: [11, 12, 13, 14], thicknessMm: 6, passes: [{ name: 'rough', feedMmMin: 4 }, { name: 'skim 1', feedMmMin: 2 }] }],
+  };
+  const WIRE_GENERATION = {
+    version: 'cam-wire-1', assumptions: ['the path is the slot\'s own outline'], not_generated: [],
+    programs: [{ name: 'wire-1', gcode: '%\nO0001 (WIRE EDM 1 OF 1)\nN1 (WIRE D0.25 - SLOT)\nM30\n%\n', axis: [0, 0, 1], operations: [{ slot: 'slot-1#0', path_mm: 46.85, thickness_mm: 6, closed: true, passes: [{ name: 'rough', feed_mm_min: 4 }] }] }],
+  };
+  const answers = (generation: unknown, forms: Record<string, string>) => (url: string, form: { getBuffer?: () => Buffer }) => {
+    const what = url.replace(/^.*\/cam\//, '');
+    forms[what] = form.getBuffer ? form.getBuffer().toString('utf8') : '';
+    return Promise.resolve(what === 'generate-wire' ? { data: generation } : what === 'generate' ? { data: GENERATION } : timesAnswer(form, { total_s: 2200, operations: [{ index: 0, total_s: 2200, thread_s: 15 }] }));
+  };
+  const withWork = (work: unknown, earlier: { id: string; file_name?: string; storage_path?: string }[] = []) => {
+    const made = service({ machines: { 'mhr-1': MILL, 'wire-1': WIRE }, earlier });
+    Object.assign(made.svc, { moduleRef: { get: () => ({ camWireWorkOf: jest.fn(() => Promise.resolve(work)) }) } });
+    return made;
+  };
+
+  it('is written with the passes the cost line works out, timed on the route\'s wire EDM with its threading time, and kept as a wire program', async () => {
+    const forms: Record<string, string> = {};
+    post.mockImplementation(answers(WIRE_GENERATION, forms));
+    const { svc, writes } = withWork(WORK);
+    await svc.generateWire(input);
+    // The engine is given each slot's faces, wall and passes as the costing planned them, and the wire's size.
+    const sent = JSON.parse(/name="slots"\r\n\r\n(.*)\r\n/.exec(forms['generate-wire'] ?? '')?.[1] ?? '[]') as unknown[];
+    expect(sent).toEqual([{ key: 'slot-1#0', label: '20 mm slot x 6 mm through 6 mm', faces: [11, 12, 13, 14], thickness_mm: 6, passes: [{ name: 'rough', feed_mm_min: 4 }, { name: 'skim 1', feed_mm_min: 2 }] }]);
+    expect(forms['generate-wire']).toMatch(/name="wire_mm"\r\n\r\n0.25\r\n/);
+    // Timed as a wire program, on the wire EDM's own limits: its threading time, no tool change.
+    expect(forms['nc-times']).toMatch(/name="kind"\r\n\r\nwire\r\n/);
+    const machines = JSON.parse(/name="machines"\r\n\r\n(.*)\r\n/.exec(forms['nc-times'] ?? '')?.[1] ?? '[]') as { limits: Record<string, number> }[];
+    expect(machines[0]?.limits).toMatchObject({ thread_s: 15, tool_change_s: 0 });
+    const kept = writes.filter((w) => w.op === 'insert').map((w) => w.value as { file_name: string; kind: string; result: { generated: { version: string; wire: { operations: unknown[]; notGenerated: unknown[] } } } });
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({ file_name: 'wire-edm-1-wire-1.nc', kind: 'wire', result: { total_s: 2200, generated: { version: 'cam-wire-1', wire: { operations: WIRE_GENERATION.programs[0]?.operations, notGenerated: [] } } } });
+  });
+
+  it('replaces the part\'s earlier wire program after the new one is timed, and leaves its milling programs as they are', async () => {
+    post.mockImplementation(answers(WIRE_GENERATION, {}));
+    const { svc, writes, files } = withWork(WORK, [
+      { id: 'old-wire', file_name: 'wire-edm-1-wire-1.nc', storage_path: 'stored/old-wire.nc' },
+      { id: 'mill-1', file_name: `${GENERATED_PREFIX}1-top.nc`, storage_path: 'stored/mill.nc' },
+    ]);
+    await svc.generateWire(input);
+    const ops = writes.map((w) => w.op);
+    expect(ops.filter((o) => o === 'delete')).toHaveLength(1);
+    expect(ops.indexOf('delete')).toBeLessThan(ops.indexOf('insert'));
+    expect(files.deleteFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('a route that no longer cuts by wire keeps no wire program, and asks nothing of the engine', async () => {
+    post.mockReset();
+    const { svc, writes } = withWork(null, [{ id: 'old-wire', file_name: 'wire-edm-1-wire-1.nc', storage_path: 'stored/old-wire.nc' }]);
+    await expect(svc.generateWire(input)).resolves.toEqual([]);
+    expect(post).not.toHaveBeenCalled();
+    expect(writes.map((w) => w.op)).toEqual(['delete']);
+  });
+
+  it('with no slot a path could be written for, keeps the reasons in the program\'s place: the line says why it has no recorded path', async () => {
+    const none = { ...WIRE_GENERATION, programs: [], not_generated: [{ slot: 'slot-1#0', label: '20 mm slot x 6 mm through 6 mm', reason: 'the slot has a floor: a wire cuts through the part, not to a depth' }] };
+    post.mockImplementation(answers(none, {}));
+    const { svc, writes, files } = withWork(WORK);
+    await svc.generateWire(input);
+    const kept = writes.filter((w) => w.op === 'insert').map((w) => w.value as { file_name: string; kind: string; result: { generated: { wire: { operations: unknown[]; notGenerated: { slot: string }[] } } } });
+    expect(kept[0]).toMatchObject({ file_name: 'wire-edm-1-not-written.nc', kind: 'wire', result: { generated: { wire: { operations: [], notGenerated: [{ slot: 'slot-1#0' }] } } } });
+    const stored = (files.uploadFile.mock.calls[0] as unknown as [{ buffer: Buffer }])[0].buffer.toString('utf8');
+    expect(stored).toContain('(20 MM SLOT X 6 MM THROUGH 6 MM: THE SLOT HAS A FLOOR: A WIRE CUTS THROUGH THE PART, NOT TO A DEPTH)');
+  });
+
+  it('a wire EDM with no technology table is refused; the part\'s milling programs are generated all the same', async () => {
+    post.mockImplementation(answers(WIRE_GENERATION, {}));
+    const made = service({ machines: { 'mhr-1': MILL, 'wire-1': { ...WIRE, specs: {} } } });
+    Object.assign(made.svc, { moduleRef: { get: () => ({ camWireWorkOf: jest.fn(() => Promise.resolve(WORK)) }) } });
+    await expect(made.svc.generateWire(input)).rejects.toBeInstanceOf(UnprocessableEntityException);
+    const programs = await made.svc.generate(input);
+    expect(programs).toHaveLength(2);
+    expect(made.writes.filter((w) => w.op === 'insert').every((w) => (w.value as { kind: string }).kind === 'mill')).toBe(true);
+  });
+});
+
 describe('a part\'s programs re-timed on each mill its routes are priced on (timeOn)', () => {
   const MILL_ID = '11111111-1111-4111-8111-111111111111';
   const program = (byMachine?: Record<string, unknown>) => ({
@@ -624,6 +706,37 @@ describe("all the part's setups' toolpaths, read together", () => {
       ['p1', `${GENERATED_PREFIX}1-top.nc`], ['p2', `${GENERATED_PREFIX}2-bottom.nc`],
     ]);
     expect(files.download).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads the part's wire EDM programs after its mill setups, in a call of their own as wire programs; a file of reasons has no path", async () => {
+    const kinds: string[] = [];
+    post.mockImplementation((_url: string, form: unknown) => {
+      const text = (form as { getBuffer: () => Buffer }).getBuffer().toString('latin1');
+      kinds.push(/name="kind"\r\n\r\n(\w+)\r\n/.exec(text)?.[1] ?? '');
+      const names = Array.from(text.matchAll(/filename="([^"]+)"/g), (m: RegExpMatchArray) => m[1]);
+      return Promise.resolve({ data: { toolpaths: names.map((n) => ({ frame: 'model', name: n })) } });
+    });
+    const wire = (id: string, file: string, setup: number, totalS: number) => ({ ...row(id, file, setup, 'wire'), result: { total_s: totalS, generated: { setupIndex: setup } } });
+    const { svc } = service({ earlier: [
+      wire('w2', 'wire-edm-2-wire-2.nc', 2, 80), row('p1', `${GENERATED_PREFIX}1-top.nc`, 1), wire('w1', 'wire-edm-1-wire-1.nc', 1, 120),
+      wire('w0', 'wire-edm-1-not-written.nc', 1, 0),
+    ] as never });
+    const out = await svc.toolpaths(input);
+    expect(kinds).toEqual(['mill', 'wire']);
+    expect(out.toolpaths.map((t) => t.programId)).toEqual(['p1', 'w1', 'w2']);
+  });
+
+  it('a part with wire programs and no mill setup still has them read (a lathe part whose route cuts a slot by wire)', async () => {
+    post.mockImplementation((_url: string, form: unknown) => {
+      const names = Array.from((form as { getBuffer: () => Buffer }).getBuffer().toString('latin1').matchAll(/filename="([^"]+)"/g), (m: RegExpMatchArray) => m[1]);
+      return Promise.resolve({ data: { toolpaths: names.map((n) => ({ frame: 'model', name: n })) } });
+    });
+    const { svc } = service({ earlier: [
+      row('l1', `${GENERATED_PREFIX}1-lathe.nc`, 1, 'lathe'),
+      { ...row('w1', 'wire-edm-1-wire-1.nc', 1, 'wire'), result: { total_s: 120, generated: { setupIndex: 1 } } },
+    ] as never });
+    expect((await svc.toolpaths(input)).toolpaths.map((t) => t.programId)).toEqual(['w1']);
+    expect(post).toHaveBeenCalledTimes(1);
   });
 
   it('says the engine is busy, and nothing more, when it refuses the call', async () => {
