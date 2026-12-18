@@ -75,6 +75,31 @@ async function main(): Promise<void> {
     },
   );
   await check(
+    'migration 1273 added the five derived glass tapes and tows at 20.30 USD/m², each with its 15 properties',
+    async () => {
+      const glass = (await (
+        await api(
+          '/raw_materials?material_group=eq.Composites&name=like.Glass%20-%20*&select=name,base_cost_per_unit_usd,raw_material_properties(property_key)',
+          minter.forService(),
+        )
+      ).json()) as {
+        name: string;
+        base_cost_per_unit_usd: number | string | null;
+        raw_material_properties: { property_key: string }[];
+      }[];
+      const added = glass.filter((g) => /Tape|Tow/.test(g.name));
+      must(
+        added.length === 5 &&
+          added.every(
+            (g) =>
+              Number(g.base_cost_per_unit_usd) === 20.3 &&
+              g.raw_material_properties.length === 15,
+          ),
+        `glass ${JSON.stringify(added.map((g) => [g.name, g.base_cost_per_unit_usd, g.raw_material_properties.length]))}`,
+      );
+    },
+  );
+  await check(
     'migration 984 restored the counterbore, countersink, PEM and tapping catalog rows, each bound to its calculator',
     async () => {
       const rows = (await (
