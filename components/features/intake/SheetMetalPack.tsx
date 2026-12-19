@@ -117,7 +117,7 @@ const STATE_VARIANT: Record<
   costing: 'secondary',
   costed: 'default',
   not_costed: 'outline',
-  failed: 'destructive',
+  failed: 'outline',
 };
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -329,6 +329,12 @@ export function SheetMetalPack() {
   const [open, setOpen] = useState<PackPart | null>(null);
   const stop = useRef(false);
   const bom = useRef<string | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const show = (part: PackPart) => {
+    opener.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setOpen(part);
+  };
 
   useEffect(() => {
     const kept = keptPack();
@@ -631,8 +637,9 @@ export function SheetMetalPack() {
                 </Button>
               ) : (
                 <Button onClick={() => void start()} disabled={drawings.length === 0}>
-                  Cost {drawings.length > 0 ? drawings.length : ''} drawing
-                  {drawings.length === 1 ? '' : 's'}
+                  {drawings.length === 0
+                    ? 'Cost the drawings'
+                    : `Cost ${drawings.length} drawing${drawings.length === 1 ? '' : 's'}`}
                 </Button>
               )}
             </div>
@@ -695,10 +702,15 @@ export function SheetMetalPack() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Drawing</TableHead>
-                  <TableHead>Status</TableHead>
+                  <TableHead className="whitespace-nowrap">Drawing</TableHead>
+                  <TableHead className="whitespace-nowrap">Status</TableHead>
                   {columns.map((c) => (
-                    <TableHead key={c.key} className={c.money ? 'text-right' : undefined}>
+                    <TableHead
+                      key={c.key}
+                      className={
+                        c.money ? 'whitespace-nowrap text-right' : 'whitespace-nowrap'
+                      }
+                    >
                       {c.header}
                       {c.money && currency ? ` (${currency})` : ''}
                     </TableHead>
@@ -711,7 +723,7 @@ export function SheetMetalPack() {
                     key={part.key}
                     className={part.row ? 'cursor-pointer' : undefined}
                     onClick={() => {
-                      if (part.row) setOpen(part);
+                      if (part.row) show(part);
                     }}
                   >
                     <TableCell
@@ -721,9 +733,10 @@ export function SheetMetalPack() {
                       {part.row ? (
                         <button
                           type="button"
-                          className="underline-offset-2 hover:underline"
-                          onClick={() => {
-                            setOpen(part);
+                          className="inline-flex min-h-6 items-center underline-offset-2 hover:underline"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            show(part);
                           }}
                         >
                           {part.file}
@@ -733,7 +746,13 @@ export function SheetMetalPack() {
                       )}
                     </TableCell>
                     <TableCell>
-                      <Badge variant={STATE_VARIANT[part.state]} title={part.detail}>
+                      <Badge
+                        variant={STATE_VARIANT[part.state]}
+                        className={
+                          part.state === 'failed' ? 'border-destructive' : undefined
+                        }
+                        title={part.detail}
+                      >
                         {(part.state === 'reading' || part.state === 'costing') && (
                           <Loader2 className="mr-1 h-3 w-3 animate-spin" aria-hidden />
                         )}
@@ -745,7 +764,11 @@ export function SheetMetalPack() {
                       return (
                         <TableCell
                           key={c.key}
-                          className={c.money ? 'text-right tabular-nums' : 'tabular-nums'}
+                          className={
+                            c.money
+                              ? 'whitespace-nowrap text-right tabular-nums'
+                              : 'whitespace-nowrap tabular-nums'
+                          }
                         >
                           {value ?? '—'}
                         </TableCell>
@@ -812,6 +835,7 @@ export function SheetMetalPack() {
           projectId={made?.projectId ?? null}
           onClose={() => {
             setOpen(null);
+            window.setTimeout(() => opener.current?.focus(), 0);
           }}
         />
       )}

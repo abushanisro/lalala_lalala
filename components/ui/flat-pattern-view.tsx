@@ -181,7 +181,11 @@ function SingleFlatPatternView({
         <Row label="Length" value={`${bbox.lengthMm.toFixed(2)} mm`} />
         {typeof boundingWidthMm === 'number' && typeof boundingLengthMm === 'number' && (
           <Row
-            label="CAD bounding rect"
+            label={
+              outlineSource?.startsWith('drawing_')
+                ? 'Blank bounding rect'
+                : 'CAD bounding rect'
+            }
             value={`${boundingWidthMm.toFixed(1)} × ${boundingLengthMm.toFixed(1)} mm`}
           />
         )}
