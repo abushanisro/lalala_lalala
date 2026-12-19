@@ -6,7 +6,7 @@ pytest.importorskip("OCC")
 pytest.importorskip("shapely")
 
 from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse  # noqa: E402
-from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder  # noqa: E402
+from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder  # noqa: E402
 from OCC.Core.gp import gp_Ax2, gp_Dir, gp_Pnt  # noqa: E402
 
 from composites.feature_extractor import CompositeFeatureExtractor  # noqa: E402
@@ -121,6 +121,16 @@ def test_a_thick_ring_is_a_flat_stack_along_its_thin_axis_with_the_machined_volu
     assert bore["area_mm2"] == pytest.approx(math.pi * 25.0, rel=0.02)
     assert bore["perimeter_mm"] == pytest.approx(math.pi * 10.0, rel=0.02)
     assert bore["face_ids"] and not set(bore["face_ids"]) & set(r["surfaces"]["tool_face_ids"])
+
+
+def test_a_flared_bore_is_one_opening_at_its_throat_with_the_flare_faces_on_it():
+    cone = BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(15, 15, -1), gp_Dir(0, 0, 1)), 2.7, 6.3, 12).Shape()
+    plate = BRepAlgoAPI_Cut(box(30, 30, 10), cone).Shape()
+    r = measure(plate, [30, 30, 10])
+    [bore] = r["outline"]["openings"]
+    assert bore["area_mm2"] == pytest.approx(math.pi * 3.0 ** 2, rel=0.03)
+    assert bore["face_ids"]
+    assert not set(bore["face_ids"]) & set(r["surfaces"]["tool_face_ids"]) - set(r["surfaces"]["edge_face_ids"])
 
 
 def test_a_thick_block_is_a_flat_stack_with_nothing_to_machine():
