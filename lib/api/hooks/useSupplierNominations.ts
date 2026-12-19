@@ -1,5 +1,4 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import posthog from 'posthog-js';
 import { toast } from 'sonner';
 import { useAuthEnabledWith } from './useAuthEnabled';
 import {
@@ -57,8 +56,6 @@ export function useCreateSupplierNomination() {
     mutationFn: (data: CreateSupplierNominationData) => createSupplierNomination(data),
     onSuccess: (_newNomination, variables) => {
       const projectId = variables.projectId;
-
-      posthog.capture('supplier_nomination_created', { project_id: projectId });
 
       queryClient.invalidateQueries({
         queryKey: supplierNominationKeys.list(projectId),

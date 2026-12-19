@@ -2,40 +2,8 @@ import type { NextConfig } from 'next';
 
 import { PROXY_CLIENT_MAX_BODY_BYTES } from './lib/server/body-limits';
 
-// Proxy PostHog through /ingest, to the region in NEXT_PUBLIC_POSTHOG_HOST (us.i.posthog.com or eu.i.posthog.com).
-const configuredPosthogHost = process.env.NEXT_PUBLIC_POSTHOG_HOST?.trim();
-const posthogApiHost = new URL(
-  configuredPosthogHost?.startsWith('http')
-    ? configuredPosthogHost
-    : 'https://us.i.posthog.com',
-).hostname;
-const posthogAssetHost = posthogApiHost.replace(
-  '.i.posthog.com',
-  '-assets.i.posthog.com',
-);
-
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-
-  rewrites() {
-    return [
-      {
-        source: '/ingest/static/:path*',
-        destination: `https://${posthogAssetHost}/static/:path*`,
-      },
-      {
-        source: '/ingest/array/:path*',
-        destination: `https://${posthogAssetHost}/array/:path*`,
-      },
-      {
-        source: '/ingest/:path*',
-        destination: `https://${posthogApiHost}/:path*`,
-      },
-    ];
-  },
-
-  // Required to support PostHog's trailing-slash API requests.
-  skipTrailingSlashRedirect: true,
 
   output: 'standalone',
 

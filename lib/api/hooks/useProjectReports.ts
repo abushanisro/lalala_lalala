@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import posthog from 'posthog-js';
 import { toast } from 'sonner';
 import { projectReportsApi } from '../project-reports';
 import type {
@@ -33,7 +32,6 @@ export function useCreateBalloonDiagram() {
     mutationFn: (data: CreateBalloonDiagramRequest) =>
       projectReportsApi.createBalloonDiagram(data),
     onSuccess: (_newDiagram, variables) => {
-      posthog.capture('balloon_diagram_created', { project_id: variables.project_id });
       toast.success('Balloon diagram created successfully');
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.balloonDiagrams(variables.project_id),
