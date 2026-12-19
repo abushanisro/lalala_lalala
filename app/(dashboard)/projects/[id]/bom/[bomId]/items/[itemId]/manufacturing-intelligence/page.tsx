@@ -5519,6 +5519,7 @@ function CostGuidePanel({
               <Section title="Composites">
                 <CompositesSection
                   composites={cgpCostSummary.composites}
+                  currencySymbol={cgpCostSummary.currencySymbol ?? ''}
                   overrides={item.scenarioOverrides}
                   onChange={(patch) => {
                     patchScenarioOverrides.mutate({ id: item.id, patch });

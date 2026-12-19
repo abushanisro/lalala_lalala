@@ -16,6 +16,13 @@ import {
   withSeedRef,
 } from '../shared/calculators/seed-refs';
 import type { CostContext } from '../casting/casting-finishing';
+import {
+  firstOrderSeconds,
+  plyAngles,
+  plyCourses,
+  QUASI_ISOTROPIC,
+  type PlyCourses,
+} from './composites-deposition';
 import { machineValue, type SandMachine } from '../casting/sand/sand-machines';
 import type { SandReference } from '../casting/sand/sand-reference';
 import {
@@ -227,6 +234,32 @@ export function autoclaveCycleKwh(
   };
 }
 
+const HEAD_UP_DOWN =
+  'head up 1 s + head down 1 s per course: NASA CR-4737 (1996) Table 4-1 p. 4-36, ATCAS baseline AFP, https://www.abbottaerospace.com/downloads/nasa-cr-4737-cost-optimization-software-for-transport-aircraft-design-evaluation-costade/';
+export const DEPOSITION = {
+  ATL: {
+    accelMmPerS2: 500,
+    courseEndS: 2,
+    minCourseMm: 100,
+    source: `acceleration 0.5 m/s²: Chícharo, MSc thesis, IST Lisbon 2020, p. 24, citing Lukaszewicz et al. 2012, https://fenix.tecnico.ulisboa.pt/downloadFile/1126295043837561/Thesis.pdf; minimum course 100 mm: Electroimpact ATL head ("minimum piece < 4 in"), https://electroimpact.com/Products/composites-manufacturing/technology; ${HEAD_UP_DOWN} (no ATL value is published, the AFP head's is used); accessed 2026-12-19`,
+  },
+  AFP: {
+    accelMmPerS2: 1000,
+    courseEndS: 2,
+    minCourseMm: 114,
+    source: `acceleration 1 m/s²: Veldenz et al., Feature-Based Design for Manufacturing Guidelines for Dry Fibre AFP (Coriolis, 2018), p. 5, https://research-information.bris.ac.uk/ws/files/176239722/Feature_based_Design_for_Manufacture_Di_Francesco_et_al.pdf; minimum course 114 mm: Electroimpact AFP head ("minimum piece 4.5-5.4 in"), https://electroimpact.com/Products/composites-manufacturing/technology; ${HEAD_UP_DOWN}; accessed 2026-12-19`,
+  },
+} as const;
+
+export const HAND_LAYUP = {
+  woven: { v0: 37.1, tauH: 0.0856, unit: 'm²' },
+  tapes: [
+    { widthMm: 76.2, v0: 278, tauH: 0.0191, unit: 'm' },
+    { widthMm: 304.8, v0: 48.2, tauH: 0.0111, unit: 'm' },
+  ],
+  source: 'NASA CR-4737 (COSTADE Design Cost Methods, 1996), Table 3-1 p. 3-21, first-order fits to ACCEM, https://www.abbottaerospace.com/downloads/nasa-cr-4737-cost-optimization-software-for-transport-aircraft-design-evaluation-costade/ (accessed 2026-12-19)',
+} as const;
+
 export interface CompositesTool {
   key: string;
   description: string;
@@ -410,6 +443,17 @@ function camOnLine(cam: RouteCamTime): LineCam {
     unreachedPct: cam.unreachedPct,
   };
 }
+export function camFeatureBreakdown(cam: RouteCamTime): FeatureOp[] {
+  return cam.operations
+    .filter((o) => o.timeSec > 0)
+    .map((o) => ({
+      name: o.name,
+      featureType: o.operation ?? 'CAM operation',
+      timeSec: r2(o.timeSec),
+      count: Math.max(1, o.holes),
+      ...(o.faceIds?.length ? { faceIds: [...o.faceIds] } : {}),
+    }));
+}
 type Row = Readonly<Record<string, unknown>>;
 
 export interface LaminateLevel {
@@ -489,6 +533,7 @@ export interface CompositePly {
   cutoutAreaMm2: number;
   outerAreaMm2: number;
   level: number;
+  angleDeg: number;
 }
 
 export interface CompositeCore {
@@ -508,6 +553,22 @@ export interface CompositeStack {
 }
 
 export const MAX_PLIES = 500;
+
+function plyList(indices: readonly number[]): string {
+  const runs: [number, number][] = [];
+  for (const i of indices) {
+    const last = runs.at(-1);
+    if (last && i === last[1] + 1) last[1] = i;
+    else runs.push([i, i]);
+  }
+  return runs.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(', ');
+}
+
+function angleCounts(plies: readonly { angleDeg: number }[]): string {
+  const n = new Map<number, number>();
+  for (const p of plies) n.set(p.angleDeg, (n.get(p.angleDeg) ?? 0) + 1);
+  return [...n].map(([a, c]) => `${c} at ${a}°`).join(', ');
+}
 
 export function plyStack(
   part: CompositePart,
@@ -557,6 +618,7 @@ export function plyStack(
       `${count} plies, set in the Cost Guide (the laminate's ${r3(thickest)} mm over a ${plyThicknessMm} mm cured ply gives ${geometric}).`,
     );
   const [length, width] = part.footprintMm;
+  const angles = plyAngles(count);
   const plies: CompositePly[] = [];
   for (let k = 1; k <= count; k++) {
     const needs = ((k - 0.5) / count) * thickest;
@@ -572,6 +634,7 @@ export function plyStack(
       areaMm2: l.regionAreaMm2,
       perimeterMm: l.regionPerimeterMm,
       level: j,
+      angleDeg: angles[k - 1] ?? 0,
       lengthMm: whole ? length : side,
       widthMm: whole ? width : side,
       cutoutAreaMm2: whole ? part.openingsAreaMm2 : 0,
@@ -583,6 +646,7 @@ export function plyStack(
   const drops = new Set(plies.map((p) => p.level)).size - 1;
   notes.push(
     `${count} plies: the laminate is ${r3(thickest)} mm at its thickest, a ${plyThicknessMm} mm cured ply each${drops > 0 ? `; ${drops} ply drop-off level(s) where it is thinner` : ''}.`,
+    `Ply angles: the model carries no ply book, so the stack is laid as a balanced, symmetric quasi-isotropic laminate [${QUASI_ISOTROPIC.join('/')}] repeated and mirrored about its mid-plane (${angleCounts(plies)}), 0° along the part's long side.`,
   );
   if (core)
     notes.push(
@@ -1567,7 +1631,13 @@ function routesOfMaterial(
       ],
     );
     const cam = costed.machine ? (input.camTimeOn?.(costed.machine.id) ?? null) : null;
-    if (cam) return { ...costed.line, camTime: camOnLine(cam), actsOnWholePart: true };
+    if (cam)
+      return {
+        ...costed.line,
+        camTime: camOnLine(cam),
+        featureBreakdown: camFeatureBreakdown(cam),
+        actsOnWholePart: true,
+      };
     const host = Object.entries(input.machinesByClass)
       .flatMap(([machineClass, ms]) =>
         machineClass === COMPOSITES_CLASS.router ? ms : [],
@@ -1584,6 +1654,258 @@ function routesOfMaterial(
     };
   })();
 
+  const handPlyOf = (
+    p: CompositePly,
+    complexity: number,
+    row: Row | undefined,
+    guide: number,
+    laser: boolean,
+    machineName: string,
+  ): { run: ReferenceCalcRun } | { reason: string } => {
+    const lo = Number(row?.['Ply Layup Time Min (min)']);
+    const hi = Number(row?.['Ply Layup Time Max (min)']);
+    if (!(lo > 0) || !(hi >= lo))
+      return { reason: 'tblPlyHandLayupTimes has no band for the ply area' };
+    const width = material.columns['material_width'];
+    const tape =
+      width != null && width <= Math.max(...HAND_LAYUP.tapes.map((t) => t.widthMm)) + 1
+        ? [...HAND_LAYUP.tapes].sort(
+            (a, b) => Math.abs(a.widthMm - width) - Math.abs(b.widthMm - width),
+          )[0]
+        : undefined;
+    const scale = Math.sqrt(p.areaMm2 / Math.max(1, p.lengthMm * p.widthMm));
+    const strips =
+      tape && width != null
+        ? plyCourses(p.lengthMm * scale, p.widthMm * scale, p.angleDeg, {
+            bandMm: width,
+            unitMm: width,
+            laydownMmPerS: 1,
+            accelMmPerS2: 0,
+            courseEndS: 0,
+            turnaroundS: 0,
+            minCourseMm: 0,
+          }).courseLengthsMm
+        : null;
+    const base =
+      tape && strips
+        ? strips.reduce((t, len) => t + firstOrderSeconds(len / 1000, tape.v0, tape.tauH), 0)
+        : firstOrderSeconds(p.areaMm2 / 1e6, HAND_LAYUP.woven.v0, HAND_LAYUP.woven.tauH);
+    const spread = 1 + complexity * (hi / lo - 1);
+    const sec = base * spread * guide;
+    const calc = (
+      fieldName: string,
+      value: number,
+      unit: string | undefined,
+      extra: { formula?: string; source?: string } = {},
+    ) => ({
+      fieldName,
+      displayLabel: fieldName,
+      kind: 'calculated' as const,
+      value: r3(value),
+      ...(unit ? { unit } : {}),
+      ...extra,
+    });
+    return {
+      run: {
+        sec,
+        value: sec,
+        outputs: {},
+        trace: [
+          calc('Ply Angle', p.angleDeg, 'deg', {
+            source: 'the quasi-isotropic stack (no ply book in the model)',
+          }),
+          calc('Ply Area', p.areaMm2, 'mm²', { source: 'CAD laminate zone' }),
+          ...(tape && strips
+            ? [
+                calc('Strips', strips.length, undefined, {
+                  formula: `ceil(ply span across ${p.angleDeg}° / ${width} mm tape)`,
+                }),
+                calc('Placement Time', base, 's', {
+                  formula: `each strip of length L: sqrt((L / ${tape.v0} m/h)² + 2 x ${tape.tauH} h x L / ${tape.v0} m/h), ${tape.widthMm} mm tape row`,
+                  source: HAND_LAYUP.source,
+                }),
+              ]
+            : [
+                calc('Placement Time', base, 's', {
+                  formula: `sqrt((A / ${HAND_LAYUP.woven.v0} m²/h)² + 2 x ${HAND_LAYUP.woven.tauH} h x A / ${HAND_LAYUP.woven.v0} m²/h), hand layup of woven prepreg`,
+                  source: HAND_LAYUP.source,
+                }),
+              ]),
+          calc('Complexity Spread', spread, undefined, {
+            formula: `1 + complexity ${r3(complexity)} x (Ply Layup Time Max ${hi} / Min ${lo} - 1)`,
+            source: 'tblPlyHandLayupTimes band for the ply area; Composites - Ply complexity',
+          }),
+          calc('Guide Multiplier', guide, undefined, {
+            source: laser
+              ? `${machineName} has laser projection: no layup guides`
+              : 'Composites variable manualLayupGuideMultiplier (no laser projection)',
+          }),
+          calc('Ply Time', sec, 's', {
+            formula: 'Placement Time x Complexity Spread x Guide Multiplier',
+          }),
+        ],
+        missing: [],
+        calculatorId: null,
+        calculatorVersion: null,
+        lookups: {},
+      },
+    };
+  };
+  const depositionOf = (
+    weights: 'ATL' | 'AFP',
+    m: SandMachine,
+    p: CompositePly,
+    complexity: number,
+  ): { run: ReferenceCalcRun; blank: PlyCourses } | { reason: string } => {
+    const data = DEPOSITION[weights];
+    const width = material.columns['material_width'];
+    const widest = machineValue(m, 'max_material_width_mm');
+    const speed = machineValue(m, 'max_deposition_rate_mm_per_s');
+    if (width == null || !(width > 0))
+      return { reason: `${material.name}: material_width (the ${weights === 'AFP' ? 'tow' : 'tape'} width)` };
+    if (widest != null && width > widest)
+      return {
+        reason: `it lays ${weights === 'AFP' ? 'tows' : 'tape'} up to ${widest} mm wide, ${material.name} is ${width} mm`,
+      };
+    if (speed == null || !(speed > 0))
+      return { reason: `machine ${m.name}: max_deposition_rate_mm_per_s` };
+    const spools = machineValue(m, 'total_number_of_spools');
+    const headBand = machineValue(m, 'max_bandwidth_mm');
+    const band =
+      weights === 'ATL'
+        ? width
+        : Math.min(headBand ?? Infinity, spools != null && spools > 0 ? spools * width : Infinity);
+    if (!Number.isFinite(band) || !(band > 0))
+      return { reason: `machine ${m.name}: max_bandwidth_mm or total_number_of_spools` };
+    const minFactor = num(`minLayupRateFactor${weights}`) ?? 1;
+    const laydown = speed * (1 - complexity * (1 - minFactor));
+    const turnaround = num(`average${weights}RapidTraverseTime`) ?? 0;
+    const scale = Math.sqrt(p.areaMm2 / Math.max(1, p.lengthMm * p.widthMm));
+    const [bl, bw] = [p.lengthMm * scale + 2 * trimWidth, p.widthMm * scale + 2 * trimWidth];
+    const plan = plyCourses(bl, bw, p.angleDeg, {
+      bandMm: band,
+      unitMm: width,
+      laydownMmPerS: laydown,
+      accelMmPerS2: data.accelMmPerS2,
+      courseEndS: data.courseEndS,
+      turnaroundS: turnaround,
+      minCourseMm: data.minCourseMm,
+    });
+    const step = (
+      fieldName: string,
+      value: number,
+      unit: string | undefined,
+      extra: { formula?: string; source?: string } = {},
+    ) => ({
+      fieldName,
+      displayLabel: fieldName,
+      kind: 'calculated' as const,
+      value: r2(value),
+      ...(unit ? { unit } : {}),
+      ...extra,
+    });
+    const run: ReferenceCalcRun = {
+      sec: plan.sec,
+      value: plan.sec,
+      outputs: { Courses: plan.courses, 'Laid Area': plan.laidAreaMm2 },
+      trace: [
+        step('Ply Angle', p.angleDeg, 'deg', {
+          source: 'the quasi-isotropic stack (no ply book in the model)',
+        }),
+        step('Ply Length', bl, 'mm', {
+          formula: `the ply's ${Math.round(p.areaMm2)} mm² in the outline's proportions + ${trimWidth} mm trim each side`,
+          source: 'CAD laminate zone + defaultTrimWidth',
+        }),
+        step('Ply Width', bw, 'mm', { formula: 'as Ply Length' }),
+        step('Band Width', band, 'mm', {
+          formula:
+            weights === 'ATL'
+              ? `${material.name} tape width`
+              : `min(head max_bandwidth_mm ${headBand ?? '-'}, ${spools ?? '-'} spools x ${width} mm tow)`,
+          source: `machine ${m.name} + ${material.name}`,
+        }),
+        step('Laydown Speed', laydown, 'mm/s', {
+          formula: `max_deposition_rate_mm_per_s ${speed} x (1 - complexity ${r3(complexity)} x (1 - minLayupRateFactor${weights} ${minFactor}))`,
+          source: `machine ${m.name}; Composites variable minLayupRateFactor${weights}`,
+        }),
+        step('Courses', plan.courses, undefined, {
+          formula: 'ceil(ply span across the fibre direction / Band Width)',
+        }),
+        step('Course Length', plan.courseMm, 'mm', {
+          formula: `the courses clipped to the ply at ${p.angleDeg}°, each at least ${data.minCourseMm} mm (minimum course length)`,
+          source: data.source,
+        }),
+        step('Laying Time', plan.layingS, 's', {
+          formula: `each course: length / speed + speed / acceleration (${data.accelMmPerS2} mm/s²), or 2 sqrt(length / acceleration) when too short to reach speed`,
+          source: data.source,
+        }),
+        step('Course End Time', plan.courseEndS, 's', {
+          formula: `Courses x ${data.courseEndS} s cut and restart`,
+          source: data.source,
+        }),
+        step('Turnaround Time', plan.turnaroundS, 's', {
+          formula: `(Courses - 1) x average${weights}RapidTraverseTime ${turnaround} s`,
+          source: `Composites variable average${weights}RapidTraverseTime`,
+        }),
+        step('Laid Area', plan.laidAreaMm2, 'mm²', {
+          formula:
+            weights === 'ATL'
+              ? 'each course lays the full tape width over its longest chord'
+              : 'each tow is laid over its own chord; tows off the ply are cut',
+        }),
+        step('Ply Time', plan.sec, 's', {
+          formula: 'Laying Time + Course End Time + Turnaround Time',
+        }),
+      ],
+      missing: [],
+      calculatorId: null,
+      calculatorVersion: null,
+      lookups: {},
+    };
+    return { run, blank: plan };
+  };
+  const laidMaterial = (
+    plans: readonly PlyCourses[] | null,
+  ):
+    | { cost: number; mass: number; bought: number; run: ReferenceCalcRun | null; note: string }
+    | { reasons: string[] }
+    | null => {
+    if (plans?.length !== stack.plies.length) return null;
+    const own = material.columns.material_utilization;
+    if (own == null || !(own > 0)) return { reasons: [`${material.name}: material_utilization`] };
+    let cost = 0;
+    let mass = 0;
+    let bought = 0;
+    let laidTotal = 0;
+    let first: ReferenceCalcRun | null = null;
+    for (const [i, p] of stack.plies.entries()) {
+      const blank = p.areaMm2 + p.perimeterMm * trimWidth * trimFactor;
+      const laidArea = Math.max(blank, plans[i]?.laidAreaMm2 ?? blank);
+      laidTotal += laidArea;
+      const util = (own * blank) / laidArea;
+      const pr = run(COMPOSITES_CALC.plyMaterial, null, plySeeds(p), {
+        materialSeeds: {
+          material_utilization: seed(
+            r3(util),
+            `ply ${p.index}: ${material.name} material_utilization ${own}% x blank ${Math.round(blank)} mm² / ${Math.round(laidArea)} mm² the head lays at ${p.angleDeg}°`,
+          ),
+        },
+      });
+      if ('reasons' in pr) return { reasons: pr.reasons };
+      first ??= pr.run;
+      cost += pr.run.value ?? 0;
+      mass += pr.run.outputs['Ply Mass'] ?? 0;
+      bought += pr.run.outputs['Bought Area'] ?? 0;
+    }
+    return {
+      cost,
+      mass,
+      bought,
+      run: first,
+      note: `Material laid by the head: ${r3(laidTotal / 1e6)} m² over the ${stack.plies.length} plies (${r2((100 * stack.plies.reduce((t, p) => t + p.areaMm2, 0)) / laidTotal)}% of it stays in the part), bought at ${material.name}'s ${own}% utilization.`,
+    };
+  };
+
   const routes: CompositesRoute[] = [];
   const gaps: CompositesRouteGap[] = [];
   const layupTimes = ref.table('tblPlyHandLayupTimes');
@@ -1595,11 +1917,19 @@ function routesOfMaterial(
       } | null
     )?.perPly;
     if (!per) return s.line;
-    const breakdown: FeatureOp[] = per.map(({ ply, sec }) => ({
-      name: `Ply ${ply.index}${ply.level > 0 ? ` (drop-off level ${ply.level})` : ''}`,
+    const groups = new Map<string, { ply: CompositePly; plies: number[]; sec: number }>();
+    for (const { ply, sec } of per) {
+      const key = `${ply.level}:${ply.angleDeg}`;
+      const g = groups.get(key) ?? { ply, plies: [], sec: 0 };
+      g.plies.push(ply.index);
+      g.sec += sec;
+      groups.set(key, g);
+    }
+    const breakdown: FeatureOp[] = [...groups.values()].map(({ ply, plies, sec }) => ({
+      name: `${ply.angleDeg}° plies ×${plies.length}${ply.level > 0 ? ` (drop-off level ${ply.level})` : ''}: ${Math.round(ply.areaMm2)} mm² each, plies ${plyList(plies)}`,
       featureType: 'Ply',
       timeSec: r2(sec),
-      count: 1,
+      count: plies.length,
       featureIds: ['laminate-zones'],
       occurrenceRefs: [{ featureId: 'laminate-zones', occurrenceIndex: ply.level }],
     }));
@@ -1926,7 +2256,6 @@ function routesOfMaterial(
         ...(wet ? [{ ...bag.line, actsOnWholePart: true }] : []),
         { ...ovenStep.line, actsOnWholePart: true },
         { ...bench.line, actsOnWholePart: true },
-        ...(layupTool ? [layupTool] : []),
         ...(trimming ? [trimming] : []),
         ...(machining ? [machining] : []),
       ];
@@ -1963,6 +2292,7 @@ function routesOfMaterial(
           ? r2(fabricMaterialCost + fabricLines.reduce((t, l) => t + l.totalCost, 0))
           : null,
         complete: fabricComplete,
+        tooling: layupTool ? [layupTool] : [],
         warnings: [
           ...warnings,
           `Resin: ${r3(resinKg)} kg of ${resin.name} for ${r3(fibreKg)} kg of fabric at fibre volume fraction ${fabricVf}, ${r2(resinCost)} USD.`,
@@ -2006,90 +2336,25 @@ function routesOfMaterial(
         const misfit = r.weights === 'HLU' ? fitsArea(m) : fitsTable(m);
         if (misfit) return fail(misfit);
         const per: Array<{ ply: CompositePly; sec: number; run: ReferenceCalcRun }> = [];
+        const plans: PlyCourses[] = [];
         for (const [i, p] of stack.plies.entries()) {
-          const complexitySeed = seed(
-            cx[i]!,
-            `ply ${p.index}: Composites - Ply complexity (${r.weights} weightings)`,
-          );
-          let pr: Run;
+          let pr: ReferenceCalcRun;
           if (r.weights === 'HLU') {
             const row = bandRow(layupTimes, 'Ply Layup Area (mm^2)', p.areaMm2);
             const laser =
               m.specs['has_laser_projection'] === true ||
               m.specs['has_laser_projection'] === 'true';
-            pr = run(
-              COMPOSITES_CALC.handPly,
-              m,
-              {
-                ...plySeeds(p),
-                ply_complexity: complexitySeed,
-                layup_guide_multiplier: laser
-                  ? seed(1, `${m.name} has laser projection: no layup guides`)
-                  : {
-                      value: num('manualLayupGuideMultiplier') ?? 1,
-                      source:
-                        'Composites variable manualLayupGuideMultiplier (no laser projection)',
-                    },
-              },
-              {
-                lookups: {
-                  'tblPlyHandLayupTimes.Ply Layup Time Min (min)': lookupSeed(
-                    'tblPlyHandLayupTimes',
-                    row,
-                    'Ply Layup Time Min (min)',
-                    ['Ply Layup Area (mm^2)'],
-                  ),
-                  'tblPlyHandLayupTimes.Ply Layup Time Max (min)': lookupSeed(
-                    'tblPlyHandLayupTimes',
-                    row,
-                    'Ply Layup Time Max (min)',
-                    ['Ply Layup Area (mm^2)'],
-                  ),
-                },
-              },
-            );
+            const guide = laser ? 1 : (num('manualLayupGuideMultiplier') ?? 1);
+            const hand = handPlyOf(p, cx[i] ?? 0, row, guide, laser, m.name);
+            if ('reason' in hand) return fail(hand.reason);
+            pr = hand.run;
           } else {
-            const band =
-              r.weights === 'AFP'
-                ? machineValue(m, 'max_bandwidth_mm')
-                : Math.min(
-                    material.columns['material_width'] ?? Infinity,
-                    machineValue(m, 'max_material_width_mm') ?? Infinity,
-                  );
-            if (band == null || !Number.isFinite(band) || !(band > 0))
-              return fail(
-                `no band width: ${r.weights === 'AFP' ? "the machine's max_bandwidth_mm" : "the tape's material_width and the machine's max_material_width_mm"}`,
-              );
-            if (
-              r.weights === 'ATL' &&
-              (material.columns['material_width'] ?? 0) >
-                (machineValue(m, 'max_material_width_mm') ?? Infinity)
-            ) {
-              return fail(
-                `it lays tape up to ${machineValue(m, 'max_material_width_mm')} mm wide, ${material.name} is ${material.columns['material_width']} mm`,
-              );
-            }
-            pr = run(COMPOSITES_CALC.autoPly, m, {
-              ...plySeeds(p),
-              ply_complexity: complexitySeed,
-              band_width_mm: seed(
-                band,
-                r.weights === 'AFP'
-                  ? `machine ${m.name}: max_bandwidth_mm`
-                  : `tape width (${material.name} material_width, within the machine's max_material_width_mm)`,
-              ),
-              min_layup_rate_factor: {
-                value: num(`minLayupRateFactor${r.weights}`) ?? 1,
-                source: `Composites variable minLayupRateFactor${r.weights}`,
-              },
-              rapid_traverse_s: {
-                value: num(`average${r.weights}RapidTraverseTime`) ?? 0,
-                source: `Composites variable average${r.weights}RapidTraverseTime`,
-              },
-            });
+            const plan = depositionOf(r.weights as 'ATL' | 'AFP', m, p, cx[i] ?? 0);
+            if ('reason' in plan) return fail(plan.reason);
+            pr = plan.run;
+            plans.push(plan.blank);
           }
-          if ('reasons' in pr) return fail(...pr.reasons);
-          per.push({ ply: p, sec: pr.run.value!, run: pr.run });
+          per.push({ ply: p, sec: pr.value ?? 0, run: pr });
         }
         const placement = per.reduce((s, x) => s + x.sec, 0);
         let coreSec = 0;
@@ -2115,8 +2380,8 @@ function routesOfMaterial(
             ? {
                 ply_placement_s: perPlySeed(
                   placement,
-                  `the plies laid, each by Composites - Hand ply placement (${per.length} plies)`,
-                  COMPOSITES_CALC.handPly,
+                  `the plies laid by hand, each by its first-order layup time (${per.length} plies)`,
+                  'Hand ply placement',
                   per,
                   'Ply Placement Time',
                 ),
@@ -2139,8 +2404,8 @@ function routesOfMaterial(
             : {
                 ply_placement_s: perPlySeed(
                   placement,
-                  `the plies laid, each by Composites - Automated ply placement (${per.length} plies)`,
-                  COMPOSITES_CALC.autoPly,
+                  `the plies laid, each along its own deposition path (${per.length} plies)`,
+                  `${r.process} deposition path`,
                   per,
                   'Ply Placement Time',
                 ),
@@ -2151,7 +2416,7 @@ function routesOfMaterial(
           engine,
         );
         return outcome.ok
-          ? ({ ...outcome, perPly: per, coreSec } as StepOutcome)
+          ? ({ ...outcome, perPly: per, coreSec, plans } as StepOutcome)
           : outcome;
       },
       r.weights === 'HLU'
@@ -2159,11 +2424,25 @@ function routesOfMaterial(
         : ['Its table takes the tool', 'A band width for the material'],
     );
 
-    const steps = [toolClean, moldPrep, cut, layup, bag, cure, bench];
+    const automated = r.weights !== 'HLU';
+    const laid = automated
+      ? laidMaterial((layup.outcome as { plans?: PlyCourses[] } | null)?.plans ?? null)
+      : null;
+    if (automated && laid && 'reasons' in laid) {
+      gaps.push({ key: r.key, label: r.label, reason: laid.reasons.join('; ') });
+      continue;
+    }
+    const routeMaterialCost =
+      laid && 'cost' in laid
+        ? laid
+        : { cost: plyCost, mass: plyMass, bought: boughtArea, run: plyRuns[0] ?? null, note: null };
+    const steps = automated
+      ? [toolClean, moldPrep, layup, bag, cure, bench]
+      : [toolClean, moldPrep, cut, layup, bag, cure, bench];
     const lines: ProcessLineCost[] = [
       { ...toolClean.line, actsOnWholePart: true },
       { ...moldPrep.line, actsOnWholePart: true },
-      withPlies(cut, 'cut'),
+      ...(automated ? [] : [withPlies(cut, 'cut')]),
       withPlies(layup, 'layup'),
       { ...bag.line, actsOnWholePart: true },
       { ...cure.line, actsOnWholePart: true },
@@ -2172,7 +2451,7 @@ function routesOfMaterial(
       ...(machining ? [machining] : []),
     ];
     const complete = !lines.some(isGap);
-    const materialCost = plyCost + coreCost;
+    const materialCost = routeMaterialCost.cost + coreCost;
     routes.push({
       key: r.key,
       label: r.label,
@@ -2180,13 +2459,16 @@ function routesOfMaterial(
       stack,
       lines,
       material: {
-        plyCostUsd: plyCost,
+        plyCostUsd: routeMaterialCost.cost,
         coreCostUsd: coreCost,
         costUsd: materialCost,
-        boughtAreaM2: r4(boughtArea / 1e6),
-        plyMassKg: r4(plyMass),
-        costPerKgUsd: plyMass > 0 ? materialCost / plyMass : null,
-        runs: materialRuns,
+        boughtAreaM2: r4(routeMaterialCost.bought / 1e6),
+        plyMassKg: r4(routeMaterialCost.mass),
+        costPerKgUsd: routeMaterialCost.mass > 0 ? materialCost / routeMaterialCost.mass : null,
+        runs: {
+          ...materialRuns,
+          ...(routeMaterialCost.run ? { ply: routeMaterialCost.run } : {}),
+        },
       },
       partsPerLoad: partsPerLoad != null ? r3(partsPerLoad) : null,
       totalUsd: complete
@@ -2196,6 +2478,7 @@ function routesOfMaterial(
       tooling: layupTool ? [layupTool] : [],
       warnings: [
         ...warnings,
+        ...(routeMaterialCost.note ? [routeMaterialCost.note] : []),
         ...steps.flatMap((s) => s.warnings),
         ...[...uncrewed].map(
           (c) =>

@@ -1360,6 +1360,11 @@ export interface CompositesBreakdown {
     complete: boolean;
     totalCost: number | null;
     reason: string | null;
+    plies?: number;
+    layupMin?: number | null;
+    layupMachine?: string | null;
+    totalMin?: number | null;
+    materialCost?: number | null;
   }>;
 }
 

@@ -121,7 +121,13 @@ export function adaptRoutesToTree(routes: RouteResultDto[]): RouteNode[] {
     );
   }
 
-  return routes.map((route) => ({
+  return routes.map((route) => routeNode(route));
+}
+
+function routeNode(route: RouteResultDto): RouteNode {
+  const main =
+    route.processLines.find((line) => line.formsPartFeatures) ?? route.processLines[0];
+  return {
     id: route.routeId,
     label: route.routeLabel,
     kind: 'required',
@@ -143,10 +149,10 @@ export function adaptRoutesToTree(routes: RouteResultDto[]): RouteNode[] {
       label,
       setups,
     })),
-    machineName: route.processLines[0]?.machineName ?? null,
-    hourlyRate: route.processLines[0]?.hourlyRate ?? null,
-    machineClass: route.processLines[0]?.machineClass ?? null,
+    machineName: main?.machineName ?? null,
+    hourlyRate: main?.hourlyRate ?? null,
+    machineClass: main?.machineClass ?? null,
     badges: { ...route.badges },
     children: route.processLines.map((line, i) => leafNode(route.routeId, line, i)),
-  }));
+  };
 }
