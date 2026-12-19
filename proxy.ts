@@ -1,9 +1,14 @@
 import { NextResponse } from 'next/server';
 
+import { INGEST_PATH, analyticsKeyOf } from '@/lib/analytics/ingest';
 import { getAuth0 } from '@/lib/auth0';
 import { disabledModuleOfPath } from '@/lib/features/modules';
 
 import type { NextRequest } from 'next/server';
+
+const ANALYTICS_ON = !!analyticsKeyOf({
+  NEXT_PUBLIC_POSTHOG_KEY: process.env.NEXT_PUBLIC_POSTHOG_KEY,
+});
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -14,6 +19,7 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith('/favicon') ||
     pathname.startsWith('/robots') ||
     pathname.startsWith('/sitemap') ||
+    (ANALYTICS_ON && pathname.startsWith(`${INGEST_PATH}/`)) ||
     pathname.match(/\.(js|css|png|jpg|jpeg|gif|svg|ico|woff|woff2)$/)
   ) {
     return NextResponse.next();

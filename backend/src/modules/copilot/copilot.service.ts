@@ -1,6 +1,7 @@
-import { Injectable, Logger, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
+import { ProductAnalyticsService } from '../../common/analytics/product-analytics.service';
 import { BOMItemsService } from '../bom-items/bom-items.service';
 import { BomItemCostingService } from '../bom-items/bom-item-costing.service';
 import { BlankModelService } from '../bom-items/services/blank-model.service';
@@ -80,6 +81,7 @@ export class CopilotService {
     private readonly blankModels: BlankModelService,
     private readonly timeActuals: TimeActualsService,
     private readonly inspection: InspectionPlanService,
+    @Optional() private readonly analytics?: ProductAnalyticsService,
   ) {
     this.model = config.get<string>('COPILOT_MODEL') || DEFAULT_MODEL;
   }
@@ -253,8 +255,16 @@ export class CopilotService {
     this.logger.log(
       `copilot usage user=${userId} item=${dto.bomItemId} model=${this.model} in=${usage.inputTokens} out=${usage.outputTokens} cacheRead=${usage.cacheReadTokens} cacheWrite=${usage.cacheWriteTokens} iters=${usage.iterations} ms=${Date.now() - startedAt}${errorCode ? ` error=${errorCode}` : ''}`,
     );
-    if (errorCode) emit({ type: 'error', code: errorCode });
-    else emit({ type: 'done', usage });
+    if (errorCode) {
+      emit({ type: 'error', code: errorCode });
+      return;
+    }
+    emit({ type: 'done', usage });
+    this.analytics?.capture(
+      'ai_chat_used',
+      { surface: 'copilot', mode: dto.mode ?? 'ask', bom_item_id: dto.bomItemId },
+      { userId },
+    );
   }
 
   private errorCode(err: unknown): CopilotErrorCode {

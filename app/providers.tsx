@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { ProductAnalytics } from '@/components/analytics/ProductAnalytics';
 import { Toaster as Sonner } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ThemeProvider } from '@/lib/providers/theme-provider';
@@ -27,6 +28,7 @@ export function Providers({
     <ThemeProvider {...(nonce && { nonce })}>
       <DensityProvider>
         <AuthProvider>
+          <ProductAnalytics />
           <QueryProvider>
             <TooltipProvider>
               {children}

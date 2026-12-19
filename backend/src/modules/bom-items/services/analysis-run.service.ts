@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
 
 import { SandCastingService } from '../../sand-casting/sand-casting.service';
@@ -18,6 +19,7 @@ import {
 } from '../analysis-status';
 import { AnalysisStatusService } from './analysis-status.service';
 import { AutoFillService, type CadAnalysisProgress } from './auto-fill.service';
+import { ProductAnalyticsService } from '../../../common/analytics/product-analytics.service';
 import { BOMItemsService } from '../bom-items.service';
 import type { BOMItemResponseDto } from '../dto/bom-item-response.dto';
 import { BomItemReanalysisService } from './bom-item-reanalysis.service';
@@ -133,6 +135,7 @@ export class AnalysisRunService {
     private readonly autoFill: AutoFillService,
     private readonly ncPrograms: NcProgramService,
     private readonly scenarios: ScenarioApplicationService,
+    @Optional() private readonly analytics?: ProductAnalyticsService,
   ) {}
 
   async ensureCurrent(input: AnalysisRunInput): Promise<AnalysisRunResult> {
@@ -169,6 +172,20 @@ export class AnalysisRunService {
       .then(
         (result) => {
           const ran = result.ran.length > 0 ? result.ran.join(' + ') : 'nothing to run';
+          if (result.ran.length > 0)
+            this.analytics?.capture(
+              'part_analysed',
+              {
+                bom_item_id: input.bomItemId,
+                ready: result.status.ready,
+                cad_features: result.ran.includes('cad_features'),
+                drawing: result.ran.includes('drawing'),
+                casting_analysis: result.ran.includes('casting_analysis'),
+                cam_programs: result.ran.includes('cam_programs'),
+                applied_cost: result.ran.includes('applied_cost'),
+              },
+              { userId: input.userId, organizationId: input.organizationId },
+            );
           this.logger.log(
             said(
               result.status.ready

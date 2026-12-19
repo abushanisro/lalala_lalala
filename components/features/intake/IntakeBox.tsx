@@ -66,6 +66,7 @@ import {
 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { productAnalytics } from '@/lib/analytics/product-analytics';
 import { cadUploadsApi } from '@/lib/api/cad-uploads';
 import { costStudioTurnsApi, type ShownFeatures } from '@/lib/api/cost-studio-turns';
 import { drawingReadingsApi } from '@/lib/api/drawing-readings';
@@ -651,6 +652,9 @@ export function IntakeBox({
         return;
       }
     }
+    productAnalytics.intakeMessage(
+      toPlanner && !editing ? 'plan' : aboutPart ? 'part' : mode,
+    );
     if (toPlanner && !editing) {
       void tellPlan(note, buildDeps());
     } else if (aboutPart) {

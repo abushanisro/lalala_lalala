@@ -3,8 +3,10 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
 
+import { ProductAnalyticsService } from '../../../common/analytics/product-analytics.service';
 import { AuditService } from '../../../common/audit/audit.service';
 import { DatabaseService } from '../../../common/database/database.service';
 import { currentFeatureGraphVersion } from '../analysis-status';
@@ -78,6 +80,7 @@ export class ScenarioApplicationService {
     private readonly costTables: CostTableService,
     private readonly analysisStatuses?: AnalysisStatusService,
     private readonly ncPrograms?: NcProgramService,
+    @Optional() private readonly analytics?: ProductAnalyticsService,
   ) {}
 
   private async requireWritable(request: ScenarioFields, token: string): Promise<void> {
@@ -347,6 +350,12 @@ export class ScenarioApplicationService {
         if (!quote)
           warnings.push(
             `No ex-works quote: there are no quote rates on file for ${request.location}.`,
+          );
+        else
+          this.analytics?.capture(
+            'quote_produced',
+            { bom_item_id: id, quote: 'ex_works', location: request.location },
+            { userId, organizationId },
           );
       } catch (e: unknown) {
         warnings.push(

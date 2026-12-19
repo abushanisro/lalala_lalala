@@ -2504,6 +2504,11 @@
       "count": 2
     }
   },
+  "backend/src/common/analytics/analytics.module.ts": {
+    "@typescript-eslint/no-extraneous-class": {
+      "count": 1
+    }
+  },
   "backend/src/common/archive/xlsx-limits.ts": {
     "import/order": {
       "count": 1

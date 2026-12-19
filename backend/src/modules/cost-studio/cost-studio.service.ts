@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { aiProviderError, refusedByAiService } from '../../common/ai/ai-service-errors';
@@ -9,6 +9,7 @@ import {
   type AiCaller,
   type AiSession,
 } from '../../common/ai/ai-budget.service';
+import { ProductAnalyticsService } from '../../common/analytics/product-analytics.service';
 import { DatabaseService } from '../../common/database/database.service';
 import { BomItemCostingService } from '../bom-items/bom-item-costing.service';
 import { DfmService } from '../dfm/dfm.service';
@@ -84,6 +85,7 @@ export class CostStudioService {
     private readonly inspection: InspectionPlanService,
     private readonly densities: MaterialResolutionService,
     private readonly regionRates: MhrRegionRatesService,
+    @Optional() private readonly analytics?: ProductAnalyticsService,
   ) {
     this.model = config.get<string>('COPILOT_MODEL') || DEFAULT_MODEL;
   }
@@ -122,6 +124,12 @@ export class CostStudioService {
     const { session } = prepared;
     const { userId, organizationId, accessToken } = session.caller;
     const messages = conversationOf(dto);
+    const answered = () =>
+      this.analytics?.capture(
+        'ai_chat_used',
+        { surface: 'cost_studio', mode: 'studio', bom_item_id: dto.bomItemId },
+        { userId, organizationId },
+      );
     const said = dto.messages[dto.messages.length - 1]?.content ?? '';
     const tools = new StudioBomTools(
       dto.bomItemId,
@@ -222,6 +230,7 @@ export class CostStudioService {
         }
         if (message.stop_reason !== 'tool_use') {
           emit({ type: 'done', usage });
+          answered();
           return;
         }
 
@@ -253,6 +262,7 @@ export class CostStudioService {
         }
         if (asked) {
           emit({ type: 'done', usage });
+          answered();
           return;
         }
         if (signal.aborted) return;

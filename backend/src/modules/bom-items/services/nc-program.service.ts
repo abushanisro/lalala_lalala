@@ -11,6 +11,7 @@ import {
 import { ModuleRef } from '@nestjs/core';
 
 import { FileStorageService } from './file-storage.service';
+import { ProductAnalyticsService } from '../../../common/analytics/product-analytics.service';
 import { DatabaseService } from '../../../common/database/database.service';
 import { DEFAULT_CAD_ENGINE_URL } from '../../../common/engine-urls';
 import {
@@ -210,6 +211,7 @@ export class NcProgramService {
     private readonly files: FileStorageService,
     private readonly database: DatabaseService,
     @Optional() private readonly moduleRef?: ModuleRef,
+    @Optional() private readonly analytics?: ProductAnalyticsService,
   ) {}
 
   async list(id: string, userId: string, token: string): Promise<NcProgramView[]> {
@@ -281,6 +283,15 @@ export class NcProgramService {
             `The wire EDM program of ${input.id} was not written: ${e instanceof Error ? e.message : String(e)}`,
           );
         });
+        const kinds = [...new Set(programs.map((p) => p.kind))];
+        this.analytics?.capture(
+          'cam_generated',
+          {
+            bom_item_id: input.id,
+            kind: kinds.length > 1 ? 'mixed' : (kinds[0] ?? 'none'),
+          },
+          { userId: input.userId, organizationId: input.organizationId },
+        );
         return programs;
       })
       .finally(() => {

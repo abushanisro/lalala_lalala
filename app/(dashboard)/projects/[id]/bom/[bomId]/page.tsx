@@ -45,6 +45,7 @@ import { PageSkeleton } from '@/components/ui/loading-skeleton';
 import { ModelViewer } from '@/components/ui/model-viewer';
 import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { productAnalytics } from '@/lib/analytics/product-analytics';
 import { bomItemsApi as bomAPI } from '@/lib/api/bom-items';
 import { useBOM } from '@/lib/api/hooks/useBOM';
 import {
@@ -814,6 +815,7 @@ export default function BOMDetailPage() {
         setImportStatus('Building hierarchy...');
         setImportProgress(30);
         await importWithHierarchy(items);
+        productAnalytics.bomImported(bomId, ext === 'csv' ? 'csv' : 'excel');
         setImportProgress(100);
         setImportStatus('Import completed');
         await refetchBOMItems();

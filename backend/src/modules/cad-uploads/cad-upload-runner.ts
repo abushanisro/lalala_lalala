@@ -2,6 +2,7 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
   PayloadTooLargeException,
   type OnModuleDestroy,
   type OnModuleInit,
@@ -16,6 +17,7 @@ import {
   type PackDrawing,
 } from './pack-drawings.service';
 import { IN_BOM } from './pair-drawings';
+import { ProductAnalyticsService } from '../../common/analytics/product-analytics.service';
 import {
   isZipName,
   NESTED_ARCHIVE_REASON,
@@ -210,7 +212,21 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     private readonly audit: AuditService,
     @Inject(OBJECT_STORE) private readonly objects: ObjectStore,
     private readonly drawings: PackDrawingsService,
+    @Optional() private readonly analytics?: ProductAnalyticsService,
   ) {}
+
+  private uploaded(row: CadUploadRow, source: 'cad_pack' | 'cad_file' | 'drawing_pack'): void {
+    this.analytics?.capture(
+      'bom_uploaded',
+      {
+        ...(row.bom_id ? { bom_id: row.bom_id } : {}),
+        ...(row.project_id ? { project_id: row.project_id } : {}),
+        source,
+        held: row.held,
+      },
+      { userId: row.created_by, organizationId: row.organization_id },
+    );
+  }
 
   onModuleInit(): void {
     observeQueueDepth(['cad_upload'], () => this.waitingCount());
@@ -441,6 +457,7 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
         durationMs: Date.now() - startedAt,
       },
     });
+    this.uploaded(row, /\.zip$/i.test(row.file_name) ? 'cad_pack' : 'cad_file');
     this.logger.log(
       `CAD upload ${row.id} materialized in ${Date.now() - startedAt} ms: ${items.length} items, ${report.parts.length} distinct parts (attempt ${row.materialize_attempts})`,
     );
@@ -571,6 +588,7 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
         durationMs: Date.now() - startedAt,
       },
     });
+    this.uploaded(row, /\.zip$/i.test(row.file_name) ? 'cad_pack' : 'cad_file');
     this.logger.log(
       `CAD upload ${row.id} done in ${Date.now() - startedAt} ms: ${row.file_name}, ${files.length} STEP file(s), ${report.parts.length} distinct parts (attempt ${row.attempts})`,
     );
@@ -632,6 +650,7 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
         durationMs: Date.now() - startedAt,
       },
     });
+    this.uploaded(row, 'drawing_pack');
     this.logger.log(
       `CAD upload ${row.id} done in ${Date.now() - startedAt} ms: ${row.file_name}, no model, ${kept.attached.length} of ${kept.drawings.length} drawing(s) kept with parts of the BOM`,
     );
