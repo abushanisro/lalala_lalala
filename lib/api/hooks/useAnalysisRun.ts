@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import posthog from 'posthog-js';
 
 import type { AnalysisRunResult } from '@/lib/analysis/analysis-status';
 
@@ -17,6 +18,7 @@ export function useAnalysisRun(bomItemId: string | undefined) {
       );
     },
     onSuccess: (result) => {
+      posthog.capture('analysis_run_started');
       queryClient.setQueryData(analysisStatusKey(bomItemId), result.status);
     },
   });

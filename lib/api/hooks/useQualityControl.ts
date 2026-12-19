@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import posthog from 'posthog-js';
 import { toast } from 'sonner';
 import { apiClient } from '../client';
 
@@ -154,6 +155,9 @@ export function useCreateQualityInspection() {
       return response;
     },
     onSuccess: (_newInspection, variables) => {
+      posthog.capture('quality_inspection_created', {
+        project_id: variables.project_id,
+      });
       toast.success('Quality inspection created successfully');
 
       queryClient.invalidateQueries({
@@ -261,6 +265,9 @@ export function useApproveQualityInspection() {
       return response;
     },
     onSuccess: (updatedInspection) => {
+      posthog.capture('quality_inspection_approved', {
+        project_id: updatedInspection.project_id,
+      });
       toast.success('Quality inspection approved successfully');
       patchInspectionInLists(queryClient, updatedInspection);
       queryClient.invalidateQueries({

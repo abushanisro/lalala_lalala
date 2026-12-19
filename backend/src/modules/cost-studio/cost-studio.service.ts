@@ -233,12 +233,8 @@ export class CostStudioService {
         )) {
           const id = `s${++steps}`,
             started = Date.now();
-          const outcome = await this.runStep(
-            tools,
-            call,
-            id,
-            emit,
-            asked || signal.aborted,
+          const outcome = await session.traceTool(call.name, call.input, () =>
+            this.runStep(tools, call, id, emit, asked || signal.aborted),
           );
           this.logger.log(
             `cost studio tool user=${userId} item=${dto.bomItemId} name=${call.name} ms=${Date.now() - started}${outcome.isError ? ' error=true' : ''}`,

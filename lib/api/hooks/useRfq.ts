@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { rfqApi, type CreateRfqData, type RfqQuery } from '../rfq';
 import { ApiError } from '../client';
+import posthog from 'posthog-js';
 import { toast } from 'sonner';
 import { useAuthEnabled } from './useAuthEnabled';
 import { rfqTrackingKeys } from './useRfqTracking';
@@ -27,7 +28,12 @@ export function useCreateRfq() {
 
   return useMutation({
     mutationFn: (data: CreateRfqData) => rfqApi.create(data),
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
+      posthog.capture('rfq_created', {
+        vendor_count: variables.vendorIds.length,
+        item_count: variables.bomItemIds.length,
+        selection_type: variables.selectionType,
+      });
       queryClient.invalidateQueries({ queryKey: rfqKeys.lists() });
       toast.success('RFQ created successfully');
     },
@@ -53,6 +59,7 @@ export function useSendRfq() {
   return useMutation({
     mutationFn: (id: string) => rfqApi.send(id),
     onSuccess: (_data, variables) => {
+      posthog.capture('rfq_sent', { rfq_id: variables });
       queryClient.setQueryData(rfqKeys.detail(variables), (old: any) =>
         old ? { ...old, status: 'sent', sentAt: new Date() } : old,
       );

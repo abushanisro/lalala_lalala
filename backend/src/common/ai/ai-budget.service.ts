@@ -1,15 +1,19 @@
+import { randomUUID } from 'node:crypto';
 import {
   ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
   Logger,
+  OnModuleDestroy,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
 
 import { aiServiceRefusal } from './ai-service-errors';
+import { AiObserver } from './ai-observability';
+import { postHogLog } from '../logger/posthog-logs';
 import { AiAccountService } from './ai-account.service';
 import { monthSpentUsd, reportedSince, type ReportedMonth } from './ai-month-budget';
 import { aiCallCostUsd, aiCallUsage, aiModelPriced } from './ai-pricing';
@@ -152,8 +156,9 @@ interface BudgetState {
 }
 
 @Injectable()
-export class AiBudgetService {
+export class AiBudgetService implements OnModuleDestroy {
   private readonly logger = new Logger(AiBudgetService.name);
+  readonly observer: AiObserver;
   private readonly limits: AiLimits;
   private readonly client: Anthropic | null;
   private readonly running = new Map<string, number>();
@@ -167,6 +172,7 @@ export class AiBudgetService {
     private readonly account: AiAccountService,
   ) {
     this.limits = aiLimitsFrom(config);
+    this.observer = new AiObserver(config);
     const apiKey = config.get<string>('ANTHROPIC_API_KEY');
     this.client = apiKey
       ? new Anthropic({ apiKey, timeout: 60_000, maxRetries: 2 })
@@ -177,6 +183,10 @@ export class AiBudgetService {
       this.logger.log(
         'AI_SEND_FILES=false: no drawing or picture is sent to the AI service',
       );
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.observer.shutdown();
   }
 
   filesMaySend(): boolean {
@@ -376,6 +386,8 @@ export function withEstimatedOutput(
 export class AiSession {
   private closed = false;
   private budgetChecked = true;
+  // One session is one AI turn: every model call and tool run in it shares this trace.
+  private readonly traceId = randomUUID();
 
   constructor(
     private readonly budget: AiBudgetService,
@@ -395,11 +407,14 @@ export class AiSession {
   ): Promise<Anthropic.Message> {
     this.budget.assertFilesMaySend(params.messages);
     await this.beforeCall();
+    const startedAt = Date.now();
     const message = await this.client.messages
       .create({ ...params, max_tokens: this.maxTokens }, options)
       .catch((error: unknown) => {
+        this.observe({ params, startedAt, streamed: false, error });
         throw aiServiceRefusal(error) ?? error;
       });
+    this.observe({ params, startedAt, streamed: false, message });
     await this.budget.record(
       this.caller,
       this.useCase,
@@ -418,16 +433,20 @@ export class AiSession {
   ): Promise<Anthropic.Message> {
     this.budget.assertFilesMaySend(params.messages);
     await this.beforeCall();
+    const startedAt = Date.now();
+    let firstTokenAt: number | undefined;
     const stream = this.client.messages.stream(
       { ...params, max_tokens: this.maxTokens },
       options,
     );
     let streamedChars = 0;
     stream.on('text', (delta) => {
+      firstTokenAt ??= Date.now();
       streamedChars += delta.length;
       onText(delta);
     });
     stream.on('thinking', (delta) => {
+      firstTokenAt ??= Date.now();
       streamedChars += delta.length;
       onThinking?.(delta);
     });
@@ -436,6 +455,14 @@ export class AiSession {
       message = await stream.finalMessage();
     } catch (error) {
       const partial = stream.currentMessage?.usage;
+      this.observe({
+        params,
+        startedAt,
+        firstTokenAt,
+        streamed: true,
+        usage: partial,
+        error,
+      });
       if (partial) {
         const usage = withEstimatedOutput(partial, streamedChars, this.maxTokens);
         await this.budget
@@ -444,6 +471,7 @@ export class AiSession {
       }
       throw aiServiceRefusal(error) ?? error;
     }
+    this.observe({ params, startedAt, firstTokenAt, streamed: true, message });
     await this.budget.record(
       this.caller,
       this.useCase,
@@ -452,6 +480,75 @@ export class AiSession {
       this.subject,
     );
     return message;
+  }
+
+  // Runs one tool the model asked for and records it as a span of this turn's trace.
+  async traceTool<T>(name: string, input: unknown, run: () => Promise<T>): Promise<T> {
+    const startedAt = Date.now();
+    try {
+      const output = await run();
+      this.budget.observer.span({
+        ...this.identity(),
+        name,
+        input,
+        output,
+        latencySeconds: (Date.now() - startedAt) / 1000,
+      });
+      return output;
+    } catch (error) {
+      this.budget.observer.span({
+        ...this.identity(),
+        name,
+        input,
+        latencySeconds: (Date.now() - startedAt) / 1000,
+        error,
+      });
+      throw error;
+    }
+  }
+
+  private identity(): { distinctId: string; traceId: string; sessionId: string | null } {
+    return {
+      distinctId: this.caller.userId,
+      traceId: this.traceId,
+      sessionId: idOrNull(this.subject.chatId),
+    };
+  }
+
+  private observe(call: {
+    params: CreateParams | StreamParams;
+    startedAt: number;
+    firstTokenAt?: number;
+    streamed: boolean;
+    message?: Anthropic.Message;
+    usage?: Anthropic.Usage;
+    error?: unknown;
+  }): void {
+    const { params, startedAt, firstTokenAt, message } = call;
+    if (call.error !== undefined) {
+      const status = (call.error as { status?: unknown } | null)?.status;
+      postHogLog.error('Anthropic call failed', {
+        ai_use_case: this.useCase,
+        ai_model: params.model,
+        streamed: call.streamed,
+        ...(typeof status === 'number' ? { http_status: status } : {}),
+      });
+    }
+    this.budget.observer.generation({
+      ...this.identity(),
+      useCase: this.useCase,
+      feature: aiFeatureOf(this.useCase),
+      organizationId: this.caller.organizationId,
+      params,
+      maxTokens: this.maxTokens,
+      message,
+      usage: message?.usage ?? call.usage,
+      latencySeconds: (Date.now() - startedAt) / 1000,
+      timeToFirstTokenSeconds:
+        firstTokenAt === undefined ? undefined : (firstTokenAt - startedAt) / 1000,
+      streamed: call.streamed,
+      error: call.error,
+    });
   }
 
   close(): void {

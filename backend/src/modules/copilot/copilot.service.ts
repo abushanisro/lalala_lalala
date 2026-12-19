@@ -209,7 +209,9 @@ export class CopilotService {
               };
             }
             const toolStart = Date.now();
-            const outcome = await tools.run(call.name, call.input);
+            const outcome = await session.traceTool(call.name, call.input, () =>
+              tools.run(call.name, call.input),
+            );
             this.logger.log(
               `copilot tool user=${userId} item=${dto.bomItemId} name=${call.name} ms=${Date.now() - toolStart}${outcome.isError ? ' error=true' : ''}`,
             );

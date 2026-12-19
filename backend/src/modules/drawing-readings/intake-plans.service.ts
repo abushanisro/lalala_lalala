@@ -575,7 +575,9 @@ export class IntakePlansService {
               title: LOOKUP_TITLES[call.name] ?? call.name,
               state: 'running',
             });
-            const outcome = await lookups.run(call.name, call.input);
+            const outcome = await session.traceTool(call.name, call.input, () =>
+              lookups.run(call.name, call.input),
+            );
             this.logger.log(
               `intake plan tool user=${userId} name=${call.name} ms=${Date.now() - started}${outcome.isError ? ' error=true' : ''}`,
             );
