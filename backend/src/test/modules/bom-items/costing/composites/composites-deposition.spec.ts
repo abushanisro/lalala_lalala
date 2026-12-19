@@ -37,12 +37,28 @@ describe('a ply laid course by course', () => {
     expect(tows.laidAreaMm2).toBeCloseTo(79 * 12.7 * 300, 3);
   });
 
-  it('at 45° the tape lays square-cut courses (31% more than the ply) while the tows follow the edge (2% more)', () => {
+  it("at 45° the head travels each course's full extent along the fibres, start of its first edge to end of its last", () => {
+    const tape = plyCourses(1000, 300, 45, TAPE);
+    expect(tape.courses).toBe(4);
+    expect(tape.courseMm).toBeCloseTo(512.1 + 724.3 + 531.4 + 30.9, 0);
+    expect(tape.turnaroundS).toBe(15);
+  });
+
+  it('at 45° the tape is cut at the ply edges by the head knife (no more than the ply), the tows square at each tow end (2% more)', () => {
     const tape = plyCourses(1000, 300, 45, TAPE);
     const tows = plyCourses(1000, 300, 45, TOWS);
-    expect(tape.laidAreaMm2 / 300_000).toBeCloseTo(1.311, 2);
-    expect(tows.laidAreaMm2 / 300_000).toBeLessThan(1.03);
-    expect(tows.laidAreaMm2).toBeGreaterThanOrEqual(300_000);
+    expect(tape.laidAreaMm2 / 300_000).toBeCloseTo(1, 3);
+    expect(tows.laidAreaMm2 / 300_000).toBeCloseTo(1.018, 3);
+  });
+
+  it('a band, tow or ply of no width plans nothing, never loops', () => {
+    for (const bad of [
+      plyCourses(1000, 300, 0, { ...TAPE, bandMm: 0 }),
+      plyCourses(1000, 300, 0, { ...TAPE, bandMm: -150, unitMm: -150 }),
+      plyCourses(1000, 300, 0, { ...TOWS, unitMm: 0 }),
+      plyCourses(0, 300, 45, TAPE),
+    ])
+      expect(bad).toMatchObject({ courses: 0, sec: 0, laidAreaMm2: 0, courseLengthsMm: [] });
   });
 
   it('a narrow ply: one course, the whole tape width laid for a 31.6 mm ply, the tows only as many as cover it', () => {
@@ -70,16 +86,18 @@ describe('a ply laid course by course', () => {
 });
 
 describe('the ply angles when the model carries no ply book', () => {
-  it.each([1, 4, 12, 67, 98])(
-    '%i plies: symmetric about the mid-plane, as many +45° as -45° when the half holds whole pairs',
-    (n) => {
+  it('every count from 1 to 200: symmetric about the mid-plane and as many +45° as -45°', () => {
+    for (let n = 1; n <= 200; n++) {
       const a = plyAngles(n);
       expect(a).toHaveLength(n);
       expect(a).toEqual([...a].reverse());
-      if (n % 2 === 0)
-        expect(a.filter((x) => x === 45).length).toBe(a.filter((x) => x === -45).length);
-    },
-  );
+      expect(a.filter((x) => x === 45).length).toBe(a.filter((x) => x === -45).length);
+    }
+  });
+
+  it('5 plies: [45/-45/0]s, the mid-plane ply at 0°', () => {
+    expect(plyAngles(5)).toEqual([45, -45, 0, -45, 45]);
+  });
 
   it('12 plies: [0/45/-45/90/0/90]s', () => {
     expect(plyAngles(12)).toEqual([0, 45, -45, 90, 0, 90, 90, 0, 90, -45, 45, 0]);

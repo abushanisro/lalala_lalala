@@ -32,6 +32,7 @@ import {
   bagConsumablesUsd,
   layupToolMaterialOf,
   layupToolPerPart,
+  DEPOSITION,
   plyRollNest,
   plyStack,
   routeMaterial,
@@ -42,6 +43,7 @@ import {
   type CompositesRouteInput,
   type RouteCamTime,
 } from '../../../../../modules/bom-items/costing/composites/composites-route';
+import { plyCourses } from '../../../../../modules/bom-items/costing/composites/composites-deposition';
 import { compositesRouteFor } from '../../../../../modules/bom-items/costing/composites/composites-route-comparison';
 import { routeToolingItems } from '../../../../../modules/bom-items/costing/shared/route-tooling';
 
@@ -723,6 +725,30 @@ describe('every layup route lays a material it can lay', () => {
     expect(layup(tape)?.cycleTimeMin).not.toBeCloseTo(layup(tow)?.cycleTimeMin ?? 0, 1);
     expect(tape?.warnings.some((w) => w.startsWith('Material laid by the head'))).toBe(true);
     expect(tow?.warnings.some((w) => w.startsWith('Material laid by the head'))).toBe(true);
+  });
+
+  it("buys for a tape route what its head lays, ply by ply at each ply's angle, over the tape's own utilization", () => {
+    const { routes } = buildCompositesRoutes(input({ material: woven, materials }));
+    const tape = routes.find((r) => r.key === 'tape_layup');
+    const tapeMaterial = compositeMaterial('Carbon - Uni Directional Prepreg Tape - 6in');
+    const width = tapeMaterial.columns.material_width ?? 0;
+    const own = tapeMaterial.columns.material_utilization ?? 0;
+    const trim = 25.4;
+    const expected = (tape?.stack.plies ?? []).reduce((sum, p) => {
+      const blank = p.areaMm2 + p.perimeterMm * trim * 0.85;
+      const plan = plyCourses(p.lengthMm + 2 * trim, p.widthMm + 2 * trim, p.angleDeg, {
+        bandMm: width,
+        unitMm: width,
+        laydownMmPerS: 1,
+        accelMmPerS2: DEPOSITION.ATL.accelMmPerS2,
+        courseEndS: DEPOSITION.ATL.courseEndS,
+        turnaroundS: 5,
+        minCourseMm: DEPOSITION.ATL.minCourseMm,
+      });
+      return sum + Math.max(blank, plan.laidAreaMm2) / (own / 100);
+    }, 0);
+    expect(width).toBeGreaterThan(0);
+    expect(tape?.material.boughtAreaM2).toBeCloseTo(expected / 1e6, 3);
   });
 });
 

@@ -1668,7 +1668,9 @@ function routesOfMaterial(
       return { reason: 'tblPlyHandLayupTimes has no band for the ply area' };
     const width = material.columns['material_width'];
     const tape =
-      width != null && width <= Math.max(...HAND_LAYUP.tapes.map((t) => t.widthMm)) + 1
+      width != null &&
+      width > 0 &&
+      width <= Math.max(...HAND_LAYUP.tapes.map((t) => t.widthMm)) + 1
         ? [...HAND_LAYUP.tapes].sort(
             (a, b) => Math.abs(a.widthMm - width) - Math.abs(b.widthMm - width),
           )[0]
@@ -1832,7 +1834,7 @@ function routesOfMaterial(
           formula: 'ceil(ply span across the fibre direction / Band Width)',
         }),
         step('Course Length', plan.courseMm, 'mm', {
-          formula: `the courses clipped to the ply at ${p.angleDeg}°, each at least ${data.minCourseMm} mm (minimum course length)`,
+          formula: `the head's travel along each course at ${p.angleDeg}°, from where its first ${weights === 'AFP' ? 'tow' : 'tape edge'} starts on the ply to where its last one ends, each at least ${data.minCourseMm} mm (minimum course length)`,
           source: data.source,
         }),
         step('Laying Time', plan.layingS, 's', {
@@ -1850,8 +1852,8 @@ function routesOfMaterial(
         step('Laid Area', plan.laidAreaMm2, 'mm²', {
           formula:
             weights === 'ATL'
-              ? 'each course lays the full tape width over its longest chord'
-              : 'each tow is laid over its own chord; tows off the ply are cut',
+              ? 'each course lays the full tape width, cut at the ply edges by the head knife; where the last course is wider than what is left of the ply, its tape overhangs the edge'
+              : 'each tow is cut square at the ply edge, over its own longest chord; tows off the ply are not laid',
         }),
         step('Ply Time', plan.sec, 's', {
           formula: 'Laying Time + Course End Time + Turnaround Time',

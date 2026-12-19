@@ -20,13 +20,13 @@ export interface PlyCourses {
   sec: number;
 }
 
-function chord(
+function segment(
   halfL: number,
   halfW: number,
   ux: number,
   uy: number,
   offset: number,
-): number {
+): { lo: number; hi: number } | null {
   const px = -uy * offset;
   const py = ux * offset;
   let lo = -Infinity;
@@ -36,7 +36,7 @@ function chord(
     [py, uy, halfW],
   ] as const) {
     if (Math.abs(d) < 1e-12) {
-      if (Math.abs(p) > h) return 0;
+      if (Math.abs(p) > h) return null;
       continue;
     }
     const a = (-h - p) / d;
@@ -44,7 +44,7 @@ function chord(
     lo = Math.max(lo, Math.min(a, b));
     hi = Math.min(hi, Math.max(a, b));
   }
-  return Math.max(0, hi - lo);
+  return hi > lo ? { lo, hi } : null;
 }
 
 export function rampSeconds(lengthMm: number, speed: number, accel: number): number {
@@ -61,6 +61,21 @@ export function plyCourses(
   angleDeg: number,
   head: DepositionHead,
 ): PlyCourses {
+  const valid = [lengthMm, widthMm, head.bandMm, head.unitMm].every(
+    (v) => Number.isFinite(v) && v > 0,
+  );
+  if (!valid)
+    return {
+      angleDeg,
+      courses: 0,
+      courseMm: 0,
+      courseLengthsMm: [],
+      laidAreaMm2: 0,
+      layingS: 0,
+      courseEndS: 0,
+      turnaroundS: 0,
+      sec: 0,
+    };
   const rad = (angleDeg * Math.PI) / 180;
   const ux = Math.cos(rad);
   const uy = Math.sin(rad);
@@ -70,32 +85,54 @@ export function plyCourses(
   const courses = Math.max(1, Math.ceil(span / head.bandMm - 1e-9));
   const units = Math.max(1, Math.round(head.bandMm / head.unitMm));
   const unit = head.bandMm / units;
-  const longestIn = (lo: number, hi: number, samples: number): number => {
-    const a = Math.max(lo, -span / 2);
-    const b = Math.min(hi, span / 2);
+  const edge = span / 2;
+  const samplesAcross = (lo: number, hi: number, samples: number) =>
+    Array.from({ length: samples + 1 }, (_, k) => lo + ((hi - lo) * k) / samples);
+  const chordAt = (offset: number): number => {
+    const seg = segment(halfL, halfW, ux, uy, Math.min(edge, Math.max(-edge, offset)));
+    return seg ? seg.hi - seg.lo : 0;
+  };
+  const extent = (lo: number, hi: number): number => {
+    const a = Math.max(lo, -edge);
+    const b = Math.min(hi, edge);
     if (!(b > a)) return 0;
-    let best = 0;
-    for (let k = 0; k <= samples; k++)
-      best = Math.max(best, chord(halfL, halfW, ux, uy, a + ((b - a) * k) / samples));
-    return best;
+    let first = Infinity;
+    let last = -Infinity;
+    for (const o of samplesAcross(a, b, 32)) {
+      const seg = segment(halfL, halfW, ux, uy, o);
+      if (!seg) continue;
+      first = Math.min(first, seg.lo);
+      last = Math.max(last, seg.hi);
+    }
+    return last > first ? last - first : 0;
   };
   let courseMm = 0;
   const lengths: number[] = [];
   let laid = 0;
   let laying = 0;
   for (let c = 0; c < courses; c++) {
-    const start = -span / 2 + c * head.bandMm;
-    const travel = longestIn(start, start + head.bandMm, 32);
+    const start = -edge + c * head.bandMm;
+    const travel = extent(start, start + head.bandMm);
     if (!(travel > 0)) continue;
     const placed = Math.max(travel, head.minCourseMm);
-    if (units === 1) laid += placed * head.bandMm;
-    else
+    let courseLaid = 0;
+    if (units === 1) {
+      const n = 64;
+      const along = Array.from({ length: n }, (_, k) =>
+        chordAt(start + ((k + 0.5) * head.bandMm) / n),
+      );
+      const mean = along.reduce((t, x) => t + x, 0) / n;
+      courseLaid = Math.max(mean, head.minCourseMm) * head.bandMm;
+    } else
       for (let u = 0; u < units; u++) {
-        const tow = longestIn(start + u * unit, start + (u + 1) * unit, 4);
-        if (tow > 0) laid += Math.max(tow, head.minCourseMm) * unit;
+        const lo = start + u * unit;
+        if (!(lo < edge)) break;
+        const tow = Math.max(...samplesAcross(lo, Math.min(lo + unit, edge), 4).map(chordAt));
+        if (tow > 0) courseLaid += Math.max(tow, head.minCourseMm) * unit;
       }
+    laid += courseLaid;
     courseMm += placed;
-    lengths.push(placed);
+    lengths.push(courseLaid / head.bandMm);
     laying += rampSeconds(placed, head.laydownMmPerS, head.accelMmPerS2);
   }
   const ends = courses * head.courseEndS;
@@ -120,7 +157,7 @@ export function firstOrderSeconds(extent: number, v0PerH: number, tauH: number):
 
 export const QUASI_ISOTROPIC = [0, 45, -45, 90] as const;
 
-const REMAINDER: readonly (readonly number[])[] = [[], [0], [0, 90], [0, 45, -45]];
+const REMAINDER: readonly (readonly number[])[] = [[], [0], [0, 90], [45, -45, 0]];
 
 export function plyAngles(count: number): number[] {
   const half = Math.ceil(count / 2);

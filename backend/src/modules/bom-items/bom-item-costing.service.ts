@@ -924,13 +924,13 @@ export function holeGroupsOfGraph(features: unknown): Array<{
   return [...groups.values()];
 }
 
-export function convertRouteOptions<T extends { totalCost: number | null }>(
-  options: readonly T[],
-  conv: (v: number) => number,
-): T[] {
+export function convertRouteOptions<
+  T extends { totalCost: number | null; materialCost?: number | null },
+>(options: readonly T[], conv: (v: number) => number): T[] {
   return options.map((o) => ({
     ...o,
     totalCost: o.totalCost != null ? conv(o.totalCost) : null,
+    ...(o.materialCost != null ? { materialCost: conv(o.materialCost) } : {}),
   }));
 }
 

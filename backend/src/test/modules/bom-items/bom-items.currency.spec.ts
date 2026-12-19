@@ -6,7 +6,10 @@ import type { SandCostService } from '../../../modules/bom-items/costing/casting
 import type { FeatureToleranceService } from '../../../modules/bom-items/services/feature-tolerance.service';
 import type { SheetMetalCatalogOperationsService } from '../../../modules/bom-items/costing/sheet-metal/operation/catalog-operations.service';
 import { BOMItemsService } from '../../../modules/bom-items/bom-items.service';
-import { BomItemCostingService } from '../../../modules/bom-items/bom-item-costing.service';
+import {
+  BomItemCostingService,
+  convertRouteOptions,
+} from '../../../modules/bom-items/bom-item-costing.service';
 import { type SheetMetalLookupService } from '../../../modules/bom-items/costing/sheet-metal/lookup/sheet-metal-lookup.service';
 import { type MachiningLookupService } from '../../../modules/bom-items/costing/machining/lookup/machining-lookup.service';
 import { type MaterialResolutionService } from '../../../modules/bom-items/services/material-resolution.service';
@@ -363,5 +366,25 @@ describe('BOMItemsService.normalizeCostSummaryToCurrency', () => {
     expect(result.currency).toBe('INR');
     expect(result.toUsdRate).toBe(1);
     expect(result.usdToDisplayRate).toBeCloseTo(83.5, 6);
+  });
+});
+
+describe('convertRouteOptions', () => {
+  it("converts a route option's material cost with its total, and leaves an option without one as it is", () => {
+    const conv = (v: number) => v * 0.5;
+    expect(
+      convertRouteOptions(
+        [
+          { route: 'tape', totalCost: 100, materialCost: 40 },
+          { route: 'tow', totalCost: null, materialCost: null },
+          { route: 'hand', totalCost: 80 },
+        ],
+        conv,
+      ),
+    ).toEqual([
+      { route: 'tape', totalCost: 50, materialCost: 20 },
+      { route: 'tow', totalCost: null, materialCost: null },
+      { route: 'hand', totalCost: 40 },
+    ]);
   });
 });
