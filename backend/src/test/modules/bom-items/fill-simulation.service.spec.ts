@@ -43,6 +43,7 @@ function service(
   stored: Buffer | null | Error = Buffer.from('ISO-10303-21;'),
   material: Record<string, unknown> = ABS,
   reference: unknown = { clampModel: CLAMP_MODEL },
+  priced?: { grade: string; note: string | null },
 ) {
   const findOne = jest.fn().mockResolvedValue(item);
   const download = jest
@@ -51,14 +52,19 @@ function service(
       stored instanceof Error ? Promise.reject(stored) : Promise.resolve(stored),
     );
   const resolveMoldingReference = jest.fn().mockResolvedValue(material);
+  const gradeForProcess = jest
+    .fn()
+    .mockImplementation((_token: string, grade: string) =>
+      Promise.resolve(priced ?? { grade, note: null }),
+    );
   const getReference = jest.fn().mockResolvedValue({ reference, missing: [] });
   const svc = new FillSimulationService(
     { findOne } as never,
     { download } as never,
-    { resolveMoldingReference } as never,
+    { resolveMoldingReference, gradeForProcess } as never,
     { getReference } as never,
   );
-  return { svc, findOne, download, resolveMoldingReference };
+  return { svc, findOne, download, resolveMoldingReference, gradeForProcess };
 }
 
 const engineError = (status: number | undefined, detail: unknown) =>
@@ -129,6 +135,7 @@ describe('FillSimulationService', () => {
     });
     await expect(svc.recommendedInputs('item-1', 'user-1', 'token-1')).resolves.toEqual({
       materialGrade: 'ABS',
+      pricedGrade: 'ABS',
       referenceMaterial: 'ABS',
       meltTempC: 240,
       moldTempC: 70,
@@ -143,6 +150,42 @@ describe('FillSimulationService', () => {
       'ABS',
       'plastic_molded',
     );
+  });
+
+  it('reads the material the quote priced: its stand-in for a grade that is not a molding material, in the part\'s own process', async () => {
+    const note =
+      'Material "Aluminium 6061" is not an Injection Molding material: priced as "Generic ABS", its closest Injection Molding material (nearest density).';
+    const { svc, gradeForProcess, resolveMoldingReference } = service(
+      {
+        materialGrade: 'Aluminium 6061',
+        scenarioOverrides: { processGroup: 'Assembly Molding' },
+      },
+      undefined,
+      { ...ABS, materialName: 'Generic ABS' },
+      undefined,
+      { grade: 'Generic ABS', note },
+    );
+    const inputs = await svc.recommendedInputs('item-1', 'user-1', 'token-1');
+    expect(gradeForProcess).toHaveBeenCalledWith(
+      'token-1',
+      'Aluminium 6061',
+      'plastic_molded',
+      'Assembly Molding',
+    );
+    expect(resolveMoldingReference).toHaveBeenCalledWith(
+      'token-1',
+      'Generic ABS',
+      'plastic_molded',
+    );
+    expect(inputs).toMatchObject({
+      materialGrade: 'Aluminium 6061',
+      pricedGrade: 'Generic ABS',
+      referenceMaterial: 'Generic ABS',
+      meltTempC: 240,
+      flowLengthRatio: 175,
+      availablePressureMpa: { cold: 127.5, hot: 105 },
+    });
+    expect(inputs.notes).toEqual([note]);
   });
 
   it('never fills a gap with a number: it says what is missing and why', async () => {
@@ -160,11 +203,12 @@ describe('FillSimulationService', () => {
     );
     expect(noMaterial).toMatchObject({
       materialGrade: null,
+      pricedGrade: null,
       meltTempC: null,
       availablePressureMpa: { cold: null, hot: null },
     });
     expect(noMaterial.notes).toEqual([
-      'This part has no material: set one to get the recommended values.',
+      'This part has no material grade, so it is not costed and nothing can be recommended: choose its material to fill the melt temperature, pressure and flow length ratio.',
     ]);
     const unknown = await service(
       { materialGrade: 'Unobtainium' },

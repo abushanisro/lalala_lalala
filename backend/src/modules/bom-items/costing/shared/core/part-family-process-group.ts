@@ -131,3 +131,10 @@ export function processChoiceConflict(
   if (!chosenGroup || !geometricGroup || chosenGroup === geometricGroup) return null;
   return `This part's Process is ${chosenGroup}, but its geometry reads as ${geometricGroup} (${geometric}). Set its Process to ${geometricGroup}; reanalyzing as ${chosenGroup} will not change this.`;
 }
+
+export function scenarioProcessGroup(item: {
+  scenarioOverrides?: Record<string, unknown> | null;
+}): string | null {
+  const group = item.scenarioOverrides?.processGroup;
+  return typeof group === 'string' && group ? group : null;
+}

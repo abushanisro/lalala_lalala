@@ -310,8 +310,14 @@ export function suggestionsOf(
       source: "this part's costed fill time",
     };
   if (!inputs) return out;
+  const standInFor =
+    inputs.pricedGrade !== null && inputs.pricedGrade !== inputs.materialGrade
+      ? inputs.materialGrade
+      : null;
   const record = inputs.referenceMaterial
-    ? `the ${inputs.referenceMaterial} record`
+    ? standInFor !== null
+      ? `the ${inputs.referenceMaterial} record, the quote's stand-in for ${standInFor}`
+      : `the ${inputs.referenceMaterial} record`
     : 'the material record';
   if (inputs.meltTempC !== null)
     out.meltTempC = { value: tidy(inputs.meltTempC), source: record };
