@@ -235,6 +235,7 @@ const WEIGHT_SHARE = 0.05;
 const WEIGHT_STEP_G = 5;
 const SIDE_VIEW_RATIO = 1.5;
 const SAME_SIZE_MM = 0.5;
+const MISREAD_SHARE = 0.5;
 const ENVELOPE_SHARE = 0.95;
 const QUARTER_PI = Math.PI / 4;
 
@@ -313,8 +314,12 @@ export function chooseFlat(
   found: FlatPatternsFound | null,
   facts: SheetPartFacts,
 ): { flat: SheetFlat | null; dxf: string | null; why: string } {
-  if (found?.flat) {
-    const weight = weightCheck(found.flat.netAreaMm2, facts);
+  const titledWeight = found?.flat ? weightCheck(found.flat.netAreaMm2, facts) : null;
+  if (
+    found?.flat &&
+    !(titledWeight && Math.abs(titledWeight.deviation) > MISREAD_SHARE)
+  ) {
+    const weight = titledWeight;
     return {
       flat: fromView(
         found.flat,
@@ -355,8 +360,10 @@ export function chooseFlat(
       ? (found?.candidates ?? [])
           .filter(
             (c) =>
-              Math.abs(Math.max(c.lengthMm, c.widthMm) - Math.max(...size)) <= SAME_SIZE_MM &&
-              Math.abs(Math.min(c.lengthMm, c.widthMm) - Math.min(...size)) <= SAME_SIZE_MM,
+              Math.abs(Math.max(c.lengthMm, c.widthMm) - Math.max(...size)) <=
+                SAME_SIZE_MM &&
+              Math.abs(Math.min(c.lengthMm, c.widthMm) - Math.min(...size)) <=
+                SAME_SIZE_MM,
           )
           .sort((a, b) => b.netAreaMm2 - a.netAreaMm2)
           .at(0)

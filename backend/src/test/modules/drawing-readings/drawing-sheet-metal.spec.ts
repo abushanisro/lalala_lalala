@@ -111,6 +111,23 @@ describe('chooseFlat', () => {
     expect(flat?.note).toMatch(/under/);
   });
 
+  it('does not take a titled flat pattern that weighs half or less of what the drawing states: it is a misread view', () => {
+    const tiny = candidate({
+      flatTitled: true,
+      view: 'v9',
+      lengthMm: 20,
+      widthMm: 13,
+      netAreaMm2: 200,
+    });
+    const blank = candidate({ view: 'v4' });
+    const { flat } = chooseFlat(
+      { version: 'flat_v1', flat: tiny, candidates: [tiny, blank] },
+      facts(),
+    );
+    expect(flat?.view).toBe('v4');
+    expect(flat?.source).toBe('drawing_view');
+  });
+
   it('picks the largest view that weighs what the drawing states, never a side view', () => {
     const side = candidate({ view: 'v2', lengthMm: 200, widthMm: 5, netAreaMm2: 9_500 });
     const plan = candidate({ view: 'v3', lengthMm: 150, widthMm: 50, netAreaMm2: 7_000 });
@@ -124,7 +141,12 @@ describe('chooseFlat', () => {
   });
 
   it('takes the view of a flat part that has its stated size, also when pressed-in hardware makes it heavier', () => {
-    const plan = candidate({ view: 'v5', lengthMm: 785.5, widthMm: 120, netAreaMm2: 90_000 });
+    const plan = candidate({
+      view: 'v5',
+      lengthMm: 785.5,
+      widthMm: 120,
+      netAreaMm2: 90_000,
+    });
     const { flat } = chooseFlat(
       { version: 'flat_v1', flat: null, candidates: [candidate(), plan] },
       facts({
@@ -137,8 +159,13 @@ describe('chooseFlat', () => {
     expect(flat?.weight?.agrees).toBe(false);
   });
 
-  it('never takes a bent part\'s view by its size alone', () => {
-    const plan = candidate({ view: 'v5', lengthMm: 785.5, widthMm: 120, netAreaMm2: 90_000 });
+  it("never takes a bent part's view by its size alone", () => {
+    const plan = candidate({
+      view: 'v5',
+      lengthMm: 785.5,
+      widthMm: 120,
+      netAreaMm2: 90_000,
+    });
     const { flat } = chooseFlat(
       { version: 'flat_v1', flat: null, candidates: [plan] },
       facts({ flatSizeMm: [785.5, 120], weightG: null }),
