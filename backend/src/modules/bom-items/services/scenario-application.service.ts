@@ -232,6 +232,11 @@ export class ScenarioApplicationService {
             warnings.push(
               `${item.name}'s material is its parts' (each part's is in the BOM roll-up): its own material record was retired.`,
             );
+        } else if (summary.materialNotCosted) {
+          const retired = await this.materials.retireOwnMaterial(id, userId, token);
+          warnings.push(
+            `${item.name}'s material is not costed (${summary.materialNotCosted})${retired > 0 ? ': its earlier material record was retired' : ''}.`,
+          );
         } else if (partGrade) {
           const priced = summary.materialGrade.trim() || partGrade;
           if (priced !== partGrade)

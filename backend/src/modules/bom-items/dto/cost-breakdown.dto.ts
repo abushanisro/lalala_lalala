@@ -591,6 +591,7 @@ export interface CostSummaryDto {
   }>;
   assembly?: AssemblyBreakdown;
   materialOfParts?: boolean;
+  materialNotCosted?: string;
   partAssembly?: PartAssemblyBreakdown;
   insertMolding?: InsertMoldingBreakdown;
   multiShot?: MultiShotBreakdown;
