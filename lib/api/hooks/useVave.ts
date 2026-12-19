@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import posthog from 'posthog-js';
 import { toast } from 'sonner';
 import { useAuth } from '@/lib/providers/auth';
 import { vaveApi } from '../vave';
@@ -82,6 +83,7 @@ export function useCreateVaveProject() {
   return useMutation({
     mutationFn: (data: CreateVaveProject) => vaveApi.createProject(data),
     onSuccess: () => {
+      posthog.capture('vave_project_created');
       queryClient.invalidateQueries({ queryKey: vaveKeys.projects() });
       toast.success('VAVE project created');
     },

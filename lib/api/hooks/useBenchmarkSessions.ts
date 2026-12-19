@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import posthog from 'posthog-js';
 import { toast } from 'sonner';
 import { useAuth } from '@/lib/providers/auth';
 import { benchmarkSessionsApi } from '../benchmark-sessions';
@@ -42,6 +43,7 @@ export function useCreateBenchmarkSession() {
     mutationFn: (data: CreateBenchmarkSession) =>
       benchmarkSessionsApi.createSession(data),
     onSuccess: () => {
+      posthog.capture('benchmark_session_created');
       queryClient.invalidateQueries({ queryKey: benchmarkKeys.sessions() });
       toast.success('Benchmark session created');
     },

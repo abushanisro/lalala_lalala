@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
+import posthog from 'posthog-js';
 
 import { isInFlight } from '@/lib/cad-uploads/upload-view';
 
@@ -40,5 +41,10 @@ export function useCadUpload(uploadId: string | null) {
 }
 
 export function useStartCadUpload(bomId: string) {
-  return useMutation({ mutationFn: (file: File) => cadUploadsApi.start(bomId, file) });
+  return useMutation({
+    mutationFn: (file: File) => cadUploadsApi.start(bomId, file),
+    onSuccess: (_upload, file) => {
+      posthog.capture('cad_upload_started', { file_size_bytes: file.size });
+    },
+  });
 }

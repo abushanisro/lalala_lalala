@@ -154,7 +154,9 @@ export class IntakeProcessOptionsService {
               answer('Taken.');
             }
           } else if (call.name === SEARCH_WEB) {
-            const outcome = await web.run(call.input);
+            const outcome = await session.traceTool(call.name, call.input, () =>
+              web.run(call.input),
+            );
             lookups.push(outcome.looked);
             answer(outcome.content, outcome.isError === true);
           } else answer(`There is no tool named ${call.name}.`, true);

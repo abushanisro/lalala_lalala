@@ -37,6 +37,7 @@ import { configureBodyParsers } from './common/http/body-limits';
 import { applyServerLimits } from './common/http/server-limits';
 import { RESOURCE_LIMITS } from './common/resource-limits';
 import { trustProxySetting } from './common/client-ip';
+import { postHogLog, shutdownPostHogLogs } from './common/logger/posthog-logs';
 
 async function bootstrap() {
   startErrorLogCleanup();
@@ -56,6 +57,12 @@ async function bootstrap() {
   const logger = app.get(Logger);
 
   app.enableShutdownHooks();
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+    process.once(signal, () => {
+      postHogLog.info('Backend shutting down', { signal });
+      void shutdownPostHogLogs();
+    });
+  }
 
   if (telemetry) app.use(httpMetricsMiddleware);
 
@@ -169,6 +176,10 @@ async function bootstrap() {
   await app.listen(port, '0.0.0.0');
 
   const baseUrl = `http://0.0.0.0:${port}`;
+  postHogLog.info('Backend started', {
+    app_env: configService.get<string>('APP_ENV', 'local'),
+    port,
+  });
 
   logger.log(
     `Environment: ${configService.get<string>('APP_ENV', 'local')} | ${backends((name) => configService.get<string>(name))}`,

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import posthog from 'posthog-js';
 
 import {
   isGeneratedProgram,
@@ -71,6 +72,7 @@ export function useGenerateNcPrograms(itemId: string) {
         )
       ).programs,
     onSuccess: (generated) => {
+      posthog.capture('nc_programs_generated', { program_count: generated.length });
       queryClient.setQueryData<NcProgram[]>(programsKey(itemId), (list) => [
         ...generated,
         ...(list ?? []).filter((p) => !isGeneratedProgram(p.fileName)),

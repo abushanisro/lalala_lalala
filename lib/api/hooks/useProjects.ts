@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import posthog from 'posthog-js';
+import { toast } from 'sonner';
+
+import { ApiError } from '../client';
 import { projectsApi } from '../projects';
 import type { CreateProjectData, UpdateProjectData, ProjectQuery } from '../projects';
-import { ApiError } from '../client';
-import { toast } from 'sonner';
 
 const projectKeys = {
   all: ['projects'] as const,
@@ -49,6 +51,7 @@ export function useCreateProject() {
   return useMutation({
     mutationFn: (data: CreateProjectData) => projectsApi.create(data),
     onSuccess: () => {
+      posthog.capture('project_created');
       queryClient.invalidateQueries({ queryKey: projectKeys.lists() });
       toast.success('Project created successfully');
     },
@@ -104,7 +107,8 @@ export function useDeleteProject() {
 
   return useMutation({
     mutationFn: (id: string) => projectsApi.delete(id),
-    onSuccess: () => {
+    onSuccess: (_, id) => {
+      posthog.capture('project_deleted', { project_id: id });
       queryClient.invalidateQueries({ queryKey: projectKeys.lists() });
       toast.success('Project deleted successfully');
     },

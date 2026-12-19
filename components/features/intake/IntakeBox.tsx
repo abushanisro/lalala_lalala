@@ -2,6 +2,7 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
+import posthog from 'posthog-js';
 import {
   useCallback,
   useEffect,
@@ -656,6 +657,7 @@ export function IntakeBox({
     } else if (aboutPart) {
       toAgent(note);
     } else if (mode === 'ask') {
+      posthog.capture('intake_question_asked', { file_count: files.length });
       void askQuestion(
         note.trim(),
         files,
@@ -671,6 +673,10 @@ export function IntakeBox({
         else setNote('');
       });
     } else {
+      posthog.capture('intake_build_started', {
+        mode,
+        file_count: files.length,
+      });
       void startBuild(note, files, buildDeps(), mode, picked);
       setPicked([]);
     }
