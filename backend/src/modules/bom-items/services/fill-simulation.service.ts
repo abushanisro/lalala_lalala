@@ -12,6 +12,7 @@ import { cadEngineHttp } from '../../../common/resilience/engine-http';
 import { BOMItemsService } from '../bom-items.service';
 import { requiredClampForce } from '../costing/plastic-molding/clamp-force';
 import { PlasticReferenceService } from '../costing/plastic-molding/lookup/plastic-reference.service';
+import { scenarioProcessGroup } from '../costing/shared/core/part-family-process-group';
 import { type RunFillSimulationDto } from '../dto/fill-simulation.dto';
 import { FileStorageService } from './file-storage.service';
 import { MaterialResolutionService } from './material-resolution.service';
@@ -22,6 +23,7 @@ const MOLDED_FAMILY = 'plastic_molded';
 
 export interface FillSimulationInputs {
   materialGrade: string | null;
+  pricedGrade: string | null;
   referenceMaterial: string | null;
   meltTempC: number | null;
   moldTempC: number | null;
@@ -51,9 +53,18 @@ export class FillSimulationService {
   ): Promise<FillSimulationInputs> {
     const item = await this.bomItemsService.findOne(id, userId, token);
     const grade = item.materialGrade?.trim() || item.material?.trim() || null;
+    const priced = grade
+      ? await this.materials.gradeForProcess(
+          token,
+          grade,
+          MOLDED_FAMILY,
+          scenarioProcessGroup(item),
+        )
+      : null;
+    const pricedGrade = priced?.grade ?? null;
     const material = await this.materials.resolveMoldingReference(
       token,
-      grade,
+      pricedGrade,
       MOLDED_FAMILY,
     );
     const { reference } = await this.plasticReference.getReference();
@@ -74,11 +85,14 @@ export class FillSimulationService {
       return clamp.derivable ? clamp.adjustedInjectionPressureMpa : null;
     };
     const notes: string[] = [];
+    if (priced?.note) notes.push(priced.note);
     if (!grade)
-      notes.push('This part has no material: set one to get the recommended values.');
+      notes.push(
+        'This part has no material grade, so it is not costed and nothing can be recommended: choose its material to fill the melt temperature, pressure and flow length ratio.',
+      );
     else if (!material.materialName)
       notes.push(
-        `"${grade}" matches no material record, so nothing can be recommended for it.`,
+        `"${pricedGrade ?? grade}" matches no material record, so nothing can be recommended for it.`,
       );
     else {
       const absent = [
@@ -95,6 +109,7 @@ export class FillSimulationService {
     }
     return {
       materialGrade: grade,
+      pricedGrade,
       referenceMaterial: material.materialName,
       meltTempC: material.meltingTempC,
       moldTempC: material.moldTempC,

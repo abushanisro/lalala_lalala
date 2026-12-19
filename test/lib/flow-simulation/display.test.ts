@@ -238,6 +238,7 @@ describe('results and setup', () => {
 describe('automatic setup', () => {
   const ABS: FillSimulationInputs = {
     materialGrade: 'ABS',
+    pricedGrade: 'ABS',
     referenceMaterial: 'ABS',
     meltTempC: 240,
     moldTempC: 70,
@@ -276,6 +277,24 @@ describe('automatic setup', () => {
       suggestionsOf(ABS, { fillTimeS: null, runner: null }).maxInjectionPressureMpa
         ?.value,
     ).toBe('127.5');
+  });
+
+  it('names the stand-in material when the quote priced the part on one', () => {
+    const standIn: FillSimulationInputs = {
+      ...ABS,
+      materialGrade: 'Aluminium 6061',
+      pricedGrade: 'Generic ABS',
+      referenceMaterial: 'Generic ABS',
+    };
+    const record = "the Generic ABS record, the quote's stand-in for Aluminium 6061";
+    expect(suggestionsOf(standIn, { fillTimeS: null, runner: 'cold' })).toEqual({
+      meltTempC: { value: '240', source: record },
+      maxInjectionPressureMpa: {
+        value: '127.5',
+        source: `${record}, less the cold runner's loss`,
+      },
+      flowLengthRatio: { value: '175', source: record },
+    });
   });
 
   it('suggests nothing the data does not hold', () => {

@@ -135,6 +135,7 @@ import {
   STOCK_MACHINING_PROCESS_GROUP,
   familiesOfProcessGroup,
   isStockMachiningProcess,
+  scenarioProcessGroup,
 } from './costing/shared/core/part-family-process-group';
 import {
   electricityUsd,
@@ -1028,15 +1029,8 @@ export const millingTimedByCam = (item: {
   file3dPath?: string | null;
   fileStepPath?: string | null;
 }): boolean =>
-  isStockMachiningProcess(processGroupOf(item)) &&
+  isStockMachiningProcess(scenarioProcessGroup(item)) &&
   !!(item.fileStepPath ?? item.file3dPath);
-
-const processGroupOf = (item: {
-  scenarioOverrides?: Record<string, unknown> | null;
-}): string | null => {
-  const g = item.scenarioOverrides?.['processGroup'];
-  return typeof g === 'string' && g ? g : null;
-};
 
 function moldingMaterialOf(
   m: Awaited<ReturnType<BomItemCostingService['resolveMaterialForFamily']>>,
@@ -3877,7 +3871,7 @@ export class BomItemCostingService {
       accessToken,
       itemGrade,
       family,
-      processGroupOf(item),
+      scenarioProcessGroup(item),
     );
     if (pricedGrade.note) materialWarnings.push(pricedGrade.note);
     const grade = pricedGrade.grade;
@@ -4901,7 +4895,7 @@ export class BomItemCostingService {
         netWeightKg: 0,
         scrapPricePerKg: 0,
       };
-      const domain = additiveDomainOf(processGroupOf(item));
+      const domain = additiveDomainOf(scenarioProcessGroup(item));
       const additive = this.additiveCostService
         ? await this.additiveCostService.price({
             domain,
@@ -10219,7 +10213,7 @@ export class BomItemCostingService {
         requestedLocation,
         requestedProductionLifeYears,
         localCurrencyOut,
-        additiveDomainOf(processGroupOf(item)),
+        additiveDomainOf(scenarioProcessGroup(item)),
       );
     }
     if (family === 'composite') {
@@ -10250,7 +10244,7 @@ export class BomItemCostingService {
           accessToken,
           itemGrade,
           family,
-          processGroupOf(item),
+          scenarioProcessGroup(item),
         )
       : null;
     const grade = pricedGradeRC?.grade ?? null;
