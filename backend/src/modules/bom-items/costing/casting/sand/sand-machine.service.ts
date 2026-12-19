@@ -10,7 +10,7 @@ import {
 } from '../../shared/region/cost-region';
 
 const SLIM =
-  'id, machine_name, machine_class, location, mhr_usd_per_hour, usd_labor_rate_per_hr, operators, setup_time_hr, machine_power_kw, specs';
+  'id, machine_name, machine_class, location, mhr_usd_per_hour, usd_labor_rate_per_hr, operators, setup_time_hr, machine_power_kw, manufacturer_country, specs';
 
 @Injectable()
 export class SandMachineService {

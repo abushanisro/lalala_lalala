@@ -58,26 +58,11 @@ export interface LiveAnalysisStatus extends AnalysisStatus {
   retryable: boolean;
 }
 
-export function machinedFlatStack(
-  family: string | null | undefined,
-  processGroup: string | null | undefined,
-  summary: Readonly<Record<string, unknown>> | null | undefined,
-): boolean {
-  if (family !== 'composite' || processGroup !== 'Composites') return false;
-  const laminate = summary?.compositeLaminate as
-    { form?: unknown; stack?: { removedVolumeMm3?: unknown } | null } | null | undefined;
-  return laminate?.form === 'flat_stack' && Number(laminate.stack?.removedVolumeMm3) > 0;
-}
-
 export function camRequired(
   family: string | null | undefined,
   processGroup: string | null | undefined,
-  summary?: Readonly<Record<string, unknown>> | null,
 ): boolean {
-  return (
-    (isMachiningFamily(family) && isStockMachiningProcess(processGroup)) ||
-    machinedFlatStack(family, processGroup, summary)
-  );
+  return isMachiningFamily(family) && isStockMachiningProcess(processGroup);
 }
 
 export const CAM_PLANNING_VERSION = 'cam-gen-23';
@@ -118,16 +103,6 @@ export function camFingerprint(item: {
     ? null
     : (item.featureGraph?.summary?.['drawingMeasure'] as
         { extractionVersion?: unknown; volumeMm3?: unknown } | null | undefined);
-  const stack =
-    (
-      item.featureGraph?.summary?.compositeLaminate as
-        { form?: unknown; footprintMm?: unknown; heightMm?: unknown } | null | undefined
-    )?.form === 'flat_stack'
-      ? (item.featureGraph?.summary?.compositeLaminate as {
-          footprintMm?: unknown;
-          heightMm?: unknown;
-        })
-      : null;
   return JSON.stringify([
     model,
     model ? (item.featureGraph?.feature_graph_version ?? null) : null,
@@ -151,7 +126,6 @@ export function camFingerprint(item: {
     CAM_PLANNING_VERSION,
     stockForm,
     location,
-    ...(stack ? [[stack.footprintMm ?? null, stack.heightMm ?? null]] : []),
   ]);
 }
 
@@ -464,7 +438,7 @@ export function deriveAnalysisStatus(
     camPrograms === undefined ||
     !planFrom ||
     !planFor ||
-    !camRequired(analysedFamily, item.chosenProcessGroup, item.featureGraph?.summary)
+    !camRequired(analysedFamily, item.chosenProcessGroup)
       ? 'not_required'
       : camStatusOf(camPrograms, camFingerprint(item));
 
