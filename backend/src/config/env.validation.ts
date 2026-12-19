@@ -191,6 +191,16 @@ class EnvironmentVariables {
 
   @IsString()
   @IsOptional()
+  POSTHOG_KEY?: string;
+
+  @IsOptional()
+  @Matches(/^(https:\/\/[a-z0-9.-]+(:\d+)?\/?)?$/i, {
+    message: 'POSTHOG_HOST must be an https origin such as https://eu.i.posthog.com',
+  })
+  POSTHOG_HOST?: string;
+
+  @IsString()
+  @IsOptional()
   @IsIn(['error', 'warn', 'info', 'debug', 'verbose'])
   LOG_LEVEL: string = 'info';
 

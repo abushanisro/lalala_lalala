@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { HttpModule } from '@nestjs/axios';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { AnalyticsModule } from './common/analytics/analytics.module';
 import { ClientIpThrottlerGuard } from './common/guards/client-ip-throttler.guard';
 import { throttlerOptions } from './common/throttling/throttlers';
 import { OrgThrottleInterceptor } from './common/throttling/org-throttle.interceptor';
@@ -93,6 +94,7 @@ import { OptionalModuleGuard } from './common/modules/optional-module';
     SandCastingModule,
     AuditModule,
     AiModule,
+    AnalyticsModule,
     ProcessesModule,
     RawMaterialsModule,
     ToolingCostsModule,

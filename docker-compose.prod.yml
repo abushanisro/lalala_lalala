@@ -65,6 +65,9 @@ services:
         # Which modules and process groups this deployment offers (see env/README.md). Blank: everything.
         NEXT_PUBLIC_DISABLED_MODULES: ${DISABLED_MODULES:-}
         NEXT_PUBLIC_PROCESS_GROUPS: ${PROCESS_GROUPS:-}
+        # Product analytics (PostHog project key, public). Blank: the browser loads and sends nothing.
+        NEXT_PUBLIC_POSTHOG_KEY: ${POSTHOG_KEY:-}
+        NEXT_PUBLIC_POSTHOG_HOST: ${POSTHOG_HOST:-}
     environment:
       NODE_ENV: production
       # Server-side calls stay on the private network: the backend, and the engine through the /api/cad proxy.
@@ -170,6 +173,9 @@ services:
       ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: ${ANTHROPIC_MONTHLY_SPEND_LIMIT_USD:-}
       # What the deployment may spend on AI in a month, in USD, before it stops calling the model. Empty: 90% of the limit above.
       AI_MONTHLY_BUDGET_USD: ${AI_MONTHLY_BUDGET_USD:-}
+      # Product analytics: ids and fixed values only, sent to POSTHOG_HOST (default EU cloud). Blank key: nothing is sent.
+      POSTHOG_KEY: ${POSTHOG_KEY:-}
+      POSTHOG_HOST: ${POSTHOG_HOST:-}
       # python: this backend analyses uploads with the Python cad-engine. rust: the cad-core service does, and this backend only creates the BOM items.
       CAD_CORE: ${CAD_CORE:-python}
       # Empty: casting analyses stay queued. /run/casting-worker/worker.sock with the sand-casting profile running (casting-worker service below).

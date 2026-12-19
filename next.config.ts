@@ -1,11 +1,21 @@
 import type { NextConfig } from 'next';
 
+import { analyticsKeyOf, ingestRewrites } from './lib/analytics/ingest';
 import { PROXY_CLIENT_MAX_BODY_BYTES } from './lib/server/body-limits';
+
+const analyticsEnv = {
+  NEXT_PUBLIC_POSTHOG_KEY: process.env.NEXT_PUBLIC_POSTHOG_KEY,
+  NEXT_PUBLIC_POSTHOG_HOST: process.env.NEXT_PUBLIC_POSTHOG_HOST,
+};
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
 
   output: 'standalone',
+
+  skipTrailingSlashRedirect: !!analyticsKeyOf(analyticsEnv),
+
+  rewrites: () => Promise.resolve(ingestRewrites(analyticsEnv)),
 
   images: {
     remotePatterns: [],

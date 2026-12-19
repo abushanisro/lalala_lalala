@@ -5,13 +5,15 @@ import {
   InternalServerErrorException,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { ProductAnalyticsService } from '../../../common/analytics/product-analytics.service';
 import { AuditService } from '../../../common/audit/audit.service';
 import { DatabaseService } from '../../../common/database/database.service';
 import { ExchangeRateService } from '../../../common/exchange-rate/exchange-rate.service';
+import { BomItemCostingService } from '../bom-item-costing.service';
 import { BOMItemsService } from '../bom-items.service';
 import { excludedOperationsOf, withoutExcluded } from '../excluded-operations';
-import { BomItemCostingService } from '../bom-item-costing.service';
 import { AnalysisStatusService } from './analysis-status.service';
 
 interface User {
@@ -116,6 +118,7 @@ export class RouteApplicationService {
     private readonly audit: AuditService,
     private readonly analysisStatusService: AnalysisStatusService,
     private readonly plasticReference: PlasticReferenceService,
+    @Optional() private readonly analytics?: ProductAnalyticsService,
   ) {}
 
   async requireAnalysis(id: string, user: User, token: string): Promise<void> {
@@ -139,7 +142,8 @@ export class RouteApplicationService {
     token: string,
     options: { fallbackToRecommended?: boolean } = {},
   ): Promise<ApplyRouteResult> {
-    return this.audit.auditedRowChange(
+    let appliedGroup: string = NO_COST_FEATURE;
+    const result = await this.audit.auditedRowChange(
       'bom_items',
       id,
       'cost.applied',
@@ -231,6 +235,7 @@ export class RouteApplicationService {
         const processGroup =
           localLines.find((l) => l.processGroup && !l.stockStep)?.processGroup ??
           NO_COST_FEATURE;
+        appliedGroup = processGroup;
         if (localLines.length === 0 && unmade.length === 0)
           unmade.push(
             `${route.routeLabel}: no operations to cost on this part (its cost is the material)`,
@@ -274,6 +279,12 @@ export class RouteApplicationService {
       },
       { route: dto.routeId, custom: false },
     );
+    this.analytics?.capture(
+      'route_applied',
+      { bom_item_id: id, process_group: appliedGroup, route: 'standard' },
+      { userId: user.id },
+    );
+    return result;
   }
 
   async retireRouteOfAnotherProcess(
@@ -317,7 +328,7 @@ export class RouteApplicationService {
     user: User,
     token: string,
   ): Promise<ApplyCustomRouteResult> {
-    return this.audit.auditedRowChange(
+    const result = await this.audit.auditedRowChange(
       'bom_items',
       id,
       'cost.applied',
@@ -447,6 +458,16 @@ export class RouteApplicationService {
       },
       { custom: true },
     );
+    this.analytics?.capture(
+      'route_applied',
+      {
+        bom_item_id: id,
+        process_group: dto.steps.find((step) => step.processGroup)?.processGroup ?? '',
+        route: 'custom',
+      },
+      { userId: user.id },
+    );
+    return result;
   }
 
   private async resolveRealMachineRate(
