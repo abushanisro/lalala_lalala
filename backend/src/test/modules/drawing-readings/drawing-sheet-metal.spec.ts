@@ -49,6 +49,8 @@ const facts = (over: Partial<SheetPartFacts> = {}): SheetPartFacts => ({
   stock: { form: 'flat_bar', thicknessMm: 5, widthMm: 50, stated: 'FLAT BAR 5x50' },
   holes: [{ diameterMm: 11, depthMm: null, count: 2, thread: null }],
   envelopeMm: [150, 50],
+  flatSizeMm: null,
+  bendCount: 2,
   ...over,
 });
 
@@ -119,6 +121,29 @@ describe('chooseFlat', () => {
     );
     expect(flat?.source).toBe('drawing_view');
     expect(flat?.view).toBe('v4');
+  });
+
+  it('takes the view of a flat part that has its stated size, also when pressed-in hardware makes it heavier', () => {
+    const plan = candidate({ view: 'v5', lengthMm: 785.5, widthMm: 120, netAreaMm2: 90_000 });
+    const { flat } = chooseFlat(
+      { version: 'flat_v1', flat: null, candidates: [candidate(), plan] },
+      facts({
+        bendCount: 0,
+        flatSizeMm: [785.5, 120],
+        weightG: 1.1 * blankWeightG(90_000, 5, ALUMINIUM),
+      }),
+    );
+    expect(flat?.view).toBe('v5');
+    expect(flat?.weight?.agrees).toBe(false);
+  });
+
+  it('never takes a bent part\'s view by its size alone', () => {
+    const plan = candidate({ view: 'v5', lengthMm: 785.5, widthMm: 120, netAreaMm2: 90_000 });
+    const { flat } = chooseFlat(
+      { version: 'flat_v1', flat: null, candidates: [plan] },
+      facts({ flatSizeMm: [785.5, 120], weightG: null }),
+    );
+    expect(flat).toBeNull();
   });
 
   it("works a flat bar's developed length out from its stated weight when no view is the blank", () => {

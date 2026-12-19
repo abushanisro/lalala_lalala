@@ -1,4 +1,7 @@
-import { checkMachineCapability } from '../../../../../../modules/bom-items/costing/shared/capability/machine-capability';
+import {
+  checkMachineCapability,
+  outlineIsRectangle,
+} from '../../../../../../modules/bom-items/costing/shared/capability/machine-capability';
 import type { PartGeometryForCapability } from '../../../../../../modules/bom-items/costing/shared/capability/machine-capability';
 import { EMPTY_CAPABILITY } from '../../../../../../modules/bom-items/costing/shared/capability/machine-selection/seed-registry';
 import type { MachineCapability } from '../../../../../../modules/bom-items/costing/shared/capability/machine-selection/seed-registry';
@@ -351,5 +354,101 @@ describe('checkMachineCapability — real per-machine capability (P0.1)', () => 
     );
     expect(result.capable).toBe(true);
     expect(result.confidence).toBe('high');
+  });
+});
+
+describe('checkMachineCapability — straight cuts only', () => {
+  it('a shear or cut-to-length line cannot cut a blank with holes or cut-outs', () => {
+    for (const machineClass of ['shear', 'cut_to_length']) {
+      const result = checkMachineCapability(
+        machineClass,
+        null,
+        geometry({ internalCutouts: 5 }),
+      );
+      expect(result.capable).toBe(false);
+      expect(result.reasonCodes).toContain('STRAIGHT_CUTS_ONLY');
+      expect(result.reasons[0]).toContain('5 holes and cut-outs');
+    }
+  });
+
+  it('a shear cannot cut an outline that is not a rectangle', () => {
+    const result = checkMachineCapability(
+      'shear',
+      null,
+      geometry({ internalCutouts: 0, outlineRectangular: false }),
+    );
+    expect(result.capable).toBe(false);
+    expect(result.reasons[0]).toContain('not a rectangle');
+  });
+
+  it('a shear cuts a plain rectangle, and a laser cuts any blank', () => {
+    expect(
+      checkMachineCapability(
+        'shear',
+        null,
+        geometry({ internalCutouts: 0, outlineRectangular: true }),
+      ).capable,
+    ).toBe(true);
+    expect(
+      checkMachineCapability(
+        'fiber_laser',
+        null,
+        geometry({ internalCutouts: 5, outlineRectangular: false }),
+      ).reasonCodes,
+    ).not.toContain('STRAIGHT_CUTS_ONLY');
+  });
+});
+
+describe('outlineIsRectangle', () => {
+  it('tells a rectangle from a notched or rounded outline, and says nothing without one', () => {
+    expect(
+      outlineIsRectangle([
+        [0, 0],
+        [160, 0],
+        [160, 80],
+        [0, 80],
+      ]),
+    ).toBe(true);
+    expect(
+      outlineIsRectangle([
+        [0, 0],
+        [160, 0],
+        [160, 80],
+        [20, 80],
+        [0, 60],
+      ]),
+    ).toBe(false);
+    expect(outlineIsRectangle(null)).toBeNull();
+    expect(
+      outlineIsRectangle([
+        [0, 0],
+        [1, 1],
+      ]),
+    ).toBeNull();
+  });
+});
+
+describe('checkMachineCapability — oxy-fuel', () => {
+  it('cuts carbon steel and refuses aluminium, copper and stainless', () => {
+    expect(
+      checkMachineCapability(
+        'oxyfuel_cut',
+        null,
+        geometry({ materialGrade: 'IS 2062 E250' }),
+      ).capable,
+    ).toBe(true);
+    for (const materialGrade of [
+      'Generic Aluminum, ANSI 6101',
+      'Generic Copper, UNS C11000 (ETP)',
+      'Stainless Steel 304',
+    ]) {
+      const result = checkMachineCapability(
+        'oxyfuel_cut',
+        null,
+        geometry({ materialGrade }),
+      );
+      expect(result.capable).toBe(false);
+      expect(result.reasonCodes).toContain('MATERIAL_NOT_CUT');
+    }
   });
 });

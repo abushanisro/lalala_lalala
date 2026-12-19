@@ -468,7 +468,10 @@ import {
   type DisplayCurrency,
 } from './costing/shared/core/display-currency';
 import { rawMaterialPricePerKg } from './costing/shared/core/material-location-price';
-import { checkMachineCapability } from './costing/shared/capability/machine-capability';
+import {
+  checkMachineCapability,
+  outlineIsRectangle,
+} from './costing/shared/capability/machine-capability';
 import type {
   CapabilityCheck as MachineCapabilityCheck,
   PartGeometryForCapability,
@@ -10403,6 +10406,8 @@ export class BomItemCostingService {
         null,
       materialShearStrengthMpa: rcShearStrengthMpa,
       materialGrade: grade,
+      internalCutouts: pierceCount,
+      outlineRectangular: outlineIsRectangle(fg?.summary?.flatPatternOutlinePointsMm),
     };
 
     const thk = sheetThicknessMm > 0 ? sheetThicknessMm : 2.0;
@@ -12073,7 +12078,7 @@ export class BomItemCostingService {
           rate.selection?.balanced?.candidate?.capability,
           rate.selection?.balanced?.candidate?.capabilitySource,
         ),
-        isFormingRoute ? null : pbCapability,
+        isFormingRoute || bendCount === 0 ? null : pbCapability,
       );
       routes.push(
         assembleRoute(

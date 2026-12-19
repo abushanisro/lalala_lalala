@@ -79,6 +79,8 @@ export interface PartGeometryForCapability {
   punchCutLengthMm?: number | null;
   materialShearStrengthMpa?: number | null;
   materialGrade?: string | null;
+  internalCutouts?: number | null;
+  outlineRectangular?: boolean | null;
 
   partDiameterMm?: number | null;
   partLengthMm?: number | null;
@@ -95,6 +97,8 @@ export type CapabilityReasonCode =
   | 'BED_LENGTH_EXCEEDED'
   | 'BED_WIDTH_EXCEEDED'
   | 'TONNAGE_EXCEEDED'
+  | 'STRAIGHT_CUTS_ONLY'
+  | 'MATERIAL_NOT_CUT'
   | 'INPUT_MISSING';
 
 export interface CapabilityCheck {
@@ -105,6 +109,28 @@ export interface CapabilityCheck {
   estimatedTonnage: number | null;
 }
 
+function straightCutsOnly(
+  g: PartGeometryForCapability,
+  machine: string,
+): Array<{ code: CapabilityReasonCode; message: string }> {
+  const cutouts = g.internalCutouts ?? 0;
+  if (cutouts > 0)
+    return [
+      {
+        code: 'STRAIGHT_CUTS_ONLY',
+        message: `A ${machine} cuts straight across the sheet only: it cannot cut the blank's ${cutouts} hole${cutouts === 1 ? '' : 's'} and cut-out${cutouts === 1 ? '' : 's'}`,
+      },
+    ];
+  if (g.outlineRectangular === false)
+    return [
+      {
+        code: 'STRAIGHT_CUTS_ONLY',
+        message: `A ${machine} cuts straight across the sheet only: the blank's outline is not a rectangle`,
+      },
+    ];
+  return [];
+}
+
 const CLASS_CONSTRAINTS: Partial<
   Record<
     string,
@@ -113,6 +139,19 @@ const CLASS_CONSTRAINTS: Partial<
     ) => Array<{ code: CapabilityReasonCode; message: string }>
   >
 > = {
+  oxyfuel_cut: (g) => {
+    const family = classifyLaserMaterial(g.materialGrade ?? null);
+    return family === 'MS' || family === 'OTHER'
+      ? []
+      : [
+          {
+            code: 'MATERIAL_NOT_CUT',
+            message: `Oxy-fuel cuts carbon steel only (it burns the iron away): it cannot cut ${g.materialGrade ?? 'this material'}`,
+          },
+        ];
+  },
+  shear: (g) => straightCutsOnly(g, 'shear'),
+  cut_to_length: (g) => straightCutsOnly(g, 'cut-to-length line'),
   turret_punch: (g) =>
     g.sheetThicknessMm > 6
       ? [
@@ -427,4 +466,30 @@ export function checkMachineCapability(
     reasons: failures.map((f) => f.message),
     estimatedTonnage,
   };
+}
+
+const RECTANGLE_SHARE = 0.002;
+
+export function outlineIsRectangle(outline: unknown): boolean | null {
+  if (!Array.isArray(outline) || outline.length < 3) return null;
+  const points = outline.filter(
+    (p): p is [number, number] =>
+      Array.isArray(p) &&
+      p.length >= 2 &&
+      typeof p[0] === 'number' &&
+      typeof p[1] === 'number' &&
+      Number.isFinite(p[0]) &&
+      Number.isFinite(p[1]),
+  );
+  if (points.length < 3) return null;
+  let twiceArea = 0;
+  points.forEach(([x0, y0], i) => {
+    const [x1, y1] = points[(i + 1) % points.length];
+    twiceArea += x0 * y1 - x1 * y0;
+  });
+  const xs = points.map((p) => p[0]),
+    ys = points.map((p) => p[1]);
+  const box = (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
+  if (!(box > 0)) return null;
+  return Math.abs(Math.abs(twiceArea) / 2 - box) <= RECTANGLE_SHARE * box;
 }

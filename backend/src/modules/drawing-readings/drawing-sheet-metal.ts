@@ -224,6 +224,8 @@ export interface SheetPartFacts {
   thicknessMm: number | null;
   densityKgM3: number | null;
   weightG: number | null;
+  flatSizeMm: readonly [number, number] | null;
+  bendCount: number;
   stock: SheetStock;
   holes: readonly DrawingHole[];
   envelopeMm: readonly number[];
@@ -232,6 +234,7 @@ export interface SheetPartFacts {
 const WEIGHT_SHARE = 0.05;
 const WEIGHT_STEP_G = 5;
 const SIDE_VIEW_RATIO = 1.5;
+const SAME_SIZE_MM = 0.5;
 const ENVELOPE_SHARE = 0.95;
 const QUARTER_PI = Math.PI / 4;
 
@@ -343,6 +346,31 @@ export function chooseFlat(
         `Measured from the view on sheet ${best.c.page} whose outline is the flat blank: ${weightWords(best.weight)}`,
       ),
       dxf: best.c.dxf,
+      why: '',
+    };
+  }
+  const size = facts.flatSizeMm;
+  const sized =
+    facts.bendCount === 0 && size
+      ? (found?.candidates ?? [])
+          .filter(
+            (c) =>
+              Math.abs(Math.max(c.lengthMm, c.widthMm) - Math.max(...size)) <= SAME_SIZE_MM &&
+              Math.abs(Math.min(c.lengthMm, c.widthMm) - Math.min(...size)) <= SAME_SIZE_MM,
+          )
+          .sort((a, b) => b.netAreaMm2 - a.netAreaMm2)
+          .at(0)
+      : undefined;
+  if (sized) {
+    const weight = weightCheck(sized.netAreaMm2, facts);
+    return {
+      flat: fromView(
+        sized,
+        'drawing_view',
+        weight,
+        `The part is flat: its blank is the outline of the view on sheet ${sized.page} that has its stated size, ${round(sized.lengthMm, 1)} x ${round(sized.widthMm, 1)} mm. ${weightWords(weight)}`,
+      ),
+      dxf: sized.dxf,
       why: '',
     };
   }

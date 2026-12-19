@@ -124,6 +124,8 @@ export class PartDrawingReadService {
       thicknessMm,
       densityKgM3: await this.reanalysis.densityKgM3(part, caller.accessToken),
       weightG: view.weightG,
+      flatSizeMm: shape?.kind === 'sheet' ? [shape.lengthMm, shape.widthMm] : null,
+      bendCount: read.bends.reduce((n, b) => n + b.count, 0),
       stock: read.stock,
       holes: view.holes,
       envelopeMm,
