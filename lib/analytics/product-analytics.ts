@@ -47,6 +47,7 @@ export function createProductAnalytics(
 ) {
   let client: Promise<PostHog | null> | null = null;
   let identified: string | null = null;
+  let lastPage: string | null = null;
 
   const ready = (): Promise<PostHog | null> => {
     if (!key || typeof window === 'undefined') return Promise.resolve(null);
@@ -73,6 +74,8 @@ export function createProductAnalytics(
   return {
     enabled: () => !!key,
     pageview(pathname: string) {
+      if (pathname === lastPage) return;
+      lastPage = pathname;
       run((ph) => ph.capture('$pageview', { $pathname: routeTemplate(pathname) }));
     },
     identify(userId: string) {

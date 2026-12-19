@@ -127,6 +127,19 @@ describe('createProductAnalytics', () => {
     expect(ph.identify).toHaveBeenCalledWith(USER);
   });
 
+  it('sends one page view per page, not one per render', async () => {
+    vi.stubGlobal('window', {});
+    const ph = fakePostHog();
+    const analytics = createProductAnalytics('phc_test', DEFAULT_INGEST_HOST, () =>
+      Promise.resolve(ph as never),
+    );
+    analytics.pageview('/projects');
+    analytics.pageview('/projects');
+    analytics.pageview(`/projects/${USER}`);
+    await settle();
+    expect(ph.capture).toHaveBeenCalledTimes(2);
+  });
+
   it('resets only after someone was identified', async () => {
     vi.stubGlobal('window', {});
     const ph = fakePostHog();
