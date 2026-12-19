@@ -37,6 +37,11 @@ export interface NestBlankSource {
   cacheKey: string;
 }
 
+const fromDrawing = (summary: Record<string, unknown>): boolean => {
+  const source = summary.flatPatternOutlineSource;
+  return typeof source === 'string' && source.startsWith('drawing_');
+};
+
 @Injectable()
 export class NestingCostService {
   private readonly logger = new Logger(NestingCostService.name);
@@ -573,6 +578,7 @@ export class NestingCostService {
       blanks,
       blankIndex,
       flatOutline: summary.flatPatternOutlinePointsMm,
+      flatOutlineFromDrawing: fromDrawing(summary as Record<string, unknown>),
       flatHoles: this.toNestHoles(summary.flatPatternHolesMm),
       flatRect: {
         lengthMm: num(summary.flatPatternBoundingLengthMm),

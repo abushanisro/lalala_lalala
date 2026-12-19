@@ -9501,6 +9501,11 @@
       "count": 3
     }
   },
+  "backend/src/modules/drawing-packs/drawing-packs.module.ts": {
+    "@typescript-eslint/no-extraneous-class": {
+      "count": 1
+    }
+  },
   "backend/src/modules/drawing-readings/ask-web.ts": {
     "import/order": {
       "count": 2

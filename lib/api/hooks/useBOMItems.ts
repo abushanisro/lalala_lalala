@@ -2207,7 +2207,12 @@ export interface NestPlacementDto {
 export interface TrueNestResultDto {
   outlinePointsMm: number[][];
   holesMm: { cxMm: number; cyMm: number; diameterMm: number }[];
-  outlineSource: 'wire_walk' | 'hydroform_blank' | 'blank_rectangle' | 'part_footprint';
+  outlineSource:
+    | 'wire_walk'
+    | 'drawing'
+    | 'hydroform_blank'
+    | 'blank_rectangle'
+    | 'part_footprint';
   outlineNote: string | null;
   placementSource: 'cad_engine' | 'rectangle_grid';
   sheetWidthMm: number;

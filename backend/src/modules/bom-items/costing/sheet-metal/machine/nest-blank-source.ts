@@ -1,7 +1,11 @@
 import type { FlatPatternBlank } from './flat-pattern-blanks';
 
 export type NestOutlineSource =
-  'wire_walk' | 'hydroform_blank' | 'blank_rectangle' | 'part_footprint';
+  | 'wire_walk'
+  | 'drawing'
+  | 'hydroform_blank'
+  | 'blank_rectangle'
+  | 'part_footprint';
 
 export interface NestHole {
   cxMm: number;
@@ -22,6 +26,7 @@ export interface NestBlankInput {
   blanks?: readonly FlatPatternBlank[] | undefined;
   blankIndex: number;
   flatOutline?: number[][] | null | undefined;
+  flatOutlineFromDrawing?: boolean | undefined;
   flatHoles?: NestHole[] | undefined;
   flatRect?: { lengthMm: number | null; widthMm: number | null } | null | undefined;
   hydroformBlank?:
@@ -111,7 +116,7 @@ export function chooseNestBlank(inp: NestBlankInput): NestBlankChoice | null {
     return {
       outlinePointsMm: inp.flatOutline,
       holesMm: inp.flatHoles ?? [],
-      source: 'wire_walk',
+      source: inp.flatOutlineFromDrawing ? 'drawing' : 'wire_walk',
       note: null,
       blankIndex: 0,
       blankCount: 1,

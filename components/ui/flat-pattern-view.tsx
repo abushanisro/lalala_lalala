@@ -23,7 +23,13 @@ interface FlatPatternViewProps {
   partName?: string | undefined;
   outlinePointsMm?: number[][] | undefined;
   holesMm?: FlatPatternHole[] | undefined;
-  outlineSource?: 'wire_walk' | 'unavailable' | undefined;
+  outlineSource?:
+    | 'wire_walk'
+    | 'unavailable'
+    | 'drawing_flat_view'
+    | 'drawing_view'
+    | 'drawing_weight'
+    | undefined;
   boundingLengthMm?: number | undefined;
   boundingWidthMm?: number | undefined;
   flatPatternAreaMm2?: number | undefined;
@@ -187,7 +193,15 @@ function SingleFlatPatternView({
         {typeof pierceCount === 'number' && <Row label="Pierces" value={pierceCount} />}
         <Row
           label="Outline source"
-          value={outlineSource === 'wire_walk' ? 'verified geometry' : 'unavailable'}
+          value={
+            outlineSource === 'wire_walk'
+              ? 'verified geometry'
+              : outlineSource === 'drawing_flat_view'
+                ? "the drawing's flat pattern"
+                : outlineSource === 'drawing_view'
+                  ? "the drawing's view of the blank"
+                  : 'unavailable'
+          }
         />
 
         {areaCheck && (
