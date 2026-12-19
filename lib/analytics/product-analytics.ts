@@ -37,8 +37,11 @@ export function analyticsConfig(uiHost: string | null): Partial<PostHogConfig> {
   };
 }
 
-const loadSlimBuild: Loader = () =>
-  import('posthog-js/dist/module.slim.no-external').then((m) => m.posthog);
+const noLibrary: Loader = () => Promise.reject(new Error('analytics is not configured'));
+
+const loadSlimBuild: Loader = process.env.NEXT_PUBLIC_POSTHOG_KEY
+  ? () => import('posthog-js/dist/module.slim.no-external').then((m) => m.posthog)
+  : noLibrary;
 
 export function createProductAnalytics(
   key: string | null,
