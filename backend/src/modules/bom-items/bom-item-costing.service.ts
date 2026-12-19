@@ -6,6 +6,11 @@ import {
 } from './costing/cam/reference-cutting';
 import { recordedWireOf, type RecordedWire } from './costing/cam/wire-program';
 import { buildHydroformingCostSummary } from './costing/hydroforming/hydroforming-cost-summary';
+import {
+  notASheetCostSummary,
+  notASheetRoute,
+  plainSheetMeasure,
+} from './costing/sheet-metal/not-a-sheet';
 import { burrEdgeLength, burrEdgesOfGraph } from './costing/machining/deburr-edges';
 import { camOperationFeatures } from './costing/machining/operation/cam-operation-features';
 import { measuredFromDrawing } from './costing/shared/core/measured-from-drawing';
@@ -5277,6 +5282,45 @@ export class BomItemCostingService {
       };
     }
 
+    if (family === 'sheet_metal') {
+      const sheet = plainSheetMeasure(
+        Number(item.volume) > 0 ? Number(item.volume) : null,
+        measuredFlatAreaMm2 > 0 ? measuredFlatAreaMm2 : null,
+        sheetThicknessMm,
+      );
+      if (sheet?.warn) materialWarnings.push(sheet.warn);
+      if (sheet?.refuse) {
+        const refused = {
+          ...notASheetCostSummary({
+            reason: sheet.refuse,
+            materialGrade: grade,
+            materialCostPerKg,
+            materialSource,
+            batchSize,
+            warnings: [...materialWarnings],
+            ratesSource: RATES_SOURCE_LABEL,
+          }),
+          ...currencyMeta,
+          drawingCadConsistency,
+        };
+        if (localLinesOut) {
+          localLinesOut.lines = JSON.parse(
+            JSON.stringify(refused.processLines),
+          ) as ProcessLineCost[];
+          localLinesOut.localCurrency = locInfo.code;
+        }
+        return {
+          ...this.normalizeCostSummaryToCurrency(
+            refused,
+            rates,
+            locInfo.code,
+            item.scenarioOverrides,
+          ),
+          resolvedInputs: costingInputs,
+        };
+      }
+    }
+
     const castingProcess = castingProcessOfFamily(family);
     if (castingProcess || family === 'forged' || family === 'powder_metal') {
       const castingWarnings = [...materialWarnings];
@@ -10304,6 +10348,47 @@ export class BomItemCostingService {
       clampProperties: rcClampProperties,
       densityOfMeltKgM3: rcDensityOfMeltKgM3,
     } = resolvedMaterial;
+    if (family === 'sheet_metal') {
+      const sheet = plainSheetMeasure(
+        Number(item.volume) > 0 ? Number(item.volume) : null,
+        measuredFlatAreaMm2 > 0 ? measuredFlatAreaMm2 : null,
+        sheetThicknessMm,
+      );
+      if (sheet?.warn) comparisonWarnings.push(sheet.warn);
+      if (sheet?.refuse) {
+        const refused: Omit<RouteComparisonDto, 'recommendedRouteId'> = {
+          bomItemId: id,
+          batchSize,
+          materialCost: 0,
+          materialGrade: grade ?? '',
+          grossWeightKg: 0,
+          materialCostPerKg,
+          materialSource,
+          currency: locInfo.code,
+          currencySymbol: locInfo.symbol,
+          routes: [notASheetRoute(sheet.refuse, RATES_SOURCE_LABEL)],
+          comparisonWarnings,
+          drawingCadConsistency,
+        };
+        if (localCurrencyOut) {
+          localCurrencyOut.routes = JSON.parse(
+            JSON.stringify(refused.routes),
+          ) as RouteResultDto[];
+          localCurrencyOut.localCurrency = locInfo.code;
+        }
+        return {
+          ...this.normalizeRouteComparisonToCurrency(
+            refused,
+            rates,
+            locInfo.code,
+            item.scenarioOverrides,
+          ),
+          recommendedRouteId: null,
+          noCompatibleProcessMessage: null,
+          resolvedInputs: costingInputs,
+        };
+      }
+    }
     const rcRealBendLengths = realBendLengthsMm(fg);
     const realMaxBendLengthMm =
       rcRealBendLengths.length > 0 ? Math.max(...rcRealBendLengths) : null;
