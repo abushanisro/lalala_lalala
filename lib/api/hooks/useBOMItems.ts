@@ -1909,6 +1909,14 @@ export interface CostSummaryDto {
     perPartUsd: number | null;
     amortizationParts: number | null;
   }[];
+  compositesTooling?: {
+    key: string;
+    description: string;
+    detail: string;
+    costUsd: number;
+    perPartUsd: number;
+    amortizationParts: number;
+  }[];
   composites?: {
     route: string;
     routeLabel: string;
@@ -1927,6 +1935,11 @@ export interface CostSummaryDto {
       complete: boolean;
       totalCost: number | null;
       reason: string | null;
+      plies?: number;
+      layupMin?: number | null;
+      layupMachine?: string | null;
+      totalMin?: number | null;
+      materialCost?: number | null;
     }>;
   };
   forgingDies?: {

@@ -5,6 +5,7 @@ import {
   COMPOSITES_SCENARIO_KEYS,
   parsePlyCount,
   plyGroups,
+  routeOptionText,
   type CompositesSummary,
 } from '@/lib/costing/composites-view';
 
@@ -12,6 +13,7 @@ interface Props {
   composites: CompositesSummary | null | undefined;
   overrides: Record<string, unknown> | null | undefined;
   onChange: (patch: Record<string, string | number | null>) => void;
+  currencySymbol?: string;
 }
 
 const rowClass = 'flex items-start gap-2 py-0.5';
@@ -20,7 +22,12 @@ const controlClass =
   'flex-1 min-w-0 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40';
 const area = (mm2: number) => `${Math.round(mm2).toLocaleString('en-US')} mm²`;
 
-export function CompositesSection({ composites: c, overrides, onChange }: Props) {
+export function CompositesSection({
+  composites: c,
+  overrides,
+  onChange,
+  currencySymbol = '',
+}: Props) {
   const plyCount =
     typeof overrides?.[COMPOSITES_SCENARIO_KEYS.plyCount] === 'number'
       ? (overrides[COMPOSITES_SCENARIO_KEYS.plyCount] as number)
@@ -129,12 +136,7 @@ export function CompositesSection({ composites: c, overrides, onChange }: Props)
                   className={`block ${o.route === c.route ? 'text-foreground' : 'text-muted-foreground'}`}
                   title={o.reason ?? undefined}
                 >
-                  {o.label}
-                  {o.totalCost != null
-                    ? ` · ${o.totalCost.toFixed(2)}`
-                    : o.reason
-                      ? ` · ${o.reason}`
-                      : ''}
+                  {routeOptionText(o, currencySymbol)}
                 </span>
               ))}
             </span>

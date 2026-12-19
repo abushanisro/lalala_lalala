@@ -531,6 +531,14 @@ export interface CostSummaryDto {
     asSuppliedFaceIds?: number[];
   };
   composites?: CompositesBreakdown;
+  compositesTooling?: {
+    key: string;
+    description: string;
+    detail: string;
+    costUsd: number;
+    perPartUsd: number;
+    amortizationParts: number;
+  }[];
   additive?: AdditiveBreakdown;
   barTube?: BarTubeBreakdown;
   multiSpindle?: MultiSpindleBreakdown;
@@ -1352,6 +1360,11 @@ export interface CompositesBreakdown {
     complete: boolean;
     totalCost: number | null;
     reason: string | null;
+    plies?: number;
+    layupMin?: number | null;
+    layupMachine?: string | null;
+    totalMin?: number | null;
+    materialCost?: number | null;
   }>;
 }
 

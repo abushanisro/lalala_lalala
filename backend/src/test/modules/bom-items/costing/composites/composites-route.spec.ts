@@ -32,6 +32,7 @@ import {
   bagConsumablesUsd,
   layupToolMaterialOf,
   layupToolPerPart,
+  DEPOSITION,
   plyRollNest,
   plyStack,
   routeMaterial,
@@ -42,7 +43,9 @@ import {
   type CompositesRouteInput,
   type RouteCamTime,
 } from '../../../../../modules/bom-items/costing/composites/composites-route';
+import { plyCourses } from '../../../../../modules/bom-items/costing/composites/composites-deposition';
 import { compositesRouteFor } from '../../../../../modules/bom-items/costing/composites/composites-route-comparison';
+import { routeToolingItems } from '../../../../../modules/bom-items/costing/shared/route-tooling';
 
 import type { SandMachine } from '../../../../../modules/bom-items/costing/casting/sand/sand-machines';
 
@@ -181,7 +184,14 @@ describe('the layup routes on the real memory/Composites data', () => {
     expect(r.lines.filter((l) => l.physicsGap)).toEqual([]);
     expect(r.complete).toBe(true);
     expect(r.stack.plies).toHaveLength(12);
-    expect(r.lines[2]!.featureBreakdown).toHaveLength(12);
+    const cutRows = r.lines[2]?.featureBreakdown ?? [];
+    expect(cutRows.map((f) => f.name)).toEqual([
+      '0° plies ×4: 60000 mm² each, plies 1, 5, 8, 12',
+      '45° plies ×2: 60000 mm² each, plies 2, 11',
+      '-45° plies ×2: 60000 mm² each, plies 3, 10',
+      '90° plies ×4: 60000 mm² each, plies 4, 6-7, 9',
+    ]);
+    expect(cutRows.reduce((n, f) => n + f.count, 0)).toBe(12);
     expect(r.lines[3]!.featureBreakdown!.every((f) => f.featureType === 'Ply')).toBe(
       true,
     );
@@ -296,6 +306,31 @@ describe('the layup routes on the real memory/Composites data', () => {
     });
     expect(s.family).toBe('composite');
     expect(s.composites!.plies).toHaveLength(route!.stack.plies.length);
+    expect(s.compositesTooling).toBeUndefined();
+    const tooled = {
+      ...route!,
+      tooling: [
+        {
+          key: 'layup-tool',
+          description: 'Layup tool',
+          detail: 'd',
+          costUsd: 500,
+          perPartUsd: 0.1,
+          amortizationParts: 5000,
+        },
+      ],
+    };
+    const withTool = buildCompositesCostSummary({
+      composites: { route: tooled, routes, gaps, note, missing: [], warnings: [] },
+      materialGrade: 'tape',
+      materialCostPerKg: 0,
+      materialSource: 'db',
+      batchSize: 10,
+      warnings: [],
+      ratesSource: 'test',
+    });
+    expect(withTool.compositesTooling).toEqual(tooled.tooling);
+    expect(withTool.totalCost).toBe(s.totalCost);
     expect(
       compositesRouteFor(route!.key, { ...s, currency: 'USD' } as never),
     ).toMatchObject({ isFeasible: true, totalCost: s.totalCost });
@@ -416,6 +451,28 @@ describe('a thick part laid up as a flat stack and machined', () => {
     expect(last?.camTime?.programs).toEqual(['model-setup-1.nc']);
     expect(r.complete).toBe(true);
     expect(r.lines.some((l) => l.process === 'No Cost Feature')).toBe(false);
+  });
+
+  it('lists every CAM operation on the machining line with its own time and the faces it cuts, never one line for all', () => {
+    const drilled: RouteCamTime = {
+      ...cam,
+      operations: [
+        { name: 'ROUGH Z-LEVEL - END MILL D6', operation: 'Rough Milling', program: 'model-setup-1.nc', timeSec: 300, holes: 0, place: 0, faceIds: [3, 4] },
+        { name: 'DRILL D5 - 4 holes', operation: 'Drilling', program: 'model-setup-1.nc', timeSec: 60, holes: 4, place: 1, faceIds: [10, 11, 12, 13] },
+        { name: 'TRIM OUTLINE - ROUTER D6', operation: 'Contour Milling', program: 'model-setup-1.nc', timeSec: 60, holes: 0, place: 2 },
+      ],
+    };
+    const r = routeOf('hand_layup', {
+      part: ring,
+      machinesByClass: machinesWithRouter(),
+      camTimeOn: (id) => (id === router.id ? drilled : null),
+    });
+    const line = r.lines.find((l) => l.process === COMPOSITE_MACHINING);
+    expect(line?.featureBreakdown).toEqual([
+      { name: 'ROUGH Z-LEVEL - END MILL D6', featureType: 'Rough Milling', timeSec: 300, count: 1, faceIds: [3, 4] },
+      { name: 'DRILL D5 - 4 holes', featureType: 'Drilling', timeSec: 60, count: 4, faceIds: [10, 11, 12, 13] },
+      { name: 'TRIM OUTLINE - ROUTER D6', featureType: 'Contour Milling', timeSec: 60, count: 1 },
+    ]);
   });
 
   it('before CAM has run the machining waits on its programs (a gap, not a No Cost Feature) and names the router they are made for', () => {
@@ -634,6 +691,65 @@ describe('every layup route lays a material it can lay', () => {
     expect(tape.material.costUsd).not.toBeCloseTo(hand.material.costUsd, 2);
     expect(tow.totalUsd).toBeGreaterThan(0);
   });
+
+  it('tape and tows are laid course by course along each ply angle: no ply blanks are cut, the band and the laid area come from the head', () => {
+    const { routes } = buildCompositesRoutes(input({ material: woven, materials }));
+    const tape = routes.find((r) => r.key === 'tape_layup');
+    const tow = routes.find((r) => r.key === 'fiber_placement');
+    for (const r of [tape, tow])
+      expect(r?.lines.map((l) => l.process)).toEqual([
+        'Tool Clean',
+        'Mold Preparation',
+        r === tape ? 'Automated Tape Layup' : 'Automated Fiber Placement',
+        'Final Vacuum Bag',
+        'Autoclave Cure',
+        'Bench Operation',
+        'Composite Trimming',
+      ]);
+    const layup = (r: CompositesRoute | undefined) =>
+      r?.lines.find((l) => l.formsPartFeatures);
+    const towMachine = allCompositesMachines()[COMPOSITES_CLASS.fiberPlacement].find(
+      (m) => m.id === layup(tow)?.mhrId,
+    );
+    const specs = towMachine?.specs ?? {};
+    const spools = Number(specs.total_number_of_spools);
+    const band = Math.min(Number(specs.max_bandwidth_mm), spools * 3.17);
+    expect(JSON.stringify(layup(tow))).toContain(`"Band Width"`);
+    expect(JSON.stringify(layup(tow))).toContain(`"value":${Math.round(band * 100) / 100}`);
+    expect(layup(tape)?.featureBreakdown?.map((f) => f.name.split(' ')[0])).toEqual([
+      '0°',
+      '45°',
+      '-45°',
+      '90°',
+    ]);
+    expect(layup(tape)?.cycleTimeMin).not.toBeCloseTo(layup(tow)?.cycleTimeMin ?? 0, 1);
+    expect(tape?.warnings.some((w) => w.startsWith('Material laid by the head'))).toBe(true);
+    expect(tow?.warnings.some((w) => w.startsWith('Material laid by the head'))).toBe(true);
+  });
+
+  it("buys for a tape route what its head lays, ply by ply at each ply's angle, over the tape's own utilization", () => {
+    const { routes } = buildCompositesRoutes(input({ material: woven, materials }));
+    const tape = routes.find((r) => r.key === 'tape_layup');
+    const tapeMaterial = compositeMaterial('Carbon - Uni Directional Prepreg Tape - 6in');
+    const width = tapeMaterial.columns.material_width ?? 0;
+    const own = tapeMaterial.columns.material_utilization ?? 0;
+    const trim = 25.4;
+    const expected = (tape?.stack.plies ?? []).reduce((sum, p) => {
+      const blank = p.areaMm2 + p.perimeterMm * trim * 0.85;
+      const plan = plyCourses(p.lengthMm + 2 * trim, p.widthMm + 2 * trim, p.angleDeg, {
+        bandMm: width,
+        unitMm: width,
+        laydownMmPerS: 1,
+        accelMmPerS2: DEPOSITION.ATL.accelMmPerS2,
+        courseEndS: DEPOSITION.ATL.courseEndS,
+        turnaroundS: 5,
+        minCourseMm: DEPOSITION.ATL.minCourseMm,
+      });
+      return sum + Math.max(blank, plan.laidAreaMm2) / (own / 100);
+    }, 0);
+    expect(width).toBeGreaterThan(0);
+    expect(tape?.material.boughtAreaM2).toBeCloseTo(expected / 1e6, 3);
+  });
 });
 
 describe("wet layup and resin infusion, laid with the same fibre's dry fabric and cured in an oven", () => {
@@ -721,6 +837,29 @@ describe("wet layup and resin infusion, laid with the same fibre's dry fabric an
         machinesByClass: { ...allCompositesMachines(), [COMPOSITES_CLASS.oven]: [oven] },
       }),
     );
+
+  it('carries the layup tool as route tooling, never as a process line with no cycle time', () => {
+    const tool = layupToolMaterialOf(
+      [{ Material: 'Aluminium', Default: true, PricePerM3Usd: 20000, PlateThicknessMm: 25, LifeCycles: 500, Source: 'test' }],
+      null,
+    );
+    const { routes } = buildCompositesRoutes(
+      input({
+        material: woven,
+        materials: [woven, fabric],
+        resins,
+        wetInfusion,
+        machinesByClass: { ...allCompositesMachines(), [COMPOSITES_CLASS.oven]: [oven] },
+        layupTool: tool ? { tool, lifetimeParts: 5000 } : null,
+      }),
+    );
+    for (const key of ['wet_layup', 'resin_infusion']) {
+      const r = routes.find((x) => x.key === key);
+      expect(r?.lines.some((l) => l.rateSource === 'tooling_amortization')).toBe(false);
+      expect(r?.lines.some((l) => /layup tool/i.test(l.process))).toBe(false);
+      expect(r?.tooling.map((t) => t.key)).toEqual(['layup-tool']);
+    }
+  });
 
   it('prices both for a woven prepreg part, with the carbon dry fabric and the right epoxy', () => {
     const { routes } = built();
@@ -982,15 +1121,35 @@ describe('the layup tool, amortized', () => {
     expect(layupToolPerPart(tool, 1_000_000, null).perPartUsd).toBeCloseTo(500 / 500, 6);
   });
 
-  it('is a tooling line on every route, and the route no longer says the tool is not costed', () => {
+  it('is route tooling on every route, never a process line, and the route no longer says the tool is not costed', () => {
     const tool = layupToolMaterialOf(rows, null);
     const r = routeOf('hand_layup', {
       layupTool: tool ? { tool, lifetimeParts: 5000 } : null,
     });
-    const line = r.lines.find((l) => l.process === 'Layup Tool (amortized)');
-    expect(line?.rateSource).toBe('tooling_amortization');
-    expect(line?.totalCost).toBeGreaterThan(0);
+    expect(r.lines.some((l) => l.rateSource === 'tooling_amortization')).toBe(false);
+    expect(r.lines.some((l) => /layup tool/i.test(l.process))).toBe(false);
+    expect(r.tooling).toHaveLength(1);
+    const [t] = r.tooling;
+    expect(t.key).toBe('layup-tool');
+    expect(t.amortizationParts).toBe(5000);
+    expect(t.perPartUsd).toBeGreaterThan(0);
+    expect(t.costUsd / t.amortizationParts).toBeCloseTo(t.perPartUsd, 4);
     expect(r.warnings.some((w) => w.includes('layup tool is not costed'))).toBe(false);
+    const items = routeToolingItems({ family: 'composite', compositesTooling: r.tooling });
+    expect(items).toEqual([
+      expect.objectContaining({
+        key: 'composites-layup-tool',
+        toolingType: 'mold',
+        investmentUsd: t.costUsd,
+        amortizationParts: 5000,
+      }),
+    ]);
+  });
+
+  it('leaves the tooling empty when no tool material is staged', () => {
+    const r = routeOf('hand_layup', { layupTool: null });
+    expect(r.tooling).toEqual([]);
+    expect(r.warnings.some((w) => w.includes('layup tool is not costed'))).toBe(true);
   });
 });
 
