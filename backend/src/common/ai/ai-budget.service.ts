@@ -20,6 +20,7 @@ export const AI_MAX_TOKENS = {
   copilot_detailed: 8_192,
   copilot_studio: 6_000,
   drawing_extraction: 16_000,
+  drawing_sheet_metal: 8_000,
   drawing_sheets: 32_000,
   drawing_question: 10_000,
   drawing_pick: 2_048,

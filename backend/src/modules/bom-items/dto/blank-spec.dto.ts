@@ -21,7 +21,10 @@ export interface BlankSpecDto {
   utilizationPct: number;
   wasteKg: number;
   wasteCost: number;
-  nestingDimensionSource?: 'cad_flat_pattern_bounding_rect' | 'folded_3d_bounding_box';
+  nestingDimensionSource?:
+    | 'cad_flat_pattern_bounding_rect'
+    | 'drawing_flat_pattern_bounding_rect'
+    | 'folded_3d_bounding_box';
   nestingDimensionConfidence?: 'verified' | 'fallback';
   sheetWidthMm?: number;
   sheetLengthMm?: number;

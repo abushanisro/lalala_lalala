@@ -7088,11 +7088,13 @@ export class BomItemCostingService {
     const blankWMm = ((item as any).maxWidth ?? 0) as number;
     const trueFlatLMm = Number((summary as any).flatPatternBoundingLengthMm ?? 0);
     const trueFlatWMm = Number((summary as any).flatPatternBoundingWidthMm ?? 0);
+    const flatAreaMethod: unknown = (summary as Record<string, unknown>).flatPatternAreaMethod;
     const nestingDims = resolveNestingDimensions(
       trueFlatLMm,
       trueFlatWMm,
       blankLMm,
       blankWMm,
+      flatAreaMethod,
     );
     const { source: nestingDimensionSource, confidence: nestingDimensionConfidence } =
       nestingDims;
@@ -7111,7 +7113,10 @@ export class BomItemCostingService {
             'Material Density': materialDensityKgM3,
           },
           seedProvenance: {
-            'Flat Pattern Area': 'CAD flat-pattern geometry',
+            'Flat Pattern Area':
+              typeof flatAreaMethod === 'string' && flatAreaMethod.startsWith('drawing_')
+                ? 'Flat blank measured from the drawing'
+                : 'CAD flat-pattern geometry',
             Thickness: 'Effective CAD thickness (override-aware)',
             'Material Density': 'raw_materials lookup',
           },

@@ -1,21 +1,40 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 
+import { flatPatternsOf } from './drawing-pages.engine';
 import {
   DrawingReadingsService,
   type DrawingSizesResult,
 } from './drawing-readings.service';
+import {
+  DRAWING_SHEET_METAL_VERSION,
+  bendCountOf,
+  chooseFlat,
+  type KeptSheetReading,
+  type SheetFlatSource,
+} from './drawing-sheet-metal';
 import {
   geometryStateOf,
   modelAgainstDrawing,
   type PartGeometry,
 } from './geometry-state';
 import { BOMItemsService } from '../bom-items/bom-items.service';
+import { UpdateBOMItemDto } from '../bom-items/dto/bom-items.dto';
+import { BomItemReanalysisService } from '../bom-items/services/bom-item-reanalysis.service';
 import { FeatureToleranceService } from '../bom-items/services/feature-tolerance.service';
 import { FileStorageService } from '../bom-items/services/file-storage.service';
-import { BomItemReanalysisService } from '../bom-items/services/bom-item-reanalysis.service';
 
 import type { AiCaller } from '../../common/ai/ai-budget.service';
 import type { BOMItemResponseDto } from '../bom-items/dto/bom-item-response.dto';
+
+export interface SheetMetalReadResult {
+  flat: SheetFlatSource | null;
+  flatWhy: string;
+  weightAgrees: boolean | null;
+  bends: number;
+  inserts: number;
+  otherWork: number;
+  dxf: boolean;
+}
 
 @Injectable()
 export class PartDrawingReadService {
@@ -73,6 +92,87 @@ export class PartDrawingReadService {
     );
     await this.reanalysis.reanalyze(id, caller.userId, caller.accessToken);
     return kept;
+  }
+
+  async readSheetMetalAndMeasure(
+    id: string,
+    caller: AiCaller,
+  ): Promise<SheetMetalReadResult> {
+    const { buffer, name } = await this.drawingOf(id, caller);
+    const view = await this.tolerances.drawingReadingView(id, caller.accessToken);
+    if (!view)
+      throw new BadRequestException({
+        code: 'drawing_not_read',
+        message:
+          "The part's drawing has not been read: read it before its sheet metal reading.",
+      });
+    const [found, read] = await Promise.all([
+      flatPatternsOf(buffer),
+      this.readings.readSheetMetal({ buffer }, caller, view),
+    ]);
+    const part = await this.items.findOne(id, caller.userId, caller.accessToken);
+    const shape = view.shape;
+    const thicknessMm =
+      read.stock.thicknessMm ?? (shape?.kind === 'sheet' ? shape.thicknessMm : null);
+    const envelopeMm =
+      shape?.kind === 'sheet'
+        ? [shape.lengthMm, shape.widthMm]
+        : shape?.kind === 'block'
+          ? [shape.lengthMm, shape.widthMm, shape.heightMm]
+          : [];
+    const { flat, dxf, why } = chooseFlat(found, {
+      thicknessMm,
+      densityKgM3: await this.reanalysis.densityKgM3(part, caller.accessToken),
+      weightG: view.weightG,
+      stock: read.stock,
+      holes: view.holes,
+      envelopeMm,
+    });
+    const sheet: KeptSheetReading = {
+      version: DRAWING_SHEET_METAL_VERSION,
+      ...read,
+      thicknessMm,
+      flat,
+      flatWhy: why,
+      readAt: new Date().toISOString(),
+    };
+    await this.tolerances.keepSheetReading(id, sheet, caller.accessToken);
+    const projectId = dxf
+      ? await this.items.getProjectIdForBOM(part.bomId, caller.userId, caller.accessToken)
+      : null;
+    if (dxf && projectId) {
+      const stem = name.replace(/\.[^.]+$/, '');
+      const stored = await this.files.uploadFile(
+        {
+          fieldname: 'fileDxf',
+          originalname: `${stem}-flat-pattern.dxf`,
+          encoding: '7bit',
+          mimetype: 'application/dxf',
+          size: Buffer.byteLength(dxf),
+          buffer: Buffer.from(dxf),
+        },
+        'dxf',
+        caller.userId,
+        projectId,
+        id,
+      );
+      await this.items.update(
+        id,
+        Object.assign(new UpdateBOMItemDto(), { fileDxfPath: stored.storagePath }),
+        caller.userId,
+        caller.accessToken,
+      );
+    }
+    await this.reanalysis.reanalyze(id, caller.userId, caller.accessToken);
+    return {
+      flat: flat?.source ?? null,
+      flatWhy: why,
+      weightAgrees: flat?.weight ? flat.weight.agrees : null,
+      bends: bendCountOf(sheet),
+      inserts: sheet.inserts.reduce((n, i) => n + i.count, 0),
+      otherWork: sheet.otherWork.length,
+      dxf: dxf !== null,
+    };
   }
 
   async estimateSizes(id: string, caller: AiCaller): Promise<DrawingSizesResult> {

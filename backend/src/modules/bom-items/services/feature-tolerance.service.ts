@@ -7,6 +7,10 @@ import {
 } from '@nestjs/common';
 import { DatabaseService } from '../../../common/database/database.service';
 import { isMachiningFamily } from '../../../domain/part-family';
+import {
+  keptSheetFrom,
+  type KeptSheetReading,
+} from '../../drawing-readings/drawing-sheet-metal';
 import { MachiningLookupService } from '../costing/machining/lookup/machining-lookup.service';
 import {
   machiningRouteFamilyOf,
@@ -127,6 +131,7 @@ interface KeptDrawingReading {
   machining?: string | null;
   weightG?: number | null;
   dimensionCount?: number | null;
+  sheet?: KeptSheetReading | null;
   keptAt: string;
 }
 
@@ -147,6 +152,7 @@ export interface DrawingReadingView {
   readAt: string | null;
   weightG: number | null;
   dimensionCount: number | null;
+  sheet: KeptSheetReading | null;
 }
 
 export const CONFIRMED_READINGS_KEY = 'confirmedReadings';
@@ -430,6 +436,7 @@ export class FeatureToleranceService {
       machining: DRAWING_MACHINING_VERSION,
       weightG: view.weightG,
       dimensionCount: view.dimensionCount,
+      ...(view.sheet ? { sheet: view.sheet } : {}),
       keptAt: new Date().toISOString(),
     };
     const { error } = await this.database
@@ -442,6 +449,30 @@ export class FeatureToleranceService {
         `Failed to keep the drawing's machining reading: ${error.message}`,
       );
     return { features: features.length, questions: questions.length, leftOut: dropped };
+  }
+
+  async keepSheetReading(
+    id: string,
+    sheet: KeptSheetReading,
+    accessToken: string,
+  ): Promise<void> {
+    const item = await this.loadItem(id, accessToken);
+    const own = item.drawing_reading as Record<string, unknown> | null;
+    if (!own || typeof own !== 'object')
+      throw new BadRequestException({
+        code: 'drawing_not_read',
+        message:
+          "The part's drawing has not been read: read it before its sheet metal reading.",
+      });
+    const { error } = await this.database
+      .getUserClient(accessToken)
+      .from('bom_items')
+      .update({ drawing_reading: { ...own, sheet } })
+      .eq('id', id);
+    if (error)
+      throw new InternalServerErrorException(
+        `Failed to keep the drawing's sheet metal reading: ${error.message}`,
+      );
   }
 
   async drawingReadingView(
@@ -498,6 +529,7 @@ export class FeatureToleranceService {
         readAt: typeof own.keptAt === 'string' ? own.keptAt : null,
         weightG: statedWeightG(own.weightG),
         dimensionCount: countOfDimensions(own.dimensionCount),
+        sheet: keptSheetFrom(own.sheet),
       };
     }
     const { data, error } = await this.database
@@ -539,6 +571,7 @@ export class FeatureToleranceService {
         readAt: row.read_at,
         weightG: statedWeightG(reading.weightG),
         dimensionCount: countOfDimensions(reading.dimensionCount),
+        sheet: null,
       };
     } catch (failure) {
       if (failure instanceof DrawingReadingError) return null;

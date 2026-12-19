@@ -134,6 +134,7 @@ export interface PlanPart {
   tolerances?: DrawingTolerance[];
   generalTolerance?: string | null;
   dimensionCount?: number | null;
+  weightG?: number | null;
   model?: string;
   holes: DrawingHole[];
   unsure: string[];
@@ -268,6 +269,7 @@ export function planPart(
     ...((reading.tolerances?.length ?? 0) > 0 ? { tolerances: reading.tolerances } : {}),
     ...(reading.generalTolerance ? { generalTolerance: reading.generalTolerance } : {}),
     ...(reading.dimensionCount ? { dimensionCount: reading.dimensionCount } : {}),
+    ...(reading.weightG ? { weightG: reading.weightG } : {}),
     processGroup: processGroupFor(reading.process?.family, groups),
     processReason: reading.process?.reason ?? null,
     shape: reading.shape,

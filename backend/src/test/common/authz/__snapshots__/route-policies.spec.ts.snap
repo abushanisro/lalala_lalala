@@ -320,6 +320,7 @@ org:member      POST /api/v1/cost-studio-turns  CostStudioTurnsController.turn
 org:member      POST /api/v1/drawing-readings  DrawingReadingsController.read
 org:member      POST /api/v1/drawing-readings/parts/:id/machining  DrawingReadingsController.readPartMachining
 org:member      POST /api/v1/drawing-readings/parts/:id/readings  DrawingReadingsController.readPart
+org:member      POST /api/v1/drawing-readings/parts/:id/sheet-metal  DrawingReadingsController.readPartSheetMetal
 org:member      POST /api/v1/drawing-readings/parts/:id/sizes  DrawingReadingsController.sizePart
 org:member      POST /api/v1/drawing-readings/sizes  DrawingReadingsController.size
 org:member      POST /api/v1/drawing-readings/streams  DrawingReadingsController.readStreamed
