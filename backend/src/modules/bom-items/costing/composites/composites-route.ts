@@ -44,6 +44,7 @@ export const COMPOSITES_CLASS = {
   autoclave: 'autoclave_cure',
   bench: 'composite_bench_operation',
   router: '3_axis_router',
+  oven: 'surface_oven_cure',
 } as const;
 export const COMPOSITES_ROUTE_CLASSES: readonly string[] =
   Object.values(COMPOSITES_CLASS);
@@ -69,6 +70,20 @@ export const COMPOSITES_ROUTES = [
     process: 'Automated Fiber Placement',
     machineClass: COMPOSITES_CLASS.fiberPlacement,
     weights: 'AFP',
+  },
+  {
+    key: 'wet_layup',
+    label: 'Wet layup · oven cure',
+    process: 'Wet Layup',
+    machineClass: COMPOSITES_CLASS.handLayup,
+    weights: 'WET',
+  },
+  {
+    key: 'resin_infusion',
+    label: 'Resin infusion · oven cure',
+    process: 'Resin Infusion',
+    machineClass: COMPOSITES_CLASS.handLayup,
+    weights: 'LRI',
   },
 ] as const;
 export type CompositesRouteKey = (typeof COMPOSITES_ROUTES)[number]['key'];
@@ -110,6 +125,7 @@ export type BagConsumable = (typeof BAG_CONSUMABLES)[number];
 
 export interface BagConsumablePrices {
   usd: Readonly<Record<BagConsumable, number>>;
+  extra: Readonly<Partial<Record<'Flow Medium' | 'Spiral Tube', number>>>;
   source: string;
 }
 
@@ -136,11 +152,25 @@ export function bagConsumablePrices(
       `${item} ${String(row.Price)} ${String(row.Currency)}/${String(row.Unit)} (${String(row.Seller)}, ${String(row.Accessed)})`,
     );
   }
+  const extra: Partial<Record<'Flow Medium' | 'Spiral Tube', number>> = {};
+  for (const item of ['Flow Medium', 'Spiral Tube'] as const) {
+    const row =
+      rows.find((r) => r.Item === item && r.Location === location) ??
+      rows.find((r) => r.Item === item && r.Location === 'USA');
+    const price = Number(row?.Price);
+    const value = row && price > 0 ? toUsd(price, String(row.Currency)) : null;
+    if (row == null || value == null) continue;
+    extra[item] = value;
+    used.push(
+      `${item} ${String(row.Price)} ${String(row.Currency)}/${String(row.Unit)} (${String(row.Seller)}, ${String(row.Accessed)})`,
+    );
+  }
   const complete = BAG_CONSUMABLES.every((i) => usd[i] != null);
   return {
     prices: complete
       ? {
           usd: usd as Record<BagConsumable, number>,
+          extra,
           source: `tblBagConsumablePrices: ${used.join('; ')}`,
         }
       : null,
@@ -404,8 +434,9 @@ export interface CompositePart {
 }
 
 export interface CompositeMaterial extends SandMaterial {
-  form: 'Ply' | 'Core' | null;
+  form: 'Ply' | 'Core' | 'Fabric' | 'Resin' | null;
   can: { hlu: boolean; atl: boolean; afp: boolean };
+  resinUse?: string | null;
 }
 
 export interface CompositeOverrides {
@@ -434,6 +465,10 @@ export interface CompositesRouteInput {
   energy?: { usdPerKwh: number; source: string } | null;
   autoclaveEnergy?: readonly Readonly<Record<string, unknown>>[];
   consumables?: BagConsumablePrices | null;
+  resins?: readonly CompositeMaterial[];
+  wetInfusion?: Readonly<Record<string, number | undefined>>;
+  wetInfusionSources?: Readonly<Record<string, string>>;
+  fabricRoute?: CompositesRouteKey | null;
   layupTool?: { tool: LayupToolMaterial; lifetimeParts: number | null } | null;
 }
 
@@ -603,8 +638,57 @@ const routeDef = (key: CompositesRouteKey): RouteDef => {
   return r;
 };
 
+export interface ResinData {
+  name: string;
+  perKg: number;
+  density: number;
+  hold: number;
+  dwell: number;
+  up: number;
+  down: number;
+  viscosity: number | null;
+}
+
+export function resinDataOf(m: CompositeMaterial | undefined): ResinData | null {
+  if (!m) return null;
+  const c = m.columns;
+  const [perKg, density, hold, dwell, up, down] = [
+    c.cost_per_kg,
+    c.density_kg_m3,
+    c.cure_hold_temperature,
+    c.cure_dwell_time,
+    c.cure_temperature_ramp_up_rate,
+    c.cure_temperature_ramp_down_rate,
+  ];
+  if (
+    perKg == null ||
+    density == null ||
+    hold == null ||
+    dwell == null ||
+    up == null ||
+    down == null
+  )
+    return null;
+  return {
+    name: m.name,
+    perKg,
+    density,
+    hold,
+    dwell,
+    up,
+    down,
+    viscosity: c.viscosity_mpas ?? null,
+  };
+}
+
+export const isFabricRoute = (r: { weights: string }): boolean =>
+  r.weights === 'WET' || r.weights === 'LRI';
+
 const lays = (r: RouteDef, m: CompositeMaterial): boolean =>
-  r.weights === 'HLU' ? m.can.hlu : r.weights === 'ATL' ? m.can.atl : m.can.afp;
+  isFabricRoute(r)
+    ? m.form === 'Fabric'
+    : m.form === 'Ply' &&
+      (r.weights === 'HLU' ? m.can.hlu : r.weights === 'ATL' ? m.can.atl : m.can.afp);
 
 export function routeMaterial(
   r: RouteDef,
@@ -619,13 +703,7 @@ export function routeMaterial(
     };
   const width = (m: CompositeMaterial) => m.columns.material_width ?? Infinity;
   const standIn = materials
-    .filter(
-      (m) =>
-        m.id !== material.id &&
-        m.form === 'Ply' &&
-        lays(r, m) &&
-        fibreOf(m.name) === fibre,
-    )
+    .filter((m) => m.id !== material.id && lays(r, m) && fibreOf(m.name) === fibre)
     .sort((a, b) => width(a) - width(b) || a.name.localeCompare(b.name))
     .at(0);
   return standIn
@@ -642,7 +720,11 @@ export function buildCompositesRoutes(input: CompositesRouteInput): {
 } {
   const groups = new Map<
     string,
-    { material: CompositeMaterial; keys: Set<CompositesRouteKey> }
+    {
+      material: CompositeMaterial;
+      keys: Set<CompositesRouteKey>;
+      fabricRoute: CompositesRouteKey | null;
+    }
   >();
   const gaps: CompositesRouteGap[] = [];
   for (const r of COMPOSITES_ROUTES) {
@@ -651,18 +733,21 @@ export function buildCompositesRoutes(input: CompositesRouteInput): {
       gaps.push({ key: r.key, label: r.label, reason: chosen.reason });
       continue;
     }
-    const group = groups.get(chosen.material.id) ?? {
+    const fabricRoute = isFabricRoute(r) ? r.key : null;
+    const groupKey = `${chosen.material.id}:${fabricRoute ?? ''}`;
+    const group = groups.get(groupKey) ?? {
       material: chosen.material,
-      keys: new Set(),
+      keys: new Set<CompositesRouteKey>(),
+      fabricRoute,
     };
     group.keys.add(r.key);
-    groups.set(chosen.material.id, group);
+    groups.set(groupKey, group);
   }
   const routes: CompositesRoute[] = [];
   let missing: string[] = [];
-  for (const { material, keys } of groups.values()) {
+  for (const { material, keys, fabricRoute } of groups.values()) {
     const own = material.id === input.material.id;
-    const built = routesOfMaterial({ ...input, material }, keys);
+    const built = routesOfMaterial({ ...input, material, fabricRoute }, keys);
     if (built.missing.length) {
       if (own) missing = built.missing;
       else
@@ -685,7 +770,7 @@ export function buildCompositesRoutes(input: CompositesRouteInput): {
               ...route,
               label: `${route.label} · ${material.name}`,
               warnings: [
-                `Laid with ${material.name}, the ${fibreOf(material.name) ?? 'same fibre'} ${route.key === 'fiber_placement' ? 'tow' : 'tape'} this route lays: ${input.material.name} cannot be laid by ${routeDef(route.key).process}.`,
+                `Laid with ${material.name}, the ${fibreOf(material.name) ?? 'same fibre'} ${route.key === 'fiber_placement' ? 'tow' : route.key === 'tape_layup' ? 'tape' : 'dry fabric'} this route lays: ${input.material.name} cannot be laid by ${routeDef(route.key).process}.`,
                 ...route.warnings,
               ],
             },
@@ -711,12 +796,31 @@ function routesOfMaterial(
   const { ref, part, scenario, material } = input;
   const none = (...missing: string[]) => ({ routes: [], gaps: [], missing });
   const num = (name: string) => ref.number(name);
-  if (material.form !== 'Ply')
+  if (material.form !== 'Ply' && material.form !== 'Fabric')
     return none(
       `"${material.name}" is not a ply material (Material Form ${material.form ?? 'not set'}): choose a prepreg in Material Grade`,
     );
-  const plyT = material.columns['cured_thickness'];
-  if (plyT == null) return none(`${material.name}: cured_thickness`);
+  const wi = input.wetInfusion ?? {};
+  const fabricVf =
+    material.form === 'Fabric'
+      ? ((input.fabricRoute === 'wet_layup'
+          ? wi['Wet Layup Fibre Volume Fraction']
+          : wi['Infusion Fibre Volume Fraction']) ?? null)
+      : null;
+  const fibreDensity = material.columns.fibre_density;
+  const areal = material.columns.areal_weight;
+  const plyT =
+    material.form === 'Fabric'
+      ? fabricVf != null && fibreDensity != null && areal != null
+        ? areal / (fibreDensity * 1000 * fabricVf)
+        : null
+      : material.columns['cured_thickness'];
+  if (plyT == null)
+    return none(
+      material.form === 'Fabric'
+        ? `${material.name}: areal_weight, fibre_density and the route's fibre volume fraction (tblWetLayupInfusion, migration 1275)`
+        : `${material.name}: cured_thickness`,
+    );
   const coreStock = input.coreMaterial?.columns['cured_thickness'] ?? null;
   const stack = plyStack(part, plyT, coreStock, scenario.overrides);
   if ('missing' in stack) return none(stack.missing);
@@ -1484,6 +1588,38 @@ function routesOfMaterial(
   const routes: CompositesRoute[] = [];
   const gaps: CompositesRouteGap[] = [];
   const layupTimes = ref.table('tblPlyHandLayupTimes');
+  const withPlies = (s: CostedStep, kind: 'cut' | 'layup'): ProcessLineCost => {
+    const per = (
+      s.outcome as {
+        perPly?: Array<{ ply: CompositePly; sec: number }>;
+        coreSec?: number;
+      } | null
+    )?.perPly;
+    if (!per) return s.line;
+    const breakdown: FeatureOp[] = per.map(({ ply, sec }) => ({
+      name: `Ply ${ply.index}${ply.level > 0 ? ` (drop-off level ${ply.level})` : ''}`,
+      featureType: 'Ply',
+      timeSec: r2(sec),
+      count: 1,
+      featureIds: ['laminate-zones'],
+      occurrenceRefs: [{ featureId: 'laminate-zones', occurrenceIndex: ply.level }],
+    }));
+    const coreSec = (s.outcome as { coreSec?: number }).coreSec ?? 0;
+    if (kind === 'layup' && core && coreSec > 0)
+      breakdown.push({
+        name: 'Core',
+        featureType: 'Core',
+        timeSec: r2(coreSec),
+        count: 1,
+        featureIds: ['laminate-zones'],
+        occurrenceRefs: [{ featureId: 'laminate-zones', occurrenceIndex: core.level }],
+      });
+    return {
+      ...s.line,
+      featureBreakdown: breakdown,
+      formsPartFeatures: kind === 'layup',
+    };
+  };
   for (const r of COMPOSITES_ROUTES) {
     if (!keys.has(r.key)) continue;
     if (core && r.weights !== 'HLU') {
@@ -1492,6 +1628,347 @@ function routesOfMaterial(
         label: r.label,
         reason:
           'a honeycomb core is placed by hand: memory/Composites has core operations under Hand Layup only',
+      });
+      continue;
+    }
+    if (isFabricRoute(r)) {
+      const wet = r.weights === 'WET';
+      const resin = resinDataOf(
+        (input.resins ?? []).find(
+          (m) => m.resinUse === (wet ? 'laminating' : 'infusion'),
+        ),
+      );
+      const rate = (k: string): number | null => {
+        const v = wi[k];
+        return v != null && v > 0 ? v : null;
+      };
+      const needed = wet
+        ? ['Wet Layup Rate']
+        : [
+            'Dry Fabric Layup Rate',
+            'Peel Ply Rate',
+            'Flow Medium Rate',
+            'Flow Medium Coverage',
+            'Feed Line Rate',
+            'Vacuum Line Rate',
+            'Tack Tape Rate',
+            'Vacuum Bag Rate',
+            'Pull Vacuum Rate',
+            'Leak Check Rate',
+            'Debag Rate',
+            'Flow Medium Permeability',
+            'Infusion Pressure',
+          ];
+      const absent = needed.filter((k) => rate(k) == null);
+      const viscosity = resin?.viscosity ?? null;
+      if (
+        !resin ||
+        (!wet && viscosity == null) ||
+        absent.length ||
+        fabricVf == null ||
+        fibreDensity == null
+      ) {
+        gaps.push({
+          key: r.key,
+          label: r.label,
+          reason: !resin
+            ? `Raw Materials has no priced ${wet ? 'laminating' : 'infusion'} epoxy with its density and cure (migration 1275)`
+            : !wet && viscosity == null
+              ? `${resin.name}: viscosity_mpas`
+              : `tblWetLayupInfusion (migration 1275) has no ${absent.join(', ')}`,
+        });
+        continue;
+      }
+      const R = (k: string): number => rate(k) ?? Number.NaN;
+      const src = (k: string) => input.wetInfusionSources?.[k] ?? 'tblWetLayupInfusion';
+      const plyM2 = stack.plies.reduce((t, p) => t + p.areaMm2, 0) / 1e6;
+      const toolM2 = toolArea / 1e6;
+      const perimeterM = (part.trimLengthMm + 8 * allowance) / 1000;
+      const lineM = (length + 2 * allowance) / 1000;
+      const flowM = (width + 2 * allowance) / 1000;
+      const per = (quantity: number, key: string) => (quantity / R(key)) * 3600;
+      const fillSec = wet
+        ? 0
+        : (((viscosity ?? 0) / 1000) * (1 - fabricVf) * flowM ** 2) /
+          (2 * R('Flow Medium Permeability') * R('Infusion Pressure'));
+      const parts: { label: string; sec: number; formula: string; key: string }[] = wet
+        ? [
+            {
+              label: 'Wet layup',
+              sec: per(plyM2, 'Wet Layup Rate'),
+              formula: `${r2(plyM2)} m² of fabric / Wet Layup Rate`,
+              key: 'Wet Layup Rate',
+            },
+          ]
+        : [
+            {
+              label: 'Dry fabric layup',
+              sec: per(plyM2, 'Dry Fabric Layup Rate'),
+              formula: `${r2(plyM2)} m² / Dry Fabric Layup Rate`,
+              key: 'Dry Fabric Layup Rate',
+            },
+            {
+              label: 'Peel ply',
+              sec: per(toolM2, 'Peel Ply Rate'),
+              formula: `${r2(toolM2)} m² / Peel Ply Rate`,
+              key: 'Peel Ply Rate',
+            },
+            {
+              label: 'Flow medium',
+              sec: per(toolM2 * R('Flow Medium Coverage'), 'Flow Medium Rate'),
+              formula: `${r2(toolM2)} m² x Flow Medium Coverage / Flow Medium Rate`,
+              key: 'Flow Medium Rate',
+            },
+            {
+              label: 'Feed line',
+              sec: per(lineM, 'Feed Line Rate'),
+              formula: `${r2(lineM)} m / Feed Line Rate`,
+              key: 'Feed Line Rate',
+            },
+            {
+              label: 'Vacuum line',
+              sec: per(lineM, 'Vacuum Line Rate'),
+              formula: `${r2(lineM)} m / Vacuum Line Rate`,
+              key: 'Vacuum Line Rate',
+            },
+            {
+              label: 'Tack tape',
+              sec: per(perimeterM, 'Tack Tape Rate'),
+              formula: `${r2(perimeterM)} m / Tack Tape Rate`,
+              key: 'Tack Tape Rate',
+            },
+            {
+              label: 'Vacuum bag',
+              sec: per(toolM2, 'Vacuum Bag Rate'),
+              formula: `${r2(toolM2)} m² / Vacuum Bag Rate`,
+              key: 'Vacuum Bag Rate',
+            },
+            {
+              label: 'Pull vacuum',
+              sec: per(toolM2, 'Pull Vacuum Rate'),
+              formula: `${r2(toolM2)} m² / Pull Vacuum Rate`,
+              key: 'Pull Vacuum Rate',
+            },
+            {
+              label: 'Leak check',
+              sec: per(perimeterM, 'Leak Check Rate'),
+              formula: `${r2(perimeterM)} m / Leak Check Rate`,
+              key: 'Leak Check Rate',
+            },
+            {
+              label: 'Resin fill',
+              sec: fillSec,
+              formula: `Darcy: ${viscosity ?? 0} mPa·s x porosity ${r3(1 - fabricVf)} x (${r2(flowM)} m flow length)² / (2 x Flow Medium Permeability x Infusion Pressure)`,
+              key: 'Flow Medium Permeability',
+            },
+            {
+              label: 'Debag',
+              sec: per(toolM2, 'Debag Rate'),
+              formula: `${r2(toolM2)} m² / Debag Rate`,
+              key: 'Debag Rate',
+            },
+          ];
+      const layupSec = parts.reduce((t, x) => t + x.sec, 0);
+      const layupRun: ReferenceCalcRun = {
+        sec: layupSec,
+        value: layupSec,
+        outputs: {},
+        trace: [
+          ...parts.map((x) => ({
+            fieldName: x.label,
+            displayLabel: x.label,
+            kind: 'calculated' as const,
+            value: r2(x.sec),
+            unit: 's',
+            formula: x.formula,
+            source: src(x.key),
+          })),
+          {
+            fieldName: 'Cycle Time',
+            displayLabel: `${r.process} time`,
+            kind: 'calculated' as const,
+            value: r2(layupSec),
+            unit: 's',
+          },
+        ],
+        missing: [],
+        calculatorId: null,
+        calculatorVersion: null,
+        lookups: {},
+      };
+      const fabricPrices = input.consumables;
+      const flowPrice = fabricPrices?.extra['Flow Medium'];
+      const spiralPrice = fabricPrices?.extra['Spiral Tube'];
+      const infusionConsumables =
+        !wet && fabricPrices != null && flowPrice != null && spiralPrice != null
+          ? {
+              usd:
+                toolM2 *
+                  (fabricPrices.usd['Peel Ply'] +
+                    fabricPrices.usd['Bag Film'] +
+                    flowPrice) +
+                perimeterM * fabricPrices.usd['Sealant Tape'] +
+                2 * lineM * spiralPrice,
+              basis: `peel ply, flow medium and bag film over ${r2(toolM2)} m², sealant over ${r2(perimeterM)} m, spiral tube over ${r2(2 * lineM)} m of feed and vacuum line (${fabricPrices.source})`,
+            }
+          : null;
+      const layupStep = step(
+        r.process,
+        r.machineClass,
+        (m) =>
+          fitsArea(m)
+            ? fail(fitsArea(m) ?? '')
+            : {
+                ok: true,
+                sec: layupSec,
+                run: layupRun,
+                energyCostUsd: 0,
+                notes: [],
+                ...(infusionConsumables
+                  ? {
+                      materialCostUsd: infusionConsumables.usd,
+                      energyBasis: infusionConsumables.basis,
+                    }
+                  : {}),
+              },
+        ['The layup cell takes the tool'],
+      );
+      const toolHeight = part.heightMm + (num('toolHeightAllowance') ?? 0);
+      const rampStart = num('resinCureRampUpStartTemperature');
+      const rampFinish = num('resinCureRampDownFinishTemperature');
+      const ovenStep = step(
+        'Oven Cure',
+        COMPOSITES_CLASS.oven,
+        (m) => {
+          const ovenL = machineValue(m, 'oven_length_mm');
+          const ovenW = machineValue(m, 'oven_width_mm');
+          const ovenH = machineValue(m, 'oven_height_mm');
+          if (ovenL == null || ovenW == null || ovenH == null)
+            return fail(
+              `machine ${m.name}: oven_length_mm, oven_width_mm and oven_height_mm`,
+            );
+          if (rampStart == null || rampFinish == null)
+            return fail(
+              'composites variables resinCureRampUpStartTemperature and resinCureRampDownFinishTemperature',
+            );
+          if (toolHeight > ovenH)
+            return fail(
+              `its ${ovenH} mm height does not take the ${r2(toolHeight)} mm tool`,
+            );
+          const onFloor = (a: number, b: number) =>
+            Math.floor(ovenL / a) * Math.floor(ovenW / b);
+          const n = Math.max(onFloor(tool[0], tool[1]), onFloor(tool[1], tool[0]));
+          if (n < 1)
+            return fail(
+              `its ${ovenL} x ${ovenW} mm floor does not take the ${r2(tool[0])} x ${r2(tool[1])} mm tool`,
+            );
+          const loadMin =
+            Math.max(0, resin.hold - rampStart) / resin.up +
+            resin.dwell +
+            Math.max(0, resin.hold - rampFinish) / resin.down;
+          const moveIn = num('moveIntoAutoclaveTime') ?? 0;
+          const sec = (loadMin * 60 + moveIn) / n;
+          const ovenRun: ReferenceCalcRun = {
+            sec,
+            value: sec,
+            outputs: { 'Parts per Load': n },
+            trace: [
+              {
+                fieldName: 'Load Cycle',
+                displayLabel: 'Oven cycle per load',
+                kind: 'calculated',
+                value: r2(loadMin * 60 + moveIn),
+                unit: 's',
+                formula: `ramp ${rampStart}->${resin.hold} °C at ${resin.up} °C/min + ${resin.dwell} min at ${resin.hold} °C + ramp down to ${rampFinish} °C + ${moveIn} s to load`,
+                source: `${resin.name}: cure (Raw Materials, migration 1275)`,
+              },
+              {
+                fieldName: 'Parts per Load',
+                displayLabel: 'Tools on the oven floor',
+                kind: 'calculated',
+                value: n,
+                formula: `${ovenL} x ${ovenW} mm floor / ${r2(tool[0])} x ${r2(tool[1])} mm tool`,
+              },
+              {
+                fieldName: 'Cycle Time',
+                displayLabel: 'Oven time per part',
+                kind: 'calculated',
+                value: r2(sec),
+                unit: 's',
+                formula: 'Load Cycle / Parts per Load',
+              },
+            ],
+            missing: [],
+            calculatorId: null,
+            calculatorVersion: null,
+            lookups: {},
+          };
+          const loaded = {
+            ok: true as const,
+            sec,
+            run: ovenRun,
+            energyCostUsd: 0,
+            notes: [],
+            loadParts: n,
+          };
+          return loaded;
+        },
+        ['The tool fits the oven floor and height'],
+      );
+      const fibreKg = plyMass;
+      const resinKg =
+        (fibreKg * (1 - fabricVf) * resin.density) / (fabricVf * fibreDensity * 1000);
+      const resinCost = resinKg * resin.perKg;
+      const fabricLines: ProcessLineCost[] = [
+        { ...toolClean.line, actsOnWholePart: true },
+        { ...moldPrep.line, actsOnWholePart: true },
+        withPlies(cut, 'cut'),
+        { ...layupStep.line, actsOnWholePart: true, formsPartFeatures: true },
+        ...(wet ? [{ ...bag.line, actsOnWholePart: true }] : []),
+        { ...ovenStep.line, actsOnWholePart: true },
+        { ...bench.line, actsOnWholePart: true },
+        ...(layupTool ? [layupTool] : []),
+        ...(trimming ? [trimming] : []),
+        ...(machining ? [machining] : []),
+      ];
+      const fabricComplete = !fabricLines.some(isGap);
+      const fabricMaterialCost = plyCost + coreCost + resinCost;
+      const fabricSteps = [
+        toolClean,
+        moldPrep,
+        cut,
+        layupStep,
+        ...(wet ? [bag] : []),
+        ovenStep,
+        bench,
+      ];
+      routes.push({
+        key: r.key,
+        label: r.label,
+        layupMaterial: `${material.name} + ${resin.name}`,
+        stack,
+        lines: fabricLines,
+        material: {
+          plyCostUsd: plyCost + resinCost,
+          coreCostUsd: coreCost,
+          costUsd: fabricMaterialCost,
+          boughtAreaM2: r4(boughtArea / 1e6),
+          plyMassKg: r4(plyMass + resinKg),
+          costPerKgUsd:
+            plyMass + resinKg > 0 ? fabricMaterialCost / (plyMass + resinKg) : null,
+          runs: materialRuns,
+        },
+        partsPerLoad:
+          (ovenStep.outcome as { loadParts?: number } | null)?.loadParts ?? null,
+        totalUsd: fabricComplete
+          ? r2(fabricMaterialCost + fabricLines.reduce((t, l) => t + l.totalCost, 0))
+          : null,
+        complete: fabricComplete,
+        warnings: [
+          ...warnings,
+          `Resin: ${r3(resinKg)} kg of ${resin.name} for ${r3(fibreKg)} kg of fabric at fibre volume fraction ${fabricVf}, ${r2(resinCost)} USD.`,
+          ...fabricSteps.flatMap((x) => x.warnings),
+        ],
       });
       continue;
     }
@@ -1683,38 +2160,6 @@ function routesOfMaterial(
         : ['Its table takes the tool', 'A band width for the material'],
     );
 
-    const withPlies = (s: CostedStep, kind: 'cut' | 'layup'): ProcessLineCost => {
-      const per = (
-        s.outcome as {
-          perPly?: Array<{ ply: CompositePly; sec: number }>;
-          coreSec?: number;
-        } | null
-      )?.perPly;
-      if (!per) return s.line;
-      const breakdown: FeatureOp[] = per.map(({ ply, sec }) => ({
-        name: `Ply ${ply.index}${ply.level > 0 ? ` (drop-off level ${ply.level})` : ''}`,
-        featureType: 'Ply',
-        timeSec: r2(sec),
-        count: 1,
-        featureIds: ['laminate-zones'],
-        occurrenceRefs: [{ featureId: 'laminate-zones', occurrenceIndex: ply.level }],
-      }));
-      const coreSec = (s.outcome as { coreSec?: number }).coreSec ?? 0;
-      if (kind === 'layup' && core && coreSec > 0)
-        breakdown.push({
-          name: 'Core',
-          featureType: 'Core',
-          timeSec: r2(coreSec),
-          count: 1,
-          featureIds: ['laminate-zones'],
-          occurrenceRefs: [{ featureId: 'laminate-zones', occurrenceIndex: core.level }],
-        });
-      return {
-        ...s.line,
-        featureBreakdown: breakdown,
-        formsPartFeatures: kind === 'layup',
-      };
-    };
     const steps = [toolClean, moldPrep, cut, layup, bag, cure, bench];
     const lines: ProcessLineCost[] = [
       { ...toolClean.line, actsOnWholePart: true },
