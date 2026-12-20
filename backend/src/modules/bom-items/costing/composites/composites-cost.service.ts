@@ -414,7 +414,7 @@ export class CompositesCostService {
     if (error) return [];
     const rows: MaterialRow[] = data;
     return (await this.withProperties(client, rows, location)).filter(
-      (m) => m.form === 'Ply' || m.form === 'Fabric' || m.form === 'Resin',
+      (m) => m.form === 'Ply',
     );
   }
 
@@ -537,23 +537,7 @@ export class CompositesCostService {
       spec,
       calculators,
       material,
-      materials: plyMaterials.filter((m) => m.form === 'Ply' || m.form === 'Fabric'),
-      resins: plyMaterials.filter((m) => m.form === 'Resin'),
-      wetInfusion: Object.fromEntries(
-        reference
-          .table('tblWetLayupInfusion')
-          .flatMap((r) =>
-            Number(r.Value) > 0 ? [[String(r.Key), Number(r.Value)]] : [],
-          ),
-      ),
-      wetInfusionSources: Object.fromEntries(
-        reference
-          .table('tblWetLayupInfusion')
-          .map((r) => [
-            String(r.Key),
-            `${String(r.Source)}${r.URL ? ` (${String(r.URL)})` : ''}`,
-          ]),
-      ),
+      materials: plyMaterials,
       coreMaterial: coreMaterial?.form === 'Core' ? coreMaterial : null,
       part,
       machinesByClass: machines,

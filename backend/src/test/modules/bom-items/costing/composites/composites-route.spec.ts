@@ -166,8 +166,6 @@ describe('the layup routes on the real memory/Composites data', () => {
     expect(gaps.map((g) => g.key)).toEqual([
       'tape_layup',
       'fiber_placement',
-      'wet_layup',
-      'resin_infusion',
     ]);
     expect(gaps[0]!.reason).toContain('Can ATL false');
   });
@@ -242,12 +240,7 @@ describe('the layup routes on the real memory/Composites data', () => {
       input({ material: compositeMaterial('Carbon - Tow Prepreg - 1/4in') }),
     );
     expect(routes.map((r) => r.key)).toEqual(['fiber_placement']);
-    expect(gaps.map((g) => g.key).sort()).toEqual([
-      'hand_layup',
-      'resin_infusion',
-      'tape_layup',
-      'wet_layup',
-    ]);
+    expect(gaps.map((g) => g.key).sort()).toEqual(['hand_layup', 'tape_layup']);
   });
 
   it('a sandwich is laid by hand (the core is placed by hand), its honeycomb in two 12.7 mm layers', () => {
@@ -750,7 +743,7 @@ describe('every layup route lays a material it can lay', () => {
 
   it('prices all three routes for a woven carbon part, each with its own material, plies and cost, and names the stand-in', () => {
     const { routes, gaps } = buildCompositesRoutes(input({ material: woven, materials }));
-    expect(gaps.map((g) => g.key)).toEqual(['wet_layup', 'resin_infusion']);
+    expect(gaps).toEqual([]);
     expect(routes.map((r) => [r.key, r.layupMaterial])).toEqual([
       ['hand_layup', 'Carbon - Woven Prepreg - Plain Weave 3K'],
       ['tape_layup', 'Carbon - Uni Directional Prepreg Tape - 6in'],
@@ -831,91 +824,56 @@ describe('every layup route lays a material it can lay', () => {
   });
 });
 
-describe("wet layup and resin infusion, laid with the same fibre's dry fabric and cured in an oven", () => {
+describe('a dry fabric part is laid as prepreg: no wet layup or resin infusion route', () => {
   const woven = compositeMaterial('Carbon - Woven Prepreg - Plain Weave 3K');
   const fabric: CompositeMaterial = {
     ...woven,
     id: 'carbon-fabric',
     name: 'Carbon - Dry Woven Fabric - Plain 193gsm',
     form: 'Fabric',
+    can: { hlu: false, atl: false, afp: false },
     columns: {
       ...woven.columns,
       areal_weight: 193,
-      material_width: 1270,
       fibre_density: 1.76,
-      cost_per_m2: 24.54,
       cured_thickness: null,
     },
   };
-  const resin = (
-    use: string,
-    density: number,
-    perKg: number,
-    viscosity: number,
-  ): CompositeMaterial => ({
-    ...woven,
-    id: `resin-${use}`,
-    name: `Epoxy - ${use} Resin`,
-    form: 'Resin',
-    resinUse: use,
-    columns: {
-      cost_per_kg: perKg,
-      density_kg_m3: density,
-      viscosity_mpas: viscosity,
-      cure_hold_temperature: 49,
-      cure_dwell_time: 480,
-      cure_temperature_ramp_up_rate: 2,
-      cure_temperature_ramp_down_rate: 2,
-    },
-  });
-  const resins = [
-    resin('infusion', 1140, 32.96, 245),
-    resin('laminating', 1160, 23.52, 475),
-  ];
-  const wetInfusion = {
-    'Wet Layup Rate': 3.45,
-    'Dry Fabric Layup Rate': 8,
-    'Peel Ply Rate': 20,
-    'Flow Medium Rate': 10,
-    'Flow Medium Coverage': 0.85,
-    'Feed Line Rate': 7.5,
-    'Vacuum Line Rate': 20,
-    'Tack Tape Rate': 90,
-    'Vacuum Bag Rate': 7.5,
-    'Pull Vacuum Rate': 45,
-    'Leak Check Rate': 30,
-    'Debag Rate': 20,
-    'Wet Layup Fibre Volume Fraction': 0.32,
-    'Infusion Fibre Volume Fraction': 0.51,
-    'Flow Medium Permeability': 1.7e-9,
-    'Infusion Pressure': 100000,
-  };
-  const oven: SandMachine = {
-    id: 'oven-1',
-    name: 'Cure Oven - 1m x 1m x 2m',
-    machineClass: COMPOSITES_CLASS.oven,
-    machineRatePerHr: 1.05,
-    rateSource: 'stored',
-    assumedDefaults: [],
-    labourRatePerHr: 0,
-    operators: 0,
-    setupTimeHr: 0,
-    preferred: false,
-    virtual: false,
-    powerKw: 12,
-    specs: { oven_length_mm: 1000, oven_width_mm: 1000, oven_height_mm: 2000 },
-    location: 'India',
-  };
-  const built = () =>
-    buildCompositesRoutes(
-      input({
-        material: woven,
-        materials: [woven, fabric],
-        resins,
-        wetInfusion,
-        machinesByClass: { ...allCompositesMachines(), [COMPOSITES_CLASS.oven]: [oven] },
-      }),
+
+  it('builds only the prepreg routes', () => {
+    expect(COMPOSITES_ROUTES.map((r) => r.key)).toEqual([
+      'hand_layup',
+      'tape_layup',
+      'fiber_placement',
+    ]);
+    const { routes, gaps } = buildCompositesRoutes(
+      input({ material: woven, materials: [woven, fabric] }),
     );
+    const keys = [...routes, ...gaps].map((r) => String(r.key));
+    expect(keys).not.toContain('wet_layup');
+    expect(keys).not.toContain('resin_infusion');
+  });
+
+  it('lays a dry fabric part by hand with the same fibre prepreg, and names the swap', () => {
+    const { routes } = buildCompositesRoutes(
+      input({ material: fabric, materials: [woven] }),
+    );
+    const hand = routes.find((r) => r.key === 'hand_layup');
+    expect(hand?.label).toBe(`Hand layup · autoclave cure · ${woven.name}`);
+    expect(hand?.layupMaterial).toBe(woven.name);
+    expect(hand?.warnings[0]).toBe(
+      `Laid with ${woven.name}, the carbon prepreg this route lays: ${fabric.name} cannot be laid by Hand Layup.`,
+    );
+  });
+
+  it('has no route when Raw Materials holds no prepreg of the fibre', () => {
+    const { routes, gaps } = buildCompositesRoutes(
+      input({ material: fabric, materials: [] }),
+    );
+    expect(routes).toEqual([]);
+    expect(gaps.map((g) => g.key)).toEqual(['hand_layup', 'tape_layup', 'fiber_placement']);
+    expect(gaps[0].reason).toContain('Raw Materials has no carbon material it can lay');
+  });
 
   it('carries the layup tool as route tooling, never as a process line with no cycle time', () => {
     const tool = layupToolMaterialOf(
@@ -933,66 +891,15 @@ describe("wet layup and resin infusion, laid with the same fibre's dry fabric an
     );
     const { routes } = buildCompositesRoutes(
       input({
-        material: woven,
-        materials: [woven, fabric],
-        resins,
-        wetInfusion,
-        machinesByClass: { ...allCompositesMachines(), [COMPOSITES_CLASS.oven]: [oven] },
+        material: fabric,
+        materials: [woven],
         layupTool: tool ? { tool, lifetimeParts: 5000 } : null,
       }),
     );
-    for (const key of ['wet_layup', 'resin_infusion']) {
-      const r = routes.find((x) => x.key === key);
-      expect(r?.lines.some((l) => l.rateSource === 'tooling_amortization')).toBe(false);
-      expect(r?.lines.some((l) => /layup tool/i.test(l.process))).toBe(false);
-      expect(r?.tooling.map((t) => t.key)).toEqual(['layup-tool']);
-    }
-  });
-
-  it('prices both for a woven prepreg part, with the carbon dry fabric and the right epoxy', () => {
-    const { routes } = built();
-    const wet = routes.find((r) => r.key === 'wet_layup');
-    const lri = routes.find((r) => r.key === 'resin_infusion');
-    expect(wet?.layupMaterial).toBe(
-      'Carbon - Dry Woven Fabric - Plain 193gsm + Epoxy - laminating Resin',
-    );
-    expect(lri?.layupMaterial).toBe(
-      'Carbon - Dry Woven Fabric - Plain 193gsm + Epoxy - infusion Resin',
-    );
-    expect(wet?.complete).toBe(true);
-    expect(lri?.complete).toBe(true);
-    expect(wet?.lines.map((l) => l.process)).toContain('Oven Cure');
-    expect(lri?.lines.map((l) => l.process)).toContain('Resin Infusion');
-  });
-
-  it('a ply is thicker at the wet layup fibre fraction than infused, so a wet laminate needs fewer plies', () => {
-    const { routes } = built();
-    const plies = (k: string) => routes.find((r) => r.key === k)?.stack.plies.length ?? 0;
-    expect(193 / (1.76 * 1000 * 0.32)).toBeCloseTo(0.3427, 3);
-    expect(plies('wet_layup')).toBe(Math.round(3 / (193 / (1.76 * 1000 * 0.32))));
-    expect(plies('resin_infusion')).toBeGreaterThan(plies('wet_layup'));
-  });
-
-  it('infusion fills by Darcy across the flow length, and the resin is costed from the fibre fraction', () => {
-    const lri = built().routes.find((r) => r.key === 'resin_infusion');
-    const line = lri?.lines.find((l) => l.process === 'Resin Infusion');
-    const fill = line?.calculationTrace?.find((t) => t.fieldName === 'Resin fill');
-    const flowM = (200 + 2 * 150) / 1000;
-    expect(Number(fill?.value)).toBeCloseTo(
-      (0.245 * 0.49 * flowM ** 2) / (2 * 1.7e-9 * 100000),
-      1,
-    );
-    expect(lri?.warnings.some((w) => w.startsWith('Resin:'))).toBe(true);
-    expect(line?.otherCostPerPartUsd ?? 0).toBe(0);
-  });
-
-  it('the oven cures as many tools as fit its floor, the cycle from the resin', () => {
-    const wet = built().routes.find((r) => r.key === 'wet_layup');
-    const cure = wet?.lines.find((l) => l.process === 'Oven Cure');
-    const tool = [300 + 300, 200 + 300];
-    const n = Math.floor(1000 / tool[0]) * Math.floor(1000 / tool[1]);
-    expect(wet?.partsPerLoad).toBe(n);
-    expect(cure?.cycleTimeMin).toBeGreaterThan(480 / n);
+    const r = routes.find((x) => x.key === 'hand_layup');
+    expect(r?.lines.some((l) => l.rateSource === 'tooling_amortization')).toBe(false);
+    expect(r?.lines.some((l) => /layup tool/i.test(l.process))).toBe(false);
+    expect(r?.tooling.map((t) => t.key)).toEqual(['layup-tool']);
   });
 });
 
