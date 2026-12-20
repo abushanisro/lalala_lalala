@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 
 import type { PackAiStep, PackRow } from '@/lib/api/drawing-packs';
@@ -6,6 +7,7 @@ import {
   aiSpendTotals,
   operationRows,
   PACK_COLUMNS,
+  partsReportZip,
   quoteRatesSaid,
   stepName,
   summaryWorkbook,
@@ -164,5 +166,62 @@ describe('summaryWorkbook', () => {
       'Ex-works price (INR)',
     );
     expect(parts.getRow(5).getCell(PACK_COLUMNS.length).value).toBe(152.6);
+  });
+});
+
+describe('the costing report of the parts in a chat', () => {
+  it("zips the summary and each part's drawing, cost report and flat pattern, at the part's own factory", async () => {
+    const second = {
+      ...row,
+      itemId: 'i2',
+      partNumber: 'P-2',
+      drawing: null,
+      hasDxf: false,
+    };
+    const asked: (string | undefined)[] = [];
+    const seen: [number, number][] = [];
+    const blob = await partsReportZip(
+      [
+        { itemId: 'i1', name: 'Bracket' },
+        { itemId: 'i2', name: 'Plate' },
+      ],
+      {
+        row: (itemId) =>
+          Promise.resolve(itemId === 'i1' ? { ...row, hasDxf: true } : second),
+        aiSpend: () => Promise.resolve(steps),
+        drawing: (itemId) =>
+          Promise.resolve(itemId === 'i1' ? new Blob(['%PDF-1.7']) : null),
+        costReport: (_itemId, location) => {
+          asked.push(location);
+          return Promise.resolve(new Blob(['xlsx']));
+        },
+        dxf: () => Promise.resolve(new Blob(['0\nSECTION'])),
+      },
+      (done, of) => {
+        seen.push([done, of]);
+      },
+    );
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    const names = Object.keys(zip.files).sort();
+    expect(names).toContain('summary.xlsx');
+    expect(names).toContain('001 P-1/p1.pdf');
+    expect(names).toContain('001 P-1/cost-report.xlsx');
+    expect(names).toContain('001 P-1/flat-pattern.dxf');
+    expect(names).toContain('002 P-2/cost-report.xlsx');
+    expect(names.some((n) => n.startsWith('002 P-2/') && n.endsWith('.pdf'))).toBe(false);
+    expect(asked).toEqual(['India', 'India']);
+    expect(seen.at(-1)).toEqual([4, 4]);
+  });
+
+  it('still makes the report when a drawing or the AI spend cannot be read', async () => {
+    const blob = await partsReportZip([{ itemId: 'i1', name: 'Bracket' }], {
+      row: () => Promise.resolve(row),
+      aiSpend: () => Promise.reject(new Error('down')),
+      drawing: () => Promise.reject(new Error('gone')),
+      costReport: () => Promise.resolve(new Blob(['xlsx'])),
+      dxf: () => Promise.resolve(new Blob([''])),
+    });
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    expect(Object.keys(zip.files)).toContain('summary.xlsx');
   });
 });

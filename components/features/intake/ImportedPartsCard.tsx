@@ -18,13 +18,16 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   ExternalLink,
+  FileDown,
   FileText,
   Loader2,
   RefreshCw,
   Trash2,
 } from '@/components/ui/icons';
+import { drawingPacksApi } from '@/lib/api/drawing-packs';
 import { deleteBOMItem, useBOMItems, type BOMItem } from '@/lib/api/hooks/useBOMItems';
 import { formatProjectMoney } from '@/lib/costing/project-costs';
+import { partsReportZip } from '@/lib/intake/pack-report';
 import { bomPath } from '@/lib/intake/run';
 
 const BOMItemThumbnail = dynamic(
@@ -34,6 +37,27 @@ const BOMItemThumbnail = dynamic(
 );
 
 const TILES_AT_ONCE = 8;
+
+function save(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+const drawingOf = async (
+  item: Pick<BOMItem, 'id' | 'file2dPath'>,
+): Promise<Blob | null> => {
+  if (!item.file2dPath) return null;
+  const res = await fetch(
+    `/api/file-proxy?itemId=${encodeURIComponent(item.id)}&fileType=2d`,
+  );
+  return res.ok ? res.blob() : null;
+};
 
 const isCosted = (item: Pick<BOMItem, 'computedCost'>): boolean =>
   typeof item.computedCost === 'number' && item.computedCost > 0;
@@ -87,6 +111,8 @@ export function ImportedPartsCard({
   const [asking, setAsking] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [notRemoved, setNotRemoved] = useState<string | null>(null);
+  const [reporting, setReporting] = useState<{ done: number; of: number } | null>(null);
+  const [notReported, setNotReported] = useState<string | null>(null);
   const parts = (data?.items ?? [])
     .filter((item) => item.itemType === 'child_part')
     .sort((a, b) => a.sortOrder - b.sortOrder);
@@ -157,7 +183,39 @@ export function ImportedPartsCard({
       );
     if (gone.length > 0) onRemoved?.(gone);
   };
-  const busy = working || removing;
+  const busy = working || removing || reporting !== null;
+  const report = async () => {
+    setNotReported(null);
+    setReporting({ done: 0, of: parts.length * 2 });
+    try {
+      const blob = await partsReportZip(
+        parts.map((item) => ({ itemId: item.id, name: item.name })),
+        {
+          row: (itemId) => drawingPacksApi.row(itemId),
+          aiSpend: () => drawingPacksApi.aiSpend(bomId),
+          drawing: (itemId) => {
+            const item = parts.find((p) => p.id === itemId);
+            return item ? drawingOf(item) : Promise.resolve(null);
+          },
+          costReport: (itemId, location) => drawingPacksApi.costReport(itemId, location),
+          dxf: (itemId) => drawingPacksApi.dxf(itemId),
+        },
+        (done, of) => {
+          setReporting({ done, of });
+        },
+      );
+      save(
+        blob,
+        `costing report - ${parts.length} ${parts.length === 1 ? 'part' : 'parts'}.zip`,
+      );
+    } catch (error) {
+      setNotReported(
+        `The costing report could not be made: ${error instanceof Error ? error.message : 'the server did not answer'}.`,
+      );
+    } finally {
+      setReporting(null);
+    }
+  };
   return (
     <section aria-label="Parts of the file" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -166,20 +224,49 @@ export function ImportedPartsCard({
           {working && costed < parts.length ? ' so far' : ''}
           {!working && notCosted.length > 0 ? ` · ${notCosted.length} not costed` : ''}
         </p>
-        {again && notCosted.length > 0 && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7 gap-1.5 px-2.5 text-xs"
-            onClick={() => {
-              again(notCosted);
-            }}
-            title="Cost every part that has no cost: the chat says why each has none, asks what is missing, then costs them"
-          >
-            <RefreshCw className="h-3.5 w-3.5" /> Cost all {notCosted.length} not costed
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {reporting ? (
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Making the costing report{' '}
+              {Math.min(
+                100,
+                Math.round((reporting.done / Math.max(reporting.of, 1)) * 100),
+              )}
+              %
+            </p>
+          ) : (
+            !working &&
+            costed > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1.5 px-2.5 text-xs"
+                disabled={busy}
+                onClick={() => {
+                  void report();
+                }}
+                title="Download a zip: a summary workbook of every part in the should-cost report's columns, and each part's drawing, cost report and flat pattern DXF"
+              >
+                <FileDown className="h-3.5 w-3.5" /> Costing report
+              </Button>
+            )
+          )}
+          {again && notCosted.length > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 gap-1.5 px-2.5 text-xs"
+              onClick={() => {
+                again(notCosted);
+              }}
+              title="Cost every part that has no cost: the chat says why each has none, asks what is missing, then costs them"
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> Cost all {notCosted.length} not costed
+            </Button>
+          )}
+        </div>
       </div>
       <ul
         className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2"
@@ -315,6 +402,14 @@ export function ImportedPartsCard({
             </Button>
           ) : null}
         </div>
+        {notReported && (
+          <p
+            className="border-b border-border px-3 py-2 text-xs text-destructive"
+            role="alert"
+          >
+            {notReported}
+          </p>
+        )}
         {notRemoved && (
           <p
             className="border-b border-border px-3 py-2 text-xs text-destructive"

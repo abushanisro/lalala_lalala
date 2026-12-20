@@ -454,3 +454,67 @@ export async function packZip(
   }
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
 }
+
+export interface ReportPart {
+  itemId: string;
+  name: string;
+}
+
+export interface ReportDeps {
+  row(itemId: string): Promise<PackRow>;
+  aiSpend(): Promise<PackAiStep[]>;
+  drawing(itemId: string): Promise<Blob | null>;
+  costReport(itemId: string, location?: string): Promise<Blob>;
+  dxf(itemId: string): Promise<Blob>;
+}
+
+const usd = (v: number): string => `$${v.toFixed(2)}`;
+
+export async function partsReportZip(
+  parts: readonly ReportPart[],
+  deps: ReportDeps,
+  progress: (done: number, of: number) => void = () => undefined,
+): Promise<Blob> {
+  const total = parts.length * 2;
+  const rows: PackRow[] = [];
+  for (const [at, part] of parts.entries()) {
+    progress(at, total);
+    rows.push(await deps.row(part.itemId));
+  }
+  const files: PackFile[] = [];
+  for (const row of rows) {
+    const blob = await deps.drawing(row.itemId).catch(() => null);
+    files.push({
+      part: row,
+      drawing: blob
+        ? new File([blob], row.drawing ?? `${safe(row.partNumber || row.name)}.pdf`)
+        : null,
+    });
+  }
+  const steps = await deps.aiSpend().catch((): PackAiStep[] => []);
+  const costed = rows.filter((r) => r.costed).length;
+  const about = [
+    `Costing report of ${parts.length} ${parts.length === 1 ? 'part' : 'parts'}; ${costed} costed.`,
+    'Columns follow the reference should-cost report for sheet metal (nesting, cutting, blank, material, process, part cost), then the ex-works price.',
+    ...quoteRatesSaid(rows),
+    ...aiSpendTotals(steps)
+      .filter((t) => t.calls > 0)
+      .map(
+        (t) =>
+          `AI ${t.runKind}: ${t.calls} calls, ${t.tokens.toLocaleString('en-US')} tokens, ${usd(t.costUsd)}.`,
+      ),
+  ];
+  return packZip(
+    files,
+    steps,
+    about,
+    {
+      costReport: (itemId) =>
+        deps.costReport(itemId, rows.find((r) => r.itemId === itemId)?.quote?.factory),
+      dxf: (itemId) => deps.dxf(itemId),
+    },
+    (done, of) => {
+      progress(parts.length + Math.round((done / Math.max(of, 1)) * parts.length), total);
+    },
+  );
+}
