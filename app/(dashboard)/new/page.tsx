@@ -2,17 +2,15 @@
 
 import { formatDistanceToNow } from 'date-fns';
 import Link from 'next/link';
-import { useState, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 
 import { StatusBadge } from '@/components/common/status-badge';
 import { IntakeBox } from '@/components/features/intake/IntakeBox';
-import { SheetMetalPack } from '@/components/features/intake/SheetMetalPack';
 import {
   OwnerAvatar,
   ProjectPicture,
 } from '@/components/features/projects/project-visuals';
 import { ArrowRight } from '@/components/ui/icons';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useProfile } from '@/lib/api/hooks/useProfile';
 import { useProjects } from '@/lib/api/hooks/useProjects';
 import { formatProjectMoney, projectCostCurrency } from '@/lib/costing/project-costs';
@@ -106,7 +104,6 @@ export default function NewPage() {
   const { data: projectsData } = useProjects({ limit: 6 });
   const firstName = profile?.displayName?.trim().split(/\s+/)[0];
   const projects = projectsData?.projects ?? [];
-  const [tab, setTab] = useState('chat');
   const chatting = useSyncExternalStore(
     intakeDraft.subscribe,
     () => intakeDraft.get().thread.length > 0,
@@ -121,33 +118,18 @@ export default function NewPage() {
           : 'relative isolate min-h-[calc(100dvh-5.5rem)] space-y-8 animate-fade-in sm:min-h-[calc(100dvh-7.5rem)]'
       }
     >
-      <Tabs
-        value={chatting ? 'chat' : tab}
-        onValueChange={setTab}
-        className={chatting ? 'h-full' : 'pb-8 pt-6 sm:pb-12 sm:pt-12'}
-      >
-        {!chatting && (
-          <TabsList className="mx-auto mb-6 flex w-fit">
-            <TabsTrigger value="chat">Ask, plan or build</TabsTrigger>
-            <TabsTrigger value="sheet-pack">Sheet metal pack</TabsTrigger>
-          </TabsList>
-        )}
-        <TabsContent value="chat" className={chatting ? 'mt-0 h-full' : 'mt-0'}>
-          <IntakeBox
-            title={
-              <>
-                What do you want to <span className="text-primary">cost</span>
-                {firstName ? `, ${firstName}` : ''}?
-              </>
-            }
-          />
-        </TabsContent>
-        <TabsContent value="sheet-pack" className="mt-0">
-          <SheetMetalPack />
-        </TabsContent>
-      </Tabs>
+      <div className={chatting ? 'h-full' : 'pb-8 pt-6 sm:pb-12 sm:pt-12'}>
+        <IntakeBox
+          title={
+            <>
+              What do you want to <span className="text-primary">cost</span>
+              {firstName ? `, ${firstName}` : ''}?
+            </>
+          }
+        />
+      </div>
 
-      {!chatting && tab === 'chat' && projects.length > 0 && (
+      {!chatting && projects.length > 0 && (
         <section
           aria-label="Recent projects"
           className="rounded-2xl border border-border bg-card p-6 shadow-sm"

@@ -26,16 +26,3 @@ export function aiSubjectHeaders(): Record<string, string> {
     ...(runKind === 'test' ? { [AI_RUN_KIND_HEADER]: 'test' } : {}),
   };
 }
-
-export async function spendingOn<T>(
-  read: () => AiSubject,
-  work: () => Promise<T>,
-): Promise<T> {
-  const before = subject;
-  subject = read;
-  try {
-    return await work();
-  } finally {
-    subject = before;
-  }
-}
