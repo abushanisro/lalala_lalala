@@ -585,7 +585,7 @@ describe('deriveAnalysisStatus: a part with only its drawing', () => {
     });
     expect(
       deriveAnalysisStatus(
-        { file2dPath: drawing, featureGraph: measured('dm_v6') },
+        { file2dPath: drawing, featureGraph: measured('dm_v7') },
         'none',
         4,
       ),
@@ -604,7 +604,7 @@ describe('deriveAnalysisStatus: a part with only its drawing', () => {
       classification: { family: 'turned' },
       summary: {
         drawingMeasure: {
-          extractionVersion: 'dm_v6',
+          extractionVersion: 'dm_v7',
           volumeBasis: {
             from: 'weight',
             known: { weightG: 135_000, source: 'person', materialGrade: 'AL 6061' },
@@ -638,7 +638,7 @@ describe('deriveAnalysisStatus: a part with only its drawing', () => {
       deriveAnalysisStatus(
         {
           file2dPath: drawing,
-          featureGraph: measured('dm_v6'),
+          featureGraph: measured('dm_v7'),
           scenarioOverrides: { finishedWeightKg: 135 },
         },
         'none',
@@ -652,7 +652,7 @@ describe('deriveAnalysisStatus: a part with only its drawing', () => {
       deriveAnalysisStatus(
         {
           file2dPath: drawing,
-          featureGraph: measured('dm_v6'),
+          featureGraph: measured('dm_v7'),
           chosenFamilyHint: 'machined',
         },
         'none',
@@ -663,7 +663,7 @@ describe('deriveAnalysisStatus: a part with only its drawing', () => {
       deriveAnalysisStatus(
         {
           file2dPath: drawing,
-          featureGraph: measured('dm_v6'),
+          featureGraph: measured('dm_v7'),
           chosenFamilyHint: 'forged',
         },
         'none',
@@ -790,7 +790,7 @@ describe("a machined part's CAM programs (user decisions 2026-12-09: cutting tim
       scenarioOverrides: { location: 'India' },
       featureGraph: {
         classification: { family: 'milled' },
-        summary: { drawingMeasure: { extractionVersion: 'dm_v6', volumeMm3: 1000 } },
+        summary: { drawingMeasure: { extractionVersion: 'dm_v7', volumeMm3: 1000 } },
       },
     });
     const status = deriveAnalysisStatus(drawing, 'none', CURRENT, true, []);

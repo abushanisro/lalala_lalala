@@ -76,6 +76,9 @@ const sheet = {
   bends: [],
   inserts: [],
   otherWork: [],
+  legs: [],
+  legsMeasuredTo: 'not_stated',
+  dxfPath: null,
   coating: null,
   flat: {
     source: 'drawing_flat_view',

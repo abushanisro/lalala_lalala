@@ -4,6 +4,8 @@ import { BFF_PATH } from '@/lib/api/bff';
 import { apiClient } from '@/lib/api/client';
 import { sseFrames } from '@/lib/workspace/sse';
 
+import type { PackBlankSource } from './drawing-packs';
+
 export type ProcessFamily =
   'machining' | 'sheet_metal' | 'casting' | 'forging' | 'plastic_molding' | 'other';
 
@@ -83,7 +85,7 @@ export interface DrawingReading {
 }
 
 export interface SheetMetalRead {
-  flat: 'drawing_flat_view' | 'drawing_view' | 'drawing_weight' | null;
+  flat: PackBlankSource | null;
   flatWhy: string;
   weightAgrees: boolean | null;
   bends: number;

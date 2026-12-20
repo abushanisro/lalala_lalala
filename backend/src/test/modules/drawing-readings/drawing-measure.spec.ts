@@ -1,3 +1,4 @@
+import { keptSheetFrom } from '../../../modules/drawing-readings/drawing-sheet-metal';
 import {
   DRAWING_MEASURE_VERSION,
   drawingAnalysis,
@@ -112,7 +113,7 @@ describe('measureDrawing', () => {
       [],
       [feature({ count: 2 })],
     )!;
-    expect(m.extractionVersion).toBe('dm_v6');
+    expect(m.extractionVersion).toBe('dm_v7');
     expect(m.volumeMm3).toBeCloseTo(100 * 80 * 30 - 2 * 40 * 30 * 10, 1);
     expect(m.surfaceAreaMm2).toBeCloseTo(2 * (8000 + 3000 + 2400) + 2 * 140 * 10, 1);
     expect(m.features).toEqual([feature({ count: 2 })]);
@@ -673,11 +674,12 @@ describe('measureDrawing', () => {
 });
 
 describe('drawingAnalysis', () => {
-  it("writes the sheet's flat pattern, cut length and pierces for sheet metal", () => {
+  it("does not take a sheet part's overall size as its flat blank", () => {
     const m = measureDrawing(
       { kind: 'sheet', lengthMm: 200, widthMm: 100, thicknessMm: 2 },
       [{ diameterMm: 5, depthMm: null, count: 3, thread: null }],
-    )!;
+    );
+    if (!m) throw new Error('a dimensioned sheet is measured');
     const { featureGraph, holeCount } = drawingAnalysis(m, familyOfForm(m.shape));
     const summary = featureGraph['summary'] as Record<string, unknown>;
     expect(holeCount).toBe(3);
@@ -685,9 +687,51 @@ describe('drawingAnalysis', () => {
       'sheet_metal',
     );
     expect(summary['sheetThicknessMm']).toBe(2);
-    expect(summary['flatPatternAreaMm2']).toBeCloseTo(20000 - 3 * QUARTER_PI * 25, 1);
-    expect(summary['cutLengthMm']).toBeCloseTo(600 + 3 * Math.PI * 5, 1);
-    expect(summary['pierceCount']).toBe(3);
+    expect(summary['flatPatternAreaMm2']).toBeUndefined();
+    expect(summary['cutLengthMm']).toBeUndefined();
+    expect(summary['bendCount']).toBeUndefined();
+  });
+
+  it("lists a sheet part's features from the drawing, so each step shows what it works on", () => {
+    const m = measureDrawing(
+      { kind: 'sheet', lengthMm: 200, widthMm: 100, thicknessMm: 2 },
+      [
+        { diameterMm: 5, depthMm: null, count: 3, thread: null },
+        { diameterMm: 4.2, depthMm: null, count: 2, thread: 'M5' },
+      ],
+    );
+    if (!m) throw new Error('a dimensioned sheet is measured');
+    const sheet = keptSheetFrom({
+      version: '2',
+      stock: { form: 'sheet', thicknessMm: 2, widthMm: null, stated: 'SHEET 2' },
+      thicknessMm: 2,
+      bends: [{ angleDeg: 90, insideRadiusMm: 2, lengthMm: 100, count: 2, stated: '' }],
+      inserts: [],
+      otherWork: [],
+      flat: null,
+      flatWhy: '',
+    });
+    const graph = drawingAnalysis(m, 'sheet_metal', sheet).featureGraph as {
+      feature_graph_v2: {
+        features: { id: string; feature_type: string; occurrences: unknown[] }[];
+      };
+    };
+    expect(
+      graph.feature_graph_v2.features.map((f) => [
+        f.id,
+        f.feature_type,
+        f.occurrences.length,
+      ]),
+    ).toEqual([
+      ['blank', 'Blank', 1],
+      ['hole_d5', 'SimpleHole', 3],
+      ['hole_d4.2', 'SimpleHole', 2],
+      ['bend_1', 'StraightBend', 2],
+    ]);
+    expect(graph.feature_graph_v2.features[2]?.occurrences[0]).toMatchObject({
+      spec: 'M5',
+      tapped: true,
+    });
   });
 
   it('writes the stock a machined block is cut from', () => {

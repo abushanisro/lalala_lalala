@@ -1,6 +1,9 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 
-import { flatPatternsOf } from './drawing-pages.engine';
+import { promisify } from 'node:util';
+import { gunzip } from 'node:zlib';
+
+import { dxfFlatOf, flatPatternsOf } from './drawing-pages.engine';
 import {
   DrawingReadingsService,
   type DrawingSizesResult,
@@ -9,6 +12,8 @@ import {
   DRAWING_SHEET_METAL_VERSION,
   bendCountOf,
   chooseFlat,
+  GENERATED_DXF_SUFFIX,
+  customerDxfPath,
   type KeptSheetReading,
   type SheetFlatSource,
 } from './drawing-sheet-metal';
@@ -25,6 +30,8 @@ import { FileStorageService } from '../bom-items/services/file-storage.service';
 
 import type { AiCaller } from '../../common/ai/ai-budget.service';
 import type { BOMItemResponseDto } from '../bom-items/dto/bom-item-response.dto';
+
+const gunzipped = promisify(gunzip);
 
 export interface SheetMetalReadResult {
   flat: SheetFlatSource | null;
@@ -106,11 +113,13 @@ export class PartDrawingReadService {
         message:
           "The part's drawing has not been read: read it before its sheet metal reading.",
       });
-    const [found, read] = await Promise.all([
+    const part = await this.items.findOne(id, caller.userId, caller.accessToken);
+    const customerDxf = customerDxfPath(part.fileDxfPath, view.sheet);
+    const [found, read, dxfRead] = await Promise.all([
       flatPatternsOf(buffer),
       this.readings.readSheetMetal({ buffer }, caller, view),
+      customerDxf ? this.dxfOf(customerDxf) : Promise.resolve(null),
     ]);
-    const part = await this.items.findOne(id, caller.userId, caller.accessToken);
     const shape = view.shape;
     const thicknessMm =
       read.stock.thicknessMm ?? (shape?.kind === 'sheet' ? shape.thicknessMm : null);
@@ -126,45 +135,33 @@ export class PartDrawingReadService {
       weightG: view.weightG,
       flatSizeMm: shape?.kind === 'sheet' ? [shape.lengthMm, shape.widthMm] : null,
       bendCount: read.bends.reduce((n, b) => n + b.count, 0),
+      bends: read.bends,
+      legs: read.legs,
+      legsMeasuredTo: read.legsMeasuredTo,
       stock: read.stock,
       holes: view.holes,
       envelopeMm,
+      dxf: dxfRead,
     });
+    const dxfPath =
+      dxf && !customerDxf ? await this.storeDxf(id, part.bomId, name, dxf, caller) : null;
+    if (!dxfPath && !customerDxf && part.fileDxfPath)
+      await this.items.update(
+        id,
+        Object.assign(new UpdateBOMItemDto(), { fileDxfPath: null }),
+        caller.userId,
+        caller.accessToken,
+      );
     const sheet: KeptSheetReading = {
       version: DRAWING_SHEET_METAL_VERSION,
       ...read,
       thicknessMm,
       flat,
       flatWhy: why,
+      dxfPath,
       readAt: new Date().toISOString(),
     };
     await this.tolerances.keepSheetReading(id, sheet, caller.accessToken);
-    const projectId = dxf
-      ? await this.items.getProjectIdForBOM(part.bomId, caller.userId, caller.accessToken)
-      : null;
-    if (dxf && projectId) {
-      const stem = name.replace(/\.[^.]+$/, '');
-      const stored = await this.files.uploadFile(
-        {
-          fieldname: 'fileDxf',
-          originalname: `${stem}-flat-pattern.dxf`,
-          encoding: '7bit',
-          mimetype: 'application/dxf',
-          size: Buffer.byteLength(dxf),
-          buffer: Buffer.from(dxf),
-        },
-        'dxf',
-        caller.userId,
-        projectId,
-        id,
-      );
-      await this.items.update(
-        id,
-        Object.assign(new UpdateBOMItemDto(), { fileDxfPath: stored.storagePath }),
-        caller.userId,
-        caller.accessToken,
-      );
-    }
     await this.reanalysis.reanalyze(id, caller.userId, caller.accessToken);
     return {
       flat: flat?.source ?? null,
@@ -173,8 +170,50 @@ export class PartDrawingReadService {
       bends: bendCountOf(sheet),
       inserts: sheet.inserts.reduce((n, i) => n + i.count, 0),
       otherWork: sheet.otherWork.length,
-      dxf: dxf !== null,
+      dxf: dxfPath !== null || customerDxf !== null,
     };
+  }
+
+  private async dxfOf(path: string) {
+    const stored = await this.files.download(path);
+    if (!stored) return null;
+    return dxfFlatOf(path.endsWith('.gz') ? await gunzipped(stored) : stored);
+  }
+
+  private async storeDxf(
+    id: string,
+    bomId: string,
+    drawingName: string,
+    dxf: string,
+    caller: AiCaller,
+  ): Promise<string | null> {
+    const projectId = await this.items.getProjectIdForBOM(
+      bomId,
+      caller.userId,
+      caller.accessToken,
+    );
+    if (!projectId) return null;
+    const stored = await this.files.uploadFile(
+      {
+        fieldname: 'fileDxf',
+        originalname: `${drawingName.replace(/\.[^.]+$/, '')}${GENERATED_DXF_SUFFIX}`,
+        encoding: '7bit',
+        mimetype: 'application/dxf',
+        size: Buffer.byteLength(dxf),
+        buffer: Buffer.from(dxf),
+      },
+      'dxf',
+      caller.userId,
+      projectId,
+      id,
+    );
+    await this.items.update(
+      id,
+      Object.assign(new UpdateBOMItemDto(), { fileDxfPath: stored.storagePath }),
+      caller.userId,
+      caller.accessToken,
+    );
+    return stored.storagePath;
   }
 
   async estimateSizes(id: string, caller: AiCaller): Promise<DrawingSizesResult> {
