@@ -416,7 +416,10 @@ import { useMachiningNeed } from '@/lib/api/hooks/useFeatureTolerances';
 import { useMHRPickerRows, useMHRRecord, useMHRRegions } from '@/lib/api/hooks/useMHR';
 import { useOperationRemoval } from '@/lib/api/hooks/useOperationRemoval';
 import { camPlanOf, partSetupSeconds } from '@/lib/cam/nc-programs';
-import { hasCompositeRouterProgram } from '@/lib/composites/router-program';
+import {
+  costedAsComposites,
+  hasCompositeRouterProgram,
+} from '@/lib/composites/router-program';
 import { routeMachineDrift } from '@/lib/costing/applied-route';
 import { isMachineOwnLine, machineRuns, ownLineOfRuns } from '@/lib/costing/machine-runs';
 import { isMultiSpindleItem } from '@/lib/costing/multi-spindle-view';
@@ -2828,13 +2831,7 @@ function TreeRow({
   return (
     <>
       <tr
-        ref={
-          selectedId === node.id
-            ? (el) => {
-                el?.scrollIntoView({ block: 'nearest' });
-              }
-            : undefined
-        }
+        data-node-id={node.id}
         onMouseDown={(e) => {
           if (e.shiftKey) e.preventDefault();
         }}
@@ -4737,7 +4734,7 @@ function CostGuidePanel({
                     onChange={(e) => {
                       setScenarioCurrencyDraft(e.target.value);
                     }}
-                    className="flex-1 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40 cursor-pointer"
+                    className="min-w-0 flex-1 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40 cursor-pointer"
                   >
                     {!currencies && (
                       <option value={scenarioCurrencyDraft}>
@@ -4788,7 +4785,7 @@ function CostGuidePanel({
                     onChange={(e) => {
                       setRateTypeDraft(e.target.value as FxRateType);
                     }}
-                    className="flex-1 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40 cursor-pointer"
+                    className="min-w-0 flex-1 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40 cursor-pointer"
                   >
                     <option value="reference">
                       Reference (latest available FX rate)
@@ -4816,7 +4813,7 @@ function CostGuidePanel({
                       onChange={(e) => {
                         setCustomRateDraft(e.target.value);
                       }}
-                      className="flex-1 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40"
+                      className="min-w-0 flex-1 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40"
                     />
                   </div>
                 ) : null}
@@ -4832,7 +4829,7 @@ function CostGuidePanel({
                       onChange={(e) => {
                         setCustomReasonDraft(e.target.value);
                       }}
-                      className="flex-1 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40"
+                      className="min-w-0 flex-1 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40"
                     />
                   </div>
                 ) : null}
@@ -4895,7 +4892,7 @@ function CostGuidePanel({
                   <span className="text-xs text-muted-foreground w-20 shrink-0">
                     Ask Price
                   </span>
-                  <div className="relative flex-1">
+                  <div className="relative min-w-0 flex-1">
                     <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground pointer-events-none select-none">
                       {scenarioCurrencySymbols[scenarioCurrencyDraft] ??
                         scenarioCurrencyDraft}
@@ -9284,6 +9281,11 @@ function AnalysisTabsPanel({
               partSetupS={partSetupSeconds(summaryForPartTab?.processLines)}
             />
           </div>
+        ) : costedAsComposites(item) ? (
+          <p className="p-3 text-xs text-muted-foreground">
+            The router program is planned from the laminate&apos;s CAD features (its
+            holes, cut-outs and outline) once the analysis has measured its outline.
+          </p>
         ) : (
           <p className="p-3 text-xs text-muted-foreground">
             CAM toolpaths are for machined parts: this part&apos;s process is not
@@ -9353,6 +9355,26 @@ function ProcessTreePanel({
     item.material ??
     (diMat && !UNSPEC_MAT.has(diMat.trim()) ? `${diMat} [DRAWING]` : null) ??
     '—';
+  const scroller = useRef<HTMLDivElement>(null);
+  const revealed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!selectedId) {
+      revealed.current = null;
+      return;
+    }
+    const box = scroller.current;
+    if (!box || revealed.current === selectedId) return;
+    const row = box.querySelector<HTMLElement>(
+      `tr[data-node-id="${CSS.escape(selectedId)}"]`,
+    );
+    if (!row) return;
+    revealed.current = selectedId;
+    const view = box.getBoundingClientRect();
+    const at = row.getBoundingClientRect();
+    const top = view.top + (box.querySelector('thead')?.offsetHeight ?? 0);
+    if (at.top < top) box.scrollTop -= top - at.top;
+    else if (at.bottom > view.bottom) box.scrollTop += at.bottom - view.bottom;
+  }, [selectedId, expanded, tree]);
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -9372,7 +9394,7 @@ function ProcessTreePanel({
         </div>
       </PanelHeader>
 
-      <div className="flex-1 overflow-auto min-h-0">
+      <div ref={scroller} className="flex-1 overflow-auto min-h-0">
         <table className="w-full text-xs border-collapse table-fixed">
           <colgroup>
             <col style={{ width: '20px' }} />
@@ -9380,16 +9402,16 @@ function ProcessTreePanel({
             <col style={{ width: '112px' }} />
             <col style={{ width: '160px' }} />
           </colgroup>
-          <thead className="sticky top-0 bg-muted/70 z-10">
+          <thead className="sticky top-0 z-10 bg-muted">
             <tr>
-              <th className="px-2 py-1.5 border-b" />
-              <th className="text-left px-2 py-1.5 border-b font-semibold text-muted-foreground text-[11px]">
+              <th className="px-2 py-1.5 shadow-[inset_0_-1px_0_var(--color-border)]" />
+              <th className="text-left px-2 py-1.5 shadow-[inset_0_-1px_0_var(--color-border)] font-semibold text-muted-foreground text-[11px]">
                 Process Step
               </th>
-              <th className="text-left px-2 py-1.5 border-b font-semibold text-muted-foreground text-[11px]">
+              <th className="text-left px-2 py-1.5 shadow-[inset_0_-1px_0_var(--color-border)] font-semibold text-muted-foreground text-[11px]">
                 Digital Factory
               </th>
-              <th className="text-left px-2 py-1.5 border-b font-semibold text-muted-foreground text-[11px]">
+              <th className="text-left px-2 py-1.5 shadow-[inset_0_-1px_0_var(--color-border)] font-semibold text-muted-foreground text-[11px]">
                 Machine
               </th>
             </tr>
@@ -10215,10 +10237,10 @@ function GeometricCostDriversPanel({
         <div className="flex-1 overflow-hidden flex min-h-0">
           <div className="w-[45%] border-r overflow-y-auto shrink-0">
             <table className="w-full text-xs border-collapse">
-              <thead className="sticky top-0 bg-muted/70 z-10">
+              <thead className="sticky top-0 z-10 bg-muted">
                 <tr>
-                  <th className="w-5 px-1 py-1.5 border-b" />
-                  <th className="text-left px-2 py-1.5 border-b font-semibold text-muted-foreground text-[11px]">
+                  <th className="w-5 px-1 py-1.5 shadow-[inset_0_-1px_0_var(--color-border)]" />
+                  <th className="text-left px-2 py-1.5 shadow-[inset_0_-1px_0_var(--color-border)] font-semibold text-muted-foreground text-[11px]">
                     Name
                   </th>
                 </tr>
