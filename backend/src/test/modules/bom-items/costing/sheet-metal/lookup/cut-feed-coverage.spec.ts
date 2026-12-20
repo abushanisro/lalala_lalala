@@ -212,7 +212,7 @@ describe('SheetMetalLookupService.getCutFeedCoverage', () => {
 });
 
 describe('thermalCutMaterial: the rows a grade is cut at in the plasma and oxyfuel data', () => {
-  it('a cast iron its own, a stainless steel its own, a non-ferrous metal none, any other grade the steel rows', () => {
+  it('a cast iron its own, a stainless steel its own, a non-ferrous metal (titanium and nickel alloys too) none, any other grade the steel rows', () => {
     for (const g of [
       'Cast Iron, Gray',
       'EN-GJL-250',
@@ -230,6 +230,8 @@ describe('thermalCutMaterial: the rows a grade is cut at in the plasma and oxyfu
       'AL6061-T6',
       'Brass CuZn39Pb3',
       'Copper C110',
+      'Generic Titanium, Ti-6Al-4V',
+      'Inconel 718',
     ])
       expect(thermalCutMaterial(g)).toBeNull();
     for (const g of ['Steel, Cold Worked, AISI 1018', 'IS2062', 'AISI 4140', null])
