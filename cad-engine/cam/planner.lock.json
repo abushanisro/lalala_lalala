@@ -3,6 +3,10 @@
     "code": "f30317b6f397063a07a2",
     "version": "cam-draw-5"
   },
+  "cam.feature_cam": {
+    "code": "e45d0c2dc1667517dcc3",
+    "version": "cam-feat-1"
+  },
   "cam.generate": {
     "code": "a3eab9c606e69f7c2fd5",
     "version": "cam-gen-23"

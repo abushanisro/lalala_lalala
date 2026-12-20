@@ -21,9 +21,10 @@ PLANNERS: Dict[str, Tuple[str, ...]] = {
     "cam.nc_time": _TIMING,
     "cam.setup_program": ("cam/setup_program.py",),
     "cam.wire_edm": ("cam/wire_edm.py",),
+    "cam.feature_cam": ("cam/feature_cam.py",),
     "machining": tuple(sorted(f"machining/{p.name}" for p in (_ROOT / "machining").glob("*.py"))),
 }
-_BACKEND = {"cam.generate": "CAM_PLANNING_VERSION", "machining": "MACHINING_FEATURES_VERSION"}
+_BACKEND = {"cam.generate": "CAM_PLANNING_VERSION", "cam.feature_cam": "CAM_FEATURE_VERSION", "machining": "MACHINING_FEATURES_VERSION"}
 GOLDEN_TEST = "test/test_cam_planner_golden.py"
 SAME_OUTPUT = ("cam.generate", "cam.turning", "cam.drawing_cam")
 
