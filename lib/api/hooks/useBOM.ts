@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { bomApi } from '../bom';
 import type { CreateBOMData, UpdateBOMData, BOMQuery } from '../bom';
 import { ApiError } from '../client';
-import posthog from 'posthog-js';
 import { toast } from 'sonner';
 import { useAuthEnabled, useAuthEnabledWith } from './useAuthEnabled';
 
@@ -39,7 +38,6 @@ export function useCreateBOM() {
   return useMutation({
     mutationFn: (data: CreateBOMData) => bomApi.create(data),
     onSuccess: () => {
-      posthog.capture('bom_created');
       queryClient.invalidateQueries({ queryKey: bomKeys.lists() });
       toast.success('BOM created successfully');
     },

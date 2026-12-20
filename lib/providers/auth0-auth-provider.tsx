@@ -1,7 +1,6 @@
 'use client';
 
 import { useUser } from '@auth0/nextjs-auth0';
-import posthog from 'posthog-js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { apiConfig } from '@/lib/api/config';
@@ -79,22 +78,13 @@ export function Auth0AuthProvider({ children }: { children: React.ReactNode }) {
     void fetchMe().then((result) => {
       if (cancelled) return;
       if (result.state === 'idle') {
-        posthog.reset();
         appReadiness.resetAuth();
         void signOutForInactivity();
         return;
       }
       setMe(result);
-      if (result.state === 'ok') {
-        // Stable app user id as the distinct id; email and name are person properties only.
-        posthog.identify(result.id, {
-          email: result.email,
-          name: auth0User?.name ?? undefined,
-          organization_role: result.organizationRole,
-          platform_admin: result.platformAdmin,
-        });
-        appReadiness.setAuthValidated();
-      } else appReadiness.resetAuth();
+      if (result.state === 'ok') appReadiness.setAuthValidated();
+      else appReadiness.resetAuth();
     });
     return () => {
       cancelled = true;
@@ -120,7 +110,6 @@ export function Auth0AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     await intakeChats.forget();
-    posthog.reset();
     await sessionSource.signOutThisDevice();
   }, []);
 

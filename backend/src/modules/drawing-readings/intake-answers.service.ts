@@ -218,11 +218,10 @@ export class IntakeAnswersService {
                 'The processes are shown to the person as one review: each part with its recommended process first and the alternatives to switch to. Their OK creates the parts and costs them with what they approved. Now say in two or three spoken sentences what you recommend and why.',
               );
             }
-            const outcome = await session.traceTool(call.name, call.input, async () =>
+            const outcome =
               call.name === SEARCH_WEB
                 ? await web.run(call.input)
-                : await tools.run(call.name, call.input),
-            );
+                : await tools.run(call.name, call.input);
             return {
               looked: outcome.looked,
               result: {
