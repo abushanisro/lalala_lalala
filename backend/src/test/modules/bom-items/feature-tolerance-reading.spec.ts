@@ -45,7 +45,7 @@ describe("what the reading of a part's drawing states of its tolerances, kept wi
     expect(update).toMatchObject({ table: 'bom_items', filters: [['id', 'item-1']] });
     expect(update.payload).toEqual({
       drawing_reading: {
-        reader: '8',
+        reader: '9',
         tolerances: [hole],
         generalTolerance: 'ISO 2768-mK',
         holes: [],
@@ -184,7 +184,7 @@ describe("what the reading of a part's drawing states of its tolerances, kept wi
       id: 'item-1',
       organization_id: 'org-1',
       drawing_reading: {
-        reader: '8',
+        reader: '9',
         tolerances: [],
         keptAt: '2026-12-17T00:00:00Z',
         dimensionCount: 42,
@@ -211,7 +211,7 @@ describe("what the reading of a part's drawing states of its tolerances, kept wi
       id: 'item-1',
       organization_id: 'org-1',
       drawing_reading: {
-        reader: '8',
+        reader: '9',
         tolerances: [],
         keptAt: '2026-12-17T00:00:00Z',
         dimensionCount: 42,
@@ -318,6 +318,7 @@ describe("what the reading of a part's drawing states of its tolerances, kept wi
     await expect(tolerances.drawingReadingView('item-1', 'their-token')).resolves.toEqual(
       {
         source: 'part',
+        sheet: null,
         tolerances: [hole],
         generalTolerance: 'ISO 2768-mK',
         holes: [],

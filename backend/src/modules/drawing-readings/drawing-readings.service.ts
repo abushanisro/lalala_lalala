@@ -15,6 +15,13 @@ import {
 } from './drawing-dimension-count';
 import { classedPages, sheetPictures } from './drawing-pages.engine';
 import {
+  DRAWING_SHEET_METAL_SCHEMA,
+  DRAWING_SHEET_METAL_SYSTEM,
+  SheetMetalReadingError,
+  sheetMetalFromAi,
+  type SheetMetalAiReading,
+} from './drawing-sheet-metal';
+import {
   DRAWING_FILES,
   DRAWING_MACHINING_SCHEMA,
   DRAWING_MACHINING_SYSTEM,
@@ -395,6 +402,66 @@ export class DrawingReadingsService {
         if (error instanceof DrawingReadingError || error instanceof SyntaxError)
           throw new BadGatewayException(
             'The AI service did not return a machining reading of this file.',
+          );
+        throw error;
+      }
+    } finally {
+      session.close();
+    }
+  }
+
+  async readSheetMetal(
+    file: { buffer: Buffer },
+    caller: AiCaller,
+    read: { shape: DrawingShape | null; holes: DrawingHole[]; material: string | null },
+  ): Promise<SheetMetalAiReading> {
+    if (!this.ai.filesMaySend()) {
+      throw new ForbiddenException({
+        code: 'AI_FILES_NOT_AUTHORIZED',
+        message: `${AI_FILES_NOT_SENT} Enter the part's sizes by hand, or upload its 3D model: a STEP file is measured here.`,
+      });
+    }
+    const given = `The part's material, overall form and holes, as already read (millimetres): ${JSON.stringify({ material: read.material, shape: read.shape, holes: read.holes })}`;
+    const session = await this.ai.open(caller, 'drawing_sheet_metal');
+    try {
+      const message = await session.create(
+        {
+          model: DRAWING_READING_MODEL,
+          system: DRAWING_SHEET_METAL_SYSTEM,
+          output_config: {
+            effort: 'high',
+            format: { type: 'json_schema', schema: DRAWING_SHEET_METAL_SCHEMA },
+          },
+          messages: [
+            {
+              role: 'user',
+              content: [
+                drawingBlock(file.buffer),
+                {
+                  type: 'text',
+                  text: `${given}\nRead this part's stock, bends, inserts and other work.`,
+                },
+              ],
+            },
+          ],
+        },
+        { timeout: 180_000, maxRetries: 1 },
+      );
+      if (message.stop_reason === 'refusal')
+        throw new BadGatewayException('The AI service declined to read this file.');
+      if (message.stop_reason === 'max_tokens')
+        throw new BadGatewayException(
+          'This drawing holds more than one reading can take. Send it one sheet at a time.',
+        );
+      const answer = message.content
+        .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+        .join('');
+      try {
+        return sheetMetalFromAi(JSON.parse(answer));
+      } catch (error) {
+        if (error instanceof SheetMetalReadingError || error instanceof SyntaxError)
+          throw new BadGatewayException(
+            'The AI service did not return a sheet metal reading of this file.',
           );
         throw error;
       }

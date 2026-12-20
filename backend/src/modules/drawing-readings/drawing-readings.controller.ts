@@ -106,6 +106,28 @@ export class DrawingReadingsController {
     });
   }
 
+  @Post('parts/:id/sheet-metal')
+  @HttpCode(200)
+  @SpendsAi()
+  @ApiOperation({
+    summary:
+      "Read a 3D-less sheet metal part's flat blank from its drawing's own lines, and its stock, bends, inserts and other work off the drawing, keep them with the part, store the blank as a DXF and measure the part again.",
+  })
+  readPartSheetMetal(
+    @Param('id') id: string,
+    @CurrentUser() user: { id: string },
+    @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
+    @SpentOn() spentOn: AiSubject,
+  ) {
+    return this.partReads.readSheetMetalAndMeasure(id, {
+      userId: user.id,
+      organizationId,
+      accessToken: token,
+      spentOn,
+    });
+  }
+
   @Get('parts/:id/geometry')
   @OrgRole('viewer')
   @ApiOperation({

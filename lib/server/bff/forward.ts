@@ -42,6 +42,7 @@ const FORWARDED_REQUEST_HEADERS = [
   'tracestate',
   'x-ai-bom-id',
   'x-ai-chat-id',
+  'x-ai-run-kind',
   'x-organization-id',
   'x-request-id',
 ];

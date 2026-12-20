@@ -313,6 +313,49 @@ describe('runIntake', () => {
     expect(result.parts[0]?.detail).toContain('2 questions on the drawing are open');
   });
 
+  it("reads a sheet metal part's flat blank, bends and inserts instead of machined features, and says what the blank is from", async () => {
+    const s = server();
+    s.api.readMachining = () => Promise.reject(new Error('not for sheet metal'));
+    s.api.readSheetMetal = (id) => {
+      s.calls.push(`sheet metal ${id}`);
+      return Promise.resolve({
+        flat: 'drawing_flat_view',
+        flatWhy: '',
+        weightAgrees: true,
+        bends: 2,
+        inserts: 3,
+        otherWork: 0,
+        dxf: true,
+      });
+    };
+    const sheetPart = drawn('b.pdf', {
+      processGroup: 'Sheet Metal',
+      shape: { kind: 'sheet', lengthMm: 160, widthMm: 80, thicknessMm: 10 },
+      weightG: 320,
+    });
+    const { result } = await run(plan({ parts: [sheetPart] }), s, ['b.pdf']);
+    expect(
+      s.calls.slice(
+        s.calls.indexOf('group I1 Sheet Metal'),
+        s.calls.indexOf('group I1 Sheet Metal') + 3,
+      ),
+    ).toEqual(['group I1 Sheet Metal', 'sheet metal I1', 'analyse I1']);
+    expect(result.parts[0]?.detail).toBe(
+      'Costed from b.pdf as sheet metal: its flat blank is measured from the flat pattern drawn on it, with 2 bends and 3 pressed-in inserts, and no 3D model is made.',
+    );
+  });
+
+  it("keeps the weight the drawing states with the part's reading", async () => {
+    const s = server();
+    const kept: unknown[] = [];
+    s.api.keepDrawingReading = (id, reading) => {
+      kept.push(reading);
+      return Promise.resolve({ id });
+    };
+    await run(plan({ parts: [drawn('c.pdf', { weightG: 1240 })] }), s, ['c.pdf']);
+    expect(kept[0]).toMatchObject({ weightG: 1240 });
+  });
+
   it('measures the part from its form and holes when its machined features cannot be read, and says so', async () => {
     const s = server();
     s.api.readMachining = () => Promise.reject(new Error('The AI service declined'));

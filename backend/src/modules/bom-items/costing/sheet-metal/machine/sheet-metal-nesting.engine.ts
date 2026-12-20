@@ -160,7 +160,10 @@ export interface NestingResult {
 interface NestingDimensionResolution {
   lengthMm: number;
   widthMm: number;
-  source: 'cad_flat_pattern_bounding_rect' | 'folded_3d_bounding_box';
+  source:
+    | 'cad_flat_pattern_bounding_rect'
+    | 'drawing_flat_pattern_bounding_rect'
+    | 'folded_3d_bounding_box';
   confidence: 'verified' | 'fallback';
 }
 
@@ -169,13 +172,19 @@ export function resolveNestingDimensions(
   trueFlatWidthMm: number,
   foldedLengthMm: number,
   foldedWidthMm: number,
+  flatAreaMethod?: unknown,
 ): NestingDimensionResolution {
   if (trueFlatLengthMm > 0 && trueFlatWidthMm > 0) {
+    const fromDrawing =
+      typeof flatAreaMethod === 'string' && flatAreaMethod.startsWith('drawing_');
     return {
       lengthMm: Math.max(trueFlatLengthMm, trueFlatWidthMm),
       widthMm: Math.min(trueFlatLengthMm, trueFlatWidthMm),
-      source: 'cad_flat_pattern_bounding_rect',
-      confidence: 'verified',
+      source: fromDrawing
+        ? 'drawing_flat_pattern_bounding_rect'
+        : 'cad_flat_pattern_bounding_rect',
+      confidence:
+        fromDrawing && flatAreaMethod === 'drawing_weight' ? 'fallback' : 'verified',
     };
   }
   return {

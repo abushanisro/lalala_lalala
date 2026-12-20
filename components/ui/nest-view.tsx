@@ -38,6 +38,7 @@ export const OUTLINE_SOURCE_LABEL: Readonly<
   Record<TrueNestResultDto['outlineSource'], string>
 > = {
   wire_walk: 'verified geometry (the unfolded flat pattern)',
+  drawing: 'the flat pattern read from the drawing',
   hydroform_blank: 'the hydroform blank (measured)',
   blank_rectangle: "the flat pattern's rectangle (its outline was not measured)",
   part_footprint: "the part's footprint (an estimate: no flat pattern was measured)",
