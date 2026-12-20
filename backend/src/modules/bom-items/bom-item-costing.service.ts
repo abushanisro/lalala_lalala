@@ -11,6 +11,8 @@ import {
   notASheetCostSummary,
   notASheetRoute,
   plainSheetMeasure,
+  sheetKnownOf,
+  unknownSheetReason,
 } from './costing/sheet-metal/not-a-sheet';
 import { burrEdgeLength, burrEdgesOfGraph } from './costing/machining/deburr-edges';
 import { camOperationFeatures } from './costing/machining/operation/cam-operation-features';
@@ -2406,10 +2408,9 @@ export class BomItemCostingService {
     sheetThicknessMm: number;
   }): {
     bendCount: number;
-    bendSource: 'cad' | 'drawing' | 'estimated';
+    bendSource: 'cad' | 'drawing';
     drawingBendCount: number | null;
     flatPatternAreaMm2: number;
-    blankAreaSource: 'cad' | 'reconstructed';
     warnings: string[];
   } {
     const warnings: string[] = [];
@@ -2417,42 +2418,12 @@ export class BomItemCostingService {
     const drawingBendCount = drawingStatedBendCount(
       args.item.drawingIntelligence as Record<string, unknown> | null | undefined,
     );
-    let bendCount = args.geoBendCount;
-    let bendSource: 'cad' | 'drawing' | 'estimated' = 'cad';
-    if (drawingBendCount != null && drawingBendCount > bendCount) {
-      bendCount = drawingBendCount;
-      bendSource = 'drawing';
-    }
-    const routeHasBending = (
-      (args.fg?.processRecommendations ?? []) as Array<{ process?: string }>
-    ).some((r) => /press\s*brake|bend/i.test(String(r?.process ?? '')));
-    if (bendCount === 0 && routeHasBending) {
-      bendCount = 1;
-      bendSource = 'estimated';
-      warnings.push(
-        'Bend count missing from geometry and drawing — estimated 1 bend from the recommended route; verify before quoting',
-      );
-    }
-
-    let flatPatternAreaMm2 = args.flatPatternAreaMm2;
-    let blankAreaSource: 'cad' | 'reconstructed' = 'cad';
-    const volumeMm3 = Number(args.item.volume ?? 0) || 0;
-    if (flatPatternAreaMm2 === 0 && volumeMm3 > 0 && args.sheetThicknessMm > 0) {
-      flatPatternAreaMm2 = volumeMm3 / args.sheetThicknessMm;
-      blankAreaSource = 'reconstructed';
-      warnings.push(
-        `Flat pattern area estimated from CAD volume ÷ thickness ` +
-          `(${Math.round(flatPatternAreaMm2).toLocaleString()} mm²) — ` +
-          `re-run geometry analysis for the true unfolded blank area`,
-      );
-    }
-
+    const fromDrawing = drawingBendCount != null && drawingBendCount > args.geoBendCount;
     return {
-      bendCount,
-      bendSource,
+      bendCount: fromDrawing ? drawingBendCount : args.geoBendCount,
+      bendSource: fromDrawing ? 'drawing' : 'cad',
       drawingBendCount,
-      flatPatternAreaMm2,
-      blankAreaSource,
+      flatPatternAreaMm2: args.flatPatternAreaMm2,
       warnings,
     };
   }
@@ -5288,10 +5259,14 @@ export class BomItemCostingService {
         sheetThicknessMm,
       );
       if (sheet?.warn) materialWarnings.push(sheet.warn);
-      if (sheet?.refuse) {
+      const refusal =
+        unknownSheetReason(
+          sheetKnownOf(item, summary, sheetThicknessMm, measuredFlatAreaMm2, geoBendCount),
+        ) ?? sheet?.refuse;
+      if (refusal) {
         const refused = {
           ...notASheetCostSummary({
-            reason: sheet.refuse,
+            reason: refusal,
             materialGrade: grade,
             materialCostPerKg,
             materialSource,
@@ -7569,10 +7544,7 @@ export class BomItemCostingService {
     smResult.drawingCadConsistency = drawingCadConsistency;
     if (geo) {
       smResult.warnings.push(...geo.warnings);
-      smResult.geometryProvenance = {
-        bendSource: geo.bendSource,
-        blankAreaSource: geo.blankAreaSource,
-      };
+      smResult.geometryProvenance = { bendSource: geo.bendSource };
     }
     this.attachMachineSelections(smResult.processLines, mhrRates);
     {
@@ -10360,7 +10332,11 @@ export class BomItemCostingService {
         sheetThicknessMm,
       );
       if (sheet?.warn) comparisonWarnings.push(sheet.warn);
-      if (sheet?.refuse) {
+      const refusal =
+        unknownSheetReason(
+          sheetKnownOf(item, summary, sheetThicknessMm, measuredFlatAreaMm2, geoBendCount),
+        ) ?? sheet?.refuse;
+      if (refusal) {
         const refused: Omit<RouteComparisonDto, 'recommendedRouteId'> = {
           bomItemId: id,
           batchSize,
@@ -10371,7 +10347,7 @@ export class BomItemCostingService {
           materialSource,
           currency: locInfo.code,
           currencySymbol: locInfo.symbol,
-          routes: [notASheetRoute(sheet.refuse, RATES_SOURCE_LABEL)],
+          routes: [notASheetRoute(refusal, RATES_SOURCE_LABEL)],
           comparisonWarnings,
           drawingCadConsistency,
         };

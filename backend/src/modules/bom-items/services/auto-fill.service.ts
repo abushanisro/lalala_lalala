@@ -97,6 +97,7 @@ export interface RawGeometry {
   flatPatternHolesMm?: Array<{ cx_mm: number; cy_mm: number; diameter_mm: number }>;
   flatPatternHolesUnplaced?: number;
   flatPatternOutlineSource?: 'wire_walk' | 'unavailable';
+  flatPatternAreaMethod?: string;
   flatPatternBlanks?: FlatPatternBlank[];
   materialUtilizationPct?: number;
   scrapAreaMm2?: number;
@@ -585,6 +586,7 @@ export class AutoFillService {
         flatPatternHolesMm: geo.flatPatternHolesMm,
         flatPatternHolesUnplaced: geo.flatPatternHolesUnplaced,
         flatPatternOutlineSource: geo.flatPatternOutlineSource,
+        flatPatternAreaMethod: geo.flatPatternAreaMethod,
         flatPatternBlanks: geo.flatPatternBlanks,
         costDrivers: isInjectionMolded
           ? plasticCostDrivers({
@@ -1455,6 +1457,10 @@ export class AutoFillService {
           : undefined,
       flatPatternOutlineSource:
         smf?.flat_pattern_outline_source === 'wire_walk' ? 'wire_walk' : 'unavailable',
+      flatPatternAreaMethod:
+        typeof smf?.flat_pattern_area_method === 'string'
+          ? smf.flat_pattern_area_method
+          : undefined,
       flatPatternBlanks: parseFlatPatternBlanks(smf?.flat_pattern_blanks),
       materialUtilizationPct:
         smf?.material_utilization_pct != null
@@ -1664,6 +1670,7 @@ export class AutoFillService {
           ? geo.flatPatternHolesUnplaced
           : undefined,
       flatPatternOutlineSource: geo.flatPatternOutlineSource,
+      flatPatternAreaMethod: geo.flatPatternAreaMethod,
       flatPatternBlanks: Array.isArray(geo.flatPatternBlanks)
         ? geo.flatPatternBlanks
         : undefined,

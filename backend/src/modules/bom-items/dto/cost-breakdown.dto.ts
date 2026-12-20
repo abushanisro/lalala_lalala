@@ -479,8 +479,7 @@ export interface CostSummaryDto {
   ratesSource: string;
 
   geometryProvenance?: {
-    bendSource: 'cad' | 'drawing' | 'estimated';
-    blankAreaSource: 'cad' | 'reconstructed';
+    bendSource: 'cad' | 'drawing';
   };
 
   currency?: string;
