@@ -16,7 +16,7 @@ from forging.feature_extractor import extreme_faces, hole_features
 
 logger = logging.getLogger(__name__)
 
-VERSION = "composites-3"
+VERSION = "composites-4"
 
 SIDE_WALL_DEG = 0.3
 EDGE_STRIP_WIDTH_FACTOR = 1.5
@@ -175,6 +175,8 @@ def thickness_levels(bag: Set[int], area: Dict[int, float], thickness: Dict[int,
 
 
 OPENING_WALL_MAX_COS = 0.5
+ROUND_OPENING_MIN = 0.97
+RING_SIMPLIFY_MM = 0.005
 
 
 def opening_face_ids(meshes: Sequence[FaceMesh], ring: Any, u: Vec, v: Vec, n: Vec, tol: float) -> List[int]:
@@ -217,13 +219,17 @@ def outline(meshes: Sequence[FaceMesh], faces: Set[int], direction: Vec, tol: fl
             poly = Polygon([(dot(p, u), dot(p, v)) for p in t.vertices])
             if poly.area > 1e-9:
                 polys.append(poly.buffer(1e-6))
+    frame = {"u": [round(c, 6) for c in u], "v": [round(c, 6) for c in v], "n": [round(c, 6) for c in n],
+             "lo": round(lo, 4) if polys else 0.0, "hi": round(hi, 4) if polys else 0.0}
     if not polys:
-        return {"outer_area_mm2": 0.0, "net_area_mm2": 0.0, "trim_length_mm": 0.0, "openings": [], "footprint_mm": [0.0, 0.0], "height_mm": 0.0}
+        return {"outer_area_mm2": 0.0, "net_area_mm2": 0.0, "trim_length_mm": 0.0, "openings": [], "footprint_mm": [0.0, 0.0], "height_mm": 0.0,
+                "frame": frame, "rings_uv": []}
     union = unary_union(polys)
     parts = list(union.geoms) if hasattr(union, "geoms") else [union]
     outer = sum(Polygon(p.exterior).area for p in parts)
     openings = [
-        {"area_mm2": round(Polygon(r).area, 2), "perimeter_mm": round(r.length, 2), "face_ids": opening_face_ids(meshes, r, u, v, n, tol)}
+        {"area_mm2": round(Polygon(r).area, 2), "perimeter_mm": round(r.length, 2), "face_ids": opening_face_ids(meshes, r, u, v, n, tol),
+         "centroid_uv": [round(c, 4) for c in Polygon(r).centroid.coords[0]], "ring_uv": ring_points(r)}
         for p in parts for r in p.interiors if Polygon(r).area > 1.0
     ]
     minx, miny, maxx, maxy = union.bounds
@@ -235,7 +241,67 @@ def outline(meshes: Sequence[FaceMesh], faces: Set[int], direction: Vec, tol: fl
         "footprint_mm": [round(sides[0][0], 3), round(sides[1][0], 3)],
         "footprint_axes": [[round(c, 6) for c in sides[0][1]], [round(c, 6) for c in sides[1][1]]],
         "height_mm": round(hi - lo, 3),
+        "frame": frame,
+        "rings_uv": [ring_points(p.exterior) for p in parts],
     }
+
+
+def ring_points(ring: Any) -> List[List[float]]:
+    from shapely.geometry import LinearRing  # type: ignore
+
+    simple = LinearRing(ring.coords).simplify(RING_SIMPLIFY_MM)
+    return [[round(x, 4), round(y, 4)] for x, y in simple.coords]
+
+
+def roundness(area_mm2: float, perimeter_mm: float) -> float:
+    return 4.0 * math.pi * area_mm2 / perimeter_mm ** 2 if perimeter_mm > 0 else 0.0
+
+
+def cut_features(holes: Sequence[Dict[str, Any]], openings: Sequence[Dict[str, Any]], frame: Dict[str, Any],
+                 depth_mm: float) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    u, v, n = tuple(frame["u"]), tuple(frame["v"]), tuple(frame["n"])
+    known = [dict(h, center_uv=[round(dot(tuple(h["axis_point"]), u), 4), round(dot(tuple(h["axis_point"]), v), 4)]) for h in holes]
+    bores: List[Dict[str, Any]] = []
+    cutouts: List[Dict[str, Any]] = []
+    for o in openings:
+        d = 2.0 * math.sqrt(o["area_mm2"] / math.pi)
+        cx, cy = o["centroid_uv"]
+        same = any(
+            set(h["face_ids"]) & set(o["face_ids"])
+            or (abs(h["diameter_mm"] - d) <= max(0.5, 0.05 * d) and math.hypot(h["center_uv"][0] - cx, h["center_uv"][1] - cy) <= d / 2.0)
+            for h in known
+        )
+        if same:
+            continue
+        if roundness(o["area_mm2"], o["perimeter_mm"]) >= ROUND_OPENING_MIN and depth_mm > 0:
+            point = tuple(cx * a + cy * b + frame["lo"] * c for a, b, c in zip(u, v, n))
+            bores.append({
+                "feature_type": "SimpleHole", "variant": "through", "diameter_mm": round(d, 3), "depth_mm": round(depth_mm, 3),
+                "depth_to_diameter": round(depth_mm / d, 2), "steps": [], "axis": list(frame["n"]),
+                "axis_point": [round(x, 4) for x in point], "angle_to_pull_deg": 0.0, "face_ids": list(o["face_ids"]),
+                "center_uv": [cx, cy], "from_opening": True,
+            })
+        else:
+            cutouts.append({
+                "area_mm2": o["area_mm2"], "perimeter_mm": o["perimeter_mm"], "face_ids": list(o["face_ids"]),
+                "centroid_uv": o["centroid_uv"], "ring_uv": o["ring_uv"],
+            })
+    for i, b in enumerate(bores, len(known) + 1):
+        b["id"] = f"hole-{i}"
+    for i, c in enumerate(cutouts, 1):
+        c["id"] = f"cutout-{i}"
+    return known + bores, cutouts
+
+
+def cutout_features(cutouts: Sequence[Dict[str, Any]], stable: Dict[int, str]) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for c in cutouts:
+        occ: Dict[str, Any] = {"face_ids": sorted(c["face_ids"]), "area_mm2": c["area_mm2"], "perimeter_mm": c["perimeter_mm"]}
+        ids = [stable.get(f) for f in occ["face_ids"]]
+        if ids and all(ids):
+            occ["source_face_stable_ids"] = ids
+        out.append({"id": c["id"], "feature_type": "Cutout", "variant": "through", "occurrences": [occ]})
+    return out
 
 
 def face_curvature(shape: Any, ids: Set[int]) -> Dict[int, float]:
@@ -419,13 +485,17 @@ class CompositeFeatureExtractor:
             shape_outline, tool, bag, levels, stack = made["outline"], made["tool"], made["bag"], made["levels"], made["stack"]
             edges = set(area) - tool - bag - hole_faces
             curv = curvature_summary({i: 0.0 for i in tool}, area)
+        depth = stack["height_mm"] if stack else (levels[-1]["thickness_mm"] if levels else 0.0)
+        all_holes, cutouts = cut_features(holes["holes"], shape_outline["openings"], shape_outline["frame"], depth)
+        cut_faces = {i for h in all_holes for i in h["face_ids"]} | {i for c in cutouts for i in c["face_ids"]}
+        edges = edges - cut_faces
 
         stable: Dict[int, str] = {}
         try:
             stable = build_stable_face_id_map(shape)
         except Exception as e:
             logger.warning(f"[Composites] stable_face_id build failed: {e}")
-        features = hole_features(holes["holes"], stable) + skin_features(tool, levels, edges, stable)
+        features = hole_features(all_holes, stable) + cutout_features(cutouts, stable) + skin_features(tool, levels, edges, stable)
         skin_t = levels[0]["thickness_mm"] if levels else None
         tool_area = stack["outline_area_mm2"] if stack else round(sum(area[i] for i in tool), 2)
         bag_area = stack["outline_area_mm2"] if stack else round(sum(area[i] for i in bag), 2)
@@ -433,7 +503,7 @@ class CompositeFeatureExtractor:
         logger.info(
             f"[Composites] form={form} layup={[round(c, 3) for c in direction]} ({layup.source}) tool_area={tool_area:.0f}mm2 "
             f"levels={[l['thickness_mm'] for l in levels]} trim={shape_outline['trim_length_mm']}mm openings={len(shape_outline['openings'])} "
-            f"holes={len(holes['holes'])} curvature_max={curv['max_per_m']}/m"
+            f"holes={len(all_holes)} cutouts={len(cutouts)} curvature_max={curv['max_per_m']}/m"
         )
         return {
             "extraction_version": VERSION,
@@ -456,9 +526,11 @@ class CompositeFeatureExtractor:
             "curvature": curv,
             "holes": [
                 {"id": h["id"], "variant": h["variant"], "diameter_mm": h["diameter_mm"], "depth_mm": h["depth_mm"],
-                 "angle_to_layup_deg": h["angle_to_pull_deg"], "face_ids": h["face_ids"]}
-                for h in holes["holes"]
+                 "angle_to_layup_deg": h["angle_to_pull_deg"], "face_ids": h["face_ids"], "axis": h["axis"],
+                 "axis_point": h["axis_point"], "center_uv": h["center_uv"]}
+                for h in all_holes
             ],
+            "cutouts": cutouts,
             "feature_graph_v2": {
                 "metadata": {"face_map": face_map or [], "stl_tri_total": face_map_tri_total or None, "stable_face_ids": stable},
                 "features": features,

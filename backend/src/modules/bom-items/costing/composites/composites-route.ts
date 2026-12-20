@@ -356,12 +356,14 @@ export function trimSeconds(trimLengthMm: number): { sec: number; feedMmPerMin: 
 }
 
 export interface CompositeHole {
+  featureId: string | null;
   diameterMm: number;
   depthMm: number;
   faceIds: readonly number[];
 }
 
-export interface CompositeOpening {
+export interface CompositeCutout {
+  featureId: string | null;
   areaMm2: number;
   perimeterMm: number;
   faceIds: readonly number[];
@@ -381,27 +383,30 @@ export interface CompositeDrillData {
 
 export interface DrilledFeature {
   name: string;
+  featureId: string | null;
   diameterMm: number;
   depthMm: number;
   faceIds: readonly number[];
   row: CompositeDrillRow;
-  from: 'hole' | 'opening';
 }
 
 export interface RoutedFeature {
   name: string;
+  featureId: string | null;
   perimeterMm: number;
   faceIds: readonly number[];
   why: string;
 }
 
-export const ROUND_OPENING_MIN = 0.97;
+export const TRIM_EDGE_FEATURE = 'trim-edge';
 
-export const openingRoundness = (o: Pick<CompositeOpening, 'areaMm2' | 'perimeterMm'>) =>
-  o.perimeterMm > 0 ? (4 * Math.PI * o.areaMm2) / o.perimeterMm ** 2 : 0;
-
-export const openingDiameterMm = (o: Pick<CompositeOpening, 'areaMm2'>) =>
-  2 * Math.sqrt(o.areaMm2 / Math.PI);
+export const featureRefsOf = (featureId: string | null) =>
+  featureId
+    ? {
+        featureIds: [featureId],
+        occurrenceRefs: [{ featureId, occurrenceIndex: 0 }],
+      }
+    : {};
 
 export const cutFeatureRef = (
   f: { name: string; faceIds: readonly number[] },
@@ -417,29 +422,28 @@ const drillRowFor = (drill: CompositeDrillData | null, d: number) =>
     : null;
 
 export function compositeCutFeatures(
-  part: Pick<CompositePart, 'holes' | 'openings' | 'levels'>,
+  part: Pick<CompositePart, 'holes' | 'cutouts'>,
   drill: CompositeDrillData | null,
 ): { drilled: DrilledFeature[]; routed: RoutedFeature[] } {
-  const through = Math.max(0, ...part.levels.map((l) => l.thicknessMm));
   const drilled: DrilledFeature[] = [];
   const routed: RoutedFeature[] = [];
   const largest = Math.max(0, ...(drill?.rows ?? []).map((r) => r.maxMm));
-  const unmatched = [...part.holes];
   part.holes.forEach((h, i) => {
     const d = r2(h.diameterMm);
     const row = drillRowFor(drill, h.diameterMm);
     if (row)
       drilled.push({
         name: `Hole ${i + 1}: Ø${d} mm x ${r2(h.depthMm)} mm`,
+        featureId: h.featureId,
         diameterMm: h.diameterMm,
         depthMm: h.depthMm,
         faceIds: h.faceIds,
         row,
-        from: 'hole',
       });
     else
       routed.push({
         name: `Hole ${i + 1}: Ø${d} mm`,
+        featureId: h.featureId,
         perimeterMm: Math.PI * h.diameterMm,
         faceIds: h.faceIds,
         why: drill
@@ -447,42 +451,15 @@ export function compositeCutFeatures(
           : 'no drilling data on file: the router cuts it round',
       });
   });
-  part.openings.forEach((o, i) => {
-    const round = openingRoundness(o) >= ROUND_OPENING_MIN;
-    const d = openingDiameterMm(o);
-    const same = round
-      ? unmatched.findIndex(
-          (h) => Math.abs(h.diameterMm - d) <= Math.max(0.5, 0.05 * h.diameterMm),
-        )
-      : -1;
-    if (same >= 0) {
-      unmatched.splice(same, 1);
-      return;
-    }
-    const row = round ? drillRowFor(drill, d) : null;
-    if (row && through > 0)
-      drilled.push({
-        name: `Bore ${i + 1}: Ø${r2(d)} mm x ${r2(through)} mm`,
-        diameterMm: d,
-        depthMm: through,
-        faceIds: o.faceIds,
-        row,
-        from: 'opening',
-      });
-    else
-      routed.push({
-        name: round
-          ? `Bore ${i + 1}: Ø${r2(d)} mm`
-          : `Cut-out ${i + 1}: ${r2(o.areaMm2)} mm²`,
-        perimeterMm: o.perimeterMm,
-        faceIds: o.faceIds,
-        why: round
-          ? drill
-            ? `larger than the largest drill on file (${r2(largest)} mm)`
-            : 'no drilling data on file'
-          : 'not round: the router cuts its edge',
-      });
-  });
+  part.cutouts.forEach((c, i) =>
+    routed.push({
+      name: `Cut-out ${i + 1}: ${r2(c.areaMm2)} mm²`,
+      featureId: c.featureId,
+      perimeterMm: c.perimeterMm,
+      faceIds: c.faceIds,
+      why: 'not round: the router cuts its edge',
+    }),
+  );
   return { drilled, routed };
 }
 
@@ -506,7 +483,7 @@ export interface LaminateLevel {
   faceIds: readonly number[];
 }
 
-export const COMPOSITES_EXTRACTION_VERSION = 'composites-3';
+export const COMPOSITES_EXTRACTION_VERSION = 'composites-4';
 
 export interface CompositePart {
   toolAreaMm2: number;
@@ -519,7 +496,7 @@ export interface CompositePart {
   heightMm: number;
   curvaturePerM: number;
   holes: readonly CompositeHole[];
-  openings: readonly CompositeOpening[];
+  cutouts: readonly CompositeCutout[];
 }
 
 export interface CompositeMaterial extends SandMaterial {
@@ -1593,6 +1570,7 @@ function routesOfMaterial(
         featureType: 'Trim edge',
         timeSec: r2(part.trimLengthMm * secPerMm),
         count: 1,
+        ...featureRefsOf(TRIM_EDGE_FEATURE),
       },
       ...cuts.routed.map((f) => ({
         name: `${f.name}: ${r2(f.perimeterMm)} mm edge`,
@@ -1600,6 +1578,7 @@ function routesOfMaterial(
         timeSec: r2(f.perimeterMm * secPerMm),
         count: 1,
         ...(f.faceIds.length ? { faceIds: [...f.faceIds] } : {}),
+        ...featureRefsOf(f.featureId),
       })),
     ].filter((b) => b.timeSec > 0);
     return { ...costed.line, featureBreakdown: breakdown, actsOnWholePart: true };
@@ -1631,7 +1610,7 @@ function routesOfMaterial(
                   kind: 'input' as const,
                   value: r2(e.f.diameterMm),
                   unit: 'mm',
-                  source: `${e.f.from === 'hole' ? 'the hole' : 'the round opening'} measured from the CAD: Ø${r2(e.f.diameterMm)} mm, ${r2(e.f.depthMm)} mm deep${e.f.from === 'opening' ? ' (through the laminate)' : ''}`,
+                  source: `the hole${e.f.featureId ? ` feature ${e.f.featureId}` : ''} in the CAD feature extraction: Ø${r2(e.f.diameterMm)} mm, ${r2(e.f.depthMm)} mm deep`,
                   ref: cutFeatureRef(e.f, 'hole_diameters'),
                 },
                 {
@@ -1674,8 +1653,11 @@ function routesOfMaterial(
         timeSec: r2(perHole[i] ?? 0),
         count: 1,
         ...(f.faceIds.length ? { faceIds: [...f.faceIds] } : {}),
+        ...featureRefsOf(f.featureId),
       })),
-      actsOnWholePart: cuts.drilled.every((f) => f.faceIds.length === 0),
+      actsOnWholePart: cuts.drilled.every(
+        (f) => f.faceIds.length === 0 && f.featureId == null,
+      ),
     };
   })();
 

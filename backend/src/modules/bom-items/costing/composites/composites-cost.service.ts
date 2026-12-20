@@ -82,8 +82,22 @@ export interface CompositeLaminateSummary {
   footprintMm?: number[] | null;
   heightMm?: number | null;
   curvaturePerM?: number | null;
-  holes?: { diameterMm: number; depthMm: number; faceIds?: number[] }[] | null;
-  openings?: { areaMm2: number; perimeterMm: number; faceIds?: number[] }[] | null;
+  holes?:
+    | {
+        featureId?: string;
+        diameterMm: number;
+        depthMm: number;
+        faceIds?: number[];
+      }[]
+    | null;
+  cutouts?:
+    | {
+        featureId?: string;
+        areaMm2: number;
+        perimeterMm: number;
+        faceIds?: number[];
+      }[]
+    | null;
   levels?: Array<{
     thicknessMm: number;
     regionAreaMm2: number;
@@ -227,15 +241,29 @@ export function compositeLaminateOf(features: unknown): Raw | null {
       const diameterMm = positive(h.diameter_mm);
       const depthMm = positive(h.depth_mm);
       return diameterMm != null && depthMm != null
-        ? [{ diameterMm, depthMm, faceIds: (h.face_ids ?? []) as number[] }]
+        ? [
+            {
+              ...(typeof h.id === 'string' ? { featureId: h.id } : {}),
+              diameterMm,
+              depthMm,
+              faceIds: (h.face_ids ?? []) as number[],
+            },
+          ]
         : [];
     }),
-    openings: list(outline?.openings).flatMap((raw) => {
-      const o = rec(raw) ?? {};
-      const areaMm2 = positive(o.area_mm2);
-      const perimeterMm = positive(o.perimeter_mm);
+    cutouts: list(f.cutouts).flatMap((raw) => {
+      const c = rec(raw) ?? {};
+      const areaMm2 = positive(c.area_mm2);
+      const perimeterMm = positive(c.perimeter_mm);
       return areaMm2 != null && perimeterMm != null
-        ? [{ areaMm2, perimeterMm, faceIds: (o.face_ids ?? []) as number[] }]
+        ? [
+            {
+              ...(typeof c.id === 'string' ? { featureId: c.id } : {}),
+              areaMm2,
+              perimeterMm,
+              faceIds: (c.face_ids ?? []) as number[],
+            },
+          ]
         : [];
     }),
     levels: list(rec(f.thickness)?.levels).map((raw) => {
@@ -297,13 +325,13 @@ export function compositePart(m: CompositeLaminateSummary | null | undefined): {
       holes: (m.holes ?? []).flatMap((h) => {
         const [diameterMm, depthMm] = [positive(h.diameterMm), positive(h.depthMm)];
         return diameterMm != null && depthMm != null
-          ? [{ diameterMm, depthMm, faceIds: h.faceIds ?? [] }]
+          ? [{ featureId: h.featureId ?? null, diameterMm, depthMm, faceIds: h.faceIds ?? [] }]
           : [];
       }),
-      openings: (m.openings ?? []).flatMap((o) => {
-        const [areaMm2, perimeterMm] = [positive(o.areaMm2), positive(o.perimeterMm)];
+      cutouts: (m.cutouts ?? []).flatMap((c) => {
+        const [areaMm2, perimeterMm] = [positive(c.areaMm2), positive(c.perimeterMm)];
         return areaMm2 != null && perimeterMm != null
-          ? [{ areaMm2, perimeterMm, faceIds: o.faceIds ?? [] }]
+          ? [{ featureId: c.featureId ?? null, areaMm2, perimeterMm, faceIds: c.faceIds ?? [] }]
           : [];
       }),
     },
