@@ -72,7 +72,7 @@ export class DatabaseService {
     const adminEmail = this.getAdminFallbackEmail();
     if (!adminEmail) {
       this.logger.warn(
-        'ADMIN_FALLBACK_EMAIL is not set — the development auth bypass has no account to act as. Requests without a bearer token will be rejected.',
+        'ADMIN_FALLBACK_EMAIL is not set: the development auth bypass has no account to act as. Requests without a bearer token will be rejected.',
       );
       return null;
     }

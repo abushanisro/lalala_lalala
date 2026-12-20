@@ -449,7 +449,7 @@ export interface Toolpath {
 }
 
 export function formatSeconds(s: number): string {
-  if (!Number.isFinite(s) || s < 0) return '—';
+  if (!Number.isFinite(s) || s < 0) return 'Not set';
   if (s < 60) return `${(Math.round(s * 10) / 10).toString()} s`;
   const whole = Math.round(s);
   if (whole >= 3600) {
@@ -758,7 +758,7 @@ export function toolSheet(
 ): ToolSheetRow[] {
   const rows = new Map<string, ToolSheetRow>();
   for (const o of result.operations) {
-    const key = o.tool ?? '—';
+    const key = o.tool ?? 'Not set';
     const row = rows.get(key) ?? {
       tool: key,
       label: null,
@@ -816,14 +816,17 @@ export function toolSpeedText(row: Pick<ToolSheetRow, 'rpm' | 'rpmTo' | 'feedMmM
 } {
   const n = (v: number) => Math.round(v).toLocaleString();
   if (row.rpm == null)
-    return { rpm: '—', feed: row.feedMmMin != null ? n(row.feedMmMin) : '—' };
+    return { rpm: 'Not set', feed: row.feedMmMin != null ? n(row.feedMmMin) : 'Not set' };
   if (row.rpmTo == null)
-    return { rpm: n(row.rpm), feed: row.feedMmMin != null ? n(row.feedMmMin) : '—' };
+    return {
+      rpm: n(row.rpm),
+      feed: row.feedMmMin != null ? n(row.feedMmMin) : 'Not set',
+    };
   return {
     rpm: `${n(row.rpm)}–${n(row.rpmTo)}`,
     feed:
       row.feedMmMin != null && row.rpm > 0
         ? `${n(row.feedMmMin)}–${n((row.feedMmMin * row.rpmTo) / row.rpm)}`
-        : '—',
+        : 'Not set',
   };
 }

@@ -832,8 +832,8 @@ export function keywayBroachingLookupSeeds(
   };
   const passesSource =
     choice.kind === 'pull'
-      ? `${src} — Passes`
-      : `${src} — ${choice.passes - 1} shim${choice.passes === 2 ? '' : 's'} + the first pass`;
+      ? `${src} · Passes`
+      : `${src} · ${choice.passes - 1} shim${choice.passes === 2 ? '' : 's'} + the first pass`;
   const positioningVar =
     choice.kind === 'pull'
       ? 'singlePassKeywayBroachingPositioningTime'
@@ -952,7 +952,7 @@ export function rechuckLookupSeeds(
         min,
         held
           ? `The workholder chosen for the second chucking (rule ${held.rule ?? 'not named'}): tblInstallingTurningWorkholders "${name}" row`
-          : 'Assumption: part re-held in a standard 3-jaw chuck — tblInstallingTurningWorkholders "3 Jaw Chuck" row',
+          : 'Assumption: part re-held in a standard 3-jaw chuck · tblInstallingTurningWorkholders "3 Jaw Chuck" row',
         { table: 'tblInstallingTurningWorkholders', row: { Name: name } },
         'Install And Remove Time (min)',
       ),

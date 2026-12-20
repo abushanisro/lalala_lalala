@@ -220,7 +220,7 @@ export class ExcelReportService {
       }
     } else {
       liveSummaryError =
-        'No digital factory location on file for this route — live verification unavailable.';
+        'No digital factory location on file for this route: live verification unavailable.';
     }
 
     const wb = new ExcelJS.Workbook();
@@ -343,7 +343,7 @@ export class ExcelReportService {
     ws.mergeCells(r, 3, r, 4);
     ws.getCell(r, 3).value =
       `Generated ${new Date().toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' })}  ·  ` +
-      'blue cells are inputs — edit them and the cost recalculates  ·  ' +
+      'blue cells are inputs: edit them and the cost recalculates  ·  ' +
       (source === 'live'
         ? 'figures are the cost shown on screen'
         : 'built from the saved route (no live cost was available)');
@@ -369,33 +369,33 @@ export class ExcelReportService {
       [...new Set(lines.map((l) => l.processGroup).filter(Boolean))].join(', ') || null;
 
     r++;
-    labelValue(r, 3, 'Part Number', item.part_number ?? '—');
-    labelValue(r, 5, 'Digital Factory', digitalFactory ?? '—');
+    labelValue(r, 3, 'Part Number', item.part_number ?? 'Not set');
+    labelValue(r, 5, 'Digital Factory', digitalFactory ?? 'Not set');
     r++;
-    labelValue(r, 3, 'Part Name', partName ?? '—');
-    labelValue(r, 5, 'Batch Size', batchSizeHeader ?? '—');
+    labelValue(r, 3, 'Part Name', partName ?? 'Not set');
+    labelValue(r, 5, 'Batch Size', batchSizeHeader ?? 'Not set');
     r++;
     labelValue(
       r,
       3,
       'Material',
-      [item.material, item.material_grade].filter(Boolean).join(' / ') || '—',
+      [item.material, item.material_grade].filter(Boolean).join(' / ') || 'Not set',
     );
-    labelValue(r, 5, 'Annual Volume', item.annual_volume ?? '—');
+    labelValue(r, 5, 'Annual Volume', item.annual_volume ?? 'Not set');
     r++;
-    labelValue(r, 3, 'Process Group', processGroups ?? item.family_classification ?? '—');
-    labelValue(r, 5, 'Quantity', item.quantity ?? '—');
+    labelValue(r, 3, 'Process Group', processGroups ?? item.family_classification ?? 'Not set');
+    labelValue(r, 5, 'Quantity', item.quantity ?? 'Not set');
     r++;
-    labelValue(r, 3, 'Weight (kg)', item.weight ?? '—');
+    labelValue(r, 3, 'Weight (kg)', item.weight ?? 'Not set');
     labelValue(
       r,
       5,
       `Material Unit Cost (${money.symbol}/kg)`,
-      materialUnitCost != null ? materialUnitCost : '—',
+      materialUnitCost != null ? materialUnitCost : 'Not set',
     );
     if (ws.getCell(r, 6).value != null) ws.getCell(r, 6).numFmt = CURRENCY_FMT;
     r++;
-    labelValue(r, 3, 'Make / Buy', item.make_buy ?? '—');
+    labelValue(r, 3, 'Make / Buy', item.make_buy ?? 'Not set');
     labelValue(r, 5, 'Currency', money.code);
     r = Math.max(r + 1, IMAGE_ROWS + 2);
 
@@ -442,14 +442,14 @@ export class ExcelReportService {
     ws.getCell(r, 1).value = 'Machine Route';
     ws.getCell(r, 1).font = LABEL_FONT;
     ws.mergeCells(r, 2, r, colCount);
-    ws.getCell(r, 2).value = route || '—';
+    ws.getCell(r, 2).value = route || 'Not set';
     ws.getCell(r, 2).alignment = { wrapText: true };
     r += 2;
 
     let matTotalRange: string | null = null;
     if (cost.materialLines.length > 0) {
       ws.mergeCells(r, 1, r, colCount);
-      ws.getCell(r, 1).value = 'Material Lines (editable — 8-step formula)';
+      ws.getCell(r, 1).value = 'Material Lines (editable · 8-step formula)';
       ws.getCell(r, 1).font = SECTION_FONT;
       ws.getCell(r, 1).fill = SECTION_FILL;
       for (let c = 2; c <= colCount; c++) ws.getCell(r, c).fill = SECTION_FILL;
@@ -534,7 +534,7 @@ export class ExcelReportService {
     }
 
     ws.mergeCells(r, 1, r, colCount);
-    ws.getCell(r, 1).value = 'Cost Summary by Process (editable — change any blue cell)';
+    ws.getCell(r, 1).value = 'Cost Summary by Process (editable: change any blue cell)';
     ws.getCell(r, 1).font = SECTION_FONT;
     ws.getCell(r, 1).fill = SECTION_FILL;
     for (let c = 2; c <= colCount; c++) ws.getCell(r, c).fill = SECTION_FILL;
@@ -770,7 +770,7 @@ export class ExcelReportService {
         partCost: `B${rows.manufacturingCost}`,
       };
       ws.getCell(r, 1).value =
-        `Ex-works quote — ${quote.location} rates (${quote.source === 'organization' ? "the organization's own" : 'default'}); blue rates are inputs`;
+        `Ex-works quote · ${quote.location} rates (${quote.source === 'organization' ? "the organization's own" : 'default'}); blue rates are inputs`;
       ws.getCell(r, 1).font = LABEL_FONT;
       r++;
       const first = r;
@@ -831,7 +831,7 @@ export class ExcelReportService {
     ws.getCell(1, 1).font = { bold: true, size: 10, color: { argb: 'FF374151' } };
     ws.mergeCells(2, 1, 2, 5);
     ws.getCell(2, 1).value =
-      'Live CAD calculation reference — recomputed fresh from geometry. ' +
+      'Live CAD calculation reference, recomputed fresh from geometry. ' +
       'Sheet 1 is built from this same computation, so its process lines match.';
     ws.getCell(2, 1).font = { italic: true, size: 8, color: { argb: 'FF9CA3AF' } };
     ws.getRow(2).height = 24;
@@ -845,7 +845,7 @@ export class ExcelReportService {
     }
     if (liveSummary.scenarioReady === false) {
       ws.getCell(r, 1).value =
-        `Scenario not ready — missing: ${(liveSummary.missingInputs ?? []).join(', ') || 'unknown'}`;
+        `Scenario not ready. Missing: ${(liveSummary.missingInputs ?? []).join(', ') || 'unknown'}`;
       ws.getCell(r, 1).font = { italic: true, color: { argb: 'FF9CA3AF' } };
       return;
     }
@@ -855,7 +855,7 @@ export class ExcelReportService {
       ws.mergeCells(r, 1, r, 5);
       const head = ws.getCell(r, 1);
       head.value =
-        `${line.operation ?? line.process}  —  ${line.machineName ?? line.machineClass}  ·  ` +
+        `${line.operation ?? line.process}  ·  ${line.machineName ?? line.machineClass}  ·  ` +
         `${(line.cycleTimeMin * 60).toFixed(1)}s  ·  ${money.symbol}${line.totalCost.toFixed(2)}`;
       head.font = HEADER_FONT;
       head.fill = HEADER_FILL;
@@ -911,7 +911,7 @@ export class ExcelReportService {
         r++;
         for (const step of trace) {
           ws.getCell(r, 1).value = step.displayLabel;
-          ws.getCell(r, 2).value = step.value ?? '—';
+          ws.getCell(r, 2).value = step.value ?? 'Not set';
           ws.getCell(r, 3).value = step.unit ?? '';
           ws.getCell(r, 4).value = step.formula ?? step.source ?? '';
           ws.getCell(r, 4).font = { italic: true, size: 9, color: { argb: 'FF6B7280' } };

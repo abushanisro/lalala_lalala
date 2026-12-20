@@ -63,7 +63,7 @@ export function CadFeatureViewer({
     <div className="relative h-full w-full bg-linear-to-b from-[#e6f0e7] to-[#b4d2b7]">
       <div className="absolute left-2 top-2 z-10 flex items-center gap-1 rounded border border-[#c4cfc6] bg-[#f3f6f3]/95 p-1 shadow-xs">
         <ToolButton
-          title="Home — fit the whole part"
+          title="Home: fit the whole part"
           onClick={() => {
             setFocus((f) => ({ on: 'part', nonce: f.nonce + 1 }));
           }}
@@ -81,7 +81,7 @@ export function CadFeatureViewer({
         </ToolButton>
         <span className="mx-0.5 h-5 w-px bg-[#c4cfc6]" />
         <ToolButton
-          title="Face — fill the measured faces"
+          title="Face: fill the measured faces"
           active={mode === 'face'}
           onClick={() => {
             setMode('face');
@@ -90,7 +90,7 @@ export function CadFeatureViewer({
           <Square className="h-4 w-4" />
         </ToolButton>
         <ToolButton
-          title="Edge — outline the measured faces"
+          title="Edge: outline the measured faces"
           active={mode === 'edge'}
           onClick={() => {
             setMode('edge');
@@ -103,10 +103,7 @@ export function CadFeatureViewer({
       {!mesh && !error && <Status text="Loading 3D model…" spinner />}
       {error && <Status text={error} />}
       {mesh && !selection && (
-        <Status
-          text="No CAD faces recorded for this value — re-analyse the part"
-          corner
-        />
+        <Status text="No CAD faces recorded for this value: re-analyse the part" corner />
       )}
 
       {mesh && (

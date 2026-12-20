@@ -473,7 +473,7 @@ export function SandCastingFeaturesPanel({
       </Group>
 
       {selectedRow && (
-        <Group title={`Properties — ${selectedRow.label}`}>
+        <Group title={`Properties · ${selectedRow.label}`}>
           <div className="divide-y divide-border/30">
             {castingFeatureProperties(selectedRow).map((p) => (
               <div key={p.name} className="flex gap-2 py-0.5">
@@ -606,7 +606,7 @@ function DfmGroup({
             {notEvaluated.map((n) => (
               <li key={n.rule}>
                 <span className="font-mono text-foreground">{n.rule}</span>{' '}
-                <span className="text-muted-foreground">— {n.reason}</span>
+                <span className="text-muted-foreground">· {n.reason}</span>
               </li>
             ))}
           </ul>

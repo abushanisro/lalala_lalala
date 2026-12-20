@@ -110,7 +110,7 @@ export class MHRService {
     );
     if (usedDefaults.length > 0) {
       this.logger.warn(
-        `Manual MHR entry: no stored value for ${usedDefaults.join(', ')} — effectiveHoursPerYear/totalAnnualCost use these defaults, not measured values.`,
+        `Manual MHR entry: no stored value for ${usedDefaults.join(', ')}. effectiveHoursPerYear/totalAnnualCost use these defaults, not measured values.`,
         'MHRService',
       );
     }
@@ -732,7 +732,7 @@ export class MHRService {
     ) {
       throw new BadRequestException(
         `No real value or industry benchmark data exists for: ${missingOverhead.join(' and ')}. ` +
-          `Enter the missing rate(s) manually, or use a machine name that matches real benchmark data — Machine Hour Rate cannot be created as a fabricated $0.`,
+          `Enter the missing rate(s) manually, or use a machine name that matches real benchmark data. Machine Hour Rate cannot be created as a fabricated $0.`,
       );
     }
 
@@ -1158,7 +1158,7 @@ export class MHRService {
     if (noRealOverheadDataAnywhere && existingTotalLocal > 0) {
       calculations.totalMachineHourRate = existingTotalLocal;
       this.logger.warn(
-        `MHR update ${id}: no Direct/Indirect overhead on file — preserving existing total_machine_hour_rate=${existingTotalLocal} instead of deriving $0`,
+        `MHR update ${id}: no Direct/Indirect overhead on file, preserving existing total_machine_hour_rate=${existingTotalLocal} instead of deriving $0`,
         'MHRService',
       );
     } else if (noRealOverheadDataAnywhere) {
@@ -1169,7 +1169,7 @@ export class MHRService {
         missingOverhead.push('Indirect Overhead Rate');
       throw new BadRequestException(
         `No real value or industry benchmark data exists for: ${missingOverhead.join(' and ')}. ` +
-          `Enter the missing rate(s) manually before saving — Machine Hour Rate cannot be updated to a fabricated $0.`,
+          `Enter the missing rate(s) manually before saving. Machine Hour Rate cannot be updated to a fabricated $0.`,
       );
     } else {
       const { currency: updCurrency } = getCurrencyForLocation(effectiveLocation);
@@ -1341,7 +1341,7 @@ export class MHRService {
 
     if (sheetsToProcess.length === 0) {
       this.logger.log(
-        'No MHR sheet found in Excel file — skipping MHR import',
+        'No MHR sheet found in Excel file: skipping MHR import',
         'MHRService',
       );
       return { imported: 0, skipped: 0, errors: [] };
@@ -1659,7 +1659,7 @@ export class MHRService {
                 Object.assign(specsObj, parsed);
             } catch {
               this.logger.warn(
-                `${machineName}: Specs JSON column contains invalid JSON — ignored: ${raw.slice(0, 80)}`,
+                `${machineName}: Specs JSON column contains invalid JSON, ignored: ${raw.slice(0, 80)}`,
                 'MHRService.importFromExcel',
               );
             }
@@ -1811,7 +1811,7 @@ export class MHRService {
           Math.abs(rawLhrUsdEffective - reconciledLhrTotal) / reconciledLhrTotal > 0.15
         ) {
           this.logger.warn(
-            `${machineName} (${locationVal}): lhr_usd_effective=${rawLhrUsdEffective} vs base+burden=${reconciledLhrTotal.toFixed(2)} — using base+burden as authoritative total`,
+            `${machineName} (${locationVal}): lhr_usd_effective=${rawLhrUsdEffective} vs base+burden=${reconciledLhrTotal.toFixed(2)}, using base+burden as authoritative total`,
             'MHRService.importFromExcel',
           );
         }
@@ -1840,7 +1840,7 @@ export class MHRService {
           nonCnyLocations.some((l) => locationVal.toLowerCase().includes(l))
         ) {
           this.logger.warn(
-            `${machineName}: currency=CNY but location="${locationVal}" — verify currency is correct for this cost centre`,
+            `${machineName}: currency=CNY but location="${locationVal}". Verify currency is correct for this cost centre`,
             'MHRService.importFromExcel',
           );
         }
@@ -2053,7 +2053,7 @@ export class MHRService {
                 ? parseFloat(((totalCapInvEngine * maintPct) / 100 / effHrs).toFixed(2))
                 : 0;
             this.logger.warn(
-              `${record.machine_name}: mroPerHr=${mroPerHrRaw.toFixed(2)} reset to engine-computed ${mroPerHr} (>20× depPerHr — USD→INR conversion error in source Excel)`,
+              `${record.machine_name}: mroPerHr=${mroPerHrRaw.toFixed(2)} reset to engine-computed ${mroPerHr} (>20× depPerHr, USD→INR conversion error in source Excel)`,
               'MHRService.importFromExcel',
             );
           }
@@ -2180,7 +2180,7 @@ export class MHRService {
       const missingCol = miss?.[1] ?? miss?.[2];
       if (missingCol) {
         this.logger.warn(
-          `MHR import chunk ${chunkIdx}: column '${missingCol}' missing (pending migration) — retrying without it`,
+          `MHR import chunk ${chunkIdx}: column '${missingCol}' missing (pending migration), retrying without it`,
           'MHRService',
         );
         excluded.add(missingCol);
@@ -2206,24 +2206,24 @@ export class MHRService {
     if (missingRateCurrencies.size > 0) {
       const list = [...missingRateCurrencies].join(', ');
       this.logger.warn(
-        `MHR import: no exchange rate on file for ${list} — affected rows kept raw USD figures`,
+        `MHR import: no exchange rate on file for ${list}. Affected rows kept raw USD figures`,
         'MHRService',
       );
       errors.push(
-        `No exchange rate on file for: ${list}. Add these to the exchange_rates table, then re-import — ` +
-          `affected rows were saved with unconverted USD figures and will under-price by the FX factor until fixed.`,
+        `No exchange rate on file for: ${list}. Add these to the exchange_rates table, then re-import. ` +
+          `Affected rows were saved with unconverted USD figures and will under-price by the FX factor until fixed.`,
       );
     }
 
     if (missingOperationalColsSet.size > 0) {
       const list = [...missingOperationalColsSet].join(', ');
       this.logger.warn(
-        `MHR import: workbook has no column for ${list} — all rows used assumed defaults for these fields`,
+        `MHR import: workbook has no column for ${list}. All rows used assumed defaults for these fields`,
         'MHRService',
       );
       errors.push(
         `Workbook has no column for: ${list}. All imported rows used assumed default values for these fields ` +
-          `(not the shop's real operational data) — add these columns and re-import for accurate rates.`,
+          `(not the shop's real operational data). Add these columns and re-import for accurate rates.`,
       );
     }
 

@@ -38,10 +38,10 @@ const STATUS: Record<MeasureMode, string> = {
 };
 
 const TYPE_LABEL: Record<string, string> = {
-  'face-face': 'Face — Face',
-  'edge-edge': 'Edge — Edge',
-  'point-point': 'Point — Point',
-  'arc-arc': 'Arc — Arc',
+  'face-face': 'Face · Face',
+  'edge-edge': 'Edge · Edge',
+  'point-point': 'Point · Point',
+  'arc-arc': 'Arc · Arc',
   mixed: 'Mixed',
 };
 
@@ -143,7 +143,7 @@ export function MeasurementPanel({
       {r.selA.type === 'arc' && r.measureType !== 'arc-arc' && !compact && (
         <div className="bg-[#3f3f3f] rounded px-1 py-0.5">
           <div className="text-[7px] text-brand-400 font-medium mb-0.5">
-            A — Arc/Circle
+            A · Arc/Circle
           </div>
           <div className="flex items-center justify-between">
             <span className="text-[7px] text-gray-400">Diameter</span>
@@ -156,7 +156,7 @@ export function MeasurementPanel({
       {r.selB.type === 'arc' && r.measureType !== 'arc-arc' && !compact && (
         <div className="bg-[#3f3f3f] rounded px-1 py-0.5">
           <div className="text-[7px] text-orange-400 font-medium mb-0.5">
-            B — Arc/Circle
+            B · Arc/Circle
           </div>
           <div className="flex items-center justify-between">
             <span className="text-[7px] text-gray-400">Diameter</span>
@@ -170,7 +170,7 @@ export function MeasurementPanel({
       {r.selA.type !== 'arc' && !compact && (
         <div className="bg-[#3f3f3f] rounded px-1 py-0.5">
           <div className="text-[7px] text-brand-400 font-medium mb-0.5">
-            A — {selLabel(r.selA)}
+            A · {selLabel(r.selA)}
           </div>
           <div className="font-mono text-[7px] text-white">
             {fmtPt(getSelectionPoint(r.selA))} {unit}
@@ -180,7 +180,7 @@ export function MeasurementPanel({
       {r.selB.type !== 'arc' && !compact && (
         <div className="bg-[#3f3f3f] rounded px-1 py-0.5">
           <div className="text-[7px] text-orange-400 font-medium mb-0.5">
-            B — {selLabel(r.selB)}
+            B · {selLabel(r.selB)}
           </div>
           <div className="font-mono text-[7px] text-white">
             {fmtPt(getSelectionPoint(r.selB))} {unit}
@@ -289,7 +289,7 @@ export function MeasurementPanel({
         {mode === 'PICKING_B' && selA && (
           <div className="bg-[#3f3f3f] rounded px-1 py-0.5 space-y-0.5">
             <div className="text-[7px] text-brand-400 font-medium">
-              A — {selLabel(selA)}
+              A · {selLabel(selA)}
             </div>
             {selA.type === 'arc' ? (
               <div className="flex items-center justify-between">

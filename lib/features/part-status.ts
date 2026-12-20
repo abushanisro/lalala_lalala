@@ -71,7 +71,7 @@ export function buildRiskFlags(
   if (item.tightestToleranceMm != null && item.tightestToleranceMm < 0.1)
     flags.push(`Tightest tolerance ±${item.tightestToleranceMm} mm`);
   if ((item.holeCount ?? 0) > 200)
-    flags.push(`${item.holeCount ?? 0} holes — high pierce count`);
+    flags.push(`${item.holeCount ?? 0} holes: high pierce count`);
   if ((item.bendCount ?? 0) > 40) flags.push(`${item.bendCount ?? 0} bends`);
   for (const w of (item.featureGraph?.dfmWarnings ?? []).filter(
     (x) => !isSupersededPlasticWarning(x),

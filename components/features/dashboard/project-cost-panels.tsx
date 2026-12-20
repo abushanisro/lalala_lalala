@@ -54,7 +54,7 @@ function Headline({ a, summary: s }: Props) {
       <Tile
         icon={Layers}
         label="Should-cost a year"
-        value={a.coverage.withAnnualVolume > 0 ? m(s.annualSpend) : '—'}
+        value={a.coverage.withAnnualVolume > 0 ? m(s.annualSpend) : 'Not set'}
         note={
           a.coverage.withAnnualVolume > 0
             ? 'unit should-cost × annual volume'
@@ -76,7 +76,7 @@ function Headline({ a, summary: s }: Props) {
         icon={PiggyBank}
         label="Gap to target"
         tone={s.gap == null ? 'muted' : s.gap >= 0 ? 'success' : 'destructive'}
-        value={s.gap == null ? '—' : signed(s.gap, a.currency)}
+        value={s.gap == null ? 'Not set' : signed(s.gap, a.currency)}
         note={
           s.gap == null
             ? 'target less should-cost, once a target is set'

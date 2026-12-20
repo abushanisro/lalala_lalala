@@ -74,7 +74,7 @@ export function CadEvidencePanel({
                   )
                 )}
                 {!highlight.reconciles &&
-                  ` — ${highlight.note ?? 'these faces do not fully account for the extracted value'}`}
+                  ` · ${highlight.note ?? 'these faces do not fully account for the extracted value'}`}
               </p>
               <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
                 <span

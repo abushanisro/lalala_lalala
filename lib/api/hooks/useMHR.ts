@@ -273,7 +273,7 @@ export function useUpdateMHR() {
         queryClient.setQueryData(mhrKeys.detail(variables.id), context.previousDetail);
       }
       if (variables.silent) {
-        toast.error('Change reverted — could not save to the server.');
+        toast.error('Change reverted: could not save to the server.');
         return;
       }
       if (error.status === 400) {
@@ -339,11 +339,11 @@ export function useImportMHRFromExcel() {
         toast.error(`Import failed: ${result.errors[0]}`);
       } else if (result.skipped > 0) {
         toast.info(
-          `MHR: all ${result.skipped} records already exist — nothing new imported`,
+          `MHR: all ${result.skipped} records already exist. Nothing new imported`,
         );
       } else {
         toast.warning(
-          'MHR: 0 records imported — file may be empty or format not recognised',
+          'MHR: 0 records imported. File may be empty or format not recognised',
         );
       }
     },

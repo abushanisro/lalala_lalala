@@ -6,8 +6,8 @@ export enum BOMItemType {
 }
 
 export const ITEM_TYPE_LABELS: Record<BOMItemType, string> = {
-  [BOMItemType.ASSEMBLY]: 'L0 — Assembly',
-  [BOMItemType.SUB_ASSEMBLY]: 'L1 — Sub-Assembly',
-  [BOMItemType.CHILD_PART]: 'L2 — Component / Child Part',
+  [BOMItemType.ASSEMBLY]: 'L0 · Assembly',
+  [BOMItemType.SUB_ASSEMBLY]: 'L1 · Sub-Assembly',
+  [BOMItemType.CHILD_PART]: 'L2 · Component / Child Part',
   [BOMItemType.SPECIFICATION]: 'Specification',
 };

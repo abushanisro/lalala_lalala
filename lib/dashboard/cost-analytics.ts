@@ -28,7 +28,7 @@ export function money(
   currency: string,
   compact = false,
 ): string {
-  if (amount == null || !Number.isFinite(amount)) return '—';
+  if (amount == null || !Number.isFinite(amount)) return 'Not set';
   const small = Math.abs(amount) < 100;
   return new Intl.NumberFormat(currency === 'INR' ? 'en-IN' : 'en-US', {
     style: 'currency',
@@ -52,7 +52,7 @@ export function decades(values: readonly number[]): number[] {
   return Array.from({ length: high - low + 1 }, (_, i) => Number(`1e${low + i}`));
 }
 export const percent = (share: number | null, digits = 0): string =>
-  share == null ? '—' : `${(share * 100).toFixed(digits)}%`;
+  share == null ? 'Not set' : `${(share * 100).toFixed(digits)}%`;
 const share = (part: number, whole: number): number | null =>
   whole > 0 ? part / whole : null;
 

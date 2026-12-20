@@ -103,7 +103,7 @@ export function suggestMaterialCandidates(
         name: 'SS304 Sheet',
         reason:
           hasHygienic || hasCorrosion
-            ? 'Hygienic / food / corrosion-resistant application detected — austenitic stainless steel required'
+            ? 'Hygienic / food / corrosion-resistant application detected: austenitic stainless steel required'
             : 'Suitable when corrosion resistance required without coating · common in outdoor or wet environments',
         score: cap(ss304Score),
       },
@@ -136,7 +136,7 @@ export function suggestMaterialCandidates(
     {
       name: 'Aluminium 6061-T6 Bar',
       reason: hasAnodize
-        ? 'Anodizing detected — aluminium alloy substrate required · T6 temper gives good strength-to-weight ratio'
+        ? 'Anodizing detected: aluminium alloy substrate required · T6 temper gives good strength-to-weight ratio'
         : 'Lightweight with excellent machinability · suitable for precision machined parts requiring good surface finish',
       score: cap(alScore),
     },
@@ -144,7 +144,7 @@ export function suggestMaterialCandidates(
       name: 'SS304 Bar',
       reason:
         hasHygienic || hasCorrosion
-          ? 'Hygienic / food / corrosion-resistant application detected — stainless steel required'
+          ? 'Hygienic / food / corrosion-resistant application detected: stainless steel required'
           : 'Use for corrosion environments, chemical exposure, or hygienic applications',
       score: cap(ss304Score),
     },

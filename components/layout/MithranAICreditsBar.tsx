@@ -104,7 +104,7 @@ export function MithranAICreditsBar() {
     ? ((user.user_metadata?.organization as string | undefined) ??
       (user.user_metadata?.org_name as string | undefined) ??
       orgFromEmail(user.email ?? ''))
-    : '—';
+    : 'Not set';
 
   const { data: usage, isError } = useAiUsage();
   const { data: account, isError: accountError } = useAiAccount();
@@ -252,7 +252,7 @@ export function MithranAICreditsBar() {
                 />
                 <AccountTile
                   label="Prompt caching"
-                  value={cacheShare === null ? '—' : wholePercent(cacheShare)}
+                  value={cacheShare === null ? 'Not set' : wholePercent(cacheShare)}
                   note="input read from cache · 7 days"
                 />
                 <AccountTile
@@ -275,7 +275,7 @@ export function MithranAICreditsBar() {
           <div className={TILE_GRID}>
             <AccountTile
               label="Used today"
-              value={usage ? tokenCount(used) : '—'}
+              value={usage ? tokenCount(used) : 'Not set'}
               share={usage ? share : null}
               note={
                 usage
@@ -288,13 +288,13 @@ export function MithranAICreditsBar() {
             />
             <AccountTile
               label="Remaining today"
-              value={usage ? tokenCount(remaining) : '—'}
+              value={usage ? tokenCount(remaining) : 'Not set'}
               note={usage ? `resets ${resetsIn(usage.resetsAt, new Date())}` : 'tokens'}
               title="The daily allowance starts again at 00:00 UTC"
             />
             <AccountTile
               label="Your own today"
-              value={usage ? tokenCount(usage.user.tokensEverywhere) : '—'}
+              value={usage ? tokenCount(usage.user.tokensEverywhere) : 'Not set'}
               share={usage ? ownShare : null}
               note={
                 usage
@@ -304,7 +304,7 @@ export function MithranAICreditsBar() {
             />
             <AccountTile
               label="Last 30 days"
-              value={month ? tokenCount(month.tokens) : '—'}
+              value={month ? tokenCount(month.tokens) : 'Not set'}
               note={month ? calls(month.calls) : 'tokens'}
             />
           </div>

@@ -27,7 +27,7 @@ export function customRate(rateText: string, reason: string): ResolvedRate | nul
   const rate = Number(rateText);
   const why = reason.trim();
   if (!rateText.trim() || !Number.isFinite(rate) || rate <= 0 || !why) return null;
-  return { rate, source: `user-entered — ${why}`, provider: null, rateDate: null };
+  return { rate, source: `user-entered · ${why}`, provider: null, rateDate: null };
 }
 
 export function scenarioFxSnapshot(input: {

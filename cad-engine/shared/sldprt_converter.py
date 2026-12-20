@@ -16,7 +16,7 @@ def _convert_via_solidworks(sldprt_path: str, step_path: str) -> bool:
         import win32com.client    # noqa: PLC0415
         import pythoncom          # noqa: PLC0415
     except ImportError:
-        logger.debug("pywin32 not installed — skipping SolidWorks COM path")
+        logger.debug("pywin32 not installed, skipping SolidWorks COM path")
         return False
 
     try:
@@ -27,7 +27,7 @@ def _convert_via_solidworks(sldprt_path: str, step_path: str) -> bool:
 
             doc = sw.OpenDoc6(sldprt_path, 1, 1, "", 0, 0)
             if doc is None:
-                logger.warning("SolidWorks COM: OpenDoc6 returned None — file may be corrupt or locked")
+                logger.warning("SolidWorks COM: OpenDoc6 returned None. File may be corrupt or locked")
                 return False
 
             doc.SaveAs3(step_path, 0, 0)
@@ -146,7 +146,7 @@ def convert(sldprt_path: str, temp_dir: str) -> str:
     on_windows = sys.platform == "win32"
     if on_windows:
         raise RuntimeError(
-            "Could not convert this SolidWorks file. Tried SolidWorks COM automation and FreeCAD — neither succeeded. "
+            "Could not convert this SolidWorks file. Tried SolidWorks COM automation and FreeCAD: neither succeeded. "
             "Options:\n"
             "• Export from SolidWorks directly: File → Save As → STEP AP214 (.step)\n"
             "• Install FreeCAD (https://www.freecad.org/) and restart the CAD engine"

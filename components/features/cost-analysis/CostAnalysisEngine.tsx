@@ -295,7 +295,7 @@ export const CostAnalysisEngine: React.FC<CostAnalysisEngineProps> = ({
                       {fmt(row.value)}
                     </td>
                     <td className="py-1.5 text-right tabular-nums text-muted-foreground">
-                      {mfg > 0 ? pct((row.value / mfg) * 100) : '—'}
+                      {mfg > 0 ? pct((row.value / mfg) * 100) : 'Not set'}
                     </td>
                   </tr>
                 ))}
@@ -361,7 +361,7 @@ export const CostAnalysisEngine: React.FC<CostAnalysisEngineProps> = ({
                         />
                         <span className="text-muted-foreground truncate">{d.label}</span>
                         <span className="ml-auto font-mono font-medium tabular-nums">
-                          {mfg > 0 ? pct((d.value / mfg) * 100) : '—'}
+                          {mfg > 0 ? pct((d.value / mfg) * 100) : 'Not set'}
                         </span>
                       </div>
                     ))}
@@ -434,7 +434,9 @@ export const CostAnalysisEngine: React.FC<CostAnalysisEngineProps> = ({
                       <td className="py-1.5 px-4 tabular-nums">{pl.opNbr}</td>
                       <td className="py-1.5 px-2">
                         <div className="max-w-[180px]">
-                          <p className="truncate font-medium">{pl.operation || '—'}</p>
+                          <p className="truncate font-medium">
+                            {pl.operation || 'Not set'}
+                          </p>
                           {pl.processGroup && (
                             <p className="truncate text-muted-foreground text-[10px]">
                               {pl.processGroup}
@@ -524,7 +526,7 @@ export const CostAnalysisEngine: React.FC<CostAnalysisEngineProps> = ({
                     <tr key={i} className="hover:bg-muted/20">
                       <td className="py-1.5 px-4 font-medium">{ml.materialName}</td>
                       <td className="py-1.5 px-2 text-muted-foreground">
-                        {ml.materialDescription || '—'}
+                        {ml.materialDescription || 'Not set'}
                       </td>
                       <td className="py-1.5 px-2 text-right tabular-nums font-mono">
                         {ml.netUsage.toFixed(4)}

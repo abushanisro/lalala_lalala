@@ -119,7 +119,7 @@ export function ExchangeRatesCard() {
             </CardTitle>
             <CardDescription>
               Your organization&apos;s budget rates (1 USD = rate) used by the Budget rate
-              type in your costing — organization admins can edit them; editing changes
+              type in your costing. Organization admins can edit them; editing changes
               your organization&apos;s rate only, needs a reason, and every change is kept
               as history
             </CardDescription>
@@ -220,7 +220,9 @@ export function ExchangeRatesCard() {
                           )}
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">
-                          {row.sourceModifiedAt ? row.sourceModifiedAt.slice(0, 10) : '—'}
+                          {row.sourceModifiedAt
+                            ? row.sourceModifiedAt.slice(0, 10)
+                            : 'Not set'}
                           {row.sourceModifiedBy ? ` · ${row.sourceModifiedBy}` : ''}
                           {row.sourceActive != null && (
                             <Badge variant="outline" className="ml-2 text-[10px]">

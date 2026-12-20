@@ -163,11 +163,11 @@ describe('PartSummaryView: the six panels of the Part Summary', () => {
     for (const s of [
       'Piece Part Cost (USD):|2.50',
       'Total Capital Investments (USD):|9,808.59',
-      'Fully Burdened Cost (USD):|—',
-      'Target Cost (USD):|—',
-      '% Variance To Target Cost:|—',
-      'Target Mass (kg):|—',
-      '% Variance To Target Mass:|—',
+      'Fully Burdened Cost (USD):|Not set',
+      'Target Cost (USD):|Not set',
+      '% Variance To Target Cost:|Not set',
+      'Target Mass (kg):|Not set',
+      '% Variance To Target Mass:|Not set',
     ])
       expect(out).toContain(s);
     const markup = html(BACK_COVER);
@@ -229,6 +229,6 @@ describe('a part with nothing applied', () => {
     expect(out).toContain('Length (mm)|170.52');
     expect(out).toContain('No cost applied.');
     expect(out).toContain('No process applied.');
-    expect(out).toContain('Piece Part Cost (USD):|—');
+    expect(out).toContain('Piece Part Cost (USD):|Not set');
   });
 });

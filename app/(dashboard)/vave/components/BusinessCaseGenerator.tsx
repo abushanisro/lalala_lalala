@@ -342,7 +342,9 @@ function A3Report({
                     </span>
                   </td>
                   <td className="px-4 py-2 text-center text-muted-foreground">
-                    {idea.timeToImplementMonths ? `${idea.timeToImplementMonths}mo` : '—'}
+                    {idea.timeToImplementMonths
+                      ? `${idea.timeToImplementMonths}mo`
+                      : 'Not set'}
                   </td>
                 </tr>
               ))}
@@ -411,7 +413,7 @@ function A3Report({
               <span
                 className={`font-semibold ${ecoRequired ? 'text-warning' : 'text-success'}`}
               >
-                {ecoRequired ? 'Yes — L3/High-risk changes' : 'No'}
+                {ecoRequired ? 'Yes · L3/High-risk changes' : 'No'}
               </span>
             </p>
             <p>
@@ -746,7 +748,7 @@ export function BusinessCaseGenerator({ projectId }: Props) {
 <body>
   <div class="header">
     <h1>VAVE Approval Request</h1>
-    <p>Value Analysis · Value Engineering Program — Engineering Change Authorization</p>
+    <p>Value Analysis · Value Engineering Program · Engineering Change Authorization</p>
   </div>
 
   <div class="meta">
@@ -965,7 +967,7 @@ export function BusinessCaseGenerator({ projectId }: Props) {
                   <span className="text-xs text-muted-foreground">Payback Period</span>
                 </div>
                 <p className="text-xl font-bold text-warning">
-                  {paybackMonths != null ? `${paybackMonths.toFixed(1)} mo` : '—'}
+                  {paybackMonths != null ? `${paybackMonths.toFixed(1)} mo` : 'Not set'}
                 </p>
               </CardContent>
             </Card>
@@ -995,12 +997,16 @@ export function BusinessCaseGenerator({ projectId }: Props) {
           <div className="flex items-center gap-4 px-3 py-2 bg-muted/30 rounded-lg text-sm">
             <div>
               <span className="text-muted-foreground text-xs">IRR</span>
-              <p className="font-bold">{irr != null ? `${irr.toFixed(1)}%` : '—'}</p>
+              <p className="font-bold">
+                {irr != null ? `${irr.toFixed(1)}%` : 'Not set'}
+              </p>
             </div>
             <div className="w-px h-8 bg-border" />
             <div>
               <span className="text-muted-foreground text-xs">ROI ({years}yr)</span>
-              <p className="font-bold">{roi != null ? `${roi.toFixed(1)}%` : '—'}</p>
+              <p className="font-bold">
+                {roi != null ? `${roi.toFixed(1)}%` : 'Not set'}
+              </p>
             </div>
             <div className="w-px h-8 bg-border" />
             <div>

@@ -66,6 +66,6 @@ describe('Machine-rate detail page', () => {
     const html = renderToStaticMarkup(createElement(MHRDetailPage));
     expect(html).toContain('Vacuum casting machine');
     expect(html).toContain('Landed Machine Cost');
-    expect(html).toContain('—');
+    expect(html).toContain('Not set');
   });
 });

@@ -65,14 +65,14 @@ function resolveOneRate(
       value: benchmarkValue,
       source: 'benchmark',
       confidence: 'medium',
-      reason: `${fieldLabel} from industry benchmark data (machine_library) — verify against this shop's actual cost`,
+      reason: `${fieldLabel} from industry benchmark data (machine_library): verify against this shop's actual cost`,
     };
   }
   return {
     value: null,
     source: 'no_rate',
     confidence: 'low',
-    reason: `No ${fieldLabel.toLowerCase()} on file — no real value or benchmark data exists`,
+    reason: `No ${fieldLabel.toLowerCase()} on file: no real value or benchmark data exists`,
   };
 }
 

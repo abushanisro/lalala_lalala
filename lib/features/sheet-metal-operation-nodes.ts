@@ -21,7 +21,7 @@ function highlightOf(
 
 const STATUS_LABEL: Record<CatalogOperation['status'], string> = {
   resolved: 'Resolved',
-  undecided: 'Undecided — several catalog operations fit',
+  undecided: 'Undecided: several catalog operations fit',
   infeasible: 'Not possible (see why)',
 };
 

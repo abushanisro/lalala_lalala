@@ -197,7 +197,7 @@ class SheetMetalFeatureExtractor:
         flat_part = sheet_thickness > 0 and min_bbox <= sheet_thickness * 1.5
         if bends["count"] > 0 and flat_part:
             logger.info(
-                f"[SheetMetal] flat-part guard: zeroing {bends['count']} bend candidate(s) — "
+                f"[SheetMetal] flat-part guard: zeroing {bends['count']} bend candidate(s), "
                 f"min bbox {min_bbox:.1f}mm ~ thickness {sheet_thickness:.1f}mm (flat blank)"
             )
             bends = {"count": 0, "radii": [], "all_radii": []}
@@ -3053,7 +3053,7 @@ class SheetMetalFeatureExtractor:
         if thickness > min(xy_dims) * 0.20:
             msg = (
                 f"thickness {thickness:.1f}mm > 20% of min-XY {min(xy_dims):.0f}mm"
-                f" — likely bbox artifact, not material gauge"
+                f", likely bbox artifact, not material gauge"
             )
             logger.warning(f"[SheetMetal] {msg}")
             warnings_emitted.append(msg)
@@ -3066,7 +3066,7 @@ class SheetMetalFeatureExtractor:
         if max_dim > 100 and flat_area < 5_000:
             msg = (
                 f"flat_area {flat_area:.0f}mm² implausibly small for"
-                f" {max_dim:.0f}mm part — dominant face may be wrong"
+                f" {max_dim:.0f}mm part: dominant face may be wrong"
             )
             logger.warning(f"[SheetMetal] {msg}")
             warnings_emitted.append(msg)
@@ -3074,7 +3074,7 @@ class SheetMetalFeatureExtractor:
         if cut_length > 0 and cut_length < outer_perimeter * 0.5:
             msg = (
                 f"cut_length {cut_length:.0f}mm < 50% of outer perimeter"
-                f" {outer_perimeter:.0f}mm — dominant face edges may be incomplete"
+                f" {outer_perimeter:.0f}mm: dominant face edges may be incomplete"
             )
             logger.warning(f"[SheetMetal] {msg}")
             warnings_emitted.append(msg)

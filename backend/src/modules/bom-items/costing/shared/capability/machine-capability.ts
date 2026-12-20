@@ -289,7 +289,7 @@ export function checkMachineCapability(
           capable: true,
           confidence: 'low',
           reasonCodes: ['DIMENSIONS_UNAVAILABLE'],
-          reasons: ['Dimensions unavailable — capability assumed'],
+          reasons: ['Dimensions unavailable: capability assumed'],
           estimatedTonnage,
         };
   }
@@ -446,10 +446,10 @@ export function checkMachineCapability(
           : 'high';
     const reasons = failures.map((f) => f.message);
     if (capabilitySource === 'seed') {
-      reasons.push('Capability from model seed data — verify against machine plate');
+      reasons.push('Capability from model seed data: verify against machine plate');
     } else if (capabilitySource === 'default_class') {
       reasons.push(
-        'No capability on file for this machine — conservative class defaults applied',
+        'No capability on file for this machine: conservative class defaults applied',
       );
     }
 
@@ -471,7 +471,7 @@ export function checkMachineCapability(
       reasons:
         failures.length > 0
           ? failures.map((f) => f.message)
-          : ['No specific machine selected — assumed capable'],
+          : ['No specific machine selected: assumed capable'],
       estimatedTonnage,
     };
   }
@@ -487,7 +487,7 @@ export function checkMachineCapability(
       reasons:
         failures.length > 0
           ? failures.map((f) => f.message)
-          : ['Machine spec not on file — assumed capable'],
+          : ['Machine spec not on file: assumed capable'],
       estimatedTonnage,
     };
   }

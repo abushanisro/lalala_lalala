@@ -223,7 +223,7 @@ export class RouteApplicationService {
         const localLines = localRoute?.processLines ?? [];
         if ((route.processLines ?? []).length > 0 && localLines.length === 0) {
           throw new BadRequestException(
-            `Route '${routeId}' produced no pre-conversion process lines — cannot persist ` +
+            `Route '${routeId}' produced no pre-conversion process lines: cannot persist ` +
               `local-currency costs. No records were written.`,
           );
         }
@@ -348,7 +348,7 @@ export class RouteApplicationService {
         }
         if (!baseRoute.processLines?.length) {
           throw new BadRequestException(
-            `Base cutting route '${dto.baseCuttingRouteId}' returned no process lines — cannot build a custom route from it`,
+            `Base cutting route '${dto.baseCuttingRouteId}' returned no process lines: cannot build a custom route from it`,
           );
         }
 
@@ -461,7 +461,7 @@ export class RouteApplicationService {
     const locInfo = LOCATION_INFO[location];
     if (!locInfo) {
       throw new BadRequestException(
-        `Unknown Digital Factory location '${location}' — cannot resolve its machine rates.`,
+        `Unknown Digital Factory location '${location}': cannot resolve its machine rates.`,
       );
     }
     const db = this.databaseService.getClient(token);

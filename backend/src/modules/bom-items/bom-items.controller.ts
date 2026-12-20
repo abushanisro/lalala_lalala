@@ -580,7 +580,7 @@ export class BOMItemsController {
   ) {
     if (!location)
       throw new BadRequestException(
-        'location query param is required — send the digital factory location with each costing request',
+        'location query param is required: send the digital factory location with each costing request',
       );
     return this.costing.blankCostComparison(
       id,
@@ -1041,7 +1041,7 @@ export class BOMItemsController {
   @Patch(':id/scenario-overrides')
   @ApiOperation({
     summary:
-      'Merge Cost Guide manual overrides (e.g. sheetThicknessMm) — a null value clears that key, reverting to the CAD/auto-detected value',
+      'Merge Cost Guide manual overrides (e.g. sheetThicknessMm). A null value clears that key, reverting to the CAD/auto-detected value',
   })
   @ApiResponse({
     status: 200,
@@ -1439,7 +1439,7 @@ export class BOMItemsController {
   @OrgRole('viewer')
   @Get(':id/cost-summary')
   @ApiOperation({
-    summary: 'Deterministic cost breakdown — material + process lines, no LLM',
+    summary: 'Deterministic cost breakdown: material + process lines, no LLM',
   })
   @ApiResponse({ status: 200, description: 'Cost summary returned' })
   async getCostSummary(
@@ -1452,7 +1452,7 @@ export class BOMItemsController {
   ) {
     if (!location)
       throw new BadRequestException(
-        'location query param is required — send the digital factory location with each costing request',
+        'location query param is required: send the digital factory location with each costing request',
       );
     return this.costing.getCostSummary(
       id,
@@ -1535,7 +1535,7 @@ export class BOMItemsController {
   })
   @ApiOperation({
     summary:
-      'True (real polygon) 2D nesting placement — visualization only, not a cost source. On-demand; call only when the Nest view opens.',
+      'True (real polygon) 2D nesting placement: visualization only, not a cost source. On-demand; call only when the Nest view opens.',
   })
   @ApiResponse({ status: 200, description: 'True nest computed' })
   async getTrueNest(
@@ -1551,7 +1551,7 @@ export class BOMItemsController {
   ) {
     if (!sheetWidthMm || !sheetLengthMm) {
       throw new BadRequestException(
-        'sheetWidthMm and sheetLengthMm query params are required — pass the sheet already selected by the existing nesting/cost result',
+        'sheetWidthMm and sheetLengthMm query params are required: pass the sheet already selected by the existing nesting/cost result',
       );
     }
     const { result, reason } = await this.nesting.getTrueNest(
@@ -1591,7 +1591,7 @@ export class BOMItemsController {
   ) {
     if (!location)
       throw new BadRequestException(
-        'location query param is required — send the digital factory location with each costing request',
+        'location query param is required: send the digital factory location with each costing request',
       );
     return this.costing.getRouteComparison(
       id,
@@ -1621,7 +1621,7 @@ export class BOMItemsController {
   })
   @ApiResponse({
     status: 201,
-    description: 'Override saved (or cleared) — next cost summary uses it',
+    description: 'Override saved (or cleared). Next cost summary uses it',
   })
   async setMachineOverride(
     @Param('id', ParseUUIDPipe) id: string,
@@ -1631,7 +1631,7 @@ export class BOMItemsController {
   ) {
     if (!dto.location)
       throw new BadRequestException(
-        'location is required in the request body — send the digital factory location',
+        'location is required in the request body: send the digital factory location',
       );
     return this.overrides.setMachineOverride(
       id,
@@ -1650,7 +1650,7 @@ export class BOMItemsController {
   })
   @ApiResponse({
     status: 201,
-    description: 'Override saved (or cleared) — next cost summary uses it',
+    description: 'Override saved (or cleared). Next cost summary uses it',
   })
   async setCostOverride(
     @Param('id', ParseUUIDPipe) id: string,
@@ -1660,7 +1660,7 @@ export class BOMItemsController {
   ) {
     if (!dto.location)
       throw new BadRequestException(
-        'location is required in the request body — send the digital factory location',
+        'location is required in the request body: send the digital factory location',
       );
     return this.overrides.setCostOverride(
       id,

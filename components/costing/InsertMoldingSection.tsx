@@ -23,7 +23,7 @@ const boxClass = 'divide-y divide-border rounded-md border border-border';
 const rowClass = 'flex items-baseline justify-between gap-3 px-2 py-1.5';
 const controlClass =
   'w-full min-w-0 text-sm border border-border rounded-md px-2 py-1.5 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40';
-const seconds = (s: number | null) => (s == null ? '—' : `${s.toFixed(1)} s`);
+const seconds = (s: number | null) => (s == null ? 'Not set' : `${s.toFixed(1)} s`);
 const NO_WEIGHT_NOTE =
   'Loaded in the lightest load-time band (up to 0.2 kg by hand, 0.5 kg by robot). Enter its weight for an exact band.';
 const grams = (kg: number) => `${Math.round(kg * 10_000) / 10} g`;

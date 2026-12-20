@@ -31,11 +31,11 @@ interface BomCostReportWrapperProps {
 }
 
 const formatCurrency = (value: number | undefined | null) => {
-  if (value === undefined || value === null || isNaN(value)) return '—';
+  if (value === undefined || value === null || isNaN(value)) return 'Not set';
   return `$${value.toFixed(2)}`;
 };
 const formatPercentage = (value: number | undefined | null) => {
-  if (value === undefined || value === null || isNaN(value)) return '—';
+  if (value === undefined || value === null || isNaN(value)) return 'Not set';
   return `${value.toFixed(1)}%`;
 };
 

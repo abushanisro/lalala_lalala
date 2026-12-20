@@ -947,7 +947,7 @@ export default function RFQPage() {
                                   ? record.vendors
                                       .map((v) => v.name || 'Unknown vendor')
                                       .join(', ')
-                                  : '—'}
+                                  : 'Not set'}
                               </p>
                             </div>
                           </div>

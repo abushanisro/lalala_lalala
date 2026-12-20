@@ -282,7 +282,7 @@ export default function ProcessPage() {
         );
         setEditingTableId(null);
         setEditedTableData({});
-        toast.success('Lookup table updated — takes effect on the next cost calculation');
+        toast.success('Lookup table updated: takes effect on the next cost calculation');
       } catch (error) {
         toast.error('Failed to update lookup table. Please try again.');
       }
@@ -728,7 +728,7 @@ export default function ProcessPage() {
                 </CardTitle>
                 <CardDescription>
                   Licensed Digital Factory reference constants, rate-profile settings, and
-                  tool-material properties — Sheet Metal, Plastic Molding, and Machining
+                  tool-material properties: Sheet Metal, Plastic Molding, and Machining
                 </CardDescription>
               </div>
             </button>
@@ -819,14 +819,14 @@ export default function ProcessPage() {
                                 View {v.value ?? ''} rows
                               </button>
                             ) : (
-                              (v.value ?? '—')
+                              (v.value ?? 'Not set')
                             )}
                           </TableCell>
                           <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                            {v.unitType || '—'}
+                            {v.unitType || 'Not set'}
                           </TableCell>
                           <TableCell className="text-xs text-muted-foreground">
-                            {v.notes || '—'}
+                            {v.notes || 'Not set'}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -1071,8 +1071,8 @@ export default function ProcessPage() {
                                     title={
                                       op.isActive === false
                                         ? hasDetail
-                                          ? 'Inactive — not offered for costing. Click the operation name to see its feature types and default machine'
-                                          : 'Inactive — not offered for costing'
+                                          ? 'Inactive: not offered for costing. Click the operation name to see its feature types and default machine'
+                                          : 'Inactive: not offered for costing'
                                         : hasDetail
                                           ? 'Click the operation name to see feature types, aliases, and default machine'
                                           : 'No feature-type/alias/default-machine detail on file for this operation yet'
@@ -1176,7 +1176,7 @@ export default function ProcessPage() {
                                         <div className="text-muted-foreground">
                                           Default machine:{' '}
                                           <span className="text-foreground">
-                                            {op.taxonomy.defaultMachineName ?? '—'}
+                                            {op.taxonomy.defaultMachineName ?? 'Not set'}
                                           </span>
                                           {op.taxonomy.defaultToolShopName && (
                                             <>
@@ -1280,7 +1280,7 @@ export default function ProcessPage() {
                           key={c}
                           className="font-mono text-xs whitespace-nowrap"
                         >
-                          {r[c] == null ? '—' : String(r[c])}
+                          {r[c] == null ? 'Not set' : String(r[c])}
                         </TableCell>
                       ))}
                     </TableRow>
@@ -1330,7 +1330,7 @@ export default function ProcessPage() {
                   className="mt-0.5"
                 />
                 <div>
-                  <p className="text-sm font-medium">Append — skip duplicates</p>
+                  <p className="text-sm font-medium">Append · skip duplicates</p>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     Only new combinations are added. Existing entries are left unchanged.
                   </p>
@@ -1347,7 +1347,7 @@ export default function ProcessPage() {
                 />
                 <div>
                   <p className="text-sm font-medium text-destructive">
-                    Replace — delete all existing first
+                    Replace · delete all existing first
                   </p>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     All current mappings are removed before import. This cannot be undone.
@@ -1540,7 +1540,7 @@ export default function ProcessPage() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Database className="h-5 w-5" />
-              Lookup Tables — {modalProcessName}
+              Lookup Tables · {modalProcessName}
             </DialogTitle>
             <DialogDescription>
               View and manage reference lookup tables for this process
@@ -1575,7 +1575,7 @@ export default function ProcessPage() {
                             {table.id.startsWith('live:') && (
                               <span
                                 className="text-[10px] uppercase tracking-wide text-primary/70 border border-primary/30 rounded px-1"
-                                title="Live cost-engine data — edits apply directly to the table the cost engine reads"
+                                title="Live cost-engine data: edits apply directly to the table the cost engine reads"
                               >
                                 live
                               </span>

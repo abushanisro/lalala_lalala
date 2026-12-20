@@ -198,9 +198,7 @@ function TonnageCheckNote({
         <div className={`font-medium ${ok ? 'text-success' : 'text-destructive'}`}>
           Required {required.toFixed(2)} T (Recommended Force) {ok ? '≤' : '>'} selected{' '}
           {selected.toFixed(1)} T
-          {ok
-            ? ' — machine has enough capacity'
-            : ' — machine is undersized for this bend'}
+          {ok ? ': machine has enough capacity' : ': machine is undersized for this bend'}
         </div>
       )}
     </div>

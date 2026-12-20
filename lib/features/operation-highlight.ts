@@ -207,19 +207,19 @@ export function computeFeatureNodeVisual(
 export function getVizLabel(node: ProcessTreeNode): string | null {
   const l = node.label.toLowerCase();
   if (node.id.startsWith('secondary_') || node.id.startsWith('secfeat_')) {
-    return `${node.label} — ${node.wholePart ? 'whole part surface' : 'measured features'}`;
+    return `${node.label} · ${node.wholePart ? 'whole part surface' : 'measured features'}`;
   }
   if (node.kind === 'operation') {
     if (l.includes('laser') || l.includes('cutting')) return 'Pierce holes';
     if (l.includes('press brake') || l.includes('bending')) return 'Bend lines';
     if (l.includes('tapping')) return 'Tapped holes';
-    if (l.includes('deburr')) return 'All cut edges — holes & bends';
+    if (l.includes('deburr')) return 'All cut edges: holes & bends';
     if (l.includes('surface treatment') || l.includes('coating'))
       return 'Full exterior surface';
     if (l.includes('inspection')) return 'Holes & bends (geometric features)';
     if (l.includes('injection mould') || l.includes('injection mold'))
-      return 'Cavity + core faces — full mold geometry';
-    if (l.includes('gate trimming')) return 'Gate vestige — bench degating operation';
+      return 'Cavity + core faces · full mold geometry';
+    if (l.includes('gate trimming')) return 'Gate vestige · bench degating operation';
     if (l.includes('material drying')) return null;
   }
   return null;

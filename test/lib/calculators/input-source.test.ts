@@ -386,7 +386,7 @@ describe('costingInputPanel', () => {
   it('without the resolved inputs, the one input with the value in use', () => {
     expect(
       costingInputPanel({ kind: 'costingInput', field: 'batchSize' }, null, 50).rows,
-    ).toEqual([{ input: 'Batch size', source: '—', value: 50 }]);
+    ).toEqual([{ input: 'Batch size', source: 'Not set', value: 50 }]);
   });
 });
 

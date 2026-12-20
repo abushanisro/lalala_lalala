@@ -101,7 +101,7 @@ export function computeWaterjetCost(input: WaterjetInput): WaterjetResult {
   const warnings: string[] = [];
   if (input.sheetThicknessMm === 0)
     warnings.push(
-      'Waterjet: thickness 0 — cutting speed lookup cannot resolve without a real thickness',
+      'Waterjet: thickness 0. Cutting speed lookup cannot resolve without a real thickness',
     );
 
   const rate = input.waterjetRate ?? noRateFallback('waterjet');
@@ -128,13 +128,13 @@ export function computeWaterjetCost(input: WaterjetInput): WaterjetResult {
 
   if (input.abrasivePricePerKg == null && cuttingSec > 0) {
     warnings.push(
-      'Waterjet: no garnet abrasive price in consumable_prices for this location — abrasive cost excluded from quote; add a consumable_prices row to price it',
+      'Waterjet: no garnet abrasive price in consumable_prices for this location: abrasive cost excluded from quote; add a consumable_prices row to price it',
     );
   }
   const abrasivePricePerKg = input.abrasivePricePerKg ?? 0;
   if (input.abrasiveKgPerMin == null && cuttingSec > 0) {
     warnings.push(
-      'Waterjet: abrasive consumption rate from fallback — seed sm_lookup_waterjet_abrasive_rate for this pump tier',
+      'Waterjet: abrasive consumption rate from fallback: seed sm_lookup_waterjet_abrasive_rate for this pump tier',
     );
   }
   const abrasiveKgPerMin = input.abrasiveKgPerMin ?? WATERJET_ABRASIVE_KG_PER_MIN;
@@ -204,7 +204,7 @@ export function computeWaterjetCost(input: WaterjetInput): WaterjetResult {
     });
   } else if (cuttingSec > 0) {
     warnings.push(
-      'Waterjet: no nozzle-wear rate seeded — nozzle cost excluded from quote',
+      'Waterjet: no nozzle-wear rate seeded: nozzle cost excluded from quote',
     );
   }
 

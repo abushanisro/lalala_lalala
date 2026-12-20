@@ -53,12 +53,12 @@ export function computeDeburringCost(input: DeburringInput): DeburringResult {
     const gap = input.physicsGap;
     warnings.push(
       gap.gapType === 'missing_lookup'
-        ? `Deburring cycle time unavailable — ${gap.requiredAction}`
-        : `Deburring cycle time unavailable — ${gap.reason}`,
+        ? `Deburring cycle time unavailable: ${gap.requiredAction}`
+        : `Deburring cycle time unavailable: ${gap.reason}`,
     );
   } else {
     warnings.push(
-      'Deburring cycle time unavailable — no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).',
+      'Deburring cycle time unavailable: no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).',
     );
   }
 
@@ -80,7 +80,7 @@ export function computeDeburringCost(input: DeburringInput): DeburringResult {
 
   if (input.rate.source === 'no_db_rate') {
     warnings.push(
-      'No deburring MHR rate in DB — deburring process cost is $0; add a row to mhr_records',
+      'No deburring MHR rate in DB: deburring process cost is $0; add a row to mhr_records',
     );
   }
 

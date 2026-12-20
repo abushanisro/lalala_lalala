@@ -254,7 +254,7 @@ export class PlasticRouteComparisonService {
       );
       if (real.length === 0) {
         comparisonWarnings.push(
-          `No ${tier.tierLabel} injection press with clamp tonnage and shot size in HR Rates for ${location} — that size is not offered.`,
+          `No ${tier.tierLabel} injection press with clamp tonnage and shot size in HR Rates for ${location}: that size is not offered.`,
         );
         return [];
       }
@@ -293,7 +293,7 @@ export class PlasticRouteComparisonService {
       if (!ev.capable) cost.warnings.push(...tierReasons);
 
       const capable = ev.capable;
-      const routeLabel = `${tier.tierLabel} — ${cand.machineName}`;
+      const routeLabel = `${tier.tierLabel} · ${cand.machineName}`;
 
       return {
         routeId: TIER_ROUTE_IDS[tier.tierId]!,
@@ -382,7 +382,7 @@ export class PlasticRouteComparisonService {
     imRoutes.push({
       routeId: 'im-compression-molding',
       routeLabel: mhrRates.compressionMolding.machineName
-        ? `Compression Molding — ${mhrRates.compressionMolding.machineName}`
+        ? `Compression Molding · ${mhrRates.compressionMolding.machineName}`
         : 'Compression Molding',
       processFamily: 'cutting',
       toolingVolumeNote: null,
@@ -456,7 +456,7 @@ export class PlasticRouteComparisonService {
     imRoutes.push({
       routeId: 'im-reaction-injection-molding',
       routeLabel: mhrRates.reactionInjectionMolding.machineName
-        ? `Reaction Injection Molding — ${mhrRates.reactionInjectionMolding.machineName}`
+        ? `Reaction Injection Molding · ${mhrRates.reactionInjectionMolding.machineName}`
         : 'Reaction Injection Molding',
       processFamily: 'cutting',
       toolingVolumeNote: null,
@@ -529,7 +529,7 @@ export class PlasticRouteComparisonService {
     imRoutes.push({
       routeId: 'im-structural-foam-molding',
       routeLabel: mhrRates.structuralFoamMolding.machineName
-        ? `Structural Foam Molding — ${mhrRates.structuralFoamMolding.machineName}`
+        ? `Structural Foam Molding · ${mhrRates.structuralFoamMolding.machineName}`
         : 'Structural Foam Molding',
       processFamily: 'cutting',
       toolingVolumeNote: null,

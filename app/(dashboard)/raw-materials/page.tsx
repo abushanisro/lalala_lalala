@@ -1314,14 +1314,14 @@ export default function RawMaterialsPage() {
                   className="hover:bg-secondary/30 border-b border-border/50"
                 >
                   <TableCell className="px-2 py-2 text-xs">
-                    {material.materialType ?? '—'}
+                    {material.materialType ?? 'Not set'}
                   </TableCell>
                   <TableCell className="px-2 py-2 text-xs font-medium">
                     {material.materialGrade || material.material}
                   </TableCell>
                   <TableCell className="px-2 py-2 text-xs">{material.material}</TableCell>
                   <TableCell className="px-2 py-2 text-xs">
-                    {material.description ?? '—'}
+                    {material.description ?? 'Not set'}
                   </TableCell>
                   <TableCell
                     className="px-2 py-2 text-xs"
@@ -1331,11 +1331,11 @@ export default function RawMaterialsPage() {
                         : 'No class on file for this material type'
                     }
                   >
-                    {material.materialClass ?? '—'}
+                    {material.materialClass ?? 'Not set'}
                   </TableCell>
                   <TableCell className="px-2 py-2 text-xs">
                     <Badge variant="outline" className="text-[10px] px-1.5 py-0">
-                      {material.materialGroup ?? '—'}
+                      {material.materialGroup ?? 'Not set'}
                     </Badge>
                   </TableCell>
                   <TableCell
@@ -1349,10 +1349,10 @@ export default function RawMaterialsPage() {
                     {stockLocation ? (
                       <>
                         {material.stockFormsPriced ?? 0} of{' '}
-                        {stockForms?.forms.length ?? '—'}
+                        {stockForms?.forms.length ?? 'Not set'}
                       </>
                     ) : (
-                      '—'
+                      'Not set'
                     )}
                   </TableCell>
                   <TableCell className="px-2 py-2 text-right text-xs font-mono font-semibold whitespace-nowrap">

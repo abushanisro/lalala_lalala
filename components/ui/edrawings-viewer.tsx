@@ -2628,7 +2628,7 @@ function STLModel({
 
       if (!positionArray || vertexCount === 0) {
         setLoadingError(
-          'This 3D model file contains no geometry data (0 vertices). The file may be corrupted or the CAD export failed — please re-upload or regenerate the 3D model.',
+          'This 3D model file contains no geometry data (0 vertices). The file may be corrupted or the CAD export failed. Please re-upload or regenerate the 3D model.',
         );
         setIsLoading(false);
         return;
@@ -4598,7 +4598,7 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
                 variant="outline"
                 size="sm"
                 onClick={toggleFlatPatternView}
-                title="Flat Pattern — the real unfolded 2D outline for this part, before nesting"
+                title="Flat Pattern: the real unfolded 2D outline for this part, before nesting"
                 aria-label="Flat Pattern"
                 className={`hidden @3xl:inline-flex h-8 px-2 font-medium text-xs ${showFlatPatternView ? 'bg-green-600 hover:bg-green-700 text-white border-green-700' : 'bg-white hover:bg-[#e8efe9] text-[#1f2d3a] border-[#c4cfc6]'}`}
               >
@@ -4610,7 +4610,7 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
                 variant="outline"
                 size="sm"
                 onClick={toggleNestView}
-                title="Nest — true (real-shape) 2D nesting on the selected sheet, visualization only"
+                title="Nest: true (real-shape) 2D nesting on the selected sheet, visualization only"
                 aria-label="Nest"
                 className={`hidden @3xl:inline-flex h-8 px-2 font-medium text-xs ${showNestView ? 'bg-green-600 hover:bg-green-700 text-white border-green-700' : 'bg-white hover:bg-[#e8efe9] text-[#1f2d3a] border-[#c4cfc6]'}`}
               >
@@ -4754,7 +4754,7 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
                 size="sm"
                 onClick={measureMode === 'IDLE' ? startMeasure : exitMeasure}
                 className={`h-8 gap-1.5 px-2 text-[#1f2d3a] hover:bg-[#dfe8e0] text-xs font-medium ${measureMode !== 'IDLE' ? 'bg-brand-600 hover:bg-brand-700' : ''}`}
-                title="Measure tool — click two points on the model"
+                title="Measure tool: click two points on the model"
               >
                 <Ruler className="h-3.5 w-3.5" />
                 <span>Measure</span>
@@ -4921,7 +4921,7 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
               <DialogContent className="max-w-[95vw] w-[1400px] h-[90vh] flex flex-col p-0 gap-0 bg-[#2b2b2b] border-[#555555] text-white">
                 <DialogHeader className="px-4 py-3 border-b border-[#555555] shrink-0">
                   <DialogTitle className="text-white text-sm font-medium">
-                    Nest — true (real-shape) 2D nesting
+                    Nest · true (real-shape) 2D nesting
                     {nestMaterialLabel ? ` · ${nestMaterialLabel}` : ''}
                     {nestGradeLabel ? ` ${nestGradeLabel}` : ''}
                   </DialogTitle>
@@ -4949,7 +4949,7 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
               <DialogContent className="max-w-[95vw] w-[1100px] h-[85vh] flex flex-col p-0 gap-0 bg-[#2b2b2b] border-[#555555] text-white">
                 <DialogHeader className="px-4 py-3 border-b border-[#555555] shrink-0">
                   <DialogTitle className="text-white text-sm font-medium">
-                    Flat Pattern{flatPatternPartName ? ` — ${flatPatternPartName}` : ''}
+                    Flat Pattern{flatPatternPartName ? ` · ${flatPatternPartName}` : ''}
                   </DialogTitle>
                 </DialogHeader>
                 <FlatPatternView
@@ -5282,7 +5282,7 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
                           className="w-2.5 h-2.5 rounded-sm inline-block"
                           style={{ background: VIEW_COLORS[currentView] ?? '#06b6d4' }}
                         />
-                        Projected — <span className="capitalize">{currentView}</span>
+                        Projected · <span className="capitalize">{currentView}</span>
                       </h4>
                       <button
                         onClick={() => {

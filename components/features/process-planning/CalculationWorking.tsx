@@ -15,7 +15,7 @@ import {
 } from '@/lib/calculators/calculation-working';
 
 const shown = (v: number | string | null) =>
-  typeof v === 'number' ? workingNumber(v) : (v ?? '—');
+  typeof v === 'number' ? workingNumber(v) : (v ?? 'Not set');
 
 function StepValue({ step, strong = false }: { step: WorkingStep; strong?: boolean }) {
   return (

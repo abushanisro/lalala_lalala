@@ -98,13 +98,13 @@ function SelectionWhy({
                   <td className="text-left truncate max-w-[140px]" title={name(r)}>
                     {name(r)}
                   </td>
-                  <td className="text-left">{flags(r) || '—'}</td>
+                  <td className="text-left">{flags(r) || 'Not set'}</td>
                   <td className="text-right">{fmtRate(r.hourlyRate)}</td>
                   {perPart && (
                     <td className="text-right">
                       {r.costPerPart != null
                         ? `${currencySymbol}${r.costPerPart.toFixed(4)}`
-                        : '—'}
+                        : 'Not set'}
                     </td>
                   )}
                 </tr>
@@ -124,7 +124,7 @@ function SelectionWhy({
                   key={r.machineId ?? r.machineName ?? 'r'}
                   className="text-[10px] text-red-500/80 leading-snug"
                 >
-                  <Mark kind="fail" /> {name(r)} — cannot hold this part:{' '}
+                  <Mark kind="fail" /> {name(r)} cannot hold this part:{' '}
                   {r.reasons.join('; ')}
                 </p>
               ))}
@@ -287,7 +287,7 @@ export function MachineSelector({
           <span className="text-xs text-muted-foreground min-w-0">
             ○ {c.machineName ?? 'Class default'}
             {alternativeTag(c) && (
-              <span className="text-[10px] ml-1.5 italic">— {alternativeTag(c)}</span>
+              <span className="text-[10px] ml-1.5 italic">· {alternativeTag(c)}</span>
             )}
           </span>
           <span className="text-[10px] text-muted-foreground tabular-nums shrink-0">
@@ -352,7 +352,7 @@ export function MachineSelector({
       )}
       {differsFromLive && !savedExplanation && (
         <p className="text-[10px] text-muted-foreground/60 italic">
-          Manually selected — differs from the current algorithm recommendation
+          Manually selected, differs from the current algorithm recommendation
         </p>
       )}
 
@@ -369,7 +369,7 @@ export function MachineSelector({
         )}
         {isPending && <span className="text-[10px] text-muted-foreground">Saving…</span>}
         {isError && (
-          <span className="text-[10px] text-red-500">Failed to save — retry</span>
+          <span className="text-[10px] text-red-500">Failed to save. Retry</span>
         )}
       </div>
     </div>

@@ -62,7 +62,7 @@ export function computeCutToLengthCost(input: CutToLengthInput): CutToLengthResu
     warnings.push(
       'Cut To Length Line: no capable machine on file for this part in this location, so no ' +
         'machine was selected and no cycle time could be resolved. This is a machine ' +
-        'capability/rate gap, not missing formula data — check the capability limits ' +
+        'capability/rate gap, not missing formula data: check the capability limits ' +
         '(thickness, coil width) on the candidate machines.',
     );
   } else if (netWeightKg <= 0) {
@@ -72,7 +72,7 @@ export function computeCutToLengthCost(input: CutToLengthInput): CutToLengthResu
     );
   } else {
     warnings.push(
-      `Cut To Length Line: no real cut-to-length cycle formula on file for ${rate.machineName} — ` +
+      `Cut To Length Line: no real cut-to-length cycle formula on file for ${rate.machineName}: ` +
         'cycle time is $0 until real data is added for it, not an estimate.',
     );
   }

@@ -1470,12 +1470,14 @@ function OperationTable({
                   </span>
                 </span>
               </td>
-              <td className="pr-2">{o.tool ? `T${o.tool}` : '—'}</td>
+              <td className="pr-2">{o.tool ? `T${o.tool}` : 'Not set'}</td>
               <td className="pr-2 text-right">
-                {o.feedMmMin != null ? Math.round(o.feedMmMin).toLocaleString() : '—'}
+                {o.feedMmMin != null
+                  ? Math.round(o.feedMmMin).toLocaleString()
+                  : 'Not set'}
               </td>
               <td className="pr-2 text-right">
-                {o.rpm != null ? Math.round(o.rpm).toLocaleString() : '—'}
+                {o.rpm != null ? Math.round(o.rpm).toLocaleString() : 'Not set'}
               </td>
               <td className="pr-2 text-right">{mm(o.cuttingMm)}</td>
               <td className="pr-2 text-right">{formatSeconds(o.cuttingS)}</td>
@@ -1584,27 +1586,29 @@ function ToolSheet({
           {rows.map((t) => (
             <tr key={t.tool} className="border-b border-border/50">
               <td className="py-0.5 pr-2 font-medium">
-                {t.tool === '—' ? '—' : `T${t.tool}`}
+                {t.tool === 'Not set' ? 'Not set' : `T${t.tool}`}
               </td>
               <td className="max-w-[12rem] truncate pr-2" title={t.label ?? ''}>
-                {t.label ?? '—'}
+                {t.label ?? 'Not set'}
               </td>
-              <td className="pr-2 text-right">{t.diameterMm ?? '—'}</td>
-              <td className="pr-2 text-right">{t.teeth ?? '—'}</td>
+              <td className="pr-2 text-right">{t.diameterMm ?? 'Not set'}</td>
+              <td className="pr-2 text-right">{t.teeth ?? 'Not set'}</td>
               <td className="pr-2 text-right">{toolSpeedText(t).rpm}</td>
               <td className="pr-2 text-right">{toolSpeedText(t).feed}</td>
               <td className="pr-2 text-right">
-                {t.vc != null ? Math.round(t.vc).toLocaleString() : '—'}
+                {t.vc != null ? Math.round(t.vc).toLocaleString() : 'Not set'}
               </td>
-              <td className="pr-2 text-right">{t.fz != null ? t.fz.toFixed(3) : '—'}</td>
+              <td className="pr-2 text-right">
+                {t.fz != null ? t.fz.toFixed(3) : 'Not set'}
+              </td>
               <td className="pr-2 text-right">
                 {t.ap != null && t.ae != null
                   ? `${t.ap.toFixed(1)} × ${t.ae.toFixed(1)}`
                   : t.ap != null
                     ? t.ap.toFixed(1)
                     : t.ae != null
-                      ? `— × ${t.ae.toFixed(1)}`
-                      : '—'}
+                      ? `ae ${t.ae.toFixed(1)}`
+                      : 'Not set'}
               </td>
               <td className="pr-2 text-right">{t.operations}</td>
               <td className="pr-2 text-right">{formatSeconds(t.cuttingS)}</td>
@@ -1658,7 +1662,7 @@ function PointReadoutRow({
       <dd className="truncate">
         {r.operation
           ? `${r.operation.setup ? `${r.operation.setup} · ` : ''}${r.operation.tool ? `T${r.operation.tool} ` : ''}${r.operation.label}`
-          : '—'}
+          : 'Not set'}
         {tool ? ` · ${tool.label}` : ''}
       </dd>
     </dl>

@@ -266,7 +266,7 @@ export async function generateEMithranPdf(
       ],
       body: analysis.materialLines.map((m) => [
         m.materialName,
-        m.materialDescription ?? '—',
+        m.materialDescription ?? 'Not set',
         m.netUsage.toFixed(4),
         m.grossUsage.toFixed(4),
         `${m.scrap.toFixed(0)}%`,

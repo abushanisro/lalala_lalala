@@ -242,7 +242,7 @@ export default function MHRDetailPage() {
   const currSym = record.currencySymbol ?? (record.currency === 'INR' ? '$' : '$');
   const fmtLocal = (v: number | null | undefined) =>
     v == null
-      ? '—'
+      ? 'Not set'
       : `${currSym}${v.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
   const isPreCalc = record.isManualEntry && !!record.mhrUsdPerHour;
   const machineOnlyMHR = isPreCalc
@@ -498,7 +498,7 @@ export default function MHRDetailPage() {
           </CardHeader>
           <CardContent>
             <div className="text-3xl font-black text-primary dark:text-primary">
-              {record.lhrInrPerHr ? fmtLocal(record.lhrInrPerHr) : '—'}
+              {record.lhrInrPerHr ? fmtLocal(record.lhrInrPerHr) : 'Not set'}
             </div>
             <div className="text-xs text-muted-foreground mt-1">
               {currSym} per hour ({record.location})
@@ -604,7 +604,7 @@ export default function MHRDetailPage() {
 
       {isEditMode && isPreCalc && (
         <div className="px-4 py-2 bg-primary/10 border border-primary/40 rounded text-xs text-primary print:hidden">
-          Pre-calculated import — MHR and Fully Burdened rates are sourced from the Excel
+          Pre-calculated import: MHR and Fully Burdened rates are sourced from the Excel
           file. The input parameters below are stored for reference only and do not affect
           the MHR.
         </div>

@@ -13,13 +13,13 @@ export function computeSurfaceTreatmentLine(
   if (!trimmed || /^(none|n\/a|na|nil|no|-|as.?required)$/i.test(trimmed)) return null;
   if (!dbRate) {
     warnings.push(
-      `Surface treatment callout "${trimmed}" does not name a reference surface-treatment process (memory/SurfaceTreatment) — treatment cost NOT included; verify before quoting.`,
+      `Surface treatment callout "${trimmed}" does not name a reference surface-treatment process (memory/SurfaceTreatment): treatment cost NOT included; verify before quoting.`,
     );
     return null;
   }
   if (surfaceAreaMm2 <= 0) {
     warnings.push(
-      `Drawing calls out surface treatment "${trimmed}" but part surface area is unknown — treatment cost NOT included; re-run CAD analysis.`,
+      `Drawing calls out surface treatment "${trimmed}" but part surface area is unknown: treatment cost NOT included; re-run CAD analysis.`,
     );
     return null;
   }
@@ -41,7 +41,7 @@ export function computeSurfaceTreatmentLine(
     const gap = dbRate.gap;
     warnings.push(
       gap
-        ? `Surface treatment "${trimmed}" (${dbRate.label}) cost unavailable — ${gap.gapType === 'missing_lookup' ? gap.requiredAction : gap.reason}`
+        ? `Surface treatment "${trimmed}" (${dbRate.label}) cost unavailable: ${gap.gapType === 'missing_lookup' ? gap.requiredAction : gap.reason}`
         : `Surface treatment "${trimmed}" (${dbRate.label}) cost unavailable.`,
     );
     return {

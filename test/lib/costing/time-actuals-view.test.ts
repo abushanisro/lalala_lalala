@@ -20,7 +20,7 @@ describe('a cycle time as a shop reads it', () => {
   });
 
   it('is a dash when there is none, never a zero', () => {
-    expect([fmtCycle(0), fmtCycle(-3), fmtCycle(Number.NaN)]).toEqual(['—', '—', '—']);
+    expect([fmtCycle(0), fmtCycle(-3), fmtCycle(Number.NaN)]).toEqual(['Not set', 'Not set', 'Not set']);
   });
 });
 

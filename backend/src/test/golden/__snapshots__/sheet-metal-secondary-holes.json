@@ -134,16 +134,16 @@
   "batchSize": 100,
   "family": "sheet_metal",
   "warnings": [
-    "Yield: no process yield on file — 98% yield assumed (DEFAULT_YIELD_PCT) for the yield-loss cost",
-    "No factory location set — rates cannot be location-adjusted; configure your digital factory location in Settings",
-    "Laser setup: nesting has not run — 4 parts per sheet ASSUMED for sheet-handling setup time; run nesting for the real count",
-    "Counterboring: setup not costed — no calculator setup time, no real per-machine setup_time_hr for Test drill_press in HR Rates, and no sm_lookup_op_setup_time row.",
-    "Countersinking: setup not costed — no calculator setup time, no real per-machine setup_time_hr for Test drill_press in HR Rates, and no sm_lookup_op_setup_time row.",
-    "PEM Insertion: setup not costed — no calculator setup time, no real per-machine setup_time_hr for Test pem_press in HR Rates, and no sm_lookup_op_setup_time row.",
-    "Reaming cycle time unavailable — no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).",
-    "Reaming: setup not costed — no calculator setup time, no real per-machine setup_time_hr for Test drill_press in HR Rates, and no sm_lookup_op_setup_time row.",
-    "Tight tolerance (0.03mm) detected on drawing — reaming added for all 2 hole(s); per-feature GD&T linkage not yet available to scope this to specific holes",
-    "Press Brake: setup not costed — no calculator setup time, no real per-machine setup_time_hr for Test press_brake in HR Rates, and no sm_lookup_op_setup_time row."
+    "Yield: no process yield on file, 98% yield assumed (DEFAULT_YIELD_PCT) for the yield-loss cost",
+    "No factory location set: rates cannot be location-adjusted; configure your digital factory location in Settings",
+    "Laser setup: nesting has not run, 4 parts per sheet ASSUMED for sheet-handling setup time; run nesting for the real count",
+    "Counterboring: setup not costed: no calculator setup time, no real per-machine setup_time_hr for Test drill_press in HR Rates, and no sm_lookup_op_setup_time row.",
+    "Countersinking: setup not costed: no calculator setup time, no real per-machine setup_time_hr for Test drill_press in HR Rates, and no sm_lookup_op_setup_time row.",
+    "PEM Insertion: setup not costed: no calculator setup time, no real per-machine setup_time_hr for Test pem_press in HR Rates, and no sm_lookup_op_setup_time row.",
+    "Reaming cycle time unavailable: no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).",
+    "Reaming: setup not costed: no calculator setup time, no real per-machine setup_time_hr for Test drill_press in HR Rates, and no sm_lookup_op_setup_time row.",
+    "Tight tolerance (0.03mm) detected on drawing: reaming added for all 2 hole(s); per-feature GD&T linkage not yet available to scope this to specific holes",
+    "Press Brake: setup not costed: no calculator setup time, no real per-machine setup_time_hr for Test press_brake in HR Rates, and no sm_lookup_op_setup_time row."
   ],
   "ratesSource": "Location benchmark rates v2 (2026)",
   "sustainability": {
@@ -260,7 +260,7 @@
       "processEnergy": 18.9
     },
     "opportunities": [
-      "Material production is 60% of total CO₂ — consider recycled-content steel"
+      "Material production is 60% of total CO₂: consider recycled-content steel"
     ],
     "factorsSource": "Sustainability factors v1 (India 2026, CEA 2023)"
   }

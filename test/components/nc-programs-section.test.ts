@@ -194,7 +194,7 @@ describe('the NC Programs section of the part page', () => {
   it("lists each operation at the feed and speed its program runs it at, and the tool sheet's as the tool's base data", () => {
     const out = html([PROGRAM]);
     expect(out).toContain('|FACE MILL|T1|2,241|2,801|700 mm|');
-    expect(out).toContain('|DRILL 6.8 MM|T2|—|—|150 mm|');
+    expect(out).toContain('|DRILL 6.8 MM|T2|Not set|Not set|150 mm|');
     expect(out).toContain('|Base rpm|Base feed mm/min|');
   });
 

@@ -22,7 +22,7 @@ import { columnValue, isMatchedLookupRow } from '@/lib/calculators/lookup-row-ma
 import { loadSourcePanel } from '@/lib/calculators/source-panel';
 
 const cell = (v: unknown): string => {
-  if (v == null || v === '') return '—';
+  if (v == null || v === '') return 'Not set';
   if (typeof v === 'number') return String(Math.round(v * 10000) / 10000);
   return typeof v === 'string' || typeof v === 'boolean' ? String(v) : JSON.stringify(v);
 };

@@ -21,7 +21,7 @@ export function MachineChoicePanel({
       <p className="text-xs">
         {choice.chosen ? (
           <>
-            <span className="font-medium">{choice.chosen}</span> —{' '}
+            <span className="font-medium">{choice.chosen}</span>:{' '}
             {choice.rule.charAt(0).toLowerCase() + choice.rule.slice(1)}.
           </>
         ) : (

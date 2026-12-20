@@ -176,7 +176,7 @@ export function madeBefore(
 }
 
 export function minutes(value: number | null): string {
-  return value === null ? '—' : formatDuration(value * 60);
+  return value === null ? 'Not set' : formatDuration(value * 60);
 }
 
 export function viewSummary(blocks: readonly ViewBlock[]): string {

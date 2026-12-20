@@ -55,12 +55,12 @@ export function computeTappingCost(input: TappingInput): TappingResult {
     const gap = input.physicsGap;
     warnings.push(
       gap.gapType === 'missing_lookup'
-        ? `Tapping cycle time unavailable — ${gap.requiredAction}`
-        : `Tapping cycle time unavailable — ${gap.reason}`,
+        ? `Tapping cycle time unavailable: ${gap.requiredAction}`
+        : `Tapping cycle time unavailable: ${gap.reason}`,
     );
   } else {
     warnings.push(
-      'Tapping cycle time unavailable — no calculator result and no reported gap (unexpected; check resolveTappingCycleTimeSec).',
+      'Tapping cycle time unavailable: no calculator result and no reported gap (unexpected; check resolveTappingCycleTimeSec).',
     );
   }
 
@@ -91,7 +91,7 @@ export function computeTappingCost(input: TappingInput): TappingResult {
 
   if (input.rate.source === 'no_db_rate') {
     warnings.push(
-      'No tapping MHR rate in DB — tapping process cost is $0; add a row to mhr_records',
+      'No tapping MHR rate in DB: tapping process cost is $0; add a row to mhr_records',
     );
   }
 

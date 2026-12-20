@@ -314,14 +314,14 @@ export function validate(config: Record<string, unknown>) {
 
     if (validatedConfig.ALLOW_DEV_AUTH_BYPASS === 'true') {
       throw new Error(
-        'SECURITY ERROR: ALLOW_DEV_AUTH_BYPASS must not be true in production — it turns a missing or ' +
+        'SECURITY ERROR: ALLOW_DEV_AUTH_BYPASS must not be true in production: it turns a missing or ' +
           'invalid token into a signed-in admin. Remove it from the production environment configuration.',
       );
     }
 
     if (validatedConfig.ADMIN_FALLBACK_EMAIL) {
       throw new Error(
-        'SECURITY ERROR: ADMIN_FALLBACK_EMAIL must not be set in production — it is a ' +
+        'SECURITY ERROR: ADMIN_FALLBACK_EMAIL must not be set in production: it is a ' +
           'development-only auth bypass. Remove it from the production environment configuration.',
       );
     }

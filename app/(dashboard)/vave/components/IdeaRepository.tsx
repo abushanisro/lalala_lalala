@@ -507,7 +507,7 @@ export function IdeaRepository({ projectId }: Props) {
     try {
       const generated = await vaveApi.aiIdeation(projectId);
       if (!generated.length) {
-        toast.error('AI returned no ideas — try adding more BOM data');
+        toast.error('AI returned no ideas. Try adding more BOM data');
         return;
       }
       await bulkCreate.mutateAsync(generated);

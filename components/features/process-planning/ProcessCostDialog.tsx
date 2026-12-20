@@ -1185,7 +1185,7 @@ export function ProcessCostDialog({
         inputValues: calculatorInputs,
       });
       if (!result.success) {
-        setCalculatorError('Calculation failed — the server did not return a result.');
+        setCalculatorError('Calculation failed: the server did not return a result.');
         return;
       }
 
@@ -1230,7 +1230,7 @@ export function ProcessCostDialog({
             });
           } else {
             setCalculatorError(
-              `Cycle time unavailable — no seeded row in ${lookupTable} for thickness ${thickness}mm, ` +
+              `Cycle time unavailable: no seeded row in ${lookupTable} for thickness ${thickness}mm, ` +
                 `tonnage ${tonnage}T, ${complexity} complexity. Add real data to this table to resolve.`,
             );
             return;
@@ -1253,7 +1253,7 @@ export function ProcessCostDialog({
               }));
           } else {
             setCalculatorError(
-              `Setup time unavailable — no seeded row in sm_lookup_tool_setup for tonnage ${tonnage}T. ` +
+              `Setup time unavailable: no seeded row in sm_lookup_tool_setup for tonnage ${tonnage}T. ` +
                 `Add real data to this table to resolve.`,
             );
             return;
@@ -1592,45 +1592,45 @@ export function ProcessCostDialog({
       unitWeight: 'CAD/BOM part weight',
       Weight: 'CAD/BOM part weight',
       'Weight(kg)': 'CAD/BOM part weight',
-      length: 'CAD/BOM part geometry — length',
-      maxLength: 'CAD/BOM part geometry — max length',
-      Length: 'CAD/BOM part geometry — length',
-      'Max Length': 'CAD/BOM part geometry — max length',
-      'Max Length(mm)': 'CAD/BOM part geometry — max length',
-      width: 'CAD/BOM part geometry — width',
-      maxWidth: 'CAD/BOM part geometry — max width',
-      Width: 'CAD/BOM part geometry — width',
-      'Max Width': 'CAD/BOM part geometry — max width',
-      'Max Width(mm)': 'CAD/BOM part geometry — max width',
-      height: 'CAD/BOM part geometry — height',
-      maxHeight: 'CAD/BOM part geometry — max height',
-      Height: 'CAD/BOM part geometry — height',
-      'Max Height': 'CAD/BOM part geometry — max height',
-      'Max Height(mm)': 'CAD/BOM part geometry — max height',
-      surfaceArea: 'CAD feature extraction — surface area',
-      'Surface Area': 'CAD feature extraction — surface area',
-      'Surface Area(mm²)': 'CAD feature extraction — surface area',
-      'Cutting Length': 'CAD feature extraction — total cut path length',
-      'Length Of Cut (mm)': 'CAD feature extraction — total cut path length',
-      'Length Of Cut': 'CAD feature extraction — total cut path length',
-      'No Of Starts': 'CAD feature extraction — pierce/start count',
-      'No Of Bends': 'CAD feature extraction — bend count',
+      length: 'CAD/BOM part geometry · length',
+      maxLength: 'CAD/BOM part geometry · max length',
+      Length: 'CAD/BOM part geometry · length',
+      'Max Length': 'CAD/BOM part geometry · max length',
+      'Max Length(mm)': 'CAD/BOM part geometry · max length',
+      width: 'CAD/BOM part geometry · width',
+      maxWidth: 'CAD/BOM part geometry · max width',
+      Width: 'CAD/BOM part geometry · width',
+      'Max Width': 'CAD/BOM part geometry · max width',
+      'Max Width(mm)': 'CAD/BOM part geometry · max width',
+      height: 'CAD/BOM part geometry · height',
+      maxHeight: 'CAD/BOM part geometry · max height',
+      Height: 'CAD/BOM part geometry · height',
+      'Max Height': 'CAD/BOM part geometry · max height',
+      'Max Height(mm)': 'CAD/BOM part geometry · max height',
+      surfaceArea: 'CAD feature extraction · surface area',
+      'Surface Area': 'CAD feature extraction · surface area',
+      'Surface Area(mm²)': 'CAD feature extraction · surface area',
+      'Cutting Length': 'CAD feature extraction · total cut path length',
+      'Length Of Cut (mm)': 'CAD feature extraction · total cut path length',
+      'Length Of Cut': 'CAD feature extraction · total cut path length',
+      'No Of Starts': 'CAD feature extraction · pierce/start count',
+      'No Of Bends': 'CAD feature extraction · bend count',
       Thickness: 'BOM sheet thickness',
       'Thickness (mm)': 'BOM sheet thickness',
       'Bending Line Length':
         realBendLineMm != null
-          ? 'CAD feature extraction — longest bend line'
-          : 'CAD/BOM part geometry — longest flat-pattern edge (bend-line proxy: this analysis has no per-bend lengths)',
+          ? 'CAD feature extraction · longest bend line'
+          : 'CAD/BOM part geometry · longest flat-pattern edge (bend-line proxy: this analysis has no per-bend lengths)',
       'Bending Line Length (mm)':
         realBendLineMm != null
-          ? 'CAD feature extraction — longest bend line'
-          : 'CAD/BOM part geometry — longest flat-pattern edge (bend-line proxy: this analysis has no per-bend lengths)',
+          ? 'CAD feature extraction · longest bend line'
+          : 'CAD/BOM part geometry · longest flat-pattern edge (bend-line proxy: this analysis has no per-bend lengths)',
       'Shoulder Width':
         'V-die opening = 8 × sheet thickness (same rule of thumb machine selection already uses)',
       'Shoulder Width (mm)':
         'V-die opening = 8 × sheet thickness (same rule of thumb machine selection already uses)',
       'Lot Size': 'Batch Size entered above in this process cost form',
-      'MHR per Hour': `Applied machine rate — ${
+      'MHR per Hour': `Applied machine rate · ${
         selectedMHR
           ? selectedMHR.machineName
           : savedMHRRecord
@@ -1645,7 +1645,7 @@ export function ProcessCostDialog({
               ? ` · ${location}`
               : ''
       } (Resources & Location above)`,
-      'LHR per Hour': `Applied labour rate — ${
+      'LHR per Hour': `Applied labour rate · ${
         machineLabour
           ? `${machineLabour.machineName ?? 'selected machine'}${machineLabour.wageGrade ? ` · wage grade ${machineLabour.wageGrade}` : ''}`
           : 'no HR Rates machine labour rate (not costed)'
@@ -1659,21 +1659,21 @@ export function ProcessCostDialog({
               : ''
       } (Resources & Location above)`,
       Method:
-        'Inspection Engine — method escalated from tolerance/GD&T (Feature breakdown panel)',
-      'Visual Pass Base': 'Inspection Engine — Feature breakdown panel',
+        'Inspection Engine · method escalated from tolerance/GD&T (Feature breakdown panel)',
+      'Visual Pass Base': 'Inspection Engine · Feature breakdown panel',
       'Holes to Inspect':
-        'Inspection Engine — sampled hole count (Feature breakdown panel)',
-      'Hole Check Time': 'Inspection Engine — Feature breakdown panel',
+        'Inspection Engine · sampled hole count (Feature breakdown panel)',
+      'Hole Check Time': 'Inspection Engine · Feature breakdown panel',
       'Bends to Inspect':
-        'Inspection Engine — sampled bend count (Feature breakdown panel)',
-      'Bend Check Time': 'Inspection Engine — Feature breakdown panel',
+        'Inspection Engine · sampled bend count (Feature breakdown panel)',
+      'Bend Check Time': 'Inspection Engine · Feature breakdown panel',
       'Threads to Inspect':
-        'Inspection Engine — sampled thread count (Feature breakdown panel)',
-      'Thread Gauge Time': 'Inspection Engine — Feature breakdown panel',
-      'Has Thickness Check': 'Inspection Engine — Feature breakdown panel',
-      'Thickness Check Time': 'Inspection Engine — Feature breakdown panel',
-      'Has Dimension Check': 'Inspection Engine — Feature breakdown panel',
-      'Dimension Check Time': 'Inspection Engine — Feature breakdown panel',
+        'Inspection Engine · sampled thread count (Feature breakdown panel)',
+      'Thread Gauge Time': 'Inspection Engine · Feature breakdown panel',
+      'Has Thickness Check': 'Inspection Engine · Feature breakdown panel',
+      'Thickness Check Time': 'Inspection Engine · Feature breakdown panel',
+      'Has Dimension Check': 'Inspection Engine · Feature breakdown panel',
+      'Dimension Check Time': 'Inspection Engine · Feature breakdown panel',
       ...(() => {
         const pemRows = Array.isArray(editData?.featureBreakdown)
           ? (
@@ -1688,12 +1688,12 @@ export function ProcessCostDialog({
         if (pemRows.length === 0) return {};
         const single =
           pemRows.length === 1 && pemRows[0]
-            ? `sm_lookup_pem_hardware — ${pemRows[0].name}`
-            : `sm_lookup_pem_hardware — weighted average across ${pemRows.length} matched hardware specs (${pemRows.map((r) => r.name).join('; ')})`;
+            ? `sm_lookup_pem_hardware · ${pemRows[0].name}`
+            : `sm_lookup_pem_hardware · weighted average across ${pemRows.length} matched hardware specs (${pemRows.map((r) => r.name).join('; ')})`;
         return {
           'Insertion Cycle Time': single,
           'No Of Insertions':
-            'CAD feature extraction — total matched PEM hole count (Feature breakdown panel)',
+            'CAD feature extraction · total matched PEM hole count (Feature breakdown panel)',
         };
       })(),
     };
@@ -1788,9 +1788,9 @@ export function ProcessCostDialog({
             const matchedThickness = (lookup as any)?.row?.thicknessMm;
             const nearestNote =
               matchedThickness != null && Number(matchedThickness) !== thickness
-                ? ` (nearest seeded row: ${matchedThickness}mm — table is stepped, not every thickness is seeded verbatim)`
+                ? ` (nearest seeded row: ${matchedThickness}mm, table is stepped, not every thickness is seeded verbatim)`
                 : '';
-            const rowSourceNote = `sm_lookup_waterjet_cut — ${normaliseLaserMaterial(grade)}, ${thickness}mm sheet${nearestNote}`;
+            const rowSourceNote = `sm_lookup_waterjet_cut · ${normaliseLaserMaterial(grade)}, ${thickness}mm sheet${nearestNote}`;
             setCalculatorInputs((prev) => ({
               ...prev,
               ...(needsCuttingSpeed &&
@@ -1826,7 +1826,7 @@ export function ProcessCostDialog({
               }));
             }
           } catch {
-            // No match / lookup failed — leave these fields blank for the
+            // No match / lookup failed: leave these fields blank for the
             // engineer to fill in manually rather than guessing a number.
           }
         }
@@ -1858,9 +1858,9 @@ export function ProcessCostDialog({
             const nearestNote =
               (matchedThickness != null && Number(matchedThickness) !== thickness) ||
               (matchedPowerW != null && Number(matchedPowerW) !== laserPowerW)
-                ? ` (nearest seeded row: ${matchedThickness}mm @ ${matchedPowerW}W — table is stepped, not every thickness/power combo is seeded verbatim)`
+                ? ` (nearest seeded row: ${matchedThickness}mm @ ${matchedPowerW}W, table is stepped, not every thickness/power combo is seeded verbatim)`
                 : '';
-            const rowSourceNote = `sm_lookup_laser_cut — ${normaliseLaserMaterial(grade)}, ${thickness}mm sheet, ${selectedMHR?.machineName || 'selected machine'} (${laserPowerW}W)${nearestNote}`;
+            const rowSourceNote = `sm_lookup_laser_cut · ${normaliseLaserMaterial(grade)}, ${thickness}mm sheet, ${selectedMHR?.machineName || 'selected machine'} (${laserPowerW}W)${nearestNote}`;
             setCalculatorInputs((prev) => ({
               ...prev,
               ...(needsCuttingSpeed &&
@@ -1896,7 +1896,7 @@ export function ProcessCostDialog({
               }));
             }
           } catch {
-            // No match / lookup failed — leave these fields blank for the
+            // No match / lookup failed: leave these fields blank for the
             // engineer to fill in manually rather than guessing a number.
           }
         }
@@ -1944,8 +1944,8 @@ export function ProcessCostDialog({
           setCalculatorInputProvenance((prev) => ({
             ...prev,
             [name]: familyDefault
-              ? `Approved material-family value for "${grade}" (no verified value in raw materials) — the value the quote uses`
-              : `raw_materials — "${rowName}" ${label}, the row the quote uses`,
+              ? `Approved material-family value for "${grade}" (no verified value in raw materials), the value the quote uses`
+              : `raw_materials · "${rowName}" ${label}, the row the quote uses`,
           }));
         } else {
           setCalculatorInputGaps((prev) => ({
@@ -1987,7 +1987,7 @@ export function ProcessCostDialog({
             );
             setCalculatorInputProvenance((prev) => ({
               ...prev,
-              'Line Speed': 'sm_lookup_roll_forming — achievable shop-floor line speed',
+              'Line Speed': 'sm_lookup_roll_forming · achievable shop-floor line speed',
             }));
           }
           if (
@@ -2002,11 +2002,11 @@ export function ProcessCostDialog({
             );
             setCalculatorInputProvenance((prev) => ({
               ...prev,
-              'Setup Time': 'sm_lookup_roll_forming — roll-tooling changeover time',
+              'Setup Time': 'sm_lookup_roll_forming · roll-tooling changeover time',
             }));
           }
         } catch {
-          // No data / lookup failed — leave blank for manual entry.
+          // No data / lookup failed: leave blank for manual entry.
         }
       }
     }
@@ -2032,11 +2032,11 @@ export function ProcessCostDialog({
             );
             setCalculatorInputProvenance((prev) => ({
               ...prev,
-              [sheetLoadingField.fieldName]: `sm_lookup_handling_time — part weight ${weightKg}kg`,
+              [sheetLoadingField.fieldName]: `sm_lookup_handling_time · part weight ${weightKg}kg`,
             }));
           }
         } catch {
-          // No match / lookup failed — leave blank for manual entry.
+          // No match / lookup failed: leave blank for manual entry.
         }
       }
     }
@@ -2060,11 +2060,11 @@ export function ProcessCostDialog({
             );
             setCalculatorInputProvenance((prev) => ({
               ...prev,
-              'Sampling Rate': `sm_lookup_sampling_plan — lot size ${lotSize}, Level I (default, no complexity field on this calculator)`,
+              'Sampling Rate': `sm_lookup_sampling_plan · lot size ${lotSize}, Level I (default, no complexity field on this calculator)`,
             }));
           }
         } catch {
-          // No match / lookup failed — leave blank for manual entry.
+          // No match / lookup failed: leave blank for manual entry.
         }
       }
     }
@@ -2119,7 +2119,7 @@ export function ProcessCostDialog({
         );
         setCalculatorInputProvenance((prev) => ({
           ...prev,
-          'Feed per Rev': `Thread pitch (drawing callout) — feed/rev = pitch for rigid tapping`,
+          'Feed per Rev': `Thread pitch (drawing callout) · feed/rev = pitch for rigid tapping`,
         }));
       }
 
@@ -2155,13 +2155,13 @@ export function ProcessCostDialog({
         };
         const tapSpeedSourceByFamily: Record<string, string> = {
           carbon_steel:
-            'Mild/carbon steel HSS tapping reference (~10 m/min) — Viking/Norseman Drill & Tool + Slugger Tools tap-speed charts',
+            'Mild/carbon steel HSS tapping reference (~10 m/min) · Viking/Norseman Drill & Tool + Slugger Tools tap-speed charts',
           stainless:
-            'Stainless (300-series) HSS tapping reference (~4.5 m/min) — Viking/Norseman Drill & Tool + Slugger Tools tap-speed charts',
+            'Stainless (300-series) HSS tapping reference (~4.5 m/min) · Viking/Norseman Drill & Tool + Slugger Tools tap-speed charts',
           aluminum:
-            'Aluminum (wrought) HSS tapping reference (~25 m/min) — Viking/Norseman Drill & Tool + Slugger Tools tap-speed charts',
+            'Aluminum (wrought) HSS tapping reference (~25 m/min) · Viking/Norseman Drill & Tool + Slugger Tools tap-speed charts',
           unknown:
-            'Material not identified — defaulting to mild-steel HSS tapping reference (~10 m/min); same fallback the cost engine uses',
+            'Material not identified, defaulting to mild-steel HSS tapping reference (~10 m/min); same fallback the cost engine uses',
         };
         const speed = tapSpeedByFamily[materialFamily] ?? tapSpeedByFamily.unknown!;
         const speedSource =
@@ -2218,11 +2218,11 @@ export function ProcessCostDialog({
             );
             setCalculatorInputProvenance((prev) => ({
               ...prev,
-              'Tool Loading Time': `sm_lookup_tool_setup (press brake) — tool/bend length ${bendLengthMm}mm`,
+              'Tool Loading Time': `sm_lookup_tool_setup (press brake) · tool/bend length ${bendLengthMm}mm`,
             }));
           }
         } catch {
-          // No match / lookup failed — leave blank for manual entry.
+          // No match / lookup failed: leave blank for manual entry.
         }
       }
     }
@@ -2314,7 +2314,7 @@ export function ProcessCostDialog({
               }));
           }
         } catch {
-          // No match / lookup failed — Execute reports the gap.
+          // No match / lookup failed: Execute reports the gap.
         }
       }
     }
@@ -3076,20 +3076,20 @@ export function ProcessCostDialog({
           <DialogHeader>
             <DialogTitle className="text-primary">
               {editData
-                ? `Edit Process Cost${savedOperation || savedProcessRoute ? ` — ${savedOperation || savedProcessRoute}` : ''}`
+                ? `Edit Process Cost${savedOperation || savedProcessRoute ? ` · ${savedOperation || savedProcessRoute}` : ''}`
                 : 'Create Process Cost'}
             </DialogTitle>
             <DialogDescription>
               Configure process parameters, select resources, and calculate costs
               {/* Injection Molding (and Compression/Reaction Injection/Structural
-                  Foam Molding) machines run several distinct cycle steps — Mold
-                  Setup, Injection, Packing/Holding, Cooling, Ejection — as
+                  Foam Molding) machines run several distinct cycle steps (Mold
+                  Setup, Injection, Packing/Holding, Cooling, Ejection) as
                   separate saved rows on the SAME machine/category (unlike Sheet
                   Metal, where one machine category usually IS the operation).
                   The Process/Category picker below is scoped to the machine's
                   HR Rates classification only (it cannot select a specific
                   cycle step), so without this the title and this dialog gave
-                  no prominent indication of WHICH step was being edited —
+                  no prominent indication of WHICH step was being edited:
                   every one of those rows looked identical ("Plastic Molding /
                   Injection Molding") until you noticed the small read-only
                   note further down. */}
@@ -3098,8 +3098,8 @@ export function ProcessCostDialog({
                   Editing the real saved operation{' '}
                   <span className="font-medium">
                     {savedOperation || savedProcessRoute}
-                  </span>{' '}
-                  — Process/Category below describe the machine's HR Rates classification,
+                  </span>
+                  . Process/Category below describe the machine's HR Rates classification,
                   not this specific step.
                 </span>
               )}
@@ -3183,7 +3183,7 @@ export function ProcessCostDialog({
                                     <SelectItem key={group} value={group}>
                                       {group}
                                       {notInCatalog(processGroups, group)
-                                        ? ' — saved, not in HR Rates'
+                                        ? ' · saved, not in HR Rates'
                                         : ''}
                                     </SelectItem>
                                   ))}
@@ -3236,7 +3236,7 @@ export function ProcessCostDialog({
                                     <SelectItem key={cat} value={cat}>
                                       {cat}
                                       {notInCatalog(categories, cat)
-                                        ? ' — saved, not in HR Rates'
+                                        ? ' · saved, not in HR Rates'
                                         : ''}
                                     </SelectItem>
                                   ))}
@@ -3282,8 +3282,7 @@ export function ProcessCostDialog({
                                   Process and Category both read from HR Rates
                                   {selectedMachineClass ? (
                                     <>
-                                      {' '}
-                                      — this machine bills as class{' '}
+                                      : this machine bills as class{' '}
                                       <span className="font-medium">
                                         {selectedMachineClass}
                                       </span>
@@ -3372,7 +3371,7 @@ export function ProcessCostDialog({
                             ) : selectedCategory ? (
                               <p className="text-xs text-muted-foreground">
                                 No CAD-detected operations for &quot;{selectedCategory}
-                                &quot; on this part — the operation comes from the machine
+                                &quot; on this part. The operation comes from the machine
                                 class (shown above).
                               </p>
                             ) : null}
@@ -3430,7 +3429,7 @@ export function ProcessCostDialog({
                                 </div>
                                 {selectedMHR && (
                                   <p className="text-xs text-muted-foreground">
-                                    Rate source: HR Rates — {mhrCategoryOf(selectedMHR)} ·{' '}
+                                    Rate source: HR Rates · {mhrCategoryOf(selectedMHR)} ·{' '}
                                     {selectedMHR.machineName}
                                     {selectedMHR.location
                                       ? ` (${selectedMHR.location})`
@@ -3447,9 +3446,10 @@ export function ProcessCostDialog({
                                   selectedMHR.location.toLowerCase() !==
                                     location.toLowerCase() && (
                                     <p className="text-xs text-warning">
-                                      <Mark kind="warn" /> Cross-location manual selection
-                                      — this machine is from {selectedMHR.location}, not
-                                      the current Digital Factory ({location}).
+                                      <Mark kind="warn" /> Cross-location manual
+                                      selection: this machine is from{' '}
+                                      {selectedMHR.location}, not the current Digital
+                                      Factory ({location}).
                                     </p>
                                   )}
                                 {referenceResource ? (
@@ -3463,7 +3463,7 @@ export function ProcessCostDialog({
                                 ) : (
                                   effectiveMachineRate <= 0 && (
                                     <p className="text-xs text-warning">
-                                      <Mark kind="warn" /> No machine rate applied — cost
+                                      <Mark kind="warn" /> No machine rate applied: cost
                                       cannot be calculated from machine time.
                                     </p>
                                   )
@@ -3471,13 +3471,13 @@ export function ProcessCostDialog({
                               </>
                             ) : isNonMachineOperation ? (
                               <p className="text-xs text-muted-foreground">
-                                No machine hour rate applies — this is a raw-material /
+                                No machine hour rate applies: this is a raw-material /
                                 logistics step, not a machine operation.
                               </p>
                             ) : processFullySelected ? (
                               <p className="text-xs text-destructive">
                                 No machine in HR Rates for &quot;{selectedCategory}&quot;
-                                {location ? ` in ${location}` : ''} — this line is not
+                                {location ? ` in ${location}` : ''}: this line is not
                                 costed. Add the machine to memory/ and seed it into HR
                                 Rates.
                               </p>
@@ -3518,7 +3518,7 @@ export function ProcessCostDialog({
                             </div>
                             <p className="text-[10px] text-muted-foreground">
                               This machine&apos;s capital/purchase value, for investment
-                              reporting only — it does not affect this line&apos;s cost.
+                              reporting only. It does not affect this line&apos;s cost.
                               The applied hourly rate is the Machine selection above.
                             </p>
                           </div>
@@ -3547,7 +3547,7 @@ export function ProcessCostDialog({
                                 <p className="text-xs text-muted-foreground">
                                   This machine&apos;s own labour rate from HR Rates
                                   {machineLabour.isBenchmark
-                                    ? ' — ★ a benchmark value; enter this shop&rsquo;s real rate against the machine in HR Rates to override'
+                                    ? ': ★ a benchmark value; enter this shop&rsquo;s real rate against the machine in HR Rates to override'
                                     : ''}
                                   .
                                 </p>
@@ -3573,19 +3573,19 @@ export function ProcessCostDialog({
                               </>
                             ) : isNonMachineOperation ? (
                               <p className="text-xs text-muted-foreground">
-                                No labour rate applies — this is a raw-material /
-                                logistics step, not a machine operation.
+                                No labour rate applies: this is a raw-material / logistics
+                                step, not a machine operation.
                               </p>
                             ) : selectedMHR ? (
                               <p className="text-xs text-warning">
-                                {selectedMHR.machineName} has no labour rate in HR Rates —
+                                {selectedMHR.machineName} has no labour rate in HR Rates:
                                 labour is not costed for this line. Set it against the
                                 machine in memory/ and re-seed.
                               </p>
                             ) : (
                               <p className="text-xs text-muted-foreground">
-                                The labour rate is the selected machine&apos;s own —
-                                select a machine above.
+                                The labour rate is the selected machine&apos;s own. Select
+                                a machine above.
                               </p>
                             )}
                           </div>
@@ -3739,7 +3739,7 @@ export function ProcessCostDialog({
                     )}
                     {costPreviewError ? (
                       <p className="text-xs text-destructive mt-1">
-                        <Mark kind="warn" /> Not calculated — {costPreviewError}
+                        <Mark kind="warn" /> Not calculated: {costPreviewError}
                       </p>
                     ) : !costPreviewInput ? (
                       <p className="text-xs text-warning mt-1">
@@ -3748,7 +3748,7 @@ export function ProcessCostDialog({
                       </p>
                     ) : effectiveMachineRate <= 0 && effectiveLaborRate <= 0 ? (
                       <p className="text-xs text-warning mt-1">
-                        No machine or labour rate resolved — select a Machine and Labour
+                        No machine or labour rate resolved. Select a Machine and Labour
                         Type above, or enter rates manually.
                       </p>
                     ) : null}
@@ -3859,8 +3859,8 @@ export function ProcessCostDialog({
                     Machine class{' '}
                     <span className="font-medium">{selectedMachineClass}</span> is used by{' '}
                     {ambiguousCalculatorChoices.length} different operations, which are
-                    priced by different formulas — pick the one this line represents
-                    rather than letting the first be assumed:
+                    priced by different formulas. Pick the one this line represents rather
+                    than letting the first be assumed:
                   </p>
                   <div className="flex flex-wrap gap-1">
                     {ambiguousCalculatorChoices.map((choice) => (
@@ -4236,7 +4236,7 @@ export function ProcessCostDialog({
                             {formatCycleMin(computedCycleTime.totalTimeMin)}
                           </div>
                           <div className="text-xs text-muted-foreground">
-                            {formatStoredCycleSec(computedCycleTime.totalTimeSec)} — from
+                            {formatStoredCycleSec(computedCycleTime.totalTimeSec)} · from
                             this calculator's "Total Time" result
                           </div>
                         </div>
@@ -4261,8 +4261,8 @@ export function ProcessCostDialog({
                           <span className="text-success font-medium">
                             <Mark kind="ok" /> Matches the Cycle Time currently set on
                             this process (
-                            {formatStoredCycleSec(computedCycleTime.currentCycleTimeSec)})
-                            — this is the value Direct Process Costs will use.
+                            {formatStoredCycleSec(computedCycleTime.currentCycleTimeSec)}
+                            ). This is the value Direct Process Costs will use.
                           </span>
                         ) : lineWorking ? (
                           <span className="text-warning font-medium">
@@ -4277,9 +4277,9 @@ export function ProcessCostDialog({
                         ) : (
                           <span className="text-warning font-medium">
                             This process's saved Cycle Time is currently{' '}
-                            {formatStoredCycleSec(computedCycleTime.currentCycleTimeSec)}{' '}
-                            — click "Use as Cycle Time" so Direct Process Costs matches
-                            this calculator.
+                            {formatStoredCycleSec(computedCycleTime.currentCycleTimeSec)}.
+                            Click "Use as Cycle Time" so Direct Process Costs matches this
+                            calculator.
                           </span>
                         )}
                       </div>

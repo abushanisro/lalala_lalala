@@ -185,7 +185,7 @@ export function ProjectModules({
       title: 'VAVE',
       module: 'vave' as const,
       description:
-        'Value Analysis & Value Engineering — AI-accelerated cost reduction using SCAMPER, TRIZ, and should-cost analysis',
+        'Value Analysis & Value Engineering: AI-accelerated cost reduction using SCAMPER, TRIZ, and should-cost analysis',
       borderColor: 'border-l-4 border-l-primary/40',
       status: 'available' as const,
       onClick: () => {

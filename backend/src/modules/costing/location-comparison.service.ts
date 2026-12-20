@@ -144,7 +144,7 @@ export class LocationComparisonService {
       throw new BadRequestException(`Failed to fetch process records: ${pcErr.message}`);
     if (!processRows?.length) {
       throw new BadRequestException(
-        'No route applied to this part — apply a route from Process Planning first',
+        'No route applied to this part. Apply a route from Process Planning first',
       );
     }
 
@@ -173,7 +173,7 @@ export class LocationComparisonService {
 
     if (!processGroups.length) {
       serviceWarnings.push(
-        'No process_group set on any route operation — MHR/LHR rates cannot be matched; set process_group on each operation row',
+        'No process_group set on any route operation: MHR/LHR rates cannot be matched; set process_group on each operation row',
       );
     }
 
@@ -286,7 +286,7 @@ export class LocationComparisonService {
         else defaultCount++;
 
         lines.push({
-          operation: String(row.operation ?? '—'),
+          operation: String(row.operation ?? 'Not set'),
           processGroup: pg,
           mhrUsd,
           lhrUsd,

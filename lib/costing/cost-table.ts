@@ -131,10 +131,10 @@ export function formatCell(
   column: CostColumn,
   display: Display,
 ): string {
-  if (value === null || value === undefined || value === '') return '—';
+  if (value === null || value === undefined || value === '') return 'Not set';
   if (column.unit === 'text') return String(value);
   const n = Number(value);
-  if (!Number.isFinite(n)) return '—';
+  if (!Number.isFinite(n)) return 'Not set';
   switch (column.unit) {
     case 'usd':
       return `${display.symbol}${grouped(n * display.fromUsd, 3)}`;

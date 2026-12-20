@@ -506,7 +506,7 @@ function routeResult(
   )?.machineName;
   return {
     routeId: VACUUM_CASTING_ROUTE_ID,
-    routeLabel: machine ? `${ROUTE_LABEL} — ${machine}` : ROUTE_LABEL,
+    routeLabel: machine ? `${ROUTE_LABEL} · ${machine}` : ROUTE_LABEL,
     processFamily: 'cutting',
     toolingVolumeNote: null,
     autoRoutable: true,

@@ -208,7 +208,7 @@ export function NestView({
       const density = (exact ?? items[0])?.densityKgM3;
       if (!density || density <= 0) {
         throw new Error(
-          `No real density on file for "${grade}" — add it to raw_materials before applying.`,
+          `No real density on file for "${grade}". Add it to raw_materials before applying.`,
         );
       }
 
@@ -225,12 +225,12 @@ export function NestView({
       const target = records.find((r) => r.materialName === grade) ?? records[0];
       if (!target) {
         throw new Error(
-          'No raw material record exists for this part yet — add one in Raw Materials first.',
+          'No raw material record exists for this part yet. Add one in Raw Materials first.',
         );
       }
 
       const reason =
-        `Selected via Nest view — ${data.sheetWidthMm}×${data.sheetLengthMm}mm sheet, ` +
+        `Selected via Nest view: ${data.sheetWidthMm}×${data.sheetLengthMm}mm sheet, ` +
         `${data.partsPerSheet} parts/sheet (true-shape nest, ${data.utilizationPct}% utilization).`;
       await apiClient.put(`/raw-material-costs/${target.id}`, {
         grossUsage: parseFloat(grossWeightPerPartKg.toFixed(6)),
@@ -245,7 +245,7 @@ export function NestView({
 
       setApplyState('success');
       setApplyMessage(
-        `Applied — Gross Usage set to ${grossWeightPerPartKg.toFixed(4)} kg/part (override).`,
+        `Applied: Gross Usage set to ${grossWeightPerPartKg.toFixed(4)} kg/part (override).`,
       );
     } catch (err) {
       setApplyState('error');
@@ -263,9 +263,9 @@ export function NestView({
         <div className="flex items-start justify-between gap-3 text-xs">
           <p className="text-white/70 leading-snug">
             <span className="text-white font-medium">Costed setup:</span>{' '}
-            {sheetSource ? `${sheetSource} — ` : ''}
+            {sheetSource ? `${sheetSource} · ` : ''}
             {!(costed.width && costed.length) && !costed.kerf ? (
-              'this part has not been nested by costing yet — pick a sheet below and enter kerf and edge margin'
+              'this part has not been nested by costing yet. Pick a sheet below and enter kerf and edge margin'
             ) : (
               <>
                 {costed.width && costed.length
@@ -425,7 +425,7 @@ export function NestView({
           <div className="flex flex-1 flex-col items-center justify-center gap-3 text-white/70 text-sm text-center px-6">
             <p>
               {extractErrorDetail(error) ??
-                'Real flat-pattern outline unavailable for this part — true nesting could not be computed.'}
+                'Real flat-pattern outline unavailable for this part: true nesting could not be computed.'}
             </p>
             <ComputeFlatPatternButton bomItemId={bomItemId} />
           </div>
@@ -525,7 +525,7 @@ export function NestView({
               {data.capped && (
                 <div className="absolute top-2 left-2 right-2 bg-amber-500/90 text-black text-xs rounded px-2 py-1">
                   Nest computation hit its evaluation budget before confirming the sheet
-                  was full — this reflects everything placed so far, but true capacity may
+                  was full. This reflects everything placed so far, but true capacity may
                   be slightly higher.
                 </div>
               )}
@@ -621,7 +621,7 @@ function SheetDetail({
   return (
     <div>
       <p className="text-[10px] uppercase tracking-wider text-amber-400 font-semibold mb-1.5">
-        Visualization — heuristic placement
+        Visualization · heuristic placement
       </p>
       {materialLabel && <Row label="Material" value={materialLabel} />}
       {gradeLabel && <Row label="Grade" value={gradeLabel} />}
@@ -643,7 +643,7 @@ function SheetDetail({
         label={multiBlank ? 'Copies of this blank / sheet' : 'Parts / sheet (this view)'}
         value={data.partsPerSheet}
       />
-      <Row label="Sheets required (this view)" value={data.sheetsRequired ?? '—'} />
+      <Row label="Sheets required (this view)" value={data.sheetsRequired ?? 'Not set'} />
       <Row
         label="True-shape nest utilization"
         value={`${data.utilizationPct.toString()}%`}
@@ -656,7 +656,7 @@ function SheetDetail({
         />
       )}
       <p className="text-[10px] text-white/40 mt-2 leading-snug">
-        This is a heuristic (bottom-left-fill) placement, not a globally optimal packing —
+        This is a heuristic (bottom-left-fill) placement, not a globally optimal packing:
         a different nester could report a different figure for the same part and sheet.
         "True-shape nest utilization" is computed from the real part silhouette area, not
         a bounding rectangle.
@@ -687,7 +687,7 @@ function SheetDetail({
         <p className="text-[9px] text-white/30 leading-snug">
           Applying writes an explicit, auditable Gross Usage override (real gross
           weight/part for THIS sheet ÷ parts/sheet, from real material density) to the raw
-          material record — same mechanism as the "Edit — override manually" flow in the
+          material record, same mechanism as the "Edit · override manually" flow in the
           Gross Usage calculator. It does not change the true-shape costing algorithm's
           own automatic sheet selection; clear the override there to return to it.
         </p>

@@ -55,7 +55,7 @@ function makeSnapshot(
     const rate = convertOptional(fromCurrency, toCurrency);
     if (rate == null) {
       throw new UnprocessableEntityException(
-        `No exchange rate on file for '${fromCurrency}' → '${toCurrency}' — add one via the exchange_rates table/admin settings.`,
+        `No exchange rate on file for '${fromCurrency}' → '${toCurrency}'. Add one via the exchange_rates table/admin settings.`,
       );
     }
     return rate;
@@ -135,7 +135,7 @@ export class ExchangeRateService {
       .eq('from_currency', ANCHOR_CURRENCY);
     if (error) {
       throw new ServiceUnavailableException(
-        `Currency names unavailable — failed to read exchange_rates: ${error.message}`,
+        `Currency names unavailable: failed to read exchange_rates: ${error.message}`,
       );
     }
     const names = new Map(
@@ -165,7 +165,7 @@ export class ExchangeRateService {
       .order('to_currency');
     if (error) {
       throw new ServiceUnavailableException(
-        `Exchange rates unavailable — failed to read exchange_rates: ${error.message}`,
+        `Exchange rates unavailable: failed to read exchange_rates: ${error.message}`,
       );
     }
     const own = await this.readOrganizationRows(accessToken, organizationId);
@@ -281,7 +281,7 @@ export class ExchangeRateService {
       .eq('to_currency', code);
     if (error) {
       throw new ServiceUnavailableException(
-        `Exchange rates unavailable — failed to read exchange_rates: ${error.message}`,
+        `Exchange rates unavailable: failed to read exchange_rates: ${error.message}`,
       );
     }
     const row = (data ?? []).find((r) => r.to_currency === code);
@@ -306,7 +306,7 @@ export class ExchangeRateService {
       .eq('from_currency', ANCHOR_CURRENCY);
     if (error) {
       throw new ServiceUnavailableException(
-        `Exchange rates unavailable — failed to read exchange_rates: ${error.message}`,
+        `Exchange rates unavailable: failed to read exchange_rates: ${error.message}`,
       );
     }
     const value = toUsdPerUnit(
@@ -317,7 +317,7 @@ export class ExchangeRateService {
     );
     if (value.size === 1) {
       throw new ServiceUnavailableException(
-        'Exchange rates unavailable — exchange_rates table has no active rates.',
+        'Exchange rates unavailable: exchange_rates table has no active rates.',
       );
     }
     this.globalDefaults = { value, loadedAt: now };
@@ -358,7 +358,7 @@ export class ExchangeRateService {
       if (error.code === '42501')
         throw new ForbiddenException('You are not a member of this organization.');
       throw new ServiceUnavailableException(
-        `Exchange rates unavailable — failed to read the organization's rates: ${error.message}`,
+        `Exchange rates unavailable: failed to read the organization's rates: ${error.message}`,
       );
     }
     return (data ?? []) as Array<{

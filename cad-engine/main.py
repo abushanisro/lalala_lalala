@@ -627,7 +627,7 @@ def analyze_geometry_advanced(
 
     With a `run_id` (letters, digits and dashes, the caller's own) the analysis can be followed while it runs: GET /analyze/progress/{run_id}.
 
-    Accepts optional `user_processes` as a JSON string — array of process objects
+    Accepts optional `user_processes` as a JSON string: array of process objects
     from the calling application's process database. When provided, the AI DFM
     analysis will evaluate each process against the actual part geometry and rank
     them by suitability. Format: [{"processName":"CNC Milling","processCategory":"Machining",

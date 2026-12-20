@@ -190,7 +190,7 @@ function ProcessCell({
   processValue: string | null | undefined;
   allProcesses: Process[];
 }) {
-  if (!processValue) return <span className="text-muted-foreground">—</span>;
+  if (!processValue) return <span className="text-muted-foreground">Not set</span>;
   const matched = allProcesses.find(
     (p) => p.processName.toLowerCase() === processValue.toLowerCase(),
   );
@@ -249,12 +249,14 @@ function BomTableRow({
           {formatUSD(item.annualSpend)}
         </Badge>
       </td>
-      <td className="px-3 py-2 text-muted-foreground text-xs">{item.material ?? '—'}</td>
+      <td className="px-3 py-2 text-muted-foreground text-xs">
+        {item.material ?? 'Not set'}
+      </td>
       <td className="px-3 py-2 text-xs">
         <ProcessCell processValue={item.process} allProcesses={allProcesses} />
       </td>
       <td className="px-3 py-2 text-muted-foreground text-xs truncate max-w-[120px]">
-        {item.supplierName ?? '—'}
+        {item.supplierName ?? 'Not set'}
       </td>
       <td className="px-3 py-2">
         <div className="flex items-center gap-1 justify-end">
@@ -413,13 +415,13 @@ function HierarchyView({
             </Badge>
           </td>
           <td className="px-3 py-2 text-muted-foreground text-xs">
-            {item.material ?? '—'}
+            {item.material ?? 'Not set'}
           </td>
           <td className="px-3 py-2 text-xs">
             <ProcessCell processValue={item.process} allProcesses={allProcesses} />
           </td>
           <td className="px-3 py-2 text-muted-foreground text-xs truncate max-w-[120px]">
-            {item.supplierName ?? '—'}
+            {item.supplierName ?? 'Not set'}
           </td>
           <td className="px-3 py-2">
             <div className="flex items-center gap-1 justify-end">
@@ -619,7 +621,7 @@ function SpendAnalysisView({ items }: SpendAnalysisViewProps) {
                       {item.partNumber}
                     </td>
                     <td className="px-3 py-2 text-muted-foreground text-xs truncate max-w-[200px]">
-                      {item.description ?? '—'}
+                      {item.description ?? 'Not set'}
                     </td>
                     <td className="px-3 py-2 text-right font-semibold text-primary">
                       {formatUSD(item.annualSpend)}

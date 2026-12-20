@@ -117,7 +117,7 @@ describe('the near-net blank section: the part from its blank beside the same pa
       html(VIEW, { ...COST, fromStock: { ...COST.fromStock, boughtKg: null } }),
     );
     expect(out).not.toContain('The blank needs');
-    expect(out).toContain('|Material utilization|—|50%|');
+    expect(out).toContain('|Material utilization|Not set|50%|');
   });
 
   it('a part with no blank shows the upload prompt and no comparison', () => {

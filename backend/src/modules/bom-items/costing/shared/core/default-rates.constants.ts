@@ -7,7 +7,7 @@ export function resolveYieldPct(
 ): number {
   if (yieldPct != null) return yieldPct;
   warnings.push(
-    `${process}: no process yield on file — ${DEFAULT_YIELD_PCT * 100}% yield assumed (DEFAULT_YIELD_PCT) for the yield-loss cost`,
+    `${process}: no process yield on file, ${DEFAULT_YIELD_PCT * 100}% yield assumed (DEFAULT_YIELD_PCT) for the yield-loss cost`,
   );
   return DEFAULT_YIELD_PCT;
 }

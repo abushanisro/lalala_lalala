@@ -75,7 +75,7 @@ const seed = (value: number, source: string): CalcSeed => ({ value, source });
 function calcTrace(run: ReferenceCalcRun): SecondaryTraceStep[] {
   return run.trace.map((s) => ({
     label: s.displayLabel,
-    value: s.value ?? '—',
+    value: s.value ?? 'Not set',
     ...(s.unit ? { unit: s.unit } : {}),
     source:
       s.kind === 'calculated'

@@ -55,12 +55,12 @@ export function computePemInsertionCost(input: PemInsertionInput): PemInsertionR
     const gap = input.physicsGap;
     warnings.push(
       gap.gapType === 'missing_lookup'
-        ? `PEM insertion cycle time unavailable — ${gap.requiredAction}`
-        : `PEM insertion cycle time unavailable — ${gap.reason}`,
+        ? `PEM insertion cycle time unavailable: ${gap.requiredAction}`
+        : `PEM insertion cycle time unavailable: ${gap.reason}`,
     );
   } else {
     warnings.push(
-      'PEM insertion cycle time unavailable — no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).',
+      'PEM insertion cycle time unavailable: no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).',
     );
   }
 
@@ -91,7 +91,7 @@ export function computePemInsertionCost(input: PemInsertionInput): PemInsertionR
 
   if (input.rate.source === 'no_db_rate') {
     warnings.push(
-      'No PEM press MHR rate in DB — PEM insertion process cost is $0; add a row to mhr_records',
+      'No PEM press MHR rate in DB: PEM insertion process cost is $0; add a row to mhr_records',
     );
   }
 

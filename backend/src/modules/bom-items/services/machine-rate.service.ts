@@ -48,18 +48,18 @@ export class MachineRateService {
     const tonnageNote = roundedFromTonnage
       ? `tonnage ${queriedTonnage}T (rounded from the real ${roundedFromTonnage}T value used for this lookup to the nearest standard press-brake class)`
       : `tonnage ${queriedTonnage}T`;
-    const base = `sm_lookup_manual_stroke — thickness ${thicknessMm}mm, ${tonnageNote}, ${complexity} complexity`;
+    const base = `sm_lookup_manual_stroke · thickness ${thicknessMm}mm, ${tonnageNote}, ${complexity} complexity`;
     if (resolution.policy === 'INTERPOLATE' && resolution.matchedRow) {
       const extrapolatedFrom =
         resolution.matchedRow.columns['extrapolated_from_thickness_mm'];
       if (extrapolatedFrom) {
         return (
-          `${base} — ${thicknessMm}mm is outside the real seeded thickness range at this tonnage; ` +
+          `${base}: ${thicknessMm}mm is outside the real seeded thickness range at this tonnage; ` +
           `extrapolated from the two nearest real ${extrapolatedFrom}mm rows on file, not a verified or bracketed-interpolated value`
         );
       }
       const between = resolution.matchedRow.columns['interpolated_between_thickness_mm'];
-      return `${base} — no exact row at ${thicknessMm}mm; interpolated between real ${between}mm rows on file at this tonnage`;
+      return `${base}: no exact row at ${thicknessMm}mm; interpolated between real ${between}mm rows on file at this tonnage`;
     }
     return base;
   }
@@ -209,7 +209,7 @@ export class MachineRateService {
     }
     if (noMachine.size > 0) {
       result.warnings.push(
-        `No suitable machine in HR Rates for ${location} for: ${[...noMachine].join(', ')} — these operations carry no machine cost. ` +
+        `No suitable machine in HR Rates for ${location} for: ${[...noMachine].join(', ')}. These operations carry no machine cost. ` +
           `Either no machine of that class is on file (add it to memory/ and seed it), or none passes the capability check for this part ` +
           `(see the machine selection reasons).`,
       );

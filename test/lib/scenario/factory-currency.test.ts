@@ -68,7 +68,7 @@ describe('the currency a scenario is shown in', () => {
   it('a typed rate needs a positive number and a reason, and the reason is saved', () => {
     expect(customRate('0.0115', ' contract-locked ')).toEqual({
       rate: 0.0115,
-      source: 'user-entered — contract-locked',
+      source: 'user-entered · contract-locked',
       provider: null,
       rateDate: null,
     });

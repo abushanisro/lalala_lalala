@@ -97,7 +97,7 @@ export function computeTurretPunchCost(input: TurretPunchInput): TurretPunchResu
       );
     if (input.cutLengthMm > 0)
       warnings.push(
-        'Turret: contour assumed nibbled — actual method depends on tooling setup',
+        'Turret: contour assumed nibbled. Actual method depends on tooling setup',
       );
   } else if (hasWork) {
     physicsGap = input.physicsGap ?? {
@@ -180,7 +180,7 @@ export function computeTurretPunchCost(input: TurretPunchInput): TurretPunchResu
     });
   } else if (input.partWeightKg != null) {
     warnings.push(
-      'Turret: no material-handling-allowance rate seeded for this machine class — handling cost excluded from quote',
+      'Turret: no material-handling-allowance rate seeded for this machine class: handling cost excluded from quote',
     );
   }
 

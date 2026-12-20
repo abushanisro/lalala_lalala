@@ -48,7 +48,7 @@ export class LoggingInterceptor implements NestInterceptor {
           if (status >= 500) {
             this.logger.error(logMsg, error.stack);
           } else if (status === 404 && method === 'GET') {
-            // 404 on GET is normal "not found yet" — skip logging
+            // 404 on GET is normal "not found yet": skip logging
           } else {
             this.logger.warn(logMsg);
           }

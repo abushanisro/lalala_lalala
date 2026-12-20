@@ -105,7 +105,7 @@ function RatingTrio({
   d: number | null;
   c: number | null;
 }) {
-  const fmt = (v: number | null) => (v != null ? v.toFixed(1) : '—');
+  const fmt = (v: number | null) => (v != null ? v.toFixed(1) : 'Not set');
   return (
     <span className="text-[9px] text-muted-foreground tabular-nums font-mono">
       Q:{fmt(q)} D:{fmt(d)} C:{fmt(c)}
@@ -482,7 +482,7 @@ export function VendorNetworkPanel({
     return (
       <div className="flex flex-col items-center justify-center h-32 gap-2 text-muted-foreground p-4">
         <p className="text-[10px] text-center text-muted-foreground">
-          Generate a process route first — vendor matching uses the route operations to
+          Generate a process route first. Vendor matching uses the route operations to
           find qualified suppliers.
         </p>
       </div>

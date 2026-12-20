@@ -130,7 +130,7 @@ export function ExWorksQuoteSection({
             <div className="flex items-baseline justify-between gap-3 text-xs">
               <span className="text-foreground">Part cost</span>
               <span className="shrink-0 tabular-nums text-foreground">
-                {quote ? display.format(quote.partCost) : '—'}
+                {quote ? display.format(quote.partCost) : 'Not set'}
               </span>
             </div>
             {QUOTE_LINES.map(({ key, label, rate, base }) => {
@@ -150,7 +150,7 @@ export function ExWorksQuoteSection({
                     </span>
                   </span>
                   <span className="shrink-0 tabular-nums text-foreground">
-                    {line ? display.format(line.amount) : '—'}
+                    {line ? display.format(line.amount) : 'Not set'}
                   </span>
                 </div>
               );
@@ -170,7 +170,7 @@ export function ExWorksQuoteSection({
                       : 'text-foreground',
                 )}
               >
-                {quote ? display.format(quote.total) : '—'}
+                {quote ? display.format(quote.total) : 'Not set'}
               </span>
               {quote && display.formatUsd && (
                 <span className="ml-2 text-sm text-muted-foreground tabular-nums">

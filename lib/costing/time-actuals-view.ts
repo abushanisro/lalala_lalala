@@ -83,7 +83,7 @@ const trim = (value: number, digits: number) =>
   String(Math.round(value * 10 ** digits) / 10 ** digits);
 
 export function fmtCycle(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return '—';
+  if (!Number.isFinite(seconds) || seconds <= 0) return 'Not set';
   if (seconds < 120) return `${trim(seconds, 1)} s`;
   const whole = Math.round(seconds);
   const minutes = Math.floor(whole / 60),

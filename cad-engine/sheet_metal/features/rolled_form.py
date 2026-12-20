@@ -54,7 +54,7 @@ def detect_rolled_forms(
             status = "recognized"
             evidence = (
                 f"radius {radius_mm:.1f}mm is beyond the {radius_cap:.1f}mm bend-radius ceiling for "
-                f"{sheet_thickness_mm:.2f}mm sheet AND the face wraps {math.degrees(sweep_rad):.1f} deg — "
+                f"{sheet_thickness_mm:.2f}mm sheet AND the face wraps {math.degrees(sweep_rad):.1f} deg: "
                 f"a press brake forms neither that radius nor that wrap"
             )
         else:
@@ -62,7 +62,7 @@ def detect_rolled_forms(
             evidence = (
                 f"radius {radius_mm:.1f}mm exceeds the {radius_cap:.1f}mm bend-radius ceiling for "
                 f"{sheet_thickness_mm:.2f}mm sheet, but the {math.degrees(sweep_rad):.1f} deg sweep is "
-                f"within press-brake range — a gentle large-radius crease and a partial roll are the "
+                f"within press-brake range: a gentle large-radius crease and a partial roll are the "
                 f"same geometry at this level of evidence"
             )
 

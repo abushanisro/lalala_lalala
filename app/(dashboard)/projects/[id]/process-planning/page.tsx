@@ -139,14 +139,14 @@ function DimensionValidationDialog({
   const volCm3 = volMm3 / 1000;
   const calcWeightKg = (volCm3 * densityGcm3) / 1000;
 
-  const displaySA = saMm2 > 0 ? `${saMm2.toFixed(0)} mm²` : '—';
-  const displayVol = volMm3 > 0 ? `${volCm3.toFixed(3)} cm³` : '—';
+  const displaySA = saMm2 > 0 ? `${saMm2.toFixed(0)} mm²` : 'Not set';
+  const displayVol = volMm3 > 0 ? `${volCm3.toFixed(3)} cm³` : 'Not set';
   const displayWt =
     calcWeightKg > 0
       ? `${calcWeightKg.toFixed(4)} kg`
       : weight && parseFloat(weight) > 0
         ? `${parseFloat(weight).toFixed(4)} kg`
-        : '—';
+        : 'Not set';
 
   const isStl = fileType?.toLowerCase() === 'stl';
 
@@ -244,19 +244,19 @@ function DimensionValidationDialog({
           <div className="px-5 py-4 grid grid-cols-3 gap-3 border-b border-border">
             <DimMetricCard
               label="Width (X)"
-              value={dims?.x ? dims.x.toFixed(2) : '—'}
+              value={dims?.x ? dims.x.toFixed(2) : 'Not set'}
               unit="mm"
               accent="#60a5fa"
             />
             <DimMetricCard
               label="Height (Y)"
-              value={dims?.y ? dims.y.toFixed(2) : '—'}
+              value={dims?.y ? dims.y.toFixed(2) : 'Not set'}
               unit="mm"
               accent="#34d399"
             />
             <DimMetricCard
               label="Depth (Z)"
-              value={dims?.z ? dims.z.toFixed(2) : '—'}
+              value={dims?.z ? dims.z.toFixed(2) : 'Not set'}
               unit="mm"
               accent="#f59e0b"
             />
@@ -269,13 +269,17 @@ function DimensionValidationDialog({
           </div>
 
           <div className="px-5 py-4 grid grid-cols-4 gap-3">
-            <DimMetricCard label="Material" value={material || '—'} accent="#fb923c" />
+            <DimMetricCard
+              label="Material"
+              value={material || 'Not set'}
+              accent="#fb923c"
+            />
             <DimMetricCard
               label="Density"
-              value={densityGcm3 > 0 ? `${densityGcm3.toFixed(2)} g/cm³` : '—'}
+              value={densityGcm3 > 0 ? `${densityGcm3.toFixed(2)} g/cm³` : 'Not set'}
             />
-            <DimMetricCard label="Tolerance" value={tolerance || '—'} />
-            <DimMetricCard label="Surface Finish" value={surfaceFinish || '—'} />
+            <DimMetricCard label="Tolerance" value={tolerance || 'Not set'} />
+            <DimMetricCard label="Surface Finish" value={surfaceFinish || 'Not set'} />
           </div>
         </div>
       </DialogContent>
@@ -367,7 +371,7 @@ function RouteCard({
             <span>
               <span className="font-medium text-foreground">
                 {infeasible
-                  ? '—'
+                  ? 'Not set'
                   : `${currencySymbol}${route.totalCost?.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
               </span>{' '}
               total/pc
@@ -456,7 +460,7 @@ function RouteSelectionButton({
           <DialogHeader>
             <DialogTitle>Select Manufacturing Route</DialogTitle>
             <DialogDescription>
-              Choose a route — operations and cycle times will be written to the Process
+              Choose a route. Operations and cycle times will be written to the Process
               Cost table.
             </DialogDescription>
           </DialogHeader>
@@ -701,7 +705,7 @@ function ProcessPlanningPageContent() {
         });
         queryClient.invalidateQueries({ queryKey: ['bom-items'], exact: false });
       } catch {
-        // Non-fatal — thumbnail capture is best-effort
+        // Non-fatal: thumbnail capture is best-effort
       }
     },
     [selectedItem?.id, selectedItem?.thumbnailUrl, queryClient],
@@ -1222,7 +1226,7 @@ function ProcessPlanningPageContent() {
                                         Part Number
                                       </p>
                                       <p className="font-medium text-foreground">
-                                        {item.partNumber || '—'}
+                                        {item.partNumber || 'Not set'}
                                       </p>
                                     </div>
                                     <div className="text-sm">
@@ -1238,7 +1242,7 @@ function ProcessPlanningPageContent() {
                                         Annual Volume
                                       </p>
                                       <p className="font-medium text-foreground">
-                                        {item.annualVolume?.toLocaleString() || '—'}
+                                        {item.annualVolume?.toLocaleString() || 'Not set'}
                                       </p>
                                     </div>
                                     <div className="text-sm">
@@ -1247,9 +1251,9 @@ function ProcessPlanningPageContent() {
                                       </p>
                                       <p
                                         className="font-medium text-foreground"
-                                        title={item.materialGrade || '—'}
+                                        title={item.materialGrade || 'Not set'}
                                       >
-                                        {item.materialGrade || item.material || '—'}
+                                        {item.materialGrade || item.material || 'Not set'}
                                       </p>
                                     </div>
                                     <div className="text-sm">
@@ -1285,7 +1289,7 @@ function ProcessPlanningPageContent() {
                                               <Mark kind="ok" /> Available
                                             </>
                                           ) : (
-                                            '— Not Available'
+                                            'Not available'
                                           )}
                                         </p>
                                       </div>
@@ -1299,7 +1303,7 @@ function ProcessPlanningPageContent() {
                                               <Mark kind="ok" /> Available
                                             </>
                                           ) : (
-                                            '— Not Available'
+                                            'Not available'
                                           )}
                                         </p>
                                       </div>
@@ -1459,7 +1463,7 @@ function ProcessPlanningPageContent() {
                             />
                           ) : (
                             <p className="text-xs font-medium">
-                              {editablePartData.name || '—'}
+                              {editablePartData.name || 'Not set'}
                             </p>
                           )}
                         </div>
@@ -1505,7 +1509,7 @@ function ProcessPlanningPageContent() {
                             />
                           ) : (
                             <p className="text-xs font-medium">
-                              {editablePartData.material || '—'}
+                              {editablePartData.material || 'Not set'}
                             </p>
                           )}
                         </div>
@@ -1534,7 +1538,7 @@ function ProcessPlanningPageContent() {
                             />
                           ) : (
                             <p className="text-xs font-medium">
-                              {editablePartData.quantity || '—'}
+                              {editablePartData.quantity || 'Not set'}
                             </p>
                           )}
                         </div>
@@ -1553,7 +1557,7 @@ function ProcessPlanningPageContent() {
                             />
                           ) : (
                             <p className="text-xs font-medium">
-                              {editablePartData.unit || '—'}
+                              {editablePartData.unit || 'Not set'}
                             </p>
                           )}
                         </div>
@@ -1576,7 +1580,7 @@ function ProcessPlanningPageContent() {
                             <p className="text-xs font-medium">
                               {editablePartData.annualVolume
                                 ? Number(editablePartData.annualVolume).toLocaleString()
-                                : '—'}
+                                : 'Not set'}
                             </p>
                           )}
                         </div>
@@ -1619,7 +1623,7 @@ function ProcessPlanningPageContent() {
                           ) : (
                             <div>
                               <p className="text-xs font-medium">
-                                {editablePartData.unitWeight || '—'}
+                                {editablePartData.unitWeight || 'Not set'}
                               </p>
                               {cadWeightMismatch && cadDerivedWeightKg != null && (
                                 <div className="flex items-center gap-1 mt-0.5 flex-wrap">
@@ -1672,7 +1676,7 @@ function ProcessPlanningPageContent() {
                               />
                             ) : (
                               <p className="text-xs font-medium">
-                                {editablePartData.length || '—'}
+                                {editablePartData.length || 'Not set'}
                               </p>
                             )}
                           </div>
@@ -1691,7 +1695,7 @@ function ProcessPlanningPageContent() {
                               />
                             ) : (
                               <p className="text-xs font-medium">
-                                {editablePartData.width || '—'}
+                                {editablePartData.width || 'Not set'}
                               </p>
                             )}
                           </div>
@@ -1712,7 +1716,7 @@ function ProcessPlanningPageContent() {
                               />
                             ) : (
                               <p className="text-xs font-medium">
-                                {editablePartData.height || '—'}
+                                {editablePartData.height || 'Not set'}
                               </p>
                             )}
                           </div>
@@ -1804,7 +1808,7 @@ function ProcessPlanningPageContent() {
                               />
                             ) : (
                               <p className="text-xs font-medium">
-                                {editablePartData.hardness || '—'}
+                                {editablePartData.hardness || 'Not set'}
                               </p>
                             )}
                           </div>
@@ -1877,7 +1881,9 @@ function ProcessPlanningPageContent() {
                               />
                             ) : (
                               <p className="text-xs font-medium">
-                                ${editablePartData.unitCost || '—'}
+                                {editablePartData.unitCost
+                                  ? `$${editablePartData.unitCost}`
+                                  : 'Not set'}
                               </p>
                             )}
                           </div>

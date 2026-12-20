@@ -58,7 +58,7 @@ export function computeRollBendingCost(
     cycleSec = rollingSec + prebendSec;
   } else if (input.rollFeedLengthMm > 0) {
     warnings.push(
-      `${processLabel}: no real rolling-speed data on file for ${rate.machineName ?? 'the selected machine'} (sm_reference_data 'rollBenderMachine:*') — cycle time is $0 until real data is added for it, not an estimate`,
+      `${processLabel}: no real rolling-speed data on file for ${rate.machineName ?? 'the selected machine'} (sm_reference_data 'rollBenderMachine:*'): cycle time is $0 until real data is added for it, not an estimate`,
     );
   }
   const cycleMin = cycleSec / 60;

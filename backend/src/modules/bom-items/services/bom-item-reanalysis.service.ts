@@ -71,7 +71,7 @@ export class BomItemReanalysisService {
     if (!bomItem.file3dPath && !bomItem.fileStepPath && !bomItem.fileBoardPath) {
       if (bomItem.file2dPath) return this.storeDrawingOnly(bomItem, userId, token);
       throw new BadRequestException(
-        "No 3D file, drawing or board files found for this item — upload a STEP file, its drawing or the board's Gerber set first",
+        "No 3D file, drawing or board files found for this item. Upload a STEP file, its drawing or the board's Gerber set first",
       );
     }
 
@@ -374,12 +374,12 @@ export class BomItemReanalysisService {
     const bomItem = await this.bomItemsService.findOne(id, userId, token);
     if (!bomItem.file2dPath) {
       throw new BadRequestException(
-        'No 2D drawing found for this item — upload a PDF drawing first',
+        'No 2D drawing found for this item. Upload a PDF drawing first',
       );
     }
     if (!bomItem.file2dPath.toLowerCase().endsWith('.pdf')) {
       throw new BadRequestException(
-        'Drawing intelligence extraction requires a vector PDF (text extraction, not OCR) — this file is not a PDF',
+        'Drawing intelligence extraction requires a vector PDF (text extraction, not OCR): this file is not a PDF',
       );
     }
     const fileBuffer = await this.storedFile(bomItem.file2dPath, '2D drawing');

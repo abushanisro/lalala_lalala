@@ -590,10 +590,10 @@ export function ToolingCostDialog({
             <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 rounded-lg border bg-muted/20 p-4 text-sm">
               <dt className="text-muted-foreground">Tooling type</dt>
               <dd className="font-medium">
-                {toolingTypeLabel(formData.toolingType) || '—'}
+                {toolingTypeLabel(formData.toolingType) || 'Not set'}
               </dd>
               <dt className="text-muted-foreground">Description</dt>
-              <dd className="font-medium">{formData.description || '—'}</dd>
+              <dd className="font-medium">{formData.description || 'Not set'}</dd>
               {formData.specifications && (
                 <>
                   <dt className="text-muted-foreground">Details</dt>

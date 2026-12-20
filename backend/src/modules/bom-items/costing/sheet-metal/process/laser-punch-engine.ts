@@ -53,7 +53,7 @@ export function computeLaserPunchCost(input: LaserPunchInput): LaserPunchResult 
     input.toolChangeSec != null;
   if (!hasRealParams && (input.pierceCount > 0 || input.cutLengthMm > 0)) {
     warnings.push(
-      `Laser Punch: no real punch/nibble-rate data on file for ${rate.machineName ?? 'the selected machine'} (sm_reference_data 'laserPunchMachine:*') — punch/nibble time is $0 until real data is added for it, not an estimate`,
+      `Laser Punch: no real punch/nibble-rate data on file for ${rate.machineName ?? 'the selected machine'} (sm_reference_data 'laserPunchMachine:*'): punch/nibble time is $0 until real data is added for it, not an estimate`,
     );
   }
 

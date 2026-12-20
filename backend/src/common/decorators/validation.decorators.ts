@@ -54,7 +54,7 @@ export function IsProjectName(message?: string, options?: ValidationOptions) {
     IsString({ message: 'Project name must be text' }),
     MinLength(2, { message: 'Project name must be at least 2 characters long' }),
     MaxLength(100, { message: 'Project name must be no more than 100 characters long' }),
-    Matches(/^[a-zA-Z0-9\s\-_\.–— ’“”\(\)\[\]\/\&\,\:\;]+$/, {
+    Matches(/^[a-zA-Z0-9\s\-_\.–\u2014 ’“”\(\)\[\]\/\&\,\:\;]+$/, {
       message:
         'Project name can only contain letters, numbers, spaces, hyphens, dashes, underscores, periods, and common punctuation',
     }),

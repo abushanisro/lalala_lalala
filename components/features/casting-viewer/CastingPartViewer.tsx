@@ -107,8 +107,8 @@ export function CastingPartViewer({
     <div className="relative h-full w-full bg-linear-to-b from-[#e6f0e7] to-[#b4d2b7]">
       <button
         type="button"
-        title="Home — fit the whole part"
-        aria-label="Home — fit the whole part"
+        title="Home: fit the whole part"
+        aria-label="Home: fit the whole part"
         onClick={() => {
           setNonce((n) => n + 1);
         }}

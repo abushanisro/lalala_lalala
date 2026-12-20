@@ -52,7 +52,8 @@ const WIRE_COLUMNS = [
   ['Positioning', 'rapidS'],
   ['Wire threading', 'threadS'],
 ] as const;
-const part = (seconds: number): string => (seconds > 0 ? formatSeconds(seconds) : '—');
+const part = (seconds: number): string =>
+  seconds > 0 ? formatSeconds(seconds) : 'Not set';
 
 export function CamTimePanel({
   cam,
@@ -254,7 +255,7 @@ function Rows({
                       key={label}
                       className="px-1 py-0.5 text-right tabular-nums text-muted-foreground whitespace-nowrap"
                     >
-                      {s ? part(s[key]) : '—'}
+                      {s ? part(s[key]) : 'Not set'}
                     </td>
                   ))}
                 <td className="py-0.5 pl-1 text-right tabular-nums whitespace-nowrap">

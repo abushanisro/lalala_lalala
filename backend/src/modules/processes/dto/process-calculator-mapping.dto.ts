@@ -134,7 +134,7 @@ export class ProcessCalculatorMappingResponseDto {
 
   @ApiPropertyOptional({
     description:
-      "Real HR-Rates-style machine category for this row's machine_class (migration 732), verified not derived — undefined when not yet verified.",
+      "Real HR-Rates-style machine category for this row's machine_class (migration 732), verified not derived. Undefined when not yet verified.",
   })
   machineCategory?: string;
 
@@ -161,7 +161,7 @@ export class ProcessCalculatorMappingResponseDto {
 
   @ApiPropertyOptional({
     description:
-      'Cross-domain process taxonomy data for this operation (migration 609/610) — feature-type-granular operations, aliases, default machine/tool-shop.',
+      'Cross-domain process taxonomy data for this operation (migration 609/610): feature-type-granular operations, aliases, default machine/tool-shop.',
   })
   taxonomy?: ProcessTaxonomyHint;
 
