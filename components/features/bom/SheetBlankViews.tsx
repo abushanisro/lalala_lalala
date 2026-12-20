@@ -4,7 +4,10 @@ import { LayoutGrid, Scan } from 'lucide-react';
 import { useState, type ComponentProps } from 'react';
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { FlatPatternView } from '@/components/ui/flat-pattern-view';
+import {
+  FlatPatternDialog,
+  type FlatPatternView,
+} from '@/components/ui/flat-pattern-view';
 import { NestView } from '@/components/ui/nest-view';
 
 type FlatProps = ComponentProps<typeof FlatPatternView>;
@@ -47,21 +50,13 @@ export function SheetBlankViews({ flat, nest }: SheetBlankViewsProps) {
           Nest
         </button>
       </div>
-      <Dialog
+      <FlatPatternDialog
+        {...flat}
         open={open === 'flat'}
         onOpenChange={(o) => {
           setOpen(o ? 'flat' : null);
         }}
-      >
-        <DialogContent className="max-w-[95vw] w-[1100px] h-[85vh] flex flex-col p-0 gap-0 bg-[#2b2b2b] border-[#555555] text-white">
-          <DialogHeader className="px-4 py-3 border-b border-[#555555] shrink-0">
-            <DialogTitle className="text-white text-sm font-medium">
-              Flat Pattern{flat.partName ? ` · ${flat.partName}` : ''}
-            </DialogTitle>
-          </DialogHeader>
-          <FlatPatternView {...flat} />
-        </DialogContent>
-      </Dialog>
+      />
       <Dialog
         open={open === 'nest'}
         onOpenChange={(o) => {
