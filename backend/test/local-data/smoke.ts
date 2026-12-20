@@ -1640,7 +1640,7 @@ async function main(): Promise<void> {
     async () => {
       const rows = (await (
         await api(
-          '/raw_materials?name=in.(304,%22Generic%20Aluminum%2C%20ANSI%206101%22)&select=name,cost,cost_usa,cost_india,cost_china&order=name',
+          '/raw_materials?name=in.(304,%22Generic%20Aluminum%2C%20ANSI%206101%22)&material_group=is.null&select=name,cost,cost_usa,cost_india,cost_china&order=name',
           minter.forService(),
         )
       ).json()) as Record<string, number | string | null>[];
@@ -1810,6 +1810,53 @@ async function main(): Promise<void> {
         `/model_previews?source_path=eq.${encodeURIComponent(path)}`,
         minter.forService(),
         { method: 'DELETE' },
+      );
+    },
+  );
+  await check(
+    'migration 1278 gave the shared 3 kW fiber laser its aluminium and copper thickness limits',
+    async () => {
+      const rows = (await (
+        await api(
+          '/mhr_records?machine_class=eq.fiber_laser&select=power_kw,max_thickness_al_mm,max_thickness_cu_mm',
+          minter.forService(),
+        )
+      ).json()) as Record<string, number | string | null>[];
+      const laser = rows.at(0);
+      must(
+        rows.length === 1 &&
+          Number(laser?.max_thickness_al_mm) === 12 &&
+          Number(laser?.max_thickness_cu_mm) === 6,
+        `rows ${JSON.stringify(rows)}`,
+      );
+    },
+  );
+  await check(
+    'migration 1279 added EN AW-6101A at the Indian price of the 6101 row, with its four aliases',
+    async () => {
+      const rows = (await (
+        await api(
+          '/raw_materials?name=like.Generic%20Aluminum%2C%20ANSI%206101*&material_group=eq.Ferrous%20%26%20Non-Ferrous&select=id,name,price_family,cost_india&order=name',
+          minter.forService(),
+        )
+      ).json()) as Record<string, string | number | null>[];
+      const al6101 = rows.at(0);
+      const al6101a = rows.at(1);
+      const aliases = (await (
+        await api(
+          `/material_aliases?raw_material_id=eq.${String(al6101a?.id)}&select=alias&order=alias`,
+          minter.forService(),
+        )
+      ).json()) as { alias: string }[];
+      must(
+        rows.length === 2 &&
+          al6101a?.name === 'Generic Aluminum, ANSI 6101A' &&
+          al6101a.price_family === 'al_6xxx' &&
+          Number(al6101a.cost_india) > 0 &&
+          Number(al6101a.cost_india) === Number(al6101?.cost_india) &&
+          JSON.stringify(aliases.map((a) => a.alias)) ===
+            JSON.stringify(['6101A', 'AA6101A', 'AL6101A', 'EN AW-6101A']),
+        `rows ${JSON.stringify(rows)} aliases ${JSON.stringify(aliases)}`,
       );
     },
   );
