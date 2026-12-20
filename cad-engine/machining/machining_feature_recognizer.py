@@ -177,7 +177,7 @@ class MachiningFeatureRecognizer:
                 ))
             else:
                 warnings.append(
-                    f"{len(offset_profile)} off-axis convex face(s) with no rotational tooth symmetry: "
+                    f"{len(offset_profile)} off-axis convex face(s) with no rotational tooth symmetry — "
                     "not turnable about the spindle axis and not recognised as a feature."
                 )
 
@@ -821,7 +821,7 @@ class MachiningFeatureRecognizer:
             exp.Next()
         if len(patches) > 500:
             logger.warning(
-                f"[cnc_recognizer] {len(patches)} torus faces after radius filter: "
+                f"[cnc_recognizer] {len(patches)} torus faces after radius filter — "
                 f"likely STEP quality issue; suppressing all fillet/groove features"
             )
             return []
