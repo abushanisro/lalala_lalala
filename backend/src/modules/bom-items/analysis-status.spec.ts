@@ -2,7 +2,9 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 
 import {
+  CAM_FEATURE_VERSION,
   CAM_PLANNING_VERSION,
+  compositeRouterOf,
   CLASSIFICATION_VERSION,
   MACHINING_FEATURES_VERSION,
   appliedCostStatusOf,
@@ -1026,6 +1028,63 @@ describe('a machining part read by an older feature recognition (MACHINING_FEATU
     for (const family of ['sheet_metal', 'plastic', 'casting']) {
       expect(deriveAnalysisStatus(read(family), 'none', CURRENT).cad).toBe('ready');
     }
+  });
+});
+
+describe("a composite laminate's CAM fingerprint", () => {
+  const router = {
+    frame: { u: [1, 0, 0], v: [0, 1, 0], n: [0, 0, 1], lo: 0, hi: 12.8 },
+    outline: [
+      [
+        [15.8, 0],
+        [0, 15.8],
+        [-15.8, 0],
+        [15.8, 0],
+      ],
+    ],
+    holes: [
+      {
+        id: 'hole-1',
+        diameter_mm: 9.6,
+        depth_mm: 12.8,
+        center_uv: [0, 0],
+        face_ids: [0],
+      },
+    ],
+    cutouts: [],
+    trim_face_ids: [3],
+  };
+  const part = (r: typeof router, group = 'Composites') => ({
+    fileStepPath: 'a/b/part.step',
+    scenarioOverrides: { processGroup: group },
+    featureGraph: { summary: { compositeLaminate: { router: r } } },
+  });
+
+  it('follows its router geometry and the feature planner version, and only when costed as Composites', () => {
+    const at = camFingerprint(part(router));
+    expect(JSON.parse(at)).toContainEqual(expect.arrayContaining([CAM_FEATURE_VERSION]));
+    const moved = {
+      ...router,
+      holes: router.holes.map((h) => ({ ...h, center_uv: [1, 0] })),
+    };
+    expect(camFingerprint(part(moved))).not.toBe(at);
+    expect(compositeRouterOf(part(router))).toEqual(router);
+    expect(compositeRouterOf(part(router, 'Stock Machining'))).toBeNull();
+    expect(
+      JSON.stringify(JSON.parse(camFingerprint(part(router, 'Stock Machining')))),
+    ).not.toContain(CAM_FEATURE_VERSION);
+  });
+
+  it("is the CAD engine's feature planner version, as its planner lock records it", () => {
+    const lock = JSON.parse(
+      readFileSync(
+        join(__dirname, '../../../../cad-engine/cam/planner.lock.json'),
+        'utf8',
+      ),
+    ) as Record<string, { version: string }>;
+    expect(lock['cam.feature_cam']).toEqual(
+      expect.objectContaining({ version: CAM_FEATURE_VERSION }),
+    );
   });
 });
 

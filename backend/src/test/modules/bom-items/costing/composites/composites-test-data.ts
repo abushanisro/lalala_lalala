@@ -5,11 +5,13 @@ import {
   sandMachineFromRow,
   type SandMachine,
 } from '../../../../../modules/bom-items/costing/casting/sand/sand-machines';
-import { compositeDrillData } from '../../../../../modules/bom-items/costing/composites/composites-cost.service';
 import {
   COMPOSITES_CLASS,
   type CompositeMaterial,
+  type CompositePart,
 } from '../../../../../modules/bom-items/costing/composites/composites-route';
+
+import type { CamTime } from '../../../../../modules/bom-items/costing/cam/cam-time';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const {
@@ -163,55 +165,66 @@ export function compositeMaterial(name: string): CompositeMaterial {
   };
 }
 
-const FIBRE = 'FIBRE COMPOSITE (CUT CODE 60.0)';
-export const compositeDrilling = () =>
-  compositeDrillData(
+export interface CamOpFixture {
+  name: string;
+  line: 'mill' | 'drill';
+  timeSec: number;
+  faceIds?: number[];
+}
+
+export const camOf = (
+  ops: readonly CamOpFixture[],
+  machineName = 'Router',
+  outsideSec = 0,
+): CamTime => {
+  const sum = (line: string) =>
+    ops.filter((o) => o.line === line).reduce((t, o) => t + o.timeSec, 0);
+  return {
+    source: 'generated',
+    programs: ['model-setup-1-router.nc'],
+    machineName,
+    millMin: (sum('mill') + outsideSec) / 60,
+    drillMin: sum('drill') / 60,
+    tapMin: 0,
+    operations: ops.map((o, place) => ({
+      name: o.name,
+      program: 'model-setup-1-router.nc',
+      line: o.line,
+      timeSec: o.timeSec,
+      holes: o.line === 'drill' ? 1 : 0,
+      operation: o.line === 'drill' ? 'Drilling' : null,
+      faceIds: o.faceIds ?? [],
+      place,
+    })),
+    unreachedPct: 0,
+    notes: [],
+    notGenerated: [],
+    estimated: [],
+    skipped: [],
+    approaches: [],
+  };
+};
+
+export const camFor = (
+  part: Pick<CompositePart, 'holes' | 'cutouts'>,
+  machineName = 'Router',
+): CamTime =>
+  camOf(
     [
-      {
-        MaterialClass: 'composite',
-        TurningGroup: null,
-        DrillReamMaterial: FIBRE,
-        HssGroup: null,
-        MillingMaterial: FIBRE,
-        CorraxData: false,
-      },
+      ...part.holes.map((h) => ({
+        name: `DRILL ${h.featureId ?? 'hole'} - DRILL D${h.diameterMm}`,
+        line: 'drill' as const,
+        timeSec: 1.5,
+        faceIds: [...h.faceIds],
+      })),
+      ...part.cutouts.map((c) => ({
+        name: `ROUTE ${c.featureId ?? 'cutout'} - END MILL D6`,
+        line: 'mill' as const,
+        timeSec: 2,
+        faceIds: [...c.faceIds],
+      })),
+      { name: 'ROUTE OUTLINE - END MILL D6', line: 'mill', timeSec: 3, faceIds: [1] },
     ],
-    [
-      {
-        WorkMaterial: FIBRE,
-        Operation: 'Drilling',
-        SpeedMinMPerMin: 150,
-        SpeedMaxMPerMin: 150,
-        DiameterMinMm: 0.1,
-        DiameterMaxMm: 19.9,
-        FeedMmPerRev: 0.1,
-      },
-      {
-        WorkMaterial: FIBRE,
-        Operation: 'Drilling',
-        SpeedMinMPerMin: 150,
-        SpeedMaxMPerMin: 150,
-        DiameterMinMm: 20,
-        DiameterMaxMm: 59.9,
-        FeedMmPerRev: 0.12,
-      },
-      {
-        WorkMaterial: FIBRE,
-        Operation: 'Drilling',
-        SpeedMinMPerMin: 150,
-        SpeedMaxMPerMin: 150,
-        DiameterMinMm: 60,
-        DiameterMaxMm: 60,
-        FeedMmPerRev: 0.152,
-      },
-      {
-        WorkMaterial: 'ALUMINIUM',
-        Operation: 'Drilling',
-        SpeedMinMPerMin: 200,
-        SpeedMaxMPerMin: 300,
-        DiameterMinMm: 0.1,
-        DiameterMaxMm: 60,
-        FeedMmPerRev: 0.3,
-      },
-    ],
+    machineName,
+    0.5,
   );

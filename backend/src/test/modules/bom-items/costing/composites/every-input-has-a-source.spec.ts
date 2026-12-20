@@ -10,7 +10,7 @@ import {
 import { runsAsLines, sourceGaps } from '../source-ref-guard';
 import {
   allCompositesMachines,
-  compositeDrilling,
+  camFor,
   compositeMaterial,
   realCompositesReference,
 } from './composites-test-data';
@@ -37,15 +37,15 @@ const PLATE: CompositePart = {
   heightMm: 3,
   curvaturePerM: 0,
   holes: [],
-  openings: [],
+  cutouts: [],
 };
 const DROP: CompositePart = {
   ...PLATE,
   holes: [
-    { diameterMm: 8, depthMm: 3, faceIds: [11] },
-    { diameterMm: 8, depthMm: 3, faceIds: [12] },
-    { diameterMm: 8, depthMm: 3, faceIds: [13] },
-    { diameterMm: 8, depthMm: 3, faceIds: [14] },
+    { featureId: 'hole-1', diameterMm: 8, depthMm: 3, faceIds: [11] },
+    { featureId: 'hole-2', diameterMm: 8, depthMm: 3, faceIds: [12] },
+    { featureId: 'hole-3', diameterMm: 8, depthMm: 3, faceIds: [13] },
+    { featureId: 'hole-4', diameterMm: 8, depthMm: 3, faceIds: [14] },
   ],
   openingsAreaMm2: 800,
   levels: [
@@ -72,7 +72,7 @@ const input = (part: CompositePart, batchSize: number): CompositesRouteInput => 
   machinesByClass: allCompositesMachines(),
   scenario: { batchSize, route: null },
   costContext: ZERO,
-  drilling: compositeDrilling(),
+  camTimeOn: () => camFor(part),
 });
 
 const CASES: [string, CompositesRouteInput][] = [
