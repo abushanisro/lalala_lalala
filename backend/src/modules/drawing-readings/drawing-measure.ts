@@ -13,7 +13,7 @@ import type {
   DrawingSource,
 } from './drawing-reading';
 
-export const DRAWING_MEASURE_VERSION = 'dm_v6';
+export const DRAWING_MEASURE_VERSION = 'dm_v7';
 
 export interface DrawingHoleMeasure {
   diameterMm: number;

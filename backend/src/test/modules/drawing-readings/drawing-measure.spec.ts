@@ -113,7 +113,7 @@ describe('measureDrawing', () => {
       [],
       [feature({ count: 2 })],
     )!;
-    expect(m.extractionVersion).toBe('dm_v6');
+    expect(m.extractionVersion).toBe('dm_v7');
     expect(m.volumeMm3).toBeCloseTo(100 * 80 * 30 - 2 * 40 * 30 * 10, 1);
     expect(m.surfaceAreaMm2).toBeCloseTo(2 * (8000 + 3000 + 2400) + 2 * 140 * 10, 1);
     expect(m.features).toEqual([feature({ count: 2 })]);
