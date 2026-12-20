@@ -82,20 +82,20 @@ describe('projectCosts', () => {
   it("adds a project's BOMs into one row, the costliest project first, with no target when none is set", () => {
     const s = projectCosts(
       analytics([
-        bom('a', 'p1', 'Bharat Forge', 5644.44),
-        bom('b', 'p1', 'Bharat Forge', 84.29),
+        bom('a', 'p1', 'Forged parts', 5600),
+        bom('b', 'p1', 'Forged parts', 80),
         bom('c', 'p2', 'Small', 10),
       ]),
       [
-        { id: 'p1', name: 'Bharat Forge' },
+        { id: 'p1', name: 'Forged parts' },
         { id: 'p2', name: 'Small' },
       ],
     );
-    expect(s.rows.map((r) => r.name)).toEqual(['Bharat Forge', 'Small']);
-    expect(s.rows[0]?.unitCost).toBeCloseTo(5728.73);
+    expect(s.rows.map((r) => r.name)).toEqual(['Forged parts', 'Small']);
+    expect(s.rows[0]?.unitCost).toBeCloseTo(5680);
     expect(s.rows[0]?.boms.map((b) => b.id)).toEqual(['a', 'b']);
-    expect(s.rows[0]?.elements.rawMaterial).toBeCloseTo(5728.73 * 0.6);
-    expect(s.shouldCost).toBeCloseTo(5738.73);
+    expect(s.rows[0]?.elements.rawMaterial).toBeCloseTo(5680 * 0.6);
+    expect(s.shouldCost).toBeCloseTo(5690);
     expect(s.target).toBeNull();
     expect(s.gap).toBeNull();
     expect(s.withoutTarget).toBe(2);

@@ -22,6 +22,8 @@ import {
   familyOfForm,
   knownWeightOf,
   measureDrawing,
+  sheetMeasureOf,
+  sheetShapeOf,
   type KnownWeight,
 } from '../../drawing-readings/drawing-measure';
 import { MACHINED_FAMILY_HINT } from '../costing/shared/core/part-family-process-group';
@@ -249,6 +251,17 @@ export class BomItemReanalysisService {
   ): Promise<KnownWeight | null> {
     const known = knownWeightOf(item.scenarioOverrides, statedG);
     if (!known) return null;
+    return {
+      ...known,
+      densityKgM3: await this.densityKgM3(item, token),
+      materialGrade: (item.materialGrade ?? '').trim() || null,
+    };
+  }
+
+  async densityKgM3(
+    item: Pick<BOMItemResponseDto, 'materialGrade' | 'familyClassification'>,
+    token: string,
+  ): Promise<number | null> {
     const grade = (item.materialGrade ?? '').trim() || null;
     const density =
       grade && this.materials
@@ -256,11 +269,7 @@ export class BomItemReanalysisService {
             .resolveDensityKgM3(token, grade, item.familyClassification ?? 'unknown')
             .catch(() => null)
         : null;
-    return {
-      ...known,
-      densityKgM3: density != null && density > 0 ? density : null,
-      materialGrade: grade,
-    };
+    return density != null && density > 0 ? density : null;
   }
 
   private async storeDrawingOnly(
@@ -276,14 +285,22 @@ export class BomItemReanalysisService {
           "The part has no 3D model and its drawing has not been read, so it cannot be measured. Read the drawing on the New page, or upload the part's STEP file.",
       });
     }
-    const measure = reading.shape
+    const chosen = (item.scenarioOverrides as Record<string, unknown> | undefined)
+      ?.processGroup;
+    const hint = this.autoFillService.familyHintForProcessGroup(
+      typeof chosen === 'string' ? chosen : undefined,
+    );
+    const sheetReading = hint === 'sheet_metal' ? reading.sheet : null;
+    const shape = sheetShapeOf(reading.shape, sheetReading);
+    const measured = shape
       ? measureDrawing(
-          reading.shape,
+          shape,
           reading.holes,
           reading.features,
           await this.knownWeight(item, reading.weightG, token),
         )
       : null;
+    const measure = measured ? sheetMeasureOf(measured, sheetReading) : null;
     if (!measure) {
       throw new BadRequestException({
         code: 'drawing_not_read',
@@ -291,19 +308,14 @@ export class BomItemReanalysisService {
           "The part has no 3D model and its drawing does not dimension the part's overall form, so its volume and surface area cannot be worked out. Upload the part's STEP file, or a drawing that dimensions it.",
       });
     }
-    const chosen = (item.scenarioOverrides as Record<string, unknown> | undefined)?.[
-      'processGroup'
-    ];
-    const hint = this.autoFillService.familyHintForProcessGroup(
-      typeof chosen === 'string' ? chosen : undefined,
-    );
     const family =
       !hint || hint === MACHINED_FAMILY_HINT || hint === 'two_model'
         ? hint && measure.shape.kind !== 'turned'
           ? 'milled'
           : familyOfForm(measure.shape)
         : hint;
-    const { featureGraph, holeCount } = drawingAnalysis(measure, family);
+    const { featureGraph, holeCount } = drawingAnalysis(measure, family, sheetReading);
+    const summary = featureGraph.summary as Record<string, unknown>;
     const sheet = measure.shape.kind === 'sheet' ? measure.shape : null;
     const updateData: UpdateBOMItemDto = {
       featureGraph,
@@ -318,14 +330,10 @@ export class BomItemReanalysisService {
       ...(sheet
         ? {
             sheetThicknessMm: sheet.thicknessMm,
-            bendCount: 0,
-            pierceCount: holeCount,
-            flatPatternAreaMm2: Number(
-              (featureGraph['summary'] as Record<string, unknown>)['flatPatternAreaMm2'],
-            ),
-            cutLengthMm: Number(
-              (featureGraph['summary'] as Record<string, unknown>)['cutLengthMm'],
-            ),
+            bendCount: Number(summary.bendCount ?? 0),
+            pierceCount: Number(summary.pierceCount ?? holeCount),
+            flatPatternAreaMm2: Number(summary.flatPatternAreaMm2),
+            cutLengthMm: Number(summary.cutLengthMm),
           }
         : {}),
     };

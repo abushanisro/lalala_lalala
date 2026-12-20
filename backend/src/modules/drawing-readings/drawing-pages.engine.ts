@@ -10,6 +10,8 @@ import {
 import { DEFAULT_CAD_ENGINE_URL } from '../../common/engine-urls';
 import { cadEngineHttp } from '../../common/resilience/engine-http';
 
+import type { FlatPatternsFound } from './drawing-sheet-metal';
+
 const PAGES_TIMEOUT_MS = 60_000;
 const logger = new Logger('DrawingPages');
 
@@ -60,6 +62,27 @@ export async function sheetPictures(
   } catch (failure) {
     logger.warn(
       `Sheet ${page} could not be made into pictures: ${failure instanceof Error ? failure.message : String(failure)}`,
+    );
+    return null;
+  }
+}
+
+const isFound = (v: unknown): v is FlatPatternsFound =>
+  typeof v === 'object' &&
+  v !== null &&
+  Array.isArray((v as { candidates?: unknown }).candidates) &&
+  'flat' in v;
+
+export async function flatPatternsOf(pdf: Buffer): Promise<FlatPatternsFound | null> {
+  if (drawingFileKind(pdf) !== 'pdf') return null;
+  try {
+    const found = await ask('/drawing/flat-pattern', {
+      pdfBase64: pdf.toString('base64'),
+    });
+    return isFound(found) ? found : null;
+  } catch (failure) {
+    logger.warn(
+      `The drawing's flat pattern could not be read: ${failure instanceof Error ? failure.message : String(failure)}`,
     );
     return null;
   }

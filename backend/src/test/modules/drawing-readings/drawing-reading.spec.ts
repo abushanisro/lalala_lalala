@@ -485,8 +485,9 @@ describe('the machined features, hole faces and open questions a drawing gives (
     ...over,
   });
 
-  it('is read again by reader 8, once: every dimension is counted (reader 7: an insert hole takes its depth from the item list; reader 6: several sheets are read sheet by sheet; reader 5: a geometric tolerance says what it is on, after its frame)', () => {
-    expect(DRAWING_READER_VERSION).toBe('8');
+  it('is read again by reader 9, once: a part of one even thickness cut from sheet, plate or flat bar reads as sheet metal and its shape is its flat blank (reader 8: every dimension is counted; reader 7: an insert hole takes its depth from the item list; reader 6: several sheets are read sheet by sheet; reader 5: a geometric tolerance says what it is on, after its frame)', () => {
+    expect(DRAWING_READER_VERSION).toBe('9');
+    expect(DRAWING_READING_SYSTEM).toContain('is "sheet_metal", also when it is thick');
     expect(DRAWING_READING_SYSTEM).toContain(
       'A geometric tolerance is its feature control frame, then in brackets what the frame is on',
     );
