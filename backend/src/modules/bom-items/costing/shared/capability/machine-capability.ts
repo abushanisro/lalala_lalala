@@ -2,10 +2,12 @@ import type { MachineClass } from '../core/default-rates.constants';
 import {
   recommendedBendTonnage,
   estimateTurretPunchTonnage,
+  resolveMinHoleDiameterRatio,
 } from '../core/default-rates.constants';
 import type { MachineCapability } from './machine-selection/seed-registry';
 import {
   classifyLaserMaterial,
+  nonFerrousBaseMetal,
   TONNAGE_MARGIN,
   BED_MARGIN,
 } from './machine-selection/physics';
@@ -81,6 +83,7 @@ export interface PartGeometryForCapability {
   materialGrade?: string | null;
   internalCutouts?: number | null;
   outlineRectangular?: boolean | null;
+  holeDiametersMm?: readonly number[] | null;
 
   partDiameterMm?: number | null;
   partLengthMm?: number | null;
@@ -99,6 +102,7 @@ export type CapabilityReasonCode =
   | 'TONNAGE_EXCEEDED'
   | 'STRAIGHT_CUTS_ONLY'
   | 'MATERIAL_NOT_CUT'
+  | 'HOLE_TOO_SMALL'
   | 'INPUT_MISSING';
 
 export interface CapabilityCheck {
@@ -109,11 +113,20 @@ export interface CapabilityCheck {
   estimatedTonnage: number | null;
 }
 
-function straightCutsOnly(
-  g: PartGeometryForCapability,
-  machine: string,
-): { code: CapabilityReasonCode; message: string }[] {
-  const cutouts = g.internalCutouts ?? 0;
+interface Failure {
+  code: CapabilityReasonCode;
+  message: string;
+}
+
+function straightCutsOnly(g: PartGeometryForCapability, machine: string): Failure[] {
+  const cutouts = g.internalCutouts;
+  if (cutouts == null)
+    return [
+      {
+        code: 'INPUT_MISSING',
+        message: `A ${machine} cuts straight across the sheet only, and the blank's holes and cut-outs are not known, so it cannot be judged`,
+      },
+    ];
   if (cutouts > 0)
     return [
       {
@@ -128,20 +141,68 @@ function straightCutsOnly(
         message: `A ${machine} cuts straight across the sheet only: the blank's outline is not a rectangle`,
       },
     ];
+  if (g.outlineRectangular == null)
+    return [
+      {
+        code: 'INPUT_MISSING',
+        message: `A ${machine} cuts straight across the sheet only, and the blank's outline is not known, so it cannot be judged`,
+      },
+    ];
   return [];
 }
 
+export const PLASMA_MIN_HOLE_RATIO = 1.5;
+
+function smallestHole(g: PartGeometryForCapability): number | null {
+  const holes = (g.holeDiametersMm ?? []).filter((d) => Number.isFinite(d) && d > 0);
+  return holes.length > 0 ? Math.min(...holes) : null;
+}
+
+const mm = (v: number): string => (Math.round(v * 100) / 100).toString();
+
+function plasmaHoles(g: PartGeometryForCapability): Failure[] {
+  const smallest = smallestHole(g);
+  if (smallest == null || g.sheetThicknessMm <= 0) return [];
+  const least = PLASMA_MIN_HOLE_RATIO * g.sheetThicknessMm;
+  return smallest < least
+    ? [
+        {
+          code: 'HOLE_TOO_SMALL',
+          message: `Plasma cuts a round hole no smaller than about ${PLASMA_MIN_HOLE_RATIO} x the plate thickness (Kjellberg; Hypertherm's small-hole limit): the blank's ${mm(smallest)} mm hole is under ${mm(least)} mm in ${mm(g.sheetThicknessMm)} mm plate`,
+        },
+      ]
+    : [];
+}
+
+function punchedHoles(g: PartGeometryForCapability, machine: string): Failure[] {
+  const smallest = smallestHole(g);
+  if (smallest == null || g.sheetThicknessMm <= 0) return [];
+  if (g.materialUtsMpa == null || g.materialUtsMpa <= 0)
+    return [
+      {
+        code: 'INPUT_MISSING',
+        message: `A ${machine} punches a hole only as small as the material's strength allows (tblMinHoleDiameterRatio), and the material's tensile strength is not on file`,
+      },
+    ];
+  const ratio = resolveMinHoleDiameterRatio(g.materialUtsMpa);
+  const least = ratio * g.sheetThicknessMm;
+  return smallest < least
+    ? [
+        {
+          code: 'HOLE_TOO_SMALL',
+          message: `A ${machine} punches a hole no smaller than ${ratio} x the thickness at ${mm(g.materialUtsMpa)} MPa (tblMinHoleDiameterRatio): the blank's ${mm(smallest)} mm hole is under ${mm(least)} mm`,
+        },
+      ]
+    : [];
+}
+
 const CLASS_CONSTRAINTS: Partial<
-  Record<
-    string,
-    (
-      g: PartGeometryForCapability,
-    ) => Array<{ code: CapabilityReasonCode; message: string }>
-  >
+  Record<string, (g: PartGeometryForCapability) => Failure[]>
 > = {
   oxyfuel_cut: (g) => {
     const family = classifyLaserMaterial(g.materialGrade ?? null);
-    return family === 'MS' || family === 'OTHER'
+    return (family === 'MS' || family === 'OTHER') &&
+      !nonFerrousBaseMetal(g.materialGrade)
       ? []
       : [
           {
@@ -150,17 +211,21 @@ const CLASS_CONSTRAINTS: Partial<
           },
         ];
   },
+  plasma_cut: (g) => plasmaHoles(g),
+  plasma_punch: (g) => punchedHoles(g, 'plasma punch'),
   shear: (g) => straightCutsOnly(g, 'shear'),
   cut_to_length: (g) => straightCutsOnly(g, 'cut-to-length line'),
-  turret_punch: (g) =>
-    g.sheetThicknessMm > 6
+  turret_punch: (g) => [
+    ...(g.sheetThicknessMm > 6
       ? [
           {
-            code: 'CLASS_THICKNESS_LIMIT',
+            code: 'CLASS_THICKNESS_LIMIT' as const,
             message: `Thickness ${g.sheetThicknessMm}mm exceeds turret punch limit (6mm)`,
           },
         ]
-      : [],
+      : []),
+    ...punchedHoles(g, 'turret punch'),
+  ],
 };
 
 const CNC_PRIMARY_CLASSES = new Set([
@@ -202,24 +267,32 @@ export function checkMachineCapability(
       : null;
   const estimatedTonnage = bendTonnage ?? turretTonnage;
 
+  const failures: Failure[] = [];
+
+  const classCheck = CLASS_CONSTRAINTS[machineClass];
+  if (classCheck) failures.push(...classCheck(geometry));
+
   const isCncClass = CNC_PRIMARY_CLASSES.has(machineClass);
   if (
     !isCncClass &&
     (geometry.flatPatternLengthMm == null || geometry.flatPatternWidthMm == null)
   ) {
-    return {
-      capable: true,
-      confidence: 'low',
-      reasonCodes: ['DIMENSIONS_UNAVAILABLE'],
-      reasons: ['Dimensions unavailable — capability assumed'],
-      estimatedTonnage,
-    };
+    return failures.length > 0
+      ? {
+          capable: false,
+          confidence: 'medium',
+          reasonCodes: failures.map((f) => f.code),
+          reasons: failures.map((f) => f.message),
+          estimatedTonnage,
+        }
+      : {
+          capable: true,
+          confidence: 'low',
+          reasonCodes: ['DIMENSIONS_UNAVAILABLE'],
+          reasons: ['Dimensions unavailable — capability assumed'],
+          estimatedTonnage,
+        };
   }
-
-  const failures: Array<{ code: CapabilityReasonCode; message: string }> = [];
-
-  const classCheck = CLASS_CONSTRAINTS[machineClass];
-  if (classCheck) failures.push(...classCheck(geometry));
 
   if (realCapability) {
     const isLaser = machineClass === 'fiber_laser' || machineClass === 'co2_laser';
@@ -469,6 +542,41 @@ export function checkMachineCapability(
 }
 
 const RECTANGLE_SHARE = 0.002;
+
+const countOf = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
+const positive = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isFinite(v) && v > 0;
+
+export function blankHoleDiametersOf(summary: unknown): number[] | null {
+  if (typeof summary !== 'object' || summary === null) return null;
+  const s = summary as Record<string, unknown>;
+  if (Array.isArray(s.holeDiameters)) return s.holeDiameters.filter(positive);
+  if (Array.isArray(s.flatPatternHolesMm))
+    return s.flatPatternHolesMm
+      .map((h: unknown) =>
+        typeof h === 'object' && h !== null
+          ? (h as Record<string, unknown>).diameter_mm
+          : null,
+      )
+      .filter(positive);
+  return null;
+}
+
+export function blankCutoutsOf(summary: unknown): number | null {
+  if (typeof summary !== 'object' || summary === null) return null;
+  const s = summary as Record<string, unknown>;
+  const listed = Array.isArray(s.holeDiameters)
+    ? s.holeDiameters.length
+    : Array.isArray(s.flatPatternHolesMm)
+      ? s.flatPatternHolesMm.length
+      : null;
+  const holes = countOf(s.holeCount);
+  const slots = countOf(s.slotCount);
+  const profiles = countOf(s.internalProfileCount);
+  if (listed == null && holes == null && slots == null && profiles == null) return null;
+  return Math.max(listed ?? 0, holes ?? 0) + (slots ?? 0) + (profiles ?? 0);
+}
 
 export function outlineIsRectangle(outline: unknown): boolean | null {
   if (!Array.isArray(outline) || outline.length < 3) return null;

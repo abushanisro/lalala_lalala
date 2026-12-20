@@ -467,6 +467,8 @@ import {
 } from './costing/shared/core/display-currency';
 import { rawMaterialPricePerKg } from './costing/shared/core/material-location-price';
 import {
+  blankCutoutsOf,
+  blankHoleDiametersOf,
   checkMachineCapability,
   outlineIsRectangle,
 } from './costing/shared/capability/machine-capability';
@@ -10412,7 +10414,8 @@ export class BomItemCostingService {
         null,
       materialShearStrengthMpa: rcShearStrengthMpa,
       materialGrade: grade,
-      internalCutouts: pierceCount,
+      internalCutouts: blankCutoutsOf(fg?.summary),
+      holeDiametersMm: blankHoleDiametersOf(fg?.summary),
       outlineRectangular: outlineIsRectangle(
         (fg as { summary?: { flatPatternOutlinePointsMm?: unknown } } | null)?.summary
           ?.flatPatternOutlinePointsMm,

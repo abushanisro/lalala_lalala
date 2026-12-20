@@ -9,6 +9,7 @@ import type {
 import {
   classifyLaserMaterial,
   type LaserPowerRequirement,
+  nonFerrousBaseMetal,
 } from '../../shared/capability/machine-selection/physics';
 import { ReferenceMemo } from '../../../../../common/cache/reference-memo';
 import { SELECTION_POLICY_KEYS } from '../../shared/capability/machine-selection/selection-policy';
@@ -26,6 +27,7 @@ export function thermalCutMaterial(
   grade: string | null | undefined,
 ): 'Steel' | 'Stainless Steel' | 'Cast Iron' | null {
   if (CAST_IRON.test((grade ?? '').toUpperCase())) return 'Cast Iron';
+  if (nonFerrousBaseMetal(grade)) return null;
   const family = classifyLaserMaterial(grade ?? null);
   if (family === 'SS') return 'Stainless Steel';
   if (family === 'AL' || family === 'CU') return null;
