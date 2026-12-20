@@ -118,6 +118,23 @@ describe('a stated material among the materials of its process', () => {
     );
   });
 
+  it('tells EN AW-6101A from 6101, the A-grade by its own row and the plain grade by its own', () => {
+    const busbar = [
+      aluminium('Generic Aluminum, ANSI 6101', 2700, { astmStandard: 'ASTM B317' }),
+      aluminium('Generic Aluminum, ANSI 6101A', 2700),
+    ];
+    for (const stated of [
+      'EN AW-6101A T6',
+      'EN AW 6101A',
+      'ENAW-6101A-T6',
+      '6101A-T6',
+      'AA 6101A',
+    ])
+      expect(taken(stated, busbar)).toBe('Generic Aluminum, ANSI 6101A');
+    for (const stated of ['EN AW-6101 T6', '6101-T6', 'AL6101'])
+      expect(taken(stated, busbar)).toBe('Generic Aluminum, ANSI 6101');
+  });
+
   it('decides nothing when the text could be more than one of them: they are offered, each with what tells them apart', () => {
     const two = matchStatedMaterial('6061 or 6082', MACHINING, []);
     expect(two).toMatchObject({ found: 'in_process', material: null });
