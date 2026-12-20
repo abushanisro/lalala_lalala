@@ -43,6 +43,7 @@ def test_u_channel_bend_lines_and_flat_area_faces():
 
     area = meas["flat_pattern_area"]
     assert area["value"] == result["flat_pattern_area_mm2"]
+    assert area["method"].startswith("true_unfold") and area["bend_allowance_rule"] == "DIN 6935:2011-10"
     area_faces = set(area["occurrences"][0]["face_ids"])
     assert bend_faces <= area_faces, "bend surfaces are part of the flat blank"
     assert len(area_faces) > len(bend_faces), "and so is at least one panel face"

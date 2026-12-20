@@ -99,6 +99,10 @@ cad-engine/
   sheet_metal/
     feature_extractor.py         — SheetMetalFeatureExtractor (+ _annotate_tap_candidates)
     bend_relationships.py        — bend-to-bend/flange relationship extraction
+    din_6935.py                  — the one bend-allowance rule for unfolding, DIN 6935:2011-10: K = k / 2 with
+                                   k = 0.65 + 0.5 lg(r / s) below r / s 5, 1 from 5 on, kept in [0, 1] (a sharp corner, r = 0,
+                                   puts the neutral fibre on the inside face); BA = angle x (r + K s). The 3D unfold
+                                   (feature_extractor, each bend's allowance and K) and the roll-formed strip's neutral width use it
     features/drawn_shell.py      — the one pass over a sheet part's faces (types, areas, offset twins, adjacency) and the drawn
                                    shell (deep draw / fluid cell): depth, opening width, developed and form areas; a drawn
                                    part's flat pattern is its developed sheet
@@ -106,10 +110,10 @@ cad-engine/
                                    depth, plan, projected and developed area, main surface, the drawn form, the blank (unfolded,
                                    drawn equal-area or flat), straight and curved flanges, holes (pierced in the flat or not,
                                    edge distance to the main surface)
-    features/roll_form.py        — what every single-body sheet part is measured for roll forming ("roll_form", rf_v3): the long
+    features/roll_form.py        — what every single-body sheet part is measured for roll forming ("roll_form", rf_v4): the long
                                    axis (the cross-section bends' common direction, or the axis a curved profile is swept round)
                                    and length, whether it is one section along it (stock_fraction >= 0.8), the section, the strip
-                                   width (section area / t, checked against flats + bend arcs), the cross-section bends in order
+                                   width (section area / t, checked against flats + bend arcs; the neutral width by DIN 6935), the cross-section bends in order
                                    across the strip (angle, inner radius, the flat before each, fold direction, level counted out from
                                    the web, the middle of an open strip;
                                    a sharp corner of a profile modelled without bend radii is a bend of radius 0, "sharp"), the

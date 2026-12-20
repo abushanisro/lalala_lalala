@@ -20,7 +20,7 @@ interface Stored {
 const svc = new AutoFillService({} as never, {} as never) as unknown as Priv;
 
 const channel = {
-  version: 'rf_v3',
+  version: 'rf_v4',
   axis: [0, 0, 1],
   axis_source: 'bends',
   length_mm: 1000,
@@ -35,7 +35,7 @@ const channel = {
     stock_form: 'GENERIC_EXTRUSION',
   },
   strip_width_mm: 172.56,
-  strip_width_neutral_mm: 171.5,
+  strip_width_neutral_mm: 171.74,
   strip_width_check: { flats_mm: 160, bend_arcs_mm: 12.566, agrees: true },
   thickness_mm: 2,
   bends: [
@@ -109,7 +109,7 @@ const tube = {
     stock_form: 'ROUND_TUBE',
   },
   strip_width_mm: 150.8,
-  strip_width_neutral_mm: 149.67,
+  strip_width_neutral_mm: 150.8,
   strip_width_check: { flats_mm: 0, bend_arcs_mm: 150.796, agrees: true },
   bends: [
     {
@@ -154,7 +154,7 @@ const summaryOf = (family: string, features: Record<string, unknown>) => {
 describe('feature_graph.summary.rollFormGeometry', () => {
   it('carries the channel as measured: camelCase top-level keys, the engine objects unchanged', () => {
     expect(summaryOf('sheet_metal', { roll_form: channel }).rollFormGeometry).toEqual({
-      extractionVersion: 'rf_v3',
+      extractionVersion: 'rf_v4',
       axis: [0, 0, 1],
       axisSource: 'bends',
       lengthMm: 1000,
@@ -162,7 +162,7 @@ describe('feature_graph.summary.rollFormGeometry', () => {
       stockFraction: 0.998,
       section: channel.section,
       stripWidthMm: 172.56,
-      stripWidthNeutralMm: 171.5,
+      stripWidthNeutralMm: 171.74,
       stripWidthCheck: { flats_mm: 160, bend_arcs_mm: 12.566, agrees: true },
       thicknessMm: 2,
       bends: channel.bends,
@@ -215,7 +215,7 @@ describe('feature_graph.summary.rollFormGeometry', () => {
     ).toBe(true);
   });
 
-  it('is null when the part is not a profile, or the engine did not measure it (an analysis from before rf_v3)', () => {
+  it('is null when the part is not a profile, or the engine did not measure it (an analysis from before rf_v4)', () => {
     expect(summaryOf('sheet_metal', { roll_form: null }).rollFormGeometry).toBeNull();
     expect(summaryOf('sheet_metal', {}).rollFormGeometry).toBeNull();
   });
@@ -226,7 +226,7 @@ describe('feature_graph.summary.rollFormGeometry', () => {
 
   it('reads nothing that is not a measurement', () => {
     expect(rollFormGeometry(undefined)).toBeNull();
-    expect(rollFormGeometry('rf_v3')).toBeNull();
+    expect(rollFormGeometry('rf_v4')).toBeNull();
     expect(rollFormGeometry({ strip_width_mm: 172.56 })).toBeNull();
   });
 });

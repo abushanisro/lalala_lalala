@@ -6,12 +6,13 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from bar_tube.centreline import Bend, Centreline, Segment, _initial_frame, straight_centreline
 from bar_tube.section import area as poly_area, centroid as poly_centroid, classify_section, min_area_rect
+from sheet_metal.din_6935 import DIN_6935, bend_allowance_mm
 from sheet_metal.features.drawn_shell import _POS_TOL, _cross, _dot, _same_axis, _sub, _unit
 from sheet_metal.features.hydroform import _across, _edge_face_map, _edge_points, _edges, _face_index_map, _length
 
 logger = logging.getLogger(__name__)
 
-VERSION = "rf_v3"
+VERSION = "rf_v4"
 
 DIR_TOL = 1e-3
 OTHER_BEND_SHARE = 0.10
@@ -1048,8 +1049,7 @@ def measure_roll_form(
         arcs_mid = sum(a * (r + thickness / 2.0) for sharp, r, a in turns if not sharp)
         strip_neutral = flats_sum
         for sharp, r, a in turns:
-            k_factor = 0.33 if r < 2.0 * thickness else 0.41
-            strip_neutral += a * (r + k_factor * thickness)
+            strip_neutral += bend_allowance_mm(a, r, thickness)
             if sharp and a < math.radians(179.0):
                 strip_neutral -= thickness * math.tan(a / 2.0)
         strip_check = {"flats_mm": _r(flats_sum, 3), "bend_arcs_mm": _r(arcs_mid, 3),
@@ -1101,6 +1101,7 @@ def measure_roll_form(
         },
         "strip_width_mm": _r(strip_width, 2),
         "strip_width_neutral_mm": _r(strip_neutral, 2),
+        "strip_width_neutral_rule": DIN_6935,
         "strip_width_check": strip_check,
         "thickness_mm": _r(thickness, 3),
         "bends": bends,

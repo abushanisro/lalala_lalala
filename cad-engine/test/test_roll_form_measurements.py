@@ -307,7 +307,8 @@ def _seq(rf):
 def test_c_channel_strip_bends_and_levels():
     shape = c_channel()
     result, rf = _rf(shape)
-    assert rf["version"] == VERSION == "rf_v3"
+    assert rf["version"] == VERSION == "rf_v4"
+    assert rf["strip_width_neutral_rule"] == "DIN 6935:2011-10"
     assert [abs(c) for c in rf["axis"]] == [0.0, 0.0, 1.0] and rf["axis_source"] == "bends"
     assert rf["length_mm"] == pytest.approx(1000.0, abs=0.01)
     assert rf["constant_section"] is True and rf["stock_fraction"] > 0.99
@@ -317,7 +318,8 @@ def test_c_channel_strip_bends_and_levels():
     strip = 90.0 + 2 * 35.0 + 2 * ARC90
     assert rf["strip_width_mm"] == pytest.approx(strip, abs=0.02)
     assert rf["strip_width_mm"] == pytest.approx(_volume(shape) / 1000.0 / T, abs=0.02)
-    neutral = 90.0 + 70.0 + 2 * math.pi / 2 * (R + 0.33 * T)
+    din_k = (0.65 + 0.5 * math.log10(R / T)) / 2.0
+    neutral = 90.0 + 70.0 + 2 * math.pi / 2 * (R + din_k * T)
     assert rf["strip_width_neutral_mm"] == pytest.approx(neutral, abs=0.02)
     assert rf["strip_width_neutral_mm"] == pytest.approx(result["flat_pattern_area_mm2"] / 1000.0, abs=0.05)
     assert rf["strip_width_check"] == {"flats_mm": pytest.approx(160.0, abs=0.01), "bend_arcs_mm": pytest.approx(2 * ARC90, abs=0.01),
@@ -461,7 +463,7 @@ def test_angled_and_notched_end_cuts():
 
 
 def _sharp_neutral(strip, corners_deg):
-    return strip + sum(math.radians(a) * 0.33 * T - T * math.tan(math.radians(a) / 2.0) for a in corners_deg)
+    return strip - sum(T * math.tan(math.radians(a) / 2.0) for a in corners_deg)
 
 
 def test_sharp_cornered_c_channel():
