@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { hasCompositeRouterProgram } from '@/lib/composites/router-program';
+import {
+  costedAsComposites,
+  hasCompositeRouterProgram,
+} from '@/lib/composites/router-program';
 
 const laminate = { compositeLaminate: { router: { outline: [] } } };
 
@@ -30,5 +33,17 @@ describe('hasCompositeRouterProgram', () => {
       }),
     ).toBe(false);
     expect(hasCompositeRouterProgram({})).toBe(false);
+  });
+});
+
+describe('costedAsComposites', () => {
+  it('is true for any part costed as Composites, with or without its router geometry yet', () => {
+    expect(
+      costedAsComposites({ scenarioOverrides: { processGroup: 'Composites' } }),
+    ).toBe(true);
+    expect(
+      costedAsComposites({ scenarioOverrides: { processGroup: 'Stock Machining' } }),
+    ).toBe(false);
+    expect(costedAsComposites({})).toBe(false);
   });
 });

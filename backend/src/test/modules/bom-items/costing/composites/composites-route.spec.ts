@@ -722,7 +722,7 @@ describe('CAM for a composite', () => {
 });
 
 describe('which composites analyses are measured again', () => {
-  it('a laminate measured before the flat stack (composites-1) or not at all is measured again; the current one is not', () => {
+  it('a laminate measured before the flat stack (composites-1), summed before its router geometry, or not at all is measured again; the current one is not', () => {
     const stale = (summary: Record<string, unknown>) =>
       predatesProcessMeasurement(summary, 'Composites', 'composite');
     expect(stale({ compositeLaminate: { extractionVersion: 'composites-1' } })).toBe(
@@ -731,6 +731,14 @@ describe('which composites analyses are measured again', () => {
     expect(stale({})).toBe(true);
     expect(
       stale({ compositeLaminate: { extractionVersion: COMPOSITES_EXTRACTION_VERSION } }),
+    ).toBe(true);
+    expect(
+      stale({
+        compositeLaminate: {
+          extractionVersion: COMPOSITES_EXTRACTION_VERSION,
+          router: null,
+        },
+      }),
     ).toBe(false);
     expect(
       predatesProcessMeasurement(

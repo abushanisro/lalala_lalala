@@ -346,6 +346,7 @@ import {
   camTimeOf,
   camTimeOn,
   isCamMillingLine,
+  laminateProgramsOf,
   latheAndMillCam,
   latheCamTimeOf,
   latheCamTimeOn,
@@ -4836,7 +4837,8 @@ export class BomItemCostingService {
                 const rows = this.ncProgramService
                   ? await this.ncProgramService.timeOn(id, accessToken, machineIds)
                   : [];
-                return (machineId: string) => camTimeOn(rows, machineId);
+                const laminate = laminateProgramsOf(rows);
+                return (machineId: string) => camTimeOn(laminate, machineId);
               } catch (err: unknown) {
                 this.logger.warn(
                   `CAM programs of ${id} not read (${err instanceof Error ? err.message : String(err)})`,

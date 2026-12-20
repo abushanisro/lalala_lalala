@@ -2,7 +2,6 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 
 import {
-  CAM_FEATURE_VERSION,
   CAM_PLANNING_VERSION,
   compositeRouterOf,
   CLASSIFICATION_VERSION,
@@ -18,6 +17,8 @@ import {
   analysisOfAnotherModel,
   type AnalysisStatusInput,
 } from './analysis-status';
+import { CAM_FEATURE_VERSION, laminateProgramsOf } from './costing/cam/cam-time';
+import { COMPOSITES_EXTRACTION_VERSION } from './costing/composites/composites-route';
 
 const CURRENT = 4;
 const analysed = (
@@ -1061,7 +1062,7 @@ describe("a composite laminate's CAM fingerprint", () => {
     cutouts: [],
     trim_face_ids: [3],
   };
-  const part = (r: typeof router, group = 'Composites') => ({
+  const part = (r: typeof router | null, group = 'Composites') => ({
     fileStepPath: 'a/b/part.step',
     scenarioOverrides: { processGroup: group },
     featureGraph: { summary: { compositeLaminate: { router: r } } },
@@ -1080,6 +1081,53 @@ describe("a composite laminate's CAM fingerprint", () => {
     expect(
       JSON.stringify(JSON.parse(camFingerprint(part(router, 'Stock Machining')))),
     ).not.toContain(CAM_FEATURE_VERSION);
+  });
+
+  it('carries the feature planner version on a Composites part with no router geometry too, so a program milled from its whole model is stale', () => {
+    const planned = camFingerprint(part(null));
+    expect(JSON.parse(planned)).toContainEqual([CAM_FEATURE_VERSION]);
+    expect(planned).not.toBe(camFingerprint(part(router)));
+  });
+
+  it('is read by a composite line only from a program the shop uploaded or one planned from the CAD features, never one milled from the whole model', () => {
+    const row = (file_name: string, version?: string) => ({
+      file_name,
+      kind: 'mill',
+      result: { total_s: 10, ...(version ? { generated: { version } } : {}) },
+    });
+    const rows = [
+      row('model-setup-1-top.nc', CAM_PLANNING_VERSION),
+      row('model-setup-1-router-table.nc', CAM_FEATURE_VERSION),
+      row('shop-trim.nc'),
+    ];
+    expect(laminateProgramsOf(rows).map((r) => r.file_name)).toEqual([
+      'model-setup-1-router-table.nc',
+      'shop-trim.nc',
+    ]);
+  });
+
+  it('a Composites analysis summed before the router geometry was measured is stale, so it runs again by itself', () => {
+    const laminate = (fields: Record<string, unknown>) =>
+      deriveAnalysisStatus(
+        {
+          file3dPath: 'org/part.step',
+          chosenProcessGroup: 'Composites',
+          featureGraph: {
+            ...analysed('composite'),
+            summary: {
+              compositeLaminate: {
+                extractionVersion: COMPOSITES_EXTRACTION_VERSION,
+                ...fields,
+              },
+            },
+          },
+        },
+        'none',
+        CURRENT,
+      ).cad;
+    expect(laminate({})).toBe('stale');
+    expect(laminate({ router: null })).toBe('ready');
+    expect(laminate({ router })).toBe('ready');
   });
 
   it("is the CAD engine's feature planner version, as its planner lock records it", () => {

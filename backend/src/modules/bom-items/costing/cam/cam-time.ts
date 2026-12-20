@@ -106,6 +106,16 @@ export interface StoredNcProgram {
   } | null;
 }
 
+export const CAM_FEATURE_VERSION = 'cam-feat-1';
+
+export function laminateProgramsOf<T extends StoredNcProgram>(rows: readonly T[]): T[] {
+  return rows.filter(
+    (r) =>
+      !isGeneratedProgram(r.file_name) ||
+      r.result?.generated?.version === CAM_FEATURE_VERSION,
+  );
+}
+
 export type CamLineKind = 'mill' | 'drill' | 'tap';
 
 export interface CamEstimate {
