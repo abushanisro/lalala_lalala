@@ -1,6 +1,6 @@
 # Validation against an independent reference: the Mirror Cover should-cost workbook
 
-Reference: `Mirror Cover.xlsx` (RVMSA2CP1, PP + 20 % GF, injection molding, 2 cavities, 150,000 per year, rupees). The test is `backend/src/test/modules/bom-items/costing/plastic-molding/mirror-cover-validation.spec.ts` (15 tests). Part A recomputes the workbook from its own inputs and reproduces every figure it states (so the reference was read correctly). Part B replays the same part through our injection molding engine with the workbook's own inputs (material properties, temperatures, press rate, rates, lot size) and attributes every difference.
+Reference: a customer's mirror cover should-cost workbook (PP + 20 % GF, injection molding, 2 cavities, 150,000 per year, rupees). The test is `backend/src/test/modules/bom-items/costing/plastic-molding/mirror-cover-validation.spec.ts` (15 tests). Part A recomputes the workbook from its own inputs and reproduces every figure it states (so the reference was read correctly). Part B replays the same part through our injection molding engine with the workbook's own inputs (material properties, temperatures, press rate, rates, lot size) and attributes every difference.
 
 ## Verdict
 
