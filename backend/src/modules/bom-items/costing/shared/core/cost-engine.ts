@@ -393,11 +393,6 @@ export function computeCostSummary(input: CostEngineInput): CostSummaryDto {
   const dlrPerHr = directLaborRatePerHr ?? 0;
   const qairPerHr = qaInspectorRatePerHr ?? 0;
 
-  if (directLaborRatePerHr == null) {
-    warnings.push(
-      `No direct labor rate in DB for ${location ?? 'this location'} (Sheet Metal) — labor cost excluded from quote; add rows to lhr_records`,
-    );
-  }
   if (qaInspectorRatePerHr == null) {
     warnings.push(
       `No QA inspector rate in DB for ${location ?? 'this location'} — inspection labor excluded from quote; add rows to lhr_records`,
@@ -546,6 +541,16 @@ export function computeCostSummary(input: CostEngineInput): CostSummaryDto {
       featureDriven,
     }),
   );
+
+  if (directLaborRatePerHr == null) {
+    const unpaid = processLines.filter(
+      (l) => l.process !== NO_COST_FEATURE && l.labourRate == null,
+    );
+    if (unpaid.length > 0)
+      warnings.push(
+        `No labour rate for ${unpaid.map((l) => l.process).join(', ')} in ${location ?? 'this location'}: the machine's record has none, so that labour is not costed; set the machine's labour rate (LHR) on the HR Rates page`,
+      );
+  }
 
   const totalProcessCost = processLines.reduce((s, l) => s + l.totalCost, 0);
   const totalCost = materialCost + totalProcessCost;
