@@ -42,6 +42,7 @@ import {
   matchModelled,
   namedAfter,
   modelOnlyParts,
+  pairWithFlats,
   pairWithModels,
   planBlockers,
   planPart,
@@ -70,6 +71,7 @@ import {
   processNamed,
   reviewFromReadings,
   withApproved,
+  withFlatPatterns,
   withProcess,
   withoutRemoved,
 } from './process-review';
@@ -381,6 +383,21 @@ export async function startBuild(
         );
       }
     }
+  }
+  const flatFiles = files
+    .filter((f) => intakeFileKind(f.name) === 'flat')
+    .map((f) => f.name);
+  if (flatFiles.length > 0) {
+    const flats = pairWithFlats(parts, flatFiles, deps.groups);
+    parts.splice(0, parts.length, ...flats.parts);
+    for (const part of flats.parts.filter((p) => p.flatDxf !== undefined))
+      say(
+        `${part.flatDxf ?? ''} is the flat pattern of ${part.name}: its blank, holes, cut length and bend lines are read from it, and its material and thickness from ${part.file}.`,
+      );
+    for (const name of flats.flatFiles)
+      say(
+        `${name} has no drawing with it: a flat pattern DXF states no material or thickness, so it is not costed alone. Add the part's PDF drawing with it (the same name or part number).`,
+      );
   }
   let earlier: { parts: EarlierPart[]; attach: boolean } | null = null;
   if (parts.some((part) => !hasOwnCad(part)) && deps.earlierParts && !keepsApart(note)) {
@@ -947,6 +964,11 @@ async function reviewProcesses(deps: BuildDeps, build: BuildState): Promise<bool
         ...(build.reads[part.file]?.reason
           ? [`The reader saw: ${build.reads[part.file]?.reason ?? ''}`]
           : []),
+        ...(part.flatDxf
+          ? [
+              `The person gave its flat pattern DXF (${part.flatDxf}): it is cut and bent from sheet.`,
+            ]
+          : []),
       ].join(' '),
     )
     .join('\n');
@@ -986,7 +1008,12 @@ async function reviewProcesses(deps: BuildDeps, build: BuildState): Promise<bool
     });
     if (!got.review) return fromReadings('The AI gave no suggestion.');
     dropStep(key);
-    push({ kind: 'processes', id: newId(), review: got.review, from: 'build' });
+    push({
+      kind: 'processes',
+      id: newId(),
+      review: withFlatPatterns(got.review, parts, deps.groups),
+      from: 'build',
+    });
     intakeDraft.setWorking(false);
     return true;
   } catch (error) {
@@ -995,7 +1022,8 @@ async function reviewProcesses(deps: BuildDeps, build: BuildState): Promise<bool
   }
 
   function fromReadings(why: string): boolean {
-    const review = reviewFromReadings(parts, deps.groups);
+    const read = reviewFromReadings(parts, deps.groups);
+    const review = read ? withFlatPatterns(read, parts, deps.groups) : null;
     if (!review) {
       dropStep(key);
       return false;

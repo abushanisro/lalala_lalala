@@ -63,7 +63,7 @@ function server(
       ),
     uploadFiles: (id, files) =>
       say(
-        `upload ${id} ${[files.file2d?.name, files.file3d?.name].filter(Boolean).join(' + ')}`,
+        `upload ${id} ${[files.file2d?.name, files.file3d?.name, files.fileDxf?.name].filter(Boolean).join(' + ')}`,
         null,
       ),
     keepDrawingReading: (id, reading) =>
@@ -342,6 +342,35 @@ describe('runIntake', () => {
     ).toEqual(['group I1 Sheet Metal', 'sheet metal I1', 'analyse I1']);
     expect(result.parts[0]?.detail).toBe(
       'Costed from b.pdf as sheet metal: its flat blank is measured from the flat pattern drawn on it, with 2 bends and 3 pressed-in inserts, and no 3D model is made.',
+    );
+  });
+
+  it("attaches a sheet part's own flat pattern DXF with its drawing, before its sheet metal reading", async () => {
+    const s = server();
+    s.api.readMachining = () => Promise.reject(new Error('not for sheet metal'));
+    s.api.readSheetMetal = (id) => {
+      s.calls.push(`sheet metal ${id}`);
+      return Promise.resolve({
+        flat: 'dxf',
+        flatWhy: '',
+        weightAgrees: true,
+        bends: 1,
+        inserts: 0,
+        otherWork: 0,
+        dxf: true,
+      });
+    };
+    const sheetPart = drawn('b.pdf', {
+      processGroup: 'Sheet Metal',
+      shape: { kind: 'sheet', lengthMm: 160, widthMm: 80, thicknessMm: 3 },
+      flatDxf: 'b.dxf',
+    });
+    const { result } = await run(plan({ parts: [sheetPart] }), s, ['b.pdf', 'b.dxf']);
+    const uploaded = s.calls.indexOf('upload I1 b.pdf + b.dxf');
+    expect(uploaded).toBeGreaterThanOrEqual(0);
+    expect(uploaded).toBeLessThan(s.calls.indexOf('sheet metal I1'));
+    expect(result.parts[0]?.detail).toContain(
+      "its flat blank is measured from the part's own DXF",
     );
   });
 

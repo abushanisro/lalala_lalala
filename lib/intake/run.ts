@@ -32,7 +32,10 @@ export interface IntakeApi {
     material?: string;
     materialGrade?: string;
   }): Promise<{ id: string }>;
-  uploadFiles(itemId: string, files: { file2d?: File; file3d?: File }): Promise<unknown>;
+  uploadFiles(
+    itemId: string,
+    files: { file2d?: File; file3d?: File; fileDxf?: File },
+  ): Promise<unknown>;
   keepDrawingReading?(
     itemId: string,
     reading: {
@@ -416,6 +419,7 @@ async function placePart(
   wait: (ms: number) => Promise<void>,
   stopped: () => boolean,
   own?: File,
+  flat?: File,
 ): Promise<Placed> {
   let itemId: string | null = null;
   let doing = 'creating the part';
@@ -509,7 +513,7 @@ async function placePart(
           );
         });
     }
-    if (drawing || own) {
+    if (drawing || own || flat) {
       goOn();
       doing = 'attaching the files';
       say(
@@ -518,7 +522,9 @@ async function placePart(
           ? 'Attaching the drawing and your 3D model'
           : own
             ? 'Attaching your 3D model'
-            : 'Attaching the drawing',
+            : flat
+              ? 'Attaching the drawing and its flat pattern DXF'
+              : 'Attaching the drawing',
       );
       const made = itemId;
       await patiently(
@@ -526,6 +532,7 @@ async function placePart(
           api.uploadFiles(made, {
             ...(drawing ? { file2d: drawing } : {}),
             ...(own ? { file3d: own } : {}),
+            ...(flat ? { fileDxf: flat } : {}),
           }),
         wait,
       );
@@ -1036,6 +1043,7 @@ export async function runIntake(
       wait,
       stopped,
       ownModel(part, files),
+      part.flatDxf !== undefined ? files.get(part.flatDxf) : undefined,
     ),
   );
   const waiting = (p: Placed | undefined, at: number): PartOutcome | null => {

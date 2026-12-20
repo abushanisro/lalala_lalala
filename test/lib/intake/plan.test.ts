@@ -19,6 +19,8 @@ import {
   planPart,
   processGroupFor,
   refusedFiles,
+  FLAT_DXF_REASON,
+  pairWithFlats,
   shapeSummary,
   sized,
   type IntakePlan,
@@ -88,6 +90,7 @@ describe('the files the picker offers and the box does not take', () => {
       '.webp',
       '.gif',
       '.pdf',
+      '.dxf',
       '.step',
       '.stp',
       '.zip',
@@ -111,6 +114,7 @@ describe('the files the picker offers and the box does not take', () => {
     expect(
       offered.filter((extension) => intakeFileKind(`part${extension}`) !== null).sort(),
     ).toEqual([
+      '.dxf',
       '.gif',
       '.jpeg',
       '.jpg',
@@ -160,7 +164,7 @@ describe('the files the picker offers and the box does not take', () => {
     expect(refusedFiles(['parts.rar', 'notes.docx', 'noextension', 'Top.dwg'])).toEqual([
       'Top.dwg is an AutoCAD file (.dwg), not STEP, and is not read. Export it from your CAD system as STEP (AP242) and add that.',
       'parts.rar is a .rar archive, which is not read. Unpack it and add a .zip of the STEP files.',
-      'Not taken: notes.docx, noextension. The box takes PNG, JPEG, WebP, GIF and PDF drawings, STEP and Parasolid files and zips.',
+      'Not taken: notes.docx, noextension. The box takes PNG, JPEG, WebP, GIF and PDF drawings, flat pattern DXFs, STEP and Parasolid files and zips.',
     ]);
     expect(refusedFiles([])).toEqual([]);
   });
@@ -696,5 +700,58 @@ describe('namedAfter', () => {
     expect(
       namedAfter(plan('housing', [], ['housing.step']), 'Gearbox Housing').projectName,
     ).toBe('Gearbox Housing');
+  });
+});
+
+describe('a flat pattern DXF and the drawing of the same part', () => {
+  const sheet = (file: string, over: Partial<PlanPart> = {}): PlanPart => ({
+    file,
+    name: 'Bus bar',
+    partNumber: 'BB-0101',
+    quantity: 1,
+    materialRead: 'AL 6101 bar 10x80',
+    grade: null,
+    processGroup: 'Stock Machining',
+    processReason: null,
+    shape: null,
+    holes: [],
+    unsure: [],
+    ...over,
+  });
+
+  it('is a file the box takes, as a flat pattern', () => {
+    expect(intakeFileKind('BB-0101 flat.DXF')).toBe('flat');
+  });
+
+  it('pairs with the drawing of its name or part number, and makes the part sheet metal', () => {
+    const paired = pairWithFlats(
+      [sheet('BB-0101.pdf'), sheet('Plate.pdf', { name: 'Plate', partNumber: 'PL-7' })],
+      ['bb-0101_flat.dxf', 'PL-7.dxf', 'other.dxf'],
+      ['Sheet Metal', 'Stock Machining'],
+    );
+    expect(paired.parts.map((p) => [p.file, p.flatDxf, p.processGroup])).toEqual([
+      ['BB-0101.pdf', 'bb-0101_flat.dxf', 'Sheet Metal'],
+      ['Plate.pdf', 'PL-7.dxf', 'Sheet Metal'],
+    ]);
+    expect(paired.parts[0]?.processReason).toBe(FLAT_DXF_REASON);
+    expect(paired.flatFiles).toEqual(['other.dxf']);
+  });
+
+  it('pairs the one DXF with the one drawing whatever their names', () => {
+    const paired = pairWithFlats([sheet('a.pdf')], ['b.dxf'], ['Sheet Metal']);
+    expect(paired.parts[0]?.flatDxf).toBe('b.dxf');
+    expect(paired.flatFiles).toEqual([]);
+  });
+
+  it('leaves the process alone where Sheet Metal is not costed here', () => {
+    const paired = pairWithFlats(
+      [sheet('BB-0101.pdf')],
+      ['BB-0101.dxf'],
+      ['Stock Machining'],
+    );
+    expect(paired.parts[0]).toMatchObject({
+      flatDxf: 'BB-0101.dxf',
+      processGroup: 'Stock Machining',
+    });
   });
 });

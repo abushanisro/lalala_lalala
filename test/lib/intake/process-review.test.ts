@@ -16,6 +16,7 @@ import {
   reviewInWords,
   suggestionFor,
   withApproved,
+  withFlatPatterns,
   withProcess,
   withoutRemoved,
 } from '@/lib/intake/process-review';
@@ -312,5 +313,59 @@ describe('a review made without the AI when it cannot suggest', () => {
 
   it('is none only when there is no part to cost', () => {
     expect(reviewFromReadings([part({ model: undefined })], COMMON)).toBeNull();
+  });
+});
+
+describe('a part given its flat pattern DXF, in the process review', () => {
+  const flatPart = {
+    file: 'bar.pdf',
+    name: 'Bar',
+    partNumber: 'BAR-0101',
+    quantity: 1,
+    materialRead: null,
+    grade: null,
+    processGroup: 'Sheet Metal',
+    processReason: null,
+    shape: null,
+    holes: [],
+    unsure: [],
+    flatDxf: 'bar.dxf',
+  } satisfies PlanPart;
+  const suggested = (groups: string[]): ProcessReview => ({
+    suggestions: [
+      {
+        part: 'Bar',
+        refs: ['bar.pdf'],
+        understood: 'A bent bar.',
+        options: groups.map((g) => option(g)),
+      },
+    ],
+    sources: [],
+  });
+
+  it('has Sheet Metal first, recommended and chosen, with the DXF as its reason', () => {
+    const review = withFlatPatterns(
+      suggested(['Stock Machining', 'Sheet Metal']),
+      [flatPart],
+      ['Sheet Metal', 'Stock Machining'],
+    );
+    expect(review.suggestions[0]?.options.map((o) => o.processGroup)).toEqual([
+      'Sheet Metal',
+      'Stock Machining',
+    ]);
+    expect(review.suggestions[0]?.options[0]?.why).toMatch(/flat pattern DXF/);
+    expect(preselection(review)).toEqual(['Sheet Metal']);
+  });
+
+  it('adds Sheet Metal when the suggestions left it out, and changes nothing where it is not costed', () => {
+    expect(
+      withFlatPatterns(
+        suggested(['Stock Machining']),
+        [flatPart],
+        ['Sheet Metal'],
+      ).suggestions[0]?.options.map((o) => o.processGroup),
+    ).toEqual(['Sheet Metal', 'Stock Machining']);
+    const plain = suggested(['Stock Machining']);
+    expect(withFlatPatterns(plain, [flatPart], ['Stock Machining'])).toBe(plain);
   });
 });

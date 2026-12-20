@@ -56,6 +56,7 @@ export const intakeApi: IntakeApi = {
     const form = new FormData();
     if (files.file2d) form.append('file2d', files.file2d);
     if (files.file3d) form.append('file3d', files.file3d);
+    if (files.fileDxf) form.append('fileDxf', files.fileDxf);
     return apiClient.uploadFiles(`/bom-items/${itemId}/files`, form);
   },
   keepDrawingReading: (itemId, reading) =>
