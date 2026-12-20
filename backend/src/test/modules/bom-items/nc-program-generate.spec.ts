@@ -270,6 +270,23 @@ describe("a composite laminate's router program, planned from its CAD features",
     expect(kept).toHaveLength(1);
   });
 
+  it('a part costed as Composites whose analysis has no laminate outline gets no program: the whole shape is never milled', async () => {
+    const { svc, writes, files } = service({
+      machine: ROUTER,
+      item: {
+        familyClassification: 'composite',
+        scenarioOverrides: { processGroup: 'Composites', location: 'India' },
+        featureGraph: { summary: { compositeLaminate: { form: 'flat_stack' } } },
+      },
+    });
+    await expect(svc.generate(input)).rejects.toMatchObject({
+      response: { code: 'no_laminate_outline' },
+    });
+    expect(post).not.toHaveBeenCalled();
+    expect(files.download).not.toHaveBeenCalled();
+    expect(writes.filter((w) => w.op === 'insert')).toHaveLength(0);
+  });
+
   it('a composite part not costed as Composites is planned from its model as before', async () => {
     post.mockImplementation((url: string, form: unknown) =>
       Promise.resolve(

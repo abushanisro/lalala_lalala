@@ -19,7 +19,11 @@ import {
 } from '../../../common/resilience/engine-http';
 import type { BomItemCostingService } from '../bom-item-costing.service';
 import { BOMItemsService } from '../bom-items.service';
-import { camFingerprint, compositeRouterOf } from '../analysis-status';
+import {
+  camFingerprint,
+  compositeRouterOf,
+  plannedFromCadFeatures,
+} from '../analysis-status';
 import {
   camThreadsOf,
   type CamRouteWork,
@@ -449,8 +453,16 @@ export class NcProgramService {
     const { id, userId, token } = input;
     const item = await this.bomItems.findOne(id, userId, token);
     const modelPath = item.fileStepPath ?? item.file3dPath;
-    const composite = compositeRouterOf(item);
-    if (composite) return this.generateFromFeatures(input, item, composite, machineId);
+    if (plannedFromCadFeatures(item)) {
+      const router = compositeRouterOf(item);
+      if (!router)
+        throw new UnprocessableEntityException({
+          code: 'no_laminate_outline',
+          message:
+            "A composite part's router program is planned from its CAD features (holes, cut-outs and the outline), never by machining the whole shape: this part's analysis has not measured its laminate outline yet, so no program was planned.",
+        });
+      return this.generateFromFeatures(input, item, router, machineId);
+    }
     if (!modelPath)
       throw new BadRequestException({
         code: 'no_model_to_program',

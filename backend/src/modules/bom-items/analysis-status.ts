@@ -1,3 +1,4 @@
+import { CAM_FEATURE_VERSION } from './costing/cam/cam-time';
 import { castingProcessOfFamily } from './costing/casting/casting-cost-summary';
 import {
   DRAWING_MEASURE_VERSION,
@@ -73,15 +74,19 @@ export function camRequired(
 }
 
 export const CAM_PLANNING_VERSION = 'cam-gen-23';
-export const CAM_FEATURE_VERSION = 'cam-feat-1';
+
+export function plannedFromCadFeatures(item: { scenarioOverrides?: unknown }): boolean {
+  return (
+    (item.scenarioOverrides as Record<string, unknown> | null | undefined)
+      ?.processGroup === COMPOSITES_PROCESS_GROUP
+  );
+}
 
 export function compositeRouterOf(item: {
   scenarioOverrides?: unknown;
   featureGraph?: { summary?: Readonly<Record<string, unknown>> | null } | null;
 }): CompositeRouterGeometry | null {
-  const group = (item.scenarioOverrides as Record<string, unknown> | null | undefined)
-    ?.processGroup;
-  if (group !== COMPOSITES_PROCESS_GROUP) return null;
+  if (!plannedFromCadFeatures(item)) return null;
   const laminate = item.featureGraph?.summary?.compositeLaminate as
     { router?: CompositeRouterGeometry | null } | null | undefined;
   return laminate?.router ?? null;
@@ -160,7 +165,9 @@ export function camFingerprint(item: {
     CAM_PLANNING_VERSION,
     stockForm,
     location,
-    ...(router ? [[CAM_FEATURE_VERSION, ...routerSignature(router)]] : []),
+    ...(plannedFromCadFeatures(item)
+      ? [[CAM_FEATURE_VERSION, ...(router ? routerSignature(router) : [])]]
+      : []),
   ]);
 }
 
@@ -242,12 +249,21 @@ export function castingStatusOf(rowStatuses: readonly string[]): AnalysisKindSta
 }
 
 const PROCESS_MEASUREMENT: Readonly<
-  Record<string, { key: string; version: string; families: readonly string[] }>
+  Record<
+    string,
+    {
+      key: string;
+      version: string;
+      families: readonly string[];
+      fields?: readonly string[];
+    }
+  >
 > = {
   Composites: {
     key: 'compositeLaminate',
     version: COMPOSITES_EXTRACTION_VERSION,
     families: ['composite'],
+    fields: ['router'],
   },
   'Sheet Metal - Hydroforming': {
     key: 'hydroformGeometry',
@@ -278,6 +294,7 @@ export function predatesProcessMeasurement(
   const measured = summary[need.key];
   if (measured === null) return false;
   const m = (typeof measured === 'object' ? measured : {}) as Record<string, unknown>;
+  if (need.fields?.some((field) => !(field in m))) return true;
   return (m.extractionVersion ?? m.extraction_version ?? m.version) !== need.version;
 }
 
