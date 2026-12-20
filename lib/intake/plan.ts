@@ -9,11 +9,13 @@ import type { WrittenAssemblyPlan } from '@/lib/api/intake-plans';
 import {
   MESH_EXTENSIONS,
   NATIVE_CAD_FORMATS,
+  NATIVE_DRAWING_FORMATS,
   PACKED_ARCHIVES,
   PARASOLID_EXTENSIONS,
   extensionOf,
   isPackedArchive,
   nativeCadFormat,
+  nativeDrawingFormat,
 } from '@/lib/cad-uploads/upload-view';
 
 export type IntakeFileKind = 'drawing' | 'cad' | 'flat';
@@ -45,7 +47,11 @@ const INTAKE_READS = [
 ];
 export const INTAKE_ACCEPT = [
   ...INTAKE_READS,
-  ...Object.keys(NATIVE_CAD_FORMATS).map((extension) => `.${extension}`),
+  ...new Set(
+    [...Object.keys(NATIVE_CAD_FORMATS), ...Object.keys(NATIVE_DRAWING_FORMATS)].map(
+      (extension) => `.${extension}`,
+    ),
+  ),
   ...PACKED_ARCHIVES.map((extension) => `.${extension}`),
 ].join(',');
 
@@ -54,12 +60,21 @@ export function refusedFiles(names: readonly string[]): string[] {
     string,
     { format: string; extension: string; names: string[] }
   >();
+  const drawings = new Map<
+    string,
+    { format: string; extension: string; names: string[] }
+  >();
   const archives: string[] = [],
     others: string[] = [];
   for (const name of names) {
     const format = nativeCadFormat(name),
+      drawing = nativeDrawingFormat(name),
       extension = extensionOf(name);
-    if (format !== null) {
+    if (drawing !== null) {
+      const kind = drawings.get(extension) ?? { format: drawing, extension, names: [] };
+      kind.names.push(name);
+      drawings.set(extension, kind);
+    } else if (format !== null) {
       const kind = native.get(extension) ?? { format, extension, names: [] };
       kind.names.push(name);
       native.set(extension, kind);
@@ -72,6 +87,13 @@ export function refusedFiles(names: readonly string[]): string[] {
       of.length === 1
         ? `${of[0] ?? ''} is ${/^(?:[aeiou]|nx\b)/i.test(format) ? 'an' : 'a'} ${format} file (.${extension}), not STEP, and is not read. Export it from your CAD system as STEP (AP242) and add that.`
         : `${of.length} files are ${format} (.${extension}), not STEP, and are not read: ${of.join(', ')}. Export them from your CAD system as STEP (AP242) and add those.`,
+    );
+  }
+  for (const { format, extension, names: of } of drawings.values()) {
+    lines.push(
+      of.length === 1
+        ? `${of[0] ?? ''} is ${/^(?:[aeiou])/i.test(format) ? 'an' : 'a'} ${format} drawing (.${extension}), not a PDF, and is not read. Export it from ${format} as a PDF and add that.`
+        : `${of.length} files are ${format} drawings (.${extension}), not PDFs, and are not read: ${of.join(', ')}. Export them from ${format} as PDFs and add those.`,
     );
   }
   for (const name of archives)

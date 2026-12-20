@@ -160,9 +160,21 @@ describe('the files the picker offers and the box does not take', () => {
     );
   });
 
+  it('reads a Creo file through its version number, and sends a native drawing to a PDF', () => {
+    expect(refusedFiles(['Plate.drw.1'])).toEqual([
+      'Plate.drw.1 is a Creo drawing (.drw), not a PDF, and is not read. Export it from Creo as a PDF and add that.',
+    ]);
+    expect(refusedFiles(['Body.prt.3'])[0]).toMatch(
+      /^Body\.prt\.3 is an NX or Creo file \(\.prt\), not STEP/,
+    );
+    expect(refusedFiles(['Bracket.SLDDRW', 'Cover.slddrw'])).toEqual([
+      '2 files are SolidWorks drawings (.slddrw), not PDFs, and are not read: Bracket.SLDDRW, Cover.slddrw. Export them from SolidWorks as PDFs and add those.',
+    ]);
+  });
+
   it('sends an archive that is not a zip to one, and says what the box takes for anything else', () => {
     expect(refusedFiles(['parts.rar', 'notes.docx', 'noextension', 'Top.dwg'])).toEqual([
-      'Top.dwg is an AutoCAD file (.dwg), not STEP, and is not read. Export it from your CAD system as STEP (AP242) and add that.',
+      'Top.dwg is an AutoCAD drawing (.dwg), not a PDF, and is not read. Export it from AutoCAD as a PDF and add that.',
       'parts.rar is a .rar archive, which is not read. Unpack it and add a .zip of the STEP files.',
       'Not taken: notes.docx, noextension. The box takes PNG, JPEG, WebP, GIF and PDF drawings, flat pattern DXFs, STEP and Parasolid files and zips.',
     ]);
