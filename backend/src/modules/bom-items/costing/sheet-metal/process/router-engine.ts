@@ -49,7 +49,7 @@ export function computeRouterCost(input: RouterInput): RouterResult {
     cuttingMin = input.cutLengthMm / input.cuttingSpeedMmPerMin;
   } else if (input.cutLengthMm > 0) {
     warnings.push(
-      '2-Axis Router: no linear feed rate on file (the selected machine has no feedRate staged in sm_reference_data routerMachine:*) — cutting time is not priced',
+      '2-Axis Router: no linear feed rate on file (the selected machine has no feedRate staged in sm_reference_data routerMachine:*): cutting time is not priced',
     );
   }
   const cutGap = input.cutLengthMm > 0 && input.cuttingSpeedMmPerMin == null;
@@ -67,7 +67,7 @@ export function computeRouterCost(input: RouterInput): RouterResult {
       : undefined;
   if (input.pierceCount > 0) {
     warnings.push(
-      '2-Axis Router: plunge/pierce time is not modeled — no real plunge-time data on file, so only linear cutting time is charged',
+      '2-Axis Router: plunge/pierce time is not modeled: no real plunge-time data on file, so only linear cutting time is charged',
     );
   }
 

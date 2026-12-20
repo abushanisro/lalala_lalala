@@ -169,7 +169,7 @@ export function DrawingMeasureCard({
       />
       <Line
         label="Mass"
-        value={massKg != null ? `${grouped(massKg, 3)} kg` : '—'}
+        value={massKg != null ? `${grouped(massKg, 3)} kg` : 'Not set'}
         title="Volume × density"
       />
       {itemId && (

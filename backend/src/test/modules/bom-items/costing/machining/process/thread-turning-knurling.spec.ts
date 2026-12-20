@@ -286,7 +286,7 @@ describe('a knurl on the Ø14 x 8.145 collar', () => {
     });
     expect(
       warnings.some((w) =>
-        w.startsWith('Knurling not priced — missing real input: the diameter knurled'),
+        w.startsWith('Knurling not priced. Missing real input: the diameter knurled'),
       ),
     ).toBe(true);
   });

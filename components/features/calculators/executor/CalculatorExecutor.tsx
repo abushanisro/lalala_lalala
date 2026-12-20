@@ -1522,7 +1522,9 @@ export function CalculatorExecutor({ calculatorId }: CalculatorExecutorProps) {
                       {field.displayLabel || field.fieldName}
                     </Label>
                     <div className="px-3 py-2 bg-muted rounded border text-sm font-mono flex items-center justify-between">
-                      <span>{resolved != null ? Number(resolved).toFixed(4) : '—'}</span>
+                      <span>
+                        {resolved != null ? Number(resolved).toFixed(4) : 'Not set'}
+                      </span>
                       {field.unit && (
                         <span className="text-xs text-muted-foreground ml-2">
                           {field.unit}

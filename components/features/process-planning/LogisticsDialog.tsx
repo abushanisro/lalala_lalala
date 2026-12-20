@@ -236,7 +236,7 @@ export function LogisticsDialog({
                               value={r.rateType}
                               className="text-xs"
                             >
-                              {r.rateType} — ${r.rateUsdPerKg.toFixed(2)}/kg
+                              {r.rateType} · ${r.rateUsdPerKg.toFixed(2)}/kg
                             </SelectItem>
                           ))}
                         </SelectContent>

@@ -63,7 +63,7 @@ def detect_part_family(
 ) -> Tuple[str, float, List[str]]:
     dims = sorted(d for d in bbox_dims if d > 0)
     if len(dims) < 3:
-        return MILLED, 0.50, ["Insufficient bounding box data — defaulting to milled"]
+        return MILLED, 0.50, ["Insufficient bounding box data, defaulting to milled"]
 
     flatness = dims[0] / dims[2]
     elongation = dims[2] / max(dims[1], 1.0)
@@ -91,7 +91,7 @@ def detect_part_family(
         candidates.append((SHEET_METAL, round(confidence, 3), [
             f"Cylindrical-face-dominated topology ({hole_density:.0%} of faces) "
             f"with flat-ish bbox (flatness={flatness:.2f}) and non-rotational alignment "
-            f"(cyl_alignment={cyl_axis_alignment:.2f}) — bend-rich or perforated sheet metal",
+            f"(cyl_alignment={cyl_axis_alignment:.2f}): bend-rich or perforated sheet metal",
         ]))
 
     pockets_dominate = (
@@ -111,7 +111,7 @@ def detect_part_family(
         confidence = min(0.85, 0.70 + min(hole_count, 200) / 2000)
         candidates.append((SHEET_METAL, round(confidence, 3), [
             f"High absolute hole count ({hole_count}) with flat-ish bbox "
-            f"(flatness={flatness:.2f}) — perforated sheet metal",
+            f"(flatness={flatness:.2f}): perforated sheet metal",
         ]))
 
     if not sheet_metal_veto and hole_density > 0.20 and flatness < 0.60:
@@ -119,7 +119,7 @@ def detect_part_family(
         candidates.append((SHEET_METAL, round(confidence, 3), [
             f"High hole density ({hole_count}/{total_face_count} faces = {hole_density:.0%}) "
             f"with flat-ish bbox (flatness={flatness:.2f})",
-            "Perforated sheet metal — hole-dominated topology",
+            "Perforated sheet metal · hole-dominated topology",
         ]))
 
     if not sheet_metal_veto and planar_face_fraction > 0.70 and flatness < 0.48:
@@ -140,7 +140,7 @@ def detect_part_family(
             _conf = round(min(0.85, 0.65 + (0.10 - _fill_ratio) * 5.0), 3)
             candidates.append((SHEET_METAL, _conf, [
                 f"Very low fill ratio ({_fill_ratio:.3f} < 0.10): part occupies "
-                f"{_fill_ratio:.1%} of bounding box — formed sheet metal bracket/enclosure",
+                f"{_fill_ratio:.1%} of bounding box. Formed sheet metal bracket/enclosure",
                 f"Majority planar faces ({planar_face_fraction:.0%}) confirm non-solid topology",
             ]))
 
@@ -193,7 +193,7 @@ def detect_part_family(
         confidence = min(0.90, 0.58 + thin_wall_ratio * 0.20 + draft_face_ratio * 0.40)
         reasons = [
             f"Thin-wall shell with multiple close-but-distinct gauge bins "
-            f"(thin_wall_ratio={thin_wall_ratio:.2f} > 0.35) — not one dominant sheet gauge",
+            f"(thin_wall_ratio={thin_wall_ratio:.2f} > 0.35): not one dominant sheet gauge",
             f"Not rotationally dominant (cyl_alignment={cyl_axis_alignment:.2f}, "
             f"circularity={circularity:.2f})",
         ]

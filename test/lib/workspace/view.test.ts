@@ -96,7 +96,7 @@ describe('a view in words', () => {
       '12.3 min',
       '1.5 h',
       '2.89 h',
-      '—',
+      'Not set',
     ]);
   });
 

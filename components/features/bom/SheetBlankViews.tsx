@@ -56,7 +56,7 @@ export function SheetBlankViews({ flat, nest }: SheetBlankViewsProps) {
         <DialogContent className="max-w-[95vw] w-[1100px] h-[85vh] flex flex-col p-0 gap-0 bg-[#2b2b2b] border-[#555555] text-white">
           <DialogHeader className="px-4 py-3 border-b border-[#555555] shrink-0">
             <DialogTitle className="text-white text-sm font-medium">
-              Flat Pattern{flat.partName ? ` — ${flat.partName}` : ''}
+              Flat Pattern{flat.partName ? ` · ${flat.partName}` : ''}
             </DialogTitle>
           </DialogHeader>
           <FlatPatternView {...flat} />
@@ -71,7 +71,7 @@ export function SheetBlankViews({ flat, nest }: SheetBlankViewsProps) {
         <DialogContent className="max-w-[95vw] w-[1400px] h-[90vh] flex flex-col p-0 gap-0 bg-[#2b2b2b] border-[#555555] text-white">
           <DialogHeader className="px-4 py-3 border-b border-[#555555] shrink-0">
             <DialogTitle className="text-white text-sm font-medium">
-              Nest — true (real-shape) 2D nesting{material ? ` · ${material}` : ''}
+              Nest · true (real-shape) 2D nesting{material ? ` · ${material}` : ''}
             </DialogTitle>
           </DialogHeader>
           <NestView {...nest} />

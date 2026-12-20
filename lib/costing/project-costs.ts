@@ -47,5 +47,5 @@ export function formatProjectMoney(
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       })
-    : '—';
+    : 'Not set';
 }

@@ -36,7 +36,7 @@ export class InspectionKnowledgeService {
         .eq('is_system', true);
       if (error) {
         this.logger.warn(
-          `inspection_rules read failed — using code fallback: ${error.message}`,
+          `inspection_rules read failed, using code fallback: ${error.message}`,
         );
         return [];
       }
@@ -45,7 +45,7 @@ export class InspectionKnowledgeService {
       return rows;
     } catch (e) {
       this.logger.warn(
-        `inspection_rules read threw — using code fallback: ${e instanceof Error ? e.message : e}`,
+        `inspection_rules read threw, using code fallback: ${e instanceof Error ? e.message : e}`,
       );
       return [];
     }
@@ -73,7 +73,7 @@ export class InspectionKnowledgeService {
           );
         else
           this.logger.warn(
-            `quality plan "${planKey}" not found — using default sampling policy`,
+            `quality plan "${planKey}" not found, using default sampling policy`,
           );
         this.store(key, null);
         return null;

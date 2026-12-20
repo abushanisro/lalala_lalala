@@ -97,7 +97,7 @@ const QFD_WEIGHT: Record<string, { label: string; bg: string; text: string }> = 
   Strong: { label: '●●●', bg: 'bg-primary/20', text: 'text-primary' },
   Medium: { label: '●●○', bg: 'bg-warning/15', text: 'text-warning' },
   Weak: { label: '●○○', bg: 'bg-muted/60', text: 'text-muted-foreground' },
-  None: { label: '—', bg: '', text: 'text-muted-foreground/30' },
+  None: { label: 'Not set', bg: '', text: 'text-muted-foreground/30' },
 };
 
 function fmtUSD(n: number) {
@@ -482,8 +482,8 @@ function SupplierView({ items }: { items: VaveBomItem[] }) {
             </p>
             <p className="text-xs text-warning/80">
               {tail.length} tail-spend supplier{tail.length !== 1 ? 's' : ''} (
-              {tail.map((s) => s.name).join(', ')}) account for &lt;3% of spend each —
-              consider consolidating to reduce supplier management overhead.
+              {tail.map((s) => s.name).join(', ')}) account for &lt;3% of spend each.
+              Consider consolidating to reduce supplier management overhead.
             </p>
           </CardContent>
         </Card>
@@ -589,7 +589,7 @@ function QFDView({ result }: { result: CostAnalysisResult | null }) {
                       className={`px-3 py-2.5 border border-border text-center ${cfg?.bg ?? ''}`}
                     >
                       <span className={`font-bold ${cfg?.text ?? ''}`}>
-                        {cfg?.label ?? '—'}
+                        {cfg?.label ?? 'Not set'}
                       </span>
                     </td>
                   );
@@ -1038,7 +1038,7 @@ export function CostAnalysis({ projectId }: Props) {
                           {item.partNumber}
                         </td>
                         <td className="px-3 py-2 text-muted-foreground text-xs max-w-[140px] truncate">
-                          {item.description ?? '—'}
+                          {item.description ?? 'Not set'}
                         </td>
                         <td className="px-3 py-2 text-right">
                           ${item.unitCost.toFixed(2)}
@@ -1049,7 +1049,7 @@ export function CostAnalysis({ projectId }: Props) {
                               ${cost.shouldCost.toFixed(2)}
                             </span>
                           ) : (
-                            <span className="text-muted-foreground">—</span>
+                            <span className="text-muted-foreground">Not set</span>
                           )}
                         </td>
                         <td className="px-3 py-2 text-right">
@@ -1063,7 +1063,7 @@ export function CostAnalysis({ projectId }: Props) {
                               </div>
                             </div>
                           ) : (
-                            <span className="text-muted-foreground">—</span>
+                            <span className="text-muted-foreground">Not set</span>
                           )}
                         </td>
                         <td className="px-3 py-2 text-right">
@@ -1076,7 +1076,7 @@ export function CostAnalysis({ projectId }: Props) {
                               {cost.delta > 0 ? '+' : ''}${cost.delta.toFixed(2)}
                             </span>
                           ) : (
-                            <span className="text-muted-foreground">—</span>
+                            <span className="text-muted-foreground">Not set</span>
                           )}
                         </td>
                         <td className="px-3 py-2 text-right">
@@ -1093,7 +1093,7 @@ export function CostAnalysis({ projectId }: Props) {
                               {cost.deltaPct.toFixed(1)}%
                             </Badge>
                           ) : (
-                            <span className="text-muted-foreground">—</span>
+                            <span className="text-muted-foreground">Not set</span>
                           )}
                         </td>
                         <td className="px-3 py-2">

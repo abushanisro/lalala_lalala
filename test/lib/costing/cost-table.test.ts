@@ -120,9 +120,9 @@ describe('formatCell', () => {
   it('shows money in the display currency with three decimals, and an empty cell as a dash', () => {
     expect(formatCell(0.101168, col('m'), display)).toBe('$0.101');
     expect(formatCell(2, col('m'), { symbol: '₹', fromUsd: 83.5 })).toBe('₹167.000');
-    expect(formatCell(null, col('m'), display)).toBe('—');
-    expect(formatCell(undefined, col('m'), display)).toBe('—');
-    expect(formatCell('', col('m'), display)).toBe('—');
+    expect(formatCell(null, col('m'), display)).toBe('Not set');
+    expect(formatCell(undefined, col('m'), display)).toBe('Not set');
+    expect(formatCell('', col('m'), display)).toBe('Not set');
   });
 
   it('formats each unit', () => {
@@ -137,7 +137,7 @@ describe('formatCell', () => {
   });
 
   it('never shows a zero for a number that is not one', () => {
-    expect(formatCell('abc', col('m'), display)).toBe('—');
+    expect(formatCell('abc', col('m'), display)).toBe('Not set');
   });
 });
 

@@ -156,7 +156,7 @@ describe('multiSpindleWork', () => {
       lines: [
         line('Rough Turning', 0.5),
         line('Rough Milling', 0.01),
-        line('Slot Milling', 0, 'Not priced — missing real input: Slots.'),
+        line('Slot Milling', 0, 'Not priced. Missing real input: Slots.'),
         line('Deburring', 0.3),
       ],
     });
@@ -168,7 +168,7 @@ describe('multiSpindleWork', () => {
     ]);
     expect(w.offMachine.map((l) => l.process)).toEqual(['Deburring']);
     expect(w.gaps).toEqual([
-      { process: 'Slot Milling', reason: 'Not priced — missing real input: Slots.' },
+      { process: 'Slot Milling', reason: 'Not priced. Missing real input: Slots.' },
     ]);
   });
 
@@ -197,7 +197,7 @@ describe('multiSpindleWork', () => {
     expect(w.gaps).toEqual([
       {
         process: 'Tapping UNC 1/4',
-        reason: 'Not priced — missing real input: a metric thread size (got "UNC 1/4").',
+        reason: 'Not priced. Missing real input: a metric thread size (got "UNC 1/4").',
       },
     ]);
   });
@@ -209,7 +209,7 @@ describe('multiSpindleWork', () => {
         line(
           'Parting',
           0,
-          'Not priced — missing real input: tblVirtualPartoffInsertCutData row.',
+          'Not priced. Missing real input: tblVirtualPartoffInsertCutData row.',
         ),
         line('Finish Turning', 0.1),
       ],
@@ -220,11 +220,11 @@ describe('multiSpindleWork', () => {
     expect(w.gaps).toEqual([
       {
         process: 'Parting',
-        reason: 'Not priced — missing real input: tblVirtualPartoffInsertCutData row.',
+        reason: 'Not priced. Missing real input: tblVirtualPartoffInsertCutData row.',
       },
       {
         process: 'Drilling Ø3 mm',
-        reason: 'Not priced — missing real input: tblDrilling row for Ø3 mm.',
+        reason: 'Not priced. Missing real input: tblDrilling row for Ø3 mm.',
       },
     ]);
     expect(w.ops.map((o) => o.name)).toEqual(['Finish Turning']);
@@ -237,7 +237,7 @@ describe('multiSpindleWork', () => {
         line(
           'Drilling',
           0,
-          'Not priced — missing real input: per-diameter CAD hole data (2 holes counted, no diameters/depths).',
+          'Not priced. Missing real input: per-diameter CAD hole data (2 holes counted, no diameters/depths).',
         ),
       ],
       holes: [],
@@ -246,7 +246,7 @@ describe('multiSpindleWork', () => {
       {
         process: 'Drilling',
         reason:
-          'Not priced — missing real input: per-diameter CAD hole data (2 holes counted, no diameters/depths).',
+          'Not priced. Missing real input: per-diameter CAD hole data (2 holes counted, no diameters/depths).',
       },
     ]);
   });

@@ -29,7 +29,7 @@ export class MachiningCalculatorInputsRequestDto {
 
   @ApiPropertyOptional({
     description:
-      'Digital factory location — when given, the part is costed and the calculator gets the inputs the engine used',
+      'Digital factory location. When given, the part is costed and the calculator gets the inputs the engine used',
   })
   @IsOptional()
   @IsString()

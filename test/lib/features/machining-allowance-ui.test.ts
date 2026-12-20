@@ -118,7 +118,7 @@ describe('machining allowance panel', () => {
   });
 
   it('shows the value per face and the sides', () => {
-    expect(valueLine(feature())).toBe('—');
+    expect(valueLine(feature())).toBe('Not set');
     expect(valueLine(feature({ allowanceMm: 1.5, sides: 2 }))).toBe('1.5 mm × 2 sides');
     expect(valueLine(feature({ allowanceMm: 2, sides: 1 }))).toBe('2 mm');
   });

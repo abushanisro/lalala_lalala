@@ -114,7 +114,7 @@ function buildHtml(analysis: BomItemCostAnalysis, part: PartInfo): string {
       (m, i) =>
         `<tr>
       ${td(m.materialName, false, false, i % 2 ? '#fafafa' : '#fff')}
-      ${td(m.materialDescription ?? '—', false, false, i % 2 ? '#fafafa' : '#fff')}
+      ${td(m.materialDescription ?? 'Not set', false, false, i % 2 ? '#fafafa' : '#fff')}
       ${td(m.netUsage.toFixed(4), true, false, i % 2 ? '#fafafa' : '#fff')}
       ${td(m.grossUsage.toFixed(4), true, false, i % 2 ? '#fafafa' : '#fff')}
       ${td(`${m.scrap.toFixed(0)}%`, true, false, i % 2 ? '#fafafa' : '#fff')}

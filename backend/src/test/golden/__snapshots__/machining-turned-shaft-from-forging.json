@@ -3217,7 +3217,7 @@
         "gapType": "unsupported_operation",
         "process": "Secondary Setup (Rechuck)",
         "machineClass": "2_axis_lathe",
-        "reason": "Not priced — missing real input: Secondary Setup (Rechuck): Workholder Install and Remove Time."
+        "reason": "Not priced. Missing real input: Secondary Setup (Rechuck): Workholder Install and Remove Time."
       },
       "calculatorId": "Machining - Secondary Setup",
       "calculatorVersion": 1,
@@ -4200,8 +4200,8 @@
       "processEnergy": 18.9
     },
     "opportunities": [
-      "Improve nesting layout — 32% scrap overhead currently",
-      "Material production is 93% of total CO₂ — consider recycled-content steel"
+      "Improve nesting layout: 32% scrap overhead currently",
+      "Material production is 93% of total CO₂: consider recycled-content steel"
     ],
     "factorsSource": "Sustainability factors v1 (India 2026, CEA 2023)"
   },

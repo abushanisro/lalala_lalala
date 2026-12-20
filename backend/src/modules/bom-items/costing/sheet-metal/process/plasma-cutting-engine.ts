@@ -56,7 +56,7 @@ export function computePlasmaCutCost(input: PlasmaCutInput): PlasmaCutResult {
     pierceSec = input.pierceCount * input.pierceTimeSec;
   } else if (input.cutLengthMm > 0 || input.pierceCount > 0) {
     warnings.push(
-      "Plasma Cut: no real feed-rate/pierce-time data for this machine/material/thickness (sm_reference_data 'nestingCutRate:*:PlasmaCut:*') — cutting/pierce time is $0 until real data is added for it, not an estimate",
+      "Plasma Cut: no real feed-rate/pierce-time data for this machine/material/thickness (sm_reference_data 'nestingCutRate:*:PlasmaCut:*'): cutting/pierce time is $0 until real data is added for it, not an estimate",
     );
   }
   const cuttingMin = (cuttingSec + pierceSec) / 60;

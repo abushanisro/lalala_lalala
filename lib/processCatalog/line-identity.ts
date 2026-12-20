@@ -42,8 +42,8 @@ export function resolveLineIdentity(input: {
   return {
     ok: false,
     reason: input.selectedMachineClass
-      ? `Machine class "${input.selectedMachineClass}" has no single process-catalog row, so this line's route and operation cannot be set — choose a machine whose class is in the process catalog.`
-      : 'Choose a machine first — the line’s route and operation come from its machine class.',
+      ? `Machine class "${input.selectedMachineClass}" has no single process-catalog row, so this line's route and operation cannot be set. Choose a machine whose class is in the process catalog.`
+      : 'Choose a machine first: the line’s route and operation come from its machine class.',
   };
 }
 

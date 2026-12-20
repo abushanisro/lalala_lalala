@@ -22,7 +22,7 @@ test('BOM list shows a total or a dash for every BOM', async ({ page }) => {
     costColumn,
   );
   expect(costCells.length).toBeGreaterThan(0);
-  for (const cell of costCells) expect(cell).toMatch(/^(\D{1,3}[\d,]+\.\d{2}|—)$/);
+  for (const cell of costCells) expect(cell).toMatch(/^(\D{1,3}[\d,]+\.\d{2}|Not set)$/);
   expect(apiFailures).toEqual([]);
   expect(errors).toEqual([]);
 });

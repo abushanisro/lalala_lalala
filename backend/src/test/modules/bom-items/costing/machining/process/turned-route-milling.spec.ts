@@ -496,7 +496,7 @@ describe('an operation the sequencer could not time is a named gap on its line, 
       process: 'Obround Slot Milling',
       machineClass: LATHE,
       reason:
-        'Not priced — missing real input: Obround Slot Milling: Teeth, Cutting Speed, Feed per Tooth per Diameter.',
+        'Not priced. Missing real input: Obround Slot Milling: Teeth, Cutting Speed, Feed per Tooth per Diameter.',
     });
     expect(keyway.featureBreakdown).toBeUndefined();
   });
@@ -512,7 +512,7 @@ describe('an operation the sequencer could not time is a named gap on its line, 
     )!;
     expect(keyway.totalCost).toBe(0);
     expect((keyway.physicsGap as { reason?: string }).reason).toBe(
-      'Not priced — missing real input: the CAD width of the keyway.',
+      'Not priced. Missing real input: the CAD width of the keyway.',
     );
     expect(lineDataGap(keyway)?.reason).toContain('the CAD width of the keyway');
   });

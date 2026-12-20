@@ -30,7 +30,7 @@ test('a CAD-measured input opens the lean CAD viewer; layers close only via thei
   await expect(page.getByLabel('Zoom to the highlighted feature')).toBeVisible();
   const popupWindow = page.locator('div.fixed', { hasText: /^CAD evidence:/ });
   await expect(
-    popupWindow.getByTitle('Measure tool — click two points on the model'),
+    popupWindow.getByTitle('Measure tool: click two points on the model'),
   ).toHaveCount(0);
   await expect(popupWindow.locator('canvas')).toHaveCount(1);
   await page.waitForTimeout(4000);

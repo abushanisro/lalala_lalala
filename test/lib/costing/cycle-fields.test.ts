@@ -79,7 +79,7 @@ describe('formatFieldValue', () => {
     expect(formatFieldValue(1.18)).toBe('1.18');
     expect(formatFieldValue(0.0797238)).toBe('0.0797');
     expect(formatFieldValue(784.61)).toBe('784.61');
-    expect(formatFieldValue(null)).toBe('—');
+    expect(formatFieldValue(null)).toBe('Not set');
   });
 });
 

@@ -80,7 +80,7 @@ export class CreateProcessCostDto {
 
   @ApiPropertyOptional({
     description:
-      'Digital Factory location this process was configured for (India, USA, China, ...) — lets Edit Process Cost re-scope its MHR/LHR dropdowns to the right location on reopen',
+      'Digital Factory location this process was configured for (India, USA, China, ...). Lets Edit Process Cost re-scope its MHR/LHR dropdowns to the right location on reopen',
     example: 'USA',
   })
   @IsOptional()
@@ -365,7 +365,7 @@ export class UpdateProcessCostDto {
 
   @ApiPropertyOptional({
     description:
-      'Digital Factory location this process was configured for (India, USA, China, ...) — lets Edit Process Cost re-scope its MHR/LHR dropdowns to the right location on reopen',
+      'Digital Factory location this process was configured for (India, USA, China, ...). Lets Edit Process Cost re-scope its MHR/LHR dropdowns to the right location on reopen',
     example: 'USA',
   })
   @IsOptional()

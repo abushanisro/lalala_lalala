@@ -191,7 +191,7 @@ describe('the mill has nothing to mill (the stock holds no more than the part, a
     });
     expect(onTheMill(processLines)).toEqual([]);
     expect(warnings).toContain(
-      '3 Axis Mill: setup not charged — nothing on the machine has a cycle time for this part.',
+      '3 Axis Mill: setup not charged. Nothing on the machine has a cycle time for this part.',
     );
   });
 
@@ -217,7 +217,7 @@ describe('the mill has nothing to mill (the stock holds no more than the part, a
     );
     expect(onTheMill(processLines)).toEqual([]);
     expect(warnings).toContain(
-      '3 Axis Mill: setup not charged — nothing on the machine has a cycle time for this part.',
+      '3 Axis Mill: setup not charged. Nothing on the machine has a cycle time for this part.',
     );
     expect(totalProcessCost).toBe(processLines.reduce((s, l) => s + l.totalCost, 0));
   });
@@ -242,7 +242,7 @@ describe('milling that cannot be priced stays on the route as a named gap, and c
       '3 Axis Mill',
     );
     expect(warnings).toContain(
-      'Bulk Milling not priced — missing real input: the stock the part is cut from.',
+      'Bulk Milling not priced. Missing real input: the stock the part is cut from.',
     );
   });
 

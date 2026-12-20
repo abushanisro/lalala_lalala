@@ -27,7 +27,7 @@ const boxClass = 'divide-y divide-border rounded-md border border-border';
 const rowClass = 'flex items-baseline justify-between gap-3 px-2 py-1.5';
 const controlClass =
   'w-full min-w-0 text-sm border border-border rounded-md px-2 py-1.5 bg-background focus:outline-hidden focus:ring-1 focus:ring-brand-500';
-const seconds = (s: number | null) => (s == null ? '—' : `${s.toFixed(1)} s`);
+const seconds = (s: number | null) => (s == null ? 'Not set' : `${s.toFixed(1)} s`);
 const cm3 = (mm3: number) => `${(mm3 / 1000).toFixed(1)} cm³`;
 
 function Row({

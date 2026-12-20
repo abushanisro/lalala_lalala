@@ -361,7 +361,7 @@ export function deriveGdtSeverity(
         2,
         '+1–3%',
         ['UNKNOWN_TYPE'],
-        ['Visual inspection — verify tolerance type with engineering'],
+        ['Visual inspection: verify tolerance type with engineering'],
       );
     }
   }

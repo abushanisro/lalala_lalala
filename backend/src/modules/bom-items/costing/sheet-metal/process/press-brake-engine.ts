@@ -60,12 +60,12 @@ export function computePressBrakeCost(input: PressBrakeInput): PressBrakeResult 
     const gap = input.physicsGap;
     warnings.push(
       gap.gapType === 'missing_lookup'
-        ? `Press brake cycle time unavailable — ${gap.requiredAction}${formatNearestRowsDisclosure(gap.lookupResolution?.nearestRows)}`
-        : `Press brake cycle time unavailable — ${gap.reason}`,
+        ? `Press brake cycle time unavailable: ${gap.requiredAction}${formatNearestRowsDisclosure(gap.lookupResolution?.nearestRows)}`
+        : `Press brake cycle time unavailable: ${gap.reason}`,
     );
   } else {
     warnings.push(
-      'Press brake cycle time unavailable — no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).',
+      'Press brake cycle time unavailable: no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).',
     );
   }
 
@@ -104,7 +104,7 @@ export function computePressBrakeCost(input: PressBrakeInput): PressBrakeResult 
 
   if (input.rate.source === 'no_db_rate') {
     warnings.push(
-      'No press brake MHR rate in DB — bending process cost is $0; add a row to mhr_records',
+      'No press brake MHR rate in DB: bending process cost is $0; add a row to mhr_records',
     );
   }
 

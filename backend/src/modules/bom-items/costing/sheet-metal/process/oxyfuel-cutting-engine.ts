@@ -56,7 +56,7 @@ export function computeOxyfuelCost(input: OxyfuelInput): OxyfuelResult {
     pierceSec = input.pierceCount * input.pierceTimeSec;
   } else if (input.cutLengthMm > 0 || input.pierceCount > 0) {
     warnings.push(
-      "OxyFuel Cut: no real feed-rate/pierce-time data for this material/thickness (sm_reference_data 'nestingCutRate:*:OxyFuelCut:*') — cutting/pierce time is $0 until real data is added for it, not an estimate",
+      "OxyFuel Cut: no real feed-rate/pierce-time data for this material/thickness (sm_reference_data 'nestingCutRate:*:OxyFuelCut:*'): cutting/pierce time is $0 until real data is added for it, not an estimate",
     );
   }
   const cuttingMin = (cuttingSec + pierceSec) / 60;

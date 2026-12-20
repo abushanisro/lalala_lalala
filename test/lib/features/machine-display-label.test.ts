@@ -10,7 +10,7 @@ describe('machineDisplayLabel', () => {
         machineName: null,
         mhrId: null,
       }),
-    ).toBe('Not costed — No Cost Feature');
+    ).toBe('Not costed · No Cost Feature');
   });
 
   it('otherwise the machine, else what is true about it', () => {
@@ -18,6 +18,6 @@ describe('machineDisplayLabel', () => {
       machineDisplayLabel({ machineName: 'BLIN HDS-J150', processRoute: 'Cutting' }),
     ).toBe('BLIN HDS-J150');
     expect(machineDisplayLabel({ mhrId: 'm1' })).toBe('Machine name unavailable');
-    expect(machineDisplayLabel({})).toBe('Manual rate — not linked to a machine');
+    expect(machineDisplayLabel({})).toBe('Manual rate, not linked to a machine');
   });
 });

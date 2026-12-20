@@ -51,8 +51,8 @@ describe('the Component Information of the preview', () => {
         },
       }),
     );
-    expect(text(markup)).toContain('|Rough Mass (kg)|—|Finish Mass (kg)|0.11|');
-    expect(markup.match(/text-muted-foreground">—</g)).toHaveLength(1);
+    expect(text(markup)).toContain('|Rough Mass (kg)|Not set|Finish Mass (kg)|0.11|');
+    expect(markup.match(/text-muted-foreground">Not set</g)).toHaveLength(1);
   });
 });
 

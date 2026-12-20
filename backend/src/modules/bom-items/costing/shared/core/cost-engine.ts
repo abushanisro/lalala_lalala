@@ -117,7 +117,7 @@ export interface CostEngineInput {
   inspectionTimeMin?: number;
   /**
    * Real per-operation setup minutes from sm_lookup_op_setup_time, or `null`
-   * for an operation with no row. Null, not 0 — resolveSetupMinutes treats 0 as
+   * for an operation with no row. Null, not 0: resolveSetupMinutes treats 0 as
    * "never populated" and falls through, and encoding the absence as a real
    * quantity is what let a press line charge $0.00 setup.
    */
@@ -307,22 +307,22 @@ export function computeSustainability(
   const opportunities: string[] = [];
   if (materialUtilizationPct < 90) {
     opportunities.push(
-      `Improve nesting layout — ${(100 - materialUtilizationPct).toFixed(0)}% scrap overhead currently`,
+      `Improve nesting layout: ${(100 - materialUtilizationPct).toFixed(0)}% scrap overhead currently`,
     );
   }
   if (totalCo2Kg > 0 && materialCo2Kg / totalCo2Kg > 0.6) {
     opportunities.push(
-      `Material production is ${Math.round((materialCo2Kg / totalCo2Kg) * 100)}% of total CO₂ — consider recycled-content steel`,
+      `Material production is ${Math.round((materialCo2Kg / totalCo2Kg) * 100)}% of total CO₂: consider recycled-content steel`,
     );
   }
   if (totalProcessEnergyKwh > 2.0) {
     opportunities.push(
-      `High process energy (${totalProcessEnergyKwh.toFixed(2)} kWh) — review process sequence for consolidation`,
+      `High process energy (${totalProcessEnergyKwh.toFixed(2)} kWh): review process sequence for consolidation`,
     );
   }
   if (batchSize < 10) {
     opportunities.push(
-      `Small batch (${batchSize} pcs) spreads setup energy across fewer parts — increase batch size`,
+      `Small batch (${batchSize} pcs) spreads setup energy across fewer parts: increase batch size`,
     );
   }
   if (!opportunities.length) {
@@ -386,7 +386,7 @@ export function computeCostSummary(input: CostEngineInput): CostSummaryDto {
   const location = input.location;
   if (!location) {
     warnings.push(
-      'No factory location set — rates cannot be location-adjusted; configure your digital factory location in Settings',
+      'No factory location set: rates cannot be location-adjusted; configure your digital factory location in Settings',
     );
   }
 
@@ -395,7 +395,7 @@ export function computeCostSummary(input: CostEngineInput): CostSummaryDto {
 
   if (qaInspectorRatePerHr == null) {
     warnings.push(
-      `No QA inspector rate in DB for ${location ?? 'this location'} — inspection labor excluded from quote; add rows to lhr_records`,
+      `No QA inspector rate in DB for ${location ?? 'this location'}: inspection labor excluded from quote; add rows to lhr_records`,
     );
   }
 
@@ -429,11 +429,11 @@ export function computeCostSummary(input: CostEngineInput): CostSummaryDto {
   };
 
   if (!materialGrade)
-    warnings.push('Material grade not set — default mild steel rates applied');
+    warnings.push('Material grade not set: default mild steel rates applied');
   if (flatPatternAreaMm2 === 0)
-    warnings.push('Flat pattern area is 0 — material cost may be inaccurate');
+    warnings.push('Flat pattern area is 0: material cost may be inaccurate');
   if (sheetThicknessMm === 0)
-    warnings.push('Sheet thickness is 0 — cycle time lookups may be inaccurate');
+    warnings.push('Sheet thickness is 0: cycle time lookups may be inaccurate');
 
   const volumeMm3 = flatPatternAreaMm2 * sheetThicknessMm;
   const netWeightKg = (volumeMm3 / 1e9) * materialDensityKgM3;
@@ -463,7 +463,7 @@ export function computeCostSummary(input: CostEngineInput): CostSummaryDto {
   const partsPerSheet = nestedPartsPerSheet ?? ASSUMED_PARTS_PER_SHEET;
   if (nestedPartsPerSheet == null) {
     warnings.push(
-      `Laser setup: nesting has not run — ${ASSUMED_PARTS_PER_SHEET} parts per sheet ASSUMED for sheet-handling setup time; run nesting for the real count`,
+      `Laser setup: nesting has not run, ${ASSUMED_PARTS_PER_SHEET} parts per sheet ASSUMED for sheet-handling setup time; run nesting for the real count`,
     );
   }
   const sheetsPerLot = Math.ceil(batchSize / partsPerSheet);

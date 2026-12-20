@@ -72,7 +72,7 @@ export class OrganizationContextGuard implements CanActivate {
     }
 
     throw new BadRequestException(
-      'This account belongs to multiple organizations — specify which one via the X-Organization-Id header.',
+      'This account belongs to multiple organizations. Specify which one via the X-Organization-Id header.',
     );
   }
 

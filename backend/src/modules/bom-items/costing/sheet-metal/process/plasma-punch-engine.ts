@@ -56,7 +56,7 @@ export function computePlasmaPunchCost(input: PlasmaPunchInput): PlasmaPunchResu
     pierceSec = input.pierceCount * input.pierceTimeSec;
   } else if (input.cutLengthMm > 0 || input.pierceCount > 0) {
     warnings.push(
-      "Plasma Punch: no real feed-rate/pierce-time data for this machine/material/thickness (sm_reference_data 'nestingCutRate:*:PlasmaPunch:*') — cutting/pierce time is $0 until real data is added for it, not an estimate",
+      "Plasma Punch: no real feed-rate/pierce-time data for this machine/material/thickness (sm_reference_data 'nestingCutRate:*:PlasmaPunch:*'): cutting/pierce time is $0 until real data is added for it, not an estimate",
     );
   }
   const cuttingMin = (cuttingSec + pierceSec) / 60;

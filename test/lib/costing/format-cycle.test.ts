@@ -95,10 +95,10 @@ describe('formatDuration: a time as the chat and the New page say it', () => {
   });
   it('shows a dash for no time', () => {
     expect([null, undefined, Number.NaN, -1].map(formatDuration)).toEqual([
-      '—',
-      '—',
-      '—',
-      '—',
+      'Not set',
+      'Not set',
+      'Not set',
+      'Not set',
     ]);
   });
 });

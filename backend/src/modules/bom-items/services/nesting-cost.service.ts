@@ -448,9 +448,9 @@ export class NestingCostService {
   }
 
   static readonly GROSS_USAGE_GAP_REASON =
-    'Unable to calculate true-shape gross usage — verified flat pattern required';
+    'Unable to calculate true-shape gross usage: verified flat pattern required';
   static readonly NO_SHEET_GAP =
-    'No stock sheet on file — the selected laser has no nominal sheet size in the machine library and ' +
+    'No stock sheet on file: the selected laser has no nominal sheet size in the machine library and ' +
     'standardSheetWidth/standardSheetLength are missing from sm_reference_data.';
   static readonly PART_TOO_LARGE_FOR_SHEET =
     'The flat pattern does not fit the stock sheet in either orientation: material is costed as one part per whole sheet, not a nest.';

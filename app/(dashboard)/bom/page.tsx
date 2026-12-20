@@ -373,7 +373,7 @@ function BOMManagementContent() {
                       <TableCell className="text-right">{bom.totalItems}</TableCell>
                       <TableCell className="text-right">
                         {bom.totalCost == null
-                          ? '—'
+                          ? 'Not set'
                           : moneyOf(bom.totalCost, bomTotalCurrency(bom))}
                       </TableCell>
                       <TableCell>

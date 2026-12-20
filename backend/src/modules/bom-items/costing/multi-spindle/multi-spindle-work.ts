@@ -127,7 +127,7 @@ export function multiSpindleWork(input: MultiSpindleWorkInput): MultiSpindleWork
     if (h.missing.length)
       gaps.push({
         process: `Drilling ${name}`,
-        reason: `Not priced — missing real input: ${h.missing.join('; ')}.`,
+        reason: `Not priced. Missing real input: ${h.missing.join('; ')}.`,
       });
     if (h.endSec > 0) {
       const ratio =
@@ -155,7 +155,7 @@ export function multiSpindleWork(input: MultiSpindleWorkInput): MultiSpindleWork
     if (t.missing.length)
       gaps.push({
         process: `Tapping ${t.size}`,
-        reason: `Not priced — missing real input: ${t.missing.join('; ')}.`,
+        reason: `Not priced. Missing real input: ${t.missing.join('; ')}.`,
       });
     if (t.endSec > 0)
       ops.push({

@@ -146,7 +146,7 @@ function plating(
       label: 'Application cost',
       value: perM2,
       unit: 'USD/m²',
-      source: `line ${m.name} (standard thickness ${m.specs['standard_plate_thickness_um'] ?? '—'} µm)`,
+      source: `line ${m.name} (standard thickness ${m.specs['standard_plate_thickness_um'] != null ? `${m.specs['standard_plate_thickness_um']} µm` : 'not set'})`,
     },
   ];
   const warnings = [
@@ -803,7 +803,10 @@ function blastByWeight(
       },
       {
         label: 'Minimum batch',
-        value: `${minCost ?? '—'} USD below ${minKg ?? '—'} kg`,
+        value:
+          minCost != null && minKg != null
+            ? `${minCost} USD below ${minKg} kg`
+            : 'Not set',
         source: `service ${m.name}`,
       },
     ],
@@ -1962,7 +1965,7 @@ function maskBench(
         },
       ],
       warnings: [
-        `Provisional: every detected hole is plugged once; the reference plugs holes under ${maxSize ?? '—'} mm and needs a second plug for a long hole, but the hole size and depth are not read here.`,
+        `Provisional: every detected hole is plugged once; the reference plugs holes under ${maxSize != null ? `${maxSize} mm` : 'a size not on file'} and needs a second plug for a long hole, but the hole size and depth are not read here.`,
       ],
       highlight: 'features',
       featureIds: holes.map((f) => f.id),

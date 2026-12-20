@@ -13,7 +13,7 @@ const money = (
   display: { symbol: string; fromUsd: number },
 ): string =>
   usd === null
-    ? '—'
+    ? 'Not set'
     : `${display.symbol}${(usd * display.fromUsd).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export function toleranceCostChange(result: CostChangeResult): ToleranceCostChange {

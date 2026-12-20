@@ -274,7 +274,7 @@ function EditBody({
                       }
                     />
                   </td>
-                  <td className="py-1 pr-2">{p.unit ?? '—'}</td>
+                  <td className="py-1 pr-2">{p.unit ?? 'Not set'}</td>
                   <td className="py-1 text-muted-foreground">{p.sourceVersion}</td>
                 </tr>
               ))}
@@ -303,7 +303,7 @@ function EditBody({
                     className="h-7 w-32 ml-auto text-right font-mono text-xs"
                     type="number"
                     step="0.001"
-                    placeholder="—"
+                    placeholder="Not set"
                     value={stockDrafts[form] ?? initialStock.get(form) ?? ''}
                     onChange={(e) =>
                       setStockDrafts((d) => ({ ...d, [form]: e.target.value }))

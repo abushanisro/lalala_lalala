@@ -47,7 +47,7 @@ import { useAuth } from '@/lib/providers/auth';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
-const MISSING = '—';
+const MISSING = 'Not set';
 
 function enteredNumber(value: unknown): number | null {
   if (value === null || value === undefined || String(value).trim() === '') return null;
@@ -762,7 +762,7 @@ function InlinePDFViewer({
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 <FileText className="h-4 w-4 text-primary shrink-0" />
                 <span className="text-sm font-medium truncate">
-                  {bomItem.partNumber || bomItem.name} — 2D Drawing
+                  {bomItem.partNumber || bomItem.name} · 2D Drawing
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1887,7 +1887,7 @@ export default function QualityInspectionPage() {
 
       doc.setFontSize(18);
       doc.text(
-        `QC INSPECTION REPORT — PART: ${activeBomItem?.partNumber || activeBomItem?.name || partName || MISSING}`,
+        `QC INSPECTION REPORT · PART: ${activeBomItem?.partNumber || activeBomItem?.name || partName || MISSING}`,
         pageWidth / 2,
         20,
         { align: 'center' },
@@ -2563,7 +2563,7 @@ export default function QualityInspectionPage() {
                   label="Revision Number"
                   value={revisionNumber}
                   onChange={setRevisionNumber}
-                  placeholder="—"
+                  placeholder="Not set"
                   isEditing={finalInspectionEditMode}
                 />
                 <DisplayField

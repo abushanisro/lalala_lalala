@@ -74,8 +74,8 @@ export function calculatorInputSteps(
   const first = groups[0]!;
   const note =
     groups.length > 1
-      ? ` — ${first}, the first of ${groups.length} groups (${groups.join(', ')})`
-      : ` — ${first}`;
+      ? ` · ${first}, the first of ${groups.length} groups (${groups.join(', ')})`
+      : ` · ${first}`;
   return inputs
     .filter((st) => !st.group || st.group === first)
     .map((st) =>

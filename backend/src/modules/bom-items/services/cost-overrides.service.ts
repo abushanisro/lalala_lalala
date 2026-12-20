@@ -72,7 +72,7 @@ export class CostOverridesService {
     const machineLocation = (machine as { location?: string | null }).location;
     if (machineLocation && machineLocation !== location) {
       throw new BadRequestException(
-        `Machine ${mhrRecordId} belongs to ${machineLocation} — it cannot be forced into a ${location} costing. ` +
+        `Machine ${mhrRecordId} belongs to ${machineLocation}: it cannot be forced into a ${location} costing. ` +
           `Switch the Digital Factory to ${machineLocation} or pick a ${location} machine.`,
       );
     }

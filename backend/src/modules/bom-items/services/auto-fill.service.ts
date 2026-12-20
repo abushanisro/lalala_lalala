@@ -901,7 +901,7 @@ export class AutoFillService {
     };
     const _cf = (featureGraph as any).component_features;
     this.logger.log(
-      `[component_features] ${_cf ? `stored in featureGraph (axes=${_cf.setup_axes_candidates?.length ?? 0})` : 'NOT stored — cadResult path returned nothing'}`,
+      `[component_features] ${_cf ? `stored in featureGraph (axes=${_cf.setup_axes_candidates?.length ?? 0})` : 'NOT stored: cadResult path returned nothing'}`,
     );
     return featureGraph;
   }
@@ -979,7 +979,7 @@ export class AutoFillService {
           id: `dfm_im_undercut_${id++}`,
           severity: 'critical',
           category: 'undercut',
-          message: `${undercut} undercut face(s) detected — side-action or lifter required.`,
+          message: `${undercut} undercut face(s) detected: side-action or lifter required.`,
           recommendation:
             'Redesign feature to eliminate undercut or budget for side-action tooling ' +
             '($2,000–$8,000 per direction). Side actions increase cycle time by ~10–15%.',
@@ -991,7 +991,7 @@ export class AutoFillService {
           id: `dfm_im_wall_variation_${id++}`,
           severity: 'warning',
           category: 'thin_wall',
-          message: `Wall thickness variation ${(uniformityRatio * 100).toFixed(0)}% of nominal — warpage and differential shrinkage risk.`,
+          message: `Wall thickness variation ${(uniformityRatio * 100).toFixed(0)}% of nominal: warpage and differential shrinkage risk.`,
           recommendation:
             'Uniform wall thickness within ±20% of nominal minimises differential cooling, ' +
             'reduces weld lines, and balances cavity fill pressure.',
@@ -1003,7 +1003,7 @@ export class AutoFillService {
           id: `dfm_im_parting_${id++}`,
           severity: partingComplexity >= 0.75 ? 'critical' : 'warning',
           category: 'general',
-          message: `Complex parting geometry (score: ${(partingComplexity * 100).toFixed(0)}%) — stepped shutoff likely.`,
+          message: `Complex parting geometry (score: ${(partingComplexity * 100).toFixed(0)}%): stepped shutoff likely.`,
           recommendation:
             'Simplify parting to a single plane where possible. ' +
             'Stepped shutoffs require tight land tolerances (±0.02 mm) to prevent flash and increase mold cost by 20–40%.',
@@ -1015,7 +1015,7 @@ export class AutoFillService {
           id: `dfm_im_rib_fillet_${id++}`,
           severity: 'warning',
           category: 'fillet',
-          message: `${ribCount} rib(s) detected — base fillets not confirmed.`,
+          message: `${ribCount} rib(s) detected: base fillets not confirmed.`,
           recommendation:
             'Add R ≥ 0.3× wall thickness fillet at all rib roots. ' +
             'Sharp rib bases concentrate stress and cause sink marks on the opposite face.',

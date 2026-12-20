@@ -41,7 +41,7 @@ export function describeStrokeLookup(
     return {
       value: lookup.value,
       matchedRows: null,
-      provenance: `"${ctx.machineName ?? 'selected machine'}" own bend cycle time (machine library) — used instead of the stroke-time table`,
+      provenance: `"${ctx.machineName ?? 'selected machine'}" own bend cycle time (machine library), used instead of the stroke-time table`,
     };
   }
   const bracket = (lookup.resolution?.nearestRows ?? []).map((r) => r.columns);
@@ -50,13 +50,13 @@ export function describeStrokeLookup(
     return {
       value: lookup.value,
       matchedRows: bracket,
-      provenance: `sm_lookup_manual_stroke — ${cell(columnValue(lo, 'tonnage') ?? ctx.tonnage)}T class, ${ctx.complexity}: ${String(ctx.thicknessMm)}mm interpolated between the ${cell(columnValue(lo, 'thickness_mm'))}mm and ${cell(columnValue(hi, 'thickness_mm'))}mm rows`,
+      provenance: `sm_lookup_manual_stroke · ${cell(columnValue(lo, 'tonnage') ?? ctx.tonnage)}T class, ${ctx.complexity}: ${String(ctx.thicknessMm)}mm interpolated between the ${cell(columnValue(lo, 'thickness_mm'))}mm and ${cell(columnValue(hi, 'thickness_mm'))}mm rows`,
     };
   }
   return {
     value: lookup.value,
     matchedRows: rowColumns(lookup.row),
-    provenance: `sm_lookup_manual_stroke — ${String(ctx.thicknessMm)}mm, ${String(ctx.tonnage)}T machine, ${ctx.complexity}`,
+    provenance: `sm_lookup_manual_stroke · ${String(ctx.thicknessMm)}mm, ${String(ctx.tonnage)}T machine, ${ctx.complexity}`,
   };
 }
 

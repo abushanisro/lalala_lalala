@@ -193,7 +193,7 @@ export class LHRService {
       labourCode: row.labour_code,
       labourType: row.labour_type,
       description:
-        row.description ?? `Benchmark LHR for ${row.location} — ${row.process_group}`,
+        row.description ?? `Benchmark LHR for ${row.location} · ${row.process_group}`,
       lhr: parseFloat(row.lhr_usd_effective) || 0,
       location: row.location,
       processGroup: row.process_group,
@@ -588,7 +588,7 @@ export class LHRService {
     } else {
       GRADE_DEFAULTS = FALLBACK_GRADE_DEFAULTS;
       importErrors.push(
-        'Labour wage benchmarks from fallback — seed lhr_wage_benchmarks for admin-editable wage data.',
+        'Labour wage benchmarks from fallback. Seed lhr_wage_benchmarks for admin-editable wage data.',
       );
     }
 
@@ -604,7 +604,7 @@ export class LHRService {
 
     if (!sheet) {
       this.logger.log(
-        'No LHR sheet found in Excel file — skipping LHR import',
+        'No LHR sheet found in Excel file: skipping LHR import',
         'LHRService',
       );
       return { imported: 0, skipped: 0, errors: [] };
@@ -647,7 +647,7 @@ export class LHRService {
           perks_percentage: defaults.perks,
           lhr,
           location: 'India - Manufacturing Standard',
-          reference: `EMITHRAN ${gradeVal} — auto-calculated at ${WORKING_HOURS_PER_YEAR} hrs/yr`,
+          reference: `EMITHRAN ${gradeVal} · auto-calculated at ${WORKING_HOURS_PER_YEAR} hrs/yr`,
         });
       });
     } else {
@@ -826,7 +826,7 @@ export class LHRService {
           Math.abs(rawLhrUsdEffective - reconciledLhrTotal) / reconciledLhrTotal > 0.15
         ) {
           this.logger.warn(
-            `LHR ${labourCodeVal} (${locationVal}): lhr_usd_effective=${rawLhrUsdEffective} vs base+burden=${reconciledLhrTotal.toFixed(2)} — using base+burden`,
+            `LHR ${labourCodeVal} (${locationVal}): lhr_usd_effective=${rawLhrUsdEffective} vs base+burden=${reconciledLhrTotal.toFixed(2)}, using base+burden`,
             'LHRService.importFromExcel',
           );
         }
@@ -857,7 +857,7 @@ export class LHRService {
           nonCnyLocs.some((l) => locationVal.toLowerCase().includes(l))
         ) {
           this.logger.warn(
-            `LHR ${labourCodeVal}: currency=CNY but location="${locationVal}" — verify currency`,
+            `LHR ${labourCodeVal}: currency=CNY but location="${locationVal}". Verify currency`,
             'LHRService.importFromExcel',
           );
         }
@@ -928,7 +928,7 @@ export class LHRService {
     }
 
     if (rows.length === 0) {
-      this.logger.log('No valid LHR rows found — skipping', 'LHRService');
+      this.logger.log('No valid LHR rows found: skipping', 'LHRService');
       return { imported: 0, skipped: 0, errors: importErrors };
     }
 
@@ -980,11 +980,11 @@ export class LHRService {
 
     if (hadMissingPerks) {
       this.logger.warn(
-        'LHR import: one or more rows had a missing/unparseable "perks" cell — defaulted to 30% and fed into calcLHR',
+        'LHR import: one or more rows had a missing/unparseable "perks" cell, defaulted to 30% and fed into calcLHR',
         'LHRService',
       );
       errors.push(
-        'One or more rows had a missing or unparseable "perks" value — defaulted to 30% for those rows, ' +
+        'One or more rows had a missing or unparseable "perks" value: defaulted to 30% for those rows, ' +
           'which feeds directly into the computed LHR. Add real perks data and re-import for accurate rates.',
       );
     }

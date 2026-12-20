@@ -1691,8 +1691,8 @@
       "processEnergy": 12.3
     },
     "opportunities": [
-      "Improve nesting layout — 21% scrap overhead currently",
-      "Small batch (1 pcs) spreads setup energy across fewer parts — increase batch size"
+      "Improve nesting layout: 21% scrap overhead currently",
+      "Small batch (1 pcs) spreads setup energy across fewer parts: increase batch size"
     ],
     "factorsSource": "Sustainability factors v1 (India 2026, CEA 2023)"
   },

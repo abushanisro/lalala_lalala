@@ -74,12 +74,12 @@ export function buildInjectionMoldingRoute(
           ? 'Gas-Assisted Injection Molding (GAIM)'
           : 'Two-Shot / Multi-Material Molding';
     routingWarnings.push(
-      `${label} subtype set manually — automated cost calculation not yet available; ` +
+      `${label} subtype set manually: automated cost calculation not yet available; ` +
         `review all process lines before quoting. CAD detection for this variant is planned for a future sprint.`,
     );
-    operations.push(op('mold_setup', `${label} — mold mounting (standard baseline)`));
-    operations.push(op('injection', `${label} — first shot injection`));
-    operations.push(op('ejection', `${label} — ejection`));
+    operations.push(op('mold_setup', `${label} · mold mounting (standard baseline)`));
+    operations.push(op('injection', `${label} · first shot injection`));
+    operations.push(op('ejection', `${label} · ejection`));
     operations.push(op('visual_inspection', 'Baseline QC'));
     return {
       family: 'plastic_molding',
@@ -95,19 +95,19 @@ export function buildInjectionMoldingRoute(
     operations.push(
       op(
         'lsr_compound_dosing',
-        'LSR two-component A+B metering — mixing head purge before first shot',
+        'LSR two-component A+B metering: mixing head purge before first shot',
       ),
     );
   } else if (isHygroscopicResin(signals.materialGrade)) {
     operations.push(
       op(
         'material_drying',
-        `${signals.materialGrade} is hygroscopic — pre-drying required before molding`,
+        `${signals.materialGrade} is hygroscopic: pre-drying required before molding`,
       ),
     );
   } else if (!signals.materialGrade) {
     routingWarnings.push(
-      'Material grade not set — drying requirement cannot be evaluated (hygroscopic resins like PA66/PC require it)',
+      'Material grade not set: drying requirement cannot be evaluated (hygroscopic resins like PA66/PC require it)',
     );
   }
 
@@ -115,17 +115,17 @@ export function buildInjectionMoldingRoute(
     op(
       'mold_setup',
       isLsr
-        ? 'Mold mounting + heated-mold temperature ramp to 180°C — every LSR batch'
-        : 'Mold mounting, clamping, and process trial — every molding batch',
+        ? 'Mold mounting + heated-mold temperature ramp to 180°C · every LSR batch'
+        : 'Mold mounting, clamping, and process trial · every molding batch',
     ),
   );
-  operations.push(op('injection', 'Melt injection into cavity — core molding cycle'));
+  operations.push(op('injection', 'Melt injection into cavity · core molding cycle'));
 
   if (isLsr) {
     operations.push(
       op(
         'lsr_curing',
-        `LSR thermoset cure at mold temperature ~180°C — Arrhenius cure model; ` +
+        `LSR thermoset cure at mold temperature ~180°C: Arrhenius cure model; ` +
           `time driven by wall thickness (replaces Menges cooling)`,
       ),
     );
@@ -137,8 +137,8 @@ export function buildInjectionMoldingRoute(
       op(
         'cooling',
         signals.wallThicknessNominalMm != null && signals.wallThicknessNominalMm > 0
-          ? `Cooling to ejection temperature — driven by ${signals.wallThicknessNominalMm.toFixed(1)}mm nominal wall`
-          : 'Cooling to ejection temperature — wall thickness not measured, default gauge assumed',
+          ? `Cooling to ejection temperature: driven by ${signals.wallThicknessNominalMm.toFixed(1)}mm nominal wall`
+          : 'Cooling to ejection temperature: wall thickness not measured, default gauge assumed',
       ),
     );
   }
@@ -149,7 +149,7 @@ export function buildInjectionMoldingRoute(
     operations.push(
       op(
         'secondary_cure_oven',
-        'Post-mold oven cure at 200°C for 4h — improves compression set and sealing performance (batch-amortized)',
+        'Post-mold oven cure at 200°C for 4h: improves compression set and sealing performance (batch-amortized)',
       ),
     );
   }
@@ -159,13 +159,13 @@ export function buildInjectionMoldingRoute(
       op(
         'gate_trimming',
         signals.gateType
-          ? `${signals.gateType} gate leaves a vestige — trim required`
-          : 'Gate type unknown — cold edge gate assumed (conservative default), trim required',
+          ? `${signals.gateType} gate leaves a vestige: trim required`
+          : 'Gate type unknown: cold edge gate assumed (conservative default), trim required',
       ),
     );
     if (!signals.gateType) {
       routingWarnings.push(
-        'Gate type not predicted yet — gate trimming routed by conservative default',
+        'Gate type not predicted yet: gate trimming routed by conservative default',
       );
     }
   }
@@ -177,7 +177,7 @@ export function buildInjectionMoldingRoute(
     operations.push(
       op(
         'deflashing',
-        `Parting complexity ${signals.partingComplexity.toFixed(2)} > ${IM_DEFLASH_PARTING_COMPLEXITY_THRESHOLD} — stepped/complex shutoff line, flash removal expected`,
+        `Parting complexity ${signals.partingComplexity.toFixed(2)} > ${IM_DEFLASH_PARTING_COMPLEXITY_THRESHOLD}: stepped/complex shutoff line, flash removal expected`,
       ),
     );
   }
@@ -186,12 +186,12 @@ export function buildInjectionMoldingRoute(
     operations.push(
       op(
         'side_action',
-        `${signals.undercutCount} undercut feature(s) detected — side action (slide/lifter) required`,
+        `${signals.undercutCount} undercut feature(s) detected: side action (slide/lifter) required`,
       ),
     );
   } else if (signals.undercutCount === null) {
     routingWarnings.push(
-      'Undercut detection not run (Phase 2 draft analysis required on STEP model) — side action requirement unknown',
+      'Undercut detection not run (Phase 2 draft analysis required on STEP model): side action requirement unknown',
     );
   }
 
@@ -199,11 +199,11 @@ export function buildInjectionMoldingRoute(
     operations.push(
       op(
         'core_unscrewing',
-        `${signals.unscrewingCoreCount} unscrewing core(s) detected — hydraulic/servo core rotation required per shot`,
+        `${signals.unscrewingCoreCount} unscrewing core(s) detected: hydraulic/servo core rotation required per shot`,
       ),
     );
     routingWarnings.push(
-      'Unscrewing cores detected — mold complexity increased; verify cavity count and cycle time with toolmaker',
+      'Unscrewing cores detected: mold complexity increased; verify cavity count and cycle time with toolmaker',
     );
   }
 
@@ -213,7 +213,7 @@ export function buildInjectionMoldingRoute(
       operations.push(
         op(
           'insert_loading',
-          `${ic} insert(s) — in-mold placement before shot; +${ic * 20}s cycle penalty (manual loading)`,
+          `${ic} insert(s): in-mold placement before shot; +${ic * 20}s cycle penalty (manual loading)`,
         ),
       );
       if (checks.insertPullTest) {
@@ -228,7 +228,7 @@ export function buildInjectionMoldingRoute(
       operations.push(
         op(
           'insert_installation',
-          `${signals.insertCount!} insert candidate(s) detected — post-mold press/heat-stake installation`,
+          `${signals.insertCount!} insert candidate(s) detected: post-mold press/heat-stake installation`,
         ),
       );
     }
@@ -247,21 +247,21 @@ export function buildInjectionMoldingRoute(
     op(
       'visual_inspection',
       isLsr
-        ? 'LSR QC — flash, tear, incomplete fill, surface defects (LSR has zero regrind tolerance)'
-        : 'Baseline molding QC — splay, sink, short shot, flash, color streaks',
+        ? 'LSR QC: flash, tear, incomplete fill, surface defects (LSR has zero regrind tolerance)'
+        : 'Baseline molding QC: splay, sink, short shot, flash, color streaks',
     ),
   );
   operations.push(
     op(
       'dimensional_inspection',
-      'Critical dimensions vs drawing — shrinkage compensation verification',
+      'Critical dimensions vs drawing: shrinkage compensation verification',
     ),
   );
   if (checks.weightCheck) {
     operations.push(
       op(
         'weight_check',
-        'Shot weight monitoring — detects short shots and pack pressure drift, asked for in the Cost Guide',
+        'Shot weight monitoring: detects short shots and pack pressure drift, asked for in the Cost Guide',
       ),
     );
   }

@@ -14,8 +14,8 @@ describe('project financial display', () => {
       savingsPercent: null,
     });
     expect(projectSavings({ actualCost: null, targetBomCost: 100 })).toBeNull();
-    expect(formatProjectMoney(null)).toBe('—');
-    expect(formatProjectMoney(undefined)).toBe('—');
+    expect(formatProjectMoney(null)).toBe('Not set');
+    expect(formatProjectMoney(undefined)).toBe('Not set');
   });
   it('keeps the whole portfolio unresolved if one project is unresolved', () => {
     expect(

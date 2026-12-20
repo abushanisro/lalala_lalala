@@ -243,7 +243,7 @@ export function CostAnalyticsSection({ data, isLoading, isError, now }: Props) {
           <Tile
             icon={Activity}
             label="Cost concentration"
-            value={carried ? percent(carried.share) : '—'}
+            value={carried ? percent(carried.share) : 'Not set'}
             note={
               carried
                 ? `of the should-cost is in the ${count(carried.parts)} costliest parts`

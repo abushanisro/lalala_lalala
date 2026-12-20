@@ -70,10 +70,10 @@
   "batchSize": 100,
   "family": "sheet_metal",
   "warnings": [
-    "Yield: no process yield on file — 98% yield assumed (DEFAULT_YIELD_PCT) for the yield-loss cost",
-    "No factory location set — rates cannot be location-adjusted; configure your digital factory location in Settings",
+    "Yield: no process yield on file, 98% yield assumed (DEFAULT_YIELD_PCT) for the yield-loss cost",
+    "No factory location set: rates cannot be location-adjusted; configure your digital factory location in Settings",
     "Material utilisation 48.5% (672 parts/sheet on 1500×3000mm, true-shape nest) -- below the 75% guideline. This can be normal for an irregular flat pattern and is already reflected in the material cost; panel nesting may improve yield if the geometry allows it.",
-    "Press Brake: setup not costed — no calculator setup time, no real per-machine setup_time_hr for Test press_brake in HR Rates, and no sm_lookup_op_setup_time row."
+    "Press Brake: setup not costed: no calculator setup time, no real per-machine setup_time_hr for Test press_brake in HR Rates, and no sm_lookup_op_setup_time row."
   ],
   "ratesSource": "Location benchmark rates v2 (2026)",
   "sustainability": {

@@ -139,7 +139,7 @@ export default function VavePage() {
     <div className="animate-fade-in space-y-6">
       <PageHeader
         title="VAVE Projects"
-        description="Value Analysis & Value Engineering — AI-accelerated cost reduction"
+        description="Value Analysis & Value Engineering · AI-accelerated cost reduction"
       >
         <Button onClick={() => setCreateOpen(true)} className="gap-2">
           <Plus className="h-4 w-4" />

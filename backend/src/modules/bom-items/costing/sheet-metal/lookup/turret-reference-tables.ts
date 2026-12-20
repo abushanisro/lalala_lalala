@@ -53,7 +53,7 @@ export function turretMachinesTable(
     .sort((a, b) => a.machine_name.localeCompare(b.machine_name));
   return {
     id: 'machine_library:turret_machines',
-    tableName: 'Turret Press machines — punch rate, tool change, nibble speed',
+    tableName: 'Turret Press machines · punch rate, tool change, nibble speed',
     columnDefinitions: [
       { name: 'machine_name', label: 'Machine' },
       { name: 'punch_rate_cycles_min', label: 'Punch Rate', unit: 'hits/min' },
@@ -93,7 +93,7 @@ export function strokeRateFactorTable(
   return {
     id: 'lookup_table_1:stroke_rate_factor',
     tableName:
-      'Lookup Table 1 — stroke rate factor by machine tonnage and part complexity',
+      'Lookup Table 1 · stroke rate factor by machine tonnage and part complexity',
     columnDefinitions: [
       { name: 'tonnage_t', label: 'Machine Tonnage', unit: 't' },
       { name: 'simple', label: 'Simple' },
@@ -130,7 +130,7 @@ export function pressBrakeMachinesTable(
   }
   return {
     id: 'machine_library:press_brake_machines',
-    tableName: 'Press brakes — bend cycle time (time per stroke)',
+    tableName: 'Press brakes · bend cycle time (time per stroke)',
     columnDefinitions: [
       { name: 'machine_name', label: 'Machine' },
       { name: 'press_force_kn', label: 'Press Force', unit: 'kN' },
@@ -177,7 +177,7 @@ export function waterjetMachinesTable(
   );
   return {
     id: 'machine_library:waterjet_machines',
-    tableName: 'Waterjet machines — nozzle delay (pierce time) and jet data',
+    tableName: 'Waterjet machines · nozzle delay (pierce time) and jet data',
     columnDefinitions: [
       { name: 'machine_name', label: 'Machine' },
       { name: 'pressure_n_mm2', label: 'Pressure', unit: 'N/mm²' },

@@ -68,13 +68,13 @@ export function computeLaserCuttingCost(input: LaserCuttingInput): LaserCuttingR
     const gap = input.physicsGap;
     warnings.push(
       gap.gapType === 'missing_lookup'
-        ? `Laser cutting cycle time unavailable — ${gap.requiredAction}`
-        : `Laser cutting cycle time unavailable — ${gap.reason}`,
+        ? `Laser cutting cycle time unavailable: ${gap.requiredAction}`
+        : `Laser cutting cycle time unavailable: ${gap.reason}`,
     );
     totalLaserSec = 0;
   } else {
     warnings.push(
-      'Laser cutting cycle time unavailable — no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).',
+      'Laser cutting cycle time unavailable: no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).',
     );
     totalLaserSec = 0;
   }

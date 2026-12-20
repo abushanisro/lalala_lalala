@@ -131,7 +131,7 @@ export class BOMItemResponseDto {
   @ApiPropertyOptional({
     example: { sheetThicknessMm: 2 },
     description:
-      'Generic Cost Guide manual-override bag, keyed by scenario input name — see costing/scenario-overrides.ts',
+      'Generic Cost Guide manual-override bag, keyed by scenario input name (see costing/scenario-overrides.ts)',
   })
   scenarioOverrides?: Record<string, unknown>;
 

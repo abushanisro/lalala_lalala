@@ -372,7 +372,7 @@ export default function QualityControlPage() {
                           {inspection.inspector}
                         </span>
                       ) : (
-                        <span className="text-muted-foreground">—</span>
+                        <span className="text-muted-foreground">Not set</span>
                       )}
                     </TableCell>
                     <TableCell className="text-sm tabular-nums">
@@ -382,7 +382,7 @@ export default function QualityControlPage() {
                           {new Date(inspection.plannedDate).toLocaleDateString()}
                         </span>
                       ) : (
-                        <span className="text-muted-foreground">—</span>
+                        <span className="text-muted-foreground">Not set</span>
                       )}
                     </TableCell>
                     <TableCell className="text-right text-sm tabular-nums">

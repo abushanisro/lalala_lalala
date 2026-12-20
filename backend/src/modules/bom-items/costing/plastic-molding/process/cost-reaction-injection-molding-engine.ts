@@ -90,8 +90,8 @@ export function computeReactionInjectionMoldingCost(
       realCureTimeSec != null
         ? `Reaction Injection Molding cycle time = machine dry cycle + fill time (part volume over the machine injection rate, F-19) + real cure/reaction time (${input.cureTimeMinFromMaterial} min) ` +
             'for this material. Runner volume, mix-head purge and handling are not modelled.'
-        : 'Reaction Injection Molding cycle time = machine dry cycle + fill time (part volume over the machine injection rate, F-19) ' +
-            '— no real cure/reaction-time data on file for this material; total cycle time is ' +
+        : 'Reaction Injection Molding cycle time = machine dry cycle + fill time (part volume over the machine injection rate, F-19): ' +
+            'no real cure/reaction-time data on file for this material; total cycle time is ' +
             'understated until real data is sourced, not fabricated to fill the gap.',
     );
   }

@@ -28,7 +28,7 @@ import {
 import type { InspectionReport, InspectionDetail } from '@/lib/api/project-reports';
 
 function orDash(value: string | undefined | null): string {
-  return value && value.trim() !== '' ? value : '—';
+  return value && value.trim() !== '' ? value : 'Not set';
 }
 
 interface InspectionReportTableProps {
@@ -84,7 +84,7 @@ function BalloonDrawingSection({ report }: { report: InspectionReport }) {
             <p className="text-sm text-muted-foreground">No general notes recorded.</p>
           )}
           <div className="mt-4 p-3 bg-muted rounded">
-            <strong>Section:</strong> —
+            <strong>Section:</strong> Not set
           </div>
         </div>
       </div>
@@ -199,7 +199,7 @@ function InspectionDetailsTable({
                         {detail.measurements[i].toFixed(2)}
                       </span>
                     ) : (
-                      <span className="text-muted-foreground">—</span>
+                      <span className="text-muted-foreground">Not set</span>
                     )}
                   </TableCell>
                 ))}

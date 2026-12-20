@@ -351,22 +351,22 @@ export class ExportService {
   }
 
   private formatCurrency(value: number | null): string {
-    if (value === null) return '—';
+    if (value === null) return 'Not set';
     return `$ ${value.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
   }
 
   private formatCurrencyForPDF(value: number | null): string {
-    if (value === null) return '—';
+    if (value === null) return 'Not set';
     return `USD ${value.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
   }
 
   private formatPercentage(value: number | null): string {
-    if (value === null) return '—';
+    if (value === null) return 'Not set';
     return `${value.toFixed(1)}%`;
   }
 
   private shareOfTotal(part: number | null, total: number | null): string {
-    if (part === null || total === null || total === 0) return '—';
+    if (part === null || total === null || total === 0) return 'Not set';
     return this.formatPercentage((part / total) * 100);
   }
 }

@@ -82,7 +82,7 @@ export function FlatPatternView(props: FlatPatternViewProps) {
       <SingleFlatPatternView
         key={index}
         {...props}
-        partName={`${props.partName ?? 'Part'} — blank ${(index + 1).toString()} of ${blanks.length.toString()}`}
+        partName={`${props.partName ?? 'Part'} · blank ${(index + 1).toString()} of ${blanks.length.toString()}`}
         outlinePointsMm={blank.outlinePointsMm ?? undefined}
         holesMm={blank.holesMm}
         outlineSource={blank.outlineSource}
@@ -270,7 +270,7 @@ function SingleFlatPatternView({
         {bbox.holes.length > 0 && (
           <div className="mt-3 pt-2 border-t border-white/10">
             <p className="text-[10px] uppercase tracking-wider text-white/50 font-semibold mb-1.5">
-              Holes ({bbox.holes.length}) — click a hole to inspect (position is distance
+              Holes ({bbox.holes.length}): click a hole to inspect (position is distance
               from the part&apos;s own bottom-left corner)
             </p>
             {selectedHole && (

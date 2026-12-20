@@ -284,7 +284,7 @@ describe('figures in words', () => {
       '$27,500.00',
       '$0.412',
       '$0.00',
-      '—',
+      'Not set',
     ]);
   });
 
@@ -294,7 +294,7 @@ describe('figures in words', () => {
       '2 min',
       '2.5 min',
       '2.89 h',
-      '—',
+      'Not set',
     ]);
   });
 });
@@ -333,7 +333,7 @@ describe('the currency the cost is shown in', () => {
       '₹0.090',
     ]);
     expect(money(6.25, USD_DISPLAY)).toBe('$6.25');
-    expect(money(null, rupees)).toBe('—');
+    expect(money(null, rupees)).toBe('Not set');
   });
 
   it('says which currency and at what rate, and nothing for the dollar', () => {

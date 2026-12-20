@@ -157,7 +157,7 @@ export function resolveSetupMinutes(args: {
     setupMin: 0,
     source: 'none',
     warning:
-      `${process}: setup not costed — no calculator setup time, no real per-machine setup_time_hr` +
+      `${process}: setup not costed: no calculator setup time, no real per-machine setup_time_hr` +
       `${machineName ? ` for ${machineName}` : ''} in HR Rates, and no sm_lookup_op_setup_time row.`,
   };
 }
@@ -457,7 +457,7 @@ export function hardToolingVolumeCapability(
     return {
       capable: true,
       reason: null,
-      note: `No minimum annual volume on file for ${entry.label} — volume not checked.`,
+      note: `No minimum annual volume on file for ${entry.label}: volume not checked.`,
       volumeChecked: false,
     };
   }
@@ -466,7 +466,7 @@ export function hardToolingVolumeCapability(
     return {
       capable: true,
       reason: null,
-      note: `Annual volume not set — cannot check the ${limit}/yr minimum for ${entry.label}.`,
+      note: `Annual volume not set: cannot check the ${limit}/yr minimum for ${entry.label}.`,
       volumeChecked: false,
     };
   }
@@ -475,11 +475,11 @@ export function hardToolingVolumeCapability(
     return {
       capable: true,
       reason: null,
-      note: `Economical at this volume — ${vol}/yr meets the ${limit}/yr minimum for ${entry.label}.`,
+      note: `Economical at this volume: ${vol}/yr meets the ${limit}/yr minimum for ${entry.label}.`,
       volumeChecked: true,
     };
   }
-  const reason = `${vol}/yr is below the ${limit}/yr minimum annual volume for ${entry.label} — use a tool-less route at this volume.`;
+  const reason = `${vol}/yr is below the ${limit}/yr minimum annual volume for ${entry.label}: use a tool-less route at this volume.`;
   return { capable: false, reason, note: reason, volumeChecked: true };
 }
 
@@ -517,8 +517,8 @@ export function drawnShellNeedsDrawing(
 ): string | null {
   if (!drawnShell) return null;
   return (
-    `This part is a drawn shell (${drawnShell.depthMm} mm deep, ${drawnShell.openingWidthMm} mm wide opening) ` +
-    `— it cannot be produced by cutting a blank and bending it. This route does not include a drawing operation: ` +
+    `This part is a drawn shell (${drawnShell.depthMm} mm deep, ${drawnShell.openingWidthMm} mm wide opening). ` +
+    `It cannot be produced by cutting a blank and bending it. This route does not include a drawing operation: ` +
     `set its Process to Sheet Metal - Hydroforming to cost it drawn.`
   );
 }
@@ -552,7 +552,7 @@ export function rolledFormNeedsRollBender(
   return (
     `${rolledFormCount} continuous rolled form${rolledFormCount === 1 ? '' : 's'} detected in this part's ` +
     `geometry (a cylindrical face sweeping past the 180 degrees a press brake can form in one hit). ` +
-    `A press brake cannot produce that curvature — this route does not include or price a roll-bending operation.`
+    `A press brake cannot produce that curvature: this route does not include or price a roll-bending operation.`
   );
 }
 

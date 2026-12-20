@@ -777,7 +777,7 @@ export default function Projects() {
                               <TableCell data-numeric className="text-success">
                                 {target > 0 && saved != null
                                   ? `${((saved / target) * 100).toFixed(1)}%`
-                                  : '—'}
+                                  : 'Not set'}
                               </TableCell>
                               <TableCell className="whitespace-nowrap text-muted-foreground">
                                 {format(new Date(project.createdAt), 'MMM d, yyyy')}

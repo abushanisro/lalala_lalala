@@ -409,7 +409,7 @@ _POLYGON_RE = re.compile(r"\b(ROTARY[\s\-]*BROACH(?:ED|ING)?|POLYGON(?:\s+TURN(?
 
 
 _NUM = r"(\d+(?:[.,]\d+)?)"
-_SEP = r"[\s\-–—:]*"
+_SEP = r"[\s\-–\u2014:]*"
 _ISO_8062_RE = re.compile(
     rf"ISO{_SEP}8062(?:{_SEP}-?3)?(?:{_SEP}(?:D?CTG?{_SEP}(\d{{1,2}})))?(?:{_SEP}RMA{_SEP}{_NUM}(?:\s*MM)?)?(?:{_SEP}\(?\s*(?:RMAG{_SEP})?([A-K])\s*\)?(?![A-Z]))?",
     re.I,
@@ -788,7 +788,7 @@ def analyze_drawing(body: AnalyzeDrawingRequest) -> dict[str, Any]:
     if not flat.strip():
         result = dict(_FALLBACK)
         result["drawing_notes"] = (
-            "No text found — this PDF appears to be scanned/rasterized. "
+            "No text found. This PDF appears to be scanned/rasterized. "
             "Export from your CAD system as a vector PDF for text extraction."
         )
         result["analyzedAt"] = datetime.now(timezone.utc).isoformat()

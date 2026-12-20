@@ -77,7 +77,7 @@ export function SelectedFacesList({ rows }: { rows: readonly LooseFaceRow[] }) {
                 <td className="py-0.5 pr-2 whitespace-nowrap">{r.surface}</td>
                 {hasDirection && (
                   <td className="py-0.5 pr-2 whitespace-nowrap tabular-nums">
-                    {r.direction ?? '—'}
+                    {r.direction ?? 'Not set'}
                   </td>
                 )}
                 {hasRound && (
@@ -86,7 +86,7 @@ export function SelectedFacesList({ rows }: { rows: readonly LooseFaceRow[] }) {
                       ? `Ø${fmt(r.diameterMm, 2)}`
                       : r.radiusMm !== undefined
                         ? `R${fmt(r.radiusMm, 2)}`
-                        : '—'}
+                        : 'Not set'}
                   </td>
                 )}
                 <td className="py-0.5 pl-2 text-right tabular-nums">

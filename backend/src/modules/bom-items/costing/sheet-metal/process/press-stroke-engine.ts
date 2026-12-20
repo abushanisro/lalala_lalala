@@ -64,7 +64,7 @@ export function computePressStrokeCost(
     warnings.push(
       `${processLabel}: no capable machine on file for this part in this location, so no ` +
         `machine was selected and no cycle time could be resolved. This is a machine ` +
-        `capability/rate gap, not missing press_cycle_time_s — check the capability limits ` +
+        `capability/rate gap, not missing press_cycle_time_s: check the capability limits ` +
         `(thickness, bed, press force) on the candidate machines.`,
     );
   } else if (input.numberOfStrokes <= 0) {
@@ -74,7 +74,7 @@ export function computePressStrokeCost(
     );
   } else {
     warnings.push(
-      `${processLabel}: no real press_cycle_time_s on file for ${rate.machineName} — cycle time is $0 until real data is added for it, not an estimate`,
+      `${processLabel}: no real press_cycle_time_s on file for ${rate.machineName}: cycle time is $0 until real data is added for it, not an estimate`,
     );
   }
 

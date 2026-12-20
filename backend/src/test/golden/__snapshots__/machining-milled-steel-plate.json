@@ -2067,9 +2067,9 @@
       "processEnergy": 3.5
     },
     "opportunities": [
-      "Improve nesting layout — 13% scrap overhead currently",
-      "Material production is 72% of total CO₂ — consider recycled-content steel",
-      "High process energy (4.13 kWh) — review process sequence for consolidation"
+      "Improve nesting layout: 13% scrap overhead currently",
+      "Material production is 72% of total CO₂: consider recycled-content steel",
+      "High process energy (4.13 kWh): review process sequence for consolidation"
     ],
     "factorsSource": "Sustainability factors v1 (India 2026, CEA 2023)"
   },

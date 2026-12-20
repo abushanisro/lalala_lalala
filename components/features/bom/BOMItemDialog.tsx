@@ -604,7 +604,7 @@ export function BOMItemDialog({
     if (formData.annualVolume == null) {
       if (!isSpecification(formData.itemType))
         errors.annualVolume =
-          'Annual volume is required — it sets batch size and route economics';
+          'Annual volume is required: it sets batch size and route economics';
     } else if (formData.annualVolume <= 0) {
       errors.annualVolume = 'Annual volume must be greater than 0';
     } else if (formData.annualVolume > 10000000) {
@@ -1437,7 +1437,7 @@ export function BOMItemDialog({
           });
         }
       } catch {
-        // Network error — silently ignore
+        // Network error, silently ignore
       }
     };
 
@@ -2142,7 +2142,7 @@ export function BOMItemDialog({
                               materialOptionMatches.length === 0 &&
                               materialSearch && (
                                 <div className="px-3 py-4 text-sm text-muted-foreground text-center">
-                                  No matches in database — custom value will be saved.
+                                  No matches in database: custom value will be saved.
                                 </div>
                               )}
                           </CommandGroup>

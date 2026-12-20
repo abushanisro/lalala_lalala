@@ -136,8 +136,8 @@ describe('money', () => {
   });
 
   it('shows a dash for an amount that is not there, never a zero', () => {
-    expect(money(null, 'INR')).toBe('—');
-    expect(money(Number.NaN, 'USD')).toBe('—');
+    expect(money(null, 'INR')).toBe('Not set');
+    expect(money(Number.NaN, 'USD')).toBe('Not set');
   });
 });
 

@@ -648,12 +648,12 @@ export function computeWeightedScore(
   const D = EVALUATION_SCHEMA_DEFAULTS;
   if (!weights)
     assumptions.push(
-      `no evaluation_criteria_weights row — default weights cost ${D.costWeight}/vendor ${D.vendorWeight}/technical ${D.technicalWeight} used`,
+      `no evaluation_criteria_weights row: default weights cost ${D.costWeight}/vendor ${D.vendorWeight}/technical ${D.technicalWeight} used`,
     );
   const weight = (v: unknown, fallback: number, label: string): number => {
     const n = num(v);
     if (n !== undefined) return n;
-    if (weights) assumptions.push(`${label} weight not set — default ${fallback} used`);
+    if (weights) assumptions.push(`${label} weight not set: default ${fallback} used`);
     return fallback;
   };
   const costWeight = weight(weights?.cost_competency_weight, D.costWeight, 'cost');
@@ -666,12 +666,12 @@ export function computeWeightedScore(
 
   let maxScore = num(evaluation.technical_max_score);
   if (maxScore === undefined) {
-    assumptions.push(`technical max score not set — default ${D.technicalMaxScore} used`);
+    assumptions.push(`technical max score not set: default ${D.technicalMaxScore} used`);
     maxScore = D.technicalMaxScore;
   }
   if (maxScore <= 0) {
     assumptions.push(
-      `technical max score is ${maxScore} — no technical percentage, so no weighted score`,
+      `technical max score is ${maxScore}: no technical percentage, so no weighted score`,
     );
     return { weightedScore: null, assumptions };
   }

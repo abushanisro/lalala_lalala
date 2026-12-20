@@ -199,7 +199,7 @@ export function calculatorDefaultSource(
 ): string {
   return note?.trim()
     ? note.trim()
-    : `${calculator}'s own value for this field — not yet sourced`;
+    : `${calculator}'s own value for this field, not yet sourced`;
 }
 
 const defaultsCache = new WeakMap<object, CalculatorFieldDefault[]>();

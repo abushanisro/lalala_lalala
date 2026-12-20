@@ -55,7 +55,7 @@ export function reconcileSheetGeometry(fg: any): ReconciliationFinding[] {
       );
     out.push({
       id: 'bend_count',
-      message: `Bend count: the quote counts ${bendCount} bends but the feature tree lists ${treeBendCount}${differing.length ? ` — differs at ${differing.join(', ')}` : ''}. One of the two analyses is wrong; the press brake line is priced on ${bendCount}.`,
+      message: `Bend count: the quote counts ${bendCount} bends but the feature tree lists ${treeBendCount}${differing.length ? `, differs at ${differing.join(', ')}` : ''}. One of the two analyses is wrong; the press brake line is priced on ${bendCount}.`,
     });
   }
 

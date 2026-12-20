@@ -390,7 +390,7 @@ export function useUploadRawMaterialsExcel() {
         );
       } else if (data.dataWarnings && data.dataWarnings.length > 0) {
         toast.warning(
-          `Imported ${data.created} materials. ${data.dataWarnings.length} rows have missing density or cost — check your Excel source.\nFirst: ${data.dataWarnings[0]}`,
+          `Imported ${data.created} materials. ${data.dataWarnings.length} rows have missing density or cost. Check your Excel source.\nFirst: ${data.dataWarnings[0]}`,
           { duration: 12000 },
         );
       } else {

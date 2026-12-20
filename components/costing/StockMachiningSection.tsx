@@ -54,7 +54,7 @@ const controlClass =
 const linkClass =
   'text-left underline decoration-dotted underline-offset-2 hover:text-primary focus-visible:outline-hidden focus-visible:text-primary';
 const kg = (v: number | null) =>
-  v == null ? '—' : `${String(Math.round(v * 1000) / 1000)} kg`;
+  v == null ? 'Not set' : `${String(Math.round(v * 1000) / 1000)} kg`;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 function Field({

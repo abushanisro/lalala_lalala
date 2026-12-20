@@ -121,7 +121,7 @@ export function planInspection(input: InspectionInput): InspectionPlan {
 
   if (input.inspectionStrategy === 'skip') {
     warnings.push(
-      'Inspection explicitly skipped for this quote — no inspection line included',
+      'Inspection explicitly skipped for this quote: no inspection line included',
     );
     return {
       skip: true,
@@ -261,7 +261,7 @@ export function planInspection(input: InspectionInput): InspectionPlan {
 
   if (missingSeed) {
     warnings.push(
-      'Inspection cycle-time from fallback estimate — seed inspection_operation_defaults for accurate times',
+      'Inspection cycle-time from fallback estimate: seed inspection_operation_defaults for accurate times',
     );
   }
 
@@ -324,12 +324,12 @@ export function finalizeInspectionLine(
     const gap = resolved.gap;
     warnings.push(
       gap.gapType === 'missing_lookup'
-        ? `Inspection cycle time unavailable — ${gap.requiredAction}`
-        : `Inspection cycle time unavailable — ${gap.reason}`,
+        ? `Inspection cycle time unavailable: ${gap.requiredAction}`
+        : `Inspection cycle time unavailable: ${gap.reason}`,
     );
   } else {
     warnings.push(
-      'Inspection cycle time unavailable — no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).',
+      'Inspection cycle time unavailable: no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).',
     );
   }
 
@@ -338,8 +338,8 @@ export function finalizeInspectionLine(
   if (rate.source === 'no_db_rate') {
     warnings.push(
       plan.method === 'cmm'
-        ? 'No CMM MHR rate in DB — inspection process cost is $0 (machine) + labor only; add a row to mhr_records'
-        : `${plan.method} inspection has no dedicated machine/resource rate on file — no such class is registered (visual/caliper/height_gauge inspection has no capital-equipment fleet in mhr_records) — costed at labor-only, machine cost is a genuine $0, not a guess`,
+        ? 'No CMM MHR rate in DB: inspection process cost is $0 (machine) + labor only; add a row to mhr_records'
+        : `${plan.method} inspection has no dedicated machine/resource rate on file: no such class is registered (visual/caliper/height_gauge inspection has no capital-equipment fleet in mhr_records). Costed at labor-only, machine cost is a genuine $0, not a guess`,
     );
   }
   const runCost = r2((totalSec / 3600 / plan.amortizeDivisor) * rate.rate);
@@ -448,8 +448,8 @@ export function inspectionSeedProvenance(
       const row = plan.sourceRows[feature];
       const which =
         feature === 'visual_base'
-          ? `inspection_operation_defaults — ${label}`
-          : `inspection_operation_defaults — ${label} for ${row?.method ?? plan.method} method`;
+          ? `inspection_operation_defaults · ${label}`
+          : `inspection_operation_defaults · ${label} for ${row?.method ?? plan.method} method`;
       if (!row)
         return [
           field,
@@ -460,10 +460,10 @@ export function inspectionSeedProvenance(
   );
   return {
     ...times,
-    'Holes to Inspect': 'Real sampling plan — feature count × AQL/strategy fraction',
-    'Bends to Inspect': 'Real sampling plan — feature count × AQL/strategy fraction',
-    'Threads to Inspect': 'Real sampling plan — feature count × AQL/strategy fraction',
-    'Has Thickness Check': 'Real geometry — sheet thickness known',
-    'Has Dimension Check': 'Real geometry — overall dimensions known',
+    'Holes to Inspect': 'Real sampling plan · feature count × AQL/strategy fraction',
+    'Bends to Inspect': 'Real sampling plan · feature count × AQL/strategy fraction',
+    'Threads to Inspect': 'Real sampling plan · feature count × AQL/strategy fraction',
+    'Has Thickness Check': 'Real geometry · sheet thickness known',
+    'Has Dimension Check': 'Real geometry · overall dimensions known',
   };
 }

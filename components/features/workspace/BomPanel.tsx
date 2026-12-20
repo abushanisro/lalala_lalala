@@ -94,7 +94,7 @@ export function BomPanel({
             <span className="whitespace-nowrap tabular-nums">
               <span className="text-muted-foreground">Total cost</span>{' '}
               <span className="ml-1 text-sm font-semibold text-foreground">
-                {total ?? '—'}
+                {total ?? 'Not set'}
               </span>
             </span>
           </footer>

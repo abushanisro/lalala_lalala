@@ -96,13 +96,13 @@ export function DrawingReadingSection({ reading }: { reading: DrawingReadingView
                 <tr key={i} className="border-t border-border/40">
                   <td className="py-0.5 font-medium tabular-nums">Ø{mm(h.diameterMm)}</td>
                   <td className="py-0.5 text-right tabular-nums text-muted-foreground">
-                    {h.depthMm != null ? mm(h.depthMm) : 'thru / —'}
+                    {h.depthMm != null ? mm(h.depthMm) : 'thru / Not set'}
                   </td>
                   <td className="py-0.5 text-right tabular-nums font-medium">
                     {h.count}
                   </td>
                   <td className="py-0.5 text-right text-[10px] text-muted-foreground">
-                    {h.thread ?? '—'}
+                    {h.thread ?? 'Not set'}
                   </td>
                 </tr>
               ))}

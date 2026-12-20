@@ -1838,7 +1838,7 @@ export class SheetMetalLookupService {
         capable: true,
         dataFound: true,
         gapReason:
-          'Part requires multiple rolling passes — real pass-count model not yet available (depends on target curvature vs. roll diameter and springback, not derivable from current data).',
+          'Part requires multiple rolling passes: real pass-count model not yet available (depends on target curvature vs. roll diameter and springback, not derivable from current data).',
       };
     }
     return {

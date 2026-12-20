@@ -183,7 +183,7 @@ describe('buildProcessTree: the threads called out on the drawing', () => {
     );
     expect(node(tree, 'op_threads')).toMatchObject({
       label: 'Threaded Features',
-      machine: '—',
+      machine: 'Not set',
     });
     expect(node(tree, 'thread_di_0').v2Occurrences).toHaveLength(2);
   });

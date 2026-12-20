@@ -182,7 +182,7 @@ export class CreateBOMItemDto {
   @ApiPropertyOptional({
     example: 'file-path-original.stp',
     description:
-      'Original STEP/IGES path before STL conversion — used by reanalyze for full OCC topology',
+      'Original STEP/IGES path before STL conversion, used by reanalyze for full OCC topology',
   })
   @IsOptional()
   @IsString()
@@ -304,7 +304,7 @@ export class CreateBOMItemDto {
 
   @ApiPropertyOptional({
     description:
-      'Manufacturing Feature Graph — family classification, individual feature instances, process recommendations',
+      'Manufacturing Feature Graph: family classification, individual feature instances, process recommendations',
   })
   @IsOptional()
   featureGraph?: object;
@@ -330,7 +330,7 @@ export class CreateBOMItemDto {
 
   @ApiPropertyOptional({
     example: 1.6,
-    description: 'Surface finish Ra in µm — from drawing analysis',
+    description: 'Surface finish Ra in µm, from drawing analysis',
   })
   @IsOptional()
   @IsNumber()
@@ -382,7 +382,7 @@ export class CreateBOMItemDto {
 
   @ApiPropertyOptional({
     description:
-      'Full drawing intelligence JSON — threads, GD&T callouts, tolerances, revision, notes',
+      'Full drawing intelligence JSON: threads, GD&T callouts, tolerances, revision, notes',
   })
   @IsOptional()
   drawingIntelligence?: Record<string, any>;

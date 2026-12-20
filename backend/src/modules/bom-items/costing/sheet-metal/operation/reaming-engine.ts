@@ -56,12 +56,12 @@ export function computeReamingCost(input: ReamingInput): ReamingResult {
     const gap = input.physicsGap;
     warnings.push(
       gap.gapType === 'missing_lookup'
-        ? `Reaming cycle time unavailable — ${gap.requiredAction}`
-        : `Reaming cycle time unavailable — ${gap.reason}`,
+        ? `Reaming cycle time unavailable: ${gap.requiredAction}`
+        : `Reaming cycle time unavailable: ${gap.reason}`,
     );
   } else {
     warnings.push(
-      'Reaming cycle time unavailable — no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).',
+      'Reaming cycle time unavailable: no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).',
     );
   }
 
@@ -92,11 +92,11 @@ export function computeReamingCost(input: ReamingInput): ReamingResult {
 
   if (input.rate.source === 'no_db_rate') {
     warnings.push(
-      'No drill press MHR rate in DB — reaming process cost is $0; add a row to mhr_records',
+      'No drill press MHR rate in DB: reaming process cost is $0; add a row to mhr_records',
     );
   }
   warnings.push(
-    `Tight tolerance (${input.tightestToleranceMm}mm) detected on drawing — reaming added for all ${input.reamHoleCount} hole(s); per-feature GD&T linkage not yet available to scope this to specific holes`,
+    `Tight tolerance (${input.tightestToleranceMm}mm) detected on drawing: reaming added for all ${input.reamHoleCount} hole(s); per-feature GD&T linkage not yet available to scope this to specific holes`,
   );
 
   return {

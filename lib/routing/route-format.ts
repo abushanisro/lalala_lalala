@@ -2,7 +2,7 @@ export function fmtMoney(
   value: number | null | undefined,
   currencySymbol: string,
 ): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  if (value === null || value === undefined || !Number.isFinite(value)) return 'Not set';
   return `${currencySymbol}${value.toFixed(2)}`;
 }
 
@@ -10,12 +10,12 @@ export function fmtRate(
   value: number | null | undefined,
   currencySymbol: string,
 ): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  if (value === null || value === undefined || !Number.isFinite(value)) return 'Not set';
   return `${currencySymbol}${value.toFixed(2)}/hr`;
 }
 
 export function fmtMinutes(value: number | null | undefined): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  if (value === null || value === undefined || !Number.isFinite(value)) return 'Not set';
   return `${value.toFixed(1)} min`;
 }
 

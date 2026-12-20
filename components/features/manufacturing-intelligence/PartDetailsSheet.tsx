@@ -72,7 +72,7 @@ export function PartDetailsSheet({
       <div className="flex shrink-0 items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold">
-            {table?.rows[0]?.name ?? 'Part'} — Part details
+            {table?.rows[0]?.name ?? 'Part'} · Part details
           </h3>
           <p className="text-[11px] text-muted-foreground">
             Applied cost per part, by cost object. Amounts in {display.symbol}. A pencil

@@ -38,7 +38,7 @@ describe('InspectionReportTable', () => {
   it('shows a dash for each field with no recorded value, and the values it does have', () => {
     const html = render(emptyReport);
     expect(html).toContain('Pump housing');
-    expect(html.match(/>—</g)?.length).toBeGreaterThanOrEqual(9);
+    expect(html.match(/>Not set</g)?.length).toBeGreaterThanOrEqual(9);
   });
 
   it('draws the table and the Approved stamp for a report with results and an approver', () => {

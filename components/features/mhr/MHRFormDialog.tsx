@@ -89,15 +89,15 @@ function EconomicsSourceNote({
         Industry benchmark
         {benchmarkValue !== undefined && benchmarkValue !== null
           ? ` ($${benchmarkValue.toFixed(2)}/hr)`
-          : ''}{' '}
-        — verify against this shop&apos;s actual cost.
+          : ''}
+        : verify against this shop&apos;s actual cost.
       </p>
     );
   }
   if (source === 'no_rate' || source === 'generic_fallback') {
     return (
       <p className="text-[11px] text-muted-foreground leading-tight">
-        No real rate or benchmark data on file for this machine — enter a value manually.
+        No real rate or benchmark data on file for this machine. Enter a value manually.
       </p>
     );
   }
@@ -362,7 +362,7 @@ function MHRForm({
         ) > 0;
       if (totalOhUsdWatched <= 0 && !hasExistingMhr) {
         toast.error(
-          'Enter Direct Overhead Rate and/or Indirect Overhead Rate — Machine Hour Rate (MHR) is their sum and must be greater than 0.',
+          'Enter Direct Overhead Rate and/or Indirect Overhead Rate: Machine Hour Rate (MHR) is their sum and must be greater than 0.',
         );
         return;
       }
@@ -572,7 +572,7 @@ function MHRForm({
                   )}
                 />
                 <p className="text-xs text-muted-foreground">
-                  Reference only — real quote costing doesn't use this as a labor-rate
+                  Reference only: real quote costing doesn't use this as a labor-rate
                   lookup key yet.
                 </p>
               </div>
@@ -587,7 +587,7 @@ function MHRForm({
                   placeholder="e.g., 1"
                 />
                 <p className="text-xs text-muted-foreground">
-                  Used directly in real quote costing — this machine's operations use this
+                  Used directly in real quote costing: this machine's operations use this
                   operator count for setup and cycle labor, instead of a generic default.
                   Leave blank to fall back to that default.
                 </p>
@@ -630,7 +630,7 @@ function MHRForm({
                 <p className="text-xs text-muted-foreground">
                   {inLocal
                     ? `The reference's list price, shown at ${currSym.trim()}${fxRate.toFixed(2)} a dollar and stored in dollars: used for cost benchmarking and for the machine's place in its class. What the machine costs in a state is shown below.`
-                    : 'Always in USD — used for cost benchmarking'}
+                    : 'Always in USD, used for cost benchmarking'}
                 </p>
               </div>
               <div className="col-span-2 space-y-2">
@@ -786,7 +786,7 @@ function MHRForm({
                   </span>
                 </div>
                 <p className="text-[11px] text-muted-foreground">
-                  Calculated automatically — Direct OH + Indirect OH, not entered
+                  Calculated automatically: Direct OH + Indirect OH, not entered
                   separately.
                 </p>
               </div>
@@ -795,7 +795,7 @@ function MHRForm({
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <Label className="text-sm font-medium">
-                      Machine Hour Rate — MHR ({moneySym}/hr)
+                      Machine Hour Rate · MHR ({moneySym}/hr)
                     </Label>
                     <div className="flex items-center gap-3 rounded-md bg-muted/40 border px-3 py-2">
                       <span className="text-lg font-semibold text-primary">
@@ -812,18 +812,18 @@ function MHRForm({
                     )}
                     {existingRecord?.calculatedMhrUsdHr != null && (
                       <p className="text-[11px] text-muted-foreground">
-                        Reference only, not used for MHR — bottom-up machine-economics
+                        Reference only, not used for MHR. Bottom-up machine-economics
                         estimate: ${existingRecord.calculatedMhrUsdHr.toFixed(2)}/hr.
                       </p>
                     )}
                     <p className="text-xs text-muted-foreground">
-                      = Direct OH + Indirect OH above. Derived, not entered separately —
-                      this is what real quote costing uses.
+                      = Direct OH + Indirect OH above. Derived, not entered separately.
+                      This is what real quote costing uses.
                     </p>
                   </div>
 
                   <div className="space-y-1">
-                    <Label htmlFor="usdLhrTotal">Labor Rate — LHR ({moneySym}/hr)</Label>
+                    <Label htmlFor="usdLhrTotal">Labor Rate · LHR ({moneySym}/hr)</Label>
                     <Controller
                       name="usdLhrTotal"
                       control={control}
@@ -844,7 +844,7 @@ function MHRForm({
                     />
                     <p className="text-[11px] text-muted-foreground">
                       Used directly in real quote costing for this machine's own
-                      operations — takes precedence over the location + process group
+                      operations. Takes precedence over the location + process group
                       benchmark rate when set. Leave blank to fall back to that benchmark
                       instead.
                     </p>
@@ -859,8 +859,8 @@ function MHRForm({
               <div>
                 <Label>Machine &amp; Process Lookup</Label>
                 <p className="text-xs text-muted-foreground">
-                  Real machine_library.json data for this machine, grouped by process —
-                  read-only.
+                  Real machine_library.json data for this machine, grouped by process.
+                  Read-only.
                   {referenceDetail?.sourceKey && (
                     <span>
                       {' '}
@@ -872,7 +872,7 @@ function MHRForm({
               </div>
               {!editingId ? (
                 <p className="text-xs text-muted-foreground">
-                  Save the machine first — this lookup matches against the saved record.
+                  Save the machine first: this lookup matches against the saved record.
                 </p>
               ) : !referenceDetail?.found ? (
                 <p className="text-xs text-muted-foreground">

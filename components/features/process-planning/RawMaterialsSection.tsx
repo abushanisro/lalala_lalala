@@ -177,7 +177,7 @@ function RawMaterialBreakdown({
         <p className="text-[9px] uppercase tracking-wider text-muted-foreground font-semibold mb-1">
           Inputs
         </p>
-        <BRow label="Material" value={m.materialName || '—'} text />
+        <BRow label="Material" value={m.materialName || 'Not set'} text />
         {m.materialDescription && (
           <BRow label="Grade / Spec" value={m.materialDescription} text />
         )}
@@ -658,13 +658,13 @@ export function RawMaterialsSection({
                                       {utilRate.toFixed(1)}%
                                     </span>
                                   ) : (
-                                    '—'
+                                    'Not set'
                                   )}
                                 </td>
                                 <td className="px-2 py-2 text-xs text-right tabular-nums text-muted-foreground">
                                   {effPerKg > 0
                                     ? `${currencySymbol}${fmtAmount(effPerKg * conversionRate)}`
-                                    : '—'}
+                                    : 'Not set'}
                                 </td>
                               </>
                             )}

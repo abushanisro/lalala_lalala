@@ -56,12 +56,12 @@ export function computeHoleExtrusionCost(input: HoleExtrusionInput): HoleExtrusi
     const gap = input.physicsGap;
     warnings.push(
       gap.gapType === 'missing_lookup'
-        ? `Hole extrusion (burring) cycle time unavailable — ${gap.requiredAction}`
-        : `Hole extrusion (burring) cycle time unavailable — ${gap.reason}`,
+        ? `Hole extrusion (burring) cycle time unavailable: ${gap.requiredAction}`
+        : `Hole extrusion (burring) cycle time unavailable: ${gap.reason}`,
     );
   } else {
     warnings.push(
-      'Hole extrusion (burring) cycle time unavailable — no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).',
+      'Hole extrusion (burring) cycle time unavailable: no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).',
     );
   }
 
@@ -92,7 +92,7 @@ export function computeHoleExtrusionCost(input: HoleExtrusionInput): HoleExtrusi
 
   if (input.rate.source === 'no_db_rate') {
     warnings.push(
-      'No hole-forming MHR rate in DB — add a machine (e.g. a turret punch with a burring station, or a dedicated hole-flanging press) to mhr_records; hole extrusion process cost is $0',
+      'No hole-forming MHR rate in DB: add a machine (e.g. a turret punch with a burring station, or a dedicated hole-flanging press) to mhr_records; hole extrusion process cost is $0',
     );
   }
 
