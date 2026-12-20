@@ -7,6 +7,7 @@ import {
 import { recordedWireOf, type RecordedWire } from './costing/cam/wire-program';
 import { buildHydroformingCostSummary } from './costing/hydroforming/hydroforming-cost-summary';
 import {
+  SHEET_METAL_PROCESS_GROUP,
   notASheetCostSummary,
   notASheetRoute,
   plainSheetMeasure,
@@ -11242,12 +11243,19 @@ export class BomItemCostingService {
 
     const pbLines: ProcessLineCost[] = [];
     let pressBrakeMin = 0;
-    if (bendCount > 0) {
+    const rcBendLengthMm = capabilityGeometry.bendLengthMm;
+    if (bendCount > 0 && rcBendLengthMm == null) {
+      pbLines.push(
+        noCostFeatureLine({
+          reason: `Press Brake: ${bendCount} bend${bendCount === 1 ? '' : 's'} not costed, because the bend line length is not known (no bend was measured or read, and the flat blank has no size), so the press cannot be sized.`,
+          processGroup: SHEET_METAL_PROCESS_GROUP,
+        }),
+      );
+    } else if (bendCount > 0 && rcBendLengthMm != null) {
       const rcBendComplexity: 'simple' | 'complex' =
         ((item as any).complexity ?? fg?.summary?.complexity) === 'complex'
           ? 'complex'
           : 'simple';
-      const rcBendLengthMm = capabilityGeometry.bendLengthMm ?? 200;
       const rcBendTonnage = Math.ceil(
         recommendedBendTonnage(utsMpa, thk, rcBendLengthMm) ?? 0,
       );

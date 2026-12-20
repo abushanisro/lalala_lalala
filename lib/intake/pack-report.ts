@@ -11,9 +11,12 @@ export interface PackColumn {
 }
 
 const BLANK_FROM: Record<NonNullable<PackRow['blankSource']>, string> = {
+  dxf: "The part's DXF",
   drawing_flat_view: 'Flat pattern on the drawing',
   drawing_view: 'View of the blank',
+  drawing_bends: 'Developed from the bends (DIN 6935)',
   drawing_weight: 'Developed from the stated weight',
+  drawing_size: 'Stated size (rectangle)',
 };
 
 const r1 = (v: number | null): number | null =>

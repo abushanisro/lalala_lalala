@@ -4,7 +4,7 @@ import {
   sheetShare,
 } from '../shared/physics/sheet-share';
 
-export const ROLL_FORM_EXTRACTION_VERSION = 'rf_v3';
+export const ROLL_FORM_EXTRACTION_VERSION = 'rf_v4';
 
 type Obj = Readonly<Record<string, unknown>>;
 

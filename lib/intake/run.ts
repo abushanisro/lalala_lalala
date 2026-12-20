@@ -377,17 +377,22 @@ async function costedWhereItIs(
 }
 
 const BLANK_FROM: Record<NonNullable<SheetMetalRead['flat']>, string> = {
+  dxf: "its flat blank is measured from the part's own DXF",
   drawing_flat_view: 'its flat blank is measured from the flat pattern drawn on it',
   drawing_view:
     'its flat blank is measured from the view whose outline weighs what the drawing states',
+  drawing_bends:
+    'its flat blank is developed from its bends by DIN 6935 (straight lengths, angles and radii read from it)',
   drawing_weight:
     "its flat blank is the bar's developed length worked out from the weight the drawing states",
+  drawing_size:
+    'it is flat and no outline was measured, so its flat blank is its stated size as a rectangle',
 };
 
 export function sheetBlankSaid(sheet: SheetMetalRead): string {
   const blank = sheet.flat
     ? BLANK_FROM[sheet.flat]
-    : 'no flat blank could be measured from it, so its overall size is used';
+    : `no flat blank could be worked out from it, so it is not costed until one is given (${sheet.flatWhy || 'no reason was given'})`;
   const bends =
     sheet.bends === 0
       ? 'no bends'

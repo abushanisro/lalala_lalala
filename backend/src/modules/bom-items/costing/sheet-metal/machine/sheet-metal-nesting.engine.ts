@@ -176,7 +176,8 @@ export function resolveNestingDimensions(
 ): NestingDimensionResolution {
   if (trueFlatLengthMm > 0 && trueFlatWidthMm > 0) {
     const fromDrawing =
-      typeof flatAreaMethod === 'string' && flatAreaMethod.startsWith('drawing_');
+      typeof flatAreaMethod === 'string' &&
+      (flatAreaMethod.startsWith('drawing_') || flatAreaMethod === 'dxf');
     return {
       lengthMm: Math.max(trueFlatLengthMm, trueFlatWidthMm),
       widthMm: Math.min(trueFlatLengthMm, trueFlatWidthMm),
@@ -184,7 +185,12 @@ export function resolveNestingDimensions(
         ? 'drawing_flat_pattern_bounding_rect'
         : 'cad_flat_pattern_bounding_rect',
       confidence:
-        fromDrawing && flatAreaMethod === 'drawing_weight' ? 'fallback' : 'verified',
+        flatAreaMethod === 'dxf' ||
+        flatAreaMethod === 'drawing_flat_view' ||
+        flatAreaMethod === 'drawing_view' ||
+        !fromDrawing
+          ? 'verified'
+          : 'fallback',
     };
   }
   return {

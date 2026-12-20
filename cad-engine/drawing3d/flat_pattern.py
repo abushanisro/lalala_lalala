@@ -71,24 +71,25 @@ def _edges_of(segments: list[dict[str, Any]]) -> tuple[list[_Edge], list[_Edge]]
 
 
 class _Nodes:
-    def __init__(self) -> None:
+    def __init__(self, join: float = _JOIN_PT) -> None:
+        self.join = join
         self.points: list[Point] = []
         self.grid: dict[tuple[int, int], list[int]] = {}
 
     def at(self, p: Point) -> int:
-        cx, cy = int(p[0] // _JOIN_PT), int(p[1] // _JOIN_PT)
+        cx, cy = int(p[0] // self.join), int(p[1] // self.join)
         for dx in (-1, 0, 1):
             for dy in (-1, 0, 1):
                 for i in self.grid.get((cx + dx, cy + dy), []):
-                    if math.dist(self.points[i], p) <= _JOIN_PT:
+                    if math.dist(self.points[i], p) <= self.join:
                         return i
         self.points.append(p)
         self.grid.setdefault((cx, cy), []).append(len(self.points) - 1)
         return len(self.points) - 1
 
 
-def _loops(edges: list[_Edge], circles: list[_Edge]) -> list[_Loop]:
-    nodes = _Nodes()
+def _loops(edges: list[_Edge], circles: list[_Edge], join: float = _JOIN_PT) -> list[_Loop]:
+    nodes = _Nodes(join)
     ends = [(nodes.at(e.a), nodes.at(e.b)) for e in edges]
     touching: dict[int, list[int]] = {}
     for i, (p, q) in enumerate(ends):

@@ -252,7 +252,7 @@ describe('deriveAnalysisStatus', () => {
     ).toBe('ready');
   });
 
-  it('a part set to Sheet Metal Roll Forming is stale until its analysis measures it for roll forming (rf_v3)', () => {
+  it('a part set to Sheet Metal Roll Forming is stale until its analysis measures it for roll forming (rf_v4)', () => {
     const sheet = (summary: Record<string, unknown> | undefined) => ({
       ...analysed('sheet_metal'),
       ...(summary ? { summary } : {}),
@@ -297,13 +297,20 @@ describe('deriveAnalysisStatus', () => {
         rolled({ rollFormGeometry: { extractionVersion: 'rf_v3' } }),
         'none',
         CURRENT,
+      ).cad,
+    ).toBe('stale');
+    expect(
+      deriveAnalysisStatus(
+        rolled({ rollFormGeometry: { extractionVersion: 'rf_v4' } }),
+        'none',
+        CURRENT,
       ),
     ).toMatchObject({ cad: 'ready', ready: true });
     expect(
       deriveAnalysisStatus(rolled({ rollFormGeometry: null }), 'none', CURRENT).cad,
     ).toBe('ready');
     const hydro = part({
-      featureGraph: sheet({ rollFormGeometry: { extractionVersion: 'rf_v3' } }),
+      featureGraph: sheet({ rollFormGeometry: { extractionVersion: 'rf_v4' } }),
       chosenFamilyHint: 'sheet_metal',
       chosenProcessGroup: 'Sheet Metal - Hydroforming',
     });
@@ -394,7 +401,7 @@ describe('deriveAnalysisStatus', () => {
     ).toBe('ready');
     expect(
       deriveAnalysisStatus(
-        stock({ rollFormGeometry: { extractionVersion: 'rf_v3' } }),
+        stock({ rollFormGeometry: { extractionVersion: 'rf_v4' } }),
         'none',
         CURRENT,
       ).cad,
@@ -586,7 +593,7 @@ describe('deriveAnalysisStatus: a part with only its drawing', () => {
     });
     expect(
       deriveAnalysisStatus(
-        { file2dPath: drawing, featureGraph: measured('dm_v6') },
+        { file2dPath: drawing, featureGraph: measured('dm_v7') },
         'none',
         4,
       ),
@@ -605,7 +612,7 @@ describe('deriveAnalysisStatus: a part with only its drawing', () => {
       classification: { family: 'turned' },
       summary: {
         drawingMeasure: {
-          extractionVersion: 'dm_v6',
+          extractionVersion: 'dm_v7',
           volumeBasis: {
             from: 'weight',
             known: { weightG: 135_000, source: 'person', materialGrade: 'AL 6061' },
@@ -639,7 +646,7 @@ describe('deriveAnalysisStatus: a part with only its drawing', () => {
       deriveAnalysisStatus(
         {
           file2dPath: drawing,
-          featureGraph: measured('dm_v6'),
+          featureGraph: measured('dm_v7'),
           scenarioOverrides: { finishedWeightKg: 135 },
         },
         'none',
@@ -653,7 +660,7 @@ describe('deriveAnalysisStatus: a part with only its drawing', () => {
       deriveAnalysisStatus(
         {
           file2dPath: drawing,
-          featureGraph: measured('dm_v6'),
+          featureGraph: measured('dm_v7'),
           chosenFamilyHint: 'machined',
         },
         'none',
@@ -664,7 +671,7 @@ describe('deriveAnalysisStatus: a part with only its drawing', () => {
       deriveAnalysisStatus(
         {
           file2dPath: drawing,
-          featureGraph: measured('dm_v6'),
+          featureGraph: measured('dm_v7'),
           chosenFamilyHint: 'forged',
         },
         'none',
@@ -791,7 +798,7 @@ describe("a machined part's CAM programs (user decisions 2026-12-09: cutting tim
       scenarioOverrides: { location: 'India' },
       featureGraph: {
         classification: { family: 'milled' },
-        summary: { drawingMeasure: { extractionVersion: 'dm_v6', volumeMm3: 1000 } },
+        summary: { drawingMeasure: { extractionVersion: 'dm_v7', volumeMm3: 1000 } },
       },
     });
     const status = deriveAnalysisStatus(drawing, 'none', CURRENT, true, []);
