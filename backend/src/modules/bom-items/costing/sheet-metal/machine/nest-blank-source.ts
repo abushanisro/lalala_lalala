@@ -34,6 +34,7 @@ export interface NestBlankInput {
     | null
     | undefined;
   partSizesMm?: readonly (number | null | undefined)[] | undefined;
+  bendCount?: number | null | undefined;
   whyNoOutline: string;
 }
 
@@ -131,7 +132,7 @@ export function chooseNestBlank(inp: NestBlankInput): NestBlankChoice | null {
     rect(inp.flatRect?.lengthMm, inp.flatRect?.widthMm, "the flat pattern's rectangle");
   if (blankRect) return blankRect;
   const sizes = (inp.partSizesMm ?? []).filter(positive).sort((a, b) => b - a);
-  if (sizes.length >= 2) {
+  if (inp.bendCount === 0 && sizes.length >= 2) {
     return {
       outlinePointsMm: rectangle(sizes[0], sizes[1]),
       holesMm: [],

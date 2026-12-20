@@ -1,6 +1,10 @@
 import { MACHINING_STOCK_EXTRACTION_VERSION } from '../bom-items/costing/stock/stock-envelope';
 import { throughWalls, type ThroughWall } from './drawing-cavities';
-import { sheetSummaryKeys, type KeptSheetReading } from './drawing-sheet-metal';
+import {
+  sheetFeaturesOf,
+  sheetSummaryKeys,
+  type KeptSheetReading,
+} from './drawing-sheet-metal';
 
 import type {
   DrawingFeature,
@@ -825,23 +829,17 @@ export function drawingAnalysis(
   const perimeter =
     shape.kind === 'turned' ? Math.PI * box.widthMm : 2 * (box.lengthMm + box.widthMm);
   const depth = shape.kind === 'turned' ? box.lengthMm : box.heightMm;
-  const sheet =
-    shape.kind === 'sheet'
+  const sheet = shape.kind === 'sheet' ? { sheetThicknessMm: shape.thicknessMm } : {};
+  const read = sheetReading && family === 'sheet_metal' ? sheetSummaryKeys(sheetReading) : {};
+  const sheetFeatures =
+    family === 'sheet_metal'
       ? {
-          sheetThicknessMm: shape.thicknessMm,
-          flatPatternAreaMm2: round(shape.lengthMm * shape.widthMm - holeDiscs, 2),
-          flatPatternBoundingLengthMm: box.lengthMm,
-          flatPatternBoundingWidthMm: box.widthMm,
-          cutLengthMm: round(
-            2 * (shape.lengthMm + shape.widthMm) +
-              m.holes.reduce((sum, h) => sum + Math.PI * h.diameterMm * h.count, 0),
-            2,
-          ),
-          pierceCount: holeCount,
-          bendCount: 0,
+          feature_graph_v2: {
+            features: sheetFeaturesOf(m.holes, sheetReading),
+            metadata: { source: 'drawing' },
+          },
         }
       : {};
-  const read = sheetReading && family === 'sheet_metal' ? sheetSummaryKeys(sheetReading) : {};
   return {
     holeCount,
     featureGraph: {
@@ -891,6 +889,7 @@ export function drawingAnalysis(
           ? { stock: { bore: { diameter_mm: bore }, axis_source: 'turned' } }
           : {}),
       },
+      ...sheetFeatures,
     },
   };
 }

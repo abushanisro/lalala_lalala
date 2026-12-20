@@ -34,6 +34,8 @@ import {
 import { BOMItemResponseDto } from '../dto/bom-item-response.dto';
 import { UpdateBOMItemDto } from '../dto/bom-items.dto';
 
+const measuredOrZero = (v: unknown): number =>
+  typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
 const uploadedName = (path: string): string =>
   (path.split('/').pop() ?? path).replace(/^(\d{10,}_)+/, '');
 
@@ -332,8 +334,8 @@ export class BomItemReanalysisService {
             sheetThicknessMm: sheet.thicknessMm,
             bendCount: Number(summary.bendCount ?? 0),
             pierceCount: Number(summary.pierceCount ?? holeCount),
-            flatPatternAreaMm2: Number(summary.flatPatternAreaMm2),
-            cutLengthMm: Number(summary.cutLengthMm),
+            flatPatternAreaMm2: measuredOrZero(summary.flatPatternAreaMm2),
+            cutLengthMm: measuredOrZero(summary.cutLengthMm),
           }
         : {}),
     };

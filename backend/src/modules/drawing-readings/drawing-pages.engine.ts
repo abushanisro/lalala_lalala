@@ -10,7 +10,7 @@ import {
 import { DEFAULT_CAD_ENGINE_URL } from '../../common/engine-urls';
 import { cadEngineHttp } from '../../common/resilience/engine-http';
 
-import type { FlatPatternsFound } from './drawing-sheet-metal';
+import type { DxfFlatRead, FlatPatternsFound } from './drawing-sheet-metal';
 
 const PAGES_TIMEOUT_MS = 60_000;
 const logger = new Logger('DrawingPages');
@@ -83,6 +83,27 @@ export async function flatPatternsOf(pdf: Buffer): Promise<FlatPatternsFound | n
   } catch (failure) {
     logger.warn(
       `The drawing's flat pattern could not be read: ${failure instanceof Error ? failure.message : String(failure)}`,
+    );
+    return null;
+  }
+}
+
+const isDxfFlat = (v: unknown): v is DxfFlatRead =>
+  typeof v === 'object' &&
+  v !== null &&
+  typeof (v as { ok?: unknown }).ok === 'boolean' &&
+  typeof (v as { units?: { stated?: unknown } }).units?.stated === 'boolean' &&
+  Array.isArray((v as { holes?: unknown }).holes) &&
+  Array.isArray((v as { bendLinesMm?: unknown }).bendLinesMm) &&
+  Array.isArray((v as { unread?: unknown }).unread);
+
+export async function dxfFlatOf(dxf: Buffer): Promise<DxfFlatRead | null> {
+  try {
+    const read = await ask('/drawing/dxf-flat', { dxfBase64: dxf.toString('base64') });
+    return isDxfFlat(read) ? read : null;
+  } catch (failure) {
+    logger.warn(
+      `The part's DXF could not be read: ${failure instanceof Error ? failure.message : String(failure)}`,
     );
     return null;
   }

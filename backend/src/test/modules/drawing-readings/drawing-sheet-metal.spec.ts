@@ -7,11 +7,13 @@ import {
   bendLengthsOf,
   blankWeightG,
   chooseFlat,
+  customerDxfPath,
   keptSheetFrom,
   rectangleDxf,
   sheetMetalFromAi,
   sheetSummaryKeys,
   SheetMetalReadingError,
+  type DxfFlatRead,
   type FlatCandidate,
   type KeptSheetReading,
   type SheetPartFacts,
@@ -51,6 +53,10 @@ const facts = (over: Partial<SheetPartFacts> = {}): SheetPartFacts => ({
   envelopeMm: [150, 50],
   flatSizeMm: null,
   bendCount: 2,
+  bends: [{ angleDeg: 90, insideRadiusMm: 8, lengthMm: null, count: 2, stated: '' }],
+  legs: [],
+  legsMeasuredTo: 'not_stated',
+  dxf: null,
   ...over,
 });
 
@@ -216,12 +222,15 @@ const kept = (over: Partial<KeptSheetReading> = {}): KeptSheetReading => ({
   bends: [{ angleDeg: 90, insideRadiusMm: 8, lengthMm: null, count: 2, stated: '' }],
   inserts: [],
   otherWork: [],
+  legs: [],
+  legsMeasuredTo: 'not_stated',
   coating: null,
   flat: chooseFlat(
     { version: 'flat_v1', flat: candidate({ flatTitled: true }), candidates: [] },
     facts(),
   ).flat,
   flatWhy: '',
+  dxfPath: null,
   unsure: [],
   readAt: '2026-12-20T00:00:00.000Z',
   ...over,
@@ -303,5 +312,168 @@ describe('rectangleDxf', () => {
     const dxf = rectangleDxf(120, 40);
     expect(dxf.match(/\nLINE\n/g)).toHaveLength(4);
     expect(dxf.trimEnd().endsWith('EOF')).toBe(true);
+  });
+});
+
+describe('chooseFlat: a blank developed from the bends (DIN 6935)', () => {
+  const none = { version: 'flat_v1', flat: null, candidates: [] };
+  const uBar = {
+    bends: [{ angleDeg: 90, insideRadiusMm: 8, lengthMm: null, count: 2, stated: '' }],
+    legs: [100, 60, 100],
+    legsMeasuredTo: 'outside' as const,
+  };
+  const k = (0.65 + 0.5 * Math.log10(8 / 5)) / 2;
+  const length = 260 + 2 * ((Math.PI / 2) * (8 + k * 5) - 2 * 13);
+  const holes = 2 * (Math.PI / 4) * 121;
+  const net = length * 50 - holes;
+
+  it('develops a U bar from its straight lengths when the weight agrees', () => {
+    const { flat, dxf } = chooseFlat(
+      none,
+      facts({ ...uBar, weightG: blankWeightG(net, 5, ALUMINIUM) }),
+    );
+    expect(flat?.source).toBe('drawing_bends');
+    expect(flat?.lengthMm).toBeCloseTo(length, 1);
+    expect(flat?.widthMm).toBe(50);
+    expect(flat?.netAreaMm2).toBeCloseTo(net, 0);
+    expect(flat?.weight?.agrees).toBe(true);
+    expect(flat?.note).toContain('DIN 6935:2011-10');
+    expect(flat?.note).toContain('written for cold bending of flat rolled steel');
+    expect(dxf).toContain('LINE');
+  });
+
+  it('says nothing about steel for a steel part', () => {
+    const { flat } = chooseFlat(
+      none,
+      facts({ ...uBar, densityKgM3: 7850, weightG: null }),
+    );
+    expect(flat?.source).toBe('drawing_bends');
+    expect(flat?.note).not.toContain('written for cold bending');
+  });
+
+  it('uses the stated weight when the developed bends do not weigh it', () => {
+    const { flat } = chooseFlat(none, facts({ ...uBar }));
+    expect(flat?.source).toBe('drawing_weight');
+    expect(flat?.note).toMatch(
+      /Developed from its bends by DIN 6935:2011-10 it would be [\d.]+ mm long/,
+    );
+  });
+
+  it('names what is missing instead of guessing a radius', () => {
+    const { flat, why } = chooseFlat(
+      none,
+      facts({
+        ...uBar,
+        weightG: null,
+        bends: [
+          { angleDeg: 90, insideRadiusMm: null, lengthMm: null, count: 2, stated: '' },
+        ],
+      }),
+    );
+    expect(flat).toBeNull();
+    expect(why).toContain(
+      'its bends cannot be developed: the drawing states no inside radius for 2 of its 2 bends',
+    );
+  });
+});
+
+describe("chooseFlat: the part's own DXF", () => {
+  const read = (over: Partial<DxfFlatRead> = {}): DxfFlatRead => ({
+    ok: true,
+    why: '',
+    units: { unit: 'millimetres', stated: true },
+    lengthMm: 200,
+    widthMm: 50,
+    areaMm2: 10_000,
+    netAreaMm2: 9_500,
+    cutLengthMm: 600,
+    pierceCount: 2,
+    outline: [
+      [0, 0],
+      [200, 0],
+      [200, 50],
+      [0, 50],
+    ],
+    holes: [],
+    bendLinesMm: [50, 50],
+    unread: [],
+    ...over,
+  });
+
+  it('comes first and keeps its bend lines', () => {
+    const { flat, dxf } = chooseFlat(
+      { version: 'flat_v1', flat: candidate({ flatTitled: true }), candidates: [] },
+      facts({ dxf: read() }),
+    );
+    expect(flat?.source).toBe('dxf');
+    expect(flat?.bendLinesMm).toEqual([50, 50]);
+    expect(dxf).toBeNull();
+  });
+
+  it('is not used when its units are not stated and nothing on the drawing confirms them', () => {
+    const { flat } = chooseFlat(
+      { version: 'flat_v1', flat: candidate({ flatTitled: true }), candidates: [] },
+      facts({
+        weightG: null,
+        dxf: read({ units: { unit: 'not stated', stated: false } }),
+      }),
+    );
+    expect(flat?.source).toBe('drawing_flat_view');
+  });
+
+  it('is read as millimetres with no units when the stated weight agrees', () => {
+    const { flat } = chooseFlat(
+      null,
+      facts({ dxf: read({ units: { unit: 'not stated', stated: false } }) }),
+    );
+    expect(flat?.source).toBe('dxf');
+    expect(flat?.note).toContain('read as millimetres because its weight agrees');
+  });
+});
+
+describe('chooseFlat: a flat part with no outline measured', () => {
+  it('takes its stated size as a rectangle, and says so', () => {
+    const { flat } = chooseFlat(
+      null,
+      facts({
+        bendCount: 0,
+        bends: [],
+        weightG: null,
+        flatSizeMm: [200, 50],
+        stock: { form: 'sheet', thicknessMm: 5, widthMm: null, stated: 'SHEET 5' },
+      }),
+    );
+    expect(flat?.source).toBe('drawing_size');
+    expect(flat?.areaMm2).toBe(10_000);
+    expect(flat?.note).toContain('costed as its bounding rectangle');
+  });
+});
+
+describe('customerDxfPath', () => {
+  it("is the part's DXF unless this reading wrote it", () => {
+    expect(customerDxfPath(null, null)).toBeNull();
+    expect(customerDxfPath('a/1_theirs.dxf.gz', null)).toBe('a/1_theirs.dxf.gz');
+    expect(customerDxfPath('a/1_part-flat-pattern.dxf.gz', null)).toBeNull();
+    expect(customerDxfPath('a/2_mine.dxf.gz', { dxfPath: 'a/2_mine.dxf.gz' })).toBeNull();
+    expect(
+      customerDxfPath('a/3_part-flat-pattern.dxf.gz', { dxfPath: 'a/2_mine.dxf.gz' }),
+    ).toBe('a/3_part-flat-pattern.dxf.gz');
+  });
+});
+
+describe('sheetMetalFromAi: straight lengths', () => {
+  it('keeps the legs only when every one is a length', () => {
+    const base = { stock: { form: 'flat_bar' }, bends: [], inserts: [], otherWork: [] };
+    expect(
+      sheetMetalFromAi({ ...base, legs: [10, 20], legsMeasuredTo: 'inside' }),
+    ).toMatchObject({
+      legs: [10, 20],
+      legsMeasuredTo: 'inside',
+    });
+    expect(sheetMetalFromAi({ ...base, legs: [10, -1] }).legs).toEqual([]);
+    expect(sheetMetalFromAi(base)).toMatchObject({
+      legs: [],
+      legsMeasuredTo: 'not_stated',
+    });
   });
 });
