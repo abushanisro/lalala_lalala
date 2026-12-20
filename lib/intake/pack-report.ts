@@ -1,4 +1,4 @@
-import type { PackAiStep, PackRow } from '@/lib/api/drawing-packs';
+import type { PackAiStep, PackQuoteLineKey, PackRow } from '@/lib/api/drawing-packs';
 
 export type PackCell = string | number | null;
 
@@ -22,6 +22,45 @@ const r2 = (v: number | null): number | null =>
   v == null ? null : Math.round(v * 100) / 100;
 const size = (a: number | null, b: number | null): string | null =>
   a != null && b != null ? `${String(r1(a))} × ${String(r1(b))}` : null;
+
+const QUOTE_COLUMNS: readonly (readonly [PackQuoteLineKey, string])[] = [
+  ['materialOverhead', 'Material overhead'],
+  ['processOverhead', 'Process overhead'],
+  ['rejection', 'Rejection'],
+  ['sga', 'SG&A'],
+  ['profit', 'Profit'],
+  ['packing', 'Packing'],
+];
+
+const QUOTE_SAID: Record<PackQuoteLineKey, string> = {
+  materialOverhead: 'material overhead {pct} % of material cost',
+  processOverhead: 'process overhead {pct} % of process cost',
+  rejection: 'rejection {pct} % of part cost',
+  sga: 'SG&A {pct} % of part cost',
+  profit: 'profit {pct} % of part cost',
+  packing: 'packing {pct} % of part cost',
+};
+
+export function quoteRatesSaid(rows: readonly PackRow[]): string[] {
+  const seen = new Map<string, string>();
+  for (const { quote } of rows) {
+    if (!quote) continue;
+    const whose =
+      quote.ratesFrom === 'organization'
+        ? "your organization's own rates"
+        : 'the default rates';
+    const rates = quote.lines
+      .map((l) => QUOTE_SAID[l.key].replace('{pct}', String(l.pct)))
+      .join(', ');
+    seen.set(
+      `${quote.factory}|${rates}`,
+      `Ex-works price at ${quote.factory} (${whose}, changed with Edit rates on a part's Cost panel): part cost + ${rates}.`,
+    );
+  }
+  return seen.size > 0
+    ? [...seen.values()]
+    : ['No ex-works rates were found for the factory, so no ex-works price is given.'];
+}
 
 export const PACK_COLUMNS: readonly PackColumn[] = [
   { key: 'partNumber', group: 'Part', header: 'Part number', value: (r) => r.partNumber },
@@ -191,45 +230,24 @@ export const PACK_COLUMNS: readonly PackColumn[] = [
     money: true,
   },
   {
-    key: 'materialOh',
-    group: 'Cost',
-    header: 'Material OH',
-    value: (r) => r2(r.materialOverhead),
-    money: true,
-  },
-  {
-    key: 'machineOh',
-    group: 'Cost',
-    header: 'Machine OH',
-    value: (r) => r2(r.machineOverhead),
-    money: true,
-  },
-  {
-    key: 'labourOh',
-    group: 'Cost',
-    header: 'Labour OH',
-    value: (r) => r2(r.labourOverhead),
-    money: true,
-  },
-  {
-    key: 'profit',
-    group: 'Cost',
-    header: 'Profit',
-    value: (r) => r2(r.profit),
-    money: true,
-  },
-  {
-    key: 'oh',
-    group: 'Cost',
-    header: 'Total OH',
-    value: (r) => r2(r.overheads),
-    money: true,
-  },
-  {
     key: 'partCost',
     group: 'Cost',
-    header: 'Total part cost',
+    header: 'Part cost',
     value: (r) => r2(r.partCost),
+    money: true,
+  },
+  ...QUOTE_COLUMNS.map(([key, header]): PackColumn => ({
+    key,
+    group: 'Ex-works',
+    header,
+    value: (r) => r2(r.quote?.lines.find((l) => l.key === key)?.amount ?? null),
+    money: true,
+  })),
+  {
+    key: 'exWorks',
+    group: 'Ex-works',
+    header: 'Ex-works price',
+    value: (r) => r2(r.quote?.total ?? null),
     money: true,
   },
 ];
@@ -328,11 +346,14 @@ export async function summaryWorkbook(
   );
   for (const row of rows) parts.addRow(PACK_COLUMNS.map((c) => c.value(row)));
   parts.addRow([]);
-  const totalAt = PACK_COLUMNS.findIndex((c) => c.key === 'partCost');
-  const total = rows.reduce((n, r) => n + (r.partCost ?? 0), 0);
   const totals: PackCell[] = PACK_COLUMNS.map(() => null);
   totals[0] = 'Total of the costed parts';
-  totals[totalAt] = Math.round(total * 100) / 100;
+  const sumOf = (key: string, of: (r: PackRow) => number | null) => {
+    totals[PACK_COLUMNS.findIndex((c) => c.key === key)] =
+      Math.round(rows.reduce((n, r) => n + (of(r) ?? 0), 0) * 100) / 100;
+  };
+  sumOf('partCost', (r) => r.partCost);
+  sumOf('exWorks', (r) => r.quote?.total ?? null);
   parts.addRow(totals);
   parts.getRow(1).font = { bold: true };
   parts.getRow(2).font = { bold: true };

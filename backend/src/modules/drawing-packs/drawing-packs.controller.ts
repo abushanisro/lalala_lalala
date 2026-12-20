@@ -29,16 +29,17 @@ export class DrawingPacksController {
   @Get('items/:itemId/row')
   @ApiOperation({
     summary:
-      "A sheet metal part of a drawing pack as one row of the should-cost report: its blank, nest, cutting, weights, each operation's machine, labour, setup and other cost, the overheads and the part cost.",
+      "A sheet metal part of a drawing pack as one row of the should-cost report: its blank, nest, cutting, weights, each operation's machine, labour, setup and other cost, the part cost and its ex-works price at the factory's quote rates.",
   })
   row(
     @Param('itemId', ParseUUIDPipe) itemId: string,
     @Query('location') location: string | undefined,
     @CurrentUser() user: { id: string },
+    @CurrentOrganization() organizationId: string,
     @AccessToken() token: string,
   ) {
     const at = (location ?? '').trim();
-    return this.packs.row(itemId, user.id, token, at || undefined);
+    return this.packs.row(itemId, user.id, organizationId, token, at || undefined);
   }
 
   @Get('items/:itemId/dxf')

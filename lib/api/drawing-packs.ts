@@ -58,14 +58,21 @@ export interface PackRow {
   machineCost: number;
   labourCost: number;
   processCost: number;
-  materialOverhead: number;
-  machineOverhead: number;
-  labourOverhead: number;
-  profit: number;
-  overheads: number;
   partCost: number | null;
+  quote: PackQuote | null;
   currency: string;
   currencySymbol: string;
+}
+
+export type PackQuoteLineKey =
+  'materialOverhead' | 'processOverhead' | 'rejection' | 'sga' | 'profit' | 'packing';
+
+export interface PackQuote {
+  factory: string;
+  ratesFrom: 'organization' | 'default';
+  lines: { key: PackQuoteLineKey; label: string; pct: number; amount: number }[];
+  additions: number;
+  total: number;
 }
 
 export interface PackAiStep {

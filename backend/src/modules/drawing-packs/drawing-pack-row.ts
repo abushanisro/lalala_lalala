@@ -1,24 +1,34 @@
+import {
+  exWorksQuote,
+  type QuoteLineKey,
+  type QuoteRates,
+} from '../../common/quote-rates/ex-works-quote';
+
 import type {
   KeptSheetReading,
   SheetFlatSource,
 } from '../drawing-readings/drawing-sheet-metal';
 
-export interface PackOverheads {
-  materialPct: number;
-  machinePct: number;
-  labourPct: number;
-  profitPct: number;
-  source: string;
+export interface PackQuoteRates {
+  location: string;
+  rates: QuoteRates;
+  source: 'organization' | 'default';
 }
 
-export const REFERENCE_OVERHEADS: PackOverheads = {
-  materialPct: 5,
-  machinePct: 3,
-  labourPct: 2,
-  profitPct: 8,
-  source:
-    'The reference should-cost report for sheet metal parts (memory/Sheetmetal): material overhead 5 % of material, machine overhead 3 % of machine cost, labour overhead 2 % of labour cost, profit 8 % of material and process.',
-};
+export interface PackQuoteLine {
+  key: QuoteLineKey;
+  label: string;
+  pct: number;
+  amount: number;
+}
+
+export interface PackQuote {
+  factory: string;
+  ratesFrom: 'organization' | 'default';
+  lines: PackQuoteLine[];
+  additions: number;
+  total: number;
+}
 
 interface LineLike {
   process?: string;
@@ -132,12 +142,8 @@ export interface PackRow {
   machineCost: number;
   labourCost: number;
   processCost: number;
-  materialOverhead: number;
-  machineOverhead: number;
-  labourOverhead: number;
-  profit: number;
-  overheads: number;
   partCost: number | null;
+  quote: PackQuote | null;
   currency: string;
   currencySymbol: string;
 }
@@ -164,6 +170,27 @@ const fileName = (path: string | null | undefined): string | null =>
     ? (path.split('/').pop() ?? '').replace(/^\d{13}_/, '').replace(/\.gz$/, '')
     : null;
 
+export function packQuoteOf(
+  material: number,
+  process: number,
+  partCost: number,
+  rates: PackQuoteRates,
+): PackQuote {
+  const quote = exWorksQuote({ material, process, partCost }, rates.rates);
+  return {
+    factory: rates.location,
+    ratesFrom: rates.source,
+    lines: quote.lines.map((l) => ({
+      key: l.key,
+      label: l.label,
+      pct: l.pct,
+      amount: money(l.amount),
+    })),
+    additions: money(quote.additions),
+    total: money(quote.total),
+  };
+}
+
 export function operationOf(line: LineLike): PackOperation {
   const cycleMin = num(line.cycleTimeMin) ?? 0;
   const run = num(line.runCost) ?? 0;
@@ -188,7 +215,7 @@ export function packRowOf(
   summary: CostSummaryLike | null,
   sheet: KeptSheetReading | null,
   statedWeightG: number | null,
-  overheads: PackOverheads = REFERENCE_OVERHEADS,
+  quoteRates: PackQuoteRates | null,
 ): PackRow {
   const notes: string[] = [];
   const flat = sheet?.flat ?? null;
@@ -205,15 +232,15 @@ export function packRowOf(
   const machineCost = money(operations.reduce((s, o) => s + o.machineCost, 0));
   const labourCost = money(operations.reduce((s, o) => s + o.labourCost, 0));
   const processCost = num(summary?.totalProcessCost) ?? 0;
-  const materialOverhead = money(((materialCost ?? 0) * overheads.materialPct) / 100);
-  const machineOverhead = money((machineCost * overheads.machinePct) / 100);
-  const labourOverhead = money((labourCost * overheads.labourPct) / 100);
-  const profit = money((((materialCost ?? 0) + processCost) * overheads.profitPct) / 100);
-  const overheadTotal = money(
-    materialOverhead + machineOverhead + labourOverhead + profit,
-  );
   const costed = summary != null && num(summary.totalCost) != null;
   if (!costed) notes.push('Not costed yet.');
+  const partCost = costed ? money((materialCost ?? 0) + processCost) : null;
+  const quote =
+    partCost != null && quoteRates
+      ? packQuoteOf(materialCost ?? 0, processCost, partCost, quoteRates)
+      : null;
+  if (partCost != null && !quoteRates)
+    notes.push('No ex-works rates for this factory, so the ex-works price is left out.');
   for (const gap of summary?.costGaps ?? []) {
     const reason = (gap as { reason?: unknown }).reason;
     if (typeof reason === 'string') notes.push(reason);
@@ -266,12 +293,8 @@ export function packRowOf(
     machineCost,
     labourCost,
     processCost: money(processCost),
-    materialOverhead,
-    machineOverhead,
-    labourOverhead,
-    profit,
-    overheads: overheadTotal,
-    partCost: costed ? money((materialCost ?? 0) + processCost + overheadTotal) : null,
+    partCost,
+    quote,
     currency: summary?.currency ?? '',
     currencySymbol: summary?.currencySymbol ?? '',
   };

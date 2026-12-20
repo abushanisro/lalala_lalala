@@ -1,9 +1,9 @@
 import {
   operationOf,
   packRowOf,
-  REFERENCE_OVERHEADS,
   type CostSummaryLike,
   type PackItemLike,
+  type PackQuoteRates,
 } from '../../../modules/drawing-packs/drawing-pack-row';
 
 import type { KeptSheetReading } from '../../../modules/drawing-readings/drawing-sheet-metal';
@@ -116,9 +116,22 @@ describe('operationOf', () => {
   });
 });
 
+const ownRates: PackQuoteRates = {
+  location: 'India',
+  source: 'organization',
+  rates: {
+    materialOverheadPct: 4,
+    processOverheadPct: 6,
+    rejectionPct: 1,
+    sgaPct: 5,
+    profitPct: 12,
+    packingPct: 2,
+  },
+};
+
 describe('packRowOf', () => {
-  it('lays a costed part out as the should-cost report row, with its overheads on top', () => {
-    const row = packRowOf(item, summary, sheet, 800);
+  it('lays a costed part out as the should-cost report row, priced ex-works at the factory rates', () => {
+    const row = packRowOf(item, summary, sheet, 800, ownRates);
     expect(row).toMatchObject({
       drawing: 'bracket.pdf',
       costed: true,
@@ -144,12 +157,34 @@ describe('packRowOf', () => {
       machineCost: 17.5,
       labourCost: 5.5,
     });
-    const o = REFERENCE_OVERHEADS;
-    expect(row.materialOverhead).toBeCloseTo((100 * o.materialPct) / 100, 6);
-    expect(row.machineOverhead).toBeCloseTo((17.5 * o.machinePct) / 100, 6);
-    expect(row.labourOverhead).toBeCloseTo((5.5 * o.labourPct) / 100, 6);
-    expect(row.profit).toBeCloseTo((120 * o.profitPct) / 100, 6);
-    expect(row.partCost).toBeCloseTo(120 + row.overheads, 6);
+    expect(row.partCost).toBe(120);
+    expect(row.quote?.factory).toBe('India');
+    expect(row.quote?.ratesFrom).toBe('organization');
+    expect(row.quote?.lines.map((l) => [l.key, l.pct, l.amount])).toEqual([
+      ['materialOverhead', 4, 4],
+      ['processOverhead', 6, 1.2],
+      ['rejection', 1, 1.2],
+      ['sga', 5, 6],
+      ['profit', 12, 14.4],
+      ['packing', 2, 2.4],
+    ]);
+    expect(row.quote?.additions).toBeCloseTo(29.2, 6);
+    expect(row.quote?.total).toBeCloseTo(149.2, 6);
+  });
+
+  it("uses whichever rates the factory has, the organization's own or the default, and says which", () => {
+    const row = packRowOf(item, summary, sheet, 800, { ...ownRates, source: 'default' });
+    expect(row.quote?.ratesFrom).toBe('default');
+    expect(row.quote?.lines.find((l) => l.key === 'profit')?.amount).toBeCloseTo(14.4, 6);
+  });
+
+  it('leaves the ex-works price out and says so when the factory has no rates', () => {
+    const row = packRowOf(item, summary, sheet, 800, null);
+    expect(row.partCost).toBe(120);
+    expect(row.quote).toBeNull();
+    expect(row.notes).toContain(
+      'No ex-works rates for this factory, so the ex-works price is left out.',
+    );
   });
 
   it('is a row with no cost and says why, for a part not costed yet', () => {
@@ -158,6 +193,7 @@ describe('packRowOf', () => {
       null,
       { ...sheet, flat: null, flatWhy: 'No view is the blank.' },
       null,
+      ownRates,
     );
     expect(row.costed).toBe(false);
     expect(row.partCost).toBeNull();

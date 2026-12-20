@@ -6,6 +6,7 @@ import {
   aiSpendTotals,
   operationRows,
   PACK_COLUMNS,
+  quoteRatesSaid,
   stepName,
   summaryWorkbook,
 } from '@/lib/intake/pack-report';
@@ -34,8 +35,21 @@ const row = {
   cycleSec: 120,
   materialCost: 100,
   processCost: 20,
-  overheads: 15.2,
-  partCost: 135.2,
+  partCost: 120,
+  quote: {
+    factory: 'India',
+    ratesFrom: 'organization',
+    lines: [
+      { key: 'materialOverhead', label: 'Material overhead', pct: 2, amount: 2 },
+      { key: 'processOverhead', label: 'Process overhead', pct: 3, amount: 0.6 },
+      { key: 'rejection', label: 'Rejection', pct: 2, amount: 2.4 },
+      { key: 'sga', label: 'SG&A', pct: 10, amount: 12 },
+      { key: 'profit', label: 'Profit', pct: 10, amount: 12 },
+      { key: 'packing', label: 'Packing', pct: 3, amount: 3.6 },
+    ],
+    additions: 32.6,
+    total: 152.6,
+  },
   currency: 'INR',
   currencySymbol: '₹',
   operations: [
@@ -88,10 +102,29 @@ describe('the pack columns', () => {
     expect(value('blankFrom')).toBe('Flat pattern on the drawing');
     expect(value('utilisation')).toBe(80);
     expect(value('cutLength')).toBe(1100);
-    expect(value('partCost')).toBe(135.2);
+    expect(value('partCost')).toBe(120);
+    expect(value('profit')).toBe(12);
+    expect(value('exWorks')).toBe(152.6);
     expect(new Set(PACK_COLUMNS.map((c) => c.group))).toEqual(
-      new Set(['Part', 'Nesting', 'Cutting', 'Blank', 'Cost']),
+      new Set(['Part', 'Nesting', 'Cutting', 'Blank', 'Cost', 'Ex-works']),
     );
+  });
+
+  it('leave the ex-works cells empty for a part with no factory rates', () => {
+    const value = (key: string) =>
+      PACK_COLUMNS.find((c) => c.key === key)?.value({ ...row, quote: null });
+    expect(value('partCost')).toBe(120);
+    expect(value('profit')).toBeNull();
+    expect(value('exWorks')).toBeNull();
+  });
+
+  it('say which rates priced the pack and where they are changed', () => {
+    expect(quoteRatesSaid([row])).toEqual([
+      "Ex-works price at India (your organization's own rates, changed with Edit rates on a part's Cost panel): part cost + material overhead 2 % of material cost, process overhead 3 % of process cost, rejection 2 % of part cost, SG&A 10 % of part cost, profit 10 % of part cost, packing 3 % of part cost.",
+    ]);
+    expect(quoteRatesSaid([{ ...row, quote: null }])).toEqual([
+      'No ex-works rates were found for the factory, so no ex-works price is given.',
+    ]);
   });
 
   it("list each part's operations", () => {
@@ -128,7 +161,8 @@ describe('summaryWorkbook', () => {
     expect(parts.getRow(2).getCell(1).value).toBe('Part number');
     expect(parts.getRow(3).getCell(1).value).toBe('P-1');
     expect(parts.getRow(2).getCell(PACK_COLUMNS.length).value).toBe(
-      'Total part cost (INR)',
+      'Ex-works price (INR)',
     );
+    expect(parts.getRow(5).getCell(PACK_COLUMNS.length).value).toBe(152.6);
   });
 });

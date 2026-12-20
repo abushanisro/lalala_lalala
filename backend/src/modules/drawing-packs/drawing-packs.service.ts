@@ -9,6 +9,7 @@ import {
 
 import { packRowOf, type CostSummaryLike, type PackRow } from './drawing-pack-row';
 import { DatabaseService } from '../../common/database/database.service';
+import { QuoteRatesService } from '../../common/quote-rates/quote-rates.service';
 import { BomItemCostingService } from '../bom-items/bom-item-costing.service';
 import { BOMItemsService } from '../bom-items/bom-items.service';
 import { FeatureToleranceService } from '../bom-items/services/feature-tolerance.service';
@@ -50,11 +51,13 @@ export class DrawingPacksService {
     private readonly tolerances: FeatureToleranceService,
     private readonly files: FileStorageService,
     private readonly database: DatabaseService,
+    private readonly quoteRates: QuoteRatesService,
   ) {}
 
   async row(
     itemId: string,
     userId: string,
+    organizationId: string,
     token: string,
     location?: string,
   ): Promise<PackRow> {
@@ -67,7 +70,18 @@ export class DrawingPacksService {
       .getCostSummary(itemId, userId, token, undefined, where)
       .then((s) => s as unknown as CostSummaryLike)
       .catch(() => null);
-    return packRowOf(item, summary, view?.sheet ?? null, view?.weightG ?? null);
+    const factory = await this.quoteRates
+      .forFactory(token, organizationId, where)
+      .catch(() => null);
+    return packRowOf(
+      item,
+      summary,
+      view?.sheet ?? null,
+      view?.weightG ?? null,
+      factory
+        ? { location: factory.location, rates: factory.rates, source: factory.source }
+        : null,
+    );
   }
 
   async aiSteps(
@@ -76,12 +90,10 @@ export class DrawingPacksService {
     token: string,
   ): Promise<PackAiStep[]> {
     const result: { data: unknown; error: { code?: string; message: string } | null } =
-      await this.database
-        .getUserClient(token)
-        .rpc('ai_usage_bom_steps', {
-          p_organization_id: organizationId,
-          p_bom_id: bomId,
-        });
+      await this.database.getUserClient(token).rpc('ai_usage_bom_steps', {
+        p_organization_id: organizationId,
+        p_bom_id: bomId,
+      });
     const { data, error } = result;
     if (error) {
       if (error.code === 'P0002')

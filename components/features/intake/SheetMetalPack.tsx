@@ -60,6 +60,7 @@ import {
   aiSpendTotals,
   PACK_COLUMNS,
   packZip,
+  quoteRatesSaid,
   stepName,
   tokensOf,
 } from '@/lib/intake/pack-report';
@@ -89,8 +90,8 @@ const SHOWN = [
   'gross',
   'materialCost',
   'process',
-  'oh',
   'partCost',
+  'exWorks',
 ];
 
 interface KeptPack {
@@ -192,6 +193,10 @@ function PartDetail({
               </p>
               <p>
                 Part cost: <span className="font-medium">{money(row.partCost)}</span>
+              </p>
+              <p>
+                Ex-works price:{' '}
+                <span className="font-medium">{money(row.quote?.total ?? null)}</span>
               </p>
             </div>
             {part.gradeWhy && (
@@ -485,8 +490,8 @@ export function SheetMetalPack() {
       `Sheet metal pack: ${settings.name}`,
       `Costed in ${settings.location}, batch ${settings.batchSize}, ${settings.annualVolume} a year.`,
       `Parts: ${parts.length}; costed: ${parts.filter((p) => p.state === 'costed').length}.`,
-      'Columns follow the reference should-cost report for sheet metal (nesting, cutting, blank, material, process, overheads, total part cost).',
-      'Overheads: material 5 % of material, machine 3 % of machine cost, labour 2 % of labour cost, profit 8 % of material and process (the reference report).',
+      'Columns follow the reference should-cost report for sheet metal (nesting, cutting, blank, material, process, part cost), then the ex-works price.',
+      ...quoteRatesSaid(rows.map((r) => r.row)),
       ...totals.map(
         (t) =>
           `AI ${t.runKind}: ${t.calls} calls, ${t.tokens.toLocaleString('en-US')} tokens, ${usd(t.costUsd)}.`,
@@ -519,7 +524,12 @@ export function SheetMetalPack() {
   ).length;
   const columns = PACK_COLUMNS.filter((c) => SHOWN.includes(c.key));
   const currency = parts.find((p) => p.row?.currency)?.row?.currency ?? '';
-  const total = parts.reduce((n, p) => n + (p.row?.partCost ?? 0), 0);
+  const costedRows = parts.flatMap((p) => (p.row?.partCost != null ? [p.row] : []));
+  const exWorks = costedRows.length > 0 && costedRows.every((r) => r.quote);
+  const total = costedRows.reduce(
+    (n, r) => n + ((exWorks ? r.quote?.total : r.partCost) ?? 0),
+    0,
+  );
 
   return (
     <div className="space-y-6">
@@ -668,7 +678,7 @@ export function SheetMetalPack() {
               <CardTitle>Results</CardTitle>
               <CardDescription>
                 {currency
-                  ? `Total of the costed parts: ${currency} ${total.toFixed(2)}. `
+                  ? `Total of the costed parts${exWorks ? ', ex-works' : ''}: ${currency} ${total.toFixed(2)}. `
                   : ''}
                 Select a part for its operations, flat pattern, nest and DXF.
               </CardDescription>
