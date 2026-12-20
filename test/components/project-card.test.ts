@@ -10,7 +10,7 @@ import type { Project } from '@/lib/api/projects';
 
 const PROJECT: Project = {
   id: 'p1',
-  name: 'Bharat Forge',
+  name: 'Forged parts',
   description: 'Drawing and CAD in; cycle time out',
   status: 'draft',
   country: 'United States',
@@ -24,7 +24,7 @@ const PROJECT: Project = {
   bomCount: 5,
   bomItemCount: 21,
   ownerId: 'u1',
-  ownerName: 'Bharat Forge Demo',
+  ownerName: 'Forge Works Demo',
 };
 
 const render = (project: Partial<Project> = {}, props: Partial<ProjectCardProps> = {}) =>
@@ -43,8 +43,8 @@ describe('ProjectCard', () => {
   it('opens the project from its picture and its name, and shows the owner and when it was last edited', () => {
     const html = render();
     expect(html).toContain('href="/projects/p1"');
-    expect(html).toContain('aria-label="Open Bharat Forge"');
-    expect(html).toMatch(/Bharat Forge Demo · Edited less than a minute ago/);
+    expect(html).toContain('aria-label="Open Forged parts"');
+    expect(html).toMatch(/Forge Works Demo · Edited less than a minute ago/);
   });
 
   it("shows the project's picture when it has one, and a placeholder when it has none", () => {
@@ -56,7 +56,7 @@ describe('ProjectCard', () => {
 
   it("stands the owner's initials in for a photo, and shows no description, location or figures", () => {
     const html = render();
-    expect(html).toContain('>BF<');
+    expect(html).toContain('>FW<');
     for (const text of [
       'Drawing and CAD in',
       'automotive',
@@ -72,6 +72,6 @@ describe('ProjectCard', () => {
   });
 
   it('keeps the actions: the menu for the project', () => {
-    expect(render()).toContain('Open menu for Bharat Forge');
+    expect(render()).toContain('Open menu for Forged parts');
   });
 });

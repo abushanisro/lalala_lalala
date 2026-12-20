@@ -11,25 +11,26 @@ import type { MHRRateInput } from '../../../../../../modules/bom-items/costing/s
 const noYieldLoss = { yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
 
 describe('eMithranTerms — reference cost elements', () => {
-  it('laser cutting NR-528064_A: machine 2.30, setup 2.77, labour 0.59, inspection 0.02', () => {
+  it('laser cutting: machine, setup, labour and inspection elements', () => {
     const t = eMithranTerms({
-      mhrPerHr: 26.47,
-      dlrPerHr: 13.55,
-      qairPerHr: 19.67,
+      mhrPerHr: 30,
+      dlrPerHr: 12,
+      qairPerHr: 20,
       setupNDL: 0.5,
       cycleNDL: 0.5,
-      cycleTimeMin: 312.6 / 60,
-      setupTimeMin: 5.0,
-      inspTimeMin: 5.0,
+      cycleTimeMin: 300 / 60,
+      setupTimeMin: 6,
+      inspTimeMin: 5,
       samplingRate: 0.01,
       ...noYieldLoss,
     });
-    expect(t.machineCost).toBeCloseTo((312.6 / 3600) * 26.47, 6);
-    expect(t.machineCost).toBeCloseTo(2.3, 2);
-    expect(t.setupCost).toBeCloseTo((5 / 60) * (26.47 + 13.55 * 0.5), 6);
-    expect(t.setupCost).toBeCloseTo(2.77, 2);
-    expect(t.laborCost).toBeCloseTo(0.59, 2);
-    expect(t.inspCost).toBeCloseTo(0.016, 3);
+    expect(t.machineCost).toBeCloseTo((300 / 3600) * 30, 9);
+    expect(t.machineCost).toBeCloseTo(2.5, 9);
+    expect(t.setupCost).toBeCloseTo((6 / 60) * (30 + 12 * 0.5), 9);
+    expect(t.setupCost).toBeCloseTo(3.6, 9);
+    expect(t.laborCost).toBeCloseTo((300 / 3600) * 12 * 0.5, 9);
+    expect(t.laborCost).toBeCloseTo(0.5, 9);
+    expect(t.inspCost).toBeCloseTo((5 / 60) * 20 * 0.01, 9);
     expect(t.yieldCost).toBe(0);
     expect(t.total).toBeCloseTo(
       t.machineCost + t.setupCost + t.laborCost + t.inspCost,
@@ -37,43 +38,44 @@ describe('eMithranTerms — reference cost elements', () => {
     );
   });
 
-  it('bending NR-528064_A: machine 0.98, labour 0.72, setup 0.16 (30 min die loading / lot 100), inspection 0.02', () => {
+  it('bending: setup is the die loading spread over the lot (30 min / 100)', () => {
     const t = eMithranTerms({
-      mhrPerHr: 18.39,
-      dlrPerHr: 13.55,
-      qairPerHr: 19.67,
+      mhrPerHr: 20,
+      dlrPerHr: 12,
+      qairPerHr: 20,
       setupNDL: 1,
       cycleNDL: 1,
-      cycleTimeMin: 192 / 60,
+      cycleTimeMin: 180 / 60,
       setupTimeMin: 30 / 100,
       inspTimeMin: 5,
       samplingRate: 0.01,
       ...noYieldLoss,
     });
-    expect(t.machineCost).toBeCloseTo(0.98, 2);
-    expect(t.laborCost).toBeCloseTo(0.72, 2);
-    expect(t.setupCost).toBeCloseTo(0.16, 2);
-    expect(t.inspCost).toBeCloseTo(0.016, 3);
+    expect(t.machineCost).toBeCloseTo(1, 9);
+    expect(t.laborCost).toBeCloseTo(0.6, 9);
+    expect(t.setupCost).toBeCloseTo((0.3 / 60) * (20 + 12), 9);
+    expect(t.setupCost).toBeCloseTo(0.16, 9);
+    expect(t.inspCost).toBeCloseTo((5 / 60) * 20 * 0.01, 9);
   });
 
-  it('manual debur NR-528058_0: machine 0.015, labour 0.031, setup 0.0139, inspection 0.0066', () => {
+  it('manual debur: the four elements add up to the total', () => {
     const t = eMithranTerms({
-      mhrPerHr: 5.45,
-      dlrPerHr: 11.17,
-      qairPerHr: 19.67,
+      mhrPerHr: 6,
+      dlrPerHr: 10,
+      qairPerHr: 20,
       setupNDL: 1,
       cycleNDL: 1,
-      cycleTimeMin: 10 / 60,
+      cycleTimeMin: 12 / 60,
       setupTimeMin: 0.05,
       inspTimeMin: 2,
       samplingRate: 0.01,
       ...noYieldLoss,
     });
-    expect(t.machineCost).toBeCloseTo(0.0151, 3);
-    expect(t.laborCost).toBeCloseTo(0.031, 3);
-    expect(t.setupCost).toBeCloseTo(0.0139, 3);
-    expect(t.inspCost).toBeCloseTo(0.0066, 3);
-    expect(t.total).toBeCloseTo(0.07, 2);
+    expect(t.machineCost).toBeCloseTo(0.02, 9);
+    expect(t.laborCost).toBeCloseTo(0.2 / 6, 9);
+    expect(t.setupCost).toBeCloseTo((0.05 / 60) * 16, 9);
+    expect(t.inspCost).toBeCloseTo((2 / 60) * 20 * 0.01, 9);
+    expect(t.total).toBeCloseTo(0.02 + 0.2 / 6 + (0.05 / 60) * 16 + (2 / 60) * 0.2, 9);
   });
 
   it('yield loss is (1 - yield) x (material + machine + setup + labour + inspection), 0 at 100 %', () => {
@@ -98,10 +100,10 @@ describe('eMithranTerms — reference cost elements', () => {
 
 describe('press brake tonnage — section 5.1', () => {
   it("equals the reference formula with the engine's 8 x t shoulder width", () => {
-    const theoretical = estimateBendTonnage(440, 1.5, 1222.4)!;
-    expect(theoretical).toBeCloseTo((1.33 * 440 * 1222.4 * 1.5 ** 2) / (12 * 9810), 2);
-    expect((theoretical * 12) / 25).toBeCloseTo(6.56, 1);
-    expect(recommendedBendTonnage(440, 1.5, 1222.4)).toBeCloseTo(theoretical * 1.25, 1);
+    const theoretical = estimateBendTonnage(400, 2, 1000)!;
+    expect(theoretical).toBeCloseTo((1.33 * 400 * 1000 * 2 ** 2) / (16 * 9810), 2);
+    expect(theoretical).toBeCloseTo(13.56, 2);
+    expect(recommendedBendTonnage(400, 2, 1000)).toBeCloseTo(theoretical * 1.25, 1);
   });
 
   it('is null (not 0) when an input is missing', () => {
@@ -112,21 +114,21 @@ describe('press brake tonnage — section 5.1', () => {
 });
 
 const brakeRate: MHRRateInput = {
-  rate: 18.39,
+  rate: 20,
   source: 'mhr_database',
   machineClass: 'press_brake',
   machineName: 'PB',
   commodityCode: null,
-  labourRate: 13.55,
+  labourRate: 12,
 };
 
 describe('computePressBrakeCost — setup amortisation', () => {
   it('the calculator setup is already per piece: not divided by the lot a second time', () => {
     const r = computePressBrakeCost({
-      bendCount: 16,
+      bendCount: 12,
       batchSize: 100,
       rate: brakeRate,
-      cycleTimeSecFromCalculator: 192,
+      cycleTimeSecFromCalculator: 180,
       setupTimeMinFromCalculator: 0.3,
       yieldPct: 1,
       samplingRate: 0,
@@ -134,19 +136,19 @@ describe('computePressBrakeCost — setup amortisation', () => {
     });
     const line = r.processLines[0]!;
     expect(line.setupTimeMin).toBeCloseTo(30, 6);
-    expect(line.setupCost).toBeCloseTo(0.16, 2);
-    expect(line.runCost).toBeCloseTo(0.98 + 0.72, 2);
+    expect(line.setupCost).toBeCloseTo((30 / 100 / 60) * (20 + 12), 6);
+    expect(line.runCost).toBeCloseTo((180 / 3600) * (20 + 12), 6);
   });
 });
 
 describe('batch amortisation of per-batch setup', () => {
   const laserRate: MHRRateInput = {
-    rate: 26.47,
+    rate: 30,
     source: 'mhr_database',
     machineClass: 'fiber_laser',
     machineName: 'L',
     commodityCode: null,
-    labourRate: 13.55,
+    labourRate: 12,
     operators: 0.5,
   };
   it('laser setup cost per part falls as 1/batch while run cost is unchanged', () => {
@@ -158,7 +160,7 @@ describe('batch amortisation of per-batch setup', () => {
         grade: 'CRCA',
         sheetThicknessMm: 1.5,
         laserRate,
-        cuttingSecFromCalculator: 312.6,
+        cuttingSecFromCalculator: 300,
         setupMin: 500,
         yieldPct: 1,
       }).processLines[0]!;
