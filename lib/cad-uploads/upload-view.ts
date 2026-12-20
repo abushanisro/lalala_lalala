@@ -41,6 +41,14 @@ export const NATIVE_CAD_FORMATS: Readonly<Record<string, string>> = {
   '3dm': 'Rhino',
   dwg: 'AutoCAD',
 };
+export const NATIVE_DRAWING_FORMATS: Readonly<Record<string, string>> = {
+  drw: 'Creo',
+  slddrw: 'SolidWorks',
+  catdrawing: 'CATIA',
+  idw: 'Inventor',
+  dft: 'Solid Edge',
+  dwg: 'AutoCAD',
+};
 export const PARASOLID_EXTENSIONS: readonly string[] = ['x_t', 'x_b'];
 export const isParasolid = (fileName: string): boolean =>
   PARASOLID_EXTENSIONS.includes(extensionOf(fileName));
@@ -68,10 +76,16 @@ export const PACKED_ARCHIVES: readonly string[] = [
   'lzh',
 ];
 
+const CREO_VERSIONED = /\.(prt|asm|drw|frm|lay)\.\d+$/i;
+
 export const extensionOf = (fileName: string): string =>
-  /\.([^.]+)$/.exec(fileName)?.[1]?.toLowerCase() ?? '';
+  (
+    CREO_VERSIONED.exec(fileName)?.[1] ?? /\.([^.]+)$/.exec(fileName)?.[1]
+  )?.toLowerCase() ?? '';
 export const nativeCadFormat = (fileName: string): string | null =>
   NATIVE_CAD_FORMATS[extensionOf(fileName)] ?? null;
+export const nativeDrawingFormat = (fileName: string): string | null =>
+  NATIVE_DRAWING_FORMATS[extensionOf(fileName)] ?? null;
 export const isPackedArchive = (fileName: string): boolean =>
   PACKED_ARCHIVES.includes(extensionOf(fileName));
 
@@ -114,7 +128,11 @@ export const UPLOAD_CARD_ACCEPT: Readonly<Record<string, string[]>> = {
     '.step',
     '.stp',
     ...CONVERTED_EXTENSIONS,
-    ...Object.keys(NATIVE_CAD_FORMATS).map((extension) => `.${extension}`),
+    ...new Set(
+      [...Object.keys(NATIVE_CAD_FORMATS), ...Object.keys(NATIVE_DRAWING_FORMATS)].map(
+        (extension) => `.${extension}`,
+      ),
+    ),
     ...PACKED_ARCHIVES.map((extension) => `.${extension}`),
   ],
 };
@@ -126,6 +144,9 @@ export function rejectedFileMessage(
   const extension = /\.[^.]+$/.exec(file.name)?.[0].toLowerCase() ?? '';
   if (isPackedArchive(file.name))
     return `${file.name} is a ${extension} archive, which is not read. Unpack it and upload a .zip of the STEP files.`;
+  const drawing = nativeDrawingFormat(file.name);
+  if (drawing !== null)
+    return `${file.name} is a native ${drawing} drawing. Export it as PDF and upload that.`;
   if (nativeCadFormat(file.name) !== null)
     return `${file.name} is a native CAD file. Export it as STEP (AP242) and upload that.`;
   if (isReadUpload(file.name) && file.size > maxMb * 1024 * 1024)
