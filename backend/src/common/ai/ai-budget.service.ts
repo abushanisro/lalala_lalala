@@ -20,6 +20,7 @@ export const AI_MAX_TOKENS = {
   copilot_detailed: 8_192,
   copilot_studio: 6_000,
   drawing_extraction: 16_000,
+  drawing_sheet_metal: 8_000,
   drawing_sheets: 32_000,
   drawing_question: 10_000,
   drawing_pick: 2_048,
@@ -52,11 +53,15 @@ export interface AiCaller {
   spentOn?: AiSubject;
 }
 
+export const AI_RUN_KINDS = ['production', 'test'] as const;
+export type AiRunKind = (typeof AI_RUN_KINDS)[number];
+
 export interface AiSubject {
   projectId?: string | null;
   bomId?: string | null;
   bomItemId?: string | null;
   chatId?: string | null;
+  runKind?: AiRunKind;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -324,6 +329,7 @@ export class AiBudgetService {
         p_bom_id: idOrNull(subject.bomId),
         p_bom_item_id: idOrNull(subject.bomItemId),
         p_chat_id: idOrNull(subject.chatId),
+        p_run_kind: subject.runKind ?? 'production',
       });
     this.logger.log(
       `ai usage user=${caller.userId} org=${caller.organizationId} use=${useCase} model=${model} in=${input} out=${output} usd=${costUsd}`,

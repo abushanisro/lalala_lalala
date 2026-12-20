@@ -135,6 +135,9 @@ org:viewer      GET /api/v1/cost-analysis/bom-item/:bomItemId/location-compariso
 org:viewer      GET /api/v1/cost-analytics  CostAnalyticsController.summary
 org:viewer      GET /api/v1/cost-studio-features  CostStudioFeaturesController.list
 org:viewer      GET /api/v1/currencies  FxController.listCurrencies
+org:viewer      GET /api/v1/drawing-packs/:bomId/ai-spend  DrawingPacksController.aiSpend
+org:viewer      GET /api/v1/drawing-packs/items/:itemId/dxf  DrawingPacksController.dxf
+org:viewer      GET /api/v1/drawing-packs/items/:itemId/row  DrawingPacksController.row
 org:viewer      GET /api/v1/drawing-readings/parts/:id/geometry  DrawingReadingsController.partGeometry
 org:viewer      GET /api/v1/exchange-rates  FxController.listExchangeRates
 org:viewer      GET /api/v1/exchange-rates/effective  FxController.getRate
@@ -320,6 +323,7 @@ org:member      POST /api/v1/cost-studio-turns  CostStudioTurnsController.turn
 org:member      POST /api/v1/drawing-readings  DrawingReadingsController.read
 org:member      POST /api/v1/drawing-readings/parts/:id/machining  DrawingReadingsController.readPartMachining
 org:member      POST /api/v1/drawing-readings/parts/:id/readings  DrawingReadingsController.readPart
+org:member      POST /api/v1/drawing-readings/parts/:id/sheet-metal  DrawingReadingsController.readPartSheetMetal
 org:member      POST /api/v1/drawing-readings/parts/:id/sizes  DrawingReadingsController.sizePart
 org:member      POST /api/v1/drawing-readings/sizes  DrawingReadingsController.size
 org:member      POST /api/v1/drawing-readings/streams  DrawingReadingsController.readStreamed

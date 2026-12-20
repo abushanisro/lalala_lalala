@@ -7,6 +7,7 @@ import { ClientIpThrottlerGuard } from './common/guards/client-ip-throttler.guar
 import { throttlerOptions } from './common/throttling/throttlers';
 import { OrgThrottleInterceptor } from './common/throttling/org-throttle.interceptor';
 
+import { DrawingPacksModule } from './modules/drawing-packs/drawing-packs.module';
 import { InspectionPlanModule } from './modules/inspection-plan/inspection-plan.module';
 import { ProjectsModule } from './modules/projects/projects.module';
 import { VendorsModule } from './modules/vendors/vendors.module';
@@ -118,6 +119,7 @@ import { OptionalModuleGuard } from './common/modules/optional-module';
     AiUsageModule,
     CopilotModule,
     DrawingReadingsModule,
+    DrawingPacksModule,
     DfmModule,
     CostStudioModule,
     IntakeChatsModule,

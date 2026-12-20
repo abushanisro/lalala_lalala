@@ -468,7 +468,10 @@ import {
   type DisplayCurrency,
 } from './costing/shared/core/display-currency';
 import { rawMaterialPricePerKg } from './costing/shared/core/material-location-price';
-import { checkMachineCapability } from './costing/shared/capability/machine-capability';
+import {
+  checkMachineCapability,
+  outlineIsRectangle,
+} from './costing/shared/capability/machine-capability';
 import type {
   CapabilityCheck as MachineCapabilityCheck,
   PartGeometryForCapability,
@@ -7088,11 +7091,14 @@ export class BomItemCostingService {
     const blankWMm = ((item as any).maxWidth ?? 0) as number;
     const trueFlatLMm = Number((summary as any).flatPatternBoundingLengthMm ?? 0);
     const trueFlatWMm = Number((summary as any).flatPatternBoundingWidthMm ?? 0);
+    const flatAreaMethod: unknown = (summary as Record<string, unknown>)
+      .flatPatternAreaMethod;
     const nestingDims = resolveNestingDimensions(
       trueFlatLMm,
       trueFlatWMm,
       blankLMm,
       blankWMm,
+      flatAreaMethod,
     );
     const { source: nestingDimensionSource, confidence: nestingDimensionConfidence } =
       nestingDims;
@@ -7111,7 +7117,10 @@ export class BomItemCostingService {
             'Material Density': materialDensityKgM3,
           },
           seedProvenance: {
-            'Flat Pattern Area': 'CAD flat-pattern geometry',
+            'Flat Pattern Area':
+              typeof flatAreaMethod === 'string' && flatAreaMethod.startsWith('drawing_')
+                ? 'Flat blank measured from the drawing'
+                : 'CAD flat-pattern geometry',
             Thickness: 'Effective CAD thickness (override-aware)',
             'Material Density': 'raw_materials lookup',
           },
@@ -10398,6 +10407,11 @@ export class BomItemCostingService {
         null,
       materialShearStrengthMpa: rcShearStrengthMpa,
       materialGrade: grade,
+      internalCutouts: pierceCount,
+      outlineRectangular: outlineIsRectangle(
+        (fg as { summary?: { flatPatternOutlinePointsMm?: unknown } } | null)?.summary
+          ?.flatPatternOutlinePointsMm,
+      ),
     };
 
     const thk = sheetThicknessMm > 0 ? sheetThicknessMm : 2.0;
@@ -12068,7 +12082,7 @@ export class BomItemCostingService {
           rate.selection?.balanced?.candidate?.capability,
           rate.selection?.balanced?.candidate?.capabilitySource,
         ),
-        isFormingRoute ? null : pbCapability,
+        isFormingRoute || bendCount === 0 ? null : pbCapability,
       );
       routes.push(
         assembleRoute(

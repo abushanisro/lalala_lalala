@@ -1,5 +1,6 @@
 import { MACHINING_STOCK_EXTRACTION_VERSION } from '../bom-items/costing/stock/stock-envelope';
 import { throughWalls, type ThroughWall } from './drawing-cavities';
+import { sheetSummaryKeys, type KeptSheetReading } from './drawing-sheet-metal';
 
 import type {
   DrawingFeature,
@@ -781,6 +782,7 @@ export function familyOfForm(shape: DrawingShape): 'turned' | 'sheet_metal' | 'm
 export function drawingAnalysis(
   m: DrawingMeasure,
   family: string,
+  sheetReading: KeptSheetReading | null = null,
 ): { featureGraph: Record<string, unknown>; holeCount: number } {
   const { shape, box } = m;
   const bore = shape.kind === 'turned' ? shape.boreDiameterMm : null;
@@ -839,6 +841,7 @@ export function drawingAnalysis(
           bendCount: 0,
         }
       : {};
+  const read = sheetReading && family === 'sheet_metal' ? sheetSummaryKeys(sheetReading) : {};
   return {
     holeCount,
     featureGraph: {
@@ -877,6 +880,7 @@ export function drawingAnalysis(
         castingProjectedAreaMm2: round(projected, 2),
         castingPartingFootprintMm: [planLength, planWidth],
         ...sheet,
+        ...read,
       },
       machining_features: {
         edges: {
@@ -888,5 +892,44 @@ export function drawingAnalysis(
           : {}),
       },
     },
+  };
+}
+
+export function sheetMeasureOf(
+  m: DrawingMeasure,
+  sheet: KeptSheetReading | null,
+): DrawingMeasure {
+  const flat = sheet?.flat;
+  const t = sheet?.thicknessMm;
+  if (!flat || !t || m.shape.kind !== 'sheet') return m;
+  const volume = round(flat.netAreaMm2 * t);
+  return {
+    ...m,
+    volumeMm3: volume,
+    working: [
+      ...m.working,
+      {
+        label: 'Flat blank from the drawing',
+        formula: `${n(flat.netAreaMm2)} × ${n(t)}`,
+        value: volume,
+        unit: 'mm³',
+      },
+    ],
+    assumptions: [...m.assumptions, flat.note],
+  };
+}
+
+export function sheetShapeOf(
+  shape: DrawingShape | null,
+  sheet: KeptSheetReading | null,
+): DrawingShape | null {
+  const flat = sheet?.flat;
+  const t = sheet?.thicknessMm ?? (shape?.kind === 'sheet' ? shape.thicknessMm : null);
+  if (!flat || !t) return shape;
+  return {
+    kind: 'sheet',
+    lengthMm: Math.max(flat.lengthMm, flat.widthMm),
+    widthMm: Math.min(flat.lengthMm, flat.widthMm),
+    thicknessMm: t,
   };
 }

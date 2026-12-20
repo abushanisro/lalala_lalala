@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   AI_BOM_HEADER,
   AI_CHAT_HEADER,
+  AI_RUN_KIND_HEADER,
   aiSubject,
   aiSubjectHeaders,
   provideAiSubject,
@@ -34,7 +35,18 @@ describe('what an AI call is spent on', () => {
     expect(aiSubjectHeaders()).toEqual({});
   });
 
+  it('marks a test run, and says nothing for production', () => {
+    provideAiSubject(() => ({ bomId: BOM, runKind: 'test' }));
+    expect(aiSubjectHeaders()).toEqual({ [AI_BOM_HEADER]: BOM, [AI_RUN_KIND_HEADER]: 'test' });
+    provideAiSubject(() => ({ bomId: BOM, runKind: 'production' }));
+    expect(aiSubjectHeaders()).toEqual({ [AI_BOM_HEADER]: BOM });
+  });
+
   it("uses the header names the app's proxy passes on", () => {
-    expect([AI_CHAT_HEADER, AI_BOM_HEADER]).toEqual(['x-ai-chat-id', 'x-ai-bom-id']);
+    expect([AI_CHAT_HEADER, AI_BOM_HEADER, AI_RUN_KIND_HEADER]).toEqual([
+      'x-ai-chat-id',
+      'x-ai-bom-id',
+      'x-ai-run-kind',
+    ]);
   });
 });

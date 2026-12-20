@@ -82,6 +82,16 @@ export interface DrawingReading {
   unsure: string[];
 }
 
+export interface SheetMetalRead {
+  flat: 'drawing_flat_view' | 'drawing_view' | 'drawing_weight' | null;
+  flatWhy: string;
+  weightAgrees: boolean | null;
+  bends: number;
+  inserts: number;
+  otherWork: number;
+  dxf: boolean;
+}
+
 export interface DrawingReadingResult {
   fileName: string;
   model: string;
@@ -237,6 +247,14 @@ export const drawingReadingsApi = {
       ),
     );
   },
+  readSheetMetal: (itemId: string) =>
+    spendingAi(
+      apiClient.post<SheetMetalRead>(
+        `/drawing-readings/parts/${itemId}/sheet-metal`,
+        undefined,
+        { timeout: 300_000, retry: false, headers: aiSubjectHeaders() },
+      ),
+    ),
   partSizes: (itemId: string) =>
     spendingAi(
       apiClient.post<{ sizes: DrawingSizeEstimate[]; model: string }>(

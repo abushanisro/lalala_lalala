@@ -18460,6 +18460,93 @@
         ]
       }
     },
+    "/api/v1/drawing-packs/items/{itemId}/dxf": {
+      "get": {
+        "operationId": "DrawingPacksController_dxf_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Download a part's flat pattern DXF, read from its drawing.",
+        "tags": [
+          "Drawing packs"
+        ]
+      }
+    },
+    "/api/v1/drawing-packs/items/{itemId}/row": {
+      "get": {
+        "operationId": "DrawingPacksController_row_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A sheet metal part of a drawing pack as one row of the should-cost report: its blank, nest, cutting, weights, each operation's machine, labour, setup and other cost, the part cost and its ex-works price at the factory's quote rates.",
+        "tags": [
+          "Drawing packs"
+        ]
+      }
+    },
+    "/api/v1/drawing-packs/{bomId}/ai-spend": {
+      "get": {
+        "operationId": "DrawingPacksController_aiSpend_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "What a drawing pack's BOM has cost in AI, for each step, run kind (test or production) and model.",
+        "tags": [
+          "Drawing packs"
+        ]
+      }
+    },
     "/api/v1/drawing-readings": {
       "post": {
         "operationId": "DrawingReadingsController_read_v1",
@@ -18562,6 +18649,35 @@
           }
         ],
         "summary": "Read a 3D-less part's stored drawing, keep the reading with the part and measure its volume, area and size from it.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
+    "/api/v1/drawing-readings/parts/{id}/sheet-metal": {
+      "post": {
+        "operationId": "DrawingReadingsController_readPartSheetMetal_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read a 3D-less sheet metal part's flat blank from its drawing's own lines, and its stock, bends, inserts and other work off the drawing, keep them with the part, store the blank as a DXF and measure the part again.",
         "tags": [
           "Drawing readings"
         ]
