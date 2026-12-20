@@ -10,6 +10,7 @@ import {
   customerDxfPath,
   keptSheetFrom,
   rectangleDxf,
+  sheetFeaturesOf,
   sheetMetalFromAi,
   sheetSummaryKeys,
   SheetMetalReadingError,
@@ -475,5 +476,59 @@ describe('sheetMetalFromAi: straight lengths', () => {
       legs: [],
       legsMeasuredTo: 'not_stated',
     });
+  });
+});
+
+describe('sheetFeaturesOf', () => {
+  const loop = (l: number, w: number) => ({
+    kind: 'loop' as const,
+    points: [],
+    lengthMm: l,
+    widthMm: w,
+  });
+
+  it('takes holes and slots from a measured flat view, and threads from the reading', () => {
+    const before = kept().flat;
+    if (!before) throw new Error('the titled view gives a blank');
+    const features = sheetFeaturesOf(
+      [
+        { diameterMm: 13, count: 2, through: true, thread: null },
+        { diameterMm: 4.2, count: 1, through: true, thread: 'M5' },
+      ],
+      kept({
+        flat: {
+          ...before,
+          holes: [
+            loop(20, 13),
+            loop(20, 13),
+            { kind: 'circle', x: 5, y: 5, diameterMm: 4.2 },
+            loop(15.05, 15),
+          ],
+        },
+      }),
+    );
+    expect(features.map((f) => [f.id, f.occurrences.length])).toEqual([
+      ['blank', 1],
+      ['hole_d4.2', 1],
+      ['hole_d15', 1],
+      ['cut_outs', 2],
+      ['bend_1', 2],
+    ]);
+    expect(features[1]?.occurrences[0]).toMatchObject({ spec: 'M5', tapped: true });
+  });
+
+  it('takes the holes the reading lists when no flat view was measured', () => {
+    const features = sheetFeaturesOf(
+      [
+        { diameterMm: 13, count: 2, through: true, thread: null },
+        { diameterMm: 6, count: 1, through: false, thread: null },
+      ],
+      kept({ flat: null }),
+    );
+    expect(features.map((f) => [f.id, f.occurrences.length])).toEqual([
+      ['blank', 1],
+      ['hole_d13', 2],
+      ['bend_1', 2],
+    ]);
   });
 });

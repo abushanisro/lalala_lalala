@@ -825,6 +825,7 @@ export interface DrawingSheetFeature {
 }
 
 const ROUND_LOOP_SHARE = 0.1;
+const SAME_HOLE_MM = 0.2;
 
 const isRoundLoop = (h: FlatHole): boolean =>
   h.kind === 'loop' &&
@@ -853,30 +854,50 @@ export function sheetFeaturesOf(
       ],
     },
   ];
+  const measured = flat !== null && MEASURED_FLAT_SOURCES.includes(flat.source);
+  const threadAt = (d: number): string | null =>
+    holes.find((h) => h.thread && Math.abs(h.diameterMm - d) <= SAME_HOLE_MM)?.thread ??
+    null;
+  const round: { diameterMm: number; thread: string | null }[] = measured
+    ? (flat.holes ?? []).flatMap((h) => {
+        const d =
+          h.kind === 'circle'
+            ? h.diameterMm
+            : isRoundLoop(h) && h.lengthMm != null && h.widthMm != null
+              ? (h.lengthMm + h.widthMm) / 2
+              : null;
+        return d != null && d > 0 ? [{ diameterMm: d, thread: threadAt(d) }] : [];
+      })
+    : holes
+        .filter((h) => h.through && h.diameterMm > 0 && h.count > 0)
+        .flatMap((h) =>
+          Array.from({ length: h.count }, () => ({
+            diameterMm: h.diameterMm,
+            thread: h.thread,
+          })),
+        );
   const byDiameter = new Map<number, DrawingSheetFeature>();
-  for (const h of holes) {
-    if (!h.through || !(h.diameterMm > 0) || !(h.count > 0)) continue;
+  for (const h of round) {
     const d = Math.round(h.diameterMm * 10) / 10;
-    const f =
-      byDiameter.get(d) ??
-      ({
-        id: `hole_d${d}`,
-        feature_type: 'SimpleHole',
-        variant: 'through',
-        source: 'drawing',
-        diameter_mm: d,
-        occurrences: [],
-      } satisfies DrawingSheetFeature);
-    for (let i = 0; i < h.count; i++)
-      f.occurrences.push({
-        face_ids: [],
-        diameter_mm: d,
-        ...(h.thread ? { spec: h.thread, tapped: true } : {}),
-      });
+    const f: DrawingSheetFeature = byDiameter.get(d) ?? {
+      id: `hole_d${d}`,
+      feature_type: 'SimpleHole',
+      variant: 'through',
+      source: 'drawing',
+      diameter_mm: d,
+      occurrences: [],
+    };
+    f.occurrences.push({
+      face_ids: [],
+      diameter_mm: d,
+      ...(h.thread ? { spec: h.thread, tapped: true } : {}),
+    });
     byDiameter.set(d, f);
   }
   features.push(...byDiameter.values());
-  const cutOuts = (flat?.holes ?? []).filter((h) => h.kind === 'loop' && !isRoundLoop(h));
+  const cutOuts = measured
+    ? (flat.holes ?? []).filter((h) => h.kind === 'loop' && !isRoundLoop(h))
+    : [];
   if (cutOuts.length > 0)
     features.push({
       id: 'cut_outs',
