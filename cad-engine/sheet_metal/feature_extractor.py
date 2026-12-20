@@ -11,6 +11,7 @@ from sheet_metal.features.rolled_form import detect_rolled_forms, count_recogniz
 from sheet_metal.features.formed_feature import detect_formed_features, count_recognized as count_recognized_formed_features
 from sheet_metal.features.lance import detect_lances, count_recognized as count_recognized_lances
 from sheet_metal.bend_relationships import compute_bend_flange_relationships
+from sheet_metal.din_6935 import DIN_6935, bend_allowance_mm, k_factor
 from shared.stable_face_id import build_stable_face_id_map
 from shared.feature_extent import annotate_occurrence_extents
 from sheet_metal.feature_models import sheet_metal_feature
@@ -1249,6 +1250,7 @@ class SheetMetalFeatureExtractor:
             out["flat_pattern_area"] = {
                 "value": round(flat_pattern_area_mm2, 1), "unit": "mm2",
                 "method": flat_pattern_area_method,
+                "bend_allowance_rule": DIN_6935 if flat_pattern_area_method.startswith("true_unfold") else None,
                 "occurrences": [{"face_ids": area_ids}],
                 "reconciles": flat_pattern_area_method.startswith("true_unfold") or flat_pattern_area_method == "drawn_developed" or not bend_occ,
             }
@@ -2422,15 +2424,16 @@ class SheetMetalFeatureExtractor:
                 bend_faces = [ci["face"]]
 
             radius = inner["radius"]
-            k_factor = 0.33 if radius < 2.0 * sheet_thickness else 0.41
-            allowance_mm = inner["angle_rad"] * (radius + k_factor * sheet_thickness)
+            measured = sheet_thickness > 0
             bends.append({
                 "dir": inner["dir"],
                 "axis_point": inner["axis_point"],
                 "radius": radius,
                 "angle_rad": inner["angle_rad"],
                 "axial_length": inner["axial_length"],
-                "allowance_mm": allowance_mm,
+                "allowance_mm": bend_allowance_mm(inner["angle_rad"], radius, sheet_thickness) if measured else None,
+                "k_factor": k_factor(radius, sheet_thickness) if measured else None,
+                "k_factor_source": DIN_6935,
                 "thickness_mm": sheet_thickness,
                 "faces": bend_faces,
                 "neighbor_faces": _edge_neighbor_faces(edge_faces, bend_faces),

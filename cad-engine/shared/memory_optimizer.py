@@ -122,7 +122,7 @@ def _compute_cyl_signals(
 class AdvancedCADMemoryOptimizer:
     
     VERSION = "2.2.0"
-    CACHE_VERSION = "geo_v103"
+    CACHE_VERSION = "geo_v104"
     CACHE_VERSION_V48 = "geo_v48"
     CACHE_VERSION_V47 = "geo_v47"
     CACHE_VERSION_V46 = "geo_v46"

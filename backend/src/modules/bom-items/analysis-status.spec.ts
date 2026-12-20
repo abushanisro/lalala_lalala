@@ -251,7 +251,7 @@ describe('deriveAnalysisStatus', () => {
     ).toBe('ready');
   });
 
-  it('a part set to Sheet Metal Roll Forming is stale until its analysis measures it for roll forming (rf_v3)', () => {
+  it('a part set to Sheet Metal Roll Forming is stale until its analysis measures it for roll forming (rf_v4)', () => {
     const sheet = (summary: Record<string, unknown> | undefined) => ({
       ...analysed('sheet_metal'),
       ...(summary ? { summary } : {}),
@@ -296,13 +296,20 @@ describe('deriveAnalysisStatus', () => {
         rolled({ rollFormGeometry: { extractionVersion: 'rf_v3' } }),
         'none',
         CURRENT,
+      ).cad,
+    ).toBe('stale');
+    expect(
+      deriveAnalysisStatus(
+        rolled({ rollFormGeometry: { extractionVersion: 'rf_v4' } }),
+        'none',
+        CURRENT,
       ),
     ).toMatchObject({ cad: 'ready', ready: true });
     expect(
       deriveAnalysisStatus(rolled({ rollFormGeometry: null }), 'none', CURRENT).cad,
     ).toBe('ready');
     const hydro = part({
-      featureGraph: sheet({ rollFormGeometry: { extractionVersion: 'rf_v3' } }),
+      featureGraph: sheet({ rollFormGeometry: { extractionVersion: 'rf_v4' } }),
       chosenFamilyHint: 'sheet_metal',
       chosenProcessGroup: 'Sheet Metal - Hydroforming',
     });
@@ -393,7 +400,7 @@ describe('deriveAnalysisStatus', () => {
     ).toBe('ready');
     expect(
       deriveAnalysisStatus(
-        stock({ rollFormGeometry: { extractionVersion: 'rf_v3' } }),
+        stock({ rollFormGeometry: { extractionVersion: 'rf_v4' } }),
         'none',
         CURRENT,
       ).cad,
