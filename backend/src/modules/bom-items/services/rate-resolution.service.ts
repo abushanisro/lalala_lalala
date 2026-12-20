@@ -209,6 +209,7 @@ export class RateResolutionService {
         ? co2Laser
         : fiberLaser;
     const inspection = get('cmm');
+    const machiningInspection = get('machining_inspection');
 
     return {
       laser,
@@ -235,7 +236,7 @@ export class RateResolutionService {
       broach: get('broach'),
       wireEdm: get('wire_edm'),
       hobMachine: get('hob_machine'),
-      machiningInspection: get('machining_inspection'),
+      machiningInspection,
       specialInspection: get('special_inspection'),
       turret: get('turret_punch'),
       waterjet: get('waterjet'),
@@ -267,7 +268,7 @@ export class RateResolutionService {
       reactionInjectionMolding: get('reaction_injection_molding'),
       insertInjectionMolding: get('assembly_molding_insert_injection_molding'),
       directLaborRate: null,
-      qaInspectorRate: inspection.labourRate ?? null,
+      qaInspectorRate: machiningInspection.labourRate ?? null,
     };
   }
 
