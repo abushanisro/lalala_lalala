@@ -32,6 +32,42 @@ export interface PackSettings {
   test: boolean;
 }
 
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isId = (v: unknown): v is string => typeof v === 'string' && ID.test(v);
+
+export interface KeptPack {
+  made: Made;
+  settings: PackSettings;
+  parts: PackPart[];
+}
+
+export function keptPackFrom(raw: string | null): KeptPack | null {
+  if (!raw) return null;
+  let kept: unknown;
+  try {
+    kept = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof kept !== 'object' || kept === null) return null;
+  const { made, settings, parts } = kept as Record<string, unknown>;
+  const ids = made as Partial<Record<keyof Made, unknown>> | null | undefined;
+  if (!ids || !isId(ids.projectId) || !isId(ids.bomId)) return null;
+  if (typeof settings !== 'object' || settings === null || !Array.isArray(parts))
+    return null;
+  const partsOk = parts.every((p: unknown) => {
+    if (typeof p !== 'object' || p === null) return false;
+    const { itemId, row } = p as { itemId?: unknown; row?: { itemId?: unknown } | null };
+    return (itemId == null || isId(itemId)) && (row == null || isId(row.itemId));
+  });
+  if (!partsOk) return null;
+  return {
+    made: { projectId: ids.projectId, bomId: ids.bomId },
+    settings: settings as PackSettings,
+    parts: parts as PackPart[],
+  };
+}
+
 export interface GradeChoice {
   grade: string | null;
   why: string;

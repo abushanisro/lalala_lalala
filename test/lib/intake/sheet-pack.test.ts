@@ -6,6 +6,7 @@ import type { DrawingReading } from '@/lib/api/drawing-readings';
 import type { IntakePlan } from '@/lib/intake/plan';
 import {
   drawingsOf,
+  keptPackFrom,
   MACHINED,
   processOf,
   runSheetPack,
@@ -169,5 +170,57 @@ describe('runSheetPack', () => {
     );
     expect(parts[0]?.state).toBe('not_costed');
     expect(plans).toHaveLength(0);
+  });
+});
+
+describe('a pack kept in the browser', () => {
+  const project = '11111111-2222-4333-8444-555555555555';
+  const bom = '66666666-7777-4888-9999-aaaaaaaaaaaa';
+  const item = 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
+  const kept = (over: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      made: { projectId: project, bomId: bom },
+      settings: {
+        name: 'Pack',
+        location: 'India',
+        batchSize: 100,
+        annualVolume: 1200,
+        test: true,
+      },
+      parts: [{ key: 'a', file: 'a.pdf', itemId: item, row: { itemId: item } }],
+      ...over,
+    });
+
+  it('is read back when its ids are ids', () => {
+    expect(keptPackFrom(kept())?.made).toEqual({ projectId: project, bomId: bom });
+    expect(keptPackFrom(kept())?.parts).toHaveLength(1);
+  });
+
+  it('is dropped when an id is anything else, so nothing stored can reach a link', () => {
+    expect(
+      keptPackFrom(kept({ made: { projectId: 'javascript:alert(1)', bomId: bom } })),
+    ).toBeNull();
+    expect(
+      keptPackFrom(kept({ made: { projectId: project, bomId: '../x' } })),
+    ).toBeNull();
+    expect(
+      keptPackFrom(
+        kept({ parts: [{ key: 'a', file: 'a.pdf', itemId: '<img src=x>', row: null }] }),
+      ),
+    ).toBeNull();
+    expect(
+      keptPackFrom(
+        kept({
+          parts: [{ key: 'a', file: 'a.pdf', itemId: null, row: { itemId: 'x' } }],
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('is nothing when the stored text is missing or not a pack', () => {
+    expect(keptPackFrom(null)).toBeNull();
+    expect(keptPackFrom('not json')).toBeNull();
+    expect(keptPackFrom('[]')).toBeNull();
+    expect(keptPackFrom(kept({ parts: 'x' }))).toBeNull();
   });
 });

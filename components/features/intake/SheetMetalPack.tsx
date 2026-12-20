@@ -67,8 +67,10 @@ import {
 import { beginIntake, runIntake, type Made } from '@/lib/intake/run';
 import {
   drawingsOf,
+  keptPackFrom,
   runSheetPack,
   type GradeChoice,
+  type KeptPack,
   type PackDeps,
   type PackPart,
   type PackSettings,
@@ -93,12 +95,6 @@ const SHOWN = [
   'partCost',
   'exWorks',
 ];
-
-interface KeptPack {
-  made: Made;
-  settings: PackSettings;
-  parts: PackPart[];
-}
 
 const STATE_LABEL: Record<PackPart['state'], string> = {
   waiting: 'Waiting',
@@ -125,12 +121,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 const usd = (v: number) => `$${v.toFixed(2)}`;
 
 function keptPack(): KeptPack | null {
-  try {
-    const raw = window.localStorage.getItem(KEPT);
-    return raw ? (JSON.parse(raw) as KeptPack) : null;
-  } catch {
-    return null;
-  }
+  return keptPackFrom(window.localStorage.getItem(KEPT));
 }
 
 function save(blob: Blob, name: string) {
@@ -299,7 +290,7 @@ function PartDetail({
               {item?.bomId && projectId && (
                 <Button variant="outline" size="sm" asChild>
                   <Link
-                    href={`/projects/${projectId}/bom/${item.bomId}/items/${row.itemId}/manufacturing-intelligence`}
+                    href={`/projects/${encodeURIComponent(projectId)}/bom/${encodeURIComponent(item.bomId)}/items/${encodeURIComponent(row.itemId)}/manufacturing-intelligence`}
                   >
                     Open the part
                   </Link>
