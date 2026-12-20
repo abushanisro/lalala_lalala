@@ -527,6 +527,7 @@ export function selectAndCost(input: {
   processGroup?: string;
   partName?: string;
   processRoute?: string;
+  namedFirst?: boolean;
 }): CostedStep {
   const processGroup = input.processGroup ?? SAND_PROCESS_GROUP;
   const warnings: string[] = [];
@@ -573,7 +574,9 @@ export function selectAndCost(input: {
       : base;
     return { m, outcome, costed };
   });
-  const capable = evaluated.filter((e) => e.costed);
+  const fit = evaluated.filter((e) => e.costed);
+  const namedOnly = input.namedFirst === true && fit.some((e) => !e.m.generic);
+  const capable = namedOnly ? fit.filter((e) => !e.m.generic) : fit;
   const virtualOnly =
     input.ref.flag('preferVirtualMachines') === true && capable.some((e) => e.m.virtual);
   const afterVirtual = virtualOnly ? capable.filter((e) => e.m.virtual) : capable;
@@ -597,11 +600,13 @@ export function selectAndCost(input: {
         cost: null,
       };
     const note =
-      virtualOnly && !e.m.virtual
-        ? 'capable, not a virtual machine (preferVirtualMachines)'
-        : preferOnly && !e.m.preferred
-          ? 'capable, not a preferred machine (usePreferredMachines)'
-          : null;
+      namedOnly && e.m.generic
+        ? 'capable, a generic reference machine: a named machine of the class is chosen first'
+        : virtualOnly && !e.m.virtual
+          ? 'capable, not a virtual machine (preferVirtualMachines)'
+          : preferOnly && !e.m.preferred
+            ? 'capable, not a preferred machine (usePreferredMachines)'
+            : null;
     return {
       name: e.m.name,
       reasons: [],
@@ -610,7 +615,7 @@ export function selectAndCost(input: {
     };
   });
   const choice: MachineChoiceDto = machineChoice({
-    rule: `Technical first, then cost: only the machines that meet every criterion below,${virtualOnly ? ' of them the virtual machines (preferVirtualMachines),' : ''}${preferOnly ? ` of ${virtualOnly ? 'those' : 'them'} the plant's preferred machines (usePreferredMachines),` : ''} then the cheapest cost per part (machine rate, crew, setup and energy)`,
+    rule: `Technical first, then cost: only the machines that meet every criterion below,${namedOnly ? ' of them the named machines (a generic reference machine only when the class has no named one),' : ''}${virtualOnly ? ' of them the virtual machines (preferVirtualMachines),' : ''}${preferOnly ? ` of ${virtualOnly ? 'those' : 'them'} the plant's preferred machines (usePreferredMachines),` : ''} then the cheapest cost per part (machine rate, crew, setup and energy)`,
     criteria: input.criteria,
     evals,
     chosen: best?.m.name ?? null,

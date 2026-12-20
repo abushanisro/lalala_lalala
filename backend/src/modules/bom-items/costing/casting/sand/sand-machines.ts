@@ -14,6 +14,7 @@ export interface SandMachine {
   setupTimeHr: number | null;
   preferred: boolean;
   virtual: boolean;
+  generic?: boolean;
   powerKw: number | null;
   specs: Readonly<Record<string, unknown>>;
   location: string | null;
@@ -44,6 +45,7 @@ export function sandMachineFromRow(
     typedColumns.flatMap((c) => (num(row[c]) == null ? [] : [[c, num(row[c])]])),
   );
   const specs = { ...((row.specs ?? {}) as Record<string, unknown>), ...typed };
+  const virtual = specFlag(specs['is_virtual_machine']);
   return {
     id: String(row.id),
     name: String(row.machine_name),
@@ -60,7 +62,12 @@ export function sandMachineFromRow(
     operators: num(row.operators),
     setupTimeHr: num(row.setup_time_hr),
     preferred: specFlag(specs['is_preferred']),
-    virtual: specFlag(specs['is_virtual_machine']),
+    virtual,
+    generic:
+      virtual ||
+      String(row.manufacturer_country ?? '')
+        .trim()
+        .toLowerCase() === 'virtual',
     powerKw: num(row.machine_power_kw),
     specs,
     location: row.location == null ? null : String(row.location),

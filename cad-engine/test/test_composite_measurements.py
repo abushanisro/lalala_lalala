@@ -6,7 +6,7 @@ pytest.importorskip("OCC")
 pytest.importorskip("shapely")
 
 from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse  # noqa: E402
-from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder  # noqa: E402
+from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder  # noqa: E402
 from OCC.Core.gp import gp_Ax2, gp_Dir, gp_Pnt  # noqa: E402
 
 from composites.feature_extractor import CompositeFeatureExtractor  # noqa: E402
@@ -75,6 +75,8 @@ def test_a_cutout_is_an_opening_and_a_drilled_hole_is_a_hole():
     assert r["outline"]["outer_area_mm2"] == pytest.approx(60000, rel=1e-3)
     assert r["outline"]["trim_length_mm"] == pytest.approx(1000, rel=1e-3)
     assert len(r["holes"]) == 1 and r["holes"][0]["diameter_mm"] == pytest.approx(6.0, abs=0.05)
+    assert set(openings[1]["face_ids"]) == set(r["holes"][0]["face_ids"])
+    assert len(openings[0]["face_ids"]) == 4
     [level] = r["thickness"]["levels"]
     assert level["region_perimeter_mm"] == pytest.approx(1000 + 180, rel=1e-3)
 
@@ -115,6 +117,20 @@ def test_a_thick_ring_is_a_flat_stack_along_its_thin_axis_with_the_machined_volu
     assert stack["part_volume_mm3"] == pytest.approx(math.pi * (15.8 ** 2 - 5.0 ** 2) * 12.8, rel=1e-3)
     assert stack["removed_volume_mm3"] == pytest.approx(math.pi * 25.0 * 12.8, rel=0.05)
     assert r["feature_graph_v2"]["measurements"]["tool_area"]["value"] == pytest.approx(disc, rel=0.01)
+    [bore] = r["outline"]["openings"]
+    assert bore["area_mm2"] == pytest.approx(math.pi * 25.0, rel=0.02)
+    assert bore["perimeter_mm"] == pytest.approx(math.pi * 10.0, rel=0.02)
+    assert bore["face_ids"] and not set(bore["face_ids"]) & set(r["surfaces"]["tool_face_ids"])
+
+
+def test_a_flared_bore_is_one_opening_at_its_throat_with_the_flare_faces_on_it():
+    cone = BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(15, 15, -1), gp_Dir(0, 0, 1)), 2.7, 6.3, 12).Shape()
+    plate = BRepAlgoAPI_Cut(box(30, 30, 10), cone).Shape()
+    r = measure(plate, [30, 30, 10])
+    [bore] = r["outline"]["openings"]
+    assert bore["area_mm2"] == pytest.approx(math.pi * 3.0 ** 2, rel=0.03)
+    assert bore["face_ids"]
+    assert not set(bore["face_ids"]) & set(r["surfaces"]["tool_face_ids"]) - set(r["surfaces"]["edge_face_ids"])
 
 
 def test_a_thick_block_is_a_flat_stack_with_nothing_to_machine():
@@ -132,6 +148,6 @@ def test_family_hint_composite_runs_the_laminate_measurements():
     result = AdvancedCADMemoryOptimizer().analyze_and_optimize(box(300, 200, 3), family_hint="composite")
     mi = result.geometry_features.manufacturing_features["manufacturing_intelligence"]
     assert mi["detected_family"] == COMPOSITE
-    assert mi["features"]["extraction_version"] == "composites-2"
+    assert mi["features"]["extraction_version"] == "composites-3"
     assert mi["features"]["thickness"]["skin_mm"] == pytest.approx(3.0, abs=0.05)
     assert mi["features"]["outline"]["trim_length_mm"] == pytest.approx(1000, rel=1e-3)

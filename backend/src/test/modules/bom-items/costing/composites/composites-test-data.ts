@@ -5,6 +5,7 @@ import {
   sandMachineFromRow,
   type SandMachine,
 } from '../../../../../modules/bom-items/costing/casting/sand/sand-machines';
+import { compositeDrillData } from '../../../../../modules/bom-items/costing/composites/composites-cost.service';
 import {
   COMPOSITES_CLASS,
   type CompositeMaterial,
@@ -65,6 +66,7 @@ function machines(file: string, machineClass: string): SandMachine[] {
         operators: row['number_of_operators'] ?? null,
         setup_time_hr: row['setup_time_hr'],
         machine_power_kw: row['machine_power_kw'],
+        manufacturer_country: String(row.machine_manufacturer_location ?? '') || null,
         specs,
       },
       () => ({ ratePerHr: ENGINE_RATE_USD_PER_HR, assumedDefaults: [] }),
@@ -122,7 +124,10 @@ function referenceRouters(): SandMachine[] {
           operators: Number(r['accounting.numberOfOperators']),
           setup_time_hr: Number(r['time.setupTimeHr']),
           machine_power_kw: Number(r['powers.spindlePowerKw']),
-          specs: {},
+          specs: {
+            is_virtual_machine: r['other.isVirtualMachine'],
+            spindle_speed_rpm: Number(r['limits.spindleSpeedRpm']) || null,
+          },
         },
         () => ({ ratePerHr: ENGINE_RATE_USD_PER_HR, assumedDefaults: [] }),
       ),
@@ -157,3 +162,56 @@ export function compositeMaterial(name: string): CompositeMaterial {
     },
   };
 }
+
+const FIBRE = 'FIBRE COMPOSITE (CUT CODE 60.0)';
+export const compositeDrilling = () =>
+  compositeDrillData(
+    [
+      {
+        MaterialClass: 'composite',
+        TurningGroup: null,
+        DrillReamMaterial: FIBRE,
+        HssGroup: null,
+        MillingMaterial: FIBRE,
+        CorraxData: false,
+      },
+    ],
+    [
+      {
+        WorkMaterial: FIBRE,
+        Operation: 'Drilling',
+        SpeedMinMPerMin: 150,
+        SpeedMaxMPerMin: 150,
+        DiameterMinMm: 0.1,
+        DiameterMaxMm: 19.9,
+        FeedMmPerRev: 0.1,
+      },
+      {
+        WorkMaterial: FIBRE,
+        Operation: 'Drilling',
+        SpeedMinMPerMin: 150,
+        SpeedMaxMPerMin: 150,
+        DiameterMinMm: 20,
+        DiameterMaxMm: 59.9,
+        FeedMmPerRev: 0.12,
+      },
+      {
+        WorkMaterial: FIBRE,
+        Operation: 'Drilling',
+        SpeedMinMPerMin: 150,
+        SpeedMaxMPerMin: 150,
+        DiameterMinMm: 60,
+        DiameterMaxMm: 60,
+        FeedMmPerRev: 0.152,
+      },
+      {
+        WorkMaterial: 'ALUMINIUM',
+        Operation: 'Drilling',
+        SpeedMinMPerMin: 200,
+        SpeedMaxMPerMin: 300,
+        DiameterMinMm: 0.1,
+        DiameterMaxMm: 60,
+        FeedMmPerRev: 0.3,
+      },
+    ],
+  );

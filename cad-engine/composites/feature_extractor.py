@@ -16,7 +16,7 @@ from forging.feature_extractor import extreme_faces, hole_features
 
 logger = logging.getLogger(__name__)
 
-VERSION = "composites-2"
+VERSION = "composites-3"
 
 SIDE_WALL_DEG = 0.3
 EDGE_STRIP_WIDTH_FACTOR = 1.5
@@ -174,7 +174,30 @@ def thickness_levels(bag: Set[int], area: Dict[int, float], thickness: Dict[int,
     return out
 
 
-def outline(meshes: Sequence[FaceMesh], faces: Set[int], direction: Vec) -> Dict[str, Any]:
+OPENING_WALL_MAX_COS = 0.5
+
+
+def opening_face_ids(meshes: Sequence[FaceMesh], ring: Any, u: Vec, v: Vec, n: Vec, tol: float) -> List[int]:
+    from shapely.geometry import Point  # type: ignore
+    from shapely.prepared import prep  # type: ignore
+
+    band = prep(ring.buffer(tol))
+
+    def on(p: Vec) -> bool:
+        return bool(band.contains(Point(dot(p, u), dot(p, v))))
+
+    def bounds(f: FaceMesh) -> bool:
+        if all(on(p) for t in f.triangles for p in t.vertices):
+            return True
+        return any(
+            abs(dot(t.normal, n)) < OPENING_WALL_MAX_COS and sum(on(p) for p in t.vertices) >= 2
+            for t in f.triangles
+        )
+
+    return sorted(f.index for f in meshes if f.triangles and bounds(f))
+
+
+def outline(meshes: Sequence[FaceMesh], faces: Set[int], direction: Vec, tol: float = 0.01) -> Dict[str, Any]:
     from shapely.geometry import Polygon  # type: ignore
     from shapely.ops import unary_union  # type: ignore
 
@@ -199,7 +222,10 @@ def outline(meshes: Sequence[FaceMesh], faces: Set[int], direction: Vec) -> Dict
     union = unary_union(polys)
     parts = list(union.geoms) if hasattr(union, "geoms") else [union]
     outer = sum(Polygon(p.exterior).area for p in parts)
-    openings = [{"area_mm2": round(Polygon(r).area, 2), "perimeter_mm": round(r.length, 2)} for p in parts for r in p.interiors if Polygon(r).area > 1.0]
+    openings = [
+        {"area_mm2": round(Polygon(r).area, 2), "perimeter_mm": round(r.length, 2), "face_ids": opening_face_ids(meshes, r, u, v, n, tol)}
+        for p in parts for r in p.interiors if Polygon(r).area > 1.0
+    ]
     minx, miny, maxx, maxy = union.bounds
     sides = sorted([(maxx - minx, u), (maxy - miny, v)], key=lambda x: -x[0])
     return {

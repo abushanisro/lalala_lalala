@@ -367,8 +367,8 @@ export function plyRollNest(input: {
   };
 }
 
-export const COMPOSITE_MACHINING = 'Composite Machining';
 export const COMPOSITE_TRIMMING = 'Composite Trimming';
+export const COMPOSITE_DRILLING = 'Composite Drilling';
 
 export const TRIM_CUTTER = {
   diameterMm: 6,
@@ -385,75 +385,148 @@ export function trimSeconds(trimLengthMm: number): { sec: number; feedMmPerMin: 
   return { sec: (trimLengthMm / feedMmPerMin) * 60, feedMmPerMin };
 }
 
-type LineCam = NonNullable<ProcessLineCost['camTime']>;
-
-export interface RouteCamTime {
-  source: LineCam['source'];
-  programs: string[];
-  machineName: string | null;
-  millMin: number;
-  drillMin: number;
-  tapMin: number;
-  notes: string[];
-  unreachedPct: number;
-  operations: (Omit<LineCam['operations'][number], 'operation'> & {
-    operation?: string | null;
-  })[];
+export interface CompositeHole {
+  diameterMm: number;
+  depthMm: number;
+  faceIds: readonly number[];
 }
 
-function camRun(cam: RouteCamTime, sec: number): ReferenceCalcRun {
-  return {
-    sec,
-    value: sec,
-    outputs: {},
-    trace: [
-      {
-        fieldName: 'Cycle Time',
-        displayLabel: 'CAM time on the machine',
-        kind: 'calculated',
-        value: r2(sec),
-        unit: 's',
-        source: `CAM programs ${cam.programs.join(', ')} timed on ${cam.machineName ?? 'this machine'}: mill ${r2(cam.millMin)} min, drill ${r2(cam.drillMin)} min, tap ${r2(cam.tapMin)} min`,
-      },
-    ],
-    missing: [],
-    calculatorId: null,
-    calculatorVersion: null,
-    lookups: {},
-  };
+export interface CompositeOpening {
+  areaMm2: number;
+  perimeterMm: number;
+  faceIds: readonly number[];
 }
 
-function camOnLine(cam: RouteCamTime): LineCam {
-  return {
-    source: cam.source,
-    programs: cam.programs,
-    machineName: cam.machineName,
-    operations: cam.operations.map((o) => ({
-      name: o.name,
-      program: o.program,
-      timeSec: o.timeSec,
-      holes: o.holes,
-      ...(o.split ? { split: o.split } : {}),
-      ...(o.operation ? { operation: o.operation } : {}),
-      ...(o.faceIds?.length ? { faceIds: o.faceIds } : {}),
-      place: o.place,
-      ...(o.setup ? { setup: o.setup } : {}),
-    })),
-    calculatorMin: null,
-    unreachedPct: cam.unreachedPct,
-  };
+export interface CompositeDrillRow {
+  minMm: number;
+  maxMm: number;
+  vcMPerMin: number;
+  feedMmPerRev: number;
 }
-export function camFeatureBreakdown(cam: RouteCamTime): FeatureOp[] {
-  return cam.operations
-    .filter((o) => o.timeSec > 0)
-    .map((o) => ({
-      name: o.name,
-      featureType: o.operation ?? 'CAM operation',
-      timeSec: r2(o.timeSec),
-      count: Math.max(1, o.holes),
-      ...(o.faceIds?.length ? { faceIds: [...o.faceIds] } : {}),
-    }));
+
+export interface CompositeDrillData {
+  rows: readonly CompositeDrillRow[];
+  source: string;
 }
+
+export interface DrilledFeature {
+  name: string;
+  diameterMm: number;
+  depthMm: number;
+  faceIds: readonly number[];
+  row: CompositeDrillRow;
+  from: 'hole' | 'opening';
+}
+
+export interface RoutedFeature {
+  name: string;
+  perimeterMm: number;
+  faceIds: readonly number[];
+  why: string;
+}
+
+export const ROUND_OPENING_MIN = 0.97;
+
+export const openingRoundness = (o: Pick<CompositeOpening, 'areaMm2' | 'perimeterMm'>) =>
+  o.perimeterMm > 0 ? (4 * Math.PI * o.areaMm2) / o.perimeterMm ** 2 : 0;
+
+export const openingDiameterMm = (o: Pick<CompositeOpening, 'areaMm2'>) =>
+  2 * Math.sqrt(o.areaMm2 / Math.PI);
+
+export const cutFeatureRef = (
+  f: { name: string; faceIds: readonly number[] },
+  fallback: 'hole_diameters' | 'trim_length',
+): NonNullable<ProcessLineCost['calculationTrace']>[number]['ref'] =>
+  f.faceIds.length
+    ? { kind: 'faces', label: f.name, faceIds: [...f.faceIds] }
+    : { kind: 'cad', evidence: fallback };
+
+const drillRowFor = (drill: CompositeDrillData | null, d: number) =>
+  d <= Math.max(0, ...(drill?.rows ?? []).map((r) => r.maxMm))
+    ? ([...(drill?.rows ?? [])].reverse().find((r) => d >= r.minMm) ?? null)
+    : null;
+
+export function compositeCutFeatures(
+  part: Pick<CompositePart, 'holes' | 'openings' | 'levels'>,
+  drill: CompositeDrillData | null,
+): { drilled: DrilledFeature[]; routed: RoutedFeature[] } {
+  const through = Math.max(0, ...part.levels.map((l) => l.thicknessMm));
+  const drilled: DrilledFeature[] = [];
+  const routed: RoutedFeature[] = [];
+  const largest = Math.max(0, ...(drill?.rows ?? []).map((r) => r.maxMm));
+  const unmatched = [...part.holes];
+  part.holes.forEach((h, i) => {
+    const d = r2(h.diameterMm);
+    const row = drillRowFor(drill, h.diameterMm);
+    if (row)
+      drilled.push({
+        name: `Hole ${i + 1}: Ø${d} mm x ${r2(h.depthMm)} mm`,
+        diameterMm: h.diameterMm,
+        depthMm: h.depthMm,
+        faceIds: h.faceIds,
+        row,
+        from: 'hole',
+      });
+    else
+      routed.push({
+        name: `Hole ${i + 1}: Ø${d} mm`,
+        perimeterMm: Math.PI * h.diameterMm,
+        faceIds: h.faceIds,
+        why: drill
+          ? `larger than the largest drill on file (${r2(largest)} mm): the router cuts its ${r2(Math.PI * h.diameterMm)} mm round`
+          : 'no drilling data on file: the router cuts it round',
+      });
+  });
+  part.openings.forEach((o, i) => {
+    const round = openingRoundness(o) >= ROUND_OPENING_MIN;
+    const d = openingDiameterMm(o);
+    const same = round
+      ? unmatched.findIndex(
+          (h) => Math.abs(h.diameterMm - d) <= Math.max(0.5, 0.05 * h.diameterMm),
+        )
+      : -1;
+    if (same >= 0) {
+      unmatched.splice(same, 1);
+      return;
+    }
+    const row = round ? drillRowFor(drill, d) : null;
+    if (row && through > 0)
+      drilled.push({
+        name: `Bore ${i + 1}: Ø${r2(d)} mm x ${r2(through)} mm`,
+        diameterMm: d,
+        depthMm: through,
+        faceIds: o.faceIds,
+        row,
+        from: 'opening',
+      });
+    else
+      routed.push({
+        name: round
+          ? `Bore ${i + 1}: Ø${r2(d)} mm`
+          : `Cut-out ${i + 1}: ${r2(o.areaMm2)} mm²`,
+        perimeterMm: o.perimeterMm,
+        faceIds: o.faceIds,
+        why: round
+          ? drill
+            ? `larger than the largest drill on file (${r2(largest)} mm)`
+            : 'no drilling data on file'
+          : 'not round: the router cuts its edge',
+      });
+  });
+  return { drilled, routed };
+}
+
+export function drillSeconds(
+  f: Pick<DrilledFeature, 'diameterMm' | 'depthMm' | 'row'>,
+  spindleRpm: number | null,
+): { sec: number; rpm: number; feedMmPerMin: number; limited: boolean } {
+  const wanted = (f.row.vcMPerMin * 1000) / (Math.PI * f.diameterMm);
+  const limited = spindleRpm != null && spindleRpm > 0 && wanted > spindleRpm;
+  const rpm = limited ? spindleRpm : wanted;
+  const feedMmPerMin = rpm * f.row.feedMmPerRev;
+  return { sec: (f.depthMm / feedMmPerMin) * 60, rpm, feedMmPerMin, limited };
+}
+
 type Row = Readonly<Record<string, unknown>>;
 
 export interface LaminateLevel {
@@ -463,16 +536,9 @@ export interface LaminateLevel {
   faceIds: readonly number[];
 }
 
-export const COMPOSITES_EXTRACTION_VERSION = 'composites-2';
-
-export interface StackMachining {
-  heightMm: number;
-  stockVolumeMm3: number;
-  removedVolumeMm3: number;
-}
+export const COMPOSITES_EXTRACTION_VERSION = 'composites-3';
 
 export interface CompositePart {
-  machining?: StackMachining | null;
   toolAreaMm2: number;
   bagAreaMm2: number;
   levels: readonly LaminateLevel[];
@@ -482,7 +548,8 @@ export interface CompositePart {
   footprintMm: readonly [number, number];
   heightMm: number;
   curvaturePerM: number;
-  holeCount: number;
+  holes: readonly CompositeHole[];
+  openings: readonly CompositeOpening[];
 }
 
 export interface CompositeMaterial extends SandMaterial {
@@ -513,7 +580,7 @@ export interface CompositesRouteInput {
   machinesByClass: Readonly<Record<string, readonly SandMachine[]>>;
   scenario: CompositesScenario;
   costContext: CostContext;
-  camTimeOn?: ((machineId: string) => RouteCamTime | null) | undefined;
+  drilling?: CompositeDrillData | null;
   energy?: { usdPerKwh: number; source: string } | null;
   autoclaveEnergy?: readonly Readonly<Record<string, unknown>>[];
   consumables?: BagConsumablePrices | null;
@@ -1050,6 +1117,7 @@ function routesOfMaterial(
       ref,
       partName: 'part',
       processGroup: COMPOSITES_PROCESS_GROUP,
+      namedFirst: true,
     });
   const timed = (
     calculator: string,
@@ -1554,23 +1622,43 @@ function routesOfMaterial(
       amortizationParts: amortized.parts,
     };
   })();
+  const cuts = compositeCutFeatures(part, input.drilling ?? null);
   const trimming = (() => {
-    if (part.machining || !(part.trimLengthMm > 0)) return null;
-    const { sec, feedMmPerMin } = trimSeconds(part.trimLengthMm);
+    const lengthMm =
+      part.trimLengthMm + cuts.routed.reduce((t, f) => t + f.perimeterMm, 0);
+    if (!(lengthMm > 0)) return null;
+    const { sec, feedMmPerMin } = trimSeconds(lengthMm);
     const run: ReferenceCalcRun = {
       sec,
       value: sec,
       outputs: {},
       trace: [
         {
-          fieldName: 'Trim Length',
-          displayLabel: 'Trim length',
+          fieldName: 'Outline Length',
+          displayLabel: 'Outline',
           kind: 'input',
           value: r2(part.trimLengthMm),
           unit: 'mm',
           source: 'the laminate outline measured from the CAD',
           evidence: 'trim_length',
           ref: { kind: 'cad', evidence: 'trim_length' },
+        },
+        ...cuts.routed.map((f) => ({
+          fieldName: f.name,
+          displayLabel: f.name,
+          kind: 'input' as const,
+          value: r2(f.perimeterMm),
+          unit: 'mm',
+          source: `its edge measured from the CAD: ${f.why}`,
+          ref: cutFeatureRef(f, 'trim_length'),
+        })),
+        {
+          fieldName: 'Trim Length',
+          displayLabel: 'Trim length',
+          kind: 'calculated',
+          value: r2(lengthMm),
+          unit: 'mm',
+          formula: cuts.routed.length ? 'Outline + the edges of the cut-outs' : 'Outline',
         },
         {
           fieldName: 'Feed Rate',
@@ -1600,57 +1688,99 @@ function routesOfMaterial(
       COMPOSITES_CLASS.router,
       () => ({ ok: true, sec, run, energyCostUsd: 0, notes: [] }),
       [
-        `A ${TRIM_CUTTER.diameterMm} mm router cuts the ${r2(part.trimLengthMm)} mm outline`,
+        `A ${TRIM_CUTTER.diameterMm} mm router cuts the ${r2(part.trimLengthMm)} mm outline${cuts.routed.length ? ` and ${cuts.routed.length} cut-out${cuts.routed.length === 1 ? '' : 's'}` : ''} from the CAD`,
       ],
     );
-    return { ...costed.line, actsOnWholePart: true };
+    const secPerMm = sec / lengthMm;
+    const breakdown: FeatureOp[] = [
+      {
+        name: `Outline: ${r2(part.trimLengthMm)} mm`,
+        featureType: 'Trim edge',
+        timeSec: r2(part.trimLengthMm * secPerMm),
+        count: 1,
+      },
+      ...cuts.routed.map((f) => ({
+        name: `${f.name}: ${r2(f.perimeterMm)} mm edge`,
+        featureType: 'Cut-out',
+        timeSec: r2(f.perimeterMm * secPerMm),
+        count: 1,
+        ...(f.faceIds.length ? { faceIds: [...f.faceIds] } : {}),
+      })),
+    ].filter((b) => b.timeSec > 0);
+    return { ...costed.line, featureBreakdown: breakdown, actsOnWholePart: true };
   })();
-  const machining = (() => {
-    const m = part.machining;
-    if (!m || !(m.removedVolumeMm3 > 0)) return null;
+  const drilling = (() => {
+    if (cuts.drilled.length === 0) return null;
     const costed = step(
-      COMPOSITE_MACHINING,
+      COMPOSITE_DRILLING,
       COMPOSITES_CLASS.router,
       (router) => {
-        const cam = input.camTimeOn?.(router.id) ?? null;
-        if (!cam)
-          return fail(
-            'its CAM programs are not generated yet: they are generated by themselves once the analysis is done',
-          );
-        const sec = (cam.millMin + cam.drillMin + cam.tapMin) * 60;
+        const spindle = machineValue(router, 'spindle_speed_rpm');
+        const each = cuts.drilled.map((f) => ({ f, ...drillSeconds(f, spindle) }));
+        const sec = each.reduce((t, e) => t + e.sec, 0);
         return {
           ok: true,
           sec,
-          run: camRun(cam, sec),
           energyCostUsd: 0,
-          notes: cam.notes,
+          notes: [],
+          perHole: each.map((e) => e.sec),
+          run: {
+            sec,
+            value: sec,
+            outputs: {},
+            trace: [
+              ...each.flatMap((e) => [
+                {
+                  fieldName: `${e.f.name}: size`,
+                  displayLabel: e.f.name,
+                  kind: 'input' as const,
+                  value: r2(e.f.diameterMm),
+                  unit: 'mm',
+                  source: `${e.f.from === 'hole' ? 'the hole' : 'the round opening'} measured from the CAD: Ø${r2(e.f.diameterMm)} mm, ${r2(e.f.depthMm)} mm deep${e.f.from === 'opening' ? ' (through the laminate)' : ''}`,
+                  ref: cutFeatureRef(e.f, 'hole_diameters'),
+                },
+                {
+                  fieldName: `${e.f.name}: time`,
+                  displayLabel: `${e.f.name}: drilling time`,
+                  kind: 'calculated' as const,
+                  value: r2(e.sec),
+                  unit: 's',
+                  formula: `${r2(e.f.depthMm)} mm / (${Math.round(e.rpm)} rpm x ${e.f.row.feedMmPerRev} mm/rev) x 60`,
+                  source: `${e.f.row.vcMPerMin} m/min and ${e.f.row.feedMmPerRev} mm/rev for Ø${e.f.row.minMm} to ${e.f.row.maxMm} mm (${input.drilling?.source ?? 'tblDrillReamData'})${e.limited ? `, spindle held at the machine's ${Math.round(e.rpm)} rpm` : ''}`,
+                },
+              ]),
+              {
+                fieldName: 'Cycle Time',
+                displayLabel: 'Drilling time',
+                kind: 'calculated' as const,
+                value: r2(sec),
+                unit: 's',
+                formula:
+                  'sum of Hole Depth / (Spindle Speed x Feed) x 60, Spindle Speed = vc x 1000 / (pi x D)',
+              },
+            ],
+            missing: [],
+            calculatorId: null,
+            calculatorVersion: null,
+            lookups: {},
+          },
         };
       },
       [
-        `CAM cuts the part from the ${r2(m.heightMm)} mm flat stack: ${r2(m.removedVolumeMm3 / 1000)} cm³ removed, cut code 60.0 cutting data`,
+        `The router drills ${cuts.drilled.length} hole${cuts.drilled.length === 1 ? '' : 's'} measured from the CAD, timed from each one's diameter and depth`,
       ],
     );
-    const cam = costed.machine ? (input.camTimeOn?.(costed.machine.id) ?? null) : null;
-    if (cam)
-      return {
-        ...costed.line,
-        camTime: camOnLine(cam),
-        featureBreakdown: camFeatureBreakdown(cam),
-        actsOnWholePart: true,
-      };
-    const host = Object.entries(input.machinesByClass)
-      .flatMap(([machineClass, ms]) =>
-        machineClass === COMPOSITES_CLASS.router ? ms : [],
-      )
-      .flatMap((r) =>
-        r.machineRatePerHr == null ? [] : [{ r, rate: r.machineRatePerHr }],
-      )
-      .sort((a, b) => a.rate - b.rate)
-      .at(0)?.r;
+    const perHole = (costed.outcome as { perHole?: number[] } | null)?.perHole ?? [];
     return {
       ...costed.line,
-      actsOnWholePart: true,
-      ...(host ? { mhrId: host.id, machineName: host.name } : {}),
+      featureBreakdown: cuts.drilled.map((f, i) => ({
+        name: f.name,
+        featureType: 'Drilled hole',
+        timeSec: r2(perHole[i] ?? 0),
+        count: 1,
+        ...(f.faceIds.length ? { faceIds: [...f.faceIds] } : {}),
+      })),
+      actsOnWholePart: cuts.drilled.every((f) => f.faceIds.length === 0),
     };
   })();
 
@@ -2259,7 +2389,7 @@ function routesOfMaterial(
         { ...ovenStep.line, actsOnWholePart: true },
         { ...bench.line, actsOnWholePart: true },
         ...(trimming ? [trimming] : []),
-        ...(machining ? [machining] : []),
+        ...(drilling ? [drilling] : []),
       ];
       const fabricComplete = !fabricLines.some(isGap);
       const fabricMaterialCost = plyCost + coreCost + resinCost;
@@ -2450,7 +2580,7 @@ function routesOfMaterial(
       { ...cure.line, actsOnWholePart: true },
       { ...bench.line, actsOnWholePart: true },
       ...(trimming ? [trimming] : []),
-      ...(machining ? [machining] : []),
+      ...(drilling ? [drilling] : []),
     ];
     const complete = !lines.some(isGap);
     const materialCost = routeMaterialCost.cost + coreCost;
