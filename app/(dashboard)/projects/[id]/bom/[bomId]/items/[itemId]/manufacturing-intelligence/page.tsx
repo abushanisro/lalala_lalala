@@ -421,7 +421,6 @@ import {
   costedAsComposites,
   hasCompositeRouterProgram,
 } from '@/lib/composites/router-program';
-import { routeMachineDrift } from '@/lib/costing/applied-route';
 import { isMachineOwnLine, machineRuns, ownLineOfRuns } from '@/lib/costing/machine-runs';
 import { isMultiSpindleItem } from '@/lib/costing/multi-spindle-view';
 import { isEngineLine, removedOperationsOf } from '@/lib/costing/removed-operations';
@@ -1086,18 +1085,6 @@ function CostSummaryTab({
               · {fmtSetups(appliedRoute.setupCount, appliedRoute.setupsByMachine)}
             </span>
           )}
-          {routeMachineDrift(
-            appliedRoute.processLines,
-            (existingProcRecords?.records ?? []).filter((r) => r.isActive),
-          ).map((d) => (
-            <div
-              key={`${d.process}-${d.applied}-${d.now}`}
-              className="mt-0.5 text-amber-600 dark:text-amber-500"
-            >
-              {d.process} is costed on {d.applied}, as applied. This route now picks{' '}
-              {d.now} (its inputs changed since); Apply again to cost it there.
-            </div>
-          ))}
         </div>
       )}
 
@@ -1193,13 +1180,12 @@ function CostSummaryTab({
 
       {cost.materialOfParts ? (
         <div className="pl-2 pb-2 text-xs text-muted-foreground">
-          Its material is its parts&apos;: each part&apos;s is costed on the part and
-          added once by the BOM roll-up, so this has none of its own.
+          Material comes from its parts.
         </div>
       ) : !isScenarioReady ? (
         <div className="pl-2 pb-2">
           <div className="rounded border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
-            Apply a material grade: engine will price this part from your DB rates
+            Set a material grade, then press Apply.
           </div>
         </div>
       ) : cost.materialSource === 'default' && !matRateOverride && !materialSettled ? (
@@ -1208,8 +1194,7 @@ function CostSummaryTab({
             <span className="text-amber-500">(est.)</span>
             <span>
               {fmt(cost.grossWeightKg, 3)} kg × {sym}
-              {eff.matRate.toFixed(2)}/kg. Add material records below to replace this
-              estimate
+              {eff.matRate.toFixed(2)}/kg
             </span>
           </div>
         </div>
@@ -1269,8 +1254,8 @@ function CostSummaryTab({
       {!materialSettled && hasStoredProcs && (
         <div className="rounded border border-amber-500/30 bg-amber-500/5 px-3 py-2 mb-2 text-xs text-amber-600 dark:text-amber-400">
           {costedGrade(item).trim()
-            ? 'Process costs below were computed from a material that was removed. They are excluded from the total. Remove them or add a material to recalculate.'
-            : 'The part has no material grade, so the process costs below are excluded from the total. Choose a material grade and Apply to price the part.'}
+            ? 'Not in the total: their material was removed. Add a material, then press Apply.'
+            : 'Not in the total: no material grade. Set one, then press Apply.'}
         </div>
       )}
 
@@ -1278,9 +1263,8 @@ function CostSummaryTab({
         appliedRouteIsStale(persistedAppliedRouteId, comparison?.routes) && (
           <div className="rounded border border-destructive/40 bg-destructive/5 px-3 py-2 mb-2 text-xs text-destructive space-y-0.5">
             <p>
-              These operations are from an earlier route (
-              <strong>{persistedAppliedRouteId}</strong>), not this process. Apply a route
-              to replace them.
+              From an earlier route (<strong>{persistedAppliedRouteId}</strong>). Apply to
+              replace them.
             </p>
             {lastApplyError(item) && (
               <ConciseNote
@@ -1294,9 +1278,8 @@ function CostSummaryTab({
       {!isScenarioReady && !hasStoredProcs && (
         <div className="pl-2 pb-2">
           <div className="rounded border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
-            Set a material grade, Digital Factory and batch size and press
-            <strong> Apply</strong>. The part is analysed first; operations and costs are
-            computed from the applied scenario against that analysis, never before it.
+            Set a material grade, Digital Factory and batch size, then press
+            <strong> Apply</strong>.
           </div>
         </div>
       )}
@@ -1304,9 +1287,7 @@ function CostSummaryTab({
       {materialSettled && !hasStoredProcs && !isLoadingProcRecords && (
         <div className="pl-2 pb-2">
           <div className="rounded border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
-            No process route applied yet. Press <strong>Apply</strong> to analyse the
-            part, then compute and save the route for this scenario. Process cost is taken
-            from the applied route, never from an unapplied estimate.
+            No route applied yet. Press <strong>Apply</strong>.
           </div>
         </div>
       )}
