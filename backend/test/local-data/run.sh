@@ -190,6 +190,17 @@ CREATE TABLE public.raw_material_properties (raw_material_id uuid NOT NULL REFER
 ALTER TABLE public.raw_materials ADD COLUMN cost_units varchar(50), ADD COLUMN base_cost_per_unit_usd numeric(12,4),
   ADD COLUMN is_global boolean DEFAULT false, ADD COLUMN regrinding boolean DEFAULT false, ADD COLUMN yield_factor numeric(5,4) DEFAULT 0.85,
   ADD COLUMN scrap_factor numeric(5,4) DEFAULT 0.05;
+ALTER TABLE public.raw_materials ADD COLUMN en_name varchar(255), ADD COLUMN ultimate_tensile_strength numeric(10,2),
+  ADD COLUMN yield_tensile_strength numeric(10,2), ADD COLUMN shearing_strength numeric(10,2), ADD COLUMN elongation_pct numeric,
+  ADD COLUMN hardness numeric(10,2), ADD COLUMN hardness_system varchar(50), ADD COLUMN elastic_modulus_gpa numeric, ADD COLUMN poisson_ratio numeric,
+  ADD COLUMN thermal_conductivity_w_mk numeric, ADD COLUMN electrical_conductivity_iacs_pct numeric, ADD COLUMN solidus_temp_c numeric(8,2),
+  ADD COLUMN liquidus_temp_c numeric(8,2), ADD COLUMN melting_temp_c numeric(10,2);
+CREATE TABLE public.material_aliases (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  raw_material_id uuid NOT NULL REFERENCES public.raw_materials(id) ON DELETE CASCADE, alias varchar(100) NOT NULL,
+  alias_normalized varchar(100) GENERATED ALWAYS AS (upper(regexp_replace(alias, '[\s\-]', '', 'g'))) STORED, created_at timestamptz DEFAULT now());
+CREATE UNIQUE INDEX material_aliases_normalized_key ON public.material_aliases (alias_normalized);
+INSERT INTO public.raw_materials (name, grade, material_group, cut_code)
+  VALUES ('Generic Aluminum, ANSI 6101', 'Generic Aluminum, ANSI 6101', 'Ferrous & Non-Ferrous', 30.11);
 -- the machine table (00_stubs.sql has it), plus the columns migration 981 reads and writes: a Black Oxide machine with no labor rate, and two machines of its wage grade that agree on one
 -- machine_name (migration 130) and updated_at as the real database has them: migration 1043 matches each turning machine by class and name
 ALTER TABLE public.mhr_records ADD COLUMN machine_class varchar(100), ADD COLUMN usd_labor_rate_per_hr numeric, ADD COLUMN usd_lhr_total numeric,
@@ -282,7 +293,10 @@ INSERT INTO public.raw_materials (name, material_group) VALUES ('Aluminum, AA 11
 -- the machine envelope columns as the real database has them (migration 755 fills them for the lathes): migration 1093 fills them for the multi-spindle machines
 ALTER TABLE public.mhr_records ADD COLUMN max_diameter_mm numeric(10,2), ADD COLUMN max_length_mm numeric(10,2);
 -- the thickness limits as the real database has them (migration 324): migration 1164 leaves alone the one row that breaks their constraint
-ALTER TABLE public.mhr_records ADD COLUMN max_thickness_ms_mm numeric(10,2), ADD COLUMN max_thickness_al_mm numeric(10,2);
+ALTER TABLE public.mhr_records ADD COLUMN max_thickness_ms_mm numeric(10,2), ADD COLUMN max_thickness_al_mm numeric(10,2),
+  ADD COLUMN max_thickness_cu_mm numeric(10,2), ADD COLUMN power_kw numeric(10,2);
+INSERT INTO public.mhr_records (process_group, machine_class, machine_name, location, power_kw)
+  VALUES ('Sheet Metal', 'fiber_laser', 'Fiber Laser 3 kW', 'USA', 3);
 -- the taxonomy columns as the real database has them (migration 609): migration 1094 adds the Multi-Spindle Machining > Simultaneous Turning row
 ALTER TABLE public.process_taxonomy ADD COLUMN default_machine_name varchar(200), ADD COLUMN notes text;
 -- the operation catalog as the real database has it (migration 609, with its tenant column), and the six lathes' Thread Turning//Ring rows
