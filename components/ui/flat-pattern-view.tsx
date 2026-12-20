@@ -26,9 +26,12 @@ interface FlatPatternViewProps {
   outlineSource?:
     | 'wire_walk'
     | 'unavailable'
+    | 'dxf'
     | 'drawing_flat_view'
     | 'drawing_view'
+    | 'drawing_bends'
     | 'drawing_weight'
+    | 'drawing_size'
     | undefined;
   boundingLengthMm?: number | undefined;
   boundingWidthMm?: number | undefined;
@@ -200,11 +203,13 @@ function SingleFlatPatternView({
           value={
             outlineSource === 'wire_walk'
               ? 'verified geometry'
-              : outlineSource === 'drawing_flat_view'
-                ? "the drawing's flat pattern"
-                : outlineSource === 'drawing_view'
-                  ? "the drawing's view of the blank"
-                  : 'unavailable'
+              : outlineSource === 'dxf'
+                ? "the part's DXF"
+                : outlineSource === 'drawing_flat_view'
+                  ? "the drawing's flat pattern"
+                  : outlineSource === 'drawing_view'
+                    ? "the drawing's view of the blank"
+                    : 'unavailable'
           }
         />
 

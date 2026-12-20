@@ -13,7 +13,13 @@ export interface PackOperation {
   totalCost: number;
 }
 
-export type PackBlankSource = 'drawing_flat_view' | 'drawing_view' | 'drawing_weight';
+export type PackBlankSource =
+  | 'dxf'
+  | 'drawing_flat_view'
+  | 'drawing_view'
+  | 'drawing_bends'
+  | 'drawing_weight'
+  | 'drawing_size';
 
 export interface PackRow {
   itemId: string;

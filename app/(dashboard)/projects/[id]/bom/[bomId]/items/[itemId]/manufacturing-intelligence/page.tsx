@@ -90,6 +90,7 @@ import { applyGate } from '@/lib/analysis/analysis-status';
 import { cueAnalysisStatus } from '@/lib/analysis/analysis-cue';
 import { AnalysisStatusChip } from '@/components/features/analysis/AnalysisStatusChip';
 import { GeometryStateChip } from '@/components/features/analysis/GeometryStateChip';
+import { SheetBlankViews } from '@/components/features/bom/SheetBlankViews';
 import { SpecificationView } from '@/components/features/bom/SpecificationView';
 import { MachiningAllowancePanel } from '@/components/features/casting-viewer/MachiningAllowancePanel';
 import { SandCastingFeaturesPanel } from '@/components/features/casting-viewer/SandCastingFeaturesPanel';
@@ -11938,6 +11939,51 @@ export default function ManufacturingIntelligencePage() {
                             </button>
                           </div>
                         )}
+                        {drawingOnly &&
+                          (item.familyClassification ??
+                            item.featureGraph?.classification.family) === 'sheet_metal' && (
+                            <SheetBlankViews
+                              flat={{
+                                bomItemId: item.id,
+                                partName: item.partName ?? item.name,
+                                outlinePointsMm:
+                                  item.featureGraph?.summary?.flatPatternOutlinePointsMm,
+                                holesMm: item.featureGraph?.summary?.flatPatternHolesMm,
+                                outlineSource:
+                                  item.featureGraph?.summary?.flatPatternOutlineSource,
+                                blanks: item.featureGraph?.summary?.flatPatternBlanks,
+                                boundingLengthMm:
+                                  item.featureGraph?.summary?.flatPatternBoundingLengthMm,
+                                boundingWidthMm:
+                                  item.featureGraph?.summary?.flatPatternBoundingWidthMm,
+                                flatPatternAreaMm2: item.flatPatternAreaMm2,
+                                materialLabel: item.material ?? undefined,
+                                gradeLabel: item.materialGrade ?? undefined,
+                                processConflict: processChoiceConflict(
+                                  item.featureGraph?.classification,
+                                ),
+                                thicknessMm: effectiveSheetThicknessMm(item),
+                                cutLengthMm: item.cutLengthMm,
+                                bendCount: item.bendCount,
+                                holeCount: item.holeCount,
+                                pierceCount: item.pierceCount,
+                              }}
+                              nest={{
+                                bomItemId: item.id,
+                                quantity: batchSize ?? 1,
+                                sheetWidthMm: partCost?.blankSpec?.sheetWidthMm,
+                                sheetLengthMm: partCost?.blankSpec?.sheetLengthMm,
+                                kerfMm: partCost?.blankSpec?.kerfMm,
+                                kerfSource: partCost?.blankSpec?.kerfSource,
+                                edgeMarginMm: partCost?.blankSpec?.edgeMarginMm,
+                                sheetSource: partCost?.blankSpec?.sheetSource,
+                                candidateSheets: partCost?.blankSpec?.candidateSheets,
+                                materialLabel: item.material ?? undefined,
+                                gradeLabel: item.materialGrade ?? undefined,
+                                thicknessMm: effectiveSheetThicknessMm(item),
+                              }}
+                            />
+                          )}
                       </div>
                     </PanelHeader>
                     <ModelDrawingMismatch itemId={item.id} geometry={partGeometry} />
