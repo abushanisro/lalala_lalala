@@ -42,6 +42,90 @@ export function plainSheetMeasure(
   return { ratio, refuse: null, warn: null };
 }
 
+export interface SheetKnown {
+  thicknessMm: number;
+  flatAreaMm2: number;
+  bendCount: number;
+  areaMethod: string | null;
+  hasFlatRectangle: boolean;
+  hasFlatOutline: boolean;
+  drawingOnly: boolean;
+  drawingStock: { form: string | null; stated: string | null } | null;
+  drawingFlatWhy: string | null;
+}
+
+const SHEET_STOCK = new Set(['sheet', 'plate', 'flat_bar']);
+
+const clause = (text: string): string =>
+  (text.charAt(0).toLowerCase() + text.slice(1)).trim().replace(/\.$/, '');
+
+const text = (v: unknown): string | null =>
+  typeof v === 'string' && v.trim() !== '' ? v : null;
+
+export function sheetKnownOf(
+  item: { file3dPath?: string | null; fileStepPath?: string | null },
+  summary: unknown,
+  thicknessMm: number,
+  flatAreaMm2: number,
+  bendCount: number,
+): SheetKnown {
+  const s = (typeof summary === 'object' && summary !== null ? summary : {}) as Record<
+    string,
+    unknown
+  >;
+  const sheet =
+    typeof s.drawingSheet === 'object' && s.drawingSheet !== null
+      ? (s.drawingSheet as {
+          stock?: { form?: unknown; stated?: unknown };
+          flatWhy?: unknown;
+        })
+      : null;
+  const outline = s.flatPatternOutlinePointsMm;
+  const flatWhy = text(sheet?.flatWhy);
+  return {
+    thicknessMm,
+    flatAreaMm2,
+    bendCount,
+    areaMethod: text(s.flatPatternAreaMethod),
+    hasFlatRectangle:
+      Number(s.flatPatternBoundingLengthMm) > 0 &&
+      Number(s.flatPatternBoundingWidthMm) > 0,
+    hasFlatOutline: Array.isArray(outline) && outline.length >= 3,
+    drawingOnly: !item.file3dPath && !item.fileStepPath,
+    drawingStock: sheet?.stock
+      ? { form: text(sheet.stock.form), stated: text(sheet.stock.stated) }
+      : null,
+    drawingFlatWhy: flatWhy ? clause(flatWhy) : null,
+  };
+}
+
+export function unknownSheetReason(s: SheetKnown): string | null {
+  const stock = s.drawingStock;
+  if (
+    s.drawingOnly &&
+    !(s.flatAreaMm2 > 0) &&
+    stock?.form != null &&
+    !SHEET_STOCK.has(stock.form)
+  )
+    return `the drawing does not show a part cut from sheet: it states ${stock.stated ?? 'no sheet, plate or flat bar'} as the stock, and ${s.drawingFlatWhy ?? 'no view is the flat blank'}`;
+  if (!(s.thicknessMm > 0))
+    return s.drawingOnly
+      ? 'the sheet thickness is not known: the drawing states none and no view of the blank was measured'
+      : 'the sheet thickness is not known: it was not measured from the model';
+  if (!(s.flatAreaMm2 > 0))
+    return s.drawingOnly
+      ? `the flat blank is not known: ${s.drawingFlatWhy ?? 'no view on the drawing is the flat blank'}`
+      : 'the flat blank is not known: it was not unfolded from the model';
+  const unfoldFailed =
+    s.bendCount > 0 &&
+    (s.areaMethod != null
+      ? s.areaMethod.includes('dominant_face_only')
+      : !s.drawingOnly && !s.hasFlatRectangle && !s.hasFlatOutline);
+  return unfoldFailed
+    ? `the bent part was not unfolded: only its largest face was measured (${Math.round(s.flatAreaMm2).toLocaleString('en-US')} mm²), which leaves out its flanges, so its blank is not known`
+    : null;
+}
+
 export function notASheetLine(reason: string): ProcessLineCost {
   return {
     process: SHEET_METAL_PROCESS_GROUP,

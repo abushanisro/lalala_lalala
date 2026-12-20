@@ -1,6 +1,4 @@
-import {
-  costGapsOf,
-} from '../../../../../modules/bom-items/costing/shared/core/cost-gaps';
+import { costGapsOf } from '../../../../../modules/bom-items/costing/shared/core/cost-gaps';
 import {
   findRouteDataGaps,
   selectAppliableRoute,
@@ -11,6 +9,8 @@ import {
   notASheetRoute,
   plainSheetMeasure,
   SHEET_METAL_NOT_COSTED,
+  sheetKnownOf,
+  unknownSheetReason,
 } from '../../../../../modules/bom-items/costing/sheet-metal/not-a-sheet';
 
 const MACHINED_BODY_MM3 = 23_000_662;
@@ -101,9 +101,7 @@ describe('notASheetCostSummary: the whole Sheet Metal quote of a part that is no
   });
 
   it('the cost panel shows that one gap, not a missing material price', () => {
-    expect(costGapsOf(summary)).toEqual([
-      `Sheet Metal not costed: ${REFUSED}.`,
-    ]);
+    expect(costGapsOf(summary)).toEqual([`Sheet Metal not costed: ${REFUSED}.`]);
   });
 });
 
@@ -126,5 +124,97 @@ describe('notASheetRoute: the route Apply writes for a part that is not one shee
 
   it('Apply can still pick it (Apply never fails): it is the route selected when nothing else is offered', () => {
     expect(selectAppliableRoute([route])?.routeId).toBe(NOT_A_SHEET_ROUTE_ID);
+  });
+});
+
+describe('unknownSheetReason: a Sheet Metal quote needs the sheet to be known', () => {
+  const drawingTurned = {
+    drawingSheet: {
+      flat: null,
+      flatWhy:
+        'No view on the drawing is the flat blank: none is titled as a flat pattern, and no outline weighs what the drawing states.',
+      stock: { form: 'other', stated: 'EN 10277-3 bar', thicknessMm: null },
+    },
+    bendCount: 0,
+  };
+
+  it('refuses a drawing-only part whose stock is not sheet, plate or flat bar and that has no flat blank', () => {
+    const reason = unknownSheetReason(sheetKnownOf({}, drawingTurned, 0, 0, 0));
+    expect(reason).toBe(
+      'the drawing does not show a part cut from sheet: it states EN 10277-3 bar as the stock, and no view on the drawing is the flat blank: none is titled as a flat pattern, and no outline weighs what the drawing states',
+    );
+  });
+
+  it('refuses a part with no thickness or no flat blank, saying which, for a model and for a drawing', () => {
+    const cad = { file3dPath: 'x.step' };
+    expect(unknownSheetReason(sheetKnownOf(cad, {}, 0, 50_000, 0))).toBe(
+      'the sheet thickness is not known: it was not measured from the model',
+    );
+    expect(unknownSheetReason(sheetKnownOf(cad, {}, 2, 0, 0))).toBe(
+      'the flat blank is not known: it was not unfolded from the model',
+    );
+    const sheetDrawing = {
+      drawingSheet: {
+        ...drawingTurned.drawingSheet,
+        stock: { form: 'sheet', stated: '2 mm sheet' },
+      },
+    };
+    expect(unknownSheetReason(sheetKnownOf({}, sheetDrawing, 2, 0, 0))).toMatch(
+      /^the flat blank is not known: no view on the drawing is the flat blank/,
+    );
+  });
+
+  it('refuses a bent part whose unfold fell back to its largest face, by the engine method or, for an older analysis, by a missing flat layout', () => {
+    const cad = { file3dPath: 'x.step' };
+    expect(
+      unknownSheetReason(
+        sheetKnownOf(cad, { flatPatternAreaMethod: 'dominant_face_only' }, 3, 1096, 16),
+      ),
+    ).toMatch(
+      /^the bent part was not unfolded: only its largest face was measured \(1,096 mm²\)/,
+    );
+    expect(
+      unknownSheetReason(
+        sheetKnownOf(cad, { flatPatternOutlineSource: 'unavailable' }, 3, 1096, 16),
+      ),
+    ).toMatch(/^the bent part was not unfolded/);
+  });
+
+  it('passes a flat part measured from its largest face, an unfolded bent part, and a drawing blank', () => {
+    const cad = { file3dPath: 'x.step' };
+    expect(
+      unknownSheetReason(
+        sheetKnownOf(cad, { flatPatternAreaMethod: 'dominant_face_only' }, 2, 40_000, 0),
+      ),
+    ).toBeNull();
+    expect(
+      unknownSheetReason(
+        sheetKnownOf(
+          cad,
+          {
+            flatPatternAreaMethod: 'true_unfold (4/4 bends, 5 panels)',
+            flatPatternBoundingLengthMm: 300,
+            flatPatternBoundingWidthMm: 200,
+          },
+          2,
+          55_000,
+          4,
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      unknownSheetReason(
+        sheetKnownOf(
+          {},
+          {
+            flatPatternAreaMethod: 'drawing_flat_view',
+            drawingSheet: { stock: { form: 'flat_bar', stated: 'AL bar 10x80' } },
+          },
+          10,
+          28_000,
+          2,
+        ),
+      ),
+    ).toBeNull();
   });
 });
