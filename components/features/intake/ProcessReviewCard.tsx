@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { ListSearch } from '@/components/features/intake/ListSearch';
 import { Button } from '@/components/ui/button';
 import { CheckCircle2, Trash2, Undo2 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
@@ -28,6 +29,7 @@ const NONE_COSTED = {
 
 export function ProcessReviewCard({
   review,
+  groups = [],
   from,
   approved,
   removed: leftOut,
@@ -37,6 +39,7 @@ export function ProcessReviewCard({
   onShowPart,
 }: {
   review: ProcessReview;
+  groups?: readonly string[];
   from: 'build' | 'planner' | 'ask';
   approved?: (string | null)[] | undefined;
   removed?: string[] | undefined;
@@ -116,9 +119,42 @@ export function ProcessReviewCard({
             : `How ${review.suggestions[0]?.part ?? 'the part'} could be made`}
         </p>
         {removable && (
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Remove the parts you do not want costed: the OK costs the others.
-          </p>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+              Remove the parts you do not want costed: the OK costs the others.
+            </p>
+            <div className="flex shrink-0 gap-1">
+              {kept > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-destructive"
+                  disabled={busy || sending}
+                  onClick={() => {
+                    setRemoved(review.suggestions.map(() => true));
+                  }}
+                  title="Take every part off the list, then put back the ones to cost"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Remove all
+                </Button>
+              )}
+              {kept < review.suggestions.length && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 gap-1.5 px-2 text-xs"
+                  disabled={busy || sending}
+                  onClick={() => {
+                    setRemoved(review.suggestions.map(() => false));
+                  }}
+                >
+                  <Undo2 className="h-3.5 w-3.5" /> Put all back
+                </Button>
+              )}
+            </div>
+          </div>
         )}
       </div>
       <div className="divide-y divide-border">
@@ -160,6 +196,7 @@ export function ProcessReviewCard({
                     },
                   }
                 : {})}
+              groups={groups}
               chosen={chosen[i] ?? null}
               typed={typed[i] ?? ''}
               disabled={busy || sending || passed}
@@ -267,6 +304,7 @@ function PartProcesses({
   index,
   suggestion,
   many,
+  groups,
   chosen,
   typed,
   disabled,
@@ -278,6 +316,7 @@ function PartProcesses({
   index: number;
   suggestion: ProcessSuggestion;
   many: boolean;
+  groups: readonly string[];
   chosen: string | null;
   typed: string;
   disabled: boolean;
@@ -287,6 +326,9 @@ function PartProcesses({
   onShow?: () => void;
 }) {
   const own = typed.trim() !== '';
+  const rest = groups.filter(
+    (group) => !suggestion.options.some((option) => option.processGroup === group),
+  );
   const ROW =
     'flex items-center gap-3 rounded-xl border px-3 py-2 text-sm transition-colors';
   const MARK =
@@ -404,6 +446,14 @@ function PartProcesses({
             </label>
           );
         })}
+        {rest.length > 0 && (
+          <ListSearch
+            rest={rest}
+            listed="processes"
+            label={`Search processes for ${suggestion.part}`}
+            onChoose={onType}
+          />
+        )}
         <label
           className={`${ROW} cursor-text has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${own ? 'border-primary bg-primary/5' : 'border-transparent hover:bg-muted/60'}`}
         >

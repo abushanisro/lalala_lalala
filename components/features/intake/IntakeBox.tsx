@@ -1272,6 +1272,7 @@ export function IntakeBox({
               thread={shown}
               busy={working || editing !== null}
               planWaits={plan !== null}
+              groups={groups}
               onAnswer={answer}
               onApprove={approve}
               onUndo={undo}
@@ -1923,6 +1924,7 @@ function Conversation({
   thread,
   busy,
   planWaits,
+  groups,
   onAnswer,
   onApprove,
   onUndo,
@@ -1940,6 +1942,7 @@ function Conversation({
   thread: Entry[];
   busy: boolean;
   planWaits: boolean;
+  groups: readonly string[];
   openView: number | null;
   onOpenView: (entry: ViewEntry) => void;
   shown: { itemId: string; shown: ShownFeatures } | null;
@@ -2029,6 +2032,7 @@ function Conversation({
             <ProcessReviewCard
               key={entry.id}
               review={entry.review}
+              groups={groups}
               from={entry.from}
               approved={entry.approved}
               removed={entry.removed}
