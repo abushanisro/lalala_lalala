@@ -8,6 +8,7 @@ import {
   quoteFilterValue,
 } from '../../../../common/db/postgrest-filter';
 import { CalculatorCatalogService } from '../../services/calculator-catalog.service';
+import type { CamTime } from '../cam/cam-time';
 import type { CostContext } from '../casting/casting-finishing';
 import { lineToLocal } from '../casting/sand/sand-cost';
 import { SandMachineService } from '../casting/sand/sand-machine.service';
@@ -22,7 +23,9 @@ import {
   COMPOSITES_PROCESS_GROUP,
   COMPOSITES_ROUTE_CLASSES,
   COMPOSITES_ROUTES,
-  type CompositeDrillData,
+  COMPOSITES_CLASS,
+  TRIM_EDGE_FEATURE,
+  type CompositeRouterGeometry,
   type CompositeMaterial,
   type CompositePart,
   type CompositesRoute,
@@ -30,11 +33,6 @@ import {
   type CompositesRouteKey,
   type LaminateLevel,
 } from './composites-route';
-
-import type {
-  DrillReamRow,
-  MaterialGroupRow,
-} from '../machining/lookup/workbook-cutting-data';
 
 const SOURCE_VERSION = '2026-Composites';
 const NUMBER_KEYS = [
@@ -98,6 +96,7 @@ export interface CompositeLaminateSummary {
         faceIds?: number[];
       }[]
     | null;
+  router?: CompositeRouterGeometry | null;
   levels?: Array<{
     thicknessMm: number;
     regionAreaMm2: number;
@@ -177,36 +176,6 @@ export function compositeMaterialOf(
   };
 }
 
-export function compositeDrillData(
-  groups: readonly MaterialGroupRow[] | null | undefined,
-  rows: readonly DrillReamRow[] | null | undefined,
-): CompositeDrillData | null {
-  const material = groups?.find(
-    (g) => g.MaterialClass === 'composite',
-  )?.DrillReamMaterial;
-  const own = (rows ?? [])
-    .flatMap((r) => {
-      const [minMm, maxMm, vcMPerMin, feedMmPerRev] = [
-        num(r.DiameterMinMm),
-        positive(r.DiameterMaxMm),
-        positive(r.SpeedMinMPerMin),
-        positive(r.FeedMmPerRev),
-      ];
-      return r.WorkMaterial === material &&
-        r.Operation === 'Drilling' &&
-        minMm != null &&
-        maxMm != null &&
-        vcMPerMin != null &&
-        feedMmPerRev != null
-        ? [{ minMm, maxMm, vcMPerMin, feedMmPerRev }]
-        : [];
-    })
-    .sort((a, b) => a.minMm - b.minMm);
-  return material && own.length
-    ? { rows: own, source: `tblDrillReamData, ${material}` }
-    : null;
-}
-
 export function compositeLaminateOf(features: unknown): Raw | null {
   const f = rec(features);
   if (!f?.extraction_version) return null;
@@ -266,6 +235,7 @@ export function compositeLaminateOf(features: unknown): Raw | null {
           ]
         : [];
     }),
+    router: routerGeometryOf(f),
     levels: list(rec(f.thickness)?.levels).map((raw) => {
       const l = rec(raw) ?? {};
       return {
@@ -275,6 +245,64 @@ export function compositeLaminateOf(features: unknown): Raw | null {
         faceIds: (l.face_ids ?? []) as number[],
       };
     }),
+  };
+}
+
+const points = (v: unknown): number[][] =>
+  list(v).flatMap((p) =>
+    Array.isArray(p) && p.length === 2 && p.every((c) => Number.isFinite(c))
+      ? [[Number(p[0]), Number(p[1])]]
+      : [],
+  );
+const ids = (v: unknown): number[] =>
+  list(v).filter((x): x is number => Number.isInteger(x) && Number(x) >= 0);
+const vec3 = (v: unknown): number[] | null =>
+  Array.isArray(v) && v.length === 3 && v.every((c) => Number.isFinite(c))
+    ? v.map(Number)
+    : null;
+
+export function routerGeometryOf(
+  f: Readonly<Record<string, unknown>>,
+): CompositeRouterGeometry | null {
+  const outline = rec(f.outline);
+  const frame = rec(outline?.frame);
+  const [u, v, n] = [vec3(frame?.u), vec3(frame?.v), vec3(frame?.n)];
+  const [lo, hi] = [num(frame?.lo), num(frame?.hi)];
+  const rings = list(outline?.rings_uv)
+    .map(points)
+    .filter((r) => r.length >= 4);
+  if (!u || !v || !n || lo == null || hi == null || !(hi > lo) || rings.length === 0)
+    return null;
+  const trim = list(rec(f.feature_graph_v2)?.features)
+    .map(rec)
+    .find((x) => x?.id === TRIM_EDGE_FEATURE);
+  return {
+    frame: { u, v, n, lo, hi },
+    outline: rings,
+    holes: list(f.holes).flatMap((raw) => {
+      const h = rec(raw) ?? {};
+      const [d, depth] = [positive(h.diameter_mm), positive(h.depth_mm)];
+      const centre = points([h.center_uv]).at(0);
+      return typeof h.id === 'string' && d != null && depth != null && centre
+        ? [
+            {
+              id: h.id,
+              diameter_mm: d,
+              depth_mm: depth,
+              center_uv: centre,
+              face_ids: ids(h.face_ids),
+            },
+          ]
+        : [];
+    }),
+    cutouts: list(f.cutouts).flatMap((raw) => {
+      const c = rec(raw) ?? {};
+      const ring = points(c.ring_uv);
+      return typeof c.id === 'string' && ring.length >= 4
+        ? [{ id: c.id, ring_uv: ring, face_ids: ids(c.face_ids) }]
+        : [];
+    }),
+    trim_face_ids: ids(rec(list(trim?.occurrences)[0])?.face_ids),
   };
 }
 
@@ -325,13 +353,27 @@ export function compositePart(m: CompositeLaminateSummary | null | undefined): {
       holes: (m.holes ?? []).flatMap((h) => {
         const [diameterMm, depthMm] = [positive(h.diameterMm), positive(h.depthMm)];
         return diameterMm != null && depthMm != null
-          ? [{ featureId: h.featureId ?? null, diameterMm, depthMm, faceIds: h.faceIds ?? [] }]
+          ? [
+              {
+                featureId: h.featureId ?? null,
+                diameterMm,
+                depthMm,
+                faceIds: h.faceIds ?? [],
+              },
+            ]
           : [];
       }),
       cutouts: (m.cutouts ?? []).flatMap((c) => {
         const [areaMm2, perimeterMm] = [positive(c.areaMm2), positive(c.perimeterMm)];
         return areaMm2 != null && perimeterMm != null
-          ? [{ featureId: c.featureId ?? null, areaMm2, perimeterMm, faceIds: c.faceIds ?? [] }]
+          ? [
+              {
+                featureId: c.featureId ?? null,
+                areaMm2,
+                perimeterMm,
+                faceIds: c.faceIds ?? [],
+              },
+            ]
           : [];
       }),
     },
@@ -350,7 +392,7 @@ export interface CompositesCostRequest {
   batchSize: number;
   usdToLocal: number;
   costContext: CostContext;
-  drilling?: CompositeDrillData | null;
+  camTimes?: (machineIds: string[]) => Promise<(machineId: string) => CamTime | null>;
   toUsd?: (value: number, currency: string) => number | null;
   annualVolume?: number | null;
   productionLifeYears?: number | null;
@@ -560,6 +602,9 @@ export class CompositesCostService {
       COMPOSITES_ROUTES.find((r) => r.key === v)?.key ?? null;
     const chosen = keyOf(req.forceRoute) ?? keyOf(o[COMPOSITES_ROUTE_KEY]);
     const core = o[COMPOSITES_CORE_KEY] === 'none' ? 'none' : 'auto';
+    const routerIds = (machines[COMPOSITES_CLASS.router] ?? []).map((m) => m.id);
+    const camTimeOn =
+      req.camTimes && routerIds.length ? await req.camTimes(routerIds) : undefined;
     const { routes, gaps, missing } = buildCompositesRoutes({
       ref: reference,
       spec,
@@ -570,7 +615,7 @@ export class CompositesCostService {
       part,
       machinesByClass: machines,
       costContext: req.costContext,
-      drilling: req.drilling ?? null,
+      camTimeOn,
       energy: energy ? { usdPerKwh: energy.usdPerKwh, source: energy.source } : null,
       consumables: consumables.prices,
       layupTool: tool ? { tool, lifetimeParts } : null,

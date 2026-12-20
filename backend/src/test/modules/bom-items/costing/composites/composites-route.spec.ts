@@ -1,6 +1,7 @@
 import {
   allCompositesMachines,
-  compositeDrilling,
+  camFor,
+  camOf,
   compositeMaterial,
   realCompositesReference,
 } from './composites-test-data';
@@ -15,7 +16,6 @@ import {
 import { buildCompositesCostSummary } from '../../../../../modules/bom-items/costing/composites/composites-cost-summary';
 import {
   compositeLaminateOf,
-  compositeDrillData,
   compositeMaterialOf,
   compositePart,
 } from '../../../../../modules/bom-items/costing/composites/composites-cost.service';
@@ -37,9 +37,7 @@ import {
   plyRollNest,
   plyStack,
   routeMaterial,
-  trimSeconds,
-  compositeCutFeatures,
-  drillSeconds,
+  camFeatureOf,
   type CompositePart,
   type CompositesRoute,
   type CompositeMaterial,
@@ -90,18 +88,22 @@ const SANDWICH: CompositePart = {
     { thicknessMm: 17, regionAreaMm2: 15000, regionPerimeterMm: 500, faceIds: [7] },
   ],
 };
-const input = (over: Partial<CompositesRouteInput> = {}): CompositesRouteInput => ({
-  ref: realCompositesReference(),
-  spec: loadCompositesCalculatorSpec(),
-  calculators: compositesCalculatorsByName(),
-  material: compositeMaterial('Generic Ply Material'),
-  coreMaterial: compositeMaterial('Generic Core Material'),
-  part: PLATE,
-  machinesByClass: allCompositesMachines(),
-  scenario: { batchSize: 10, route: null },
-  costContext: ZERO,
-  ...over,
-});
+const input = (over: Partial<CompositesRouteInput> = {}): CompositesRouteInput => {
+  const part = over.part ?? PLATE;
+  return {
+    ref: realCompositesReference(),
+    spec: loadCompositesCalculatorSpec(),
+    calculators: compositesCalculatorsByName(),
+    material: compositeMaterial('Generic Ply Material'),
+    coreMaterial: compositeMaterial('Generic Core Material'),
+    part,
+    machinesByClass: allCompositesMachines(),
+    scenario: { batchSize: 10, route: null },
+    costContext: ZERO,
+    camTimeOn: () => camFor(part),
+    ...over,
+  };
+};
 const routeOf = (
   key: string,
   over: Partial<CompositesRouteInput> = {},
@@ -163,10 +165,7 @@ describe('the layup routes on the real memory/Composites data', () => {
   it('Generic Ply Material (woven, Can HLU only) is laid by hand: tape and fiber placement are not routes for it, and say why', () => {
     const { routes, gaps } = buildCompositesRoutes(input());
     expect(routes.map((r) => r.key)).toEqual(['hand_layup']);
-    expect(gaps.map((g) => g.key)).toEqual([
-      'tape_layup',
-      'fiber_placement',
-    ]);
+    expect(gaps.map((g) => g.key)).toEqual(['tape_layup', 'fiber_placement']);
     expect(gaps[0]!.reason).toContain('Can ATL false');
   });
 
@@ -363,26 +362,12 @@ describe('the laminate as auto-fill promotes it', () => {
   });
 });
 
-const DRILL = compositeDrilling();
 const must = <T>(v: T | null | undefined, what: string): T => {
   if (v == null) throw new Error(`no ${what}`);
   return v;
 };
 
-describe('the drilling data for composites', () => {
-  it('is the cut code 60.0 rows of tblDrillReamData that tblCuttingMaterialGroup names for the class composite', () => {
-    expect(DRILL?.rows).toEqual([
-      { minMm: 0.1, maxMm: 19.9, vcMPerMin: 150, feedMmPerRev: 0.1 },
-      { minMm: 20, maxMm: 59.9, vcMPerMin: 150, feedMmPerRev: 0.12 },
-      { minMm: 60, maxMm: 60, vcMPerMin: 150, feedMmPerRev: 0.152 },
-    ]);
-    expect(DRILL?.source).toBe('tblDrillReamData, FIBRE COMPOSITE (CUT CODE 60.0)');
-    expect(compositeDrillData([], [])).toBeNull();
-    expect(compositeDrillData(null, null)).toBeNull();
-  });
-});
-
-describe('a thick part laid up as a flat stack: its router work is its CAD features', () => {
+describe('a thick part laid up as a flat stack: its router work is CAM on its CAD features', () => {
   const measured = compositePart({
     form: 'flat_stack',
     stack: { heightMm: 12.8, stockVolumeMm3: 10031.1, removedVolumeMm3: 4278.6 },
@@ -433,6 +418,31 @@ describe('a thick part laid up as a flat stack: its router work is its CAD featu
     ...allCompositesMachines(),
     [COMPOSITES_CLASS.router]: ms,
   });
+  const cam = (machineName: string) =>
+    camOf(
+      [
+        {
+          name: 'DRILL hole-1 - DRILL D9.598',
+          line: 'drill',
+          timeSec: 1.4,
+          faceIds: [40, 41],
+        },
+        {
+          name: 'ROUTE OUTLINE - END MILL D6',
+          line: 'mill',
+          timeSec: 6.2,
+          faceIds: [3, 4],
+        },
+      ],
+      machineName,
+      0.8,
+    );
+  const camOn = (id: string) =>
+    id === 'router-n'
+      ? cam(namedRouter.name)
+      : id === 'router-v'
+        ? cam(virtualRouter.name)
+        : null;
 
   it('lays whole-outline plies through the stack: the bore is drilled, not cut out of the plies', () => {
     expect(ring.openingsAreaMm2).toBe(0);
@@ -445,47 +455,52 @@ describe('a thick part laid up as a flat stack: its router work is its CAD featu
     expect(stack.core).toBeNull();
   });
 
-  it('drills the bore feature through the stack, timed from its own diameter and depth, and trims the outline: no machining of the whole shape', () => {
+  it('times the drilling and the trimming from the CAM operations on the CAD features, each listing its feature: no formula', () => {
     const r = routeOf('hand_layup', {
       part: ring,
       machinesByClass: routers(virtualRouter, namedRouter),
-      drilling: DRILL,
+      camTimeOn: camOn,
     });
     expect(r.lines.slice(-2).map((l) => l.process)).toEqual([
       COMPOSITE_TRIMMING,
       COMPOSITE_DRILLING,
     ]);
-    expect(r.lines.some((l) => l.process === 'Composite Machining')).toBe(false);
-    expect(r.lines.some((l) => l.camTime)).toBe(false);
     const drill = must(r.lines.at(-1), 'drilling line');
-    const sec = (12.8 / (((150 * 1000) / (Math.PI * 9.598)) * 0.1)) * 60;
-    expect(drill.cycleTimeMin).toBeCloseTo(sec / 60, 3);
+    expect(drill.cycleTimeMin).toBeCloseTo(1.4 / 60, 3);
     expect(drill.featureBreakdown).toEqual([
       {
         name: 'Hole 1: Ø9.6 mm x 12.8 mm',
-        featureType: 'Drilled hole',
-        timeSec: Math.round(sec * 100) / 100,
+        featureType: 'Hole',
+        timeSec: 1.4,
         count: 1,
         faceIds: [40, 41],
         featureIds: ['hole-1'],
         occurrenceRefs: [{ featureId: 'hole-1', occurrenceIndex: 0 }],
       },
     ]);
+    expect(drill.camTime?.operations.map((o) => o.name)).toEqual([
+      'DRILL hole-1 - DRILL D9.598',
+    ]);
     expect(drill.actsOnWholePart).toBe(false);
     const trim = must(r.lines.at(-2), 'trim line');
-    expect(trim.cycleTimeMin).toBeCloseTo(trimSeconds(99.26).sec / 60, 3);
-    expect(trim.featureBreakdown?.map((f) => [f.name, f.featureIds])).toEqual([
-      ['Outline: 99.26 mm', ['trim-edge']],
-    ]);
+    expect(trim.cycleTimeMin).toBeCloseTo((6.2 + 0.8) / 60, 3);
+    expect(
+      trim.featureBreakdown?.map((f) => [f.name, f.featureType, f.featureIds]),
+    ).toEqual([['Outline: 99.26 mm', 'Trim edge', ['trim-edge']]]);
+    expect(
+      trim.calculationTrace?.find((t) => t.fieldName === 'Program start and end')?.value,
+    ).toBeCloseTo(0.8, 6);
+    expect(
+      trim.calculationTrace?.find((t) => t.fieldName === 'Cycle Time')?.source,
+    ).toContain('planned from the CAD features');
     expect(r.complete).toBe(true);
-    expect(r.lines.some((l) => l.process === 'No Cost Feature')).toBe(false);
   });
 
   it('chooses a named router over a generic reference (Virtual) one of the same rate, and says so', () => {
     const r = routeOf('hand_layup', {
       part: ring,
       machinesByClass: routers(virtualRouter, namedRouter),
-      drilling: DRILL,
+      camTimeOn: camOn,
     });
     const drill = must(r.lines.at(-1), 'drilling line');
     expect(drill.mhrId).toBe('router-n');
@@ -493,33 +508,53 @@ describe('a thick part laid up as a flat stack: its router work is its CAD featu
     const only = routeOf('hand_layup', {
       part: ring,
       machinesByClass: routers(virtualRouter),
-      drilling: DRILL,
+      camTimeOn: camOn,
     });
     expect(only.lines.at(-1)?.mhrId).toBe('router-v');
   });
 
-  it('with no drilling data on file the router cuts the bore round, as part of the trim, and says why', () => {
+  it('before its CAM program is planned the router lines are not costed and name the router it will be planned on', () => {
     const r = routeOf('hand_layup', {
       part: ring,
-      machinesByClass: routers(namedRouter),
+      machinesByClass: routers(virtualRouter, namedRouter),
+      camTimeOn: () => null,
     });
-    expect(r.lines.some((l) => l.process === COMPOSITE_DRILLING)).toBe(false);
-    const trim = must(r.lines.at(-1), 'trim line');
-    expect(trim.process).toBe(COMPOSITE_TRIMMING);
-    expect(trim.cycleTimeMin).toBeCloseTo(
-      trimSeconds(99.26 + Math.PI * 9.598).sec / 60,
-      3,
-    );
-    expect(trim.featureBreakdown?.map((f) => [f.name, f.featureIds])).toEqual([
-      ['Outline: 99.26 mm', ['trim-edge']],
-      [`Hole 1: Ø9.6 mm: ${Math.round(Math.PI * 9.598 * 100) / 100} mm edge`, ['hole-1']],
+    const trim = must(r.lines.at(-2), 'trim line');
+    const drill = must(r.lines.at(-1), 'drilling line');
+    expect([trim.process, drill.process]).toEqual([
+      COMPOSITE_TRIMMING,
+      COMPOSITE_DRILLING,
     ]);
-    expect(
-      trim.calculationTrace?.find((t) => t.fieldName === 'Hole 1: Ø9.6 mm')?.source,
-    ).toContain('no drilling data on file');
+    expect(trim.mhrId).toBe('router-n');
+    expect(drill.mhrId).toBe('router-n');
+    expect(r.complete).toBe(false);
+    expect(JSON.stringify(trim.machineChoice)).toContain(
+      'its CAM program is not generated yet',
+    );
   });
 
-  it("reads the engine's flat stack as auto-fill stores it, with each hole and cut-out feature and their faces", () => {
+  it('a hole CAM routes round (past the largest drill) is part of the trimming, and no drilling line is left', () => {
+    const big: CompositePart = {
+      ...ring,
+      holes: [{ featureId: 'hole-1', diameterMm: 30, depthMm: 12.8, faceIds: [40] }],
+    };
+    const routed = camOf([
+      { name: 'ROUTE hole-1 - END MILL D6', line: 'mill', timeSec: 4, faceIds: [40] },
+      { name: 'ROUTE OUTLINE - END MILL D6', line: 'mill', timeSec: 6, faceIds: [3] },
+    ]);
+    const r = routeOf('hand_layup', { part: big, camTimeOn: () => routed });
+    expect(r.lines.some((l) => l.process === COMPOSITE_DRILLING)).toBe(false);
+    const trim = must(
+      r.lines.find((l) => l.process === COMPOSITE_TRIMMING),
+      'trim line',
+    );
+    expect(trim.featureBreakdown?.map((f) => [f.name, f.featureIds])).toEqual([
+      ['Hole 1: Ø30 mm x 12.8 mm', ['hole-1']],
+      ['Outline: 99.26 mm', ['trim-edge']],
+    ]);
+  });
+
+  it("reads the engine's flat stack as auto-fill stores it: each hole and cut-out feature, and the geometry its router program is planned from", () => {
     const stored = compositeLaminateOf({
       extraction_version: 'composites-4',
       form: 'flat_stack',
@@ -537,13 +572,46 @@ describe('a thick part laid up as a flat stack: its router work is its CAD featu
         openings: [{ area_mm2: 72.36, perimeter_mm: 30.14, face_ids: [40, 41] }],
         footprint_mm: [31.6, 31.579],
         height_mm: 12.8,
+        frame: { u: [1, 0, 0], v: [0, 0, -1], n: [0, 1, 0], lo: 0, hi: 12.8 },
+        rings_uv: [
+          [
+            [15.8, 0],
+            [0, 15.8],
+            [-15.8, 0],
+            [0, -15.8],
+            [15.8, 0],
+          ],
+        ],
       },
       curvature: { average_per_m: 0 },
       holes: [
-        { id: 'hole-1', diameter_mm: 4, depth_mm: 12.8, face_ids: [50] },
+        {
+          id: 'hole-1',
+          diameter_mm: 4,
+          depth_mm: 12.8,
+          face_ids: [50],
+          center_uv: [2, 3],
+        },
         { diameter_mm: 0 },
       ],
-      cutouts: [{ id: 'cutout-1', area_mm2: 120, perimeter_mm: 46, face_ids: [60, 61] }],
+      cutouts: [
+        {
+          id: 'cutout-1',
+          area_mm2: 120,
+          perimeter_mm: 46,
+          face_ids: [60, 61],
+          ring_uv: [
+            [0, 0],
+            [10, 0],
+            [10, 12],
+            [0, 12],
+            [0, 0],
+          ],
+        },
+      ],
+      feature_graph_v2: {
+        features: [{ id: 'trim-edge', occurrences: [{ face_ids: [7, 8] }] }],
+      },
       thickness: {
         levels: [
           {
@@ -560,7 +628,44 @@ describe('a thick part laid up as a flat stack: its router work is its CAD featu
       form: 'flat_stack',
       openingsAreaMm2: 72.36,
       holes: [{ featureId: 'hole-1', diameterMm: 4, depthMm: 12.8, faceIds: [50] }],
-      cutouts: [{ featureId: 'cutout-1', areaMm2: 120, perimeterMm: 46, faceIds: [60, 61] }],
+      cutouts: [
+        { featureId: 'cutout-1', areaMm2: 120, perimeterMm: 46, faceIds: [60, 61] },
+      ],
+    });
+    expect(stored?.router).toEqual({
+      frame: { u: [1, 0, 0], v: [0, 0, -1], n: [0, 1, 0], lo: 0, hi: 12.8 },
+      outline: [
+        [
+          [15.8, 0],
+          [0, 15.8],
+          [-15.8, 0],
+          [0, -15.8],
+          [15.8, 0],
+        ],
+      ],
+      holes: [
+        {
+          id: 'hole-1',
+          diameter_mm: 4,
+          depth_mm: 12.8,
+          center_uv: [2, 3],
+          face_ids: [50],
+        },
+      ],
+      cutouts: [
+        {
+          id: 'cutout-1',
+          ring_uv: [
+            [0, 0],
+            [10, 0],
+            [10, 12],
+            [0, 12],
+            [0, 0],
+          ],
+          face_ids: [60, 61],
+        },
+      ],
+      trim_face_ids: [7, 8],
     });
     const { part } = compositePart(stored);
     expect(part?.holes).toEqual([
@@ -573,15 +678,13 @@ describe('a thick part laid up as a flat stack: its router work is its CAD featu
     expect(compositeLaminateOf({ form: 'flat_stack' })).toBeNull();
   });
 
-  it('a laminate shell is trimmed on a router along its outline, with nothing to drill', () => {
+  it('a laminate shell with no holes is trimmed on a router, with nothing to drill', () => {
     const r = routeOf('hand_layup');
     expect(r.lines.some((l) => l.process === 'No Cost Feature')).toBe(false);
     expect(r.lines.some((l) => l.process === COMPOSITE_DRILLING)).toBe(false);
     const trim = r.lines.find((l) => l.process === COMPOSITE_TRIMMING);
     expect(trim?.machineClass).toBe(COMPOSITES_CLASS.router);
-    const { sec, feedMmPerMin } = trimSeconds(1000);
-    expect(feedMmPerMin).toBeCloseTo(((128.4 * 1000) / (Math.PI * 6)) * 4 * 0.072, 6);
-    expect(trim?.cycleTimeMin).toBeCloseTo(sec / 60, 3);
+    expect(trim?.cycleTimeMin).toBeCloseTo((3 + 0.5) / 60, 3);
     expect(trim?.totalCost).toBeGreaterThan(0);
   });
 
@@ -599,71 +702,20 @@ describe('a thick part laid up as a flat stack: its router work is its CAD featu
   });
 });
 
-describe('the router work of a laminate is read from its CAD hole and cut-out features', () => {
-  const plate: CompositePart = {
-    ...PLATE,
-    holes: [
-      { featureId: 'hole-1', diameterMm: 6, depthMm: 3, faceIds: [20] },
-      { featureId: 'hole-2', diameterMm: 80, depthMm: 3, faceIds: [21] },
-    ],
-    cutouts: [
-      { featureId: 'cutout-1', areaMm2: 2000, perimeterMm: 180, faceIds: [30, 31, 32, 33] },
-    ],
-  };
-
-  it('a hole feature in the drill table is drilled; a cut-out and a hole past the largest drill are routed', () => {
-    const { drilled, routed } = compositeCutFeatures(plate, DRILL);
-    expect(drilled.map((f) => [f.name, f.featureId, f.faceIds])).toEqual([
-      ['Hole 1: Ø6 mm x 3 mm', 'hole-1', [20]],
-    ]);
-    expect(routed.map((f) => [f.name, f.featureId, f.faceIds])).toEqual([
-      ['Hole 2: Ø80 mm', 'hole-2', [21]],
-      ['Cut-out 1: 2000 mm²', 'cutout-1', [30, 31, 32, 33]],
-    ]);
-    expect(routed[0]?.perimeterMm).toBeCloseTo(Math.PI * 80, 6);
-    expect(routed[0]?.why).toContain('larger than the largest drill on file (60 mm)');
-    expect(routed[1]?.why).toBe('not round: the router cuts its edge');
-  });
-
-  it('the trim line cuts the outline and the routed edges; the drilling line names each hole with its faces', () => {
-    const r = routeOf('hand_layup', { part: plate, drilling: DRILL });
-    const trim = must(
-      r.lines.find((l) => l.process === COMPOSITE_TRIMMING),
-      'trim line',
-    );
-    expect(trim.cycleTimeMin).toBeCloseTo(
-      trimSeconds(1000 + Math.PI * 80 + 180).sec / 60,
-      3,
-    );
-    expect(trim.featureBreakdown?.map((f) => f.featureType)).toEqual([
-      'Trim edge',
-      'Cut-out',
-      'Cut-out',
-    ]);
-    const drill = must(
-      r.lines.find((l) => l.process === COMPOSITE_DRILLING),
-      'drilling line',
-    );
-    expect(drill.featureBreakdown?.map((f) => [f.name, f.faceIds, f.featureIds])).toEqual([
-      ['Hole 1: Ø6 mm x 3 mm', [20], ['hole-1']],
-    ]);
-  });
-
-  it("a drill is held at the machine's spindle limit", () => {
-    const row = must(DRILL?.rows[0], 'drill row');
-    const free = drillSeconds({ diameterMm: 1, depthMm: 3, row }, null);
-    expect(free.limited).toBe(false);
-    expect(free.rpm).toBeCloseTo((150 * 1000) / Math.PI, 6);
-    const held = drillSeconds({ diameterMm: 1, depthMm: 3, row }, 24000);
-    expect(held.limited).toBe(true);
-    expect(held.rpm).toBe(24000);
-    expect(held.sec).toBeCloseTo((3 / (24000 * 0.1)) * 60, 6);
+describe('each CAM operation names the CAD feature it cuts', () => {
+  it('a drill cycle its hole, a route its cut-out or hole, and the outline route the trim edge', () => {
+    expect(camFeatureOf('DRILL hole-1 - DRILL D9.6')).toBe('hole-1');
+    expect(camFeatureOf('ROUTE cutout-2 - END MILL D3')).toBe('cutout-2');
+    expect(camFeatureOf('ROUTE hole-3 - END MILL D6')).toBe('hole-3');
+    expect(camFeatureOf('ROUTE OUTLINE - END MILL D6')).toBe('trim-edge');
+    expect(camFeatureOf('ROUTE OUTLINE 2 - END MILL D6')).toBe('trim-edge');
+    expect(camFeatureOf('ROUGH MILLING - END MILL D10')).toBeNull();
   });
 });
 
-describe('CAM is not part of a composite', () => {
-  it('is required for stock machining, never for a composite laminate or flat stack', () => {
-    expect(camRequired('composite', 'Composites')).toBe(false);
+describe('CAM for a composite', () => {
+  it('is required for a composite laminate costed as Composites, as for stock machining', () => {
+    expect(camRequired('composite', 'Composites')).toBe(true);
     expect(camRequired('composite', 'Stock Machining')).toBe(false);
     expect(camRequired('milled', 'Stock Machining')).toBe(true);
   });
@@ -884,7 +936,11 @@ describe('a dry fabric part is laid as prepreg: no wet layup or resin infusion r
       input({ material: fabric, materials: [] }),
     );
     expect(routes).toEqual([]);
-    expect(gaps.map((g) => g.key)).toEqual(['hand_layup', 'tape_layup', 'fiber_placement']);
+    expect(gaps.map((g) => g.key)).toEqual([
+      'hand_layup',
+      'tape_layup',
+      'fiber_placement',
+    ]);
     expect(gaps[0].reason).toContain('Raw Materials has no carbon material it can lay');
   });
 

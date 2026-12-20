@@ -340,19 +340,171 @@ export function plyRollNest(input: {
 export const COMPOSITE_TRIMMING = 'Composite Trimming';
 export const COMPOSITE_DRILLING = 'Composite Drilling';
 
-export const TRIM_CUTTER = {
-  diameterMm: 6,
-  flutes: 4,
-  vcMPerMin: 128.4,
-  fzMm: 0.072,
-  source:
-    'cut code 60.0 of tblMilling (128.4 m/min); feed per tooth 0.072 mm for a 6 mm 4-flute carbide router, Harvey Tool speeds and feeds for carbon and glass fibre composites, series 9692xx (accessed 2026-12-18)',
-} as const;
+type LineCam = NonNullable<ProcessLineCost['camTime']>;
 
-export function trimSeconds(trimLengthMm: number): { sec: number; feedMmPerMin: number } {
-  const rpm = (TRIM_CUTTER.vcMPerMin * 1000) / (Math.PI * TRIM_CUTTER.diameterMm);
-  const feedMmPerMin = rpm * TRIM_CUTTER.flutes * TRIM_CUTTER.fzMm;
-  return { sec: (trimLengthMm / feedMmPerMin) * 60, feedMmPerMin };
+type CamLineKind = 'mill' | 'drill' | 'tap';
+
+interface RouteCamOperation {
+  name: string;
+  program: string;
+  line: CamLineKind;
+  timeSec: number;
+  holes: number;
+  split?: LineCam['operations'][number]['split'];
+  operation?: string | null;
+  faceIds?: number[];
+  place: number;
+  setup?: { number: number; index: number };
+}
+
+export interface RouteCamTime {
+  source: LineCam['source'];
+  programs: string[];
+  machineName: string | null;
+  millMin: number;
+  drillMin: number;
+  tapMin: number;
+  operations: RouteCamOperation[];
+  unreachedPct: number;
+  notes: string[];
+}
+
+export const camFeatureOf = (operationName: string): string | null => {
+  const head = operationName.split(' - ')[0]?.trim() ?? '';
+  const [verb, what] = head.split(/\s+/, 2);
+  if (verb !== 'DRILL' && verb !== 'ROUTE') return null;
+  if (what === 'OUTLINE') return TRIM_EDGE_FEATURE;
+  return what && /^(hole|cutout)-\d+$/.test(what) ? what : null;
+};
+
+const camOpsOf = (cam: RouteCamTime, which: readonly CamLineKind[]) =>
+  cam.operations.filter((o) => which.includes(o.line));
+
+const camSecOf = (cam: RouteCamTime, which: readonly CamLineKind[]) =>
+  (which.includes('mill') ? cam.millMin * 60 : 0) +
+  (which.includes('drill') ? cam.drillMin * 60 : 0) +
+  (which.includes('tap') ? cam.tapMin * 60 : 0);
+
+const featureNameOf = (
+  featureId: string | null,
+  part: Pick<CompositePart, 'holes' | 'cutouts' | 'trimLengthMm'>,
+  fallback: string,
+): { name: string; type: string } => {
+  if (featureId === TRIM_EDGE_FEATURE)
+    return { name: `Outline: ${r2(part.trimLengthMm)} mm`, type: 'Trim edge' };
+  const hole = part.holes.findIndex((h) => h.featureId === featureId);
+  const h = hole >= 0 ? part.holes.at(hole) : undefined;
+  if (h)
+    return {
+      name: `Hole ${hole + 1}: Ø${r2(h.diameterMm)} mm x ${r2(h.depthMm)} mm`,
+      type: 'Hole',
+    };
+  const cut = part.cutouts.findIndex((c) => c.featureId === featureId);
+  const c = cut >= 0 ? part.cutouts.at(cut) : undefined;
+  if (c)
+    return {
+      name: `Cut-out ${cut + 1}: ${r2(c.areaMm2)} mm²`,
+      type: 'Cut-out',
+    };
+  return { name: fallback, type: 'CAM operation' };
+};
+
+function camRun(
+  cam: RouteCamTime,
+  which: readonly CamLineKind[],
+  sec: number,
+  part: Pick<CompositePart, 'holes' | 'cutouts' | 'trimLengthMm'>,
+): ReferenceCalcRun {
+  const ops = camOpsOf(cam, which);
+  const inOps = ops.reduce((t, o) => t + o.timeSec, 0);
+  return {
+    sec,
+    value: sec,
+    outputs: {},
+    trace: [
+      ...ops.map((o) => {
+        const featureId = camFeatureOf(o.name);
+        const { name } = featureNameOf(featureId, part, o.name);
+        return {
+          fieldName: `${name}: CAM`,
+          displayLabel: name,
+          kind: 'calculated' as const,
+          value: r2(o.timeSec),
+          unit: 's',
+          source: `CAM operation ${o.name}, timed on ${cam.machineName ?? 'this machine'}`,
+          ...(o.faceIds?.length
+            ? { ref: { kind: 'faces' as const, label: name, faceIds: [...o.faceIds] } }
+            : {}),
+        };
+      }),
+      ...(sec - inOps > 0.005
+        ? [
+            {
+              fieldName: 'Program start and end',
+              displayLabel: 'Program start and end',
+              kind: 'calculated' as const,
+              value: r2(sec - inOps),
+              unit: 's',
+              source: 'CAM time outside the operations: the moves to and from the part',
+            },
+          ]
+        : []),
+      {
+        fieldName: 'Cycle Time',
+        displayLabel: 'CAM time on the machine',
+        kind: 'calculated',
+        value: r2(sec),
+        unit: 's',
+        source: `CAM program ${cam.programs.join(', ')}, planned from the CAD features and timed on ${cam.machineName ?? 'this machine'}`,
+      },
+    ],
+    missing: [],
+    calculatorId: null,
+    calculatorVersion: null,
+    lookups: {},
+  };
+}
+
+function camOnLine(cam: RouteCamTime, which: readonly CamLineKind[]): LineCam {
+  return {
+    source: cam.source,
+    programs: cam.programs,
+    machineName: cam.machineName,
+    operations: camOpsOf(cam, which).map((o) => ({
+      name: o.name,
+      program: o.program,
+      timeSec: o.timeSec,
+      holes: o.holes,
+      ...(o.split ? { split: o.split } : {}),
+      ...(o.operation ? { operation: o.operation } : {}),
+      ...(o.faceIds?.length ? { faceIds: o.faceIds } : {}),
+      place: o.place,
+      ...(o.setup ? { setup: o.setup } : {}),
+    })),
+    calculatorMin: null,
+    unreachedPct: cam.unreachedPct,
+  };
+}
+
+export function camFeatureBreakdown(
+  cam: RouteCamTime,
+  which: readonly CamLineKind[],
+  part: Pick<CompositePart, 'holes' | 'cutouts' | 'trimLengthMm'>,
+): FeatureOp[] {
+  return camOpsOf(cam, which)
+    .filter((o) => o.timeSec > 0)
+    .map((o) => {
+      const featureId = camFeatureOf(o.name);
+      const { name, type } = featureNameOf(featureId, part, o.name);
+      return {
+        name,
+        featureType: type,
+        timeSec: r2(o.timeSec),
+        count: 1,
+        ...(o.faceIds?.length ? { faceIds: [...o.faceIds] } : {}),
+        ...featureRefsOf(featureId),
+      };
+    });
 }
 
 export interface CompositeHole {
@@ -369,36 +521,21 @@ export interface CompositeCutout {
   faceIds: readonly number[];
 }
 
-export interface CompositeDrillRow {
-  minMm: number;
-  maxMm: number;
-  vcMPerMin: number;
-  feedMmPerRev: number;
-}
-
-export interface CompositeDrillData {
-  rows: readonly CompositeDrillRow[];
-  source: string;
-}
-
-export interface DrilledFeature {
-  name: string;
-  featureId: string | null;
-  diameterMm: number;
-  depthMm: number;
-  faceIds: readonly number[];
-  row: CompositeDrillRow;
-}
-
-export interface RoutedFeature {
-  name: string;
-  featureId: string | null;
-  perimeterMm: number;
-  faceIds: readonly number[];
-  why: string;
-}
-
 export const TRIM_EDGE_FEATURE = 'trim-edge';
+
+export interface CompositeRouterGeometry {
+  frame: { u: number[]; v: number[]; n: number[]; lo: number; hi: number };
+  outline: number[][][];
+  holes: {
+    id: string;
+    diameter_mm: number;
+    depth_mm: number;
+    center_uv: number[];
+    face_ids: number[];
+  }[];
+  cutouts: { id: string; ring_uv: number[][]; face_ids: number[] }[];
+  trim_face_ids: number[];
+}
 
 export const featureRefsOf = (featureId: string | null) =>
   featureId
@@ -407,72 +544,6 @@ export const featureRefsOf = (featureId: string | null) =>
         occurrenceRefs: [{ featureId, occurrenceIndex: 0 }],
       }
     : {};
-
-export const cutFeatureRef = (
-  f: { name: string; faceIds: readonly number[] },
-  fallback: 'hole_diameters' | 'trim_length',
-): NonNullable<ProcessLineCost['calculationTrace']>[number]['ref'] =>
-  f.faceIds.length
-    ? { kind: 'faces', label: f.name, faceIds: [...f.faceIds] }
-    : { kind: 'cad', evidence: fallback };
-
-const drillRowFor = (drill: CompositeDrillData | null, d: number) =>
-  d <= Math.max(0, ...(drill?.rows ?? []).map((r) => r.maxMm))
-    ? ([...(drill?.rows ?? [])].reverse().find((r) => d >= r.minMm) ?? null)
-    : null;
-
-export function compositeCutFeatures(
-  part: Pick<CompositePart, 'holes' | 'cutouts'>,
-  drill: CompositeDrillData | null,
-): { drilled: DrilledFeature[]; routed: RoutedFeature[] } {
-  const drilled: DrilledFeature[] = [];
-  const routed: RoutedFeature[] = [];
-  const largest = Math.max(0, ...(drill?.rows ?? []).map((r) => r.maxMm));
-  part.holes.forEach((h, i) => {
-    const d = r2(h.diameterMm);
-    const row = drillRowFor(drill, h.diameterMm);
-    if (row)
-      drilled.push({
-        name: `Hole ${i + 1}: Ø${d} mm x ${r2(h.depthMm)} mm`,
-        featureId: h.featureId,
-        diameterMm: h.diameterMm,
-        depthMm: h.depthMm,
-        faceIds: h.faceIds,
-        row,
-      });
-    else
-      routed.push({
-        name: `Hole ${i + 1}: Ø${d} mm`,
-        featureId: h.featureId,
-        perimeterMm: Math.PI * h.diameterMm,
-        faceIds: h.faceIds,
-        why: drill
-          ? `larger than the largest drill on file (${r2(largest)} mm): the router cuts its ${r2(Math.PI * h.diameterMm)} mm round`
-          : 'no drilling data on file: the router cuts it round',
-      });
-  });
-  part.cutouts.forEach((c, i) =>
-    routed.push({
-      name: `Cut-out ${i + 1}: ${r2(c.areaMm2)} mm²`,
-      featureId: c.featureId,
-      perimeterMm: c.perimeterMm,
-      faceIds: c.faceIds,
-      why: 'not round: the router cuts its edge',
-    }),
-  );
-  return { drilled, routed };
-}
-
-export function drillSeconds(
-  f: Pick<DrilledFeature, 'diameterMm' | 'depthMm' | 'row'>,
-  spindleRpm: number | null,
-): { sec: number; rpm: number; feedMmPerMin: number; limited: boolean } {
-  const wanted = (f.row.vcMPerMin * 1000) / (Math.PI * f.diameterMm);
-  const limited = spindleRpm != null && spindleRpm > 0 && wanted > spindleRpm;
-  const rpm = limited ? spindleRpm : wanted;
-  const feedMmPerMin = rpm * f.row.feedMmPerRev;
-  return { sec: (f.depthMm / feedMmPerMin) * 60, rpm, feedMmPerMin, limited };
-}
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -527,7 +598,7 @@ export interface CompositesRouteInput {
   machinesByClass: Readonly<Record<string, readonly SandMachine[]>>;
   scenario: CompositesScenario;
   costContext: CostContext;
-  drilling?: CompositeDrillData | null;
+  camTimeOn?: ((machineId: string) => RouteCamTime | null) | undefined;
   energy?: { usdPerKwh: number; source: string } | null;
   autoclaveEnergy?: readonly Readonly<Record<string, unknown>>[];
   consumables?: BagConsumablePrices | null;
@@ -1494,172 +1565,70 @@ function routesOfMaterial(
       amortizationParts: amortized.parts,
     };
   })();
-  const cuts = compositeCutFeatures(part, input.drilling ?? null);
-  const trimming = (() => {
-    const lengthMm =
-      part.trimLengthMm + cuts.routed.reduce((t, f) => t + f.perimeterMm, 0);
-    if (!(lengthMm > 0)) return null;
-    const { sec, feedMmPerMin } = trimSeconds(lengthMm);
-    const run: ReferenceCalcRun = {
-      sec,
-      value: sec,
-      outputs: {},
-      trace: [
-        {
-          fieldName: 'Outline Length',
-          displayLabel: 'Outline',
-          kind: 'input',
-          value: r2(part.trimLengthMm),
-          unit: 'mm',
-          source: 'the laminate outline measured from the CAD',
-          evidence: 'trim_length',
-          ref: { kind: 'cad', evidence: 'trim_length' },
-        },
-        ...cuts.routed.map((f) => ({
-          fieldName: f.name,
-          displayLabel: f.name,
-          kind: 'input' as const,
-          value: r2(f.perimeterMm),
-          unit: 'mm',
-          source: `its edge measured from the CAD: ${f.why}`,
-          ref: cutFeatureRef(f, 'trim_length'),
-        })),
-        {
-          fieldName: 'Trim Length',
-          displayLabel: 'Trim length',
-          kind: 'calculated',
-          value: r2(lengthMm),
-          unit: 'mm',
-          formula: cuts.routed.length ? 'Outline + the edges of the cut-outs' : 'Outline',
-        },
-        {
-          fieldName: 'Feed Rate',
-          displayLabel: 'Router feed',
-          kind: 'calculated',
-          value: r2(feedMmPerMin),
-          unit: 'mm/min',
-          formula: 'vc x 1000 / (pi x D) x flutes x fz',
-          source: TRIM_CUTTER.source,
-        },
-        {
-          fieldName: 'Cycle Time',
-          displayLabel: 'Trim time',
-          kind: 'calculated',
-          value: r2(sec),
-          unit: 's',
-          formula: 'Trim Length / Feed Rate x 60',
-        },
-      ],
-      missing: [],
-      calculatorId: null,
-      calculatorVersion: null,
-      lookups: {},
-    };
+  const routerMachines = input.machinesByClass[COMPOSITES_CLASS.router] ?? [];
+  const anyCam =
+    routerMachines.map((m) => input.camTimeOn?.(m.id) ?? null).find((c) => c != null) ??
+    null;
+  const host = [...routerMachines]
+    .filter((m) => m.machineRatePerHr != null)
+    .sort(
+      (a, b) =>
+        Number(a.generic ?? false) - Number(b.generic ?? false) ||
+        (a.machineRatePerHr ?? 0) - (b.machineRatePerHr ?? 0),
+    )
+    .at(0);
+  const camLine = (
+    process: string,
+    which: CamLineKind[],
+    criteria: string,
+  ): ProcessLineCost | null => {
+    if (anyCam && !camOpsOf(anyCam, which).length) return null;
     const costed = step(
-      COMPOSITE_TRIMMING,
-      COMPOSITES_CLASS.router,
-      () => ({ ok: true, sec, run, energyCostUsd: 0, notes: [] }),
-      [
-        `A ${TRIM_CUTTER.diameterMm} mm router cuts the ${r2(part.trimLengthMm)} mm outline${cuts.routed.length ? ` and ${cuts.routed.length} cut-out${cuts.routed.length === 1 ? '' : 's'}` : ''} from the CAD`,
-      ],
-    );
-    const secPerMm = sec / lengthMm;
-    const breakdown: FeatureOp[] = [
-      {
-        name: `Outline: ${r2(part.trimLengthMm)} mm`,
-        featureType: 'Trim edge',
-        timeSec: r2(part.trimLengthMm * secPerMm),
-        count: 1,
-        ...featureRefsOf(TRIM_EDGE_FEATURE),
-      },
-      ...cuts.routed.map((f) => ({
-        name: `${f.name}: ${r2(f.perimeterMm)} mm edge`,
-        featureType: 'Cut-out',
-        timeSec: r2(f.perimeterMm * secPerMm),
-        count: 1,
-        ...(f.faceIds.length ? { faceIds: [...f.faceIds] } : {}),
-        ...featureRefsOf(f.featureId),
-      })),
-    ].filter((b) => b.timeSec > 0);
-    return { ...costed.line, featureBreakdown: breakdown, actsOnWholePart: true };
-  })();
-  const drilling = (() => {
-    if (cuts.drilled.length === 0) return null;
-    const costed = step(
-      COMPOSITE_DRILLING,
+      process,
       COMPOSITES_CLASS.router,
       (router) => {
-        const spindle = machineValue(router, 'spindle_speed_rpm');
-        const each = cuts.drilled.map((f) => ({ f, ...drillSeconds(f, spindle) }));
-        const sec = each.reduce((t, e) => t + e.sec, 0);
+        const cam = input.camTimeOn?.(router.id) ?? null;
+        if (!cam)
+          return fail(
+            'its CAM program is not generated yet: it is planned from the CAD features by itself once the analysis is done',
+          );
+        const sec = camSecOf(cam, which);
         return {
           ok: true,
           sec,
+          run: camRun(cam, which, sec, part),
           energyCostUsd: 0,
-          notes: [],
-          perHole: each.map((e) => e.sec),
-          run: {
-            sec,
-            value: sec,
-            outputs: {},
-            trace: [
-              ...each.flatMap((e) => [
-                {
-                  fieldName: `${e.f.name}: size`,
-                  displayLabel: e.f.name,
-                  kind: 'input' as const,
-                  value: r2(e.f.diameterMm),
-                  unit: 'mm',
-                  source: `the hole${e.f.featureId ? ` feature ${e.f.featureId}` : ''} in the CAD feature extraction: Ø${r2(e.f.diameterMm)} mm, ${r2(e.f.depthMm)} mm deep`,
-                  ref: cutFeatureRef(e.f, 'hole_diameters'),
-                },
-                {
-                  fieldName: `${e.f.name}: time`,
-                  displayLabel: `${e.f.name}: drilling time`,
-                  kind: 'calculated' as const,
-                  value: r2(e.sec),
-                  unit: 's',
-                  formula: `${r2(e.f.depthMm)} mm / (${Math.round(e.rpm)} rpm x ${e.f.row.feedMmPerRev} mm/rev) x 60`,
-                  source: `${e.f.row.vcMPerMin} m/min and ${e.f.row.feedMmPerRev} mm/rev for Ø${e.f.row.minMm} to ${e.f.row.maxMm} mm (${input.drilling?.source ?? 'tblDrillReamData'})${e.limited ? `, spindle held at the machine's ${Math.round(e.rpm)} rpm` : ''}`,
-                },
-              ]),
-              {
-                fieldName: 'Cycle Time',
-                displayLabel: 'Drilling time',
-                kind: 'calculated' as const,
-                value: r2(sec),
-                unit: 's',
-                formula:
-                  'sum of Hole Depth / (Spindle Speed x Feed) x 60, Spindle Speed = vc x 1000 / (pi x D)',
-              },
-            ],
-            missing: [],
-            calculatorId: null,
-            calculatorVersion: null,
-            lookups: {},
-          },
+          notes: cam.notes,
         };
       },
-      [
-        `The router drills ${cuts.drilled.length} hole${cuts.drilled.length === 1 ? '' : 's'} measured from the CAD, timed from each one's diameter and depth`,
-      ],
+      [criteria],
     );
-    const perHole = (costed.outcome as { perHole?: number[] } | null)?.perHole ?? [];
+    const cam = costed.machine ? (input.camTimeOn?.(costed.machine.id) ?? null) : null;
+    if (cam)
+      return {
+        ...costed.line,
+        camTime: camOnLine(cam, which),
+        featureBreakdown: camFeatureBreakdown(cam, which, part),
+        actsOnWholePart: false,
+      };
     return {
       ...costed.line,
-      featureBreakdown: cuts.drilled.map((f, i) => ({
-        name: f.name,
-        featureType: 'Drilled hole',
-        timeSec: r2(perHole[i] ?? 0),
-        count: 1,
-        ...(f.faceIds.length ? { faceIds: [...f.faceIds] } : {}),
-        ...featureRefsOf(f.featureId),
-      })),
-      actsOnWholePart: cuts.drilled.every(
-        (f) => f.faceIds.length === 0 && f.featureId == null,
-      ),
+      actsOnWholePart: true,
+      ...(host ? { mhrId: host.id, machineName: host.name } : {}),
     };
-  })();
+  };
+  const trimming = camLine(
+    COMPOSITE_TRIMMING,
+    ['mill'],
+    `CAM routes the ${r2(part.trimLengthMm)} mm outline${part.cutouts.length ? ` and ${part.cutouts.length} cut-out${part.cutouts.length === 1 ? '' : 's'}` : ''} from the CAD features, through the laminate`,
+  );
+  const drilling = part.holes.length
+    ? camLine(
+        COMPOSITE_DRILLING,
+        ['drill'],
+        `CAM drills the ${part.holes.length} hole${part.holes.length === 1 ? '' : 's'} of the CAD features, each with a drill of its own diameter`,
+      )
+    : null;
 
   const handPlyOf = (
     p: CompositePly,

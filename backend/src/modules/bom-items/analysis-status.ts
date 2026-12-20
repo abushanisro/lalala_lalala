@@ -3,7 +3,11 @@ import {
   DRAWING_MEASURE_VERSION,
   knownWeightChanged,
 } from '../drawing-readings/drawing-measure';
-import { COMPOSITES_EXTRACTION_VERSION } from './costing/composites/composites-route';
+import {
+  COMPOSITES_EXTRACTION_VERSION,
+  COMPOSITES_PROCESS_GROUP,
+  type CompositeRouterGeometry,
+} from './costing/composites/composites-route';
 import { HYDROFORM_EXTRACTION_VERSION } from './costing/hydroforming/hydroforming-part';
 import { materialClassFromName } from './costing/machining/process/cost-machining-engine';
 import { PCB_GEOMETRY_VERSION } from './costing/pcb/board-graph/pcb-geometry';
@@ -62,10 +66,39 @@ export function camRequired(
   family: string | null | undefined,
   processGroup: string | null | undefined,
 ): boolean {
-  return isMachiningFamily(family) && isStockMachiningProcess(processGroup);
+  return (
+    (isMachiningFamily(family) && isStockMachiningProcess(processGroup)) ||
+    (family === 'composite' && processGroup === COMPOSITES_PROCESS_GROUP)
+  );
 }
 
 export const CAM_PLANNING_VERSION = 'cam-gen-23';
+export const CAM_FEATURE_VERSION = 'cam-feat-1';
+
+export function compositeRouterOf(item: {
+  scenarioOverrides?: unknown;
+  featureGraph?: { summary?: Readonly<Record<string, unknown>> | null } | null;
+}): CompositeRouterGeometry | null {
+  const group = (item.scenarioOverrides as Record<string, unknown> | null | undefined)
+    ?.processGroup;
+  if (group !== COMPOSITES_PROCESS_GROUP) return null;
+  const laminate = item.featureGraph?.summary?.compositeLaminate as
+    { router?: CompositeRouterGeometry | null } | null | undefined;
+  return laminate?.router ?? null;
+}
+
+function routerSignature(router: CompositeRouterGeometry): string[] {
+  return [
+    ...router.holes.map(
+      (h) => `${h.id}:${h.diameter_mm}:${h.depth_mm}:${h.center_uv.join(',')}`,
+    ),
+    ...router.cutouts.map(
+      (c) => `${c.id}:${c.ring_uv.length}:${c.ring_uv[0]?.join(',') ?? ''}`,
+    ),
+    ...router.outline.map((r) => `outline:${r.length}:${r[0]?.join(',') ?? ''}`),
+    `height:${router.frame.hi - router.frame.lo}`,
+  ];
+}
 
 export function camFingerprint(item: {
   file3dPath?: string | null;
@@ -99,6 +132,7 @@ export function camFingerprint(item: {
   const calls = model
     ? camDrawingCalls(item.drawingIntelligence, item.heatTreatment)
     : [];
+  const router = compositeRouterOf(item);
   const measured = model
     ? null
     : (item.featureGraph?.summary?.['drawingMeasure'] as
@@ -126,6 +160,7 @@ export function camFingerprint(item: {
     CAM_PLANNING_VERSION,
     stockForm,
     location,
+    ...(router ? [[CAM_FEATURE_VERSION, ...routerSignature(router)]] : []),
   ]);
 }
 

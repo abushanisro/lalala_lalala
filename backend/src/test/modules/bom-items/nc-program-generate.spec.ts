@@ -176,6 +176,122 @@ function timesAnswer(form: unknown, result: Record<string, unknown>) {
 
 beforeEach(() => post.mockReset());
 
+const ROUTER = {
+  machine_name: 'Test Router',
+  machine_class: '3_axis_router',
+  location: 'India',
+  specs: { rapid_traverse_mm_per_min: 30000, spindle_speed_rpm: 24000 },
+};
+const LAMINATE_ROUTER = {
+  frame: { u: [1, 0, 0], v: [0, 1, 0], n: [0, 0, 1], lo: 0, hi: 12.8 },
+  outline: [
+    [
+      [15.8, 0],
+      [0, 15.8],
+      [-15.8, 0],
+      [0, -15.8],
+      [15.8, 0],
+    ],
+  ],
+  holes: [
+    { id: 'hole-1', diameter_mm: 9.6, depth_mm: 12.8, center_uv: [0, 0], face_ids: [0] },
+  ],
+  cutouts: [],
+  trim_face_ids: [3, 4],
+};
+
+describe("a composite laminate's router program, planned from its CAD features", () => {
+  it('plans from the features (no model is read), then times and keeps it like any generated program', async () => {
+    post.mockImplementation((url: string, body: unknown) =>
+      Promise.resolve(
+        url.endsWith('/cam/generate-features')
+          ? {
+              data: {
+                ...GENERATION,
+                version: 'cam-feat-1',
+                material_group: 'composite',
+                programs: [
+                  {
+                    name: 'SETUP 1 - ROUTER TABLE',
+                    frame: 'top',
+                    gcode: '%\nO0001\n%\n',
+                    operations: [
+                      { operation: 'Drilling', faces: [0] },
+                      { operation: 'Perimeter Routering', faces: [3, 4] },
+                    ],
+                  },
+                ],
+              },
+            }
+          : timesAnswer(body, { total_s: 9, complete: true }),
+      ),
+    );
+    const { svc, writes, files } = service({
+      machine: ROUTER,
+      item: {
+        familyClassification: 'composite',
+        scenarioOverrides: { processGroup: 'Composites', location: 'India' },
+        featureGraph: { summary: { compositeLaminate: { router: LAMINATE_ROUTER } } },
+      },
+    });
+    const kept = await svc.generate(input);
+    const calls = post.mock.calls as unknown[][];
+    const urls = calls.map((c) => String(c[0]).replace(/^.*(\/cam\/)/, '$1'));
+    expect(urls).toEqual(['/cam/generate-features', '/cam/nc-times']);
+    expect(calls[0]?.[1]).toMatchObject({
+      frame: LAMINATE_ROUTER.frame,
+      outline: LAMINATE_ROUTER.outline,
+      holes: LAMINATE_ROUTER.holes,
+      trim_face_ids: [3, 4],
+      material: 'composite',
+      max_rpm: 24000,
+    });
+    expect(files.download).not.toHaveBeenCalled();
+    const inserts = writes
+      .filter((w) => w.op === 'insert')
+      .map(
+        (w) =>
+          w.value as {
+            file_name: string;
+            result: { generated: Record<string, unknown> };
+          },
+      );
+    expect(inserts).toHaveLength(1);
+    const insert = inserts[0];
+    expect(insert.file_name).toBe(`${GENERATED_PREFIX}1-router-table.nc`);
+    expect(insert.result.generated).toMatchObject({
+      version: 'cam-feat-1',
+      materialGroup: 'composite',
+      operations: [
+        { operation: 'Drilling', faces: [0] },
+        { operation: 'Perimeter Routering', faces: [3, 4] },
+      ],
+    });
+    expect(kept).toHaveLength(1);
+  });
+
+  it('a composite part not costed as Composites is planned from its model as before', async () => {
+    post.mockImplementation((url: string, form: unknown) =>
+      Promise.resolve(
+        url.endsWith('/cam/generate')
+          ? { data: GENERATION }
+          : timesAnswer(form, { total_s: 10, complete: true }),
+      ),
+    );
+    const { svc } = service({
+      item: {
+        scenarioOverrides: { processGroup: 'Stock Machining' },
+        featureGraph: { summary: { compositeLaminate: { router: LAMINATE_ROUTER } } },
+      },
+    });
+    await svc.generate(input);
+    const calls = post.mock.calls as unknown[][];
+    expect(calls.map((c) => String(c[0]).replace(/^.*(\/cam\/)/, '$1'))[0]).toBe(
+      '/cam/generate',
+    );
+  });
+});
+
 describe("NC programs generated from a part's 3D model", () => {
   it("plans on the engine with the part's cutting group and the machine's spindle limit, then times and keeps every setup", async () => {
     post.mockImplementation((url: string, form: unknown) =>

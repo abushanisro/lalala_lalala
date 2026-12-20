@@ -10,7 +10,7 @@ import {
 import { runsAsLines, sourceGaps } from '../source-ref-guard';
 import {
   allCompositesMachines,
-  compositeDrilling,
+  camFor,
   compositeMaterial,
   realCompositesReference,
 } from './composites-test-data';
@@ -72,7 +72,7 @@ const input = (part: CompositePart, batchSize: number): CompositesRouteInput => 
   machinesByClass: allCompositesMachines(),
   scenario: { batchSize, route: null },
   costContext: ZERO,
-  drilling: compositeDrilling(),
+  camTimeOn: () => camFor(part),
 });
 
 const CASES: [string, CompositesRouteInput][] = [
