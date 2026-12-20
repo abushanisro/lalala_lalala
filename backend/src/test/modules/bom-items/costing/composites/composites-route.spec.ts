@@ -914,7 +914,7 @@ describe('a dry fabric part is laid as prepreg: no wet layup or resin infusion r
     const { routes, gaps } = buildCompositesRoutes(
       input({ material: woven, materials: [woven, fabric] }),
     );
-    const keys = [...routes, ...gaps].map((r) => String(r.key));
+    const keys = [...routes, ...gaps].map((r): string => r.key);
     expect(keys).not.toContain('wet_layup');
     expect(keys).not.toContain('resin_infusion');
   });
