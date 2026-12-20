@@ -32,9 +32,6 @@ export function CostTablePanel({
         <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
           Part details
         </h3>
-        <p className="text-[11px] text-muted-foreground">
-          Every operation with its machine, cycle time, setup and rates, as a sheet.
-        </p>
       </div>
       <Button
         type="button"
