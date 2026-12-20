@@ -7091,7 +7091,8 @@ export class BomItemCostingService {
     const blankWMm = ((item as any).maxWidth ?? 0) as number;
     const trueFlatLMm = Number((summary as any).flatPatternBoundingLengthMm ?? 0);
     const trueFlatWMm = Number((summary as any).flatPatternBoundingWidthMm ?? 0);
-    const flatAreaMethod: unknown = (summary as Record<string, unknown>).flatPatternAreaMethod;
+    const flatAreaMethod: unknown = (summary as Record<string, unknown>)
+      .flatPatternAreaMethod;
     const nestingDims = resolveNestingDimensions(
       trueFlatLMm,
       trueFlatWMm,
@@ -10407,7 +10408,10 @@ export class BomItemCostingService {
       materialShearStrengthMpa: rcShearStrengthMpa,
       materialGrade: grade,
       internalCutouts: pierceCount,
-      outlineRectangular: outlineIsRectangle(fg?.summary?.flatPatternOutlinePointsMm),
+      outlineRectangular: outlineIsRectangle(
+        (fg as { summary?: { flatPatternOutlinePointsMm?: unknown } } | null)?.summary
+          ?.flatPatternOutlinePointsMm,
+      ),
     };
 
     const thk = sheetThicknessMm > 0 ? sheetThicknessMm : 2.0;

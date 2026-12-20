@@ -112,7 +112,7 @@ export interface CapabilityCheck {
 function straightCutsOnly(
   g: PartGeometryForCapability,
   machine: string,
-): Array<{ code: CapabilityReasonCode; message: string }> {
+): { code: CapabilityReasonCode; message: string }[] {
   const cutouts = g.internalCutouts ?? 0;
   if (cutouts > 0)
     return [
