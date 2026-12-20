@@ -859,7 +859,7 @@ export function sheetFeaturesOf(
     holes.find((h) => h.thread && Math.abs(h.diameterMm - d) <= SAME_HOLE_MM)?.thread ??
     null;
   const round: { diameterMm: number; thread: string | null }[] = measured
-    ? (flat.holes ?? []).flatMap((h) => {
+    ? flat.holes.flatMap((h) => {
         const d =
           h.kind === 'circle'
             ? h.diameterMm
@@ -896,7 +896,7 @@ export function sheetFeaturesOf(
   }
   features.push(...byDiameter.values());
   const cutOuts = measured
-    ? (flat.holes ?? []).filter((h) => h.kind === 'loop' && !isRoundLoop(h))
+    ? flat.holes.filter((h) => h.kind === 'loop' && !isRoundLoop(h))
     : [];
   if (cutOuts.length > 0)
     features.push({
