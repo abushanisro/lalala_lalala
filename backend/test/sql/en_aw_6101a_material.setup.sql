@@ -1,4 +1,4 @@
--- Loaded before migration 1277 for en_aw_6101a_material.test.sql only (test/sql/run.sh): the catalog rows the cases need.
+-- Loaded before migration 1279 for en_aw_6101a_material.test.sql only (test/sql/run.sh): the catalog rows the cases need.
 CREATE TABLE public.raw_materials (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid, material_group varchar(255) NOT NULL, grade varchar(255) NOT NULL,
   name varchar(255), en_name text, material_type varchar(100), density numeric, density_kg_m3 numeric, cut_code decimal(10,2),

@@ -1,5 +1,5 @@
 -- ============================================================================
--- Migration 1277: the busbar alloy EN AW-6101A is a material of the database
+-- Migration 1279: the busbar alloy EN AW-6101A is a material of the database
 -- ============================================================================
 -- Drawings of aluminium busbars state "EN AW-6101A T6". The database had 6101 (ASTM B317) but not 6101A, a different alloy of
 -- EN 573-3 with its own strength and conductivity, so such a part was costed as the nearest other row chosen by the AI.
@@ -34,9 +34,9 @@ DECLARE
 BEGIN
   SELECT * INTO sibling FROM raw_materials
    WHERE name = 'Generic Aluminum, ANSI 6101' AND organization_id IS NULL AND material_group = 'Ferrous & Non-Ferrous';
-  IF sibling.id IS NULL THEN RAISE EXCEPTION 'Migration 1277: the shared 6101 row is missing'; END IF;
+  IF sibling.id IS NULL THEN RAISE EXCEPTION 'Migration 1279: the shared 6101 row is missing'; END IF;
   IF sibling.price_family IS DISTINCT FROM 'al_6xxx' OR coalesce(sibling.cost_india, 0) <= 0 THEN
-    RAISE EXCEPTION 'Migration 1277: the 6101 row has no al_6xxx Indian price to share';
+    RAISE EXCEPTION 'Migration 1279: the 6101 row has no al_6xxx Indian price to share';
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM raw_materials WHERE name = material_name AND organization_id IS NULL) THEN
@@ -71,8 +71,8 @@ BEGIN
   SELECT count(*) INTO n FROM raw_materials
    WHERE name = material_name AND organization_id IS NULL AND density = 2.70 AND uts_mpa = 200 AND cut_code IS NOT NULL
      AND cost_india > 0 AND price_family = 'al_6xxx' AND material_type = 'Aluminum';
-  IF n <> 1 THEN RAISE EXCEPTION 'Migration 1277 failed: % shared rows of % with its density, strength, cut code and price (expected 1)', n, material_name; END IF;
+  IF n <> 1 THEN RAISE EXCEPTION 'Migration 1279 failed: % shared rows of % with its density, strength, cut code and price (expected 1)', n, material_name; END IF;
   SELECT count(*) INTO n FROM material_aliases WHERE raw_material_id = added;
-  IF n <> 4 THEN RAISE EXCEPTION 'Migration 1277 failed: % aliases of % (expected 4)', n, material_name; END IF;
+  IF n <> 4 THEN RAISE EXCEPTION 'Migration 1279 failed: % aliases of % (expected 4)', n, material_name; END IF;
 END
 $al6101a$;

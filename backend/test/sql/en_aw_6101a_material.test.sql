@@ -1,5 +1,5 @@
--- 1277: EN AW-6101A is one shared row with its own properties, the 6xxx family's Indian price and four aliases; run twice, nothing doubles.
--- migrations: 1277_en_aw_6101a_material
+-- 1279: EN AW-6101A is one shared row with its own properties, the 6xxx family's Indian price and four aliases; run twice, nothing doubles.
+-- migrations: 1279_en_aw_6101a_material
 DO $$
 DECLARE r raw_materials%ROWTYPE;
 BEGIN
@@ -13,7 +13,7 @@ BEGIN
   ASSERT (SELECT count(*) FROM material_aliases a JOIN raw_materials m ON m.id = a.raw_material_id
            WHERE m.name = 'Generic Aluminum, ANSI 6101') = 3, '6101 keeps its own aliases';
 END $$;
-\i /migrations/1277_en_aw_6101a_material.sql
+\i /migrations/1279_en_aw_6101a_material.sql
 DO $$
 BEGIN
   ASSERT (SELECT count(*) FROM raw_materials WHERE name = 'Generic Aluminum, ANSI 6101A') = 1, 'run again: still one row';
