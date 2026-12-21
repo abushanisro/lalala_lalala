@@ -6,6 +6,7 @@ import {
 } from './costing/cam/reference-cutting';
 import { recordedWireOf, type RecordedWire } from './costing/cam/wire-program';
 import { buildHydroformingCostSummary } from './costing/hydroforming/hydroforming-cost-summary';
+import { millPartOnLathe } from './costing/machining/capability/turned-shape';
 import {
   SHEET_METAL_PROCESS_GROUP,
   notASheetCostSummary,
@@ -393,7 +394,6 @@ import {
 import {
   catalogGapSummary,
   machiningCatalogCompatibility,
-  workTheMachineCanMake,
 } from './costing/machining/operation/catalog-compatibility';
 import {
   afterOwnMachine,
@@ -13789,20 +13789,41 @@ export class BomItemCostingService {
   ) {
     const [mills, lathes] = await Promise.all([
       this.machiningVerdicts('primary_milling', fg, location, accessToken),
-      this.machiningVerdicts('primary_turning', fg, location, accessToken),
+      this.machineDiscoveryService.getEligibleClasses(
+        'primary_turning',
+        location,
+        accessToken,
+      ),
     ]);
-    const rated = lathes.filter((m) => rates.has(m.cls));
     return {
       discoveredMills: mills.map((m) => m.cls),
-      priced: [
-        ...mills.filter((m) => rates.has(m.cls)),
-        ...rated.filter((m) => m.verdict?.status === 'compatible'),
-      ].map((m) => ({ cls: m.cls as MachineClassId, compatibility: m.verdict })),
-      cannotMake: rated.flatMap((m) =>
-        m.verdict?.status === 'incompatible'
-          ? [{ cls: m.cls, compatibility: m.verdict }]
-          : [],
+      priced: mills
+        .filter((m) => rates.has(m.cls))
+        .map((m) => ({ cls: m.cls as MachineClassId, compatibility: m.verdict })),
+      notTurned: lathes.filter((cls) => rates.has(cls)),
+    };
+  }
+
+  private notTurnedRoute(cls: string, ratesSource: string): RouteResultDto {
+    const reason = millPartOnLathe(this.humanizeMachineClass(cls));
+    return {
+      ...this.listedMachiningRoute(
+        cls,
+        { status: 'incompatible', incompatibilities: [], notAssessed: [], warnings: [] },
+        ratesSource,
+        undefined,
       ),
+      warnings: [reason],
+      machineCapabilityWarnings: [reason],
+      capability: {
+        cuttingCapable: false,
+        pressBrakeCapable: true,
+        overallCapable: false,
+        confidence: 'high',
+        estimatedTonnage: null,
+        reasonCodes: [],
+        warnings: [reason],
+      },
     };
   }
 
@@ -14048,31 +14069,7 @@ export class BomItemCostingService {
 
     const threadCount = baseInput.threads.reduce((s, t) => s + t.count, 0);
 
-    const priceable = [
-      ...machines.priced.map((m) => ({
-        ...m,
-        ruledOut: null as RouteCompatibility | null,
-      })),
-      ...machines.cannotMake.map(
-        (
-          m,
-        ): {
-          cls: MachineClassId;
-          compatibility: RouteCompatibility | null;
-          ruledOut: RouteCompatibility | null;
-        } => ({
-          cls: m.cls as MachineClassId,
-          compatibility: m.compatibility,
-          ruledOut: m.compatibility,
-        }),
-      ),
-    ];
-    const operationCatalog =
-      machines.cannotMake.length > 0
-        ? ((await this.machiningLookup.getOperationCatalog()) ?? [])
-        : [];
-    const catalogProcess = (cls: string) =>
-      loadMachiningCalculatorSpec().stations[cls] ?? this.humanizeMachineClass(cls);
+    const priceable = machines.priced;
     const featureCatalog = await this.machiningLookup.getOperationCatalog();
     const envelopeOf = (cls: MachineClassId) => {
       const candidate = primaryRateByClass.get(cls)!.selection?.balanced?.candidate;
@@ -14122,35 +14119,18 @@ export class BomItemCostingService {
       ? await this.camTimeFor(
           item.id,
           accessToken,
-          priceable
-            .filter((r) => !r.ruledOut)
-            .flatMap((r) => primaryRateByClass.get(r.cls) ?? []),
+          priceable.flatMap((r) => primaryRateByClass.get(r.cls) ?? []),
         )
       : null;
     const routes: RouteResultDto[] = priceable.map(
-      ({ cls: mc, compatibility: verdict, ruledOut }) => {
+      ({ cls: mc, compatibility: verdict }) => {
         const routeRate = primaryRateByClass.get(mc)!;
-        const makeable = ruledOut
-          ? workTheMachineCanMake(
-              ruledOut,
-              operationCatalog,
-              catalogProcess(mc),
-              baseInput.featureOps,
-              baseInput.threads,
-            )
-          : null;
         const split =
           cams?.base?.source === 'generated' ? null : (setupSplits.get(mc) ?? null);
         const allSetups = baseInput.partSetup?.setups ?? null;
         const engineCost = computeMillingCostSummary(
           {
             ...baseInput,
-            ...(makeable
-              ? {
-                  threads: makeable.threads,
-                  ...(makeable.operations ? { featureOps: makeable.operations } : {}),
-                }
-              : {}),
             ...(split
               ? {
                   featureOps: split.stay,
@@ -14165,7 +14145,7 @@ export class BomItemCostingService {
                     : {}),
                 }
               : {}),
-            cam: split || makeable ? null : (cams?.on(routeRate) ?? null),
+            cam: split ? null : (cams?.on(routeRate) ?? null),
             ...stock.input('saw'),
             mhrRate: routeRate,
             tappingRate: this.rates.inheritCncTappingRate(mhrRates.tapping, routeRate),
@@ -14173,50 +14153,37 @@ export class BomItemCostingService {
           mc,
         );
         const ownCost = stock.apply(engineCost, 'saw');
-        const awayOps = split
-          ? split.away
-          : makeable?.operations
-            ? (baseInput.featureOps ?? []).filter(
-                (o) => !makeable.operations!.includes(o),
-              )
-            : [];
+        const awayOps = split ? split.away : [];
         const transfer =
-          awayOps.length > 0
+          split && awayOps.length > 0
             ? this.transferOffer(
                 transferFrom,
                 {
                   ops: awayOps,
-                  threads:
-                    split || !makeable || makeable.threads.length > 0
-                      ? []
-                      : baseInput.threads,
-                  setups: split ? split.awaySetups : allSetups,
-                  ...(split ? { approaches: split.awayApproaches } : {}),
+                  threads: [],
+                  setups: split.awaySetups,
+                  approaches: split.awayApproaches,
                 },
                 mc,
               )
             : null;
         const envelope = envelopeOf(mc);
-        const composed = transfer
-          ? this.composedRoute({
-              cls: mc,
-              rate: routeRate,
-              ownCost,
-              offer: transfer,
-              awaySetups: split ? split.awaySetups : (allSetups ?? 1),
-              ownSides:
-                allSetups === null
-                  ? null
-                  : split
-                    ? allSetups - split.awaySetups
-                    : allSetups,
-              allSetups,
-              unreachedFaces,
-              ownHolds: envelope.overallCapable && hasMachineRate(routeRate),
-              awayHolds: makesThePart(transfer.cls),
-              finer,
-            })
-          : null;
+        const composed =
+          split && transfer
+            ? this.composedRoute({
+                cls: mc,
+                rate: routeRate,
+                ownCost,
+                offer: transfer,
+                awaySetups: split.awaySetups,
+                ownSides: allSetups === null ? null : allSetups - split.awaySetups,
+                allSetups,
+                unreachedFaces,
+                ownHolds: envelope.overallCapable && hasMachineRate(routeRate),
+                awayHolds: makesThePart(transfer.cls),
+                finer,
+              })
+            : null;
         const cost = composed
           ? composed.cost
           : withFinerOperations(ownCost, finer.price?.(routeRate), mc);
@@ -14229,7 +14196,7 @@ export class BomItemCostingService {
         this.attachMilledFeatureBreakdown(
           cost.processLines,
           mc,
-          split ? split.stay : (makeable?.operations ?? baseInput.featureOps ?? []),
+          split ? split.stay : (baseInput.featureOps ?? []),
           { ...breakdownCtx, rate: routeRate },
         );
         if (transfer)
@@ -14245,27 +14212,11 @@ export class BomItemCostingService {
             featureCatalog,
           );
         }
-        const verified =
-          composed !== null &&
-          split !== null &&
-          !ruledOut &&
-          composed.findings.length === 0;
-        const compatibility = transfer && ruledOut ? null : verdict;
+        const verified = composed !== null && composed.findings.length === 0;
+        const compatibility = verdict;
         const meetsClass = meetsRequiredMilledClass(mc, requiredClass);
-        const alsoLeftOut = makeable?.leftOut.length
-          ? ` Also not costed, as the catalog gives it no such operation: ${makeable.leftOut.join(', ')}.`
-          : '';
         const elsewhere = transfer ? this.humanizeMachineClass(transfer.cls) : null;
-        const capabilityWarnings = [
-          ...(ruledOut
-            ? [
-                elsewhere
-                  ? `${catalogGapSummary(this.humanizeMachineClass(mc), BomItemCostingService.catalogFeatures(fg), ruledOut.incompatibilities)} That work is made on the ${elsewhere}, as its own operation with its own setup.`
-                  : `${catalogGapSummary(this.humanizeMachineClass(mc), BomItemCostingService.catalogFeatures(fg), ruledOut.incompatibilities)}${alsoLeftOut}`,
-              ]
-            : []),
-          ...envelope.machineCapabilityWarnings,
-        ];
+        const capabilityWarnings = [...envelope.machineCapabilityWarnings];
         if (!meetsClass && requiredClass) {
           capabilityWarnings.push(
             split && elsewhere
@@ -14279,31 +14230,12 @@ export class BomItemCostingService {
             `HR Rates has no ${this.humanizeMachineClass(mc)} machine with a rate for ${location}.`,
           );
         if (composed && !verified && composed.findings.length > 0)
-          capabilityWarnings.splice(
-            ruledOut ? 1 : 0,
-            0,
-            reviewSentence(composed.findings),
-          );
+          capabilityWarnings.unshift(reviewSentence(composed.findings));
         const overallCapable =
           envelope.overallCapable &&
           hasMachineRate(routeRate) &&
-          (transfer !== null || (meetsClass && !ruledOut));
+          (transfer !== null || meetsClass);
         const standing = machiningRouteStanding(mc, cost, overallCapable, compatibility);
-        const unmadeGaps = transfer
-          ? []
-          : [
-              ...(ruledOut?.incompatibilities ?? []).map(
-                (i) => `${i.count} x ${i.featureType} not costed: ${i.reason}`,
-              ),
-              ...(makeable?.leftOut ?? []).map(
-                (what) =>
-                  `${what} not costed: ${this.humanizeMachineClass(mc)} has no such operation in the machining catalog`,
-              ),
-            ].map((reason) => ({
-              process: this.humanizeMachineClass(mc),
-              machineClass: mc,
-              reason,
-            }));
         const routeSetups = composed?.cost.setupCount ?? ownCost.setupCount ?? 1;
         const setupsByMachine = composed?.cost.setupsByMachine ?? [
           {
@@ -14329,14 +14261,14 @@ export class BomItemCostingService {
           routeLabel: this.humanizeMachineClass(mc),
           processFamily: 'cutting',
           toolingVolumeNote: null,
-          autoRoutable: !ruledOut && (!transfer || verified),
+          autoRoutable: !transfer || verified,
           processLines: cost.processLines,
           materialCost: cost.materialCost,
           abrasiveCost: 0,
           totalProcessCost: cost.totalProcessCost,
           isFeasible: standing.isFeasible,
-          dataComplete: standing.dataComplete && unmadeGaps.length === 0,
-          dataGaps: [...standing.dataGaps, ...unmadeGaps],
+          dataComplete: standing.dataComplete,
+          dataGaps: standing.dataGaps,
           totalCost: cost.totalCost,
           cycleTimes: {
             cuttingMin: cost.cycleTimes.laserMin,
@@ -14347,10 +14279,10 @@ export class BomItemCostingService {
           },
           badges: { lowestCost: false, fastest: false, bestQuality: false },
           capability: {
-            cuttingCapable: envelope.overallCapable && !ruledOut,
+            cuttingCapable: envelope.overallCapable,
             pressBrakeCapable: true,
             overallCapable,
-            confidence: overallCapable || ruledOut ? 'high' : 'low',
+            confidence: overallCapable ? 'high' : 'low',
             estimatedTonnage: null,
             reasonCodes: [],
             warnings: capabilityWarnings,
@@ -14380,6 +14312,9 @@ export class BomItemCostingService {
       },
     );
     routes.push(
+      ...machines.notTurned.map((cls) =>
+        this.notTurnedRoute(cls, routes[0]?.ratesSource ?? RATES_SOURCE_LABEL),
+      ),
       ...(await this.routerRoutes(
         fg,
         location,
