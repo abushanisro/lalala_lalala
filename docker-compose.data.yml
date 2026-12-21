@@ -58,7 +58,7 @@ services:
 
   storage:
     <<: *data-hardened
-    image: chrislusf/seaweedfs@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+    image: chrislusf/seaweedfs@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
     # The image's seaweed user (uid 1000) owns the data volume; started as it, the entrypoint needs no root and no capabilities.
     user: "1000:1000"
     command: ["server", "-s3", "-dir=/data", "-ip.bind=0.0.0.0"]
