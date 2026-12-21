@@ -404,7 +404,7 @@ export function ToolingSection({
                             <td className="p-3 text-xs text-right">
                               {item.amortizationParts
                                 ? `${item.amortizationParts.toLocaleString()} pcs`
-                                : '—'}
+                                : 'Not set'}
                             </td>
                             <td className="p-3 text-xs text-right">
                               {item.usagePercentage}%

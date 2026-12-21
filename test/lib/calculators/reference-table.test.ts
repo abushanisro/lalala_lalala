@@ -30,9 +30,9 @@ describe('reference table', () => {
   });
 
   it('an empty cell shows a dash, never "null"', () => {
-    expect(cellText(null)).toBe('—');
-    expect(cellText(undefined)).toBe('—');
-    expect(cellText('')).toBe('—');
+    expect(cellText(null)).toBe('Not set');
+    expect(cellText(undefined)).toBe('Not set');
+    expect(cellText('')).toBe('Not set');
     expect(cellText(0)).toBe('0');
     expect(cellText('x')).toBe('x');
   });

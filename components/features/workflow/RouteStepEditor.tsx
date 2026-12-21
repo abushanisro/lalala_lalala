@@ -135,13 +135,13 @@ function StepRow({
       <div className="w-[70px] shrink-0 text-right">
         <div className="text-[13px] font-medium leading-tight tabular-nums">
           {step.totalCost === null ? (
-            <span className="text-muted-foreground">—</span>
+            <span className="text-muted-foreground">Not set</span>
           ) : (
             fmtMoney(step.totalCost, currencySymbol)
           )}
         </div>
         <div className="text-[11px] leading-tight tabular-nums text-muted-foreground">
-          {step.isReal ? fmtMinutes(step.cycleTimeMin) : '—'}
+          {step.isReal ? fmtMinutes(step.cycleTimeMin) : 'Not set'}
         </div>
       </div>
 
@@ -385,7 +385,7 @@ export function RouteStepEditor({
           <p className="mt-1.5 text-[11px] leading-snug text-amber-300/90">
             Excludes {totals.unpricedStepCount} step
             {totals.unpricedStepCount === 1 ? '' : 's'} the engine has not priced for this
-            part — the real cost will be higher.
+            part: the real cost will be higher.
           </p>
         )}
       </div>

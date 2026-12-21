@@ -288,11 +288,17 @@ export function costingInputPanel(
         const from = resolved.provenance?.[f];
         return {
           input: COSTING_INPUT_LABEL[f],
-          source: from ? (COSTING_INPUT_FROM[from] ?? from) : '—',
+          source: from ? (COSTING_INPUT_FROM[from] ?? from) : 'Not set',
           value: resolved[f] ?? null,
         };
       })
-    : [{ input: COSTING_INPUT_LABEL[ref.field], source: '—', value: value ?? null }];
+    : [
+        {
+          input: COSTING_INPUT_LABEL[ref.field],
+          source: 'Not set',
+          value: value ?? null,
+        },
+      ];
   return {
     tableName: "The part's costing inputs",
     column_definitions: [
@@ -311,7 +317,8 @@ export function calculationPanel(
 ): SourcePanel {
   const rows = ref.steps.map((s) => ({
     field: s.displayLabel || s.fieldName,
-    source: s.kind === 'calculated' ? (s.formula ?? 'calculated') : (s.source ?? '—'),
+    source:
+      s.kind === 'calculated' ? (s.formula ?? 'calculated') : (s.source ?? 'Not set'),
     unit: s.unit ?? null,
     value: s.value,
   }));

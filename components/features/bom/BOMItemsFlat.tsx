@@ -671,7 +671,7 @@ export function BOMItemsFlat({
   const actionButton =
     'h-7 w-7 rounded-full text-muted-foreground hover:bg-foreground/10 hover:text-foreground';
   const formatCost = (cost: number | undefined, currency?: string): string =>
-    money(cost, currency) ?? '—';
+    money(cost, currency) ?? 'Not set';
   const costHidden = isDragging
     ? ''
     : 'group-hover:invisible group-focus-within:invisible pointer-coarse:invisible';
@@ -1015,7 +1015,7 @@ export function BOMItemsFlat({
               <span className="text-foreground">{marked(item.partNumber)}</span>
             )}
             {item.partNumber && facts.length > 0 && (
-              <span className="text-muted-foreground"> — </span>
+              <span className="text-muted-foreground"> · </span>
             )}
             <span className="text-muted-foreground">{facts.join(' · ')}</span>
           </div>
@@ -1663,7 +1663,7 @@ function DetailRow({ label, value }: { label: string; value: React.ReactNode }) 
   return (
     <div className="flex items-start justify-between gap-4 border-b py-2 text-sm last:border-0">
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="text-right font-medium tabular-nums">{value || '—'}</dd>
+      <dd className="text-right font-medium tabular-nums">{value || 'Not set'}</dd>
     </div>
   );
 }

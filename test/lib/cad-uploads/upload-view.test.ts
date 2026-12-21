@@ -23,6 +23,7 @@ import {
   isReadUpload,
   madeLine,
   nativeCadFormat,
+  nativeDrawingFormat,
   rejectedFileMessage,
   summarize,
   visibleRows,
@@ -154,6 +155,13 @@ describe('the files that are not read', () => {
     expect(nativeCadFormat('Back cover.STEP')).toBeNull();
     expect(nativeCadFormat('noextension')).toBeNull();
     expect(extensionOf('parts.tar.GZ')).toBe('gz');
+    expect(extensionOf('Plate.drw.1')).toBe('drw');
+    expect(extensionOf('Body.PRT.12')).toBe('prt');
+    expect(extensionOf('model.step.2')).toBe('2');
+    expect(nativeCadFormat('Body.prt.3')).toBe('NX or Creo');
+    expect(nativeDrawingFormat('Plate.drw.1')).toBe('Creo');
+    expect(nativeDrawingFormat('Top.DWG')).toBe('AutoCAD');
+    expect(nativeDrawingFormat('Bracket.pdf')).toBeNull();
     expect(extensionOf('noextension')).toBe('');
     expect(isPackedArchive('parts.7z')).toBe(true);
     expect(isPackedArchive('parts.zip')).toBe(false);
@@ -175,6 +183,17 @@ describe('rejectedFileMessage', () => {
     );
     expect(rejectedFileMessage({ name: 'big.zip', size: 51 * 1024 * 1024 }, 50)).toBe(
       'big.zip is larger than 50 MB.',
+    );
+  });
+  it('sends a native drawing to a PDF export, a Creo one through its version number too', () => {
+    expect(rejectedFileMessage({ name: 'Plate.drw.1', size: 10 }, 50)).toBe(
+      'Plate.drw.1 is a native Creo drawing. Export it as PDF and upload that.',
+    );
+    expect(rejectedFileMessage({ name: 'Top.dwg', size: 10 }, 50)).toBe(
+      'Top.dwg is a native AutoCAD drawing. Export it as PDF and upload that.',
+    );
+    expect(rejectedFileMessage({ name: 'Body.prt.3', size: 10 }, 50)).toBe(
+      'Body.prt.3 is a native CAD file. Export it as STEP (AP242) and upload that.',
     );
   });
   it('says what it accepts for anything else', () => {

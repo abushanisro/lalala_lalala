@@ -25,7 +25,7 @@ const FIELD_REF = /\{([^}]+)\}/g;
 const baseName = (name: string) => name.replace(/\s*\([^)]*\)\s*$/, '').trim();
 
 export function workingNumber(v: number): string {
-  if (!Number.isFinite(v)) return '—';
+  if (!Number.isFinite(v)) return 'Not set';
   return Math.abs(v) >= 100
     ? String(Math.round(v * 100) / 100)
     : v.toLocaleString('en-US', { maximumSignificantDigits: 5, useGrouping: false });

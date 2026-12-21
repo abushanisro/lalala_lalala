@@ -1909,6 +1909,14 @@ export interface CostSummaryDto {
     perPartUsd: number | null;
     amortizationParts: number | null;
   }[];
+  compositesTooling?: {
+    key: string;
+    description: string;
+    detail: string;
+    costUsd: number;
+    perPartUsd: number;
+    amortizationParts: number;
+  }[];
   composites?: {
     route: string;
     routeLabel: string;
@@ -1927,6 +1935,11 @@ export interface CostSummaryDto {
       complete: boolean;
       totalCost: number | null;
       reason: string | null;
+      plies?: number;
+      layupMin?: number | null;
+      layupMachine?: string | null;
+      totalMin?: number | null;
+      materialCost?: number | null;
     }>;
   };
   forgingDies?: {
@@ -2116,7 +2129,10 @@ export interface BlankSpecDto {
   utilizationPct: number;
   wasteKg: number;
   wasteCost: number;
-  nestingDimensionSource?: 'cad_flat_pattern_bounding_rect' | 'folded_3d_bounding_box';
+  nestingDimensionSource?:
+    | 'cad_flat_pattern_bounding_rect'
+    | 'drawing_flat_pattern_bounding_rect'
+    | 'folded_3d_bounding_box';
   nestingDimensionConfidence?: 'verified' | 'fallback';
   sheetWidthMm?: number;
   sheetLengthMm?: number;
@@ -2191,7 +2207,12 @@ export interface NestPlacementDto {
 export interface TrueNestResultDto {
   outlinePointsMm: number[][];
   holesMm: { cxMm: number; cyMm: number; diameterMm: number }[];
-  outlineSource: 'wire_walk' | 'hydroform_blank' | 'blank_rectangle' | 'part_footprint';
+  outlineSource:
+    | 'wire_walk'
+    | 'drawing'
+    | 'hydroform_blank'
+    | 'blank_rectangle'
+    | 'part_footprint';
   outlineNote: string | null;
   placementSource: 'cad_engine' | 'rectangle_grid';
   sheetWidthMm: number;

@@ -675,12 +675,10 @@ function computeAtCavities(
 
   if (!materialGrade) warnings.push('Material grade not set');
   if (volume <= 0)
-    warnings.push(
-      'Part volume is zero — shot weight and material cost may be inaccurate',
-    );
+    warnings.push('Part volume is zero: shot weight and material cost may be inaccurate');
   if (isLsr) {
     warnings.push(
-      'LSR (thermoset) — Arrhenius cure model used; Menges cooling does NOT apply. Mold temperature 180°C (heated).',
+      'LSR (thermoset): Arrhenius cure model used; Menges cooling does NOT apply. Mold temperature 180°C (heated).',
     );
   }
   const usdToLocal = input.usdToLocal ?? 1;
@@ -849,7 +847,7 @@ function computeAtCavities(
         uncostedWhy(UNCOSTED_OPERATION_LABELS.side_action),
         uncostedOpWarning(
           UNCOSTED_OPERATION_LABELS.side_action,
-          `${signals.undercutCount ?? '?'} undercut feature(s) — slide/lifter tooling required`,
+          `${signals.undercutCount ?? '?'} undercut feature(s): slide/lifter tooling required`,
         ),
       );
     }
@@ -1055,7 +1053,7 @@ function computeAtCavities(
       uncostedWhy(UNCOSTED_OPERATION_LABELS.core_unscrewing),
       uncostedOpWarning(
         UNCOSTED_OPERATION_LABELS.core_unscrewing,
-        `${(signals as any).unscrewingCoreCount ?? '?'} unscrewing core(s) — hydraulic/servo rotation required`,
+        `${(signals as any).unscrewingCoreCount ?? '?'} unscrewing core(s): hydraulic/servo rotation required`,
       ),
     );
   }
@@ -1500,8 +1498,8 @@ function computeAtCavities(
         (materialCostPerKg / usdToLocal) * netWeightKg * 2
     ) {
       warnings.push(
-        `Tooling-dominated: mold cost $${toolingResult.moldCostUsd.toFixed(0)} amortizes to $${toolingResult.moldCostPerPartUsd.toFixed(3)}/part — ` +
-          `consider higher volumes or shared tooling (indicative tooling cost only)`,
+        `Tooling-dominated: mold cost $${toolingResult.moldCostUsd.toFixed(0)} amortizes to $${toolingResult.moldCostPerPartUsd.toFixed(3)}/part. ` +
+          `Consider higher volumes or shared tooling (indicative tooling cost only)`,
       );
     }
   }

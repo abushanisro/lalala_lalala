@@ -1,7 +1,7 @@
 import { formatCycleSec } from '@/lib/costing/format-cycle';
 
 export function fmt(n: number | undefined | null, d = 1): string {
-  if (n == null || isNaN(n)) return '—';
+  if (n == null || isNaN(n)) return 'Not set';
   return n.toLocaleString('en-IN', {
     maximumFractionDigits: d,
     minimumFractionDigits: d,
@@ -36,12 +36,12 @@ export function splitMaterialDisplay(
 }
 
 export function fmtInt(n: number | undefined | null): string {
-  if (n == null || isNaN(n)) return '—';
+  if (n == null || isNaN(n)) return 'Not set';
   return n.toLocaleString('en-IN');
 }
 
 export function formatCell(v: unknown): string {
-  if (v === null || v === undefined || v === '') return '—';
+  if (v === null || v === undefined || v === '') return 'Not set';
   if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')
     return String(v);
   return JSON.stringify(v);
@@ -54,10 +54,10 @@ export function machineDisplayLabel(proc: {
   mhrId?: string | null;
   processRoute?: string | null;
 }): string {
-  if (proc.processRoute === NO_COST_FEATURE) return 'Not costed — No Cost Feature';
+  if (proc.processRoute === NO_COST_FEATURE) return 'Not costed · No Cost Feature';
   if (proc.machineName) return proc.machineName;
   if (proc.mhrId) return 'Machine name unavailable';
-  return 'Manual rate — not linked to a machine';
+  return 'Manual rate, not linked to a machine';
 }
 
 export function familyLabel(f: string): string {
@@ -73,7 +73,7 @@ export function familyLabel(f: string): string {
     weldment: 'Weldment',
     additive: 'Additive',
   };
-  if (!f) return '—';
+  if (!f) return 'Not set';
   return m[f] ?? f.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 

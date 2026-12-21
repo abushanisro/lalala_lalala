@@ -111,7 +111,7 @@ function StockPricesSection({
                   <tr key={f} className="border-b border-border/40">
                     <td className="py-1 pr-2">{labelOf(f)}</td>
                     <td className="py-1 pr-2 text-right font-mono">
-                      {shown ? shown.primary : '—'}
+                      {shown ? shown.primary : 'Not set'}
                       {shown?.secondary && (
                         <span className="ml-2 text-muted-foreground">
                           {shown.secondary}
@@ -154,7 +154,7 @@ export function RawMaterialPropertiesDialog({
     >
       <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{materialName ?? 'Material'} — properties</DialogTitle>
+          <DialogTitle>{materialName ?? 'Material'} · properties</DialogTitle>
           <DialogDescription>
             Every property on file for this material, with its unit and source.
           </DialogDescription>
@@ -179,9 +179,9 @@ export function RawMaterialPropertiesDialog({
                 <tr key={p.propertyKey} className="border-b border-border/40">
                   <td className="py-1 pr-2">{labelOf(p.propertyKey)}</td>
                   <td className="py-1 pr-2 font-mono">
-                    {p.valueNum ?? p.valueText ?? '—'}
+                    {p.valueNum ?? p.valueText ?? 'Not set'}
                   </td>
-                  <td className="py-1 pr-2">{p.unit ?? '—'}</td>
+                  <td className="py-1 pr-2">{p.unit ?? 'Not set'}</td>
                   <td className="py-1 text-muted-foreground">{p.sourceVersion}</td>
                 </tr>
               ))}

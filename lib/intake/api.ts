@@ -5,10 +5,11 @@ import { aiUsageApi } from '@/lib/api/ai-usage';
 import { bomApi } from '@/lib/api/bom';
 import { cadUploadsApi } from '@/lib/api/cad-uploads';
 import { apiClient } from '@/lib/api/client';
-import type {
-  DrawingHole,
-  DrawingShape,
-  DrawingTolerance,
+import {
+  drawingReadingsApi,
+  type DrawingHole,
+  type DrawingShape,
+  type DrawingTolerance,
 } from '@/lib/api/drawing-readings';
 import {
   BOM_ITEMS_PAGE_MAX,
@@ -55,6 +56,7 @@ export const intakeApi: IntakeApi = {
     const form = new FormData();
     if (files.file2d) form.append('file2d', files.file2d);
     if (files.file3d) form.append('file3d', files.file3d);
+    if (files.fileDxf) form.append('fileDxf', files.fileDxf);
     return apiClient.uploadFiles(`/bom-items/${itemId}/files`, form);
   },
   keepDrawingReading: (itemId, reading) =>
@@ -67,6 +69,7 @@ export const intakeApi: IntakeApi = {
         { timeout: 300_000, retry: false, headers: aiSubjectHeaders() },
       ),
     ),
+  readSheetMetal: (itemId) => drawingReadingsApi.readSheetMetal(itemId),
   setProcessGroup: (itemId, processGroup) =>
     apiClient.patch(`/bom-items/${itemId}/scenario-overrides`, { processGroup }),
   keepScenario: (itemId, scenario) =>

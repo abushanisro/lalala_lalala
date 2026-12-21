@@ -174,7 +174,7 @@ export class CostAggregationService {
       .map(([table, err]) => `${table}: ${(err as { message: string }).message}`);
     if (readErrors.length > 0) {
       this.logger.error(
-        `Cost aggregation read failed — ${readErrors.join('; ')}`,
+        `Cost aggregation read failed: ${readErrors.join('; ')}`,
         'CostAggregationService',
       );
       throw new InternalServerErrorException(
@@ -211,7 +211,7 @@ export class CostAggregationService {
         (netUsage > 0 ? totalCost / netUsage : 0);
 
       return {
-        materialName: r.material_name || '—',
+        materialName: r.material_name || 'Not set',
         materialDescription: r.material_description ?? null,
         unitCost,
         netUsage,
@@ -430,11 +430,11 @@ export function readSellingPriceSettings(rows: { key: unknown; value: unknown }[
   const pricingGaps: string[] = [];
   if (sgaPct == null)
     pricingGaps.push(
-      'sga_pct is not set in costing_settings — SG&A is excluded from the selling price (deploy migration 364 or set it).',
+      'sga_pct is not set in costing_settings: SG&A is excluded from the selling price (deploy migration 364 or set it).',
     );
   if (profitPct == null)
     pricingGaps.push(
-      'profit_pct is not set in costing_settings — profit is excluded from the selling price (deploy migration 364 or set it).',
+      'profit_pct is not set in costing_settings: profit is excluded from the selling price (deploy migration 364 or set it).',
     );
   return { sgaPct, profitPct, pricingGaps };
 }

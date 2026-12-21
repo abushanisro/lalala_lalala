@@ -185,7 +185,7 @@ export function buildProcessTree(
         estimated_time_sec: l.cycleTimeMin * 60,
       }))
     : null;
-  // (not null/undefined) — `??` only falls through on nullish, not on falsy
+  // (not null/undefined): `??` only falls through on nullish, not on falsy
   type TreeRec = {
     process: string;
     estimated_time_sec?: number | null;
@@ -378,7 +378,9 @@ export function buildProcessTree(
 
     const matchedCostLine = lineForRec(rec, opIdx);
     const machine =
-      storedMachineByProcess.get(rec.process) ?? matchedCostLine?.machineName ?? '—';
+      storedMachineByProcess.get(rec.process) ??
+      matchedCostLine?.machineName ??
+      'Not set';
     const breakdown = matchedCostLine?.featureBreakdown ?? [];
     const rowTime = (sec: number): { name: string; value: string }[] =>
       matchedCostLine?.camTime ? [] : [{ name: 'Time', value: formatEstCycleTime(sec) }];
@@ -556,8 +558,8 @@ export function buildProcessTree(
       const partingComplexity = summary.partingComplexity ?? null;
 
       stepAttrs = [
-        { name: 'Volume', value: volMm3 > 0 ? `${fmtInt(volMm3)} mm³` : '—' },
-        { name: 'Est. mass', value: massG > 0 ? `${massG} g (net part)` : '—' },
+        { name: 'Volume', value: volMm3 > 0 ? `${fmtInt(volMm3)} mm³` : 'Not set' },
+        { name: 'Est. mass', value: massG > 0 ? `${massG} g (net part)` : 'Not set' },
         ...(wall != null ? [{ name: 'Wall nom.', value: `${fmt(wall, 1)} mm` }] : []),
         ...(wallMin != null && wallMax != null
           ? [{ name: 'Wall range', value: `${fmt(wallMin, 1)} – ${fmt(wallMax, 1)} mm` }]
@@ -711,7 +713,7 @@ export function buildProcessTree(
   if (diThreadSpecs && diThreadSpecs.length > 0) {
     const tappingIdx = recs.findIndex((r) => r.process === 'Tapping');
     const tappingOp = tappingIdx >= 0 ? operations[tappingIdx] : undefined;
-    const tappingMachine: string = tappingOp?.machine ?? '—';
+    const tappingMachine: string = tappingOp?.machine ?? 'Not set';
     const threadChildren: ProcessTreeNode[] = diThreadSpecs.map((t, i) => {
       const holes = tappedHolesOfThread(v2All, t.size);
       return {
@@ -748,7 +750,7 @@ export function buildProcessTree(
         kind: 'operation',
         label: 'Threaded Features',
         factory,
-        machine: '—',
+        machine: 'Not set',
         children: [threadSubOp],
       });
     }
@@ -769,7 +771,7 @@ export function buildProcessTree(
     operations.push({
       id: `op_gap_${l.process}`,
       kind: 'operation',
-      label: `${l.process} — unresolved`,
+      label: `${l.process} · unresolved`,
       processName: l.process,
       factory,
       machine: 'Not applied',
@@ -907,7 +909,7 @@ export function buildProcessTree(
           kind: 'operation',
           label: route,
           factory,
-          machine: op.machine ?? '—',
+          machine: op.machine ?? 'Not set',
           children: [],
         };
         g.children!.push(parent);

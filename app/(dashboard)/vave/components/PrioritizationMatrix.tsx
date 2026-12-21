@@ -564,13 +564,13 @@ function ScoringView({ projectId, ideas }: { projectId: string; ideas: VaveIdea[
       <div className="px-4 py-2 bg-muted/20 border-t border-border flex items-center gap-4 text-[10px] text-muted-foreground">
         <span className="font-medium">Score Legend:</span>
         <span>
-          <span className="text-success font-semibold">≥7.0</span> — High Priority
+          <span className="text-success font-semibold">≥7.0</span> · High Priority
         </span>
         <span>
-          <span className="text-warning font-semibold">4.0–6.9</span> — Medium Priority
+          <span className="text-warning font-semibold">4.0–6.9</span> · Medium Priority
         </span>
         <span>
-          <span className="text-destructive font-semibold">&lt;4.0</span> — Low Priority
+          <span className="text-destructive font-semibold">&lt;4.0</span> · Low Priority
         </span>
         <span className="ml-auto">
           Weights: Savings 40% · Feasibility 25% · Risk 20% · Complexity 15%

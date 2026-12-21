@@ -453,7 +453,7 @@ class InjectionMoldedFeatureExtractor:
                         "feature_type": "im_undercut",
                         "severity": "high",
                         "label": "Undercuts",
-                        "description": f"{len(undercut_faces)} face(s) with back-angle >5° — require slide or lifter",
+                        "description": f"{len(undercut_faces)} face(s) with back-angle >5°: require slide or lifter",
                         "occurrences": [
                             {
                                 "face_ids": [f["face_id"]],
@@ -471,7 +471,7 @@ class InjectionMoldedFeatureExtractor:
                         "feature_type": "im_undrafted",
                         "severity": "medium",
                         "label": "Undrafted Faces",
-                        "description": f"{len(undrafted_faces)} face(s) with <0.3° draft — ejection risk",
+                        "description": f"{len(undrafted_faces)} face(s) with <0.3° draft: ejection risk",
                         "occurrences": [
                             {
                                 "face_ids": [f["face_id"]],

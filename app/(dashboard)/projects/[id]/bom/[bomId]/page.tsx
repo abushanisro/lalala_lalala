@@ -374,7 +374,7 @@ export default function BOMDetailPage() {
           bomItemId: assemblyWithFile.id,
         });
       } catch {
-        // Silently skip — 3D model is optional; the BOM will still render
+        // Silently skip: 3D model is optional; the BOM will still render
       }
     };
 
@@ -1299,7 +1299,7 @@ export default function BOMDetailPage() {
               CAD Processing Pipeline
             </h2>
             <p className="text-xs text-muted-foreground">
-              Upload a .zip of STEP files, or one assembly — parts and quantities become
+              Upload a .zip of STEP files, or one assembly. Parts and quantities become
               BOM items ready for costing
             </p>
           </div>
@@ -1400,7 +1400,7 @@ export default function BOMDetailPage() {
                 <div>
                   <h2 className="text-base font-semibold">Assembly 3D Model</h2>
                   <p className="text-sm text-muted-foreground">
-                    3D visualization — {uploadedAssembly3D.fileName}
+                    3D visualization · {uploadedAssembly3D.fileName}
                   </p>
                 </div>
                 <Button

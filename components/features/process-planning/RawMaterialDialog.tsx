@@ -621,13 +621,13 @@ export function RawMaterialDialog({
     Material: 'Selected material',
     'Flat Pattern Area': 'CAD flat-pattern geometry (bom_items.flat_pattern_area_mm2)',
     Thickness: 'Effective sheet thickness (bom_items.sheet_thickness_mm)',
-    'Shear Strength': `raw_materials lookup${selectedMaterial ? ` — ${selectedMaterial.materialGrade || selectedMaterial.material}` : ''} (shearingStrength)`,
-    'Material Density': `raw_materials lookup${selectedMaterial ? ` — ${selectedMaterial.materialGrade || selectedMaterial.material}` : ''} (densityKgM3)`,
+    'Shear Strength': `raw_materials lookup${selectedMaterial ? ` · ${selectedMaterial.materialGrade || selectedMaterial.material}` : ''} (shearingStrength)`,
+    'Material Density': `raw_materials lookup${selectedMaterial ? ` · ${selectedMaterial.materialGrade || selectedMaterial.material}` : ''} (densityKgM3)`,
     'Net Weight Per Part': 'Net Usage calculator result',
     'Edge Allowance': 'Sheet-metal nesting configuration',
     'Batch Quantity': 'Order/batch quantity',
     'Flat Pattern Outline':
-      'Resolved server-side from CAD wire-walk extraction — not user-enterable',
+      'Resolved server-side from CAD wire-walk extraction, not user-enterable',
   };
 
   const materialOptions: ComboboxOption[] = useMemo(
@@ -1323,7 +1323,7 @@ export function RawMaterialDialog({
                       }}
                       placeholder={
                         isSheetMetalItem && !nestingIsTrustworthy
-                          ? 'Enter gross usage — nesting unavailable/unverified'
+                          ? 'Enter gross usage: nesting unavailable/unverified'
                           : 'Enter gross usage'
                       }
                       className="flex-1"
@@ -1396,14 +1396,14 @@ export function RawMaterialDialog({
                     <p className="text-[11px] text-warning">
                       Nesting ran on an unverified fallback (
                       {nestingBlankSpec.sheetWidthMm}×{nestingBlankSpec.sheetLengthMm}mm
-                      sheet, {nestingBlankSpec.partsPerSheet} parts/sheet — folded 3D
-                      bounding box, not the true flat pattern) — this typically overcounts
+                      sheet, {nestingBlankSpec.partsPerSheet} parts/sheet, folded 3D
+                      bounding box, not the true flat pattern). This typically overcounts
                       capacity for a bent part. Not used to fill Gross Usage; enter the
                       real value manually.
                     </p>
                   ) : isSheetMetalItem ? (
                     <p className="text-[11px] text-muted-foreground">
-                      Flat-pattern geometry unavailable — nesting could not run for this
+                      Flat-pattern geometry unavailable: nesting could not run for this
                       part. Enter Gross Usage manually.
                     </p>
                   ) : null}
@@ -1411,7 +1411,7 @@ export function RawMaterialDialog({
                     !isSheetMetalItem &&
                     nestingBlankSpec?.stockFormOverrideNote && (
                       <p className="text-[11px] text-warning">
-                        Selected stock weight unavailable — using the scrap-allowance
+                        Selected stock weight unavailable, using the scrap-allowance
                         estimate above. {nestingBlankSpec.stockFormOverrideNote}
                       </p>
                     )}
@@ -1588,7 +1588,7 @@ export function RawMaterialDialog({
                           )}
                           {country && !hasRegionalCost && !recordUnitCostUsd && (
                             <div className="text-xs text-warning border-t border-border pt-1.5">
-                              No {country}-specific price in database — showing base rate
+                              No {country}-specific price in database, showing base rate
                             </div>
                           )}
                         </div>
@@ -1615,15 +1615,17 @@ export function RawMaterialDialog({
                 const sym = hasDisplayCurrency ? displaySymbol! : null;
                 const dsp = (n: number) => (usdToDisplay ?? 0) * n;
                 const val = (n: number | undefined, d = 4) =>
-                  b && sym ? `${sym}${dsp(n ?? 0).toFixed(d)}` : '—';
+                  b && sym ? `${sym}${dsp(n ?? 0).toFixed(d)}` : 'Not set';
                 const unitCostDisplay =
                   b && sym
                     ? `${sym}${dsp((b.grossMaterialCost ?? 0) / (b.gross || 1)).toFixed(3)}/kg`
-                    : '—';
-                const grossKg = b ? `${(b.gross ?? 0).toFixed(4)} kg` : '— kg';
-                const scrapKg = b ? `${(b.scrapAmount ?? 0).toFixed(4)} kg` : '— kg';
+                    : 'Not set';
+                const grossKg = b ? `${(b.gross ?? 0).toFixed(4)} kg` : 'Not set';
+                const scrapKg = b ? `${(b.scrapAmount ?? 0).toFixed(4)} kg` : 'Not set';
                 const reclaimRateDisplay =
-                  b && sym ? `${sym}${dsp(Number(reclaimRate || 0)).toFixed(3)}/kg` : '—';
+                  b && sym
+                    ? `${sym}${dsp(Number(reclaimRate || 0)).toFixed(3)}/kg`
+                    : 'Not set';
                 return (
                   <div className="overflow-hidden rounded-sm border border-border bg-background">
                     <div className="flex items-center justify-between border-b border-border px-3 py-2">
@@ -1633,7 +1635,9 @@ export function RawMaterialDialog({
                       <span
                         className={`font-mono text-lg font-semibold tabular-nums ${b ? 'text-foreground' : dim}`}
                       >
-                        {b && sym ? `${sym}${dsp(b.totalCostVal ?? 0).toFixed(4)}` : '—'}
+                        {b && sym
+                          ? `${sym}${dsp(b.totalCostVal ?? 0).toFixed(4)}`
+                          : 'Not set'}
                       </span>
                     </div>
 
@@ -1645,7 +1649,7 @@ export function RawMaterialDialog({
                         <span
                           className={`font-mono text-muted-foreground text-[11px] flex-1 text-right truncate`}
                         >
-                          {grossKg} × {unitCostDisplay}
+                          {b && sym ? `${grossKg} × ${unitCostDisplay}` : ''}
                         </span>
                         <span className="tabular-nums font-mono shrink-0">
                           {val(b?.grossMaterialCost)}
@@ -1657,12 +1661,12 @@ export function RawMaterialDialog({
                       >
                         <span className="shrink-0">− Reclaim value</span>
                         <span className="font-mono text-[11px] flex-1 text-right truncate">
-                          {scrapKg} × {reclaimRateDisplay}
+                          {b && sym ? `${scrapKg} × ${reclaimRateDisplay}` : ''}
                         </span>
                         <span className="tabular-nums font-mono shrink-0">
                           {b && sym
                             ? `−${sym}${dsp(b.reclaimValue ?? 0).toFixed(4)}`
-                            : '—'}
+                            : 'Not set'}
                         </span>
                       </div>
 
@@ -1688,7 +1692,7 @@ export function RawMaterialDialog({
                         <span className="tabular-nums font-mono shrink-0">
                           {b && sym
                             ? `+${sym}${dsp(b.overheadCost ?? 0).toFixed(4)}`
-                            : '—'}
+                            : 'Not set'}
                         </span>
                       </div>
 
@@ -1699,7 +1703,7 @@ export function RawMaterialDialog({
                         >
                           {b && sym
                             ? `${sym}${dsp(b.totalCostVal ?? 0).toFixed(4)}`
-                            : '—'}
+                            : 'Not set'}
                         </span>
                       </div>
 
@@ -1719,7 +1723,7 @@ export function RawMaterialDialog({
                                     : 'text-success'
                             }
                           >
-                            {b ? `${(b.utilRate ?? 0).toFixed(1)}%` : '—'}
+                            {b ? `${(b.utilRate ?? 0).toFixed(1)}%` : 'Not set'}
                           </strong>
                         </span>
                         <span>
@@ -1731,7 +1735,7 @@ export function RawMaterialDialog({
                           <strong>
                             {b && sym
                               ? `${sym}${dsp(b.effPerUnit ?? 0).toFixed(3)}`
-                              : '—'}
+                              : 'Not set'}
                           </strong>
                         </span>
                       </div>
@@ -1870,7 +1874,7 @@ export function RawMaterialDialog({
                             className="space-y-1 rounded border border-dashed border-border/60 bg-muted/20 p-2"
                           >
                             <Label className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                              Resolved Geometry — required, not editable
+                              Resolved Geometry · required, not editable
                             </Label>
                             <p className="text-xs">
                               {hasRealNesting ? (
@@ -1879,7 +1883,7 @@ export function RawMaterialDialog({
                                 </span>
                               ) : (
                                 <span className="text-warning">
-                                  Unavailable — no verified flat-pattern outline for this
+                                  Unavailable: no verified flat-pattern outline for this
                                   part yet
                                 </span>
                               )}

@@ -544,10 +544,10 @@ describe('the visual check times and their sources (migration 1163)', () => {
     const plan = planInspection(baseInput({ operationDefaults: rows }));
     expect(plan.thicknessCheckSec).toBe(15.12);
     expect(inspectionSeedProvenance(plan)['Thickness Check Time']).toBe(
-      'inspection_operation_defaults — thickness check time for visual method: BasicMOST measure M42, micrometer < 4 in, outside diameter, 420 TMU = 15.12 s',
+      'inspection_operation_defaults · thickness check time for visual method: BasicMOST measure M42, micrometer < 4 in, outside diameter, 420 TMU = 15.12 s',
     );
     expect(inspectionSeedProvenance(plan)['Dimension Check Time']).toBe(
-      'inspection_operation_defaults — dimension check time for visual method',
+      'inspection_operation_defaults · dimension check time for visual method',
     );
   });
 });

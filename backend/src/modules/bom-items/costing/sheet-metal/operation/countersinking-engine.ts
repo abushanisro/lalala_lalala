@@ -57,12 +57,12 @@ export function computeCountersinkingCost(
     const gap = input.physicsGap;
     warnings.push(
       gap.gapType === 'missing_lookup'
-        ? `Countersinking cycle time unavailable — ${gap.requiredAction}`
-        : `Countersinking cycle time unavailable — ${gap.reason}`,
+        ? `Countersinking cycle time unavailable: ${gap.requiredAction}`
+        : `Countersinking cycle time unavailable: ${gap.reason}`,
     );
   } else {
     warnings.push(
-      'Countersinking cycle time unavailable — no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).',
+      'Countersinking cycle time unavailable: no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).',
     );
   }
 
@@ -93,7 +93,7 @@ export function computeCountersinkingCost(
 
   if (input.rate.source === 'no_db_rate') {
     warnings.push(
-      'No drill press MHR rate in DB — countersinking process cost is $0; add a row to mhr_records',
+      'No drill press MHR rate in DB: countersinking process cost is $0; add a row to mhr_records',
     );
   }
 

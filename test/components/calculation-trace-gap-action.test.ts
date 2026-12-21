@@ -52,7 +52,7 @@ describe('the required action of an unsupported-operation gap', () => {
       requiredCapability: 'Cycle time (material thermal data + press timing)',
     });
     expect(out).toContain(
-      'this process needs new calculator capability (Cycle time (material thermal data + press timing)) — an engineering task, not a missing data row.',
+      'this process needs new calculator capability (Cycle time (material thermal data + press timing)): an engineering task, not a missing data row.',
     );
   });
 });

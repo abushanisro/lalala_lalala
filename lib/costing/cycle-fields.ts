@@ -132,7 +132,7 @@ export function formatFieldWithUnit(
 }
 
 export function formatFieldValue(v: number | string | null | undefined): string {
-  if (v == null || v === '') return '—';
+  if (v == null || v === '') return 'Not set';
   if (typeof v === 'string') return v;
   return Math.abs(v) >= 100
     ? String(Math.round(v * 100) / 100)

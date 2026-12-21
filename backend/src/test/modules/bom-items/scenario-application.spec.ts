@@ -29,6 +29,7 @@ function build(
     noCostFeatures?: string[];
     children?: object[];
     materialOfParts?: boolean;
+    materialNotCosted?: string;
     cam?: string;
     camError?: Error;
   } = {},
@@ -64,6 +65,7 @@ function build(
         grossWeightKg: 1,
         materialGrade: over.pricedGrade ?? '',
         ...(over.materialOfParts ? { materialOfParts: true } : {}),
+        ...(over.materialNotCosted ? { materialNotCosted: over.materialNotCosted } : {}),
       });
     }),
     setMachineOverride: over.machine ?? jest.fn().mockResolvedValue({}),
@@ -577,6 +579,20 @@ describe('ScenarioApplicationService.apply', () => {
     const bare = build();
     await bare.svc.apply(input({}));
     expect(bare.bomItems.getCostSummary).toHaveBeenCalledTimes(1);
+  });
+
+  it('a part whose material cannot be costed (not one sheet) keeps no material record: an earlier priced one is retired, and the apply says why', async () => {
+    const why =
+      'Sheet Metal cannot be costed: the part is not cut and bent from one sheet';
+    const { svc, materials } = build({ materialNotCosted: why });
+    const r = await svc.apply(input({ materialGrade: 'AA6061' }));
+    expect(materials.ensure).not.toHaveBeenCalled();
+    expect(materials.retireOwnMaterial).toHaveBeenCalledWith('i1', 'u', 't');
+    expect(r.material).toBeNull();
+    expect(r.scenario).toMatchObject({ status: 'applied' });
+    expect(r.warnings).toContain(
+      `Frame's material is not costed (${why}): its earlier material record was retired.`,
+    );
   });
 
   it('what the route could not cost is applied as No Cost Features, each said in the warnings (Apply never fails)', async () => {

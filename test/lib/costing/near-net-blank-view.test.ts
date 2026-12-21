@@ -206,8 +206,8 @@ describe('the part from its blank beside the same part from stock', () => {
 
   it('a figure the quote does not have is a dash, never a zero', () => {
     const rows = comparisonRows(both({ fromStock: side({ totalCost: 10 }) }));
-    expect(rows.slice(0, 4).map((r) => r.fromStock)).toEqual(['—', '—', '—', '—']);
-    expect(rows.find((r) => r.label === 'Setups')?.fromStock).toBe('—');
+    expect(rows.slice(0, 4).map((r) => r.fromStock)).toEqual(['Not set', 'Not set', 'Not set', 'Not set']);
+    expect(rows.find((r) => r.label === 'Setups')?.fromStock).toBe('Not set');
   });
 
   it('there is nothing to show for a part with no usable blank', () => {
@@ -284,7 +284,7 @@ describe('the part from its blank beside the same part from stock', () => {
     expect(rows.find((r) => r.label === 'Material utilization')).toEqual({
       label: 'Material utilization',
       fromStock: '0%',
-      fromBlank: '—',
+      fromBlank: 'Not set',
     });
   });
 

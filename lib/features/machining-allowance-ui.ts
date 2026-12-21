@@ -52,7 +52,7 @@ export function sourceLine(f: FeatureAllowance): string {
 }
 
 export function valueLine(f: FeatureAllowance): string {
-  if (f.allowanceMm == null) return '—';
+  if (f.allowanceMm == null) return 'Not set';
   return `${f.allowanceMm} mm${f.sides === 2 ? ' × 2 sides' : ''}`;
 }
 

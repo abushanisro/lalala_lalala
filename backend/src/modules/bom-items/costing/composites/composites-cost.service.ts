@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 
-import { machinedFlatStack } from '../../analysis-status';
 import { electricityUsd, loadLocationElectricity } from '../shared/location-electricity';
 import { DatabaseService } from '../../../../common/database/database.service';
 import type { DbClient } from '../../../../common/db/postgrest-client';
@@ -21,10 +20,12 @@ import {
   buildCompositesRoutes,
   layupToolMaterialOf,
   chooseCompositesRoute,
-  COMPOSITES_CLASS,
   COMPOSITES_PROCESS_GROUP,
   COMPOSITES_ROUTE_CLASSES,
   COMPOSITES_ROUTES,
+  COMPOSITES_CLASS,
+  TRIM_EDGE_FEATURE,
+  type CompositeRouterGeometry,
   type CompositeMaterial,
   type CompositePart,
   type CompositesRoute,
@@ -79,7 +80,23 @@ export interface CompositeLaminateSummary {
   footprintMm?: number[] | null;
   heightMm?: number | null;
   curvaturePerM?: number | null;
-  holeCount?: number | null;
+  holes?:
+    | {
+        featureId?: string;
+        diameterMm: number;
+        depthMm: number;
+        faceIds?: number[];
+      }[]
+    | null;
+  cutouts?:
+    | {
+        featureId?: string;
+        areaMm2: number;
+        perimeterMm: number;
+        faceIds?: number[];
+      }[]
+    | null;
+  router?: CompositeRouterGeometry | null;
   levels?: Array<{
     thicknessMm: number;
     regionAreaMm2: number;
@@ -159,30 +176,6 @@ export function compositeMaterialOf(
   };
 }
 
-export function flatStackBoxMm(item: {
-  familyClassification?: string | null;
-  scenarioOverrides?: unknown;
-  featureGraph?: {
-    classification?: { family?: string | null } | null;
-    summary?: Readonly<Record<string, unknown>> | null;
-  } | null;
-}): [number, number, number] | null {
-  const family = item.featureGraph?.classification?.family ?? item.familyClassification;
-  const group = rec(item.scenarioOverrides)?.processGroup;
-  const summary = item.featureGraph?.summary;
-  if (!machinedFlatStack(family, typeof group === 'string' ? group : null, summary))
-    return null;
-  const laminate = rec(summary?.compositeLaminate);
-  const sizes = [
-    ...list(laminate?.footprintMm).slice(0, 2).map(Number),
-    Number(rec(laminate?.stack)?.heightMm ?? laminate?.heightMm),
-  ];
-  const [length, width, height] = sizes;
-  return sizes.length === 3 && sizes.every((v) => Number.isFinite(v) && v > 0)
-    ? [length, width, height]
-    : null;
-}
-
 export function compositeLaminateOf(features: unknown): Raw | null {
   const f = rec(features);
   if (!f?.extraction_version) return null;
@@ -212,7 +205,37 @@ export function compositeLaminateOf(features: unknown): Raw | null {
     footprintMm: outline?.footprint_mm ?? null,
     heightMm: outline?.height_mm ?? null,
     curvaturePerM: rec(f.curvature)?.average_per_m ?? null,
-    holeCount: list(f.holes).length,
+    holes: list(f.holes).flatMap((raw) => {
+      const h = rec(raw) ?? {};
+      const diameterMm = positive(h.diameter_mm);
+      const depthMm = positive(h.depth_mm);
+      return diameterMm != null && depthMm != null
+        ? [
+            {
+              ...(typeof h.id === 'string' ? { featureId: h.id } : {}),
+              diameterMm,
+              depthMm,
+              faceIds: (h.face_ids ?? []) as number[],
+            },
+          ]
+        : [];
+    }),
+    cutouts: list(f.cutouts).flatMap((raw) => {
+      const c = rec(raw) ?? {};
+      const areaMm2 = positive(c.area_mm2);
+      const perimeterMm = positive(c.perimeter_mm);
+      return areaMm2 != null && perimeterMm != null
+        ? [
+            {
+              ...(typeof c.id === 'string' ? { featureId: c.id } : {}),
+              areaMm2,
+              perimeterMm,
+              faceIds: (c.face_ids ?? []) as number[],
+            },
+          ]
+        : [];
+    }),
+    router: routerGeometryOf(f),
     levels: list(rec(f.thickness)?.levels).map((raw) => {
       const l = rec(raw) ?? {};
       return {
@@ -222,6 +245,64 @@ export function compositeLaminateOf(features: unknown): Raw | null {
         faceIds: (l.face_ids ?? []) as number[],
       };
     }),
+  };
+}
+
+const points = (v: unknown): number[][] =>
+  list(v).flatMap((p) =>
+    Array.isArray(p) && p.length === 2 && p.every((c) => Number.isFinite(c))
+      ? [[Number(p[0]), Number(p[1])]]
+      : [],
+  );
+const ids = (v: unknown): number[] =>
+  list(v).filter((x): x is number => Number.isInteger(x) && Number(x) >= 0);
+const vec3 = (v: unknown): number[] | null =>
+  Array.isArray(v) && v.length === 3 && v.every((c) => Number.isFinite(c))
+    ? v.map(Number)
+    : null;
+
+export function routerGeometryOf(
+  f: Readonly<Record<string, unknown>>,
+): CompositeRouterGeometry | null {
+  const outline = rec(f.outline);
+  const frame = rec(outline?.frame);
+  const [u, v, n] = [vec3(frame?.u), vec3(frame?.v), vec3(frame?.n)];
+  const [lo, hi] = [num(frame?.lo), num(frame?.hi)];
+  const rings = list(outline?.rings_uv)
+    .map(points)
+    .filter((r) => r.length >= 4);
+  if (!u || !v || !n || lo == null || hi == null || !(hi > lo) || rings.length === 0)
+    return null;
+  const trim = list(rec(f.feature_graph_v2)?.features)
+    .map(rec)
+    .find((x) => x?.id === TRIM_EDGE_FEATURE);
+  return {
+    frame: { u, v, n, lo, hi },
+    outline: rings,
+    holes: list(f.holes).flatMap((raw) => {
+      const h = rec(raw) ?? {};
+      const [d, depth] = [positive(h.diameter_mm), positive(h.depth_mm)];
+      const centre = points([h.center_uv]).at(0);
+      return typeof h.id === 'string' && d != null && depth != null && centre
+        ? [
+            {
+              id: h.id,
+              diameter_mm: d,
+              depth_mm: depth,
+              center_uv: centre,
+              face_ids: ids(h.face_ids),
+            },
+          ]
+        : [];
+    }),
+    cutouts: list(f.cutouts).flatMap((raw) => {
+      const c = rec(raw) ?? {};
+      const ring = points(c.ring_uv);
+      return typeof c.id === 'string' && ring.length >= 4
+        ? [{ id: c.id, ring_uv: ring, face_ids: ids(c.face_ids) }]
+        : [];
+    }),
+    trim_face_ids: ids(rec(list(trim?.occurrences)[0])?.face_ids),
   };
 }
 
@@ -258,17 +339,8 @@ export function compositePart(m: CompositeLaminateSummary | null | undefined): {
   if (tool == null || trim == null || outer == null || fp == null || levels.length === 0)
     return { part: null, missing: [unmeasured] };
   const flatStack = m.form === 'flat_stack';
-  const removed = positive(m.stack?.removedVolumeMm3);
   return {
     part: {
-      machining:
-        flatStack && removed != null
-          ? {
-              heightMm: positive(m.stack?.heightMm) ?? positive(m.heightMm) ?? 0,
-              stockVolumeMm3: positive(m.stack?.stockVolumeMm3) ?? 0,
-              removedVolumeMm3: removed,
-            }
-          : null,
       toolAreaMm2: tool,
       bagAreaMm2: positive(m.bagAreaMm2) ?? tool,
       levels,
@@ -278,7 +350,32 @@ export function compositePart(m: CompositeLaminateSummary | null | undefined): {
       footprintMm: [Math.max(fp[0]!, fp[1]!), Math.min(fp[0]!, fp[1]!)],
       heightMm: positive(m.heightMm) ?? 0,
       curvaturePerM: num(m.curvaturePerM) ?? 0,
-      holeCount: num(m.holeCount) ?? 0,
+      holes: (m.holes ?? []).flatMap((h) => {
+        const [diameterMm, depthMm] = [positive(h.diameterMm), positive(h.depthMm)];
+        return diameterMm != null && depthMm != null
+          ? [
+              {
+                featureId: h.featureId ?? null,
+                diameterMm,
+                depthMm,
+                faceIds: h.faceIds ?? [],
+              },
+            ]
+          : [];
+      }),
+      cutouts: (m.cutouts ?? []).flatMap((c) => {
+        const [areaMm2, perimeterMm] = [positive(c.areaMm2), positive(c.perimeterMm)];
+        return areaMm2 != null && perimeterMm != null
+          ? [
+              {
+                featureId: c.featureId ?? null,
+                areaMm2,
+                perimeterMm,
+                faceIds: c.faceIds ?? [],
+              },
+            ]
+          : [];
+      }),
     },
     missing: [],
   };
@@ -387,7 +484,7 @@ export class CompositesCostService {
     if (error) return [];
     const rows: MaterialRow[] = data;
     return (await this.withProperties(client, rows, location)).filter(
-      (m) => m.form === 'Ply' || m.form === 'Fabric' || m.form === 'Resin',
+      (m) => m.form === 'Ply',
     );
   }
 
@@ -507,31 +604,13 @@ export class CompositesCostService {
     const core = o[COMPOSITES_CORE_KEY] === 'none' ? 'none' : 'auto';
     const routerIds = (machines[COMPOSITES_CLASS.router] ?? []).map((m) => m.id);
     const camTimeOn =
-      part.machining && req.camTimes && routerIds.length
-        ? await req.camTimes(routerIds)
-        : undefined;
+      req.camTimes && routerIds.length ? await req.camTimes(routerIds) : undefined;
     const { routes, gaps, missing } = buildCompositesRoutes({
       ref: reference,
       spec,
       calculators,
       material,
-      materials: plyMaterials.filter((m) => m.form === 'Ply' || m.form === 'Fabric'),
-      resins: plyMaterials.filter((m) => m.form === 'Resin'),
-      wetInfusion: Object.fromEntries(
-        reference
-          .table('tblWetLayupInfusion')
-          .flatMap((r) =>
-            Number(r.Value) > 0 ? [[String(r.Key), Number(r.Value)]] : [],
-          ),
-      ),
-      wetInfusionSources: Object.fromEntries(
-        reference
-          .table('tblWetLayupInfusion')
-          .map((r) => [
-            String(r.Key),
-            `${String(r.Source)}${r.URL ? ` (${String(r.URL)})` : ''}`,
-          ]),
-      ),
+      materials: plyMaterials,
       coreMaterial: coreMaterial?.form === 'Core' ? coreMaterial : null,
       part,
       machinesByClass: machines,

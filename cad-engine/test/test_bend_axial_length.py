@@ -41,3 +41,6 @@ def test_bend_line_length_is_the_sheet_width_however_the_part_is_oriented(about_
     assert len(bends) == 1
     assert bends[0]["radius"] == pytest.approx(INNER_RADIUS_MM, abs=0.01)
     assert bends[0]["axial_length"] == pytest.approx(WIDTH_MM, abs=0.01)
+    din_k = (0.65 + 0.5 * math.log10(INNER_RADIUS_MM / THICKNESS_MM)) / 2.0
+    assert bends[0]["k_factor"] == pytest.approx(din_k, abs=1e-6) and bends[0]["k_factor_source"] == "DIN 6935:2011-10"
+    assert bends[0]["allowance_mm"] == pytest.approx(math.pi / 2 * (INNER_RADIUS_MM + din_k * THICKNESS_MM), abs=0.01)

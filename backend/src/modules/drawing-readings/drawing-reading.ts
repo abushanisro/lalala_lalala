@@ -1,4 +1,4 @@
-export const DRAWING_READER_VERSION = '8';
+export const DRAWING_READER_VERSION = '9';
 
 export const PROCESS_FAMILIES = [
   'machining',
@@ -241,11 +241,11 @@ Rules:
 - shape is the overall form of the part:
   - "block": a prismatic part. Its overall length, width and height, largest first.
   - "turned": a part of revolution. Its diameter steps in order along the axis, each with its own length, starting at the end an axial bore opens on; boreDiameterMm when an axial bore is there, otherwise null; boreDepthMm its depth when it is blind, 0 when it runs through or there is none.
-  - "sheet": a flat or bent sheet part. The flat length and width, and the sheet thickness.
+  - "sheet": a flat or bent part of one even thickness, cut from sheet, plate or flat bar. The flat length and width when the drawing gives them (a flat pattern or developed view, or the part itself when it is flat); otherwise its two largest overall sizes. Then the thickness.
   If the overall size is not fully dimensioned, shape is null and unsure says which dimension is missing.
 - holes: one entry per distinct hole specification, with how many holes have it. depthMm null means a through hole. thread is the callout as written (M6x1, 1/4-20 UNC) or null. Do not list the axial bore of a turned part again.
   face is one word, "top", "bottom", "front", "back", "left", "right", "axis" or "unknown": the face the hole is drilled from, as the views show it: a block's top and bottom are its length x width faces, front and back its length x height faces, left and right its width x height faces; a turned part's holes along its axis are "axis", across it "front". "unknown" when the views do not show it.
-- process.family is what the drawing itself indicates (a note, the title block, the form of the part), and reason is one short sentence naming that evidence. process is null when nothing indicates it.
+- process.family is what the drawing itself indicates (a note, the title block, the form of the part), and reason is one short sentence naming that evidence. A part of one even thickness cut from sheet, plate or flat bar and bent, punched or pierced (a bracket, a panel, a bus bar) is "sheet_metal", also when it is thick. process is null when nothing indicates it.
 - tightestToleranceMm is the narrowest tolerance band on any dimension (a dimension of ±0.05 has a band of 0.1). null when no dimension carries its own tolerance.
 - tolerances: one entry for each tolerance the drawing states on a dimension or in a feature control frame. The same callout on several features is one entry with their count.
   - kind is "size" for a dimension with its own tolerance (limits, plus and minus deviations, or a fit class), "geometric" for a feature control frame.

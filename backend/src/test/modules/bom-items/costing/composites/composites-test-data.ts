@@ -8,7 +8,10 @@ import {
 import {
   COMPOSITES_CLASS,
   type CompositeMaterial,
+  type CompositePart,
 } from '../../../../../modules/bom-items/costing/composites/composites-route';
+
+import type { CamTime } from '../../../../../modules/bom-items/costing/cam/cam-time';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const {
@@ -65,6 +68,7 @@ function machines(file: string, machineClass: string): SandMachine[] {
         operators: row['number_of_operators'] ?? null,
         setup_time_hr: row['setup_time_hr'],
         machine_power_kw: row['machine_power_kw'],
+        manufacturer_country: String(row.machine_manufacturer_location ?? '') || null,
         specs,
       },
       () => ({ ratePerHr: ENGINE_RATE_USD_PER_HR, assumedDefaults: [] }),
@@ -122,7 +126,10 @@ function referenceRouters(): SandMachine[] {
           operators: Number(r['accounting.numberOfOperators']),
           setup_time_hr: Number(r['time.setupTimeHr']),
           machine_power_kw: Number(r['powers.spindlePowerKw']),
-          specs: {},
+          specs: {
+            is_virtual_machine: r['other.isVirtualMachine'],
+            spindle_speed_rpm: Number(r['limits.spindleSpeedRpm']) || null,
+          },
         },
         () => ({ ratePerHr: ENGINE_RATE_USD_PER_HR, assumedDefaults: [] }),
       ),
@@ -157,3 +164,67 @@ export function compositeMaterial(name: string): CompositeMaterial {
     },
   };
 }
+
+export interface CamOpFixture {
+  name: string;
+  line: 'mill' | 'drill';
+  timeSec: number;
+  faceIds?: number[];
+}
+
+export const camOf = (
+  ops: readonly CamOpFixture[],
+  machineName = 'Router',
+  outsideSec = 0,
+): CamTime => {
+  const sum = (line: string) =>
+    ops.filter((o) => o.line === line).reduce((t, o) => t + o.timeSec, 0);
+  return {
+    source: 'generated',
+    programs: ['model-setup-1-router.nc'],
+    machineName,
+    millMin: (sum('mill') + outsideSec) / 60,
+    drillMin: sum('drill') / 60,
+    tapMin: 0,
+    operations: ops.map((o, place) => ({
+      name: o.name,
+      program: 'model-setup-1-router.nc',
+      line: o.line,
+      timeSec: o.timeSec,
+      holes: o.line === 'drill' ? 1 : 0,
+      operation: o.line === 'drill' ? 'Drilling' : null,
+      faceIds: o.faceIds ?? [],
+      place,
+    })),
+    unreachedPct: 0,
+    notes: [],
+    notGenerated: [],
+    estimated: [],
+    skipped: [],
+    approaches: [],
+  };
+};
+
+export const camFor = (
+  part: Pick<CompositePart, 'holes' | 'cutouts'>,
+  machineName = 'Router',
+): CamTime =>
+  camOf(
+    [
+      ...part.holes.map((h) => ({
+        name: `DRILL ${h.featureId ?? 'hole'} - DRILL D${h.diameterMm}`,
+        line: 'drill' as const,
+        timeSec: 1.5,
+        faceIds: [...h.faceIds],
+      })),
+      ...part.cutouts.map((c) => ({
+        name: `ROUTE ${c.featureId ?? 'cutout'} - END MILL D6`,
+        line: 'mill' as const,
+        timeSec: 2,
+        faceIds: [...c.faceIds],
+      })),
+      { name: 'ROUTE OUTLINE - END MILL D6', line: 'mill', timeSec: 3, faceIds: [1] },
+    ],
+    machineName,
+    0.5,
+  );

@@ -37,11 +37,11 @@ function buildNumeric(args: {
     return {
       fact,
       label,
-      drawingValue: '—',
+      drawingValue: 'Not set',
       cadValue: fmt(cad!),
       status: 'cad_only',
       severity: 'info',
-      message: `${label}: only the 3D model has this (${fmt(cad!)}) — the drawing carries no value.`,
+      message: `${label}: only the 3D model has this (${fmt(cad!)}): the drawing carries no value.`,
       ...(v2FeatureIds ? { v2FeatureIds } : {}),
     };
   }
@@ -50,10 +50,10 @@ function buildNumeric(args: {
       fact,
       label,
       drawingValue: fmt(drawing),
-      cadValue: '—',
+      cadValue: 'Not set',
       status: 'drawing_only',
       severity: 'info',
-      message: `${label}: only the drawing has this (${fmt(drawing)}) — the 3D model carries no value.`,
+      message: `${label}: only the drawing has this (${fmt(drawing)}): the 3D model carries no value.`,
     };
   }
   const match = compare(drawing, cad);
@@ -66,7 +66,7 @@ function buildNumeric(args: {
     severity,
     message: match
       ? `${label}: drawing (${fmt(drawing)}) and 3D model (${fmt(cad)}) agree.`
-      : `${label}: drawing says ${fmt(drawing)}, the 3D model measures ${fmt(cad)} — these should be the same part.`,
+      : `${label}: drawing says ${fmt(drawing)}, the 3D model measures ${fmt(cad)}. These should be the same part.`,
     ...(v2FeatureIds ? { v2FeatureIds } : {}),
   };
 }
@@ -164,7 +164,7 @@ export function detectDrawingCadMismatches(
     results.push({
       fact: 'dimensionsMm',
       label: dLabel,
-      drawingValue: '—',
+      drawingValue: 'Not set',
       cadValue: c.join(' × '),
       status: 'cad_only',
       severity: 'info',
@@ -176,7 +176,7 @@ export function detectDrawingCadMismatches(
       fact: 'dimensionsMm',
       label: dLabel,
       drawingValue: d.join(' × '),
-      cadValue: '—',
+      cadValue: 'Not set',
       status: 'drawing_only',
       severity: 'info',
       message: `${dLabel}: only the drawing has this (${d.join(' × ')} mm).`,
@@ -195,7 +195,7 @@ export function detectDrawingCadMismatches(
       severity: 'warning',
       message: match
         ? `${dLabel}: drawing (${d.join(' × ')} mm) and 3D model (${c.join(' × ')} mm) agree.`
-        : `${dLabel}: drawing says ${d.join(' × ')} mm, the 3D model measures ${c.join(' × ')} mm — these should be the same part.`,
+        : `${dLabel}: drawing says ${d.join(' × ')} mm, the 3D model measures ${c.join(' × ')} mm. These should be the same part.`,
     });
   }
 

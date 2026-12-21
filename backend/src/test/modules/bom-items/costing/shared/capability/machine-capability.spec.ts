@@ -1,4 +1,10 @@
-import { checkMachineCapability } from '../../../../../../modules/bom-items/costing/shared/capability/machine-capability';
+import {
+  blankCutoutsOf,
+  blankHoleDiametersOf,
+  checkMachineCapability,
+  outlineIsRectangle,
+} from '../../../../../../modules/bom-items/costing/shared/capability/machine-capability';
+import { nonFerrousBaseMetal } from '../../../../../../modules/bom-items/costing/shared/capability/machine-selection/physics';
 import type { PartGeometryForCapability } from '../../../../../../modules/bom-items/costing/shared/capability/machine-capability';
 import { EMPTY_CAPABILITY } from '../../../../../../modules/bom-items/costing/shared/capability/machine-selection/seed-registry';
 import type { MachineCapability } from '../../../../../../modules/bom-items/costing/shared/capability/machine-selection/seed-registry';
@@ -351,5 +357,263 @@ describe('checkMachineCapability — real per-machine capability (P0.1)', () => 
     );
     expect(result.capable).toBe(true);
     expect(result.confidence).toBe('high');
+  });
+});
+
+describe('checkMachineCapability — straight cuts only', () => {
+  it('a shear or cut-to-length line cannot cut a blank with holes or cut-outs', () => {
+    for (const machineClass of ['shear', 'cut_to_length']) {
+      const result = checkMachineCapability(
+        machineClass,
+        null,
+        geometry({ internalCutouts: 5 }),
+      );
+      expect(result.capable).toBe(false);
+      expect(result.reasonCodes).toContain('STRAIGHT_CUTS_ONLY');
+      expect(result.reasons[0]).toContain('5 holes and cut-outs');
+    }
+  });
+
+  it('a shear cannot cut an outline that is not a rectangle', () => {
+    const result = checkMachineCapability(
+      'shear',
+      null,
+      geometry({ internalCutouts: 0, outlineRectangular: false }),
+    );
+    expect(result.capable).toBe(false);
+    expect(result.reasons[0]).toContain('not a rectangle');
+  });
+
+  it('a shear cuts a plain rectangle, and a laser cuts any blank', () => {
+    expect(
+      checkMachineCapability(
+        'shear',
+        null,
+        geometry({ internalCutouts: 0, outlineRectangular: true }),
+      ).capable,
+    ).toBe(true);
+    expect(
+      checkMachineCapability(
+        'fiber_laser',
+        null,
+        geometry({ internalCutouts: 5, outlineRectangular: false }),
+      ).reasonCodes,
+    ).not.toContain('STRAIGHT_CUTS_ONLY');
+  });
+});
+
+describe('outlineIsRectangle', () => {
+  it('tells a rectangle from a notched or rounded outline, and says nothing without one', () => {
+    expect(
+      outlineIsRectangle([
+        [0, 0],
+        [160, 0],
+        [160, 80],
+        [0, 80],
+      ]),
+    ).toBe(true);
+    expect(
+      outlineIsRectangle([
+        [0, 0],
+        [160, 0],
+        [160, 80],
+        [20, 80],
+        [0, 60],
+      ]),
+    ).toBe(false);
+    expect(outlineIsRectangle(null)).toBeNull();
+    expect(
+      outlineIsRectangle([
+        [0, 0],
+        [1, 1],
+      ]),
+    ).toBeNull();
+  });
+});
+
+describe('checkMachineCapability — oxy-fuel', () => {
+  it('cuts carbon steel and refuses aluminium, copper and stainless', () => {
+    expect(
+      checkMachineCapability(
+        'oxyfuel_cut',
+        null,
+        geometry({ materialGrade: 'IS 2062 E250' }),
+      ).capable,
+    ).toBe(true);
+    for (const materialGrade of [
+      'Generic Aluminum, ANSI 6101',
+      'Generic Copper, UNS C11000 (ETP)',
+      'Stainless Steel 304',
+    ]) {
+      const result = checkMachineCapability(
+        'oxyfuel_cut',
+        null,
+        geometry({ materialGrade }),
+      );
+      expect(result.capable).toBe(false);
+      expect(result.reasonCodes).toContain('MATERIAL_NOT_CUT');
+    }
+  });
+});
+
+describe("checkMachineCapability — the cutter must make the blank's holes", () => {
+  it('plasma cannot cut a hole under 1.5 x the plate thickness, and cuts larger ones', () => {
+    const small = checkMachineCapability(
+      'plasma_cut',
+      null,
+      geometry({ sheetThicknessMm: 4, holeDiametersMm: [3, 12] }),
+    );
+    expect(small.capable).toBe(false);
+    expect(small.reasonCodes).toContain('HOLE_TOO_SMALL');
+    expect(small.reasons[0]).toContain('3 mm hole is under 6 mm in 4 mm plate');
+    expect(
+      checkMachineCapability(
+        'plasma_cut',
+        null,
+        geometry({ sheetThicknessMm: 4, holeDiametersMm: [6, 12] }),
+      ).capable,
+    ).toBe(true);
+    expect(
+      checkMachineCapability('plasma_cut', null, geometry({ holeDiametersMm: [] }))
+        .capable,
+    ).toBe(true);
+  });
+
+  it('a laser is not held to the plasma rule', () => {
+    expect(
+      checkMachineCapability(
+        'fiber_laser',
+        null,
+        geometry({ sheetThicknessMm: 4, holeDiametersMm: [2] }),
+      ).reasonCodes,
+    ).not.toContain('HOLE_TOO_SMALL');
+  });
+
+  it('a turret punch makes a hole only as small as the material strength allows (tblMinHoleDiameterRatio)', () => {
+    const steel = geometry({
+      sheetThicknessMm: 2,
+      materialUtsMpa: 400,
+      holeDiametersMm: [3.5],
+    });
+    const refused = checkMachineCapability('turret_punch', null, steel);
+    expect(refused.capable).toBe(false);
+    expect(refused.reasons[0]).toContain('2 x the thickness at 400 MPa');
+    expect(
+      checkMachineCapability('turret_punch', null, { ...steel, holeDiametersMm: [4] })
+        .capable,
+    ).toBe(true);
+    expect(
+      checkMachineCapability('plasma_punch', null, { ...steel, materialUtsMpa: 200 })
+        .capable,
+    ).toBe(true);
+  });
+
+  it('says it cannot judge a punched hole when the material strength is not on file', () => {
+    const result = checkMachineCapability(
+      'turret_punch',
+      null,
+      geometry({ sheetThicknessMm: 2, holeDiametersMm: [3] }),
+    );
+    expect(result.capable).toBe(false);
+    expect(result.reasonCodes).toContain('INPUT_MISSING');
+  });
+
+  it('applies the rules even when the blank size is unknown', () => {
+    const result = checkMachineCapability(
+      'plasma_cut',
+      null,
+      geometry({
+        flatPatternLengthMm: null,
+        flatPatternWidthMm: null,
+        sheetThicknessMm: 3,
+        holeDiametersMm: [2.5],
+      }),
+    );
+    expect(result.capable).toBe(false);
+    expect(result.reasonCodes).toEqual(['HOLE_TOO_SMALL']);
+  });
+});
+
+describe('checkMachineCapability — a shear needs to know the blank', () => {
+  it('is not judged capable when the holes or the outline are unknown', () => {
+    const noCutouts = checkMachineCapability(
+      'shear',
+      null,
+      geometry({ outlineRectangular: true }),
+    );
+    expect(noCutouts.capable).toBe(false);
+    expect(noCutouts.reasonCodes).toEqual(['INPUT_MISSING']);
+    const noOutline = checkMachineCapability(
+      'shear',
+      null,
+      geometry({ internalCutouts: 0 }),
+    );
+    expect(noOutline.capable).toBe(false);
+    expect(noOutline.reasons[0]).toContain('outline is not known');
+  });
+});
+
+describe('checkMachineCapability — oxy-fuel and non-ferrous metals', () => {
+  it('refuses titanium and nickel alloys, and still cuts an alloy steel', () => {
+    for (const materialGrade of ['Generic Titanium, Ti-6Al-4V', 'Inconel 718']) {
+      const result = checkMachineCapability(
+        'oxyfuel_cut',
+        null,
+        geometry({ materialGrade }),
+      );
+      expect(result.capable).toBe(false);
+      expect(result.reasonCodes).toContain('MATERIAL_NOT_CUT');
+    }
+    expect(
+      checkMachineCapability(
+        'oxyfuel_cut',
+        null,
+        geometry({ materialGrade: 'AISI 4140' }),
+      ).capable,
+    ).toBe(true);
+  });
+});
+
+describe('nonFerrousBaseMetal', () => {
+  it('names a titanium, nickel, magnesium or zinc base, not a steel alloyed with one', () => {
+    expect(nonFerrousBaseMetal('Generic Titanium, Ti-6Al-4V')).toBe(true);
+    expect(nonFerrousBaseMetal('Ti-6Al-4V')).toBe(true);
+    expect(nonFerrousBaseMetal('Inconel 718')).toBe(true);
+    expect(nonFerrousBaseMetal('Magnesium AZ31B')).toBe(true);
+    expect(nonFerrousBaseMetal('Steel, Ni-Cr-Mo, AISI 4340')).toBe(false);
+    expect(nonFerrousBaseMetal('AISI 4140')).toBe(false);
+    expect(nonFerrousBaseMetal(null)).toBe(false);
+  });
+});
+
+describe("the blank's holes and cut-outs, as the cutters are judged on them", () => {
+  it('counts holes, slots and internal profiles of a CAD blank, not its outer profile', () => {
+    const summary = {
+      holeCount: 4,
+      holeDiameters: [3, 3, 5, 5],
+      slotCount: 1,
+      internalProfileCount: 2,
+      pierceCount: 8,
+    };
+    expect(blankCutoutsOf(summary)).toBe(7);
+    expect(blankHoleDiametersOf(summary)).toEqual([3, 3, 5, 5]);
+    expect(blankCutoutsOf({ holeCount: 0, holeDiameters: [], pierceCount: 1 })).toBe(0);
+  });
+
+  it("takes a drawing's flat blank holes when there are no CAD holes", () => {
+    const summary = {
+      flatPatternHolesMm: [
+        { cx_mm: 10, cy_mm: 10, diameter_mm: 9 },
+        { cx_mm: 40, cy_mm: 10, diameter_mm: 11 },
+      ],
+    };
+    expect(blankCutoutsOf(summary)).toBe(2);
+    expect(blankHoleDiametersOf(summary)).toEqual([9, 11]);
+  });
+
+  it('is unknown when nothing about the holes was measured', () => {
+    expect(blankCutoutsOf({ pierceCount: 3 })).toBeNull();
+    expect(blankHoleDiametersOf({ pierceCount: 3 })).toBeNull();
+    expect(blankCutoutsOf(null)).toBeNull();
   });
 });

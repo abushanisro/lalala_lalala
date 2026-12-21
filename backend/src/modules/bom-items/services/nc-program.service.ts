@@ -19,7 +19,11 @@ import {
 } from '../../../common/resilience/engine-http';
 import type { BomItemCostingService } from '../bom-item-costing.service';
 import { BOMItemsService } from '../bom-items.service';
-import { camFingerprint } from '../analysis-status';
+import {
+  camFingerprint,
+  compositeRouterOf,
+  plannedFromCadFeatures,
+} from '../analysis-status';
 import {
   camThreadsOf,
   type CamRouteWork,
@@ -64,6 +68,7 @@ import { WIRE_PREFIX, isWireProgram } from '../costing/cam/wire-program';
 import { setupAngleToleranceDeg } from '../costing/machining/setup-axis-rule';
 
 import type { ReferenceCutting } from '../costing/cam/reference-cutting';
+import type { CompositeRouterGeometry } from '../costing/composites/composites-route';
 
 const ENGINE_TIMEOUT_MS = 180_000;
 export const NC_PROGRAM_MAX_BYTES = 50 * 1024 * 1024;
@@ -299,13 +304,165 @@ export class NcProgramService {
     return this.generate(input, (await this.routeMachine(input)) ?? undefined);
   }
 
+  private async keepGeneration(
+    input: { id: string; userId: string; organizationId: string; token: string },
+    item: Awaited<ReturnType<BOMItemsService['findOne']>>,
+    generation: EngineGeneration,
+    assumptions: string[],
+    statedRpm: number | null,
+    machine: ReturnType<NcProgramService['machineOf']>,
+    kind: NcKind,
+  ): Promise<NcProgramView[]> {
+    const spindle =
+      statedRpm == null
+        ? {
+            value: 'Top spindle speed',
+            figure: `${ASSUMED_MAX_RPM.toLocaleString('en-US')} rpm`,
+            basis: 'assumption',
+            source: `${machine.name}'s record states no top spindle speed.`,
+          }
+        : {
+            value: 'Top spindle speed',
+            figure: `${statedRpm.toLocaleString('en-US')} rpm`,
+            basis: 'machine_data',
+            source: `Machine record: ${machine.name} (spindle_speed_rpm)`,
+          };
+
+    const files = generation.programs.map((program, i) =>
+      this.programFile(program, i, GENERATED_PREFIX),
+    );
+    const times = await this.timeMany(
+      files.map((f) => ({ name: f.originalname, bytes: f.buffer })),
+      [{ key: 'own', machine }],
+      kind,
+    );
+    const timed: { file: Express.Multer.File; result: Record<string, unknown> }[] = [];
+    for (const [i, program] of generation.programs.entries()) {
+      const file = files[i] as Express.Multer.File;
+      const result = times[i]?.own;
+      if (!result)
+        throw new ServiceUnavailableException(
+          `The CAD engine did not time ${file.originalname}.`,
+        );
+      result.generated = {
+        version: generation.version,
+        setup: program.name,
+        frame: program.frame,
+        axis: program.axis ?? null,
+        setupIndex: i + 1,
+        setups: generation.programs.length,
+        materialGroup: generation.material_group,
+        tools: generation.tools,
+        stockMm: generation.stock_mm,
+        volumesMm3: generation.volumes_mm3,
+        cuttingSources: generation.cutting_sources
+          ? [spindle, ...generation.cutting_sources]
+          : [],
+        unreachedPct: generation.unreached_pct,
+        holes: generation.holes,
+        assumptions,
+        warnings: generation.warnings,
+        notGenerated: generation.not_generated ?? [],
+        estimated: generation.estimated ?? [],
+        operations: program.operations ?? null,
+        fingerprint: camFingerprint(item),
+      };
+      timed.push({ file, result });
+    }
+    return this.replaceGenerated({ ...input, bomId: item.bomId }, timed, machine, kind);
+  }
+
+  private async generateFromFeatures(
+    input: { id: string; userId: string; organizationId: string; token: string },
+    item: Awaited<ReturnType<BOMItemsService['findOne']>>,
+    router: CompositeRouterGeometry,
+    machineId?: string,
+  ): Promise<NcProgramView[]> {
+    const record = await this.machineRecord(input, machineId, 'mill');
+    const machine = this.machineOf(record);
+    const statedRpm = maxSpindleRpm(record.specs);
+    const generation = await this.featuresOnEngine(
+      router,
+      statedRpm ?? ASSUMED_MAX_RPM,
+      machine.limits.max_feed_mm_min,
+    );
+    const assumptions = [
+      ...generation.assumptions,
+      statedRpm == null
+        ? `${machine.name}'s record states no top spindle speed: ${ASSUMED_MAX_RPM.toLocaleString('en-US')} rpm assumed`
+        : `spindle held to ${machine.name}'s ${statedRpm.toLocaleString('en-US')} rpm (machine record: spindle_speed_rpm)`,
+    ];
+    return this.keepGeneration(
+      input,
+      item,
+      generation,
+      assumptions,
+      statedRpm,
+      machine,
+      'mill',
+    );
+  }
+
+  private async featuresOnEngine(
+    router: CompositeRouterGeometry,
+    maxRpm: number,
+    maxFeed: number,
+  ): Promise<EngineGeneration> {
+    try {
+      const response = await cadEngineHttp.post<EngineGeneration>(
+        `${this.cadEngineUrl}/cam/generate-features`,
+        {
+          frame: router.frame,
+          outline: router.outline,
+          holes: router.holes,
+          cutouts: router.cutouts,
+          trim_face_ids: router.trim_face_ids,
+          material: 'composite',
+          max_rpm: Math.min(100_000, Math.max(100, maxRpm)),
+          max_feed_mm_min: Math.min(200_000, Math.max(100, maxFeed)),
+        },
+        {
+          headers: this.cadEngineApiKey ? { 'X-API-Key': this.cadEngineApiKey } : {},
+          timeout: GENERATE_TIMEOUT_MS,
+        },
+      );
+      return response.data;
+    } catch (e: unknown) {
+      const failure = e as {
+        response?: { data?: { detail?: unknown } };
+        message?: string;
+      };
+      const detail =
+        typeof failure.response?.data?.detail === 'string'
+          ? failure.response.data.detail
+          : (failure.message ?? 'no answer');
+      if (engineMayAnswerLater(e))
+        throw new ServiceUnavailableException(
+          `The CAD engine did not answer, so no router program was planned (${detail}).`,
+        );
+      throw new UnprocessableEntityException(
+        `The router program could not be planned from the CAD features: ${detail}`,
+      );
+    }
+  }
+
   private async generateNow(
     input: { id: string; userId: string; organizationId: string; token: string },
     machineId?: string,
   ): Promise<NcProgramView[]> {
-    const { id, userId, organizationId, token } = input;
+    const { id, userId, token } = input;
     const item = await this.bomItems.findOne(id, userId, token);
     const modelPath = item.fileStepPath ?? item.file3dPath;
+    if (plannedFromCadFeatures(item)) {
+      const router = compositeRouterOf(item);
+      if (!router)
+        throw new UnprocessableEntityException({
+          code: 'no_laminate_outline',
+          message:
+            "A composite part's router program is planned from its CAD features (holes, cut-outs and the outline), never by machining the whole shape: this part's analysis has not measured its laminate outline yet, so no program was planned.",
+        });
+      return this.generateFromFeatures(input, item, router, machineId);
+    }
     if (!modelPath)
       throw new BadRequestException({
         code: 'no_model_to_program',
@@ -365,65 +522,12 @@ export class NcProgramService {
         : []),
     ];
 
-    const spindle =
-      statedRpm == null
-        ? {
-            value: 'Top spindle speed',
-            figure: `${ASSUMED_MAX_RPM.toLocaleString('en-US')} rpm`,
-            basis: 'assumption',
-            source: `${machine.name}'s record states no top spindle speed.`,
-          }
-        : {
-            value: 'Top spindle speed',
-            figure: `${statedRpm.toLocaleString('en-US')} rpm`,
-            basis: 'machine_data',
-            source: `Machine record: ${machine.name} (spindle_speed_rpm)`,
-          };
-
-    const files = generation.programs.map((program, i) =>
-      this.programFile(program, i, GENERATED_PREFIX),
-    );
-    const times = await this.timeMany(
-      files.map((f) => ({ name: f.originalname, bytes: f.buffer })),
-      [{ key: 'own', machine }],
-      kind,
-    );
-    const timed: { file: Express.Multer.File; result: Record<string, unknown> }[] = [];
-    for (const [i, program] of generation.programs.entries()) {
-      const file = files[i] as Express.Multer.File;
-      const result = times[i]?.own;
-      if (!result)
-        throw new ServiceUnavailableException(
-          `The CAD engine did not time ${file.originalname}.`,
-        );
-      result.generated = {
-        version: generation.version,
-        setup: program.name,
-        frame: program.frame,
-        axis: program.axis ?? null,
-        setupIndex: i + 1,
-        setups: generation.programs.length,
-        materialGroup: generation.material_group,
-        tools: generation.tools,
-        stockMm: generation.stock_mm,
-        volumesMm3: generation.volumes_mm3,
-        cuttingSources: generation.cutting_sources
-          ? [spindle, ...generation.cutting_sources]
-          : [],
-        unreachedPct: generation.unreached_pct,
-        holes: generation.holes,
-        assumptions,
-        warnings: generation.warnings,
-        notGenerated: generation.not_generated ?? [],
-        estimated: generation.estimated ?? [],
-        operations: program.operations ?? null,
-        fingerprint: camFingerprint(item),
-      };
-      timed.push({ file, result });
-    }
-    return this.replaceGenerated(
-      { id, userId, organizationId, token, bomId: item.bomId },
-      timed,
+    return this.keepGeneration(
+      input,
+      item,
+      generation,
+      assumptions,
+      statedRpm,
       machine,
       kind,
     );

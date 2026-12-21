@@ -95,7 +95,7 @@ export class DFMScoringService {
         ...result.riskFactors,
         {
           code: 'INCOMPLETE_GEOMETRY_DATA',
-          label: `DFM score is provisional — real ${missing.join(' and ')} not available from CAD extraction; a placeholder value was used.`,
+          label: `DFM score is provisional: real ${missing.join(' and ')} not available from CAD extraction; a placeholder value was used.`,
         },
       ],
     };
@@ -115,19 +115,19 @@ export class DFMScoringService {
         score += 75;
         factors.push({
           code: 'LD_CRITICAL',
-          label: `L/D ${ldRatio.toFixed(1)} > 8 — very deep, chip evacuation critical`,
+          label: `L/D ${ldRatio.toFixed(1)} > 8: very deep, chip evacuation critical`,
         });
       } else if (ldRatio > 5) {
         score += 55;
         factors.push({
           code: 'LD_HIGH',
-          label: `L/D ${ldRatio.toFixed(1)} > 5 — deep hole, peck drilling required`,
+          label: `L/D ${ldRatio.toFixed(1)} > 5: deep hole, peck drilling required`,
         });
       } else if (ldRatio > 3) {
         score += 35;
         factors.push({
           code: 'LD_MEDIUM',
-          label: `L/D ${ldRatio.toFixed(1)} > 3 — moderate depth`,
+          label: `L/D ${ldRatio.toFixed(1)} > 3: moderate depth`,
         });
       } else {
         score += 10;
@@ -139,7 +139,7 @@ export class DFMScoringService {
       const spec = occ.spec ? ` (${occ.spec})` : '';
       factors.push({
         code: 'TAPPED',
-        label: `Tapped hole${spec} — tap breakage risk increases with L/D`,
+        label: `Tapped hole${spec}: tap breakage risk increases with L/D`,
       });
     }
 
@@ -147,7 +147,7 @@ export class DFMScoringService {
       score += 15;
       factors.push({
         code: 'SMALL_BORE',
-        label: `Ø${diameter.toFixed(1)} mm — fragile drill, slow feed required`,
+        label: `Ø${diameter.toFixed(1)} mm: fragile drill, slow feed required`,
       });
     }
 
@@ -222,7 +222,7 @@ export class DFMScoringService {
         score += 25;
         factors.push({
           code: 'UNDERSIZED_HOLE',
-          label: `Hole Ø${diameter.toFixed(2)} mm (< ${minRatio}t = ${(minRatio * t).toFixed(2)} mm) — punch may fail on this material`,
+          label: `Hole Ø${diameter.toFixed(2)} mm (< ${minRatio}t = ${(minRatio * t).toFixed(2)} mm): punch may fail on this material`,
         });
       }
     }

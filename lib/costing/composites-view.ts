@@ -1,6 +1,25 @@
 import type { CostSummaryDto } from '@/lib/api/hooks/useBOMItems';
+import { formatEstCycleTime } from '@/lib/features/display-format';
+import { fmtMoney } from '@/lib/routing/route-format';
 
 export type CompositesSummary = NonNullable<CostSummaryDto['composites']>;
+
+export function routeOptionText(
+  o: CompositesSummary['options'][number],
+  currencySymbol: string,
+): string {
+  return [
+    o.label,
+    o.plies != null ? `${o.plies} plies` : null,
+    o.layupMin != null
+      ? `layup ${formatEstCycleTime(o.layupMin * 60)}${o.layupMachine ? ` on ${o.layupMachine}` : ''}`
+      : null,
+    o.materialCost != null ? `material ${fmtMoney(o.materialCost, currencySymbol)}` : null,
+    o.totalCost != null ? fmtMoney(o.totalCost, currencySymbol) : o.reason,
+  ]
+    .filter((part): part is string => Boolean(part))
+    .join(' · ');
+}
 
 export const COMPOSITES_SCENARIO_KEYS = {
   route: 'compositesRoute',

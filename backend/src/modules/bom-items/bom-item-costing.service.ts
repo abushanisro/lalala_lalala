@@ -6,6 +6,14 @@ import {
 } from './costing/cam/reference-cutting';
 import { recordedWireOf, type RecordedWire } from './costing/cam/wire-program';
 import { buildHydroformingCostSummary } from './costing/hydroforming/hydroforming-cost-summary';
+import {
+  SHEET_METAL_PROCESS_GROUP,
+  notASheetCostSummary,
+  notASheetRoute,
+  plainSheetMeasure,
+  sheetKnownOf,
+  unknownSheetReason,
+} from './costing/sheet-metal/not-a-sheet';
 import { burrEdgeLength, burrEdgesOfGraph } from './costing/machining/deburr-edges';
 import { camOperationFeatures } from './costing/machining/operation/cam-operation-features';
 import { measuredFromDrawing } from './costing/shared/core/measured-from-drawing';
@@ -130,6 +138,7 @@ import {
   STOCK_MACHINING_PROCESS_GROUP,
   familiesOfProcessGroup,
   isStockMachiningProcess,
+  scenarioProcessGroup,
 } from './costing/shared/core/part-family-process-group';
 import {
   electricityUsd,
@@ -339,6 +348,7 @@ import {
   camTimeOf,
   camTimeOn,
   isCamMillingLine,
+  laminateProgramsOf,
   latheAndMillCam,
   latheCamTimeOf,
   latheCamTimeOn,
@@ -458,7 +468,12 @@ import {
   type DisplayCurrency,
 } from './costing/shared/core/display-currency';
 import { rawMaterialPricePerKg } from './costing/shared/core/material-location-price';
-import { checkMachineCapability } from './costing/shared/capability/machine-capability';
+import {
+  blankCutoutsOf,
+  blankHoleDiametersOf,
+  checkMachineCapability,
+  outlineIsRectangle,
+} from './costing/shared/capability/machine-capability';
 import type {
   CapabilityCheck as MachineCapabilityCheck,
   PartGeometryForCapability,
@@ -604,7 +619,6 @@ import { ForgingCostService } from './costing/forging/forging-cost.service';
 import { PowderMetalCostService } from './costing/powder-metal/powder-metal-cost.service';
 import {
   CompositesCostService,
-  flatStackBoxMm,
   type CompositeLaminateSummary,
 } from './costing/composites/composites-cost.service';
 import {
@@ -924,13 +938,13 @@ export function holeGroupsOfGraph(features: unknown): Array<{
   return [...groups.values()];
 }
 
-export function convertRouteOptions<T extends { totalCost: number | null }>(
-  options: readonly T[],
-  conv: (v: number) => number,
-): T[] {
+export function convertRouteOptions<
+  T extends { totalCost: number | null; materialCost?: number | null },
+>(options: readonly T[], conv: (v: number) => number): T[] {
   return options.map((o) => ({
     ...o,
     totalCost: o.totalCost != null ? conv(o.totalCost) : null,
+    ...(o.materialCost != null ? { materialCost: conv(o.materialCost) } : {}),
   }));
 }
 
@@ -1023,15 +1037,8 @@ export const millingTimedByCam = (item: {
   file3dPath?: string | null;
   fileStepPath?: string | null;
 }): boolean =>
-  isStockMachiningProcess(processGroupOf(item)) &&
+  isStockMachiningProcess(scenarioProcessGroup(item)) &&
   !!(item.fileStepPath ?? item.file3dPath);
-
-const processGroupOf = (item: {
-  scenarioOverrides?: Record<string, unknown> | null;
-}): string | null => {
-  const g = item.scenarioOverrides?.['processGroup'];
-  return typeof g === 'string' && g ? g : null;
-};
 
 function moldingMaterialOf(
   m: Awaited<ReturnType<BomItemCostingService['resolveMaterialForFamily']>>,
@@ -2014,7 +2021,7 @@ export class BomItemCostingService {
           line.savedMachineExplanations = explanations;
       }
     } catch {
-      // Non-fatal — missing explanation just means the saved-pick UI shows nothing extra.
+      // Non-fatal: missing explanation just means the saved-pick UI shows nothing extra.
     }
   }
 
@@ -2026,7 +2033,7 @@ export class BomItemCostingService {
       candidate: primary.balanced.candidate,
       score: primary.balanced.score,
       reasons: [
-        'Rigid tapping on the selected machining centre — no dedicated tapping machine on file for this location',
+        'Rigid tapping on the selected machining centre: no dedicated tapping machine on file for this location',
       ],
     };
     return {
@@ -2403,10 +2410,9 @@ export class BomItemCostingService {
     sheetThicknessMm: number;
   }): {
     bendCount: number;
-    bendSource: 'cad' | 'drawing' | 'estimated';
+    bendSource: 'cad' | 'drawing';
     drawingBendCount: number | null;
     flatPatternAreaMm2: number;
-    blankAreaSource: 'cad' | 'reconstructed';
     warnings: string[];
   } {
     const warnings: string[] = [];
@@ -2414,42 +2420,12 @@ export class BomItemCostingService {
     const drawingBendCount = drawingStatedBendCount(
       args.item.drawingIntelligence as Record<string, unknown> | null | undefined,
     );
-    let bendCount = args.geoBendCount;
-    let bendSource: 'cad' | 'drawing' | 'estimated' = 'cad';
-    if (drawingBendCount != null && drawingBendCount > bendCount) {
-      bendCount = drawingBendCount;
-      bendSource = 'drawing';
-    }
-    const routeHasBending = (
-      (args.fg?.processRecommendations ?? []) as Array<{ process?: string }>
-    ).some((r) => /press\s*brake|bend/i.test(String(r?.process ?? '')));
-    if (bendCount === 0 && routeHasBending) {
-      bendCount = 1;
-      bendSource = 'estimated';
-      warnings.push(
-        'Bend count missing from geometry and drawing — estimated 1 bend from the recommended route; verify before quoting',
-      );
-    }
-
-    let flatPatternAreaMm2 = args.flatPatternAreaMm2;
-    let blankAreaSource: 'cad' | 'reconstructed' = 'cad';
-    const volumeMm3 = Number(args.item.volume ?? 0) || 0;
-    if (flatPatternAreaMm2 === 0 && volumeMm3 > 0 && args.sheetThicknessMm > 0) {
-      flatPatternAreaMm2 = volumeMm3 / args.sheetThicknessMm;
-      blankAreaSource = 'reconstructed';
-      warnings.push(
-        `Flat pattern area estimated from CAD volume ÷ thickness ` +
-          `(${Math.round(flatPatternAreaMm2).toLocaleString()} mm²) — ` +
-          `re-run geometry analysis for the true unfolded blank area`,
-      );
-    }
-
+    const fromDrawing = drawingBendCount != null && drawingBendCount > args.geoBendCount;
     return {
-      bendCount,
-      bendSource,
+      bendCount: fromDrawing ? drawingBendCount : args.geoBendCount,
+      bendSource: fromDrawing ? 'drawing' : 'cad',
       drawingBendCount,
-      flatPatternAreaMm2,
-      blankAreaSource,
+      flatPatternAreaMm2: args.flatPatternAreaMm2,
       warnings,
     };
   }
@@ -2645,7 +2621,7 @@ export class BomItemCostingService {
     const deepHoleRules = resolveDeepHoleRules(operationSizeRanges);
     if (deepHoleRules.missing.length > 0) {
       warnings.push(
-        `Deep-hole routing (Gun Drilling / Deep Bore) not applied — tblOperationSizeRanges is missing: ` +
+        `Deep-hole routing (Gun Drilling / Deep Bore) not applied. tblOperationSizeRanges is missing: ` +
           `${deepHoleRules.missing.join(', ')}. Deep holes are costed as ordinary drilling.`,
       );
     }
@@ -2686,7 +2662,7 @@ export class BomItemCostingService {
     );
     if (polygonSplit.removedPocketOccurrences > 0) {
       warnings.push(
-        `Polygon callout: ${polygonSplit.removedPocketOccurrences} pocket(s) are polygon sockets — rotary broached, not milled.`,
+        `Polygon callout: ${polygonSplit.removedPocketOccurrences} pocket(s) are polygon sockets: rotary broached, not milled.`,
       );
     }
     const chemSplit = splitChemicallyMilledPockets(
@@ -2695,7 +2671,7 @@ export class BomItemCostingService {
     );
     if (chemSplit.etchedPocketGroups > 0) {
       warnings.push(
-        `Chemical milling callout: ${chemSplit.etchedPocketGroups} pocket group(s) are etched, not milled — see Mask Cure / Scribe / Etch Cell / DeMask on the Secondary Processes page.`,
+        `Chemical milling callout: ${chemSplit.etchedPocketGroups} pocket group(s) are etched, not milled. See Mask Cure / Scribe / Etch Cell / DeMask on the Secondary Processes page.`,
       );
     }
 
@@ -3291,7 +3267,7 @@ export class BomItemCostingService {
       },
       seedProvenance: {
         'Burr Edge Length':
-          'CAD feature extraction — cut edge length (the burr sits on the cut edge)',
+          'CAD feature extraction · cut edge length (the burr sits on the cut edge)',
         'Deburr Time Per mm':
           rate?.source ?? `no deburr time rate on file for "${cand.machineName}"`,
       },
@@ -3872,7 +3848,7 @@ export class BomItemCostingService {
       accessToken,
       itemGrade,
       family,
-      processGroupOf(item),
+      scenarioProcessGroup(item),
     );
     if (pricedGrade.note) materialWarnings.push(pricedGrade.note);
     const grade = pricedGrade.grade;
@@ -4346,7 +4322,7 @@ export class BomItemCostingService {
       if (discoveredPrimaryClasses.length === 0) {
         throw new Error(
           `No primary ${family === 'milled' ? 'milling' : 'turning'} machine classes discovered for ` +
-            `location "${location}" — process_taxonomy.machining_route_role (migration 780) and ` +
+            `location "${location}": process_taxonomy.machining_route_role (migration 780) and ` +
             'mhr_records.canonical_process_id (migration 781) must be run against the live database ' +
             'before Machining parts can be costed.',
         );
@@ -4646,8 +4622,8 @@ export class BomItemCostingService {
       if (!recommended.isFeasible) {
         cncResult.warnings.push(
           !costedRoutes.some((r) => r.hasRealRate)
-            ? 'No candidate machine class has a real MHR rate on file for this location — showing the least-incomplete option; add a machine rate to quote accurately.'
-            : 'No costed route fully satisfies the part envelope/complexity — showing the closest option; review machine capability.',
+            ? 'No candidate machine class has a real MHR rate on file for this location. Showing the least-incomplete option; add a machine rate to quote accurately.'
+            : 'No costed route fully satisfies the part envelope/complexity. Showing the closest option; review machine capability.',
         );
       } else if (recommended.compatibility?.status === 'incompatible') {
         cncResult.warnings.push(
@@ -4763,7 +4739,7 @@ export class BomItemCostingService {
           : 0;
         const densityGapNote = hasRealDensity
           ? null
-          : 'Material grade not matched to a specific raw_materials density — gross weight/utilization not shown until a real grade is picked.';
+          : 'Material grade not matched to a specific raw_materials density: gross weight/utilization not shown until a real grade is picked.';
         const formNote = quotedBlank.requestedFormUnavailable?.reason ?? null;
         cncResult.blankSpec = {
           form: quotedBlank.form as BlankSpecDto['form'],
@@ -4834,7 +4810,8 @@ export class BomItemCostingService {
                 const rows = this.ncProgramService
                   ? await this.ncProgramService.timeOn(id, accessToken, machineIds)
                   : [];
-                return (machineId: string) => camTimeOn(rows, machineId);
+                const laminate = laminateProgramsOf(rows);
+                return (machineId: string) => camTimeOn(laminate, machineId);
               } catch (err: unknown) {
                 this.logger.warn(
                   `CAM programs of ${id} not read (${err instanceof Error ? err.message : String(err)})`,
@@ -4896,7 +4873,7 @@ export class BomItemCostingService {
         netWeightKg: 0,
         scrapPricePerKg: 0,
       };
-      const domain = additiveDomainOf(processGroupOf(item));
+      const domain = additiveDomainOf(scenarioProcessGroup(item));
       const additive = this.additiveCostService
         ? await this.additiveCostService.price({
             domain,
@@ -5275,6 +5252,49 @@ export class BomItemCostingService {
         ),
         resolvedInputs: costingInputs,
       };
+    }
+
+    if (family === 'sheet_metal') {
+      const sheet = plainSheetMeasure(
+        Number(item.volume) > 0 ? Number(item.volume) : null,
+        measuredFlatAreaMm2 > 0 ? measuredFlatAreaMm2 : null,
+        sheetThicknessMm,
+      );
+      if (sheet?.warn) materialWarnings.push(sheet.warn);
+      const refusal =
+        unknownSheetReason(
+          sheetKnownOf(item, summary, sheetThicknessMm, measuredFlatAreaMm2, geoBendCount),
+        ) ?? sheet?.refuse;
+      if (refusal) {
+        const refused = {
+          ...notASheetCostSummary({
+            reason: refusal,
+            materialGrade: grade,
+            materialCostPerKg,
+            materialSource,
+            batchSize,
+            warnings: [...materialWarnings],
+            ratesSource: RATES_SOURCE_LABEL,
+          }),
+          ...currencyMeta,
+          drawingCadConsistency,
+        };
+        if (localLinesOut) {
+          localLinesOut.lines = JSON.parse(
+            JSON.stringify(refused.processLines),
+          ) as ProcessLineCost[];
+          localLinesOut.localCurrency = locInfo.code;
+        }
+        return {
+          ...this.normalizeCostSummaryToCurrency(
+            refused,
+            rates,
+            locInfo.code,
+            item.scenarioOverrides,
+          ),
+          resolvedInputs: costingInputs,
+        };
+      }
     }
 
     const castingProcess = castingProcessOfFamily(family);
@@ -6691,20 +6711,20 @@ export class BomItemCostingService {
         }
       }
     } catch {
-      // No saved row yet (first-time costing), or the machine lookup failed
-      // — keep whatever the class-wide candidate above already resolved.
+      // No saved row yet (first-time costing), or the machine lookup failed:
+      // keep whatever the class-wide candidate above already resolved.
     }
     if (smLaserPowerW == null) {
       materialWarnings.push(
         `MISSING_MACHINE_DATA: real laser power not on file for ` +
-          `${smLaserMachineName ? `"${smLaserMachineName}"` : 'the selected laser'} — ` +
-          `add a verified power_kw to this machine's mhr_records row to resolve Laser Cut cycle time.`,
+          `${smLaserMachineName ? `"${smLaserMachineName}"` : 'the selected laser'}. ` +
+          `Add a verified power_kw to this machine's mhr_records row to resolve Laser Cut cycle time.`,
       );
     } else if (smLaserPowerEstimated) {
       materialWarnings.push(
         `ESTIMATED (not verified): ${smLaserMachineName ?? 'the selected laser'}'s power ` +
           `(${smLaserPowerW}W) is a disclosed engineering estimate from documented model specs, ` +
-          `not a nameplate/PO reading of this specific unit — verify before finalizing this quote.`,
+          `not a nameplate/PO reading of this specific unit. Verify before finalizing this quote.`,
       );
     }
 
@@ -6828,7 +6848,7 @@ export class BomItemCostingService {
     ] as const) {
       if (!smOpSetupTimesResult.dataFound.has(op)) {
         materialWarnings.push(
-          `Setup time for '${op}' from fallback — seed sm_lookup_op_setup_time for this operation.`,
+          `Setup time for '${op}' from fallback. Seed sm_lookup_op_setup_time for this operation.`,
         );
       }
     }
@@ -6849,14 +6869,14 @@ export class BomItemCostingService {
                 : {}),
             },
             seedProvenance: {
-              'Cutting Length': 'CAD feature extraction — total cut path length',
-              'No Of Starts': 'CAD feature extraction — pierce/start count',
+              'Cutting Length': 'CAD feature extraction · total cut path length',
+              'No Of Starts': 'CAD feature extraction · pierce/start count',
               'Cutting Speed':
-                `sm_lookup_laser_cut (laser_technology=${smLaserTechnology}) — ${grade || 'material'}, ${sheetThicknessMm}mm sheet` +
+                `sm_lookup_laser_cut (laser_technology=${smLaserTechnology}) · ${grade || 'material'}, ${sheetThicknessMm}mm sheet` +
                 (smLaserPowerEstimated
                   ? ` at an ESTIMATED (not verified) machine power`
                   : ''),
-              'Piercing Time Per Start': `sm_lookup_laser_cut (laser_technology=${smLaserTechnology}) — same row as Cutting Speed`,
+              'Piercing Time Per Start': `sm_lookup_laser_cut (laser_technology=${smLaserTechnology}) · same row as Cutting Speed`,
             },
             seedRefs: laserCutSeedRefs(smLaserParams),
             lookupTableByField: {
@@ -6875,7 +6895,7 @@ export class BomItemCostingService {
                       queryParams: [
                         {
                           column: 'laser_power_w',
-                          value: `unknown — ${smLaserMachineName ?? 'the selected laser'} has no verified power_kw on file (never inferred from its name)`,
+                          value: `unknown: ${smLaserMachineName ?? 'the selected laser'} has no verified power_kw on file (never inferred from its name)`,
                         },
                       ],
                       matchedRow: null,
@@ -6915,21 +6935,21 @@ export class BomItemCostingService {
               Thickness: 'BOM sheet thickness',
               'Bending Line Length':
                 smRealBendLengths.length > 0
-                  ? `CAD feature extraction — longest of ${smRealBendLengths.length} bend lines`
+                  ? `CAD feature extraction · longest of ${smRealBendLengths.length} bend lines`
                   : (item as any).maxLength != null
-                    ? 'CAD/BOM part geometry — max length (flat-pattern proxy: no per-bend lengths in this analysis)'
+                    ? 'CAD/BOM part geometry · max length (flat-pattern proxy: no per-bend lengths in this analysis)'
                     : 'Default (200mm, no CAD length available)',
               'Shoulder Width': `8 × sheet thickness: ${BEND_SHOULDER_RULE_SOURCE}`,
-              UTS: 'raw_materials — material grade Ultimate Tensile Strength (verified DB value, or an approved material-family default; omitted when neither is available)',
-              'No Of Bends': 'CAD/drawing feature extraction — bend count',
+              UTS: 'raw_materials · material grade Ultimate Tensile Strength (verified DB value, or an approved material-family default; omitted when neither is available)',
+              'No Of Bends': 'CAD/drawing feature extraction · bend count',
               'Time Per Stroke': this.rates.describeStrokeTimeProvenance(
                 sheetThicknessMm,
                 strokeComplexity,
                 smStrokeResult.resolution,
                 smStrokeResult.roundedFromTonnage,
               ),
-              'Sheet Loading Time': 'sm_lookup_handling_time — part weight estimate',
-              'Tool Loading Time': 'sm_lookup_tool_setup — brake tool length',
+              'Sheet Loading Time': 'sm_lookup_handling_time · part weight estimate',
+              'Tool Loading Time': 'sm_lookup_tool_setup · brake tool length',
               'Lot Size': 'Batch Size entered on this process cost form',
             },
             lookupTableByField: {
@@ -6964,28 +6984,28 @@ export class BomItemCostingService {
 
     if (!smHandlingResult.dataFound) {
       materialWarnings.push(
-        'Material handling time from fallback — seed sm_lookup_handling_time for accurate estimates.',
+        'Material handling time from fallback. Seed sm_lookup_handling_time for accurate estimates.',
       );
     }
     if (!smBrakeSetupResult.dataFound) {
       materialWarnings.push(
-        'Press brake tool setup time from fallback — seed sm_lookup_tool_setup for accurate estimates.',
+        'Press brake tool setup time from fallback. Seed sm_lookup_tool_setup for accurate estimates.',
       );
     }
     if (bendCount > 0 && !smStrokeResult.dataFound) {
       materialWarnings.push(
-        'Press brake stroke time from fallback — seed sm_lookup_manual_stroke for accurate cycle times.',
+        'Press brake stroke time from fallback. Seed sm_lookup_manual_stroke for accurate cycle times.',
       );
     }
     if (!smSamplingResult.dataFound) {
       materialWarnings.push(
-        'No sampling plan on file for this batch size — inspection sampling is unresolved and adds no cost. ' +
+        'No sampling plan on file for this batch size: inspection sampling is unresolved and adds no cost. ' +
           'Seed sm_lookup_sampling_plan for this batch size to quote it.',
       );
     }
     if (!smInspectionResult.dataFound) {
       materialWarnings.push(
-        'Per-piece inspection time from fallback — seed sm_lookup_inspection_time for this complexity tier.',
+        'Per-piece inspection time from fallback. Seed sm_lookup_inspection_time for this complexity tier.',
       );
     }
 
@@ -7053,11 +7073,14 @@ export class BomItemCostingService {
     const blankWMm = ((item as any).maxWidth ?? 0) as number;
     const trueFlatLMm = Number((summary as any).flatPatternBoundingLengthMm ?? 0);
     const trueFlatWMm = Number((summary as any).flatPatternBoundingWidthMm ?? 0);
+    const flatAreaMethod: unknown = (summary as Record<string, unknown>)
+      .flatPatternAreaMethod;
     const nestingDims = resolveNestingDimensions(
       trueFlatLMm,
       trueFlatWMm,
       blankLMm,
       blankWMm,
+      flatAreaMethod,
     );
     const { source: nestingDimensionSource, confidence: nestingDimensionConfidence } =
       nestingDims;
@@ -7076,7 +7099,10 @@ export class BomItemCostingService {
             'Material Density': materialDensityKgM3,
           },
           seedProvenance: {
-            'Flat Pattern Area': 'CAD flat-pattern geometry',
+            'Flat Pattern Area':
+              typeof flatAreaMethod === 'string' && flatAreaMethod.startsWith('drawing_')
+                ? 'Flat blank measured from the drawing'
+                : 'CAD flat-pattern geometry',
             Thickness: 'Effective CAD thickness (override-aware)',
             'Material Density': 'raw_materials lookup',
           },
@@ -7246,7 +7272,7 @@ export class BomItemCostingService {
                 reason:
                   trueShapeCalc.gap.gapType === 'unsupported_operation'
                     ? trueShapeCalc.gap.reason
-                    : `${trueShapeCalc.gap.gapType} — see calculator ${trueShapeCalc.calculatorId}`,
+                    : `${trueShapeCalc.gap.gapType}: see calculator ${trueShapeCalc.calculatorId}`,
               }
             : {
                 selection: {
@@ -7520,10 +7546,7 @@ export class BomItemCostingService {
     smResult.drawingCadConsistency = drawingCadConsistency;
     if (geo) {
       smResult.warnings.push(...geo.warnings);
-      smResult.geometryProvenance = {
-        bendSource: geo.bendSource,
-        blankAreaSource: geo.blankAreaSource,
-      };
+      smResult.geometryProvenance = { bendSource: geo.bendSource };
     }
     this.attachMachineSelections(smResult.processLines, mhrRates);
     {
@@ -10175,7 +10198,7 @@ export class BomItemCostingService {
         requestedLocation,
         requestedProductionLifeYears,
         localCurrencyOut,
-        additiveDomainOf(processGroupOf(item)),
+        additiveDomainOf(scenarioProcessGroup(item)),
       );
     }
     if (family === 'composite') {
@@ -10206,7 +10229,7 @@ export class BomItemCostingService {
           accessToken,
           itemGrade,
           family,
-          processGroupOf(item),
+          scenarioProcessGroup(item),
         )
       : null;
     const grade = pricedGradeRC?.grade ?? null;
@@ -10261,9 +10284,7 @@ export class BomItemCostingService {
 
     const comparisonWarnings: string[] = [];
     if (!grade)
-      comparisonWarnings.push(
-        'Material grade not set — default mild steel rates applied',
-      );
+      comparisonWarnings.push('Material grade not set: default mild steel rates applied');
     if (geo) comparisonWarnings.push(...geo.warnings);
     if (familyResolutionRC.warning) comparisonWarnings.push(familyResolutionRC.warning);
     if (pricedGradeRC?.note) comparisonWarnings.push(pricedGradeRC.note);
@@ -10304,6 +10325,51 @@ export class BomItemCostingService {
       clampProperties: rcClampProperties,
       densityOfMeltKgM3: rcDensityOfMeltKgM3,
     } = resolvedMaterial;
+    if (family === 'sheet_metal') {
+      const sheet = plainSheetMeasure(
+        Number(item.volume) > 0 ? Number(item.volume) : null,
+        measuredFlatAreaMm2 > 0 ? measuredFlatAreaMm2 : null,
+        sheetThicknessMm,
+      );
+      if (sheet?.warn) comparisonWarnings.push(sheet.warn);
+      const refusal =
+        unknownSheetReason(
+          sheetKnownOf(item, summary, sheetThicknessMm, measuredFlatAreaMm2, geoBendCount),
+        ) ?? sheet?.refuse;
+      if (refusal) {
+        const refused: Omit<RouteComparisonDto, 'recommendedRouteId'> = {
+          bomItemId: id,
+          batchSize,
+          materialCost: 0,
+          materialGrade: grade ?? '',
+          grossWeightKg: 0,
+          materialCostPerKg,
+          materialSource,
+          currency: locInfo.code,
+          currencySymbol: locInfo.symbol,
+          routes: [notASheetRoute(refusal, RATES_SOURCE_LABEL)],
+          comparisonWarnings,
+          drawingCadConsistency,
+        };
+        if (localCurrencyOut) {
+          localCurrencyOut.routes = JSON.parse(
+            JSON.stringify(refused.routes),
+          ) as RouteResultDto[];
+          localCurrencyOut.localCurrency = locInfo.code;
+        }
+        return {
+          ...this.normalizeRouteComparisonToCurrency(
+            refused,
+            rates,
+            locInfo.code,
+            item.scenarioOverrides,
+          ),
+          recommendedRouteId: null,
+          noCompatibleProcessMessage: null,
+          resolvedInputs: costingInputs,
+        };
+      }
+    }
     const rcRealBendLengths = realBendLengthsMm(fg);
     const realMaxBendLengthMm =
       rcRealBendLengths.length > 0 ? Math.max(...rcRealBendLengths) : null;
@@ -10322,6 +10388,12 @@ export class BomItemCostingService {
         null,
       materialShearStrengthMpa: rcShearStrengthMpa,
       materialGrade: grade,
+      internalCutouts: blankCutoutsOf(fg?.summary),
+      holeDiametersMm: blankHoleDiametersOf(fg?.summary),
+      outlineRectangular: outlineIsRectangle(
+        (fg as { summary?: { flatPatternOutlinePointsMm?: unknown } } | null)?.summary
+          ?.flatPatternOutlinePointsMm,
+      ),
     };
 
     const thk = sheetThicknessMm > 0 ? sheetThicknessMm : 2.0;
@@ -10453,8 +10525,8 @@ export class BomItemCostingService {
         null;
       comparisonWarnings.push(
         `MISSING_MACHINE_DATA: real laser power not on file for ` +
-          `${rcLaserMachineName ? `"${rcLaserMachineName}"` : 'the selected laser'} — ` +
-          `add a verified power_kw to this machine's mhr_records row to resolve Laser Cut cycle time.`,
+          `${rcLaserMachineName ? `"${rcLaserMachineName}"` : 'the selected laser'}. ` +
+          `Add a verified power_kw to this machine's mhr_records row to resolve Laser Cut cycle time.`,
       );
     } else if (rcLaserPowerEstimated) {
       const rcLaserMachineName =
@@ -10464,7 +10536,7 @@ export class BomItemCostingService {
       comparisonWarnings.push(
         `ESTIMATED (not verified): ${rcLaserMachineName ?? 'the selected laser'}'s power ` +
           `(${rcLaserPowerW}W) is a disclosed engineering estimate from documented model specs, ` +
-          `not a nameplate/PO reading of this specific unit — verify before finalizing this quote.`,
+          `not a nameplate/PO reading of this specific unit. Verify before finalizing this quote.`,
       );
     }
     const rcLaserTechnology: 'fiber' | 'co2' =
@@ -10492,15 +10564,15 @@ export class BomItemCostingService {
                 : {}),
             },
             seedProvenance: {
-              'Cutting Length': 'CAD feature extraction — total cut path length',
-              'No Of Starts': 'CAD feature extraction — pierce/start count',
+              'Cutting Length': 'CAD feature extraction · total cut path length',
+              'No Of Starts': 'CAD feature extraction · pierce/start count',
               'Cutting Speed':
-                `sm_lookup_laser_cut — ${grade || 'material'}, ${thk}mm sheet` +
+                `sm_lookup_laser_cut · ${grade || 'material'}, ${thk}mm sheet` +
                 (rcLaserPowerEstimated
                   ? ` at an ESTIMATED (not verified) machine power`
                   : ''),
               'Piercing Time Per Start':
-                'sm_lookup_laser_cut — same row as Cutting Speed',
+                'sm_lookup_laser_cut · same row as Cutting Speed',
             },
             seedRefs: laserCutSeedRefs(rcLaserParams),
             lookupTableByField: {
@@ -10519,7 +10591,7 @@ export class BomItemCostingService {
                       queryParams: [
                         {
                           column: 'laser_power_w',
-                          value: `unknown — ${(mhrRates.laser.selection?.balanced?.candidate as any)?.machineName ?? mhrRates.laser.machineName ?? 'the selected laser'} has no verified power_kw on file (never inferred from its name)`,
+                          value: `unknown: ${(mhrRates.laser.selection?.balanced?.candidate as any)?.machineName ?? mhrRates.laser.machineName ?? 'the selected laser'} has no verified power_kw on file (never inferred from its name)`,
                         },
                       ],
                       matchedRow: null,
@@ -10561,15 +10633,15 @@ export class BomItemCostingService {
                 : {}),
             },
             seedProvenance: {
-              'Cutting Length': 'CAD feature extraction — total cut path length',
-              'No Of Starts': 'CAD feature extraction — pierce/start count',
+              'Cutting Length': 'CAD feature extraction · total cut path length',
+              'No Of Starts': 'CAD feature extraction · pierce/start count',
               'Cutting Speed':
-                `sm_lookup_laser_cut (laser_technology=co2) — ${grade || 'material'}, ${thk}mm sheet` +
+                `sm_lookup_laser_cut (laser_technology=co2) · ${grade || 'material'}, ${thk}mm sheet` +
                 (rcCo2LaserPowerEstimated
                   ? ` at an ESTIMATED (not verified) machine power`
                   : ''),
               'Piercing Time Per Start':
-                'sm_lookup_laser_cut (laser_technology=co2) — same row as Cutting Speed',
+                'sm_lookup_laser_cut (laser_technology=co2) · same row as Cutting Speed',
             },
             seedRefs: laserCutSeedRefs(rcCo2LaserParams),
             lookupTableByField: {
@@ -10588,7 +10660,7 @@ export class BomItemCostingService {
                       queryParams: [
                         {
                           column: 'laser_power_w',
-                          value: `unknown — ${(mhrRates.co2Laser.selection?.balanced?.candidate as any)?.machineName ?? mhrRates.co2Laser.machineName ?? 'the selected laser'} has no verified power_kw on file (never inferred from its name)`,
+                          value: `unknown: ${(mhrRates.co2Laser.selection?.balanced?.candidate as any)?.machineName ?? mhrRates.co2Laser.machineName ?? 'the selected laser'} has no verified power_kw on file (never inferred from its name)`,
                         },
                       ],
                       matchedRow: null,
@@ -10626,11 +10698,11 @@ export class BomItemCostingService {
                 : {}),
             },
             seedProvenance: {
-              'Cutting Length': 'CAD feature extraction — total cut path length',
-              'No Of Starts': 'CAD feature extraction — pierce/start count',
-              'Cutting Speed': `sm_lookup_laser_cut (fiber) — ${grade || 'material'}, ${thk}mm sheet at ${rcLaser3dPowerW ?? 'unknown'} W (selected 3D laser)`,
+              'Cutting Length': 'CAD feature extraction · total cut path length',
+              'No Of Starts': 'CAD feature extraction · pierce/start count',
+              'Cutting Speed': `sm_lookup_laser_cut (fiber) · ${grade || 'material'}, ${thk}mm sheet at ${rcLaser3dPowerW ?? 'unknown'} W (selected 3D laser)`,
               'Piercing Time Per Start':
-                'sm_lookup_laser_cut (fiber) — same row as Cutting Speed',
+                'sm_lookup_laser_cut (fiber) · same row as Cutting Speed',
             },
             seedRefs: laserCutSeedRefs(rcLaser3dParams),
             lookupTableByField: {
@@ -10649,7 +10721,7 @@ export class BomItemCostingService {
                       queryParams: [
                         {
                           column: 'laser_power_w',
-                          value: `unknown — ${rcLaser3dCandidate?.machineName ?? mhrRates.laser3d.machineName ?? 'the selected 3D laser'} has no verified power_kw on file (never inferred from its name)`,
+                          value: `unknown: ${rcLaser3dCandidate?.machineName ?? mhrRates.laser3d.machineName ?? 'the selected 3D laser'} has no verified power_kw on file (never inferred from its name)`,
                         },
                       ],
                       matchedRow: null,
@@ -11030,7 +11102,7 @@ export class BomItemCostingService {
           },
         ],
         comparisonWarnings: [
-          'No 3D model analysed — upload a STEP/STL file for accurate routing.',
+          'No 3D model analysed. Upload a STEP/STL file for accurate routing.',
         ],
       };
     }
@@ -11086,10 +11158,10 @@ export class BomItemCostingService {
     }
 
     if (flatPatternAreaMm2 === 0)
-      comparisonWarnings.push('Flat pattern area is 0 — material cost may be inaccurate');
+      comparisonWarnings.push('Flat pattern area is 0: material cost may be inaccurate');
     if (sheetThicknessMm === 0)
       comparisonWarnings.push(
-        'Sheet thickness is 0 — cutting speed lookup defaulting to 2.0 mm',
+        'Sheet thickness is 0: cutting speed lookup defaulting to 2.0 mm',
       );
 
     const pbCapability = checkMachineCapability(
@@ -11137,23 +11209,30 @@ export class BomItemCostingService {
     const rcPbSetupMin = this.smLookup.resolveOpSetupMin(rcOpSetupTimes, 'press_brake');
     if (!rcPbSetupMin.dataFound) {
       comparisonWarnings.push(
-        "Press brake setup time from fallback — seed sm_lookup_op_setup_time for 'press_brake'",
+        "Press brake setup time from fallback. Seed sm_lookup_op_setup_time for 'press_brake'",
       );
     }
     if (!effectiveAbrasiveRate.dataFound) {
       comparisonWarnings.push(
-        'Waterjet abrasive consumption rate from fallback — seed sm_lookup_waterjet_abrasive_rate, or add this machine to the machine library reference data',
+        'Waterjet abrasive consumption rate from fallback. Seed sm_lookup_waterjet_abrasive_rate, or add this machine to the machine library reference data',
       );
     }
 
     const pbLines: ProcessLineCost[] = [];
     let pressBrakeMin = 0;
-    if (bendCount > 0) {
+    const rcBendLengthMm = capabilityGeometry.bendLengthMm;
+    if (bendCount > 0 && rcBendLengthMm == null) {
+      pbLines.push(
+        noCostFeatureLine({
+          reason: `Press Brake: ${bendCount} bend${bendCount === 1 ? '' : 's'} not costed, because the bend line length is not known (no bend was measured or read, and the flat blank has no size), so the press cannot be sized.`,
+          processGroup: SHEET_METAL_PROCESS_GROUP,
+        }),
+      );
+    } else if (bendCount > 0 && rcBendLengthMm != null) {
       const rcBendComplexity: 'simple' | 'complex' =
         ((item as any).complexity ?? fg?.summary?.complexity) === 'complex'
           ? 'complex'
           : 'simple';
-      const rcBendLengthMm = capabilityGeometry.bendLengthMm ?? 200;
       const rcBendTonnage = Math.ceil(
         recommendedBendTonnage(utsMpa, thk, rcBendLengthMm) ?? 0,
       );
@@ -11175,17 +11254,17 @@ export class BomItemCostingService {
       ]);
       if (!rcStrokeResult.dataFound) {
         comparisonWarnings.push(
-          'Press brake stroke time from fallback — seed sm_lookup_manual_stroke for accurate cycle times.',
+          'Press brake stroke time from fallback. Seed sm_lookup_manual_stroke for accurate cycle times.',
         );
       }
       if (!rcHandlingResult.dataFound) {
         comparisonWarnings.push(
-          'Material handling time from fallback — seed sm_lookup_handling_time for accurate estimates.',
+          'Material handling time from fallback. Seed sm_lookup_handling_time for accurate estimates.',
         );
       }
       if (!rcBrakeSetupResult.dataFound) {
         comparisonWarnings.push(
-          'Press brake tool setup time from fallback — seed sm_lookup_tool_setup for accurate estimates.',
+          'Press brake tool setup time from fallback. Seed sm_lookup_tool_setup for accurate estimates.',
         );
       }
 
@@ -11212,18 +11291,18 @@ export class BomItemCostingService {
         },
         seedProvenance: {
           Thickness: 'BOM sheet thickness',
-          'Bending Line Length': 'CAD/BOM part geometry — max bend length',
+          'Bending Line Length': 'CAD/BOM part geometry · max bend length',
           'Shoulder Width': `8 × sheet thickness: ${BEND_SHOULDER_RULE_SOURCE}`,
-          UTS: 'raw_materials — material grade Ultimate Tensile Strength',
-          'No Of Bends': 'CAD/drawing feature extraction — bend count',
+          UTS: 'raw_materials · material grade Ultimate Tensile Strength',
+          'No Of Bends': 'CAD/drawing feature extraction · bend count',
           'Time Per Stroke': this.rates.describeStrokeTimeProvenance(
             thk,
             rcBendComplexity,
             rcStrokeResult.resolution,
             rcStrokeResult.roundedFromTonnage,
           ),
-          'Sheet Loading Time': 'sm_lookup_handling_time — part weight estimate',
-          'Tool Loading Time': 'sm_lookup_tool_setup — brake tool length',
+          'Sheet Loading Time': 'sm_lookup_handling_time · part weight estimate',
+          'Tool Loading Time': 'sm_lookup_tool_setup · brake tool length',
           'Lot Size': 'Batch size for this route comparison',
         },
         lookupTableByField: {
@@ -11321,7 +11400,7 @@ export class BomItemCostingService {
           );
     if (cutFeatureCoverage === null) {
       comparisonWarnings.push(
-        'Cutting-capability taxonomy unavailable (process_taxonomy_operations) — every route is treated as producing its own blank and every hole it needs, so a route that in fact cannot is not being held back from the recommendation.',
+        'Cutting-capability taxonomy unavailable (process_taxonomy_operations): every route is treated as producing its own blank and every hole it needs, so a route that in fact cannot is not being held back from the recommendation.',
       );
     }
     const partCutFeatures = requiredCutFeatures(fg?.feature_graph_v2?.features);
@@ -11352,7 +11431,7 @@ export class BomItemCostingService {
       ];
       if (ungatedOps.length > 0) {
         comparisonWarnings.push(
-          `${ungatedOps.length} catalog cutting operation(s) have no cost engine implemented yet (${ungatedOps.join(', ')}) — not offered as a route`,
+          `${ungatedOps.length} catalog cutting operation(s) have no cost engine implemented yet (${ungatedOps.join(', ')}): not offered as a route`,
         );
       }
     } catch (err: any) {
@@ -11702,13 +11781,13 @@ export class BomItemCostingService {
           ...routeWarnings,
           ...(!includePressBrake && bendCount > 0
             ? [
-                'Bending performed in-process by this press/roll (real registered catalog capability) — no separate Press Brake operation added.',
+                'Bending performed in-process by this press/roll (real registered catalog capability): no separate Press Brake operation added.',
               ]
             : []),
           ...(producesBlank
             ? []
             : [
-                'This process has no blanking operation in the catalog — the blank must be produced by a separate upstream cutting operation, which this route does not include or price.',
+                'This process has no blanking operation in the catalog: the blank must be produced by a separate upstream cutting operation, which this route does not include or price.',
               ]),
           ...(rolledFormWarning ? [rolledFormWarning] : []),
           ...(rcDrawnShellReason ? [rcDrawnShellReason] : []),
@@ -11775,14 +11854,14 @@ export class BomItemCostingService {
               'Lot size': batchSize,
             },
             seedProvenance: {
-              'Punch Count': 'CAD feature extraction — punched hole count',
-              'Punch Rate (hits/min)': `${mhrRates.turret.machineName} — punchRate (Countries data export, sm_reference_data turretPunchMachine)`,
-              'Stroke Rate Factor': `Lookup Table 1 — ${rcTurretPunchMachineParams.machineTonnageT?.toFixed(1)} t machine, ${rcLookupComplexity} part (sm_reference_data strokeRateFactor)`,
+              'Punch Count': 'CAD feature extraction · punched hole count',
+              'Punch Rate (hits/min)': `${mhrRates.turret.machineName} · punchRate (Countries data export, sm_reference_data turretPunchMachine)`,
+              'Stroke Rate Factor': `Lookup Table 1 · ${rcTurretPunchMachineParams.machineTonnageT?.toFixed(1)} t machine, ${rcLookupComplexity} part (sm_reference_data strokeRateFactor)`,
               'Tool Changes':
-                'CAD feature extraction — distinct punched hole diameters (holes of one diameter share a tool)',
-              'Tool Change Time (s)': `${mhrRates.turret.machineName} — tool_change_time_s (machine library)`,
-              'Nibble Length (mm)': 'CAD feature extraction — total cut path length',
-              'Nibble Speed (mm/min)': `${mhrRates.turret.machineName} — nibble rate x tool step (diameter - overlap)`,
+                'CAD feature extraction · distinct punched hole diameters (holes of one diameter share a tool)',
+              'Tool Change Time (s)': `${mhrRates.turret.machineName} · tool_change_time_s (machine library)`,
+              'Nibble Length (mm)': 'CAD feature extraction · total cut path length',
+              'Nibble Speed (mm/min)': `${mhrRates.turret.machineName} · nibble rate x tool step (diameter - overlap)`,
               'Lot size': 'Batch Size entered on this process cost form',
             },
             seedRefs: turretSeedRefs(
@@ -11846,14 +11925,14 @@ export class BomItemCostingService {
               'Lot Size': batchSize,
             },
             seedProvenance: {
-              'Cutting Length': 'CAD feature extraction — total cut path length',
-              'No Of Starts': 'CAD feature extraction — pierce/start count',
+              'Cutting Length': 'CAD feature extraction · total cut path length',
+              'No Of Starts': 'CAD feature extraction · pierce/start count',
               'Lead In Per Start':
                 'Sheet metal variable standardWaterjetCutLeadInAmount (lead-in and lead-out of each start)',
-              'Cutting Speed': `ESTIMATE: sm_lookup_waterjet_cut — ${grade || 'material'}, ${thk}mm sheet (reference tier, curve fitted to two published anchor points) x ${rcWaterjetSpeedFactor!.toFixed(3)} for ${mhrRates.waterjet.machineName} mixing tube ${rcWaterjetTubeMm} mm vs ${WATERJET_REFERENCE_MACHINE} ${rcWaterjetRefTubeMm} mm; the machine reference data has no cut-speed model`,
+              'Cutting Speed': `ESTIMATE: sm_lookup_waterjet_cut · ${grade || 'material'}, ${thk}mm sheet (reference tier, curve fitted to two published anchor points) x ${rcWaterjetSpeedFactor!.toFixed(3)} for ${mhrRates.waterjet.machineName} mixing tube ${rcWaterjetTubeMm} mm vs ${WATERJET_REFERENCE_MACHINE} ${rcWaterjetRefTubeMm} mm; the machine reference data has no cut-speed model`,
               'Cut Time Adjustment Factor':
                 'Sheet metal variable waterjetCutTimeAdjustmentFactor (acceleration and deceleration)',
-              'Pierce Delay Per Start': `${mhrRates.waterjet.machineName} — nozzle_delay_s (machine library)`,
+              'Pierce Delay Per Start': `${mhrRates.waterjet.machineName} · nozzle_delay_s (machine library)`,
               'Lot Size': 'Batch Size entered on this process cost form',
             },
             lookupTableByField: { 'Cutting Speed': 'sm_lookup_waterjet_cut' },
@@ -11992,7 +12071,7 @@ export class BomItemCostingService {
           rate.selection?.balanced?.candidate?.capability,
           rate.selection?.balanced?.candidate?.capabilitySource,
         ),
-        isFormingRoute ? null : pbCapability,
+        isFormingRoute || bendCount === 0 ? null : pbCapability,
       );
       routes.push(
         assembleRoute(
@@ -12795,13 +12874,13 @@ export class BomItemCostingService {
       const note = 'CAD: smallest drilled-hole group';
       const holesRef = featuresRef(`Ø${g.diameter_mm} holes`, g.occurrences);
       if (HOLE_OPS.has(operation)) {
-        set('Hole Diameter', g.diameter_mm, `${note} — diameter`, holesRef);
-        set('Hole Depth', g.depth_mm, `${note} — depth`, holesRef);
-        set('Holes', g.count, `${note} — holes of this diameter`, holesRef);
+        set('Hole Diameter', g.diameter_mm, `${note} · diameter`, holesRef);
+        set('Hole Depth', g.depth_mm, `${note} · depth`, holesRef);
+        set('Holes', g.count, `${note} · holes of this diameter`, holesRef);
       } else {
-        set('Grind Diameter', g.diameter_mm, `${note} — bore diameter`, holesRef);
-        set('Grind Length', g.depth_mm, `${note} — bore depth`, holesRef);
-        set('Surfaces', g.count, `${note} — bores of this diameter`, holesRef);
+        set('Grind Diameter', g.diameter_mm, `${note} · bore diameter`, holesRef);
+        set('Grind Length', g.depth_mm, `${note} · bore depth`, holesRef);
+        set('Surfaces', g.count, `${note} · bores of this diameter`, holesRef);
       }
     }
     if (
@@ -12839,17 +12918,17 @@ export class BomItemCostingService {
     ) {
       const t = this.resolveToothForms(fg)[0];
       const note = 'CAD: first recognised tooth form (AxiGroove)';
-      set('Teeth', t?.tooth_count, `${note} — teeth`);
-      set('Face Width', t?.face_width_mm, `${note} — face width`);
+      set('Teeth', t?.tooth_count, `${note} · teeth`);
+      set('Face Width', t?.face_width_mm, `${note} · face width`);
       set(
         'Module',
         t ? t.tip_diameter_mm / (t.tooth_count + 2) : null,
-        `${note} — tip diameter / (teeth + 2)`,
+        `${note} · tip diameter / (teeth + 2)`,
       );
       set(
         'Tooth Depth',
         t?.root_diameter_mm != null ? (t.tip_diameter_mm - t.root_diameter_mm) / 2 : null,
-        `${note} — (tip - root) / 2`,
+        `${note} · (tip - root) / 2`,
       );
     }
     if (operation === 'Surface Grinding') {
@@ -12857,9 +12936,9 @@ export class BomItemCostingService {
         (a, b) => b.lengthMm * b.widthMm - a.lengthMm * a.widthMm,
       )[0];
       const note = 'CAD: largest planar-face group';
-      set('Grind Length', face?.lengthMm, `${note} — longest extent`);
-      set('Grind Width', face?.widthMm, `${note} — area / longest extent`);
-      set('Faces', face?.count, `${note} — faces of this size`);
+      set('Grind Length', face?.lengthMm, `${note} · longest extent`);
+      set('Grind Width', face?.widthMm, `${note} · area / longest extent`);
+      set('Faces', face?.count, `${note} · faces of this size`);
     }
     if (operation === 'Etch Cell' || operation === 'DeMask') {
       set(
@@ -12876,9 +12955,9 @@ export class BomItemCostingService {
       set(
         'Path Diameter',
         face?.lengthMm,
-        `${note} — longest extent, the diameter it sweeps on the table`,
+        `${note} · longest extent, the diameter it sweeps on the table`,
       );
-      set('Faces', face?.count, `${note} — faces of this size`);
+      set('Faces', face?.count, `${note} · faces of this size`);
     }
     if (operation === 'Tapping') {
       const drawingThreads = drawingThreadsOf((item as any).drawingIntelligence);
@@ -12907,20 +12986,20 @@ export class BomItemCostingService {
       const tappedRef = t
         ? featuresRef(`${t.size} tapped holes`, t.occurrences)
         : undefined;
-      set('Thread Diameter', d, `${note} — nominal diameter`, tappedRef);
+      set('Thread Diameter', d, `${note} · nominal diameter`, tappedRef);
       set(
         'Thread Pitch',
         t?.pitchMm ??
           unified?.pitchMm ??
           (Number.isFinite(d) ? isoCoarsePitchMm(d) : null),
         t?.pitchMm != null
-          ? `${note} — pitch`
+          ? `${note} · pitch`
           : unified
-            ? `${note} — ${unified.threadsPerInch} threads per inch (25.4 / ${unified.threadsPerInch} mm)`
-            : `${note} — ISO 261 coarse pitch`,
+            ? `${note} · ${unified.threadsPerInch} threads per inch (25.4 / ${unified.threadsPerInch} mm)`
+            : `${note} · ISO 261 coarse pitch`,
       );
-      set('Thread Depth', t?.depthMm, `${note} — depth`, tappedRef);
-      set('Threads', t?.count, `${note} — threads of this size`, tappedRef);
+      set('Thread Depth', t?.depthMm, `${note} · depth`, tappedRef);
+      set('Threads', t?.count, `${note} · threads of this size`, tappedRef);
     }
     if (operation === 'Deburring' || operation === 'Automated Deburring') {
       const edgeFaces = fg?.machining_features?.edges?.sharp_edge_face_ids as
@@ -13096,7 +13175,7 @@ export class BomItemCostingService {
         else {
           unresolved.push(
             record
-              ? `${field}: ${record.name ?? 'the chosen machine'} has no ${spindleColumn(liveTool)} on file (mhr_records) — choose a cutting machine`
+              ? `${field}: ${record.name ?? 'the chosen machine'} has no ${spindleColumn(liveTool)} on file (mhr_records). Choose a cutting machine`
               : `${field}: the chosen machine (${machine.id}) is not on file (mhr_records)`,
           );
         }
@@ -13118,7 +13197,7 @@ export class BomItemCostingService {
       }
       if (!missing.some((m) => m.includes(f.field_name)))
         missing.push(
-          `${f.field_name}: not on this part (${f.data_source ?? 'input'}) — enter it`,
+          `${f.field_name}: not on this part (${f.data_source ?? 'input'}). Enter it`,
         );
     }
     return {
@@ -13957,7 +14036,7 @@ export class BomItemCostingService {
     );
     if (machines.discoveredMills.length === 0) {
       throw new Error(
-        `No primary milling machine classes discovered for location "${location}" — ` +
+        `No primary milling machine classes discovered for location "${location}": ` +
           'process_taxonomy.machining_route_role (migration 780) and mhr_records.canonical_process_id ' +
           '(migration 781) must be run against the live database before Route Comparison can offer milling routes.',
       );
@@ -14377,8 +14456,6 @@ export class BomItemCostingService {
     boreMm?: number;
   } | null> {
     const item = await this.items.findOne(id, userId, token);
-    const stack = flatStackBoxMm(item);
-    if (stack) return kind === 'lathe' ? null : { form: 'flat_stack', sizesMm: stack };
     const family = isMachiningFamily(item.familyClassification)
       ? item.familyClassification!
       : 'milled';
@@ -15083,7 +15160,7 @@ export class BomItemCostingService {
         if (candidate?.capabilitySource === 'seed') {
           notes.push(
             `ESTIMATED (not verified): ${rate.machineName ?? 'the selected laser'}'s power (${powerKw * 1000}W) is a disclosed engineering estimate from documented model specs, ` +
-              'not a nameplate/PO reading of this specific unit — verify before finalizing this quote.',
+              'not a nameplate/PO reading of this specific unit. Verify before finalizing this quote.',
           );
         }
         const params = await this.smLookup.getLaserParams(
@@ -15109,8 +15186,8 @@ export class BomItemCostingService {
           seedProvenance: {
             'Cutting Length': cutSource,
             'No Of Starts': pierceSource,
-            'Cutting Speed': `sm_lookup_laser_cut (${technology}) — ${grade || 'material'}, ${thk}mm plate at ${rate.machineName ?? 'the selected laser'}'s ${powerKw} kW`,
-            'Piercing Time Per Start': `sm_lookup_laser_cut (${technology}) — same row as Cutting Speed`,
+            'Cutting Speed': `sm_lookup_laser_cut (${technology}) · ${grade || 'material'}, ${thk}mm plate at ${rate.machineName ?? 'the selected laser'}'s ${powerKw} kW`,
+            'Piercing Time Per Start': `sm_lookup_laser_cut (${technology}) · same row as Cutting Speed`,
           },
           seedRefs: laserCutSeedRefs(params),
           lookupTableByField: {
@@ -15187,10 +15264,10 @@ export class BomItemCostingService {
             'No Of Starts': pierceSource,
             'Lead In Per Start':
               'Sheet metal variable standardWaterjetCutLeadInAmount (lead-in and lead-out of each start)',
-            'Cutting Speed': `ESTIMATE: sm_lookup_waterjet_cut — ${grade || 'material'}, ${thk}mm plate (reference tier, curve fitted to two published anchor points) x ${speedFactor!.toFixed(3)} for ${rate.machineName} mixing tube ${tubeMm} mm vs ${WATERJET_REFERENCE_MACHINE} ${refTubeMm} mm; the machine reference data has no cut-speed model`,
+            'Cutting Speed': `ESTIMATE: sm_lookup_waterjet_cut · ${grade || 'material'}, ${thk}mm plate (reference tier, curve fitted to two published anchor points) x ${speedFactor!.toFixed(3)} for ${rate.machineName} mixing tube ${tubeMm} mm vs ${WATERJET_REFERENCE_MACHINE} ${refTubeMm} mm; the machine reference data has no cut-speed model`,
             'Cut Time Adjustment Factor':
               'Sheet metal variable waterjetCutTimeAdjustmentFactor (acceleration and deceleration)',
-            'Pierce Delay Per Start': `${rate.machineName} — nozzle_delay_s (machine library)`,
+            'Pierce Delay Per Start': `${rate.machineName} · nozzle_delay_s (machine library)`,
             'Lot Size': 'Batch Size entered on this process cost form',
           },
           lookupTableByField: { 'Cutting Speed': 'sm_lookup_waterjet_cut' },
@@ -15455,7 +15532,7 @@ export class BomItemCostingService {
     );
     if (discoveredTurnedClasses.length === 0) {
       throw new Error(
-        `No primary turning machine classes discovered for location "${location}" — ` +
+        `No primary turning machine classes discovered for location "${location}": ` +
           'process_taxonomy.machining_route_role (migration 780) and mhr_records.canonical_process_id ' +
           '(migration 781) must be run against the live database before Route Comparison can offer turning routes.',
       );
@@ -15860,8 +15937,8 @@ export class BomItemCostingService {
 
   private physicsGapToWarning(process: string, gap: PhysicsGap): string {
     return gap.gapType === 'missing_lookup'
-      ? `${process} cycle time unavailable — ${gap.requiredAction}`
-      : `${process} cycle time unavailable — ${gap.reason}`;
+      ? `${process} cycle time unavailable: ${gap.requiredAction}`
+      : `${process} cycle time unavailable: ${gap.reason}`;
   }
 
   private deriveConfidence(
@@ -16006,7 +16083,7 @@ export class BomItemCostingService {
         intermediateResults: {},
         outputs: emptyOutputs,
         warnings: [
-          `${params.process} result unavailable — invalid input value(s): ${invalidSeedFields.join(', ')} (not a finite number).`,
+          `${params.process} result unavailable. Invalid input value(s): ${invalidSeedFields.join(', ')} (not a finite number).`,
         ],
         provenance: {},
         trace: [],
@@ -16029,7 +16106,7 @@ export class BomItemCostingService {
         gapType: 'unsupported_operation',
         process: params.process,
         machineClass: params.machineClass,
-        reason: `No calculator registered for machine class '${params.machineClass}' — this process has not been migrated onto the Manufacturing Physics Calculator pipeline yet.`,
+        reason: `No calculator registered for machine class '${params.machineClass}': this process has not been migrated onto the Manufacturing Physics Calculator pipeline yet.`,
       };
       this.recordLookupCoverageGap(gap);
       return empty(gap);
@@ -16110,7 +16187,7 @@ export class BomItemCostingService {
         intermediateResults,
         outputs: values,
         warnings: [
-          `${params.process} result unavailable — ${invalidOutputFields.join(', ')} computed to a non-finite value (NaN/Infinity), likely a divide-by-zero in the calculator's formula — check its inputs, not a missing lookup row.`,
+          `${params.process} result unavailable: ${invalidOutputFields.join(', ')} computed to a non-finite value (NaN/Infinity), likely a divide-by-zero in the calculator's formula. Check its inputs, not a missing lookup row.`,
         ],
         provenance,
         trace,
@@ -16164,7 +16241,7 @@ export class BomItemCostingService {
         machineClass: params.machineClass,
         reason:
           gapReasonOverride ??
-          `Calculator '${calculatorId}' (v${calculatorVersion}) did not resolve ${unresolved.join(', ')} from the given inputs — check the calculator's formula/fields, not a missing lookup row.`,
+          `Calculator '${calculatorId}' (v${calculatorVersion}) did not resolve ${unresolved.join(', ')} from the given inputs. Check the calculator's formula/fields, not a missing lookup row.`,
       };
     }
     this.recordLookupCoverageGap(gap);
@@ -16270,20 +16347,20 @@ export class BomItemCostingService {
         },
         seedProvenance: {
           'Tap Diameter': tapInputs.diameterIsAssumed
-            ? `Assumed diameter — thread size "${t.size}" carried no parseable M-diameter (${tapInputs.diameterMm}mm assumed)`
+            ? `Assumed diameter: thread size "${t.size}" carried no parseable M-diameter (${tapInputs.diameterMm}mm assumed)`
             : `Parsed from thread size "${t.size}"`,
           Length: tapInputs.depthIsAssumed
-            ? `Assumed depth — no real tapped-hole depth extracted (${tapInputs.depthMm}mm fallback)`
-            : 'CAD/drawing feature extraction — real tapped-hole depth',
-          'Cutting Speed': `Material-specific surface speed — ${tapInputs.materialFamily} family`,
+            ? `Assumed depth: no real tapped-hole depth extracted (${tapInputs.depthMm}mm fallback)`
+            : 'CAD/drawing feature extraction · real tapped-hole depth',
+          'Cutting Speed': `Material-specific surface speed · ${tapInputs.materialFamily} family`,
           'Feed per Rev':
             t.pitchMm != null
-              ? 'CAD/drawing feature extraction — real thread pitch'
+              ? 'CAD/drawing feature extraction · real thread pitch'
               : tapInputs.pitchIsAssumed
-                ? `Assumed pitch — M${tapInputs.diameterMm} is not in the ISO 261 coarse series (${tapInputs.pitchMm}mm assumed)`
+                ? `Assumed pitch: M${tapInputs.diameterMm} is not in the ISO 261 coarse series (${tapInputs.pitchMm}mm assumed)`
                 : 'Standard ISO 261 coarse pitch for this nominal diameter (no real pitch extracted)',
           'No of Uses':
-            'CAD/drawing feature extraction — thread count for this size group',
+            'CAD/drawing feature extraction · thread count for this size group',
         },
         seedRefs: tappingSeedRefs(t, tapInputs, sheetThicknessMm, fallbackDepthMm),
       });
@@ -16433,7 +16510,7 @@ export class BomItemCostingService {
           return {
             depthMm,
             provenance:
-              'Assumed — real counterbore depth not yet CAD-extracted; capped at sheet thickness as a conservative upper bound',
+              'Assumed: real counterbore depth not yet CAD-extracted; capped at sheet thickness as a conservative upper bound',
             ref: counterboreDepthRef(sheetThicknessMm, depthMm, thicknessRef),
           };
         },
@@ -16455,7 +16532,7 @@ export class BomItemCostingService {
             diameterMm / 2 / Math.tan((includedAngleDeg / 2) * (Math.PI / 180));
           return {
             depthMm,
-            provenance: `Real cone geometry — Depth = (Diameter/2) / tan(90°/2), standard included angle (no real angle extracted)`,
+            provenance: `Real cone geometry: Depth = (Diameter/2) / tan(90°/2), standard included angle (no real angle extracted)`,
             ref: countersinkDepthRef(diameterMm, depthMm),
           };
         },
@@ -16500,9 +16577,9 @@ export class BomItemCostingService {
           'No Of Insertions': g.count,
         },
         seedProvenance: {
-          'Insertion Cycle Time': `sm_lookup_pem_hardware — ${match.partSpec}, matched by hole diameter ${g.diameter_mm}mm + sheet thickness`,
+          'Insertion Cycle Time': `sm_lookup_pem_hardware · ${match.partSpec}, matched by hole diameter ${g.diameter_mm}mm + sheet thickness`,
           'No Of Insertions':
-            'CAD feature extraction — hole count for this diameter group',
+            'CAD feature extraction · hole count for this diameter group',
         },
         seedRefs: pemSeedRefs(match.row),
       });
@@ -16548,7 +16625,7 @@ export class BomItemCostingService {
       if (smThreadTotalCount === 0) {
         warnings.push(
           'Hole-extrusion (burring) diameter approximated from the smallest detected hole ' +
-            '(no tapped-thread features to average from) — verify against the actual burred hole size on the drawing.',
+            '(no tapped-thread features to average from). Verify against the actual burred hole size on the drawing.',
         );
       }
       const smBurlDiameterMm = estimateBurlDiameterMm(
@@ -16571,7 +16648,7 @@ export class BomItemCostingService {
     }
     if (smExtrudedFlangeCount > 0 && !smBurlStrokeResult.dataFound) {
       warnings.push(
-        'Hole-extrusion (burring) stroke time from fallback — seed sm_lookup_manual_stroke for accurate cycle times.',
+        'Hole-extrusion (burring) stroke time from fallback. Seed sm_lookup_manual_stroke for accurate cycle times.',
       );
     }
     const smBurringCalc =
@@ -16591,10 +16668,10 @@ export class BomItemCostingService {
             },
             seedProvenance: {
               Diameter:
-                'estimateBurlDiameterMm — representative burl diameter (tapped-thread average, or smallest hole)',
+                'estimateBurlDiameterMm · representative burl diameter (tapped-thread average, or smallest hole)',
               Thickness: 'BOM sheet thickness',
-              UTS: 'raw_materials — material grade Ultimate Tensile Strength',
-              'No Of Extrusions': 'CAD feature extraction — extruded flange count',
+              UTS: 'raw_materials · material grade Ultimate Tensile Strength',
+              'No Of Extrusions': 'CAD feature extraction · extruded flange count',
               'Stroke Time': this.rates.describeStrokeTimeProvenance(
                 sheetThicknessMm,
                 strokeComplexity,
@@ -16655,7 +16732,7 @@ export class BomItemCostingService {
           process: 'Reaming',
           machineClass: 'drill_press',
           reason:
-            'No real hole-diameter data extracted for this part — cannot resolve real reaming physics without a diameter.',
+            'No real hole-diameter data extracted for this part: cannot resolve real reaming physics without a diameter.',
         };
       } else {
         const reamDepthMm = sheetThicknessMm > 0 ? sheetThicknessMm : 3;
@@ -16677,12 +16754,12 @@ export class BomItemCostingService {
               'No of Uses': g.count,
             },
             seedProvenance: {
-              Diameter: 'CAD feature extraction — real hole diameter',
+              Diameter: 'CAD feature extraction · real hole diameter',
               Length: 'BOM sheet thickness (reamed-hole depth)',
-              'Cutting Speed': `Standard HSS reaming surface speed — ${reamInputs.materialFamily} family`,
+              'Cutting Speed': `Standard HSS reaming surface speed · ${reamInputs.materialFamily} family`,
               'Feed per Rev':
-                'Standard HSS reaming feed — diameter-scaled (engineering-standard assumption, disclosed)',
-              'No of Uses': 'CAD feature extraction — hole count for this diameter group',
+                'Standard HSS reaming feed · diameter-scaled (engineering-standard assumption, disclosed)',
+              'No of Uses': 'CAD feature extraction · hole count for this diameter group',
             },
             seedRefs: reamingSeedRefs({
               sheetThicknessMm,
@@ -16803,16 +16880,16 @@ export class BomItemCostingService {
           'No of Uses': g.count,
         },
         seedProvenance: {
-          Diameter: 'CAD feature extraction — real hole diameter',
+          Diameter: 'CAD feature extraction · real hole diameter',
           Depth: depthProvenance,
           'Cutting Speed':
-            `Standard HSS drilling surface speed — ${speedFeed.materialFamily} family` +
+            `Standard HSS drilling surface speed · ${speedFeed.materialFamily} family` +
             (config.speedFactor && config.speedFactor !== 1
               ? ` × ${config.speedFactor} (countersink design rule)`
               : ''),
           'Feed per Rev':
             'Standard HSS drilling/counterbore feed (engineering-standard assumption, disclosed)',
-          'No of Uses': 'CAD feature extraction — hole count for this diameter group',
+          'No of Uses': 'CAD feature extraction · hole count for this diameter group',
         },
         seedRefs: holeOperationSeedRefs({
           depthRef,

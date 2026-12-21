@@ -9,18 +9,21 @@ import type { WrittenAssemblyPlan } from '@/lib/api/intake-plans';
 import {
   MESH_EXTENSIONS,
   NATIVE_CAD_FORMATS,
+  NATIVE_DRAWING_FORMATS,
   PACKED_ARCHIVES,
   PARASOLID_EXTENSIONS,
   extensionOf,
   isPackedArchive,
   nativeCadFormat,
+  nativeDrawingFormat,
 } from '@/lib/cad-uploads/upload-view';
 
-export type IntakeFileKind = 'drawing' | 'cad';
+export type IntakeFileKind = 'drawing' | 'cad' | 'flat';
 
 export function intakeFileKind(fileName: string): IntakeFileKind | null {
   const extension = fileName.toLowerCase().split('.').pop() ?? '';
   if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'pdf'].includes(extension)) return 'drawing';
+  if (extension === 'dxf') return 'flat';
   if (
     ['step', 'stp', 'zip', ...PARASOLID_EXTENSIONS, ...MESH_EXTENSIONS].includes(
       extension,
@@ -36,6 +39,7 @@ const INTAKE_READS = [
   '.webp',
   '.gif',
   '.pdf',
+  '.dxf',
   '.step',
   '.stp',
   '.zip',
@@ -43,7 +47,11 @@ const INTAKE_READS = [
 ];
 export const INTAKE_ACCEPT = [
   ...INTAKE_READS,
-  ...Object.keys(NATIVE_CAD_FORMATS).map((extension) => `.${extension}`),
+  ...new Set(
+    [...Object.keys(NATIVE_CAD_FORMATS), ...Object.keys(NATIVE_DRAWING_FORMATS)].map(
+      (extension) => `.${extension}`,
+    ),
+  ),
   ...PACKED_ARCHIVES.map((extension) => `.${extension}`),
 ].join(',');
 
@@ -52,12 +60,21 @@ export function refusedFiles(names: readonly string[]): string[] {
     string,
     { format: string; extension: string; names: string[] }
   >();
+  const drawings = new Map<
+    string,
+    { format: string; extension: string; names: string[] }
+  >();
   const archives: string[] = [],
     others: string[] = [];
   for (const name of names) {
     const format = nativeCadFormat(name),
+      drawing = nativeDrawingFormat(name),
       extension = extensionOf(name);
-    if (format !== null) {
+    if (drawing !== null) {
+      const kind = drawings.get(extension) ?? { format: drawing, extension, names: [] };
+      kind.names.push(name);
+      drawings.set(extension, kind);
+    } else if (format !== null) {
       const kind = native.get(extension) ?? { format, extension, names: [] };
       kind.names.push(name);
       native.set(extension, kind);
@@ -72,13 +89,20 @@ export function refusedFiles(names: readonly string[]): string[] {
         : `${of.length} files are ${format} (.${extension}), not STEP, and are not read: ${of.join(', ')}. Export them from your CAD system as STEP (AP242) and add those.`,
     );
   }
+  for (const { format, extension, names: of } of drawings.values()) {
+    lines.push(
+      of.length === 1
+        ? `${of[0] ?? ''} is ${/^(?:[aeiou])/i.test(format) ? 'an' : 'a'} ${format} drawing (.${extension}), not a PDF, and is not read. Export it from ${format} as a PDF and add that.`
+        : `${of.length} files are ${format} drawings (.${extension}), not PDFs, and are not read: ${of.join(', ')}. Export them from ${format} as PDFs and add those.`,
+    );
+  }
   for (const name of archives)
     lines.push(
       `${name} is a .${extensionOf(name)} archive, which is not read. Unpack it and add a .zip of the STEP files.`,
     );
   if (others.length > 0)
     lines.push(
-      `Not taken: ${others.join(', ')}. The box takes PNG, JPEG, WebP, GIF and PDF drawings, STEP and Parasolid files and zips.`,
+      `Not taken: ${others.join(', ')}. The box takes PNG, JPEG, WebP, GIF and PDF drawings, flat pattern DXFs, STEP and Parasolid files and zips.`,
     );
   return lines;
 }
@@ -91,6 +115,7 @@ export function isPicture(fileName: string): boolean {
 
 const FILE_KIND_WORDS: Partial<Record<string, string>> = {
   zip: 'CAD pack',
+  dxf: 'flat pattern DXF',
   step: 'STEP model',
   stp: 'STEP model',
   x_t: 'Parasolid model',
@@ -134,7 +159,9 @@ export interface PlanPart {
   tolerances?: DrawingTolerance[];
   generalTolerance?: string | null;
   dimensionCount?: number | null;
+  weightG?: number | null;
   model?: string;
+  flatDxf?: string;
   holes: DrawingHole[];
   unsure: string[];
   earlier?: { itemId: string; name: string; attach: boolean };
@@ -268,6 +295,7 @@ export function planPart(
     ...((reading.tolerances?.length ?? 0) > 0 ? { tolerances: reading.tolerances } : {}),
     ...(reading.generalTolerance ? { generalTolerance: reading.generalTolerance } : {}),
     ...(reading.dimensionCount ? { dimensionCount: reading.dimensionCount } : {}),
+    ...(reading.weightG ? { weightG: reading.weightG } : {}),
     processGroup: processGroupFor(reading.process?.family, groups),
     processReason: reading.process?.reason ?? null,
     shape: reading.shape,
@@ -310,23 +338,22 @@ export const NO_CAD_FILE =
 const stemOfFile = (name: string): string => name.replace(/\.[^.]+$/, '');
 const nameKey = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, '');
 
-export function pairWithModels(
+function filesOfParts(
   parts: readonly PlanPart[],
-  cadFiles: readonly string[],
-  onePart: (file: string) => boolean,
-): { parts: PlanPart[]; cadFiles: string[] } {
-  const free = cadFiles.filter((name) => /\.(step|stp)$/i.test(name) && onePart(name));
+  candidates: readonly string[],
+): Map<string, string> {
+  const free = [...candidates];
   const given = new Map<string, string>();
-  const take = (part: PlanPart, model: string): void => {
-    given.set(part.file, model);
-    free.splice(free.indexOf(model), 1);
+  const take = (part: PlanPart, file: string): void => {
+    given.set(part.file, file);
+    free.splice(free.indexOf(file), 1);
   };
   for (const part of parts) {
     const names = [part.name, part.partNumber, stemOfFile(part.file)]
       .map(nameKey)
       .filter((name) => name.length >= 3);
-    const own = free.find((model) => {
-      const named = nameKey(stemOfFile(model));
+    const own = free.find((file) => {
+      const named = nameKey(stemOfFile(file));
       return (
         named.length >= 3 &&
         names.some(
@@ -343,6 +370,18 @@ export function pairWithModels(
   const [left] = free;
   if (alone.length === 1 && alone[0] && free.length === 1 && left !== undefined)
     take(alone[0], left);
+  return given;
+}
+
+export function pairWithModels(
+  parts: readonly PlanPart[],
+  cadFiles: readonly string[],
+  onePart: (file: string) => boolean,
+): { parts: PlanPart[]; cadFiles: string[] } {
+  const given = filesOfParts(
+    parts,
+    cadFiles.filter((name) => /\.(step|stp)$/i.test(name) && onePart(name)),
+  );
   const taken = new Set(given.values());
   return {
     parts: parts.map((part) => {
@@ -350,6 +389,29 @@ export function pairWithModels(
       return model === undefined ? part : { ...part, model };
     }),
     cadFiles: cadFiles.filter((name) => !taken.has(name)),
+  };
+}
+
+export const FLAT_DXF_REASON =
+  'Its flat pattern DXF was added: it is cut and bent from sheet.';
+
+export function pairWithFlats(
+  parts: readonly PlanPart[],
+  flatFiles: readonly string[],
+  groups: readonly string[],
+): { parts: PlanPart[]; flatFiles: string[] } {
+  const given = filesOfParts(parts, flatFiles);
+  const taken = new Set(given.values());
+  const sheet = groups.includes('Sheet Metal') ? 'Sheet Metal' : null;
+  return {
+    parts: parts.map((part) => {
+      const flatDxf = given.get(part.file);
+      if (flatDxf === undefined) return part;
+      return sheet && part.processGroup !== sheet
+        ? { ...part, flatDxf, processGroup: sheet, processReason: FLAT_DXF_REASON }
+        : { ...part, flatDxf };
+    }),
+    flatFiles: flatFiles.filter((name) => !taken.has(name)),
   };
 }
 

@@ -6,7 +6,7 @@ pytest.importorskip("OCC")
 pytest.importorskip("shapely")
 
 from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse  # noqa: E402
-from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder  # noqa: E402
+from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder  # noqa: E402
 from OCC.Core.gp import gp_Ax2, gp_Dir, gp_Pnt  # noqa: E402
 
 from composites.feature_extractor import CompositeFeatureExtractor  # noqa: E402
@@ -75,6 +75,8 @@ def test_a_cutout_is_an_opening_and_a_drilled_hole_is_a_hole():
     assert r["outline"]["outer_area_mm2"] == pytest.approx(60000, rel=1e-3)
     assert r["outline"]["trim_length_mm"] == pytest.approx(1000, rel=1e-3)
     assert len(r["holes"]) == 1 and r["holes"][0]["diameter_mm"] == pytest.approx(6.0, abs=0.05)
+    assert set(openings[1]["face_ids"]) == set(r["holes"][0]["face_ids"])
+    assert len(openings[0]["face_ids"]) == 4
     [level] = r["thickness"]["levels"]
     assert level["region_perimeter_mm"] == pytest.approx(1000 + 180, rel=1e-3)
 
@@ -115,6 +117,20 @@ def test_a_thick_ring_is_a_flat_stack_along_its_thin_axis_with_the_machined_volu
     assert stack["part_volume_mm3"] == pytest.approx(math.pi * (15.8 ** 2 - 5.0 ** 2) * 12.8, rel=1e-3)
     assert stack["removed_volume_mm3"] == pytest.approx(math.pi * 25.0 * 12.8, rel=0.05)
     assert r["feature_graph_v2"]["measurements"]["tool_area"]["value"] == pytest.approx(disc, rel=0.01)
+    [bore] = r["outline"]["openings"]
+    assert bore["area_mm2"] == pytest.approx(math.pi * 25.0, rel=0.02)
+    assert bore["perimeter_mm"] == pytest.approx(math.pi * 10.0, rel=0.02)
+    assert bore["face_ids"] and not set(bore["face_ids"]) & set(r["surfaces"]["tool_face_ids"])
+
+
+def test_a_flared_bore_is_one_opening_at_its_throat_with_the_flare_faces_on_it():
+    cone = BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(15, 15, -1), gp_Dir(0, 0, 1)), 2.7, 6.3, 12).Shape()
+    plate = BRepAlgoAPI_Cut(box(30, 30, 10), cone).Shape()
+    r = measure(plate, [30, 30, 10])
+    [bore] = r["outline"]["openings"]
+    assert bore["area_mm2"] == pytest.approx(math.pi * 3.0 ** 2, rel=0.03)
+    assert bore["face_ids"]
+    assert not set(bore["face_ids"]) & set(r["surfaces"]["tool_face_ids"]) - set(r["surfaces"]["edge_face_ids"])
 
 
 def test_a_thick_block_is_a_flat_stack_with_nothing_to_machine():
@@ -132,6 +148,62 @@ def test_family_hint_composite_runs_the_laminate_measurements():
     result = AdvancedCADMemoryOptimizer().analyze_and_optimize(box(300, 200, 3), family_hint="composite")
     mi = result.geometry_features.manufacturing_features["manufacturing_intelligence"]
     assert mi["detected_family"] == COMPOSITE
-    assert mi["features"]["extraction_version"] == "composites-2"
+    assert mi["features"]["extraction_version"] == "composites-4"
     assert mi["features"]["thickness"]["skin_mm"] == pytest.approx(3.0, abs=0.05)
     assert mi["features"]["outline"]["trim_length_mm"] == pytest.approx(1000, rel=1e-3)
+
+
+def features_of(r, kind):
+    return [f for f in r["feature_graph_v2"]["features"] if f["feature_type"] == kind]
+
+
+def trim_faces(r):
+    [trim] = features_of(r, "TrimEdge")
+    return set(trim["occurrences"][0]["face_ids"])
+
+
+def test_a_flared_bore_is_a_through_hole_feature_at_its_throat_and_not_trim_edge():
+    cone = BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(15, 15, -1), gp_Dir(0, 0, 1)), 2.7, 6.3, 12).Shape()
+    r = measure(BRepAlgoAPI_Cut(box(30, 30, 10), cone).Shape(), [30, 30, 10])
+    [hole] = r["holes"]
+    assert hole["id"] == "hole-1"
+    assert hole["diameter_mm"] == pytest.approx(6.0, rel=0.02)
+    assert hole["depth_mm"] == pytest.approx(10.0, abs=0.01)
+    assert hole["center_uv"] == pytest.approx([15, 15], abs=0.05) or hole["center_uv"] == pytest.approx([-15, 15], abs=0.05) \
+        or hole["center_uv"] == pytest.approx([15, -15], abs=0.05) or hole["center_uv"] == pytest.approx([-15, -15], abs=0.05)
+    [feature] = features_of(r, "SimpleHole")
+    assert feature["id"] == "hole-1" and feature["variant"] == "through"
+    faces = set(feature["occurrences"][0]["face_ids"])
+    assert faces and not faces & trim_faces(r)
+    assert r["cutouts"] == [] and features_of(r, "Cutout") == []
+
+
+def test_a_rectangular_opening_is_a_cutout_feature_and_a_drilled_hole_stays_one_hole():
+    plate = BRepAlgoAPI_Cut(box(300, 200, 3), box(50, 40, 10, (50, 50, -2))).Shape()
+    plate = BRepAlgoAPI_Cut(plate, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(220, 100, -2), gp_Dir(0, 0, 1)), 3.0, 10).Shape()).Shape()
+    r = measure(plate, [300, 200, 3])
+    assert [h["id"] for h in r["holes"]] == ["hole-1"]
+    [cutout] = r["cutouts"]
+    assert cutout["id"] == "cutout-1"
+    assert cutout["area_mm2"] == pytest.approx(2000, rel=1e-2)
+    assert cutout["perimeter_mm"] == pytest.approx(180, rel=1e-2)
+    assert len(cutout["ring_uv"]) == 5
+    [feature] = features_of(r, "Cutout")
+    faces = set(feature["occurrences"][0]["face_ids"])
+    assert len(faces) == 4 and not faces & trim_faces(r)
+    assert len(trim_faces(r)) == 4
+
+
+def test_the_outline_gives_its_frame_and_rings_for_the_router():
+    ax = gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 1, 0))
+    ring = BRepAlgoAPI_Cut(BRepPrimAPI_MakeCylinder(ax, 15.8, 12.8).Shape(), BRepPrimAPI_MakeCylinder(ax, 5.0, 12.8).Shape()).Shape()
+    r = measure(ring, [31.6, 12.8, 31.6])
+    frame = r["outline"]["frame"]
+    assert [abs(c) for c in frame["n"]] == pytest.approx([0, 1, 0], abs=1e-6)
+    assert frame["hi"] - frame["lo"] == pytest.approx(12.8, abs=0.01)
+    [outer] = r["outline"]["rings_uv"]
+    assert len(outer) > 8
+    assert all(math.hypot(x, y) == pytest.approx(15.8, abs=0.05) for x, y in outer)
+    [hole] = r["holes"]
+    assert hole["diameter_mm"] == pytest.approx(10.0, rel=0.01)
+    assert hole["center_uv"] == pytest.approx([0, 0], abs=0.01)

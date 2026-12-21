@@ -271,6 +271,15 @@ describe('what a request says its AI is spent on', () => {
     expect(aiSubjectOf({ 'x-ai-chat-id': CHAT })).toEqual({ chatId: CHAT });
   });
 
+  it('is a test run only when the request says test, never anything else', () => {
+    expect(aiSubjectOf({ 'x-ai-bom-id': BOM_1, 'x-ai-run-kind': 'test' })).toEqual({
+      bomId: BOM_1,
+      runKind: 'test',
+    });
+    expect(aiSubjectOf({ 'x-ai-run-kind': 'production' })).toEqual({});
+    expect(aiSubjectOf({ 'x-ai-run-kind': ['test', 'test'] })).toEqual({});
+  });
+
   it('is nothing when the headers are absent, empty or sent more than once', () => {
     expect(aiSubjectOf({})).toEqual({});
     expect(aiSubjectOf({ 'x-ai-chat-id': '', 'x-ai-bom-id': [BOM_1, BOM_2] })).toEqual(

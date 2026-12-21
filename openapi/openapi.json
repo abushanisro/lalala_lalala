@@ -311,7 +311,7 @@
             "type": "number"
           },
           "scenarioOverrides": {
-            "description": "Generic Cost Guide manual-override bag, keyed by scenario input name — see costing/scenario-overrides.ts",
+            "description": "Generic Cost Guide manual-override bag, keyed by scenario input name (see costing/scenario-overrides.ts)",
             "example": {
               "sheetThicknessMm": 2
             },
@@ -1404,7 +1404,7 @@
             "type": "string"
           },
           "drawingIntelligence": {
-            "description": "Full drawing intelligence JSON — threads, GD&T callouts, tolerances, revision, notes",
+            "description": "Full drawing intelligence JSON: threads, GD&T callouts, tolerances, revision, notes",
             "type": "object"
           },
           "familyClassification": {
@@ -1418,7 +1418,7 @@
             "type": "number"
           },
           "featureGraph": {
-            "description": "Manufacturing Feature Graph — family classification, individual feature instances, process recommendations",
+            "description": "Manufacturing Feature Graph: family classification, individual feature instances, process recommendations",
             "type": "object"
           },
           "file2dPath": {
@@ -1439,7 +1439,7 @@
             "type": "string"
           },
           "fileStepPath": {
-            "description": "Original STEP/IGES path before STL conversion — used by reanalyze for full OCC topology",
+            "description": "Original STEP/IGES path before STL conversion, used by reanalyze for full OCC topology",
             "example": "file-path-original.stp",
             "type": "string"
           },
@@ -1573,7 +1573,7 @@
             "type": "number"
           },
           "surfaceFinishRa": {
-            "description": "Surface finish Ra in µm — from drawing analysis",
+            "description": "Surface finish Ra in µm, from drawing analysis",
             "example": 1.6,
             "type": "number"
           },
@@ -2688,7 +2688,7 @@
             "type": "string"
           },
           "location": {
-            "description": "Digital Factory location this process was configured for (India, USA, China, ...) — lets Edit Process Cost re-scope its MHR/LHR dropdowns to the right location on reopen",
+            "description": "Digital Factory location this process was configured for (India, USA, China, ...). Lets Edit Process Cost re-scope its MHR/LHR dropdowns to the right location on reopen",
             "example": "USA",
             "type": "string"
           },
@@ -5996,7 +5996,7 @@
             "type": "boolean"
           },
           "location": {
-            "description": "Digital factory location — when given, the part is costed and the calculator gets the inputs the engine used",
+            "description": "Digital factory location. When given, the part is costed and the calculator gets the inputs the engine used",
             "type": "string"
           },
           "machineId": {
@@ -6380,7 +6380,7 @@
             "type": "string"
           },
           "machineCategory": {
-            "description": "Real HR-Rates-style machine category for this row's machine_class (migration 732), verified not derived — undefined when not yet verified.",
+            "description": "Real HR-Rates-style machine category for this row's machine_class (migration 732), verified not derived. Undefined when not yet verified.",
             "type": "string"
           },
           "machineClass": {
@@ -6396,7 +6396,7 @@
             "type": "string"
           },
           "taxonomy": {
-            "description": "Cross-domain process taxonomy data for this operation (migration 609/610) — feature-type-granular operations, aliases, default machine/tool-shop.",
+            "description": "Cross-domain process taxonomy data for this operation (migration 609/610): feature-type-granular operations, aliases, default machine/tool-shop.",
             "type": "object"
           },
           "updatedAt": {
@@ -10022,7 +10022,7 @@
             "type": "string"
           },
           "drawingIntelligence": {
-            "description": "Full drawing intelligence JSON — threads, GD&T callouts, tolerances, revision, notes",
+            "description": "Full drawing intelligence JSON: threads, GD&T callouts, tolerances, revision, notes",
             "type": "object"
           },
           "familyClassification": {
@@ -10036,7 +10036,7 @@
             "type": "number"
           },
           "featureGraph": {
-            "description": "Manufacturing Feature Graph — family classification, individual feature instances, process recommendations",
+            "description": "Manufacturing Feature Graph: family classification, individual feature instances, process recommendations",
             "type": "object"
           },
           "file2dPath": {
@@ -10057,7 +10057,7 @@
             "type": "string"
           },
           "fileStepPath": {
-            "description": "Original STEP/IGES path before STL conversion — used by reanalyze for full OCC topology",
+            "description": "Original STEP/IGES path before STL conversion, used by reanalyze for full OCC topology",
             "example": "file-path-original.stp",
             "type": "string"
           },
@@ -10191,7 +10191,7 @@
             "type": "number"
           },
           "surfaceFinishRa": {
-            "description": "Surface finish Ra in µm — from drawing analysis",
+            "description": "Surface finish Ra in µm, from drawing analysis",
             "example": 1.6,
             "type": "number"
           },
@@ -11015,7 +11015,7 @@
             "type": "string"
           },
           "location": {
-            "description": "Digital Factory location this process was configured for (India, USA, China, ...) — lets Edit Process Cost re-scope its MHR/LHR dropdowns to the right location on reopen",
+            "description": "Digital Factory location this process was configured for (India, USA, China, ...). Lets Edit Process Cost re-scope its MHR/LHR dropdowns to the right location on reopen",
             "example": "USA",
             "type": "string"
           },
@@ -14442,7 +14442,7 @@
         },
         "responses": {
           "201": {
-            "description": "Override saved (or cleared) — next cost summary uses it"
+            "description": "Override saved (or cleared). Next cost summary uses it"
           }
         },
         "security": [
@@ -14503,7 +14503,7 @@
             "bearer": []
           }
         ],
-        "summary": "Deterministic cost breakdown — material + process lines, no LLM",
+        "summary": "Deterministic cost breakdown: material + process lines, no LLM",
         "tags": [
           "BOM Items"
         ]
@@ -15251,7 +15251,7 @@
         },
         "responses": {
           "201": {
-            "description": "Override saved (or cleared) — next cost summary uses it"
+            "description": "Override saved (or cleared). Next cost summary uses it"
           }
         },
         "security": [
@@ -16494,7 +16494,7 @@
             "bearer": []
           }
         ],
-        "summary": "Merge Cost Guide manual overrides (e.g. sheetThicknessMm) — a null value clears that key, reverting to the CAD/auto-detected value",
+        "summary": "Merge Cost Guide manual overrides (e.g. sheetThicknessMm). A null value clears that key, reverting to the CAD/auto-detected value",
         "tags": [
           "BOM Items"
         ]
@@ -16795,7 +16795,7 @@
             "bearer": []
           }
         ],
-        "summary": "True (real polygon) 2D nesting placement — visualization only, not a cost source. On-demand; call only when the Nest view opens.",
+        "summary": "True (real polygon) 2D nesting placement: visualization only, not a cost source. On-demand; call only when the Nest view opens.",
         "tags": [
           "BOM Items"
         ]
@@ -18210,7 +18210,7 @@
             "bearer": []
           }
         ],
-        "summary": "Get authoritative aggregated cost breakdown for a BOM item. Computes from raw source fields — never reads stale stored totals.",
+        "summary": "Get authoritative aggregated cost breakdown for a BOM item. Computes from raw source fields. Never reads stale stored totals.",
         "tags": [
           "Cost Analysis"
         ]
@@ -18255,7 +18255,7 @@
             "bearer": []
           }
         ],
-        "summary": "Download a formula-driven Part Cost Report workbook (.xlsx) for a BOM item — editable process/material cost formulas plus a live CAD-calculation-trace verification sheet, all sourced from the same data as the on-screen cost analysis.",
+        "summary": "Download a formula-driven Part Cost Report workbook (.xlsx) for a BOM item: editable process/material cost formulas plus a live CAD-calculation-trace verification sheet, all sourced from the same data as the on-screen cost analysis.",
         "tags": [
           "Cost Analysis"
         ]
@@ -18460,6 +18460,93 @@
         ]
       }
     },
+    "/api/v1/drawing-packs/items/{itemId}/dxf": {
+      "get": {
+        "operationId": "DrawingPacksController_dxf_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Download a part's flat pattern DXF, read from its drawing.",
+        "tags": [
+          "Drawing packs"
+        ]
+      }
+    },
+    "/api/v1/drawing-packs/items/{itemId}/row": {
+      "get": {
+        "operationId": "DrawingPacksController_row_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A sheet metal part of a drawing pack as one row of the should-cost report: its blank, nest, cutting, weights, each operation's machine, labour, setup and other cost, the part cost and its ex-works price at the factory's quote rates.",
+        "tags": [
+          "Drawing packs"
+        ]
+      }
+    },
+    "/api/v1/drawing-packs/{bomId}/ai-spend": {
+      "get": {
+        "operationId": "DrawingPacksController_aiSpend_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "What a drawing pack's BOM has cost in AI, for each step, run kind (test or production) and model.",
+        "tags": [
+          "Drawing packs"
+        ]
+      }
+    },
     "/api/v1/drawing-readings": {
       "post": {
         "operationId": "DrawingReadingsController_read_v1",
@@ -18562,6 +18649,35 @@
           }
         ],
         "summary": "Read a 3D-less part's stored drawing, keep the reading with the part and measure its volume, area and size from it.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
+    "/api/v1/drawing-readings/parts/{id}/sheet-metal": {
+      "post": {
+        "operationId": "DrawingReadingsController_readPartSheetMetal_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read a 3D-less sheet metal part's flat blank from its drawing's own lines, and its stock, bends, inserts and other work off the drawing, keep them with the part, store the blank as a DXF and measure the part again.",
         "tags": [
           "Drawing readings"
         ]
@@ -21453,7 +21569,7 @@
             "bearer": []
           }
         ],
-        "summary": "Get one machining reference table a machining calculator field reads, flattened — for the calculator dialog lookup-table viewer",
+        "summary": "Get one machining reference table a machining calculator field reads, flattened, for the calculator dialog lookup-table viewer",
         "tags": [
           "Processes"
         ]
@@ -21779,7 +21895,7 @@
             "bearer": []
           }
         ],
-        "summary": "Get one real sm_lookup_* cost-engine table by name (allowlisted tables only) — used by calculator popups' \"view lookup table\" button",
+        "summary": "Get one real sm_lookup_* cost-engine table by name (allowlisted tables only), used by calculator popups' \"view lookup table\" button",
         "tags": [
           "Processes"
         ]

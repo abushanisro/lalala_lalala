@@ -4,10 +4,45 @@ import {
   compositesOverrideCount,
   parsePlyCount,
   plyGroups,
+  routeOptionText,
 } from '@/lib/costing/composites-view';
 import { compositesRouteKeyOf } from '@/lib/routing/composites-route-id';
 
 describe('the composites Cost Guide', () => {
+  it('lists each route with its plies, layup time and machine, material and total in the factory currency', () => {
+    expect(
+      routeOptionText(
+        {
+          route: 'fiber_placement',
+          label: 'Automated fiber placement · autoclave cure',
+          complete: true,
+          totalCost: 6111.09,
+          reason: null,
+          plies: 98,
+          layupMin: 78.77,
+          layupMachine: 'AFP 2m x 1m',
+          totalMin: 198.35,
+          materialCost: 791.98,
+        },
+        '₹',
+      ),
+    ).toBe(
+      'Automated fiber placement · autoclave cure · 98 plies · layup 1.31 h on AFP 2m x 1m · material ₹791.98 · ₹6111.09',
+    );
+    expect(
+      routeOptionText(
+        {
+          route: 'tape_layup',
+          label: 'Automated tape layup',
+          complete: false,
+          totalCost: null,
+          reason: 'a honeycomb core is placed by hand',
+        },
+        '₹',
+      ),
+    ).toBe('Automated tape layup · a honeycomb core is placed by hand');
+  });
+
   it('lists the ply stack by the region the plies cover: the whole part, then each drop-off', () => {
     const plies = [
       ...Array.from({ length: 8 }, (_, i) => ({

@@ -672,10 +672,10 @@ export function CreateNominationDialog({
                                       <span className="mt-0.5 block text-xs text-muted-foreground">
                                         Part:{' '}
                                         <span className="font-mono">
-                                          {item.partNumber || '—'}
+                                          {item.partNumber || 'Not set'}
                                         </span>{' '}
                                         | Qty: {item.quantity} {item.unit || ''} |
-                                        Material: {item.material || '—'}
+                                        Material: {item.material || 'Not set'}
                                       </span>
                                     </span>
                                   </button>

@@ -107,6 +107,45 @@ describe('adaptRoutesToTree', () => {
     expect(pair?.children[0]?.setupCount).toBeUndefined();
   });
 
+  it("names the machine of the line that forms the part, not the route's first preparation step", () => {
+    const [prep, layup] = [
+      {
+        process: 'Tool Clean',
+        machineClass: 'tool_clean',
+        machineName: 'Tool Clean Area',
+        hourlyRate: 14,
+        totalCost: 1,
+        cycleTimeMin: 1,
+        setupCost: 0,
+        runCost: 1,
+        rateSource: 'mhr_database',
+      },
+      {
+        process: 'Hand Layup',
+        machineClass: 'hand_layup',
+        machineName: 'Clean Room Area',
+        hourlyRate: 47,
+        totalCost: 90,
+        cycleTimeMin: 60,
+        setupCost: 0,
+        runCost: 90,
+        rateSource: 'mhr_database',
+        formsPartFeatures: true,
+      },
+    ];
+    const [node] = adaptRoutesToTree([
+      route({ processLines: [prep, layup] as RouteResultDto['processLines'] }),
+    ]);
+    expect(node).toMatchObject({
+      machineName: 'Clean Room Area',
+      hourlyRate: 47,
+      machineClass: 'hand_layup',
+    });
+    expect(adaptRoutesToTree([route()])[0]).toMatchObject({
+      machineName: 'Trumpf TruLaser 5030',
+    });
+  });
+
   it('builds real children from processLines, in order, with stable IDs derived from routeId + index (never array index alone across routes)', () => {
     const tree = adaptRoutesToTree([route()]);
     expect(tree[0]!.children).toHaveLength(2);

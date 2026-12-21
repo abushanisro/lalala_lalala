@@ -136,7 +136,7 @@ describe('DesignGuidanceView', () => {
   });
 
   it('a value the model does not hold is a dash with its reason on hover, never a zero', () => {
-    expect(out).toContain('|Recommended Maximum (mm)|—|');
+    expect(out).toContain('|Recommended Maximum (mm)|Not set|');
     expect(markup).toContain(
       'title="A machined part is cut from solid stock: there is no recommended maximum wall."',
     );

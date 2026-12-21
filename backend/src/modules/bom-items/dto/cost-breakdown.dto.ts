@@ -479,8 +479,7 @@ export interface CostSummaryDto {
   ratesSource: string;
 
   geometryProvenance?: {
-    bendSource: 'cad' | 'drawing' | 'estimated';
-    blankAreaSource: 'cad' | 'reconstructed';
+    bendSource: 'cad' | 'drawing';
   };
 
   currency?: string;
@@ -531,6 +530,14 @@ export interface CostSummaryDto {
     asSuppliedFaceIds?: number[];
   };
   composites?: CompositesBreakdown;
+  compositesTooling?: {
+    key: string;
+    description: string;
+    detail: string;
+    costUsd: number;
+    perPartUsd: number;
+    amortizationParts: number;
+  }[];
   additive?: AdditiveBreakdown;
   barTube?: BarTubeBreakdown;
   multiSpindle?: MultiSpindleBreakdown;
@@ -583,6 +590,7 @@ export interface CostSummaryDto {
   }>;
   assembly?: AssemblyBreakdown;
   materialOfParts?: boolean;
+  materialNotCosted?: string;
   partAssembly?: PartAssemblyBreakdown;
   insertMolding?: InsertMoldingBreakdown;
   multiShot?: MultiShotBreakdown;
@@ -1352,6 +1360,11 @@ export interface CompositesBreakdown {
     complete: boolean;
     totalCost: number | null;
     reason: string | null;
+    plies?: number;
+    layupMin?: number | null;
+    layupMachine?: string | null;
+    totalMin?: number | null;
+    materialCost?: number | null;
   }>;
 }
 

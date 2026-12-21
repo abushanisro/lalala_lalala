@@ -2,6 +2,7 @@ import type {
   DrawingHole,
   DrawingShape,
   DrawingTolerance,
+  SheetMetalRead,
 } from '@/lib/api/drawing-readings';
 import type { WrittenAssemblyPlan } from '@/lib/api/intake-plans';
 import { moldingRoutePatch } from '@/lib/routing/molding-route-of-process';
@@ -31,7 +32,10 @@ export interface IntakeApi {
     material?: string;
     materialGrade?: string;
   }): Promise<{ id: string }>;
-  uploadFiles(itemId: string, files: { file2d?: File; file3d?: File }): Promise<unknown>;
+  uploadFiles(
+    itemId: string,
+    files: { file2d?: File; file3d?: File; fileDxf?: File },
+  ): Promise<unknown>;
   keepDrawingReading?(
     itemId: string,
     reading: {
@@ -42,9 +46,11 @@ export interface IntakeApi {
       material: string | null;
       shape: DrawingShape | null;
       dimensionCount?: number | null;
+      weightG?: number | null;
     },
   ): Promise<unknown>;
   readMachining?(itemId: string): Promise<{ features: number; questions: number }>;
+  readSheetMetal?(itemId: string): Promise<SheetMetalRead>;
   setProcessGroup(itemId: string, processGroup: string): Promise<unknown>;
   keepScenario?(
     itemId: string,
@@ -163,6 +169,7 @@ const messageOf = (error: unknown): string =>
 class Stopped extends Error {}
 
 const ANALYSIS_TRIES = 3;
+const SHEET_METAL = 'Sheet Metal';
 const PARTS_AT_ONCE = 2;
 
 const analysedEnough = (status: { missing: string[] }): boolean =>
@@ -305,6 +312,7 @@ async function costedWhereItIs(
         material: part.materialRead,
         shape: part.shape,
         dimensionCount: part.dimensionCount ?? null,
+        weightG: part.weightG ?? null,
       })
       .catch(() => {
         say(
@@ -332,6 +340,7 @@ async function costedWhereItIs(
       material: part.materialRead,
       shape: part.shape,
       dimensionCount: part.dimensionCount ?? null,
+      weightG: part.weightG ?? null,
     });
   }
   say('running', 'Setting its process');
@@ -370,6 +379,36 @@ async function costedWhereItIs(
   };
 }
 
+const BLANK_FROM: Record<NonNullable<SheetMetalRead['flat']>, string> = {
+  dxf: "its flat blank is measured from the part's own DXF",
+  drawing_flat_view: 'its flat blank is measured from the flat pattern drawn on it',
+  drawing_view:
+    'its flat blank is measured from the view whose outline weighs what the drawing states',
+  drawing_bends:
+    'its flat blank is developed from its bends by DIN 6935 (straight lengths, angles and radii read from it)',
+  drawing_weight:
+    "its flat blank is the bar's developed length worked out from the weight the drawing states",
+  drawing_size:
+    'it is flat and no outline was measured, so its flat blank is its stated size as a rectangle',
+};
+
+export function sheetBlankSaid(sheet: SheetMetalRead): string {
+  const blank = sheet.flat
+    ? BLANK_FROM[sheet.flat]
+    : `no flat blank could be worked out from it, so it is not costed until one is given (${sheet.flatWhy || 'no reason was given'})`;
+  const bends =
+    sheet.bends === 0
+      ? 'no bends'
+      : sheet.bends === 1
+        ? '1 bend'
+        : `${sheet.bends} bends`;
+  const weight =
+    sheet.weightAgrees === false
+      ? ' (it does not weigh what the drawing states: check it)'
+      : '';
+  return `${blank}${weight}, with ${bends}${sheet.inserts > 0 ? ` and ${sheet.inserts} pressed-in inserts` : ''}`;
+}
+
 async function placePart(
   part: PlanPart,
   plan: IntakePlan,
@@ -380,6 +419,7 @@ async function placePart(
   wait: (ms: number) => Promise<void>,
   stopped: () => boolean,
   own?: File,
+  flat?: File,
 ): Promise<Placed> {
   let itemId: string | null = null;
   let doing = 'creating the part';
@@ -462,6 +502,7 @@ async function placePart(
         material: part.materialRead,
         shape: part.shape,
         dimensionCount: part.dimensionCount ?? null,
+        weightG: part.weightG ?? null,
       });
       if (measured) await kept;
       else
@@ -472,7 +513,7 @@ async function placePart(
           );
         });
     }
-    if (drawing || own) {
+    if (drawing || own || flat) {
       goOn();
       doing = 'attaching the files';
       say(
@@ -481,7 +522,9 @@ async function placePart(
           ? 'Attaching the drawing and your 3D model'
           : own
             ? 'Attaching your 3D model'
-            : 'Attaching the drawing',
+            : flat
+              ? 'Attaching the drawing and its flat pattern DXF'
+              : 'Attaching the drawing',
       );
       const made = itemId;
       await patiently(
@@ -489,6 +532,7 @@ async function placePart(
           api.uploadFiles(made, {
             ...(drawing ? { file2d: drawing } : {}),
             ...(own ? { file3d: own } : {}),
+            ...(flat ? { fileDxf: flat } : {}),
           }),
         wait,
       );
@@ -526,7 +570,23 @@ async function placePart(
             : `Analysing your 3D model for ${processGroup}`,
         );
         let machined: { features: number; questions: number } | null = null;
-        const readMachining = measured ? api.readMachining?.bind(api) : undefined;
+        const sheetMetal = processGroup === SHEET_METAL;
+        const readSheetMetal =
+          measured && sheetMetal ? api.readSheetMetal?.bind(api) : undefined;
+        const readMachining =
+          measured && !sheetMetal ? api.readMachining?.bind(api) : undefined;
+        let sheet: SheetMetalRead | null = null;
+        if (readSheetMetal) {
+          say('running', "Reading the drawing's flat blank, bends and inserts");
+          sheet = await patiently(() => readSheetMetal(item), wait).catch(() => {
+            say(
+              'running',
+              "The drawing's flat blank and bends could not be read: the part is measured from its overall size and holes",
+            );
+            return null;
+          });
+          goOn();
+        }
         if (readMachining) {
           say('running', "Reading the drawing's pockets, slots and steps");
           machined = await patiently(() => readMachining(item), wait).catch(() => {
@@ -557,9 +617,11 @@ async function placePart(
             ? part.earlier.attach
               ? `Costed from your 3D model (${own.name}), added to ${part.earlier.name}: its cost from the drawing is replaced by the model's.`
               : `Costed from your 3D model (${own.name}) with the material and process of ${part.earlier.name}, drawn earlier in this chat.`
-            : !own
-              ? `Costed from ${drawing?.name ?? 'the drawing'}: its volume and surface area are worked out from the sizes it states${part.holes.length > 0 ? ', holes taken out' : ''}${machined && machined.features > 0 ? `, ${machined.features === 1 ? 'its machined feature' : `${machined.features} machined features`} taken out` : ''}, and no 3D model is made. Fillets, chamfers and any feature the drawing does not size are not in them: add the part's STEP file for a firmer cost.${machined && machined.questions > 0 ? ` ${machined.questions === 1 ? 'One question on the drawing is' : `${machined.questions} questions on the drawing are`} open: see the part's drawing reading.` : ''}`
-              : `Costed from your 3D model (${own.name})${drawing ? `, with ${drawing.name} kept as its drawing` : ''}.`;
+            : !own && sheet
+              ? `Costed from ${drawing?.name ?? 'the drawing'} as sheet metal: ${sheetBlankSaid(sheet)}, and no 3D model is made.`
+              : !own
+                ? `Costed from ${drawing?.name ?? 'the drawing'}: its volume and surface area are worked out from the sizes it states${part.holes.length > 0 ? ', holes taken out' : ''}${machined && machined.features > 0 ? `, ${machined.features === 1 ? 'its machined feature' : `${machined.features} machined features`} taken out` : ''}, and no 3D model is made. Fillets, chamfers and any feature the drawing does not size are not in them: add the part's STEP file for a firmer cost.${machined && machined.questions > 0 ? ` ${machined.questions === 1 ? 'One question on the drawing is' : `${machined.questions} questions on the drawing are`} open: see the part's drawing reading.` : ''}`
+                : `Costed from your 3D model (${own.name})${drawing ? `, with ${drawing.name} kept as its drawing` : ''}.`;
         const detail = part.sizeEstimated ? `${source}${ESTIMATED_SIZE}` : source;
         say('done', detail);
         return { file: part.file, itemId: item, costed: true, detail };
@@ -981,6 +1043,7 @@ export async function runIntake(
       wait,
       stopped,
       ownModel(part, files),
+      part.flatDxf !== undefined ? files.get(part.flatDxf) : undefined,
     ),
   );
   const waiting = (p: Placed | undefined, at: number): PartOutcome | null => {

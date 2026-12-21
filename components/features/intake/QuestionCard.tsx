@@ -2,20 +2,12 @@
 
 import { useState } from 'react';
 
+import { ListSearch } from '@/components/features/intake/ListSearch';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from '@/components/ui/command';
 import { ConciseNote } from '@/components/ui/concise-note';
-import { CheckCircle2, ChevronsUpDown, Pencil, Search } from '@/components/ui/icons';
+import { CheckCircle2, Pencil } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type {
   Answer,
   Entry,
@@ -45,65 +37,6 @@ const marked = (on: boolean): string =>
   `${MARK} ${on ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground'}`;
 const rowOf = (on: boolean): string =>
   on ? 'border-primary bg-primary/5' : 'border-transparent';
-
-function ListSearch({
-  rest,
-  listed,
-  onChoose,
-}: {
-  rest: readonly string[];
-  listed: string;
-  onChoose: (value: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          role="combobox"
-          aria-expanded={open}
-          aria-label={`Search ${listed}`}
-          data-testid="question-list"
-          className={`${ROW} w-full border-border text-left text-muted-foreground hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-        >
-          <span aria-hidden className={marked(false)}>
-            <Search className="h-3 w-3" />
-          </span>
-          <span className="min-w-0 flex-1 truncate">Search {listed}</span>
-          <ChevronsUpDown aria-hidden className="h-4 w-4 shrink-0 opacity-60" />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        collisionPadding={12}
-        className="w-(--radix-popover-trigger-width) p-0"
-      >
-        <Command>
-          <CommandInput placeholder={`Search ${listed}`} />
-          <CommandList className="max-h-[min(300px,calc(var(--radix-popover-content-available-height)-44px))]">
-            <CommandEmpty>None matches.</CommandEmpty>
-            <CommandGroup>
-              {rest.map((value) => (
-                <CommandItem
-                  key={value}
-                  value={value}
-                  className="font-normal text-foreground"
-                  onSelect={() => {
-                    onChoose(value);
-                    setOpen(false);
-                  }}
-                >
-                  <span className="truncate">{value}</span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
-  );
-}
 
 export function QuestionCard({
   entry,

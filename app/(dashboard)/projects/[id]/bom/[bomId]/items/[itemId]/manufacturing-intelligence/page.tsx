@@ -90,6 +90,7 @@ import { applyGate } from '@/lib/analysis/analysis-status';
 import { cueAnalysisStatus } from '@/lib/analysis/analysis-cue';
 import { AnalysisStatusChip } from '@/components/features/analysis/AnalysisStatusChip';
 import { GeometryStateChip } from '@/components/features/analysis/GeometryStateChip';
+import { SheetBlankViews } from '@/components/features/bom/SheetBlankViews';
 import { SpecificationView } from '@/components/features/bom/SpecificationView';
 import { MachiningAllowancePanel } from '@/components/features/casting-viewer/MachiningAllowancePanel';
 import { SandCastingFeaturesPanel } from '@/components/features/casting-viewer/SandCastingFeaturesPanel';
@@ -416,8 +417,10 @@ import { useMachiningNeed } from '@/lib/api/hooks/useFeatureTolerances';
 import { useMHRPickerRows, useMHRRecord, useMHRRegions } from '@/lib/api/hooks/useMHR';
 import { useOperationRemoval } from '@/lib/api/hooks/useOperationRemoval';
 import { camPlanOf, partSetupSeconds } from '@/lib/cam/nc-programs';
-import { isMachinedFlatStack } from '@/lib/composites/machined-stack';
-import { routeMachineDrift } from '@/lib/costing/applied-route';
+import {
+  costedAsComposites,
+  hasCompositeRouterProgram,
+} from '@/lib/composites/router-program';
 import { isMachineOwnLine, machineRuns, ownLineOfRuns } from '@/lib/costing/machine-runs';
 import { isMultiSpindleItem } from '@/lib/costing/multi-spindle-view';
 import { isEngineLine, removedOperationsOf } from '@/lib/costing/removed-operations';
@@ -1082,18 +1085,6 @@ function CostSummaryTab({
               · {fmtSetups(appliedRoute.setupCount, appliedRoute.setupsByMachine)}
             </span>
           )}
-          {routeMachineDrift(
-            appliedRoute.processLines,
-            (existingProcRecords?.records ?? []).filter((r) => r.isActive),
-          ).map((d) => (
-            <div
-              key={`${d.process}-${d.applied}-${d.now}`}
-              className="mt-0.5 text-amber-600 dark:text-amber-500"
-            >
-              {d.process} is costed on {d.applied}, as applied. This route now picks{' '}
-              {d.now} (its inputs changed since); Apply again to cost it there.
-            </div>
-          ))}
         </div>
       )}
 
@@ -1131,7 +1122,7 @@ function CostSummaryTab({
             cost.costStatus === 'incomplete' &&
             !!cost.incompleteProcesses?.length && (
               <p className="text-[10px] text-destructive mt-0.5 max-w-[220px]">
-                Partial total — {cost.incompleteProcesses.join(', ')} unresolved
+                Partial total: {cost.incompleteProcesses.join(', ')} unresolved
               </p>
             )}
         </div>
@@ -1164,7 +1155,7 @@ function CostSummaryTab({
           ) : (
             <>
               <p className="text-2xl font-bold tabular-nums leading-tight text-muted-foreground/30">
-                —
+                Not set
               </p>
               <p className="text-[10px] text-amber-500 mt-0.5">Set material to quote</p>
             </>
@@ -1189,13 +1180,12 @@ function CostSummaryTab({
 
       {cost.materialOfParts ? (
         <div className="pl-2 pb-2 text-xs text-muted-foreground">
-          Its material is its parts&apos;: each part&apos;s is costed on the part and
-          added once by the BOM roll-up, so this has none of its own.
+          Material comes from its parts.
         </div>
       ) : !isScenarioReady ? (
         <div className="pl-2 pb-2">
           <div className="rounded border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
-            Apply a material grade — engine will price this part from your DB rates
+            Set a material grade, then press Apply.
           </div>
         </div>
       ) : cost.materialSource === 'default' && !matRateOverride && !materialSettled ? (
@@ -1204,8 +1194,7 @@ function CostSummaryTab({
             <span className="text-amber-500">(est.)</span>
             <span>
               {fmt(cost.grossWeightKg, 3)} kg × {sym}
-              {eff.matRate.toFixed(2)}/kg — add material records below to replace this
-              estimate
+              {eff.matRate.toFixed(2)}/kg
             </span>
           </div>
         </div>
@@ -1265,8 +1254,8 @@ function CostSummaryTab({
       {!materialSettled && hasStoredProcs && (
         <div className="rounded border border-amber-500/30 bg-amber-500/5 px-3 py-2 mb-2 text-xs text-amber-600 dark:text-amber-400">
           {costedGrade(item).trim()
-            ? 'Process costs below were computed from a material that was removed — they are excluded from the total. Remove them or add a material to recalculate.'
-            : 'The part has no material grade, so the process costs below are excluded from the total. Choose a material grade and Apply to price the part.'}
+            ? 'Not in the total: their material was removed. Add a material, then press Apply.'
+            : 'Not in the total: no material grade. Set one, then press Apply.'}
         </div>
       )}
 
@@ -1274,9 +1263,8 @@ function CostSummaryTab({
         appliedRouteIsStale(persistedAppliedRouteId, comparison?.routes) && (
           <div className="rounded border border-destructive/40 bg-destructive/5 px-3 py-2 mb-2 text-xs text-destructive space-y-0.5">
             <p>
-              These operations are from an earlier route (
-              <strong>{persistedAppliedRouteId}</strong>), not this process. Apply a route
-              to replace them.
+              From an earlier route (<strong>{persistedAppliedRouteId}</strong>). Apply to
+              replace them.
             </p>
             {lastApplyError(item) && (
               <ConciseNote
@@ -1290,9 +1278,8 @@ function CostSummaryTab({
       {!isScenarioReady && !hasStoredProcs && (
         <div className="pl-2 pb-2">
           <div className="rounded border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
-            Set a material grade, Digital Factory and batch size and press
-            <strong> Apply</strong>. The part is analysed first; operations and costs are
-            computed from the applied scenario against that analysis — never before it.
+            Set a material grade, Digital Factory and batch size, then press
+            <strong> Apply</strong>.
           </div>
         </div>
       )}
@@ -1300,9 +1287,7 @@ function CostSummaryTab({
       {materialSettled && !hasStoredProcs && !isLoadingProcRecords && (
         <div className="pl-2 pb-2">
           <div className="rounded border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
-            No process route applied yet. Press <strong>Apply</strong> to analyse the
-            part, then compute and save the route for this scenario. Process cost is taken
-            from the applied route, never from an unapplied estimate.
+            No route applied yet. Press <strong>Apply</strong>.
           </div>
         </div>
       )}
@@ -1668,7 +1653,7 @@ function CostSummaryTab({
                   ) : (
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="text-xs text-foreground min-w-0 truncate">
-                        {proc.machineName ?? 'Manual rate — not linked to a machine'}
+                        {proc.machineName ?? 'Manual rate, not linked to a machine'}
                       </span>
                       <span className="text-[10px] text-muted-foreground shrink-0">
                         {sym}
@@ -1759,7 +1744,7 @@ function CostSummaryTab({
                       )}
                     </div>
                     <span className="text-xs tabular-nums text-foreground shrink-0">
-                      {cycleMin ?? '—'}
+                      {cycleMin ?? 'Not set'}
                     </span>
                   </div>
                   {matchedEngineLine &&
@@ -1799,7 +1784,7 @@ function CostSummaryTab({
                     <span className="text-xs text-muted-foreground truncate min-w-0">
                       Setup ({setupMin.toFixed(1)} min
                       {setupManning > 1 ? ` × ${String(setupManning)} op` : ''} ÷ {batch})
-                      {/* Where the setup time came from — a class default must never
+                      {/* Where the setup time came from: a class default must never
                         read as if it were this machine's own measured setup.
                         Sourced from the live engine line, which discloses the tier
                         it resolved (see resolveSetupMinutes on the backend). */}
@@ -1816,7 +1801,7 @@ function CostSummaryTab({
                       {matchedEngineLine?.setupTimeSource === 'none' && (
                         <span
                           className="ml-1 text-[10px] text-amber-500/90"
-                          title="No real setup_time_hr on file for this machine and no per-operation row — setup is not costed."
+                          title="No real setup_time_hr on file for this machine and no per-operation row: setup is not costed."
                         >
                           · setup not costed
                         </span>
@@ -1917,7 +1902,7 @@ function CostSummaryTab({
                             >
                               {fmt(cost.injectionMolding.clampUtilPct, 0)}%
                               {cost.injectionMolding.clampUtilPct > 100
-                                ? ' — over capacity'
+                                ? ' · over capacity'
                                 : ''}
                             </span>
                           </div>
@@ -2045,7 +2030,7 @@ function CostSummaryTab({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium text-destructive">
-                      {l.process} — unresolved
+                      {l.process} · unresolved
                     </span>
                     <span className="text-muted-foreground shrink-0">
                       not applied · $0
@@ -2355,7 +2340,7 @@ function ManufacturingFeaturesTab({
           <div className="flex items-center justify-between py-0.5">
             <span className="text-xs text-muted-foreground flex-1">Unique Sizes</span>
             <span className="text-xs font-medium tabular-nums">
-              {uniqueDiameters.length > 0 ? uniqueDiameters.length : '—'}
+              {uniqueDiameters.length > 0 ? uniqueDiameters.length : 'Not set'}
             </span>
           </div>
           {smallestHole !== null && (
@@ -2411,7 +2396,7 @@ function ManufacturingFeaturesTab({
           <div className="flex items-center justify-between py-0.5">
             <span className="text-xs text-muted-foreground flex-1">Unique Radii</span>
             <span className="text-xs font-medium tabular-nums">
-              {uniqueRadii.length > 0 ? uniqueRadii.length : '—'}
+              {uniqueRadii.length > 0 ? uniqueRadii.length : 'Not set'}
             </span>
           </div>
           {minRadius !== null && (
@@ -2426,13 +2411,13 @@ function ManufacturingFeaturesTab({
           </div>
           {springbackRisk && (
             <p className="text-[9px] text-amber-600 dark:text-amber-400 py-0.5">
-              <Mark kind="warn" /> Springback risk — min radius below the
+              <Mark kind="warn" /> Springback risk: min radius below the
               material/thickness-specific minimum
             </p>
           )}
           {multiRadius && (
             <p className="text-[9px] text-amber-600 dark:text-amber-400 py-0.5">
-              <Mark kind="warn" /> Multi-radius — sequential press brake setups required
+              <Mark kind="warn" /> Multi-radius: sequential press brake setups required
             </p>
           )}
           {uniqueRadii.length > 0 && (
@@ -2487,7 +2472,7 @@ function ManufacturingFeaturesTab({
             <span className="text-xs text-muted-foreground flex-1">
               Internal Contours
             </span>
-            <span className="text-xs font-medium tabular-nums">—</span>
+            <span className="text-xs font-medium tabular-nums">Not set</span>
           </div>
         </Section>
       )}
@@ -2516,7 +2501,7 @@ function ManufacturingFeaturesTab({
         {areaMm2 > 0 && (
           <Row label="Flat Pattern Area" value={`${fmtInt(areaMm2)} mm²`} />
         )}
-        <Row label="Material Utilisation" value="—" />
+        <Row label="Material Utilisation" value="Not set" />
         <Row label="Tooling Requirement" value="None (laser)" />
       </Section>
 
@@ -2780,7 +2765,7 @@ function InputRow({
         >
           <Edit className="h-3 w-3 text-muted-foreground group-hover:text-foreground shrink-0" />
           <span className="text-xs font-medium tabular-nums">
-            {value === null ? '—' : value.toLocaleString()}
+            {value === null ? 'Not set' : value.toLocaleString()}
           </span>
         </button>
       )}
@@ -2828,13 +2813,7 @@ function TreeRow({
   return (
     <>
       <tr
-        ref={
-          selectedId === node.id
-            ? (el) => {
-                el?.scrollIntoView({ block: 'nearest' });
-              }
-            : undefined
-        }
+        data-node-id={node.id}
         onMouseDown={(e) => {
           if (e.shiftKey) e.preventDefault();
         }}
@@ -3018,7 +2997,7 @@ function RouteSelectionDialog({
             ...node,
             selectable: false,
             selectionNote:
-              'Compare only here — apply this route from the Route Comparison card. The Workflow Builder stages cutting routes, which it can then edit step by step.',
+              'Compare only here. Apply this route from the Route Comparison card. The Workflow Builder stages cutting routes, which it can then edit step by step.',
           };
         }
         if (isCompleteRouteFamily && !isIM) {
@@ -3034,7 +3013,7 @@ function RouteSelectionDialog({
             return {
               ...node,
               selectable: false,
-              selectionNote: `Incomplete data — cannot be applied: ${gap.reason}`,
+              selectionNote: `Incomplete data, cannot be applied: ${gap.reason}`,
             };
           }
         }
@@ -3301,7 +3280,7 @@ function RouteSelectionDialog({
       complexityLevel: 'standard',
       isRecommended: false,
       processes: orderedRealProcesses,
-      rationale: 'Custom workflow — assembled step by step, staged for Apply Scenario',
+      rationale: 'Custom workflow · assembled step by step, staged for Apply Scenario',
       machineOverrides,
       dynamicCuttingRouteId: cuttingRouteId,
       dynamicCuttingStep: {
@@ -3351,7 +3330,7 @@ function RouteSelectionDialog({
       complexityLevel: 'standard',
       isRecommended: false,
       processes: selected.processLines.map((l) => l.process),
-      rationale: `${selected.routeLabel} route — selected in Workflow Builder`,
+      rationale: `${selected.routeLabel} route · selected in Workflow Builder`,
       directApplyRouteId: selected.routeId,
       routePicks: routePicksOf(selected, partFamily),
     };
@@ -3600,7 +3579,7 @@ function RouteSelectionDialog({
                         >
                           <td className="px-2 py-1.5">{line.process}</td>
                           <td className="px-2 py-1.5 text-muted-foreground">
-                            {line.machineName ?? '—'}
+                            {line.machineName ?? 'Not set'}
                           </td>
                           <td className="px-2 py-1.5 text-right tabular-nums">
                             {formatEstCycleTime(line.cycleTimeMin * 60)}
@@ -3615,8 +3594,8 @@ function RouteSelectionDialog({
                   </table>
                   {!isCompleteRouteApplicable(selectedRouteDto.routeId) ? (
                     <p className="mt-3 text-[11px] leading-snug text-muted-foreground">
-                      This process cannot be set from here — see the note on its row in
-                      the list.
+                      This process cannot be set from here. See the note on its row in the
+                      list.
                     </p>
                   ) : (
                     !isIM &&
@@ -3662,7 +3641,7 @@ function RouteSelectionDialog({
         <DialogFooter className="px-5 py-3 border-t shrink-0 gap-3 flex-col items-stretch sm:flex-row sm:items-center sm:justify-between">
           <p className="max-w-[56ch] text-left text-[11px] leading-snug text-muted-foreground">
             <span className="font-medium text-foreground">Nothing is written yet.</span>{' '}
-            Set Route stages this as the manual route — apply it with the Cost Guide’s
+            Set Route stages this as the manual route. Apply it with the Cost Guide’s
             Apply button, together with any Digital Factory or Batch Size change.
           </p>
           <div className="flex shrink-0 justify-end gap-2">
@@ -3729,8 +3708,8 @@ function MachiningRequiredChoice({
           ? ` (${count} feature${count === 1 ? '' : 's'} need machining)`
           : ''}
         {choice === false
-          ? ' — set to No here; choose Auto to follow it.'
-          : ' — Auto follows it.'}
+          ? ', set to No here; choose Auto to follow it.'
+          : '. Auto follows it.'}
         {data && !data.assessed && data.reason ? ` ${data.reason}` : ''}
       </p>
     </div>
@@ -3742,7 +3721,7 @@ function MatPropRow({ label, value }: { label: string; value: React.ReactNode })
     <div className="flex items-start justify-between gap-2 py-0.5">
       <span className="text-[10px] text-muted-foreground shrink-0 w-28">{label}</span>
       <span className="text-[10px] text-right font-medium leading-tight">
-        {value ?? '—'}
+        {value ?? 'Not set'}
       </span>
     </div>
   );
@@ -4009,10 +3988,10 @@ function MaterialPickerDialog({
                         )}
                       >
                         <td className="px-2.5 py-1.5 text-muted-foreground text-[10px]">
-                          {m.materialGroup ?? '—'}
+                          {m.materialGroup ?? 'Not set'}
                         </td>
                         <td className="px-2.5 py-1.5 text-muted-foreground text-[10px]">
-                          {m.materialClass ?? '—'}
+                          {m.materialClass ?? 'Not set'}
                         </td>
                         <td className="px-2.5 py-1.5 font-medium">
                           {disp.material}
@@ -4028,24 +4007,26 @@ function MaterialPickerDialog({
                           )}
                         </td>
                         <td className="px-2.5 py-1.5 text-muted-foreground">
-                          {disp.grade ?? '—'}
+                          {disp.grade ?? 'Not set'}
                         </td>
                         <td className="px-2.5 py-1.5 text-right text-muted-foreground">
-                          {dens ? dens.toFixed(0) : '—'}
+                          {dens ? dens.toFixed(0) : 'Not set'}
                         </td>
                         <td className="px-2.5 py-1.5 text-right text-muted-foreground">
                           {m.ultimateTensileStrength != null
                             ? m.ultimateTensileStrength
-                            : '—'}
+                            : 'Not set'}
                         </td>
                         <td className="px-2.5 py-1.5 text-right text-muted-foreground">
-                          {m.yieldTensileStrength != null ? m.yieldTensileStrength : '—'}
+                          {m.yieldTensileStrength != null
+                            ? m.yieldTensileStrength
+                            : 'Not set'}
                         </td>
                         <td className="px-2.5 py-1.5 text-right text-muted-foreground">
-                          {catalogPricePerKg(m.costIndia, prices) ?? '—'}
+                          {catalogPricePerKg(m.costIndia, prices) ?? 'Not set'}
                         </td>
                         <td className="px-2.5 py-1.5 text-right text-muted-foreground">
-                          {catalogPricePerKg(m.costUsa, prices) ?? '—'}
+                          {catalogPricePerKg(m.costUsa, prices) ?? 'Not set'}
                         </td>
                       </tr>
                     );
@@ -4737,7 +4718,7 @@ function CostGuidePanel({
                     onChange={(e) => {
                       setScenarioCurrencyDraft(e.target.value);
                     }}
-                    className="flex-1 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40 cursor-pointer"
+                    className="min-w-0 flex-1 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40 cursor-pointer"
                   >
                     {!currencies && (
                       <option value={scenarioCurrencyDraft}>
@@ -4746,7 +4727,7 @@ function CostGuidePanel({
                     )}
                     {(currencies ?? []).map((c) => (
                       <option key={c.code} value={c.code}>
-                        {c.code} — {c.name}
+                        {c.code} · {c.name}
                       </option>
                     ))}
                   </select>
@@ -4755,7 +4736,7 @@ function CostGuidePanel({
                 {askPriceConvertBanner && (
                   <div className="rounded border border-amber-500/40 bg-amber-500/10 p-2 space-y-1.5">
                     <p className="text-[10px] text-amber-400 leading-tight">
-                      Ask Price was entered in {askPriceConvertBanner.from} — scenario
+                      Ask Price was entered in {askPriceConvertBanner.from}. Scenario
                       currency is now {askPriceConvertBanner.to}. Convert it, or clear and
                       re-enter.
                     </p>
@@ -4788,7 +4769,7 @@ function CostGuidePanel({
                     onChange={(e) => {
                       setRateTypeDraft(e.target.value as FxRateType);
                     }}
-                    className="flex-1 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40 cursor-pointer"
+                    className="min-w-0 flex-1 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40 cursor-pointer"
                   >
                     <option value="reference">
                       Reference (latest available FX rate)
@@ -4816,7 +4797,7 @@ function CostGuidePanel({
                       onChange={(e) => {
                         setCustomRateDraft(e.target.value);
                       }}
-                      className="flex-1 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40"
+                      className="min-w-0 flex-1 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40"
                     />
                   </div>
                 ) : null}
@@ -4827,12 +4808,12 @@ function CostGuidePanel({
                     </span>
                     <input
                       type="text"
-                      placeholder="Required — e.g. contract-locked rate"
+                      placeholder="Required, e.g. contract-locked rate"
                       value={customReasonDraft}
                       onChange={(e) => {
                         setCustomReasonDraft(e.target.value);
                       }}
-                      className="flex-1 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40"
+                      className="min-w-0 flex-1 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40"
                     />
                   </div>
                 ) : null}
@@ -4849,7 +4830,7 @@ function CostGuidePanel({
                     <p className="text-[10px] text-red-400 leading-tight">
                       {fxRateError instanceof ApiError
                         ? fxRateError.message
-                        : 'Rate unavailable for this pair — try Reference or Custom.'}
+                        : 'Rate unavailable for this pair. Try Reference or Custom.'}
                     </p>
                   )}
                 {resolvedFxRate && factoryCurrencyInfo && !isIdentityCurrency && (
@@ -4895,7 +4876,7 @@ function CostGuidePanel({
                   <span className="text-xs text-muted-foreground w-20 shrink-0">
                     Ask Price
                   </span>
-                  <div className="relative flex-1">
+                  <div className="relative min-w-0 flex-1">
                     <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground pointer-events-none select-none">
                       {scenarioCurrencySymbols[scenarioCurrencyDraft] ??
                         scenarioCurrencyDraft}
@@ -4922,7 +4903,7 @@ function CostGuidePanel({
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2,
                     })}{' '}
-                    — shown alongside cost for margin tracking. Saved on Apply Scenario.
+                    · shown alongside cost for margin tracking. Saved on Apply Scenario.
                   </p>
                 )}
               </div>
@@ -5131,7 +5112,7 @@ function CostGuidePanel({
                         setMatInputValue(drawingMaterial);
                       }}
                       className="text-[9px] font-medium text-primary hover:text-primary shrink-0"
-                      title="Stage this grade — commit it with the main Apply button below"
+                      title="Stage this grade. Commit it with the main Apply button below"
                     >
                       Use
                     </button>
@@ -5145,7 +5126,7 @@ function CostGuidePanel({
                 <div className="flex items-center justify-between text-[11px] py-1">
                   <span className="text-muted-foreground">CAD Thickness</span>
                   <span className="font-medium">
-                    {cadThicknessMm > 0 ? `${cadThicknessMm} mm` : '—'}
+                    {cadThicknessMm > 0 ? `${cadThicknessMm} mm` : 'Not set'}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 py-1">
@@ -5168,7 +5149,9 @@ function CostGuidePanel({
                           if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
                           if (e.key === 'Escape') cancelBlankThicknessEdit();
                         }}
-                        placeholder={cadThicknessMm > 0 ? String(cadThicknessMm) : '—'}
+                        placeholder={
+                          cadThicknessMm > 0 ? String(cadThicknessMm) : 'Not set'
+                        }
                         className={`${SCENARIO_FIELD_CLASS} flex-1`}
                       />
                       <span className="text-xs text-muted-foreground shrink-0">mm</span>
@@ -5205,7 +5188,7 @@ function CostGuidePanel({
                           patch: { sheetThicknessMm: null },
                         });
                       }}
-                      title="Clear override — revert to CAD thickness"
+                      title="Clear override: revert to CAD thickness"
                       className="text-muted-foreground hover:text-destructive shrink-0"
                     >
                       <X className="h-3 w-3" />
@@ -5219,7 +5202,7 @@ function CostGuidePanel({
                   </span>
                 </div>
                 <p className="text-[10px] text-muted-foreground/50 mt-0.5">
-                  Used for costing — override wins when set, else the real CAD value
+                  Used for costing: override wins when set, else the real CAD value
                 </p>
               </Section>
             )}
@@ -5519,6 +5502,7 @@ function CostGuidePanel({
               <Section title="Composites">
                 <CompositesSection
                   composites={cgpCostSummary.composites}
+                  currencySymbol={cgpCostSummary.currencySymbol ?? ''}
                   overrides={item.scenarioOverrides}
                   onChange={(patch) => {
                     patchScenarioOverrides.mutate({ id: item.id, patch });
@@ -5585,7 +5569,7 @@ function CostGuidePanel({
                 return (
                   <div className="flex items-center justify-between gap-2 pl-1 pb-0.5">
                     <span className="text-[10px] leading-tight text-amber-600 dark:text-amber-500">
-                      Saved override — annual volume implies {implied.toLocaleString()}
+                      Saved override: annual volume implies {implied.toLocaleString()}
                     </span>
                     <button
                       type="button"
@@ -5608,7 +5592,10 @@ function CostGuidePanel({
             </Section>
 
             <Section title="Company Defined Attributes" defaultOpen={false}>
-              <Row label="Description" value={item.description?.slice(0, 40) ?? '—'} />
+              <Row
+                label="Description"
+                value={item.description?.slice(0, 40) ?? 'Not set'}
+              />
               <div className="flex items-center gap-2 py-0.5">
                 <span className="text-xs text-muted-foreground flex-1 min-w-0 truncate">
                   Product Line
@@ -5619,11 +5606,11 @@ function CostGuidePanel({
                   onChange={(e) => {
                     setProductLine(e.target.value);
                   }}
-                  placeholder="—"
+                  placeholder="Not set"
                   className="text-xs text-right w-20 shrink-0 border border-border rounded px-1.5 py-0.5 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40"
                 />
               </div>
-              <Row label="Model Number" value={item.partNumber ?? '—'} />
+              <Row label="Model Number" value={item.partNumber ?? 'Not set'} />
             </Section>
           </>
         )}
@@ -5725,7 +5712,7 @@ function CostGuidePanel({
               <li>
                 Process group:{' '}
                 <span className="text-foreground font-medium">
-                  {selectedProcessGroup ?? '—'}
+                  {selectedProcessGroup ?? 'Not set'}
                 </span>
               </li>
               {isCastingProcess && (
@@ -5781,7 +5768,7 @@ function CostGuidePanel({
               <li>
                 Batch size:{' '}
                 <span className="text-foreground font-medium">
-                  {(batchSizeDraft ?? effectiveBatchSize)?.toLocaleString() ?? '—'}
+                  {(batchSizeDraft ?? effectiveBatchSize)?.toLocaleString() ?? 'Not set'}
                 </span>
                 {batchSizeDraft === null &&
                   resolvedInputs?.provenance?.batchSize === 'derived' && (
@@ -5806,7 +5793,7 @@ function CostGuidePanel({
               <li>
                 Production life:{' '}
                 <span className="text-foreground font-medium">
-                  {productionLife ?? '—'} yr
+                  {productionLife != null ? `${productionLife} yr` : 'Not set'}
                 </span>
               </li>
               {matInputValue.trim() && (
@@ -6021,7 +6008,7 @@ function SustainabilityTab({
       </Section>
 
       <Section title="Material Impact">
-        <Row label="Material Grade" value={cost.materialGrade || '—'} />
+        <Row label="Material Grade" value={cost.materialGrade || 'Not set'} />
         <Row label="Embodied Carbon" value={`${s.materialCo2PerKg} kg CO₂e/kg`} />
         <Row
           label="Data Source"
@@ -6177,7 +6164,7 @@ function OperationCostRows({
               {o.cost.toFixed(2)}
             </td>
             <td className="py-1 text-right tabular-nums text-muted-foreground">
-              {totalSec > 0 ? `${((o.timeSec / totalSec) * 100).toFixed(0)}%` : '—'}
+              {totalSec > 0 ? `${((o.timeSec / totalSec) * 100).toFixed(0)}%` : 'Not set'}
             </td>
           </tr>
         ))}
@@ -6324,7 +6311,7 @@ function MachiningFeatureInspectorPanel({
       <div className="px-3 py-2.5 flex items-baseline gap-2">
         <span className="text-[10px] text-muted-foreground w-28 shrink-0">Operation</span>
         <span className="text-[11px] font-medium text-foreground">
-          {catalogOperations.length > 0 ? catalogOperations.join(', ') : '—'}
+          {catalogOperations.length > 0 ? catalogOperations.join(', ') : 'Not set'}
         </span>
       </div>
 
@@ -6423,18 +6410,20 @@ function MachiningFeatureMeasurements({ features }: { features: FeatureNodeV2[] 
                   {r.variant !== 'default' ? ` · ${r.variant}` : ''}
                 </td>
                 {hasThread && (
-                  <td className="py-0.5 pr-2 whitespace-nowrap">{r.thread ?? '—'}</td>
+                  <td className="py-0.5 pr-2 whitespace-nowrap">
+                    {r.thread ?? 'Not set'}
+                  </td>
                 )}
                 {hasAxis && (
                   <td className="py-0.5 pr-2 whitespace-nowrap tabular-nums">
-                    {r.toolAxis ?? '—'}
+                    {r.toolAxis ?? 'Not set'}
                   </td>
                 )}
                 {columns.map((c) => (
                   <td key={c.key} className="py-0.5 pl-2 text-right tabular-nums">
                     {typeof r[c.key] === 'number'
                       ? fmt(r[c.key] as number, c.digits)
-                      : '—'}
+                      : 'Not set'}
                   </td>
                 ))}
               </tr>
@@ -6830,7 +6819,7 @@ function DieCastingFeatureTreePanel({
       <Section title="Die Casting Features">
         {features.length === 0 ? (
           <p className="text-[10px] text-muted-foreground">
-            No die-casting features — set Process Group to Die Casting and press Apply to
+            No die-casting features. Set Process Group to Die Casting and press Apply to
             analyse the part.
           </p>
         ) : (
@@ -6855,7 +6844,7 @@ function DieCastingFeatureTreePanel({
                     <span className="font-mono">
                       {Array.isArray(summary.castingSetupAxis)
                         ? `(${summary.castingSetupAxis.join(', ')})`
-                        : '—'}
+                        : 'Not set'}
                     </span>
                   </div>
                   <div className="flex justify-between">
@@ -6863,7 +6852,7 @@ function DieCastingFeatureTreePanel({
                     <span className="font-mono">
                       {summary.castingPartingPlaneOffsetMm != null
                         ? `${Number(summary.castingPartingPlaneOffsetMm).toFixed(2)} mm`
-                        : '—'}
+                        : 'Not set'}
                     </span>
                   </div>
                 </div>
@@ -6943,7 +6932,7 @@ function DieCastingFeatureTreePanel({
       </Section>
 
       {selectedRow && (
-        <Section title={`Properties — ${selectedRow.label}`}>
+        <Section title={`Properties · ${selectedRow.label}`}>
           <div className="divide-y divide-border/30 text-[10px]">
             {occurrenceProperties(selectedRow).map((p) => (
               <div key={p.name} className="flex items-baseline gap-2 py-0.5">
@@ -6956,7 +6945,7 @@ function DieCastingFeatureTreePanel({
                 Selected operation
               </span>
               <span className="text-amber-500">
-                not auto-selected — no sourced selection rule yet
+                not auto-selected: no sourced selection rule yet
               </span>
             </div>
             {(selectedRow.feature.catalog_operations?.length ?? 0) > 0 && (
@@ -7067,7 +7056,7 @@ function PartDetailTab({
     const cutIdx = routeParts.findIndex((p) => /laser|punch|waterjet|cutting/i.test(p));
     routeParts.splice(cutIdx >= 0 ? cutIdx + 1 : 0, 0, 'Press Brake');
   }
-  const route = routeParts.length > 0 ? routeParts.join(' → ') : '—';
+  const route = routeParts.length > 0 ? routeParts.join(' → ') : 'Not set';
   const routeConfidence = routeFromCost
     ? 'Based on cost analysis'
     : routeFromFg
@@ -7092,7 +7081,7 @@ function PartDetailTab({
         ? `${wallNominalMm ?? 0} mm wall`
         : null;
   const materialLabel =
-    [item.materialGrade, thicknessSuffix].filter(Boolean).join(' ') || '—';
+    [item.materialGrade, thicknessSuffix].filter(Boolean).join(' ') || 'Not set';
   const materialSuffix = !item.materialGrade
     ? '(Not Set)'
     : item.materialSource === 'drawing'
@@ -7115,7 +7104,7 @@ function PartDetailTab({
       <Section title="Manufacturing Complexity">
         <div className="flex items-center justify-between py-0.5">
           <span className="text-[11px] text-muted-foreground">
-            {complexityDrivers.length > 0 ? complexityDrivers.join(', ') : '—'}
+            {complexityDrivers.length > 0 ? complexityDrivers.join(', ') : 'Not set'}
           </span>
         </div>
       </Section>
@@ -7123,7 +7112,11 @@ function PartDetailTab({
       <Section title="Material">
         <Row
           label={materialRowLabel}
-          value={`${materialLabel} ${materialSuffix}`.trim()}
+          value={
+            materialLabel === 'Not set'
+              ? materialLabel
+              : `${materialLabel} ${materialSuffix}`.trim()
+          }
         />
         {isIM && wallMinMm != null && wallMaxMm != null && wallMinMm > 0 && (
           <Row label="Wall Range (mm)" value={`${wallMinMm} – ${wallMaxMm}`} />
@@ -7905,7 +7898,7 @@ function ValidationTab({
               Tolerances
             </span>
             <span className="text-[10px] tabular-nums text-foreground font-medium mr-2">
-              {toleranceCount > 0 ? toleranceCount : '—'}
+              {toleranceCount > 0 ? toleranceCount : 'Not set'}
             </span>
             <Button
               variant="ghost"
@@ -7921,10 +7914,15 @@ function ValidationTab({
           </div>
           {tolerancesOpen && (
             <div className="mt-1.5 space-y-0.5 pl-4">
-              <ValidationRow label="General Tolerance" value={generalTolerance ?? '—'} />
+              <ValidationRow
+                label="General Tolerance"
+                value={generalTolerance ?? 'Not set'}
+              />
               <ValidationRow
                 label="Tightest"
-                value={tightestToleranceMm != null ? `±${tightestToleranceMm} mm` : '—'}
+                value={
+                  tightestToleranceMm != null ? `±${tightestToleranceMm} mm` : 'Not set'
+                }
               />
               {item.toleranceGrade && (
                 <ValidationRow label="Grade" value={item.toleranceGrade} />
@@ -7986,7 +7984,7 @@ function ValidationTab({
                   </div>
                 ) : (
                   <p className="text-xs text-amber-400">
-                    No Machining — upload a 3D model or run Auto-Fill
+                    No Machining. Upload a 3D model or run Auto-Fill
                   </p>
                 )}
               </div>
@@ -8199,7 +8197,7 @@ function DesignGuidanceTab({
           <div className="flex flex-col items-center gap-2 py-4 text-muted-foreground">
             <CheckCircle2 className="h-6 w-6 text-success" />
             <p className="text-xs text-center">
-              No DFM warnings — design looks manufacturable.
+              No DFM warnings: design looks manufacturable.
             </p>
           </div>
         )
@@ -8388,7 +8386,7 @@ function DrawingIntelligenceTab({ item }: { item: BOMItem }) {
         {di.general_tolerances ? (
           <Row label="General" value={di.general_tolerances} />
         ) : (
-          <Row label="General" value="—" />
+          <Row label="General" value="Not set" />
         )}
         {(item.tightestToleranceMm ?? 0) > 0 && (
           <div className="flex items-baseline gap-2 py-0.5">
@@ -8454,7 +8452,7 @@ function DrawingIntelligenceTab({ item }: { item: BOMItem }) {
                           {t.count}
                         </td>
                         <td className="py-0.5 text-right tabular-nums text-primary dark:text-primary font-medium">
-                          {intel.tapDrillMm != null ? `Ø${intel.tapDrillMm}` : '—'}
+                          {intel.tapDrillMm != null ? `Ø${intel.tapDrillMm}` : 'Not set'}
                         </td>
                         <td className="py-0.5 text-right text-[10px] text-muted-foreground">
                           {intel.classFit}
@@ -8498,8 +8496,8 @@ function DrawingIntelligenceTab({ item }: { item: BOMItem }) {
                       <td className="py-0.5 text-right tabular-nums">{h.count}</td>
                       <td className="py-0.5 text-right tabular-nums text-muted-foreground text-[10px]">
                         {h.tolerancePlus != null
-                          ? `+${h.tolerancePlus}/${h.toleranceMinus != null ? `-${h.toleranceMinus}` : '—'}`
-                          : '—'}
+                          ? `+${h.tolerancePlus}/${h.toleranceMinus != null ? `-${h.toleranceMinus}` : 'Not set'}`
+                          : 'Not set'}
                       </td>
                     </tr>
                   ))}
@@ -8583,7 +8581,7 @@ function InvestmentTab({
   const rate = cost.usdToDisplayRate ?? null;
   const money = (usd: number | null, dec = 0) =>
     usd == null || rate == null
-      ? '—'
+      ? 'Not set'
       : `${symbol}${(usd * rate).toLocaleString(undefined, { minimumFractionDigits: dec, maximumFractionDigits: dec })}`;
 
   return (
@@ -8821,7 +8819,17 @@ function RouteTooling({
   const pattern = cost.patternTooling;
   const forgingDies = cost.forgingDies;
   const fai = cost.firstArticleInspection;
-  if (!die && !boxes && !mold && !pattern && !forgingDies && !fai) return null;
+  const compositeTools = cost.compositesTooling ?? [];
+  if (
+    !die &&
+    !boxes &&
+    !mold &&
+    !pattern &&
+    !forgingDies &&
+    !fai &&
+    compositeTools.length === 0
+  )
+    return null;
   const money = (usd: number | null | undefined, d = 2) =>
     usd == null
       ? 'not priced'
@@ -8929,6 +8937,17 @@ function RouteTooling({
           <p className="mt-1 text-[10px] text-muted-foreground">{forgingDies.detail}</p>
         </div>
       )}
+      {compositeTools.map((t) => (
+        <div key={t.key} className="rounded border border-border px-3 py-2">
+          <div className="flex items-baseline justify-between gap-2 text-xs">
+            <span className="font-medium text-foreground">{t.description}</span>
+            <span className="tabular-nums">
+              {money(t.costUsd, 0)} · {perPart(t.perPartUsd)}
+            </span>
+          </div>
+          <p className="mt-1 text-[10px] text-muted-foreground">{t.detail}</p>
+        </div>
+      ))}
       {pattern && (
         <div className="rounded border border-border px-3 py-2">
           <div className="flex items-baseline justify-between gap-2 text-xs">
@@ -8979,7 +8998,7 @@ function DieToolingSection({ tooling: t }: { tooling: DieToolingDto }) {
         value={
           t.diesRequired != null
             ? `${t.diesRequired} × ${t.shotsPerDie != null ? t.shotsPerDie.toLocaleString() : '?'} shots`
-            : '—'
+            : 'Not set'
         }
       />
       <Row label="One die" value={usd(t.dieCostUsd)} />
@@ -8988,16 +9007,16 @@ function DieToolingSection({ tooling: t }: { tooling: DieToolingDto }) {
         value={
           t.dieSizeMm
             ? `${t.dieSizeMm.join(' × ')} mm · ${t.pressForceKn != null ? `${t.pressForceKn} kN press` : 'gravity die'}`
-            : '—'
+            : 'Not set'
         }
       />
       <Row
         label="H13 steel"
-        value={`${t.steelKg?.toFixed(1) ?? '—'} kg · ${usd(t.steelUsd)}`}
+        value={`${t.steelKg != null ? `${t.steelKg.toFixed(1)} kg` : 'Not set'} · ${usd(t.steelUsd)}`}
       />
       <Row
         label="Hours"
-        value={`design ${t.designHr ?? '—'} · machining ${t.machiningHr ?? '—'} · assembly ${t.assemblyHr ?? '—'}`}
+        value={`design ${t.designHr ?? 'Not set'} · machining ${t.machiningHr ?? 'Not set'} · assembly ${t.assemblyHr ?? 'Not set'}`}
       />
       <Row label="Complexity" value={`${t.complexity} (${t.featureCount} features)`} />
       <details className="text-[10px] text-muted-foreground">
@@ -9247,7 +9266,7 @@ function AnalysisTabsPanel({
           </>
         ) : ['milled', 'turned', 'mill_turn', 'forged'].includes(
             summaryForPartTab?.family ?? item.familyClassification ?? '',
-          ) || isMachinedFlatStack(item.featureGraph?.summary) ? (
+          ) || hasCompositeRouterProgram(item) ? (
           <div className="p-3">
             <NcProgramsSection
               itemId={item.id}
@@ -9262,6 +9281,11 @@ function AnalysisTabsPanel({
               partSetupS={partSetupSeconds(summaryForPartTab?.processLines)}
             />
           </div>
+        ) : costedAsComposites(item) ? (
+          <p className="p-3 text-xs text-muted-foreground">
+            The router program is planned from the laminate&apos;s CAD features (its
+            holes, cut-outs and outline) once the analysis has measured its outline.
+          </p>
         ) : (
           <p className="p-3 text-xs text-muted-foreground">
             CAM toolpaths are for machined parts: this part&apos;s process is not
@@ -9330,7 +9354,27 @@ function ProcessTreePanel({
     item.materialGrade ??
     item.material ??
     (diMat && !UNSPEC_MAT.has(diMat.trim()) ? `${diMat} [DRAWING]` : null) ??
-    '—';
+    'Not set';
+  const scroller = useRef<HTMLDivElement>(null);
+  const revealed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!selectedId) {
+      revealed.current = null;
+      return;
+    }
+    const box = scroller.current;
+    if (!box || revealed.current === selectedId) return;
+    const row = box.querySelector<HTMLElement>(
+      `tr[data-node-id="${CSS.escape(selectedId)}"]`,
+    );
+    if (!row) return;
+    revealed.current = selectedId;
+    const view = box.getBoundingClientRect();
+    const at = row.getBoundingClientRect();
+    const top = view.top + (box.querySelector('thead')?.offsetHeight ?? 0);
+    if (at.top < top) box.scrollTop -= top - at.top;
+    else if (at.bottom > view.bottom) box.scrollTop += at.bottom - view.bottom;
+  }, [selectedId, expanded, tree]);
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -9350,7 +9394,7 @@ function ProcessTreePanel({
         </div>
       </PanelHeader>
 
-      <div className="flex-1 overflow-auto min-h-0">
+      <div ref={scroller} className="flex-1 overflow-auto min-h-0">
         <table className="w-full text-xs border-collapse table-fixed">
           <colgroup>
             <col style={{ width: '20px' }} />
@@ -9358,16 +9402,16 @@ function ProcessTreePanel({
             <col style={{ width: '112px' }} />
             <col style={{ width: '160px' }} />
           </colgroup>
-          <thead className="sticky top-0 bg-muted/70 z-10">
+          <thead className="sticky top-0 z-10 bg-muted">
             <tr>
-              <th className="px-2 py-1.5 border-b" />
-              <th className="text-left px-2 py-1.5 border-b font-semibold text-muted-foreground text-[11px]">
+              <th className="px-2 py-1.5 shadow-[inset_0_-1px_0_var(--color-border)]" />
+              <th className="text-left px-2 py-1.5 shadow-[inset_0_-1px_0_var(--color-border)] font-semibold text-muted-foreground text-[11px]">
                 Process Step
               </th>
-              <th className="text-left px-2 py-1.5 border-b font-semibold text-muted-foreground text-[11px]">
+              <th className="text-left px-2 py-1.5 shadow-[inset_0_-1px_0_var(--color-border)] font-semibold text-muted-foreground text-[11px]">
                 Digital Factory
               </th>
-              <th className="text-left px-2 py-1.5 border-b font-semibold text-muted-foreground text-[11px]">
+              <th className="text-left px-2 py-1.5 shadow-[inset_0_-1px_0_var(--color-border)] font-semibold text-muted-foreground text-[11px]">
                 Machine
               </th>
             </tr>
@@ -10193,10 +10237,10 @@ function GeometricCostDriversPanel({
         <div className="flex-1 overflow-hidden flex min-h-0">
           <div className="w-[45%] border-r overflow-y-auto shrink-0">
             <table className="w-full text-xs border-collapse">
-              <thead className="sticky top-0 bg-muted/70 z-10">
+              <thead className="sticky top-0 z-10 bg-muted">
                 <tr>
-                  <th className="w-5 px-1 py-1.5 border-b" />
-                  <th className="text-left px-2 py-1.5 border-b font-semibold text-muted-foreground text-[11px]">
+                  <th className="w-5 px-1 py-1.5 shadow-[inset_0_-1px_0_var(--color-border)]" />
+                  <th className="text-left px-2 py-1.5 shadow-[inset_0_-1px_0_var(--color-border)] font-semibold text-muted-foreground text-[11px]">
                     Name
                   </th>
                 </tr>
@@ -10655,7 +10699,7 @@ export default function ManufacturingIntelligencePage() {
         complexityLevel: 'standard',
         isRecommended: route.routeId === comparisonForTree.recommendedRouteId,
         processes: route.processLines.map((l) => l.process),
-        rationale: 'Manual route — restored from the applied process costs after reload',
+        rationale: 'Manual route · restored from the applied process costs after reload',
         directApplyRouteId: route.routeId,
         routePicks: routePicksOf(route, routingFamily),
       });
@@ -10704,7 +10748,7 @@ export default function ManufacturingIntelligencePage() {
       complexityLevel: 'standard',
       isRecommended: false,
       processes: sorted.map((r: any) => r.operation).filter(Boolean),
-      rationale: 'Custom workflow — restored from applied process costs after reload',
+      rationale: 'Custom workflow · restored from applied process costs after reload',
       dynamicCuttingRouteId: cuttingRouteId,
       ...(cuttingRow?.machineClass && cuttingRow?.operation
         ? {
@@ -11916,6 +11960,51 @@ export default function ManufacturingIntelligencePage() {
                             </button>
                           </div>
                         )}
+                        {drawingOnly &&
+                          (item.familyClassification ??
+                            item.featureGraph?.classification.family) === 'sheet_metal' && (
+                            <SheetBlankViews
+                              flat={{
+                                bomItemId: item.id,
+                                partName: item.partName ?? item.name,
+                                outlinePointsMm:
+                                  item.featureGraph?.summary?.flatPatternOutlinePointsMm,
+                                holesMm: item.featureGraph?.summary?.flatPatternHolesMm,
+                                outlineSource:
+                                  item.featureGraph?.summary?.flatPatternOutlineSource,
+                                blanks: item.featureGraph?.summary?.flatPatternBlanks,
+                                boundingLengthMm:
+                                  item.featureGraph?.summary?.flatPatternBoundingLengthMm,
+                                boundingWidthMm:
+                                  item.featureGraph?.summary?.flatPatternBoundingWidthMm,
+                                flatPatternAreaMm2: item.flatPatternAreaMm2,
+                                materialLabel: item.material ?? undefined,
+                                gradeLabel: item.materialGrade ?? undefined,
+                                processConflict: processChoiceConflict(
+                                  item.featureGraph?.classification,
+                                ),
+                                thicknessMm: effectiveSheetThicknessMm(item),
+                                cutLengthMm: item.cutLengthMm,
+                                bendCount: item.bendCount,
+                                holeCount: item.holeCount,
+                                pierceCount: item.pierceCount,
+                              }}
+                              nest={{
+                                bomItemId: item.id,
+                                quantity: batchSize ?? 1,
+                                sheetWidthMm: partCost?.blankSpec?.sheetWidthMm,
+                                sheetLengthMm: partCost?.blankSpec?.sheetLengthMm,
+                                kerfMm: partCost?.blankSpec?.kerfMm,
+                                kerfSource: partCost?.blankSpec?.kerfSource,
+                                edgeMarginMm: partCost?.blankSpec?.edgeMarginMm,
+                                sheetSource: partCost?.blankSpec?.sheetSource,
+                                candidateSheets: partCost?.blankSpec?.candidateSheets,
+                                materialLabel: item.material ?? undefined,
+                                gradeLabel: item.materialGrade ?? undefined,
+                                thicknessMm: effectiveSheetThicknessMm(item),
+                              }}
+                            />
+                          )}
                       </div>
                     </PanelHeader>
                     <ModelDrawingMismatch itemId={item.id} geometry={partGeometry} />

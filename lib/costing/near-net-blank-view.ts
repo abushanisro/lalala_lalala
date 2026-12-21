@@ -177,12 +177,13 @@ export function blankYieldPct(
 
 const money = (symbol: string, value: number) =>
   `${symbol}${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const kilos = (value: number | null) => (value == null ? '—' : `${trim(value, 3)} kg`);
+const kilos = (value: number | null) =>
+  value == null ? 'Not set' : `${trim(value, 3)} kg`;
 const minutes = (value: number) => `${trim(value, 1)} min`;
 
 function utilization(quote: StartingPieceQuote): string {
   if (quote.boughtKg == null || quote.removedKg == null || !(quote.boughtKg > 0))
-    return '—';
+    return 'Not set';
   return `${trim(Math.max(0, (quote.boughtKg - quote.removedKg) / quote.boughtKg) * 100, 1)}%`;
 }
 
@@ -199,12 +200,12 @@ export function comparisonRows(
   if (!c?.fromBlank) return [];
   const symbol = c.currencySymbol ?? '';
   const [stock, blank] = [c.fromStock, c.fromBlank];
-  const setups = (n: number | null) => (n == null ? '—' : String(n));
+  const setups = (n: number | null) => (n == null ? 'Not set' : String(n));
   return [
     {
       label: 'Starts from',
-      fromStock: stock.startsFrom ?? '—',
-      fromBlank: blank.startsFrom ?? '—',
+      fromStock: stock.startsFrom ?? 'Not set',
+      fromBlank: blank.startsFrom ?? 'Not set',
     },
     {
       label: 'Metal bought',

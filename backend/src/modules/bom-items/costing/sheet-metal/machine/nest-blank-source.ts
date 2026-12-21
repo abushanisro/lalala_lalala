@@ -1,7 +1,11 @@
 import type { FlatPatternBlank } from './flat-pattern-blanks';
 
 export type NestOutlineSource =
-  'wire_walk' | 'hydroform_blank' | 'blank_rectangle' | 'part_footprint';
+  | 'wire_walk'
+  | 'drawing'
+  | 'hydroform_blank'
+  | 'blank_rectangle'
+  | 'part_footprint';
 
 export interface NestHole {
   cxMm: number;
@@ -22,6 +26,7 @@ export interface NestBlankInput {
   blanks?: readonly FlatPatternBlank[] | undefined;
   blankIndex: number;
   flatOutline?: number[][] | null | undefined;
+  flatOutlineFromDrawing?: boolean | undefined;
   flatHoles?: NestHole[] | undefined;
   flatRect?: { lengthMm: number | null; widthMm: number | null } | null | undefined;
   hydroformBlank?:
@@ -29,6 +34,7 @@ export interface NestBlankInput {
     | null
     | undefined;
   partSizesMm?: readonly (number | null | undefined)[] | undefined;
+  bendCount?: number | null | undefined;
   whyNoOutline: string;
 }
 
@@ -111,7 +117,7 @@ export function chooseNestBlank(inp: NestBlankInput): NestBlankChoice | null {
     return {
       outlinePointsMm: inp.flatOutline,
       holesMm: inp.flatHoles ?? [],
-      source: 'wire_walk',
+      source: inp.flatOutlineFromDrawing ? 'drawing' : 'wire_walk',
       note: null,
       blankIndex: 0,
       blankCount: 1,
@@ -126,7 +132,7 @@ export function chooseNestBlank(inp: NestBlankInput): NestBlankChoice | null {
     rect(inp.flatRect?.lengthMm, inp.flatRect?.widthMm, "the flat pattern's rectangle");
   if (blankRect) return blankRect;
   const sizes = (inp.partSizesMm ?? []).filter(positive).sort((a, b) => b - a);
-  if (sizes.length >= 2) {
+  if (inp.bendCount === 0 && sizes.length >= 2) {
     return {
       outlinePointsMm: rectangle(sizes[0], sizes[1]),
       holesMm: [],

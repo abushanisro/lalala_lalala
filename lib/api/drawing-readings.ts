@@ -4,6 +4,8 @@ import { BFF_PATH } from '@/lib/api/bff';
 import { apiClient } from '@/lib/api/client';
 import { sseFrames } from '@/lib/workspace/sse';
 
+import type { PackBlankSource } from './drawing-packs';
+
 export type ProcessFamily =
   'machining' | 'sheet_metal' | 'casting' | 'forging' | 'plastic_molding' | 'other';
 
@@ -80,6 +82,16 @@ export interface DrawingReading {
   finish?: string | null;
   notes: string[];
   unsure: string[];
+}
+
+export interface SheetMetalRead {
+  flat: PackBlankSource | null;
+  flatWhy: string;
+  weightAgrees: boolean | null;
+  bends: number;
+  inserts: number;
+  otherWork: number;
+  dxf: boolean;
 }
 
 export interface DrawingReadingResult {
@@ -237,6 +249,14 @@ export const drawingReadingsApi = {
       ),
     );
   },
+  readSheetMetal: (itemId: string) =>
+    spendingAi(
+      apiClient.post<SheetMetalRead>(
+        `/drawing-readings/parts/${itemId}/sheet-metal`,
+        undefined,
+        { timeout: 300_000, retry: false, headers: aiSubjectHeaders() },
+      ),
+    ),
   partSizes: (itemId: string) =>
     spendingAi(
       apiClient.post<{ sizes: DrawingSizeEstimate[]; model: string }>(

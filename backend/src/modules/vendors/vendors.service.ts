@@ -1140,7 +1140,7 @@ export class VendorsService {
       const mapping = VendorsService.PROCESS_VENDOR_MAP[proc];
       if (!mapping) {
         this.logger.warn(
-          `No vendor map entry for process "${proc}" — using raw name`,
+          `No vendor map entry for process "${proc}", using raw name`,
           'VendorsService',
         );
       }
@@ -1367,7 +1367,7 @@ export class VendorsService {
         if (hasCert('ISO 9001') || hasCert('ISO9001')) whyBest.push('ISO 9001 certified');
         if (hasCert('IATF')) whyBest.push('IATF 16949 certified');
         if (isPreferred) whyBest.push('Preferred supplier');
-        if (proximityScore === 5) whyBest.push(`Local — ${v.city}`);
+        if (proximityScore === 5) whyBest.push(`Local · ${v.city}`);
         if (whyBest.length === 0) whyBest.push('Active in your vendor network');
 
         return {

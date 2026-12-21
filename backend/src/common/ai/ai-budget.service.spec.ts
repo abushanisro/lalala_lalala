@@ -44,6 +44,7 @@ const NOTHING = {
   p_bom_id: null,
   p_bom_item_id: null,
   p_chat_id: null,
+  p_run_kind: 'production',
 };
 
 async function refusal(promise: Promise<unknown>): Promise<AiBudgetExceededException> {
@@ -429,6 +430,19 @@ describe('what a call is spent on', () => {
         p_bom_item_id: null,
         p_chat_id: CHAT,
       },
+    ]);
+  });
+
+  it('records a test run as a test, apart from production', async () => {
+    const db = fakeAiDatabase();
+    const ai = aiBudget(db.database, fakeAnthropic([answer]).client);
+    const session = await ai.open(
+      { ...caller, spentOn: { bomId: BOM, runKind: 'test' } },
+      'drawing_sheet_metal',
+    );
+    await session.create(ask);
+    expect(recorded(db)).toMatchObject([
+      { p_use_case: 'drawing_sheet_metal', p_bom_id: BOM, p_run_kind: 'test' },
     ]);
   });
 

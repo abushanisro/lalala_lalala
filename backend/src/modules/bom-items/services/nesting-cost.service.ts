@@ -37,6 +37,11 @@ export interface NestBlankSource {
   cacheKey: string;
 }
 
+const fromDrawing = (summary: Record<string, unknown>): boolean => {
+  const source = summary.flatPatternOutlineSource;
+  return typeof source === 'string' && (source.startsWith('drawing_') || source === 'dxf');
+};
+
 @Injectable()
 export class NestingCostService {
   private readonly logger = new Logger(NestingCostService.name);
@@ -443,9 +448,9 @@ export class NestingCostService {
   }
 
   static readonly GROSS_USAGE_GAP_REASON =
-    'Unable to calculate true-shape gross usage — verified flat pattern required';
+    'Unable to calculate true-shape gross usage: verified flat pattern required';
   static readonly NO_SHEET_GAP =
-    'No stock sheet on file — the selected laser has no nominal sheet size in the machine library and ' +
+    'No stock sheet on file: the selected laser has no nominal sheet size in the machine library and ' +
     'standardSheetWidth/standardSheetLength are missing from sm_reference_data.';
   static readonly PART_TOO_LARGE_FOR_SHEET =
     'The flat pattern does not fit the stock sheet in either orientation: material is costed as one part per whole sheet, not a nest.';
@@ -569,10 +574,12 @@ export class NestingCostService {
       Array.isArray(summary.flatPatternBlanks) && summary.flatPatternBlanks.length > 1
         ? summary.flatPatternBlanks
         : undefined;
+    const bendCount = num((summary as Record<string, unknown>).bendCount);
     const choice = chooseNestBlank({
       blanks,
       blankIndex,
       flatOutline: summary.flatPatternOutlinePointsMm,
+      flatOutlineFromDrawing: fromDrawing(summary as Record<string, unknown>),
       flatHoles: this.toNestHoles(summary.flatPatternHolesMm),
       flatRect: {
         lengthMm: num(summary.flatPatternBoundingLengthMm),
@@ -586,12 +593,16 @@ export class NestingCostService {
           }
         : null,
       partSizesMm: [num(item.maxLength), num(item.maxWidth), num(item.maxHeight)],
+      bendCount,
       whyNoOutline,
     });
     if (!choice)
       return {
         result: null,
-        reason: `${whyNoOutline} The part has no measured size either, so there is nothing to nest: the next analysis measures it, and it starts by itself.`,
+        reason:
+          bendCount === 0
+            ? `${whyNoOutline} The part has no measured size either, so there is nothing to nest: the next analysis measures it, and it starts by itself.`
+            : `${whyNoOutline} The part is not known to be flat, so its overall size is not its blank and it is not nested.`,
       };
 
     const { outlinePointsMm, holesMm } = choice;

@@ -57,7 +57,7 @@ export default function RFQCommunicationsPage() {
 
   const suppliersInvited = records?.reduce((sum, r) => sum + r.vendorCount, 0);
   const responses = records?.reduce((sum, r) => sum + r.responseCount, 0);
-  const stat = (v: number | undefined) => (isLoading || v === undefined ? '—' : v);
+  const stat = (v: number | undefined) => (isLoading || v === undefined ? 'Not set' : v);
 
   const tiles = [
     { label: 'RFQs Sent', icon: Mail, value: stat(records?.length) },
@@ -164,7 +164,7 @@ export default function RFQCommunicationsPage() {
                               ? record.vendors
                                   .map((v) => v.name || 'Unknown vendor')
                                   .join(', ')
-                              : '—'}
+                              : 'Not set'}
                           </p>
                         </div>
                         <div>

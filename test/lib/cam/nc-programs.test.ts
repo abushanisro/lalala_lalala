@@ -33,7 +33,7 @@ describe('an NC program on the part page', () => {
     expect(formatSeconds(3725)).toBe('1 h 02 min');
     expect(formatSeconds(3599)).toBe('59 min 59 s');
     expect(formatSeconds(11520)).toBe('3 h 12 min');
-    expect(formatSeconds(Number.NaN)).toBe('—');
+    expect(formatSeconds(Number.NaN)).toBe('Not set');
   });
 
   it('says how much the machine adds to the CAM-style time', () => {

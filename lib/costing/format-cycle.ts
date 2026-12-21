@@ -27,7 +27,7 @@ export function formatStoredCycleSec(sec: number): string {
 }
 
 export function formatDuration(seconds: number | null | undefined): string {
-  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return '—';
+  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return 'Not set';
   const shown = (value: number, digits: number) =>
     value.toLocaleString('en-US', { maximumFractionDigits: digits });
   if (Math.round(seconds * 10) / 10 < 60) return `${shown(seconds, 1)} s`;

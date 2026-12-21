@@ -467,7 +467,7 @@ export class MaterialResolutionService {
         family: 'plastic_molded',
         familySource: 'material',
         warning:
-          `Material "${input.grade}" is a thermoplastic — routed to injection molding ` +
+          `Material "${input.grade}" is a thermoplastic, routed to injection molding ` +
           `(geometry classifier suggested ${geoFamily.replace(/_/g, ' ')}). ` +
           'Set a manufacturing-family override on the item to force a machining route instead.',
       };
@@ -478,7 +478,7 @@ export class MaterialResolutionService {
         family: 'milled',
         familySource: 'material',
         warning:
-          `${input.grade} is not sheet-formable (cast alloy) — geometry looks like flat sheet ` +
+          `${input.grade} is not sheet-formable (cast alloy): geometry looks like flat sheet ` +
           'but the part is costed as a machined plate; verify the intended process',
       };
     }
@@ -749,7 +749,7 @@ export class MaterialResolutionService {
         row: undefined,
         note: null,
         ambiguityNote:
-          `Material "${g}" is ambiguous — it matches ${pick.ambiguous.length} equally specific grades with different densities ` +
+          `Material "${g}" is ambiguous: it matches ${pick.ambiguous.length} equally specific grades with different densities ` +
           `(${pick.ambiguous.slice(0, 4).map(fmt).join(', ')}${pick.ambiguous.length > 4 ? ', …' : ''}). ` +
           `Select a specific grade; no weight or cost is assumed.`,
         ambiguous: pick.ambiguous.map((r) => r.row),
@@ -761,13 +761,13 @@ export class MaterialResolutionService {
     let note: string | null = null;
     if (stage === 'ranked') {
       note =
-        `Material "${g}" is not an exact grade name — matched ${fmt(best)} by ${best.reason}.` +
+        `Material "${g}" is not an exact grade name, matched ${fmt(best)} by ${best.reason}.` +
         (pick.divergentAlternatives.length > 0
           ? ` Other candidates differ: ${pick.divergentAlternatives.map(fmt).join(', ')}. Enter the full grade name to choose explicitly.`
           : '');
     } else if (pick.divergentAlternatives.length > 0) {
       note =
-        `Material "${g}" matches more than one raw_materials row with different densities — using ${fmt(best)}; ` +
+        `Material "${g}" matches more than one raw_materials row with different densities, using ${fmt(best)}; ` +
         `others: ${pick.divergentAlternatives.map(fmt).join(', ')}.`;
     }
     return { row: best.row, note, ambiguityNote: null };
@@ -1017,7 +1017,7 @@ export class MaterialResolutionService {
         if (best) {
           if (isDiscouragedShapeForFamily(best.shape, family)) {
             warnings.push(
-              `Material priced from "${best.shape}" stock — no ${family.replace(/_/g, ' ')}-appropriate product form found for "${grade}" in raw materials. Verify the cost/kg before quoting.`,
+              `Material priced from "${best.shape}" stock: no ${family.replace(/_/g, ' ')}-appropriate product form found for "${grade}" in raw materials. Verify the cost/kg before quoting.`,
             );
           }
           const hasCost =
@@ -1026,7 +1026,7 @@ export class MaterialResolutionService {
           if (!hasCost) {
             warnings.push(
               `Material "${grade}" found in raw_materials with verified density, but no verified cost ` +
-                `(pending review) — weight/tonnage use its real density; material cost shows as $0 until a cost is added.`,
+                `(pending review): weight/tonnage use its real density; material cost shows as $0 until a cost is added.`,
             );
           }
           const strengths = materialStrengthsFromRow(best, grade);
@@ -1038,13 +1038,13 @@ export class MaterialResolutionService {
             if (!hasUts) {
               warnings.push(
                 familyUts != null
-                  ? `Material "${grade}" found in raw_materials, but no verified UTS — using the approved ${grade} family UTS (${familyUts} MPa) for press-brake tonnage.`
-                  : `Material "${grade}" found in raw_materials, but no verified UTS, and the grade matches no approved material family either — press-brake tonnage and UTS-dependent DFM checks are skipped until a verified value is added.`,
+                  ? `Material "${grade}" found in raw_materials, but no verified UTS, using the approved ${grade} family UTS (${familyUts} MPa) for press-brake tonnage.`
+                  : `Material "${grade}" found in raw_materials, but no verified UTS, and the grade matches no approved material family either: press-brake tonnage and UTS-dependent DFM checks are skipped until a verified value is added.`,
               );
             }
             if (!hasShear) {
               warnings.push(
-                `Material "${grade}" has no verified shear strength in raw_materials, and shear strength has no approved-family table — turret-punch tonnage checks are skipped until a verified value is added.`,
+                `Material "${grade}" has no verified shear strength in raw_materials, and shear strength has no approved-family table: turret-punch tonnage checks are skipped until a verified value is added.`,
               );
             }
           }
@@ -1152,7 +1152,7 @@ export class MaterialResolutionService {
     warnings.push(
       (ambiguityNote
         ? `${ambiguityNote} Material cost and weight are $0/0kg. `
-        : `Material "${grade ?? 'unknown'}" not found in raw_materials database — material cost and weight are $0/0kg. `) +
+        : `Material "${grade ?? 'unknown'}" not found in raw_materials database: material cost and weight are $0/0kg. `) +
         (notFoundFamilyUts != null
           ? `Press-brake tonnage uses the approved ${grade} family UTS (${notFoundFamilyUts} MPa); shear strength has no approved-family table, so it is unavailable and turret-punch tonnage checks are skipped. `
           : `The grade also matches no approved material family, so press-brake tonnage, turret-punch tonnage, and UTS-dependent DFM checks are all skipped. `) +

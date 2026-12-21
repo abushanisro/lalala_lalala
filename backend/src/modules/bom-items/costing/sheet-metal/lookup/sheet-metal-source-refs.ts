@@ -545,7 +545,7 @@ export function waterjetSeedRefs(input: {
       kind: 'input',
       value: input.tableSpeedMmPerMin,
       unit: 'mm/min',
-      source: `sm_lookup_waterjet_cut — ${input.material}, ${input.thicknessMm}mm sheet`,
+      source: `sm_lookup_waterjet_cut · ${input.material}, ${input.thicknessMm}mm sheet`,
       ...(input.cutRow
         ? {
             ref: smTableRef(
@@ -562,7 +562,7 @@ export function waterjetSeedRefs(input: {
       kind: 'input',
       value: input.machineTubeMm,
       unit: 'mm',
-      source: `${input.machineName} — mixing_tube_diameter_mm (machine library)`,
+      source: `${input.machineName} · mixing_tube_diameter_mm (machine library)`,
       ref: smTableRef('waterjet_machines', 'mixing_tube_diameter_mm', {
         machine_name: input.machineName,
       }),
@@ -573,7 +573,7 @@ export function waterjetSeedRefs(input: {
       kind: 'input',
       value: input.referenceTubeMm,
       unit: 'mm',
-      source: `${input.referenceMachineName} — mixing_tube_diameter_mm (machine library, the cut-speed table's reference machine)`,
+      source: `${input.referenceMachineName} · mixing_tube_diameter_mm (machine library, the cut-speed table's reference machine)`,
       ref: smTableRef('waterjet_machines', 'mixing_tube_diameter_mm', {
         machine_name: input.referenceMachineName,
       }),

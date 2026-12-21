@@ -79,7 +79,7 @@ const BomAggregateView: React.FC<{ rows: BomLocationRow[] }> = ({ rows }) => {
               </td>
               <td className="py-2 px-2 text-right tabular-nums">
                 {i === 0 ? (
-                  <span className="text-muted-foreground">—</span>
+                  <span className="text-muted-foreground">Not set</span>
                 ) : (
                   <span className="text-red-500">+{row.vsLowestPct.toFixed(1)}%</span>
                 )}
@@ -180,7 +180,9 @@ const LocationRow: React.FC<{
         entry.processLines.map((pl, i) => (
           <tr key={i} className="bg-muted/30 text-[10px] text-muted-foreground">
             <td className="py-1.5 pl-11 pr-2">
-              <span className="font-medium text-foreground">{pl.operation || '—'}</span>
+              <span className="font-medium text-foreground">
+                {pl.operation || 'Not set'}
+              </span>
               <span className="ml-2 text-[9px] opacity-70">{pl.processGroup}</span>
             </td>
             <td className="py-1.5 px-2 text-right tabular-nums font-mono">
@@ -271,7 +273,7 @@ export const LocationComparisonPanel: React.FC<Props> = ({
         <div className="flex items-center justify-between flex-wrap gap-2">
           <CardTitle className="text-sm flex items-center gap-1.5">
             <Globe className="w-3.5 h-3.5 text-primary" />
-            Digital Factory — Location Cost Comparison
+            Digital Factory · Location Cost Comparison
             {data?.cheapestLocation && (
               <Badge
                 variant="secondary"

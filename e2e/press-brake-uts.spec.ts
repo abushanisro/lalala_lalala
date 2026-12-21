@@ -25,7 +25,7 @@ test('Press Brake calculator shows the UTS the quote used, with its source', asy
 
   await expect(page.locator('input#UTS')).toHaveValue('310');
   await expect(
-    page.getByText(/raw_materials — "Aluminum, ANSI 6061" ultimate tensile strength/),
+    page.getByText(/raw_materials · "Aluminum, ANSI 6061" ultimate tensile strength/),
   ).toBeVisible();
   await expect(page.getByText('(Mpa) (Mpa)')).toHaveCount(0);
 });

@@ -100,7 +100,7 @@ function findCost(
 
 const SCOPE_WARNING =
   'Progressive Die / Tandem Press tooling cost covers only the purchased-component BOM (punches, dies, ' +
-  'guide pins, tapping units) plus markup/SG&A/profit — it does NOT include die-block/shoe raw material, ' +
+  'guide pins, tapping units) plus markup/SG&A/profit. It does NOT include die-block/shoe raw material, ' +
   'machining, heat-treat, coating, or toolmaker design/build labor. No real die strip-layout data or toolroom ' +
   'labor rate exists on file to price those honestly; the true tooling investment is very likely higher than ' +
   'this figure.';
@@ -166,7 +166,7 @@ export function computeProgressiveDieToolingCost(
       `An estimated ${estimatedToolBuildHours.toFixed(1)} real toolmaker hours (design/CNC/grinding/wire-EDM/` +
         `assembly/debug/rework, from sm_reference_data's real per-die-block figures) are needed to build this die. ` +
         `No toolroom labor rate exists on file for any location, so this hours estimate is NOT priced into the ` +
-        `figure above — the true tooling cost is materially higher.`,
+        `figure above: the true tooling cost is materially higher.`,
     );
   }
 
@@ -197,7 +197,7 @@ export function progressiveDieToolingDataGap(
       process,
       machineClass,
       reason:
-        "Real tooling cost was computed but could not be amortised into a per-part cost — this part's " +
+        "Real tooling cost was computed but could not be amortised into a per-part cost: this part's " +
         'annual volume or production life is unresolved.',
     };
   }
@@ -207,7 +207,7 @@ export function progressiveDieToolingDataGap(
       machineClass,
       reason:
         `${result.estimatedToolBuildHours.toFixed(1)} real toolmaker build hours are required for this die and ` +
-        `have no priced toolroom labor rate on file (see progressive-die-tooling-engine.ts) — this route's ` +
+        `have no priced toolroom labor rate on file (see progressive-die-tooling-engine.ts): this route's ` +
         `total cost is a real, itemized lower bound, not the complete tooling investment.`,
     };
   }

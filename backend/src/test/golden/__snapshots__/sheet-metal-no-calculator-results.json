@@ -64,13 +64,13 @@
   "batchSize": 100,
   "family": "sheet_metal",
   "warnings": [
-    "Yield: no process yield on file — 98% yield assumed (DEFAULT_YIELD_PCT) for the yield-loss cost",
-    "No factory location set — rates cannot be location-adjusted; configure your digital factory location in Settings",
-    "Laser setup: nesting has not run — 4 parts per sheet ASSUMED for sheet-handling setup time; run nesting for the real count",
-    "Laser cutting cycle time unavailable — no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).",
-    "Deburring cycle time unavailable — no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).",
-    "Press brake cycle time unavailable — no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).",
-    "Press Brake: setup not costed — no calculator setup time, no real per-machine setup_time_hr for Test press_brake in HR Rates, and no sm_lookup_op_setup_time row."
+    "Yield: no process yield on file, 98% yield assumed (DEFAULT_YIELD_PCT) for the yield-loss cost",
+    "No factory location set: rates cannot be location-adjusted; configure your digital factory location in Settings",
+    "Laser setup: nesting has not run, 4 parts per sheet ASSUMED for sheet-handling setup time; run nesting for the real count",
+    "Laser cutting cycle time unavailable: no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).",
+    "Deburring cycle time unavailable: no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).",
+    "Press brake cycle time unavailable: no calculator result and no reported gap (unexpected; check resolvePhysicsQuantity).",
+    "Press Brake: setup not costed: no calculator setup time, no real per-machine setup_time_hr for Test press_brake in HR Rates, and no sm_lookup_op_setup_time row."
   ],
   "ratesSource": "Location benchmark rates v2 (2026)",
   "sustainability": {
@@ -139,7 +139,7 @@
       "processEnergy": 20
     },
     "opportunities": [
-      "Material production is 100% of total CO₂ — consider recycled-content steel"
+      "Material production is 100% of total CO₂: consider recycled-content steel"
     ],
     "factorsSource": "Sustainability factors v1 (India 2026, CEA 2023)"
   }

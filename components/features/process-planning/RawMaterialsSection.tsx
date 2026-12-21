@@ -36,18 +36,28 @@ interface RawMaterialsSectionProps {
   onAllMaterialsDeleted?: () => void;
 }
 
+const fmtAmount = (v: number): string => {
+  const digits = v > 0 && v < 0.01 ? 4 : 2;
+  return v.toLocaleString(undefined, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+};
+
 function BRow({
   label,
   value,
   sub,
   highlight,
   icon,
+  text,
 }: {
   label: string;
   value: string;
   sub?: string;
   highlight?: boolean;
   icon?: 'db' | 'formula';
+  text?: boolean;
 }) {
   const ico =
     icon === 'db' ? (
@@ -55,21 +65,33 @@ function BRow({
     ) : icon === 'formula' ? (
       <FlaskConical className="h-2.5 w-2.5 text-warning inline mr-1" />
     ) : null;
+  if (text)
+    return (
+      <div className="py-0.5 text-muted-foreground">
+        <span className="block text-[10px] leading-tight">
+          {ico}
+          {label}
+        </span>
+        <span className="block text-[11px] leading-snug text-foreground break-words">
+          {value}
+        </span>
+      </div>
+    );
   return (
     <div
-      className={`flex items-start justify-between py-0.5 ${highlight ? 'font-semibold text-foreground border-t border-border mt-0.5 pt-1' : 'text-muted-foreground'}`}
+      className={`flex items-start justify-between gap-2 py-0.5 ${highlight ? 'font-semibold text-foreground border-t border-border mt-0.5 pt-1' : 'text-muted-foreground'}`}
     >
-      <span className="text-[10px] leading-tight pr-2">
+      <span className="min-w-0 text-[10px] leading-tight">
         {ico}
         {label}
         {sub && (
-          <span className="block text-[9px] font-mono text-muted-foreground/70 mt-0.5">
+          <span className="block text-[9px] font-mono text-muted-foreground/70 mt-0.5 break-words">
             {sub}
           </span>
         )}
       </span>
       <span
-        className={`text-[10px] tabular-nums font-mono whitespace-nowrap ${highlight ? 'text-primary' : ''}`}
+        className={`shrink-0 text-right text-[10px] tabular-nums font-mono whitespace-nowrap ${highlight ? 'text-primary' : ''}`}
       >
         {value}
       </span>
@@ -151,17 +173,17 @@ function RawMaterialBreakdown({
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-      <div>
+      <div className="min-w-0">
         <p className="text-[9px] uppercase tracking-wider text-muted-foreground font-semibold mb-1">
           Inputs
         </p>
-        <BRow label="Material" value={m.materialName || '—'} />
+        <BRow label="Material" value={m.materialName || 'Not set'} text />
         {m.materialDescription && (
-          <BRow label="Grade / Spec" value={m.materialDescription} />
+          <BRow label="Grade / Spec" value={m.materialDescription} text />
         )}
         <BRow
           label={`Unit Cost (${currencySymbol}/kg)`}
-          value={`${currencySymbol}${c(unitCost).toFixed(3)}`}
+          value={`${currencySymbol}${fmtAmount(c(unitCost))}`}
           icon="db"
         />
         <BRow label="Net Usage (kg)" value={`${net.toFixed(4)} kg`} />
@@ -188,7 +210,7 @@ function RawMaterialBreakdown({
         {reclaim > 0 && (
           <BRow
             label={`Reclaim Rate (${currencySymbol}/kg)`}
-            value={`${currencySymbol}${c(reclaim).toFixed(3)}`}
+            value={`${currencySymbol}${fmtAmount(c(reclaim))}`}
             icon="db"
           />
         )}
@@ -197,34 +219,34 @@ function RawMaterialBreakdown({
         <BRow label="Material Utilization" value={`${utilRate.toFixed(1)}%`} />
         <BRow
           label={`Effective ${currencySymbol}/kg (net)`}
-          value={`${currencySymbol}${c(effPerUnit).toFixed(3)}`}
+          value={`${currencySymbol}${fmtAmount(c(effPerUnit))}`}
         />
       </div>
 
-      <div>
+      <div className="min-w-0">
         <p className="text-[9px] uppercase tracking-wider text-muted-foreground font-semibold mb-1">
           Cost Formula (8-step)
         </p>
         <BRow
           label={`Gross material cost`}
-          value={`${currencySymbol}${c(grossMatCost).toFixed(4)}`}
-          sub={`= ${gross.toFixed(4)} kg × ${currencySymbol}${c(unitCost).toFixed(3)}/kg`}
+          value={`${currencySymbol}${fmtAmount(c(grossMatCost))}`}
+          sub={`= ${gross.toFixed(4)} kg × ${currencySymbol}${fmtAmount(c(unitCost))}/kg`}
           icon="formula"
         />
         {reclaimValue > 0 && (
           <BRow
             label="− Reclaim value"
-            value={`−${currencySymbol}${c(reclaimValue).toFixed(4)}`}
-            sub={`= ${scrapAmt.toFixed(4)} kg scrap × ${currencySymbol}${c(reclaim).toFixed(3)}/kg`}
+            value={`−${currencySymbol}${fmtAmount(c(reclaimValue))}`}
+            sub={`= ${scrapAmt.toFixed(4)} kg scrap × ${currencySymbol}${fmtAmount(c(reclaim))}/kg`}
             icon="formula"
           />
         )}
         <BRow
           label="= Net material cost"
-          value={`${currencySymbol}${c(netMatCost).toFixed(4)}`}
+          value={`${currencySymbol}${fmtAmount(c(netMatCost))}`}
           {...(reclaimValue > 0
             ? {
-                sub: `= ${currencySymbol}${c(grossMatCost).toFixed(4)} − ${currencySymbol}${c(reclaimValue).toFixed(4)}`,
+                sub: `= ${currencySymbol}${fmtAmount(c(grossMatCost))} − ${currencySymbol}${fmtAmount(c(reclaimValue))}`,
               }
             : {})}
           icon="formula"
@@ -232,23 +254,23 @@ function RawMaterialBreakdown({
         {scrapAdj > 0 && (
           <BRow
             label={`+ Scrap adjustment (${scrap}%)`}
-            value={`+${currencySymbol}${c(scrapAdj).toFixed(4)}`}
-            sub={`= ${currencySymbol}${c(netMatCost).toFixed(4)} × ${scrap}%`}
+            value={`+${currencySymbol}${fmtAmount(c(scrapAdj))}`}
+            sub={`= ${currencySymbol}${fmtAmount(c(netMatCost))} × ${scrap}%`}
             icon="formula"
           />
         )}
         {overhead > 0 && (
           <BRow
             label={`+ Overhead (${overhead}%)`}
-            value={`+${currencySymbol}${c(overheadCost).toFixed(4)}`}
-            sub={`= ${currencySymbol}${c(subtotal).toFixed(4)} × ${overhead}%`}
+            value={`+${currencySymbol}${fmtAmount(c(overheadCost))}`}
+            sub={`= ${currencySymbol}${fmtAmount(c(subtotal))} × ${overhead}%`}
             icon="formula"
           />
         )}
         <Divider />
         <BRow
           label="Total cost per part"
-          value={`${currencySymbol}${c(total).toFixed(4)}`}
+          value={`${currencySymbol}${fmtAmount(c(total))}`}
           highlight
         />
       </div>
@@ -345,8 +367,7 @@ export function RawMaterialsSection({
     return n > 0 && n < 0.01 ? n.toFixed(4) : n.toFixed(2);
   };
 
-  const fmtCurrency = (v: number): string =>
-    v > 0 && v < 0.01 ? v.toFixed(4) : v.toFixed(2);
+  const fmtCurrency = fmtAmount;
 
   const computeMatCost = (m: any): number => Number(m.totalCost) || 0;
 
@@ -580,7 +601,7 @@ export function RawMaterialsSection({
                               <>
                                 <td className="px-2 py-2 text-xs text-right tabular-nums">
                                   {currencySymbol}
-                                  {((material.unitCost || 0) * conversionRate).toFixed(3)}
+                                  {fmtAmount((material.unitCost || 0) * conversionRate)}
                                 </td>
                                 <td className="px-2 py-2 text-xs text-right tabular-nums">
                                   {fmtUsage(material.grossUsage)}
@@ -604,7 +625,7 @@ export function RawMaterialsSection({
                               <div className="flex items-center justify-end gap-1">
                                 <span>
                                   {currencySymbol}
-                                  {(computeMatCost(material) * conversionRate).toFixed(4)}
+                                  {fmtAmount(computeMatCost(material) * conversionRate)}
                                 </span>
                                 <button
                                   title="Show cost breakdown"
@@ -637,13 +658,13 @@ export function RawMaterialsSection({
                                       {utilRate.toFixed(1)}%
                                     </span>
                                   ) : (
-                                    '—'
+                                    'Not set'
                                   )}
                                 </td>
                                 <td className="px-2 py-2 text-xs text-right tabular-nums text-muted-foreground">
                                   {effPerKg > 0
-                                    ? `${currencySymbol}${(effPerKg * conversionRate).toFixed(3)}`
-                                    : '—'}
+                                    ? `${currencySymbol}${fmtAmount(effPerKg * conversionRate)}`
+                                    : 'Not set'}
                                 </td>
                               </>
                             )}

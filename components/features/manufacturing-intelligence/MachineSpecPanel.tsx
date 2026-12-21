@@ -34,7 +34,7 @@ export function MachineSpecPanel({
   if (!mhrId) {
     return (
       <p className="pl-[26px] text-[11px] italic text-muted-foreground/60">
-        No machine linked to this line — no specification to show.
+        No machine linked to this line: no specification to show.
       </p>
     );
   }

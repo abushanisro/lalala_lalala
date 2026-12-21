@@ -14,7 +14,7 @@ function missingRateWarnings(
   for (const key of keys) {
     if (inputValues[key] == null) {
       warnings.push(
-        `No "${key}" provided — ${costLabels[key]} computed as $0, not a real rate.`,
+        `No "${key}" provided: ${costLabels[key]} computed as $0, not a real rate.`,
       );
     }
   }

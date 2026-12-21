@@ -1,5 +1,10 @@
 import { MACHINING_STOCK_EXTRACTION_VERSION } from '../bom-items/costing/stock/stock-envelope';
 import { throughWalls, type ThroughWall } from './drawing-cavities';
+import {
+  sheetFeaturesOf,
+  sheetSummaryKeys,
+  type KeptSheetReading,
+} from './drawing-sheet-metal';
 
 import type {
   DrawingFeature,
@@ -8,7 +13,7 @@ import type {
   DrawingSource,
 } from './drawing-reading';
 
-export const DRAWING_MEASURE_VERSION = 'dm_v6';
+export const DRAWING_MEASURE_VERSION = 'dm_v7';
 
 export interface DrawingHoleMeasure {
   diameterMm: number;
@@ -781,6 +786,7 @@ export function familyOfForm(shape: DrawingShape): 'turned' | 'sheet_metal' | 'm
 export function drawingAnalysis(
   m: DrawingMeasure,
   family: string,
+  sheetReading: KeptSheetReading | null = null,
 ): { featureGraph: Record<string, unknown>; holeCount: number } {
   const { shape, box } = m;
   const bore = shape.kind === 'turned' ? shape.boreDiameterMm : null;
@@ -823,20 +829,15 @@ export function drawingAnalysis(
   const perimeter =
     shape.kind === 'turned' ? Math.PI * box.widthMm : 2 * (box.lengthMm + box.widthMm);
   const depth = shape.kind === 'turned' ? box.lengthMm : box.heightMm;
-  const sheet =
-    shape.kind === 'sheet'
+  const sheet = shape.kind === 'sheet' ? { sheetThicknessMm: shape.thicknessMm } : {};
+  const read = sheetReading && family === 'sheet_metal' ? sheetSummaryKeys(sheetReading) : {};
+  const sheetFeatures =
+    family === 'sheet_metal'
       ? {
-          sheetThicknessMm: shape.thicknessMm,
-          flatPatternAreaMm2: round(shape.lengthMm * shape.widthMm - holeDiscs, 2),
-          flatPatternBoundingLengthMm: box.lengthMm,
-          flatPatternBoundingWidthMm: box.widthMm,
-          cutLengthMm: round(
-            2 * (shape.lengthMm + shape.widthMm) +
-              m.holes.reduce((sum, h) => sum + Math.PI * h.diameterMm * h.count, 0),
-            2,
-          ),
-          pierceCount: holeCount,
-          bendCount: 0,
+          feature_graph_v2: {
+            features: sheetFeaturesOf(m.holes, sheetReading),
+            metadata: { source: 'drawing' },
+          },
         }
       : {};
   return {
@@ -877,6 +878,7 @@ export function drawingAnalysis(
         castingProjectedAreaMm2: round(projected, 2),
         castingPartingFootprintMm: [planLength, planWidth],
         ...sheet,
+        ...read,
       },
       machining_features: {
         edges: {
@@ -887,6 +889,46 @@ export function drawingAnalysis(
           ? { stock: { bore: { diameter_mm: bore }, axis_source: 'turned' } }
           : {}),
       },
+      ...sheetFeatures,
     },
+  };
+}
+
+export function sheetMeasureOf(
+  m: DrawingMeasure,
+  sheet: KeptSheetReading | null,
+): DrawingMeasure {
+  const flat = sheet?.flat;
+  const t = sheet?.thicknessMm;
+  if (!flat || !t || m.shape.kind !== 'sheet') return m;
+  const volume = round(flat.netAreaMm2 * t);
+  return {
+    ...m,
+    volumeMm3: volume,
+    working: [
+      ...m.working,
+      {
+        label: 'Flat blank from the drawing',
+        formula: `${n(flat.netAreaMm2)} × ${n(t)}`,
+        value: volume,
+        unit: 'mm³',
+      },
+    ],
+    assumptions: [...m.assumptions, flat.note],
+  };
+}
+
+export function sheetShapeOf(
+  shape: DrawingShape | null,
+  sheet: KeptSheetReading | null,
+): DrawingShape | null {
+  const flat = sheet?.flat;
+  const t = sheet?.thicknessMm ?? (shape?.kind === 'sheet' ? shape.thicknessMm : null);
+  if (!flat || !t) return shape;
+  return {
+    kind: 'sheet',
+    lengthMm: Math.max(flat.lengthMm, flat.widthMm),
+    widthMm: Math.min(flat.lengthMm, flat.widthMm),
+    thicknessMm: t,
   };
 }

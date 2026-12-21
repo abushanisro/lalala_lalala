@@ -122,7 +122,7 @@ def _compute_cyl_signals(
 class AdvancedCADMemoryOptimizer:
     
     VERSION = "2.2.0"
-    CACHE_VERSION = "geo_v103"
+    CACHE_VERSION = "geo_v104"
     CACHE_VERSION_V48 = "geo_v48"
     CACHE_VERSION_V47 = "geo_v47"
     CACHE_VERSION_V46 = "geo_v46"
@@ -403,7 +403,7 @@ class AdvancedCADMemoryOptimizer:
                 if _gauge > 0 and 1.4 * _gauge < _min_bbox < 3.5 * _gauge:
                     _veto_note = (
                         f"Sheet-metal veto: min bbox {_min_bbox:.1f}mm is "
-                        f"{_min_bbox / _gauge:.1f}x the detected gauge {_gauge:.1f}mm — "
+                        f"{_min_bbox / _gauge:.1f}x the detected gauge {_gauge:.1f}mm, "
                         f"impossible for sheet stock (flat blank ~1x, formed >=4x)"
                     )
                     _tight_frac_veto = 0.0

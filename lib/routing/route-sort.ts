@@ -102,7 +102,7 @@ export function groupRouteNodes(
     forming: formingMetaOverride ?? {
       title: 'Single-operation forming',
       description:
-        'Produces the finished part in one press or roll — bending happens in-process, so there is no separate Press Brake step.',
+        'Produces the finished part in one press or roll: bending happens in-process, so there is no separate Press Brake step.',
     },
   };
 

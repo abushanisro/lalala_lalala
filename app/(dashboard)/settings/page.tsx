@@ -1000,7 +1000,7 @@ function OrganizationTab() {
                           : 'text-muted-foreground/40 italic'
                       }
                     >
-                      {value || '—'}
+                      {value || 'Not set'}
                     </p>
                   </div>
                 ))}
@@ -1020,7 +1020,7 @@ function OrganizationTab() {
                       : 'text-muted-foreground/40 italic'
                   }
                 >
-                  {taxId || '—'}
+                  {taxId || 'Not set'}
                 </p>
               </div>
             </div>

@@ -1,6 +1,12 @@
 import type { ProcessReview, ProcessSuggestion } from '@/lib/api/drawing-readings';
 
-import { shapeSummary, sized, type IntakePlan, type PlanPart } from './plan';
+import {
+  FLAT_DXF_REASON,
+  shapeSummary,
+  sized,
+  type IntakePlan,
+  type PlanPart,
+} from './plan';
 
 import type { Entry } from './conversation';
 
@@ -147,6 +153,41 @@ export function suggestionFor(
     suggestion.refs.some((ref) => own.has(fileKey(ref))),
   );
   return at >= 0 ? at : parts === 1 && review.suggestions.length === 1 ? 0 : -1;
+}
+
+const SHEET_METAL = 'Sheet Metal';
+
+export function withFlatPatterns(
+  review: ProcessReview,
+  parts: readonly PlanPart[],
+  groups: readonly string[],
+): ProcessReview {
+  if (!groups.includes(SHEET_METAL)) return review;
+  let now = review;
+  for (const part of parts) {
+    if (part.flatDxf === undefined) continue;
+    const at = suggestionFor(now, part, parts.length);
+    const suggestion = now.suggestions[at];
+    if (!suggestion) continue;
+    const had = suggestion.options.find((option) => option.processGroup === SHEET_METAL);
+    const first = {
+      processGroup: SHEET_METAL,
+      why: FLAT_DXF_REASON,
+      available: true,
+      ...(had?.dfm ? { dfm: had.dfm } : {}),
+    };
+    const options = [
+      first,
+      ...suggestion.options.filter((option) => option.processGroup !== SHEET_METAL),
+    ];
+    now = {
+      ...now,
+      suggestions: now.suggestions.map((was, index) =>
+        index === at ? { ...was, options } : was,
+      ),
+    };
+  }
+  return now;
 }
 
 export function withApproved(

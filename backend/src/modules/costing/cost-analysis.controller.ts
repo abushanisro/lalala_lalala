@@ -27,7 +27,7 @@ export class CostAnalysisController {
   @Get('bom-item/:bomItemId')
   @ApiOperation({
     summary:
-      'Get authoritative aggregated cost breakdown for a BOM item. Computes from raw source fields — never reads stale stored totals.',
+      'Get authoritative aggregated cost breakdown for a BOM item. Computes from raw source fields. Never reads stale stored totals.',
   })
   @ApiResponse({
     status: 200,
@@ -44,7 +44,7 @@ export class CostAnalysisController {
   @Get('bom-item/:bomItemId/excel')
   @ApiOperation({
     summary:
-      'Download a formula-driven Part Cost Report workbook (.xlsx) for a BOM item — editable process/material cost formulas plus a live CAD-calculation-trace verification sheet, all sourced from the same data as the on-screen cost analysis.',
+      'Download a formula-driven Part Cost Report workbook (.xlsx) for a BOM item: editable process/material cost formulas plus a live CAD-calculation-trace verification sheet, all sourced from the same data as the on-screen cost analysis.',
   })
   @ApiResponse({ status: 200, description: 'XLSX file stream' })
   async downloadBomItemExcel(

@@ -64,7 +64,7 @@ describe('ReferenceTable', () => {
   });
 
   it('an empty cell is a dash', () => {
-    expect(html).toContain('>—</td>');
+    expect(html).toContain('>Not set</td>');
   });
 });
 

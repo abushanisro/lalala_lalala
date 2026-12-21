@@ -138,7 +138,7 @@ export function GcdToleranceTab({
           className="text-[10px] text-muted-foreground truncate"
           title={view ? POLICY_LABEL[view.policy.mode] : ''}
         >
-          Policy: {view ? POLICY_LABEL[view.policy.mode] : '—'}
+          Policy: {view ? POLICY_LABEL[view.policy.mode] : 'Not set'}
         </span>
       </div>
 
@@ -309,7 +309,7 @@ export function GcdToleranceTab({
           CAD tolerances not applied:
           {view!.unappliedCad.map((u, i) => (
             <div key={i} className="pl-2">
-              {u.type} {u.toleranceMm} mm — {u.reason}
+              {u.type} {u.toleranceMm} mm · {u.reason}
             </div>
           ))}
         </div>
@@ -460,7 +460,7 @@ function DetectedTolerances({
             <div key={d.recordId} className="pl-2 text-[11px]">
               <span>{d.stated}</span>{' '}
               <span className="text-muted-foreground">
-                ({d.origin === 'drawing' ? 'drawing' : d.annotationRef}) — {d.reason}
+                ({d.origin === 'drawing' ? 'drawing' : d.annotationRef}) · {d.reason}
               </span>
               {d.recordId.startsWith('reading:') && (
                 <ConfirmCallout itemId={itemId} callout={d} feature={selected} />
@@ -485,7 +485,7 @@ function DetectedTolerances({
               >
                 {d.label}
               </button>
-              <span className="text-muted-foreground"> — {d.reason}</span>
+              <span className="text-muted-foreground"> · {d.reason}</span>
             </div>
           ))}
         </div>
@@ -509,7 +509,7 @@ const AFTER_A_COST_CHANGE = (itemId: string) => [
 ];
 
 function StatusIcon({ need }: { need: FeatureMachiningNeed | undefined }) {
-  if (!need) return <span className="text-muted-foreground/50">—</span>;
+  if (!need) return <span className="text-muted-foreground/50">Not set</span>;
   if (need.verdict === 'needs_machining')
     return (
       <span title="Needs machining">
@@ -790,7 +790,7 @@ function EditTolerancesDialog({
         style={{ maxHeight: '90vh' }}
       >
         <DialogHeader className="px-4 pt-3 pb-2 border-b">
-          <DialogTitle>Tolerance Editor — {instance.label}</DialogTitle>
+          <DialogTitle>Tolerance Editor · {instance.label}</DialogTitle>
         </DialogHeader>
         <div className="grid grid-cols-[1fr_20rem] min-h-0" style={{ maxHeight: '68vh' }}>
           <div className="overflow-y-auto p-3 space-y-2 border-r">
@@ -820,7 +820,7 @@ function EditTolerancesDialog({
                   <legend className="text-[11px] px-1">
                     {c.label}
                     {c.plusMinus ? ' (±)' : ''}
-                    {c.note ? ` — ${c.note}` : ''}
+                    {c.note ? ` · ${c.note}` : ''}
                   </legend>
                   <label className="flex items-center gap-2 text-xs">
                     <input

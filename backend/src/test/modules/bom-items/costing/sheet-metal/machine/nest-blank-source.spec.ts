@@ -80,13 +80,14 @@ describe('the blank the Nest view nests', () => {
     });
   });
 
-  it('no flat pattern at all (a part that is not a sheet): its footprint, as an estimate; nothing measured, nothing to nest', () => {
+  it('no flat pattern at all: a part known to be flat nests its footprint, as an estimate; nothing measured, nothing to nest', () => {
     const conflict =
       'No flat pattern for this part: its geometry reads as Machining (milled).';
     expect(
       chooseNestBlank({
         blankIndex: 0,
         partSizesMm: [24.5, 30, 21],
+        bendCount: 0,
         whyNoOutline: conflict,
       }),
     ).toMatchObject({
@@ -100,7 +101,26 @@ describe('the blank the Nest view nests', () => {
       note: `${conflict} No flat pattern was measured, so the part's footprint, 30 x 24.5 mm, is nested as an estimate.`,
     });
     expect(
-      chooseNestBlank({ blankIndex: 0, partSizesMm: [null, 0], whyNoOutline: WHY }),
+      chooseNestBlank({
+        blankIndex: 0,
+        partSizesMm: [null, 0],
+        bendCount: 0,
+        whyNoOutline: WHY,
+      }),
+    ).toBeNull();
+  });
+
+  it('never nests the footprint of a bent part, or of one whose bends are not known', () => {
+    expect(
+      chooseNestBlank({
+        blankIndex: 0,
+        partSizesMm: [376, 80, 60],
+        bendCount: 2,
+        whyNoOutline: WHY,
+      }),
+    ).toBeNull();
+    expect(
+      chooseNestBlank({ blankIndex: 0, partSizesMm: [376, 80, 60], whyNoOutline: WHY }),
     ).toBeNull();
   });
 

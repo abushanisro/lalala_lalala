@@ -252,7 +252,7 @@ export default function QuoteComparisonPage() {
                             <TableCell className="text-right tabular-nums">
                               {quote.leadTimeDays
                                 ? `${String(quote.leadTimeDays)} days`
-                                : '—'}
+                                : 'Not set'}
                             </TableCell>
                             <TableCell className="text-right tabular-nums">
                               <span className="inline-flex items-center gap-1">

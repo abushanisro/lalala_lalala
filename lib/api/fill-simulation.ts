@@ -24,6 +24,7 @@ export interface FillSimulationRequest {
 
 export interface FillSimulationInputs {
   materialGrade: string | null;
+  pricedGrade: string | null;
   referenceMaterial: string | null;
   meltTempC: number | null;
   moldTempC: number | null;

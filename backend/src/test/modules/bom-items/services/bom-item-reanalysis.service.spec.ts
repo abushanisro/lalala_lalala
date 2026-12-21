@@ -189,7 +189,7 @@ describe('BomItemReanalysisService: the board files', () => {
       scenarioOverrides: {},
     });
     await expect(service.reanalyze('item-3', 'user-1', 'token')).rejects.toThrow(
-      "No 3D file, drawing or board files found for this item — upload a STEP file, its drawing or the board's Gerber set first",
+      "No 3D file, drawing or board files found for this item. Upload a STEP file, its drawing or the board's Gerber set first",
     );
   });
 });

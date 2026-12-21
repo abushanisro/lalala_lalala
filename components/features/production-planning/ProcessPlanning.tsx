@@ -316,7 +316,7 @@ export const ProcessPlanning = ({ lotId }: ProcessPlanningProps) => {
         });
         dbId = (res as any)?.data?.id ?? (res as any)?.id ?? null;
         if (!dbId) {
-          toast.error('Failed to initialize process record — please try again.');
+          toast.error('Failed to initialize process record. Please try again.');
           return;
         }
         await queryClient.invalidateQueries({
@@ -554,7 +554,7 @@ export const ProcessPlanning = ({ lotId }: ProcessPlanningProps) => {
                           <div className="text-center py-6 border-2 border-dashed rounded-lg text-muted-foreground">
                             <Users className="h-8 w-8 mx-auto mb-2 opacity-40" />
                             <p className="text-sm">
-                              No tasks yet — click <strong>Add Sub-Task</strong> to create
+                              No tasks yet. Click <strong>Add Sub-Task</strong> to create
                               one
                             </p>
                           </div>

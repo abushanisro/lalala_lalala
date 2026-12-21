@@ -10,6 +10,8 @@ import {
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
+const layupLineOf = (r: CompositesRoute): ProcessLineCost | undefined =>
+  r.lines.find((l) => l.formsPartFeatures);
 
 function uncosted(reason: string): ProcessLineCost {
   return {
@@ -156,6 +158,11 @@ export function buildCompositesCostSummary(input: {
                 label: r.label,
                 complete: r.complete,
                 totalCost: r.totalUsd,
+                plies: r.stack.plies.length,
+                layupMin: ((l) => (l ? r3(l.cycleTimeMin) : null))(layupLineOf(r)),
+                layupMachine: layupLineOf(r)?.machineName ?? null,
+                totalMin: r.complete ? r3(r.lines.reduce((t, l) => t + l.cycleTimeMin, 0)) : null,
+                materialCost: r2(r.material.costUsd),
                 reason: r.complete
                   ? null
                   : `${r.lines
@@ -172,6 +179,7 @@ export function buildCompositesCostSummary(input: {
               })),
             ],
           },
+          ...(route.tooling.length ? { compositesTooling: route.tooling } : {}),
         }
       : {}),
   };

@@ -5,7 +5,7 @@ import { operationDisplayName } from '@/lib/costing/operation-display-name';
 
 const number = (n: number | null | undefined, digits = 2): string =>
   n == null || !Number.isFinite(n)
-    ? '—'
+    ? 'Not set'
     : n.toLocaleString('en-US', {
         minimumFractionDigits: digits,
         maximumFractionDigits: digits,
@@ -60,7 +60,7 @@ function Line({
         {label}
       </span>
       <span
-        className={`shrink-0 max-w-[60%] text-right tabular-nums [overflow-wrap:anywhere] ${value === '—' ? 'text-muted-foreground' : ''}`}
+        className={`shrink-0 max-w-[60%] text-right tabular-nums [overflow-wrap:anywhere] ${value === 'Not set' ? 'text-muted-foreground' : ''}`}
       >
         {value}
       </span>
@@ -147,18 +147,18 @@ export function PartSummaryView({
             <div className="pl-3 space-y-0.5">
               <div className="flex justify-between gap-3">
                 <span className="text-muted-foreground">-Primary:</span>
-                <span>{p.digitalFactory.primary ?? '—'}</span>
+                <span>{p.digitalFactory.primary ?? 'Not set'}</span>
               </div>
               <div className="flex justify-between gap-3" title={why.secondaryFactory}>
                 <span className="text-muted-foreground">-Secondary:</span>
                 <span className="text-muted-foreground">
-                  {p.digitalFactory.secondary ?? '—'}
+                  {p.digitalFactory.secondary ?? 'Not set'}
                 </span>
               </div>
               <div className="flex justify-between gap-3" title={why.toolshop}>
                 <span className="text-muted-foreground">-Toolshop:</span>
                 <span className="text-muted-foreground">
-                  {p.digitalFactory.toolshop ?? '—'}
+                  {p.digitalFactory.toolshop ?? 'Not set'}
                 </span>
               </div>
             </div>
@@ -170,8 +170,8 @@ export function PartSummaryView({
         </Panel>
 
         <Panel title="Material Information">
-          <Line label="Material Catalog:" value={m.catalog ?? '—'} />
-          <Line label="Material:" value={m.name ?? '—'} />
+          <Line label="Material Catalog:" value={m.catalog ?? 'Not set'} />
+          <Line label="Material:" value={m.name ?? 'Not set'} />
           <Line
             label="Stock:"
             value={m.stock ?? <span className="text-muted-foreground">N/A</span>}

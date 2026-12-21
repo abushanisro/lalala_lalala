@@ -20,13 +20,13 @@ import type { FeatureNodeV2 } from '@/lib/types/manufacturing';
 
 const number = (n: number | null | undefined, digits = 2): string =>
   n == null || !Number.isFinite(n)
-    ? '—'
+    ? 'Not set'
     : n.toLocaleString('en-US', {
         minimumFractionDigits: digits,
         maximumFractionDigits: digits,
       });
 const count = (n: number | null | undefined): string =>
-  n == null ? '—' : n.toLocaleString('en-US');
+  n == null ? 'Not set' : n.toLocaleString('en-US');
 
 export interface GuidanceOperation {
   operation: string;
@@ -429,7 +429,7 @@ function Row({
         {label}
       </span>
       <span
-        className={`shrink-0 max-w-[55%] text-right font-medium tabular-nums [overflow-wrap:anywhere] ${value === '—' ? 'font-normal text-muted-foreground' : ''}`}
+        className={`shrink-0 max-w-[55%] text-right font-medium tabular-nums [overflow-wrap:anywhere] ${value === 'Not set' ? 'font-normal text-muted-foreground' : ''}`}
       >
         {value}
       </span>
@@ -560,7 +560,11 @@ export function DesignGuidanceView({
         </Panel>
 
         <Panel title="Material" topic="material" onHelp={setHelp}>
-          <Row label="Material Name" value={m.name ?? '—'} why={why.materialValue} />
+          <Row
+            label="Material Name"
+            value={m.name ?? 'Not set'}
+            why={why.materialValue}
+          />
           <Row
             label={`Cost/Volume (${m.currency} / cm³)`}
             value={number(m.costPerCm3.value, 4)}
@@ -626,7 +630,11 @@ export function DesignGuidanceView({
 
         {g.machining && (
           <Panel title="Machining" topic="machining" onHelp={setHelp}>
-            <Row label="Routing" value={g.machining.routing ?? '—'} why={why.routing} />
+            <Row
+              label="Routing"
+              value={g.machining.routing ?? 'Not set'}
+              why={why.routing}
+            />
             <Row
               label="Machining Scrap (%)"
               value={number(g.machining.scrapPct, 1)}
@@ -704,7 +712,7 @@ export function DesignGuidanceView({
               label="Perpendicular / oblique"
               value={
                 g.setups.count == null
-                  ? '—'
+                  ? 'Not set'
                   : `${count(g.setups.perpendicular)} / ${count(g.setups.oblique)}`
               }
               why={why.setups}

@@ -1596,7 +1596,7 @@ describe('the stock the mill starts from is the stock chosen for the part (blank
     expect(result.materialRemoval!.billetWeightKg).toBe(0);
     expect(result.warnings).toContain(NO_STOCK_WARNING);
     expect(result.warnings).toContain(
-      'Bulk Milling not priced — missing real input: the stock the part is cut from.',
+      'Bulk Milling not priced. Missing real input: the stock the part is cut from.',
     );
     const featured = computeMillingCostSummary(
       milledInput({

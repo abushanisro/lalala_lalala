@@ -264,7 +264,8 @@ export default function DashboardPage() {
     savings,
     savingsPercent,
   } = summarizeProjectCosts(projects);
-  const savingsLabel = savingsPercent == null ? '—' : `${savingsPercent.toFixed(1)}%`;
+  const savingsLabel =
+    savingsPercent == null ? 'Not set' : `${savingsPercent.toFixed(1)}%`;
   const totalBomItems = projects.reduce(
     (sum, p) => sum + (Number(p.bomItemCount) || 0),
     0,
@@ -713,7 +714,9 @@ export default function DashboardPage() {
                 <Badge variant="outline">
                   {projectCost
                     ? `${analyticsMoney(projectCost.target ?? projectCost.shouldCost)} ${projectCost.target != null ? 'Target' : 'Should-cost'} Portfolio`
-                    : `${totalTarget == null ? '—' : `${(totalTarget / 1000).toFixed(0)}K`} Portfolio Value`}
+                    : totalTarget == null
+                      ? 'Portfolio value not set'
+                      : `${(totalTarget / 1000).toFixed(0)}K Portfolio Value`}
                 </Badge>
               </div>
             </div>
@@ -853,7 +856,7 @@ export default function DashboardPage() {
                     <TableCell data-numeric className="text-success">
                       {(project.targetBomCost ?? 0) > 0 && projectSavings(project) != null
                         ? `${((projectSavings(project)! / project.targetBomCost!) * 100).toFixed(1)}%`
-                        : '—'}
+                        : 'Not set'}
                     </TableCell>
                   </TableRow>
                 ))}

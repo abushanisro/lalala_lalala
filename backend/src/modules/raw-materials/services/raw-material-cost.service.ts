@@ -271,7 +271,7 @@ export class RawMaterialCostService {
 
       is_active: createDto.isActive !== false,
       notes: priceLookupFailed
-        ? `⚠ No price found in raw_materials for "${createDto.materialName}" at ${createDto.country || 'this location'} — unit cost defaulted to $0. Add pricing data or enter unit cost manually.${createDto.notes ? ` ${createDto.notes}` : ''}`
+        ? `⚠ No price found in raw_materials for "${createDto.materialName}" at ${createDto.country || 'this location'}. Unit cost defaulted to $0. Add pricing data or enter unit cost manually.${createDto.notes ? ` ${createDto.notes}` : ''}`
         : priceFallbackWarning
           ? `⚠ ${priceFallbackWarning}${createDto.notes ? ` ${createDto.notes}` : ''}`
           : createDto.notes,

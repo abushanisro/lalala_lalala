@@ -63,7 +63,7 @@ describe('buildProcessTree: which process list the tree shows', () => {
           stored,
         ),
       ),
-    ).toEqual(['Laser Cutting @ Trumpf 3030', 'Bending @ —']);
+    ).toEqual(['Laser Cutting @ Trumpf 3030', 'Bending @ Not set']);
   });
 
   it('shows the saved process rows, in operation order and without inactive rows, ahead of the recommendation and the costed lines', () => {
@@ -88,7 +88,7 @@ describe('buildProcessTree: which process list the tree shows', () => {
       operations(
         buildProcessTree(item, recommended, summary, 'Plant A', undefined, costed),
       ),
-    ).toEqual(['Turret Punching @ —']);
+    ).toEqual(['Turret Punching @ Not set']);
   });
 
   it('falls back to the costed lines, with the machine each was costed on', () => {
@@ -320,7 +320,7 @@ describe('buildProcessTree: an unpriced molding step keeps its recognised featur
       { opNbr: 10, category: 'Hammer', machineName: 'Lasco' },
     ]);
     const gap = findNode(tree, 'op_gap_Multi-Shot Molding');
-    expect(gap?.label).toBe('Multi-Shot Molding — unresolved');
+    expect(gap?.label).toBe('Multi-Shot Molding · unresolved');
     expect(gap?.children?.length).toBeGreaterThan(0);
     expect(JSON.stringify(gap)).toContain('Mold Hole');
   });
@@ -336,7 +336,7 @@ describe('buildProcessTree: an unpriced molding step keeps its recognised featur
       null,
       null,
     );
-    expect(operations(tree)).toEqual(['Gate Trimming @ Bench', 'Multi-Shot Molding @ —']);
+    expect(operations(tree)).toEqual(['Gate Trimming @ Bench', 'Multi-Shot Molding @ Not set']);
     expect(JSON.stringify(findNode(tree, 'op_1'))).toContain('Mold Hole');
   });
 });

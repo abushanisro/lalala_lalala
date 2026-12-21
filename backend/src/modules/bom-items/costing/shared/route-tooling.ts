@@ -77,6 +77,7 @@ export function routeToolingItems(
     | 'rollFormingTooling'
     | 'pcbTooling'
     | 'machiningTooling'
+    | 'compositesTooling'
   >,
 ): RouteToolingItem[] {
   const items: RouteToolingItem[] = [];
@@ -227,6 +228,19 @@ export function routeToolingItems(
         t.perPartUsd,
         t.amortizationParts,
         { process: 'machining', source: t.catalogSource ?? null },
+      ),
+    );
+  }
+  for (const t of summary.compositesTooling ?? []) {
+    items.push(
+      ...fromPerPart(
+        `composites-${t.key}`,
+        'mold',
+        t.description,
+        t.detail,
+        t.costUsd,
+        t.perPartUsd,
+        t.amortizationParts,
       ),
     );
   }

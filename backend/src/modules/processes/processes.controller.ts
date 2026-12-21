@@ -345,7 +345,7 @@ export class ProcessesController {
   @Get('sm-lookup-tables/by-name/:table')
   @ApiOperation({
     summary:
-      'Get one real sm_lookup_* cost-engine table by name (allowlisted tables only) — used by calculator popups\' "view lookup table" button',
+      'Get one real sm_lookup_* cost-engine table by name (allowlisted tables only), used by calculator popups\' "view lookup table" button',
   })
   @ApiResponse({ status: 200, description: 'Live lookup table retrieved successfully' })
   @ApiResponse({ status: 400, description: 'Unrecognized table' })
@@ -360,7 +360,7 @@ export class ProcessesController {
   @Get('machining-lookup-tables/by-name/:table')
   @ApiOperation({
     summary:
-      'Get one machining reference table a machining calculator field reads, flattened — for the calculator dialog lookup-table viewer',
+      'Get one machining reference table a machining calculator field reads, flattened, for the calculator dialog lookup-table viewer',
   })
   @ApiResponse({
     status: 200,

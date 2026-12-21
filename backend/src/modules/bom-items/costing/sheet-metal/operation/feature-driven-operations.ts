@@ -111,7 +111,7 @@ export function composeFeatureDrivenOperations(
     if (featureCount <= 0) return featureCount;
     if (rate.source === 'mhr_database') return featureCount;
     warnings.push(
-      `${operation} not costed — the part needs it (${featureCount} feature${featureCount === 1 ? '' : 's'}) ` +
+      `${operation} not costed: the part needs it (${featureCount} feature${featureCount === 1 ? '' : 's'}) ` +
         `but HR Rates has no ${rate.machineClass} machine for ${location}. Add the machine to memory/ and seed it to cost this operation.`,
     );
     return 0;

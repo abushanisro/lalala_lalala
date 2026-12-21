@@ -263,7 +263,7 @@ export function appliedRevision(item: MiniItem | null | undefined): number {
 }
 
 export function money(value: number | null, display?: CostDisplay | number): string {
-  if (value === null) return '—';
+  if (value === null) return 'Not set';
   const { symbol, fromUsd } = typeof display === 'object' ? display : USD_DISPLAY;
   const shown = value * fromUsd;
   const digits = Math.abs(shown) >= 1 || shown === 0 ? 2 : 3;
@@ -278,5 +278,5 @@ export function currencyNote(display: CostDisplay): string | null {
 }
 
 export function cycle(seconds: number | null): string {
-  return seconds === null ? '—' : formatDuration(seconds);
+  return seconds === null ? 'Not set' : formatDuration(seconds);
 }

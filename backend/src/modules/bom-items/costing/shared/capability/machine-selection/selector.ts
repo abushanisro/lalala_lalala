@@ -821,7 +821,7 @@ function buildReasons(
           `${req.power.material} ${r0(req.thicknessMm)} mm needs ≥ ${r0(req.power.requiredW / 1000)} kW (laser cut table, ${r0(req.power.tableThicknessMm!)} mm row)` +
             (cap.powerKw != null
               ? ` ≤ ${r0(cap.powerKw)} kW machine`
-              : ' — machine power not on file'),
+              : ', machine power not on file'),
         );
       }
       if (cap.maxXMm != null && cap.maxYMm != null) {
@@ -830,7 +830,7 @@ function buildReasons(
         );
       } else if (opts?.allowUnknownLaserBed) {
         reasons.push(
-          'No bed size on file for any machine in this class — part fit assumed, not verified',
+          'No bed size on file for any machine in this class: part fit assumed, not verified',
         );
       }
       if (
@@ -839,7 +839,7 @@ function buildReasons(
         laserThicknessLimit(cap, req) == null
       ) {
         reasons.push(
-          'No real thickness data on file for any machine in this class — capability assumed, not verified',
+          'No real thickness data on file for any machine in this class: capability assumed, not verified',
         );
       }
       break;
@@ -885,7 +885,7 @@ function buildReasons(
         );
       }
       reasons.push(
-        'Thickness feasibility not gated here — see the real per-part cutting-rate table used at costing time',
+        'Thickness feasibility not gated here: see the real per-part cutting-rate table used at costing time',
       );
       break;
     case 'laser_punch': {
@@ -969,7 +969,7 @@ function buildReasons(
           `Shot ${r0(req.shotGppsG)} g GPPS-equivalent incl. runner` +
             (cap.shotCapacityGrams != null
               ? ` ≤ ${r0(cap.shotCapacityGrams)} g machine shot size`
-              : ' — machine shot size not on file'),
+              : ', machine shot size not on file'),
         );
       }
       if (req.partLengthMm > 0 && req.partWidthMm > 0) {
@@ -978,7 +978,7 @@ function buildReasons(
         reasons.push(
           cap.tieBarXMm != null && cap.tieBarYMm != null
             ? `Tie-bar: requires ${reqL.toFixed(0)}×${reqW.toFixed(0)} mm (incl. +45mm allowance), machine has ${cap.tieBarXMm}×${cap.tieBarYMm} mm`
-            : `Part footprint ${r0(req.partLengthMm)}×${r0(req.partWidthMm)} mm — tie-bar spec not on file`,
+            : `Part footprint ${r0(req.partLengthMm)}×${r0(req.partWidthMm)} mm, tie-bar spec not on file`,
         );
       }
       break;
@@ -1005,12 +1005,12 @@ function buildReasons(
   reasons.push(
     candidate.utilizationKnown
       ? `Utilization ${r0(candidate.utilizationPct)}%`
-      : 'Utilization not on file — ranked at a neutral default',
+      : 'Utilization not on file: ranked at a neutral default',
   );
   if (candidate.capabilitySource === 'seed')
-    reasons.push('Capability from model seed data — verify against machine plate');
+    reasons.push('Capability from model seed data: verify against machine plate');
   if (candidate.capabilitySource === 'default_class')
-    reasons.push('No capability on file — conservative class defaults applied');
+    reasons.push('No capability on file: conservative class defaults applied');
   return reasons;
 }
 
@@ -1077,7 +1077,7 @@ export function explainCandidate(
       : undefined;
   const reasons = buildReasons(candidate, requirement, opts);
   if (!isCapable(candidate, requirement, opts)) {
-    reasons.unshift('⚠ Outside computed capability for this part — verify feasibility');
+    reasons.unshift('⚠ Outside computed capability for this part: verify feasibility');
   }
   return {
     candidate,
@@ -1165,10 +1165,10 @@ export function selectMachine(input: SelectMachineInput): MachineSelectionResult
             : undefined;
     const reason =
       classPool.length === 0
-        ? `No machine of this class in HR Rates for ${location} — not costed; add it to memory/ and seed it`
+        ? `No machine of this class in HR Rates for ${location}: not costed; add it to memory/ and seed it`
         : unsized
-          ? `${classPool.length} machine${classPool.length === 1 ? '' : 's'} of this class ${classPool.length === 1 ? 'is' : 'are'} in HR Rates for ${location}, but the part cannot be sized for ${classPool.length === 1 ? 'it' : 'them'} — not costed. ${unsized}`
-          : `No machine of this class in HR Rates for ${location} can do this part — not costed`;
+          ? `${classPool.length} machine${classPool.length === 1 ? '' : 's'} of this class ${classPool.length === 1 ? 'is' : 'are'} in HR Rates for ${location}, but the part cannot be sized for ${classPool.length === 1 ? 'it' : 'them'}: not costed. ${unsized}`
+          : `No machine of this class in HR Rates for ${location} can do this part: not costed`;
     const rec: MachineRecommendation = {
       candidate: makeNoMachineCandidate(machineClass),
       score: 0,
@@ -1228,12 +1228,12 @@ export function selectMachine(input: SelectMachineInput): MachineSelectionResult
       if (forced.machineClass !== machineClass) {
         chosenRec.reasons.unshift(
           `⚠ Manually overridden with a machine from a different class ('${forced.machineClass}', ` +
-            `not '${machineClass}') — verify this is intentional before quoting`,
+            `not '${machineClass}'): verify this is intentional before quoting`,
         );
       }
       if (!isCapable(forced, requirement, laserOpts)) {
         chosenRec.reasons.unshift(
-          '⚠ Outside computed capability for this part — verify feasibility',
+          '⚠ Outside computed capability for this part: verify feasibility',
         );
       }
     }
@@ -1243,7 +1243,7 @@ export function selectMachine(input: SelectMachineInput): MachineSelectionResult
       candidate: makeNoMachineCandidate(machineClass),
       score: 0,
       reasons: [
-        `No machine of this class in HR Rates for ${location} can do this part — not costed`,
+        `No machine of this class in HR Rates for ${location} can do this part: not costed`,
       ],
     };
     return {

@@ -307,6 +307,14 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 |---|---|---|---|
 | GET | `/api/v1/currencies` | viewer | FxController.listCurrencies |
 
+## drawing-packs
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| GET | `/api/v1/drawing-packs/:bomId/ai-spend` | viewer | DrawingPacksController.aiSpend |
+| GET | `/api/v1/drawing-packs/items/:itemId/dxf` | viewer | DrawingPacksController.dxf |
+| GET | `/api/v1/drawing-packs/items/:itemId/row` | viewer | DrawingPacksController.row |
+
 ## drawing-readings
 
 | Method | Path | Access | Handler |
@@ -315,6 +323,7 @@ Every route of the public API, grouped by resource. Generated from the reviewed 
 | GET | `/api/v1/drawing-readings/parts/:id/geometry` | viewer | DrawingReadingsController.partGeometry |
 | POST | `/api/v1/drawing-readings/parts/:id/machining` | member | DrawingReadingsController.readPartMachining |
 | POST | `/api/v1/drawing-readings/parts/:id/readings` | member | DrawingReadingsController.readPart |
+| POST | `/api/v1/drawing-readings/parts/:id/sheet-metal` | member | DrawingReadingsController.readPartSheetMetal |
 | POST | `/api/v1/drawing-readings/parts/:id/sizes` | member | DrawingReadingsController.sizePart |
 | POST | `/api/v1/drawing-readings/sizes` | member | DrawingReadingsController.size |
 | POST | `/api/v1/drawing-readings/streams` | member | DrawingReadingsController.readStreamed |

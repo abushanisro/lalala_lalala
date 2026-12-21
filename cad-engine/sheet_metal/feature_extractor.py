@@ -11,6 +11,7 @@ from sheet_metal.features.rolled_form import detect_rolled_forms, count_recogniz
 from sheet_metal.features.formed_feature import detect_formed_features, count_recognized as count_recognized_formed_features
 from sheet_metal.features.lance import detect_lances, count_recognized as count_recognized_lances
 from sheet_metal.bend_relationships import compute_bend_flange_relationships
+from sheet_metal.din_6935 import DIN_6935, bend_allowance_mm, k_factor
 from shared.stable_face_id import build_stable_face_id_map
 from shared.feature_extent import annotate_occurrence_extents
 from sheet_metal.feature_models import sheet_metal_feature
@@ -196,7 +197,7 @@ class SheetMetalFeatureExtractor:
         flat_part = sheet_thickness > 0 and min_bbox <= sheet_thickness * 1.5
         if bends["count"] > 0 and flat_part:
             logger.info(
-                f"[SheetMetal] flat-part guard: zeroing {bends['count']} bend candidate(s) — "
+                f"[SheetMetal] flat-part guard: zeroing {bends['count']} bend candidate(s), "
                 f"min bbox {min_bbox:.1f}mm ~ thickness {sheet_thickness:.1f}mm (flat blank)"
             )
             bends = {"count": 0, "radii": [], "all_radii": []}
@@ -1249,6 +1250,7 @@ class SheetMetalFeatureExtractor:
             out["flat_pattern_area"] = {
                 "value": round(flat_pattern_area_mm2, 1), "unit": "mm2",
                 "method": flat_pattern_area_method,
+                "bend_allowance_rule": DIN_6935 if flat_pattern_area_method.startswith("true_unfold") else None,
                 "occurrences": [{"face_ids": area_ids}],
                 "reconciles": flat_pattern_area_method.startswith("true_unfold") or flat_pattern_area_method == "drawn_developed" or not bend_occ,
             }
@@ -2422,15 +2424,16 @@ class SheetMetalFeatureExtractor:
                 bend_faces = [ci["face"]]
 
             radius = inner["radius"]
-            k_factor = 0.33 if radius < 2.0 * sheet_thickness else 0.41
-            allowance_mm = inner["angle_rad"] * (radius + k_factor * sheet_thickness)
+            measured = sheet_thickness > 0
             bends.append({
                 "dir": inner["dir"],
                 "axis_point": inner["axis_point"],
                 "radius": radius,
                 "angle_rad": inner["angle_rad"],
                 "axial_length": inner["axial_length"],
-                "allowance_mm": allowance_mm,
+                "allowance_mm": bend_allowance_mm(inner["angle_rad"], radius, sheet_thickness) if measured else None,
+                "k_factor": k_factor(radius, sheet_thickness) if measured else None,
+                "k_factor_source": DIN_6935,
                 "thickness_mm": sheet_thickness,
                 "faces": bend_faces,
                 "neighbor_faces": _edge_neighbor_faces(edge_faces, bend_faces),
@@ -3050,7 +3053,7 @@ class SheetMetalFeatureExtractor:
         if thickness > min(xy_dims) * 0.20:
             msg = (
                 f"thickness {thickness:.1f}mm > 20% of min-XY {min(xy_dims):.0f}mm"
-                f" — likely bbox artifact, not material gauge"
+                f", likely bbox artifact, not material gauge"
             )
             logger.warning(f"[SheetMetal] {msg}")
             warnings_emitted.append(msg)
@@ -3063,7 +3066,7 @@ class SheetMetalFeatureExtractor:
         if max_dim > 100 and flat_area < 5_000:
             msg = (
                 f"flat_area {flat_area:.0f}mm² implausibly small for"
-                f" {max_dim:.0f}mm part — dominant face may be wrong"
+                f" {max_dim:.0f}mm part: dominant face may be wrong"
             )
             logger.warning(f"[SheetMetal] {msg}")
             warnings_emitted.append(msg)
@@ -3071,7 +3074,7 @@ class SheetMetalFeatureExtractor:
         if cut_length > 0 and cut_length < outer_perimeter * 0.5:
             msg = (
                 f"cut_length {cut_length:.0f}mm < 50% of outer perimeter"
-                f" {outer_perimeter:.0f}mm — dominant face edges may be incomplete"
+                f" {outer_perimeter:.0f}mm: dominant face edges may be incomplete"
             )
             logger.warning(f"[SheetMetal] {msg}")
             warnings_emitted.append(msg)

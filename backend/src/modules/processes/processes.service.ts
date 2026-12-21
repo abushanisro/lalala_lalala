@@ -271,7 +271,7 @@ export class ProcessesService {
       .sort((a, b) => a.machine_name.localeCompare(b.machine_name));
     return {
       id: 'machine_library:deslag_allowance',
-      tableName: 'Deslag machine library — perimeter allowance',
+      tableName: 'Deslag machine library · perimeter allowance',
       columnDefinitions: [
         { name: 'machine_name', label: 'Machine' },
         {

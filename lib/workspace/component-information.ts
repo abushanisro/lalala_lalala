@@ -5,7 +5,7 @@ export interface ComponentFigure {
   value: string;
 }
 
-export const NO_FIGURE = '—';
+export const NO_FIGURE = 'Not set';
 
 const figure = (value: number | null | undefined): string =>
   value == null || !Number.isFinite(value)

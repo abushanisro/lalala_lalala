@@ -29,10 +29,10 @@ function CalculatorConfidenceBadge({ level }: { level: ConfidenceLevel }) {
     level === 'verified' ? 'Verified' : level === 'derived' ? 'Derived' : 'Unsupported';
   const title =
     level === 'verified'
-      ? 'Every input was real CAD/BOM data or an exact lookup hit — nothing assumed.'
+      ? 'Every input was real CAD/BOM data or an exact lookup hit: nothing assumed.'
       : level === 'derived'
         ? 'Real, sourced result, but at least one input came from a disclosed engineering-standard assumption rather than an exact measurement.'
-        : 'No calculator result — see the gap below.';
+        : 'No calculator result. See the gap below.';
   return (
     <span
       className={`text-[9px] font-semibold px-1.5 py-px rounded shrink-0 ${cls}`}
@@ -64,7 +64,7 @@ function PhysicsGapPanel({ gap }: { gap: PhysicsGap }) {
   return (
     <div className="rounded border border-destructive/30 bg-destructive/5 p-2.5 space-y-2">
       <div className="text-[11px] font-semibold text-destructive">
-        Result Unavailable —{' '}
+        Result Unavailable ·{' '}
         {gap.gapType === 'missing_lookup'
           ? 'Missing Lookup Data'
           : 'Unsupported Operation'}
@@ -143,7 +143,7 @@ function PhysicsGapPanel({ gap }: { gap: PhysicsGap }) {
             <div className="text-[11px] text-muted-foreground border-t border-destructive/20 pt-1.5">
               <span className="font-semibold text-foreground/80">Required Action: </span>
               {gap.requiredAction ??
-                `this process needs new calculator capability (${gap.requiredCapability ?? ''}) — an engineering task, not a missing data row.`}
+                `this process needs new calculator capability (${gap.requiredCapability ?? ''}): an engineering task, not a missing data row.`}
             </div>
           )}
         </>
@@ -173,7 +173,7 @@ function TraceInput({
         </span>
         <span className="flex shrink-0 items-center gap-1">
           <span className="tabular-nums text-foreground">
-            {step.value ?? '—'}
+            {step.value ?? 'Not set'}
             {step.unit ? ` ${step.unit}` : ''}
           </span>
           {eye.button}
@@ -261,7 +261,7 @@ export function CalculationTracePanel({
                       )}
                     </span>
                     <span className="tabular-nums text-foreground shrink-0">
-                      {step.value ?? '—'}
+                      {step.value ?? 'Not set'}
                       {step.unit ? ` ${step.unit}` : ''}
                     </span>
                   </div>

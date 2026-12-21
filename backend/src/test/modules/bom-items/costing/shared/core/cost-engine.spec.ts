@@ -291,6 +291,53 @@ describe('computeCostSummary — Manufacturing Physics Calculator pipeline (Lase
     expect(laser.runCost).toBeCloseTo(laserMachineCost + laserLaborCost, 2);
   });
 
+  it('says nothing about missing labour when every machine has its own labour rate', () => {
+    const own = { labourRate: 100 };
+    const result = computeCostSummary(
+      baseInput({
+        directLaborRatePerHr: undefined,
+        location: 'India',
+        mhrRates: {
+          laser: rate(1200, 'fiber_laser', own),
+          pressBrake: rate(800, 'press_brake', own),
+          deburring: rate(300, 'deburring', own),
+          tapping: rate(900, 'tapping', own),
+          drillPress: rate(600, 'drill_press', own),
+          pemPress: rate(500, 'pem_press', own),
+          inspection: rate(450, 'cmm', own),
+        },
+      }),
+    );
+    expect(result.warnings.filter((w) => /labou?r rate/i.test(w))).toEqual([]);
+    const laser = result.processLines.find((l) => l.process === 'Laser Cutting');
+    expect(laser?.runCost).toBeCloseTo(
+      (1200 / 60) * (45 / 60) + (100 / 60) * (45 / 60),
+      2,
+    );
+  });
+
+  it('names the lines whose machine has no labour rate, when there is no direct rate either', () => {
+    const own = { labourRate: 100 };
+    const result = computeCostSummary(
+      baseInput({
+        directLaborRatePerHr: undefined,
+        location: 'India',
+        mhrRates: {
+          laser: rate(1200, 'fiber_laser', own),
+          pressBrake: rate(800, 'press_brake'),
+          deburring: rate(300, 'deburring', own),
+          tapping: rate(900, 'tapping', own),
+          drillPress: rate(600, 'drill_press', own),
+          pemPress: rate(500, 'pem_press', own),
+          inspection: rate(450, 'cmm', own),
+        },
+      }),
+    );
+    expect(result.warnings.filter((w) => /labou?r rate/i.test(w))).toEqual([
+      "No labour rate for Press Brake in India: the machine's record has none, so that labour is not costed; set the machine's labour rate (LHR) on the HR Rates page",
+    ]);
+  });
+
   it('propagates confidence through to the process line for all three states', () => {
     const verified = computeCostSummary(baseInput({ laserConfidence: 'verified' }));
     expect(

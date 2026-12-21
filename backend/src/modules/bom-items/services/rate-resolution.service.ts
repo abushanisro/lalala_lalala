@@ -209,6 +209,7 @@ export class RateResolutionService {
         ? co2Laser
         : fiberLaser;
     const inspection = get('cmm');
+    const machiningInspection = get('machining_inspection');
 
     return {
       laser,
@@ -235,7 +236,7 @@ export class RateResolutionService {
       broach: get('broach'),
       wireEdm: get('wire_edm'),
       hobMachine: get('hob_machine'),
-      machiningInspection: get('machining_inspection'),
+      machiningInspection,
       specialInspection: get('special_inspection'),
       turret: get('turret_punch'),
       waterjet: get('waterjet'),
@@ -267,7 +268,7 @@ export class RateResolutionService {
       reactionInjectionMolding: get('reaction_injection_molding'),
       insertInjectionMolding: get('assembly_molding_insert_injection_molding'),
       directLaborRate: null,
-      qaInspectorRate: inspection.labourRate ?? null,
+      qaInspectorRate: machiningInspection.labourRate ?? null,
     };
   }
 
@@ -356,7 +357,7 @@ export class RateResolutionService {
           overrides.set(row.process_key, row.mhr_record_id);
       }
     } catch {
-      // Table missing (migration 326 pending) — no overrides
+      // Table missing (migration 326 pending): no overrides
     }
     return overrides;
   }
@@ -380,7 +381,7 @@ export class RateResolutionService {
         if (row.field_key && Number.isFinite(v)) overrides.set(row.field_key, v);
       }
     } catch {
-      // Table missing (migration 330 pending) — no overrides
+      // Table missing (migration 330 pending): no overrides
     }
     return overrides;
   }
@@ -448,7 +449,7 @@ export class RateResolutionService {
     }
 
     warnings.push(
-      `No CMM machine in HR Rates for ${location} — the CMM-tier inspection check is not costed. ` +
+      `No CMM machine in HR Rates for ${location}: the CMM-tier inspection check is not costed. ` +
         `Add the machine to memory/ and seed it to quote it.`,
     );
     return {
@@ -567,7 +568,7 @@ export class RateResolutionService {
     }
 
     warnings.push(
-      `No inspection-bench machine in HR Rates for ${location} — visual/caliper/height_gauge inspection ` +
+      `No inspection-bench machine in HR Rates for ${location}: visual/caliper/height_gauge inspection ` +
         `carries no machine cost. Add the machine to memory/ and seed it to cost it.`,
     );
     return gap;

@@ -81,7 +81,7 @@ export function computeCompressionMoldingCost(
     result.warnings.push(
       realCureTimeSec != null
         ? `Compression Molding cycle time includes real cure time (${input.cureTimeMinFromMaterial} min) for this material, plus real press open/close motion.`
-        : 'Compression Molding cycle time reflects only real press open/close motion — ' +
+        : 'Compression Molding cycle time reflects only real press open/close motion: ' +
             'no real cure-time data on file for this material; total cycle time is understated ' +
             'until real data is sourced, not fabricated to fill the gap.',
     );

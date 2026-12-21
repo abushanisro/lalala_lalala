@@ -55,7 +55,7 @@ export interface CostCompetencyData {
   basePaymentTerm?: string;
 }
 
-const formatCostValue = (v: number | null) => (v === null ? '—' : v.toFixed(2));
+const formatCostValue = (v: number | null) => (v === null ? 'Not set' : v.toFixed(2));
 const parseCostInput = (raw: string): number | null => {
   if (raw.trim() === '') return null;
   const n = parseFloat(raw);

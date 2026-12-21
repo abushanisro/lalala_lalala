@@ -190,7 +190,7 @@ export type MachineClassId = string & {
 class UnknownMachineClassError extends Error {
   constructor(value: string) {
     super(
-      `Unknown machine class "${value}" — not present in the current, DB-discovered set of valid machine classes.`,
+      `Unknown machine class "${value}": not present in the current, DB-discovered set of valid machine classes.`,
     );
     this.name = 'UnknownMachineClassError';
   }
@@ -1180,7 +1180,7 @@ function secondaryLine(
 ): ProcessLineCost {
   const gap = [...extraMissing, ...run.missing];
   if (gap.length > 0)
-    warnings.push(`${process} not priced — missing real input: ${gap.join('; ')}.`);
+    warnings.push(`${process} not priced. Missing real input: ${gap.join('; ')}.`);
   const runMin = (run.sec ?? 0) / 60;
   if (!ownSetup) {
     const setup = hostSetup?.(runMin) ?? null;
@@ -1259,7 +1259,7 @@ function computeReamingLine(
   );
   const gap = run.missing;
   if (gap.length > 0)
-    warnings.push(`Reaming not priced — missing real input: ${gap.join('; ')}.`);
+    warnings.push(`Reaming not priced. Missing real input: ${gap.join('; ')}.`);
   const min = (run.sec ?? 0) / 60;
   const setup = hostSetup?.(min) ?? null;
   return withRun(
@@ -1488,7 +1488,7 @@ function computeRotaryBroachingLine(
   const polygons = input.polygons ?? [];
   for (const p of polygons.filter((x) => x.kind === 'boss')) {
     warnings.push(
-      `Polygon turning (${p.sides}-sided, ${p.acrossFlatsMm} mm across flats) not priced — tblPolygonTurning gives cutter speed and feed but not the cutter-to-workpiece speed ratio a cycle time needs.`,
+      `Polygon turning (${p.sides}-sided, ${p.acrossFlatsMm} mm across flats) not priced: tblPolygonTurning gives cutter speed and feed but not the cutter-to-workpiece speed ratio a cycle time needs.`,
     );
   }
   const sockets = polygons.filter((x) => x.kind === 'socket');
@@ -2379,7 +2379,7 @@ export function resolveOperationName(
   const match = realNames.find((n) => n === candidateName);
   if (match) return match;
   warnings.push(
-    `"${candidateName}" has no matching real operation_category on file for machine class "${machineClass}" in process_taxonomy_operations — showing this engine's own name, not database-confirmed.`,
+    `"${candidateName}" has no matching real operation_category on file for machine class "${machineClass}" in process_taxonomy_operations: showing this engine's own name, not database-confirmed.`,
   );
   return candidateName;
 }
@@ -2603,7 +2603,7 @@ function computePartSetupLine(
       : `${name} (machining variables)`,
   );
   if (missing.length > 0)
-    warnings.push(`Part Setup not priced — missing real input: ${missing.join('; ')}.`);
+    warnings.push(`Part Setup not priced. Missing real input: ${missing.join('; ')}.`);
   const runMin = (stated.sec ?? 0) / 60;
   const setup = hostSetup(runMin);
   const line = withTrace(
@@ -2727,7 +2727,7 @@ function computeDeburringLine(
   const why = needed.filter(([field]) => !(field in seeds)).map(([, named]) => named);
   const missing = run.sec == null ? (why.length ? why : run.missing) : [];
   if (missing.length > 0)
-    warnings.push(`Deburring not priced — missing real input: ${missing.join('; ')}.`);
+    warnings.push(`Deburring not priced. Missing real input: ${missing.join('; ')}.`);
   const min = (run.sec ?? 0) / 60;
   const setup = resolveSetupMinutes({
     process: 'Deburring',
@@ -3703,7 +3703,7 @@ function withTrace(
       gapType: 'unsupported_operation',
       process: line.process,
       machineClass: line.machineClass,
-      reason: `Not priced — missing real input: ${missing.join('; ')}.`,
+      reason: `Not priced. Missing real input: ${missing.join('; ')}.`,
     };
     line.confidence = 'unsupported';
   }
@@ -4199,7 +4199,7 @@ function computeInspectionLine(
   });
   if (run.missing.length > 0)
     warnings.push(
-      `Inspection not priced — missing real input: ${run.missing.join('; ')}.`,
+      `Inspection not priced. Missing real input: ${run.missing.join('; ')}.`,
     );
   if (time.notTimed.length > 0)
     warnings.push(`Inspection: not timed: ${time.notTimed.join('; ')}.`);
@@ -4315,7 +4315,7 @@ export function checkMachiningCapability(
     const weightCapable = !(weightKg > 0 && weightKg > env.maxWeightKg);
     if (!weightCapable) {
       warnings.push(
-        `Part weight (${r2(weightKg)} kg) exceeds machine weight capacity (${env.maxWeightKg} kg, class default — no real per-machine weight data exists yet).`,
+        `Part weight (${r2(weightKg)} kg) exceeds machine weight capacity (${env.maxWeightKg} kg, class default: no real per-machine weight data exists yet).`,
       );
     }
     return {
@@ -4327,7 +4327,7 @@ export function checkMachiningCapability(
   if (maxLength > env.l || maxWidth > env.w || maxHeight > env.h) {
     warnings.push(
       `Part envelope (${maxLength}×${maxWidth}×${maxHeight} mm) exceeds machine working volume ` +
-        `(${env.l}×${env.w}×${env.h} mm, class default — no specific machine selected yet).`,
+        `(${env.l}×${env.w}×${env.h} mm, class default: no specific machine selected yet).`,
     );
   }
   if (weightKg > 0 && weightKg > env.maxWeightKg) {
@@ -4498,11 +4498,11 @@ function millingCostSummary(
   const materialCost = stockWeightKg * materialCostPerKg;
 
   if (!materialGrade)
-    warnings.push('Material grade not set — default mild steel rates applied');
+    warnings.push('Material grade not set: default mild steel rates applied');
   if (!input.blankResult) warnings.push(NO_STOCK_WARNING);
   if (volume > 0 && billetVolMm3 > 0 && volume > billetVolMm3) {
     warnings.push(
-      'CAD part volume exceeds the stock it is cut from — geometry or unit data is inconsistent; material cost and chip loss are unreliable until the model is re-analysed.',
+      'CAD part volume exceeds the stock it is cut from: geometry or unit data is inconsistent; material cost and chip loss are unreliable until the model is re-analysed.',
     );
   }
 
@@ -4602,7 +4602,7 @@ function millingCostSummary(
     const facingMissing = faced && faced.sec == null ? faced.missing : [];
     if (facingMissing.length > 0)
       warnings.push(
-        `Facing not priced — missing real input: ${facingMissing.join('; ')}.`,
+        `Facing not priced. Missing real input: ${facingMissing.join('; ')}.`,
       );
     const materialRemovalMm3 = Math.max(
       0,
@@ -4654,7 +4654,7 @@ function millingCostSummary(
         : [];
     if (bulkMissing.length > 0)
       warnings.push(
-        `Bulk Milling not priced — missing real input: ${bulkMissing.join('; ')}.`,
+        `Bulk Milling not priced. Missing real input: ${bulkMissing.join('; ')}.`,
       );
     const roughingMin = materialRemovalMm3 > 0 ? (bulk.sec ?? 0) / 60 : 0;
 
@@ -4716,7 +4716,7 @@ function millingCostSummary(
     const finishMissing = finish && finish.sec == null ? finish.missing : [];
     if (finishMissing.length > 0)
       warnings.push(
-        `Fine Finish Milling not priced — missing real input: ${finishMissing.join('; ')}.`,
+        `Fine Finish Milling not priced. Missing real input: ${finishMissing.join('; ')}.`,
       );
     const finishMin = (finish?.sec ?? 0) / 60;
 
@@ -4835,7 +4835,7 @@ function millingCostSummary(
         ? camDrills
         : !MILLING_DOUBLE_BILLED_ELSEWHERE.has(o.name));
     if (o.missing && !camTimed)
-      warnings.push(`${o.name} not priced — missing real input: ${o.missing}.`);
+      warnings.push(`${o.name} not priced. Missing real input: ${o.missing}.`);
   }
   const millLacks =
     cncMillingMin > 0
@@ -4863,7 +4863,7 @@ function millingCostSummary(
     );
     if (millRun?.missing.length && !noCam)
       warnings.push(
-        `${millLine.process} not priced — missing real input: ${millRun.missing.join('; ')}.`,
+        `${millLine.process} not priced. Missing real input: ${millRun.missing.join('; ')}.`,
       );
     const operationSteps = sequencedSteps(
       (input.featureOps ?? []).filter((o) => !MILLING_DRILLING_OPERATIONS.has(o.name)),
@@ -4979,7 +4979,7 @@ function millingCostSummary(
     );
     if (drillingLacks.length > 0)
       warnings.push(
-        `${drillLine.process} not priced — missing real input: ${drillingLacks.join('; ')}.`,
+        `${drillLine.process} not priced. Missing real input: ${drillingLacks.join('; ')}.`,
       );
     const drillGroups = cam && camDrills ? catalogGroupsOf(cam, 'drill') : null;
     if (cam && drillGroups) {
@@ -5022,7 +5022,7 @@ function millingCostSummary(
     }
   }
   if (cncMillingMin <= 0 && drillingLineMin <= 0 && !noCam) {
-    warnings.push('Volume data unavailable — milling time estimated at 0');
+    warnings.push('Volume data unavailable: milling time estimated at 0');
   }
 
   const partSetupLine = computePartSetupLine(
@@ -5201,7 +5201,7 @@ function millingCostSummary(
   }
   if (!millSetup.charged() && setupCostVal > 0) {
     warnings.push(
-      `${realProcessName(machineClass)}: setup not charged — nothing on the machine has a cycle time for this part.`,
+      `${realProcessName(machineClass)}: setup not charged. Nothing on the machine has a cycle time for this part.`,
     );
   }
 
@@ -5304,7 +5304,7 @@ function millingCostSummary(
   const chipScrapPct = r2(100 - utilizationPct);
   if (chipScrapPct > 65) {
     warnings.push(
-      `Chip loss ${chipScrapPct.toFixed(0)}% — over 65% of the billet is machined away. ` +
+      `Chip loss ${chipScrapPct.toFixed(0)}%: over 65% of the billet is machined away. ` +
         'Verify bounding box orientation and part weight; a near-net blank (extrusion/casting) may fit better.',
     );
   }
@@ -5396,7 +5396,7 @@ function turningCostSummary(
 
   if (materialGrade && /sheet|plate/i.test(materialGrade)) {
     warnings.push(
-      `Material "${materialGrade}" looks like a sheet/plate product form — this part is machined. ` +
+      `Material "${materialGrade}" looks like a sheet/plate product form. This part is machined. ` +
         'Re-run Auto-Fill or set the material grade to a bar/billet grade for accurate cost.',
     );
   }
@@ -5412,11 +5412,11 @@ function turningCostSummary(
   const materialCost = stockWeightKg * materialCostPerKg;
 
   if (!materialGrade)
-    warnings.push('Material grade not set — default mild steel rates applied');
+    warnings.push('Material grade not set: default mild steel rates applied');
   if (!input.blankResult) warnings.push(NO_STOCK_WARNING);
   if (volume > 0 && barVolMm3 > 0 && volume > barVolMm3) {
     warnings.push(
-      'CAD part volume exceeds the bar-stock volume — geometry or unit data is inconsistent; material cost and chip loss are unreliable until the model is re-analysed.',
+      'CAD part volume exceeds the bar-stock volume: geometry or unit data is inconsistent; material cost and chip loss are unreliable until the model is re-analysed.',
     );
   }
 
@@ -5659,7 +5659,7 @@ function turningCostSummary(
           ),
         );
         warnings.push(
-          `Rough Turning split across ${n} stations (real removed-volume ratio ${(removalRatio * 100).toFixed(0)}% ≥ real threshold ${(input.roughTurningOpSplit.thresholdRatio * 100).toFixed(0)}%, per this machine's real ${mhrRate.numberSpindles}-spindle op-splitting data) — per-part time divided accordingly, not a full station-scheduling simulation.`,
+          `Rough Turning split across ${n} stations (real removed-volume ratio ${(removalRatio * 100).toFixed(0)}% ≥ real threshold ${(input.roughTurningOpSplit.thresholdRatio * 100).toFixed(0)}%, per this machine's real ${mhrRate.numberSpindles}-spindle op-splitting data): per-part time divided accordingly, not a full station-scheduling simulation.`,
         );
       }
     }
@@ -6059,7 +6059,7 @@ function turningCostSummary(
     const facingMin = (facing.sec ?? 0) / 60;
     if (facing.missing.length > 0)
       warnings.push(
-        `End facing not priced — missing real input: ${facing.missing.join('; ')}.`,
+        `End facing not priced. Missing real input: ${facing.missing.join('; ')}.`,
       );
     pushLathe(latheLine('End Facing', facingMin, facing), (line) => line);
   }
@@ -6068,7 +6068,7 @@ function turningCostSummary(
     ...new Set([...turningMissing, ...rough.run.missing, ...finish.run.missing]),
   ];
   if (turningGaps.length > 0)
-    warnings.push(`Turning not priced — missing real input: ${turningGaps.join('; ')}.`);
+    warnings.push(`Turning not priced. Missing real input: ${turningGaps.join('; ')}.`);
   if (
     roughTurningMin > 0 ||
     turningMissing.length > 0 ||
@@ -6169,7 +6169,7 @@ function turningCostSummary(
     );
     if (summed.missing.length > 0)
       warnings.push(
-        `Plunging not priced — missing real input: ${summed.missing.join('; ')}.`,
+        `Plunging not priced. Missing real input: ${summed.missing.join('; ')}.`,
       );
     const rows: FeatureOp[] = runs.flatMap(({ g, label, run }) =>
       run.sec != null && run.sec > 0
@@ -6238,7 +6238,7 @@ function turningCostSummary(
       );
       if (summed.missing.length > 0)
         warnings.push(
-          `${operation} not priced — missing real input: ${summed.missing.join('; ')}.`,
+          `${operation} not priced. Missing real input: ${summed.missing.join('; ')}.`,
         );
       const rows: FeatureOp[] = runs.flatMap(({ ring, count, run }) =>
         ring && run.sec != null && run.sec > 0
@@ -6417,7 +6417,7 @@ function turningCostSummary(
     );
     if (bores.run.missing.length > 0 && !camCuts('ID Turning'))
       warnings.push(
-        `ID Turning not priced — missing real input: ${bores.run.missing.join('; ')}.`,
+        `ID Turning not priced. Missing real input: ${bores.run.missing.join('; ')}.`,
       );
     pushLathe(latheLine('ID Turning', (bores.run.sec ?? 0) / 60, bores.run), (line) =>
       withFeatureGroups(line, bores.rows),
@@ -6449,7 +6449,7 @@ function turningCostSummary(
     for (const milling of millingLines) {
       if (milling.run.missing.length > 0)
         warnings.push(
-          `${milling.operation} not priced — missing real input: ${milling.run.missing.join('; ')}.`,
+          `${milling.operation} not priced. Missing real input: ${milling.run.missing.join('; ')}.`,
         );
       pushLathe(
         latheLine(milling.operation, (milling.run.sec ?? 0) / 60, milling.run),
@@ -6614,7 +6614,7 @@ function turningCostSummary(
     }
     const partingGap = [...partingMissing, ...partingRun.missing];
     if (partingGap.length > 0)
-      warnings.push(`Parting not priced — missing real input: ${partingGap.join('; ')}.`);
+      warnings.push(`Parting not priced. Missing real input: ${partingGap.join('; ')}.`);
     pushLathe(
       latheLine('Parting', partingMin, partingRun, [], partingMissing),
       (line) => line,
@@ -6622,7 +6622,7 @@ function turningCostSummary(
   }
   if (!latheSetup.charged() && setupCostVal > 0) {
     warnings.push(
-      `${realProcessName(machineClass)}: setup not charged — no turning, drilling or parting on the machine has a cycle time for this part.`,
+      `${realProcessName(machineClass)}: setup not charged. No turning, drilling or parting on the machine has a cycle time for this part.`,
     );
   }
 
@@ -6630,7 +6630,7 @@ function turningCostSummary(
   const route = input.gearRoute ?? null;
   if (toothForms.length > 0 && route) {
     warnings.push(
-      `Gears: ${route.qualitySource}${route.quality ? ` -> tblGearQuality ${route.quality.new_agma_quality_number} (${route.quality.old_agma_quality_number}, DIN ${route.quality.din_quality_number})` : ' — not in tblGearQuality'}.`,
+      `Gears: ${route.qualitySource}${route.quality ? ` -> tblGearQuality ${route.quality.new_agma_quality_number} (${route.quality.old_agma_quality_number}, DIN ${route.quality.din_quality_number})` : ', not in tblGearQuality'}.`,
     );
   }
   const gearSeeds = (t: (typeof toothForms)[number]) => {
@@ -6685,7 +6685,7 @@ function turningCostSummary(
     `${t.tooth_count}-tooth form Ø${t.tip_diameter_mm} mm`;
   if (route?.cut === 'shaping' && toothForms.length > 0) {
     warnings.push(
-      'Gear shaping (drawing callout) not priced — tblShaping does not define how its three cut types make up a shaping cycle.',
+      'Gear shaping (drawing callout) not priced: tblShaping does not define how its three cut types make up a shaping cycle.',
     );
   } else if (input.hobRate && toothForms.length > 0) {
     const runs = toothForms.map((t) => {
@@ -6736,7 +6736,7 @@ function turningCostSummary(
   }
   if (route?.grind && toothForms.length > 0) {
     warnings.push(
-      `Gear grinding required (tblGearQuality ${route.quality!.new_agma_quality_number}: must grind) — not priced: the Profile / Threaded Wheel gear grinding models are not built.`,
+      `Gear grinding required (tblGearQuality ${route.quality!.new_agma_quality_number}: must grind). Not priced: the Profile / Threaded Wheel gear grinding models are not built.`,
     );
   }
 

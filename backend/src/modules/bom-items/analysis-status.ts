@@ -1,9 +1,14 @@
+import { CAM_FEATURE_VERSION } from './costing/cam/cam-time';
 import { castingProcessOfFamily } from './costing/casting/casting-cost-summary';
 import {
   DRAWING_MEASURE_VERSION,
   knownWeightChanged,
 } from '../drawing-readings/drawing-measure';
-import { COMPOSITES_EXTRACTION_VERSION } from './costing/composites/composites-route';
+import {
+  COMPOSITES_EXTRACTION_VERSION,
+  COMPOSITES_PROCESS_GROUP,
+  type CompositeRouterGeometry,
+} from './costing/composites/composites-route';
 import { HYDROFORM_EXTRACTION_VERSION } from './costing/hydroforming/hydroforming-part';
 import { materialClassFromName } from './costing/machining/process/cost-machining-engine';
 import { PCB_GEOMETRY_VERSION } from './costing/pcb/board-graph/pcb-geometry';
@@ -58,29 +63,47 @@ export interface LiveAnalysisStatus extends AnalysisStatus {
   retryable: boolean;
 }
 
-export function machinedFlatStack(
-  family: string | null | undefined,
-  processGroup: string | null | undefined,
-  summary: Readonly<Record<string, unknown>> | null | undefined,
-): boolean {
-  if (family !== 'composite' || processGroup !== 'Composites') return false;
-  const laminate = summary?.compositeLaminate as
-    { form?: unknown; stack?: { removedVolumeMm3?: unknown } | null } | null | undefined;
-  return laminate?.form === 'flat_stack' && Number(laminate.stack?.removedVolumeMm3) > 0;
-}
-
 export function camRequired(
   family: string | null | undefined,
   processGroup: string | null | undefined,
-  summary?: Readonly<Record<string, unknown>> | null,
 ): boolean {
   return (
     (isMachiningFamily(family) && isStockMachiningProcess(processGroup)) ||
-    machinedFlatStack(family, processGroup, summary)
+    (family === 'composite' && processGroup === COMPOSITES_PROCESS_GROUP)
   );
 }
 
 export const CAM_PLANNING_VERSION = 'cam-gen-23';
+
+export function plannedFromCadFeatures(item: { scenarioOverrides?: unknown }): boolean {
+  return (
+    (item.scenarioOverrides as Record<string, unknown> | null | undefined)
+      ?.processGroup === COMPOSITES_PROCESS_GROUP
+  );
+}
+
+export function compositeRouterOf(item: {
+  scenarioOverrides?: unknown;
+  featureGraph?: { summary?: Readonly<Record<string, unknown>> | null } | null;
+}): CompositeRouterGeometry | null {
+  if (!plannedFromCadFeatures(item)) return null;
+  const laminate = item.featureGraph?.summary?.compositeLaminate as
+    { router?: CompositeRouterGeometry | null } | null | undefined;
+  return laminate?.router ?? null;
+}
+
+function routerSignature(router: CompositeRouterGeometry): string[] {
+  return [
+    ...router.holes.map(
+      (h) => `${h.id}:${h.diameter_mm}:${h.depth_mm}:${h.center_uv.join(',')}`,
+    ),
+    ...router.cutouts.map(
+      (c) => `${c.id}:${c.ring_uv.length}:${c.ring_uv[0]?.join(',') ?? ''}`,
+    ),
+    ...router.outline.map((r) => `outline:${r.length}:${r[0]?.join(',') ?? ''}`),
+    `height:${router.frame.hi - router.frame.lo}`,
+  ];
+}
 
 export function camFingerprint(item: {
   file3dPath?: string | null;
@@ -114,20 +137,11 @@ export function camFingerprint(item: {
   const calls = model
     ? camDrawingCalls(item.drawingIntelligence, item.heatTreatment)
     : [];
+  const router = compositeRouterOf(item);
   const measured = model
     ? null
     : (item.featureGraph?.summary?.['drawingMeasure'] as
         { extractionVersion?: unknown; volumeMm3?: unknown } | null | undefined);
-  const stack =
-    (
-      item.featureGraph?.summary?.compositeLaminate as
-        { form?: unknown; footprintMm?: unknown; heightMm?: unknown } | null | undefined
-    )?.form === 'flat_stack'
-      ? (item.featureGraph?.summary?.compositeLaminate as {
-          footprintMm?: unknown;
-          heightMm?: unknown;
-        })
-      : null;
   return JSON.stringify([
     model,
     model ? (item.featureGraph?.feature_graph_version ?? null) : null,
@@ -151,7 +165,9 @@ export function camFingerprint(item: {
     CAM_PLANNING_VERSION,
     stockForm,
     location,
-    ...(stack ? [[stack.footprintMm ?? null, stack.heightMm ?? null]] : []),
+    ...(plannedFromCadFeatures(item)
+      ? [[CAM_FEATURE_VERSION, ...(router ? routerSignature(router) : [])]]
+      : []),
   ]);
 }
 
@@ -233,12 +249,21 @@ export function castingStatusOf(rowStatuses: readonly string[]): AnalysisKindSta
 }
 
 const PROCESS_MEASUREMENT: Readonly<
-  Record<string, { key: string; version: string; families: readonly string[] }>
+  Record<
+    string,
+    {
+      key: string;
+      version: string;
+      families: readonly string[];
+      fields?: readonly string[];
+    }
+  >
 > = {
   Composites: {
     key: 'compositeLaminate',
     version: COMPOSITES_EXTRACTION_VERSION,
     families: ['composite'],
+    fields: ['router'],
   },
   'Sheet Metal - Hydroforming': {
     key: 'hydroformGeometry',
@@ -269,6 +294,7 @@ export function predatesProcessMeasurement(
   const measured = summary[need.key];
   if (measured === null) return false;
   const m = (typeof measured === 'object' ? measured : {}) as Record<string, unknown>;
+  if (need.fields?.some((field) => !(field in m))) return true;
   return (m.extractionVersion ?? m.extraction_version ?? m.version) !== need.version;
 }
 
@@ -464,7 +490,7 @@ export function deriveAnalysisStatus(
     camPrograms === undefined ||
     !planFrom ||
     !planFor ||
-    !camRequired(analysedFamily, item.chosenProcessGroup, item.featureGraph?.summary)
+    !camRequired(analysedFamily, item.chosenProcessGroup)
       ? 'not_required'
       : camStatusOf(camPrograms, camFingerprint(item));
 

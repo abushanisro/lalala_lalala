@@ -627,7 +627,7 @@ def analyze_geometry_advanced(
 
     With a `run_id` (letters, digits and dashes, the caller's own) the analysis can be followed while it runs: GET /analyze/progress/{run_id}.
 
-    Accepts optional `user_processes` as a JSON string — array of process objects
+    Accepts optional `user_processes` as a JSON string: array of process objects
     from the calling application's process database. When provided, the AI DFM
     analysis will evaluate each process against the actual part geometry and rank
     them by suitability. Format: [{"processName":"CNC Milling","processCategory":"Machining",
@@ -1743,6 +1743,44 @@ def cam_generate_from_drawing(
         raise HTTPException(status_code=422, detail=str(e))
     except Exception:
         raise _internal_error("Planning the NC programs from the drawing")
+
+
+class FeatureCamRequest(BaseModel):
+    frame: Dict[str, Any]
+    outline: List[List[List[float]]]
+    holes: List[Dict[str, Any]] = []
+    cutouts: List[Dict[str, Any]] = []
+    trim_face_ids: List[int] = []
+    material: str = "composite"
+    max_rpm: float = 24000.0
+    max_feed_mm_min: float = 20000.0
+
+
+@app.post("/cam/generate-features")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def cam_generate_features(
+    request: Request,
+    body: FeatureCamRequest,
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
+) -> Dict[str, Any]:
+    """
+    A laminate's router program planned from its CAD features alone (cam/feature_cam.py): a drill cycle on each hole and a contour
+    offset by the cutter's radius along each cut-out and the outline, through the laminate, in one setup along the layup direction.
+    `frame` {u, v, n, lo, hi} and the rings in u/v are the composites extraction's; each hole {id, diameter_mm, depth_mm, center_uv,
+    face_ids}, each cut-out {id, ring_uv, face_ids}. Same G-code writer as /cam/generate, so /cam/nc-time and /cam/nc-times time it.
+    """
+    from cam.feature_cam import generate_features  # type: ignore
+
+    if not (100.0 <= body.max_rpm <= 100_000.0) or not (100.0 <= body.max_feed_mm_min <= 200_000.0):
+        raise HTTPException(status_code=422, detail="max_rpm must be 100 to 100000 and max_feed_mm_min 100 to 200000")
+    try:
+        return generate_features(body.frame, body.outline, body.holes, body.cutouts, body.trim_face_ids, body.material, body.max_rpm,
+                                 body.max_feed_mm_min)
+    except (ValueError, KeyError) as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception:
+        raise _internal_error("Planning the router program from the CAD features")
 
 
 @app.post("/analyze/assembly")

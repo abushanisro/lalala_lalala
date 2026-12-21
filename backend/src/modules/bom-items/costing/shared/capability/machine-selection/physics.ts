@@ -90,6 +90,18 @@ export function classifyLaserMaterial(grade: string | null): LaserMaterialFamily
   return 'OTHER';
 }
 
+const NON_FERROUS_BASE =
+  /\b(TI|TITANIUM|MG|MAGNESIUM|NI|NICKEL|INCONEL|MONEL|HASTELLOY|ZN|ZINC|ZAMAK)\b/;
+const FERROUS = /\b(STEEL|IRON|AISI|SAE|EN|IS|DIN|S\d{3}|C\d{2})\b/;
+
+export function nonFerrousBaseMetal(grade: string | null | undefined): boolean {
+  const g = (grade ?? '').toUpperCase().replace(/([A-Z])-(\d)/g, '$1 $2');
+  const base = NON_FERROUS_BASE.exec(g);
+  if (!base) return false;
+  const ferrous = FERROUS.exec(g);
+  return !ferrous || base.index < ferrous.index;
+}
+
 interface PressBrakeRequirement {
   kind: 'press_brake';
   tonnage: number;

@@ -555,7 +555,7 @@ export default function HRRatesPage() {
                                     {!record.userId && (
                                       <span
                                         className="shrink-0 rounded-full bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 text-[9px] font-medium px-1.5 py-0.5"
-                                        title="Global benchmark reference data (machine_library) — not owned by any shop/organization"
+                                        title="Global benchmark reference data (machine_library), not owned by any shop/organization"
                                       >
                                         Global
                                       </span>
@@ -581,7 +581,7 @@ export default function HRRatesPage() {
                                     }
                                     title={
                                       shown.machineIsReference
-                                        ? 'No Direct/Indirect overhead breakdown on file for this machine — showing the bottom-up machine-economics estimate (price, life, salvage, maintenance, installation, supplies, uptime, utilization) instead, independent of overhead and labor.'
+                                        ? 'No Direct/Indirect overhead breakdown on file for this machine: showing the bottom-up machine-economics estimate (price, life, salvage, maintenance, installation, supplies, uptime, utilization) instead, independent of overhead and labor.'
                                         : sameInEveryState
                                           ? 'Not rated by state: the stored rate, the same in every state'
                                           : (parts ?? undefined)
@@ -592,7 +592,7 @@ export default function HRRatesPage() {
                                   {shown.reference != null && (
                                     <span
                                       className="ml-1 text-[9px] font-medium text-muted-foreground align-middle cursor-help"
-                                      title={`Reference only, not used for MHR: bottom-up machine-economics estimate ${formatRate(shown.reference, shownCode, shownSymbol)}/hr (price, life, salvage, maintenance, installation, supplies, uptime, utilization) — independent of overhead and labor.`}
+                                      title={`Reference only, not used for MHR: bottom-up machine-economics estimate ${formatRate(shown.reference, shownCode, shownSymbol)}/hr (price, life, salvage, maintenance, installation, supplies, uptime, utilization), independent of overhead and labor.`}
                                     >
                                       ref
                                     </span>

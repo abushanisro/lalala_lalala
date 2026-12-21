@@ -3,6 +3,7 @@ import { join } from 'path';
 
 import {
   CAM_PLANNING_VERSION,
+  compositeRouterOf,
   CLASSIFICATION_VERSION,
   MACHINING_FEATURES_VERSION,
   appliedCostStatusOf,
@@ -16,6 +17,8 @@ import {
   analysisOfAnotherModel,
   type AnalysisStatusInput,
 } from './analysis-status';
+import { CAM_FEATURE_VERSION, laminateProgramsOf } from './costing/cam/cam-time';
+import { COMPOSITES_EXTRACTION_VERSION } from './costing/composites/composites-route';
 
 const CURRENT = 4;
 const analysed = (
@@ -249,7 +252,7 @@ describe('deriveAnalysisStatus', () => {
     ).toBe('ready');
   });
 
-  it('a part set to Sheet Metal Roll Forming is stale until its analysis measures it for roll forming (rf_v3)', () => {
+  it('a part set to Sheet Metal Roll Forming is stale until its analysis measures it for roll forming (rf_v4)', () => {
     const sheet = (summary: Record<string, unknown> | undefined) => ({
       ...analysed('sheet_metal'),
       ...(summary ? { summary } : {}),
@@ -294,13 +297,20 @@ describe('deriveAnalysisStatus', () => {
         rolled({ rollFormGeometry: { extractionVersion: 'rf_v3' } }),
         'none',
         CURRENT,
+      ).cad,
+    ).toBe('stale');
+    expect(
+      deriveAnalysisStatus(
+        rolled({ rollFormGeometry: { extractionVersion: 'rf_v4' } }),
+        'none',
+        CURRENT,
       ),
     ).toMatchObject({ cad: 'ready', ready: true });
     expect(
       deriveAnalysisStatus(rolled({ rollFormGeometry: null }), 'none', CURRENT).cad,
     ).toBe('ready');
     const hydro = part({
-      featureGraph: sheet({ rollFormGeometry: { extractionVersion: 'rf_v3' } }),
+      featureGraph: sheet({ rollFormGeometry: { extractionVersion: 'rf_v4' } }),
       chosenFamilyHint: 'sheet_metal',
       chosenProcessGroup: 'Sheet Metal - Hydroforming',
     });
@@ -391,7 +401,7 @@ describe('deriveAnalysisStatus', () => {
     ).toBe('ready');
     expect(
       deriveAnalysisStatus(
-        stock({ rollFormGeometry: { extractionVersion: 'rf_v3' } }),
+        stock({ rollFormGeometry: { extractionVersion: 'rf_v4' } }),
         'none',
         CURRENT,
       ).cad,
@@ -583,7 +593,7 @@ describe('deriveAnalysisStatus: a part with only its drawing', () => {
     });
     expect(
       deriveAnalysisStatus(
-        { file2dPath: drawing, featureGraph: measured('dm_v6') },
+        { file2dPath: drawing, featureGraph: measured('dm_v7') },
         'none',
         4,
       ),
@@ -602,7 +612,7 @@ describe('deriveAnalysisStatus: a part with only its drawing', () => {
       classification: { family: 'turned' },
       summary: {
         drawingMeasure: {
-          extractionVersion: 'dm_v6',
+          extractionVersion: 'dm_v7',
           volumeBasis: {
             from: 'weight',
             known: { weightG: 135_000, source: 'person', materialGrade: 'AL 6061' },
@@ -636,7 +646,7 @@ describe('deriveAnalysisStatus: a part with only its drawing', () => {
       deriveAnalysisStatus(
         {
           file2dPath: drawing,
-          featureGraph: measured('dm_v6'),
+          featureGraph: measured('dm_v7'),
           scenarioOverrides: { finishedWeightKg: 135 },
         },
         'none',
@@ -650,7 +660,7 @@ describe('deriveAnalysisStatus: a part with only its drawing', () => {
       deriveAnalysisStatus(
         {
           file2dPath: drawing,
-          featureGraph: measured('dm_v6'),
+          featureGraph: measured('dm_v7'),
           chosenFamilyHint: 'machined',
         },
         'none',
@@ -661,7 +671,7 @@ describe('deriveAnalysisStatus: a part with only its drawing', () => {
       deriveAnalysisStatus(
         {
           file2dPath: drawing,
-          featureGraph: measured('dm_v6'),
+          featureGraph: measured('dm_v7'),
           chosenFamilyHint: 'forged',
         },
         'none',
@@ -788,7 +798,7 @@ describe("a machined part's CAM programs (user decisions 2026-12-09: cutting tim
       scenarioOverrides: { location: 'India' },
       featureGraph: {
         classification: { family: 'milled' },
-        summary: { drawingMeasure: { extractionVersion: 'dm_v6', volumeMm3: 1000 } },
+        summary: { drawingMeasure: { extractionVersion: 'dm_v7', volumeMm3: 1000 } },
       },
     });
     const status = deriveAnalysisStatus(drawing, 'none', CURRENT, true, []);
@@ -1026,6 +1036,110 @@ describe('a machining part read by an older feature recognition (MACHINING_FEATU
     for (const family of ['sheet_metal', 'plastic', 'casting']) {
       expect(deriveAnalysisStatus(read(family), 'none', CURRENT).cad).toBe('ready');
     }
+  });
+});
+
+describe("a composite laminate's CAM fingerprint", () => {
+  const router = {
+    frame: { u: [1, 0, 0], v: [0, 1, 0], n: [0, 0, 1], lo: 0, hi: 12.8 },
+    outline: [
+      [
+        [15.8, 0],
+        [0, 15.8],
+        [-15.8, 0],
+        [15.8, 0],
+      ],
+    ],
+    holes: [
+      {
+        id: 'hole-1',
+        diameter_mm: 9.6,
+        depth_mm: 12.8,
+        center_uv: [0, 0],
+        face_ids: [0],
+      },
+    ],
+    cutouts: [],
+    trim_face_ids: [3],
+  };
+  const part = (r: typeof router | null, group = 'Composites') => ({
+    fileStepPath: 'a/b/part.step',
+    scenarioOverrides: { processGroup: group },
+    featureGraph: { summary: { compositeLaminate: { router: r } } },
+  });
+
+  it('follows its router geometry and the feature planner version, and only when costed as Composites', () => {
+    const at = camFingerprint(part(router));
+    expect(JSON.parse(at)).toContainEqual(expect.arrayContaining([CAM_FEATURE_VERSION]));
+    const moved = {
+      ...router,
+      holes: router.holes.map((h) => ({ ...h, center_uv: [1, 0] })),
+    };
+    expect(camFingerprint(part(moved))).not.toBe(at);
+    expect(compositeRouterOf(part(router))).toEqual(router);
+    expect(compositeRouterOf(part(router, 'Stock Machining'))).toBeNull();
+    expect(
+      JSON.stringify(JSON.parse(camFingerprint(part(router, 'Stock Machining')))),
+    ).not.toContain(CAM_FEATURE_VERSION);
+  });
+
+  it('carries the feature planner version on a Composites part with no router geometry too, so a program milled from its whole model is stale', () => {
+    const planned = camFingerprint(part(null));
+    expect(JSON.parse(planned)).toContainEqual([CAM_FEATURE_VERSION]);
+    expect(planned).not.toBe(camFingerprint(part(router)));
+  });
+
+  it('is read by a composite line only from a program the shop uploaded or one planned from the CAD features, never one milled from the whole model', () => {
+    const row = (file_name: string, version?: string) => ({
+      file_name,
+      kind: 'mill',
+      result: { total_s: 10, ...(version ? { generated: { version } } : {}) },
+    });
+    const rows = [
+      row('model-setup-1-top.nc', CAM_PLANNING_VERSION),
+      row('model-setup-1-router-table.nc', CAM_FEATURE_VERSION),
+      row('shop-trim.nc'),
+    ];
+    expect(laminateProgramsOf(rows).map((r) => r.file_name)).toEqual([
+      'model-setup-1-router-table.nc',
+      'shop-trim.nc',
+    ]);
+  });
+
+  it('a Composites analysis summed before the router geometry was measured is stale, so it runs again by itself', () => {
+    const laminate = (fields: Record<string, unknown>) =>
+      deriveAnalysisStatus(
+        {
+          file3dPath: 'org/part.step',
+          chosenProcessGroup: 'Composites',
+          featureGraph: {
+            ...analysed('composite'),
+            summary: {
+              compositeLaminate: {
+                extractionVersion: COMPOSITES_EXTRACTION_VERSION,
+                ...fields,
+              },
+            },
+          },
+        },
+        'none',
+        CURRENT,
+      ).cad;
+    expect(laminate({})).toBe('stale');
+    expect(laminate({ router: null })).toBe('ready');
+    expect(laminate({ router })).toBe('ready');
+  });
+
+  it("is the CAD engine's feature planner version, as its planner lock records it", () => {
+    const lock = JSON.parse(
+      readFileSync(
+        join(__dirname, '../../../../cad-engine/cam/planner.lock.json'),
+        'utf8',
+      ),
+    ) as Record<string, { version: string }>;
+    expect(lock['cam.feature_cam']).toEqual(
+      expect.objectContaining({ version: CAM_FEATURE_VERSION }),
+    );
   });
 });
 

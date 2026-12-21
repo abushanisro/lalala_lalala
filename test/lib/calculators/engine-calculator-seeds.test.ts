@@ -86,7 +86,7 @@ describe('a line run once per group (thread sizes)', () => {
       'Bar Diameter': 30,
     });
     expect(seeds['rigid-tapping']!.provenance['Thread Diameter']).toBe(
-      'Thread size M2 — M2, the first of 2 groups (M2, M3)',
+      'Thread size M2 · M2, the first of 2 groups (M2, M3)',
     );
   });
 });
