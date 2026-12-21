@@ -119,8 +119,8 @@ export function RouteCompareList({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 px-4 py-2.5">
+    <div className="flex flex-col lg:h-full lg:min-h-0">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-border/60 px-4 py-2.5">
         <div className="min-w-0">
           <h3 className="text-sm font-semibold leading-tight">Manufacturing route</h3>
           <p className="text-[11px] leading-tight text-muted-foreground">
@@ -176,7 +176,7 @@ export function RouteCompareList({
         role="radiogroup"
         aria-labelledby={groupId}
         onKeyDown={handleKeyDown}
-        className="min-h-0 flex-1 overflow-y-auto"
+        className="wrap-break-word lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:scrollbar-gutter-stable"
       >
         <span id={groupId} className="sr-only">
           Manufacturing route
@@ -184,14 +184,14 @@ export function RouteCompareList({
 
         {groups.map((group) => (
           <section key={group.family}>
-            <header className="sticky top-0 z-10 border-b border-border/60 bg-background/95 px-4 py-2 backdrop-blur-sm">
+            <header className="sticky top-0 z-10 border-b border-border/60 bg-background px-4 py-2">
               <h4 className="text-[11px] font-semibold uppercase tracking-wide text-foreground/80">
                 {group.title}
               </h4>
-              <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-                {group.description}
-              </p>
             </header>
+            <p className="border-b border-border/60 px-4 py-2 text-[11px] leading-snug text-muted-foreground">
+              {group.description}
+            </p>
 
             <div className="divide-y divide-border/40">
               {group.nodes.map((node) => {
@@ -225,7 +225,7 @@ export function RouteCompareList({
                       }
                     }}
                     className={cn(
-                      'group relative flex items-start gap-3 px-4 py-2.5 outline-hidden transition-colors',
+                      'group relative flex select-none items-start gap-3 px-4 py-2.5 outline-hidden transition-colors',
                       'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40',
                       node.selectable
                         ? 'cursor-pointer hover:bg-muted/30'

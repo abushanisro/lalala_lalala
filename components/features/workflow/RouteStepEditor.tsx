@@ -215,7 +215,7 @@ export function RouteStepEditor({
   const deltaLabel = fmtSignedMoney(delta, currencySymbol);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex flex-col lg:h-full lg:min-h-0">
       <div className="shrink-0 border-b border-border/60 px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <h3 className="text-sm font-semibold leading-tight">{route.label}</h3>
@@ -246,7 +246,7 @@ export function RouteStepEditor({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
+      <div className="space-y-3 px-4 py-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:scrollbar-gutter-stable">
         {!route.feasible && route.infeasibleReason && (
           <Callout tone="red" icon={<AlertTriangle className="h-3.5 w-3.5" />}>
             {route.infeasibleReason}
