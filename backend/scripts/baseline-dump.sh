@@ -18,7 +18,7 @@ schema_only=false
 [ "${1:-}" = "--schema-only" ] && { schema_only=true; shift; }
 source_url="${1:?usage: baseline-dump.sh [--schema-only] <source-connection-url> <output-dir>}"
 out="${2:?usage: baseline-dump.sh [--schema-only] <source-connection-url> <output-dir>}"
-IMAGE="${POSTGRES_IMAGE:-postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67}"
+IMAGE="${POSTGRES_IMAGE:-postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325}"
 [ ! -e "$out" ] || { echo "refusing: $out already exists"; exit 1; }
 mkdir -p "$out"
 net=(); [ -z "${DOCKER_NETWORK:-}" ] || net=(--network "$DOCKER_NETWORK")

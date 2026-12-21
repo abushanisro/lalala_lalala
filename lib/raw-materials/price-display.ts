@@ -18,6 +18,34 @@ export function stockLocationOf(region: CostRegion): StockLocation | null {
   return region === 'india' ? 'India' : region === 'usa' ? 'USA' : null;
 }
 
+export interface RegionalCosts {
+  costIndia?: number | undefined;
+  costUsa?: number | undefined;
+  costChina?: number | undefined;
+  costMexico?: number | undefined;
+  costFrance?: number | undefined;
+  costGermany?: number | undefined;
+  costWEurope?: number | undefined;
+  costEEurope?: number | undefined;
+}
+
+export function regionCostOf(
+  material: RegionalCosts,
+  region: CostRegion,
+): number | undefined {
+  const byRegion: Record<CostRegion, number | undefined> = {
+    india: material.costIndia,
+    usa: material.costUsa,
+    china: material.costChina,
+    mexico: material.costMexico,
+    france: material.costFrance,
+    germany: material.costGermany,
+    w_europe: material.costWEurope,
+    e_europe: material.costEEurope,
+  };
+  return byRegion[region];
+}
+
 const usd = (value: number, digits: number) => `$${value.toFixed(digits)}`;
 const inr = (value: number) =>
   `₹${value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

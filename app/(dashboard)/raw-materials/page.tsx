@@ -70,6 +70,7 @@ import { useMaterialFilters } from '@/lib/hooks/useMaterialFilters';
 import {
   COST_REGION_LABELS,
   indiaPriceProvenance,
+  regionCostOf,
   shownPrice,
   stockLocationOf,
   type CostRegion,
@@ -146,19 +147,8 @@ export default function RawMaterialsPage() {
   const inrPerUsd = exchangeRates?.USD ?? null;
   const stockLocation = stockLocationOf(costRegion);
 
-  const regionCostUsd = (material: RawMaterial): number | undefined => {
-    const costMap: Record<CostRegion, number | undefined> = {
-      india: material.costIndia,
-      usa: material.costUsa,
-      china: material.costChina,
-      mexico: material.costMexico,
-      france: material.costFrance,
-      germany: material.costGermany,
-      w_europe: material.costWEurope,
-      e_europe: material.costEEurope,
-    };
-    return costMap[costRegion];
-  };
+  const regionCostUsd = (material: RawMaterial): number | undefined =>
+    regionCostOf(material, costRegion);
 
   const renderCostDisplay = (material: RawMaterial) => {
     const shown = shownPrice(regionCostUsd(material), costRegion, inrPerUsd);
@@ -1446,6 +1436,8 @@ export default function RawMaterialsPage() {
             {editingMaterial && (
               <RawMaterialEditForm
                 materialId={editingMaterial.id}
+                region={costRegion}
+                inrPerUsd={inrPerUsd}
                 onClose={() => {
                   setEditDialogOpen(false);
                 }}

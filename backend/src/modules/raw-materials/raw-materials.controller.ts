@@ -33,7 +33,10 @@ import {
 import { RawMaterialsService } from './raw-materials.service';
 import { MaterialStockPricesService } from './services/material-stock-prices.service';
 import { SaveRawMaterialEditorDto } from './dto/raw-material-editor.dto';
-import { RawMaterialEditorService } from './services/raw-material-editor.service';
+import {
+  EDITOR_SAVE_ROLE,
+  RawMaterialEditorService,
+} from './services/raw-material-editor.service';
 import { CreateRawMaterialDto, QueryRawMaterialsDto } from './dto/raw-materials.dto';
 import { MATERIAL_CLASSES, MaterialShape } from './constants/raw-material.constants';
 import {
@@ -228,18 +231,21 @@ export class RawMaterialsController {
 
   @OrgRole('viewer')
   @Get(':id/editor')
+  @UseGuards(OrganizationContextGuard)
   @ApiOperation({
-    summary: 'Everything the edit form shows for one material, in one response',
+    summary:
+      'Everything the edit form shows for one material, in one response, and whether the caller may save it',
   })
   async getEditor(
     @Param('id') id: string,
     @CurrentUser() user: User,
     @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
   ) {
-    return this.editorService.load(id, user.id, token);
+    return this.editorService.load(id, user.id, token, organizationId);
   }
 
-  @OrgRole('admin')
+  @OrgRole(EDITOR_SAVE_ROLE)
   @Put(':id/editor')
   @UseGuards(OrganizationContextGuard)
   @ApiOperation({

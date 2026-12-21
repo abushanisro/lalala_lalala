@@ -7,7 +7,7 @@ set -euo pipefail
 
 archive="${1:?usage: restore-check.sh <backup.tar.age>}"
 identity="${AGE_IDENTITY:?set AGE_IDENTITY to the age private key file}"
-IMAGE="${POSTGRES_IMAGE:-postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67}"
+IMAGE="${POSTGRES_IMAGE:-postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325}"
 work="$(mktemp -d)"
 name="restorecheck-$$"
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
