@@ -453,6 +453,8 @@ export interface RawMaterialEditorData {
   properties: RawMaterialProperty[];
   stockPrices: MaterialStockPriceRow[];
   stockForms: string[];
+  editable: boolean;
+  readOnlyReason: string | null;
 }
 
 export interface RawMaterialEditorSave {

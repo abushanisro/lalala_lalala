@@ -25175,7 +25175,7 @@
             "bearer": []
           }
         ],
-        "summary": "Everything the edit form shows for one material, in one response",
+        "summary": "Everything the edit form shows for one material, in one response, and whether the caller may save it",
         "tags": [
           "Raw Materials"
         ]

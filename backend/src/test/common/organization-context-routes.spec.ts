@@ -14,6 +14,7 @@ describe("routes that act for the caller's organization resolve it", () => {
     [FxController, 'listExchangeRates'],
     [FxController, 'setExchangeRate'],
     [FxController, 'getRate'],
+    [RawMaterialsController, 'getEditor'],
     [RawMaterialsController, 'saveEditor'],
   ] as const)('%p.%s', (controller, method) => {
     expect(guarded(controller, method)).toContain(OrganizationContextGuard);
