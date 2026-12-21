@@ -44,7 +44,7 @@ services:
     ports: ["127.0.0.1:${LOCAL_API_PORT:-3001}:3000"]
 
   storage:
-    image: chrislusf/seaweedfs@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+    image: chrislusf/seaweedfs@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
     restart: unless-stopped
     command: ["server", "-s3", "-s3.config=/s3.json", "-dir=/data"]
     ports: ["127.0.0.1:${LOCAL_S3_PORT:-8333}:8333"]
