@@ -99,7 +99,7 @@ import {
   zoomOnto,
 } from '@/lib/viewer/feature-zoom';
 
-import { FlatPatternView } from './flat-pattern-view';
+import { FlatPatternDialog } from './flat-pattern-view';
 import { MeasurementOverlay, getResultColors } from './measurement-overlay';
 import { MeasurementPanel } from './measurement-panel';
 import { NestView } from './nest-view';
@@ -4945,34 +4945,27 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
             </Dialog>
           )}
           {flatPatternOutlinePointsMm && (
-            <Dialog open={showFlatPatternView} onOpenChange={setShowFlatPatternView}>
-              <DialogContent className="max-w-[95vw] w-[1100px] h-[85vh] flex flex-col p-0 gap-0 bg-[#2b2b2b] border-[#555555] text-white">
-                <DialogHeader className="px-4 py-3 border-b border-[#555555] shrink-0">
-                  <DialogTitle className="text-white text-sm font-medium">
-                    Flat Pattern{flatPatternPartName ? ` · ${flatPatternPartName}` : ''}
-                  </DialogTitle>
-                </DialogHeader>
-                <FlatPatternView
-                  bomItemId={bomItemId}
-                  blanks={flatPatternBlanks}
-                  partName={flatPatternPartName}
-                  outlinePointsMm={flatPatternOutlinePointsMm}
-                  holesMm={flatPatternHolesMm}
-                  outlineSource={flatPatternOutlineSource}
-                  boundingLengthMm={flatPatternBoundingLengthMm}
-                  boundingWidthMm={flatPatternBoundingWidthMm}
-                  flatPatternAreaMm2={flatPatternAreaMm2}
-                  materialLabel={nestMaterialLabel}
-                  gradeLabel={nestGradeLabel}
-                  processConflict={processConflict}
-                  thicknessMm={sheetThickness}
-                  cutLengthMm={flatPatternCutLengthMm}
-                  bendCount={flatPatternBendCount}
-                  holeCount={flatPatternHoleCount}
-                  pierceCount={flatPatternPierceCount}
-                />
-              </DialogContent>
-            </Dialog>
+            <FlatPatternDialog
+              open={showFlatPatternView}
+              onOpenChange={setShowFlatPatternView}
+              bomItemId={bomItemId}
+              blanks={flatPatternBlanks}
+              partName={flatPatternPartName}
+              outlinePointsMm={flatPatternOutlinePointsMm}
+              holesMm={flatPatternHolesMm}
+              outlineSource={flatPatternOutlineSource}
+              boundingLengthMm={flatPatternBoundingLengthMm}
+              boundingWidthMm={flatPatternBoundingWidthMm}
+              flatPatternAreaMm2={flatPatternAreaMm2}
+              materialLabel={nestMaterialLabel}
+              gradeLabel={nestGradeLabel}
+              processConflict={processConflict}
+              thicknessMm={sheetThickness}
+              cutLengthMm={flatPatternCutLengthMm}
+              bendCount={flatPatternBendCount}
+              holeCount={flatPatternHoleCount}
+              pierceCount={flatPatternPierceCount}
+            />
           )}
           <SetupAxesCtx.Provider value={setupAxesValue}>
             <ToolpathCtx.Provider value={toolpath ?? null}>

@@ -12,12 +12,14 @@ export interface ViewBox {
 export function useSvgPanZoom(
   contentWidthMm: number | undefined,
   contentLengthMm: number | undefined,
+  fit?: ViewBox | null,
 ) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [viewBox, setViewBox] = useState<ViewBox | null>(null);
   const dragRef = useRef<{ startX: number; startY: number; vb: ViewBox } | null>(null);
 
   const fittedViewBox = useMemo<ViewBox | null>(() => {
+    if (fit) return fit;
     if (!contentWidthMm || !contentLengthMm) return null;
     const pad = Math.max(contentWidthMm, contentLengthMm) * 0.05;
     return {
@@ -26,7 +28,7 @@ export function useSvgPanZoom(
       w: contentWidthMm + pad * 2,
       h: contentLengthMm + pad * 2,
     };
-  }, [contentWidthMm, contentLengthMm]);
+  }, [fit, contentWidthMm, contentLengthMm]);
 
   const effectiveViewBox = viewBox ?? fittedViewBox;
 
