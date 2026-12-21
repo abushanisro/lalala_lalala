@@ -180,6 +180,23 @@ def test_holes_off_the_axis_are_drilled_by_live_tools_from_the_turned_piece(ring
         assert p["gcode"].splitlines()[1].startswith(f"O{out['programs'].index(p) + 1:04d} (LIVE TOOL ")
 
 
+def test_live_tools_turn_at_the_live_tool_spindles_own_top_speed_not_the_main_spindles():
+    shape = _milled_shaft()
+    main_only = generate_turning(shape, "aluminium", 5000)
+    live = generate_turning(shape, "aluminium", 5000, live_rpm=10000)
+    lathe_tools = lambda out: [t for t in out["tools"] if t["number"] % 101 == 0 and t["number"] >= 101]
+    milling = lambda out: [t for t in out["tools"] if t not in lathe_tools(out) and t["kind"] in ("end", "finish", "drill", "spot")]
+    assert lathe_tools(main_only) == lathe_tools(live)
+    assert max(t["rpm"] for t in milling(main_only)) <= 5000
+    assert max(t["rpm"] for t in milling(live)) == 10000
+    for t in milling(live):
+        assert t["rpm"] == min(10000, t["rpm_wanted"])
+    assert any("live tool spindle's 10000 rpm" in a for a in live["assumptions"])
+    held = sum(nc_program_time(p["gcode"], LATHE, "lathe", spindle_limit_rpm=5000)["total_s"] for p in _live(main_only))
+    fast = sum(nc_program_time(p["gcode"], LATHE, "lathe", spindle_limit_rpm=5000, live_limit_rpm=10000)["total_s"] for p in _live(live))
+    assert fast < held
+
+
 def test_a_flat_a_slot_and_a_cross_hole_are_milled_and_drilled_and_nothing_turned_is_cut_again():
     shape = _milled_shaft()
     out = generate_turning(shape, "steel", 4000)

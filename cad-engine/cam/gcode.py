@@ -150,9 +150,10 @@ def reading_kind(text: str, kind: str) -> str:
 
 
 def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping_reverse_s: float = 0.0,
-          spindle_limit_rpm: Optional[float] = None) -> Program:
-    limit = spindle_limit_rpm if spindle_limit_rpm is not None and spindle_limit_rpm > 0 else None
+          spindle_limit_rpm: Optional[float] = None, live_limit_rpm: Optional[float] = None) -> Program:
     lathe = reading_kind(text, kind) == "lathe"
+    live = not lathe and live_limit_rpm is not None and live_limit_rpm > 0
+    limit = live_limit_rpm if live else spindle_limit_rpm if spindle_limit_rpm is not None and spindle_limit_rpm > 0 else None
     wire = kind == "wire"
     s = _State(lathe)
     prog = Program()
@@ -198,7 +199,7 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
         f = s.feed * s.scale
         if not s.per_rev:
             if limit is not None and not s.css and s.speed > limit:
-                prog.warn("spindle_limit", n, f"spindle speeds above this machine's {limit:g} rpm run at it, their feeds slowed in proportion")
+                prog.warn("spindle_limit", n, f"spindle speeds above this machine's {'live tool ' if live else ''}{limit:g} rpm run at it, their feeds slowed in proportion")
                 return f * limit / s.speed
             return f
         rpm = spindle_rpm(x_radius)

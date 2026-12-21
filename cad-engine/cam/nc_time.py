@@ -6,7 +6,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from cam.gcode import Event, Move, Program, UNREAD_MOTION, parse
 from cam.motion import MachineLimits, time_feed_chain, time_rapid, time_to_change_position
 
-VERSION = "nc-time-7"
+VERSION = "nc-time-8"
 
 
 def _bucket() -> Dict[str, float]:
@@ -137,16 +137,17 @@ def time_program(prog: Program, m: MachineLimits) -> Dict[str, Any]:
 
 
 def nc_program_time(text: str, machine: MachineLimits, kind: str = "mill", peck_clearance_mm: float = 0.5,
-                    tapping_reverse_s: float = 0.0, spindle_limit_rpm: Optional[float] = None) -> Dict[str, Any]:
-    return time_program(parse(text, kind, peck_clearance_mm, tapping_reverse_s, spindle_limit_rpm), machine)
+                    tapping_reverse_s: float = 0.0, spindle_limit_rpm: Optional[float] = None,
+                    live_limit_rpm: Optional[float] = None) -> Dict[str, Any]:
+    return time_program(parse(text, kind, peck_clearance_mm, tapping_reverse_s, spindle_limit_rpm, live_limit_rpm), machine)
 
 
-def nc_program_times(text: str, machines: List[Tuple[str, MachineLimits, Optional[float]]], kind: str = "mill",
+def nc_program_times(text: str, machines: List[Tuple[str, MachineLimits, Optional[float], Optional[float]]], kind: str = "mill",
                      peck_clearance_mm: float = 0.5, tapping_reverse_s: float = 0.0) -> Dict[str, Dict[str, Any]]:
-    read: Dict[Optional[float], Program] = {}
+    read: Dict[Tuple[Optional[float], Optional[float]], Program] = {}
     out: Dict[str, Dict[str, Any]] = {}
-    for key, limits, rpm in machines:
-        if rpm not in read:
-            read[rpm] = parse(text, kind, peck_clearance_mm, tapping_reverse_s, rpm)
-        out[key] = time_program(read[rpm], limits)
+    for key, limits, rpm, live in machines:
+        if (rpm, live) not in read:
+            read[(rpm, live)] = parse(text, kind, peck_clearance_mm, tapping_reverse_s, rpm, live)
+        out[key] = time_program(read[(rpm, live)], limits)
     return out

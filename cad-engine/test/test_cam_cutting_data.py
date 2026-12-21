@@ -176,5 +176,29 @@ class TestBallOnASlope:
         assert without.semi_finish_feed(u) == pytest.approx(u.feed / FINISH_FZ)
 
 
+class TestSpindleSpeedFromTheFormula:
+    def test_every_tool_turns_at_1000_vc_over_pi_d_held_to_the_machines_top_speed(self):
+        cut = CUTTING["aluminium"]
+        for top in (10000.0, 20000.0, 40000.0):
+            p = Planner(cut, max_rpm=top, max_feed=50000.0)
+            for kind, d, vc in (("end", 12.0, cut["vc"]), ("end", 40.0, cut["vc"]), ("face", 50.0, cut["face_vc"]),
+                                ("drill", 8.5, cut["drill_vc"]), ("spot", 10.0, cut["drill_vc"])):
+                t = p.rates(kind, d)
+                formula = vc * 1000.0 / (math.pi * d)
+                assert t.rpm_wanted == pytest.approx(formula, abs=0.5), (kind, d, top)
+                assert t.rpm == pytest.approx(min(top, formula), abs=0.5), (kind, d, top)
+
+    def test_a_cutter_the_machine_does_not_hold_turns_at_the_formula_not_at_the_top_speed(self):
+        p = Planner(CUTTING["aluminium"], max_rpm=10000.0, max_feed=50000.0)
+        big = p.rates("end", 40.0)
+        assert big.rpm < 10000.0 * 0.6 and big.rpm == big.rpm_wanted
+
+    def test_a_tap_is_held_to_the_rigid_tapping_limit_and_states_what_the_formula_gave(self):
+        p = Planner(CUTTING["aluminium"], max_rpm=20000.0, max_feed=50000.0)
+        t = p.rates("tap", 2.5, pitch=0.45)
+        assert t.rpm == pytest.approx(min(3000.0, CUTTING["aluminium"]["tap_vc"] * 1000.0 / (math.pi * 2.5)), abs=0.5)
+        assert t.rpm_wanted >= t.rpm
+
+
 def test_the_labels_are_the_apps():
     assert {MAKER, MACHINE, ASSUMPTION, CALCULATED} == {"manufacturer", "machine_data", "assumption", "calculated"}

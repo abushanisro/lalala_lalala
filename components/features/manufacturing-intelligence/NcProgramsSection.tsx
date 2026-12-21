@@ -62,6 +62,7 @@ import {
   type Toolpath,
   type ToolpathOverlay,
   toolSheet,
+  spindleHeldFrom,
   toolSpeedText,
   workPlaneName,
 } from '@/lib/cam/nc-programs';
@@ -1549,7 +1550,7 @@ function ToolSheet({
             <th className="pr-2 text-right font-normal">Teeth</th>
             <th
               className="pr-2 text-right font-normal"
-              title="The tool's own cutting data. An operation where the cutter reaches deep turns slower: its own speed is in the operations table. A lathe tool at constant surface speed: from where its cut starts to where it ends"
+              title="n = 1000 × vc ÷ (π × D), from the tool's cutting speed and diameter, held to the machine's top spindle speed (and a rigid tap's limit) where the formula asks for more. An operation where the cutter reaches deep turns slower: its own speed is in the operations table. A lathe tool at constant surface speed: from where its cut starts to where it ends"
             >
               Base rpm
             </th>
@@ -1583,38 +1584,48 @@ function ToolSheet({
           </tr>
         </thead>
         <tbody>
-          {rows.map((t) => (
-            <tr key={t.tool} className="border-b border-border/50">
-              <td className="py-0.5 pr-2 font-medium">
-                {t.tool === 'Not set' ? 'Not set' : `T${t.tool}`}
-              </td>
-              <td className="max-w-[12rem] truncate pr-2" title={t.label ?? ''}>
-                {t.label ?? 'Not set'}
-              </td>
-              <td className="pr-2 text-right">{t.diameterMm ?? 'Not set'}</td>
-              <td className="pr-2 text-right">{t.teeth ?? 'Not set'}</td>
-              <td className="pr-2 text-right">{toolSpeedText(t).rpm}</td>
-              <td className="pr-2 text-right">{toolSpeedText(t).feed}</td>
-              <td className="pr-2 text-right">
-                {t.vc != null ? Math.round(t.vc).toLocaleString() : 'Not set'}
-              </td>
-              <td className="pr-2 text-right">
-                {t.fz != null ? t.fz.toFixed(3) : 'Not set'}
-              </td>
-              <td className="pr-2 text-right">
-                {t.ap != null && t.ae != null
-                  ? `${t.ap.toFixed(1)} × ${t.ae.toFixed(1)}`
-                  : t.ap != null
-                    ? t.ap.toFixed(1)
-                    : t.ae != null
-                      ? `ae ${t.ae.toFixed(1)}`
-                      : 'Not set'}
-              </td>
-              <td className="pr-2 text-right">{t.operations}</td>
-              <td className="pr-2 text-right">{formatSeconds(t.cuttingS)}</td>
-              <td className="text-right font-medium">{formatSeconds(t.totalS)}</td>
-            </tr>
-          ))}
+          {rows.map((t) => {
+            const formula = spindleHeldFrom(t);
+            return (
+              <tr key={t.tool} className="border-b border-border/50">
+                <td className="py-0.5 pr-2 font-medium">
+                  {t.tool === 'Not set' ? 'Not set' : `T${t.tool}`}
+                </td>
+                <td className="max-w-[12rem] truncate pr-2" title={t.label ?? ''}>
+                  {t.label ?? 'Not set'}
+                </td>
+                <td className="pr-2 text-right">{t.diameterMm ?? 'Not set'}</td>
+                <td className="pr-2 text-right">{t.teeth ?? 'Not set'}</td>
+                <td className="pr-2 text-right">
+                  {toolSpeedText(t).rpm}
+                  {formula != null && (
+                    <span className="block text-[10px] text-muted-foreground">
+                      formula {Math.round(formula).toLocaleString()}
+                    </span>
+                  )}
+                </td>
+                <td className="pr-2 text-right">{toolSpeedText(t).feed}</td>
+                <td className="pr-2 text-right">
+                  {t.vc != null ? Math.round(t.vc).toLocaleString() : 'Not set'}
+                </td>
+                <td className="pr-2 text-right">
+                  {t.fz != null ? t.fz.toFixed(3) : 'Not set'}
+                </td>
+                <td className="pr-2 text-right">
+                  {t.ap != null && t.ae != null
+                    ? `${t.ap.toFixed(1)} × ${t.ae.toFixed(1)}`
+                    : t.ap != null
+                      ? t.ap.toFixed(1)
+                      : t.ae != null
+                        ? `ae ${t.ae.toFixed(1)}`
+                        : 'Not set'}
+                </td>
+                <td className="pr-2 text-right">{t.operations}</td>
+                <td className="pr-2 text-right">{formatSeconds(t.cuttingS)}</td>
+                <td className="text-right font-medium">{formatSeconds(t.totalS)}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

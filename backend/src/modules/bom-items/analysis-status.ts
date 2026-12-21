@@ -73,7 +73,7 @@ export function camRequired(
   );
 }
 
-export const CAM_PLANNING_VERSION = 'cam-gen-23';
+export const CAM_PLANNING_VERSION = 'cam-gen-24';
 
 export function plannedFromCadFeatures(item: { scenarioOverrides?: unknown }): boolean {
   return (

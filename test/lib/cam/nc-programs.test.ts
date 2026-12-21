@@ -333,6 +333,46 @@ describe('a setup sheet and a point readout', () => {
     expect(row).toMatchObject({ vc: 610, fz: 0.191, ap: 20, ae: 10 });
   });
 
+  it("states the speed the formula gives where the machine's top speed holds the tool below it", async () => {
+    const { toolSheet, spindleHeldFrom } = await import('@/lib/cam/nc-programs');
+    const op = (tool: string) => ({
+      index: 0,
+      tool,
+      label: 'x',
+      firstLine: 1,
+      lastLine: 2,
+      totalS: 60,
+      cuttingS: 50,
+      rapidS: 0,
+      toolChangeS: 0,
+      dwellS: 0,
+      cuttingMm: 100,
+    });
+    const end = (number: number, diameterMm: number, rpm: number, rpmWanted: number) => ({
+      number,
+      kind: 'end',
+      diameterMm,
+      teeth: 3,
+      label: `END MILL D${String(diameterMm)}`,
+      rpm,
+      rpmWanted,
+      feedMmMin: rpm * 3 * 0.15,
+      vc: (rpm * Math.PI * diameterMm) / 1000,
+    });
+    const [held, free] = toolSheet({
+      operations: [op('2'), op('3')],
+      generated: {
+        tools: [end(2, 12, 10000, 16181), end(3, 40, 4854, 4854)],
+      } as never,
+    });
+    if (!held || !free) throw new Error('two tools expected');
+    expect(held.rpmWanted).toBe(16181);
+    expect(spindleHeldFrom(held)).toBe(16181);
+    expect(spindleHeldFrom(free)).toBeNull();
+    expect(spindleHeldFrom({ rpm: 1459, rpmTo: 4000, rpmWanted: 9000 })).toBeNull();
+    expect(spindleHeldFrom({ rpm: 1459, rpmTo: null, rpmWanted: null })).toBeNull();
+  });
+
   it('lists a lathe tool under the number its program calls it by, with its speed range at constant surface speed', async () => {
     const { toolSheet, toolSpeedText } = await import('@/lib/cam/nc-programs');
     const op = (tool: string) => ({
