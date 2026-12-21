@@ -98,3 +98,5 @@ updates:
     target-branch: develop
     directory: /cad-engine
     schedule: { interval: weekly }
+    groups:
+      opentelemetry: { patterns: ["opentelemetry-*"] }
