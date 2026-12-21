@@ -33,16 +33,18 @@ export interface OwnRegionPrice {
   secondary: string | null;
 }
 
-function StockPricesSection({
+export function StockPricesSection({
   materialId,
   region,
   inrPerUsd,
   ownPrice,
+  className = 'mt-5',
 }: {
   materialId: string;
   region: CostRegion;
   inrPerUsd: number | null;
   ownPrice: OwnRegionPrice | null;
+  className?: string;
 }) {
   const { data: forms } = useStockForms();
   const { data: prices, isLoading } = useRawMaterialStockPrices(materialId);
@@ -60,7 +62,7 @@ function StockPricesSection({
 
   if (!location) {
     return (
-      <div className="mt-5 space-y-1">
+      <div className={`${className} space-y-1`}>
         <div className="text-sm font-semibold">Stock prices ({regionLabel})</div>
         <p className="text-xs text-muted-foreground">
           Stock-form prices are kept for India and the USA only. In {regionLabel} a part
@@ -71,7 +73,7 @@ function StockPricesSection({
   }
 
   return (
-    <div className="mt-5 space-y-3">
+    <div className={`${className} space-y-3`}>
       <div className="text-sm font-semibold">
         Stock prices ({regionLabel}, {unit})
       </div>
