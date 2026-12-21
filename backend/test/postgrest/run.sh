@@ -3,7 +3,7 @@
 #   npm run test:postgrest        (from backend/)
 set -euo pipefail
 cd "$(dirname "$0")"
-PG_IMAGE="${POSTGRES_IMAGE:-postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67}"
+PG_IMAGE="${POSTGRES_IMAGE:-postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325}"
 REST_IMAGE="postgrest/postgrest@sha256:1347d7552b88f17832912c06afbf7c43209af6eeeb60834b04aae12c9bd9d5cc"
 ID="pgrst-smoke-$$"
 cleanup() { docker rm -f "$ID-pg" "$ID-rest" >/dev/null 2>&1 || true; docker network rm "$ID" >/dev/null 2>&1 || true; }
