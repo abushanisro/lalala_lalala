@@ -47,7 +47,10 @@ describe('the Postgres image', () => {
 
   it('is the same image wherever it is pinned: a script never dumps or loads with another version than the server runs', () => {
     expect(sameMajor.length).toBeGreaterThan(10);
-    expect(sameMajor.filter(({ image }) => image !== dataTier)).toEqual([]);
+    const behind = sameMajor
+      .filter(({ image }) => image !== dataTier)
+      .map(({ file }) => file);
+    expect(behind, `pin ${dataTier ?? ''} in these files as well`).toEqual([]);
   });
 
   it('any other pinned Postgres is the upgrade target: a newer major, the same image in every place', () => {

@@ -5,7 +5,7 @@
 #   npm run test:schema-drift        (from backend/)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-IMAGE="${POSTGRES_IMAGE:-postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67}"
+IMAGE="${POSTGRES_IMAGE:-postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325}"
 ID="drift-test-$$"; WORK="$(mktemp -d)"
 cleanup() { docker rm -f "$ID-live" >/dev/null 2>&1 || true; docker network rm "$ID" >/dev/null 2>&1 || true; rm -rf "$WORK"; }
 trap cleanup EXIT
