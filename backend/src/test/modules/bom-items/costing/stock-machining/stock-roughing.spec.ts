@@ -97,7 +97,8 @@ const AL: StockMachiningMaterialInput = {
   scrapCostPercent: 9,
   pricePerKgUsd: { plate: PRICE, rectangular_bar: PRICE },
 };
-const PLATE_KG = (914.4 * 457.2 * 12.7 * 2700) / 1e9;
+const PLATE_KG = (914.4 * 457.2 * 14.2875 * 2700) / 1e9;
+const CUT_BLANK_MM3 = (5058.6 + 397.81 * 5 + Math.PI * 5 ** 2) * 14.2875;
 
 const CUTTER: PerimeterCutter = {
   matClass: 'aluminum',
@@ -334,17 +335,17 @@ describe("All Bulk Milling: the data's default, unchanged", () => {
 });
 
 describe('every technique is priced beside the quoted one', () => {
-  it('All Bulk Milling: 45 blanks a plate, sawn', () => {
+  it('All Bulk Milling: 35 blanks a plate, sawn', () => {
     const o = option(plan({}, { sawCosted: true }), 'all_bulk_milling');
     expect(o).toMatchObject({
       label: 'All Bulk Milling',
       chosen: true,
       unavailable: null,
-      partsPerPlate: 45,
+      partsPerPlate: 35,
       processes: [],
     });
-    expect(o.materialCost).toBeCloseTo((PLATE_KG / 45) * PRICE, 9);
-    expect(o.pieceVolumeMm3).toBeCloseTo(163.7 * 46.2 * 12.7, 6);
+    expect(o.materialCost).toBeCloseTo((PLATE_KG / 35) * PRICE, 9);
+    expect(o.pieceVolumeMm3).toBeCloseTo(177.8 * 57.15 * 14.2875, 6);
     expect(o.separation!.process).toBe('Band Saw');
     expect(o.separation!.cost).toBeGreaterThan(0);
     expect(o.separation!.timeSec).toBeGreaterThan(0);
@@ -367,7 +368,7 @@ describe('every technique is priced beside the quoted one', () => {
       processes: [],
     });
     expect(o.materialCost).toBeCloseTo((PLATE_KG / 40) * PRICE, 9);
-    expect(o.pieceVolumeMm3).toBeCloseTo(64244.22, 6);
+    expect(o.pieceVolumeMm3).toBeCloseTo(5058.6 * 14.2875, 6);
     expect(o.separation!.process).toBe('Perimeter Milling');
     expect(o.separation!.cost).toBeNull();
     expect(o.separation!.timeSec).toBeCloseTo(35.005, 2);
@@ -381,11 +382,11 @@ describe('every technique is priced beside the quoted one', () => {
       unavailable: null,
     });
     const laser = (PLATE_KG / 35) * PRICE + 1.2;
-    const waterjet = (PLATE_KG / 45) * PRICE + 2.5;
+    const waterjet = (PLATE_KG / 40) * PRICE + 2.5;
     expect(laser).toBeLessThan(waterjet);
     expect(o.partsPerPlate).toBe(35);
     expect(o.materialCost).toBeCloseTo((PLATE_KG / 35) * PRICE, 9);
-    expect(o.pieceVolumeMm3).toBeCloseTo(75029.76, 1);
+    expect(o.pieceVolumeMm3).toBeCloseTo(CUT_BLANK_MM3, 1);
     expect(o.separation).toEqual({
       process: 'Laser Cut',
       machineClass: 'fiber_laser',
@@ -417,16 +418,16 @@ describe('every technique is priced beside the quoted one', () => {
         null,
         'sm_reference_data nestingCutRate OxyFuelCut holds no feed data for Aluminum, ANSI 6061',
       ],
-      ['Waterjet Cut', false, 45, 2.5, null],
+      ['Waterjet Cut', false, 40, 2.5, null],
     ]);
-    expect(o.processes[3]!.materialCost).toBeCloseTo((PLATE_KG / 45) * PRICE, 9);
+    expect(o.processes[3]!.materialCost).toBeCloseTo((PLATE_KG / 40) * PRICE, 9);
   });
 
   it('the cheapest is by the plate and the cut together: a dearer cut on a tighter nest can win', () => {
     const cuts = CUTS.map((c) =>
       c.process === 'Waterjet Cut' ? priced('Waterjet Cut', 'waterjet', 1.3, 1.5) : c,
     );
-    expect((PLATE_KG / 45) * PRICE + 1.3).toBeLessThan((PLATE_KG / 35) * PRICE + 1.2);
+    expect((PLATE_KG / 40) * PRICE + 1.3).toBeLessThan((PLATE_KG / 35) * PRICE + 1.2);
     const o = option(
       plan({}, { roughing: { cutter: CUTTER, cuts } }),
       'plate_cutting_dropoff',
@@ -436,7 +437,7 @@ describe('every technique is priced beside the quoted one', () => {
       cost: 1.3,
       timeSec: 90,
     });
-    expect(o.partsPerPlate).toBe(45);
+    expect(o.partsPerPlate).toBe(40);
     expect(o.processes.filter((p) => p.chosen).map((p) => p.process)).toEqual([
       'Waterjet Cut',
     ]);
@@ -451,13 +452,13 @@ describe('every technique is priced beside the quoted one', () => {
       'Waterjet Cut',
     ]);
     expect(requests.map((r) => Math.round(r.cutLengthMm * 1e4) / 1e4)).toEqual([
-      421.0047, 414.1797, 436.0047, 416.0047,
+      439.2259, 432.4009, 454.2259, 434.2259,
     ]);
     for (const r of requests) {
-      expect(r.thicknessMm).toBe(12.7);
+      expect(r.thicknessMm).toBe(14.2875);
       expect(r.pierceCount).toBe(1);
-      expect(r.blank.lengthMm).toBeCloseTo(163.7, 9);
-      expect(r.blank.widthMm).toBeCloseTo(46.2, 9);
+      expect(r.blank.lengthMm).toBeCloseTo(169.5, 9);
+      expect(r.blank.widthMm).toBeCloseTo(52, 9);
     }
   });
 
@@ -509,13 +510,13 @@ describe('Perimeter Milling with Drop-off, quoted', () => {
     expect(saw.roughing!.options.map((o) => o.chosen)).toEqual([false, true, false]);
     const chosen = saw.selection.chosen!;
     expect(chosen.roughing!.technique).toBe('perimeter_milling_dropoff');
-    expect(chosen.sizeLabel).toBe('1/2" plate, 159.5 x 42 mm outline');
+    expect(chosen.sizeLabel).toBe('9/16" plate, 159.5 x 42 mm outline');
     expect(chosen.stock.partsPerStock).toBe(40);
     expect(saw.materialCost).toBeCloseTo((PLATE_KG / 40) * PRICE, 9);
-    expect(saw.quote!.material.pieceKg).toBeCloseTo((64244.22 * 2700) / 1e9, 9);
+    expect(saw.quote!.material.pieceKg).toBeCloseTo((5058.6 * 14.2875 * 2700) / 1e9, 9);
     expect(saw.options.find((o) => o.chosen)).toMatchObject({
       form: 'plate',
-      sizeLabel: '1/2" plate, 159.5 x 42 mm outline',
+      sizeLabel: '9/16" plate, 159.5 x 42 mm outline',
       sawCost: null,
     });
     expect(saw.options.find((o) => o.chosen)!.materialCost).toBeCloseTo(
@@ -552,16 +553,16 @@ describe('Perimeter Milling with Drop-off, quoted', () => {
     });
     expect(saw.roughing!.millOps[0]!.timeSec).toBeCloseTo(35.005, 2);
     const blank = stockBlankResult(p.choice!, 'saw', p.priced)!;
-    expect(blank.billetVolMm3).toBeCloseTo(64244.22, 6);
-    expect(blank.purchasedVolMm3).toBeCloseTo(5309408.736 / 40, 4);
-    expect(blank.sizeLabel).toBe('1/2" plate, 159.5 x 42 mm outline');
+    expect(blank.billetVolMm3).toBeCloseTo(5058.6 * 14.2875, 6);
+    expect(blank.purchasedVolMm3).toBeCloseTo((914.4 * 457.2 * 14.2875) / 40, 4);
+    expect(blank.sizeLabel).toBe('9/16" plate, 159.5 x 42 mm outline');
     expect(stockEngineInput(p.choice, 'saw', { plate: PRICE }, p.priced)).toMatchObject({
       blankResult: blank,
       stockCutOff: 'saw',
       materialCostPerKg: PRICE,
     });
     expect(stockBlankResult(p.choice!, 'saw')!.billetVolMm3).toBeCloseTo(
-      163.7 * 46.2 * 12.7,
+      177.8 * 57.15 * 14.2875,
       6,
     );
   });
@@ -599,7 +600,7 @@ describe('Plate Cutting with Drop-off, quoted', () => {
       technique: 'plate_cutting_dropoff',
       process: 'Laser Cut',
     });
-    expect(chosen.sizeLabel).toBe('1/2" plate, 163.7 x 46.2 mm cut blank');
+    expect(chosen.sizeLabel).toBe('9/16" plate, 169.5 x 52 mm cut blank');
     expect(saw.materialCost).toBeCloseTo((PLATE_KG / 35) * PRICE, 9);
     expect(saw.lines).toEqual(CUTS[0]!.lines.map((l) => ({ ...l, stockStep: true })));
     expect(saw.lines[0]).toMatchObject({ processGroup: 'Sheet Metal', stockStep: true });
@@ -624,7 +625,7 @@ describe('Plate Cutting with Drop-off, quoted', () => {
     expect(
       cost.warnings.some((w) =>
         w.includes(
-          "Laser Cut cuts the part's outline, with the 2.1 mm stock allowance left on it",
+          "Laser Cut cuts the part's outline, with the 5 mm stock allowance left on it",
         ),
       ),
     ).toBe(true);
@@ -654,7 +655,7 @@ describe('Plate Cutting with Drop-off, quoted', () => {
 
   it('the mill starts from the cut blank', () => {
     expect(stockBlankResult(p.choice!, 'saw', p.priced)!.billetVolMm3).toBeCloseTo(
-      75029.76,
+      CUT_BLANK_MM3,
       1,
     );
   });
@@ -722,7 +723,7 @@ describe('a technique that cannot be used is listed with why, and All Bulk Milli
       'Stock Machining - Perimeter Cut, migration 1119',
     );
     expect(plan({}, { calculators: without }).priced!.saw.materialCost).toBeCloseTo(
-      (PLATE_KG / 45) * PRICE,
+      (PLATE_KG / 35) * PRICE,
       9,
     );
   });
@@ -858,23 +859,23 @@ describe("the Cost Summary's roughing section", () => {
     expect(
       section.options.map((o) => [o.technique, o.partsPerPlate, o.bulkVolumeMm3]),
     ).toEqual([
-      ['all_bulk_milling', 45, 56074.51],
-      ['perimeter_milling_dropoff', 40, 24269.39],
-      ['plate_cutting_dropoff', 35, 35054.93],
+      ['all_bulk_milling', 35, 105204.32],
+      ['perimeter_milling_dropoff', 40, 32299.92],
+      ['plate_cutting_dropoff', 35, 61840.61],
     ]);
   });
 
-  it("takes off each technique's piece the share the mill faces: every piece is the plate's 12.7 mm, faced down to the part's 8 mm", () => {
-    const facedFraction = (12.7 - 8) / 12.7;
+  it("takes off each technique's piece the share the mill faces: every piece is the plate's 14.29 mm, faced down to the part's 8 mm", () => {
+    const facedFraction = (14.2875 - 8) / 14.2875;
     const section = stockMachiningBreakdown(plan(), 'saw', 100, {
       ...mill,
       facedFraction,
     })!.roughing!;
     const bulk = (pieceMm3: number) => pieceMm3 * (1 - facedFraction) - 39974.83;
     expect(section.options.map((o) => o.bulkVolumeMm3)).toEqual([
-      expect.closeTo(bulk(163.7 * 46.2 * 12.7), 1),
-      expect.closeTo(bulk(64244.22), 1),
-      expect.closeTo(bulk(75029.76), 1),
+      expect.closeTo(bulk(177.8 * 57.15 * 14.2875), 1),
+      expect.closeTo(bulk(5058.6 * 14.2875), 1),
+      expect.closeTo(bulk(CUT_BLANK_MM3), 1),
     ]);
   });
 
@@ -915,8 +916,8 @@ describe("the Cost Summary's roughing section", () => {
     )!;
     expect(milled.stock).toMatchObject({
       form: 'plate',
-      sizeLabel: '1/2" plate, 159.5 x 42 mm outline',
-      piece: { lengthMm: 159.5, widthMm: 42, thicknessMm: 12.7 },
+      sizeLabel: '9/16" plate, 159.5 x 42 mm outline',
+      piece: { lengthMm: 159.5, widthMm: 42, thicknessMm: 14.288 },
       cutWidthMm: 10,
       partsPerStock: 40,
       stocksForBatch: 3,
@@ -925,7 +926,7 @@ describe("the Cost Summary's roughing section", () => {
       virtualPlate: false,
     });
     expect(milled.stockLabel).toBe(
-      '1/2" plate, 159.5 x 42 mm outline, 40 per 914.4 x 457.2 mm plate, perimeter milled',
+      '9/16" plate, 159.5 x 42 mm outline, 40 per 914.4 x 457.2 mm plate, perimeter milled',
     );
     expect(milled.saw).toBeNull();
     expect(milled.sawMissing).toBe(PLATE_NOT_SAWN.perimeter_milling_dropoff);
@@ -937,7 +938,7 @@ describe("the Cost Summary's roughing section", () => {
       mill,
     )!;
     expect(cut.stockLabel).toBe(
-      '1/2" plate, 163.7 x 46.2 mm cut blank, 35 per 914.4 x 457.2 mm plate, Laser Cut',
+      '9/16" plate, 169.5 x 52 mm cut blank, 35 per 914.4 x 457.2 mm plate, Laser Cut',
     );
     expect(cut.sawMissing).toBe(PLATE_NOT_SAWN.plate_cutting_dropoff);
     expect(

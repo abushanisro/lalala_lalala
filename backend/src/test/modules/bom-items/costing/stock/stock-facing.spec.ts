@@ -16,7 +16,6 @@ const USA: StockSettings = {
   cutOff: 'saw',
   remnantMm: 152.4,
   allowanceMm: null,
-  snap: null,
 };
 const option = (form: StockForm, part: StockPart): StockOption => {
   const o = stockOption(form, part, ref!, USA);

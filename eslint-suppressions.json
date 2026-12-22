@@ -7692,14 +7692,8 @@
     }
   },
   "backend/src/modules/bom-items/costing/stock-machining/stock-machining-route.ts": {
-    "@typescript-eslint/prefer-includes": {
-      "count": 2
-    },
     "@typescript-eslint/restrict-template-expressions": {
       "count": 2
-    },
-    "import/order": {
-      "count": 4
     }
   },
   "backend/src/modules/bom-items/costing/stock/plate-outline.ts": {
@@ -17230,7 +17224,7 @@
   },
   "backend/src/test/modules/bom-items/costing/stock-machining/stock-machining-cost-summary.spec.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 45
+      "count": 44
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 6
@@ -17300,9 +17294,6 @@
     }
   },
   "backend/src/test/modules/bom-items/costing/stock/stock-part.spec.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 36
-    },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 1
     },
@@ -17311,11 +17302,8 @@
     }
   },
   "backend/src/test/modules/bom-items/costing/stock/stock-selection.spec.ts": {
-    "@typescript-eslint/consistent-type-imports": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 15
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 1

@@ -107,7 +107,7 @@ const STIFFENER: StockPartInput = {
   box: { length: 159.5, width: 42, height: 8 },
   volumeMm3: 15208,
 };
-const AREA = (Math.PI / 4) * 15.875 ** 2;
+const AREA = (Math.PI / 4) * 19.05 ** 2;
 const BAR_KG = (6096 * AREA * 2700) / 1e9;
 
 function plan(
@@ -238,8 +238,8 @@ describe("a Machining part on a lathe: the stock model's stock, no Band Saw, and
       expect(processes(q)).toEqual(
         expect.arrayContaining(['Rough Turning', 'Finish Turning']),
       );
-      expect(q.materialCost).toBeCloseTo((BAR_KG / 172) * 5.875, 10);
-      expect(q.grossWeightKg).toBeCloseTo(BAR_KG / 172, 3);
+      expect(q.materialCost).toBeCloseTo((BAR_KG / 131) * 5.875, 10);
+      expect(q.grossWeightKg).toBeCloseTo(BAR_KG / 131, 3);
       expect(q.warnings.filter((w) => w === SAW_NOT_COSTED)).toHaveLength(1);
       expect(q.warnings).not.toContain(PARTED_OFF);
       expect(stockGaps(q)).toEqual([]);
@@ -253,14 +253,14 @@ describe("a Machining part on a lathe: the stock model's stock, no Band Saw, and
       const q = latheRoute(machining, cls);
       expect(processes(q)).not.toContain('Band Saw');
       expect(processes(q)).toContain('Parting');
-      expect(q.materialCost).toBeCloseTo((BAR_KG / 164) * 5.875, 10);
+      expect(q.materialCost).toBeCloseTo((BAR_KG / 126) * 5.875, 10);
       expect(q.warnings).toContain(PARTED_OFF);
       expect(q.warnings).not.toContain(SAW_NOT_COSTED);
       expect(stockGaps(q)).toEqual([]);
     },
   );
 
-  it("the bar it is turned down from is the stock model's: each step is roughed from the 5/8 in bar, and the source says what chose it", () => {
+  it("the bar it is turned down from is the stock model's: each step is roughed from the 3/4 in bar, and the source says what chose it", () => {
     const rough = latheRoute(machining, '2_axis_lathe').processLines.find(
       (l) => l.process === 'Rough Turning',
     )!;
@@ -270,8 +270,8 @@ describe("a Machining part on a lathe: the stock model's stock, no Band Saw, and
     expect(bars.length).toBeGreaterThan(0);
     for (const bar of bars)
       expect(bar).toMatchObject({
-        value: 15.875,
-        source: 'Stock Machining stock (tblPreferredSizes): 5/8" round bar',
+        value: 19.05,
+        source: 'Stock Machining stock (tblPreferredSizes): 3/4" round bar',
       });
   });
 });
@@ -321,16 +321,20 @@ describe('a Machining part on a mill', () => {
     expect(processes(m)).not.toContain('Band Saw');
     expect(processes(sm)[0]).toBe('Band Saw');
     expect(sm.processLines.slice(1)).toEqual(m.processLines);
-    const barKg = (50.8 * 12.7 * 6096 * 2700) / 1e9;
+    const barKg = (57.15 * 14.2875 * 6096 * 2700) / 1e9;
     expect(m.materialCost).toBeCloseTo(
-      (barKg / 36) * AL.pricePerKgUsd.rectangular_bar!,
+      (barKg / 33) * AL.pricePerKgUsd.rectangular_bar!,
       10,
     );
     expect(m.materialCost).toBe(sm.materialCost);
     expect(m.warnings).toContain(SAW_NOT_COSTED);
     expect(
       stockMachiningBreakdown(plan(STIFFENER, false), 'saw', 100)!.stock,
-    ).toMatchObject({ form: 'rectangular_bar', partsPerStock: 36 });
+    ).toMatchObject({
+      form: 'rectangular_bar',
+      sizeLabel: '2.25" x 9/16" rectangular bar',
+      partsPerStock: 33,
+    });
   });
 });
 

@@ -88,12 +88,12 @@ describe('buildProcessTree: a Stock Machining part', () => {
       'Machining: 2 Axis Lathe',
     ]);
     const stock = node(tree, 'op_material_stock');
-    expect(stock.machine).toBe('16 mm round bar');
+    expect(stock.machine).toBe('20 mm round bar');
     expect(stock.attrs).toEqual([
-      { name: 'Stock', value: '16 mm round bar' },
-      { name: 'Allowance', value: '0.79 mm a side · 0.79 mm each end' },
-      { name: 'Piece', value: '33.59 mm long' },
-      { name: 'Yield', value: '172 pieces per 6096 mm bar' },
+      { name: 'Stock', value: '20 mm round bar' },
+      { name: 'Allowance', value: '2.5 mm a side on the diameter · 5 mm each end' },
+      { name: 'Piece', value: '45 mm long' },
+      { name: 'Yield', value: '129 pieces per 6096 mm bar' },
       { name: 'Cost', value: "In the part's material cost" },
     ]);
   });
@@ -231,7 +231,7 @@ describe('buildProcessTree: a Stock Machining part', () => {
     expect(node(tree, 'op_0').machine).toBe('OMAX 55100');
     expect(node(tree, 'op_material_stock').attrs).toContainEqual({
       name: 'Yield',
-      value: '45 cut blanks per 914.4 × 457.2 mm plate',
+      value: '40 cut blanks per 914.4 × 457.2 mm plate',
     });
     const unmarked = buildProcessTree(
       item,

@@ -59,6 +59,11 @@ const STIFFENER = {
 const SHAFT_BOX = { length: 32.0018, width: 14.0364, height: 14.0019 };
 const STIFFENER_BOX = { length: 159.5, width: 42, height: 8 };
 
+const must = <T>(value: T | null | undefined): T => {
+  if (value == null) throw new Error('expected a value');
+  return value;
+};
+
 describe('a measured part', () => {
   it('is the measurement: its length along the stock, the circle and the rectangle round it, its bore, whatever the bounding box says', () => {
     const { part, faces, note } = stockPartOf({
@@ -224,7 +229,7 @@ describe('the measurement as the analysis stores it', () => {
           family: 'milled',
           box: SHAFT_BOX,
           volumeMm3: 2646.02,
-        }).part!.source,
+        }).part?.source,
       ).toBe('bounding box');
     }
   });
@@ -249,7 +254,7 @@ describe('a part with no measurement is read off its bounding box', () => {
       boreMm: null,
       volumeMm3: 15208.37,
     });
-    expect(part!.roundOdMm).toBeCloseTo(42.7551, 4);
+    expect(must(part).roundOdMm).toBeCloseTo(42.7551, 4);
     expect(faces).toEqual(NO_STOCK_FACES);
     expect(note).toBe(
       "The stock is sized from the part's bounding box (its analysis was made before the stock measurement): the next analysis measures the stock the part is cut from, and it starts by itself.",
@@ -296,7 +301,7 @@ describe('a part with no measurement is read off its bounding box', () => {
       widthMm: 14.0364,
       heightMm: 14.0019,
     });
-    expect(milled!.roundOdMm).toBeCloseTo(Math.hypot(14.0364, 14.0019), 9);
+    expect(must(milled).roundOdMm).toBeCloseTo(Math.hypot(14.0364, 14.0019), 9);
   });
 
   it('a measurement of another version, one the engine could not make, or one with no size is not read: each says why', () => {
@@ -356,13 +361,12 @@ describe('a part with no measurement is read off its bounding box', () => {
 });
 
 describe('the faces left as the stock supplies them', () => {
-  const STOCK = stockReference(realStockMachiningReference()).reference!;
+  const STOCK = must(stockReference(realStockMachiningReference()).reference);
   const USA: StockSettings = {
     unitSystem: 'US',
     cutOff: 'saw',
     remnantMm: 152.4,
     allowanceMm: null,
-    snap: null,
   };
   const shaft = stockPartOf({
     machiningStock: SHAFT,
@@ -377,85 +381,115 @@ describe('the faces left as the stock supplies them', () => {
     volumeMm3: 15208.37,
   });
 
-  it("none where the stock carries its allowance: the shaft's Ø14 on 5/8 in bar is turned, the stiffener's sides are milled", () => {
-    const bar = selectStock(shaft.part!, STOCK, USA).chosen!;
+  it("none where the stock carries its allowance: the shaft's Ø14 on 3/4 in bar is turned, the stiffener's sides are milled", () => {
+    const bar = must(selectStock(must(shaft.part), STOCK, USA).chosen);
     expect(bar).toMatchObject({
       form: 'round_bar',
-      aMm: 15.875,
-      allowancePerSideMm: 0.79375,
+      aMm: 19.05,
+      allowance: { widthMm: 2.5, heightMm: 2.5 },
     });
-    expect(asSuppliedFaces(bar, shaft.part!, shaft.faces)).toEqual({
+    expect(asSuppliedFaces(bar, must(shaft.part), shaft.faces)).toEqual({
       curvedWall: [],
       planarFace: [],
     });
     expect(
       asSuppliedFaces(
-        selectStock(stiffener.part!, STOCK, USA).chosen!,
-        stiffener.part!,
+        must(selectStock(must(stiffener.part), STOCK, USA).chosen),
+        must(stiffener.part),
         stiffener.faces,
       ),
     ).toEqual({ curvedWall: [], planarFace: [] });
   });
 
-  it("an allowance of 0 with the stock bought at the part's own size: a bar's cylinder, a rectangle's four sides (bar, plate or billet alike)", () => {
-    const exact = { ...USA, allowanceMm: 0, snap: false };
-    const bar = selectStock(shaft.part!, STOCK, exact).chosen!;
-    expect(bar).toMatchObject({ form: 'round_bar', aMm: 14, allowancePerSideMm: 0 });
-    expect(asSuppliedFaces(bar, shaft.part!, shaft.faces)).toEqual({
+  it("an allowance of 0 on a part whose sizes are preferred sizes: a bar's cylinder, a rectangle's four sides (bar, plate or billet alike)", () => {
+    const exact = { ...USA, allowanceMm: 0 };
+    const onSizeShaft = stockPartOf({
+      machiningStock: {
+        ...SHAFT,
+        round: { od_mm: 15.875 },
+        rect: { width_mm: 15.875, height_mm: 15.875, angle_deg: 0 },
+      },
+      family: 'mill_turn',
+      box: SHAFT_BOX,
+      volumeMm3: 2646.02,
+    });
+    const bar = must(selectStock(must(onSizeShaft.part), STOCK, exact).chosen);
+    expect(bar).toMatchObject({
+      form: 'round_bar',
+      aMm: 15.875,
+      allowance: { endMm: 0, widthMm: 0, heightMm: 0, setInCostGuide: true },
+    });
+    expect(asSuppliedFaces(bar, must(onSizeShaft.part), onSizeShaft.faces)).toEqual({
       curvedWall: [9],
       planarFace: [],
     });
+    const onSizeStiffener = stockPartOf({
+      machiningStock: {
+        ...STIFFENER,
+        rect: { width_mm: 44.45, height_mm: 9.525, angle_deg: 0 },
+      },
+      family: 'milled',
+      box: STIFFENER_BOX,
+      volumeMm3: 15208.37,
+    });
     for (const form of ['rectangular_bar', 'plate', 'billet'] as const) {
-      const stock = selectStock(stiffener.part!, STOCK, exact, form).chosen!;
-      expect(stock).toMatchObject({ form, allowancePerSideMm: 0 });
-      expect(asSuppliedFaces(stock, stiffener.part!, stiffener.faces)).toEqual({
+      const stock = must(selectStock(must(onSizeStiffener.part), STOCK, exact, form).chosen);
+      expect(stock).toMatchObject({
+        form,
+        allowance: { widthMm: 0, heightMm: 0 },
+      });
+      expect(
+        asSuppliedFaces(stock, must(onSizeStiffener.part), onSizeStiffener.faces),
+      ).toEqual({
         curvedWall: [],
         planarFace: [1, 2, 3, 4, 7, 8],
       });
     }
     expect(
       asSuppliedFaces(
-        selectStock(stiffener.part!, STOCK, exact, 'round_bar').chosen!,
-        stiffener.part!,
-        stiffener.faces,
+        must(selectStock(must(onSizeStiffener.part), STOCK, exact, 'round_bar').chosen),
+        must(onSizeStiffener.part),
+        onSizeStiffener.faces,
       ),
     ).toEqual({ curvedWall: [], planarFace: [] });
   });
 
-  it('an allowance of 0 on stock snapped up to a larger size still leaves stock to machine', () => {
-    const snapped = { ...USA, allowanceMm: 0 };
-    const bar = selectStock(shaft.part!, STOCK, snapped).chosen!;
-    expect(bar).toMatchObject({ aMm: 14.2875, allowancePerSideMm: 0, snapped: true });
-    expect(asSuppliedFaces(bar, shaft.part!, shaft.faces)).toEqual({
+  it('an allowance of 0 on a part between preferred sizes still leaves stock to machine: every side is bought at the next size up', () => {
+    const none = { ...USA, allowanceMm: 0 };
+    const bar = must(selectStock(must(shaft.part), STOCK, none).chosen);
+    expect(bar).toMatchObject({
+      aMm: 14.2875,
+      allowance: { widthMm: 0, heightMm: 0 },
+    });
+    expect(asSuppliedFaces(bar, must(shaft.part), shaft.faces)).toEqual({
       curvedWall: [],
       planarFace: [],
     });
-    const rectangular = selectStock(
-      stiffener.part!,
+    const rectangular = must(selectStock(must(stiffener.part),
       STOCK,
-      snapped,
+      none,
       'rectangular_bar',
-    ).chosen!;
-    expect(rectangular).toMatchObject({ aMm: 44.45, bMm: 9.525, allowancePerSideMm: 0 });
-    expect(asSuppliedFaces(rectangular, stiffener.part!, stiffener.faces)).toEqual({
+    ).chosen);
+    expect(rectangular).toMatchObject({ aMm: 44.45, bMm: 9.525 });
+    expect(asSuppliedFaces(rectangular, must(stiffener.part), stiffener.faces)).toEqual({
       curvedWall: [],
       planarFace: [],
     });
-    const plate = selectStock(stiffener.part!, STOCK, snapped, 'plate').chosen!;
+    const plate = must(selectStock(must(stiffener.part), STOCK, none, 'plate').chosen);
     expect(plate).toMatchObject({
       aMm: 9.525,
-      blank: { widthMm: 42, thicknessMm: 9.525 },
+      blank: { widthMm: 44.45, thicknessMm: 9.525 },
     });
-    expect(asSuppliedFaces(plate, stiffener.part!, stiffener.faces)).toEqual({
+    expect(asSuppliedFaces(plate, must(stiffener.part), stiffener.faces)).toEqual({
       curvedWall: [],
-      planarFace: [2, 4],
+      planarFace: [],
     });
   });
 
-  it("hex bar's flats are as supplied by the data's own rule (hexPercentStockAllowance and hexMinStockWidthAllowance 0, hexSnapStockSize false)", () => {
+  it("hex bar's flats take no allowance by the data's own rule (hexPercentStockAllowance and hexMinStockWidthAllowance 0): as supplied when the part's width across flats is a preferred size, machined when the bar is the next size up", () => {
     const hexStock = {
       ...SHAFT,
-      hex: { across_flats_mm: 24 },
+      hex: { across_flats_mm: 25.4 },
       stockSurface: {
         round: [],
         rect: [],
@@ -466,33 +500,45 @@ describe('the faces left as the stock supplies them', () => {
         })),
       },
     };
-    const part: StockPart = {
+    const hexPart = (acrossFlatsMm: number): StockPart => ({
       source: 'measured',
       family: 'milled',
       lengthMm: 40,
-      roundOdMm: 48 / Math.sqrt(3),
-      widthMm: 48 / Math.sqrt(3),
-      heightMm: 24,
-      hexAcrossFlatsMm: 24,
+      roundOdMm: (2 * acrossFlatsMm) / Math.sqrt(3),
+      widthMm: (2 * acrossFlatsMm) / Math.sqrt(3),
+      heightMm: acrossFlatsMm,
+      hexAcrossFlatsMm: acrossFlatsMm,
       boreMm: null,
       volumeMm3: 18000,
-    };
+    });
     const faces: StockFaces = stockPartOf({
       machiningStock: hexStock,
       family: 'milled',
       box: STIFFENER_BOX,
       volumeMm3: 1,
     }).faces;
-    const hex = selectStock(part, STOCK, USA).chosen!;
-    expect(hex).toMatchObject({ form: 'hex_bar', aMm: 24, allowancePerSideMm: 0 });
-    expect(asSuppliedFaces(hex, part, faces)).toEqual({
+    const onSize = hexPart(25.4);
+    const hex = must(selectStock(onSize, STOCK, USA).chosen);
+    expect(hex).toMatchObject({
+      form: 'hex_bar',
+      aMm: 25.4,
+      allowance: { endMm: 5, widthMm: 0, heightMm: 0 },
+    });
+    expect(asSuppliedFaces(hex, onSize, faces)).toEqual({
       curvedWall: [],
       planarFace: [3, 4, 6, 8, 10, 12],
     });
+    const between = hexPart(24);
+    const larger = must(selectStock(between, STOCK, USA).chosen);
+    expect(larger).toMatchObject({ form: 'hex_bar', aMm: 25.4 });
+    expect(asSuppliedFaces(larger, between, faces)).toEqual({
+      curvedWall: [],
+      planarFace: [],
+    });
     expect(
       asSuppliedFaces(
-        selectStock(shaft.part!, STOCK, USA, 'hex_bar').chosen!,
-        shaft.part!,
+        must(selectStock(must(shaft.part), STOCK, USA, 'hex_bar').chosen),
+        must(shaft.part),
         shaft.faces,
       ),
     ).toEqual({ curvedWall: [], planarFace: [] });
@@ -505,13 +551,12 @@ describe('the faces left as the stock supplies them', () => {
       box: STIFFENER_BOX,
       volumeMm3: 15208.37,
     });
-    const exact = selectStock(
-      boxed.part!,
+    const exact = must(selectStock(must(boxed.part),
       STOCK,
-      { ...USA, allowanceMm: 0, snap: false },
+      { ...USA, allowanceMm: 0 },
       'rectangular_bar',
-    ).chosen!;
-    expect(asSuppliedFaces(exact, boxed.part!, boxed.faces)).toEqual({
+    ).chosen);
+    expect(asSuppliedFaces(exact, must(boxed.part), boxed.faces)).toEqual({
       curvedWall: [],
       planarFace: [],
     });
@@ -550,7 +595,7 @@ describe('the mill does not finish a face left as supplied', () => {
   ];
 
   it('takes those faces out of the planar faces and curved walls; a face feature left with none goes; every other feature stays', () => {
-    const kept = withoutAsSuppliedFaces(features, new Set([1, 3, 9]))!;
+    const kept = must(withoutAsSuppliedFaces(features, new Set([1, 3, 9])));
     expect(kept.map((f) => f.id)).toEqual(['f1', 'f3', 'f4']);
     expect(kept[0].occurrences).toEqual([{ face_ids: [5], area_mm2: 400 }]);
     expect(kept[2]).toBe(features[3]);

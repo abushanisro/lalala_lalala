@@ -1,3 +1,4 @@
+import { readFileSync } from 'fs';
 import { join } from 'path';
 
 import {
@@ -22,12 +23,23 @@ const MEMORY = join(__dirname, '../../../../../../../memory');
 const DIR = join(MEMORY, 'Stock Maching');
 const rows = (path: string) => readCsv(path).rows;
 
-export const stockVariables = () =>
-  rows(join(DIR, 'variables.csv')).map((r) => ({
+export const STOCK_ALLOWANCE_RULE_ROWS = [
+  ...readFileSync(
+    join(__dirname, '../../../../../../migrations/1280_stock_allowance_rule.sql'),
+    'utf8',
+  ).matchAll(
+    /\('variable', 'USA', \$str\$2026-Stock-Machining\$str\$, \$str\$(\w+)\$str\$, \$str\$([^$]+)\$str\$, \$str\$(\w+)\$str\$/g,
+  ),
+].map(([, key, value, unitType]) => ({ key, value, unit_type: unitType }));
+
+export const stockVariables = () => [
+  ...rows(join(DIR, 'variables.csv')).map((r) => ({
     key: String(r['Variable Name']),
     value: r['String Value'] == null ? null : String(r['String Value']),
     unit_type: (r['Unit Type Name'] as string) || null,
-  }));
+  })),
+  ...STOCK_ALLOWANCE_RULE_ROWS,
+];
 
 const lookups = [
   ...['bandSawCutting', 'bandSawHandling', 'tblPartSpacing'].map((t) => ({

@@ -87,7 +87,7 @@ const AL: StockMachiningMaterialInput = {
     round_tube: price('Round Tube Unit Cost (USD / kg)'),
   },
 };
-const AREA = (Math.PI / 4) * 15.875 ** 2;
+const AREA = (Math.PI / 4) * 19.05 ** 2;
 const BAR_KG = (6096 * AREA * 2700) / 1e9;
 
 const choose = (
@@ -113,9 +113,10 @@ function plan(
     location?: string;
     material?: Partial<StockMachiningMaterialInput>;
     sawCosted?: boolean;
+    part?: StockPartInput;
   } = {},
 ): StockMachiningPlan {
-  const choice = choose(overrides, over.location);
+  const choice = choose(overrides, over.location, over.part);
   const material = { ...AL, ...(over.material ?? {}) };
   const sawCosted = over.sawCosted ?? true;
   const priced = priceStockMachining({
@@ -208,11 +209,10 @@ describe('what cuts the piece off its stock', () => {
 });
 
 describe("the Cost Guide's stock settings", () => {
-  it("none set: the data's rules, the engine's 6 in bar end, no scrap credit (enableScrapMaterialCredit false)", () => {
+  it("none set: the allowance rule, the engine's 6 in bar end, no scrap credit (enableScrapMaterialCredit false)", () => {
     expect(stockMachiningSettings({ processGroup: 'Stock Machining' })).toEqual({
       form: null,
       allowanceMm: null,
-      snap: null,
       remnantMm: null,
       scrapCredit: null,
       roughingTechnique: null,
@@ -228,29 +228,27 @@ describe("the Cost Guide's stock settings", () => {
     expect(c.faces.endFaceIds).toEqual([5, 22]);
     expect(c.selection.saw.chosen).toMatchObject({
       form: 'round_bar',
-      sizeLabel: '5/8" round bar',
+      sizeLabel: '3/4" round bar',
       cutWidthMm: 0.889,
-      stock: { partsPerStock: 172 },
+      stock: { partsPerStock: 131 },
     });
     expect(c.selection.parting.chosen).toMatchObject({
       form: 'round_bar',
       cutWidthMm: 2.5,
-      stock: { partsPerStock: 164 },
+      stock: { partsPerStock: 126 },
     });
   });
 
-  it('each one replaces its rule: the form, the stock on each side, snapping, the bar end, the scrap credit', () => {
+  it('each one replaces its rule: the form, the stock on each side and end, the bar end, the scrap credit', () => {
     const c = choose({
       stockForm: 'hex_bar',
       stockAllowanceMm: 1,
-      stockSnap: false,
       stockRemnantMm: 100,
       stockScrapCredit: true,
     });
     expect(c.settings).toEqual({
       form: 'hex_bar',
       allowanceMm: 1,
-      snap: false,
       remnantMm: 100,
       scrapCredit: true,
       roughingTechnique: null,
@@ -261,24 +259,25 @@ describe("the Cost Guide's stock settings", () => {
     });
     expect(c.selection.saw.chosen).toMatchObject({
       form: 'hex_bar',
-      aMm: 16,
-      allowancePerSideMm: 1,
-      endAllowanceMm: 1,
-      snapped: false,
-      blank: { lengthMm: 34 },
-      stock: { partsPerStock: 171 },
+      sizeLabel: '11/16" A/F hex bar',
+      aMm: 17.4625,
+      requiredAMm: 16,
+      allowance: { endMm: 1, widthMm: 1, heightMm: 1, setInCostGuide: true },
+      blank: { lengthMm: 38.1 },
+      stock: { partsPerStock: 153 },
     });
     expect(choose({ stockRemnantMm: 0 }).selection.saw.chosen!.stock.partsPerStock).toBe(
-      176,
+      134,
     );
   });
 
-  it('metric stock outside the USA: the Ø14 shaft takes 16 mm bar', () => {
+  it('metric stock outside the USA: the Ø14 shaft takes 20 mm bar, cut to 45 mm', () => {
     const c = choose({}, 'India');
     expect(c.unitSystem).toBe('metric');
     expect(c.selection.saw.chosen).toMatchObject({
-      sizeLabel: '16 mm round bar',
-      aMm: 16,
+      sizeLabel: '20 mm round bar',
+      aMm: 20,
+      blank: { lengthMm: 45 },
     });
   });
 
@@ -290,7 +289,7 @@ describe("the Cost Guide's stock settings", () => {
       roundOdMm: 14,
     });
     expect(c.notes).toEqual([expect.stringContaining('starts by itself')]);
-    expect(c.selection.saw.chosen!.sizeLabel).toBe('5/8" round bar');
+    expect(c.selection.saw.chosen?.sizeLabel).toBe('3/4" round bar');
   });
 
   it('a part with no size has no stock, and says why', () => {
@@ -337,9 +336,9 @@ describe("the shaft's stock priced, a batch of 25", () => {
   const saw = p.priced!.saw;
   const parting = p.priced!.parting;
 
-  it('sawn: the bar over its 172 pieces at the round bar price, and the Band Saw line', () => {
-    expect(saw.materialCost).toBeCloseTo((BAR_KG / 172) * 5.875, 9);
-    expect(saw.materialCost).toBeCloseTo(0.11128, 5);
+  it('sawn: the bar over its 131 pieces at the round bar price, and the Band Saw line', () => {
+    expect(saw.materialCost).toBeCloseTo((BAR_KG / 131) * 5.875, 9);
+    expect(saw.materialCost).toBeCloseTo(0.21039, 5);
     expect(saw.scrapCredit).toBe(0);
     expect(saw.lines).toHaveLength(1);
     expect(saw.lines[0]).toMatchObject({
@@ -352,9 +351,9 @@ describe("the shaft's stock priced, a batch of 25", () => {
     expect(saw.lines[0].calculatorId).toBe('Stock Machining - Band Saw');
   });
 
-  it("parted off: no Band Saw line, and the bar over its 164 pieces (the parting tool is wider than the saw's kerf)", () => {
+  it("parted off: no Band Saw line, and the bar over its 126 pieces (the parting tool is wider than the saw's kerf)", () => {
     expect(parting.lines).toEqual([]);
-    expect(parting.materialCost).toBeCloseTo((BAR_KG / 164) * 5.875, 9);
+    expect(parting.materialCost).toBeCloseTo((BAR_KG / 126) * 5.875, 9);
     expect(parting.options.every((o) => o.sawCost === null)).toBe(true);
   });
 
@@ -372,11 +371,11 @@ describe("the shaft's stock priced, a batch of 25", () => {
     expect(of('round_bar').materialCost).toBe(saw.materialCost);
     expect(of('round_bar').sawCost).toBe(saw.lines[0].totalCost);
     expect(of('square_bar')).toMatchObject({
-      sizeLabel: '5/8" x 5/8" square bar',
+      sizeLabel: '1" x 1" square bar',
       unavailable: null,
     });
     expect(of('square_bar').materialCost).toBeCloseTo(
-      ((15.875 ** 2 * 6096 * 2700) / 1e9 / 172) * 6.845,
+      ((25.4 ** 2 * 6096 * 2700) / 1e9 / 131) * 6.845,
       9,
     );
     expect(of('round_tube')).toMatchObject({
@@ -385,8 +384,9 @@ describe("the shaft's stock priced, a batch of 25", () => {
       sawCost: null,
       unavailable: expect.stringContaining('this part has none'),
     });
+    expect(of('billet')).toMatchObject({ sizeLabel: '1.75" x 1" x 3/4" billet' });
     expect(of('billet').materialCost).toBeCloseTo(
-      ((914.4 * 457.2 * 15.5875 * 2700) / 1e9 / 715) * 7.438,
+      ((914.4 * 457.2 * 19.05 * 2700) / 1e9 / 340) * 7.438,
       9,
     );
   });
@@ -401,7 +401,7 @@ describe("the shaft's stock priced, a batch of 25", () => {
 
   it("the scrap credit, when the Cost Guide turns it on: the chips at 9 % of the bar's price", () => {
     const credited = plan({ stockScrapCredit: true }).priced!.saw;
-    const credit = (BAR_KG / 172 - (2646 * 2700) / 1e9) * 5.875 * 0.09;
+    const credit = (BAR_KG / 131 - (2646 * 2700) / 1e9) * 5.875 * 0.09;
     expect(credited.scrapCredit).toBeCloseTo(credit, 9);
     expect(credited.materialCost).toBeCloseTo(saw.materialCost! - credit, 9);
   });
@@ -412,22 +412,23 @@ describe('the stock as the blank the machining engines start from', () => {
     const blank = stockBlankResult(choose(), 'saw')!;
     expect(blank).toMatchObject({
       form: 'round_bar',
-      sizeLabel: '5/8" round bar',
-      barDiameterMm: 15.875,
+      sizeLabel: '3/4" round bar',
+      barDiameterMm: 19.05,
       sizeSource: STOCK_SIZE_SOURCE,
     });
-    expect(blank.billetVolMm3).toBeCloseTo(AREA * 33.5875, 6);
-    expect(blank.purchasedVolMm3).toBeCloseTo((AREA * 6096) / 172, 6);
-    expect(blank.utilizationPct).toBeCloseTo((2646 / ((AREA * 6096) / 172)) * 100, 9);
+    expect(blank.billetVolMm3).toBeCloseTo(AREA * 44.45, 6);
+    expect(blank.endAllowanceMm).toBeCloseTo((44.45 - 32) / 2, 9);
+    expect(blank.purchasedVolMm3).toBeCloseTo((AREA * 6096) / 131, 6);
+    expect(blank.utilizationPct).toBeCloseTo((2646 / ((AREA * 6096) / 131)) * 100, 9);
     expect(stockBlankResult(choose(), 'parting')!.purchasedVolMm3).toBeCloseTo(
-      (AREA * 6096) / 164,
+      (AREA * 6096) / 126,
       6,
     );
   });
 
   it('a hex bar is turned down from the circle round its corners; a plate has no bar to turn from', () => {
     const hex = stockBlankResult(choose({ stockForm: 'hex_bar' }), 'saw')!;
-    expect(hex.barDiameterMm).toBeCloseTo(28 / Math.sqrt(3), 9);
+    expect(hex.barDiameterMm).toBeCloseTo((2 * 14.2875) / Math.sqrt(3), 9);
     expect(
       stockBlankResult(choose({ stockForm: 'plate' }), 'saw')!.barDiameterMm,
     ).toBeUndefined();
@@ -453,38 +454,40 @@ describe("a machining route's quote with its stock", () => {
       'Rough Turning',
       'Inspection',
     ]);
-    expect(quote.materialCost).toBeCloseTo((BAR_KG / 172) * 5.875, 10);
+    expect(quote.materialCost).toBeCloseTo((BAR_KG / 131) * 5.875, 10);
     expect(quote.totalProcessCost).toBeCloseTo(1.5 + sawLine.totalCost, 10);
     expect(quote.totalCost).toBe(quote.materialCost + quote.totalProcessCost);
-    expect(quote.grossWeightKg).toBe(0.019);
+    expect(quote.grossWeightKg).toBe(Math.round((BAR_KG / 131) * 1000) / 1000);
+    expect(quote.grossWeightKg).toBe(0.036);
     expect(quote.cycleTimes.totalMin).toBe(r2(1.5 + sawLine.cycleTimeMin));
     expect(findRouteDataGaps(quote.processLines)).toEqual([]);
     expect(quote.warnings[0]).toBe('a machining warning');
     expect(quote.warnings.join(' ')).toContain("Disclosed (the engine's rules");
-    expect(quote.calculatorRuns!['Stock Machining stock size'].value).toBeCloseTo(
-      15.5875,
-      9,
-    );
+    expect(quote.calculatorRuns!['Stock Machining stock size']).toMatchObject({
+      name: 'Stock Machining - Stock Size',
+      output: 'Required Width',
+      value: 19,
+    });
     expect(quote.calculatorRuns!['Stock Machining stock']).toMatchObject({
       name: 'Stock Machining - Bar Stock',
       output: 'Material Cost',
     });
     expect(quote.calculatorRuns!['Stock Machining stock'].value).toBeCloseTo(
-      (BAR_KG / 172) * 5.875,
+      (BAR_KG / 131) * 5.875,
       9,
     );
     expect(quote.calculatorRuns!['Stock Machining scrap credit']).toBeUndefined();
   });
 
-  it('a bar-fed lathe: no Band Saw line; the material is the bar over its 164 parted pieces', () => {
+  it('a bar-fed lathe: no Band Saw line; the material is the bar over its 126 parted pieces', () => {
     const quote = withStockMachining(engineCost(), plan(), 'parting');
     expect(quote.processLines.map((l) => l.process)).toEqual([
       'Rough Turning',
       'Inspection',
     ]);
-    expect(quote.materialCost).toBeCloseTo((BAR_KG / 164) * 5.875, 10);
+    expect(quote.materialCost).toBeCloseTo((BAR_KG / 126) * 5.875, 10);
     expect(quote.totalProcessCost).toBe(1.5);
-    expect(quote.totalCost).toBeCloseTo((BAR_KG / 164) * 5.875 + 1.5, 10);
+    expect(quote.totalCost).toBeCloseTo((BAR_KG / 126) * 5.875 + 1.5, 10);
     expect(quote.warnings).toContain(PARTED_OFF);
   });
 
@@ -581,10 +584,10 @@ describe("a Machining part's quote: the Stock Machining stock, and no band saw",
       'Inspection',
     ]);
     expect(machining.materialCost).toBe(stockMachining.materialCost);
-    expect(machining.materialCost).toBeCloseTo((BAR_KG / 172) * 5.875, 10);
+    expect(machining.materialCost).toBeCloseTo((BAR_KG / 131) * 5.875, 10);
     expect(machining.grossWeightKg).toBe(stockMachining.grossWeightKg);
     expect(machining.totalProcessCost).toBe(1.5);
-    expect(machining.totalCost).toBeCloseTo((BAR_KG / 172) * 5.875 + 1.5, 10);
+    expect(machining.totalCost).toBeCloseTo((BAR_KG / 131) * 5.875 + 1.5, 10);
     expect(machining.cycleTimes.totalMin).toBe(1.5);
     expect(stockMachining.totalCost - machining.totalCost).toBeCloseTo(
       stockMachining.processLines[0].totalCost,
@@ -606,7 +609,7 @@ describe("a Machining part's quote: the Stock Machining stock, and no band saw",
   it("the Cost Guide's settings change its stock as they change a Stock Machining part's", () => {
     for (const overrides of [
       { stockForm: 'hex_bar' },
-      { stockAllowanceMm: 0, stockSnap: false },
+      { stockAllowanceMm: 0 },
       { stockRemnantMm: 500 },
       { stockScrapCredit: true },
     ]) {
@@ -621,13 +624,15 @@ describe("a Machining part's quote: the Stock Machining stock, and no band saw",
       machiningPlan({ stockForm: 'hex_bar' }).priced!.saw.selection.chosen!.form,
     ).toBe('hex_bar');
     expect(
-      machiningPlan({ stockAllowanceMm: 0, stockSnap: false }).priced!.saw.selection
-        .chosen,
-    ).toMatchObject({ aMm: 14, allowancePerSideMm: 0, snapped: false });
+      machiningPlan({ stockAllowanceMm: 0 }).priced?.saw.selection.chosen,
+    ).toMatchObject({
+      aMm: 14.2875,
+      allowance: { endMm: 0, widthMm: 0, heightMm: 0, setInCostGuide: true },
+    });
     expect(
       machiningPlan({ stockRemnantMm: 500 }).priced!.saw.selection.chosen!.stock
         .partsPerStock,
-    ).toBe(162);
+    ).toBe(123);
     expect(
       machiningPlan({ stockScrapCredit: true }).priced!.saw.materialCost,
     ).toBeLessThan(base.materialCost!);
@@ -638,10 +643,10 @@ describe("a Machining part's quote: the Stock Machining stock, and no band saw",
     const machining = stockMachiningBreakdown(machiningPlan(), 'saw', 25)!;
     expect(machining.stock).toEqual(stockMachining.stock);
     expect(machining.stock).toMatchObject({
-      sizeLabel: '5/8" round bar',
+      sizeLabel: '3/4" round bar',
       cutOff: 'saw',
       cutWidthMm: 0.889,
-      partsPerStock: 172,
+      partsPerStock: 131,
     });
     expect(machining.saw).toBeNull();
     expect(machining.sawMissing).toBe(SAW_NOT_COSTED);
@@ -650,7 +655,7 @@ describe("a Machining part's quote: the Stock Machining stock, and no band saw",
     );
     expect(machining.options.every((o) => o.sawCost === null)).toBe(true);
     expect(machining.stockLabel).toBe(
-      '5/8" round bar, 33.59 mm piece, 172 per 6096 mm bar',
+      '3/4" round bar, 44.45 mm piece, 131 per 6096 mm bar',
     );
     expect({ ...machining, saw: null, sawMissing: null, options: [] }).toEqual({
       ...stockMachining,
@@ -697,27 +702,27 @@ describe("the Cost Summary's Stock Machining section", () => {
     });
     expect(b.stock).toEqual({
       form: 'round_bar',
-      sizeLabel: '5/8" round bar',
-      boughtAMm: 15.875,
+      sizeLabel: '3/4" round bar',
+      boughtAMm: 19.05,
       boughtBMm: null,
-      requiredAMm: 15.588,
+      requiredAMm: 19,
       requiredBMm: null,
-      allowancePerSideMm: 0.794,
-      endAllowanceMm: 0.794,
-      snapped: true,
+      requiredLengthMm: 42,
+      allowance: { endMm: 5, widthMm: 2.5, heightMm: 2.5, setInCostGuide: false },
+      endAllowanceMm: 6.225,
       unitSystem: 'US',
-      piece: { lengthMm: 33.588, widthMm: null, thicknessMm: null },
+      piece: { lengthMm: 44.45, widthMm: null, thicknessMm: null },
       cutWidthMm: 0.889,
       cutOff: 'saw',
-      partsPerStock: 172,
+      partsPerStock: 131,
       stocksForBatch: 1,
       stockLengthMm: 6096,
       stockWidthMm: null,
       virtualPlate: false,
       barEndMm: 152.4,
-      utilizationPct: Math.round((2646 / ((AREA * 6096) / 172)) * 1000) / 10,
-      purchasedKg: 0.018941,
-      pieceKg: 0.01795,
+      utilizationPct: Math.round((2646 / ((AREA * 6096) / 131)) * 1000) / 10,
+      purchasedKg: Math.round(((AREA * 6096 * 2700) / 1e9 / 131) * 1e6) / 1e6,
+      pieceKg: Math.round(((AREA * 44.45 * 2700) / 1e9) * 1e6) / 1e6,
       partKg: 0.007144,
     });
     expect(b.fallback).toBeNull();
@@ -727,18 +732,18 @@ describe("the Cost Summary's Stock Machining section", () => {
       bundleBars: 1,
       bundleBasis: expect.stringContaining('the batch needs 1'),
       cuttingRateMm2Min: 8064.5,
-      cutSec: 1.473,
-      feedSec: 0.46,
-      loadSec: 0.116,
+      cutSec: Math.round((AREA / 8064.5) * 60 * 1000) / 1000,
+      feedSec: Math.round(((44.45 + 0.889) / 75) * 1000) / 1000,
+      loadSec: Math.round((20 / 131) * 1000) / 1000,
       unloadSec: 5,
-      cycleSec: 7.049,
+      cycleSec: 7.878,
     });
     expect(b.sawMissing).toBeNull();
     expect(b.scrapCredit).toEqual({ enabled: false, percent: 9, credit: 0 });
     expect(b.partSource).toBe('measured');
     expect(b.endFaceIds).toEqual([5, 22]);
     expect(b.asSuppliedFaceIds).toEqual({ curvedWall: [], planarFace: [] });
-    expect(b.stockLabel).toBe('5/8" round bar, 33.59 mm piece, 172 per 6096 mm bar');
+    expect(b.stockLabel).toBe('3/4" round bar, 44.45 mm piece, 131 per 6096 mm bar');
     expect(b.notes).toEqual([BAR_END_REMNANT_SOURCE]);
   });
 
@@ -747,30 +752,45 @@ describe("the Cost Summary's Stock Machining section", () => {
     expect(b.stock).toMatchObject({
       cutOff: 'parting',
       cutWidthMm: 2.5,
-      partsPerStock: 164,
+      partsPerStock: 126,
     });
     expect(b.saw).toBeNull();
     expect(b.sawMissing).toBe(PARTED_OFF);
-    expect(b.stockLabel).toBe('5/8" round bar, 33.59 mm piece, 164 per 6096 mm bar');
+    expect(b.stockLabel).toBe('3/4" round bar, 44.45 mm piece, 126 per 6096 mm bar');
   });
 
-  it("a large batch states the bars it needs; the stock at the part's own size leaves its surface as supplied", () => {
+  it("a large batch states the bars it needs; stock bought at the part's own preferred size leaves its surface as supplied", () => {
     expect(
       stockMachiningBreakdown(plan({}, { batchSize: 1000 }), 'saw', 1000)!.stock!
         .stocksForBatch,
-    ).toBe(6);
+    ).toBe(8);
+    const fiveEighths: StockPartInput = {
+      ...SHAFT,
+      machiningStock: {
+        ...SHAFT.machiningStock!,
+        round: { od_mm: 15.875 },
+        rect: { width_mm: 15.875, height_mm: 15.875, angle_deg: 0 },
+      },
+      turned: { diameterMm: 15.875, lengthMm: 32.0018 },
+    };
     const exact = stockMachiningBreakdown(
-      plan({ stockAllowanceMm: 0, stockSnap: false }),
+      plan({ stockAllowanceMm: 0 }, { part: fiveEighths }),
       'saw',
       25,
     )!;
     expect(exact.stock).toMatchObject({
-      boughtAMm: 14,
-      allowancePerSideMm: 0,
-      snapped: false,
+      sizeLabel: '5/8" round bar',
+      boughtAMm: 15.875,
+      allowance: { endMm: 0, widthMm: 0, heightMm: 0, setInCostGuide: true },
+      piece: { lengthMm: 38.1 },
     });
     expect(exact.asSuppliedFaceIds).toEqual({ curvedWall: [9], planarFace: [] });
-    expect(exact.notes).toContain('Stock on each side set in the Cost Guide: 0 mm.');
+    expect(exact.notes).toContain(
+      'Stock on each side and each end set in the Cost Guide: 0 mm.',
+    );
+    const machined = stockMachiningBreakdown(plan({ stockAllowanceMm: 0 }), 'saw', 25);
+    expect(machined?.stock).toMatchObject({ sizeLabel: '9/16" round bar' });
+    expect(machined?.asSuppliedFaceIds).toEqual({ curvedWall: [], planarFace: [] });
   });
 
   it('a plate and a billet are labelled by the plate they are cut from', () => {
@@ -822,10 +842,10 @@ describe("the Cost Summary's Stock Machining section", () => {
       'saw',
       25,
     )!;
-    expect(b.stock).toMatchObject({ sizeLabel: '5/8" round bar', purchasedKg: null });
+    expect(b.stock).toMatchObject({ sizeLabel: '3/4" round bar', purchasedKg: null });
     expect(b.options.find((o) => o.chosen)).toEqual({
       form: 'round_bar',
-      sizeLabel: '5/8" round bar',
+      sizeLabel: '3/4" round bar',
       unavailable: null,
       materialCost: null,
       sawCost: null,

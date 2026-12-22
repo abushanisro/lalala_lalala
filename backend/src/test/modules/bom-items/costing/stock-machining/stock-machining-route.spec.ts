@@ -25,6 +25,7 @@ import {
 } from '../../../../../modules/bom-items/costing/stock-machining/calculators/stock-machining-calculator-spec';
 import {
   buildStockMachiningCalculatorsMigrationSql,
+  buildStockMachiningMarketSizesMigrationSql,
   buildStockMachiningPerimeterCutMigrationSql,
   buildStockMachiningScrapRecoveryMigrationSql,
 } from '../../../../../modules/bom-items/costing/stock-machining/calculators/stock-machining-calculators-migration';
@@ -51,7 +52,6 @@ const USA: StockSettings = {
   cutOff: 'saw',
   remnantMm: 152.4,
   allowanceMm: null,
-  snap: null,
 };
 const SHAFT: StockPart = {
   source: 'measured',
@@ -125,12 +125,12 @@ function quote(
     }),
   };
 }
-const AREA = (Math.PI / 4) * 15.875 ** 2;
+const AREA = (Math.PI / 4) * 19.05 ** 2;
 const gapReason = (line: { physicsGap?: unknown }) =>
   (line.physicsGap as { reason?: string } | undefined)?.reason;
 
 describe('the Stock Machining calculators', () => {
-  it("are the six of migration 1116 (the stock as supplied, its size, bar and plate yield, the band saw, the scrap credit), the perimeter cut of 1119 and the scrap credit's version 2 of 1144", () => {
+  it("are the six of migration 1116 (the stock as supplied, its size, bar and plate yield, the band saw, the scrap credit), the perimeter cut of 1119, the scrap credit's version 2 of 1144 and the stock size's and bar stock's version 2 of 1281", () => {
     const spec = loadStockMachiningCalculatorSpec();
     expect(spec.processGroup).toBe(STOCK_MACHINING_PROCESS_GROUP);
     expect(spec.calculators.map((c) => c.name)).toEqual([
@@ -144,18 +144,23 @@ describe('the Stock Machining calculators', () => {
     ]);
     expect(spec.calculators.map((c) => c.migration ?? null)).toEqual([
       null,
-      null,
-      null,
+      1281,
+      1281,
       null,
       null,
       1144,
       1119,
     ]);
-    expect(
-      loadStockMachiningCalculatorSpec({ includeSuperseded: true })
-        .calculators.filter((c) => c.name === 'Stock Machining - Scrap Credit')
-        .map((c) => c.version ?? 1),
-    ).toEqual([1, 2]);
+    for (const name of [
+      'Stock Machining - Scrap Credit',
+      'Stock Machining - Stock Size',
+      'Stock Machining - Bar Stock',
+    ])
+      expect(
+        loadStockMachiningCalculatorSpec({ includeSuperseded: true })
+          .calculators.filter((c) => c.name === name)
+          .map((c) => c.version ?? 1),
+      ).toEqual([1, 2]);
     expect(spec.calculators.flatMap((c) => c.operations)).toEqual([
       'Material Stock',
       'Band Saw',
@@ -191,6 +196,29 @@ describe('the Stock Machining calculators', () => {
       '-- Stock Machining - Scrap Credit',
     ]);
     expect(sql).toContain('{Scrap Cost Percent} / 100 * {Scrap Recovery} / 100');
+  });
+
+  it("the stock size's and bar stock's version 2 are what migration 1281 creates, and nothing else is", () => {
+    const sql = buildStockMachiningMarketSizesMigrationSql();
+    expect(
+      readFileSync(
+        join(
+          __dirname,
+          '../../../../../../migrations/1281_stock_machining_market_sizes.sql',
+        ),
+        'utf8',
+      ),
+    ).toBe(sql);
+    expect(sql.match(/^-- Stock Machining - .*$/gm)).toEqual([
+      '-- Stock Machining - Stock Size',
+      '-- Stock Machining - Bar Stock',
+    ]);
+    expect(sql).toContain('{Length} + 2 * {End Allowance}');
+    expect(sql).toContain('{Height} + 2 * {Height Allowance}');
+    expect(sql).toContain(
+      'floor(({Bar Length} - {Bar End}) / ({Piece Length} + {Cut Width}))',
+    );
+    expect(sql).not.toContain('{Allowance Percent}');
   });
 
   it('the perimeter cut is what migration 1119 creates, and nothing else is', () => {
@@ -294,19 +322,28 @@ describe("the band saw's tables", () => {
   });
 });
 
-describe('the shaft on 5/8 in aluminium bar, a batch of 25', () => {
+describe('the shaft on 3/4 in aluminium bar, a batch of 25', () => {
   const { q, option } = quote(SHAFT, AL);
 
-  it('the stock bought per part: a 6096 mm bar over its 172 pieces, at the round bar price', () => {
-    expect(option.stock.partsPerStock).toBe(172);
+  it('the stock bought per part: the 1.75 in piece, a 6096 mm bar over its 131 pieces, at the round bar price', () => {
+    expect(option).toMatchObject({ sizeLabel: '3/4" round bar', aMm: 19.05 });
+    expect(option.blank.lengthMm).toBe(44.45);
+    expect(option.stock.partsPerStock).toBe(131);
     const barKg = (6096 * AREA * 2700) / 1e9;
-    expect(q.material.purchasedKg).toBeCloseTo(barKg / 172, 9);
-    expect(q.material.costUsd).toBeCloseTo((barKg / 172) * 5.875, 9);
-    expect(q.material.pieceKg).toBeCloseTo((33.5875 * AREA * 2700) / 1e9, 9);
-    expect(q.material.run!.outputs).toMatchObject({ 'Parts per Bar': 172 });
-    expect(q.material.run!.outputs['Piece Length']).toBeCloseTo(33.5875, 9);
-    expect(q.material.sizeRun!.outputs.Allowance).toBeCloseTo(0.79375, 9);
-    expect(q.material.sizeRun!.value).toBeCloseTo(15.5875, 9);
+    expect(q.material.purchasedKg).toBeCloseTo(barKg / 131, 9);
+    expect(q.material.costUsd).toBeCloseTo((barKg / 131) * 5.875, 9);
+    expect(q.material.pieceKg).toBeCloseTo((44.45 * AREA * 2700) / 1e9, 9);
+    expect(q.material.run!.outputs).toMatchObject({ 'Parts per Bar': 131 });
+    expect(q.material.run!.outputs['Piece Mass']).toBeCloseTo(
+      (44.45 * AREA * 2700) / 1e9,
+      9,
+    );
+    expect(q.material.sizeRun!.outputs).toEqual({
+      'Required Length': 42,
+      'Required Width': 19,
+      'Required Height': 19,
+    });
+    expect(q.material.sizeRun!.value).toBe(19);
     expect(q.missing).toEqual([]);
   });
 
@@ -316,7 +353,7 @@ describe('the shaft on 5/8 in aluminium bar, a batch of 25', () => {
     expect(line).toMatchObject({ process: 'Band Saw', processGroup: 'Stock Machining' });
     expect(line.physicsGap).toBeUndefined();
     const cut = (AREA / 8064.5) * 60;
-    const feed = (33.5875 + 0.889) / 75;
+    const feed = (44.45 + 0.889) / 75;
     expect(q.saw).toMatchObject({
       cuttingRateMm2Min: 8064.5,
       cutCodeFamily: '30',
@@ -325,8 +362,8 @@ describe('the shaft on 5/8 in aluminium bar, a batch of 25', () => {
     expect(q.saw!.bundle).toMatchObject({ bars: 1, barsForBatch: 1 });
     expect(q.saw!.cutS).toBeCloseTo(cut, 9);
     expect(q.saw!.feedS).toBeCloseTo(feed, 9);
-    expect(q.saw!.loadPerPartS).toBeCloseTo(20 / 172, 9);
-    expect(q.saw!.cycleS).toBeCloseTo(cut + feed + 20 / 172 + 5, 9);
+    expect(q.saw!.loadPerPartS).toBeCloseTo(20 / 131, 9);
+    expect(q.saw!.cycleS).toBeCloseTo(cut + feed + 20 / 131 + 5, 9);
     expect(line.cycleTimeMin * 60).toBeCloseTo(q.saw!.cycleS, 1);
     expect(line.machineName).toBe('DoAll 3613-1 Vert');
     expect(line.calculationTrace?.length).toBeGreaterThan(0);
@@ -349,11 +386,12 @@ describe('bundles', () => {
   it('a large batch is cut 18 bars at once: the feed is shared, the cut is not, and steel cuts slower across the wider bundle', () => {
     const one = quote(SHAFT, STEEL).q.saw!;
     const many = quote(SHAFT, STEEL, { batchSize: 100000 }).q.saw!;
-    expect(many.bundle).toMatchObject({ bars: 18, barsForBatch: 582 });
+    expect(many.bundle).toMatchObject({ bars: 18, barsForBatch: 764 });
+    expect(many.bundle.widthMm).toBeCloseTo(18 * 19.05, 9);
     expect(one.cuttingRateMm2Min).toBe(6451.6);
-    expect(many.cuttingRateMm2Min).toBe(4516.12);
+    expect(many.cuttingRateMm2Min).toBe(4193.54);
     expect(one.cutS).toBeCloseTo((AREA / 6451.6) * 60, 9);
-    expect(many.cutS).toBeCloseTo((AREA / 4516.12) * 60, 9);
+    expect(many.cutS).toBeCloseTo((AREA / 4193.54) * 60, 9);
     expect(many.feedS).toBeCloseTo(one.feedS / 18, 9);
   });
 });
@@ -364,8 +402,8 @@ describe('a bar-fed lathe parts the piece off', () => {
     expect(q.lines).toEqual([]);
     expect(q.saw).toBeNull();
     expect(option.cutWidthMm).toBe(2.5);
-    expect(q.material.run!.outputs['Parts per Bar']).toBe(164);
-    expect(q.material.costUsd).toBeCloseTo(((6096 * AREA * 2700) / 1e9 / 164) * 5.875, 9);
+    expect(q.material.run!.outputs['Parts per Bar']).toBe(126);
+    expect(q.material.costUsd).toBeCloseTo(((6096 * AREA * 2700) / 1e9 / 126) * 5.875, 9);
   });
 });
 
@@ -376,7 +414,7 @@ describe('a part whose Process does not cost the saw (any but Stock Machining)',
     expect(q.lines).toEqual([]);
     expect(q.saw).toBeNull();
     expect(option.cutWidthMm).toBe(0.889);
-    expect(q.material.run!.outputs['Parts per Bar']).toBe(172);
+    expect(q.material.run!.outputs['Parts per Bar']).toBe(131);
     expect(q.material).toEqual(costed.material);
     expect(q.missing).toEqual([]);
     expect(q.warnings).toEqual([]);
@@ -403,13 +441,17 @@ describe('a part whose Process does not cost the saw (any but Stock Machining)',
 describe('a plate part', () => {
   it('the plate over its four blanks at the plate price; the saw cuts two edges of the blank through the plate', () => {
     const { q, option } = quote(WIDE, STEEL_PLATE);
-    expect(option).toMatchObject({ form: 'plate', aMm: 31.75 });
-    const plateKg = (914.4 * 457.2 * 31.75 * 7900) / 1e9;
+    expect(option).toMatchObject({
+      form: 'plate',
+      aMm: 25.4,
+      sizeLabel: '1" plate, 12.5" x 8.5" blank',
+    });
+    const plateKg = (914.4 * 457.2 * 25.4 * 7900) / 1e9;
     expect(q.material.purchasedKg).toBeCloseTo(plateKg / 4, 9);
     expect(q.material.costUsd).toBeCloseTo((plateKg / 4) * 2.137, 9);
     expect(q.saw).toMatchObject({ cuttingRateMm2Min: 3548.38 });
     expect(q.saw!.bundle.bars).toBe(1);
-    expect(q.saw!.cutS).toBeCloseTo(((31.75 * (306.35 + 206.35)) / 3548.38) * 60, 9);
+    expect(q.saw!.cutS).toBeCloseTo(((25.4 * (317.5 + 215.9)) / 3548.38) * 60, 9);
     expect(q.saw!.loadPerPartS).toBeCloseTo(60 / 4, 9);
     expect(q.saw!.unloadS).toBe(19);
   });

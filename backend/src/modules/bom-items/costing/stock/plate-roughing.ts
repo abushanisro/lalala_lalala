@@ -233,7 +233,7 @@ export function plateCutStock(input: {
     return {
       unavailable: `tblPartSpacing lists no ${process} spacing for ${r3(option.aMm)} mm plate`,
     };
-  const a = option.allowancePerSideMm;
+  const a = option.allowance.widthMm;
   const blank = grownOutline(outline, a);
   const standard = gridNest(input.stock.plate, blank.rect, gapMm, 0);
   const virtual = standard.partsPerPlate < 1;
@@ -272,7 +272,7 @@ export function plateCutStock(input: {
 
 function thicknessLabel(option: StockOption, sizes: readonly PreferredSize[]): string {
   return (
-    (option.snapped ? snapUp(sizes, option.aMm)?.label : null) ?? `${r3(option.aMm)} mm`
+    snapUp(sizes, option.aMm)?.label ?? `${r3(option.aMm)} mm`
   );
 }
 

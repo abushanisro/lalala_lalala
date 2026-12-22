@@ -78,7 +78,6 @@ describe('the Stock Machining Cost Guide', () => {
       stockMachiningOverridesOf({
         stockForm: 'plate',
         stockAllowanceMm: 0,
-        stockSnap: false,
         stockRemnantMm: 50,
         stockScrapCredit: true,
         stockRoughingTechnique: 'plate_cutting_dropoff',
@@ -86,7 +85,6 @@ describe('the Stock Machining Cost Guide', () => {
     ).toEqual({
       form: 'plate',
       allowanceMm: 0,
-      snap: false,
       barEndMm: 50,
       scrapCredit: true,
       roughingTechnique: 'plate_cutting_dropoff',
@@ -95,7 +93,6 @@ describe('the Stock Machining Cost Guide', () => {
       stockMachiningOverridesOf({
         stockForm: 'sheet',
         stockAllowanceMm: -1,
-        stockSnap: 'yes',
         stockRemnantMm: '50',
         stockScrapCredit: 1,
         stockRoughingTechnique: 'Plate Cutting',
@@ -103,7 +100,6 @@ describe('the Stock Machining Cost Guide', () => {
     ).toEqual({
       form: null,
       allowanceMm: null,
-      snap: null,
       barEndMm: null,
       scrapCredit: null,
       roughingTechnique: null,
@@ -111,7 +107,6 @@ describe('the Stock Machining Cost Guide', () => {
     expect(stockMachiningOverridesOf(undefined)).toEqual({
       form: null,
       allowanceMm: null,
-      snap: null,
       barEndMm: null,
       scrapCredit: null,
       roughingTechnique: null,
@@ -138,22 +133,23 @@ describe('the Stock Machining Cost Guide', () => {
   it('states a sawn round bar as an engineer reads it', () => {
     const stock = SHAFT_INDIA_STOCK;
     expect(isPlateStock(stock)).toBe(false);
-    expect(neededLine(stock)).toBe('needs Ø15.59 mm');
-    expect(allowanceLine(stock)).toBe('0.79 mm a side · 0.79 mm each end');
-    expect(pieceLine(stock)).toBe('33.59 mm long');
-    expect(yieldLine(stock)).toBe('172 pieces per 6096 mm bar');
+    expect(neededLine(stock)).toBe('needs Ø19 mm, 42 mm long');
+    expect(allowanceLine(stock)).toBe('2.5 mm a side on the diameter · 5 mm each end');
+    expect(pieceLine(stock)).toBe('45 mm long');
+    expect(yieldLine(stock)).toBe('129 pieces per 6096 mm bar');
     expect(lossLine(stock)).toBe('0.89 mm saw kerf between pieces · 152.4 mm bar end');
     expect(batchLine(stock)).toBe('1 bar for the batch');
     expect(sawTimesLine(SHAFT_INDIA_SAW)).toBe(
-      'cut 1.5 s · feed 0.46 s · load 0.12 s · unload 5 s = 7.07 s a piece',
+      'cut 2.34 s · feed 0.46 s · load 0.16 s · unload 5 s = 7.95 s a piece',
     );
     expect(bundleLine(SHAFT_INDIA_SAW, stock)).toBe('1 bar a cut');
     expect(bundleLine({ ...SHAFT_INDIA_SAW, bundleBars: 3 }, stock)).toBe('3 bars a cut');
   });
 
-  it("says a bar bought at the part's own size is not snapped, and that a bar-fed lathe parts it off", () => {
+  it("states a bar at the part's own preferred size with no allowance set here, and that a bar-fed lathe parts it off", () => {
     const stock = SHAFT_USA_STOCK;
-    expect(neededLine(stock)).toBe('needs Ø14 mm, bought at that size');
+    expect(neededLine(stock)).toBe('needs Ø15.88 mm, 32 mm long');
+    expect(allowanceLine(stock)).toBe('0 mm a side on the diameter · 0 mm each end');
     expect(lossLine(stock)).toBe('2.5 mm parting cut between pieces · 152.4 mm bar end');
   });
 
@@ -162,13 +158,38 @@ describe('the Stock Machining Cost Guide', () => {
       neededLine({
         ...SHAFT_INDIA_STOCK,
         form: 'rectangular_bar',
-        requiredAMm: 26.95,
-        requiredBMm: 23.45,
+        requiredAMm: 43.5,
+        requiredBMm: 37.48,
+        requiredLengthMm: 60.9,
+        allowance: { endMm: 5, widthMm: 5, heightMm: 2.5, setInCostGuide: false },
       }),
-    ).toBe('needs 26.95 × 23.45 mm');
+    ).toBe('needs 43.5 × 37.48 mm, 60.9 mm long');
+    expect(
+      allowanceLine({
+        ...SHAFT_INDIA_STOCK,
+        form: 'rectangular_bar',
+        allowance: { endMm: 5, widthMm: 5, heightMm: 2.5, setInCostGuide: false },
+      }),
+    ).toBe('5 mm a side on the width · 2.5 mm a side on the height · 5 mm each end');
+    expect(
+      neededLine({
+        ...SHAFT_INDIA_STOCK,
+        form: 'square_bar',
+        requiredAMm: 43.5,
+        requiredBMm: 37.48,
+        requiredLengthMm: 60.9,
+      }),
+    ).toBe('needs 43.5 × 37.48 mm, 60.9 mm long');
     expect(neededLine({ ...SHAFT_INDIA_STOCK, form: 'hex_bar', requiredAMm: 14 })).toBe(
-      'needs 14 mm across flats',
+      'needs 14 mm across flats, 42 mm long',
     );
+    expect(
+      allowanceLine({
+        ...SHAFT_INDIA_STOCK,
+        form: 'hex_bar',
+        allowance: { endMm: 5, widthMm: 0, heightMm: 0, setInCostGuide: false },
+      }),
+    ).toBe('0 mm a side on the flats · 5 mm each end');
     expect(
       neededLine({
         ...SHAFT_INDIA_STOCK,
@@ -176,12 +197,15 @@ describe('the Stock Machining Cost Guide', () => {
         requiredAMm: 15.588,
         requiredBMm: 6,
       }),
-    ).toBe('needs Ø15.59 mm over a 6 mm bore');
+    ).toBe('needs Ø15.59 mm over a 6 mm bore, 42 mm long');
     const plate = STIFFNER_PLATE_STOCK;
     expect(isPlateStock(plate)).toBe(true);
-    expect(neededLine(plate)).toBe('needs 12.2 mm thick');
-    expect(pieceLine(plate)).toBe('163.7 × 46.2 × 12.7 mm');
-    expect(yieldLine(plate)).toBe('45 blanks per 914.4 × 457.2 mm plate');
+    expect(neededLine(plate)).toBe('needs 169.5 × 52 × 13 mm');
+    expect(allowanceLine(plate)).toBe(
+      '5 mm a side on the width · 2.5 mm a side on the thickness · 5 mm each end',
+    );
+    expect(pieceLine(plate)).toBe('177.8 × 57.15 × 14.29 mm');
+    expect(yieldLine(plate)).toBe('35 blanks per 914.4 × 457.2 mm plate');
     expect(lossLine(plate)).toBe('0.89 mm saw kerf between pieces');
     expect(batchLine(plate)).toBe('3 plates for the batch');
     expect(bundleLine(SHAFT_INDIA_SAW, plate)).toBe('one plate at a time');
@@ -192,18 +216,18 @@ describe('the Stock Machining Cost Guide', () => {
 
   it('prices a form as its stock plus its sawing, and gives no price to a form that is not offered', () => {
     expect(optionCostLine(optionOf(STIFFNER_PLATE, 'round_bar'), '$')).toBe(
-      '$4.98 + $0.37 saw',
+      '$5.43 + $0.37 saw',
     );
     expect(optionCostLine(optionOf(SHAFT_USA_AS_SUPPLIED, 'round_bar'), '$')).toBe(
-      '$0.09',
+      '$0.13',
     );
     expect(optionCostLine(optionOf(STIFFNER_TUBE_ASKED, 'round_tube'), '$')).toBeNull();
   });
 
   it('prices a roughing technique as its plate plus what separates the part from it', () => {
-    expect(roughingCostLine(BULK, '$')).toBe('$2.37 plate + $0.44 Band Saw');
-    expect(roughingCostLine(MILLED, '$')).toBe('$2.67 plate + $2.85 Perimeter Milling');
-    expect(roughingCostLine(CUT, '$')).toBe('$2.37 plate + $1.46 Waterjet Cut');
+    expect(roughingCostLine(BULK, '$')).toBe('$3.43 plate + $0.52 Band Saw');
+    expect(roughingCostLine(MILLED, '$')).toBe('$3.00 plate + $3.26 Perimeter Milling');
+    expect(roughingCostLine(CUT, '$')).toBe('$3.00 plate + $1.46 Waterjet Cut');
     expect(
       roughingCostLine(
         {
@@ -218,7 +242,7 @@ describe('the Stock Machining Cost Guide', () => {
         },
         '$',
       ),
-    ).toBe('$2.37 plate');
+    ).toBe('$3.43 plate');
     expect(
       roughingCostLine(
         techniqueOf(STIFFNER_NO_OUTLINE, 'perimeter_milling_dropoff'),
@@ -229,10 +253,10 @@ describe('the Stock Machining Cost Guide', () => {
 
   it('states what a technique makes of a plate and what it leaves the mill', () => {
     expect(roughingYieldLine(BULK)).toBe(
-      '45 per plate · 56,074.51 mm³ left for the mill',
+      '35 per plate · 105,204.32 mm³ left for the mill',
     );
     expect(roughingYieldLine(MILLED)).toBe(
-      '40 per plate · 24,268.95 mm³ left for the mill',
+      '40 per plate · 32,299.92 mm³ left for the mill',
     );
     expect(roughingYieldLine({ ...MILLED, bulkVolumeMm3: null })).toBe('40 per plate');
     expect(
@@ -243,10 +267,10 @@ describe('the Stock Machining Cost Guide', () => {
   it('lists each plate cutting process with its nest and cost, or why it is not priced', () => {
     const lines = CUT.processes.map((p) => plateCutLine(p, '$'));
     expect(lines).toEqual([
-      'Laser Cut · 35 per plate · $3.05 plate + $1.64 cut',
+      'Laser Cut · 35 per plate · $3.43 plate + $1.64 cut',
       'Plasma Cut: sm_reference_data nestingCutRate PlasmaCut holds no feed data for Aluminum, ANSI 6061',
       'Oxyfuel Cut: sm_reference_data nestingCutRate OxyFuelCut holds no feed data for Aluminum, ANSI 6061',
-      'Waterjet Cut (quoted) · 45 per plate · $2.37 plate + $1.46 cut',
+      'Waterjet Cut (quoted) · 40 per plate · $3.00 plate + $1.46 cut',
     ]);
   });
 
@@ -263,7 +287,7 @@ describe('the Stock Machining Cost Guide', () => {
 
   it('states a plate a drop-off technique cuts the part out of: outlines or cut blanks, and what lies between two of them', () => {
     const milled = { ...STIFFNER_PLATE_STOCK, ...STIFFNER_PERIMETER_MILLED.stock };
-    expect(pieceLine(milled)).toBe('159.5 × 42 × 12.7 mm');
+    expect(pieceLine(milled)).toBe('159.5 × 42 × 14.29 mm');
     expect(yieldLine(milled, 'perimeter_milling_dropoff')).toBe(
       '40 outlines per 914.4 × 457.2 mm plate',
     );
@@ -272,7 +296,7 @@ describe('the Stock Machining Cost Guide', () => {
     );
     const cut = { ...STIFFNER_PLATE_STOCK, ...STIFFNER_PLATE_CUT.stock };
     expect(yieldLine(cut, 'plate_cutting_dropoff')).toBe(
-      '45 cut blanks per 914.4 × 457.2 mm plate',
+      '40 cut blanks per 914.4 × 457.2 mm plate',
     );
     expect(lossLine(cut, 'plate_cutting_dropoff')).toBe('5.08 mm between cut parts');
     expect(yieldLine(STIFFNER_PLATE_STOCK, null)).toBe(yieldLine(STIFFNER_PLATE_STOCK));

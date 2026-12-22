@@ -232,6 +232,13 @@ describe('a mandrel, for a part turned from tube', () => {
       Number(made?.steps.find((s) => s.fieldName === name)?.value);
     expect(value('Mandrel diameter')).toBe(40);
     expect(value('Mandrel length')).toBe(80);
+    expect(made?.steps.find((s) => s.fieldName === 'Bar stock')?.value).toBe(
+      '2" round bar',
+    );
+    expect(value('Bar bought')).toBeCloseTo(
+      ((((Math.PI / 4) * 50.8 ** 2 * 6096) / 61) * 7870) / 1e9,
+      4,
+    );
     expect(value('Bar cost')).toBeCloseTo(value('Bar bought') * 2.2, 2);
     expect(value('Rough turning')).toBeGreaterThan(0);
     expect(value('Finish turning')).toBeGreaterThan(0);
@@ -245,7 +252,7 @@ describe('a mandrel, for a part turned from tube', () => {
       value('Bar cost') + value('Setup cost') + value('Turning cost'),
       2,
     );
-    expect(made?.costUsd).toBeCloseTo(44.05, 1);
+    expect(made?.costUsd).toBeCloseTo(46.48, 1);
     expect(made?.perPartUsd).toBeCloseTo((made?.costUsd ?? 0) / 10000, 8);
     if (process.env.SHOW_MANDREL)
       console.log(

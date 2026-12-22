@@ -39,7 +39,6 @@ import {
   resolveScenarioStockRemnantMm,
   resolveScenarioStockRoughingTechnique,
   resolveScenarioStockScrapCredit,
-  resolveScenarioStockSnap,
 } from '../shared/physics/scenario-overrides';
 import {
   PLATE_OUTLINE_MISSING,
@@ -88,7 +87,6 @@ const MATERIALS_LOOKUP = 'materialsBandSaw';
 export interface StockMachiningSettings {
   form: StockForm | null;
   allowanceMm: number | null;
-  snap: boolean | null;
   remnantMm: number | null;
   scrapCredit: boolean | null;
   roughingTechnique: RoughingTechnique | null;
@@ -100,7 +98,6 @@ export function stockMachiningSettings(
   return {
     form: resolveScenarioStockForm(overrides),
     allowanceMm: resolveScenarioStockAllowanceMm(overrides),
-    snap: resolveScenarioStockSnap(overrides),
     remnantMm: resolveScenarioStockRemnantMm(overrides),
     scrapCredit: resolveScenarioStockScrapCredit(overrides),
     roughingTechnique: resolveScenarioStockRoughingTechnique(overrides),
@@ -167,7 +164,6 @@ export function chooseStockMachining(input: {
         cutOff,
         remnantMm: remnant.mm,
         allowanceMm: settings.allowanceMm,
-        snap: settings.snap,
       },
       settings.form,
     );

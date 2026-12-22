@@ -9,7 +9,6 @@ import {
   resolveScenarioProductionLifeYears,
   resolveScenarioStockForm,
   resolveScenarioStockAllowanceMm,
-  resolveScenarioStockSnap,
   resolveScenarioStockRemnantMm,
   resolveScenarioStockScrapCredit,
   resolveScenarioMoldingRoute,
@@ -244,9 +243,7 @@ describe('the stock settings of a part machined from stock', () => {
     expect(resolveScenarioStockRemnantMm({ stockRemnantMm: 0 })).toBe(0);
   });
 
-  it('snapping to preferred sizes and the scrap credit are true or false', () => {
-    expect(resolveScenarioStockSnap({ stockSnap: false })).toBe(false);
-    expect(resolveScenarioStockSnap({ stockSnap: true })).toBe(true);
+  it('the scrap credit is true or false', () => {
     expect(resolveScenarioStockScrapCredit({ stockScrapCredit: true })).toBe(true);
     expect(resolveScenarioStockScrapCredit({ stockScrapCredit: false })).toBe(false);
   });
@@ -254,7 +251,6 @@ describe('the stock settings of a part machined from stock', () => {
   it("are null when unset, so the data's rule applies", () => {
     for (const read of [
       resolveScenarioStockAllowanceMm,
-      resolveScenarioStockSnap,
       resolveScenarioStockRemnantMm,
       resolveScenarioStockScrapCredit,
     ]) {
@@ -270,10 +266,9 @@ describe('the stock settings of a part machined from stock', () => {
     expect(resolveScenarioStockAllowanceMm({ stockAllowanceMm: Number.NaN })).toBeNull();
     expect(resolveScenarioStockRemnantMm({ stockRemnantMm: -152.4 })).toBeNull();
     expect(resolveScenarioStockRemnantMm({ stockRemnantMm: Infinity })).toBeNull();
-    expect(resolveScenarioStockSnap({ stockSnap: 'false' as any })).toBeNull();
-    expect(resolveScenarioStockSnap({ stockSnap: 0 as any })).toBeNull();
     expect(
       resolveScenarioStockScrapCredit({ stockScrapCredit: 'yes' as any }),
     ).toBeNull();
+    expect(resolveScenarioStockScrapCredit({ stockScrapCredit: 0 as any })).toBeNull();
   });
 });

@@ -3,9 +3,11 @@ import { join } from 'path';
 
 import {
   buildStockMachiningCalculatorsMigrationSql,
+  buildStockMachiningMarketSizesMigrationSql,
   buildStockMachiningPerimeterCutMigrationSql,
   buildStockMachiningScrapRecoveryMigrationSql,
   STOCK_MACHINING_CALCULATORS_MIGRATION,
+  STOCK_MACHINING_MARKET_SIZES_MIGRATION,
   STOCK_MACHINING_PERIMETER_CUT_MIGRATION,
   STOCK_MACHINING_SCRAP_RECOVERY_MIGRATION,
 } from '../src/modules/bom-items/costing/stock-machining/calculators/stock-machining-calculators-migration';
@@ -30,3 +32,10 @@ const RECOVERY = join(
 );
 writeFileSync(RECOVERY, buildStockMachiningScrapRecoveryMigrationSql());
 console.log(`wrote ${RECOVERY}`);
+
+const MARKET_SIZES = join(
+  __dirname,
+  `../migrations/${STOCK_MACHINING_MARKET_SIZES_MIGRATION}_stock_machining_market_sizes.sql`,
+);
+writeFileSync(MARKET_SIZES, buildStockMachiningMarketSizesMigrationSql());
+console.log(`wrote ${MARKET_SIZES}`);
