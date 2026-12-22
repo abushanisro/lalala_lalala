@@ -282,6 +282,8 @@ INSERT INTO public.mhr_records (process_group, machine_class, machine_name, loca
 -- and the taxonomy's tool shop column (migration 609): migration 1133 adds the PCB assembly processes with it
 ALTER TABLE public.process_taxonomy ADD COLUMN IF NOT EXISTS default_tool_shop_name varchar(200);
 -- a part's picture and the file its analysis reads, as the real database has them: migration 1171 (model previews) indexes and writes both
+-- the parent and organization of a BOM as the real database has them: migration 1283 puts the organization guard on them
+ALTER TABLE public.boms ADD COLUMN IF NOT EXISTS project_id uuid, ADD COLUMN IF NOT EXISTS organization_id uuid, ADD COLUMN IF NOT EXISTS user_id uuid;
 ALTER TABLE public.bom_items ADD COLUMN IF NOT EXISTS thumbnail_url text, ADD COLUMN IF NOT EXISTS file_step_path text;
 -- a line's type, parent and file as the real database has them (before the baseline): migration 1242 widens the type check and its
 -- mark_shapeless_bom_lines turns a line showing a file with no shape into a specification
