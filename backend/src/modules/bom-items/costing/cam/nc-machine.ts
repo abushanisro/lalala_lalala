@@ -281,7 +281,7 @@ export const NC_PROGRAM_EXTENSIONS = [
   '.spf',
 ];
 
-export const NC_TIMING_VERSION = 'nc-time-8';
+export const NC_TIMING_VERSION = 'nc-time-9';
 export const CAM_SETUP_ORDER = 'cam-setup-3';
 
 export function ncMachineFingerprint(

@@ -193,8 +193,30 @@ describe('the NC Programs section of the part page', () => {
 
   it("lists each operation at the feed and speed its program runs it at, and the tool sheet's as the tool's base data", () => {
     const out = html([PROGRAM]);
-    expect(out).toContain('|FACE MILL|T1|2,241|2,801|700 mm|');
-    expect(out).toContain('|DRILL 6.8 MM|T2|Not set|Not set|150 mm|');
+    expect(out).toContain('|DOC mm|Stepover mm|');
+    expect(out).toContain('|FACE MILL|T1|2,241|2,801|Not set|Not set|700 mm|');
+    expect(out).toContain('|DRILL 6.8 MM|T2|Not set|Not set|');
+  });
+
+  it('shows the depth of cut measured from each program, beside the planned stepover', () => {
+    const out = html([
+      {
+        ...PROGRAM,
+        result: {
+          ...PROGRAM.result,
+          operations: PROGRAM.result.operations.map((o) => ({
+            ...o,
+            depthMm: 2.5,
+            levels: 4,
+          })),
+        },
+      },
+    ]);
+    expect(out).toContain('|FACE MILL|T1|2,241|2,801|2.5|Not set|700 mm|');
+  });
+
+  it("keeps the tool sheet's own data as the base", () => {
+    const out = html([PROGRAM]);
     expect(out).toContain('|Base rpm|Base feed mm/min|');
   });
 

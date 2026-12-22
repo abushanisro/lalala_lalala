@@ -18,6 +18,8 @@ export interface NcOperation {
   threadS?: number;
   feedMmMin?: number | null;
   rpm?: number | null;
+  depthMm?: number | null;
+  levels?: number | null;
 }
 
 export interface NcWarning {
@@ -812,6 +814,54 @@ export function toolSheet(
   return [...rows.values()].sort(
     (a, b) => Number(a.tool) - Number(b.tool) || a.tool.localeCompare(b.tool),
   );
+}
+
+const HOLE_TOOLS: ReadonlySet<string> = new Set(['spot', 'drill', 'tap', 'ream', 'bore']);
+const EDGE_OPERATION = /^(CHAMFER|ROUND) /i;
+
+const cutMm = (v: number): string => (v < 1 ? v.toFixed(2) : v.toFixed(1));
+
+export interface CutText {
+  text: string;
+  title: string;
+}
+
+export function operationDepth(
+  o: Pick<NcOperation, 'depthMm' | 'levels' | 'holes'>,
+  tool: Pick<ToolSheetRow, 'kind' | 'ap'> | undefined,
+): CutText {
+  if (tool?.kind ? HOLE_TOOLS.has(tool.kind) : (o.holes ?? 0) > 0)
+    return { text: 'n/a', title: 'A hole: the tool cuts its full diameter' };
+  if (o.depthMm != null)
+    return {
+      text: cutMm(o.depthMm),
+      title: `Measured from the program: the usual step down between levels over the same place${tool?.ap != null ? `. The tool is planned at up to ${cutMm(tool.ap)} mm` : ''}`,
+    };
+  if (tool?.kind === 'face' && tool.ap != null)
+    return { text: cutMm(tool.ap), title: 'The planned facing depth' };
+  if (tool?.ap != null)
+    return {
+      text: `≤ ${cutMm(tool.ap)}`,
+      title: "The tool's planned limit: the program shows no step down to measure",
+    };
+  if (tool?.kind === 'ball')
+    return { text: '3D', title: 'Follows a 3D surface: no level depth' };
+  if (o.levels === 1)
+    return { text: '1 pass', title: 'One level: no step down to measure' };
+  return { text: 'Not set', title: 'The program shows no step down to measure' };
+}
+
+export function operationStepover(
+  o: Pick<NcOperation, 'label'>,
+  tool: Pick<ToolSheetRow, 'kind' | 'ae'> | undefined,
+): CutText {
+  if (tool?.kind && HOLE_TOOLS.has(tool.kind))
+    return { text: 'n/a', title: 'A hole: the tool cuts its full diameter' };
+  if (tool?.ae != null && (tool.kind === 'end' || tool.kind === 'face'))
+    return { text: cutMm(tool.ae), title: 'The planned stepover' };
+  if (tool?.ae != null && tool.kind === 'finish' && !EDGE_OPERATION.test(o.label))
+    return { text: cutMm(tool.ae), title: 'The stock left on the walls for this pass' };
+  return { text: 'Not set', title: 'No planned stepover is stated for this operation' };
 }
 
 export function spindleHeldFrom(
