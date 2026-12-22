@@ -46,7 +46,7 @@ export function SecondaryOperationsPicker({
   const uncosted = picked.filter((o) => o.costPerPart == null).length;
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex flex-col lg:h-full lg:min-h-0 lg:flex-1">
       <div className="shrink-0 border-b border-border/60 px-4 py-3">
         <h4 className="text-sm font-semibold">Secondary operations</h4>
         <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
@@ -57,7 +57,7 @@ export function SecondaryOperationsPicker({
         </p>
       </div>
 
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3">
+      <div className="space-y-4 px-4 py-3 wrap-break-word lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:scrollbar-gutter-stable">
         {GROUPS.map(({ key, label }) => {
           const count = ops[key].filter((o) => o.selected).length;
           return (
@@ -73,12 +73,12 @@ export function SecondaryOperationsPicker({
               {ops[key].length === 0 ? (
                 <p className="text-[11px] text-muted-foreground">No processes on file.</p>
               ) : (
-                <ul className="max-h-48 divide-y divide-border/40 overflow-y-auto rounded border border-border/60">
+                <ul className="divide-y divide-border/40 overflow-hidden rounded border border-border/60">
                   {ops[key].map((o) => (
                     <li key={o.process}>
                       <label
                         title={o.reason}
-                        className={`flex cursor-pointer items-start gap-2 px-2 py-1.5 text-xs hover:bg-muted/40 ${o.selected ? 'bg-primary/40 dark:bg-primary/20' : ''}`}
+                        className={`flex cursor-pointer select-none items-start gap-2 px-2 py-1.5 text-xs hover:bg-muted/40 ${o.selected ? 'bg-primary/40 dark:bg-primary/20' : ''}`}
                       >
                         <input
                           type="checkbox"

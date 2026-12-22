@@ -3380,7 +3380,7 @@ function RouteSelectionDialog({
         )}
 
         {isSheetMetal ? (
-          <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[minmax(300px,380px)_minmax(0,1fr)_minmax(250px,300px)] divide-y md:divide-y-0 md:divide-x divide-border/60">
+          <div className="flex-1 min-h-0 grid grid-cols-1 divide-y divide-border/60 max-lg:overflow-y-auto max-lg:overscroll-contain max-lg:scrollbar-gutter-stable lg:divide-y-0 lg:divide-x lg:grid-cols-[minmax(300px,min(380px,34%))_minmax(0,1fr)_minmax(250px,min(300px,24%))]">
             <RouteCompareList
               nodes={routeTree}
               selectedId={cuttingRouteId}
@@ -3424,8 +3424,8 @@ function RouteSelectionDialog({
               }
               previouslyAppliedLabel={previouslyAppliedRouteLabel}
             />
-            <aside className="min-h-0 overflow-y-auto p-4 space-y-2 bg-muted/10">
-              <div>
+            <aside className="flex flex-col bg-muted/10 lg:min-h-0">
+              <div className="shrink-0 px-4 pt-4 pb-2">
                 <h4 className="text-xs font-semibold">Secondary operations</h4>
                 <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
                   Heat treatment, surface treatment and other. Added to the route you set,
@@ -3445,7 +3445,7 @@ function RouteSelectionDialog({
                   }}
                 />
               ) : (
-                <p className="text-[11px] text-muted-foreground">
+                <p className="px-4 text-[11px] text-muted-foreground">
                   Not available for this part yet.
                 </p>
               )}
@@ -3453,7 +3453,7 @@ function RouteSelectionDialog({
           </div>
         ) : isCompleteRouteFamily ? (
           <div
-            className={`flex-1 min-h-0 grid grid-cols-1 divide-y md:divide-y-0 md:divide-x divide-border/60 ${showSecondary ? 'md:grid-cols-[minmax(300px,380px)_minmax(0,1fr)_minmax(280px,340px)]' : 'md:grid-cols-[minmax(320px,400px)_1fr]'}`}
+            className={`flex-1 min-h-0 grid grid-cols-1 divide-y divide-border/60 max-lg:overflow-y-auto max-lg:overscroll-contain max-lg:scrollbar-gutter-stable lg:divide-y-0 lg:divide-x ${showSecondary ? 'lg:grid-cols-[minmax(320px,min(380px,36%))_minmax(0,1fr)_minmax(260px,min(340px,26%))]' : 'lg:grid-cols-[minmax(320px,400px)_1fr]'}`}
           >
             <RouteCompareList
               nodes={routeTree}
@@ -3538,7 +3538,7 @@ function RouteSelectionDialog({
                     }
                   : {})}
             />
-            <div className="flex-1 min-h-0 overflow-y-auto p-4">
+            <div className="p-4 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:scrollbar-gutter-stable">
               {isMachining && onAddOperation && (
                 <AddProcessOperationBar
                   rows={allMappingsData?.mappings ?? []}
