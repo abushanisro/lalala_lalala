@@ -24,3 +24,5 @@ e019db1ec500127681ecc695d5ed1e1abed344cf:backend/test/smoke/boot.sh:curl-auth-he
 e019db1ec500127681ecc695d5ed1e1abed344cf:backend/test/smoke/boot.sh:curl-auth-header:32
 # The same material property name in the same fixture, at the line the format sweep (#1492) moved it to.
 24173b5904f5f40263201172f85eaf434d923a61:backend/src/test/modules/processes/source-tables.spec.ts:generic-api-key:99
+# A material property name (density_kg_m3) in the Edit Material form test fixture (#1551), read as an API key.
+a49e6688bc66752dc4739e937420f9f0076a88c8:test/components/raw-material-edit-form.test.ts:generic-api-key:43
