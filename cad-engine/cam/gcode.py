@@ -58,6 +58,7 @@ class Program:
     holes: int = 0
     planes: List[Optional[Tuple[float, ...]]] = field(default_factory=lambda: [None])
     start: Optional[Tuple[float, float, float]] = None
+    lathe: bool = False
 
     def warn(self, code: str, line: int, text: str) -> None:
         w = self.warnings.setdefault(code, {"code": code, "count": 0, "first_line": line, "text": text})
@@ -156,7 +157,7 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
     limit = live_limit_rpm if live else spindle_limit_rpm if spindle_limit_rpm is not None and spindle_limit_rpm > 0 else None
     wire = kind == "wire"
     s = _State(lathe)
-    prog = Program()
+    prog = Program(lathe=lathe)
     pending_comments: List[str] = []
     op_index = -1
 

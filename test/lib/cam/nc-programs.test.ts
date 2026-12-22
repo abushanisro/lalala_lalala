@@ -20,6 +20,8 @@ import {
   machineOverCam,
   type NcProgram,
   operationColour,
+  operationDepth,
+  operationStepover,
   programOnRoute,
   toViewer,
   toolAt,
@@ -830,5 +832,37 @@ describe("the part's setup time from its cost", () => {
     expect(
       partSetupSeconds([{ process: 'Part Setup', cycleTimeMin: Number.NaN }]),
     ).toBeNull();
+  });
+});
+
+describe('the depth of cut and stepover of an operation', () => {
+  const end = { kind: 'end', ap: 16, ae: 8 };
+  const finish = { kind: 'finish', ap: null, ae: 0.3 };
+  it('shows the depth measured from the program, not the tool limit', () => {
+    expect(operationDepth({ depthMm: 4.5, levels: 9 }, end).text).toBe('4.5');
+    expect(operationDepth({ depthMm: 0.54, levels: 2 }, finish).text).toBe('0.54');
+  });
+  it('marks the planned limit where nothing could be measured', () => {
+    expect(operationDepth({ depthMm: null, levels: 1 }, end).text).toBe('≤ 16.0');
+    expect(operationDepth({ levels: 1 }, { kind: 'face', ap: 1.5 }).text).toBe('1.5');
+    expect(operationDepth({ levels: 1 }, finish).text).toBe('1 pass');
+    expect(operationDepth({}, { kind: 'ball', ap: null }).text).toBe('3D');
+    expect(operationDepth({}, undefined).text).toBe('Not set');
+  });
+  it('states none for a hole, planned or uploaded', () => {
+    expect(operationDepth({}, { kind: 'drill', ap: null }).text).toBe('n/a');
+    expect(operationDepth({ holes: 4 }, undefined).text).toBe('n/a');
+    expect(
+      operationStepover({ label: 'DRILL D5' }, { kind: 'drill', ae: null }).text,
+    ).toBe('n/a');
+  });
+  it('shows a stepover only where the plan states one', () => {
+    expect(operationStepover({ label: 'ROUGH Z-LEVEL' }, end).text).toBe('8.0');
+    expect(operationStepover({ label: 'FINISH WALLS' }, finish).text).toBe('0.30');
+    expect(operationStepover({ label: 'CHAMFER EDGES' }, finish).text).toBe('Not set');
+    expect(
+      operationStepover({ label: 'FINISH 3D' }, { kind: 'ball', ae: 0.3 }).text,
+    ).toBe('Not set');
+    expect(operationStepover({ label: 'NX' }, undefined).text).toBe('Not set');
   });
 });

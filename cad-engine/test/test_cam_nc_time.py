@@ -219,7 +219,7 @@ class TestRoute:
         r = self.post(client)
         assert r.status_code == 200
         assert r.json()["cutting_s"] == approx(20.01, abs_=1e-3)
-        assert r.json()["version"] == "nc-time-8"
+        assert r.json()["version"] == "nc-time-9"
 
     def test_refuses_without_the_key(self, client):
         assert self.post(client, headers={}).status_code in (401, 403)
@@ -456,3 +456,35 @@ class TestToolChangeTravel:
     def test_a_lathe_has_no_such_travel(self):
         r = nc_program_time("G21\nG28 U0 W0\nT0101\nG97 S1000 M03\nG00 X20. Z2.\nG01 Z-10. F0.2\nG28 U0 W0\nM30", self.AT, kind="lathe")
         assert r["retract_s"] == 0.0
+
+
+class TestDepthOfCut:
+    LIMITS = MachineLimits(rapid_mm_min=6000, max_feed_mm_min=10000, accel_mm_s2=1000, jerk_mm_s3=None, junction_deviation_mm=0.01, block_rate_per_s=None, tool_change_s=5)
+
+    def ops(self, body, kind="mill"):
+        return nc_program_time("G21 G90 G94\nT1 M06\nS3000 M03\n" + body, self.LIMITS, kind)["operations"]
+
+    @staticmethod
+    def square(z, x=0):
+        return f"G0 X{x} Y0 Z5\nG1 Z{z} F300\nG1 X{x + 40} F900\nY40\nX{x}\nY0\nG0 Z5\n"
+
+    def test_the_step_between_levels_over_the_same_place(self):
+        op = self.ops("".join(self.square(z) for z in (-3, -6, -9)))[-1]
+        assert (op["depth_mm"], op["levels"]) == (3.0, 3)
+
+    def test_levels_of_two_separate_areas_are_not_a_step(self):
+        op = self.ops(self.square(-3) + self.square(-50, x=200))[-1]
+        assert (op["depth_mm"], op["levels"]) == (None, 2)
+
+    def test_one_level_states_no_depth(self):
+        op = self.ops(self.square(-3))[-1]
+        assert (op["depth_mm"], op["levels"]) == (None, 1)
+
+    def test_a_helix_cuts_its_pitch(self):
+        turns = "".join(f"G3 X10 Y0 Z{-2 * k} I-10 J0 F500\n" for k in range(1, 5))
+        op = self.ops("G0 X10 Y0 Z0\n" + turns)[-1]
+        assert op["depth_mm"] == approx(2.0)
+
+    def test_a_drilled_hole_and_a_lathe_state_none(self):
+        assert self.ops("G81 X10 Y10 Z-20 R2 F200\nX30\nG80\n")[-1]["depth_mm"] is None
+        assert all(o["depth_mm"] is None for o in self.ops("G1 X40 Z-20 F0.2\n", "lathe"))

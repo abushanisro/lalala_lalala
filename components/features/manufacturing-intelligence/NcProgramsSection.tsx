@@ -61,6 +61,8 @@ import {
   setupsFollow,
   type Toolpath,
   type ToolpathOverlay,
+  operationDepth,
+  operationStepover,
   toolSheet,
   spindleHeldFrom,
   toolSpeedText,
@@ -1395,9 +1397,10 @@ function OperationTable({
   };
   const turns = r.indexS !== undefined;
   const travel = r.retractS !== undefined;
+  const tools = new Map(toolSheet(r).map((t) => [t.tool, t]));
   return (
     <div className="mt-1.5 overflow-x-auto">
-      <table className="w-full min-w-[34rem] border-collapse text-[11px] tabular-nums">
+      <table className="w-full min-w-[42rem] border-collapse text-[11px] tabular-nums">
         <caption className="pb-1 text-left font-medium">
           Operations{' '}
           <span className="font-normal text-muted-foreground">
@@ -1421,6 +1424,18 @@ function OperationTable({
             >
               rpm
             </th>
+            <th
+              className="pr-2 text-right font-normal"
+              title="Depth of cut: the step down between levels, measured from the operation's own program. ≤ is the tool's planned limit, where there is no step to measure"
+            >
+              DOC mm
+            </th>
+            <th
+              className="pr-2 text-right font-normal"
+              title="Planned sideways cut: the stepover in roughing and facing, the wall stock taken in finishing"
+            >
+              Stepover mm
+            </th>
             <th className="pr-2 text-right font-normal">Cut length</th>
             <th className="pr-2 text-right font-normal">Cutting</th>
             <th className="pr-2 text-right font-normal">Rapid</th>
@@ -1432,82 +1447,96 @@ function OperationTable({
           </tr>
         </thead>
         <tbody>
-          {r.operations.map((o, n) => [
-            opensSetup(n) ? (
+          {r.operations.map((o, n) => {
+            const tool = tools.get(o.tool ?? 'Not set');
+            const depth = operationDepth(o, tool);
+            const stepover = operationStepover(o, tool);
+            return [
+              opensSetup(n) ? (
+                <tr
+                  key={`setup-${o.index.toString()}`}
+                  className="border-b border-border bg-muted/40"
+                >
+                  <td
+                    colSpan={13 + (travel ? 1 : 0) + (turns ? 1 : 0)}
+                    className="py-0.5 font-medium"
+                  >
+                    {o.setup}
+                  </td>
+                </tr>
+              ) : null,
               <tr
-                key={`setup-${o.index.toString()}`}
-                className="border-b border-border bg-muted/40"
-              >
-                <td colSpan={turns ? 12 : 11} className="py-0.5 font-medium">
-                  {o.setup}
-                </td>
-              </tr>
-            ) : null,
-            <tr
-              key={o.index}
-              aria-selected={focus === o.index}
-              tabIndex={0}
-              title={`${o.side ? `Cut on ${o.side}. ` : ''}Show this operation on the 3D model`}
-              className={`cursor-pointer border-b border-border/50 hover:bg-muted/50 ${focus === o.index ? 'bg-primary/10 font-medium' : ''}`}
-              onClick={() => {
-                onPick(o.index);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
+                key={o.index}
+                aria-selected={focus === o.index}
+                tabIndex={0}
+                title={`${o.side ? `Cut on ${o.side}. ` : ''}Show this operation on the 3D model`}
+                className={`cursor-pointer border-b border-border/50 hover:bg-muted/50 ${focus === o.index ? 'bg-primary/10 font-medium' : ''}`}
+                onClick={() => {
                   onPick(o.index);
-                }
-              }}
-            >
-              <td className="py-0.5 pr-2 text-muted-foreground">{n + 1}</td>
-              <td className="max-w-[16rem] pr-2">
-                <span className="flex items-center gap-1.5">
-                  <span
-                    className="inline-block h-2 w-2 shrink-0 rounded-full"
-                    style={{ backgroundColor: operationColour(o.index) }}
-                  />
-                  <span className="truncate" title={operationName(o)}>
-                    {operationName(o)}
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onPick(o.index);
+                  }
+                }}
+              >
+                <td className="py-0.5 pr-2 text-muted-foreground">{n + 1}</td>
+                <td className="max-w-[16rem] pr-2">
+                  <span className="flex items-center gap-1.5">
+                    <span
+                      className="inline-block h-2 w-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: operationColour(o.index) }}
+                    />
+                    <span className="truncate" title={operationName(o)}>
+                      {operationName(o)}
+                    </span>
                   </span>
-                </span>
-              </td>
-              <td className="pr-2">{o.tool ? `T${o.tool}` : 'Not set'}</td>
-              <td className="pr-2 text-right">
-                {o.feedMmMin != null
-                  ? Math.round(o.feedMmMin).toLocaleString()
-                  : 'Not set'}
-              </td>
-              <td className="pr-2 text-right">
-                {o.rpm != null ? Math.round(o.rpm).toLocaleString() : 'Not set'}
-              </td>
-              <td className="pr-2 text-right">{mm(o.cuttingMm)}</td>
-              <td className="pr-2 text-right">{formatSeconds(o.cuttingS)}</td>
-              <td className="pr-2 text-right">{formatSeconds(o.rapidS)}</td>
-              {travel && (
-                <td className="pr-2 text-right">{formatSeconds(o.retractS ?? 0)}</td>
-              )}
-              <td className="pr-2 text-right">{formatSeconds(o.toolChangeS)}</td>
-              {turns && (
-                <td className="pr-2 text-right">{formatSeconds(o.indexS ?? 0)}</td>
-              )}
-              <td className="pr-2 text-right font-medium">{formatSeconds(o.totalS)}</td>
-              <td>
-                <span className="block h-1.5 rounded bg-muted">
-                  <span
-                    className="block h-1.5 rounded"
-                    style={{
-                      width: `${Math.max(2, (o.totalS / longest) * 100).toString()}%`,
-                      backgroundColor: operationColour(o.index),
-                    }}
-                  />
-                </span>
-              </td>
-            </tr>,
-          ])}
+                </td>
+                <td className="pr-2">{o.tool ? `T${o.tool}` : 'Not set'}</td>
+                <td className="pr-2 text-right">
+                  {o.feedMmMin != null
+                    ? Math.round(o.feedMmMin).toLocaleString()
+                    : 'Not set'}
+                </td>
+                <td className="pr-2 text-right">
+                  {o.rpm != null ? Math.round(o.rpm).toLocaleString() : 'Not set'}
+                </td>
+                <td className="pr-2 text-right" title={depth.title}>
+                  {depth.text}
+                </td>
+                <td className="pr-2 text-right" title={stepover.title}>
+                  {stepover.text}
+                </td>
+                <td className="pr-2 text-right">{mm(o.cuttingMm)}</td>
+                <td className="pr-2 text-right">{formatSeconds(o.cuttingS)}</td>
+                <td className="pr-2 text-right">{formatSeconds(o.rapidS)}</td>
+                {travel && (
+                  <td className="pr-2 text-right">{formatSeconds(o.retractS ?? 0)}</td>
+                )}
+                <td className="pr-2 text-right">{formatSeconds(o.toolChangeS)}</td>
+                {turns && (
+                  <td className="pr-2 text-right">{formatSeconds(o.indexS ?? 0)}</td>
+                )}
+                <td className="pr-2 text-right font-medium">{formatSeconds(o.totalS)}</td>
+                <td>
+                  <span className="block h-1.5 rounded bg-muted">
+                    <span
+                      className="block h-1.5 rounded"
+                      style={{
+                        width: `${Math.max(2, (o.totalS / longest) * 100).toString()}%`,
+                        backgroundColor: operationColour(o.index),
+                      }}
+                    />
+                  </span>
+                </td>
+              </tr>,
+            ];
+          })}
         </tbody>
         <tfoot>
           <tr className="font-medium">
-            <td colSpan={5} className="pt-1">
+            <td colSpan={7} className="pt-1">
               {totalLabel}
             </td>
             <td className="pt-1 pr-2 text-right">{mm(r.cuttingMm)}</td>
